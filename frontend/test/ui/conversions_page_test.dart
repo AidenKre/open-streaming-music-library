@@ -60,7 +60,10 @@ class _FixedConversionJobs extends ConversionJobsNotifier {
   @override
   Future<void> dismiss(int jobId) async {
     if (realDismiss) return super.dismiss(jobId);
-    state = [for (final j in state) if (j.jobId != jobId) j];
+    state = [
+      for (final j in state)
+        if (j.jobId != jobId) j,
+    ];
   }
 
   @override
@@ -163,7 +166,9 @@ class _StubSync extends TrackSyncNotifier {
 }
 
 const _capabilities = AppInfo(
-  entities: {'track': EntityInfo(actions: ['convert'])},
+  entities: {
+    'track': EntityInfo(actions: ['convert']),
+  },
   conversion: ConversionCapabilities(
     targets: [
       ConversionTargetInfo(codec: 'aac', isLossless: false),
@@ -295,13 +300,15 @@ void main() {
     expect(find.text('Conversions need a connection.'), findsOneWidget);
   });
 
-  testPage('a read that failed says so and offers Retry, which reads again',
-      (tester) async {
+  testPage('a read that failed says so and offers Retry, which reads again', (
+    tester,
+  ) async {
     final api = _FailingJobsApi();
     await pumpPage(tester, const [], read: null, realJobs: true, jobsApi: api);
     await tester.pump();
-    final container =
-        ProviderScope.containerOf(tester.element(find.byType(ConversionsPage)));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ConversionsPage)),
+    );
     await container.read(conversionJobsProvider.notifier).refreshAll();
     await tester.pump();
 
@@ -367,8 +374,13 @@ void main() {
     await _insertTrack(db, 'abc', title: 'Done song');
     await _insertTrack(db, 'def', title: 'Queued song');
     await pumpPage(tester, [
-      _job(jobId: 1, uuidId: 'abc', targetCodec: 'flac', targetBitrate: null,
-          status: 'done'),
+      _job(
+        jobId: 1,
+        uuidId: 'abc',
+        targetCodec: 'flac',
+        targetBitrate: null,
+        status: 'done',
+      ),
       _job(jobId: 2, uuidId: 'def', status: 'queued'),
     ]);
     await tester.pumpAndSettle();
@@ -378,8 +390,9 @@ void main() {
   });
 
   // A cancelled job does not read as if it will run.
-  testPage('a cancelled job reads "Cancelled", never "Convert to …"',
-      (tester) async {
+  testPage('a cancelled job reads "Cancelled", never "Convert to …"', (
+    tester,
+  ) async {
     await _insertTrack(db, 'abc', title: 'Cancelled song');
     await pumpPage(tester, [_job(uuidId: 'abc', status: 'cancelled')]);
     await tester.pumpAndSettle();
@@ -387,8 +400,9 @@ void main() {
     expect(find.textContaining('Convert to'), findsNothing);
   });
 
-  testPage('a track not on this device reads "Unknown track", never its ID',
-      (tester) async {
+  testPage('a track not on this device reads "Unknown track", never its ID', (
+    tester,
+  ) async {
     const id = '3f2c9a00-0000-4000-8000-000000000001';
     await pumpPage(tester, [_job(uuidId: id, status: 'queued')]);
     await tester.pumpAndSettle();
@@ -396,22 +410,26 @@ void main() {
     expect(find.textContaining(id), findsNothing);
   });
 
-  testPage('a track whose title is empty reads "Unknown track", not a blank row',
-      (tester) async {
-    await _insertTrack(db, 'abc', title: '');
-    await _insertTrack(db, 'def', title: 'Named');
-    await pumpPage(tester, [
-      _job(jobId: 1, uuidId: 'abc', status: 'queued'),
-      _job(jobId: 2, uuidId: 'def', status: 'queued'),
-    ]);
-    await tester.pumpAndSettle();
-    // "Named" shows that the tracks were read; only the empty title falls
-    // back to the words.
-    expect(find.text('Named'), findsOneWidget);
-    expect(find.text('Unknown track'), findsOneWidget);
-  });
+  testPage(
+    'a track whose title is empty reads "Unknown track", not a blank row',
+    (tester) async {
+      await _insertTrack(db, 'abc', title: '');
+      await _insertTrack(db, 'def', title: 'Named');
+      await pumpPage(tester, [
+        _job(jobId: 1, uuidId: 'abc', status: 'queued'),
+        _job(jobId: 2, uuidId: 'def', status: 'queued'),
+      ]);
+      await tester.pumpAndSettle();
+      // "Named" shows that the tracks were read; only the empty title falls
+      // back to the words.
+      expect(find.text('Named'), findsOneWidget);
+      expect(find.text('Unknown track'), findsOneWidget);
+    },
+  );
 
-  testPage('queued job shows a cancel button that calls cancel', (tester) async {
+  testPage('queued job shows a cancel button that calls cancel', (
+    tester,
+  ) async {
     await _insertTrack(db, 'abc');
     final notifier = _FixedConversionJobs([_job(status: 'queued')]);
     await pumpPage(tester, [], notifier: notifier);
@@ -431,7 +449,9 @@ void main() {
     final controls = FakeConversionControls(
       cancelError: "Couldn't cancel the conversion. Try again.",
     );
-    await pumpPage(tester, [_job(jobId: 7, status: 'queued')], controls: controls);
+    await pumpPage(tester, [
+      _job(jobId: 7, status: 'queued'),
+    ], controls: controls);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Cancel'));
     await tester.pumpAndSettle();
@@ -449,14 +469,14 @@ void main() {
       prep: const ConversionRefused('Nope.'),
     );
     await pumpPage(tester, [
-        _job(
-          jobId: 3,
-          status: 'failed',
-          targetCodec: 'aac',
-          targetBitrate: 192,
-          errorText: 'boom',
-        ),
-      ], controls: controls);
+      _job(
+        jobId: 3,
+        status: 'failed',
+        targetCodec: 'aac',
+        targetBitrate: 192,
+        errorText: 'boom',
+      ),
+    ], controls: controls);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Retry'));
     await tester.pumpAndSettle();
@@ -474,14 +494,19 @@ void main() {
       _job(jobId: 2, uuidId: 'def', status: 'queued'),
     ], controls: controls);
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Dismiss'), findsOneWidget,
-        reason: 'the queued job shows no Dismiss');
+    expect(
+      find.byTooltip('Dismiss'),
+      findsOneWidget,
+      reason: 'the queued job shows no Dismiss',
+    );
     await tester.tap(find.byTooltip('Dismiss'));
     await tester.pumpAndSettle();
     expect(controls.calls, contains('dismiss 1'));
   });
 
-  testPage('running job shows an indeterminate progress indicator', (tester) async {
+  testPage('running job shows an indeterminate progress indicator', (
+    tester,
+  ) async {
     await _insertTrack(db, 'abc');
     await pumpPage(tester, [_job(status: 'running')]);
     await tester.pump();
@@ -514,12 +539,17 @@ void main() {
     expect(find.byTooltip('Cancel'), findsNothing);
   });
 
-  testPage('failed job shows its error text and an error-icon Retry',
-      (tester) async {
+  testPage('failed job shows its error text and an error-icon Retry', (
+    tester,
+  ) async {
     await _insertTrack(db, 'abc');
     await pumpPage(tester, [
-      _job(status: 'failed', errorText: 'track changed since the conversion '
-          'was requested'),
+      _job(
+        status: 'failed',
+        errorText:
+            'track changed since the conversion '
+            'was requested',
+      ),
     ]);
     await tester.pumpAndSettle();
 
@@ -535,8 +565,11 @@ void main() {
       'but keeps Dismiss', (tester) async {
     await _insertTrack(db, 'abc');
     await pumpPage(tester, [
-      _job(status: 'failed', errorText: 'the tool is missing',
-          retryable: false),
+      _job(
+        status: 'failed',
+        errorText: 'the tool is missing',
+        retryable: false,
+      ),
     ]);
     await tester.pumpAndSettle();
 
@@ -545,13 +578,19 @@ void main() {
     expect(find.byTooltip('Dismiss'), findsOneWidget);
   });
 
-  testPage('a failure whose retryable flag is true, or unknown, offers Retry',
-      (tester) async {
+  testPage('a failure whose retryable flag is true, or unknown, offers Retry', (
+    tester,
+  ) async {
     await _insertTrack(db, 'abc');
     await _insertTrack(db, 'def');
     await pumpPage(tester, [
-      _job(jobId: 1, uuidId: 'abc', status: 'failed', errorText: 'a',
-          retryable: true),
+      _job(
+        jobId: 1,
+        uuidId: 'abc',
+        status: 'failed',
+        errorText: 'a',
+        retryable: true,
+      ),
       _job(jobId: 2, uuidId: 'def', status: 'failed', errorText: 'b'),
     ]);
     await tester.pumpAndSettle();
@@ -563,19 +602,24 @@ void main() {
       'prefix', (tester) async {
     await _insertTrack(db, 'abc');
     await pumpPage(tester, [
-      _job(status: 'failed',
-          errorText: 'The conversion failed. The original was kept.'),
+      _job(
+        status: 'failed',
+        errorText: 'The conversion failed. The original was kept.',
+      ),
     ]);
     await tester.pumpAndSettle();
 
-    expect(find.text('The conversion failed. The original was kept.'),
-        findsOneWidget);
+    expect(
+      find.text('The conversion failed. The original was kept.'),
+      findsOneWidget,
+    );
     expect(find.textContaining('Failed:'), findsNothing);
     expect(find.byIcon(Icons.error_outline), findsOneWidget);
   });
 
-  testPage('a failed job with an empty text shows the page\'s own sentence',
-      (tester) async {
+  testPage('a failed job with an empty text shows the page\'s own sentence', (
+    tester,
+  ) async {
     await _insertTrack(db, 'abc');
     await pumpPage(tester, [_job(status: 'failed', errorText: '  ')]);
     await tester.pumpAndSettle();
@@ -583,8 +627,9 @@ void main() {
     expect(find.text('The conversion failed.'), findsOneWidget);
   });
 
-  testPage('a failed job without any text shows the page\'s own sentence',
-      (tester) async {
+  testPage('a failed job without any text shows the page\'s own sentence', (
+    tester,
+  ) async {
     await _insertTrack(db, 'abc');
     await pumpPage(tester, [_job(status: 'failed', errorText: null)]);
     await tester.pumpAndSettle();
@@ -597,8 +642,12 @@ void main() {
       'same target at the fresh revision', (tester) async {
     await _insertTrack(db, 'abc', revision: 5);
     final notifier = _FixedConversionJobs([
-      _job(status: 'failed', targetCodec: 'mp3', targetBitrate: 256,
-          errorText: 'boom'),
+      _job(
+        status: 'failed',
+        targetCodec: 'mp3',
+        targetBitrate: 256,
+        errorText: 'boom',
+      ),
     ]);
     // Retry waits for a fresh sync that answers true, as the stub does.
     await pumpPage(tester, [], notifier: notifier, sync: _StubSync());
@@ -627,16 +676,21 @@ void main() {
     ]);
   });
 
-  testPage('an accepted Retry dismisses the failure it came from',
-      (tester) async {
+  testPage('an accepted Retry dismisses the failure it came from', (
+    tester,
+  ) async {
     await _insertTrack(db, 'abc');
     final dismissed = _MemoryDismissed();
-    final notifier = _FixedConversionJobs(
-      [_job(jobId: 4, status: 'failed', errorText: 'boom')],
-      realDismiss: true,
+    final notifier = _FixedConversionJobs([
+      _job(jobId: 4, status: 'failed', errorText: 'boom'),
+    ], realDismiss: true);
+    await pumpPage(
+      tester,
+      [],
+      notifier: notifier,
+      dismissed: dismissed,
+      sync: _StubSync(),
     );
-    await pumpPage(tester, [], notifier: notifier, dismissed: dismissed,
-        sync: _StubSync());
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Retry'));
@@ -660,8 +714,13 @@ void main() {
       enqueueError: ApiException(507, jsonEncode({'detail': 'disk full'})),
       realDismiss: true,
     );
-    await pumpPage(tester, [], notifier: notifier, dismissed: dismissed,
-        sync: _StubSync());
+    await pumpPage(
+      tester,
+      [],
+      notifier: notifier,
+      dismissed: dismissed,
+      sync: _StubSync(),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Retry'));
@@ -677,13 +736,13 @@ void main() {
     expect(find.byTooltip('Retry'), findsOneWidget);
   });
 
-  testPage('Retry surfaces an enqueue error as a readable snackbar',
-      (tester) async {
+  testPage('Retry surfaces an enqueue error as a readable snackbar', (
+    tester,
+  ) async {
     await _insertTrack(db, 'abc');
-    final notifier = _FixedConversionJobs(
-      [_job(status: 'failed', errorText: 'boom')],
-      enqueueError: ApiException(507, jsonEncode({'detail': 'disk full'})),
-    );
+    final notifier = _FixedConversionJobs([
+      _job(status: 'failed', errorText: 'boom'),
+    ], enqueueError: ApiException(507, jsonEncode({'detail': 'disk full'})));
     // Retry waits for a fresh sync that answers true, as the stub does.
     await pumpPage(tester, [], notifier: notifier, sync: _StubSync());
     await tester.pumpAndSettle();
@@ -700,13 +759,17 @@ void main() {
     expect(find.textContaining('ApiException'), findsNothing);
     // Re-enabled once the flow finished.
     final retry = tester.widget<IconButton>(
-      find.ancestor(of: find.byIcon(Icons.error_outline), matching: find.byType(IconButton)),
+      find.ancestor(
+        of: find.byIcon(Icons.error_outline),
+        matching: find.byType(IconButton),
+      ),
     );
     expect(retry.onPressed, isNotNull);
   });
 
-  testPage('Retry is disabled while its flow is in flight (no double submit)',
-      (tester) async {
+  testPage('Retry is disabled while its flow is in flight (no double submit)', (
+    tester,
+  ) async {
     await _insertTrack(db, 'abc');
     final notifier = _FixedConversionJobs([
       _job(status: 'failed', errorText: 'boom'),
@@ -748,8 +811,9 @@ void main() {
     expect(find.byIcon(Icons.cancel_outlined), findsOneWidget);
   });
 
-  testPage('shows the track title resolved from the local database',
-      (tester) async {
+  testPage('shows the track title resolved from the local database', (
+    tester,
+  ) async {
     await _insertTrack(db, 'abc', title: 'My Favorite Song');
     await pumpPage(tester, [_job(uuidId: 'abc', status: 'done')]);
     await tester.pumpAndSettle();
@@ -757,8 +821,9 @@ void main() {
     expect(find.text('My Favorite Song'), findsOneWidget);
   });
 
-  testPage('a not-yet-synced track\'s title appears once a pull lands it',
-      (tester) async {
+  testPage('a not-yet-synced track\'s title appears once a pull lands it', (
+    tester,
+  ) async {
     await pumpPage(tester, [_job(uuidId: 'later', status: 'done')]);
     await tester.pumpAndSettle();
     // "Unknown track" until synced, never the ID.
@@ -771,60 +836,71 @@ void main() {
     expect(find.text('Unknown track'), findsNothing);
 
     // A later rename (another /changes upsert) is reflected too.
-    await (db.update(db.trackmetadata)
-          ..where((t) => t.uuidId.equals('later')))
+    await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('later')))
         .write(const TrackmetadataCompanion(title: Value('Renamed')));
     await tester.pumpAndSettle();
     expect(find.text('Renamed'), findsOneWidget);
   });
 
   testPage(
-      'Retry keeps its flow when its row is scrolled away (unmounted) during '
-      'the sync', (tester) async {
-    await _insertTrack(db, 'abc', revision: 3);
-    final notifier = _FixedConversionJobs([
-      _job(jobId: 1, status: 'failed', errorText: 'boom'),
-      for (var i = 2; i < 40; i++)
-        _job(jobId: i, uuidId: 'other$i', status: 'done'),
-    ]);
-    final sync = _StubSync()..gate = Completer<void>();
-    await pumpPage(tester, [], notifier: notifier, sync: sync);
-    await tester.pumpAndSettle();
+    'Retry keeps its flow when its row is scrolled away (unmounted) during '
+    'the sync',
+    (tester) async {
+      await _insertTrack(db, 'abc', revision: 3);
+      final notifier = _FixedConversionJobs([
+        _job(jobId: 1, status: 'failed', errorText: 'boom'),
+        for (var i = 2; i < 40; i++)
+          _job(jobId: i, uuidId: 'other$i', status: 'done'),
+      ]);
+      final sync = _StubSync()..gate = Completer<void>();
+      await pumpPage(tester, [], notifier: notifier, sync: sync);
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Retry'));
-    await tester.pump();
-    expect(sync.calls, 1);
+      await tester.tap(find.byTooltip('Retry'));
+      await tester.pump();
+      expect(sync.calls, 1);
 
-    await tester.drag(find.byType(ListView), const Offset(0, -3000));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Retry', skipOffstage: false), findsNothing,
-        reason: 'the failed row (and its state) is disposed');
+      await tester.drag(find.byType(ListView), const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      expect(
+        find.byTooltip('Retry', skipOffstage: false),
+        findsNothing,
+        reason: 'the failed row (and its state) is disposed',
+      );
 
-    sync.gate!.complete();
-    await tester.pumpAndSettle();
-    expect(find.text('Convert to AAC at 192kbps?'), findsOneWidget,
-        reason: 'the flow continued on the page context');
-    await tester.tap(find.byType(CheckboxListTile));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Convert'));
-    await tester.pumpAndSettle();
+      sync.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Convert to AAC at 192kbps?'),
+        findsOneWidget,
+        reason: 'the flow continued on the page context',
+      );
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Convert'));
+      await tester.pumpAndSettle();
 
-    expect(notifier.enqueueCalls, [
-      {
-        'uuidId': 'abc',
-        'targetCodec': 'aac',
-        'targetBitrateKbps': 192,
-        'baseRevision': 3,
-      },
-    ]);
-  });
+      expect(notifier.enqueueCalls, [
+        {
+          'uuidId': 'abc',
+          'targetCodec': 'aac',
+          'targetBitrateKbps': 192,
+          'baseRevision': 3,
+        },
+      ]);
+    },
+  );
 
-  testPage(
-      'a row\'s in-flight Retry state stays with its job when the list '
+  testPage('a row\'s in-flight Retry state stays with its job when the list '
       'reorders', (tester) async {
     await _insertTrack(db, 'abc');
     await _insertTrack(db, 'def');
-    final jobA = _job(jobId: 1, uuidId: 'abc', status: 'failed', errorText: 'a');
+    final jobA = _job(
+      jobId: 1,
+      uuidId: 'abc',
+      status: 'failed',
+      errorText: 'a',
+    );
     final notifier = _FixedConversionJobs([jobA]);
     final sync = _StubSync()..gate = Completer<void>();
     await pumpPage(tester, [], notifier: notifier, sync: sync);
@@ -834,7 +910,12 @@ void main() {
     await tester.pump();
 
     // A newer failed job for another track lands ABOVE job A.
-    final jobB = _job(jobId: 2, uuidId: 'def', status: 'failed', errorText: 'b');
+    final jobB = _job(
+      jobId: 2,
+      uuidId: 'def',
+      status: 'failed',
+      errorText: 'b',
+    );
     notifier.setJobs([jobB, jobA]);
     await tester.pump();
 
@@ -848,8 +929,11 @@ void main() {
       ),
     );
     expect(retryFor('a').onPressed, isNull, reason: 'A is still retrying');
-    expect(retryFor('b').onPressed, isNotNull,
-        reason: "B must not inherit A's in-flight flag");
+    expect(
+      retryFor('b').onPressed,
+      isNotNull,
+      reason: "B must not inherit A's in-flight flag",
+    );
 
     sync.gate!.complete();
     await tester.pumpAndSettle();

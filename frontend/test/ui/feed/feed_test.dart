@@ -27,7 +27,9 @@ TrackUI _track(String uuid, String title) => TrackUI(
 
 final _mixed = <FeedEntity>[
   const ArtistEntity(ArtistUI(id: 7, name: 'Seven')),
-  const AlbumEntity(AlbumUI(id: 7, artistId: 7, name: 'Seven Album', artist: 'Seven')),
+  const AlbumEntity(
+    AlbumUI(id: 7, artistId: 7, name: 'Seven Album', artist: 'Seven'),
+  ),
   TrackEntity(_track('t7', 'Seven Song')),
 ];
 
@@ -35,22 +37,29 @@ void main() {
   late AppDatabase db;
   late BrowseHarness harness;
 
-  setUpAll(() {
-  });
+  setUpAll(() {});
   setUp(() async {
     db = testDatabase();
     harness = await BrowseHarness.create(db);
     addTearDown(harness.dispose);
   });
 
-  Future<void> pumpFeed(WidgetTester tester, List<FeedSection> sections,
-      {double textScale = 1, Key? key}) async {
-    await tester.pumpWidget(harness.wrap(
-      MediaQuery(
-        data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
-        child: Scaffold(body: SectionedFeedView(key: key, sections: sections)),
+  Future<void> pumpFeed(
+    WidgetTester tester,
+    List<FeedSection> sections, {
+    double textScale = 1,
+    Key? key,
+  }) async {
+    await tester.pumpWidget(
+      harness.wrap(
+        MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+          child: Scaffold(
+            body: SectionedFeedView(key: key, sections: sections),
+          ),
+        ),
       ),
-    ));
+    );
     await tester.pump();
   }
 
@@ -60,8 +69,9 @@ void main() {
     expect(_mixed[0].key == _mixed[1].key, isFalse);
   });
 
-  testWidgets('a mixed rail renders each type and taps report the entity',
-      (tester) async {
+  testWidgets('a mixed rail renders each type and taps report the entity', (
+    tester,
+  ) async {
     final tapped = <String>[];
     await pumpFeed(tester, [
       EntityRailSection(
@@ -81,13 +91,19 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('no overflow at text scale 2; cards share one extent',
-      (tester) async {
+  testWidgets('no overflow at text scale 2; cards share one extent', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await pumpFeed(tester, [
-      EntityRailSection(id: 'mixed', title: 'Mixed', entities: _mixed, onTap: (_, _) {}),
+      EntityRailSection(
+        id: 'mixed',
+        title: 'Mixed',
+        entities: _mixed,
+        onTap: (_, _) {},
+      ),
     ], textScale: 2);
     expect(tester.takeException(), isNull);
     final heights = {
@@ -103,21 +119,43 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('a loading rail reserves its normal extent; error offers retry',
-      (tester) async {
+  testWidgets('a loading rail reserves its normal extent; error offers retry', (
+    tester,
+  ) async {
     var retries = 0;
     tester.view.physicalSize = const Size(1000, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await pumpFeed(tester, [
-      EntityRailSection(id: 'a', title: 'Ready', entities: _mixed, onTap: (_, _) {}),
-      const EntityRailSection(id: 'b', title: 'Loading', entities: [], state: RailState.loading),
-      EntityRailSection(id: 'c', title: 'Broken', entities: const [],
-          state: RailState.error, onRetry: () => retries++),
+      EntityRailSection(
+        id: 'a',
+        title: 'Ready',
+        entities: _mixed,
+        onTap: (_, _) {},
+      ),
+      const EntityRailSection(
+        id: 'b',
+        title: 'Loading',
+        entities: [],
+        state: RailState.loading,
+      ),
+      EntityRailSection(
+        id: 'c',
+        title: 'Broken',
+        entities: const [],
+        state: RailState.error,
+        onRetry: () => retries++,
+      ),
     ]);
-    final ready = tester.getSize(find.byKey(const ValueKey('feed.rail.a.body'))).height;
-    final loading = tester.getSize(find.byKey(const ValueKey('feed.rail.b.body'))).height;
-    final error = tester.getSize(find.byKey(const ValueKey('feed.rail.c.body'))).height;
+    final ready = tester
+        .getSize(find.byKey(const ValueKey('feed.rail.a.body')))
+        .height;
+    final loading = tester
+        .getSize(find.byKey(const ValueKey('feed.rail.b.body')))
+        .height;
+    final error = tester
+        .getSize(find.byKey(const ValueKey('feed.rail.c.body')))
+        .height;
     expect(loading, ready);
     expect(error, ready);
     await tester.tap(find.text('Retry'));
@@ -150,21 +188,37 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('reordering sections keeps each rail\'s own scroll position',
-      (tester) async {
+  testWidgets('reordering sections keeps each rail\'s own scroll position', (
+    tester,
+  ) async {
     final many = [
       for (var i = 0; i < 12; i++) TrackEntity(_track('t$i', 'Song $i')),
     ];
-    final a = EntityRailSection(id: 'a', title: 'A', entities: many, onTap: (_, _) {});
-    final b = EntityRailSection(id: 'b', title: 'B', entities: many, onTap: (_, _) {});
+    final a = EntityRailSection(
+      id: 'a',
+      title: 'A',
+      entities: many,
+      onTap: (_, _) {},
+    );
+    final b = EntityRailSection(
+      id: 'b',
+      title: 'B',
+      entities: many,
+      onTap: (_, _) {},
+    );
     await pumpFeed(tester, [a, b]);
-    await tester.drag(find.byKey(const ValueKey('feed.rail.a.body')), const Offset(-500, 0));
+    await tester.drag(
+      find.byKey(const ValueKey('feed.rail.a.body')),
+      const Offset(-500, 0),
+    );
     await tester.pumpAndSettle();
     double offsetOf(String id) => tester
-        .state<ScrollableState>(find.descendant(
-          of: find.byKey(ValueKey('feed.rail.$id.body')),
-          matching: find.byType(Scrollable),
-        ))
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byKey(ValueKey('feed.rail.$id.body')),
+            matching: find.byType(Scrollable),
+          ),
+        )
         .position
         .pixels;
     final aOffset = offsetOf('a');
@@ -176,12 +230,18 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('one vertical scroll view; scrollToTop returns to the top',
-      (tester) async {
+  testWidgets('one vertical scroll view; scrollToTop returns to the top', (
+    tester,
+  ) async {
     final key = GlobalKey<SectionedFeedViewState>();
     await pumpFeed(tester, [
       for (var i = 0; i < 8; i++)
-        EntityRailSection(id: 'r$i', title: 'Rail $i', entities: _mixed, onTap: (_, _) {}),
+        EntityRailSection(
+          id: 'r$i',
+          title: 'Rail $i',
+          entities: _mixed,
+          onTap: (_, _) {},
+        ),
     ], key: key);
     expect(find.byType(CustomScrollView), findsOneWidget);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -800));

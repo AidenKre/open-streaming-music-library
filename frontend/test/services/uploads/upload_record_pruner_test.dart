@@ -116,9 +116,10 @@ void main() {
   );
 
   Future<List<String>> ids(String table, String column) async => [
-    for (final r in await db
-        .customSelect('SELECT $column AS id FROM $table ORDER BY $column')
-        .get())
+    for (final r
+        in await db
+            .customSelect('SELECT $column AS id FROM $table ORDER BY $column')
+            .get())
       r.read<String>('id'),
   ];
 
@@ -143,18 +144,20 @@ void main() {
     await record('review-$item', 'upload_commit', updatedAt: updatedAt);
   }
 
-  test('an imported upload updated 31 days ago is pruned with its '
-      'allocation, transfer and review records and its done, empty run',
-      () async {
-    await run('run-1', state: UploadRunState.done);
-    await importedWithRecords('item-1', updatedAt: daysAgo(31));
+  test(
+    'an imported upload updated 31 days ago is pruned with its '
+    'allocation, transfer and review records and its done, empty run',
+    () async {
+      await run('run-1', state: UploadRunState.done);
+      await importedWithRecords('item-1', updatedAt: daysAgo(31));
 
-    await pruner.runOnce(token);
+      await pruner.runOnce(token);
 
-    expect(await ids('upload_intents', 'item_uuid'), isEmpty);
-    expect(await ids('durable_submissions', 'operation_uuid'), isEmpty);
-    expect(await ids('upload_runs', 'run_id'), isEmpty);
-  });
+      expect(await ids('upload_intents', 'item_uuid'), isEmpty);
+      expect(await ids('durable_submissions', 'operation_uuid'), isEmpty);
+      expect(await ids('upload_runs', 'run_id'), isEmpty);
+    },
+  );
 
   test('an imported upload updated 29 days ago is kept, with its records '
       'and its run', () async {
@@ -291,8 +294,7 @@ void main() {
     expect(await ids('upload_runs', 'run_id'), ['run-preparing']);
   });
 
-  test('a sending run is kept, and so is one waiting for its folder',
-      () async {
+  test('a sending run is kept, and so is one waiting for its folder', () async {
     await run('run-sending', state: UploadRunState.sending);
     await run('run-folder', state: UploadRunState.needsFolder);
     await importedWithRecords(
@@ -333,7 +335,11 @@ void main() {
   });
 
   test("another sign-in's rows are never touched", () async {
-    await run('run-other', state: UploadRunState.done, bindingId: _otherBinding);
+    await run(
+      'run-other',
+      state: UploadRunState.done,
+      bindingId: _otherBinding,
+    );
     await intent(
       'item-other',
       state: ServerItemState.imported,
@@ -352,9 +358,7 @@ void main() {
     await pruner.runOnce(token);
 
     expect(await ids('upload_intents', 'item_uuid'), ['item-other']);
-    expect(await ids('durable_submissions', 'operation_uuid'), [
-      'batch-other',
-    ]);
+    expect(await ids('durable_submissions', 'operation_uuid'), ['batch-other']);
     expect(await ids('upload_runs', 'run_id'), ['run-other']);
   });
 
@@ -374,18 +378,25 @@ void main() {
   });
 
   group('remembered digests', () {
-    Future<void> digest(String path, {required int hashedAt, String? bindingId}) =>
-        db.customStatement(
-          'INSERT INTO upload_digest_cache (local_binding_id, source_path, '
-          'byte_length, mtime_ms, sha256, hashed_at) VALUES (?, ?, 3, 1000, ?, ?)',
-          [bindingId ?? token, path, 'ab' * 32, hashedAt],
-        );
+    Future<void> digest(
+      String path, {
+      required int hashedAt,
+      String? bindingId,
+    }) => db.customStatement(
+      'INSERT INTO upload_digest_cache (local_binding_id, source_path, '
+      'byte_length, mtime_ms, sha256, hashed_at) VALUES (?, ?, 3, 1000, ?, ?)',
+      [bindingId ?? token, path, 'ab' * 32, hashedAt],
+    );
 
     test('a digest hashed 366 days ago is removed, one hashed 364 days ago '
         'is kept, and another sign-in\'s is left alone', () async {
       await digest('/m/old.flac', hashedAt: daysAgo(366));
       await digest('/m/recent.flac', hashedAt: daysAgo(364));
-      await digest('/m/other.flac', hashedAt: daysAgo(400), bindingId: _otherBinding);
+      await digest(
+        '/m/other.flac',
+        hashedAt: daysAgo(400),
+        bindingId: _otherBinding,
+      );
 
       await pruner.runOnce(token);
 
@@ -395,15 +406,17 @@ void main() {
       ]);
     });
 
-    test('a list of deletion jobs that cannot be read keeps no old digest',
-        () async {
-      unfinishedJobs = null;
-      await digest('/m/old.flac', hashedAt: daysAgo(366));
+    test(
+      'a list of deletion jobs that cannot be read keeps no old digest',
+      () async {
+        unfinishedJobs = null;
+        await digest('/m/old.flac', hashedAt: daysAgo(366));
 
-      await pruner.runOnce(token);
+        await pruner.runOnce(token);
 
-      expect(await ids('upload_digest_cache', 'source_path'), isEmpty);
-    });
+        expect(await ids('upload_digest_cache', 'source_path'), isEmpty);
+      },
+    );
 
     test('a digest is remembered for 365 days', () {
       expect(uploadDigestCacheRetention, const Duration(days: 365));
@@ -419,9 +432,7 @@ void main() {
 
       await pruner.runOnce(token);
 
-      expect(await ids('durable_submissions', 'operation_uuid'), [
-        'job-live',
-      ]);
+      expect(await ids('durable_submissions', 'operation_uuid'), ['job-live']);
     });
 
     test('a record 29 days old is kept', () async {
@@ -456,25 +467,33 @@ void main() {
       const frozen =
           '{"operation_uuid":"op-offline","targets":[{"uuid_id":"a",'
           '"base_revision":1}],"confirmed_count":1}';
-      await DurableSubmission(db: h.db, binding: h.binding, clock: h.clock)
-          .prepare(
-            kind: 'track_deletion',
-            operationUuid: 'op-offline',
-            frozenBodyJson: frozen,
-            bindingToken: h.token,
-          );
+      await DurableSubmission(
+        db: h.db,
+        binding: h.binding,
+        clock: h.clock,
+      ).prepare(
+        kind: 'track_deletion',
+        operationUuid: 'op-offline',
+        frozenBodyJson: frozen,
+        bindingToken: h.token,
+      );
       final at = h.clock.nowUtcMs() + 31 * _dayMs;
       await UploadRecordPruner(
-        intents: UploadIntentStore(db: h.db, binding: h.binding, clock: h.clock),
-        submissions:
-            DurableSubmission(db: h.db, binding: h.binding, clock: h.clock),
+        intents: UploadIntentStore(
+          db: h.db,
+          binding: h.binding,
+          clock: h.clock,
+        ),
+        submissions: DurableSubmission(
+          db: h.db,
+          binding: h.binding,
+          clock: h.clock,
+        ),
         unfinishedDeletionJobs: () async => <String>{},
         now: () => DateTime.fromMillisecondsSinceEpoch(at, isUtc: true),
       ).runOnce(h.token);
 
-      expect([for (final r in await h.submissions()) r['state']], [
-        'prepared',
-      ]);
+      expect([for (final r in await h.submissions()) r['state']], ['prepared']);
 
       await h.manager.quiesce();
       h.manager = h.build();
@@ -495,9 +514,7 @@ void main() {
 
       await pruner.runOnce(token);
 
-      expect(await ids('durable_submissions', 'operation_uuid'), [
-        'job-other',
-      ]);
+      expect(await ids('durable_submissions', 'operation_uuid'), ['job-other']);
     });
   });
 
@@ -518,15 +535,17 @@ void main() {
     }
 
     Future<List<String>> items(UploadHarness h) async => [
-      for (final r in await h.db
-          .customSelect('SELECT item_uuid FROM upload_intents ORDER BY 1')
-          .get())
+      for (final r
+          in await h.db
+              .customSelect('SELECT item_uuid FROM upload_intents ORDER BY 1')
+              .get())
         r.read<String>('item_uuid'),
     ];
 
     testWidgets('a start runs one pass, then one a day and none in between; '
-        'none after the manager quiesces; a new start runs one at once',
-        (tester) async {
+        'none after the manager quiesces; a new start runs one at once', (
+      tester,
+    ) async {
       final h = await UploadHarness.create();
       expect(UploadManager.pruneInterval, const Duration(days: 1));
 

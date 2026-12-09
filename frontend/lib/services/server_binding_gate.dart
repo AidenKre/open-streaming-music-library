@@ -229,12 +229,9 @@ class ServerBindingGate implements TokenPermit {
       done.complete();
     }
 
-    sub = _states.stream.listen(
-      (s) {
-        if (ends(s)) finish();
-      },
-      onDone: finish,
-    );
+    sub = _states.stream.listen((s) {
+      if (ends(s)) finish();
+    }, onDone: finish);
     bound = _timer(tokenWaitBound, finish);
     return done.future;
   }
@@ -552,22 +549,22 @@ class ServerBindingGate implements TokenPermit {
 /// session's sync entry points. Scope-bound: a reset builds a new one.
 final Provider<ServerBindingGate> serverBindingGateProvider =
     Provider<ServerBindingGate>((ref) {
-  final api = ref.read(publicApiClientProvider);
-  final preSession = ref.read(unauthenticatedApiClientProvider);
-  final gate = ServerBindingGate(
-    repository: ref.read(serverBindingRepositoryProvider),
-    signedInUserId: ref.read(credentialsProvider)?.userId,
-    // The session's own URL goes through the scope's token-free client (the
-    // probe is a public path), so an in-session transport failure still
-    // reaches its offline listener. Any other URL (a
-    // connect attempt) goes through an unhooked pre-session client.
-    probe: ({required String baseUrl, required bool reportOffline}) =>
-        ServerIdentityApi(
-          api: baseUrl == api.baseUrl ? api : preSession(baseUrl),
-        ).fetch(reportOffline: reportOffline),
-    backoff: BackoffSchedule(),
-    isOffline: () => ref.read(offlineModeProvider),
-  );
-  ref.onDispose(gate.dispose);
-  return gate;
-});
+      final api = ref.read(publicApiClientProvider);
+      final preSession = ref.read(unauthenticatedApiClientProvider);
+      final gate = ServerBindingGate(
+        repository: ref.read(serverBindingRepositoryProvider),
+        signedInUserId: ref.read(credentialsProvider)?.userId,
+        // The session's own URL goes through the scope's token-free client (the
+        // probe is a public path), so an in-session transport failure still
+        // reaches its offline listener. Any other URL (a
+        // connect attempt) goes through an unhooked pre-session client.
+        probe: ({required String baseUrl, required bool reportOffline}) =>
+            ServerIdentityApi(
+              api: baseUrl == api.baseUrl ? api : preSession(baseUrl),
+            ).fetch(reportOffline: reportOffline),
+        backoff: BackoffSchedule(),
+        isOffline: () => ref.read(offlineModeProvider),
+      );
+      ref.onDispose(gate.dispose);
+      return gate;
+    });

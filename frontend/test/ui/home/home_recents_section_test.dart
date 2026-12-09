@@ -88,11 +88,13 @@ void main() {
   });
 
   group('states', () {
-    testWidgets('settled empty hides the title; the chip stays (O6)',
-        (tester) async {
-      await pumpHome(tester, FakeHomeControls(
-        const HomeRecentsEmpty(filtered: false),
-      ));
+    testWidgets('settled empty hides the title; the chip stays (O6)', (
+      tester,
+    ) async {
+      await pumpHome(
+        tester,
+        FakeHomeControls(const HomeRecentsEmpty(filtered: false)),
+      );
       expect(find.text(_title), findsNothing);
       expect(find.text('No downloaded recents'), findsNothing);
       expect(_body, findsNothing);
@@ -100,8 +102,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('filtered empty keeps the title, the message and the chip',
-        (tester) async {
+    testWidgets('filtered empty keeps the title, the message and the chip', (
+      tester,
+    ) async {
       final fake = FakeHomeControls(const HomeRecentsEmpty(filtered: true));
       await pumpHome(tester, fake);
       fake.setDownloaded(true);
@@ -152,10 +155,14 @@ void main() {
       );
       await pumpHome(tester, fake);
       double x(Key k) => tester.getTopLeft(find.byKey(k)).dx;
-      expect(x(const ValueKey('album:2')),
-          lessThan(x(const ValueKey('track:a'))));
-      expect(x(const ValueKey('track:a')),
-          lessThan(x(const ValueKey('artist:1'))));
+      expect(
+        x(const ValueKey('album:2')),
+        lessThan(x(const ValueKey('track:a'))),
+      );
+      expect(
+        x(const ValueKey('track:a')),
+        lessThan(x(const ValueKey('artist:1'))),
+      );
       fake.recentsState = const HomeRecentsEmpty(filtered: false);
       await tester.pump();
       expect(find.text(_title), findsNothing);
@@ -217,8 +224,9 @@ void main() {
     });
   });
 
-  testWidgets('the rail keeps its anchor and offers New activity (O7)',
-      (tester) async {
+  testWidgets('the rail keeps its anchor and offers New activity (O7)', (
+    tester,
+  ) async {
     final ids = [for (var i = 0; i < 10; i++) 't$i'];
     final fake = FakeHomeControls(HomeRecentsReady(_tracks(ids)));
     await pumpHome(tester, fake);
@@ -233,10 +241,7 @@ void main() {
 
     fake.recentsState = HomeRecentsReady(_tracks(['n0', ...ids]));
     await tester.pump();
-    expect(
-      tester.getTopLeft(find.byKey(const ValueKey('track:t3'))),
-      before,
-    );
+    expect(tester.getTopLeft(find.byKey(const ValueKey('track:t3'))), before);
     expect(find.byType(NewActivityNotice), findsOneWidget);
     expect(find.text('New activity'), findsOneWidget);
     await teardownTree(tester);

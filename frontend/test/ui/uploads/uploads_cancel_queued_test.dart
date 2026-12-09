@@ -130,20 +130,23 @@ int _cancelsOf(UploadHarness h, String item) =>
     h.api.calls.where((c) => c == 'cancelItem $item').length;
 
 /// The real page over [h]'s manager and gate; offline mode as [pause] says.
-Widget _page(BrowseHarness browse, UploadHarness h, _Pause pause,
-        NotifierUploadsVisibility visibility) =>
-    browse.wrap(
-      const UploadsPage(),
-      offline: pause == _Pause.offline,
-      overrides: [
-        sessionControlsProvider.overrideWithValue(FakeSessionControls()),
-        sessionServiceProvider.overrideWithValue(FakeSessionService()),
-        uploadsFeatureProvider.overrideWith((ref) async => _oneAtATime),
-        uploadManagerProvider.overrideWithValue(h.manager),
-        uploadsVisibilityProvider.overrideWithValue(visibility),
-        serverBindingGateProvider.overrideWithValue(h.gate.gate),
-      ],
-    );
+Widget _page(
+  BrowseHarness browse,
+  UploadHarness h,
+  _Pause pause,
+  NotifierUploadsVisibility visibility,
+) => browse.wrap(
+  const UploadsPage(),
+  offline: pause == _Pause.offline,
+  overrides: [
+    sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+    sessionServiceProvider.overrideWithValue(FakeSessionService()),
+    uploadsFeatureProvider.overrideWith((ref) async => _oneAtATime),
+    uploadManagerProvider.overrideWithValue(h.manager),
+    uploadsVisibilityProvider.overrideWithValue(visibility),
+    serverBindingGateProvider.overrideWithValue(h.gate.gate),
+  ],
+);
 
 /// Waits until [done] holds. Each round lets the database answer one read
 /// (a real event, whenever it comes) and the page take what the streams
@@ -185,9 +188,7 @@ void main() {
       final h = (await tester.runAsync(
         () => UploadHarness.create(visible: visibility.visible),
       ))!;
-      final browse = (await tester.runAsync(
-        () => BrowseHarness.create(h.db),
-      ))!;
+      final browse = (await tester.runAsync(() => BrowseHarness.create(h.db)))!;
       var disposed = false;
       Future<void> dispose() async {
         if (disposed) return;
@@ -198,7 +199,8 @@ void main() {
 
       addTearDown(
         () => tester.runAsync(
-          () => dispose().timeout(const Duration(seconds: 10), onTimeout: () {}),
+          () =>
+              dispose().timeout(const Duration(seconds: 10), onTimeout: () {}),
         ),
       );
 
@@ -228,12 +230,19 @@ void main() {
       await tester.pumpWidget(_page(browse, h, pause, visibility));
 
       final row = find.byKey(const ValueKey('upload-row-u-4'));
-      await _until(tester, h, () async => row.evaluate().isNotEmpty,
-          'the third file shown on the page');
+      await _until(
+        tester,
+        h,
+        () async => row.evaluate().isNotEmpty,
+        'the third file shown on the page',
+      );
       final x = find.descendant(of: row, matching: find.byType(IconButton));
       expect(x, findsOneWidget);
-      expect(tester.widget<IconButton>(x).onPressed, isNotNull,
-          reason: 'Cancel works while transfers are paused');
+      expect(
+        tester.widget<IconButton>(x).onPressed,
+        isNotNull,
+        reason: 'Cancel works while transfers are paused',
+      );
 
       await tester.ensureVisible(x);
       await tester.tap(x);
@@ -264,8 +273,11 @@ void main() {
       );
       expect(h.api.puts.where((p) => p.itemUuid == 'u-4'), isEmpty);
       expect(_cancelsOf(h, 'u-4'), 1);
-      expect(h.api.callsBeforeVerified, unverifiedBefore,
-          reason: 'nothing is sent before the check passes');
+      expect(
+        h.api.callsBeforeVerified,
+        unverifiedBefore,
+        reason: 'nothing is sent before the check passes',
+      );
 
       await teardownTree(tester);
       // The manager's last pass runs in the test's zone: it is closed here,
@@ -288,9 +300,7 @@ void main() {
       final h = (await tester.runAsync(
         () => UploadHarness.create(visible: visibility.visible),
       ))!;
-      final browse = (await tester.runAsync(
-        () => BrowseHarness.create(h.db),
-      ))!;
+      final browse = (await tester.runAsync(() => BrowseHarness.create(h.db)))!;
       var disposed = false;
       Future<void> dispose() async {
         if (disposed) return;
@@ -301,7 +311,8 @@ void main() {
 
       addTearDown(
         () => tester.runAsync(
-          () => dispose().timeout(const Duration(seconds: 10), onTimeout: () {}),
+          () =>
+              dispose().timeout(const Duration(seconds: 10), onTimeout: () {}),
         ),
       );
 
@@ -326,15 +337,22 @@ void main() {
       await tester.pumpWidget(_page(browse, h, pause, visibility));
 
       final line = find.byKey(ValueKey('upload-run-$runId'));
-      await _until(tester, h, () async => line.evaluate().isNotEmpty,
-          "the upload's line shown on the page");
+      await _until(
+        tester,
+        h,
+        () async => line.evaluate().isNotEmpty,
+        "the upload's line shown on the page",
+      );
       final cancel = find.descendant(
         of: line,
         matching: find.widgetWithText(TextButton, 'Cancel'),
       );
       expect(cancel, findsOneWidget);
-      expect(tester.widget<TextButton>(cancel).onPressed, isNotNull,
-          reason: 'Cancel works while transfers are paused');
+      expect(
+        tester.widget<TextButton>(cancel).onPressed,
+        isNotNull,
+        reason: 'Cancel works while transfers are paused',
+      );
 
       await tester.tap(cancel);
       await _until(
@@ -356,8 +374,7 @@ void main() {
         tester,
         h,
         () async =>
-            (await tester.runAsync(() => h.runs.find(h.token, runId)))
-                ?.state ==
+            (await tester.runAsync(() => h.runs.find(h.token, runId)))?.state ==
             'cancelled',
         'the upload cancelled',
       );
@@ -385,8 +402,11 @@ void main() {
       );
       expect(h.api.puts, isEmpty);
       expect((await tester.runAsync(h.states))!.values.toSet(), {'cancelled'});
-      expect(h.api.callsBeforeVerified, unverifiedBefore,
-          reason: 'nothing is sent before the check passes');
+      expect(
+        h.api.callsBeforeVerified,
+        unverifiedBefore,
+        reason: 'nothing is sent before the check passes',
+      );
 
       await teardownTree(tester);
       // The manager's last pass runs in the test's zone: it is closed here,
@@ -410,9 +430,7 @@ void main() {
       final h = (await tester.runAsync(
         () => UploadHarness.create(visible: visibility.visible),
       ))!;
-      final browse = (await tester.runAsync(
-        () => BrowseHarness.create(h.db),
-      ))!;
+      final browse = (await tester.runAsync(() => BrowseHarness.create(h.db)))!;
       var disposed = false;
       Future<void> dispose() async {
         if (disposed) return;
@@ -423,7 +441,8 @@ void main() {
 
       addTearDown(
         () => tester.runAsync(
-          () => dispose().timeout(const Duration(seconds: 10), onTimeout: () {}),
+          () =>
+              dispose().timeout(const Duration(seconds: 10), onTimeout: () {}),
         ),
       );
 
@@ -463,10 +482,16 @@ void main() {
       void expectCountedCancelled(String when) {
         expect(find.textContaining('in progress'), findsNothing, reason: when);
         expect(find.textContaining('queued'), findsNothing, reason: when);
-        expect(find.text('1 file · 1 cancelled'), findsNWidgets(2),
-            reason: when);
         expect(
-          find.descendant(of: line, matching: find.text('1 file · 1 cancelled')),
+          find.text('1 file · 1 cancelled'),
+          findsNWidgets(2),
+          reason: when,
+        );
+        expect(
+          find.descendant(
+            of: line,
+            matching: find.text('1 file · 1 cancelled'),
+          ),
           findsOneWidget,
           reason: when,
         );
@@ -582,45 +607,50 @@ void main() {
       expect(h.api.puts.where((p) => p.itemUuid == 'u-3'), isEmpty);
     });
 
-    test('the file being sent when ${pause.what} is cancelled at once: its '
-        'send is aborted, a late answer of the server changes nothing, and '
-        'it ends cancelled once the server is told when ${pause.back}',
-        () async {
-      final h = await UploadHarness.create();
-      addTearDown(h.dispose);
-      h.feature = _oneAtATime;
-      await h.verify();
-      await h.manager.addFiles([
-        await h.file('a.flac', 'abc'),
-        await h.file('b.flac', 'abcd'),
-      ]);
-      await h.pump();
-      await _pause(h, pause);
-      expect(await h.states(), {'u-2': 'transferring', 'u-3': 'allocated'});
-      final inFlight = h.api.openPuts.single;
-      expect(inFlight.itemUuid, 'u-2');
-      final sentBefore = [...h.api.calls];
+    test(
+      'the file being sent when ${pause.what} is cancelled at once: its '
+      'send is aborted, a late answer of the server changes nothing, and '
+      'it ends cancelled once the server is told when ${pause.back}',
+      () async {
+        final h = await UploadHarness.create();
+        addTearDown(h.dispose);
+        h.feature = _oneAtATime;
+        await h.verify();
+        await h.manager.addFiles([
+          await h.file('a.flac', 'abc'),
+          await h.file('b.flac', 'abcd'),
+        ]);
+        await h.pump();
+        await _pause(h, pause);
+        expect(await h.states(), {'u-2': 'transferring', 'u-3': 'allocated'});
+        final inFlight = h.api.openPuts.single;
+        expect(inFlight.itemUuid, 'u-2');
+        final sentBefore = [...h.api.calls];
 
-      await h.manager.cancel('u-2');
-      await h.pump();
-      expect((await h.states())['u-2'], 'cancelling');
-      expect(inFlight.aborted, isTrue,
-          reason: 'the send of the cancelled file is ended at once');
+        await h.manager.cancel('u-2');
+        await h.pump();
+        expect((await h.states())['u-2'], 'cancelling');
+        expect(
+          inFlight.aborted,
+          isTrue,
+          reason: 'the send of the cancelled file is ended at once',
+        );
 
-      // The server stored the body before the abort reached it.
-      inFlight.complete();
-      await h.pump();
-      expect((await h.states())['u-2'], 'cancelling');
-      expect(h.api.calls, sentBefore, reason: 'nothing is sent while paused');
+        // The server stored the body before the abort reached it.
+        inFlight.complete();
+        await h.pump();
+        expect((await h.states())['u-2'], 'cancelling');
+        expect(h.api.calls, sentBefore, reason: 'nothing is sent while paused');
 
-      await _resume(h, pause);
-      await h.pump();
-      expect((await h.states())['u-2'], 'cancelled');
-      expect(_cancelsOf(h, 'u-2'), 1);
-      // The slot is free at once: the next file is sent without a wait for
-      // the cancelled one's retry pace.
-      expect(h.api.puts.map((p) => p.itemUuid), ['u-2', 'u-3']);
-    });
+        await _resume(h, pause);
+        await h.pump();
+        expect((await h.states())['u-2'], 'cancelled');
+        expect(_cancelsOf(h, 'u-2'), 1);
+        // The slot is free at once: the next file is sent without a wait for
+        // the cancelled one's retry pace.
+        expect(h.api.puts.map((p) => p.itemUuid), ['u-2', 'u-3']);
+      },
+    );
 
     test('the file being sent when ${pause.what} is cancelled at once: a '
         'success of its send that arrives late changes nothing, and it ends '

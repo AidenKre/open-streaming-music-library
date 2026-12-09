@@ -25,13 +25,14 @@ import '../../helpers/test_database.dart';
 const _body = '{ "z": 1.0,  "a": ["x", "y"], "n": null }';
 
 Future<List<Map<String, Object?>>> _rows(AppDatabase db) async => [
-  for (final r in await db
-      .customSelect(
-        'SELECT operation_uuid, kind, local_binding_id, frozen_body_json, '
-        'state, receipt_json, error_code, created_at, updated_at '
-        'FROM durable_submissions ORDER BY operation_uuid',
-      )
-      .get())
+  for (final r
+      in await db
+          .customSelect(
+            'SELECT operation_uuid, kind, local_binding_id, frozen_body_json, '
+            'state, receipt_json, error_code, created_at, updated_at '
+            'FROM durable_submissions ORDER BY operation_uuid',
+          )
+          .get())
     r.data,
 ];
 
@@ -52,7 +53,9 @@ void main() {
     clock = FakeClock(startUtcMs: 5000);
     // The verified, reconciled binding row of a live session, written once.
     token = 'binding-of-this-case';
-    await db.into(db.serverBinding).insert(
+    await db
+        .into(db.serverBinding)
+        .insert(
           ServerBindingCompanion.insert(
             id: const Value(1),
             localBindingId: token,
@@ -180,8 +183,7 @@ void main() {
       expect(await _rows(db), isEmpty);
     });
 
-    test('find returns the stored record, or null for an unknown id',
-        () async {
+    test('find returns the stored record, or null for an unknown id', () async {
       await submissions.prepare(
         kind: 'test.op',
         operationUuid: 'op-1',
@@ -234,21 +236,23 @@ void main() {
       expect(row['error_code'], isNull);
     });
 
-    test('the send gets the operation id and the frozen body verbatim',
-        () async {
-      await prepared();
-      final requests = <SubmissionRequest>[];
-      await submissions.submit(
-        'op-1',
-        send: (request) async {
-          requests.add(request);
-          return const {};
-        },
-        status: _noStatus,
-      );
-      expect(requests.single.operationUuid, 'op-1');
-      expect(requests.single.frozenBodyJson, _body);
-    });
+    test(
+      'the send gets the operation id and the frozen body verbatim',
+      () async {
+        await prepared();
+        final requests = <SubmissionRequest>[];
+        await submissions.submit(
+          'op-1',
+          send: (request) async {
+            requests.add(request);
+            return const {};
+          },
+          status: _noStatus,
+        );
+        expect(requests.single.operationUuid, 'op-1');
+        expect(requests.single.frozenBodyJson, _body);
+      },
+    );
 
     test('updated_at follows the clock; created_at stays', () async {
       await prepared();
@@ -303,17 +307,20 @@ void main() {
 
       expect(
         conflict,
-        isA<SubmissionRejected>().having((o) => o.code, 'code',
-            'operation_conflict'),
+        isA<SubmissionRejected>().having(
+          (o) => o.code,
+          'code',
+          'operation_conflict',
+        ),
       );
       expect(
         bare,
         isA<SubmissionRejected>().having((o) => o.code, 'code', 'http_422'),
       );
-      expect([for (final r in await _rows(db)) (r['state'], r['error_code'])], [
-        ('rejected', 'operation_conflict'),
-        ('rejected', 'http_422'),
-      ]);
+      expect(
+        [for (final r in await _rows(db)) (r['state'], r['error_code'])],
+        [('rejected', 'operation_conflict'), ('rejected', 'http_422')],
+      );
 
       final again = await submissions.submit(
         'op-1',
@@ -322,8 +329,11 @@ void main() {
       );
       expect(
         again,
-        isA<SubmissionRejected>().having((o) => o.code, 'code',
-            'operation_conflict'),
+        isA<SubmissionRejected>().having(
+          (o) => o.code,
+          'code',
+          'operation_conflict',
+        ),
       );
     });
 
@@ -382,9 +392,10 @@ void main() {
         );
         expect(outcome, isA<SubmissionAmbiguous>(), reason: '$error');
       }
-      expect([for (final r in await _rows(db)) (r['state'], r['error_code'])], [
-        for (final (_, code) in failures) ('ambiguous', code),
-      ]);
+      expect(
+        [for (final r in await _rows(db)) (r['state'], r['error_code'])],
+        [for (final (_, code) in failures) ('ambiguous', code)],
+      );
     });
 
     test('timeout → ambiguous → the status GET resolves it to accepted '
@@ -483,28 +494,30 @@ void main() {
       );
     });
 
-    test('a failed status query keeps it ambiguous and sends nothing',
-        () async {
-      await prepared();
-      await submissions.submit(
-        'op-1',
-        send: (_) async => throw NetworkException('down', attemptsMade: 1),
-        status: _noStatus,
-      );
-      var sends = 0;
-      final outcome = await submissions.submit(
-        'op-1',
-        send: (_) async {
-          sends++;
-          return const {};
-        },
-        status: (_) async => throw NetworkException('still down',
-            attemptsMade: 1),
-      );
-      expect(sends, 0);
-      expect(outcome, isA<SubmissionAmbiguous>());
-      expect((await _rows(db)).single['state'], 'ambiguous');
-    });
+    test(
+      'a failed status query keeps it ambiguous and sends nothing',
+      () async {
+        await prepared();
+        await submissions.submit(
+          'op-1',
+          send: (_) async => throw NetworkException('down', attemptsMade: 1),
+          status: _noStatus,
+        );
+        var sends = 0;
+        final outcome = await submissions.submit(
+          'op-1',
+          send: (_) async {
+            sends++;
+            return const {};
+          },
+          status: (_) async =>
+              throw NetworkException('still down', attemptsMade: 1),
+        );
+        expect(sends, 0);
+        expect(outcome, isA<SubmissionAmbiguous>());
+        expect((await _rows(db)).single['state'], 'ambiguous');
+      },
+    );
 
     // Only a send can be refused; a status query that answers
     // a definitive 4xx never proves the operation was refused.
@@ -533,29 +546,31 @@ void main() {
       expect((await _rows(db)).single['state'], 'ambiguous');
     });
 
-    test('a row left "sent" by a crash asks for status before any resend',
-        () async {
-      await prepared();
-      // The process died after marking the row sent, before the response
-      // was stored: the request may or may not have arrived.
-      await db.customStatement(
-        "UPDATE durable_submissions SET state = 'sent' WHERE operation_uuid = 'op-1'",
-      );
-      final calls = <String>[];
-      final outcome = await submissions.submit(
-        'op-1',
-        send: (_) async {
-          calls.add('send');
-          return const {};
-        },
-        status: (_) async {
-          calls.add('status');
-          return const StatusAccepted({'replayed': true});
-        },
-      );
-      expect(calls, ['status']);
-      expect(outcome, isA<SubmissionAccepted>());
-    });
+    test(
+      'a row left "sent" by a crash asks for status before any resend',
+      () async {
+        await prepared();
+        // The process died after marking the row sent, before the response
+        // was stored: the request may or may not have arrived.
+        await db.customStatement(
+          "UPDATE durable_submissions SET state = 'sent' WHERE operation_uuid = 'op-1'",
+        );
+        final calls = <String>[];
+        final outcome = await submissions.submit(
+          'op-1',
+          send: (_) async {
+            calls.add('send');
+            return const {};
+          },
+          status: (_) async {
+            calls.add('status');
+            return const StatusAccepted({'replayed': true});
+          },
+        );
+        expect(calls, ['status']);
+        expect(outcome, isA<SubmissionAccepted>());
+      },
+    );
 
     test('a prepared row was never sent: no status query before the first '
         'send', () async {
@@ -803,8 +818,7 @@ void main() {
       expect(outcomes, everyElement(isA<SubmissionAmbiguous>()));
     });
 
-    test('different operations are not serialized behind each other',
-        () async {
+    test('different operations are not serialized behind each other', () async {
       await prepared('op-1');
       await prepared('op-2');
       final held = Completer<Map<String, dynamic>>();
@@ -834,8 +848,7 @@ void main() {
       bindingToken: token,
     );
 
-    test('aborts an in-flight send and settles it before returning',
-        () async {
+    test('aborts an in-flight send and settles it before returning', () async {
       await prepared();
       final sent = Completer<void>();
       final outcome = submissions.submit(
@@ -877,10 +890,16 @@ void main() {
           isA<SubmissionAccepted>(),
         );
       }
-      expect(submissions.openAbortSignals, 0,
-          reason: 'a completed send leaves nothing waiting on the quiesce');
-      expect(identical(finishedSignals[0], finishedSignals[1]), isFalse,
-          reason: 'each send gets a signal of its own');
+      expect(
+        submissions.openAbortSignals,
+        0,
+        reason: 'a completed send leaves nothing waiting on the quiesce',
+      );
+      expect(
+        identical(finishedSignals[0], finishedSignals[1]),
+        isFalse,
+        reason: 'each send gets a signal of its own',
+      );
       var finishedAborted = false;
       unawaited(finishedSignals[0].then((_) => finishedAborted = true));
 
@@ -898,8 +917,11 @@ void main() {
         ),
         isA<SubmissionAccepted>(),
       );
-      expect(submissions.openAbortSignals, 0,
-          reason: 'a completed status read leaves nothing waiting either');
+      expect(
+        submissions.openAbortSignals,
+        0,
+        reason: 'a completed status read leaves nothing waiting either',
+      );
 
       await prepared('op-running');
       final sent = Completer<Future<void>>();
@@ -920,14 +942,16 @@ void main() {
       await submissions.quiesce();
 
       expect(aborted, isTrue);
-      expect(finishedAborted, isFalse,
-          reason: 'a finished send\'s signal is not completed by a later quiesce');
+      expect(
+        finishedAborted,
+        isFalse,
+        reason: 'a finished send\'s signal is not completed by a later quiesce',
+      );
       expect(await outcome, isA<SubmissionAmbiguous>());
       expect(submissions.openAbortSignals, 0);
     });
 
-    test('closes admission: nothing is prepared or sent afterwards',
-        () async {
+    test('closes admission: nothing is prepared or sent afterwards', () async {
       await prepared();
       await submissions.quiesce();
       await submissions.quiesce(); // idempotent
@@ -954,14 +978,18 @@ void main() {
         throwsA(isA<SubmissionClosed>()),
       );
       expect(sends, 0);
-      expect([for (final r in await _rows(db)) (r['operation_uuid'], r['state'])],
-          [('op-1', 'prepared')]);
+      expect(
+        [for (final r in await _rows(db)) (r['operation_uuid'], r['state'])],
+        [('op-1', 'prepared')],
+      );
     });
 
-    test('the scope provider is quiesced when its scope is disposed',
-        () async {
-      final container =
-          testContainer(db: db, clock: clock, disposeAtEnd: false);
+    test('the scope provider is quiesced when its scope is disposed', () async {
+      final container = testContainer(
+        db: db,
+        clock: clock,
+        disposeAtEnd: false,
+      );
       final scoped = container.read(durableSubmissionProvider);
       await scoped.prepare(
         kind: 'test.op',
@@ -973,11 +1001,7 @@ void main() {
 
       container.dispose();
       await expectLater(
-        scoped.submit(
-          'op-1',
-          send: (_) async => const {},
-          status: _noStatus,
-        ),
+        scoped.submit('op-1', send: (_) async => const {}, status: _noStatus),
         throwsA(isA<SubmissionClosed>()),
       );
     });
@@ -987,9 +1011,13 @@ void main() {
       final container = testContainer(db: db, clock: clock);
       final participants = container.read(localQuiescablesProvider);
       final names = [for (final q in participants) q.quiesceName];
-      expect(names.indexOf('submissions'), greaterThan(names.indexOf('history')));
-      final participant =
-          participants.singleWhere((q) => q.quiesceName == 'submissions');
+      expect(
+        names.indexOf('submissions'),
+        greaterThan(names.indexOf('history')),
+      );
+      final participant = participants.singleWhere(
+        (q) => q.quiesceName == 'submissions',
+      );
 
       await participant.quiesce();
       expect(container.exists(durableSubmissionProvider), isFalse);
@@ -1017,40 +1045,55 @@ void main() {
           bindingToken: token,
         );
 
-    test('lists the current binding\'s unfinished operations, oldest first',
-        () async {
-      await prepared('op-b');
-      clock.advance(const Duration(seconds: 1));
-      await prepared('op-a');
-      clock.advance(const Duration(seconds: 1));
-      await prepared('op-accepted');
-      await prepared('op-rejected');
-      await prepared('op-ambiguous');
-      await prepared('op-other-kind', kind: 'other.op');
-      await submissions.submit('op-accepted',
-          send: (_) async => const {}, status: _noStatus);
-      await submissions.submit('op-rejected',
-          send: (_) async => throw ApiException(422, ''), status: _noStatus);
-      await submissions.submit('op-ambiguous',
+    test(
+      'lists the current binding\'s unfinished operations, oldest first',
+      () async {
+        await prepared('op-b');
+        clock.advance(const Duration(seconds: 1));
+        await prepared('op-a');
+        clock.advance(const Duration(seconds: 1));
+        await prepared('op-accepted');
+        await prepared('op-rejected');
+        await prepared('op-ambiguous');
+        await prepared('op-other-kind', kind: 'other.op');
+        await submissions.submit(
+          'op-accepted',
+          send: (_) async => const {},
+          status: _noStatus,
+        );
+        await submissions.submit(
+          'op-rejected',
+          send: (_) async => throw ApiException(422, ''),
+          status: _noStatus,
+        );
+        await submissions.submit(
+          'op-ambiguous',
           send: (_) async => throw NetworkException('x', attemptsMade: 1),
-          status: _noStatus);
-      await db.customStatement(
-        "UPDATE durable_submissions SET state = 'sent' "
-        "WHERE operation_uuid = 'op-a'",
-      );
+          status: _noStatus,
+        );
+        await db.customStatement(
+          "UPDATE durable_submissions SET state = 'sent' "
+          "WHERE operation_uuid = 'op-a'",
+        );
 
-      final all = await submissions.unresolved(bindingToken: token);
-      expect([for (final r in all) (r.operationUuid, r.state)], [
-        ('op-b', SubmissionState.prepared),
-        ('op-a', SubmissionState.sent),
-        ('op-ambiguous', SubmissionState.ambiguous),
-        ('op-other-kind', SubmissionState.prepared),
-      ]);
+        final all = await submissions.unresolved(bindingToken: token);
+        expect(
+          [for (final r in all) (r.operationUuid, r.state)],
+          [
+            ('op-b', SubmissionState.prepared),
+            ('op-a', SubmissionState.sent),
+            ('op-ambiguous', SubmissionState.ambiguous),
+            ('op-other-kind', SubmissionState.prepared),
+          ],
+        );
 
-      final ofKind =
-          await submissions.unresolved(bindingToken: token, kind: 'other.op');
-      expect([for (final r in ofKind) r.operationUuid], ['op-other-kind']);
-    });
+        final ofKind = await submissions.unresolved(
+          bindingToken: token,
+          kind: 'other.op',
+        );
+        expect([for (final r in ofKind) r.operationUuid], ['op-other-kind']);
+      },
+    );
 
     test('never lists another binding\'s operations', () async {
       await prepared('op-old');
@@ -1058,8 +1101,10 @@ void main() {
 
       expect(await submissions.unresolved(bindingToken: newToken), isEmpty);
       expect(
-        [for (final r in await submissions.unresolved(bindingToken: token))
-          r.operationUuid],
+        [
+          for (final r in await submissions.unresolved(bindingToken: token))
+            r.operationUuid,
+        ],
         ['op-old'],
       );
     });
@@ -1143,8 +1188,11 @@ void main() {
         reason: 'the quiesce ends the submission waiting on the status',
       );
 
-      expect(quiesced, isTrue,
-          reason: 'a sign-out or reset must not wait for a hung status read');
+      expect(
+        quiesced,
+        isTrue,
+        reason: 'a sign-out or reset must not wait for a hung status read',
+      );
       expect(answer.isCompleted, isFalse);
       expect(sends, 0);
       expect((await _rows(db)).single, rowBefore);
@@ -1276,13 +1324,16 @@ void main() {
       );
 
       expect(deleted, 2);
-      expect([for (final r in await _rows(db)) r['operation_uuid']], [
-        'at-cutoff',
-        'new-a',
-        'old-kept',
-        'old-other-binding',
-        'old-other-kind',
-      ]);
+      expect(
+        [for (final r in await _rows(db)) r['operation_uuid']],
+        [
+          'at-cutoff',
+          'new-a',
+          'old-kept',
+          'old-other-binding',
+          'old-other-kind',
+        ],
+      );
     });
 
     test('a prepared or ambiguous record is kept at any age, with or without '
@@ -1307,10 +1358,10 @@ void main() {
         keep: (_) => false,
       );
       expect(keptNone, 2);
-      expect([for (final r in await _rows(db)) r['operation_uuid']], [
-        'ambiguous',
-        'prepared',
-      ]);
+      expect(
+        [for (final r in await _rows(db)) r['operation_uuid']],
+        ['ambiguous', 'prepared'],
+      );
 
       final keptSome = await submissions.pruneOlderThan(
         bindingToken: token,
@@ -1319,10 +1370,10 @@ void main() {
         keep: (uuid) => uuid == 'prepared',
       );
       expect(keptSome, 0);
-      expect([for (final r in await _rows(db)) r['operation_uuid']], [
-        'ambiguous',
-        'prepared',
-      ]);
+      expect(
+        [for (final r in await _rows(db)) r['operation_uuid']],
+        ['ambiguous', 'prepared'],
+      );
     });
   });
 }

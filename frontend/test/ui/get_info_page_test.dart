@@ -102,12 +102,14 @@ Future<void> _enterEditMode(WidgetTester tester) async {
 
 /// The form's lazy list builds the master-file switch only near the view;
 /// on the binding's normal surface it has to be scrolled into it.
-Future<void> _showMasterSwitch(WidgetTester tester) => tester.scrollUntilVisible(
-      find.text('Update master file on server'),
-      200,
-      // The page's list is the first scrollable; the text fields have their own.
-      scrollable: find.byType(Scrollable).first,
-    );
+Future<void> _showMasterSwitch(
+  WidgetTester tester,
+) => tester.scrollUntilVisible(
+  find.text('Update master file on server'),
+  200,
+  // The page's list is the first scrollable; the text fields have their own.
+  scrollable: find.byType(Scrollable).first,
+);
 
 Finder _dialogText(String text) =>
     find.descendant(of: find.byType(AlertDialog), matching: find.text(text));
@@ -135,9 +137,7 @@ void main() {
     expect(find.widgetWithText(TextButton, 'Cancel'), findsNothing);
   });
 
-  testWidgets('bitrate row shows a known bitrate', (
-    tester,
-  ) async {
+  testWidgets('bitrate row shows a known bitrate', (tester) async {
     await _pump(tester, surface: const Size(1200, 4000));
     expect(find.text('1000 kbps'), findsOneWidget);
   });
@@ -294,8 +294,7 @@ void main() {
     expect(await _pending(db), isEmpty);
   });
 
-  testWidgets(
-      'toggling the switch off does not skip the confirm dialog '
+  testWidgets('toggling the switch off does not skip the confirm dialog '
       'when db_and_master is already queued for this track', (tester) async {
     final db = await _pump(
       tester,
@@ -322,8 +321,7 @@ void main() {
     expect(rows.single.writeMode, 'db_and_master');
   });
 
-  testWidgets(
-      'saving with no field changes on a conflicted row must not '
+  testWidgets('saving with no field changes on a conflicted row must not '
       'silently resolve the conflict', (tester) async {
     final db = await _pump(
       tester,
@@ -337,13 +335,16 @@ void main() {
     await _enterEditMode(tester);
     await tester.tap(find.widgetWithText(TextButton, 'Save'));
     await tester.pumpAndSettle();
-    if (find.text('Update the master file on the server?').evaluate().isNotEmpty) {
+    if (find
+        .text('Update the master file on the server?')
+        .evaluate()
+        .isNotEmpty) {
       await tester.tap(_dialogText('Edit file'));
       await tester.pumpAndSettle();
     }
-    final row = await (db.select(db.pendingEdits)
-          ..where((t) => t.uuidId.equals('u1')))
-        .getSingle();
+    final row = await (db.select(
+      db.pendingEdits,
+    )..where((t) => t.uuidId.equals('u1'))).getSingle();
     expect(row.status, 'conflicted');
     expect(row.baseRevision, 5);
   });
@@ -385,13 +386,21 @@ void main() {
         ],
       );
       final nav = tester.state<NavigatorState>(find.byType(Navigator));
-      unawaited(nav.push(MaterialPageRoute<void>(
-        builder: (_) => const Scaffold(body: Text('Page below')),
-      )));
+      unawaited(
+        nav.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('Page below')),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
-      unawaited(nav.push(MaterialPageRoute<void>(
-        builder: (_) => const GetInfoPage(track: _track),
-      )));
+      unawaited(
+        nav.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const GetInfoPage(track: _track),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
     }
 
@@ -399,106 +408,132 @@ void main() {
         edits.calls.where((c) => c.startsWith('submit')).length;
 
     testWidgets(
-        'while saving, Save gives way to a progress indicator; a double tap '
-        'saves once and closes the page once', (tester) async {
-      final gate = Completer<void>();
-      final edits = _FakeEdits(submitGate: gate);
-      await pumpOverAPage(tester, edits);
-      await _enterEditMode(tester);
-      await tester.enterText(find.byKey(const ValueKey('field_title')), 'New');
+      'while saving, Save gives way to a progress indicator; a double tap '
+      'saves once and closes the page once',
+      (tester) async {
+        final gate = Completer<void>();
+        final edits = _FakeEdits(submitGate: gate);
+        await pumpOverAPage(tester, edits);
+        await _enterEditMode(tester);
+        await tester.enterText(
+          find.byKey(const ValueKey('field_title')),
+          'New',
+        );
 
-      await tester.tap(find.widgetWithText(TextButton, 'Save'));
-      await tester.pump();
-      final again = find.widgetWithText(TextButton, 'Save');
-      if (again.evaluate().isNotEmpty) await tester.tap(again);
-      await tester.pump();
+        await tester.tap(find.widgetWithText(TextButton, 'Save'));
+        await tester.pump();
+        final again = find.widgetWithText(TextButton, 'Save');
+        if (again.evaluate().isNotEmpty) await tester.tap(again);
+        await tester.pump();
 
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.widgetWithText(TextButton, 'Save'), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.widgetWithText(TextButton, 'Save'), findsNothing);
 
-      gate.complete();
-      await tester.pumpAndSettle();
-      expect(submits(edits), 1);
-      expect(find.text('Saved'), findsOneWidget);
-      expect(find.byType(GetInfoPage), findsNothing);
-      expect(find.text('Page below'), findsOneWidget,
-          reason: 'the page underneath is not closed');
-    });
-
-    testWidgets(
-        'a failed save says so; the page stays open and Save works again',
-        (tester) async {
-      final edits = _FakeEdits(failSubmit: true);
-      await pumpOverAPage(tester, edits);
-      await _enterEditMode(tester);
-      await tester.enterText(find.byKey(const ValueKey('field_title')), 'New');
-
-      await tester.tap(find.widgetWithText(TextButton, 'Save'));
-      await tester.pumpAndSettle();
-      expect(find.text("Couldn't save the changes."), findsOneWidget);
-      expect(find.text('Saved'), findsNothing);
-      expect(find.byType(GetInfoPage), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-
-      edits.failSubmit = false;
-      await tester.tap(find.widgetWithText(TextButton, 'Save'));
-      await tester.pumpAndSettle();
-      expect(submits(edits), 2);
-      expect(find.byType(GetInfoPage), findsNothing);
-      expect(find.text('Page below'), findsOneWidget);
-    });
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(submits(edits), 1);
+        expect(find.text('Saved'), findsOneWidget);
+        expect(find.byType(GetInfoPage), findsNothing);
+        expect(
+          find.text('Page below'),
+          findsOneWidget,
+          reason: 'the page underneath is not closed',
+        );
+      },
+    );
 
     testWidgets(
-        'Cancel is off while a save runs; the save submits what was typed',
-        (tester) async {
-      final plan = Completer<void>();
-      final edits = _FakeEdits(planGate: plan);
-      await pumpOverAPage(tester, edits);
-      await _enterEditMode(tester);
-      await tester.enterText(find.byKey(const ValueKey('field_title')), 'New');
+      'a failed save says so; the page stays open and Save works again',
+      (tester) async {
+        final edits = _FakeEdits(failSubmit: true);
+        await pumpOverAPage(tester, edits);
+        await _enterEditMode(tester);
+        await tester.enterText(
+          find.byKey(const ValueKey('field_title')),
+          'New',
+        );
 
-      await tester.tap(find.widgetWithText(TextButton, 'Save'));
-      await tester.pump();
-      final cancel = tester.widget<TextButton>(
-          find.widgetWithText(TextButton, 'Cancel'));
-      expect(cancel.onPressed, isNull, reason: 'Cancel waits for the save');
-      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-      await tester.pump();
+        await tester.tap(find.widgetWithText(TextButton, 'Save'));
+        await tester.pumpAndSettle();
+        expect(find.text("Couldn't save the changes."), findsOneWidget);
+        expect(find.text('Saved'), findsNothing);
+        expect(find.byType(GetInfoPage), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
 
-      plan.complete();
-      await tester.pumpAndSettle();
-      expect(edits.submitted, hasLength(1));
-      expect(edits.submitted.single.values, {'title': 'New'});
-      expect(find.text('Saved'), findsOneWidget);
-    });
+        edits.failSubmit = false;
+        await tester.tap(find.widgetWithText(TextButton, 'Save'));
+        await tester.pumpAndSettle();
+        expect(submits(edits), 2);
+        expect(find.byType(GetInfoPage), findsNothing);
+        expect(find.text('Page below'), findsOneWidget);
+      },
+    );
 
     testWidgets(
-        'Cancel keeps "Update master file on server" on while a file write '
-        'is queued', (tester) async {
-      await _pump(
-        tester,
-        seed: (db) => db.customStatement(
-          "INSERT INTO pending_edits (uuid_id, values_json, write_mode, "
-          "base_revision, status, server_revision, original_values_json, "
-          "updated_at) VALUES ('u1', '{\"title\":\"Queued\"}', "
-          "'db_and_master', 5, 'pending', NULL, '{\"title\":\"Old Title\"}', 0)",
-        ),
-      );
-      bool switchOn() => tester
-          .widget<SwitchListTile>(find.widgetWithText(
-              SwitchListTile, 'Update master file on server'))
-          .value;
+      'Cancel is off while a save runs; the save submits what was typed',
+      (tester) async {
+        final plan = Completer<void>();
+        final edits = _FakeEdits(planGate: plan);
+        await pumpOverAPage(tester, edits);
+        await _enterEditMode(tester);
+        await tester.enterText(
+          find.byKey(const ValueKey('field_title')),
+          'New',
+        );
 
-      await _enterEditMode(tester);
-      await _showMasterSwitch(tester);
-      expect(switchOn(), isTrue);
-      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-      await tester.pumpAndSettle();
-      await _enterEditMode(tester);
-      await _showMasterSwitch(tester);
-      expect(switchOn(), isTrue,
-          reason: 'the queued file write is still queued after Cancel');
-    });
+        await tester.tap(find.widgetWithText(TextButton, 'Save'));
+        await tester.pump();
+        final cancel = tester.widget<TextButton>(
+          find.widgetWithText(TextButton, 'Cancel'),
+        );
+        expect(cancel.onPressed, isNull, reason: 'Cancel waits for the save');
+        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        await tester.pump();
+
+        plan.complete();
+        await tester.pumpAndSettle();
+        expect(edits.submitted, hasLength(1));
+        expect(edits.submitted.single.values, {'title': 'New'});
+        expect(find.text('Saved'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Cancel keeps "Update master file on server" on while a file write '
+      'is queued',
+      (tester) async {
+        await _pump(
+          tester,
+          seed: (db) => db.customStatement(
+            "INSERT INTO pending_edits (uuid_id, values_json, write_mode, "
+            "base_revision, status, server_revision, original_values_json, "
+            "updated_at) VALUES ('u1', '{\"title\":\"Queued\"}', "
+            "'db_and_master', 5, 'pending', NULL, '{\"title\":\"Old Title\"}', 0)",
+          ),
+        );
+        bool switchOn() => tester
+            .widget<SwitchListTile>(
+              find.widgetWithText(
+                SwitchListTile,
+                'Update master file on server',
+              ),
+            )
+            .value;
+
+        await _enterEditMode(tester);
+        await _showMasterSwitch(tester);
+        expect(switchOn(), isTrue);
+        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        await tester.pumpAndSettle();
+        await _enterEditMode(tester);
+        await _showMasterSwitch(tester);
+        expect(
+          switchOn(),
+          isTrue,
+          reason: 'the queued file write is still queued after Cancel',
+        );
+      },
+    );
   });
 }
 
@@ -554,9 +589,12 @@ class _FakeEdits implements EditControls {
   }
 
   @override
-  Future<void> resolveKeepMine(String uuidId) async => calls.add('keep $uuidId');
+  Future<void> resolveKeepMine(String uuidId) async =>
+      calls.add('keep $uuidId');
   @override
-  Future<void> resolveTakeServer(String uuidId) async => calls.add('take $uuidId');
+  Future<void> resolveTakeServer(String uuidId) async =>
+      calls.add('take $uuidId');
   @override
-  Future<void> dismissRejected(String uuidId) async => calls.add('dismiss $uuidId');
+  Future<void> dismissRejected(String uuidId) async =>
+      calls.add('dismiss $uuidId');
 }

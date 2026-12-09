@@ -49,27 +49,29 @@ void main() {
     });
   }
 
-  test('a final refusal keeps the server\'s sentence only while it is a problem',
-      () {
-    const sentence = 'The server says so.';
-    final n = note(
-      const HistoryDiagnostics(lastError: 'x', syncRefusal: sentence),
-    );
-    expect(n.syncProblem, isTrue);
-    expect(n.refusal, sentence);
-    expect(note(const HistoryDiagnostics(lastError: 'x')).refusal, isNull);
-    expect(
-      note(
-        const HistoryDiagnostics(
-          waitingForServerSupport: true,
-          lastError: 'x',
-          syncRefusal: sentence,
-        ),
-      ).refusal,
-      isNull,
-    );
-    expect(note(null).refusal, isNull);
-  });
+  test(
+    'a final refusal keeps the server\'s sentence only while it is a problem',
+    () {
+      const sentence = 'The server says so.';
+      final n = note(
+        const HistoryDiagnostics(lastError: 'x', syncRefusal: sentence),
+      );
+      expect(n.syncProblem, isTrue);
+      expect(n.refusal, sentence);
+      expect(note(const HistoryDiagnostics(lastError: 'x')).refusal, isNull);
+      expect(
+        note(
+          const HistoryDiagnostics(
+            waitingForServerSupport: true,
+            lastError: 'x',
+            syncRefusal: sentence,
+          ),
+        ).refusal,
+        isNull,
+      );
+      expect(note(null).refusal, isNull);
+    },
+  );
 
   test('a server without history sync says so instead of a problem', () {
     final n = note(

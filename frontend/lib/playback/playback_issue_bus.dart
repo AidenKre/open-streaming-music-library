@@ -52,8 +52,12 @@ enum SourceFailureKind {
 
 /// A source failed to load or play, after classification.
 final class PlaybackSourceFailed extends PlaybackIssue {
-  const PlaybackSourceFailed(this.trackUuid, this.kind,
-      {this.errorCode, this.errorMessage});
+  const PlaybackSourceFailed(
+    this.trackUuid,
+    this.kind, {
+    this.errorCode,
+    this.errorMessage,
+  });
   final String? trackUuid;
   final SourceFailureKind kind;
   final int? errorCode;

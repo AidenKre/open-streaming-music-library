@@ -88,9 +88,7 @@ class StatsPageHarness {
             created++;
             return fake;
           }),
-          historyDiagnosticsProvider.overrideWith(
-            (ref) => diagnostics.stream,
-          ),
+          historyDiagnosticsProvider.overrideWith((ref) => diagnostics.stream),
           ...overrides,
         ],
         child: MaterialApp(
@@ -105,21 +103,21 @@ class StatsPageHarness {
             top: 0,
             bottom: bottomInset,
             child: Navigator(
-            onGenerateRoute: (_) => MaterialPageRoute<void>(
-              builder: (context) => Scaffold(
-                body: Center(
-                  child: TextButton(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const ListeningStatsPage(),
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (context) => Scaffold(
+                  body: Center(
+                    child: TextButton(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ListeningStatsPage(),
+                        ),
                       ),
+                      child: const Text('open'),
                     ),
-                    child: const Text('open'),
                   ),
                 ),
               ),
             ),
-          ),
           ),
         ),
       ),

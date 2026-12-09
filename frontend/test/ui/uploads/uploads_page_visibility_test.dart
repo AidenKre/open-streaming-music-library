@@ -44,9 +44,9 @@ void main() {
     Builder(
       builder: (context) => Scaffold(
         body: TextButton(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const UploadsPage()),
-          ),
+          onPressed: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => const UploadsPage())),
           child: const Text('open'),
         ),
       ),
@@ -59,7 +59,9 @@ void main() {
 
   group('with a fake controller', () {
     late FakeUploadsControls fake;
-    setUp(() => fake = FakeUploadsControls(overview: fakeUploadsOverview(const [])));
+    setUp(
+      () => fake = FakeUploadsControls(overview: fakeUploadsOverview(const [])),
+    );
 
     Future<void> open(WidgetTester tester) async {
       await tester.pumpWidget(
@@ -75,8 +77,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('background hides it, foreground shows it again',
-        (tester) async {
+    testWidgets('background hides it, foreground shows it again', (
+      tester,
+    ) async {
       await open(tester);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
@@ -91,8 +94,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a desktop window losing focus (inactive) is still visible',
-        (tester) async {
+    testWidgets('a desktop window losing focus (inactive) is still visible', (
+      tester,
+    ) async {
       await open(tester);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump();
@@ -101,8 +105,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('leaving disposes the controller and cancels nothing',
-        (tester) async {
+    testWidgets('leaving disposes the controller and cancels nothing', (
+      tester,
+    ) async {
       await open(tester);
       await tester.pageBack();
       await tester.pumpAndSettle();

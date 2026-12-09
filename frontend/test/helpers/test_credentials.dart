@@ -25,9 +25,12 @@ final signedInOverrides = <Override>[
 /// The process-wide credential store for widget tests that render the
 /// Sync & storage diagnostics: an in-memory secure store (never the real
 /// keychain) that holds nothing; no file is written.
-Override credentialStoreTestOverride() => credentialStoreProvider.overrideWithValue(
+Override credentialStoreTestOverride() =>
+    credentialStoreProvider.overrideWithValue(
       CredentialStore(
         secure: FakeSecureBackend(),
-        directory: Directory('${Directory.systemTemp.path}/osml-no-credentials'),
+        directory: Directory(
+          '${Directory.systemTemp.path}/osml-no-credentials',
+        ),
       ),
     );

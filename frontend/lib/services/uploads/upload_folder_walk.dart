@@ -62,11 +62,11 @@ class FolderWalk {
   FolderWalk({
     required List<String>? audioExtensions,
     Stream<FileSystemEntity> Function(Directory dir)? lister,
-  })  : _extensions = {
-          for (final e in audioExtensions ?? defaultAudioExtensions)
-            e.toLowerCase(),
-        },
-        _list = lister ?? ((dir) => dir.list(followLinks: false));
+  }) : _extensions = {
+         for (final e in audioExtensions ?? defaultAudioExtensions)
+           e.toLowerCase(),
+       },
+       _list = lister ?? ((dir) => dir.list(followLinks: false));
 
   final Set<String> _extensions;
   final Stream<FileSystemEntity> Function(Directory dir) _list;
@@ -96,15 +96,15 @@ class FolderWalk {
     var linksSkipped = 0;
     var archivesSkipped = 0;
     FolderWalkResult result() => FolderWalkResult(
-          audioFiles: audio,
-          audioFileStats: stats,
-          bytesFound: bytes,
-          otherFiles: other,
-          unreadableFolders: unreadableFolders,
-          unreadableAudioFiles: unreadableAudioFiles,
-          linksSkipped: linksSkipped,
-          archivesSkipped: archivesSkipped,
-        );
+      audioFiles: audio,
+      audioFileStats: stats,
+      bytesFound: bytes,
+      otherFiles: other,
+      unreadableFolders: unreadableFolders,
+      unreadableAudioFiles: unreadableAudioFiles,
+      linksSkipped: linksSkipped,
+      archivesSkipped: archivesSkipped,
+    );
     final pending = <Directory>[root];
     var isRoot = true;
     while (pending.isNotEmpty) {

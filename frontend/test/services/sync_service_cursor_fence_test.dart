@@ -51,7 +51,12 @@ Map<String, Object?> _track(
   },
 };
 
-Map<String, Object?> _upsert(String uuid, int rev, {int albumId = 1, String album = 'Album'}) => {
+Map<String, Object?> _upsert(
+  String uuid,
+  int rev, {
+  int albumId = 1,
+  String album = 'Album',
+}) => {
   'type': 'upsert',
   'revision': rev,
   'uuid_id': uuid,
@@ -64,7 +69,10 @@ Map<String, Object?> _page(
   required int latest,
 }) => {'changes': changes, 'nextCursor': next, 'latestRevision': latest};
 
-ApiClient api = testApiClient('', MockClient((_) async => throw StateError('unset')));
+ApiClient api = testApiClient(
+  '',
+  MockClient((_) async => throw StateError('unset')),
+);
 
 void main() {
   late AppDatabase db;
@@ -91,7 +99,9 @@ void main() {
     db = testDatabase();
     binding = ServerBindingRepository(db);
     cursors = SyncCursorStore(db);
-    token = (await binding.ensureProvisional('http://test:8080')).localBindingId;
+    token = (await binding.ensureProvisional(
+      'http://test:8080',
+    )).localBindingId;
     pages = {};
     requestedAfters = [];
     holdResponses = null;
@@ -109,12 +119,18 @@ void main() {
           requestedAfters.add(after);
           final page = pages[after];
           if (page == null) return http.Response('no page for $after', 500);
-          return http.Response(jsonEncode(page), 200,
-              headers: {'content-type': 'application/json'});
+          return http.Response(
+            jsonEncode(page),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
         }
         if (segs.first == 'tracks' && trackResponse != null) {
-          return http.Response(jsonEncode(trackResponse), 200,
-              headers: {'content-type': 'application/json'});
+          return http.Response(
+            jsonEncode(trackResponse),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
         }
         return http.Response('not found', 404);
       }),
@@ -122,22 +138,25 @@ void main() {
   });
 
   Future<List<String>> trackUuids() async => [
-    for (final r in await db
-        .customSelect('SELECT uuid_id FROM tracks ORDER BY uuid_id')
-        .get())
+    for (final r
+        in await db
+            .customSelect('SELECT uuid_id FROM tracks ORDER BY uuid_id')
+            .get())
       r.read<String>('uuid_id'),
   ];
 
   group('cursor semantics (unchanged, now in sync_cursors)', () {
-    test('advances to nextCursor per page; final page to its last entry',
-        () async {
-      pages[0] = _page([_upsert('u1', 3)], next: 5, latest: 9);
-      pages[5] = _page([_upsert('u2', 7)], latest: 9);
-      await (await service()).syncChanges();
-      expect(requestedAfters, [0, 5]);
-      expect(await cursors.read(SyncStream.catalog), 7);
-      expect(await trackUuids(), ['u1', 'u2']);
-    });
+    test(
+      'advances to nextCursor per page; final page to its last entry',
+      () async {
+        pages[0] = _page([_upsert('u1', 3)], next: 5, latest: 9);
+        pages[5] = _page([_upsert('u2', 7)], latest: 9);
+        await (await service()).syncChanges();
+        expect(requestedAfters, [0, 5]);
+        expect(await cursors.read(SyncStream.catalog), 7);
+        expect(await trackUuids(), ['u1', 'u2']);
+      },
+    );
 
     test('an empty non-final page still advances to nextCursor', () async {
       pages[0] = _page([], next: 4, latest: 9);
@@ -148,7 +167,10 @@ void main() {
     });
 
     test('an empty final page leaves the cursor unchanged', () async {
-      await binding.runFenced(token, () => cursors.write(SyncStream.catalog, 7));
+      await binding.runFenced(
+        token,
+        () => cursors.write(SyncStream.catalog, 7),
+      );
       pages[7] = _page([], latest: 7);
       await (await service()).syncChanges();
       expect(requestedAfters, [7]);
@@ -187,7 +209,10 @@ void main() {
       pages[0] = _page([_upsert('u1', 1)], latest: 1);
       final s = await service();
       await binding.fence();
-      await expectLater(s.syncChanges(), throwsA(isA<BindingFencedException>()));
+      await expectLater(
+        s.syncChanges(),
+        throwsA(isA<BindingFencedException>()),
+      );
       expect(await trackUuids(), isEmpty);
       expect(await cursors.read(SyncStream.catalog), 0);
     });
@@ -204,7 +229,10 @@ void main() {
       holdResponses!.complete();
       await expectLater(syncing, throwsA(isA<BindingFencedException>()));
       expect(await trackUuids(), isEmpty);
-      expect(await db.customSelect('SELECT * FROM sync_cursors').get(), isEmpty);
+      expect(
+        await db.customSelect('SELECT * FROM sync_cursors').get(),
+        isEmpty,
+      );
     });
 
     test('a take-server refetch that lands after a reset is a no-op', () async {
@@ -230,7 +258,10 @@ void main() {
 
   group('restore detection (best effort)', () {
     test('latestRevision below the requested after is reported', () async {
-      await binding.runFenced(token, () => cursors.write(SyncStream.catalog, 100));
+      await binding.runFenced(
+        token,
+        () => cursors.write(SyncStream.catalog, 100),
+      );
       pages[100] = _page([], latest: 50);
       await expectLater(
         (await service()).syncChanges(),
@@ -244,7 +275,10 @@ void main() {
     });
 
     test('latestRevision equal to after is a normal caught-up page', () async {
-      await binding.runFenced(token, () => cursors.write(SyncStream.catalog, 100));
+      await binding.runFenced(
+        token,
+        () => cursors.write(SyncStream.catalog, 100),
+      );
       pages[100] = _page([], latest: 100);
       await (await service()).syncChanges();
       expect(await cursors.read(SyncStream.catalog), 100);
@@ -290,19 +324,27 @@ void main() {
       expect(await reconciled(), isFalse);
     });
 
-    test('branch audit (5A.0 m4): a detected restore clears an earlier mark',
-        () async {
-      await binding.runFenced(token, () => binding.markCatalogReconciledInTransaction());
-      expect(await reconciled(), isTrue);
-      await db.transaction(() => cursors.write(SyncStream.catalog, 5));
-      pages[5] = _page([], latest: 3);
-      await expectLater(
-        (await service()).syncChanges(),
-        throwsA(isA<ServerRegressedException>()),
-      );
-      expect(await reconciled(), isFalse,
-          reason: 'a restored server may reissue parent ids');
-    });
+    test(
+      'branch audit (5A.0 m4): a detected restore clears an earlier mark',
+      () async {
+        await binding.runFenced(
+          token,
+          () => binding.markCatalogReconciledInTransaction(),
+        );
+        expect(await reconciled(), isTrue);
+        await db.transaction(() => cursors.write(SyncStream.catalog, 5));
+        pages[5] = _page([], latest: 3);
+        await expectLater(
+          (await service()).syncChanges(),
+          throwsA(isA<ServerRegressedException>()),
+        );
+        expect(
+          await reconciled(),
+          isFalse,
+          reason: 'a restored server may reissue parent ids',
+        );
+      },
+    );
 
     test('a regressed server does not', () async {
       await db.transaction(() => cursors.write(SyncStream.catalog, 5));

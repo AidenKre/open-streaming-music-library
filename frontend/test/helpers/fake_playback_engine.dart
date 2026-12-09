@@ -6,9 +6,9 @@ import 'package:frontend/repositories/queue_repository.dart';
 
 // The fake playback engine the queue-player tests drive.
 
-class FakePlaybackEngine
-    implements PlaybackEngine {
-  final _playerStateController = StreamController<EngineTransportState>.broadcast();
+class FakePlaybackEngine implements PlaybackEngine {
+  final _playerStateController =
+      StreamController<EngineTransportState>.broadcast();
   final _positionController = StreamController<Duration>.broadcast();
   final _currentItemIdController = StreamController<int?>.broadcast();
   final _unavailableAdvanceController =
@@ -44,7 +44,8 @@ class FakePlaybackEngine
 
   /// What the adapter reports once a seeded load settles.
   void emitSettledTransport() => emitPlayerState(
-      EngineTransportState(wantsPlaying, EngineProcessingState.ready));
+    EngineTransportState(wantsPlaying, EngineProcessingState.ready),
+  );
   EngineLoopMode? lastLoopMode;
   double? lastVolume;
   String? lastStreamQuality;
@@ -103,7 +104,9 @@ class FakePlaybackEngine
     );
     _appliedKinds
       ..clear()
-      ..addAll({if (currentSourceKind != null) currentItemId: currentSourceKind});
+      ..addAll({
+        if (currentSourceKind != null) currentItemId: currentSourceKind,
+      });
     // Like production's structural mutation: commit identity silently.
     if (autoPlay) {
       playCalls++;
@@ -294,10 +297,12 @@ class FakePlaybackEngine
     if (_editPending) {
       _completedWhilePending = true;
       emitPlayerState(
-          EngineTransportState(true, EngineProcessingState.buffering));
+        EngineTransportState(true, EngineProcessingState.buffering),
+      );
     } else {
       emitPlayerState(
-          EngineTransportState(false, EngineProcessingState.completed));
+        EngineTransportState(false, EngineProcessingState.completed),
+      );
     }
   }
 
@@ -307,7 +312,8 @@ class FakePlaybackEngine
     if (!_completedWhilePending) return;
     _completedWhilePending = false;
     emitPlayerState(
-        EngineTransportState(false, EngineProcessingState.completed));
+      EngineTransportState(false, EngineProcessingState.completed),
+    );
   }
 
   @override
@@ -383,29 +389,37 @@ class FakePlaybackEngine
 
   /// A raw failure of [itemId] (default: the current item) as the real
   /// engine reports it.
-  void emitSourceFailure(
-      {int? itemId, int? sourceId, bool uncertain = false, int code = 0}) {
+  void emitSourceFailure({
+    int? itemId,
+    int? sourceId,
+    bool uncertain = false,
+    int code = 0,
+  }) {
     final item = itemId ?? _committedCurrentItemId;
     final entry = _loadedEntries.where((e) => e.itemId == item).firstOrNull;
-    _sourceFailuresController.add(EngineSourceFailure(
-      playlistRevision: playlistRevision,
-      source: uncertain || entry == null
-          ? null
-          : EngineSourceIdentity(
-              // Like the engine: a source keeps its id across reports.
-              sourceId: sourceId ?? entry.itemId + _failureSourceIds,
-              sessionId: null,
-              itemId: entry.itemId,
-              trackUuid: entry.uuidId,
-              // Like the engine: what the loaded source plays (the
-              // kind the core applied wins over the recorded download).
-              localPath: (entry.filePath?.isEmpty ?? true) ||
-                      _appliedKinds[entry.itemId] == PlaybackSourceKind.remote
-                  ? null
-                  : entry.filePath),
-      uncertain: uncertain,
-      errorCode: code,
-    ));
+    _sourceFailuresController.add(
+      EngineSourceFailure(
+        playlistRevision: playlistRevision,
+        source: uncertain || entry == null
+            ? null
+            : EngineSourceIdentity(
+                // Like the engine: a source keeps its id across reports.
+                sourceId: sourceId ?? entry.itemId + _failureSourceIds,
+                sessionId: null,
+                itemId: entry.itemId,
+                trackUuid: entry.uuidId,
+                // Like the engine: what the loaded source plays (the
+                // kind the core applied wins over the recorded download).
+                localPath:
+                    (entry.filePath?.isEmpty ?? true) ||
+                        _appliedKinds[entry.itemId] == PlaybackSourceKind.remote
+                    ? null
+                    : entry.filePath,
+              ),
+        uncertain: uncertain,
+        errorCode: code,
+      ),
+    );
   }
 
   static const _failureSourceIds = 1000;
@@ -451,8 +465,7 @@ class FakePlaybackEngine
 
   @override
   PlaybackSourceKind? sourceKindOf(int itemId) {
-    final entry =
-        _loadedEntries.where((e) => e.itemId == itemId).firstOrNull;
+    final entry = _loadedEntries.where((e) => e.itemId == itemId).firstOrNull;
     if (entry == null) return null;
     return _appliedKinds[itemId] ??
         (sourceAvailability(entry)
@@ -536,7 +549,6 @@ class FakePlaybackEngine
   @override
   Stream<Duration> get positionStream => _positionController.stream;
 
-
   @override
   Stream<int?> get currentItemIdStream => _currentItemIdController.stream;
 
@@ -579,29 +591,36 @@ class FakePlaybackEngine
   void emitPlayingObservation() => emitObservation(playing: true);
 
   /// A settled observation of [itemId] (default: the committed current item).
-  void emitObservation(
-      {int? itemId, Duration? duration, bool uncertain = false, bool playing = false}) {
+  void emitObservation({
+    int? itemId,
+    Duration? duration,
+    bool uncertain = false,
+    bool playing = false,
+  }) {
     final item = itemId ?? _committedCurrentItemId;
     final entry = _loadedEntries.where((e) => e.itemId == item).firstOrNull;
-    _observationsController.add(PlaybackObservation(
-      runtimeId: runtimeId,
-      sequence: ++_observationSequence,
-      playlistRevision: playlistRevision,
-      source: entry == null
-          ? null
-          : EngineSourceIdentity(
-              sourceId: entry.itemId,
-              sessionId: null,
-              itemId: entry.itemId,
-              trackUuid: entry.uuidId),
-      position: _position,
-      duration: duration,
-      playing: playing,
-      processingState: EngineProcessingState.ready,
-      transitionCause: null,
-      rate: 1.0,
-      uncertain: uncertain,
-    ));
+    _observationsController.add(
+      PlaybackObservation(
+        runtimeId: runtimeId,
+        sequence: ++_observationSequence,
+        playlistRevision: playlistRevision,
+        source: entry == null
+            ? null
+            : EngineSourceIdentity(
+                sourceId: entry.itemId,
+                sessionId: null,
+                itemId: entry.itemId,
+                trackUuid: entry.uuidId,
+              ),
+        position: _position,
+        duration: duration,
+        playing: playing,
+        processingState: EngineProcessingState.ready,
+        transitionCause: null,
+        rate: 1.0,
+        uncertain: uncertain,
+      ),
+    );
   }
 
   void emitUnavailableAdvance(UnavailableAdvance event) {
@@ -688,7 +707,8 @@ class SeedCall {
 }
 
 /// A fake engine that also takes the gate's media-token work.
-class TokenAwareFakeEngine extends FakePlaybackEngine implements MediaTokenSources {
+class TokenAwareFakeEngine extends FakePlaybackEngine
+    implements MediaTokenSources {
   final tokenCalls = <String>[];
   @override
   Future<void> refreshWithheldMediaTokens() async => tokenCalls.add('refresh');

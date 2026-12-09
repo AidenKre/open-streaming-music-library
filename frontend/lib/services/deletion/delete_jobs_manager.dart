@@ -27,7 +27,6 @@ import 'package:frontend/services/operations/gate_wait.dart';
 import 'package:frontend/services/operations/submission_failure_rules.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 
-
 /// Why server deletion can't be used right now.
 enum DeleteJobsUnavailableReason {
   /// The server doesn't advertise `library_tools` (or advertises it
@@ -85,14 +84,12 @@ class DeleteJobsManager {
 
   static const submissionKind = trackDeletionSubmissionKind;
 
-
   DeleteJobsManager({
     required LibraryToolsApi api,
     required DurableSubmission submissions,
     required ServerBindingRepository binding,
     required ServerBindingGate gate,
-    required Future<AdvertisedFeature<LibraryToolsFeature>?> Function()
-    feature,
+    required Future<AdvertisedFeature<LibraryToolsFeature>?> Function() feature,
     required bool Function() isOffline,
     required Future<bool> Function() requestSync,
     Future<void> Function()? refreshCapabilities,
@@ -164,7 +161,6 @@ class DeleteJobsManager {
 
   /// The jobs this scope knows, by operation UUID.
   ValueListenable<Map<String, DeleteJob>> get jobs => _jobs;
-
 
   /// Asks the server what deleting [candidates] would do. Throws
   /// [DeleteJobsUnavailable] (nothing sent) without a live `library_tools`
@@ -242,7 +238,6 @@ class DeleteJobsManager {
       rethrow;
     }
   }
-
 
   /// Whether any of [uuids] is in a job still being sent or whose answer was
   /// lost (submitting / unconfirmed).
@@ -435,7 +430,9 @@ class DeleteJobsManager {
   }
 
   Future<String> _submitNew(DeletionPreview preview, int confirmedCount) {
-    final run = _submitChain.then((_) => _submitNewSerial(preview, confirmedCount));
+    final run = _submitChain.then(
+      (_) => _submitNewSerial(preview, confirmedCount),
+    );
     _submitChain = run.then<void>((_) {}, onError: (_) {});
     return run;
   }
@@ -648,7 +645,8 @@ class DeleteJobsManager {
   ) => _apply(token, () {
     final job = _jobFromServer(dto, targets);
     final before = {
-      for (final i in _jobs.value[dto.operationUuid]?.items ?? const []) i.uuid: i.isGone,
+      for (final i in _jobs.value[dto.operationUuid]?.items ?? const [])
+        i.uuid: i.isGone,
     };
     if (job.items.any((i) => i.isGone && before[i.uuid] != true)) {
       _syncNeeded = true;
@@ -766,10 +764,14 @@ class DeleteJobsManager {
       await _applyServerJob(
         token,
         dto,
-        _jobs.value[op]?.targets ?? [
-          for (final i in dto.items)
-            DeletionTargetDto(uuidId: i.uuidId, baseRevision: i.baseRevision),
-        ],
+        _jobs.value[op]?.targets ??
+            [
+              for (final i in dto.items)
+                DeletionTargetDto(
+                  uuidId: i.uuidId,
+                  baseRevision: i.baseRevision,
+                ),
+            ],
       );
       _followed.remove(op);
     }
@@ -831,8 +833,7 @@ class DeleteJobsManager {
                   : 'status_unavailable',
             ),
       // A refused deletion is final whatever `retryable` says.
-      _ =>
-        _commonFailure(e) ?? refusalIsFinal(e) ?? _finalServerRefusal(op, e),
+      _ => _commonFailure(e) ?? refusalIsFinal(e) ?? _finalServerRefusal(op, e),
     },
   );
 

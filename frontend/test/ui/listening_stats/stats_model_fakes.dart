@@ -194,6 +194,7 @@ class FakeStatsRepository implements ListeningStatsRepository {
     currentWatches.add(call);
     return call.controller.stream;
   }
+
   final hasListensCalls = <HasListensCall>[];
 
   /// What [pendingListens] answers (immediately); the boundaries asked.

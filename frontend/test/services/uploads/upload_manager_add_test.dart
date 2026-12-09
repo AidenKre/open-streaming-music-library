@@ -38,23 +38,25 @@ const _shaAbcd =
     '88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589';
 
 Future<List<Map<String, Object?>>> _intents(AppDatabase db) async => [
-  for (final r in await db
-      .customSelect(
-        'SELECT item_uuid, batch_uuid, selection_index, display_name, '
-        'expected_sha256, expected_length, last_state, local_binding_id, '
-        'run_id FROM upload_intents ORDER BY batch_uuid, selection_index',
-      )
-      .get())
+  for (final r
+      in await db
+          .customSelect(
+            'SELECT item_uuid, batch_uuid, selection_index, display_name, '
+            'expected_sha256, expected_length, last_state, local_binding_id, '
+            'run_id FROM upload_intents ORDER BY batch_uuid, selection_index',
+          )
+          .get())
     r.data,
 ];
 
 Future<List<Map<String, Object?>>> _submissions(AppDatabase db) async => [
-  for (final r in await db
-      .customSelect(
-        'SELECT operation_uuid, kind, frozen_body_json, state, '
-        'local_binding_id FROM durable_submissions ORDER BY operation_uuid',
-      )
-      .get())
+  for (final r
+      in await db
+          .customSelect(
+            'SELECT operation_uuid, kind, frozen_body_json, state, '
+            'local_binding_id FROM durable_submissions ORDER BY operation_uuid',
+          )
+          .get())
     r.data,
 ];
 
@@ -128,8 +130,7 @@ void main() {
   });
 
   test('two files make one batch: intents allocating with their digests, '
-      'and the allocation frozen under the batch id before any send',
-      () async {
+      'and the allocation frozen under the batch id before any send', () async {
     final a = await file('a.flac', 'abc'.codeUnits);
     final b = await file('b.mp3', 'abcd'.codeUnits);
 
@@ -179,29 +180,32 @@ void main() {
     expect(api.calls, isEmpty);
   });
 
-  test('batch ids come from their own generator, item ids from newUuid',
-      () async {
-    feature = const AdvertisedFeature(
-      UploadsFeature(version: 1, limits: UploadLimits(maxFilesPerBatch: 2)),
-      fromCache: false,
-    );
-    var m = 0;
-    final ordered = build(newBatchUuid: () => 'b-${++m}');
-    addTearDown(ordered.quiesce);
-    final files = [
-      // Distinct contents: a repeated file would be left out of the run.
-      for (final n in ['a', 'b', 'c']) await file('$n.flac', '$n$n$n'.codeUnits),
-    ];
+  test(
+    'batch ids come from their own generator, item ids from newUuid',
+    () async {
+      feature = const AdvertisedFeature(
+        UploadsFeature(version: 1, limits: UploadLimits(maxFilesPerBatch: 2)),
+        fromCache: false,
+      );
+      var m = 0;
+      final ordered = build(newBatchUuid: () => 'b-${++m}');
+      addTearDown(ordered.quiesce);
+      final files = [
+        // Distinct contents: a repeated file would be left out of the run.
+        for (final n in ['a', 'b', 'c'])
+          await file('$n.flac', '$n$n$n'.codeUnits),
+      ];
 
-    final result = await ordered.addFiles(files);
+      final result = await ordered.addFiles(files);
 
-    expect(result.batchUuids, ['b-1', 'b-2']);
-    final rows = await _intents(db);
-    expect(rows, hasLength(3));
-    for (final r in rows) {
-      expect(r['item_uuid'] as String, startsWith('u-'));
-    }
-  });
+      expect(result.batchUuids, ['b-1', 'b-2']);
+      final rows = await _intents(db);
+      expect(rows, hasLength(3));
+      for (final r in rows) {
+        expect(r['item_uuid'] as String, startsWith('u-'));
+      }
+    },
+  );
 
   test('a zero-byte file is left out with its reason; the rest is '
       'allocated', () async {
@@ -210,11 +214,11 @@ void main() {
 
     final result = await manager.addFiles([empty, a]);
 
-    expect([for (final l in result.leftOut) (l.displayName, l.reason)], [
-      ('empty.flac', LeftOutReason.empty),
-    ]);
-    expect([for (final r in await _intents(db)) r['display_name']],
-        ['a.flac']);
+    expect(
+      [for (final l in result.leftOut) (l.displayName, l.reason)],
+      [('empty.flac', LeftOutReason.empty)],
+    );
+    expect([for (final r in await _intents(db)) r['display_name']], ['a.flac']);
   });
 
   test('only zero-byte files: nothing is written', () async {
@@ -239,11 +243,11 @@ void main() {
     final big = await file('big.flac', 'abcd'.codeUnits);
 
     final result = await manager.addFiles([a, big]);
-    expect([for (final l in result.leftOut) (l.displayName, l.reason)], [
-      ('big.flac', LeftOutReason.tooLarge),
-    ]);
-    expect([for (final r in await _intents(db)) r['display_name']],
-        ['a.flac']);
+    expect(
+      [for (final l in result.leftOut) (l.displayName, l.reason)],
+      [('big.flac', LeftOutReason.tooLarge)],
+    );
+    expect([for (final r in await _intents(db)) r['display_name']], ['a.flac']);
 
     feature = const AdvertisedFeature(
       UploadsFeature(version: 1),
@@ -289,22 +293,25 @@ void main() {
         if (r['batch_uuid'] == result.batchUuids[i]) r['display_name'],
     ];
     expect(result.batchUuids, hasLength(3));
-    expect([batch(0), batch(1), batch(2)], [
-      ['a.flac'],
-      ['big.flac'],
-      ['c.flac'],
-    ]);
+    expect(
+      [batch(0), batch(1), batch(2)],
+      [
+        ['a.flac'],
+        ['big.flac'],
+        ['c.flac'],
+      ],
+    );
   });
 
-  test('a known max_files_per_batch splits the selection in order',
-      () async {
+  test('a known max_files_per_batch splits the selection in order', () async {
     feature = const AdvertisedFeature(
       UploadsFeature(version: 1, limits: UploadLimits(maxFilesPerBatch: 2)),
       fromCache: false,
     );
     final files = [
       // Distinct contents: a repeated file would be left out of the run.
-      for (final n in ['a', 'b', 'c']) await file('$n.flac', '$n$n$n'.codeUnits),
+      for (final n in ['a', 'b', 'c'])
+        await file('$n.flac', '$n$n$n'.codeUnits),
     ];
 
     final result = await manager.addFiles(files);
@@ -317,8 +324,10 @@ void main() {
     }
     expect(byBatch[result.batchUuids[0]], ['a.flac', 'b.flac']);
     expect(byBatch[result.batchUuids[1]], ['c.flac']);
-    expect([for (final s in await _submissions(db)) s['operation_uuid']]
-      ..sort(), [...result.batchUuids]..sort());
+    expect(
+      [for (final s in await _submissions(db)) s['operation_uuid']]..sort(),
+      [...result.batchUuids]..sort(),
+    );
   });
 
   test('a known max_batch_bytes splits the selection so no batch exceeds '
@@ -336,30 +345,33 @@ void main() {
     expect(result.batchUuids, hasLength(2));
     final rows = await _intents(db);
     expect(
-      [for (final r in rows) if (r['batch_uuid'] == result.batchUuids[0])
-        r['display_name']],
+      [
+        for (final r in rows)
+          if (r['batch_uuid'] == result.batchUuids[0]) r['display_name'],
+      ],
       ['a.flac', 'b.flac'],
     );
     expect(
-      [for (final r in rows) if (r['batch_uuid'] == result.batchUuids[1])
-        r['display_name']],
+      [
+        for (final r in rows)
+          if (r['batch_uuid'] == result.batchUuids[1]) r['display_name'],
+      ],
       ['c.flac'],
     );
   });
 
-  test('a file that can no longer be read is left out as unreadable',
-      () async {
+  test('a file that can no longer be read is left out as unreadable', () async {
     final gone = await file('gone.flac', 'abc'.codeUnits);
     File(gone.path).deleteSync();
     final a = await file('a.flac', 'abcd'.codeUnits);
 
     final result = await manager.addFiles([gone, a]);
 
-    expect([for (final l in result.leftOut) (l.displayName, l.reason)], [
-      ('gone.flac', LeftOutReason.unreadable),
-    ]);
-    expect([for (final r in await _intents(db)) r['display_name']],
-        ['a.flac']);
+    expect(
+      [for (final l in result.leftOut) (l.displayName, l.reason)],
+      [('gone.flac', LeftOutReason.unreadable)],
+    );
+    expect([for (final r in await _intents(db)) r['display_name']], ['a.flac']);
   });
 
   test('without the uploads block nothing is hashed or written', () async {
@@ -463,10 +475,7 @@ void main() {
   group('a preparation that broke off', () {
     setUp(() async {
       feature = const AdvertisedFeature(
-        UploadsFeature(
-          version: 1,
-          limits: UploadLimits(maxFilesPerBatch: 2),
-        ),
+        UploadsFeature(version: 1, limits: UploadLimits(maxFilesPerBatch: 2)),
         fromCache: false,
       );
       await manager.quiesce();
@@ -488,11 +497,7 @@ void main() {
       await expectLater(
         manager.addFolder(
           folder.path,
-          FolderWalkResult(
-            audioFiles: files,
-            bytesFound: bytes,
-            otherFiles: 0,
-          ),
+          FolderWalkResult(audioFiles: files, bytesFound: bytes, otherFiles: 0),
           autoImport: false,
         ),
         throwsA(isA<StateError>()),
@@ -552,8 +557,11 @@ void main() {
       var n = 0;
       h.manager = UploadManager(
         api: h.api,
-        submissions:
-            DurableSubmission(db: h.db, binding: h.binding, clock: h.clock),
+        submissions: DurableSubmission(
+          db: h.db,
+          binding: h.binding,
+          clock: h.clock,
+        ),
         intents: h.store,
         binding: h.binding,
         gate: h.gate.gate,
@@ -605,18 +613,23 @@ void main() {
       expect(retryTimers(), isEmpty);
     });
 
-    test('quiesce() while the timer is armed leaves no pending timer',
-        () async {
-      final adding = h.manager.addFiles([await h.file('a.flac', 'abc')]);
-      await turnsUntil(() => known.calls.length == 1, reason: 'the first call');
-      await h.pump();
-      expect(retryTimers(), hasLength(1));
+    test(
+      'quiesce() while the timer is armed leaves no pending timer',
+      () async {
+        final adding = h.manager.addFiles([await h.file('a.flac', 'abc')]);
+        await turnsUntil(
+          () => known.calls.length == 1,
+          reason: 'the first call',
+        );
+        await h.pump();
+        expect(retryTimers(), hasLength(1));
 
-      await h.manager.quiesce();
+        await h.manager.quiesce();
 
-      expect(retryTimers(), isEmpty);
-      await withinTurns(adding, reason: 'addFiles returned after quiesce');
-    });
+        expect(retryTimers(), isEmpty);
+        await withinTurns(adding, reason: 'addFiles returned after quiesce');
+      },
+    );
   });
 }
 

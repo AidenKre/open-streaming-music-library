@@ -41,10 +41,7 @@ class GateWait {
     }
     final verified = _gate.awaitVerified()..ignore();
     try {
-      return await Future.any<String?>([
-        verified,
-        _closing.then((_) => null),
-      ]);
+      return await Future.any<String?>([verified, _closing.then((_) => null)]);
     } finally {
       _waiting = false;
     }

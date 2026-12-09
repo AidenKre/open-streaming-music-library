@@ -65,16 +65,20 @@ void main() {
     }
 
     for (final name in ['', '.', '..', 'a\u202Eb', 'a\nb', 'x' * 65]) {
-      test('no link for ${name.length > 8 ? '${name.length} chars' : '"$name"'}',
-          () {
-        expect(lastfmProfileUri(name), isNull);
-      });
+      test(
+        'no link for ${name.length > 8 ? '${name.length} chars' : '"$name"'}',
+        () {
+          expect(lastfmProfileUri(name), isNull);
+        },
+      );
     }
 
     test('64 characters still get a link', () {
       final name = 'x' * 64;
-      expect(lastfmProfileUri(name).toString(),
-          'https://www.last.fm/user/$name');
+      expect(
+        lastfmProfileUri(name).toString(),
+        'https://www.last.fm/user/$name',
+      );
     });
   });
 
@@ -103,8 +107,10 @@ void main() {
 
     test('the profile opens the percent-encoded link', () async {
       expect(await links.openProfile('DJ Example/東'), isTrue);
-      expect(browser.opened.single.toString(),
-          'https://www.last.fm/user/DJ%20Example%2F%E6%9D%B1');
+      expect(
+        browser.opened.single.toString(),
+        'https://www.last.fm/user/DJ%20Example%2F%E6%9D%B1',
+      );
     });
 
     test('an implausible name opens nothing', () async {

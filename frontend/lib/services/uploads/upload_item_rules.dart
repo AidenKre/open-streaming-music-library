@@ -284,7 +284,8 @@ bool isServerRefusedReview(String state, String? errorCode) =>
 /// Whether an item in [state] can be reviewed: ready and not refused, or a
 /// duplicate conflict. One rule for Uploads rows, ZIP children and counts.
 bool offersReview(String state, String? errorCode) =>
-    reviewableStates.contains(state) && !isServerRefusedReview(state, errorCode);
+    reviewableStates.contains(state) &&
+    !isServerRefusedReview(state, errorCode);
 
 /// Whether an item in [state] is failed, refused, or waiting for the user.
 /// One rule for Uploads rows, ZIP children and counts.

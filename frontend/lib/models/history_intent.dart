@@ -13,18 +13,23 @@ class HistoryIntent {
   /// [CollectionRef] (never one click per member track), or null until
   /// [binding] can carry collection refs.
   static HistoryIntent? forScope(
-          LibraryScope scope, ServerBindingRecord? binding) =>
-      switch (scope) {
-        TrackScope(:final track) => HistoryIntent.track(track.uuidId),
-        TracksScope(:final tracks) when tracks.length == 1 =>
-          HistoryIntent.track(tracks.single.uuidId),
-        AlbumScope() => _collection('album', scope, binding),
-        ArtistScope() => _collection('artist', scope, binding),
-        _ => null,
-      };
+    LibraryScope scope,
+    ServerBindingRecord? binding,
+  ) => switch (scope) {
+    TrackScope(:final track) => HistoryIntent.track(track.uuidId),
+    TracksScope(:final tracks) when tracks.length == 1 => HistoryIntent.track(
+      tracks.single.uuidId,
+    ),
+    AlbumScope() => _collection('album', scope, binding),
+    ArtistScope() => _collection('artist', scope, binding),
+    _ => null,
+  };
 
   static HistoryIntent? _collection(
-      String type, LibraryScope scope, ServerBindingRecord? binding) {
+    String type,
+    LibraryScope scope,
+    ServerBindingRecord? binding,
+  ) {
     final ref = CollectionRef.fromScope(scope, binding);
     return ref == null ? null : HistoryIntent(type, ref.format());
   }

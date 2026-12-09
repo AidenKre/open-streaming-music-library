@@ -69,14 +69,16 @@ void main() {
     }
 
     test('reads server.instance_id', () async {
-      final id = await fetchWith(http.Response(
-        jsonEncode({
-          'server': {'instance_id': 'inst-1'},
-          'entities': {},
-          'conversion': {},
-        }),
-        200,
-      ));
+      final id = await fetchWith(
+        http.Response(
+          jsonEncode({
+            'server': {'instance_id': 'inst-1'},
+            'entities': {},
+            'conversion': {},
+          }),
+          200,
+        ),
+      );
       expect(id.instanceId, 'inst-1');
     });
 
@@ -101,7 +103,14 @@ void main() {
 
     test('a malformed server block is a failure, not legacy', () async {
       await expectLater(
-        fetchWith(http.Response(jsonEncode({'server': {'instance_id': 5}}), 200)),
+        fetchWith(
+          http.Response(
+            jsonEncode({
+              'server': {'instance_id': 5},
+            }),
+            200,
+          ),
+        ),
         throwsA(isA<FormatException>()),
       );
     });
@@ -135,9 +144,11 @@ void main() {
       timers = _FakeTimers();
       probes = [];
       offline = false;
-      token = (await repo.ensureProvisional('http://a',
-              userId: 1, instanceId: 'inst-1'))
-          .localBindingId;
+      token = (await repo.ensureProvisional(
+        'http://a',
+        userId: 1,
+        instanceId: 'inst-1',
+      )).localBindingId;
       gate = makeGate();
     });
 
@@ -175,82 +186,108 @@ void main() {
     // A row without an instance id is never written (the sign-in stores
     // it); if one were found, no server may adopt it: unknown is never "any
     // server".
-    test('a row without an instance id never verifies: no probe, no token',
-        () async {
-      await repo.fence();
-      await repo.ensureProvisional('http://a', userId: 1);
-      var released = false;
-      unawaited(gate.awaitVerified().then((_) => released = true,
-          onError: (_) {}));
-      unawaited(gate.startConnection('http://a'));
-      await settle();
-      expect(gate.state, isA<BindingNoSession>());
-      expect(gate.isVerifiedNow, isFalse);
-      expect(probes, isEmpty);
-      expect(released, isFalse);
-      expect((await repo.current())!.instanceId, isNull);
-    });
+    test(
+      'a row without an instance id never verifies: no probe, no token',
+      () async {
+        await repo.fence();
+        await repo.ensureProvisional('http://a', userId: 1);
+        var released = false;
+        unawaited(
+          gate.awaitVerified().then((_) => released = true, onError: (_) {}),
+        );
+        unawaited(gate.startConnection('http://a'));
+        await settle();
+        expect(gate.state, isA<BindingNoSession>());
+        expect(gate.isVerifiedNow, isFalse);
+        expect(probes, isEmpty);
+        expect(released, isFalse);
+        expect((await repo.current())!.instanceId, isNull);
+      },
+    );
 
-    test('same instance at a new URL: verified, only the URL changes', () async {
-      await repo.recordVerified(token, instanceId: 'inst-1', baseUrl: 'http://a');
-      unawaited(gate.startConnection('http://alias:9'));
-      await settle();
-      probes.single.complete(const ServerIdentity('inst-1'));
-      expect(await gate.awaitVerified(), token);
-      final row = (await repo.current())!;
-      expect(row.lastBaseUrl, 'http://alias:9');
-      expect(row.localBindingId, token);
-    });
+    test(
+      'same instance at a new URL: verified, only the URL changes',
+      () async {
+        await repo.recordVerified(
+          token,
+          instanceId: 'inst-1',
+          baseUrl: 'http://a',
+        );
+        unawaited(gate.startConnection('http://alias:9'));
+        await settle();
+        probes.single.complete(const ServerIdentity('inst-1'));
+        expect(await gate.awaitVerified(), token);
+        final row = (await repo.current())!;
+        expect(row.lastBaseUrl, 'http://alias:9');
+        expect(row.localBindingId, token);
+      },
+    );
 
-    test('different instance: blocked, nothing changes, awaiters keep waiting',
-        () async {
-      await repo.recordVerified(token, instanceId: 'inst-1', baseUrl: 'http://a');
-      var released = false;
-      unawaited(gate.awaitVerified().then((_) => released = true, onError: (_) {}));
-      unawaited(gate.startConnection('http://a'));
-      await settle();
-      probes.single.complete(const ServerIdentity('inst-2'));
-      await settle();
-      final state = gate.state as BindingDifferentServer;
-      expect(state.boundInstanceId, 'inst-1');
-      expect(state.serverInstanceId, 'inst-2');
-      expect(released, isFalse);
-      expect((await repo.current())!.instanceId, 'inst-1');
-      expect(timers.scheduled, isEmpty, reason: 'no retry loop while blocked');
-    });
+    test(
+      'different instance: blocked, nothing changes, awaiters keep waiting',
+      () async {
+        await repo.recordVerified(
+          token,
+          instanceId: 'inst-1',
+          baseUrl: 'http://a',
+        );
+        var released = false;
+        unawaited(
+          gate.awaitVerified().then((_) => released = true, onError: (_) {}),
+        );
+        unawaited(gate.startConnection('http://a'));
+        await settle();
+        probes.single.complete(const ServerIdentity('inst-2'));
+        await settle();
+        final state = gate.state as BindingDifferentServer;
+        expect(state.boundInstanceId, 'inst-1');
+        expect(state.serverInstanceId, 'inst-2');
+        expect(released, isFalse);
+        expect((await repo.current())!.instanceId, 'inst-1');
+        expect(
+          timers.scheduled,
+          isEmpty,
+          reason: 'no retry loop while blocked',
+        );
+      },
+    );
 
-    test('fetch failure: unverified, retried with backoff, then verified',
-        () async {
-      var released = false;
-      unawaited(gate.awaitVerified().then((_) => released = true, onError: (_) {}));
-      unawaited(gate.startConnection('http://a'));
-      await settle();
-      probes[0].completeError(NetworkException('down', attemptsMade: 1));
-      await settle();
-      expect(gate.state, isA<BindingUnverified>());
-      expect(released, isFalse);
-      expect(timers.scheduled.single.delay, const Duration(seconds: 1));
+    test(
+      'fetch failure: unverified, retried with backoff, then verified',
+      () async {
+        var released = false;
+        unawaited(
+          gate.awaitVerified().then((_) => released = true, onError: (_) {}),
+        );
+        unawaited(gate.startConnection('http://a'));
+        await settle();
+        probes[0].completeError(NetworkException('down', attemptsMade: 1));
+        await settle();
+        expect(gate.state, isA<BindingUnverified>());
+        expect(released, isFalse);
+        expect(timers.scheduled.single.delay, const Duration(seconds: 1));
 
-      timers.scheduled[0].fire();
-      await settle();
-      probes[1].completeError(ApiException(500, 'boom'));
-      await settle();
-      expect(timers.scheduled[1].delay, const Duration(seconds: 2));
+        timers.scheduled[0].fire();
+        await settle();
+        probes[1].completeError(ApiException(500, 'boom'));
+        await settle();
+        expect(timers.scheduled[1].delay, const Duration(seconds: 2));
 
-      timers.scheduled[1].fire();
-      await settle();
-      probes[2].complete(const ServerIdentity('inst-1'));
-      await settle();
-      expect(released, isTrue);
-      expect(gate.state, isA<BindingVerified>());
+        timers.scheduled[1].fire();
+        await settle();
+        probes[2].complete(const ServerIdentity('inst-1'));
+        await settle();
+        expect(released, isTrue);
+        expect(gate.state, isA<BindingVerified>());
 
-      // Backoff reset on success: the next failure starts at 1 s again.
-      unawaited(gate.startConnection('http://a'));
-      await settle();
-      probes[3].completeError(NetworkException('down', attemptsMade: 1));
-      await settle();
-      expect(timers.scheduled.last.delay, const Duration(seconds: 1));
-    });
+        // Backoff reset on success: the next failure starts at 1 s again.
+        unawaited(gate.startConnection('http://a'));
+        await settle();
+        probes[3].completeError(NetworkException('down', attemptsMade: 1));
+        await settle();
+        expect(timers.scheduled.last.delay, const Duration(seconds: 1));
+      },
+    );
 
     test('a new connection verifies now and cancels a pending retry', () async {
       unawaited(gate.startConnection('http://a'));
@@ -266,25 +303,30 @@ void main() {
       expect(await gate.awaitVerified(), token);
     });
 
-    test('branch audit (5A.0 m5): a new connection starts its backoff over',
-        () async {
-      unawaited(gate.startConnection('http://a'));
-      await settle();
-      for (var i = 0; i < 6; i++) {
+    test(
+      'branch audit (5A.0 m5): a new connection starts its backoff over',
+      () async {
+        unawaited(gate.startConnection('http://a'));
+        await settle();
+        for (var i = 0; i < 6; i++) {
+          probes.last.completeError(NetworkException('down', attemptsMade: 1));
+          await settle();
+          timers.scheduled.last.fire(); // the retry
+          await settle();
+        }
+        final grown = timers.scheduled.last.delay;
+        unawaited(gate.startConnection('http://a')); // a fresh connection
+        await settle();
         probes.last.completeError(NetworkException('down', attemptsMade: 1));
         await settle();
-        timers.scheduled.last.fire(); // the retry
-        await settle();
-      }
-      final grown = timers.scheduled.last.delay;
-      unawaited(gate.startConnection('http://a')); // a fresh connection
-      await settle();
-      probes.last.completeError(NetworkException('down', attemptsMade: 1));
-      await settle();
-      expect(timers.scheduled.last.delay, lessThan(grown),
-          reason: 'not the previous outage\'s capped delay');
-      expect(timers.scheduled.last.delay, timers.scheduled.first.delay);
-    });
+        expect(
+          timers.scheduled.last.delay,
+          lessThan(grown),
+          reason: 'not the previous outage\'s capped delay',
+        );
+        expect(timers.scheduled.last.delay, timers.scheduled.first.delay);
+      },
+    );
 
     test('each connection is verified again before awaiters proceed', () async {
       unawaited(gate.startConnection('http://a'));
@@ -295,9 +337,15 @@ void main() {
       unawaited(gate.startConnection('http://a')); // appResume edge
       await settle();
       var released = false;
-      unawaited(gate.awaitVerified().then((_) => released = true, onError: (_) {}));
+      unawaited(
+        gate.awaitVerified().then((_) => released = true, onError: (_) {}),
+      );
       await settle();
-      expect(released, isFalse, reason: 'the new connection is not verified yet');
+      expect(
+        released,
+        isFalse,
+        reason: 'the new connection is not verified yet',
+      );
       probes[1].complete(const ServerIdentity('inst-1'));
       await settle();
       expect(released, isTrue);
@@ -306,7 +354,11 @@ void main() {
     // Each connection has its own verdict; an older connection's late answer
     // never overwrites a newer one's.
     test('a late answer from an older connection is ignored', () async {
-      await repo.recordVerified(token, instanceId: 'inst-1', baseUrl: 'http://a');
+      await repo.recordVerified(
+        token,
+        instanceId: 'inst-1',
+        baseUrl: 'http://a',
+      );
       unawaited(gate.startConnection('http://a')); // connection 1
       await settle();
       unawaited(gate.startConnection('http://a')); // connection 2 (an edge)
@@ -335,51 +387,66 @@ void main() {
 
     // A bound row answered by a server WITHOUT an instance id can't prove it's
     // the same server: unverified, retrying.
-    test('a bound row and a server without an instance id stay unverified',
-        () async {
-      await repo.recordVerified(token, instanceId: 'inst-1', baseUrl: 'http://a');
-      var released = false;
-      unawaited(gate.awaitVerified().then((_) => released = true, onError: (_) {}));
-      unawaited(gate.startConnection('http://a'));
-      await settle();
-      probes.single.complete(const ServerIdentity(null));
-      await settle();
-      expect(gate.state, isA<BindingUnverified>());
-      expect(timers.scheduled, hasLength(1), reason: 'retried with backoff');
-      expect(released, isFalse);
-      expect((await repo.current())!.instanceId, 'inst-1');
-    });
+    test(
+      'a bound row and a server without an instance id stay unverified',
+      () async {
+        await repo.recordVerified(
+          token,
+          instanceId: 'inst-1',
+          baseUrl: 'http://a',
+        );
+        var released = false;
+        unawaited(
+          gate.awaitVerified().then((_) => released = true, onError: (_) {}),
+        );
+        unawaited(gate.startConnection('http://a'));
+        await settle();
+        probes.single.complete(const ServerIdentity(null));
+        await settle();
+        expect(gate.state, isA<BindingUnverified>());
+        expect(timers.scheduled, hasLength(1), reason: 'retried with backoff');
+        expect(released, isFalse);
+        expect((await repo.current())!.instanceId, 'inst-1');
+      },
+    );
 
-    test('no binding row (reset started / no session): no probe, state noSession',
-        () async {
-      await repo.fence();
-      unawaited(gate.startConnection('http://a'));
-      await settle();
-      expect(probes, isEmpty);
-      expect(gate.state, isA<BindingNoSession>());
-    });
+    test(
+      'no binding row (reset started / no session): no probe, state noSession',
+      () async {
+        await repo.fence();
+        unawaited(gate.startConnection('http://a'));
+        await settle();
+        expect(probes, isEmpty);
+        expect(gate.state, isA<BindingNoSession>());
+      },
+    );
 
-    test('a probe that resolves after a reset fences itself and stays noSession',
-        () async {
-      unawaited(gate.startConnection('http://a'));
-      await settle();
-      await repo.fence();
-      probes.single.complete(const ServerIdentity('inst-1'));
-      await settle();
-      expect(gate.state, isA<BindingNoSession>());
-      expect(await repo.current(), isNull);
-    });
+    test(
+      'a probe that resolves after a reset fences itself and stays noSession',
+      () async {
+        unawaited(gate.startConnection('http://a'));
+        await settle();
+        await repo.fence();
+        probes.single.complete(const ServerIdentity('inst-1'));
+        await settle();
+        expect(gate.state, isA<BindingNoSession>());
+        expect(await repo.current(), isNull);
+      },
+    );
 
-    test('dispose fails pending awaiters and cancels the retry timer', () async {
-      unawaited(gate.startConnection('http://a'));
-      await settle();
-      probes[0].completeError(NetworkException('down', attemptsMade: 1));
-      await settle();
-      final waiting = gate.awaitVerified();
-      gate.dispose();
-      await expectLater(waiting, throwsA(isA<BindingGateClosedException>()));
-      expect(timers.cancelled, [0]);
-    });
+    test(
+      'dispose fails pending awaiters and cancels the retry timer',
+      () async {
+        unawaited(gate.startConnection('http://a'));
+        await settle();
+        probes[0].completeError(NetworkException('down', attemptsMade: 1));
+        await settle();
+        final waiting = gate.awaitVerified();
+        gate.dispose();
+        await expectLater(waiting, throwsA(isA<BindingGateClosedException>()));
+        expect(timers.cancelled, [0]);
+      },
+    );
 
     test('states are published on the stream in order', () async {
       final seen = <Type>[];
@@ -403,51 +470,63 @@ void main() {
         unawaited(gate.whenMaySendTokenTo(url).then((v) => answer = v));
       }
 
-      Iterable<({Duration delay, void Function() fire})> boundTimers() =>
-          timers.scheduled
-              .where((t) => t.delay == ServerBindingGate.tokenWaitBound);
+      Iterable<({Duration delay, void Function() fire})> boundTimers() => timers
+          .scheduled
+          .where((t) => t.delay == ServerBindingGate.tokenWaitBound);
 
       test('the bound is a few seconds, not a retry delay', () {
-        expect(ServerBindingGate.tokenWaitBound,
-            greaterThanOrEqualTo(const Duration(seconds: 5)));
-        expect(ServerBindingGate.tokenWaitBound,
-            lessThanOrEqualTo(const Duration(seconds: 30)));
+        expect(
+          ServerBindingGate.tokenWaitBound,
+          greaterThanOrEqualTo(const Duration(seconds: 5)),
+        );
+        expect(
+          ServerBindingGate.tokenWaitBound,
+          lessThanOrEqualTo(const Duration(seconds: 30)),
+        );
       });
 
-      test('verified at that URL: yes at once; another URL: no at once',
-          () async {
-        unawaited(gate.startConnection('http://a'));
-        await settle();
-        probes.single.complete(const ServerIdentity('inst-1'));
-        await settle();
+      test(
+        'verified at that URL: yes at once; another URL: no at once',
+        () async {
+          unawaited(gate.startConnection('http://a'));
+          await settle();
+          probes.single.complete(const ServerIdentity('inst-1'));
+          await settle();
 
-        ask('http://a');
-        await settle();
-        expect(answer, isTrue);
-        ask('http://other');
-        await settle();
-        expect(answer, isFalse);
-        expect(boundTimers(), isEmpty);
-      });
+          ask('http://a');
+          await settle();
+          expect(answer, isTrue);
+          ask('http://other');
+          await settle();
+          expect(answer, isFalse);
+          expect(boundTimers(), isEmpty);
+        },
+      );
 
-      test('during the first verification it waits, then yes once verified',
-          () async {
-        unawaited(gate.startConnection('http://a'));
-        await settle();
-        expect(gate.state, isA<BindingVerifying>());
+      test(
+        'during the first verification it waits, then yes once verified',
+        () async {
+          unawaited(gate.startConnection('http://a'));
+          await settle();
+          expect(gate.state, isA<BindingVerifying>());
 
-        ask('http://a');
-        await settle();
-        expect(answer, isNull, reason: 'no verdict yet: it waits');
+          ask('http://a');
+          await settle();
+          expect(answer, isNull, reason: 'no verdict yet: it waits');
 
-        probes.single.complete(const ServerIdentity('inst-1'));
-        await settle();
-        expect(answer, isTrue);
-      });
+          probes.single.complete(const ServerIdentity('inst-1'));
+          await settle();
+          expect(answer, isTrue);
+        },
+      );
 
       test('during the first verification it waits, then no on a different '
           'server', () async {
-        await repo.recordVerified(token, instanceId: 'inst-1', baseUrl: 'http://a');
+        await repo.recordVerified(
+          token,
+          instanceId: 'inst-1',
+          baseUrl: 'http://a',
+        );
         unawaited(gate.startConnection('http://a'));
         await settle();
 
@@ -485,37 +564,47 @@ void main() {
         expect(probes, isEmpty, reason: 'asking never starts a probe');
       });
 
-      test('a verification still running when the bound ends is a no',
-          () async {
-        unawaited(gate.startConnection('http://a'));
-        await settle();
-        ask('http://a');
-        await settle();
+      test(
+        'a verification still running when the bound ends is a no',
+        () async {
+          unawaited(gate.startConnection('http://a'));
+          await settle();
+          ask('http://a');
+          await settle();
 
-        boundTimers().single.fire();
-        await settle();
-        expect(answer, isFalse);
+          boundTimers().single.fire();
+          await settle();
+          expect(answer, isFalse);
 
-        probes.single.complete(const ServerIdentity('inst-1'));
-        await settle();
-        expect(answer, isFalse, reason: 'the answer was already given');
-      });
+          probes.single.complete(const ServerIdentity('inst-1'));
+          await settle();
+          expect(answer, isFalse, reason: 'the answer was already given');
+        },
+      );
 
-      test('unverified (a retry pending): no at once, without waiting',
-          () async {
-        unawaited(gate.startConnection('http://a'));
-        await settle();
-        probes.single.completeError(NetworkException('down', attemptsMade: 1));
-        await settle();
+      test(
+        'unverified (a retry pending): no at once, without waiting',
+        () async {
+          unawaited(gate.startConnection('http://a'));
+          await settle();
+          probes.single.completeError(
+            NetworkException('down', attemptsMade: 1),
+          );
+          await settle();
 
-        ask('http://a');
-        await settle();
-        expect(answer, isFalse);
-        expect(boundTimers(), isEmpty);
-      });
+          ask('http://a');
+          await settle();
+          expect(answer, isFalse);
+          expect(boundTimers(), isEmpty);
+        },
+      );
 
       test('a different server: no at once', () async {
-        await repo.recordVerified(token, instanceId: 'inst-1', baseUrl: 'http://a');
+        await repo.recordVerified(
+          token,
+          instanceId: 'inst-1',
+          baseUrl: 'http://a',
+        );
         unawaited(gate.startConnection('http://a'));
         await settle();
         probes.single.complete(const ServerIdentity('inst-OTHER'));
@@ -541,37 +630,41 @@ void main() {
 
       // A re-probe (appResume, networkRecovered) is not verified: the request
       // waits for that probe's verdict.
-      test('a re-probe of the verified URL waits for its verdict, then yes',
-          () async {
-        unawaited(gate.startConnection('http://a'));
-        await settle();
-        probes.single.complete(const ServerIdentity('inst-1'));
-        await settle();
-        unawaited(gate.startConnection('http://a')); // appResume
-        await settle();
-        expect(gate.state, isA<BindingVerifying>());
+      test(
+        'a re-probe of the verified URL waits for its verdict, then yes',
+        () async {
+          unawaited(gate.startConnection('http://a'));
+          await settle();
+          probes.single.complete(const ServerIdentity('inst-1'));
+          await settle();
+          unawaited(gate.startConnection('http://a')); // appResume
+          await settle();
+          expect(gate.state, isA<BindingVerifying>());
 
-        ask('http://a');
-        await settle();
-        expect(answer, isNull, reason: 'the re-probe has no verdict yet');
-        probes.last.complete(const ServerIdentity('inst-1'));
-        await settle();
-        expect(answer, isTrue);
-      });
+          ask('http://a');
+          await settle();
+          expect(answer, isNull, reason: 'the re-probe has no verdict yet');
+          probes.last.complete(const ServerIdentity('inst-1'));
+          await settle();
+          expect(answer, isTrue);
+        },
+      );
 
-      test('disposed while waiting: no, and the bound timer is cancelled',
-          () async {
-        unawaited(gate.startConnection('http://a'));
-        await settle();
-        ask('http://a');
-        await settle();
-        final index = timers.scheduled.indexOf(boundTimers().single);
+      test(
+        'disposed while waiting: no, and the bound timer is cancelled',
+        () async {
+          unawaited(gate.startConnection('http://a'));
+          await settle();
+          ask('http://a');
+          await settle();
+          final index = timers.scheduled.indexOf(boundTimers().single);
 
-        gate.dispose();
-        await settle();
-        expect(answer, isFalse);
-        expect(timers.cancelled, contains(index));
-      });
+          gate.dispose();
+          await settle();
+          expect(answer, isFalse);
+          expect(timers.cancelled, contains(index));
+        },
+      );
     });
 
     // The transport attaches the session token only while this connection is
@@ -586,9 +679,9 @@ void main() {
         expect(gate.state, isA<BindingVerified>());
       }
 
-      Iterable<({Duration delay, void Function() fire})> boundTimers() =>
-          timers.scheduled
-              .where((t) => t.delay == ServerBindingGate.tokenWaitBound);
+      Iterable<({Duration delay, void Function() fire})> boundTimers() => timers
+          .scheduled
+          .where((t) => t.delay == ServerBindingGate.tokenWaitBound);
 
       /// Whether [verdictSettled] completed after a settle.
       Future<bool> settledNow() async {
@@ -601,8 +694,10 @@ void main() {
       test('verified: yes for requests under the verified URL only', () async {
         await verify();
         expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isTrue);
-        expect(gate.allowsTokenTo(Uri.parse('http://a/cover_art/1?x=1')),
-            isTrue);
+        expect(
+          gate.allowsTokenTo(Uri.parse('http://a/cover_art/1?x=1')),
+          isTrue,
+        );
         expect(gate.allowsTokenTo(Uri.parse('http://a')), isTrue);
         expect(gate.allowsTokenTo(Uri.parse('http://other/tracks')), isFalse);
         expect(gate.allowsTokenTo(Uri.parse('https://a/tracks')), isFalse);
@@ -631,16 +726,18 @@ void main() {
         expect(boundTimers(), isEmpty);
       });
 
-      test('the first verification: no, and a wait that ends at the verdict',
-          () async {
-        unawaited(gate.startConnection('http://a'));
-        expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
-        expect(await settledNow(), isFalse, reason: 'a verdict is pending');
-        probes.single.complete(const ServerIdentity('inst-1'));
-        await settle();
-        expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isTrue);
-        expect(await settledNow(), isTrue);
-      });
+      test(
+        'the first verification: no, and a wait that ends at the verdict',
+        () async {
+          unawaited(gate.startConnection('http://a'));
+          expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
+          expect(await settledNow(), isFalse, reason: 'a verdict is pending');
+          probes.single.complete(const ServerIdentity('inst-1'));
+          await settle();
+          expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isTrue);
+          expect(await settledNow(), isTrue);
+        },
+      );
 
       test('a resume clears the verification and starts the wait in one '
           'step, before anything is awaited', () async {
@@ -670,39 +767,49 @@ void main() {
         expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
       });
 
-      test('a failed check: no at once (a retry is not a pending verdict)',
-          () async {
-        await verify();
-        unawaited(gate.startConnection('http://a'));
-        await settle();
-        probes.last.completeError(NetworkException('down', attemptsMade: 1));
-        await settle();
-        expect(gate.state, isA<BindingUnverified>());
-        expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
-        expect(await settledNow(), isTrue);
-        expect(boundTimers(), isEmpty);
-      });
+      test(
+        'a failed check: no at once (a retry is not a pending verdict)',
+        () async {
+          await verify();
+          unawaited(gate.startConnection('http://a'));
+          await settle();
+          probes.last.completeError(NetworkException('down', attemptsMade: 1));
+          await settle();
+          expect(gate.state, isA<BindingUnverified>());
+          expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
+          expect(await settledNow(), isTrue);
+          expect(boundTimers(), isEmpty);
+        },
+      );
 
-      test('a different server, from the probe or from a stamped answer: no',
-          () async {
-        await repo.recordVerified(token, instanceId: 'inst-1', baseUrl: 'http://a');
-        await verify();
-        gate.reportDifferentInstance(
-          gate.verifiedConnection!,
-          ServerInstanceChangedException(
-              boundInstanceId: 'inst-1', servedBy: 'inst-X'),
-        );
-        expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
-        expect(await settledNow(), isTrue);
+      test(
+        'a different server, from the probe or from a stamped answer: no',
+        () async {
+          await repo.recordVerified(
+            token,
+            instanceId: 'inst-1',
+            baseUrl: 'http://a',
+          );
+          await verify();
+          gate.reportDifferentInstance(
+            gate.verifiedConnection!,
+            ServerInstanceChangedException(
+              boundInstanceId: 'inst-1',
+              servedBy: 'inst-X',
+            ),
+          );
+          expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
+          expect(await settledNow(), isTrue);
 
-        unawaited(gate.startConnection('http://a'));
-        await settle();
-        probes.last.complete(const ServerIdentity('inst-OTHER'));
-        await settle();
-        expect(gate.state, isA<BindingDifferentServer>());
-        expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
-        expect(await settledNow(), isTrue);
-      });
+          unawaited(gate.startConnection('http://a'));
+          await settle();
+          probes.last.complete(const ServerIdentity('inst-OTHER'));
+          await settle();
+          expect(gate.state, isA<BindingDifferentServer>());
+          expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
+          expect(await settledNow(), isTrue);
+        },
+      );
 
       test('offline: no while offline, yes again when back online', () async {
         await verify();
@@ -712,38 +819,42 @@ void main() {
         expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isTrue);
       });
 
-      test('signed out, stopped or disposed: no, nothing to wait for',
-          () async {
-        await verify();
-        gate.closeSignedOut();
-        expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
-        expect(await settledNow(), isTrue);
+      test(
+        'signed out, stopped or disposed: no, nothing to wait for',
+        () async {
+          await verify();
+          gate.closeSignedOut();
+          expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
+          expect(await settledNow(), isTrue);
 
-        gate.dispose();
-        gate = makeGate();
-        await verify();
-        gate.stop();
-        expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
-        expect(await settledNow(), isTrue);
+          gate.dispose();
+          gate = makeGate();
+          await verify();
+          gate.stop();
+          expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
+          expect(await settledNow(), isTrue);
 
-        gate.dispose();
-        gate = makeGate();
-        await verify();
-        gate.dispose();
-        expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
-        expect(await settledNow(), isTrue);
-      });
+          gate.dispose();
+          gate = makeGate();
+          await verify();
+          gate.dispose();
+          expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
+          expect(await settledNow(), isTrue);
+        },
+      );
 
-      test('a waiter is released when the gate is stopped or disposed',
-          () async {
-        unawaited(gate.startConnection('http://a'));
-        var done = false;
-        unawaited(gate.verdictSettled().then((_) => done = true));
-        await settle();
-        gate.stop();
-        await settle();
-        expect(done, isTrue);
-      });
+      test(
+        'a waiter is released when the gate is stopped or disposed',
+        () async {
+          unawaited(gate.startConnection('http://a'));
+          var done = false;
+          unawaited(gate.verdictSettled().then((_) => done = true));
+          await settle();
+          gate.stop();
+          await settle();
+          expect(done, isTrue);
+        },
+      );
 
       test('no session: no', () async {
         await repo.fence();
@@ -757,37 +868,39 @@ void main() {
       // A retry of a failed check (or a new connection after one) is not a
       // fresh start: until a verdict other than a failed check, the last
       // settled verdict is still "failed".
-      test('lastVerdictFailed: set by a failed check, kept through its '
-          'retries and a new connection, cleared by any other verdict',
-          () async {
-        expect(gate.lastVerdictFailed, isFalse);
-        unawaited(gate.startConnection('http://a'));
-        await settle();
-        probes.last.completeError(NetworkException('down', attemptsMade: 1));
-        await settle();
-        expect(gate.state, isA<BindingUnverified>());
-        expect(gate.lastVerdictFailed, isTrue);
+      test(
+        'lastVerdictFailed: set by a failed check, kept through its '
+        'retries and a new connection, cleared by any other verdict',
+        () async {
+          expect(gate.lastVerdictFailed, isFalse);
+          unawaited(gate.startConnection('http://a'));
+          await settle();
+          probes.last.completeError(NetworkException('down', attemptsMade: 1));
+          await settle();
+          expect(gate.state, isA<BindingUnverified>());
+          expect(gate.lastVerdictFailed, isTrue);
 
-        timers.scheduled.last.fire(); // the backoff retry
-        await settle();
-        expect(gate.state, isA<BindingVerifying>());
-        expect(gate.lastVerdictFailed, isTrue, reason: 'a retry');
+          timers.scheduled.last.fire(); // the backoff retry
+          await settle();
+          expect(gate.state, isA<BindingVerifying>());
+          expect(gate.lastVerdictFailed, isTrue, reason: 'a retry');
 
-        probes.last.complete(const ServerIdentity('inst-1'));
-        await settle();
-        expect(gate.state, isA<BindingVerified>());
-        expect(gate.lastVerdictFailed, isFalse);
+          probes.last.complete(const ServerIdentity('inst-1'));
+          await settle();
+          expect(gate.state, isA<BindingVerified>());
+          expect(gate.lastVerdictFailed, isFalse);
 
-        unawaited(gate.startConnection('http://a'));
-        await settle();
-        probes.last.completeError(NetworkException('down', attemptsMade: 1));
-        await settle();
-        unawaited(gate.startConnection('http://a')); // a resume
-        await settle();
-        expect(gate.lastVerdictFailed, isTrue, reason: 'still the last one');
-        gate.stop();
-        expect(gate.lastVerdictFailed, isFalse);
-      });
+          unawaited(gate.startConnection('http://a'));
+          await settle();
+          probes.last.completeError(NetworkException('down', attemptsMade: 1));
+          await settle();
+          unawaited(gate.startConnection('http://a')); // a resume
+          await settle();
+          expect(gate.lastVerdictFailed, isTrue, reason: 'still the last one');
+          gate.stop();
+          expect(gate.lastVerdictFailed, isFalse);
+        },
+      );
 
       test('the revoke rule (maySendTokenTo) is unchanged: a re-probe of the '
           'verified URL still counts', () async {
@@ -804,7 +917,11 @@ void main() {
       // of a verified server.
       test('after a stop or a different-instance report, a new probe of the '
           'same URL is not a verified re-probe', () async {
-        await repo.recordVerified(token, instanceId: 'inst-1', baseUrl: 'http://a');
+        await repo.recordVerified(
+          token,
+          instanceId: 'inst-1',
+          baseUrl: 'http://a',
+        );
         await verify();
         gate.stop();
         unawaited(gate.startConnection('http://a'));
@@ -818,7 +935,9 @@ void main() {
         gate.reportDifferentInstance(
           gate.verifiedConnection!,
           ServerInstanceChangedException(
-              boundInstanceId: 'inst-1', servedBy: 'inst-X'),
+            boundInstanceId: 'inst-1',
+            servedBy: 'inst-X',
+          ),
         );
         unawaited(gate.startConnection('http://a'));
         await settle();
@@ -841,14 +960,22 @@ void main() {
           'server': {'instance_id': 'cached'},
         }),
       });
-      final api = testApiClient('http://srv', MockClient((req) async => appInfo));
+      final api = testApiClient(
+        'http://srv',
+        MockClient((req) async => appInfo),
+      );
       db = testDatabase(closeAtEnd: false);
-      await ServerBindingRepository(db)
-          .ensureProvisional('http://srv', userId: 1, instanceId: 'inst-7');
-      c = testContainer(db: db, disposeAtEnd: false, overrides: [
-        apiClientProvider.overrideWithValue(api),
-        credentialsProvider.overrideWithValue(testCredentials),
-      ]);
+      await ServerBindingRepository(
+        db,
+      ).ensureProvisional('http://srv', userId: 1, instanceId: 'inst-7');
+      c = testContainer(
+        db: db,
+        disposeAtEnd: false,
+        overrides: [
+          apiClientProvider.overrideWithValue(api),
+          credentialsProvider.overrideWithValue(testCredentials),
+        ],
+      );
       return c.read(serverBindingGateProvider);
     }
 
@@ -862,19 +989,26 @@ void main() {
       await gate.startConnection('http://srv');
       expect(gate.state, isA<BindingUnverified>());
       expect(
-          (await ServerBindingRepository(db).current())!.instanceId, 'inst-7');
+        (await ServerBindingRepository(db).current())!.instanceId,
+        'inst-7',
+      );
     });
 
     test('a server block of the bound instance verifies', () async {
-      final gate = await gateWith(http.Response(
-        jsonEncode({
-          'server': {'instance_id': 'inst-7'},
-        }),
-        200,
-      ));
+      final gate = await gateWith(
+        http.Response(
+          jsonEncode({
+            'server': {'instance_id': 'inst-7'},
+          }),
+          200,
+        ),
+      );
       await gate.startConnection('http://srv');
       expect(gate.state, isA<BindingVerified>());
-      expect((await ServerBindingRepository(db).current())!.instanceId, 'inst-7');
+      expect(
+        (await ServerBindingRepository(db).current())!.instanceId,
+        'inst-7',
+      );
     });
   });
 }

@@ -36,8 +36,8 @@ EditWriteMode _parseMode(String wire) =>
 /// file, a later DB-only edit must not downgrade it back to db_only.
 EditWriteMode _escalate(EditWriteMode a, EditWriteMode b) =>
     (a == EditWriteMode.dbAndMaster || b == EditWriteMode.dbAndMaster)
-        ? EditWriteMode.dbAndMaster
-        : EditWriteMode.dbOnly;
+    ? EditWriteMode.dbAndMaster
+    : EditWriteMode.dbOnly;
 
 /// The reason a rejected edit shows when the server refused its body as too
 /// large (413).
@@ -169,77 +169,85 @@ class EditOutbox implements LossReporter {
     // Held under the shared mutex so a concurrent `/changes` pull can't land its
     // blind full-row upsert between the optimistic write and the queue write and
     // clobber the just-applied edit. Both writes are one fenced transaction.
-    await mutex.run(() => binding.runFenced(token, () async {
-      final existing = await (db.select(db.pendingEdits)
-            ..where((t) => t.uuidId.equals(uuidId)))
-          .getSingleOrNull();
+    await mutex.run(
+      () => binding.runFenced(token, () async {
+        final existing = await (db.select(
+          db.pendingEdits,
+        )..where((t) => t.uuidId.equals(uuidId))).getSingleOrNull();
 
-      // A conflicted row is resolved only via resolveKeepMine/resolveTakeServer
-      // (explicit, user-driven) — an edit touching no fields must not silently
-      // coalesce onto it and clear the conflict as a side effect of
-      // re-escalating write mode (e.g. reopening Get Info on a conflicted
-      // db_and_master track and saving with no field changes).
-      if (edit.isEmpty && existing?.status == PendingEditStatus.conflicted) return;
+        // A conflicted row is resolved only via resolveKeepMine/resolveTakeServer
+        // (explicit, user-driven) — an edit touching no fields must not silently
+        // coalesce onto it and clear the conflict as a side effect of
+        // re-escalating write mode (e.g. reopening Get Info on a conflicted
+        // db_and_master track and saving with no field changes).
+        if (edit.isEmpty && existing?.status == PendingEditStatus.conflicted) {
+          return;
+        }
 
-      // Snapshot the pre-edit state on the first edit of a batch — before the
-      // optimistic write mutates the columns — and preserve it across
-      // coalescing. This is what lets take-server/discard revert locally.
-      // Preserving it across a take_server marker matters too: the columns
-      // still hold the discarded batch's optimistic values, so re-reading
-      // them here would poison a later revert. A rejected row is the
-      // opposite: it was already reverted locally (and a `/changes` pull may
-      // have landed since), so the current columns are the true "before".
-      final original = existing != null && existing.status != PendingEditStatus.rejected
-          ? existing.originalValuesJson ??
-              jsonEncode(await db.readEditableColumns(uuidId))
-          : jsonEncode(await db.readEditableColumns(uuidId));
+        // Snapshot the pre-edit state on the first edit of a batch — before the
+        // optimistic write mutates the columns — and preserve it across
+        // coalescing. This is what lets take-server/discard revert locally.
+        // Preserving it across a take_server marker matters too: the columns
+        // still hold the discarded batch's optimistic values, so re-reading
+        // them here would poison a later revert. A rejected row is the
+        // opposite: it was already reverted locally (and a `/changes` pull may
+        // have landed since), so the current columns are the true "before".
+        final original =
+            existing != null && existing.status != PendingEditStatus.rejected
+            ? existing.originalValuesJson ??
+                  jsonEncode(await db.readEditableColumns(uuidId))
+            : jsonEncode(await db.readEditableColumns(uuidId));
 
-      await db.applyOptimisticTrackEdit(uuidId, edit.toPayload());
+        await db.applyOptimisticTrackEdit(uuidId, edit.toPayload());
 
-      var values = edit.toPayload();
-      var mode = writeMode;
-      var base = baseRevision;
-      // A take_server marker is a batch the user explicitly discarded (its
-      // refetch just hasn't run yet) — a fresh edit replaces it outright.
-      // A rejected row is a batch the server permanently refused (already
-      // reverted locally) — same treatment: coalescing onto either would
-      // resurrect discarded/refused values, inherit the dead batch's
-      // write-mode escalation, and build on its stale base. Losing the row
-      // is fine: this batch's own flush bumps the revision, so the next
-      // `/changes` pull re-sends the full row anyway.
-      if (existing != null &&
-          existing.status != PendingEditStatus.takeServer &&
-          existing.status != PendingEditStatus.rejected) {
-        final prev = existing.storedValues;
-        values = {...prev, ...values}; // latest value per touched key wins
-        mode = _escalate(_parseMode(existing.writeMode), writeMode);
-        // Re-editing a conflicted row rebases onto the server's revision so the
-        // next flush builds on server truth instead of 409-ing again on the
-        // stale base; otherwise keep the batch's first base.
-        base =
-            (existing.status == PendingEditStatus.conflicted && existing.serverRevision != null)
-                ? existing.serverRevision
-                : existing.baseRevision;
-      }
+        var values = edit.toPayload();
+        var mode = writeMode;
+        var base = baseRevision;
+        // A take_server marker is a batch the user explicitly discarded (its
+        // refetch just hasn't run yet) — a fresh edit replaces it outright.
+        // A rejected row is a batch the server permanently refused (already
+        // reverted locally) — same treatment: coalescing onto either would
+        // resurrect discarded/refused values, inherit the dead batch's
+        // write-mode escalation, and build on its stale base. Losing the row
+        // is fine: this batch's own flush bumps the revision, so the next
+        // `/changes` pull re-sends the full row anyway.
+        if (existing != null &&
+            existing.status != PendingEditStatus.takeServer &&
+            existing.status != PendingEditStatus.rejected) {
+          final prev = existing.storedValues;
+          values = {...prev, ...values}; // latest value per touched key wins
+          mode = _escalate(_parseMode(existing.writeMode), writeMode);
+          // Re-editing a conflicted row rebases onto the server's revision so the
+          // next flush builds on server truth instead of 409-ing again on the
+          // stale base; otherwise keep the batch's first base.
+          base =
+              (existing.status == PendingEditStatus.conflicted &&
+                  existing.serverRevision != null)
+              ? existing.serverRevision
+              : existing.baseRevision;
+        }
 
-      await db.into(db.pendingEdits).insertOnConflictUpdate(
-            PendingEditsCompanion(
-              uuidId: Value(uuidId),
-              valuesJson: Value(jsonEncode(values)),
-              writeMode: Value(mode.wire),
-              baseRevision: Value(base),
-              status: const Value(PendingEditStatus.pending),
-              serverRevision: const Value(null),
-              originalValuesJson: Value(original),
-              // A pending row keeps the server's sentence it waits with; any
-              // other row's reason (a rejection's) does not carry over.
-              rejectionReason: existing?.status == PendingEditStatus.pending
-                  ? const Value.absent()
-                  : const Value(null),
-              updatedAt: Value(DateTime.now().millisecondsSinceEpoch),
-            ),
-          );
-    }));
+        await db
+            .into(db.pendingEdits)
+            .insertOnConflictUpdate(
+              PendingEditsCompanion(
+                uuidId: Value(uuidId),
+                valuesJson: Value(jsonEncode(values)),
+                writeMode: Value(mode.wire),
+                baseRevision: Value(base),
+                status: const Value(PendingEditStatus.pending),
+                serverRevision: const Value(null),
+                originalValuesJson: Value(original),
+                // A pending row keeps the server's sentence it waits with; any
+                // other row's reason (a rejection's) does not carry over.
+                rejectionReason: existing?.status == PendingEditStatus.pending
+                    ? const Value.absent()
+                    : const Value(null),
+                updatedAt: Value(DateTime.now().millisecondsSinceEpoch),
+              ),
+            );
+      }),
+    );
   }
 
   /// Flush all pending rows. Waits for a verified connection first
@@ -279,10 +287,11 @@ class EditOutbox implements LossReporter {
     final List<PendingEdit> rows;
     try {
       rows = await binding.runFenced(
-          bindingToken,
-          () => (db.select(db.pendingEdits)
-                ..where((t) => t.status.equals(PendingEditStatus.pending)))
-              .get());
+        bindingToken,
+        () => (db.select(
+          db.pendingEdits,
+        )..where((t) => t.status.equals(PendingEditStatus.pending))).get(),
+      );
     } on BindingFencedException {
       return true;
     }
@@ -377,13 +386,16 @@ class EditOutbox implements LossReporter {
           if (await _resolveIfAlreadyApplied(row, bindingToken)) return;
           await binding.runFenced(
             bindingToken,
-            () => (db.update(db.pendingEdits)
-                  ..where((t) => t.uuidId.equals(row.uuidId)))
-                .write(PendingEditsCompanion(
-              status: const Value(PendingEditStatus.conflicted),
-              serverRevision: Value(_serverRevisionFrom(e)),
-              rejectionReason: const Value(null),
-            )),
+            () =>
+                (db.update(
+                  db.pendingEdits,
+                )..where((t) => t.uuidId.equals(row.uuidId))).write(
+                  PendingEditsCompanion(
+                    status: const Value(PendingEditStatus.conflicted),
+                    serverRevision: Value(_serverRevisionFrom(e)),
+                    rejectionReason: const Value(null),
+                  ),
+                ),
           );
         case 404:
         case 410:
@@ -422,15 +434,22 @@ class EditOutbox implements LossReporter {
           // sentence shown while it waits. The next flush sends it again.
           await binding.runFenced(
             bindingToken,
-            () => (db.update(db.pendingEdits)
-                  ..where((t) => t.uuidId.equals(row.uuidId))
-                  ..where((t) => t.status.equals(PendingEditStatus.pending)))
-                .write(PendingEditsCompanion(
-              rejectionReason: Value(e.finalRefusalMessage),
-            )),
+            () =>
+                (db.update(db.pendingEdits)
+                      ..where((t) => t.uuidId.equals(row.uuidId))
+                      ..where(
+                        (t) => t.status.equals(PendingEditStatus.pending),
+                      ))
+                    .write(
+                      PendingEditsCompanion(
+                        rejectionReason: Value(e.finalRefusalMessage),
+                      ),
+                    ),
           );
-          developer.log('edit waits on the server: ${row.uuidId}',
-              name: 'EditOutbox');
+          developer.log(
+            'edit waits on the server: ${row.uuidId}',
+            name: 'EditOutbox',
+          );
         default:
           rethrow; // 5xx etc. — retry later
       }
@@ -487,7 +506,8 @@ class EditOutbox implements LossReporter {
     // conversion), which would then trivially "match" the server.
     await binding.runFenced(bindingToken, () async {
       final localRevision = await _localRevision(row.uuidId);
-      final carryForward = localRevision == row.baseRevision &&
+      final carryForward =
+          localRevision == row.baseRevision &&
           await _audioAndArtUnchanged(row.uuidId, dto);
       await db.recordOwnEditRevision(
         row.uuidId,
@@ -496,15 +516,17 @@ class EditOutbox implements LossReporter {
       );
       await _delete(row.uuidId);
     });
-    developer.log('409 was our own applied edit — resolved: ${row.uuidId}',
-        name: 'EditOutbox');
+    developer.log(
+      '409 was our own applied edit — resolved: ${row.uuidId}',
+      name: 'EditOutbox',
+    );
     return true;
   }
 
   Future<int?> _localRevision(String uuidId) async {
-    final track = await (db.select(db.tracks)
-          ..where((t) => t.uuidId.equals(uuidId)))
-        .getSingleOrNull();
+    final track = await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals(uuidId))).getSingleOrNull();
     return track?.revision;
   }
 
@@ -512,9 +534,9 @@ class EditOutbox implements LossReporter {
   /// `trackmetadata` row -- i.e. nothing a downloaded file embeds besides tags
   /// changed server-side.
   Future<bool> _audioAndArtUnchanged(String uuidId, ClientTrackDto dto) async {
-    final local = await (db.select(db.trackmetadata)
-          ..where((t) => t.uuidId.equals(uuidId)))
-        .getSingleOrNull();
+    final local = await (db.select(
+      db.trackmetadata,
+    )..where((t) => t.uuidId.equals(uuidId))).getSingleOrNull();
     if (local == null) return false;
     final m = dto.metadata;
     return local.codec == m.codec &&
@@ -553,20 +575,26 @@ class EditOutbox implements LossReporter {
     final token = await _captureToken();
     // Held under the shared mutex so this read-modify-write can't race a
     // concurrent enqueue() reading stale (pre-rebase) row state.
-    final rebased = await mutex.run(() => binding.runFenced(token, () async {
-      final row = await (db.select(db.pendingEdits)
-            ..where((t) => t.uuidId.equals(uuidId))
-            ..where((t) => t.status.equals(PendingEditStatus.conflicted)))
-          .getSingleOrNull();
-      if (row == null) return false;
-      await (db.update(db.pendingEdits)..where((t) => t.uuidId.equals(uuidId)))
-          .write(PendingEditsCompanion(
-        baseRevision: Value(row.serverRevision),
-        status: const Value(PendingEditStatus.pending),
-        serverRevision: const Value(null),
-      ));
-      return true;
-    }));
+    final rebased = await mutex.run(
+      () => binding.runFenced(token, () async {
+        final row =
+            await (db.select(db.pendingEdits)
+                  ..where((t) => t.uuidId.equals(uuidId))
+                  ..where((t) => t.status.equals(PendingEditStatus.conflicted)))
+                .getSingleOrNull();
+        if (row == null) return false;
+        await (db.update(
+          db.pendingEdits,
+        )..where((t) => t.uuidId.equals(uuidId))).write(
+          PendingEditsCompanion(
+            baseRevision: Value(row.serverRevision),
+            status: const Value(PendingEditStatus.pending),
+            serverRevision: const Value(null),
+          ),
+        );
+        return true;
+      }),
+    );
     if (rebased) await flush();
   }
 
@@ -593,13 +621,21 @@ class EditOutbox implements LossReporter {
     final marked = await mutex.run(
       () => binding.runFenced(
         token,
-        () => (db.update(db.pendingEdits)
-              ..where((t) => t.uuidId.equals(uuidId))
-              ..where((t) => t.status.isIn(const [PendingEditStatus.conflicted, PendingEditStatus.takeServer])))
-            .write(const PendingEditsCompanion(
-          status: Value(PendingEditStatus.takeServer),
-          serverRevision: Value(null),
-        )),
+        () =>
+            (db.update(db.pendingEdits)
+                  ..where((t) => t.uuidId.equals(uuidId))
+                  ..where(
+                    (t) => t.status.isIn(const [
+                      PendingEditStatus.conflicted,
+                      PendingEditStatus.takeServer,
+                    ]),
+                  ))
+                .write(
+                  const PendingEditsCompanion(
+                    status: Value(PendingEditStatus.takeServer),
+                    serverRevision: Value(null),
+                  ),
+                ),
       ),
     );
     if (marked == 0) return;
@@ -630,10 +666,13 @@ class EditOutbox implements LossReporter {
       await mutex.run(
         () => binding.runFenced(
           token,
-          () => (db.delete(db.pendingEdits)
-                ..where((t) => t.uuidId.equals(uuidId))
-                ..where((t) => t.status.equals(PendingEditStatus.takeServer)))
-              .go(),
+          () =>
+              (db.delete(db.pendingEdits)
+                    ..where((t) => t.uuidId.equals(uuidId))
+                    ..where(
+                      (t) => t.status.equals(PendingEditStatus.takeServer),
+                    ))
+                  .go(),
         ),
       );
     } on BindingFencedException {
@@ -645,9 +684,9 @@ class EditOutbox implements LossReporter {
   /// made them. Called after each sync completes, outside its critical
   /// section (refreshTrack re-takes the shared guards itself).
   Future<void> retryTakeServerResolutions() async {
-    final rows = await (db.select(db.pendingEdits)
-          ..where((t) => t.status.equals(PendingEditStatus.takeServer)))
-        .get();
+    final rows = await (db.select(
+      db.pendingEdits,
+    )..where((t) => t.status.equals(PendingEditStatus.takeServer))).get();
     if (rows.isEmpty) return;
     // Defer the (small, cheap, but still redundant N times) parent-FTS
     // rebuild to once after the whole batch instead of once per row.
@@ -662,12 +701,15 @@ class EditOutbox implements LossReporter {
   /// until the user dismisses it. Rejected rows are never re-flushed
   /// ([flushLocked] selects only `pending`).
   Future<void> _markRejected(String uuidId, String reason) async {
-    await (db.update(db.pendingEdits)..where((t) => t.uuidId.equals(uuidId)))
-        .write(PendingEditsCompanion(
-      status: const Value(PendingEditStatus.rejected),
-      rejectionReason: Value(reason),
-      serverRevision: const Value(null),
-    ));
+    await (db.update(
+      db.pendingEdits,
+    )..where((t) => t.uuidId.equals(uuidId))).write(
+      PendingEditsCompanion(
+        status: const Value(PendingEditStatus.rejected),
+        rejectionReason: Value(reason),
+        serverRevision: const Value(null),
+      ),
+    );
     developer.log('edit rejected: $uuidId — $reason', name: 'EditOutbox');
   }
 
@@ -697,32 +739,35 @@ class EditOutbox implements LossReporter {
     await mutex.run(
       () => binding.runFenced(
         token,
-        () => (db.delete(db.pendingEdits)
-              ..where((t) => t.uuidId.equals(uuidId))
-              ..where((t) => t.status.equals(PendingEditStatus.rejected)))
-            .go(),
+        () =>
+            (db.delete(db.pendingEdits)
+                  ..where((t) => t.uuidId.equals(uuidId))
+                  ..where((t) => t.status.equals(PendingEditStatus.rejected)))
+                .go(),
       ),
     );
   }
 
   Stream<List<PendingEdit>> watchConflicts() {
-    return (db.select(db.pendingEdits)
-          ..where((t) => t.status.equals(PendingEditStatus.conflicted)))
-        .watch();
+    return (db.select(
+      db.pendingEdits,
+    )..where((t) => t.status.equals(PendingEditStatus.conflicted))).watch();
   }
 
   Stream<List<PendingEdit>> watchRejected() {
-    return (db.select(db.pendingEdits)
-          ..where((t) => t.status.equals(PendingEditStatus.rejected)))
-        .watch();
+    return (db.select(
+      db.pendingEdits,
+    )..where((t) => t.status.equals(PendingEditStatus.rejected))).watch();
   }
 
   /// The server's sentences the pending edits wait with, each once.
   Stream<List<String>> watchWaitingSentences() {
     final query = db.selectOnly(db.pendingEdits)
       ..addColumns([db.pendingEdits.rejectionReason])
-      ..where(db.pendingEdits.status.equals(PendingEditStatus.pending) &
-          db.pendingEdits.rejectionReason.isNotNull())
+      ..where(
+        db.pendingEdits.status.equals(PendingEditStatus.pending) &
+            db.pendingEdits.rejectionReason.isNotNull(),
+      )
       ..orderBy([OrderingTerm.asc(db.pendingEdits.updatedAt)]);
     return query
         .map((row) => row.read(db.pendingEdits.rejectionReason))
@@ -753,8 +798,8 @@ final editOutboxProvider = Provider<EditOutbox>((ref) {
 /// pending-edits surface.
 final pendingEditCountsProvider =
     StreamProvider<({int pending, int conflicted, int rejected})>((ref) {
-  return ref.watch(databaseProvider).watchPendingEditCounts();
-});
+      return ref.watch(databaseProvider).watchPendingEditCounts();
+    });
 
 /// The server's sentences for the pending edits that wait on its admin (each
 /// once), shown under the pending-edits banner's count.

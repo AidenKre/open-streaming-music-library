@@ -24,8 +24,9 @@ import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import 'fake_manage_library_controls.dart';
 
-SettingsRowContribution _manageRow(ProviderContainer c) =>
-    c.read(settingsRowsProvider).singleWhere(
+SettingsRowContribution _manageRow(ProviderContainer c) => c
+    .read(settingsRowsProvider)
+    .singleWhere(
       (r) =>
           r.sectionId == 'library_tools' &&
           r.isAvailable == libraryToolsAdvertisedProvider,
@@ -81,9 +82,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ManageLibraryPage), findsOneWidget);
       expect(
-        ModalRoute.of(tester.element(find.byType(ManageLibraryPage)))!
-            .settings
-            .name,
+        ModalRoute.of(
+          tester.element(find.byType(ManageLibraryPage)),
+        )!.settings.name,
         'session/manageLibrary',
       );
       await teardownTree(tester);
@@ -146,8 +147,9 @@ void main() {
       expect(host, isNot(contains('deletion_review')));
       expect(host, isNot(contains('DeleteJobs')));
       expect(
-        RegExp(r'SessionDestination\.manageLibrary\s*=>\s*const ManageLibraryPage\(\)')
-            .hasMatch(host),
+        RegExp(
+          r'SessionDestination\.manageLibrary\s*=>\s*const ManageLibraryPage\(\)',
+        ).hasMatch(host),
         isTrue,
       );
     });

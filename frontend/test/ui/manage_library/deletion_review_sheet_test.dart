@@ -31,9 +31,12 @@ const _cancel = Key('cancel-deletion');
 /// candidates' base revisions (null: unknown).
 DeletionPreview previewOf(
   List<({String uuid, int? base, Map<String, dynamic> json})> specs,
-) => DeletionPreview.fromServer([
-  for (final s in specs) DeletionCandidate(s.uuid, s.base),
-], DeletionPreviewDto.fromJson({'targets': [for (final s in specs) s.json]}));
+) => DeletionPreview.fromServer(
+  [for (final s in specs) DeletionCandidate(s.uuid, s.base)],
+  DeletionPreviewDto.fromJson({
+    'targets': [for (final s in specs) s.json],
+  }),
+);
 
 ({String uuid, int? base, Map<String, dynamic> json}) ready(String uuid) =>
     (uuid: uuid, base: 1, json: previewTargetJson(uuid, 1));
@@ -162,7 +165,10 @@ void main() {
         base: 1,
         json: previewTargetJson('a', 1, revision: 2, conflict: true),
       ),
-      PreviewVerdict.busy: (base: 1, json: previewTargetJson('a', 1, busy: true)),
+      PreviewVerdict.busy: (
+        base: 1,
+        json: previewTargetJson('a', 1, busy: true),
+      ),
       PreviewVerdict.missingMaster: (
         base: 1,
         json: previewTargetJson('a', 1, missingMaster: true),
@@ -178,7 +184,9 @@ void main() {
       testWidgets('${e.key.name} shows its words, and Refresh only if it can', (
         tester,
       ) async {
-        final preview = previewOf([(uuid: 'a', base: e.value.base, json: e.value.json)]);
+        final preview = previewOf([
+          (uuid: 'a', base: e.value.base, json: e.value.json),
+        ]);
         expect(preview.targets.single.verdict, e.key, reason: 'fixture');
         await openReady(tester, preview);
 
@@ -200,7 +208,10 @@ void main() {
         final refreshable =
             e.key == PreviewVerdict.conflict ||
             e.key == PreviewVerdict.revisionUnknown;
-        expect(find.byKey(const Key('refresh-a')), refreshable ? findsOne : findsNothing);
+        expect(
+          find.byKey(const Key('refresh-a')),
+          refreshable ? findsOne : findsNothing,
+        );
         expect(find.byKey(const Key('remove-a')), findsOne);
         await teardownTree(tester);
       });
@@ -209,7 +220,11 @@ void main() {
     testWidgets('a file the server could not check gets its own line instead '
         'of "Ready to delete." (sign-off OPEN-8-07 row 2)', (tester) async {
       final preview = previewOf([
-        (uuid: 'a', base: 1, json: previewTargetJson('a', 1, fileUnchecked: true)),
+        (
+          uuid: 'a',
+          base: 1,
+          json: previewTargetJson('a', 1, fileUnchecked: true),
+        ),
         ready('b'),
       ]);
       await openReady(tester, preview);
@@ -224,11 +239,17 @@ void main() {
         findsOne,
       );
       expect(
-        find.descendant(of: target('a'), matching: find.text('Ready to delete.')),
+        find.descendant(
+          of: target('a'),
+          matching: find.text('Ready to delete.'),
+        ),
         findsNothing,
       );
       expect(
-        find.descendant(of: target('b'), matching: find.text('Ready to delete.')),
+        find.descendant(
+          of: target('b'),
+          matching: find.text('Ready to delete.'),
+        ),
         findsOne,
       );
       await teardownTree(tester);
@@ -241,7 +262,10 @@ void main() {
         findsOne,
       );
       expect(
-        find.descendant(of: target('a'), matching: find.textContaining('Artist')),
+        find.descendant(
+          of: target('a'),
+          matching: find.textContaining('Artist'),
+        ),
         findsWidgets,
       );
       await teardownTree(tester);
@@ -307,7 +331,11 @@ void main() {
     ) async {
       final preview = previewOf([
         ready('a'),
-        (uuid: 'b', base: 1, json: previewTargetJson('b', 1, missingMaster: true)),
+        (
+          uuid: 'b',
+          base: 1,
+          json: previewTargetJson('b', 1, missingMaster: true),
+        ),
       ]);
       await openReady(tester, preview);
       await openDialog(tester);
@@ -398,7 +426,11 @@ void main() {
 
     testWidgets('lists an unknown title as Unknown track', (tester) async {
       final preview = previewOf([
-        (uuid: 'a', base: 1, json: {...previewTargetJson('a', 1), 'title': null}),
+        (
+          uuid: 'a',
+          base: 1,
+          json: {...previewTargetJson('a', 1), 'title': null},
+        ),
       ]);
       fake.canConfirm = true;
       await openReady(tester, preview);
@@ -430,7 +462,10 @@ void main() {
     ) async {
       await openReady(tester, readyPreview(['a', 'b']));
       await openDialog(tester);
-      expect(dialogText(tester), isNot(contains('Remove missing-file catalog entry')));
+      expect(
+        dialogText(tester),
+        isNot(contains('Remove missing-file catalog entry')),
+      );
       await teardownTree(tester);
     });
 
@@ -447,7 +482,10 @@ void main() {
         findsOne,
       );
       expect(find.byKey(_typed), findsNothing);
-      expect(find.text('Delete 1 tracks from the server permanently'), findsNothing);
+      expect(
+        find.text('Delete 1 tracks from the server permanently'),
+        findsNothing,
+      );
       expect(enabled(tester, _permanently), isTrue);
       await teardownTree(tester);
     });
@@ -659,8 +697,9 @@ void main() {
   group('review r1', () {
     // While the deletion is being handed over, the dialog cannot be
     // dismissed (a dismissal would look like Cancel while it is sent).
-    testWidgets('the confirmation cannot be dismissed by tapping outside',
-        (tester) async {
+    testWidgets('the confirmation cannot be dismissed by tapping outside', (
+      tester,
+    ) async {
       await openReady(tester, readyPreview(['a']));
       await openDialog(tester);
       await tester.tapAt(const Offset(5, 5));
@@ -695,7 +734,10 @@ void main() {
       );
       for (final u in [a, b]) {
         expect(
-          find.descendant(of: target(u), matching: find.textContaining('Record')),
+          find.descendant(
+            of: target(u),
+            matching: find.textContaining('Record'),
+          ),
           findsWidgets,
         );
         expect(

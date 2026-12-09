@@ -333,7 +333,7 @@ AppDatabaseConnection openAppDatabase() =>
 /// files, and the next use opens a fresh file at the same path.
 class AppDatabaseConnection extends QueryExecutor {
   AppDatabaseConnection(this._locate, {QueryExecutor Function(File)? open})
-      : _open = open ?? NativeDatabase.createInBackground;
+    : _open = open ?? NativeDatabase.createInBackground;
 
   final Future<File> Function() _locate;
   final QueryExecutor Function(File) _open;
@@ -429,7 +429,7 @@ DatabaseVersionRefused? databaseVersionRefusalIn(Object? error) {
 /// may carry it.
 class DatabaseVersionRefused extends UnsupportedError {
   DatabaseVersionRefused(this.found, this.expected)
-      : super('No upgrade step from database version $found to $expected');
+    : super('No upgrade step from database version $found to $expected');
 
   /// The version the file is stamped with.
   final int found;

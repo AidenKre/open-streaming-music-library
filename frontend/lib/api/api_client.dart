@@ -370,10 +370,7 @@ class ApiClient {
     _perAttemptTimeoutOverride = timeout;
   }
 
-  Uri _buildUri(
-    List<String> pathSegments, {
-    Map<String, String>? query,
-  }) {
+  Uri _buildUri(List<String> pathSegments, {Map<String, String>? query}) {
     final baseUri = Uri.parse(baseUrl);
     final basePath = baseUri.pathSegments.where((s) => s.isNotEmpty).toList();
     return baseUri.replace(
@@ -597,9 +594,7 @@ class ApiClient {
           : explicit.copyWith(triggerOfflineHook: false);
     }
     final base = retry ? RetryPolicy.standard : RetryPolicy.noRetry;
-    return triggerOfflineHook
-        ? base
-        : base.copyWith(triggerOfflineHook: false);
+    return triggerOfflineHook ? base : base.copyWith(triggerOfflineHook: false);
   }
 
   /// Streaming send for callers that need a chunked response stream
@@ -623,7 +618,9 @@ class ApiClient {
           rethrow;
         }
         // Method and path only: query strings may carry a token.
-        _log('${response.statusCode} (streamed) ${request.method} ${request.url.path}');
+        _log(
+          '${response.statusCode} (streamed) ${request.method} ${request.url.path}',
+        );
         if (_isSuccess(response.statusCode)) {
           return response;
         }
@@ -712,12 +709,8 @@ class ApiClient {
 
     abortTrigger?.then((_) => abort(), onError: (Object _) => abort());
 
-    final request = _StreamedPut(
-      uri,
-      wrapper.stream,
-      aborted.future,
-      length,
-    )..headers.addAll({
+    final request = _StreamedPut(uri, wrapper.stream, aborted.future, length)
+      ..headers.addAll({
         'Content-Type': 'application/octet-stream',
         'Accept': 'application/json',
         ...?headers,
@@ -755,7 +748,11 @@ class ApiClient {
       );
       _log('${response.statusCode} ${bytes.length}B');
       return _handleJsonResponse(
-        http.Response.bytes(bytes, response.statusCode, headers: response.headers),
+        http.Response.bytes(
+          bytes,
+          response.statusCode,
+          headers: response.headers,
+        ),
       );
     }
 
@@ -912,20 +909,18 @@ class ApiClient {
       } on FormatException catch (e) {
         // Server returned 2xx but the body wasn't valid JSON. Retrying won't
         // help, so surface as an ApiException — caller decides what to do.
-        throw ApiException(
-          response.statusCode,
-          '$_malformedJson${e.message}',
-        );
+        throw ApiException(response.statusCode, '$_malformedJson${e.message}');
       } on TypeError catch (e) {
         // jsonDecode produced something other than Map<String, dynamic>
         // (e.g. a top-level array or string). Same logic: not retryable.
-        throw ApiException(
-          response.statusCode,
-          'Unexpected JSON shape: $e',
-        );
+        throw ApiException(response.statusCode, 'Unexpected JSON shape: $e');
       }
     }
-    throw _HttpFailureSignal(response.statusCode, response.body, response.headers);
+    throw _HttpFailureSignal(
+      response.statusCode,
+      response.body,
+      response.headers,
+    );
   }
 
   bool _isSuccess(int code) => code >= 200 && code < 300;
@@ -941,14 +936,23 @@ class ApiClient {
       // global offline mode via the transport-failure hook — that would let a
       // failed manual connection attempt strand the app in offline mode.
       final data = await getJson([], retry: retry, triggerOfflineHook: false);
-      if (data['message'] == 'Healthy') return const HealthResult(HealthStatus.ok);
+      if (data['message'] == 'Healthy') {
+        return const HealthResult(HealthStatus.ok);
+      }
       // An empty 2xx body reads as `{}`, like a literal `{}`: either comes
       // from something in front of the server, not from OSML.
       if (data.isEmpty) {
         return const HealthResult(
-            HealthStatus.serverError, 'Unexpected response from server', null, true);
+          HealthStatus.serverError,
+          'Unexpected response from server',
+          null,
+          true,
+        );
       }
-      return const HealthResult(HealthStatus.serverError, 'Unexpected response from server');
+      return const HealthResult(
+        HealthStatus.serverError,
+        'Unexpected response from server',
+      );
     } on ApiException catch (e) {
       return HealthResult(
         HealthStatus.serverError,
@@ -957,9 +961,15 @@ class ApiClient {
         _isSuccess(e.statusCode) && e.message.startsWith(_malformedJson),
       );
     } on NetworkException catch (e) {
-      return HealthResult(HealthStatus.unreachable, 'Could not reach server: ${e.message}');
+      return HealthResult(
+        HealthStatus.unreachable,
+        'Could not reach server: ${e.message}',
+      );
     } catch (e) {
-      return HealthResult(HealthStatus.unreachable, 'Could not reach server: $e');
+      return HealthResult(
+        HealthStatus.unreachable,
+        'Could not reach server: $e',
+      );
     }
   }
 
@@ -1057,7 +1067,9 @@ class ApiClient {
           throw failure();
         }
         final delay = _delayForRetry(attemptNumber, status.headers, policy);
-        _log('$label HTTP ${status.statusCode} — retrying in ${delay.inMilliseconds}ms');
+        _log(
+          '$label HTTP ${status.statusCode} — retrying in ${delay.inMilliseconds}ms',
+        );
         await _delay(delay);
         continue;
       } catch (e) {
@@ -1109,13 +1121,18 @@ class ApiClient {
     Map<String, String> headers,
     RetryPolicy policy,
   ) {
-    final retryAfter = _parseRetryAfter(_headerIgnoreCase(headers, 'retry-after'));
+    final retryAfter = _parseRetryAfter(
+      _headerIgnoreCase(headers, 'retry-after'),
+    );
     if (retryAfter != null) {
-      return retryAfter > policy.maxRetryAfter ? policy.maxRetryAfter : retryAfter;
+      return retryAfter > policy.maxRetryAfter
+          ? policy.maxRetryAfter
+          : retryAfter;
     }
     // attemptNumber is 1-based; for n=1, window is baseDelay = 250ms.
     // Using 2^(n-1) gives 250/500/1000 windows starting at n=1.
-    final windowMs = policy.baseDelay.inMilliseconds * (1 << (attemptNumber - 1));
+    final windowMs =
+        policy.baseDelay.inMilliseconds * (1 << (attemptNumber - 1));
     final jittered = _random.nextInt(windowMs + 1);
     return Duration(milliseconds: jittered);
   }

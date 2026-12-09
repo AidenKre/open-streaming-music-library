@@ -20,9 +20,9 @@ class NewActivityNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final style = Theme.of(context).textTheme.bodyMedium?.copyWith(
-      color: colors.onSecondaryContainer,
-    );
+    final style = Theme.of(
+      context,
+    ).textTheme.bodyMedium?.copyWith(color: colors.onSecondaryContainer);
     final label = actionLabel;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(12),

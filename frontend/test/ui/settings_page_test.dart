@@ -135,24 +135,29 @@ void main() {
 
   // A settings model that cannot load shows a fixed sentence, never the
   // error's own text.
-  testWidgets("unreadable settings: a fixed sentence, not the error's text",
-      (tester) async {
+  testWidgets("unreadable settings: a fixed sentence, not the error's text", (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        apiClientProvider.overrideWithValue(_api),
-        sharedPreferencesProvider.overrideWith((_) async => prefs),
-        credentialStoreTestOverride(),
-        offlineModeProvider.overrideWith(() => TestOffline(false)),
-        settingsProvider.overrideWith(_UnreadableSettings.new),
-      ],
-      child: const MaterialApp(home: SettingsPage()),
-    ));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiClientProvider.overrideWithValue(_api),
+          sharedPreferencesProvider.overrideWith((_) async => prefs),
+          credentialStoreTestOverride(),
+          offlineModeProvider.overrideWith(() => TestOffline(false)),
+          settingsProvider.overrideWith(_UnreadableSettings.new),
+        ],
+        child: const MaterialApp(home: SettingsPage()),
+      ),
+    );
     await tester.pump();
     await tester.pump();
-    expect(find.text("This device's saved settings could not be read."),
-        findsWidgets);
+    expect(
+      find.text("This device's saved settings could not be read."),
+      findsWidgets,
+    );
     expect(find.textContaining('Failed to load settings'), findsNothing);
     expect(find.textContaining('/private/prefs.json'), findsNothing);
     await teardownTree(tester);
@@ -265,8 +270,9 @@ void main() {
     expect(prefs.getString('settings.downloadQuality'), '320');
   });
 
-  testWidgets('notify-stale-downloads switch defaults on and toggles prefs',
-      (tester) async {
+  testWidgets('notify-stale-downloads switch defaults on and toggles prefs', (
+    tester,
+  ) async {
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(_wrap(prefs));
     await tester.pumpAndSettle();
@@ -320,7 +326,8 @@ void main() {
     // The row's own word, Log out.
     expect(
       find.text(
-          'Log out of this account; downloads and library stay on this device'),
+        'Log out of this account; downloads and library stay on this device',
+      ),
       findsOneWidget,
     );
     await tester.tap(find.text('Log out'));
@@ -361,8 +368,7 @@ void main() {
       matching: find.textContaining(text),
     );
 
-    testWidgets('asks first, naming the unsent things',
-        (tester) async {
+    testWidgets('asks first, naming the unsent things', (tester) async {
       final session = await openSheet(tester, losses: unsent);
       expect(find.byType(BottomSheet), findsOneWidget);
       expect(find.text('Log out and discard unsent changes?'), findsOneWidget);
@@ -373,10 +379,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(
-        inSheet("2 uploads that didn't finish"),
-        findsOneWidget,
-      );
+      expect(inSheet("2 uploads that didn't finish"), findsOneWidget);
       expect(inSheet('1 track deletion'), findsOneWidget);
       // No instructions on the lines.
       expect(inSheet('again'), findsNothing);
@@ -384,8 +387,10 @@ void main() {
         inSheet('Downloads and your library stay on this device.'),
         findsOneWidget,
       );
-      expect(find.widgetWithText(FilledButton, 'Log out and discard'),
-          findsOneWidget);
+      expect(
+        find.widgetWithText(FilledButton, 'Log out and discard'),
+        findsOneWidget,
+      );
       // No vague "work", no list header.
       expect(inSheet(RegExp(r'\bwork\b', caseSensitive: false)), findsNothing);
       expect(inSheet('These will be lost'), findsNothing);
@@ -414,7 +419,9 @@ void main() {
 
     testWidgets('confirming logs out', (tester) async {
       final session = await openSheet(tester, losses: unsent);
-      await tester.tap(find.widgetWithText(FilledButton, 'Log out and discard'));
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Log out and discard'),
+      );
       await tester.pumpAndSettle();
       expect(session.calls, ['logout']);
       await teardownTree(tester);
@@ -442,8 +449,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a count that could not be read still asks, saying so',
-        (tester) async {
+    testWidgets('a count that could not be read still asks, saying so', (
+      tester,
+    ) async {
       final session = await openSheet(
         tester,
         losses: const LogoutLosses(
@@ -513,8 +521,11 @@ void main() {
     expect(session.calls, isEmpty);
     await tester.tap(find.text('Disconnect'));
     await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsOneWidget,
-        reason: 'the guard is released once the sheet closes');
+    expect(
+      find.byType(BottomSheet),
+      findsOneWidget,
+      reason: 'the guard is released once the sheet closes',
+    );
     await teardownTree(tester);
   });
 
@@ -669,8 +680,11 @@ void main() {
         await tester.tap(find.text('This session only'));
         await tester.pumpAndSettle();
         expect(find.byType(BottomSheet), findsNothing);
-        expect(find.text('192 kbps'), findsOneWidget,
-            reason: 'the session quality is shown');
+        expect(
+          find.text('192 kbps'),
+          findsOneWidget,
+          reason: 'the session quality is shown',
+        );
         expect(prefs.getString('settings.streamQuality'), isNull);
       },
     );
@@ -696,8 +710,10 @@ void main() {
     await tester.tap(find.text('Set as default'));
     await tester.pumpAndSettle();
 
-    expect(find.text("Couldn't save the default quality. Try again."),
-        findsOneWidget);
+    expect(
+      find.text("Couldn't save the default quality. Try again."),
+      findsOneWidget,
+    );
     final stream = tester
         .widgetList<DropdownButton<String>>(find.byType(DropdownButton<String>))
         .first;
@@ -735,25 +751,33 @@ void main() {
     testWidgets('a section with no available rows is hidden', (tester) async {
       final prefs = await SharedPreferences.getInstance();
       final hidden = StateProvider<bool>((ref) => false);
-      await tester.pumpWidget(ProviderScope(
-        overrides: [
-          sharedPreferencesProvider.overrideWith((_) async => prefs),
-          credentialStoreTestOverride(),
-          offlineModeProvider.overrideWith(() => TestOffline(false)),
-          settingsSectionsProvider.overrideWithValue(const [
-            SettingsSection(id: 'a', order: 0, title: 'Shown'),
-            SettingsSection(id: 'b', order: 1, title: 'Empty'),
-          ]),
-          settingsRowsProvider.overrideWithValue([
-            SettingsRowContribution(
-              sectionId: 'a', order: 0, build: (_) => const Text('row a')),
-            SettingsRowContribution(
-              sectionId: 'b', order: 0, isAvailable: hidden,
-              build: (_) => const Text('row b')),
-          ]),
-        ],
-        child: const MaterialApp(home: SettingsPage()),
-      ));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWith((_) async => prefs),
+            credentialStoreTestOverride(),
+            offlineModeProvider.overrideWith(() => TestOffline(false)),
+            settingsSectionsProvider.overrideWithValue(const [
+              SettingsSection(id: 'a', order: 0, title: 'Shown'),
+              SettingsSection(id: 'b', order: 1, title: 'Empty'),
+            ]),
+            settingsRowsProvider.overrideWithValue([
+              SettingsRowContribution(
+                sectionId: 'a',
+                order: 0,
+                build: (_) => const Text('row a'),
+              ),
+              SettingsRowContribution(
+                sectionId: 'b',
+                order: 0,
+                isAvailable: hidden,
+                build: (_) => const Text('row b'),
+              ),
+            ]),
+          ],
+          child: const MaterialApp(home: SettingsPage()),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Shown'), findsOneWidget);
       expect(find.text('row a'), findsOneWidget);
@@ -767,18 +791,20 @@ void main() {
     Future<void> pump(WidgetTester tester) async {
       final prefs = await SharedPreferences.getInstance();
       fake = _FakeSettings();
-      await tester.pumpWidget(ProviderScope(
-        overrides: [
-          sharedPreferencesProvider.overrideWith((_) async => prefs),
-          credentialStoreTestOverride(),
-          offlineModeProvider.overrideWith(() => TestOffline(false)),
-          settingsControlsProvider.overrideWithValue(fake),
-        ],
-        child: MaterialApp(
-          theme: ThemeData(splashFactory: NoSplash.splashFactory),
-          home: const SettingsPage(),
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWith((_) async => prefs),
+            credentialStoreTestOverride(),
+            offlineModeProvider.overrideWith(() => TestOffline(false)),
+            settingsControlsProvider.overrideWithValue(fake),
+          ],
+          child: MaterialApp(
+            theme: ThemeData(splashFactory: NoSplash.splashFactory),
+            home: const SettingsPage(),
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
     }
 
@@ -811,23 +837,24 @@ void main() {
     // The rows follow the controller's computed rule; it locks only the
     // sheet's "Set as default".
     for (final (offline, allowed) in [(false, false), (true, true)]) {
-      testWidgets(
-          'Set as default follows canChangeServerQuality '
+      testWidgets('Set as default follows canChangeServerQuality '
           '(offline: $offline, allowed: $allowed)', (tester) async {
         final prefs = await SharedPreferences.getInstance();
         final fake = _FakeSettings(canChangeServerQuality: allowed);
-        await tester.pumpWidget(ProviderScope(
-          overrides: [
-            sharedPreferencesProvider.overrideWith((_) async => prefs),
-            credentialStoreTestOverride(),
-            offlineModeProvider.overrideWith(() => TestOffline(offline)),
-            settingsControlsProvider.overrideWithValue(fake),
-          ],
-          child: MaterialApp(
-            theme: ThemeData(splashFactory: NoSplash.splashFactory),
-            home: const SettingsPage(),
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sharedPreferencesProvider.overrideWith((_) async => prefs),
+              credentialStoreTestOverride(),
+              offlineModeProvider.overrideWith(() => TestOffline(offline)),
+              settingsControlsProvider.overrideWithValue(fake),
+            ],
+            child: MaterialApp(
+              theme: ThemeData(splashFactory: NoSplash.splashFactory),
+              home: const SettingsPage(),
+            ),
           ),
-        ));
+        );
         await tester.pumpAndSettle();
         final dropdowns = tester
             .widgetList<DropdownButton<String>>(
@@ -864,13 +891,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('128 kbps').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.descendant(
-        of: find.widgetWithText(
-          SwitchListTile,
-          'Notify about changed downloads',
+      await tester.tap(
+        find.descendant(
+          of: find.widgetWithText(
+            SwitchListTile,
+            'Notify about changed downloads',
+          ),
+          matching: find.byType(Switch),
         ),
-        matching: find.byType(Switch),
-      ));
+      );
       await tester.pumpAndSettle();
       expect(fake.calls, ['download 128', 'notify false']);
     });

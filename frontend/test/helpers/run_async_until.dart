@@ -64,11 +64,10 @@ Future<T> withinTime<T>(
   Future<T> future, {
   required String reason,
   Duration limit = const Duration(seconds: 10),
-}) =>
-    future.timeout(
-      limit,
-      onTimeout: () => fail('Waited ${limit.inSeconds} s for: $reason'),
-    );
+}) => future.timeout(
+  limit,
+  onTimeout: () => fail('Waited ${limit.inSeconds} s for: $reason'),
+);
 
 /// A wait on the thing's own signal: the first value [subscribe] delivers
 /// that [matches] holds for. [subscribe] takes a value callback and returns
@@ -132,14 +131,17 @@ Future<T> withinTurns<T>(
   T? value;
   Object? error;
   StackTrace? stack;
-  future.then((v) {
-    value = v;
-    done = true;
-  }, onError: (Object e, StackTrace s) {
-    error = e;
-    stack = s;
-    done = true;
-  });
+  future.then(
+    (v) {
+      value = v;
+      done = true;
+    },
+    onError: (Object e, StackTrace s) {
+      error = e;
+      stack = s;
+      done = true;
+    },
+  );
   await turnsUntil(() => done, reason: reason, maxTurns: maxTurns);
   if (error != null) Error.throwWithStackTrace(error!, stack!);
   return value as T;

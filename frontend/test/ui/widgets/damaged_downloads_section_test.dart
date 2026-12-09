@@ -26,8 +26,13 @@ import '../../helpers/run_async_until.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
 
-Future<void> _insertTrack(AppDatabase db, String uuid,
-    {String? damagedFilePath, String? filePath, bool untitled = false}) async {
+Future<void> _insertTrack(
+  AppDatabase db,
+  String uuid, {
+  String? damagedFilePath,
+  String? filePath,
+  bool untitled = false,
+}) async {
   final dto = ClientTrackDto.fromJson({
     'uuid_id': uuid,
     'created_at': 0,
@@ -91,10 +96,12 @@ void main() {
     return pumpApp(
       tester,
       // Like the Downloaded page: the section above an Expanded list.
-      const Column(children: [
-        DamagedDownloadsSection(),
-        Expanded(child: Placeholder(key: Key('downloaded-list'))),
-      ]),
+      const Column(
+        children: [
+          DamagedDownloadsSection(),
+          Expanded(child: Placeholder(key: Key('downloaded-list'))),
+        ],
+      ),
       scaffold: true,
       overrides: [
         databaseProvider.overrideWithValue(db),
@@ -118,10 +125,13 @@ void main() {
   /// not for a count of turns; fails if it never answers.
   Future<void> settle(WidgetTester tester) async {
     final container = ProviderScope.containerOf(
-        tester.element(find.byType(DamagedDownloadsSection)));
+      tester.element(find.byType(DamagedDownloadsSection)),
+    );
     await runAsyncUntil(
-        tester, () => container.read(damagedDownloadsProvider).hasValue,
-        reason: 'the damaged downloads query answers');
+      tester,
+      () => container.read(damagedDownloadsProvider).hasValue,
+      reason: 'the damaged downloads query answers',
+    );
   }
 
   testWidgets('hidden when there are no damaged downloads', (tester) async {
@@ -132,8 +142,9 @@ void main() {
     await flushDispose(tester);
   });
 
-  testWidgets('lists damaged downloads; actions go through the controls',
-      (tester) async {
+  testWidgets('lists damaged downloads; actions go through the controls', (
+    tester,
+  ) async {
     await _insertTrack(db, 'a', damagedFilePath: '/dl/a');
     await _insertTrack(db, 'b', damagedFilePath: '/dl/b');
     await _insertTrack(db, 'ok', filePath: '/dl/ok');
@@ -149,8 +160,11 @@ void main() {
     await tester.tap(find.byTooltip('Re-download').first);
     await tester.tap(find.byTooltip('Delete damaged file').last);
     await tester.pump();
-    expect(controls.calls,
-        ['redownloadDamaged a,b', 'redownloadDamaged a', 'deleteDamaged b']);
+    expect(controls.calls, [
+      'redownloadDamaged a,b',
+      'redownloadDamaged a',
+      'deleteDamaged b',
+    ]);
     await flushDispose(tester);
   });
 
@@ -190,8 +204,10 @@ void main() {
       controls.damagedFailures = 1;
       await tester.tap(find.text('Re-download all'));
       await tester.pump();
-      expect(find.text("Couldn't queue re-download for 1 of 2 tracks."),
-          findsOneWidget);
+      expect(
+        find.text("Couldn't queue re-download for 1 of 2 tracks."),
+        findsOneWidget,
+      );
       await flushDispose(tester);
     });
 
@@ -226,23 +242,28 @@ void main() {
     await settle(tester);
     expect(tester.takeException(), isNull, reason: 'no overflow');
     expect(find.text(damagedDownloadsLabel(30)), findsOneWidget);
-    expect(tester.getSize(find.byKey(const Key('downloaded-list'))).height,
-        greaterThan(300));
+    expect(
+      tester.getSize(find.byKey(const Key('downloaded-list'))).height,
+      greaterThan(300),
+    );
     await flushDispose(tester);
   });
 
-  testWidgets('review: a queued re-download keeps Delete available',
-      (tester) async {
+  testWidgets('review: a queued re-download keeps Delete available', (
+    tester,
+  ) async {
     await _insertTrack(db, 'a', damagedFilePath: '/dl/a');
     await mount(tester);
     await settle(tester);
     final manager = ProviderScope.containerOf(
-            tester.element(find.byType(DamagedDownloadsSection)))
-        .read(downloadManagerProvider);
+      tester.element(find.byType(DamagedDownloadsSection)),
+    ).read(downloadManagerProvider);
     // Offline manager: the job stays queued.
-    await tester.runAsync(() async => manager.enqueueTracks(
-        [TrackUI.fromQueryRow((await db.getTrackByUuid('a')).first)],
-        quality: '320'));
+    await tester.runAsync(
+      () async => manager.enqueueTracks([
+        TrackUI.fromQueryRow((await db.getTrackByUuid('a')).first),
+      ], quality: '320'),
+    );
     await tester.pump();
     expect(find.text('Re-downloading…'), findsOneWidget);
     await tester.tap(find.byTooltip('Delete damaged file'));
@@ -251,8 +272,9 @@ void main() {
     await flushDispose(tester);
   });
 
-  testWidgets('offline: re-downloading needs the server; Delete still works',
-      (tester) async {
+  testWidgets('offline: re-downloading needs the server; Delete still works', (
+    tester,
+  ) async {
     await _insertTrack(db, 'a', damagedFilePath: '/dl/a');
     await mount(tester, offline: true);
     await settle(tester);
@@ -269,8 +291,9 @@ void main() {
   // Under a failed server check the damaged downloads are skipped too
   // (streams are unavailable): the banner says what it says offline, never
   // "They stream until you re-download them.", and re-downloading is off.
-  testWidgets('the server check failed: the offline words and state',
-      (tester) async {
+  testWidgets('the server check failed: the offline words and state', (
+    tester,
+  ) async {
     await _insertTrack(db, 'a', damagedFilePath: '/dl/a');
     await mount(tester, serverCheckFailed: true);
     await settle(tester);

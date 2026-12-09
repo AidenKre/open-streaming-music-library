@@ -17,8 +17,11 @@ import 'package:frontend/providers/cover_art_cache_manager.dart';
 /// resolving for an item that is no longer current, or after the
 /// notification was cleared, is dropped.
 class NowPlayingPublisher {
-  NowPlayingPublisher(this._bridge, this._art, {Clock clock = const SystemClock()})
-      : _stopwatch = clock.stopwatch();
+  NowPlayingPublisher(
+    this._bridge,
+    this._art, {
+    Clock clock = const SystemClock(),
+  }) : _stopwatch = clock.stopwatch();
   final AudioServiceBridge _bridge;
   final CoverArtCacheManager _art;
   final MonotonicStopwatch _stopwatch;
@@ -66,14 +69,21 @@ class NowPlayingPublisher {
     final key = (sessionId: sessionId, itemId: itemId);
     // Same item: republish only when what the OS shows changed (an edit).
     final duration = next.playback.duration;
-    final metadata = (track.title, track.artist, track.album, duration,
-        track.hasAlbumArt, track.coverArtId);
+    final metadata = (
+      track.title,
+      track.artist,
+      track.album,
+      duration,
+      track.hasAlbumArt,
+      track.coverArtId,
+    );
     if (key == _current && metadata == _currentMetadata) return;
     final coverArtId = track.coverArtId;
     final artSource = (hasAlbumArt: track.hasAlbumArt, coverArtId: coverArtId);
     // Same item and the same artwork: the art already shown stays.
-    final keptArt =
-        key == _current && artSource == _currentArtSource ? _currentArt : null;
+    final keptArt = key == _current && artSource == _currentArtSource
+        ? _currentArt
+        : null;
     _currentArtSource = artSource;
     _current = key;
     _currentMetadata = metadata;
@@ -83,23 +93,31 @@ class NowPlayingPublisher {
     // the previous track's title on the lock screen. Locally stored art is
     // known at once, so most items publish once; otherwise the art follows
     // when its location resolves.
-    final localArt = keptArt ??
+    final localArt =
+        keptArt ??
         (track.hasAlbumArt && coverArtId != null
             ? _art.localArtUri(coverArtId)
             : null);
     _currentArt = localArt;
     _bridge.updateNowPlaying(track, artUri: localArt, duration: duration);
     if (localArt != null || !track.hasAlbumArt || coverArtId == null) return;
-    unawaited(_art
-        .resolveArtUri(hasAlbumArt: true, coverArtId: coverArtId)
-        .then((artUri) {
-      if (artUri == null || generation != _generation) return;
-      _currentArt = artUri;
-      _bridge.updateNowPlaying(track, artUri: artUri, duration: duration);
-    }).catchError((Object error, StackTrace stackTrace) {
-      developer.log('Artwork lookup failed', name: 'NowPlayingPublisher',
-          error: error, stackTrace: stackTrace);
-    }));
+    unawaited(
+      _art
+          .resolveArtUri(hasAlbumArt: true, coverArtId: coverArtId)
+          .then((artUri) {
+            if (artUri == null || generation != _generation) return;
+            _currentArt = artUri;
+            _bridge.updateNowPlaying(track, artUri: artUri, duration: duration);
+          })
+          .catchError((Object error, StackTrace stackTrace) {
+            developer.log(
+              'Artwork lookup failed',
+              name: 'NowPlayingPublisher',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }),
+    );
   }
 
   /// Published on a transport, status or item change, or when the position
@@ -134,10 +152,15 @@ class NowPlayingPublisher {
 /// Kept alive by `playbackWiringProvider` once the session is ready.
 final nowPlayingPublisherProvider = Provider<NowPlayingPublisher>((ref) {
   final publisher = NowPlayingPublisher(
-      ref.read(audioServiceProvider), ref.read(coverArtCacheProvider),
-      clock: ref.read(clockProvider));
-  ref.listen<AudioState>(queuePlayerProvider, publisher.onState,
-      fireImmediately: true);
+    ref.read(audioServiceProvider),
+    ref.read(coverArtCacheProvider),
+    clock: ref.read(clockProvider),
+  );
+  ref.listen<AudioState>(
+    queuePlayerProvider,
+    publisher.onState,
+    fireImmediately: true,
+  );
   ref.onDispose(publisher.dispose);
   return publisher;
 });

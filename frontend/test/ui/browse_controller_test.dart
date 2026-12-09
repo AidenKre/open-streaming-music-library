@@ -31,8 +31,7 @@ void main() {
   late BrowseHarness harness;
   late _FakeBrowse browse;
 
-  setUpAll(() {
-  });
+  setUpAll(() {});
 
   setUp(() async {
     db = testDatabase();
@@ -74,7 +73,9 @@ void main() {
     ),
     (
       'album detail',
-      const Scaffold(body: TracksPage.album(AlbumScope(artistId: 1, albumId: 2))),
+      const Scaffold(
+        body: TracksPage.album(AlbumScope(artistId: 1, albumId: 2)),
+      ),
       0,
     ),
   ]) {

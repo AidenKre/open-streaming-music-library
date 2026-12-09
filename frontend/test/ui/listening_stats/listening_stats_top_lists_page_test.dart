@@ -41,25 +41,35 @@ void main() {
       ('artists', 'Top artists'),
       ('albums', 'Top albums'),
     ]) {
-      expect(find.descendant(of: section(id), matching: find.text(title)),
-          findsOneWidget, reason: id);
+      expect(
+        find.descendant(of: section(id), matching: find.text(title)),
+        findsOneWidget,
+        reason: id,
+      );
     }
     expect(inCard('track:t-b', '#1'), findsOneWidget);
-    expect(inCard('track:t-b', '1 h 1 min · 4 qualified plays'),
-        findsOneWidget);
+    expect(
+      inCard('track:t-b', '1 h 1 min · 4 qualified plays'),
+      findsOneWidget,
+    );
     expect(inCard('track:t-a', '#2'), findsOneWidget);
-    expect(inCard('track:t-a', 'Under 1 min · 1 qualified play'),
-        findsOneWidget);
+    expect(
+      inCard('track:t-a', 'Under 1 min · 1 qualified play'),
+      findsOneWidget,
+    );
     expect(inCard('artist:2', '#1'), findsOneWidget);
-    expect(inCard('artist:1', 'Under 1 min · 1 qualified play'),
-        findsOneWidget);
-    expect(inCard('album:20', '1 h 1 min · 4 qualified plays'),
-        findsOneWidget);
+    expect(
+      inCard('artist:1', 'Under 1 min · 1 qualified play'),
+      findsOneWidget,
+    );
+    expect(inCard('album:20', '1 h 1 min · 4 qualified plays'), findsOneWidget);
     // Snapshot order within a list.
     final tracks = texts(tester, section('tracks'));
     expect(tracks.indexOf('#1'), lessThan(tracks.indexOf('#2')));
-    expect(tester.getTopLeft(cardOf('track:t-b')).dx,
-        lessThan(tester.getTopLeft(cardOf('track:t-a')).dx));
+    expect(
+      tester.getTopLeft(cardOf('track:t-b')).dx,
+      lessThan(tester.getTopLeft(cardOf('track:t-a')).dx),
+    );
     await teardownTree(tester);
   });
 
@@ -67,8 +77,10 @@ void main() {
     await h.open(tester, lists());
     expect(cardOf('track:t-a'), findsOneWidget);
     expect(cardOf('track:t-b'), findsOneWidget);
-    expect(find.descendant(of: section('tracks'), matching: find.text('Same')),
-        findsNWidgets(2));
+    expect(
+      find.descendant(of: section('tracks'), matching: find.text('Same')),
+      findsNWidgets(2),
+    );
     await teardownTree(tester);
   });
 
@@ -86,8 +98,11 @@ void main() {
     await tester.tap(inCard('track:t-b', 'Same'));
     await tester.pumpAndSettle();
     expect(h.fake.played, ['t-b']);
-    expect(h.browse.audio.calls, isEmpty,
-        reason: 'the page submits nothing itself');
+    expect(
+      h.browse.audio.calls,
+      isEmpty,
+      reason: 'the page submits nothing itself',
+    );
     await teardownTree(tester);
   });
 
@@ -125,8 +140,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('a track card carries the shared menu (Get Info)',
-      (tester) async {
+  testWidgets('a track card carries the shared menu (Get Info)', (
+    tester,
+  ) async {
     await h.open(tester, lists());
     await tester.longPress(inCard('track:t-b', 'Same'));
     await tester.pumpAndSettle();
@@ -138,8 +154,10 @@ void main() {
       'not play and has no menu', (tester) async {
     await h.open(tester, lists(tAUnavailable: true));
     expect(inCard('track:t-a', '#2'), findsOneWidget);
-    expect(inCard('track:t-a', 'Under 1 min · 1 qualified play'),
-        findsOneWidget);
+    expect(
+      inCard('track:t-a', 'Under 1 min · 1 qualified play'),
+      findsOneWidget,
+    );
     expect(inCard('track:t-a', 'No longer available'), findsOneWidget);
     expect(opacityOf(tester, 'track:t-a'), lessThan(1));
     await tester.tap(inCard('track:t-a', 'Same'));
@@ -160,8 +178,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('with nothing unavailable there is no such prompt',
-      (tester) async {
+  testWidgets('with nothing unavailable there is no such prompt', (
+    tester,
+  ) async {
     await h.open(tester, lists());
     expect(find.text('Some items are no longer available'), findsNothing);
     await teardownTree(tester);
@@ -181,10 +200,13 @@ void main() {
     await h.open(tester, emptyLists);
     for (final id in ['tracks', 'artists', 'albums']) {
       expect(
-          find.descendant(
-              of: section(id), matching: find.text('None in this range.')),
-          findsOneWidget,
-          reason: id);
+        find.descendant(
+          of: section(id),
+          matching: find.text('None in this range.'),
+        ),
+        findsOneWidget,
+        reason: id,
+      );
     }
     await teardownTree(tester);
   });

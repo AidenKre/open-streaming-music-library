@@ -9,15 +9,30 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// The server's item states, by hand.
 const _serverStates = {
-  'allocated', 'receiving', 'validating', 'review_ready', 'committing',
-  'imported', 'duplicate', 'expanded', 'failed', 'duplicate_conflict',
-  'expired', 'cancelled',
+  'allocated',
+  'receiving',
+  'validating',
+  'review_ready',
+  'committing',
+  'imported',
+  'duplicate',
+  'expanded',
+  'failed',
+  'duplicate_conflict',
+  'expired',
+  'cancelled',
 };
 
 /// The local states an upload intent holds besides the server's, by hand.
 const _localStates = {
-  'allocating', 'transferring', 'source_changed', 'needs_reselect',
-  'rejected', 'cancelling', 'review_submitted', 'on_other_device',
+  'allocating',
+  'transferring',
+  'source_changed',
+  'needs_reselect',
+  'rejected',
+  'cancelling',
+  'review_submitted',
+  'on_other_device',
 };
 
 const _rulesPath = 'lib/services/uploads/upload_item_rules.dart';
@@ -58,10 +73,10 @@ Set<String> _constantValues(String className) {
 void main() {
   test('the rules file names exactly the server and the local states', () {
     expect(_constantValues('ServerItemState'), _serverStates);
-    expect(
-      _constantValues('UploadIntentState'),
-      {..._localStates, 'allocated'},
-    );
+    expect(_constantValues('UploadIntentState'), {
+      ..._localStates,
+      'allocated',
+    });
   });
 
   test("the server item states are the server's CHECK list, both ways", () {
@@ -86,16 +101,15 @@ void main() {
       'constant in the rules file', () {
     final names = {..._serverStates, ..._localStates};
     // A whole single- or double-quoted literal that is exactly a state name.
-    final literal = RegExp(
-      '([\'"])(${names.join('|')})\\1',
-    );
+    final literal = RegExp('([\'"])(${names.join('|')})\\1');
     final found = <String>[];
     var files = 0;
     for (final folder in _folders) {
-      for (final f in Directory(folder)
-          .listSync(recursive: true)
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.dart'))) {
+      for (final f
+          in Directory(folder)
+              .listSync(recursive: true)
+              .whereType<File>()
+              .where((f) => f.path.endsWith('.dart'))) {
         final path = f.path.replaceAll(r'\', '/');
         files++;
         final allowed = _errorCodeLines[path] ?? const <String>{};
@@ -119,9 +133,7 @@ void main() {
   test('every allowed error-code line still exists, so the list cannot '
       'go stale', () {
     for (final MapEntry(key: path, value: lines) in _errorCodeLines.entries) {
-      final present = {
-        for (final l in File(path).readAsLinesSync()) l.trim(),
-      };
+      final present = {for (final l in File(path).readAsLinesSync()) l.trim()};
       for (final l in lines) {
         expect(present, contains(l), reason: '$path: $l');
       }

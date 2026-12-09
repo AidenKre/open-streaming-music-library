@@ -80,22 +80,24 @@ void main() {
 
     // Never a network URL; uncached art is fetched into the cache and handed
     // over as file://, or null on failure.
-    test('fetches uncached art into the cache and returns its file URI',
-        () async {
-      when(
-        () => mockCache.getFileFromCache(any()),
-      ).thenAnswer((_) async => null);
-      when(
-        () => mockCache.getSingleFile(any(), headers: any(named: 'headers')),
-      ).thenAnswer((_) async => FakeFileInfo('/tmp/fetched.jpg').file);
+    test(
+      'fetches uncached art into the cache and returns its file URI',
+      () async {
+        when(
+          () => mockCache.getFileFromCache(any()),
+        ).thenAnswer((_) async => null);
+        when(
+          () => mockCache.getSingleFile(any(), headers: any(named: 'headers')),
+        ).thenAnswer((_) async => FakeFileInfo('/tmp/fetched.jpg').file);
 
-      final uri = await manager.resolveArtUri(
-        hasAlbumArt: true,
-        coverArtId: 42,
-      );
+        final uri = await manager.resolveArtUri(
+          hasAlbumArt: true,
+          coverArtId: 42,
+        );
 
-      expect(uri, Uri.file('/tmp/fetched.jpg'));
-    });
+        expect(uri, Uri.file('/tmp/fetched.jpg'));
+      },
+    );
 
     test('returns null when uncached art cannot be fetched', () async {
       when(
@@ -207,17 +209,19 @@ void main() {
       expect(provider, isA<NetworkImage>());
     });
 
-    test('resolveArtUri returns null without a cache (never a network URL)',
-        () async {
-      final noop = CoverArtCacheManager.noop(
-        api: testApiClient(
-          'http://localhost:8000',
-          MockClient((_) async => http.Response('', 500)),
-        ),
-      );
-      final uri = await noop.resolveArtUri(hasAlbumArt: true, coverArtId: 42);
-      expect(uri, isNull);
-    });
+    test(
+      'resolveArtUri returns null without a cache (never a network URL)',
+      () async {
+        final noop = CoverArtCacheManager.noop(
+          api: testApiClient(
+            'http://localhost:8000',
+            MockClient((_) async => http.Response('', 500)),
+          ),
+        );
+        final uri = await noop.resolveArtUri(hasAlbumArt: true, coverArtId: 42);
+        expect(uri, isNull);
+      },
+    );
 
     test('prefetch is a no-op', () {
       final noop = CoverArtCacheManager.noop();
@@ -285,15 +289,17 @@ void main() {
       expect(withStore.localArtUri(8), isNull);
     });
 
-    test('resolveArtUri answers with the stored file before the cache',
-        () async {
-      final uri = await withStore.resolveArtUri(
-        hasAlbumArt: true,
-        coverArtId: 7,
-      );
-      expect(uri, Uri.file(store.fileFor(7).path));
-      verifyZeroInteractions(mockCache);
-    });
+    test(
+      'resolveArtUri answers with the stored file before the cache',
+      () async {
+        final uri = await withStore.resolveArtUri(
+          hasAlbumArt: true,
+          coverArtId: 7,
+        );
+        expect(uri, Uri.file(store.fileFor(7).path));
+        verifyZeroInteractions(mockCache);
+      },
+    );
 
     test('clear empties the local store as well as the cache', () async {
       when(() => mockCache.emptyCache()).thenAnswer((_) async {});

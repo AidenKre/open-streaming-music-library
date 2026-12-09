@@ -75,13 +75,15 @@ void main() {
       );
     });
 
-    test('a file the server may not look at shows the server\'s one sentence',
-        () {
-      expect(
-        previewVerdictText(PreviewVerdict.filePermissionDenied),
-        libraryPermissionText,
-      );
-    });
+    test(
+      'a file the server may not look at shows the server\'s one sentence',
+      () {
+        expect(
+          previewVerdictText(PreviewVerdict.filePermissionDenied),
+          libraryPermissionText,
+        );
+      },
+    );
 
     test('a missing master is the spec\'s catalog-entry removal', () {
       expect(
@@ -238,8 +240,7 @@ void main() {
   group('why deletion is unavailable', () {
     test('every reason has its own plain text', () {
       final texts = [
-        for (final r in DeleteJobsUnavailableReason.values)
-          unavailableText(r),
+        for (final r in DeleteJobsUnavailableReason.values) unavailableText(r),
       ];
       texts.forEach(_plain);
       expect(texts.toSet().length, DeleteJobsUnavailableReason.values.length);

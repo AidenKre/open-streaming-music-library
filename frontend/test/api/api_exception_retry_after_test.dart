@@ -25,8 +25,11 @@ void main() {
   test('absent, null, wrong-typed or non-positive values are unknown', () {
     for (final value in [null, '5', 2.5, 0, -3, true]) {
       expect(
-        _with({'error': 'x', 'retryable': true, 'retry_after_s': value})
-            .retryAfter,
+        _with({
+          'error': 'x',
+          'retryable': true,
+          'retry_after_s': value,
+        }).retryAfter,
         isNull,
         reason: '$value',
       );
@@ -42,13 +45,19 @@ void main() {
       isNull,
     );
     expect(
-      ApiException(503, '{}', headerRetryAfter: const Duration(seconds: -2))
-          .retryAfter,
+      ApiException(
+        503,
+        '{}',
+        headerRetryAfter: const Duration(seconds: -2),
+      ).retryAfter,
       isNull,
     );
     expect(
-      ApiException(503, '{}', headerRetryAfter: const Duration(seconds: 7))
-          .retryAfter,
+      ApiException(
+        503,
+        '{}',
+        headerRetryAfter: const Duration(seconds: 7),
+      ).retryAfter,
       const Duration(seconds: 7),
     );
   });

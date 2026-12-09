@@ -80,7 +80,9 @@ void main() {
         },
       };
 
-      final back = UploadItem.fromJson(_wire(UploadItem.fromJson(json).toJson()));
+      final back = UploadItem.fromJson(
+        _wire(UploadItem.fromJson(json).toJson()),
+      );
 
       expect(back.toJson(), UploadItem.fromJson(json).toJson());
       expect(back.parentItemUuid, '33333333-3333-4333-8333-333333333333');
@@ -117,9 +119,11 @@ void main() {
         'cancelled',
       ];
       for (final state in states) {
-        expect(UploadItem.fromJson({..._itemJson(), 'state': state}).rawState,
-            state,
-            reason: state);
+        expect(
+          UploadItem.fromJson({..._itemJson(), 'state': state}).rawState,
+          state,
+          reason: state,
+        );
       }
 
       final future = UploadItem.fromJson({..._itemJson(), 'state': 'paused'});
@@ -142,7 +146,11 @@ void main() {
     test('an error with null message and retryable keeps both null', () {
       final item = UploadItem.fromJson({
         ..._itemJson(),
-        'error': {'code': 'upload_interrupted', 'message': null, 'retryable': null},
+        'error': {
+          'code': 'upload_interrupted',
+          'message': null,
+          'retryable': null,
+        },
       });
 
       expect(item.error!.code, 'upload_interrupted');
@@ -164,16 +172,27 @@ void main() {
         'updated_at',
       ]) {
         final json = _itemJson()..remove(key);
-        expect(() => UploadItem.fromJson(json), throwsFormatException,
-            reason: key);
+        expect(
+          () => UploadItem.fromJson(json),
+          throwsFormatException,
+          reason: key,
+        );
       }
     });
 
     test('a required field null is a FormatException', () {
-      for (final key in ['item_uuid', 'state', 'received_bytes', 'review_version']) {
+      for (final key in [
+        'item_uuid',
+        'state',
+        'received_bytes',
+        'review_version',
+      ]) {
         final json = {..._itemJson(), key: null};
-        expect(() => UploadItem.fromJson(json), throwsFormatException,
-            reason: key);
+        expect(
+          () => UploadItem.fromJson(json),
+          throwsFormatException,
+          reason: key,
+        );
       }
     });
 
@@ -191,14 +210,20 @@ void main() {
         'error': 'boom',
       };
       for (final MapEntry(:key, :value) in cases.entries) {
-        expect(() => UploadItem.fromJson({..._itemJson(), key: value}),
-            throwsFormatException, reason: key);
+        expect(
+          () => UploadItem.fromJson({..._itemJson(), key: value}),
+          throwsFormatException,
+          reason: key,
+        );
       }
     });
 
     test('an error object without a string code is a FormatException', () {
       expect(
-        () => UploadItem.fromJson({..._itemJson(), 'error': {'message': 'm'}}),
+        () => UploadItem.fromJson({
+          ..._itemJson(),
+          'error': {'message': 'm'},
+        }),
         throwsFormatException,
       );
       expect(
@@ -217,25 +242,31 @@ void main() {
   });
 
   group('UploadHoldReason', () {
-    test('the wire names are exactly the CHECK list of upload_items.hold_reason', () {
-      final sql = File('../backend/app/database/init.sql').readAsStringSync();
-      final line = RegExp(
-        r'^\s*hold_reason\s+TEXT\s+CHECK.*$',
-        multiLine: true,
-      ).firstMatch(sql)!.group(0)!;
-      final list = RegExp(r'IN\s*\(([^)]*)\)').firstMatch(line)!.group(1)!;
-      final server = {
-        for (final m in RegExp(r"'([a-z_]+)'").allMatches(list)) m.group(1)!,
-      };
+    test(
+      'the wire names are exactly the CHECK list of upload_items.hold_reason',
+      () {
+        final sql = File('../backend/app/database/init.sql').readAsStringSync();
+        final line = RegExp(
+          r'^\s*hold_reason\s+TEXT\s+CHECK.*$',
+          multiLine: true,
+        ).firstMatch(sql)!.group(0)!;
+        final list = RegExp(r'IN\s*\(([^)]*)\)').firstMatch(line)!.group(1)!;
+        final server = {
+          for (final m in RegExp(r"'([a-z_]+)'").allMatches(list)) m.group(1)!,
+        };
 
-      expect(server, isNotEmpty);
-      expect({for (final r in UploadHoldReason.values) r.wire}, server);
-      expect(UploadHoldReason.values.length, server.length);
-    });
+        expect(server, isNotEmpty);
+        expect({for (final r in UploadHoldReason.values) r.wire}, server);
+        expect(UploadHoldReason.values.length, server.length);
+      },
+    );
 
     test('an item reads each reason, null when absent', () {
       for (final r in UploadHoldReason.values) {
-        final item = UploadItem.fromJson({..._itemJson(), 'hold_reason': r.wire});
+        final item = UploadItem.fromJson({
+          ..._itemJson(),
+          'hold_reason': r.wire,
+        });
         expect(item.holdReason, r);
         expect(item.toJson()['hold_reason'], r.wire);
       }
@@ -292,7 +323,10 @@ void main() {
       expect(batch.itemCount, 2);
       expect(batch.stateCounts, {'allocated': 1, 'receiving': 1});
       expect(batch.itemsPath, endsWith('/items'));
-      expect(UploadBatch.fromJson(_wire(batch.toJson())).toJson(), batch.toJson());
+      expect(
+        UploadBatch.fromJson(_wire(batch.toJson())).toJson(),
+        batch.toJson(),
+      );
     });
 
     test('a state the client does not know is still counted', () {
@@ -313,7 +347,10 @@ void main() {
         throwsFormatException,
       );
       expect(
-        () => UploadBatch.fromJson({..._batchJson(), 'state_counts': [1]}),
+        () => UploadBatch.fromJson({
+          ..._batchJson(),
+          'state_counts': [1],
+        }),
         throwsFormatException,
       );
     });
@@ -342,69 +379,129 @@ void main() {
     };
 
     test('the ten keys read into the tally', () {
-      final batch = UploadBatch.fromJson({..._batchJson(), 'tally': tallyJson()});
+      final batch = UploadBatch.fromJson({
+        ..._batchJson(),
+        'tally': tallyJson(),
+      });
       final t = batch.tally!;
       expect(
         [
-          t.imported, t.skipped, t.needReview, t.failed, t.waitingToCheck,
-          t.queued, t.uploading, t.importing, t.cancelled, t.expired,
+          t.imported,
+          t.skipped,
+          t.needReview,
+          t.failed,
+          t.waitingToCheck,
+          t.queued,
+          t.uploading,
+          t.importing,
+          t.cancelled,
+          t.expired,
         ],
         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
       );
       expect(t.total, 55);
       expect(t.toJson(), tallyJson());
-      expect(UploadBatch.fromJson(_wire(batch.toJson())).toJson(), batch.toJson());
+      expect(
+        UploadBatch.fromJson(_wire(batch.toJson())).toJson(),
+        batch.toJson(),
+      );
     });
 
     test('an absent tally is null', () {
       expect(UploadBatch.fromJson(_batchJson()).tally, isNull);
-      expect(UploadBatch.fromJson({..._batchJson(), 'tally': null}).tally, isNull);
+      expect(
+        UploadBatch.fromJson({..._batchJson(), 'tally': null}).tally,
+        isNull,
+      );
       expect(UploadTally.fromJson('x'), isNull);
     });
 
-    test('a tally with a missing, negative or non-int key is null, never 0', () {
-      expect(
-        UploadBatch.fromJson({..._batchJson(), 'tally': tallyJson()..remove('failed')})
-            .tally,
-        isNull,
-      );
-      expect(
-        UploadBatch.fromJson({..._batchJson(), 'tally': tallyJson()..['failed'] = -1})
-            .tally,
-        isNull,
-      );
-      expect(
-        UploadBatch.fromJson({..._batchJson(), 'tally': tallyJson()..['failed'] = '4'})
-            .tally,
-        isNull,
-      );
-    });
+    test(
+      'a tally with a missing, negative or non-int key is null, never 0',
+      () {
+        expect(
+          UploadBatch.fromJson({
+            ..._batchJson(),
+            'tally': tallyJson()..remove('failed'),
+          }).tally,
+          isNull,
+        );
+        expect(
+          UploadBatch.fromJson({
+            ..._batchJson(),
+            'tally': tallyJson()..['failed'] = -1,
+          }).tally,
+          isNull,
+        );
+        expect(
+          UploadBatch.fromJson({
+            ..._batchJson(),
+            'tally': tallyJson()..['failed'] = '4',
+          }).tally,
+          isNull,
+        );
+      },
+    );
 
     test('+ adds field by field', () {
       final a = UploadTally.fromJson(tallyJson())!;
       final sum = a + a;
-      expect(sum.toJson(), {for (final e in tallyJson().entries) e.key: e.value * 2});
+      expect(sum.toJson(), {
+        for (final e in tallyJson().entries) e.key: e.value * 2,
+      });
     });
 
     test('auto_import is read; absent or not a bool reads false', () {
-      expect(UploadBatch.fromJson({..._batchJson(), 'auto_import': true}).autoImport,
-          isTrue);
+      expect(
+        UploadBatch.fromJson({..._batchJson(), 'auto_import': true}).autoImport,
+        isTrue,
+      );
       expect(UploadBatch.fromJson(_batchJson()).autoImport, isFalse);
-      expect(UploadBatch.fromJson({..._batchJson(), 'auto_import': 1}).autoImport,
-          isFalse);
+      expect(
+        UploadBatch.fromJson({..._batchJson(), 'auto_import': 1}).autoImport,
+        isFalse,
+      );
     });
 
-    test('failed_imports is read; absent, negative or not an int reads null', () {
-      expect(UploadBatch.fromJson({..._batchJson(), 'failed_imports': 3}).importFailed, 3);
-      expect(UploadBatch.fromJson({..._batchJson(), 'failed_imports': 0}).importFailed, 0);
-      expect(UploadBatch.fromJson(_batchJson()).importFailed, isNull);
-      expect(UploadBatch.fromJson({..._batchJson(), 'failed_imports': -1}).importFailed,
-          isNull);
-      expect(UploadBatch.fromJson({..._batchJson(), 'failed_imports': '3'}).importFailed,
-          isNull);
-      expect(UploadBatch.fromJson(batchJson('b1', importFailed: 3)).importFailed, 3);
-      expect(UploadBatch.fromJson(batchJson('b1')).importFailed, isNull);
-    });
+    test(
+      'failed_imports is read; absent, negative or not an int reads null',
+      () {
+        expect(
+          UploadBatch.fromJson({
+            ..._batchJson(),
+            'failed_imports': 3,
+          }).importFailed,
+          3,
+        );
+        expect(
+          UploadBatch.fromJson({
+            ..._batchJson(),
+            'failed_imports': 0,
+          }).importFailed,
+          0,
+        );
+        expect(UploadBatch.fromJson(_batchJson()).importFailed, isNull);
+        expect(
+          UploadBatch.fromJson({
+            ..._batchJson(),
+            'failed_imports': -1,
+          }).importFailed,
+          isNull,
+        );
+        expect(
+          UploadBatch.fromJson({
+            ..._batchJson(),
+            'failed_imports': '3',
+          }).importFailed,
+          isNull,
+        );
+        expect(
+          UploadBatch.fromJson(batchJson('b1', importFailed: 3)).importFailed,
+          3,
+        );
+        expect(UploadBatch.fromJson(batchJson('b1')).importFailed, isNull);
+      },
+    );
 
     test('the hand-built answers have the keys the server lists', () {
       final item = {
@@ -443,22 +540,32 @@ void main() {
       expect(page.batches, hasLength(1));
       expect(page.nextAfter, 'eyJrIjpbMV19');
 
-      final last = UploadBatchPage.fromJson({'batches': [], 'next_after': null});
+      final last = UploadBatchPage.fromJson({
+        'batches': [],
+        'next_after': null,
+      });
       expect(last.batches, isEmpty);
       expect(last.nextAfter, isNull);
     });
 
     test('an item page parses each item; a bad list is a FormatException', () {
       final page = UploadItemPage.fromJson({
-        'items': [_itemJson(), {..._itemJson(), 'selection_index': 1}],
+        'items': [
+          _itemJson(),
+          {..._itemJson(), 'selection_index': 1},
+        ],
         'next_after': null,
       });
       expect(page.items.map((i) => i.selectionIndex), [0, 1]);
 
-      expect(() => UploadItemPage.fromJson({'items': 'x', 'next_after': null}),
-          throwsFormatException);
-      expect(() => UploadItemPage.fromJson({'next_after': null}),
-          throwsFormatException);
+      expect(
+        () => UploadItemPage.fromJson({'items': 'x', 'next_after': null}),
+        throwsFormatException,
+      );
+      expect(
+        () => UploadItemPage.fromJson({'next_after': null}),
+        throwsFormatException,
+      );
       expect(
         () => UploadItemPage.fromJson({'items': [], 'next_after': 5}),
         throwsFormatException,
@@ -523,7 +630,12 @@ void main() {
         batchUuid: 'b',
         label: 'Friday',
         items: const [
-          AllocationItem(itemUuid: 'i', filename: 'f', byteLength: 1, sha256: _sha),
+          AllocationItem(
+            itemUuid: 'i',
+            filename: 'f',
+            byteLength: 1,
+            sha256: _sha,
+          ),
         ],
       );
 
@@ -535,8 +647,18 @@ void main() {
         batchUuid: 'b',
         label: 'L',
         items: const [
-          AllocationItem(itemUuid: 'i1', filename: 'a', byteLength: 1, sha256: _sha),
-          AllocationItem(itemUuid: 'i2', filename: 'b', byteLength: 2, sha256: _sha),
+          AllocationItem(
+            itemUuid: 'i1',
+            filename: 'a',
+            byteLength: 1,
+            sha256: _sha,
+          ),
+          AllocationItem(
+            itemUuid: 'i2',
+            filename: 'b',
+            byteLength: 2,
+            sha256: _sha,
+          ),
         ],
       );
 
@@ -548,7 +670,12 @@ void main() {
       final request = AllocationRequest(
         batchUuid: 'b',
         items: const [
-          AllocationItem(itemUuid: 'i', filename: 'Song.flac', byteLength: 1, sha256: _sha),
+          AllocationItem(
+            itemUuid: 'i',
+            filename: 'Song.flac',
+            byteLength: 1,
+            sha256: _sha,
+          ),
         ],
       );
 
@@ -595,30 +722,54 @@ void main() {
     });
 
     test('queued_bytes absent, negative or not an int reads null, never 0', () {
-      expect(UploadUsage.fromJson(usageJson()..remove('queued_bytes'))
-          .queuedBytes, isNull);
-      expect(UploadUsage.fromJson(usageJson()..['queued_bytes'] = -1)
-          .queuedBytes, isNull);
-      expect(UploadUsage.fromJson(usageJson()..['queued_bytes'] = '5')
-          .queuedBytes, isNull);
+      expect(
+        UploadUsage.fromJson(usageJson()..remove('queued_bytes')).queuedBytes,
+        isNull,
+      );
+      expect(
+        UploadUsage.fromJson(usageJson()..['queued_bytes'] = -1).queuedBytes,
+        isNull,
+      );
+      expect(
+        UploadUsage.fromJson(usageJson()..['queued_bytes'] = '5').queuedBytes,
+        isNull,
+      );
     });
 
     test('limit_bytes null is no limit, absent is unknown', () {
-      expect(UploadUsage.fromJson(usageJson()..['limit_bytes'] = null).limit,
-          isA<SizeLimitNone>());
-      expect(UploadUsage.fromJson(usageJson()..remove('limit_bytes')).limit,
-          isA<SizeLimitUnknown>());
-      expect(UploadUsage.fromJson(usageJson()..['limit_bytes'] = 0).limit,
-          isA<SizeLimitUnknown>());
+      expect(
+        UploadUsage.fromJson(usageJson()..['limit_bytes'] = null).limit,
+        isA<SizeLimitNone>(),
+      );
+      expect(
+        UploadUsage.fromJson(usageJson()..remove('limit_bytes')).limit,
+        isA<SizeLimitUnknown>(),
+      );
+      expect(
+        UploadUsage.fromJson(usageJson()..['limit_bytes'] = 0).limit,
+        isA<SizeLimitUnknown>(),
+      );
     });
 
     test('background_paused absent or not a boolean reads null', () {
-      expect(UploadUsage.fromJson(usageJson()..remove('background_paused'))
-          .backgroundPaused, isNull);
-      expect(UploadUsage.fromJson(usageJson()..['background_paused'] = 1)
-          .backgroundPaused, isNull);
-      expect(UploadUsage.fromJson(usageJson()..['background_paused'] = true)
-          .backgroundPaused, true);
+      expect(
+        UploadUsage.fromJson(
+          usageJson()..remove('background_paused'),
+        ).backgroundPaused,
+        isNull,
+      );
+      expect(
+        UploadUsage.fromJson(
+          usageJson()..['background_paused'] = 1,
+        ).backgroundPaused,
+        isNull,
+      );
+      expect(
+        UploadUsage.fromJson(
+          usageJson()..['background_paused'] = true,
+        ).backgroundPaused,
+        true,
+      );
     });
 
     test('the hand-built answer has the keys the server lists', () {

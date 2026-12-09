@@ -15,8 +15,7 @@ void main() {
     expect(third, greaterThan(second));
   });
 
-  test('an item takes a newer read and refuses the same or an older one',
-      () {
+  test('an item takes a newer read and refuses the same or an older one', () {
     final order = ReviewReadOrder();
     final older = order.begin();
     final newer = order.begin();

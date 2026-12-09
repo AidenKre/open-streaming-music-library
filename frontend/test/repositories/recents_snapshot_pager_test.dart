@@ -52,7 +52,8 @@ class Entry {
   int get collectionId => index ~/ 10 + 1;
   String get trackUuid => 't-${index.toString().padLeft(3, '0')}';
   String get ref => type == 'track' ? trackUuid : 'srv-1:$collectionId';
-  String get key => type == 'track' ? 'track:$trackUuid' : '$type:$collectionId';
+  String get key =>
+      type == 'track' ? 'track:$trackUuid' : '$type:$collectionId';
 
   /// Groups of four share one timestamp; within a group the event uuid
   /// decides (higher first), so the tie order is explicit.
@@ -142,9 +143,19 @@ void main() {
     for (final e in manifest) {
       if (e.index.isOdd) {
         await seed.click(e.type, e.ref, at: e.at, eventUuid: e.eventUuid);
-        await seed.click(e.type, e.ref, at: 10 + e.index, eventUuid: 'o-${e.eventUuid}');
+        await seed.click(
+          e.type,
+          e.ref,
+          at: 10 + e.index,
+          eventUuid: 'o-${e.eventUuid}',
+        );
       } else {
-        await seed.click(e.type, e.ref, at: 10 + e.index, eventUuid: 'o-${e.eventUuid}');
+        await seed.click(
+          e.type,
+          e.ref,
+          at: 10 + e.index,
+          eventUuid: 'o-${e.eventUuid}',
+        );
         await seed.click(e.type, e.ref, at: e.at, eventUuid: e.eventUuid);
       }
     }
@@ -157,10 +168,11 @@ void main() {
     SnapshotExpired<ResolvedRecent, RecentRef>() => fail('expected a page'),
   };
 
-  Future<int> maxLocalId() async => (await db
-          .customSelect('SELECT MAX(local_id) AS m FROM history_events')
-          .getSingle())
-      .read<int>('m');
+  Future<int> maxLocalId() async =>
+      (await db
+              .customSelect('SELECT MAX(local_id) AS m FROM history_events')
+              .getSingle())
+          .read<int>('m');
 
   /// Every page from the start (or from [after]); fails on expiry.
   Future<List<SnapshotPage<ResolvedRecent, RecentRef>>> traverse(
@@ -214,63 +226,73 @@ void main() {
     final pages = await traverse(token);
     expect(recents.calls, hasLength(3));
     expect([for (final c in recents.calls) c.limit], [51, 51, 51]);
+    expect([
+      for (final c in recents.calls) c.boundary,
+    ], everyElement(token.boundaryLocalId));
     expect(
-      [for (final c in recents.calls) c.boundary],
-      everyElement(token.boundaryLocalId),
+      [for (final c in recents.calls) c.after],
+      [null, pages[0].items.last.ref, pages[1].items.last.ref],
     );
-    expect([for (final c in recents.calls) c.after], [
-      null,
-      pages[0].items.last.ref,
-      pages[1].items.last.ref,
-    ]);
-    expect([for (final c in recents.calls) c.downloadedOnly], everyElement(false));
+    expect([
+      for (final c in recents.calls) c.downloadedOnly,
+    ], everyElement(false));
   });
 
-  test('the boundary applies before the dedupe: a newer click on an existing '
-      'entity and an old-time pulled event during paging change nothing', () async {
-    final token = await pager.capture(downloadedOnly: false);
-    final first = pageOf(await pager.page(token, null, 50));
+  test(
+    'the boundary applies before the dedupe: a newer click on an existing '
+    'entity and an old-time pulled event during paging change nothing',
+    () async {
+      final token = await pager.capture(downloadedOnly: false);
+      final first = pageOf(await pager.page(token, null, 50));
 
-    // A newer click on entity 70 (on page two), a local old-time click for a
-    // never-clicked track, and an old-time pulled event for another one.
-    final moved = manifest[70];
-    await seed.click(moved.type, moved.ref, at: 999999, eventUuid: 'z-new');
-    await seed.track('late-local', artistId: 1, albumId: 1);
-    await seed.track('late-pulled', artistId: 1, albumId: 1);
-    await seed.click('track', 'late-local', at: manifest[60].at, eventUuid: 'z-local');
-    await history.applyPage(
-      binding,
-      requestedAfter: 0,
-      page: pulledPage([
-        serverEvent(
-          HistoryEventPayload(
-            eventUuid: 'z-pulled',
-            kind: 'clicked',
-            entityType: 'track',
-            entityRef: 'late-pulled',
-            occurredAt: manifest[80].at,
-            secondsPlayed: null,
-            trackLength: null,
+      // A newer click on entity 70 (on page two), a local old-time click for a
+      // never-clicked track, and an old-time pulled event for another one.
+      final moved = manifest[70];
+      await seed.click(moved.type, moved.ref, at: 999999, eventUuid: 'z-new');
+      await seed.track('late-local', artistId: 1, albumId: 1);
+      await seed.track('late-pulled', artistId: 1, albumId: 1);
+      await seed.click(
+        'track',
+        'late-local',
+        at: manifest[60].at,
+        eventUuid: 'z-local',
+      );
+      await history.applyPage(
+        binding,
+        requestedAfter: 0,
+        page: pulledPage([
+          serverEvent(
+            HistoryEventPayload(
+              eventUuid: 'z-pulled',
+              kind: 'clicked',
+              entityType: 'track',
+              entityRef: 'late-pulled',
+              occurredAt: manifest[80].at,
+              secondsPlayed: null,
+              trackLength: null,
+            ),
+            1,
           ),
-          1,
-        ),
-      ]),
-    );
+        ]),
+      );
 
-    final rest = await traverse(token, after: first.nextCursor);
-    expect(keys([first, ...rest]), [for (final e in manifest) e.key]);
-    final kept = rest
-        .expand((p) => p.items)
-        .singleWhere((r) => keyOf(r) == moved.key);
-    expect(kept.ref.occurredAt, moved.at, reason: 'the old representative');
-    expect(kept.ref.eventUuid, moved.eventUuid);
+      final rest = await traverse(token, after: first.nextCursor);
+      expect(keys([first, ...rest]), [for (final e in manifest) e.key]);
+      final kept = rest
+          .expand((p) => p.items)
+          .singleWhere((r) => keyOf(r) == moved.key);
+      expect(kept.ref.occurredAt, moved.at, reason: 'the old representative');
+      expect(kept.ref.eventUuid, moved.eventUuid);
 
-    // A new snapshot sees both.
-    final fresh = keys(await traverse(await pager.capture(downloadedOnly: false)));
-    expect(fresh.first, moved.key);
-    expect(fresh, containsAll(['track:late-local', 'track:late-pulled']));
-    expect(fresh, hasLength(entityCount + 2));
-  });
+      // A new snapshot sees both.
+      final fresh = keys(
+        await traverse(await pager.capture(downloadedOnly: false)),
+      );
+      expect(fresh.first, moved.key);
+      expect(fresh, containsAll(['track:late-local', 'track:late-pulled']));
+      expect(fresh, hasLength(entityCount + 2));
+    },
+  );
 
   test('downloadedOnly comes from the token: only entities with a usable '
       'download, in manifest order, over every page', () async {
@@ -280,7 +302,9 @@ void main() {
       for (final e in manifest)
         if (e.downloaded) e.key,
     ]);
-    expect([for (final c in recents.calls) c.downloadedOnly], everyElement(true));
+    expect([
+      for (final c in recents.calls) c.downloadedOnly,
+    ], everyElement(true));
   });
 
   test('a Keep server version past page one expires the continuation; a new '
@@ -317,31 +341,39 @@ void main() {
       reason: 'the whole token is stale, not just the cursor',
     );
 
-    final fresh = keys(await traverse(await pager.capture(downloadedOnly: false)));
+    final fresh = keys(
+      await traverse(await pager.capture(downloadedOnly: false)),
+    );
     // Its older repeat (at 10 + index) is now its newest event.
     expect(fresh.last, changed.key);
     expect(fresh, hasLength(entityCount));
   });
 
-  test('entities deleted at a page edge neither duplicate nor skip the rest',
-      () async {
-    final token = await pager.capture(downloadedOnly: false);
-    final first = pageOf(await pager.page(token, null, 50));
-    // The last returned entity and the first of the next page go away.
-    for (final uuid in [manifest[49].trackUuid, manifest[50].trackUuid]) {
-      await db.customUpdate(
-        'DELETE FROM trackmetadata WHERE uuid_id = ?',
-        variables: [Variable.withString(uuid)],
-        updates: {db.trackmetadata},
+  test(
+    'entities deleted at a page edge neither duplicate nor skip the rest',
+    () async {
+      final token = await pager.capture(downloadedOnly: false);
+      final first = pageOf(await pager.page(token, null, 50));
+      // The last returned entity and the first of the next page go away.
+      for (final uuid in [manifest[49].trackUuid, manifest[50].trackUuid]) {
+        await db.customUpdate(
+          'DELETE FROM trackmetadata WHERE uuid_id = ?',
+          variables: [Variable.withString(uuid)],
+          updates: {db.trackmetadata},
+        );
+        await db.customUpdate(
+          'DELETE FROM tracks WHERE uuid_id = ?',
+          variables: [Variable.withString(uuid)],
+          updates: {db.tracks},
+        );
+      }
+      final rest = await traverse(token, after: first.nextCursor);
+      expect(keys(rest), [for (final e in manifest.skip(51)) e.key]);
+      expect(
+        rest.first.items,
+        hasLength(50),
+        reason: 'later rows fill the page',
       );
-      await db.customUpdate(
-        'DELETE FROM tracks WHERE uuid_id = ?',
-        variables: [Variable.withString(uuid)],
-        updates: {db.tracks},
-      );
-    }
-    final rest = await traverse(token, after: first.nextCursor);
-    expect(keys(rest), [for (final e in manifest.skip(51)) e.key]);
-    expect(rest.first.items, hasLength(50), reason: 'later rows fill the page');
-  });
+    },
+  );
 }

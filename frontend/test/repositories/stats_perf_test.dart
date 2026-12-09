@@ -44,7 +44,10 @@ void main() {
     recorder = SelectRecorder(capture: true);
     db = testDatabase(interceptor: recorder, closeAtEnd: false);
     await fixture.seed(db);
-    snapshots = HistorySnapshotService(db, clock: FakeClock(startUtcMs: perfNowMs));
+    snapshots = HistorySnapshotService(
+      db,
+      clock: FakeClock(startUtcMs: perfNowMs),
+    );
     stats = ListeningStatsRepository(db, BrowseRepository(db));
     tracks = TopTracksPager(snapshots, stats);
     artists = TopArtistsPager(snapshots, stats);
@@ -80,13 +83,17 @@ void main() {
       final want = oracleOf(range);
       final token = await snapshots.capture(range, attribution: true);
       final s = await stats.load(range, token.boundaryLocalId, perfNowMs);
-      expect(s.totals.listeningSeconds,
-          closeTo(want.listeningMicros / 1e6, 1e-3));
+      expect(
+        s.totals.listeningSeconds,
+        closeTo(want.listeningMicros / 1e6, 1e-3),
+      );
       expect(s.totals.qualifiedPlays, want.qualifiedPlays);
       expect(s.totals.uniqueTracks, want.uniqueTracks);
       expect(s.totals.activeDays, want.activeDays);
-      expect(s.unavailable.listeningSeconds,
-          closeTo(want.unavailableMicros / 1e6, 1e-3));
+      expect(
+        s.unavailable.listeningSeconds,
+        closeTo(want.unavailableMicros / 1e6, 1e-3),
+      );
       expect(s.unavailable.qualifiedPlays, want.unavailableQualified);
       expect(s.futureTimestampCount, want.futureCount);
       expect(
@@ -129,17 +136,25 @@ void main() {
   test('30 days: the three pagers traverse whole rankings equal to the '
       'oracle, with no gap and no repeat', () async {
     final want = oracleOf(StatsRange.last30Days);
-    final token =
-        await snapshots.capture(StatsRange.last30Days, attribution: true);
+    final token = await snapshots.capture(
+      StatsRange.last30Days,
+      attribution: true,
+    );
     final t = await traverse(tracks, token);
-    expect([for (final e in t) (e.cursor.key, e.cursor.listeningMicros,
-        e.cursor.qualifiedPlays)], want.tracks);
+    expect([
+      for (final e in t)
+        (e.cursor.key, e.cursor.listeningMicros, e.cursor.qualifiedPlays),
+    ], want.tracks);
     final ar = await traverse(artists, token);
-    expect([for (final e in ar) (e.cursor.key, e.cursor.listeningMicros,
-        e.cursor.qualifiedPlays)], want.artists);
+    expect([
+      for (final e in ar)
+        (e.cursor.key, e.cursor.listeningMicros, e.cursor.qualifiedPlays),
+    ], want.artists);
     final al = await traverse(albums, token);
-    expect([for (final e in al) (e.cursor.key, e.cursor.listeningMicros,
-        e.cursor.qualifiedPlays)], want.albums);
+    expect([
+      for (final e in al)
+        (e.cursor.key, e.cursor.listeningMicros, e.cursor.qualifiedPlays),
+    ], want.albums);
   });
 
   // The generated rankings hold no two neighbours with the same listening and
@@ -178,26 +193,31 @@ void main() {
         );
       }
     });
-    final tieSnapshots =
-        HistorySnapshotService(tieDb, clock: FakeClock(startUtcMs: perfNowMs));
+    final tieSnapshots = HistorySnapshotService(
+      tieDb,
+      clock: FakeClock(startUtcMs: perfNowMs),
+    );
     final tieStats = ListeningStatsRepository(tieDb, BrowseRepository(tieDb));
-    final token =
-        await tieSnapshots.capture(StatsRange.last30Days, attribution: true);
+    final token = await tieSnapshots.capture(
+      StatsRange.last30Days,
+      attribution: true,
+    );
 
     Future<void> expectTie<E, K>(
       SnapshotPager<RankedPageEntry<E, K>, RankCursor<K>> pager,
       List<K> keys,
     ) async {
-      expect(
-        [for (final e in await traverse(pager, token)) e.cursor.key],
-        keys,
-      );
-      final first = await pager.page(token, null, rankingPageSize)
-          as SnapshotPage<RankedPageEntry<E, K>, RankCursor<K>>;
+      expect([
+        for (final e in await traverse(pager, token)) e.cursor.key,
+      ], keys);
+      final first =
+          await pager.page(token, null, rankingPageSize)
+              as SnapshotPage<RankedPageEntry<E, K>, RankCursor<K>>;
       expect([for (final e in first.items) e.cursor.key], keys.take(50));
       expect(first.items.last.cursor.key, keys[49]);
-      final next = await pager.page(token, first.nextCursor, rankingPageSize)
-          as SnapshotPage<RankedPageEntry<E, K>, RankCursor<K>>;
+      final next =
+          await pager.page(token, first.nextCursor, rankingPageSize)
+              as SnapshotPage<RankedPageEntry<E, K>, RankCursor<K>>;
       expect([for (final e in next.items) e.cursor.key], [keys[50]]);
       expect(next.nextCursor, isNull);
     }
@@ -213,24 +233,35 @@ void main() {
     ]);
   });
 
-  test('all time: pages deep into the track ranking match the oracle',
-      () async {
-    final want = oracleOf(StatsRange.allTime);
-    final token = await snapshots.capture(StatsRange.allTime, attribution: true);
-    // Jump to the middle of the ranking with the oracle's own cursor, taken
-    // from the entry just before it.
-    final half = want.tracks.length ~/ 2;
-    final at = want.tracks[half - 1];
-    final r = await tracks.page(
-      token,
-      RankCursor(listeningMicros: at.$2, qualifiedPlays: at.$3, key: at.$1),
-      rankingPageSize,
-    );
-    final page = r as SnapshotPage<RankedPageEntry<dynamic, String>,
-        RankCursor<String>>;
-    expect([for (final e in page.items) e.cursor.key],
-        [for (final t in want.tracks.skip(half).take(50)) t.$1]);
-  });
+  test(
+    'all time: pages deep into the track ranking match the oracle',
+    () async {
+      final want = oracleOf(StatsRange.allTime);
+      final token = await snapshots.capture(
+        StatsRange.allTime,
+        attribution: true,
+      );
+      // Jump to the middle of the ranking with the oracle's own cursor, taken
+      // from the entry just before it.
+      final half = want.tracks.length ~/ 2;
+      final at = want.tracks[half - 1];
+      final r = await tracks.page(
+        token,
+        RankCursor(listeningMicros: at.$2, qualifiedPlays: at.$3, key: at.$1),
+        rankingPageSize,
+      );
+      final page =
+          r
+              as SnapshotPage<
+                RankedPageEntry<dynamic, String>,
+                RankCursor<String>
+              >;
+      expect(
+        [for (final e in page.items) e.cursor.key],
+        [for (final t in want.tracks.skip(half).take(50)) t.$1],
+      );
+    },
+  );
 
   Future<List<({String sql, List<Object?> args})>> record(
     Future<void> Function() run,
@@ -241,18 +272,22 @@ void main() {
   }
 
   Future<List<String>> planOf(({String sql, List<Object?> args}) s) async => [
-    for (final r in await db
-        .customSelect(
-          'EXPLAIN QUERY PLAN ${s.sql}',
-          variables: [for (final a in s.args) Variable(a)],
-        )
-        .get())
+    for (final r
+        in await db
+            .customSelect(
+              'EXPLAIN QUERY PLAN ${s.sql}',
+              variables: [for (final a in s.args) Variable(a)],
+            )
+            .get())
       r.read<String>('detail'),
   ];
 
   test('every statistics and page statement searches history_events through '
       'its index; none scans it; statement counts are fixed', () async {
-    final token = await snapshots.capture(StatsRange.allTime, attribution: true);
+    final token = await snapshots.capture(
+      StatsRange.allTime,
+      attribution: true,
+    );
     final runs = <String, Future<void> Function()>{
       for (final MapEntry(key: name, value: range) in ranges.entries)
         'load $name': () => stats.load(range, token.boundaryLocalId, perfNowMs),
@@ -264,15 +299,23 @@ void main() {
     for (final MapEntry(key: name, value: run) in runs.entries) {
       final statements = await record(run);
       counts[name] = statements.length;
-      for (final s in statements.where((s) => s.sql.contains('history_events'))) {
+      for (final s in statements.where(
+        (s) => s.sql.contains('history_events'),
+      )) {
         final plan = await planOf(s);
         // ignore: avoid_print
         print('PLAN [$name] ${s.sql}\n  ${plan.join('\n  ')}');
-        expect(plan.where((d) => d.startsWith('SCAN history_events')), isEmpty,
-            reason: '$name: no full scan of history_events\n$plan');
         expect(
-          plan.any((d) => d.contains('history_events') &&
-              d.contains('USING INDEX idx_history_events_kind_occurred')),
+          plan.where((d) => d.startsWith('SCAN history_events')),
+          isEmpty,
+          reason: '$name: no full scan of history_events\n$plan',
+        );
+        expect(
+          plan.any(
+            (d) =>
+                d.contains('history_events') &&
+                d.contains('USING INDEX idx_history_events_kind_occurred'),
+          ),
           isTrue,
           reason: '$name: history read through the kind index\n$plan',
         );
@@ -290,24 +333,32 @@ void main() {
 
   // The candidate index is not in the schema; created here only
   // and dropped, it must not change what the ranking returns.
-  test('the spec candidate index changes no ordered 30-day track cursor',
-      () async {
-    final token =
-        await snapshots.capture(StatsRange.last30Days, attribution: true);
-    List<(String, int, int)> cursors(List<RankedPageEntry<dynamic, String>> es) =>
-        [for (final e in es) (e.cursor.key, e.cursor.listeningMicros,
-            e.cursor.qualifiedPlays)];
-    final before = cursors(await traverse(tracks, token));
-    expect(before, isNotEmpty);
-    await db.customStatement(
+  test(
+    'the spec candidate index changes no ordered 30-day track cursor',
+    () async {
+      final token = await snapshots.capture(
+        StatsRange.last30Days,
+        attribution: true,
+      );
+      List<(String, int, int)> cursors(
+        List<RankedPageEntry<dynamic, String>> es,
+      ) => [
+        for (final e in es)
+          (e.cursor.key, e.cursor.listeningMicros, e.cursor.qualifiedPlays),
+      ];
+      final before = cursors(await traverse(tracks, token));
+      expect(before, isNotEmpty);
+      await db.customStatement(
         'CREATE INDEX probe_spec_idx ON history_events '
-        '(kind, entity_type, occurred_at, entity_ref)');
-    final List<(String, int, int)> after;
-    try {
-      after = cursors(await traverse(tracks, token));
-    } finally {
-      await db.customStatement('DROP INDEX probe_spec_idx');
-    }
-    expect(after, before);
-  });
+        '(kind, entity_type, occurred_at, entity_ref)',
+      );
+      final List<(String, int, int)> after;
+      try {
+        after = cursors(await traverse(tracks, token));
+      } finally {
+        await db.customStatement('DROP INDEX probe_spec_idx');
+      }
+      expect(after, before);
+    },
+  );
 }

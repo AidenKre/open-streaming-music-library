@@ -110,10 +110,12 @@ void main() {
 
     test('an unknown (null) bitrate stays null; a real 0 stays 0', () {
       for (final (raw, expected) in [(null, null), (0.0, 0.0)]) {
-        final dto = ClientTrackDto.fromJson(_trackJson(
-          uuid: 'b-$raw',
-          metadata: {..._minimalMetadataJson(), 'bitrate_kbps': raw},
-        ));
+        final dto = ClientTrackDto.fromJson(
+          _trackJson(
+            uuid: 'b-$raw',
+            metadata: {..._minimalMetadataJson(), 'bitrate_kbps': raw},
+          ),
+        );
         expect(
           trackmetadataCompanionFromDto(dto).bitrateKbps,
           Value<double?>(expected),
@@ -351,19 +353,32 @@ void main() {
 
   group('download counts', () {
     Future<void> markDownloaded(String uuid) async {
-      await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid)))
-          .write(TracksCompanion(filePath: Value('/local/$uuid')));
+      await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
+        TracksCompanion(filePath: Value('/local/$uuid')),
+      );
     }
 
     test('getAllAlbumDownloadCounts groups every album in one query', () async {
       // A second album for A, so grouping by artist gives other counts.
-      final (_, albumA) =
-          await insertTrack(db, uuid: 'a1', artist: 'A', album: 'AL');
+      final (_, albumA) = await insertTrack(
+        db,
+        uuid: 'a1',
+        artist: 'A',
+        album: 'AL',
+      );
       await insertTrack(db, uuid: 'a2', artist: 'A', album: 'AL');
-      final (_, albumA2) =
-          await insertTrack(db, uuid: 'a3', artist: 'A', album: 'AM');
-      final (_, albumB) =
-          await insertTrack(db, uuid: 'b1', artist: 'B', album: 'BL');
+      final (_, albumA2) = await insertTrack(
+        db,
+        uuid: 'a3',
+        artist: 'A',
+        album: 'AM',
+      );
+      final (_, albumB) = await insertTrack(
+        db,
+        uuid: 'b1',
+        artist: 'B',
+        album: 'BL',
+      );
       await markDownloaded('a1');
       await markDownloaded('a3');
 
@@ -378,11 +393,19 @@ void main() {
 
     test('getAllArtistDownloadCounts groups every artist', () async {
       // Two albums for A, so grouping by album gives other counts.
-      final (artistA, _) =
-          await insertTrack(db, uuid: 'a1', artist: 'A', album: 'AL');
+      final (artistA, _) = await insertTrack(
+        db,
+        uuid: 'a1',
+        artist: 'A',
+        album: 'AL',
+      );
       await insertTrack(db, uuid: 'a2', artist: 'A', album: 'AM');
-      final (artistB, _) =
-          await insertTrack(db, uuid: 'b1', artist: 'B', album: 'BL');
+      final (artistB, _) = await insertTrack(
+        db,
+        uuid: 'b1',
+        artist: 'B',
+        album: 'BL',
+      );
       await markDownloaded('a1');
       await markDownloaded('a2');
 
@@ -717,8 +740,7 @@ void main() {
       expect(artists, ['A', 'B']);
     });
 
-    test('downloadedOnly keeps only artists with a downloaded track',
-        () async {
+    test('downloadedOnly keeps only artists with a downloaded track', () async {
       await insertTrack(db, uuid: '1', artist: 'Kept');
       await insertTrack(db, uuid: '2', artist: 'Remote');
       await db.customUpdate(
@@ -1233,12 +1255,20 @@ void main() {
         // to a streaming-only track — and resolving that would require
         // hitting the network.
         await insertTrack(
-          db, uuid: 'tr-1', artist: 'Artist', album: 'Album',
-          year: 2020, trackNumber: 1,
+          db,
+          uuid: 'tr-1',
+          artist: 'Artist',
+          album: 'Album',
+          year: 2020,
+          trackNumber: 1,
         );
         await insertTrack(
-          db, uuid: 'tr-2', artist: 'Artist', album: 'Album',
-          year: 2020, trackNumber: 2,
+          db,
+          uuid: 'tr-2',
+          artist: 'Artist',
+          album: 'Album',
+          year: 2020,
+          trackNumber: 2,
         );
         await db.customUpdate(
           'UPDATE trackmetadata SET has_album_art = 1, cover_art_id = 11 '
@@ -1259,9 +1289,7 @@ void main() {
           updates: {db.tracks},
         );
 
-        final unfiltered = await db.getAlbums(
-          artistId: artistIdFor('Artist'),
-        );
+        final unfiltered = await db.getAlbums(artistId: artistIdFor('Artist'));
         final unfilteredRegular = unfiltered
             .where((r) => r.read<int>('is_single_grouping') == 0)
             .toList();
@@ -1624,16 +1652,18 @@ void main() {
     for (final sql in statements) {
       await db.customStatement(sql);
     }
-    Future<int> count(String table) async => (await db
-            .customSelect('SELECT COUNT(*) AS c FROM "$table"')
-            .getSingle())
-        .read<int>('c');
-    Future<int> ftsHits(String table, String term) async => (await db
-            .customSelect(
-              "SELECT rowid FROM $table WHERE $table MATCH '\"$term\"'",
-            )
-            .get())
-        .length;
+    Future<int> count(String table) async =>
+        (await db
+                .customSelect('SELECT COUNT(*) AS c FROM "$table"')
+                .getSingle())
+            .read<int>('c');
+    Future<int> ftsHits(String table, String term) async =>
+        (await db
+                .customSelect(
+                  "SELECT rowid FROM $table WHERE $table MATCH '\"$term\"'",
+                )
+                .get())
+            .length;
 
     final tables = [for (final t in db.allTables) t.actualTableName];
     expect(tables, hasLength(20));
@@ -1644,11 +1674,16 @@ void main() {
           "AND sql LIKE 'CREATE VIRTUAL TABLE%USING fts5%' ORDER BY name",
         )
         .get();
-    expect([for (final r in searchTables) r.read<String>('name')],
-        ['fts_albums', 'fts_artists', 'fts_tracks']);
+    expect(
+      [for (final r in searchTables) r.read<String>('name')],
+      ['fts_albums', 'fts_artists', 'fts_tracks'],
+    );
     for (final table in tables) {
-      expect(await count(table), greaterThan(0),
-          reason: '$table is not seeded by this test');
+      expect(
+        await count(table),
+        greaterThan(0),
+        reason: '$table is not seeded by this test',
+      );
     }
     expect(await count('sqlite_sequence'), greaterThan(0));
 
@@ -1689,69 +1724,79 @@ void main() {
       expect((entry.value as Variable).value, isNull, reason: entry.key);
     }
     final columns = {for (final c in db.tracks.$columns) c.name};
-    expect(columns.difference(serverOwned), downloadColumns,
-        reason: 'a new tracks column is server-owned or a download column');
+    expect(
+      columns.difference(serverOwned),
+      downloadColumns,
+      reason: 'a new tracks column is server-owned or a download column',
+    );
   });
 
   group('schema', () {
     // A fresh install lands directly on the latest schema version with the
     // newest columns present (the version rules are in
     // test/database/schema_version_test.dart).
-    test('fresh database is created at the latest version with the full current shape',
-        () async {
-      final version = await db
-          .customSelect('PRAGMA user_version')
-          .getSingle();
-      expect(version.read<int>('user_version'), db.schemaVersion);
+    test(
+      'fresh database is created at the latest version with the full current shape',
+      () async {
+        final version = await db
+            .customSelect('PRAGMA user_version')
+            .getSingle();
+        expect(version.read<int>('user_version'), db.schemaVersion);
 
-      for (final col in ['original_values_json', 'rejection_reason']) {
-        final hit = await db
+        for (final col in ['original_values_json', 'rejection_reason']) {
+          final hit = await db
+              .customSelect(
+                "SELECT name FROM pragma_table_info('pending_edits') "
+                'WHERE name = ?',
+                variables: [Variable.withString(col)],
+              )
+              .get();
+          expect(hit, hasLength(1), reason: 'pending_edits is missing $col');
+        }
+        final revision = await db
             .customSelect(
-              "SELECT name FROM pragma_table_info('pending_edits') "
-              'WHERE name = ?',
-              variables: [Variable.withString(col)],
+              "SELECT name FROM pragma_table_info('tracks') "
+              "WHERE name = 'revision'",
             )
             .get();
-        expect(hit, hasLength(1), reason: 'pending_edits is missing $col');
-      }
-      final revision = await db
-          .customSelect(
-            "SELECT name FROM pragma_table_info('tracks') "
-            "WHERE name = 'revision'",
-          )
-          .get();
-      expect(revision, hasLength(1));
-    });
+        expect(revision, hasLength(1));
+      },
+    );
   });
 
   group('watchPendingEditCounts', () {
-    test('take_server resolution markers are not counted as pending edits',
-        () async {
-      // One row per status. `take_server` is a resolution marker in the
-      // retry pipeline (the user already discarded that edit), not an
-      // outstanding edit — it must not surface in any banner bucket.
-      await db.customStatement(
-        'INSERT INTO pending_edits '
-        '(uuid_id, values_json, write_mode, base_revision, status, updated_at) '
-        "VALUES "
-        "('u1', '{\"title\":\"a\"}', 'db_only', 5, 'pending', 0), "
-        "('u2', '{\"title\":\"b\"}', 'db_only', 5, 'conflicted', 0), "
-        "('u3', '{\"title\":\"c\"}', 'db_only', 5, 'rejected', 0), "
-        "('u4', '{\"title\":\"d\"}', 'db_only', 5, 'take_server', 0)",
-      );
+    test(
+      'take_server resolution markers are not counted as pending edits',
+      () async {
+        // One row per status. `take_server` is a resolution marker in the
+        // retry pipeline (the user already discarded that edit), not an
+        // outstanding edit — it must not surface in any banner bucket.
+        await db.customStatement(
+          'INSERT INTO pending_edits '
+          '(uuid_id, values_json, write_mode, base_revision, status, updated_at) '
+          "VALUES "
+          "('u1', '{\"title\":\"a\"}', 'db_only', 5, 'pending', 0), "
+          "('u2', '{\"title\":\"b\"}', 'db_only', 5, 'conflicted', 0), "
+          "('u3', '{\"title\":\"c\"}', 'db_only', 5, 'rejected', 0), "
+          "('u4', '{\"title\":\"d\"}', 'db_only', 5, 'take_server', 0)",
+        );
 
-      final counts = await db.watchPendingEditCounts().first;
-      expect(counts.conflicted, 1);
-      expect(counts.rejected, 1);
-      expect(counts.pending, 1,
-          reason: "a 'take_server' marker was counted as a pending edit — "
-              'the banner would show a phantom row with no Review affordance');
-    });
+        final counts = await db.watchPendingEditCounts().first;
+        expect(counts.conflicted, 1);
+        expect(counts.rejected, 1);
+        expect(
+          counts.pending,
+          1,
+          reason:
+              "a 'take_server' marker was counted as a pending edit — "
+              'the banner would show a phantom row with no Review affordance',
+        );
+      },
+    );
   });
 
   group('pendingWriteMode', () {
-    test('take_server and rejected rows do not leak their write mode',
-        () async {
+    test('take_server and rejected rows do not leak their write mode', () async {
       // A take_server marker's write_mode is a leftover from the batch it's
       // discarding; a rejected row's edit was already reverted. Neither
       // should inform what a NEW edit's write-to-file toggle defaults to.
@@ -1784,21 +1829,23 @@ void main() {
   });
 
   group('dismissStaleDownload', () {
-    test('stamps staleDismissedAtRevision from the track\'s current revision',
-        () async {
-      await db.customStatement(
-        "INSERT INTO tracks (uuid_id, created_at, last_updated, revision, "
-        "file_path, downloaded_at_revision) "
-        "VALUES ('u1', 0, 0, 9, '/x.flac', 5)",
-      );
+    test(
+      'stamps staleDismissedAtRevision from the track\'s current revision',
+      () async {
+        await db.customStatement(
+          "INSERT INTO tracks (uuid_id, created_at, last_updated, revision, "
+          "file_path, downloaded_at_revision) "
+          "VALUES ('u1', 0, 0, 9, '/x.flac', 5)",
+        );
 
-      await db.dismissStaleDownload('u1');
+        await db.dismissStaleDownload('u1');
 
-      final row = await (db.select(
-        db.tracks,
-      )..where((t) => t.uuidId.equals('u1'))).getSingle();
-      expect(row.staleDismissedAtRevision, 9);
-    });
+        final row = await (db.select(
+          db.tracks,
+        )..where((t) => t.uuidId.equals('u1'))).getSingle();
+        expect(row.staleDismissedAtRevision, 9);
+      },
+    );
 
     test('is a no-op for an unknown uuid', () async {
       await db.customStatement(
@@ -1810,8 +1857,11 @@ void main() {
       await db.dismissStaleDownload('does-not-exist'); // must not throw
 
       final rows = await db.select(db.tracks).get();
-      expect(rows.map((r) => (r.uuidId, r.staleDismissedAtRevision)),
-          [('u1', null)], reason: 'no other track stamped, no row added');
+      expect(
+        rows.map((r) => (r.uuidId, r.staleDismissedAtRevision)),
+        [('u1', null)],
+        reason: 'no other track stamped, no row added',
+      );
     });
 
     test('dismissStaleDownloads stamps each listed track only', () async {
@@ -1833,9 +1883,8 @@ void main() {
   });
 
   group('recordOwnEditRevision', () {
-    Future<Track> row() => (db.select(
-      db.tracks,
-    )..where((t) => t.uuidId.equals('u1'))).getSingle();
+    Future<Track> row() =>
+        (db.select(db.tracks)..where((t) => t.uuidId.equals('u1'))).getSingle();
 
     test('advances a current download along with the revision', () async {
       await db.customStatement(
@@ -1879,34 +1928,38 @@ void main() {
       expect((await row()).revision, 9);
     });
 
-    test('carries a dismissal at the base revision forward (stays not stale)',
-        () async {
-      Future<bool> isStale() async {
-        final r = await db.customSelect(
-          'SELECT COUNT(*) AS c FROM tracks AS t '
-          "WHERE t.uuid_id = 'u1' AND $staleDownloadPredicate",
-        ).getSingle();
-        return r.read<int>('c') > 0;
-      }
+    test(
+      'carries a dismissal at the base revision forward (stays not stale)',
+      () async {
+        Future<bool> isStale() async {
+          final r = await db
+              .customSelect(
+                'SELECT COUNT(*) AS c FROM tracks AS t '
+                "WHERE t.uuid_id = 'u1' AND $staleDownloadPredicate",
+              )
+              .getSingle();
+          return r.read<int>('c') > 0;
+        }
 
-      // Downloaded at 4, server change to 5 flagged stale, user dismissed at
-      // 5, then the user's own edit 5 -> 6.
-      await db.customStatement(
-        "INSERT INTO tracks (uuid_id, created_at, last_updated, revision, "
-        "file_path, downloaded_at_revision) "
-        "VALUES ('u1', 0, 0, 5, '/x', 4)",
-      );
-      expect(await isStale(), isTrue);
-      await db.dismissStaleDownload('u1');
-      expect(await isStale(), isFalse);
+        // Downloaded at 4, server change to 5 flagged stale, user dismissed at
+        // 5, then the user's own edit 5 -> 6.
+        await db.customStatement(
+          "INSERT INTO tracks (uuid_id, created_at, last_updated, revision, "
+          "file_path, downloaded_at_revision) "
+          "VALUES ('u1', 0, 0, 5, '/x', 4)",
+        );
+        expect(await isStale(), isTrue);
+        await db.dismissStaleDownload('u1');
+        expect(await isStale(), isFalse);
 
-      await db.recordOwnEditRevision('u1', 6, currentAsOf: 5);
-      final r = await row();
-      expect(r.revision, 6);
-      expect(r.downloadedAtRevision, 4);
-      expect(r.staleDismissedAtRevision, 6);
-      expect(await isStale(), isFalse);
-    });
+        await db.recordOwnEditRevision('u1', 6, currentAsOf: 5);
+        final r = await row();
+        expect(r.revision, 6);
+        expect(r.downloadedAtRevision, 4);
+        expect(r.staleDismissedAtRevision, 6);
+        expect(await isStale(), isFalse);
+      },
+    );
 
     test('does not carry an older dismissal or a null currentAsOf', () async {
       await db.customStatement(
@@ -1940,10 +1993,13 @@ void main() {
         'bitrate_kbps, sample_rate_hz, channels, has_album_art) '
         "VALUES ('u1','Old','A','Alb',1,1,1,2,0)",
       );
-      final rowid = (await db
-              .customSelect("SELECT rowid AS r FROM trackmetadata WHERE uuid_id='u1'")
-              .getSingle())
-          .read<int>('r');
+      final rowid =
+          (await db
+                  .customSelect(
+                    "SELECT rowid AS r FROM trackmetadata WHERE uuid_id='u1'",
+                  )
+                  .getSingle())
+              .read<int>('r');
       await db.customStatement(
         "INSERT INTO fts_tracks(rowid, title, artist_name, album_name) "
         "VALUES (?, 'Old', 'A', 'Alb')",

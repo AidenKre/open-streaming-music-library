@@ -155,28 +155,33 @@ void main() {
     expect(c.token, isNull);
   });
 
-  test('ready: the snapshot\'s three lists, ranked 1…n with its numbers; '
-      'same-title tracks stay distinct; the token is the captured one',
-      () async {
-    final token = await ready(0, withTops);
-    final lists = c.topLists!;
-    expect(lists.tracks.map(keyOf), ['track:t-b', 'track:t-a']);
-    expect(lists.tracks.map((x) => x.rank), [1, 2]);
-    expect(lists.tracks.map((x) => x.listeningSeconds), [600.5, 299.5]);
-    expect(lists.tracks.map((x) => x.qualifiedPlays), [4, 2]);
-    expect(lists.artists.map(keyOf), ['artist:2', 'artist:1']);
-    expect(lists.artists.map((x) => x.rank), [1, 2]);
-    expect(lists.albums.map(keyOf), ['album:10']);
-    expect(lists.albums.single.listeningSeconds, 900);
-    expect(lists.albums.single.qualifiedPlays, 6);
-    expect([
-      ...lists.tracks,
-      ...lists.artists,
-      ...lists.albums,
-    ].any((x) => x.unavailable), isFalse);
-    expect(lists.hasUnavailable, isFalse);
-    expect(identical(c.token, token), isTrue);
-  });
+  test(
+    'ready: the snapshot\'s three lists, ranked 1…n with its numbers; '
+    'same-title tracks stay distinct; the token is the captured one',
+    () async {
+      final token = await ready(0, withTops);
+      final lists = c.topLists!;
+      expect(lists.tracks.map(keyOf), ['track:t-b', 'track:t-a']);
+      expect(lists.tracks.map((x) => x.rank), [1, 2]);
+      expect(lists.tracks.map((x) => x.listeningSeconds), [600.5, 299.5]);
+      expect(lists.tracks.map((x) => x.qualifiedPlays), [4, 2]);
+      expect(lists.artists.map(keyOf), ['artist:2', 'artist:1']);
+      expect(lists.artists.map((x) => x.rank), [1, 2]);
+      expect(lists.albums.map(keyOf), ['album:10']);
+      expect(lists.albums.single.listeningSeconds, 900);
+      expect(lists.albums.single.qualifiedPlays, 6);
+      expect(
+        [
+          ...lists.tracks,
+          ...lists.artists,
+          ...lists.albums,
+        ].any((x) => x.unavailable),
+        isFalse,
+      );
+      expect(lists.hasUnavailable, isFalse);
+      expect(identical(c.token, token), isTrue);
+    },
+  );
 
   test('the shown ids are watched once; no second load', () async {
     await ready(0, withTops);
@@ -199,11 +204,13 @@ void main() {
     await ready(0, withTops);
     final before = notifications;
     final all = allResolve();
-    repo.currentWatches.single.emit(current(
-      tracks: {'t-b': all.tracks['t-b']!},
-      artists: all.artists,
-      albums: all.albums,
-    ));
+    repo.currentWatches.single.emit(
+      current(
+        tracks: {'t-b': all.tracks['t-b']!},
+        artists: all.artists,
+        albums: all.albums,
+      ),
+    );
     await settle();
     expect(notifications, greaterThan(before));
     final tracks = c.topLists!.tracks;
@@ -212,43 +219,54 @@ void main() {
     expect(tracks[1].rank, 2);
     expect(tracks[1].listeningSeconds, 299.5);
     expect(tracks[1].qualifiedPlays, 2);
-    expect((tracks[1].entity as TrackEntity).track.title, 'Same',
-        reason: 'the snapshot\'s read model is kept for the label');
+    expect(
+      (tracks[1].entity as TrackEntity).track.title,
+      'Same',
+      reason: 'the snapshot\'s read model is kept for the label',
+    );
     expect(c.topLists!.hasUnavailable, isTrue);
   });
 
   test('an album or artist that no longer resolves is unavailable', () async {
     await ready(0, withTops);
     final all = allResolve();
-    repo.currentWatches.single.emit(current(
-      tracks: all.tracks,
-      artists: {2: bea},
-      albums: const {},
-    ));
+    repo.currentWatches.single.emit(
+      current(tracks: all.tracks, artists: {2: bea}, albums: const {}),
+    );
     await settle();
     expect(c.topLists!.artists.map((x) => x.unavailable), [false, true]);
     expect(c.topLists!.albums.single.unavailable, isTrue);
     expect(c.topLists!.hasUnavailable, isTrue);
   });
 
-  test('a rename updates the card in place; order and numbers unchanged',
-      () async {
-    await ready(0, withTops);
-    final all = allResolve();
-    repo.currentWatches.single.emit(current(
-      tracks: {...all.tracks, 't-a': track('t-a', 'Renamed')},
-      artists: {...all.artists, 1: const ArtistUI(id: 1, name: 'Anna')},
-      albums: all.albums,
-    ));
-    await settle();
-    final tracks = c.topLists!.tracks;
-    expect(tracks.map(keyOf), ['track:t-b', 'track:t-a']);
-    expect((tracks[1].entity as TrackEntity).track.title, 'Renamed');
-    expect(tracks[1].rank, 2);
-    expect(tracks[1].listeningSeconds, 299.5);
-    expect((c.topLists!.artists[1].entity as ArtistEntity).artist.name, 'Anna');
-    expect(c.topLists!.hasUnavailable, isFalse);
-  });
+  test(
+    'a rename updates the card in place; order and numbers unchanged',
+    () async {
+      await ready(0, withTops);
+      final all = allResolve();
+      repo.currentWatches.single.emit(
+        current(
+          tracks: {...all.tracks, 't-a': track('t-a', 'Renamed')},
+          artists: {
+            ...all.artists,
+            1: const ArtistUI(id: 1, name: 'Anna'),
+          },
+          albums: all.albums,
+        ),
+      );
+      await settle();
+      final tracks = c.topLists!.tracks;
+      expect(tracks.map(keyOf), ['track:t-b', 'track:t-a']);
+      expect((tracks[1].entity as TrackEntity).track.title, 'Renamed');
+      expect(tracks[1].rank, 2);
+      expect(tracks[1].listeningSeconds, 299.5);
+      expect(
+        (c.topLists!.artists[1].entity as ArtistEntity).artist.name,
+        'Anna',
+      );
+      expect(c.topLists!.hasUnavailable, isFalse);
+    },
+  );
 
   test('a failed watch leaves the cards as they were (unknown is not '
       'unavailable)', () async {

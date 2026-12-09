@@ -137,23 +137,21 @@ class HomeController extends ChangeNotifier implements HomeControls {
           },
         );
     if (downloaded) {
-      _probeSub = repo
-          .watchHasEligibleHistory()
-          .listen(
-            (has) {
-              if (_stale(generation)) return;
-              _hasHistory = has;
-              _probeFailed = false;
-              _publish();
-            },
-            // A failed probe is unknown, never "no history": with nothing
-            // downloaded to show, the section shows its failed state.
-            onError: (Object _) {
-              if (_stale(generation)) return;
-              _probeFailed = true;
-              _publish();
-            },
-          );
+      _probeSub = repo.watchHasEligibleHistory().listen(
+        (has) {
+          if (_stale(generation)) return;
+          _hasHistory = has;
+          _probeFailed = false;
+          _publish();
+        },
+        // A failed probe is unknown, never "no history": with nothing
+        // downloaded to show, the section shows its failed state.
+        onError: (Object _) {
+          if (_stale(generation)) return;
+          _probeFailed = true;
+          _publish();
+        },
+      );
     }
   }
 
@@ -189,7 +187,10 @@ class HomeController extends ChangeNotifier implements HomeControls {
     final same = switch ((prev, next)) {
       (HomeRecentsLoading(), HomeRecentsLoading()) => true,
       (HomeRecentsFailed(), HomeRecentsFailed()) => true,
-      (HomeRecentsEmpty(:final filtered), HomeRecentsEmpty(filtered: final f)) =>
+      (
+        HomeRecentsEmpty(:final filtered),
+        HomeRecentsEmpty(filtered: final f),
+      ) =>
         filtered == f,
       _ => false,
     };

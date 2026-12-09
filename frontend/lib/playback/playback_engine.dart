@@ -134,7 +134,8 @@ class PlaybackObservation {
   final bool uncertain;
 
   @override
-  String toString() => 'PlaybackObservation(#$sequence rev $playlistRevision '
+  String toString() =>
+      'PlaybackObservation(#$sequence rev $playlistRevision '
       '$source ${uncertain ? 'uncertain ' : ''}$transitionCause)';
 }
 
@@ -189,7 +190,16 @@ class EngineSourceFailure {
 
 /// A native command the engine issues to the plugin.
 /// There is no move: reorders are a remove plus an insert.
-enum EngineCommand { play, pause, seek, insert, remove, setLoopMode, setVolume, stop }
+enum EngineCommand {
+  play,
+  pause,
+  seek,
+  insert,
+  remove,
+  setLoopMode,
+  setVolume,
+  stop,
+}
 
 /// Why a native command did not take effect.
 enum EngineCommandFailureReason {
@@ -270,7 +280,8 @@ class EngineCommandFailure {
   final int? errorCode;
 
   @override
-  String toString() => 'EngineCommandFailure($command $reason, $target, '
+  String toString() =>
+      'EngineCommandFailure($command $reason, $target, '
       'seed $seedRevision${diverged ? ', diverged' : ''})';
 }
 
@@ -327,10 +338,14 @@ abstract interface class PlaybackEngine {
   Future<void> rebuildCurrentSource(String quality, Duration seekTo);
   Future<void> rebuildAllSources(String quality, Duration seekTo);
 
-  Future<void> seekToItem(int itemId, {Duration position = Duration.zero,
-      PlaybackTransitionCause cause = PlaybackTransitionCause.userSkip});
+  Future<void> seekToItem(
+    int itemId, {
+    Duration position = Duration.zero,
+    PlaybackTransitionCause cause = PlaybackTransitionCause.userSkip,
+  });
   Future<void> play();
   Future<void> pause();
+
   /// A user seek within the current item.
   Future<void> seek(Duration position);
   Future<void> setVolume(double volume);

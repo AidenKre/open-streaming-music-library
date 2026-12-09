@@ -111,28 +111,34 @@ void main() {
     expect(syncs, 1);
   });
 
-  test('imports while a sync runs give exactly one more sync after it',
-      () async {
-    gate = Completer<void>();
-    sync.onStateCounts(_counts({'a': 'committing', 'b': 'committing',
-      'c': 'committing'}));
-    sync.onStateCounts(_counts({'a': 'imported', 'b': 'committing',
-      'c': 'committing'}));
-    await pumpEventQueue();
-    expect(syncs, 1);
-    sync.onStateCounts(_counts({'a': 'imported', 'b': 'imported',
-      'c': 'committing'}));
-    sync.onStateCounts(_counts({'a': 'imported', 'b': 'imported',
-      'c': 'imported'}));
-    await pumpEventQueue();
-    expect(syncs, 1);
+  test(
+    'imports while a sync runs give exactly one more sync after it',
+    () async {
+      gate = Completer<void>();
+      sync.onStateCounts(
+        _counts({'a': 'committing', 'b': 'committing', 'c': 'committing'}),
+      );
+      sync.onStateCounts(
+        _counts({'a': 'imported', 'b': 'committing', 'c': 'committing'}),
+      );
+      await pumpEventQueue();
+      expect(syncs, 1);
+      sync.onStateCounts(
+        _counts({'a': 'imported', 'b': 'imported', 'c': 'committing'}),
+      );
+      sync.onStateCounts(
+        _counts({'a': 'imported', 'b': 'imported', 'c': 'imported'}),
+      );
+      await pumpEventQueue();
+      expect(syncs, 1);
 
-    final first = gate!;
-    gate = null;
-    first.complete();
-    await pumpEventQueue();
-    expect(syncs, 2);
-  });
+      final first = gate!;
+      gate = null;
+      first.complete();
+      await pumpEventQueue();
+      expect(syncs, 2);
+    },
+  );
 
   test('a failed sync is not thrown and the next import still syncs, at '
       'the retry', () async {
@@ -158,8 +164,10 @@ void main() {
       anImport();
       await pumpEventQueue();
       expect(syncs, 1);
-      expect([for (final t in timers.active) t.duration],
-          [const Duration(seconds: 1)]);
+      expect(
+        [for (final t in timers.active) t.duration],
+        [const Duration(seconds: 1)],
+      );
 
       ran = true;
       timers.fire();
@@ -206,8 +214,7 @@ void main() {
       expect(syncs, 7);
     });
 
-    test('closing cancels a pending retry and ignores later imports',
-        () async {
+    test('closing cancels a pending retry and ignores later imports', () async {
       ran = false;
       anImport();
       await pumpEventQueue();
@@ -223,8 +230,7 @@ void main() {
   // The sync must not hang on Riverpod listeners (Riverpod 3 pauses a provider
   // nobody listens to, and the manager is only listened while an Uploads page
   // is shown). Read once, never listened: an import still syncs.
-  test('wired to the store: an import syncs while nothing listens',
-      () async {
+  test('wired to the store: an import syncs while nothing listens', () async {
     final intents = StreamController<Map<String, int>>.broadcast();
     var wired = 0;
     final container = ProviderContainer(
@@ -406,8 +412,11 @@ void main() {
       intents.add(_counts({'a': 'committing'}));
       intents.add(_counts({'a': 'imported'}));
       await entered.future;
-      expect(track.syncs, 0,
-          reason: 'the plain sync is a no-op while another one runs');
+      expect(
+        track.syncs,
+        0,
+        reason: 'the plain sync is a no-op while another one runs',
+      );
       expect(track.freshSyncs, 1);
 
       intents.add(_counts({'a': 'imported'}));

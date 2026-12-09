@@ -291,7 +291,8 @@ typedef UploadsControlsFactory = UploadsControls Function();
 
 /// Creates the Uploads page's controller. Override in tests.
 final uploadsControllerFactoryProvider = Provider<UploadsControlsFactory>(
-  (ref) => () => UploadsController(ref),
+  (ref) =>
+      () => UploadsController(ref),
 );
 
 class UploadsController extends ChangeNotifier implements UploadsControls {
@@ -326,12 +327,14 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
   String? _waitingToCheckLine;
   String? _serverBusyLine;
   bool _importWithoutReview = false;
+
   /// 'run:ID' or 'batch:UUID' of each Try again being sent.
   final Set<String> _retryingImports = {};
   UploadsOverview? _overview;
   UploadsNotice? _notice;
   bool _adding = false;
   ({String folderName, int? audioFound})? _folderWalk;
+
   /// The number of the folder read on screen; Stop moves it on, so a read
   /// whose number is no longer current ends unseen.
   int _walkGeneration = 0;
@@ -339,6 +342,7 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
   /// The `runStored` of the add whose folder read is on screen.
   void Function()? _releaseWalk;
   bool _reselecting = false;
+
   /// The items whose Retry is in flight (one at a time per item).
   final _retrying = <String>{};
   bool _disposed = false;
@@ -412,12 +416,13 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
         UploadRunLine(
           runId: run.runId,
           label: run.label,
-          line: runLine(
-            run,
-            connected: connected,
-            serverOffersUploads:
-                overview.availability != UploadsAvailability.notAdvertised,
-          ) ??
+          line:
+              runLine(
+                run,
+                connected: connected,
+                serverOffersUploads:
+                    overview.availability != UploadsAvailability.notAdvertised,
+              ) ??
               run.notAddedLine,
           offersFolderPick: run.offersFolderPick,
           offersCancel: run.offersCancel,
@@ -464,15 +469,18 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
       _countSub = _ref
           .read(uploadsListReadsProvider)
           .watchRowCount()
-          .listen((count) {
-            _rowCount = count;
-            _countFailed = false;
-            _notify();
-          }, onError: (Object error) {
-            _logRowsReadFailed(error);
-            _countFailed = true;
-            _notify();
-          });
+          .listen(
+            (count) {
+              _rowCount = count;
+              _countFailed = false;
+              _notify();
+            },
+            onError: (Object error) {
+              _logRowsReadFailed(error);
+              _countFailed = true;
+              _notify();
+            },
+          );
     }
     return _rowCount;
   }
@@ -518,15 +526,18 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
             offset: page * uploadsListPageSize,
             limit: uploadsListPageSize,
           )
-          .listen((rows) {
-            _pages[page] = rows;
-            _failedPages.remove(page);
-            _notify();
-          }, onError: (Object error) {
-            _logRowsReadFailed(error);
-            _failedPages.add(page);
-            _notify();
-          });
+          .listen(
+            (rows) {
+              _pages[page] = rows;
+              _failedPages.remove(page);
+              _notify();
+            },
+            onError: (Object error) {
+              _logRowsReadFailed(error);
+              _failedPages.add(page);
+              _notify();
+            },
+          );
     }
     for (final page in [..._pageSubs.keys]) {
       if (_shown.containsKey(page) || _failedPages.contains(page)) continue;
@@ -557,7 +568,9 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
       final selection = await _ref.read(uploadSourcePickerProvider).pick();
       if (selection.isEmpty) return;
       final unreadable = leftOutReasonText(LeftOutReason.unreadable);
-      final lines = [for (final name in selection.unavailable) '$name: $unreadable'];
+      final lines = [
+        for (final name in selection.unavailable) '$name: $unreadable',
+      ];
       if (selection.sources.isNotEmpty) {
         final result = await _ref
             .read(uploadManagerProvider)
@@ -724,7 +737,8 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
       FolderWalkResult result,
       String folderName,
       bool notThisUploadsFolder,
-    ) confirm,
+    )
+    confirm,
     void Function() runStored, {
     bool notThisUploadsFolder = false,
   }) async {

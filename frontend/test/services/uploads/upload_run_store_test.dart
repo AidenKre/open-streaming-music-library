@@ -35,72 +35,99 @@ void main() {
   });
 
   group('a stale binding', () {
-    test('create under a token from before a reset throws and writes nothing',
-        () async {
-      await binding.rotate();
+    test(
+      'create under a token from before a reset throws and writes nothing',
+      () async {
+        await binding.rotate();
 
-      await expectLater(
-        store.create(token,
-            kind: 'files', label: 'Selected files', autoImport: false),
-        throwsA(isA<BindingFencedException>()),
-      );
+        await expectLater(
+          store.create(
+            token,
+            kind: 'files',
+            label: 'Selected files',
+            autoImport: false,
+          ),
+          throwsA(isA<BindingFencedException>()),
+        );
 
-      expect(await rawRuns(), isEmpty);
-    });
+        expect(await rawRuns(), isEmpty);
+      },
+    );
 
-    test('update under a token from before a reset throws and writes nothing',
-        () async {
-      final run = await store.create(token,
-          kind: 'files', label: 'Selected files', autoImport: false);
-      final before = await rawRuns();
-      await binding.rotate();
-      clock.advance(const Duration(seconds: 1));
+    test(
+      'update under a token from before a reset throws and writes nothing',
+      () async {
+        final run = await store.create(
+          token,
+          kind: 'files',
+          label: 'Selected files',
+          autoImport: false,
+        );
+        final before = await rawRuns();
+        await binding.rotate();
+        clock.advance(const Duration(seconds: 1));
 
-      await expectLater(
-        store.update(token, run.runId,
-            state: 'sending', filesPrepared: const Value(3)),
-        throwsA(isA<BindingFencedException>()),
-      );
+        await expectLater(
+          store.update(
+            token,
+            run.runId,
+            state: 'sending',
+            filesPrepared: const Value(3),
+          ),
+          throwsA(isA<BindingFencedException>()),
+        );
 
-      expect(await rawRuns(), before);
-    });
+        expect(await rawRuns(), before);
+      },
+    );
   });
 
-  test('create stores a preparing run with a v4 UUID and the given values',
-      () async {
-    final run = await store.create(token,
+  test(
+    'create stores a preparing run with a v4 UUID and the given values',
+    () async {
+      final run = await store.create(
+        token,
         kind: 'files',
         label: 'Selected files',
         autoImport: true,
         filesFound: 4,
-        bytesFound: 4096);
+        bytesFound: 4096,
+      );
 
-    expect(
-      run.runId,
-      matches(RegExp(
-          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')),
-    );
-    expect(run.localBindingId, token);
-    expect(run.kind, 'files');
-    expect(run.label, 'Selected files');
-    expect(run.rootPath, isNull);
-    expect(run.autoImport, isTrue);
-    expect(run.state, 'preparing');
-    expect(run.filesFound, 4);
-    expect(run.bytesFound, 4096);
-    expect(run.createdAt, 5000);
-    expect(run.updatedAt, 5000);
+      expect(
+        run.runId,
+        matches(
+          RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+          ),
+        ),
+      );
+      expect(run.localBindingId, token);
+      expect(run.kind, 'files');
+      expect(run.label, 'Selected files');
+      expect(run.rootPath, isNull);
+      expect(run.autoImport, isTrue);
+      expect(run.state, 'preparing');
+      expect(run.filesFound, 4);
+      expect(run.bytesFound, 4096);
+      expect(run.createdAt, 5000);
+      expect(run.updatedAt, 5000);
 
-    final rows = await rawRuns();
-    expect(rows, hasLength(1));
-    expect(rows.single['run_id'], run.runId);
-    expect(rows.single['auto_import'], 1);
-    expect(rows.single['root_path'], isNull);
-  });
+      final rows = await rawRuns();
+      expect(rows, hasLength(1));
+      expect(rows.single['run_id'], run.runId);
+      expect(rows.single['auto_import'], 1);
+      expect(rows.single['root_path'], isNull);
+    },
+  );
 
   test('a count never written reads null, never 0', () async {
-    final run = await store.create(token,
-        kind: 'files', label: 'Selected files', autoImport: false);
+    final run = await store.create(
+      token,
+      kind: 'files',
+      label: 'Selected files',
+      autoImport: false,
+    );
 
     final found = await store.find(token, run.runId);
 
@@ -124,22 +151,30 @@ void main() {
   });
 
   test('find and forBinding read only the runs of this sign-in', () async {
-    final a = await store.create(token,
-        kind: 'files', label: 'Selected files', autoImport: false);
+    final a = await store.create(
+      token,
+      kind: 'files',
+      label: 'Selected files',
+      autoImport: false,
+    );
     clock.advance(const Duration(seconds: 1));
-    final b = await store.create(token,
-        kind: 'folder',
-        label: 'Music',
-        rootPath: '/music',
-        autoImport: false);
+    final b = await store.create(
+      token,
+      kind: 'folder',
+      label: 'Music',
+      rootPath: '/music',
+      autoImport: false,
+    );
     await db.customStatement(
       'INSERT INTO upload_runs (run_id, local_binding_id, kind, label, '
       "auto_import, state, created_at, updated_at) VALUES ('r-old', "
       "'an-older-sign-in', 'files', 'Selected files', 0, 'sending', 1, 1)",
     );
 
-    expect([for (final r in await store.forBinding(token)) r.runId],
-        [a.runId, b.runId]);
+    expect(
+      [for (final r in await store.forBinding(token)) r.runId],
+      [a.runId, b.runId],
+    );
     expect((await store.find(token, b.runId))!.rootPath, '/music');
     expect(await store.find(token, 'r-old'), isNull);
     expect(await store.find(token, 'missing'), isNull);
@@ -147,19 +182,24 @@ void main() {
 
   test('update changes the state and the counts it is given and leaves the '
       'rest', () async {
-    final run = await store.create(token,
-        kind: 'files',
-        label: 'Selected files',
-        autoImport: false,
-        filesFound: 10,
-        bytesFound: 500);
+    final run = await store.create(
+      token,
+      kind: 'files',
+      label: 'Selected files',
+      autoImport: false,
+      filesFound: 10,
+      bytesFound: 500,
+    );
     clock.advance(const Duration(seconds: 2));
 
-    await store.update(token, run.runId,
-        state: 'sending',
-        filesPrepared: const Value(7),
-        leftOut: const Value(0),
-        alreadyOnServer: const Value(2));
+    await store.update(
+      token,
+      run.runId,
+      state: 'sending',
+      filesPrepared: const Value(7),
+      leftOut: const Value(0),
+      alreadyOnServer: const Value(2),
+    );
 
     final found = (await store.find(token, run.runId))!;
     expect(found.state, 'sending');
@@ -198,11 +238,20 @@ void main() {
         binding: ServerBindingRepository(watched),
         clock: clock,
       );
-      final first = await watchedStore.create(watchedToken,
-          kind: 'files', label: 'Selected files', autoImport: false);
+      final first = await watchedStore.create(
+        watchedToken,
+        kind: 'files',
+        label: 'Selected files',
+        autoImport: false,
+      );
       clock.advance(const Duration(seconds: 1));
-      final second = await watchedStore.create(watchedToken,
-          kind: 'folder', label: 'Music', rootPath: '/m', autoImport: true);
+      final second = await watchedStore.create(
+        watchedToken,
+        kind: 'folder',
+        label: 'Music',
+        rootPath: '/m',
+        autoImport: true,
+      );
 
       final seen = <List<UploadRun>>[];
       final listeners = <bool Function(List<UploadRun>)>[];
@@ -234,8 +283,11 @@ void main() {
 
       recorder.reset();
       final changed = emitted((runs) => runs.first.filesPrepared == 4);
-      await watchedStore.update(watchedToken, first.runId,
-          filesPrepared: const Value(4));
+      await watchedStore.update(
+        watchedToken,
+        first.runId,
+        filesPrepared: const Value(4),
+      );
       expect((await changed).first.filesPrepared, 4);
       expect(
         recorder.countMatching((sql) => sql.contains('upload_runs')),
@@ -246,8 +298,12 @@ void main() {
 
     test('a write that changes no run row emits nothing, and another '
         "sign-in's run is not seen", () async {
-      final run = await store.create(token,
-          kind: 'files', label: 'Selected files', autoImport: false);
+      final run = await store.create(
+        token,
+        kind: 'files',
+        label: 'Selected files',
+        autoImport: false,
+      );
       final seen = <List<UploadRun>>[];
       final sub = store.watchForBinding(token).listen(seen.add);
       addTearDown(sub.cancel);
@@ -259,18 +315,20 @@ void main() {
         "WHERE run_id = '${run.runId}'",
         updates: {db.uploadRuns},
       );
-      await db.into(db.uploadRuns).insert(
-        UploadRunsCompanion.insert(
-          runId: 'run-x',
-          localBindingId: 'another-sign-in',
-          kind: 'files',
-          label: 'Selected files',
-          autoImport: false,
-          state: 'preparing',
-          createdAt: 1,
-          updatedAt: 1,
-        ),
-      );
+      await db
+          .into(db.uploadRuns)
+          .insert(
+            UploadRunsCompanion.insert(
+              runId: 'run-x',
+              localBindingId: 'another-sign-in',
+              kind: 'files',
+              label: 'Selected files',
+              autoImport: false,
+              state: 'preparing',
+              createdAt: 1,
+              updatedAt: 1,
+            ),
+          );
       await pumpEventQueue();
 
       expect(seen, hasLength(1));

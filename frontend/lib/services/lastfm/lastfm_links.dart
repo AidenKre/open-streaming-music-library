@@ -23,7 +23,9 @@ final Uri lastfmPrivacyUri = Uri.parse('https://www.last.fm/legal/privacy');
 /// not).
 Uri? lastfmProfileUri(String accountName) {
   if (plausibleLastfmAccountName(accountName) == null) return null;
-  return Uri.parse('https://www.last.fm/user/${Uri.encodeComponent(accountName)}');
+  return Uri.parse(
+    'https://www.last.fm/user/${Uri.encodeComponent(accountName)}',
+  );
 }
 
 class LastfmLinks {

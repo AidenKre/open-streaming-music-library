@@ -5,7 +5,6 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/ui/browse_filter_controller.dart';
 import '../helpers/test_offline.dart';
 
-
 void main() {
   late TestOffline offline;
   late ProviderContainer container;
@@ -61,12 +60,18 @@ void main() {
       start(isOffline: true);
       expect(
         create(policy: OfflineFilterPolicy.manual, initial: true).filters,
-        const BrowseFilters(downloaded: true, policy: OfflineFilterPolicy.manual),
+        const BrowseFilters(
+          downloaded: true,
+          policy: OfflineFilterPolicy.manual,
+        ),
       );
       offline.set(false);
       expect(
         create(policy: OfflineFilterPolicy.manual, initial: true).filters,
-        const BrowseFilters(downloaded: true, policy: OfflineFilterPolicy.manual),
+        const BrowseFilters(
+          downloaded: true,
+          policy: OfflineFilterPolicy.manual,
+        ),
       );
       expect(
         create(policy: OfflineFilterPolicy.manual, initial: false).filters,
@@ -76,7 +81,10 @@ void main() {
 
     test('manual: a given ON stays through connectivity flips', () {
       start(isOffline: false);
-      final controls = create(policy: OfflineFilterPolicy.manual, initial: true);
+      final controls = create(
+        policy: OfflineFilterPolicy.manual,
+        initial: true,
+      );
       var count = 0;
       controls.addListener(() => count++);
       offline.set(true);

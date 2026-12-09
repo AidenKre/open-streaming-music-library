@@ -139,8 +139,7 @@ mixin _DownloadStateQueries on _$AppDatabase {
 
   /// Download counts for every artist in one grouped query.
   Future<Map<int, ({int total, int downloaded})>>
-      getAllArtistDownloadCounts() =>
-          _downloadCountsByColumn('artist_id');
+  getAllArtistDownloadCounts() => _downloadCountsByColumn('artist_id');
 
   /// Grouped (total, downloaded) track counts by [groupColumn], for every
   /// (non-null) group. [groupColumn] is a hardcoded internal literal

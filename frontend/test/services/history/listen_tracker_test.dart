@@ -20,27 +20,34 @@ void main() {
     checkpoints = 0;
   });
 
-  EngineSourceIdentity id(int item,
-          {int source = 0, int session = 1, String? uuid}) =>
-      EngineSourceIdentity(
-          sourceId: source == 0 ? item * 10 : source,
-          sessionId: session,
-          itemId: item,
-          trackUuid: uuid ?? 't$item');
+  EngineSourceIdentity id(
+    int item, {
+    int source = 0,
+    int session = 1,
+    String? uuid,
+  }) => EngineSourceIdentity(
+    sourceId: source == 0 ? item * 10 : source,
+    sessionId: session,
+    itemId: item,
+    trackUuid: uuid ?? 't$item',
+  );
 
   /// One observation at [t] seconds monotonic, [pos] seconds position.
-  void obs(double t, double pos,
-      {int item = 1,
-      int? source,
-      int session = 1,
-      bool playing = true,
-      EngineProcessingState state = EngineProcessingState.ready,
-      PlaybackTransitionCause? cause,
-      bool uncertain = false,
-      int runtime = 1,
-      Duration? duration,
-      String? uuid,
-      int? seq}) {
+  void obs(
+    double t,
+    double pos, {
+    int item = 1,
+    int? source,
+    int session = 1,
+    bool playing = true,
+    EngineProcessingState state = EngineProcessingState.ready,
+    PlaybackTransitionCause? cause,
+    bool uncertain = false,
+    int runtime = 1,
+    Duration? duration,
+    String? uuid,
+    int? seq,
+  }) {
     final update = tracker.observe(
       PlaybackObservation(
         runtimeId: runtime,
@@ -87,8 +94,7 @@ void main() {
     expect(current!.creditedMicros, 7 * _s);
   });
 
-  test('a user seek re-anchors the same listen; the jump is not credited',
-      () {
+  test('a user seek re-anchors the same listen; the jump is not credited', () {
     for (var i = 0; i <= 4; i++) {
       obs(i.toDouble(), i.toDouble());
     }
@@ -107,8 +113,11 @@ void main() {
     obs(11, 3);
     obs(12, 4);
     obs(13, 5);
-    expect(current!.creditedMicros, 13 * _s,
-        reason: 'replay counts; the total may exceed the track length');
+    expect(
+      current!.creditedMicros,
+      13 * _s,
+      reason: 'replay counts; the total may exceed the track length',
+    );
   });
 
   test('moving to another item closes the listen once', () {
@@ -187,8 +196,7 @@ void main() {
     expect(current!.creditedMicros, 3 * _s);
   });
 
-  test('observations of a replaced runtime are dropped; a new one closes',
-      () {
+  test('observations of a replaced runtime are dropped; a new one closes', () {
     obs(0, 0, runtime: 2);
     obs(3, 3, runtime: 2);
     obs(4, 50, runtime: 1); // stale engine instance
@@ -204,12 +212,14 @@ void main() {
     expect(current!.trackLength, const Duration(seconds: 200));
   });
 
-  test('review: a zero duration is not a known length; a later real one is',
-      () {
-    obs(0, 0, duration: Duration.zero);
-    obs(1, 1, duration: const Duration(seconds: 200));
-    expect(current!.trackLength, const Duration(seconds: 200));
-  });
+  test(
+    'review: a zero duration is not a known length; a later real one is',
+    () {
+      obs(0, 0, duration: Duration.zero);
+      obs(1, 1, duration: const Duration(seconds: 200));
+      expect(current!.trackLength, const Duration(seconds: 200));
+    },
+  );
 
   group('PR 5B audit (a)', () {
     test('the final sample before completion or stop is credited', () {
@@ -237,8 +247,7 @@ void main() {
       expect(current!.generation, isNot(closed.single.generation));
     });
 
-    test('a natural advance that wraps onto the same item is a new listen',
-        () {
+    test('a natural advance that wraps onto the same item is a new listen', () {
       obs(0, 0);
       obs(30, 30);
       obs(30, 0, cause: PlaybackTransitionCause.naturalAdvance); // repeat-all
@@ -261,22 +270,29 @@ void main() {
       expect(current!.creditedMicros, (2.4 * _s).round());
     });
 
-    test('a same-item settle mid-track (a failed seek fell back) continues',
-        () {
-      obs(0, 0);
-      obs(60, 60);
-      obs(60, 60, cause: PlaybackTransitionCause.naturalAdvance);
-      obs(70, 70);
-      expect(closed, isEmpty);
-      expect(current!.creditedMicros, 70 * _s);
-    });
+    test(
+      'a same-item settle mid-track (a failed seek fell back) continues',
+      () {
+        obs(0, 0);
+        obs(60, 60);
+        obs(60, 60, cause: PlaybackTransitionCause.naturalAdvance);
+        obs(70, 70);
+        expect(closed, isEmpty);
+        expect(current!.creditedMicros, 70 * _s);
+      },
+    );
 
     test('distinct queue items sharing a track UUID are two listens', () {
       // Short enough that only item identity (not the wrap rule) closes it.
       obs(0, 0, uuid: 'tX');
       obs(1.5, 1.5, uuid: 'tX');
-      obs(1.5, 0, item: 2, uuid: 'tX',
-          cause: PlaybackTransitionCause.naturalAdvance);
+      obs(
+        1.5,
+        0,
+        item: 2,
+        uuid: 'tX',
+        cause: PlaybackTransitionCause.naturalAdvance,
+      );
       obs(3.5, 2, item: 2, uuid: 'tX');
       expect(closed.single.itemId, 1);
       expect(closed.single.creditedMicros, (1.5 * _s).round());
@@ -307,8 +323,7 @@ void main() {
     test('an out-of-order (older sequence) observation is ignored', () {
       obs(0, 0, seq: 1);
       obs(3, 3, seq: 2);
-      obs(3, 0, item: 2, cause: PlaybackTransitionCause.naturalAdvance,
-          seq: 5);
+      obs(3, 0, item: 2, cause: PlaybackTransitionCause.naturalAdvance, seq: 5);
       obs(3.5, 2.9, seq: 4); // item 1, delivered late
       obs(5, 2, item: 2, seq: 6);
       expect(closed.map((o) => o.itemId), [1]);

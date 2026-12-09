@@ -39,12 +39,16 @@ void main() {
     final entries = await hydration.seedEntriesForPlayPosition(sessionId, 40);
 
     expect(entries, isNotEmpty);
-    expect(entries.length,
-        lessThanOrEqualTo(
-            QueueWindow.seedPreviousCount +
-            QueueWindow.seedNextCount + 1));
-    expect(entries.first.playPosition,
-        greaterThanOrEqualTo(40 - QueueWindow.seedPreviousCount));
+    expect(
+      entries.length,
+      lessThanOrEqualTo(
+        QueueWindow.seedPreviousCount + QueueWindow.seedNextCount + 1,
+      ),
+    );
+    expect(
+      entries.first.playPosition,
+      greaterThanOrEqualTo(40 - QueueWindow.seedPreviousCount),
+    );
     expect(entries.any((e) => e.playPosition == 40), isTrue);
   });
 
@@ -62,7 +66,9 @@ void main() {
     expect(entries.first.playPosition, 70 - QueueWindow.seedPreviousCount);
     expect(entries.last.playPosition, 79);
     hydration.replaceWindow(
-        start: entries.first.playPosition, end: entries.last.playPosition + 1);
+      start: entries.first.playPosition,
+      end: entries.last.playPosition + 1,
+    );
     expect(hydration.windowStartPlayPosition, 58);
     expect(hydration.nextForwardHydrationPlayPosition, 80);
     expect(hydration.coversQueue(80), isFalse);
@@ -120,12 +126,15 @@ class _FakePlayer {
   void preloadItems(List<QueuePlaybackEntry> entries) =>
       _loadedItemIds.addAll(entries.map((entry) => entry.itemId));
   Future<void> addEntries(List<QueuePlaybackEntry> entries) async {
-    final additions = entries.where((entry) => !_loadedItemIds.contains(entry.itemId)).toList();
+    final additions = entries
+        .where((entry) => !_loadedItemIds.contains(entry.itemId))
+        .toList();
     if (additions.isEmpty) return;
     addedBatches.add(additions);
     preloadItems(additions);
     if (!firstAdd.isCompleted) firstAdd.complete();
   }
+
   bool hasItem(int itemId) => _loadedItemIds.contains(itemId);
   void dispose() {}
 }

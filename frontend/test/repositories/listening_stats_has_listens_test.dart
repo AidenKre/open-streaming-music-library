@@ -33,17 +33,19 @@ void main() {
     bool pending = false,
   }) {
     n++;
-    return db.into(db.historyEvents).insert(
-      HistoryEventsCompanion.insert(
-        eventUuid: 'ev-$n',
-        kind: kind,
-        entityType: entityType,
-        entityRef: 'track-$n',
-        occurredAt: atMs,
-        secondsPlayed: Value(seconds),
-        pendingUpload: pending,
-      ),
-    );
+    return db
+        .into(db.historyEvents)
+        .insert(
+          HistoryEventsCompanion.insert(
+            eventUuid: 'ev-$n',
+            kind: kind,
+            entityType: entityType,
+            entityRef: 'track-$n',
+            occurredAt: atMs,
+            secondsPlayed: Value(seconds),
+            pendingUpload: pending,
+          ),
+        );
   }
 
   test('an empty history has no listens', () async {
@@ -66,8 +68,7 @@ void main() {
     expect(await repo.hasListens(last), isFalse);
   });
 
-  test('the boundary bounds the answer: a later listen is not seen',
-      () async {
+  test('the boundary bounds the answer: a later listen is not seen', () async {
     final click = await insert(kind: 'clicked');
     final play = await insert();
     expect(await repo.hasListens(click), isFalse);
@@ -79,8 +80,7 @@ void main() {
     expect(await repo.hasListens(id), isTrue);
   });
 
-  test('a listen from any year counts, not only the current range',
-      () async {
+  test('a listen from any year counts, not only the current range', () async {
     final id = await insert(atMs: DateTime.utc(2001, 3).millisecondsSinceEpoch);
     expect(await repo.hasListens(id), isTrue);
   });
@@ -92,7 +92,10 @@ void main() {
     // it is not among the listens the totals include.
     test('counts only counted plays still waiting to upload', () async {
       await insert(pending: true);
-      await insert(pending: true, atMs: DateTime.utc(2999).millisecondsSinceEpoch);
+      await insert(
+        pending: true,
+        atMs: DateTime.utc(2999).millisecondsSinceEpoch,
+      );
       await insert();
       await insert(kind: 'clicked', pending: true);
       await insert(seconds: 0, pending: true);
@@ -110,12 +113,14 @@ void main() {
 
     // "Includes N listens from this device not uploaded yet" speaks of
     // the totals on screen: only listens inside the shown range count.
-    test('pendingListens counts only listens inside the shown range',
-        () async {
+    test('pendingListens counts only listens inside the shown range', () async {
       const day = 86400000;
       await insert(pending: true, atMs: now - 3 * day);
       await insert(pending: true, atMs: now - 40 * day);
-      await insert(pending: true, atMs: DateTime.utc(2999).millisecondsSinceEpoch);
+      await insert(
+        pending: true,
+        atMs: DateTime.utc(2999).millisecondsSinceEpoch,
+      );
       final last = await insert(atMs: now - day);
       expect(await repo.pendingListens(StatsRange.last7Days, last, now), 1);
       expect(await repo.pendingListens(StatsRange.allTime, last, now), 2);

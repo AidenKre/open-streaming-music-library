@@ -30,10 +30,12 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    apiOverride = apiClientProvider.overrideWithValue(testApiClient(
-      'http://localhost:8080',
-      MockClient((_) async => fail('wiring tests make no requests')),
-    ));
+    apiOverride = apiClientProvider.overrideWithValue(
+      testApiClient(
+        'http://localhost:8080',
+        MockClient((_) async => fail('wiring tests make no requests')),
+      ),
+    );
     bridge = AudioServiceBridge();
   });
 
@@ -73,8 +75,14 @@ void main() {
     scope(controls).listen(playbackWiringProvider, (_, _) {});
     await pressEverything();
     expect(controls.calls, [
-      'play', 'pause', 'next', 'previous', 'seek 5000', 'stop',
-      'click media', 'click next',
+      'play',
+      'pause',
+      'next',
+      'previous',
+      'seek 5000',
+      'stop',
+      'click media',
+      'click next',
     ]);
   });
 
@@ -82,27 +90,32 @@ void main() {
     var publishers = 0;
     var warmers = 0;
     final readiness = SessionReadiness();
-    final c = ProviderContainer(overrides: [
-      apiOverride,
-      audioServiceProvider.overrideWithValue(bridge),
-      coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-      playerControlsProvider.overrideWithValue(FakePlayerControls()),
-      sessionReadinessProvider.overrideWithValue(readiness),
-      nowPlayingPublisherProvider.overrideWith((ref) {
-        publishers++;
-        return NowPlayingPublisher(bridge, CoverArtCacheManager.noop());
-      }),
-      queueWarmListenerProvider.overrideWith((ref) {
-        warmers++;
-        return _NoWarm();
-      }),
-      listenRecorderProvider.overrideWith((ref) => _FakeRecorder()),
-    ]);
+    final c = ProviderContainer(
+      overrides: [
+        apiOverride,
+        audioServiceProvider.overrideWithValue(bridge),
+        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+        playerControlsProvider.overrideWithValue(FakePlayerControls()),
+        sessionReadinessProvider.overrideWithValue(readiness),
+        nowPlayingPublisherProvider.overrideWith((ref) {
+          publishers++;
+          return NowPlayingPublisher(bridge, CoverArtCacheManager.noop());
+        }),
+        queueWarmListenerProvider.overrideWith((ref) {
+          warmers++;
+          return _NoWarm();
+        }),
+        listenRecorderProvider.overrideWith((ref) => _FakeRecorder()),
+      ],
+    );
     addTearDown(c.dispose);
     c.listen(playbackWiringProvider, (_, _) {});
     await pumpEventQueue();
-    expect((publishers, warmers), (0, 0),
-        reason: 'nothing builds the playback model before the session');
+    expect(
+      (publishers, warmers),
+      (0, 0),
+      reason: 'nothing builds the playback model before the session',
+    );
     readiness.markReady();
     await pumpEventQueue();
     expect((publishers, warmers), (1, 1));
@@ -110,66 +123,78 @@ void main() {
 
   // The Last.fm Now Playing observer is kept alive from the session-ready
   // signal on, like the other observers.
-  test('Last.fm Now Playing is kept alive from the session-ready signal on',
-      () async {
-    var builds = 0;
-    final readiness = SessionReadiness();
-    final c = ProviderContainer(overrides: [
-      apiOverride,
-      audioServiceProvider.overrideWithValue(bridge),
-      coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-      playerControlsProvider.overrideWithValue(FakePlayerControls()),
-      sessionReadinessProvider.overrideWithValue(readiness),
-      nowPlayingPublisherProvider.overrideWith(
-        (ref) => NowPlayingPublisher(bridge, CoverArtCacheManager.noop()),
-      ),
-      queueWarmListenerProvider.overrideWith((ref) => _NoWarm()),
-      listenRecorderProvider.overrideWith((ref) => _FakeRecorder()),
-      lastfmNowPlayingProvider.overrideWith((ref) {
-        builds++;
-        return LastfmNowPlaying(ref);
-      }),
-      lastfmPlaybackSignalProvider.overrideWithValue(
-        (status: PlayerStatus.idle, itemId: null, trackUuid: null, atStart: false),
-      ),
-    ]);
-    addTearDown(c.dispose);
-    c.listen(playbackWiringProvider, (_, _) {});
-    await pumpEventQueue();
-    expect(builds, 0, reason: 'nothing before the session is ready');
-    readiness.markReady();
-    await pumpEventQueue();
-    expect(builds, 1);
-  });
+  test(
+    'Last.fm Now Playing is kept alive from the session-ready signal on',
+    () async {
+      var builds = 0;
+      final readiness = SessionReadiness();
+      final c = ProviderContainer(
+        overrides: [
+          apiOverride,
+          audioServiceProvider.overrideWithValue(bridge),
+          coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+          playerControlsProvider.overrideWithValue(FakePlayerControls()),
+          sessionReadinessProvider.overrideWithValue(readiness),
+          nowPlayingPublisherProvider.overrideWith(
+            (ref) => NowPlayingPublisher(bridge, CoverArtCacheManager.noop()),
+          ),
+          queueWarmListenerProvider.overrideWith((ref) => _NoWarm()),
+          listenRecorderProvider.overrideWith((ref) => _FakeRecorder()),
+          lastfmNowPlayingProvider.overrideWith((ref) {
+            builds++;
+            return LastfmNowPlaying(ref);
+          }),
+          lastfmPlaybackSignalProvider.overrideWithValue((
+            status: PlayerStatus.idle,
+            itemId: null,
+            trackUuid: null,
+            atStart: false,
+          )),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.listen(playbackWiringProvider, (_, _) {});
+      await pumpEventQueue();
+      expect(builds, 0, reason: 'nothing before the session is ready');
+      readiness.markReady();
+      await pumpEventQueue();
+      expect(builds, 1);
+    },
+  );
 
-  test('the listen recorder is built and started once the session is ready',
-      () async {
-    final recorder = _FakeRecorder();
-    var builds = 0;
-    final readiness = SessionReadiness();
-    final c = ProviderContainer(overrides: [
-      apiOverride,
-      audioServiceProvider.overrideWithValue(bridge),
-      coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-      playerControlsProvider.overrideWithValue(FakePlayerControls()),
-      sessionReadinessProvider.overrideWithValue(readiness),
-      nowPlayingPublisherProvider.overrideWith(
-          (ref) => NowPlayingPublisher(bridge, CoverArtCacheManager.noop())),
-      queueWarmListenerProvider.overrideWith((ref) => _NoWarm()),
-      listenRecorderProvider.overrideWith((ref) {
-        builds++;
-        return recorder;
-      }),
-    ]);
-    addTearDown(c.dispose);
-    c.listen(playbackWiringProvider, (_, _) {});
-    await pumpEventQueue();
-    expect((builds, recorder.starts), (0, 0));
-    readiness.markReady();
-    await pumpEventQueue();
-    expect((builds, recorder.starts), (1, 1));
-    expect(c.exists(listenRecorderProvider), isTrue, reason: 'kept alive');
-  });
+  test(
+    'the listen recorder is built and started once the session is ready',
+    () async {
+      final recorder = _FakeRecorder();
+      var builds = 0;
+      final readiness = SessionReadiness();
+      final c = ProviderContainer(
+        overrides: [
+          apiOverride,
+          audioServiceProvider.overrideWithValue(bridge),
+          coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+          playerControlsProvider.overrideWithValue(FakePlayerControls()),
+          sessionReadinessProvider.overrideWithValue(readiness),
+          nowPlayingPublisherProvider.overrideWith(
+            (ref) => NowPlayingPublisher(bridge, CoverArtCacheManager.noop()),
+          ),
+          queueWarmListenerProvider.overrideWith((ref) => _NoWarm()),
+          listenRecorderProvider.overrideWith((ref) {
+            builds++;
+            return recorder;
+          }),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.listen(playbackWiringProvider, (_, _) {});
+      await pumpEventQueue();
+      expect((builds, recorder.starts), (0, 0));
+      readiness.markReady();
+      await pumpEventQueue();
+      expect((builds, recorder.starts), (1, 1));
+      expect(c.exists(listenRecorderProvider), isTrue, reason: 'kept alive');
+    },
+  );
 
   test('a disposed scope unbinds; a newer scope keeps its binding', () async {
     final old = FakePlayerControls();

@@ -17,23 +17,25 @@ import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 
 ClientTrackDto _dto(String uuid, int revision) => ClientTrackDto.fromJson({
-      'uuid_id': uuid,
-      'metadata': {
-        'duration': 1.0,
-        'bitrate_kbps': 128.0,
-        'sample_rate_hz': 44100,
-        'channels': 2,
-        'has_album_art': false,
-      },
-      'created_at': 1,
-      'last_updated': 1,
-      'revision': revision,
-    });
+  'uuid_id': uuid,
+  'metadata': {
+    'duration': 1.0,
+    'bitrate_kbps': 128.0,
+    'sample_rate_hz': 44100,
+    'channels': 2,
+    'has_album_art': false,
+  },
+  'created_at': 1,
+  'last_updated': 1,
+  'revision': revision,
+});
 
 Future<int?> _revisionOf(AppDatabase db, String uuid) async {
   final rows = await db
-      .customSelect('SELECT revision FROM tracks WHERE uuid_id = ?',
-          variables: [Variable.withString(uuid)])
+      .customSelect(
+        'SELECT revision FROM tracks WHERE uuid_id = ?',
+        variables: [Variable.withString(uuid)],
+      )
       .get();
   expect(rows, hasLength(1));
   return rows.single.data['revision'] as int?;
@@ -68,7 +70,9 @@ void main() {
       throwsA(anything),
     );
     await expectLater(
-      db.into(db.tracks).insert(
+      db
+          .into(db.tracks)
+          .insert(
             TracksCompanion(
               uuidId: const Value('u2'),
               createdAt: const Value(1),
@@ -81,17 +85,24 @@ void main() {
   });
 
   test('the schema snapshot declares the revision column as required', () {
-    final snapshot = jsonDecode(
-      File('drift_schemas/default/drift_schema_v1.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
-    final tracks = (snapshot['entities'] as List).cast<Map<String, dynamic>>()
-        .firstWhere((e) =>
-            e['type'] == 'table' &&
-            (e['data'] as Map<String, dynamic>)['name'] == 'tracks');
-    final revision = ((tracks['data'] as Map<String, dynamic>)['columns']
-            as List)
+    final snapshot =
+        jsonDecode(
+              File(
+                'drift_schemas/default/drift_schema_v1.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    final tracks = (snapshot['entities'] as List)
         .cast<Map<String, dynamic>>()
-        .firstWhere((c) => c['name'] == 'revision');
+        .firstWhere(
+          (e) =>
+              e['type'] == 'table' &&
+              (e['data'] as Map<String, dynamic>)['name'] == 'tracks',
+        );
+    final revision =
+        ((tracks['data'] as Map<String, dynamic>)['columns'] as List)
+            .cast<Map<String, dynamic>>()
+            .firstWhere((c) => c['name'] == 'revision');
     expect(revision['nullable'], isFalse);
   });
 
@@ -128,8 +139,9 @@ void main() {
 
   test('clearing the download columns leaves the revision', () async {
     await db.into(db.tracks).insert(tracksCompanionFromDto(_dto('u1', 3)));
-    await (db.update(db.tracks)..where((t) => t.uuidId.equals('u1')))
-        .write(clearedDownloadColumns);
+    await (db.update(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('u1'))).write(clearedDownloadColumns);
     expect(await _revisionOf(db, 'u1'), 3);
   });
 }

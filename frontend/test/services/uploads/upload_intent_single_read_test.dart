@@ -28,6 +28,7 @@ class _IntentRowCounter extends RowCounter {
   _IntentRowCounter() : super(where: (sql) => sql.contains('upload_intents'));
 
   bool recording = false;
+
   /// Every SELECT on `upload_intents` while [recording]: its row count.
   final reads = <int>[];
 
@@ -103,7 +104,8 @@ void main() {
 
   /// Intents `i-0` through `i-99` of [h]'s sign-in, allocated.
   Future<void> insertHundred() => h.store.insertAll(h.token, [
-    for (var i = 0; i < 100; i++) newIntent('i-$i', descriptor: _threeBytes('i-$i')),
+    for (var i = 0; i < 100; i++)
+      newIntent('i-$i', descriptor: _threeBytes('i-$i')),
   ], state: 'allocated');
 
   /// Verifies [h]'s gate: a measured pass never waits for it.
@@ -113,34 +115,32 @@ void main() {
   test(
     "Cancel on one item of 100 reads that item's row twice (before and after its write) and no other row",
     () async {
-    await harness();
-    h.offline = true; // no pass reads anything
-    await insertHundred();
-    // The pruning pass at start reads the ids the intents reference; it
-    // has ended before the Cancel is counted (the harness waits for it).
-    counter.counting = true;
-    try {
-      await h.manager.cancel('i-50');
-    } finally {
-      counter.counting = false;
-    }
-    // The read before the write and the read-back after it (the read-back
-    // decides whether the file stays marked as cancel-requested).
-    expect(counter.rows, 2);
-    expect((await h.states())['i-50'], 'cancelling');
-    expect((await h.states())['i-49'], 'allocated');
-  });
+      await harness();
+      h.offline = true; // no pass reads anything
+      await insertHundred();
+      // The pruning pass at start reads the ids the intents reference; it
+      // has ended before the Cancel is counted (the harness waits for it).
+      counter.counting = true;
+      try {
+        await h.manager.cancel('i-50');
+      } finally {
+        counter.counting = false;
+      }
+      // The read before the write and the read-back after it (the read-back
+      // decides whether the file stays marked as cancel-requested).
+      expect(counter.rows, 2);
+      expect((await h.states())['i-50'], 'cancelling');
+      expect((await h.states())['i-49'], 'allocated');
+    },
+  );
 
-  test("the review's draft of one item of 100 reads one intent row",
-      () async {
+  test("the review's draft of one item of 100 reads one intent row", () async {
     await harness();
     h.offline = true; // no pass reads anything
     await insertHundred();
-    await h.store.update(
-      h.token,
-      ['i-50'],
-      draftJson: const Value('{"v":1,"edits":{"title":"x"}}'),
-    );
+    await h.store.update(h.token, [
+      'i-50',
+    ], draftJson: const Value('{"v":1,"edits":{"title":"x"}}'));
     final review = UploadReview(
       api: h.api,
       intents: h.store,
@@ -238,55 +238,57 @@ void main() {
     expect(counter.rows, greaterThanOrEqualTo(10));
   });
 
-  test('the review-action step over 310 intents, ten of them with a review '
-      'to send, reads about ten rows and not every intent of the sign-in',
-      () async {
-    // Every review is answered with a 401, which ends the pass right after
-    // the step.
-    final transport = FakeReviewTransport(
-      answer: (kind, itemUuid) async =>
-          throw apiError(401, 'auth_required', retryable: false),
-    );
-    await harness(review: transport);
-    h.offline = true;
-    await h.store.insertAll(h.token, [
-      for (var i = 0; i < 10; i++)
-        newIntent('i-$i', descriptor: _threeBytes('i-$i')),
-    ], state: 'review_ready');
-    await insertMany(300, prefix: 'done', batch: 'b-done', state: 'imported');
-    for (var i = 0; i < 10; i++) {
-      await h.manager.submitReviewAction(
-        'i-$i',
-        ReviewActionKind.commit,
-        reviewVersion: 1,
-        body: const {'edits': <String, Object?>{}},
+  test(
+    'the review-action step over 310 intents, ten of them with a review '
+    'to send, reads about ten rows and not every intent of the sign-in',
+    () async {
+      // Every review is answered with a 401, which ends the pass right after
+      // the step.
+      final transport = FakeReviewTransport(
+        answer: (kind, itemUuid) async =>
+            throw apiError(401, 'auth_required', retryable: false),
       );
-    }
-    // The passes the submissions asked for end at the offline check.
-    await h.manager.idle();
-    h.offline = false;
-    await verify();
-
-    // The reviews to send are owed already: the pass asked for now sends
-    // them.
-    counter.recording = true;
-    try {
-      h.manager.request('review', bypassBackoff: true);
+      await harness(review: transport);
+      h.offline = true;
+      await h.store.insertAll(h.token, [
+        for (var i = 0; i < 10; i++)
+          newIntent('i-$i', descriptor: _threeBytes('i-$i')),
+      ], state: 'review_ready');
+      await insertMany(300, prefix: 'done', batch: 'b-done', state: 'imported');
+      for (var i = 0; i < 10; i++) {
+        await h.manager.submitReviewAction(
+          'i-$i',
+          ReviewActionKind.commit,
+          reviewVersion: 1,
+          body: const {'edits': <String, Object?>{}},
+        );
+      }
+      // The passes the submissions asked for end at the offline check.
       await h.manager.idle();
-    } finally {
-      counter.recording = false;
-    }
+      h.offline = false;
+      await verify();
 
-    expect(transport.sent, isNotEmpty);
-    // The pass reads the states it allocates, the cancel step reads the
-    // sign-in once, and then the review-action step reads: only its reads
-    // are bounded here.
-    expect(counter.reads.first, 0);
-    expect(counter.reads.length, greaterThanOrEqualTo(3));
-    final review = counter.reads.skip(2).fold(0, (a, b) => a + b);
-    expect(review, greaterThanOrEqualTo(10));
-    expect(review, lessThanOrEqualTo(10 + 5));
-  });
+      // The reviews to send are owed already: the pass asked for now sends
+      // them.
+      counter.recording = true;
+      try {
+        h.manager.request('review', bypassBackoff: true);
+        await h.manager.idle();
+      } finally {
+        counter.recording = false;
+      }
+
+      expect(transport.sent, isNotEmpty);
+      // The pass reads the states it allocates, the cancel step reads the
+      // sign-in once, and then the review-action step reads: only its reads
+      // are bounded here.
+      expect(counter.reads.first, 0);
+      expect(counter.reads.length, greaterThanOrEqualTo(3));
+      final review = counter.reads.skip(2).fold(0, (a, b) => a + b);
+      expect(review, greaterThanOrEqualTo(10));
+      expect(review, lessThanOrEqualTo(10 + 5));
+    },
+  );
 
   test('the status reader over 310 intents, ten of them being polled, '
       'reads about ten rows and not every intent of the sign-in', () async {
@@ -329,47 +331,47 @@ void main() {
     expect(read, lessThanOrEqualTo(10 + 5));
   });
 
-  test('the own-commit follower over 310 intents, ten of them committing, '
-      'reads about ten rows at a time and not every intent of the sign-in',
-      () async {
-    await harness();
-    await h.store.insertAll(h.token, [
-      for (var i = 0; i < 10; i++)
-        newIntent('i-$i', batch: 'b-new', descriptor: _threeBytes('i-$i')),
-    ], state: 'committing');
-    await h.store.update(
-      h.token,
-      [for (var i = 0; i < 10; i++) 'i-$i'],
-      operationUuid: const Value('op-commit'),
-    );
-    await insertMany(300, prefix: 'done', batch: 'b-done', state: 'imported');
-    h.api.onListItems = (batch, after) async {
-      if (counter.recording) {
-        counter.readsAtFirstItemPage ??= counter.reads.length;
+  test(
+    'the own-commit follower over 310 intents, ten of them committing, '
+    'reads about ten rows at a time and not every intent of the sign-in',
+    () async {
+      await harness();
+      await h.store.insertAll(h.token, [
+        for (var i = 0; i < 10; i++)
+          newIntent('i-$i', batch: 'b-new', descriptor: _threeBytes('i-$i')),
+      ], state: 'committing');
+      await h.store.update(h.token, [
+        for (var i = 0; i < 10; i++) 'i-$i',
+      ], operationUuid: const Value('op-commit'));
+      await insertMany(300, prefix: 'done', batch: 'b-done', state: 'imported');
+      h.api.onListItems = (batch, after) async {
+        if (counter.recording) {
+          counter.readsAtFirstItemPage ??= counter.reads.length;
+        }
+        return UploadItemPage.fromJson({'items': [], 'next_after': null});
+      };
+      await verify();
+
+      counter.recording = true;
+      try {
+        h.manager.request('poll', bypassBackoff: true);
+        await h.manager.idle();
+      } finally {
+        counter.recording = false;
       }
-      return UploadItemPage.fromJson({'items': [], 'next_after': null});
-    };
-    await verify();
 
-    counter.recording = true;
-    try {
-      h.manager.request('poll', bypassBackoff: true);
-      await h.manager.idle();
-    } finally {
-      counter.recording = false;
-    }
-
-    // The pass reads the states it allocates and the sign-in once for the
-    // cancel step; after those, every read up to the first item page (the
-    // review-action step, the follower, the status poll it starts) is of
-    // the states it acts on, about ten rows each.
-    final end = counter.readsAtFirstItemPage;
-    expect(end, isNotNull, reason: 'the followed batch was read');
-    final reads = counter.reads.sublist(3, end);
-    expect(reads.length, greaterThanOrEqualTo(2));
-    expect(reads.reduce((a, b) => a > b ? a : b), lessThanOrEqualTo(10 + 5));
-    expect(reads.reduce((a, b) => a > b ? a : b), greaterThanOrEqualTo(10));
-  });
+      // The pass reads the states it allocates and the sign-in once for the
+      // cancel step; after those, every read up to the first item page (the
+      // review-action step, the follower, the status poll it starts) is of
+      // the states it acts on, about ten rows each.
+      final end = counter.readsAtFirstItemPage;
+      expect(end, isNotNull, reason: 'the followed batch was read');
+      final reads = counter.reads.sublist(3, end);
+      expect(reads.length, greaterThanOrEqualTo(2));
+      expect(reads.reduce((a, b) => a > b ? a : b), lessThanOrEqualTo(10 + 5));
+      expect(reads.reduce((a, b) => a > b ? a : b), greaterThanOrEqualTo(10));
+    },
+  );
 
   test('the cancel step over 310 intents, ten of them to cancel, reads about '
       'ten rows at a time and not every intent of the sign-in', () async {
@@ -399,30 +401,32 @@ void main() {
     expect(most, lessThanOrEqualTo(10 + 5));
   });
 
-  test('the transfer dispatcher over 310 intents, ten of them waiting for '
-      'their bytes, reads about ten rows and not every intent of the sign-in',
-      () async {
-    await harness();
-    // Adopted rows (no digest, so the bytes are not on this device): the
-    // dispatcher turns them into on_other_device and starts no transfer.
-    await insertMany(10, prefix: 'a', batch: 'b-adopted', state: 'allocated');
-    await insertMany(300, prefix: 'done', batch: 'b-done', state: 'imported');
-    await verify();
+  test(
+    'the transfer dispatcher over 310 intents, ten of them waiting for '
+    'their bytes, reads about ten rows and not every intent of the sign-in',
+    () async {
+      await harness();
+      // Adopted rows (no digest, so the bytes are not on this device): the
+      // dispatcher turns them into on_other_device and starts no transfer.
+      await insertMany(10, prefix: 'a', batch: 'b-adopted', state: 'allocated');
+      await insertMany(300, prefix: 'done', batch: 'b-done', state: 'imported');
+      await verify();
 
-    counter
-      ..rows = 0
-      ..counting = true;
-    try {
-      h.manager.start();
-      await h.manager.idle();
-    } finally {
-      counter.counting = false;
-    }
+      counter
+        ..rows = 0
+        ..counting = true;
+      try {
+        h.manager.start();
+        await h.manager.idle();
+      } finally {
+        counter.counting = false;
+      }
 
-    expect((await h.states())['a-3'], 'on_other_device');
-    expect(counter.rows, greaterThanOrEqualTo(10));
-    expect(counter.rows, lessThanOrEqualTo(10 + 5));
-  });
+      expect((await h.states())['a-3'], 'on_other_device');
+      expect(counter.rows, greaterThanOrEqualTo(10));
+      expect(counter.rows, lessThanOrEqualTo(10 + 5));
+    },
+  );
 
   test('a pass over a sending run of 300 intents settles the run without '
       'reading its intent rows, and the run is done once its last intent '
@@ -468,11 +472,9 @@ void main() {
     expect(await runState(), 'sending');
     expect(counter.rows, lessThanOrEqualTo(10));
 
-    await h.store.update(
-      h.token,
-      ['held-0'],
-      lastState: const Value('imported'),
-    );
+    await h.store.update(h.token, [
+      'held-0',
+    ], lastState: const Value('imported'));
     counter
       ..rows = 0
       ..counting = true;
@@ -519,13 +521,19 @@ void main() {
     ], state: 'allocated');
     await insertMany(300, prefix: 'done', batch: 'b-done', state: 'imported');
     UploadItem listed(String uuid, {String? parent}) => UploadItem.fromJson({
-      ...itemJson(uuid, batchUuid: 'b-1', state: 'validating',
-          filename: '$uuid.flac'),
+      ...itemJson(
+        uuid,
+        batchUuid: 'b-1',
+        state: 'validating',
+        filename: '$uuid.flac',
+      ),
       'parent_item_uuid': parent,
     });
     // Ten children of a ZIP picked here, then ten top-level items of
     // another device.
-    final children = [for (var i = 0; i < 10; i++) listed('c-$i', parent: 'i-5')];
+    final children = [
+      for (var i = 0; i < 10; i++) listed('c-$i', parent: 'i-5'),
+    ];
     final others = [for (var i = 0; i < 10; i++) listed('o-$i')];
 
     counter

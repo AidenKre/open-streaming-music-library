@@ -45,12 +45,13 @@ void main() {
   test('the detail says exactly the approved words; the status stays '
       '"Ready for review"', () {
     expect(uploadDetailText('review_ready', errorCode: _code), _words);
-    expect(uploadStatusText('review_ready', errorCode: _code),
-        'Ready for review');
+    expect(
+      uploadStatusText('review_ready', errorCode: _code),
+      'Ready for review',
+    );
   });
 
-  test('on the Uploads page it is ready for review, not needing attention',
-      () {
+  test('on the Uploads page it is ready for review, not needing attention', () {
     final overview = overviewOfIntents(
       intents: [_intent()],
       progress: const {},
@@ -68,11 +69,7 @@ void main() {
 
   test('in review the import can be confirmed again (Retry), from the '
       'local intent', () {
-    final v = ReviewItemView.of(
-      item: _item(),
-      intent: _intent(),
-      online: true,
-    );
+    final v = ReviewItemView.of(item: _item(), intent: _intent(), online: true);
     expect(v.errorText, _words);
     expect(v.canConfirm, isTrue);
     expect(v.canSkip, isTrue);
@@ -81,11 +78,9 @@ void main() {
 
   test('from the item read alone, the same', () {
     final v = ReviewItemView.of(
-      item: _item(error: {
-        'code': _code,
-        'message': 'raw server text',
-        'retryable': true,
-      }),
+      item: _item(
+        error: {'code': _code, 'message': 'raw server text', 'retryable': true},
+      ),
       online: true,
     );
     expect(v.errorText, _words);

@@ -23,13 +23,10 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final entries = container.read(homeEntryPointsProvider);
-    expect([for (final e in entries) e.id], [
-      'artists',
-      'albums',
-      'tracks',
-      'downloaded',
-      'listening_stats',
-    ]);
+    expect(
+      [for (final e in entries) e.id],
+      ['artists', 'albums', 'tracks', 'downloaded', 'listening_stats'],
+    );
     final stats = entries.last;
     expect(stats.label, 'Listening stats');
     expect(stats.destination, BrowseDestination.listeningStats);
@@ -70,8 +67,9 @@ void main() {
       ],
     );
 
-    testWidgets('the entry opens the statistics page on Home\'s navigator',
-        (tester) async {
+    testWidgets('the entry opens the statistics page on Home\'s navigator', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -90,8 +88,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('registered links show on the page and open their route',
-        (tester) async {
+    testWidgets('registered links show on the page and open their route', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);

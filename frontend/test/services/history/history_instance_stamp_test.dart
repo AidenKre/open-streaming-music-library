@@ -73,9 +73,12 @@ void main() {
   );
 
   Future<List<String>> eventUuids() async => [
-    for (final r in await db
-        .customSelect('SELECT event_uuid FROM history_events ORDER BY event_uuid')
-        .get())
+    for (final r
+        in await db
+            .customSelect(
+              'SELECT event_uuid FROM history_events ORDER BY event_uuid',
+            )
+            .get())
       r.read<String>('event_uuid'),
   ];
 
@@ -106,8 +109,14 @@ void main() {
 
     final out = await s.runPass({'poll'});
 
-    expect(out, isA<PassFailed>()
-        .having((f) => f.reason, 'reason', BackoffReason.offline));
+    expect(
+      out,
+      isA<PassFailed>().having(
+        (f) => f.reason,
+        'reason',
+        BackoffReason.offline,
+      ),
+    );
     expect(await eventUuids(), ['x1']);
     expect(await cursors.read(SyncStream.history), 3);
     expect(reported, hasLength(1));
@@ -118,33 +127,54 @@ void main() {
     expect(s.status.value.lastError ?? '', isNot(contains(_bound)));
   });
 
-  test("another instance's low latestRevision is not a restored server",
-      () async {
-    await repo.applyPage(token,
+  test(
+    "another instance's low latestRevision is not a restored server",
+    () async {
+      await repo.applyPage(
+        token,
         requestedAfter: 0,
         page: HistoryPage(
-            events: [_server('x1', 50)], nextCursor: null, latestRevision: 50));
-    api.onChanges = (after, limit) async => HistoryPage(
-      events: const [],
-      nextCursor: null,
-      latestRevision: 2,
-      servedBy: _other,
-    );
-    final s = service();
+          events: [_server('x1', 50)],
+          nextCursor: null,
+          latestRevision: 50,
+        ),
+      );
+      api.onChanges = (after, limit) async => HistoryPage(
+        events: const [],
+        nextCursor: null,
+        latestRevision: 2,
+        servedBy: _other,
+      );
+      final s = service();
 
-    final out = await s.runPass({'poll'});
+      final out = await s.runPass({'poll'});
 
-    expect(out, isA<PassFailed>()
-        .having((f) => f.reason, 'reason', BackoffReason.offline));
-    expect(s.status.value.serverRegressed, isFalse);
-    expect(reported, hasLength(1));
-    expect(await cursors.read(SyncStream.history), 50);
-  });
+      expect(
+        out,
+        isA<PassFailed>().having(
+          (f) => f.reason,
+          'reason',
+          BackoffReason.offline,
+        ),
+      );
+      expect(s.status.value.serverRegressed, isFalse);
+      expect(reported, hasLength(1));
+      expect(await cursors.read(SyncStream.history), 50);
+    },
+  );
 
   test('a legacy server (no stamp) pulls as before', () async {
     api.onChanges = (after, limit) async => switch (after) {
-      0 => HistoryPage(events: [_server('x1', 3)], nextCursor: 3, latestRevision: 7),
-      3 => HistoryPage(events: [_server('x2', 7)], nextCursor: null, latestRevision: 7),
+      0 => HistoryPage(
+        events: [_server('x1', 3)],
+        nextCursor: 3,
+        latestRevision: 7,
+      ),
+      3 => HistoryPage(
+        events: [_server('x2', 7)],
+        nextCursor: null,
+        latestRevision: 7,
+      ),
       _ => throw StateError('unexpected after=$after'),
     };
 
@@ -157,14 +187,16 @@ void main() {
 
   test('the repository refuses a mismatched page on its own', () async {
     await expectLater(
-      repo.applyPage(token,
-          requestedAfter: 0,
-          page: HistoryPage(
-            events: [_server('x1', 3)],
-            nextCursor: null,
-            latestRevision: 3,
-            servedBy: _other,
-          )),
+      repo.applyPage(
+        token,
+        requestedAfter: 0,
+        page: HistoryPage(
+          events: [_server('x1', 3)],
+          nextCursor: null,
+          latestRevision: 3,
+          servedBy: _other,
+        ),
+      ),
       throwsA(isA<ServerInstanceChangedException>()),
     );
     expect(await eventUuids(), isEmpty);

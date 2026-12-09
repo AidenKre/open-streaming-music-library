@@ -38,7 +38,11 @@ Future<void> _insertTrack(AppDatabase db, String uuid) async {
       .into(db.tracks)
       .insert(
         TracksCompanion.insert(
-          uuidId: uuid, createdAt: 0, lastUpdated: 0, revision: 1),
+          uuidId: uuid,
+          createdAt: 0,
+          lastUpdated: 0,
+          revision: 1,
+        ),
       );
   await db
       .into(db.trackmetadata)
@@ -223,16 +227,25 @@ void main() {
     await runUntil(pool.pump);
 
     expect(pool.verifyPaused, isTrue);
-    expect(queue.state.jobs.where((j) => j.isQueued), hasLength(n),
-        reason: 'no job fails or is dropped while not verified');
+    expect(
+      queue.state.jobs.where((j) => j.isQueued),
+      hasLength(n),
+      reason: 'no job fails or is dropped while not verified',
+    );
     expect(requests, 0);
-    expect(permit.asked, lessThanOrEqualTo(WorkerPool.maxConcurrent),
-        reason: 'only the jobs already started asked');
+    expect(
+      permit.asked,
+      lessThanOrEqualTo(WorkerPool.maxConcurrent),
+      reason: 'only the jobs already started asked',
+    );
     final asked = permit.asked;
 
     pool.pump(); // an enqueue, or back online
-    expect(queue.state.jobs.where((j) => j.isActive), isEmpty,
-        reason: 'a paused pump starts nothing');
+    expect(
+      queue.state.jobs.where((j) => j.isActive),
+      isEmpty,
+      reason: 'a paused pump starts nothing',
+    );
     expect(permit.asked, asked, reason: 'paused: nothing restarts');
 
     permit.allow = true;
@@ -260,14 +273,20 @@ void main() {
     );
     addTearDown(manager.dispose);
     await manager.enqueueTracks([_track('abc')], quality: '320');
-    await _until(manager, () => manager.state.jobs.single.isQueued,
-        'the withheld attempt put the job back in the queue');
+    await _until(
+      manager,
+      () => manager.state.jobs.single.isQueued,
+      'the withheld attempt put the job back in the queue',
+    );
     expect(requests, 0);
 
     permit.allow = true;
     manager.resumeIfPaused();
-    await _until(manager, () => manager.state.jobs.single.status is Completed,
-        'the resumed download completed');
+    await _until(
+      manager,
+      () => manager.state.jobs.single.status is Completed,
+      'the resumed download completed',
+    );
     expect(requests, 1);
     expect(manager.state.jobs.single.status, isA<Completed>());
   });
@@ -275,51 +294,65 @@ void main() {
   // The production wiring: the next BindingVerified of the scope's gate
   // resumes paused downloads by itself (no recovery edge needed, e.g. after
   // a failed check that its own retry turns into a verified one).
-  test('the scope: a verification resumes paused downloads, with the token',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-1');
-    await _insertTrack(db, 'abc');
-    final controlled = ControlledGate(db);
-    addTearDown(controlled.dispose);
-    final seen = <http.BaseRequest>[];
-    final c = testContainer(
-      db: db,
-      gate: controlled.gate,
-      credentials: testCredentials,
-      sessionUrl: 'http://s',
-      overrides: [
-        httpClientProvider.overrideWithValue(MockClient((req) async {
-          seen.add(req);
-          return http.Response.bytes([1, 2, 3], 200);
-        })),
-        coverArtDirectoryProvider.overrideWithValue(tempDir),
-        downloadDirectoryProvider.overrideWithValue(() async => tempDir),
-        queueWarmServiceProvider.overrideWithValue(_NoWarm()),
-        streamQualityProvider.overrideWithValue('320'),
-      ],
-    );
+  test(
+    'the scope: a verification resumes paused downloads, with the token',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-1');
+      await _insertTrack(db, 'abc');
+      final controlled = ControlledGate(db);
+      addTearDown(controlled.dispose);
+      final seen = <http.BaseRequest>[];
+      final c = testContainer(
+        db: db,
+        gate: controlled.gate,
+        credentials: testCredentials,
+        sessionUrl: 'http://s',
+        overrides: [
+          httpClientProvider.overrideWithValue(
+            MockClient((req) async {
+              seen.add(req);
+              return http.Response.bytes([1, 2, 3], 200);
+            }),
+          ),
+          coverArtDirectoryProvider.overrideWithValue(tempDir),
+          downloadDirectoryProvider.overrideWithValue(() async => tempDir),
+          queueWarmServiceProvider.overrideWithValue(_NoWarm()),
+          streamQualityProvider.overrideWithValue('320'),
+        ],
+      );
 
-    final after = controlled.probeSequence;
-    final failed = controlled.gate.startConnection('http://s');
-    (await controlled.nextProbe(after: after, url: 'http://s'))
-        .fail(ApiException(500, 'app/info broke'));
-    await failed;
-    expect(controlled.gate.state, isA<BindingUnverified>());
+      final after = controlled.probeSequence;
+      final failed = controlled.gate.startConnection('http://s');
+      (await controlled.nextProbe(
+        after: after,
+        url: 'http://s',
+      )).fail(ApiException(500, 'app/info broke'));
+      await failed;
+      expect(controlled.gate.state, isA<BindingUnverified>());
 
-    final manager = c.read(downloadManagerProvider);
-    await manager.enqueueTracks([_track('abc')], quality: '320');
-    await _until(manager, () => manager.state.jobs.single.isQueued,
-        'the withheld attempt put the job back in the queue');
-    expect(seen, isEmpty, reason: 'withheld while unverified');
+      final manager = c.read(downloadManagerProvider);
+      await manager.enqueueTracks([_track('abc')], quality: '320');
+      await _until(
+        manager,
+        () => manager.state.jobs.single.isQueued,
+        'the withheld attempt put the job back in the queue',
+      );
+      expect(seen, isEmpty, reason: 'withheld while unverified');
 
-    await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
-    await _until(manager, () => manager.state.jobs.single.status is Completed,
-        'the verification resumed the download and it completed');
+      await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
+      await _until(
+        manager,
+        () => manager.state.jobs.single.status is Completed,
+        'the verification resumed the download and it completed',
+      );
 
-    expect(seen.single.url.path, '/tracks/abc/stream');
-    expect(seen.single.headers['Authorization'],
-        'Bearer ${testCredentials.token}');
-    expect(manager.state.jobs.single.status, isA<Completed>());
-  });
+      expect(seen.single.url.path, '/tracks/abc/stream');
+      expect(
+        seen.single.headers['Authorization'],
+        'Bearer ${testCredentials.token}',
+      );
+      expect(manager.state.jobs.single.status, isA<Completed>());
+    },
+  );
 }

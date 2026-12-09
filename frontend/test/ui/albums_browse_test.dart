@@ -21,8 +21,7 @@ void main() {
   late AppDatabase db;
   late BrowseHarness h;
 
-  setUpAll(() {
-  });
+  setUpAll(() {});
 
   setUp(() async {
     db = testDatabase(closeAtEnd: false);
@@ -257,11 +256,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(shownIds(tester).toSet(), {10, 20, 21, 30});
 
-    Finder card(int id) => find.byWidgetPredicate(
-        (w) => w is AlbumCard && w.album.id == id);
+    Finder card(int id) =>
+        find.byWidgetPredicate((w) => w is AlbumCard && w.album.id == id);
     bool dimmed(int id) => tester
         .widget<LibraryCard>(
-            find.descendant(of: card(id), matching: find.byType(LibraryCard)))
+          find.descendant(of: card(id), matching: find.byType(LibraryCard)),
+        )
         .dimmed;
     expect(dimmed(10), isFalse, reason: 'one of two tracks is downloaded');
     expect(dimmed(20), isTrue);

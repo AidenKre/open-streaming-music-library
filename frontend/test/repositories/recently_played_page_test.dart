@@ -94,10 +94,11 @@ void main() {
 
   tearDown(() => db.close());
 
-  Future<int> boundary() async => (await db
-          .customSelect('SELECT MAX(local_id) AS m FROM history_events')
-          .getSingle())
-      .read<int>('m');
+  Future<int> boundary() async =>
+      (await db
+              .customSelect('SELECT MAX(local_id) AS m FROM history_events')
+              .getSingle())
+          .read<int>('m');
 
   test('hydrates each kind with its read model, in recency order', () async {
     await seed.click('artist', 'srv-1:1', at: 500);
@@ -229,30 +230,37 @@ void main() {
     expect(small, lessThanOrEqualTo(8));
   });
 
-  test('page works inside a caller transaction (as readPage calls it)',
-      () async {
-    await seed.click('track', 'a', at: 100);
-    final b = await boundary();
-    final got = await db.transaction(
-      () => repo.page(boundaryLocalId: b, limit: 5),
-    );
-    expect(_entities(got), ['track:a']);
-  });
+  test(
+    'page works inside a caller transaction (as readPage calls it)',
+    () async {
+      await seed.click('track', 'a', at: 100);
+      final b = await boundary();
+      final got = await db.transaction(
+        () => repo.page(boundaryLocalId: b, limit: 5),
+      );
+      expect(_entities(got), ['track:a']);
+    },
+  );
 
   group('an entity that vanishes before hydration', () {
-    test('is dropped and the slice fills from the next eligible entries',
-        () async {
-      final browse = _VanishingAlbums(db, {1});
-      repo = RecentlyPlayedRepository(db, browse);
-      await seed.click('track', 'a', at: 500);
-      await seed.click('album', 'srv-1:1', at: 400); // vanishes
-      await seed.click('track', 'b', at: 300);
-      await seed.click('album', 'srv-1:3', at: 200);
-      await seed.click('track', 'c', at: 100);
+    test(
+      'is dropped and the slice fills from the next eligible entries',
+      () async {
+        final browse = _VanishingAlbums(db, {1});
+        repo = RecentlyPlayedRepository(db, browse);
+        await seed.click('track', 'a', at: 500);
+        await seed.click('album', 'srv-1:1', at: 400); // vanishes
+        await seed.click('track', 'b', at: 300);
+        await seed.click('album', 'srv-1:3', at: 200);
+        await seed.click('track', 'c', at: 100);
 
-      final got = await repo.page(boundaryLocalId: await boundary(), limit: 3);
-      expect(_entities(got), ['track:a', 'track:b', 'album:3']);
-    });
+        final got = await repo.page(
+          boundaryLocalId: await boundary(),
+          limit: 3,
+        );
+        expect(_entities(got), ['track:a', 'track:b', 'album:3']);
+      },
+    );
 
     test('a short slice stays short once history is exhausted', () async {
       repo = RecentlyPlayedRepository(db, _VanishingAlbums(db, {1, 3}));

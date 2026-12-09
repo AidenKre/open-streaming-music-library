@@ -94,8 +94,11 @@ void main() {
         await db.discardRefusedFile();
 
         for (final side in ['-wal', '-shm', '-journal']) {
-          expect(File('${file.path}$side').existsSync(), isFalse,
-              reason: 'side file $side');
+          expect(
+            File('${file.path}$side').existsSync(),
+            isFalse,
+            reason: 'side file $side',
+          );
         }
         for (final n in neighbours) {
           expect(n.readAsStringSync(), 'n', reason: '${n.path} is not the db');
@@ -168,9 +171,11 @@ void main() {
   });
 
   test('a database without a file of its own has nothing to discard', () async {
-    final db = AppDatabase(NativeDatabase.memory(
-      setup: (raw) => raw.execute('PRAGMA user_version = 8'),
-    ));
+    final db = AppDatabase(
+      NativeDatabase.memory(
+        setup: (raw) => raw.execute('PRAGMA user_version = 8'),
+      ),
+    );
     addTearDown(db.close);
     await expectLater(db.discardRefusedFile(), throwsUnsupportedError);
   });

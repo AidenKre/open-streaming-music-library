@@ -10,14 +10,8 @@ import 'package:frontend/services/credential_store.dart';
 /// With a [directory] it uses ordinary files. The owner-only chmod is
 /// answered as successful, never run.
 class TestCredentialStore extends CredentialStore {
-  TestCredentialStore({
-    required FakeSecureBackend secure,
-    Directory? directory,
-  }) : this._(
-         secure,
-         directory,
-         directory == null ? MemoryFileSystem() : null,
-       );
+  TestCredentialStore({required FakeSecureBackend secure, Directory? directory})
+    : this._(secure, directory, directory == null ? MemoryFileSystem() : null);
 
   TestCredentialStore._(
     FakeSecureBackend secure,

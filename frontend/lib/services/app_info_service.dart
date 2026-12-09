@@ -31,9 +31,9 @@ const intrinsicAudioFields = {
 /// client field list (which also derives the optimistic-write gate). Keeps
 /// the Get Info form usable offline without ever advertising more than the
 /// server would.
-AppInfo defaultAppInfo() => const AppInfo(entities: {
-      'track': EntityInfo(fields: defaultEditableTrackFields),
-    });
+AppInfo defaultAppInfo() => const AppInfo(
+  entities: {'track': EntityInfo(fields: defaultEditableTrackFields)},
+);
 
 /// The fields a user may actually edit for [entity]: advertised-and-editable,
 /// minus the intrinsic audio lock.
@@ -46,8 +46,7 @@ List<FieldDescriptor> editableFieldsFor(AppInfo info, String entity) {
 }
 
 class AppInfoService {
-  AppInfoService(this._ref, this._prefs, {required ApiClient api})
-      : _api = api;
+  AppInfoService(this._ref, this._prefs, {required ApiClient api}) : _api = api;
 
   final Ref _ref;
   final SharedPreferences _prefs;
@@ -62,10 +61,10 @@ class AppInfoService {
       try {
         // A reset that begins meanwhile must win over this late answer.
         final generation = _ref.read(localResetServiceProvider).generation;
-        final data = await _api.getJson(
-          ['app', 'info'],
-          policy: RetryPolicy.noRetry,
-        );
+        final data = await _api.getJson([
+          'app',
+          'info',
+        ], policy: RetryPolicy.noRetry);
         final info = AppInfo.fromJson(data);
         // The parse leaves a malformed part out; such an answer is used for
         // this session and never saved, so the good cached copy stays.
@@ -117,10 +116,14 @@ class AppInfoService {
     final raw = _prefs.getString(_cacheKey);
     if (raw != null) {
       try {
-        return AppInfo.fromJson(jsonDecode(raw) as Map<String, dynamic>)
-            .asCached();
+        return AppInfo.fromJson(
+          jsonDecode(raw) as Map<String, dynamic>,
+        ).asCached();
       } catch (e) {
-        developer.log('app/info cache parse failed: $e', name: 'AppInfoService');
+        developer.log(
+          'app/info cache parse failed: $e',
+          name: 'AppInfoService',
+        );
       }
     }
     return defaultAppInfo().asBuiltInDefault();

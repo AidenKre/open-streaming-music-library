@@ -29,9 +29,10 @@ class LocalSourcePolicy {
 
   /// The local file [entry] plays from, or null when it streams.
   String? localPathFor(QueuePlaybackEntry entry) => localPathOf(
-      uuid: entry.uuidId,
-      filePath: entry.filePath,
-      downloadedCodec: entry.downloadedCodec);
+    uuid: entry.uuidId,
+    filePath: entry.filePath,
+    downloadedCodec: entry.downloadedCodec,
+  );
 
   /// [localPathFor] from the fields it reads.
   String? localPathOf({
@@ -75,10 +76,10 @@ class LocalSourcePolicy {
     if (_suspects[trackUuid] == path) _suspects.remove(trackUuid);
   }
 
-  bool isSuspect(String trackUuid, String path) =>
-      _suspects[trackUuid] == path;
+  bool isSuspect(String trackUuid, String path) => _suspects[trackUuid] == path;
 }
 
 /// Owned by the playback scope, like the engine.
 final localSourcePolicyProvider = Provider<LocalSourcePolicy>(
-    (ref) => LocalSourcePolicy(codecs: ref.watch(codecSupportProvider)));
+  (ref) => LocalSourcePolicy(codecs: ref.watch(codecSupportProvider)),
+);

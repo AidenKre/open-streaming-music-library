@@ -9,17 +9,17 @@ import '../fake_library_actions.dart';
 
 TrackUI _track(String uuid, {bool downloaded = false, bool damaged = false}) =>
     TrackUI(
-  uuidId: uuid,
-  filePath: downloaded ? '/f/$uuid' : null,
-  damagedFilePath: damaged ? '/f/$uuid' : null,
-  createdAt: 0,
-  lastUpdated: 0,
-  duration: 1,
-  bitrateKbps: null,
-  sampleRateHz: 44100,
-  channels: 2,
-  hasAlbumArt: false,
-);
+      uuidId: uuid,
+      filePath: downloaded ? '/f/$uuid' : null,
+      damagedFilePath: damaged ? '/f/$uuid' : null,
+      createdAt: 0,
+      lastUpdated: 0,
+      duration: 1,
+      bitrateKbps: null,
+      sampleRateHz: 44100,
+      channels: 2,
+      hasAlbumArt: false,
+    );
 
 PlaybackAvailability _a(bool offline, int downloaded, int total) =>
     PlaybackAvailability.of(
@@ -70,15 +70,25 @@ void main() {
     tester.view.physicalSize = const Size(800, 360);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(
-      builder: (context) => TextButton(
-        onPressed: () => showLibraryActionMenu(
-          context,
-          buildLibraryActionMenu(album, _a(false, 2, 4), actions: actions),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showLibraryActionMenu(
+                context,
+                buildLibraryActionMenu(
+                  album,
+                  _a(false, 2, 4),
+                  actions: actions,
+                ),
+              ),
+              child: const Text('Open menu'),
+            ),
+          ),
         ),
-        child: const Text('Open menu'),
       ),
-    ))));
+    );
     await tester.tap(find.text('Open menu'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -91,53 +101,62 @@ void main() {
   group('collection menu (was LibraryCard._showMenu)', () {
     test('online, nothing downloaded: queue actions and Download', () {
       expect(
-        _describe(buildLibraryActionMenu(album, _a(false, 0, 4),
-            actions: actions)),
+        _describe(
+          buildLibraryActionMenu(album, _a(false, 0, 4), actions: actions),
+        ),
         ['Play Next', 'Add to Queue', 'Download'],
       );
     });
 
-    test('partial: Download the rest and Delete downloads are both offered',
-        () {
-      expect(
-        _describe(buildLibraryActionMenu(album, _a(false, 2, 4),
-            actions: actions)),
-        ['Play Next', 'Add to Queue', 'Download', 'Delete downloads'],
-      );
-    });
+    test(
+      'partial: Download the rest and Delete downloads are both offered',
+      () {
+        expect(
+          _describe(
+            buildLibraryActionMenu(album, _a(false, 2, 4), actions: actions),
+          ),
+          ['Play Next', 'Add to Queue', 'Download', 'Delete downloads'],
+        );
+      },
+    );
 
     // A partial collection plays its downloads offline.
     test('offline partial: queue actions enabled, no Download', () {
       expect(
-        _describe(buildLibraryActionMenu(album, _a(true, 2, 4),
-            actions: actions)),
+        _describe(
+          buildLibraryActionMenu(album, _a(true, 2, 4), actions: actions),
+        ),
         ['Play Next', 'Add to Queue', 'Delete downloads'],
       );
     });
 
     test('offline, nothing downloaded: queue actions disabled', () {
       expect(
-        _describe(buildLibraryActionMenu(album, _a(true, 0, 4),
-            actions: actions)),
+        _describe(
+          buildLibraryActionMenu(album, _a(true, 0, 4), actions: actions),
+        ),
         ['Play Next (disabled)', 'Add to Queue (disabled)'],
       );
     });
 
     test('offline unknown: not yet enabled and no delete claim', () {
       expect(
-        _describe(buildLibraryActionMenu(
-          album,
-          const PlaybackAvailability.unknown(offline: true),
-          actions: actions,
-        )),
+        _describe(
+          buildLibraryActionMenu(
+            album,
+            const PlaybackAvailability.unknown(offline: true),
+            actions: actions,
+          ),
+        ),
         ['Play Next (disabled)', 'Add to Queue (disabled)'],
       );
     });
 
     test('fully downloaded: no Download entry', () {
       expect(
-        _describe(buildLibraryActionMenu(album, _a(true, 4, 4),
-            actions: actions)),
+        _describe(
+          buildLibraryActionMenu(album, _a(true, 4, 4), actions: actions),
+        ),
         ['Play Next', 'Add to Queue', 'Delete downloads'],
       );
     });
@@ -152,19 +171,33 @@ void main() {
         actions: actions,
         onGetInfo: () {},
         extraActions: [
-          LibraryMenuAction(icon: Icons.transform, label: 'Convert…',
-              onSelected: () {}),
+          LibraryMenuAction(
+            icon: Icons.transform,
+            label: 'Convert…',
+            onSelected: () {},
+          ),
         ],
       );
-      expect(_describe(entries),
-          ['Get Info', 'Play Next', 'Add to Queue', 'Download', 'Convert…']);
+      expect(_describe(entries), [
+        'Get Info',
+        'Play Next',
+        'Add to Queue',
+        'Download',
+        'Convert…',
+      ]);
     });
 
     test('a downloaded track offers Delete download (singular)', () {
       final scope = TrackScope(_track('u1', downloaded: true));
       expect(
-        _describe(buildLibraryActionMenu(scope, _a(true, 1, 1),
-            actions: actions, onGetInfo: () {})),
+        _describe(
+          buildLibraryActionMenu(
+            scope,
+            _a(true, 1, 1),
+            actions: actions,
+            onGetInfo: () {},
+          ),
+        ),
         ['Get Info', 'Play Next', 'Add to Queue', 'Delete download'],
       );
     });
@@ -173,8 +206,12 @@ void main() {
     // the kept file in place of the plain Download row.
     test('a damaged download: re-download online, delete the kept file', () {
       final scope = TrackScope(_track('u1', damaged: true));
-      final entries = buildLibraryActionMenu(scope, _a(false, 0, 1),
-          actions: actions, onGetInfo: () {});
+      final entries = buildLibraryActionMenu(
+        scope,
+        _a(false, 0, 1),
+        actions: actions,
+        onGetInfo: () {},
+      );
       expect(_describe(entries), [
         'Get Info',
         'Play Next',
@@ -185,14 +222,23 @@ void main() {
       for (final e in entries.whereType<LibraryMenuAction>().skip(3)) {
         e.onSelected!();
       }
-      expect(actions.calls, ['download track(u1)', 'deleteDownloads track(u1)']);
+      expect(actions.calls, [
+        'download track(u1)',
+        'deleteDownloads track(u1)',
+      ]);
     });
 
     test('a damaged download offline: the re-download needs the server', () {
       final scope = TrackScope(_track('u1', damaged: true));
       expect(
-        _describe(buildLibraryActionMenu(scope, _a(true, 0, 1),
-            actions: actions, onGetInfo: () {})),
+        _describe(
+          buildLibraryActionMenu(
+            scope,
+            _a(true, 0, 1),
+            actions: actions,
+            onGetInfo: () {},
+          ),
+        ),
         [
           'Get Info',
           'Play Next (disabled)',
@@ -205,21 +251,36 @@ void main() {
 
     test('open detail comes first when the surface supplies it', () {
       expect(
-        _describe(buildLibraryActionMenu(album, _a(false, 0, 1),
-            actions: actions, onOpenDetail: () {})).first,
+        _describe(
+          buildLibraryActionMenu(
+            album,
+            _a(false, 0, 1),
+            actions: actions,
+            onOpenDetail: () {},
+          ),
+        ).first,
         'Go to album',
       );
       expect(
-        _describe(buildLibraryActionMenu(const ArtistScope(artistId: 3),
-            _a(false, 0, 1), actions: actions, onOpenDetail: () {})).first,
+        _describe(
+          buildLibraryActionMenu(
+            const ArtistScope(artistId: 3),
+            _a(false, 0, 1),
+            actions: actions,
+            onOpenDetail: () {},
+          ),
+        ).first,
         'Go to artist',
       );
     });
   });
 
   test('every entry acts on the menu scope through the controller', () {
-    final entries = buildLibraryActionMenu(album, _a(false, 2, 4),
-        actions: actions);
+    final entries = buildLibraryActionMenu(
+      album,
+      _a(false, 2, 4),
+      actions: actions,
+    );
     for (final e in entries) {
       switch (e) {
         case LibraryMenuAction(:final onSelected):
@@ -239,24 +300,33 @@ void main() {
   });
 
   group('showLibraryActionMenu (bottom sheet)', () {
-    Future<void> open(WidgetTester tester, List<LibraryMenuEntry> entries) async {
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showLibraryActionMenu(context, entries),
-              child: const Text('open'),
+    Future<void> open(
+      WidgetTester tester,
+      List<LibraryMenuEntry> entries,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showLibraryActionMenu(context, entries),
+                child: const Text('open'),
+              ),
             ),
           ),
         ),
-      ));
+      );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
     }
 
-    testWidgets('selecting an entry closes the sheet, then acts', (tester) async {
-      await open(tester, buildLibraryActionMenu(album, _a(false, 0, 4),
-          actions: actions));
+    testWidgets('selecting an entry closes the sheet, then acts', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        buildLibraryActionMenu(album, _a(false, 0, 4), actions: actions),
+      );
       await tester.tap(find.text('Play Next'));
       await tester.pumpAndSettle();
       expect(find.text('Add to Queue'), findsNothing);
@@ -264,8 +334,10 @@ void main() {
     });
 
     testWidgets('a disabled entry is shown but does nothing', (tester) async {
-      await open(tester, buildLibraryActionMenu(album, _a(true, 0, 4),
-          actions: actions));
+      await open(
+        tester,
+        buildLibraryActionMenu(album, _a(true, 0, 4), actions: actions),
+      );
       final tile = tester.widget<ListTile>(
         find.widgetWithText(ListTile, 'Play Next'),
       );
@@ -294,16 +366,20 @@ void main() {
       }
 
       testWidgets('Download', (tester) async {
-        await open(tester,
-            buildLibraryActionMenu(album, _a(false, 0, 4), actions: failing));
+        await open(
+          tester,
+          buildLibraryActionMenu(album, _a(false, 0, 4), actions: failing),
+        );
         await tapAndSettle(tester, find.text('Download'));
         expect(failing.calls, ['download album(3,7)']);
         expect(find.text(downloadsFailed), findsOneWidget);
       });
 
       testWidgets('Download at a chosen quality', (tester) async {
-        await open(tester,
-            buildLibraryActionMenu(album, _a(false, 0, 4), actions: failing));
+        await open(
+          tester,
+          buildLibraryActionMenu(album, _a(false, 0, 4), actions: failing),
+        );
         await tapAndSettle(tester, find.byTooltip('Choose quality'));
         await tapAndSettle(tester, find.text('128 kbps').last);
         expect(failing.calls, ['downloadAtQuality album(3,7) 128']);
@@ -312,8 +388,10 @@ void main() {
 
       testWidgets('Download (one track)', (tester) async {
         final scope = TrackScope(_track('u1'));
-        await open(tester,
-            buildLibraryActionMenu(scope, _a(false, 0, 1), actions: failing));
+        await open(
+          tester,
+          buildLibraryActionMenu(scope, _a(false, 0, 1), actions: failing),
+        );
         await tapAndSettle(tester, find.text('Download'));
         expect(failing.calls, ['download track(u1)']);
         expect(find.text(downloadFailed), findsOneWidget);
@@ -321,8 +399,10 @@ void main() {
 
       testWidgets('Download (one track) at a chosen quality', (tester) async {
         final scope = TrackScope(_track('u1'));
-        await open(tester,
-            buildLibraryActionMenu(scope, _a(false, 0, 1), actions: failing));
+        await open(
+          tester,
+          buildLibraryActionMenu(scope, _a(false, 0, 1), actions: failing),
+        );
         await tapAndSettle(tester, find.byTooltip('Choose quality'));
         await tapAndSettle(tester, find.text('128 kbps').last);
         expect(failing.calls, ['downloadAtQuality track(u1) 128']);
@@ -330,8 +410,10 @@ void main() {
       });
 
       testWidgets('Delete downloads', (tester) async {
-        await open(tester,
-            buildLibraryActionMenu(album, _a(false, 2, 4), actions: failing));
+        await open(
+          tester,
+          buildLibraryActionMenu(album, _a(false, 2, 4), actions: failing),
+        );
         await tapAndSettle(tester, find.text('Delete downloads'));
         expect(failing.calls, ['deleteDownloads album(3,7)']);
         expect(find.text("Couldn't delete the downloads."), findsOneWidget);
@@ -339,8 +421,10 @@ void main() {
 
       testWidgets('Delete download (one track)', (tester) async {
         final scope = TrackScope(_track('u1', downloaded: true));
-        await open(tester,
-            buildLibraryActionMenu(scope, _a(false, 1, 1), actions: failing));
+        await open(
+          tester,
+          buildLibraryActionMenu(scope, _a(false, 1, 1), actions: failing),
+        );
         await tapAndSettle(tester, find.text('Delete download'));
         expect(failing.calls, ['deleteDownloads track(u1)']);
         expect(find.text("Couldn't delete the download."), findsOneWidget);
@@ -348,8 +432,10 @@ void main() {
 
       testWidgets('a damaged download: re-download', (tester) async {
         final scope = TrackScope(_track('u1', damaged: true));
-        await open(tester,
-            buildLibraryActionMenu(scope, _a(false, 0, 1), actions: failing));
+        await open(
+          tester,
+          buildLibraryActionMenu(scope, _a(false, 0, 1), actions: failing),
+        );
         await tapAndSettle(tester, find.text('Damaged download: re-download'));
         expect(failing.calls, ['download track(u1)']);
         expect(find.text(redownloadFailed), findsOneWidget);
@@ -357,31 +443,43 @@ void main() {
 
       testWidgets('a damaged download: delete the kept file', (tester) async {
         final scope = TrackScope(_track('u1', damaged: true));
-        await open(tester,
-            buildLibraryActionMenu(scope, _a(false, 0, 1), actions: failing));
+        await open(
+          tester,
+          buildLibraryActionMenu(scope, _a(false, 0, 1), actions: failing),
+        );
         await tapAndSettle(tester, find.text('Delete damaged file'));
         expect(failing.calls, ['deleteDownloads track(u1)']);
         expect(find.text("Couldn't delete the download."), findsOneWidget);
       });
 
-      testWidgets('a Download or Delete that goes through shows no message',
-          (tester) async {
-        await open(tester,
-            buildLibraryActionMenu(album, _a(false, 2, 4), actions: actions));
+      testWidgets('a Download or Delete that goes through shows no message', (
+        tester,
+      ) async {
+        await open(
+          tester,
+          buildLibraryActionMenu(album, _a(false, 2, 4), actions: actions),
+        );
         await tapAndSettle(tester, find.text('Download'));
-        await open(tester,
-            buildLibraryActionMenu(album, _a(false, 2, 4), actions: actions));
+        await open(
+          tester,
+          buildLibraryActionMenu(album, _a(false, 2, 4), actions: actions),
+        );
         await tapAndSettle(tester, find.text('Delete downloads'));
-        expect(actions.calls,
-            ['download album(3,7)', 'deleteDownloads album(3,7)']);
+        expect(actions.calls, [
+          'download album(3,7)',
+          'deleteDownloads album(3,7)',
+        ]);
         expect(find.byType(SnackBar), findsNothing);
       });
     });
 
-    testWidgets('Download at a chosen quality closes the menu, then acts',
-        (tester) async {
-      await open(tester, buildLibraryActionMenu(album, _a(false, 0, 4),
-          actions: actions));
+    testWidgets('Download at a chosen quality closes the menu, then acts', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        buildLibraryActionMenu(album, _a(false, 0, 4), actions: actions),
+      );
       await tester.tap(find.byTooltip('Choose quality'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('128 kbps').last);

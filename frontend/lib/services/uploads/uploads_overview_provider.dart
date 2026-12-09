@@ -46,7 +46,8 @@ final uploadOtherDeviceSendingProvider = Provider<Set<String>>(
 /// The runs whose files wait for the server to answer (the upload
 /// manager's), live.
 final uploadRunsWaitingForServerProvider = Provider<Set<String>>(
-  (ref) => _live(ref, ref.watch(uploadManagerProvider).preparationsWaitingForServer),
+  (ref) =>
+      _live(ref, ref.watch(uploadManagerProvider).preparationsWaitingForServer),
 );
 
 /// Why the session's network features are paused, live.
@@ -56,19 +57,20 @@ final uploadsServerBlockedProvider = Provider<ServerBlockedReason>(
 
 /// The current binding's intent counts per run and state, live: one grouped
 /// query; empty without a binding.
-final uploadRunCountsProvider =
-    StreamProvider<Map<String, Map<String, int>>>((ref) {
-      final store = ref.read(uploadIntentStoreProvider);
-      final binding = ref.read(serverBindingRepositoryProvider);
-      return () async* {
-        final token = (await binding.current())?.localBindingId;
-        if (token == null) {
-          yield const <String, Map<String, int>>{};
-          return;
-        }
-        yield* store.watchRunCounts(token);
-      }();
-    });
+final uploadRunCountsProvider = StreamProvider<Map<String, Map<String, int>>>((
+  ref,
+) {
+  final store = ref.read(uploadIntentStoreProvider);
+  final binding = ref.read(serverBindingRepositoryProvider);
+  return () async* {
+    final token = (await binding.current())?.localBindingId;
+    if (token == null) {
+      yield const <String, Map<String, int>>{};
+      return;
+    }
+    yield* store.watchRunCounts(token);
+  }();
+});
 
 /// The current binding's top-level intent counts by the store's derived group
 /// keys (a ZIP's files are counted under their archive): one grouped query;
@@ -162,12 +164,14 @@ final uploadTallyReadsProvider = FutureProvider<UploadTallyReads>((ref) async {
     for (final e in runCounts.entries)
       if ((e.value[ServerItemState.failed] ?? 0) > 0) e.key,
   ];
-  const none =
-      UploadTallyReads(batchRuns: {}, selfCancelled: {}, batchesRead: {});
+  const none = UploadTallyReads(
+    batchRuns: {},
+    selfCancelled: {},
+    batchesRead: {},
+  );
   if (batches.isEmpty && failedRuns.isEmpty) return none;
-  final token =
-      (await ref.read(serverBindingRepositoryProvider).current())
-          ?.localBindingId;
+  final token = (await ref.read(serverBindingRepositoryProvider).current())
+      ?.localBindingId;
   if (token == null) return none;
   final store = ref.read(uploadIntentStoreProvider);
   final batchesRead = batches.keys.toSet();

@@ -111,8 +111,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('the app going to the background hides Home; resuming shows it',
-      (tester) async {
+  testWidgets('the app going to the background hides Home; resuming shows it', (
+    tester,
+  ) async {
     await pumpShell(tester);
     log.visible.clear();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);

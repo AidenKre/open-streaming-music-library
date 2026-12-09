@@ -72,10 +72,24 @@ void main() {
   late _Submission submission;
 
   const seed = [
-    SeedTrack(uuid: 'k1', title: 'Kite One', artistId: 1, artist: 'Ann',
-        albumId: 2, album: 'Air', trackNumber: 1),
-    SeedTrack(uuid: 'k2', title: 'Kite Two', artistId: 1, artist: 'Ann',
-        albumId: 2, album: 'Air', trackNumber: 2),
+    SeedTrack(
+      uuid: 'k1',
+      title: 'Kite One',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 2,
+      album: 'Air',
+      trackNumber: 1,
+    ),
+    SeedTrack(
+      uuid: 'k2',
+      title: 'Kite Two',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 2,
+      album: 'Air',
+      trackNumber: 2,
+    ),
   ];
 
   setUp(() async {
@@ -97,16 +111,20 @@ void main() {
   Future<void> pump(WidgetTester tester, Widget page, {int? sessionId}) async {
     player = CollectionPlayer(sessionId);
     final signal = submission = _Submission();
-    await tester.pumpWidget(collectionPlaybackScope(
+    await tester.pumpWidget(
+      collectionPlaybackScope(
         db: db,
         covers: covers,
         dir: dir,
         player: player,
         child: page,
         overrides: [
-          playbackRequestsProvider
-              .overrideWith((ref) => _SignalledRequests(ref, signal)),
-        ]));
+          playbackRequestsProvider.overrideWith(
+            (ref) => _SignalledRequests(ref, signal),
+          ),
+        ],
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -131,28 +149,58 @@ void main() {
     await tester.runAsync(() async {
       signal.arm();
       await tester.tap(find.text(entry));
-      await signal.entered!.future.timeout(_submissionBound,
-          onTimeout: () => fail('the menu entry submitted no request'));
-      final outcome = await signal.done!.future.timeout(_submissionBound,
-          onTimeout: () => fail('the submitted request has no outcome'));
+      await signal.entered!.future.timeout(
+        _submissionBound,
+        onTimeout: () => fail('the menu entry submitted no request'),
+      );
+      final outcome = await signal.done!.future.timeout(
+        _submissionBound,
+        onTimeout: () => fail('the submitted request has no outcome'),
+      );
       expect(outcome, isA<Accepted>());
       await Future.wait(spy.writes);
     });
     await tester.pumpAndSettle();
   }
 
-  final surfaces = <(String, Widget, String?, Finder Function(), (String, String))>[
-    ('Search artist card', const SearchPage(), 'Ann',
-        () => find.byType(ArtistCard).first, ('artist', 'srv-1:1')),
-    ('Search album card', const SearchPage(), 'Air',
-        () => find.byType(AlbumCard).first, ('album', 'srv-1:2')),
-    ('Artists browse card', const ArtistsBrowsePage(), null,
-        () => find.byType(ArtistCard).first, ('artist', 'srv-1:1')),
-    ('Albums browse card', const AlbumsBrowsePage(), null,
-        () => find.byType(AlbumCard).first, ('album', 'srv-1:2')),
-    ('artist detail album card', const AlbumsPage(artistId: 1), null,
-        () => find.byType(AlbumCard).first, ('album', 'srv-1:2')),
-  ];
+  final surfaces =
+      <(String, Widget, String?, Finder Function(), (String, String))>[
+        (
+          'Search artist card',
+          const SearchPage(),
+          'Ann',
+          () => find.byType(ArtistCard).first,
+          ('artist', 'srv-1:1'),
+        ),
+        (
+          'Search album card',
+          const SearchPage(),
+          'Air',
+          () => find.byType(AlbumCard).first,
+          ('album', 'srv-1:2'),
+        ),
+        (
+          'Artists browse card',
+          const ArtistsBrowsePage(),
+          null,
+          () => find.byType(ArtistCard).first,
+          ('artist', 'srv-1:1'),
+        ),
+        (
+          'Albums browse card',
+          const AlbumsBrowsePage(),
+          null,
+          () => find.byType(AlbumCard).first,
+          ('album', 'srv-1:2'),
+        ),
+        (
+          'artist detail album card',
+          const AlbumsPage(artistId: 1),
+          null,
+          () => find.byType(AlbumCard).first,
+          ('album', 'srv-1:2'),
+        ),
+      ];
 
   for (final (label, page, query, card, click) in surfaces) {
     for (final entry in ['Play Next', 'Add to Queue']) {
@@ -168,11 +216,17 @@ void main() {
               ['k1', 'k2'],
             ]);
           } else {
-            expect(player.activated, hasLength(1),
-                reason: 'the no-session fallback started a queue');
+            expect(
+              player.activated,
+              hasLength(1),
+              reason: 'the no-session fallback started a queue',
+            );
           }
-          expect(clickSpy(tester).submitted, hasLength(1),
-              reason: 'one click submitted, no member click after it');
+          expect(
+            clickSpy(tester).submitted,
+            hasLength(1),
+            reason: 'one click submitted, no member click after it',
+          );
           final recorded = await clicks(tester);
           expect(recorded, [click]);
           expect(recorded.where((c) => c.$1 == 'track'), isEmpty);

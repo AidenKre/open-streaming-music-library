@@ -129,7 +129,10 @@ class UploadItem {
       duplicateKind: jsonStringOrNull(m, 'duplicate_kind'),
       conflictMatches: conflicts == null
           ? null
-          : [for (final x in jsonList(m, 'conflict_matches')) DuplicateMatch.fromJson(x)],
+          : [
+              for (final x in jsonList(m, 'conflict_matches'))
+                DuplicateMatch.fromJson(x),
+            ],
       holdReason: UploadHoldReason.fromWire(m['hold_reason']),
     );
   }
@@ -410,7 +413,9 @@ class UploadBatchPage {
   factory UploadBatchPage.fromJson(Object? json) {
     final m = jsonObject(json, 'batch page');
     return UploadBatchPage(
-      batches: [for (final b in jsonList(m, 'batches')) UploadBatch.fromJson(b)],
+      batches: [
+        for (final b in jsonList(m, 'batches')) UploadBatch.fromJson(b),
+      ],
       nextAfter: jsonStringOrNull(m, 'next_after'),
     );
   }
@@ -638,25 +643,43 @@ class DuplicateMatch {
           artist: track == null ? null : jsonStringOrNull(track, 'artist'),
           album: track == null ? null : jsonStringOrNull(track, 'album'),
           codec: track == null ? null : jsonStringOrNull(track, 'codec'),
-          bitrateKbps: track == null ? null : jsonDoubleOrNull(track, 'bitrate_kbps'),
-          sampleRateHz: track == null ? null : jsonIntOrNull(track, 'sample_rate_hz'),
-          durationS: track == null ? null : jsonDoubleOrNull(track, 'duration_s'),
+          bitrateKbps: track == null
+              ? null
+              : jsonDoubleOrNull(track, 'bitrate_kbps'),
+          sampleRateHz: track == null
+              ? null
+              : jsonIntOrNull(track, 'sample_rate_hz'),
+          durationS: track == null
+              ? null
+              : jsonDoubleOrNull(track, 'duration_s'),
         );
       case 'staged_item':
         final stagedJson = m['staged_item'];
-        final staged = stagedJson == null ? null : jsonObject(stagedJson, 'staged_item');
+        final staged = stagedJson == null
+            ? null
+            : jsonObject(stagedJson, 'staged_item');
         subject = StagedItemSubject(
           itemUuid: jsonString(m, 'item_uuid'),
           available: jsonBoolOrNull(m, 'available'),
-          filename: staged == null ? null : jsonStringOrNull(staged, 'filename'),
-          batchUuid: staged == null ? null : jsonStringOrNull(staged, 'batch_uuid'),
-          batchCreatedAt:
-              staged == null ? null : jsonIntOrNull(staged, 'batch_created_at'),
+          filename: staged == null
+              ? null
+              : jsonStringOrNull(staged, 'filename'),
+          batchUuid: staged == null
+              ? null
+              : jsonStringOrNull(staged, 'batch_uuid'),
+          batchCreatedAt: staged == null
+              ? null
+              : jsonIntOrNull(staged, 'batch_created_at'),
         );
       default:
         subject = UnknownDuplicateSubject(subjectKind, m);
     }
-    return DuplicateMatch(kind: kind, band: band, score: score, subject: subject);
+    return DuplicateMatch(
+      kind: kind,
+      band: band,
+      score: score,
+      subject: subject,
+    );
   }
 
   Map<String, dynamic> toJson() {
@@ -745,7 +768,9 @@ class DuplicateCheck {
         reportedNoDuplicates: reported is bool ? reported : null,
         exact: LayerCoverage.fromJson(m['exact']),
         fingerprint: LayerCoverage.fromJson(m['fingerprint']),
-        matches: [for (final x in jsonList(m, 'matches')) DuplicateMatch.fromJson(x)],
+        matches: [
+          for (final x in jsonList(m, 'matches')) DuplicateMatch.fromJson(x),
+        ],
       );
     } on FormatException {
       return const DuplicateCheck.unreadable();

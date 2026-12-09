@@ -60,10 +60,7 @@ class _AnnualRecapPageState extends ConsumerState<AnnualRecapPage> {
       body: ListenableBuilder(
         listenable: _controls,
         builder: (context, _) => ListView(
-          padding: ShellChromeInsets.padEnd(
-            context,
-            const EdgeInsets.all(16),
-          ),
+          padding: ShellChromeInsets.padEnd(context, const EdgeInsets.all(16)),
           children: _children(context),
         ),
       ),
@@ -104,9 +101,7 @@ class _AnnualRecapPageState extends ConsumerState<AnnualRecapPage> {
                   if (!canSave)
                     const Text('Saving files is not available on this device'),
                   if (!canShare)
-                    const Text(
-                      'Sharing files is not available on this device',
-                    ),
+                    const Text('Sharing files is not available on this device'),
                 ],
               ),
             ),
@@ -213,8 +208,7 @@ class _AnnualRecapPageState extends ConsumerState<AnnualRecapPage> {
         key: const ValueKey('recap.year'),
         value: year,
         items: [
-          for (final y in years)
-            DropdownMenuItem(value: y, child: Text('$y')),
+          for (final y in years) DropdownMenuItem(value: y, child: Text('$y')),
         ],
         onChanged: (y) {
           if (y != null) _controls.selectYear(y);
@@ -255,15 +249,27 @@ class _AnnualRecapPageState extends ConsumerState<AnnualRecapPage> {
             'Unique tracks',
             '${recap.totals.uniqueTracks}',
           ),
-          _tile('recap.active_days', 'Active days', '${recap.totals.activeDays}'),
+          _tile(
+            'recap.active_days',
+            'Active days',
+            '${recap.totals.activeDays}',
+          ),
           _tile(
             'recap.unavailable',
             'Deleted or unknown tracks',
             formatListeningTime(recap.unavailable.listeningSeconds),
           ),
           if (busiest != null)
-            _tile('recap.busiest_month', 'Busiest month', recapMonthName(busiest)),
-          _tile('recap.generated', 'Generated', formatUtcInstant(recap.generatedAtUtcMs)),
+            _tile(
+              'recap.busiest_month',
+              'Busiest month',
+              recapMonthName(busiest),
+            ),
+          _tile(
+            'recap.generated',
+            'Generated',
+            formatUtcInstant(recap.generatedAtUtcMs),
+          ),
         ],
       ),
       if (!empty) ...[

@@ -49,18 +49,21 @@ enum _Result { clean, quiesceOnly, wipeStep, database, marker, aborted }
 /// step by its runtime type.
 class _FailingQuiesce extends RecordingQuiescable {
   _FailingQuiesce()
-      : super('history', [],
-            onQuiesce: () async => throw StateError('history pass in flight'));
+    : super(
+        'history',
+        [],
+        onQuiesce: () async => throw StateError('history pass in flight'),
+      );
 }
 
 /// The prefs wipe band: everything but the reset marker, like the real one.
 /// Its own class: the event log names a failed step by its runtime type.
 class _ClearPrefs extends ClearPrefsWipe {
   _ClearPrefs({bool fail = false})
-      : super(
-          keepMarker: true,
-          errorAfterClear: fail ? StateError('download dir busy') : null,
-        );
+    : super(
+        keepMarker: true,
+        errorAfterClear: fail ? StateError('download dir busy') : null,
+      );
 }
 
 class _FailingRotate extends ServerBindingRepository {
@@ -71,7 +74,7 @@ class _FailingRotate extends ServerBindingRepository {
 
 class _FailingDeleteStore extends CredentialStore {
   _FailingDeleteStore(Directory dir)
-      : super(secure: FakeSecureBackend(), directory: dir);
+    : super(secure: FakeSecureBackend(), directory: dir);
   @override
   Future<void> delete() async => throw StateError('keychain locked');
 }
@@ -130,28 +133,30 @@ void main() {
   /// Bob (user 8) signs in on the bound instance; every request is recorded
   /// with its bearer.
   http.Client transport() => MockClient((req) async {
-        final auth = req.headers['Authorization'];
-        requests.add('${req.method} ${req.url.path}'
-            '${auth == null ? '' : ' [$auth]'}');
-        if (req.url.path == '/auth/login') {
-          return http.Response(
-            jsonEncode({
-              'token': 'tok-bob',
-              'media_token': 'med-bob',
-              'server_instance_id': 'inst-1',
-              'user': {
-                'id': 8,
-                'username': 'bob',
-                'is_admin': false,
-                'is_master_admin': false,
-              },
-            }),
-            200,
-          );
-        }
-        if (req.url.path == '/auth/logout') return http.Response('', 204);
-        return http.Response('{"message":"Healthy"}', 200);
-      });
+    final auth = req.headers['Authorization'];
+    requests.add(
+      '${req.method} ${req.url.path}'
+      '${auth == null ? '' : ' [$auth]'}',
+    );
+    if (req.url.path == '/auth/login') {
+      return http.Response(
+        jsonEncode({
+          'token': 'tok-bob',
+          'media_token': 'med-bob',
+          'server_instance_id': 'inst-1',
+          'user': {
+            'id': 8,
+            'username': 'bob',
+            'is_admin': false,
+            'is_master_admin': false,
+          },
+        }),
+        200,
+      );
+    }
+    if (req.url.path == '/auth/logout') return http.Response('', 204);
+    return http.Response('{"message":"Healthy"}', 200);
+  });
 
   /// A scope whose reset ends as [result].
   Future<ProviderContainer> scope(
@@ -183,11 +188,13 @@ void main() {
           onSessionChanged: () async {},
         ),
         if (result == _Result.marker)
-          sharedPreferencesProvider
-              .overrideWith((_) async => _MarkerKeepingPrefs(prefs)),
+          sharedPreferencesProvider.overrideWith(
+            (_) async => _MarkerKeepingPrefs(prefs),
+          ),
         if (result == _Result.aborted)
-          serverBindingRepositoryProvider
-              .overrideWithValue(FailingFenceRepository(db))
+          serverBindingRepositoryProvider.overrideWithValue(
+            FailingFenceRepository(db),
+          )
         else if (repository != null)
           serverBindingRepositoryProvider.overrideWithValue(repository),
         if (log != null) sessionEventLogProvider.overrideWithValue(log.add),
@@ -204,17 +211,25 @@ void main() {
   group('confirmPendingSignIn (a confirmed user switch)', () {
     Future<LocalResetException?> confirm(_Result result) async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      await repo().ensureProvisional('http://s', userId: 7, instanceId: 'inst-1');
+      await repo().ensureProvisional(
+        'http://s',
+        userId: 7,
+        instanceId: 'inst-1',
+      );
       final c = await scope(result);
       final service = c.read(sessionServiceProvider);
-      expect(await service.login('bob', 'pw-bob-123'),
-          isA<SignInNeedsUserSwitch>());
+      expect(
+        await service.login('bob', 'pw-bob-123'),
+        isA<SignInNeedsUserSwitch>(),
+      );
       return service.confirmPendingSignIn();
     }
 
     Future<void> expectSaved() async {
-      expect(await store.read(),
-          isA<Credentials>().having((x) => x.username, 'username', 'bob'));
+      expect(
+        await store.read(),
+        isA<Credentials>().having((x) => x.username, 'username', 'bob'),
+      );
       expect((await repo().current())!.userId, 8);
       expect(revokesOfBob(), 0);
     }
@@ -229,13 +244,15 @@ void main() {
       await expectSaved();
     });
 
-    test('only stopping failed: saved, the stopping failure reported',
-        () async {
-      final failure = await confirm(_Result.quiesceOnly);
-      expect(failure!.failures, hasLength(1));
-      expect(failure.failures.single.quiesce, isTrue);
-      await expectSaved();
-    });
+    test(
+      'only stopping failed: saved, the stopping failure reported',
+      () async {
+        final failure = await confirm(_Result.quiesceOnly);
+        expect(failure!.failures, hasLength(1));
+        expect(failure.failures.single.quiesce, isTrue);
+        await expectSaved();
+      },
+    );
 
     test('a wipe step failed: revoked, not saved', () async {
       final failure = await confirm(_Result.wipeStep);
@@ -246,27 +263,31 @@ void main() {
 
     test('the database wipe failed: revoked, not saved', () async {
       final failure = await confirm(_Result.database);
-      expect(failure!.failures.map((f) => f.participant),
-          [isA<AppDatabase>()]);
+      expect(failure!.failures.map((f) => f.participant), [isA<AppDatabase>()]);
       await expectRevokedNotSaved();
     });
 
-    test('the reset marker could not be cleared: revoked, not saved',
-        () async {
+    test('the reset marker could not be cleared: revoked, not saved', () async {
       final failure = await confirm(_Result.marker);
       expect(failure!.failures.map((f) => f.subsystem), [LocalResetService]);
       await expectRevokedNotSaved();
-      expect((await SharedPreferences.getInstance())
-          .getBool(LocalResetService.resetPendingKey), isTrue);
+      expect(
+        (await SharedPreferences.getInstance()).getBool(
+          LocalResetService.resetPendingKey,
+        ),
+        isTrue,
+      );
     });
 
-    test('the fence failed: revoked, not saved, the old binding untouched',
-        () async {
-      final failure = await confirm(_Result.aborted);
-      expect(failure!.failures.map((f) => f.subsystem), [LocalResetService]);
-      await expectRevokedNotSaved();
-      expect((await repo().current())!.userId, 7);
-    });
+    test(
+      'the fence failed: revoked, not saved, the old binding untouched',
+      () async {
+        final failure = await confirm(_Result.aborted);
+        expect(failure!.failures.map((f) => f.subsystem), [LocalResetService]);
+        await expectRevokedNotSaved();
+        expect((await repo().current())!.userId, 7);
+      },
+    );
   });
 
   // Place 2.
@@ -275,9 +296,12 @@ void main() {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://a'});
       await seedTestBinding(db, baseUrl: 'http://a', instanceId: 'inst-1');
       final c = await scope(result);
-      final failure =
-          await c.read(sessionServiceProvider).resetForNewServer('http://b');
-      final saved = (await SharedPreferences.getInstance()).getString('serverUrl');
+      final failure = await c
+          .read(sessionServiceProvider)
+          .resetForNewServer('http://b');
+      final saved = (await SharedPreferences.getInstance()).getString(
+        'serverUrl',
+      );
       return (failure, saved);
     }
 
@@ -327,7 +351,9 @@ void main() {
       final log = <String>[];
       final c = await scope(_Result.wipeStep, log: log);
       await c.read(sessionServiceProvider).resetLocalData();
-      expect(log, ['Reset step failed: step=_ClearPrefs kind=wipe error=StateError']);
+      expect(log, [
+        'Reset step failed: step=_ClearPrefs kind=wipe error=StateError',
+      ]);
       expect(log.join(), isNot(contains('download dir busy')));
     });
 
@@ -336,8 +362,9 @@ void main() {
       final log = <String>[];
       final c = await scope(_Result.quiesceOnly, log: log);
       await c.read(sessionServiceProvider).resetLocalData();
-      expect(log,
-          ['Reset step failed: step=_FailingQuiesce kind=stop error=StateError']);
+      expect(log, [
+        'Reset step failed: step=_FailingQuiesce kind=stop error=StateError',
+      ]);
     });
 
     test('the fence failed (the reset aborted)', () async {
@@ -366,8 +393,7 @@ void main() {
   // that failure and, separately, on the abort itself; an abort always
   // arrives as this failure, so no test can tell the two checks apart.
   // These pin the failure's kind, so the two cannot both be lost unseen.
-  group('the fence failed: the reported failure is not a stopping failure',
-      () {
+  group('the fence failed: the reported failure is not a stopping failure', () {
     test('resetLocalData', () async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://a'});
       await seedTestBinding(db, baseUrl: 'http://a', instanceId: 'inst-1');
@@ -380,18 +406,25 @@ void main() {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://a'});
       await seedTestBinding(db, baseUrl: 'http://a', instanceId: 'inst-1');
       final c = await scope(_Result.aborted);
-      final failure =
-          await c.read(sessionServiceProvider).resetForNewServer('http://b');
+      final failure = await c
+          .read(sessionServiceProvider)
+          .resetForNewServer('http://b');
       expect(failure!.wipeFailed, isTrue);
     });
 
     test('confirmPendingSignIn', () async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      await repo().ensureProvisional('http://s', userId: 7, instanceId: 'inst-1');
+      await repo().ensureProvisional(
+        'http://s',
+        userId: 7,
+        instanceId: 'inst-1',
+      );
       final c = await scope(_Result.aborted);
       final service = c.read(sessionServiceProvider);
-      expect(await service.login('bob', 'pw-bob-123'),
-          isA<SignInNeedsUserSwitch>());
+      expect(
+        await service.login('bob', 'pw-bob-123'),
+        isA<SignInNeedsUserSwitch>(),
+      );
       final failure = await service.confirmPendingSignIn();
       expect(failure!.wipeFailed, isTrue);
     });
@@ -400,12 +433,18 @@ void main() {
   // Place 3.
   group('SignInNotSavedFailure.noticeFor', () {
     LocalResetFailure quiesce() => LocalResetFailure(
-        int, StateError('in flight'), StackTrace.empty,
-        quiesce: true);
+      int,
+      StateError('in flight'),
+      StackTrace.empty,
+      quiesce: true,
+    );
     LocalResetFailure wipe() =>
         LocalResetFailure(int, StateError('wipe failed'), StackTrace.empty);
     LocalResetFailure aborted() => LocalResetFailure(
-        LocalResetService, StateError('fence failed'), StackTrace.empty);
+      LocalResetService,
+      StateError('fence failed'),
+      StackTrace.empty,
+    );
     LocalResetFailure notSaved() =>
         SignInNotSavedFailure(StateError('keychain'), StackTrace.empty);
     const sentence = 'Could not save the sign-in on this device.';
@@ -417,15 +456,21 @@ void main() {
       'a wipe step failed': (() => [wipe()], null),
       'the fence failed': (() => [aborted()], null),
       'only the sign-in was not saved': (() => [notSaved()], sentence),
-      'stopping failed and the sign-in was not saved':
-          (() => [quiesce(), notSaved()], sentence),
-      'a wipe step failed and the sign-in was not saved':
-          (() => [wipe(), notSaved()], null),
+      'stopping failed and the sign-in was not saved': (
+        () => [quiesce(), notSaved()],
+        sentence,
+      ),
+      'a wipe step failed and the sign-in was not saved': (
+        () => [wipe(), notSaved()],
+        null,
+      ),
     };
-    for (final MapEntry(key: name, value: (failures, notice)) in cases.entries) {
+    for (final MapEntry(key: name, value: (failures, notice))
+        in cases.entries) {
       test('$name: ${notice == null ? 'no sentence' : 'the sentence'}', () {
-        final failure =
-            failures == null ? null : LocalResetException(failures());
+        final failure = failures == null
+            ? null
+            : LocalResetException(failures());
         expect(SignInNotSavedFailure.noticeFor(failure), notice);
       });
     }
@@ -457,18 +502,27 @@ void main() {
       expect(await store.read(), isNull);
     });
 
-    test('the rotation failed: throws, and the sign-in is still deleted',
-        () async {
-      final error = await signOut(_Result.clean, repository: _FailingRotate(db));
-      expect(error, isA<LocalResetException>());
-      expect((error! as LocalResetException).failures.map((f) => f.subsystem),
-          [ServerBindingRepository]);
-      expect(await store.read(), isNull);
-    });
+    test(
+      'the rotation failed: throws, and the sign-in is still deleted',
+      () async {
+        final error = await signOut(
+          _Result.clean,
+          repository: _FailingRotate(db),
+        );
+        expect(error, isA<LocalResetException>());
+        expect(
+          (error! as LocalResetException).failures.map((f) => f.subsystem),
+          [ServerBindingRepository],
+        );
+        expect(await store.read(), isNull);
+      },
+    );
 
     test('stopping and the rotation failed: throws with both', () async {
-      final error =
-          await signOut(_Result.quiesceOnly, repository: _FailingRotate(db));
+      final error = await signOut(
+        _Result.quiesceOnly,
+        repository: _FailingRotate(db),
+      );
       final failures = (error! as LocalResetException).failures;
       expect(failures.map((f) => f.quiesce), [true, false]);
     });
@@ -477,8 +531,9 @@ void main() {
       store = _FailingDeleteStore(await Directory('${dir.path}/bad').create());
       final error = await signOut(_Result.clean);
       expect(error, isA<LocalResetException>());
-      expect((error! as LocalResetException).failures.map((f) => f.subsystem),
-          [CredentialStore]);
+      expect((error! as LocalResetException).failures.map((f) => f.subsystem), [
+        CredentialStore,
+      ]);
     });
   });
 }

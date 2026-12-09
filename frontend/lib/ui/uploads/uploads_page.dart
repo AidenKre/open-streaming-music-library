@@ -39,9 +39,7 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
   void initState() {
     super.initState();
     _controls = ref.read(uploadsControllerFactoryProvider)();
-    _reportedVisible = _isForeground(
-      WidgetsBinding.instance.lifecycleState,
-    );
+    _reportedVisible = _isForeground(WidgetsBinding.instance.lifecycleState);
     _controls.setPageVisible(_reportedVisible);
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
@@ -63,10 +61,8 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
   void _reviewTags(UploadRow row) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => UploadReviewPage(
-          batchUuid: row.batchUuid,
-          startAt: row.itemUuid,
-        ),
+        builder: (_) =>
+            UploadReviewPage(batchUuid: row.batchUuid, startAt: row.itemUuid),
       ),
     );
   }
@@ -230,7 +226,8 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
                   confirm: _confirmFolder,
                 ),
                 retrying: _controls.retryingImports(runId: run.runId),
-                onTryAgain: () => _controls.retryFailedImports(runId: run.runId),
+                onTryAgain: () =>
+                    _controls.retryFailedImports(runId: run.runId),
                 onReview: (first) => _reviewBatch(
                   first,
                   more: [
@@ -286,7 +283,9 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
               return const Padding(
                 padding: EdgeInsets.all(32),
                 child: Center(
-                  child: Text("Couldn't read the list of uploads on this device."),
+                  child: Text(
+                    "Couldn't read the list of uploads on this device.",
+                  ),
                 ),
               );
             }
@@ -312,10 +311,8 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
                   _controls.loadChildren(row.batchUuid, row.itemUuid);
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => UploadChildrenPage(
-                        controls: _controls,
-                        parent: row,
-                      ),
+                      builder: (_) =>
+                          UploadChildrenPage(controls: _controls, parent: row),
                     ),
                   );
                 },
@@ -351,6 +348,7 @@ class _TallyLine extends StatelessWidget {
   });
 
   final UploadsOverview overview;
+
   /// Null for a batch of another device.
   final String? runId;
   final String title;
@@ -363,6 +361,7 @@ class _TallyLine extends StatelessWidget {
   final bool adding;
   final VoidCallback onCancel;
   final VoidCallback onChooseFolder;
+
   /// This line's own Try again is being sent.
   final bool retrying;
   final VoidCallback onTryAgain;
@@ -621,7 +620,10 @@ class _Header extends StatelessWidget {
                       children: [
                         Text(notice.title, style: style),
                         for (final line in notice.lines)
-                          Text(line, style: Theme.of(context).textTheme.bodySmall),
+                          Text(
+                            line,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
                       ],
                     ),
                   ),

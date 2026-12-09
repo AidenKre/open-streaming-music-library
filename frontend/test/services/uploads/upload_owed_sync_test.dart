@@ -159,31 +159,33 @@ void main() {
     expect(syncs, 2);
   });
 
-  test('the gap timer asks for nothing when an owed ask already synced',
-      () async {
-    final sync = build(minGap: UploadImportSync.syncGap);
-    addTearDown(sync.close);
-    anImport(sync);
-    await pumpEventQueue();
-    expect(syncs, 1);
+  test(
+    'the gap timer asks for nothing when an owed ask already synced',
+    () async {
+      final sync = build(minGap: UploadImportSync.syncGap);
+      addTearDown(sync.close);
+      anImport(sync);
+      await pumpEventQueue();
+      expect(syncs, 1);
 
-    // An import inside the minute arms the timer; a sync that is asked for
-    // by hand (a verified connection) brings that import's tracks.
-    clock.advance(const Duration(seconds: 20));
-    anImport(sync);
-    await pumpEventQueue();
-    expect(sync.owed, isTrue);
-    expect(timers.active, hasLength(1));
-    sync.askIfOwed();
-    await pumpEventQueue();
-    expect(syncs, 2);
-    expect(sync.owed, isFalse);
+      // An import inside the minute arms the timer; a sync that is asked for
+      // by hand (a verified connection) brings that import's tracks.
+      clock.advance(const Duration(seconds: 20));
+      anImport(sync);
+      await pumpEventQueue();
+      expect(sync.owed, isTrue);
+      expect(timers.active, hasLength(1));
+      sync.askIfOwed();
+      await pumpEventQueue();
+      expect(syncs, 2);
+      expect(sync.owed, isFalse);
 
-    clock.advance(const Duration(seconds: 60));
-    timers.fire();
-    await pumpEventQueue();
-    expect(syncs, 2, reason: 'nothing is owed: the timer asks for nothing');
-  });
+      clock.advance(const Duration(seconds: 60));
+      timers.fire();
+      await pumpEventQueue();
+      expect(syncs, 2, reason: 'nothing is owed: the timer asks for nothing');
+    },
+  );
 
   test('imports every 5 s for 3 minutes ask for at most 3 syncs', () async {
     final sync = build(minGap: UploadImportSync.syncGap);
@@ -203,29 +205,33 @@ void main() {
     expect(sync.owed, isTrue, reason: 'the imports of the last minute wait');
   });
 
-  test('imports inside the minute wait for it, then one sync follows',
-      () async {
-    final sync = build(minGap: UploadImportSync.syncGap);
-    addTearDown(sync.close);
-    anImport(sync);
-    await pumpEventQueue();
-    expect(syncs, 1);
+  test(
+    'imports inside the minute wait for it, then one sync follows',
+    () async {
+      final sync = build(minGap: UploadImportSync.syncGap);
+      addTearDown(sync.close);
+      anImport(sync);
+      await pumpEventQueue();
+      expect(syncs, 1);
 
-    clock.advance(const Duration(seconds: 20));
-    anImport(sync);
-    anImport(sync);
-    await pumpEventQueue();
-    expect(syncs, 1);
-    expect(sync.owed, isTrue);
-    expect([for (final t in timers.active) t.duration],
-        [const Duration(seconds: 40)]);
+      clock.advance(const Duration(seconds: 20));
+      anImport(sync);
+      anImport(sync);
+      await pumpEventQueue();
+      expect(syncs, 1);
+      expect(sync.owed, isTrue);
+      expect(
+        [for (final t in timers.active) t.duration],
+        [const Duration(seconds: 40)],
+      );
 
-    clock.advance(const Duration(seconds: 40));
-    timers.fire();
-    await pumpEventQueue();
-    expect(syncs, 2);
-    expect(sync.owed, isFalse);
-  });
+      clock.advance(const Duration(seconds: 40));
+      timers.fire();
+      await pumpEventQueue();
+      expect(syncs, 2);
+      expect(sync.owed, isFalse);
+    },
+  );
 
   // The resume path: the manager was quiesced while a sync was owed, a new
   // manager is built over a verified connection, and the recovery edge of

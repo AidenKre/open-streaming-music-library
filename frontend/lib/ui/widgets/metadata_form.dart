@@ -7,7 +7,8 @@ import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/metadata_edit.dart';
 
 /// Resolves prefix suggestions for an autocomplete-backed field key.
-typedef SuggestionsFor = Future<List<String>> Function(String key, String query);
+typedef SuggestionsFor =
+    Future<List<String>> Function(String key, String query);
 
 /// A persistence-neutral editor for a track's editable metadata fields.
 ///
@@ -91,7 +92,9 @@ class _MetadataFormState extends State<MetadataForm> {
     if (superseded != null && !superseded.isCompleted) {
       superseded.complete(const Iterable<String>.empty());
     }
-    if (query.trim().isEmpty) return Future.value(const Iterable<String>.empty());
+    if (query.trim().isEmpty) {
+      return Future.value(const Iterable<String>.empty());
+    }
     final completer = Completer<Iterable<String>>();
     _pending[key] = completer;
     _debounce[key] = Timer(const Duration(milliseconds: 250), () async {

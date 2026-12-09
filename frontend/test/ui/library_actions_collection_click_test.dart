@@ -45,9 +45,12 @@ class _Player extends QueuePlayer {
   AudioState build() => AudioState(queue: QueueSlice(sessionId: sessionId));
 
   @override
-  Future<EnqueueResult> enqueue(List<String> uuids, EnqueuePosition position,
-      {required int expectedSessionId,
-      MonotonicStopwatch? sinceSubmitted}) async {
+  Future<EnqueueResult> enqueue(
+    List<String> uuids,
+    EnqueuePosition position, {
+    required int expectedSessionId,
+    MonotonicStopwatch? sinceSubmitted,
+  }) async {
     enqueued.add(uuids);
     return EnqueueResult.applied;
   }
@@ -64,8 +67,10 @@ class _Player extends QueuePlayer {
   }
 
   @override
-  Future<void> reportIssues(Iterable<Object?> issues,
-      {bool publish = true}) async {
+  Future<void> reportIssues(
+    Iterable<Object?> issues, {
+    bool publish = true,
+  }) async {
     if (publish) this.issues.addAll(issues);
     await issuesGate?.future;
   }
@@ -90,9 +95,10 @@ class _Player extends QueuePlayer {
 class _FailingBrowse extends BrowseRepository {
   _FailingBrowse(super.db);
   @override
-  Future<List<TrackUI>> getTracksForScope(LibraryScope scope,
-          {required bool offline}) =>
-      Future.error(StateError('membership read failed'));
+  Future<List<TrackUI>> getTracksForScope(
+    LibraryScope scope, {
+    required bool offline,
+  }) => Future.error(StateError('membership read failed'));
 }
 
 /// A server binding read that fails.
@@ -110,12 +116,35 @@ void main() {
 
   // Artist 1 owns album 2 (tracks n1, n2) and album 1 (a1).
   const seed = [
-    SeedTrack(uuid: 'a1', title: 'a1', artistId: 1, artist: 'Ann',
-        albumId: 1, album: 'Old', albumYear: 2001),
-    SeedTrack(uuid: 'n2', title: 'n2', artistId: 1, artist: 'Ann',
-        albumId: 2, album: 'New', albumYear: 2010, trackNumber: 2),
-    SeedTrack(uuid: 'n1', title: 'n1', artistId: 1, artist: 'Ann',
-        albumId: 2, album: 'New', albumYear: 2010, trackNumber: 1),
+    SeedTrack(
+      uuid: 'a1',
+      title: 'a1',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 1,
+      album: 'Old',
+      albumYear: 2001,
+    ),
+    SeedTrack(
+      uuid: 'n2',
+      title: 'n2',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 2,
+      album: 'New',
+      albumYear: 2010,
+      trackNumber: 2,
+    ),
+    SeedTrack(
+      uuid: 'n1',
+      title: 'n1',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 2,
+      album: 'New',
+      albumYear: 2010,
+      trackNumber: 1,
+    ),
   ];
 
   /// Files that exist on disk, as the resolver's stat sees them.
@@ -152,26 +181,33 @@ void main() {
       overrides: [
         queuePlayerProvider.overrideWith(() => player),
         codecSupportProvider.overrideWithValue(codecs),
-        playbackTargetResolverProvider.overrideWith((ref) =>
-            PlaybackTargetResolver(ref.read(queueRepositoryProvider),
-                fileExists: (path) async {
-                  await statGate?.future;
-                  return existingFiles.contains(path);
-                },
-                localSources: ref.read(localSourcePolicyProvider))),
+        playbackTargetResolverProvider.overrideWith(
+          (ref) => PlaybackTargetResolver(
+            ref.read(queueRepositoryProvider),
+            fileExists: (path) async {
+              await statGate?.future;
+              return existingFiles.contains(path);
+            },
+            localSources: ref.read(localSourcePolicyProvider),
+          ),
+        ),
         if (failingMembership)
           browseRepositoryProvider.overrideWith((ref) => _FailingBrowse(db)),
         if (failingBinding)
-          serverBindingRepositoryProvider
-              .overrideWith((ref) => _FailingBinding(db)),
+          serverBindingRepositoryProvider.overrideWith(
+            (ref) => _FailingBinding(db),
+          ),
       ],
     );
   }
 
   /// Records a usable download of [uuid] in [codec], present on disk unless
   /// [onDisk] is false.
-  Future<void> download(String uuid,
-      {String codec = 'flac', bool onDisk = true}) async {
+  Future<void> download(
+    String uuid, {
+    String codec = 'flac',
+    bool onDisk = true,
+  }) async {
     final path = '/downloads/$uuid.$codec';
     await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
       TracksCompanion(
@@ -185,10 +221,11 @@ void main() {
 
   Future<List<(String, String)>> clicks() async {
     await pumpEventQueue();
-    final rows = await (db.select(db.historyEvents)
-          ..where((e) => e.kind.equals('clicked'))
-          ..orderBy([(e) => OrderingTerm(expression: e.localId)]))
-        .get();
+    final rows =
+        await (db.select(db.historyEvents)
+              ..where((e) => e.kind.equals('clicked'))
+              ..orderBy([(e) => OrderingTerm(expression: e.localId)]))
+            .get();
     return [for (final r in rows) (r.entityType, r.entityRef)];
   }
 
@@ -203,40 +240,51 @@ void main() {
     group('readiness present, $label', () {
       setUp(() => start(reconciled: true, sessionId: hasSession ? 7 : null));
 
-      test('Play next on an album records exactly one album click',
-          () async {
+      test('Play next on an album records exactly one album click', () async {
         expect(await actions().playNext(album), isA<Accepted>());
         expect(await clicks(), [('album', 'srv-1:2')]);
       });
 
-      test('Add to queue on an album records exactly one album click',
-          () async {
-        expect(await actions().addToQueue(album), isA<Accepted>());
-        expect(await clicks(), [('album', 'srv-1:2')]);
-      });
+      test(
+        'Add to queue on an album records exactly one album click',
+        () async {
+          expect(await actions().addToQueue(album), isA<Accepted>());
+          expect(await clicks(), [('album', 'srv-1:2')]);
+        },
+      );
 
-      test('Play next / Add to queue on an artist record one artist click',
-          () async {
-        expect(await actions().playNext(artist), isA<Accepted>());
-        expect(await actions().addToQueue(artist), isA<Accepted>());
-        expect(await clicks(), [('artist', 'srv-1:1'), ('artist', 'srv-1:1')]);
-      });
-
-      test('the whole membership is queued, and no member track is clicked',
-          () async {
-        await actions().addToQueue(album);
-        if (hasSession) {
-          expect(player.enqueued, [
-            ['n1', 'n2'],
+      test(
+        'Play next / Add to queue on an artist record one artist click',
+        () async {
+          expect(await actions().playNext(artist), isA<Accepted>());
+          expect(await actions().addToQueue(artist), isA<Accepted>());
+          expect(await clicks(), [
+            ('artist', 'srv-1:1'),
+            ('artist', 'srv-1:1'),
           ]);
-        } else {
-          expect(player.activated, hasLength(1),
-              reason: 'the no-session fallback started a queue');
-        }
-        final refs = (await clicks()).map((c) => c.$2);
-        expect(refs, isNot(contains('n1')));
-        expect(refs, isNot(contains('n2')));
-      });
+        },
+      );
+
+      test(
+        'the whole membership is queued, and no member track is clicked',
+        () async {
+          await actions().addToQueue(album);
+          if (hasSession) {
+            expect(player.enqueued, [
+              ['n1', 'n2'],
+            ]);
+          } else {
+            expect(
+              player.activated,
+              hasLength(1),
+              reason: 'the no-session fallback started a queue',
+            );
+          }
+          final refs = (await clicks()).map((c) => c.$2);
+          expect(refs, isNot(contains('n1')));
+          expect(refs, isNot(contains('n2')));
+        },
+      );
     });
 
     group('readiness absent, $label', () {
@@ -261,8 +309,10 @@ void main() {
 
   test('an empty collection submits nothing and records nothing', () async {
     await start(reconciled: true);
-    expect(await actions().addToQueue(const AlbumScope(artistId: 1, albumId: 99)),
-        isA<RejectedEmpty>());
+    expect(
+      await actions().addToQueue(const AlbumScope(artistId: 1, albumId: 99)),
+      isA<RejectedEmpty>(),
+    );
     expect(await clicks(), isEmpty);
     expect(player.enqueued, isEmpty);
   });
@@ -276,9 +326,10 @@ void main() {
       test('the $label read fails: every action ends Failed, nothing queued, '
           'no click', () async {
         await start(
-            reconciled: true,
-            failingMembership: membership,
-            failingBinding: binding);
+          reconciled: true,
+          failingMembership: membership,
+          failingBinding: binding,
+        );
         for (final action in [
           actions().playNext,
           actions().addToQueue,
@@ -296,15 +347,19 @@ void main() {
 
   group('6A.2: detail Play and Shuffle', () {
     for (final hasSession in [true, false]) {
-      final label = hasSession ? 'replacing the current queue' : 'with no queue';
+      final label = hasSession
+          ? 'replacing the current queue'
+          : 'with no queue';
 
-      test('an accepted album Play records exactly one album click, $label',
-          () async {
-        await start(reconciled: true, sessionId: hasSession ? 7 : null);
-        expect(await actions().play(album), isA<Accepted>());
-        expect(player.activated, hasLength(1));
-        expect(await clicks(), [('album', 'srv-1:2')]);
-      });
+      test(
+        'an accepted album Play records exactly one album click, $label',
+        () async {
+          await start(reconciled: true, sessionId: hasSession ? 7 : null);
+          expect(await actions().play(album), isA<Accepted>());
+          expect(player.activated, hasLength(1));
+          expect(await clicks(), [('album', 'srv-1:2')]);
+        },
+      );
 
       test('an accepted artist Shuffle records exactly one artist click, '
           '$label', () async {
@@ -315,21 +370,27 @@ void main() {
       });
     }
 
-    test('Play and Shuffle before readiness play but record no click',
-        () async {
-      await start(reconciled: false);
-      expect(await actions().play(album), isA<Accepted>());
-      expect(await actions().shuffle(artist), isA<Accepted>());
-      expect(player.activated, hasLength(2));
-      expect(await clicks(), isEmpty);
-    });
+    test(
+      'Play and Shuffle before readiness play but record no click',
+      () async {
+        await start(reconciled: false);
+        expect(await actions().play(album), isA<Accepted>());
+        expect(await actions().shuffle(artist), isA<Accepted>());
+        expect(player.activated, hasLength(2));
+        expect(await clicks(), isEmpty);
+      },
+    );
 
     test('an empty collection plays nothing and records nothing', () async {
       await start(reconciled: true);
-      expect(await actions().play(const AlbumScope(artistId: 1, albumId: 99)),
-          isA<RejectedEmpty>());
-      expect(await actions().shuffle(const ArtistScope(artistId: 42)),
-          isA<RejectedEmpty>());
+      expect(
+        await actions().play(const AlbumScope(artistId: 1, albumId: 99)),
+        isA<RejectedEmpty>(),
+      );
+      expect(
+        await actions().shuffle(const ArtistScope(artistId: 42)),
+        isA<RejectedEmpty>(),
+      );
       expect(player.activated, isEmpty);
       expect(await clicks(), isEmpty);
     });
@@ -337,9 +398,10 @@ void main() {
     test('offline, a collection whose downloads are all undecodable is '
         'rejected: no queue, no click (O2)', () async {
       await start(
-          reconciled: true,
-          offline: true,
-          codecs: const CodecSupport({AudioCodecFamily.mp3}));
+        reconciled: true,
+        offline: true,
+        codecs: const CodecSupport({AudioCodecFamily.mp3}),
+      );
       await download('n1');
       expect(await actions().play(album), isA<RejectedUnplayableOffline>());
       expect(player.activated, isEmpty);
@@ -369,8 +431,11 @@ void main() {
         final queued = await container
             .read(queueRepositoryProvider)
             .getSessionTracksInPlayOrder(player.activated.single);
-        expect(queued.map((t) => t.uuidId), ['n2'],
-            reason: 'n1 is not downloaded: it cannot play now');
+        expect(
+          queued.map((t) => t.uuidId),
+          ['n2'],
+          reason: 'n1 is not downloaded: it cannot play now',
+        );
       });
     }
   });
@@ -410,10 +475,11 @@ void main() {
       await start(reconciled: true, offline: true, codecs: mp3Only);
       await download('n1', codec: 'flac');
       await download('n2', codec: 'flac');
-      expect(await actions().playNext(album),
-          isA<RejectedUnplayableOffline>());
-      expect(await actions().addToQueue(album),
-          isA<RejectedUnplayableOffline>());
+      expect(await actions().playNext(album), isA<RejectedUnplayableOffline>());
+      expect(
+        await actions().addToQueue(album),
+        isA<RejectedUnplayableOffline>(),
+      );
       expect(player.enqueued, isEmpty);
       expect(await clicks(), isEmpty);
     });
@@ -423,23 +489,30 @@ void main() {
       await start(reconciled: true, offline: true);
       await download('n1', onDisk: false);
       await download('n2', onDisk: false);
-      expect(await actions().addToQueue(album),
-          isA<RejectedUnplayableOffline>());
+      expect(
+        await actions().addToQueue(album),
+        isA<RejectedUnplayableOffline>(),
+      );
       expect(player.enqueued, isEmpty);
       expect(await clicks(), isEmpty);
-      expect(player.issues.whereType<LocalFileMissing>().map((i) => i.trackUuid),
-          unorderedEquals(['n1', 'n2']));
+      expect(
+        player.issues.whereType<LocalFileMissing>().map((i) => i.trackUuid),
+        unorderedEquals(['n1', 'n2']),
+      );
     });
 
     test('a single undecodable track is rejected the same way', () async {
       await start(reconciled: true, offline: true, codecs: mp3Only);
       await download('n1', codec: 'flac');
-      final track = (await container
-              .read(browseRepositoryProvider)
-              .getTracksForScope(album, offline: true))
-          .single;
-      expect(await actions().playNext(TrackScope(track)),
-          isA<RejectedUnplayableOffline>());
+      final track =
+          (await container
+                  .read(browseRepositoryProvider)
+                  .getTracksForScope(album, offline: true))
+              .single;
+      expect(
+        await actions().playNext(TrackScope(track)),
+        isA<RejectedUnplayableOffline>(),
+      );
       expect(player.enqueued, isEmpty);
       expect(await clicks(), isEmpty);
     });
@@ -462,8 +535,9 @@ void main() {
       statGate = Completer<void>();
       final enqueue = actions().addToQueue(album);
       await pumpEventQueue();
-      final play = container.read(playbackRequestsProvider).submit(
-          PlayList(['a1'], 0, const ListSource('search')));
+      final play = container
+          .read(playbackRequestsProvider)
+          .submit(PlayList(['a1'], 0, const ListSource('search')));
       statGate!.complete();
       await download('a1');
       expect(await enqueue, isA<Superseded>());
@@ -478,17 +552,22 @@ void main() {
     const mp3Only = CodecSupport({AudioCodecFamily.mp3});
 
     Future<List<String>> queued(int sessionId) async {
-      final rows = await (db.select(db.queueSessionItems)
-            ..where((i) => i.sessionId.equals(sessionId))
-            ..orderBy([(i) => OrderingTerm(expression: i.position)]))
-          .get();
+      final rows =
+          await (db.select(db.queueSessionItems)
+                ..where((i) => i.sessionId.equals(sessionId))
+                ..orderBy([(i) => OrderingTerm(expression: i.position)]))
+              .get();
       return [for (final r in rows) r.uuidId];
     }
 
     test('a partly undecodable album starts a queue of only the playable '
         'members, with one album click', () async {
       await start(
-          reconciled: true, offline: true, sessionId: null, codecs: mp3Only);
+        reconciled: true,
+        offline: true,
+        sessionId: null,
+        codecs: mp3Only,
+      );
       await download('n1', codec: 'flac'); // undecodable here
       await download('n2', codec: 'mp3');
       expect(await actions().playNext(album), isA<Accepted>());
@@ -500,43 +579,62 @@ void main() {
     test('all downloads undecodable: RejectedUnplayableOffline, no queue '
         'started, no click', () async {
       await start(
-          reconciled: true, offline: true, sessionId: null, codecs: mp3Only);
+        reconciled: true,
+        offline: true,
+        sessionId: null,
+        codecs: mp3Only,
+      );
       await download('n1', codec: 'flac');
       await download('n2', codec: 'flac');
-      expect(await actions().addToQueue(album),
-          isA<RejectedUnplayableOffline>());
+      expect(
+        await actions().addToQueue(album),
+        isA<RejectedUnplayableOffline>(),
+      );
       expect(player.activated, isEmpty);
       expect(await db.select(db.queueSessions).get(), isEmpty);
       expect(await clicks(), isEmpty);
     });
 
-    test('downloads missing on disk: rejected, the missing files reported',
-        () async {
-      await start(reconciled: true, offline: true, sessionId: null);
-      await download('n1', onDisk: false);
-      await download('n2', onDisk: false);
-      expect(await actions().playNext(album),
-          isA<RejectedUnplayableOffline>());
-      expect(player.activated, isEmpty);
-      expect(await clicks(), isEmpty);
-      expect(player.issues.whereType<LocalFileMissing>().map((i) => i.trackUuid),
-          unorderedEquals(['n1', 'n2']));
-    });
+    test(
+      'downloads missing on disk: rejected, the missing files reported',
+      () async {
+        await start(reconciled: true, offline: true, sessionId: null);
+        await download('n1', onDisk: false);
+        await download('n2', onDisk: false);
+        expect(
+          await actions().playNext(album),
+          isA<RejectedUnplayableOffline>(),
+        );
+        expect(player.activated, isEmpty);
+        expect(await clicks(), isEmpty);
+        expect(
+          player.issues.whereType<LocalFileMissing>().map((i) => i.trackUuid),
+          unorderedEquals(['n1', 'n2']),
+        );
+      },
+    );
 
     // A single track follows the same offline rule with no queue.
     Future<TrackScope> trackScope(String uuid) async => TrackScope(
-        (await container
-                .read(browseRepositoryProvider)
-                .getTracksForScope(album, offline: false))
-            .firstWhere((t) => t.uuidId == uuid));
+      (await container
+              .read(browseRepositoryProvider)
+              .getTracksForScope(album, offline: false))
+          .firstWhere((t) => t.uuidId == uuid),
+    );
 
     test('a single undecodable track with no queue: rejected, no queue '
         'started, no click', () async {
       await start(
-          reconciled: true, offline: true, sessionId: null, codecs: mp3Only);
+        reconciled: true,
+        offline: true,
+        sessionId: null,
+        codecs: mp3Only,
+      );
       await download('n1', codec: 'flac');
-      expect(await actions().addToQueue(await trackScope('n1')),
-          isA<RejectedUnplayableOffline>());
+      expect(
+        await actions().addToQueue(await trackScope('n1')),
+        isA<RejectedUnplayableOffline>(),
+      );
       expect(player.activated, isEmpty);
       expect(await db.select(db.queueSessions).get(), isEmpty);
       expect(await clicks(), isEmpty);
@@ -545,10 +643,13 @@ void main() {
     test('a single playable track with no queue starts a queue of it, with '
         'one track click', () async {
       await start(
-          reconciled: true, offline: true, sessionId: null, codecs: mp3Only);
+        reconciled: true,
+        offline: true,
+        sessionId: null,
+        codecs: mp3Only,
+      );
       await download('n2', codec: 'mp3');
-      expect(await actions().playNext(await trackScope('n2')),
-          isA<Accepted>());
+      expect(await actions().playNext(await trackScope('n2')), isA<Accepted>());
       expect(await queued(player.activated.single), ['n2']);
       final recorded = await clicks();
       expect(recorded, hasLength(1));
@@ -574,13 +675,15 @@ void main() {
       expect(await clicks(), isEmpty);
     });
 
-    test('online with no queue, the whole membership starts the queue',
-        () async {
-      await start(reconciled: true, sessionId: null, codecs: mp3Only);
-      await download('n1', codec: 'flac', onDisk: false);
-      expect(await actions().addToQueue(album), isA<Accepted>());
-      expect(await queued(player.activated.single), ['n1', 'n2']);
-    });
+    test(
+      'online with no queue, the whole membership starts the queue',
+      () async {
+        await start(reconciled: true, sessionId: null, codecs: mp3Only);
+        await download('n1', codec: 'flac', onDisk: false);
+        expect(await actions().addToQueue(album), isA<Accepted>());
+        expect(await queued(player.activated.single), ['n1', 'n2']);
+      },
+    );
   });
   // The missing-download reconcile is awaited after the file checks; a Stop
   // or a replacement admitted then must still win.

@@ -232,7 +232,9 @@ class _GetInfoPageState extends ConsumerState<GetInfoPage> {
                   ),
                 ),
               ),
-              Expanded(child: Text(_displayValue(_track.editableValue(field.key)))),
+              Expanded(
+                child: Text(_displayValue(_track.editableValue(field.key))),
+              ),
             ],
           ),
         ),

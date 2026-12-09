@@ -24,29 +24,43 @@ void main() {
 
     final streamed = lines.where((l) => l.contains('(streamed)')).toList();
     expect(streamed, ['200 (streamed) GET /tracks/abc/stream']);
-    expect(lines.where((l) => l.contains('secret') || l.contains('quality')),
-        isEmpty);
+    expect(
+      lines.where((l) => l.contains('secret') || l.contains('quality')),
+      isEmpty,
+    );
   });
 
   // A server address typed with a user name and password
   // in it must never reach the log; the JSON requests log the path only.
-  test('a JSON request logs the path, never the address or its user info',
-      () async {
-    final api = testApiClient(
-      'http://user:pa55word@srv:1',
-      MockClient((_) async => http.Response('{}', 200,
-          headers: {'content-type': 'application/json'})),
-    );
-    final lines = <String>[];
-    api.setLogSinkForTest(lines.add);
+  test(
+    'a JSON request logs the path, never the address or its user info',
+    () async {
+      final api = testApiClient(
+        'http://user:pa55word@srv:1',
+        MockClient(
+          (_) async => http.Response(
+            '{}',
+            200,
+            headers: {'content-type': 'application/json'},
+          ),
+        ),
+      );
+      final lines = <String>[];
+      api.setLogSinkForTest(lines.add);
 
-    await api.getJson(['app', 'info'], policy: RetryPolicy.noRetry);
+      await api.getJson(['app', 'info'], policy: RetryPolicy.noRetry);
 
-    expect(lines, isNotEmpty);
-    expect(lines.where((l) => l.contains('pa55word') || l.contains('user:')),
-        isEmpty);
-    expect(lines.where((l) => l.contains('srv')), isEmpty,
-        reason: 'the path only, as the streamed path logs it');
-    expect(lines, contains(startsWith('GET /app/info')));
-  });
+      expect(lines, isNotEmpty);
+      expect(
+        lines.where((l) => l.contains('pa55word') || l.contains('user:')),
+        isEmpty,
+      );
+      expect(
+        lines.where((l) => l.contains('srv')),
+        isEmpty,
+        reason: 'the path only, as the streamed path logs it',
+      );
+      expect(lines, contains(startsWith('GET /app/info')));
+    },
+  );
 }

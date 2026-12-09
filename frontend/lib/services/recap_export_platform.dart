@@ -6,7 +6,8 @@ import 'dart:io';
 import 'dart:ui' show Rect;
 
 import 'package:file_selector/file_selector.dart' as fs;
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart' as pp;
 import 'package:share_plus/share_plus.dart';

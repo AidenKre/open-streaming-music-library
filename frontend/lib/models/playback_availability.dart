@@ -23,11 +23,14 @@ enum LocalCoverage {
 final class PlaybackAvailability {
   /// The counts are not known yet.
   const PlaybackAvailability.unknown({required this.offline})
-      : coverage = null,
-        hasUndecodable = false;
+    : coverage = null,
+      hasUndecodable = false;
 
-  const PlaybackAvailability._(this.offline, this.coverage,
-      {this.hasUndecodable = false});
+  const PlaybackAvailability._(
+    this.offline,
+    this.coverage, {
+    this.hasUndecodable = false,
+  });
 
   /// [undecodable]: how many of the [downloaded] tracks are in a codec this
   /// device can't decode: still downloads (Delete applies),
@@ -42,8 +45,10 @@ final class PlaybackAvailability {
       downloaded >= 0 && total >= 0 && downloaded <= total,
       'invalid counts $downloaded/$total',
     );
-    assert(undecodable >= 0 && undecodable <= downloaded,
-        'invalid undecodable count $undecodable/$downloaded');
+    assert(
+      undecodable >= 0 && undecodable <= downloaded,
+      'invalid undecodable count $undecodable/$downloaded',
+    );
     final LocalCoverage coverage;
     if (total == 0 || downloaded == 0) {
       coverage = LocalCoverage.remote;
@@ -52,8 +57,11 @@ final class PlaybackAvailability {
     } else {
       coverage = LocalCoverage.partial;
     }
-    return PlaybackAvailability._(offline, coverage,
-        hasUndecodable: undecodable > 0);
+    return PlaybackAvailability._(
+      offline,
+      coverage,
+      hasUndecodable: undecodable > 0,
+    );
   }
 
   final bool offline;

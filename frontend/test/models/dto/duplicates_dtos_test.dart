@@ -13,7 +13,10 @@ import 'package:frontend/models/dto/library_tools_dtos.dart';
 const _a = '11111111-1111-4111-8111-111111111111';
 const _b = '22222222-2222-4222-8222-222222222222';
 
-Map<String, dynamic> _track(String uuid, {Map<String, Object?> over = const {}}) => {
+Map<String, dynamic> _track(
+  String uuid, {
+  Map<String, Object?> over = const {},
+}) => {
   'uuid_id': uuid,
   'revision': 12,
   'title': 'Song',
@@ -68,10 +71,12 @@ Object? _wire(Object? value) => jsonDecode(jsonEncode(value));
 void main() {
   group('DuplicatePairPageDto', () {
     test('parses each pair and both track summaries', () {
-      final page = DuplicatePairPageDto.fromJson(_wire({
-        'pairs': [_pair()],
-        'next_after': 'cursor-1',
-      }));
+      final page = DuplicatePairPageDto.fromJson(
+        _wire({
+          'pairs': [_pair()],
+          'next_after': 'cursor-1',
+        }),
+      );
       expect(page.nextAfter, 'cursor-1');
       final p = page.pairs.single;
       expect(p.uuidA, _a);
@@ -104,73 +109,129 @@ void main() {
 
     test('master_present: true, false, or null for a file the server '
         'could not check (sign-off OPEN-A-11)', () {
-      final page = DuplicatePairPageDto.fromJson(_wire({
-        'pairs': [
-          _pair(over: {
-            'track_a': _track(_a, over: {'master_present': null}),
-            'track_b': _track(_b, over: {'master_present': false}),
-          }),
-        ],
-        'next_after': null,
-      }));
-      expect(page.pairs.single.trackA.masterPresent, isNull,
-          reason: 'unknown stays unknown, never "missing"');
+      final page = DuplicatePairPageDto.fromJson(
+        _wire({
+          'pairs': [
+            _pair(
+              over: {
+                'track_a': _track(_a, over: {'master_present': null}),
+                'track_b': _track(_b, over: {'master_present': false}),
+              },
+            ),
+          ],
+          'next_after': null,
+        }),
+      );
+      expect(
+        page.pairs.single.trackA.masterPresent,
+        isNull,
+        reason: 'unknown stays unknown, never "missing"',
+      );
       expect(page.pairs.single.trackB.masterPresent, isFalse);
     });
 
     test('an exact pair has a null score; a last page a null cursor', () {
-      final page = DuplicatePairPageDto.fromJson(_wire({
-        'pairs': [
-          _pair(over: {'kind': 'exact', 'band': 'exact', 'score': null}),
-        ],
-        'next_after': null,
-      }));
+      final page = DuplicatePairPageDto.fromJson(
+        _wire({
+          'pairs': [
+            _pair(over: {'kind': 'exact', 'band': 'exact', 'score': null}),
+          ],
+          'next_after': null,
+        }),
+      );
       expect(page.pairs.single.score, isNull);
       expect(page.pairs.single.band, 'exact');
       expect(page.nextAfter, isNull);
     });
 
     test('unknown fields are tolerated', () {
-      final page = DuplicatePairPageDto.fromJson(_wire({
-        'pairs': [
-          _pair(over: {'future': 1, 'track_a': {..._track(_a), 'x': 2}}),
-        ],
-        'next_after': null,
-        'future': true,
-      }));
+      final page = DuplicatePairPageDto.fromJson(
+        _wire({
+          'pairs': [
+            _pair(
+              over: {
+                'future': 1,
+                'track_a': {..._track(_a), 'x': 2},
+              },
+            ),
+          ],
+          'next_after': null,
+          'future': true,
+        }),
+      );
       expect(page.pairs.single.trackA.uuidId, _a);
     });
 
-    test('a required field missing or of the wrong type is a FormatException',
-        () {
-      for (final bad in <Object?>[
-        null,
-        {'pairs': null, 'next_after': null},
-        {'pairs': [], 'next_after': 1},
-        {'pairs': [{..._pair()}..remove('uuid_a')], 'next_after': null},
-        {'pairs': [_pair(over: {'score': '0.9'})], 'next_after': null},
-        {'pairs': [_pair(over: {'detected_at': 1.5})], 'next_after': null},
-        {'pairs': [_pair(over: {'track_b': null})], 'next_after': null},
-        {
-          'pairs': [_pair(over: {'track_a': {..._track(_a)}..remove('revision')})],
-          'next_after': null,
-        },
-        {
-          'pairs': [_pair(over: {'track_a': _track(_a, over: {'master_present': 'yes'})})],
-          'next_after': null,
-        },
-        {
-          'pairs': [_pair(over: {'track_a': _track(_a, over: {'channels': 2.0})})],
-          'next_after': null,
-        },
-      ]) {
-        expect(
-          () => DuplicatePairPageDto.fromJson(_wire(bad)),
-          throwsFormatException,
-          reason: '$bad',
-        );
-      }
-    });
+    test(
+      'a required field missing or of the wrong type is a FormatException',
+      () {
+        for (final bad in <Object?>[
+          null,
+          {'pairs': null, 'next_after': null},
+          {'pairs': [], 'next_after': 1},
+          {
+            'pairs': [
+              {..._pair()}..remove('uuid_a'),
+            ],
+            'next_after': null,
+          },
+          {
+            'pairs': [
+              _pair(over: {'score': '0.9'}),
+            ],
+            'next_after': null,
+          },
+          {
+            'pairs': [
+              _pair(over: {'detected_at': 1.5}),
+            ],
+            'next_after': null,
+          },
+          {
+            'pairs': [
+              _pair(over: {'track_b': null}),
+            ],
+            'next_after': null,
+          },
+          {
+            'pairs': [
+              _pair(
+                over: {
+                  'track_a': {..._track(_a)}..remove('revision'),
+                },
+              ),
+            ],
+            'next_after': null,
+          },
+          {
+            'pairs': [
+              _pair(
+                over: {
+                  'track_a': _track(_a, over: {'master_present': 'yes'}),
+                },
+              ),
+            ],
+            'next_after': null,
+          },
+          {
+            'pairs': [
+              _pair(
+                over: {
+                  'track_a': _track(_a, over: {'channels': 2.0}),
+                },
+              ),
+            ],
+            'next_after': null,
+          },
+        ]) {
+          expect(
+            () => DuplicatePairPageDto.fromJson(_wire(bad)),
+            throwsFormatException,
+            reason: '$bad',
+          );
+        }
+      },
+    );
   });
 
   group('DuplicateSummaryDto', () {
@@ -253,7 +314,9 @@ void main() {
 
     test('a missing field is a FormatException', () {
       expect(
-        () => DuplicatePairStatusDto.fromJson(_wire({'uuid_a': _a, 'uuid_b': _b})),
+        () => DuplicatePairStatusDto.fromJson(
+          _wire({'uuid_a': _a, 'uuid_b': _b}),
+        ),
         throwsFormatException,
       );
     });

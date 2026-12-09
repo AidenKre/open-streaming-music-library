@@ -19,8 +19,9 @@ String? _stringValue(String plist, String key) => RegExp(
 
 void main() {
   test('the recap image is shared as a PNG (the reason for the key)', () {
-    final source =
-        File('lib/services/recap_export_platform.dart').readAsStringSync();
+    final source = File(
+      'lib/services/recap_export_platform.dart',
+    ).readAsStringSync();
     expect(source, contains("'image/png'"));
   });
 

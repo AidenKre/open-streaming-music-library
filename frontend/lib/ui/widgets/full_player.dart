@@ -132,13 +132,14 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
     final textTheme = Theme.of(context).textTheme;
 
     if (track == null) return const SizedBox.shrink();
-    final unsupportedCodec =
-        ref.watch(codecSupportProvider).unsupportedCodecOf(track);
+    final unsupportedCodec = ref
+        .watch(codecSupportProvider)
+        .unsupportedCodecOf(track);
 
     // A pending seek made on another item no longer applies: show the
     // live position.
-    final pendingSeekStale = _pendingSeekPosition != null &&
-        _pendingSeekItemId != currentItemId;
+    final pendingSeekStale =
+        _pendingSeekPosition != null && _pendingSeekItemId != currentItemId;
     _clearPendingSeekIfApplied(position, stale: pendingSeekStale);
 
     final displayedPosition = _clampPosition(
@@ -241,7 +242,8 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
                   children: [
                     Text(
                       formatTrackDuration(
-                          displayedPosition.inMilliseconds / 1000),
+                        displayedPosition.inMilliseconds / 1000,
+                      ),
                       key: const Key('now_playing_elapsed'),
                       style: textTheme.bodySmall,
                     ),
@@ -369,11 +371,13 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
     });
 
     // A failed seek never lands: stop holding the slider on its target.
-    unawaited(ref.read(playerControlsProvider).seek(target).catchError((_) {
-      if (mounted && _pendingSeekPosition == target) {
-        setState(() => _pendingSeekPosition = null);
-      }
-    }));
+    unawaited(
+      ref.read(playerControlsProvider).seek(target).catchError((_) {
+        if (mounted && _pendingSeekPosition == target) {
+          setState(() => _pendingSeekPosition = null);
+        }
+      }),
+    );
   }
 
   /// Display bound only (the seek command is clamped by the model). An
@@ -473,7 +477,8 @@ class _QueueViewState extends ConsumerState<_QueueView> {
       // scroll made meanwhile (the person's, or one that followed the
       // playing track) is kept.
       _scrollController.jumpTo(
-          _scrollController.offset + (prepended * _itemExtent));
+        _scrollController.offset + (prepended * _itemExtent),
+      );
     });
   }
 
@@ -570,17 +575,21 @@ class _QueueViewState extends ConsumerState<_QueueView> {
         !_scrollController.hasClients) {
       return;
     }
-    final previousIndex =
-        rows.indexWhere((row) => row.entry.itemId == previousItemId);
-    final currentIndex =
-        rows.indexWhere((row) => row.entry.itemId == currentItemId);
+    final previousIndex = rows.indexWhere(
+      (row) => row.entry.itemId == previousItemId,
+    );
+    final currentIndex = rows.indexWhere(
+      (row) => row.entry.itemId == currentItemId,
+    );
     if (previousIndex < 0 || currentIndex < 0) return;
     final position = _scrollController.position;
     final viewTop = position.pixels;
     final viewBottom = viewTop + position.viewportDimension;
-    final previousInView = previousIndex * _itemExtent < viewBottom &&
+    final previousInView =
+        previousIndex * _itemExtent < viewBottom &&
         (previousIndex + 1) * _itemExtent > viewTop;
-    final currentInView = currentIndex * _itemExtent >= viewTop &&
+    final currentInView =
+        currentIndex * _itemExtent >= viewTop &&
         (currentIndex + 1) * _itemExtent <= viewBottom;
     if (!previousInView || currentInView) return;
     _centreRowAfterFrame(currentIndex);
@@ -602,7 +611,9 @@ class _QueueViewState extends ConsumerState<_QueueView> {
 
   @override
   Widget build(BuildContext context) {
-    final sessionId = ref.watch(queuePlayerProvider.select((s) => s.queue.sessionId));
+    final sessionId = ref.watch(
+      queuePlayerProvider.select((s) => s.queue.sessionId),
+    );
     final queueVersion = ref.watch(
       queuePlayerProvider.select((s) => s.queue.queueVersion),
     );
@@ -648,7 +659,9 @@ class _QueueViewState extends ConsumerState<_QueueView> {
             children: [
               Text(
                 'Error loading queue',
-                style: textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+                style: textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
               ),
               TextButton(
                 // A failed read of more rows, or of the rows on screen, is
@@ -728,10 +741,12 @@ class _QueueViewState extends ConsumerState<_QueueView> {
     );
     // One tree with or without the notice, so the list keeps its scroll
     // position when the notice appears or goes.
-    return Column(children: [
-      ?errorNotice,
-      Expanded(key: const ValueKey('queue rows'), child: list),
-    ]);
+    return Column(
+      children: [
+        ?errorNotice,
+        Expanded(key: const ValueKey('queue rows'), child: list),
+      ],
+    );
   }
 
   bool _shouldShowQueueTypeBoundary(

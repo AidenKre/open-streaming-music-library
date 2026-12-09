@@ -341,8 +341,7 @@ void main() {
       expect(
         find.byWidgetPredicate(
           (w) =>
-              w is Tooltip &&
-              (w.message ?? '').toLowerCase().contains('delet'),
+              w is Tooltip && (w.message ?? '').toLowerCase().contains('delet'),
         ),
         findsNothing,
         reason: when,

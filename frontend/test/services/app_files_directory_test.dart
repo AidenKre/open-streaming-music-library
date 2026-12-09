@@ -20,8 +20,10 @@ void main() {
   group('the folder for downloads and stored covers', () {
     for (final platform in [TargetPlatform.linux, TargetPlatform.windows]) {
       test('is the support folder on ${platform.name}', () {
-        expect(appFilesDirectoryFor(platform),
-            equals(getApplicationSupportDirectory));
+        expect(
+          appFilesDirectoryFor(platform),
+          equals(getApplicationSupportDirectory),
+        );
       });
     }
 
@@ -31,8 +33,10 @@ void main() {
       TargetPlatform.android,
     ]) {
       test('is the documents folder on ${platform.name}, as before', () {
-        expect(appFilesDirectoryFor(platform),
-            equals(getApplicationDocumentsDirectory));
+        expect(
+          appFilesDirectoryFor(platform),
+          equals(getApplicationDocumentsDirectory),
+        );
       });
     }
   });
@@ -46,9 +50,9 @@ void main() {
       asked.clear();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-        asked.add(call.method);
-        return '/no-such-folder/${call.method}';
-      });
+            asked.add(call.method);
+            return '/no-such-folder/${call.method}';
+          });
     });
     tearDown(() {
       debugDefaultTargetPlatformOverride = null;
@@ -111,8 +115,11 @@ void main() {
         for (final m in word.allMatches(line)) {
           found
               .putIfAbsent(m.group(1)!, () => {})
-              .update(p.posix.joinAll(p.split(f.path)), (n) => n + 1,
-                  ifAbsent: () => 1);
+              .update(
+                p.posix.joinAll(p.split(f.path)),
+                (n) => n + 1,
+                ifAbsent: () => 1,
+              );
         }
       }
     }

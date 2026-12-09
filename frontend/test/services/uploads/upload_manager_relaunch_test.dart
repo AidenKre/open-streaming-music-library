@@ -111,8 +111,10 @@ void main() {
     // Verify without waiting on the old manager: its pass never ends.
     final after = h.gate.probeSequence;
     unawaited(h.gate.gate.startConnection('http://test'));
-    (await h.gate.nextProbe(after: after, url: 'http://test'))
-        .respond(h.instanceId);
+    (await h.gate.nextProbe(
+      after: after,
+      url: 'http://test',
+    )).respond(h.instanceId);
     await asked.future;
     expect(h.api.calls, ['allocate u-1']);
 
@@ -232,18 +234,19 @@ void main() {
         (r) => r.state != UploadRunState.preparing,
       );
 
-      expect(
-        reading.read.map((path) => path.split('/').last).toSet(),
-        {'f.flac', 'g.flac'},
-      );
+      expect(reading.read.map((path) => path.split('/').last).toSet(), {
+        'f.flac',
+        'g.flac',
+      });
       expect(reading.read, hasLength(2));
       final perFile = <String, int>{};
-      for (final r in await h.db
-          .customSelect(
-            'SELECT source_path FROM upload_intents WHERE run_id = ?',
-            variables: [Variable(runId)],
-          )
-          .get()) {
+      for (final r
+          in await h.db
+              .customSelect(
+                'SELECT source_path FROM upload_intents WHERE run_id = ?',
+                variables: [Variable(runId)],
+              )
+              .get()) {
         final name = (r.data['source_path'] as String).split('/').last;
         perFile[name] = (perFile[name] ?? 0) + 1;
       }
@@ -265,11 +268,12 @@ void main() {
     /// (its files are written rejected by the stop at the limit itself).
     Future<void> batchRejected(String batchUuid) => waitForEmission<bool>(
       subscribe: (onValue) {
-        final sub = (h.db.select(h.db.durableSubmissions)
-              ..where((t) => t.operationUuid.equals(batchUuid)))
-            .watch()
-            .map((rows) => rows.any((r) => r.state == 'rejected'))
-            .listen(onValue);
+        final sub =
+            (h.db.select(h.db.durableSubmissions)
+                  ..where((t) => t.operationUuid.equals(batchUuid)))
+                .watch()
+                .map((rows) => rows.any((r) => r.state == 'rejected'))
+                .listen(onValue);
         return () {
           sub.cancel();
         };
@@ -283,93 +287,97 @@ void main() {
       String batchUuid,
       Completer<void> asked,
       Completer<AllocationResult> answer,
-    ) =>
-        (frozenBodyJson) {
-          final body = jsonDecode(frozenBodyJson) as Map;
-          if (body['batch_uuid'] == batchUuid && !asked.isCompleted) {
-            asked.complete();
-          }
-          return answer.future;
-        };
-
-    test('a limit stop during a resume counts only files never prepared',
-        () async {
-      h.feature = const AdvertisedFeature(
-        UploadsFeature(
-          version: 1,
-          limits: UploadLimits(receivesPerDevice: 1, maxFilesPerBatch: 2),
-        ),
-        fromCache: false,
-      );
-      final root = Directory('${h.dir.path}/Music')..createSync();
-      final middle = Directory('${root.path}/s1')..createSync();
-      final deep = Directory('${middle.path}/s2')..createSync();
-      File write(Directory dir, String name, String content) =>
-          File('${dir.path}/$name')..writeAsStringSync(content);
-      // The walk lists a folder's files before its subfolders': a and b are
-      // met first, then c, then the rest.
-      final first = [
-        write(root, 'a.flac', 'a'),
-        write(root, 'b.flac', 'bb'),
-        write(deep, 'd.flac', 'ddd'),
-        write(deep, 'e.flac', 'eeee'),
-        write(deep, 'f.flac', 'fffff'),
-        write(deep, 'g.flac', 'gggggg'),
-        write(deep, 'h.flac', 'hhhhhhh'),
-        write(deep, 'i.flac', 'iiiiiiii'),
-      ];
-      // The first launch prepares eight files in four batches and is
-      // killed before it ends.
-      final added = await h.manager.addFolder(
-        root.path,
-        FolderWalkResult(audioFiles: first, bytesFound: 36, otherFiles: 0),
-        autoImport: false,
-      );
-      expect(added.batchUuids, hasLength(4));
-      final runId = (await h.runs.forBinding(h.token)).single.runId;
-      expect((await h.runs.find(h.token, runId))!.filesPrepared, 8);
-      await h.runs.update(h.token, runId, state: UploadRunState.preparing);
-      // Three batches were imported; the last was never sent.
-      for (final batch in added.batchUuids.take(3)) {
-        await h.db.customStatement(
-          'UPDATE upload_intents SET last_state = ? WHERE batch_uuid = ?',
-          [ServerItemState.imported, batch],
-        );
+    ) => (frozenBodyJson) {
+      final body = jsonDecode(frozenBodyJson) as Map;
+      if (body['batch_uuid'] == batchUuid && !asked.isCompleted) {
+        asked.complete();
       }
-      // Two files the first launch never reached.
-      final c = write(middle, 'c.flac', 'ccccccccc');
-      write(deep, 'j.flac', 'jjjjjjjjjj');
-      await h.manager.quiesce();
-      await h.verify();
+      return answer.future;
+    };
 
-      // The relaunch: the last batch's allocation waits for its answer, and
-      // the preparation waits at c, after re-meeting a and b.
-      final shortcut = _HoldAt(c.path);
-      h.shortcut = shortcut;
-      final refusal = Completer<AllocationResult>();
-      final asked = Completer<void>();
-      h.api = FakeUploadsApi(gate: h.gate.gate)
-        ..onAllocate = allocationOf(added.batchUuids.last, asked, refusal);
-      h.manager = h.build();
-      h.manager.start();
-      await Future.wait([shortcut.whenReached, asked.future]);
-      refusal.completeError(
-        apiError(413, storageLimitExceededCode, retryable: false),
-      );
-      await batchRejected(added.batchUuids.last);
-      // The pass that stored the refusal goes on into _stopRunAtLimit, whose
-      // first steps (marking the run limited, stopping the preparation) have
-      // no signal of their own, and then waits for the held preparation; so
-      // a turn of the event queue is the only way to let it get there.
-      await pumpEventQueue();
-      shortcut.release();
-      await runWhere(runId, (r) => r.state == UploadRunState.stoppedAtLimit);
+    test(
+      'a limit stop during a resume counts only files never prepared',
+      () async {
+        h.feature = const AdvertisedFeature(
+          UploadsFeature(
+            version: 1,
+            limits: UploadLimits(receivesPerDevice: 1, maxFilesPerBatch: 2),
+          ),
+          fromCache: false,
+        );
+        final root = Directory('${h.dir.path}/Music')..createSync();
+        final middle = Directory('${root.path}/s1')..createSync();
+        final deep = Directory('${middle.path}/s2')..createSync();
+        File write(Directory dir, String name, String content) =>
+            File('${dir.path}/$name')..writeAsStringSync(content);
+        // The walk lists a folder's files before its subfolders': a and b are
+        // met first, then c, then the rest.
+        final first = [
+          write(root, 'a.flac', 'a'),
+          write(root, 'b.flac', 'bb'),
+          write(deep, 'd.flac', 'ddd'),
+          write(deep, 'e.flac', 'eeee'),
+          write(deep, 'f.flac', 'fffff'),
+          write(deep, 'g.flac', 'gggggg'),
+          write(deep, 'h.flac', 'hhhhhhh'),
+          write(deep, 'i.flac', 'iiiiiiii'),
+        ];
+        // The first launch prepares eight files in four batches and is
+        // killed before it ends.
+        final added = await h.manager.addFolder(
+          root.path,
+          FolderWalkResult(audioFiles: first, bytesFound: 36, otherFiles: 0),
+          autoImport: false,
+        );
+        expect(added.batchUuids, hasLength(4));
+        final runId = (await h.runs.forBinding(h.token)).single.runId;
+        expect((await h.runs.find(h.token, runId))!.filesPrepared, 8);
+        await h.runs.update(h.token, runId, state: UploadRunState.preparing);
+        // Three batches were imported; the last was never sent.
+        for (final batch in added.batchUuids.take(3)) {
+          await h.db.customStatement(
+            'UPDATE upload_intents SET last_state = ? WHERE batch_uuid = ?',
+            [ServerItemState.imported, batch],
+          );
+        }
+        // Two files the first launch never reached.
+        final c = write(middle, 'c.flac', 'ccccccccc');
+        write(deep, 'j.flac', 'jjjjjjjjjj');
+        await h.manager.quiesce();
+        await h.verify();
 
-      final run = (await h.runs.find(h.token, runId))!;
-      expect(run.filesFound, 10);
-      expect(run.notSentLimit, 2 + 2,
-          reason: 'the refused batch and the two files never prepared');
-    });
+        // The relaunch: the last batch's allocation waits for its answer, and
+        // the preparation waits at c, after re-meeting a and b.
+        final shortcut = _HoldAt(c.path);
+        h.shortcut = shortcut;
+        final refusal = Completer<AllocationResult>();
+        final asked = Completer<void>();
+        h.api = FakeUploadsApi(gate: h.gate.gate)
+          ..onAllocate = allocationOf(added.batchUuids.last, asked, refusal);
+        h.manager = h.build();
+        h.manager.start();
+        await Future.wait([shortcut.whenReached, asked.future]);
+        refusal.completeError(
+          apiError(413, storageLimitExceededCode, retryable: false),
+        );
+        await batchRejected(added.batchUuids.last);
+        // The pass that stored the refusal goes on into _stopRunAtLimit, whose
+        // first steps (marking the run limited, stopping the preparation) have
+        // no signal of their own, and then waits for the held preparation; so
+        // a turn of the event queue is the only way to let it get there.
+        await pumpEventQueue();
+        shortcut.release();
+        await runWhere(runId, (r) => r.state == UploadRunState.stoppedAtLimit);
+
+        final run = (await h.runs.find(h.token, runId))!;
+        expect(run.filesFound, 10);
+        expect(
+          run.notSentLimit,
+          2 + 2,
+          reason: 'the refused batch and the two files never prepared',
+        );
+      },
+    );
 
     test('a limit stop while the folder is walked again ends the walk; the '
         'pass goes on to its other work at once', () async {
@@ -437,8 +445,11 @@ void main() {
           walk.readCount(2),
           runWhere(runId, (r) => r.state == UploadRunState.stoppedAtLimit),
         ]);
-        expect(walk.read, hasLength(1),
-            reason: 'the walk ends at its next stop check');
+        expect(
+          walk.read,
+          hasLength(1),
+          reason: 'the walk ends at its next stop check',
+        );
         await h.api.putEntered();
       }, walk);
 
@@ -446,48 +457,55 @@ void main() {
       expect(run.state, UploadRunState.stoppedAtLimit);
       expect(run.filesFound, 2);
       expect(run.notSentLimit, 2, reason: 'the refused batch');
-      expect(h.api.puts, hasLength(1),
-          reason: "the other run's allocated file is sent");
+      expect(
+        h.api.puts,
+        hasLength(1),
+        reason: "the other run's allocated file is sent",
+      );
     });
 
-    test('the recount writes the run row only once it passes the stored count',
-        () async {
-      final root = Directory('${h.dir.path}/Music')..createSync();
-      final files = [
-        for (var i = 0; i < 12; i++)
-          File('${root.path}/t$i.flac')..writeAsStringSync('track $i'),
-      ];
-      await h.manager.addFolder(
-        root.path,
-        FolderWalkResult(
-          audioFiles: files,
-          bytesFound: files.fold(0, (n, f) => n + f.lengthSync()),
-          otherFiles: 0,
-        ),
-        autoImport: false,
-      );
-      final runId = (await h.runs.forBinding(h.token)).single.runId;
-      expect((await h.runs.find(h.token, runId))!.filesPrepared, 12);
-      await h.runs.update(h.token, runId, state: UploadRunState.preparing);
-      await h.db.customStatement('CREATE TEMP TABLE count_writes (n INTEGER)');
-      await h.db.customStatement(
-        'CREATE TEMP TRIGGER count_written AFTER UPDATE OF files_prepared '
-        'ON upload_runs BEGIN INSERT INTO count_writes VALUES (1); END',
-      );
+    test(
+      'the recount writes the run row only once it passes the stored count',
+      () async {
+        final root = Directory('${h.dir.path}/Music')..createSync();
+        final files = [
+          for (var i = 0; i < 12; i++)
+            File('${root.path}/t$i.flac')..writeAsStringSync('track $i'),
+        ];
+        await h.manager.addFolder(
+          root.path,
+          FolderWalkResult(
+            audioFiles: files,
+            bytesFound: files.fold(0, (n, f) => n + f.lengthSync()),
+            otherFiles: 0,
+          ),
+          autoImport: false,
+        );
+        final runId = (await h.runs.forBinding(h.token)).single.runId;
+        expect((await h.runs.find(h.token, runId))!.filesPrepared, 12);
+        await h.runs.update(h.token, runId, state: UploadRunState.preparing);
+        await h.db.customStatement(
+          'CREATE TEMP TABLE count_writes (n INTEGER)',
+        );
+        await h.db.customStatement(
+          'CREATE TEMP TRIGGER count_written AFTER UPDATE OF files_prepared '
+          'ON upload_runs BEGIN INSERT INTO count_writes VALUES (1); END',
+        );
 
-      await relaunch();
-      final run = await runWhere(
-        runId,
-        (r) => r.state != UploadRunState.preparing,
-      );
+        await relaunch();
+        final run = await runWhere(
+          runId,
+          (r) => r.state != UploadRunState.preparing,
+        );
 
-      final writes = await h.db
-          .customSelect('SELECT count(*) AS n FROM count_writes')
-          .getSingle();
-      expect(writes.data['n'] as int, lessThanOrEqualTo(2));
-      expect(run.filesPrepared, 12);
-      expect(run.leftOut, 0);
-    });
+        final writes = await h.db
+            .customSelect('SELECT count(*) AS n FROM count_writes')
+            .getSingle();
+        expect(writes.data['n'] as int, lessThanOrEqualTo(2));
+        expect(run.filesPrepared, 12);
+        expect(run.leftOut, 0);
+      },
+    );
 
     test('whose folder was removed waits for the folder', () async {
       h.isMacOS = () => false;
@@ -512,70 +530,77 @@ void main() {
       );
     });
 
-    test('whose resume throws asks for the folder again and is not active',
-        () async {
-      h.isMacOS = () => false;
-      final root = Directory('${h.dir.path}/Music')..createSync();
-      File('${root.path}/a.flac').writeAsStringSync('aaa');
-      final run = await h.runs.create(
-        h.token,
-        kind: UploadRunKind.folder,
-        label: 'Music',
-        rootPath: root.path,
-        autoImport: false,
-        filesFound: 1,
-        bytesFound: 3,
-      );
-      final shortcut = _ThrowAt(root.path);
-      h.shortcut = shortcut;
+    test(
+      'whose resume throws asks for the folder again and is not active',
+      () async {
+        h.isMacOS = () => false;
+        final root = Directory('${h.dir.path}/Music')..createSync();
+        File('${root.path}/a.flac').writeAsStringSync('aaa');
+        final run = await h.runs.create(
+          h.token,
+          kind: UploadRunKind.folder,
+          label: 'Music',
+          rootPath: root.path,
+          autoImport: false,
+          filesFound: 1,
+          bytesFound: 3,
+        );
+        final shortcut = _ThrowAt(root.path);
+        h.shortcut = shortcut;
 
-      await relaunch();
-      final ended = await runWhere(
-        run.runId,
-        (r) => r.state != UploadRunState.preparing,
-      );
+        await relaunch();
+        final ended = await runWhere(
+          run.runId,
+          (r) => r.state != UploadRunState.preparing,
+        );
 
-      expect(shortcut.thrown, isTrue);
-      expect(ended.state, UploadRunState.needsFolder);
-      expect(await h.runs.anyActive(h.token), isFalse);
-    });
+        expect(shortcut.thrown, isTrue);
+        expect(ended.state, UploadRunState.needsFolder);
+        expect(await h.runs.anyActive(h.token), isFalse);
+      },
+    );
 
-    test('whose resume throws while it is being cancelled ends cancelled',
-        () async {
-      final writes = _RunStateWrites();
-      await h.dispose();
-      h = await UploadHarness.create(interceptor: writes);
-      h.feature = const AdvertisedFeature(
-        UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 1)),
-        fromCache: false,
-      );
-      h.isMacOS = () => false;
-      final root = Directory('${h.dir.path}/Music')..createSync();
-      final a = File('${root.path}/a.flac')..writeAsStringSync('aaa');
-      final run = await h.runs.create(
-        h.token,
-        kind: UploadRunKind.folder,
-        label: 'Music',
-        rootPath: root.path,
-        autoImport: false,
-        filesFound: 1,
-        bytesFound: 3,
-      );
-      final shortcut = _HoldAt(a.path, throwOnRelease: true);
-      h.shortcut = shortcut;
+    test(
+      'whose resume throws while it is being cancelled ends cancelled',
+      () async {
+        final writes = _RunStateWrites();
+        await h.dispose();
+        h = await UploadHarness.create(interceptor: writes);
+        h.feature = const AdvertisedFeature(
+          UploadsFeature(
+            version: 1,
+            limits: UploadLimits(receivesPerDevice: 1),
+          ),
+          fromCache: false,
+        );
+        h.isMacOS = () => false;
+        final root = Directory('${h.dir.path}/Music')..createSync();
+        final a = File('${root.path}/a.flac')..writeAsStringSync('aaa');
+        final run = await h.runs.create(
+          h.token,
+          kind: UploadRunKind.folder,
+          label: 'Music',
+          rootPath: root.path,
+          autoImport: false,
+          filesFound: 1,
+          bytesFound: 3,
+        );
+        final shortcut = _HoldAt(a.path, throwOnRelease: true);
+        h.shortcut = shortcut;
 
-      await relaunch();
-      await shortcut.whenReached;
-      final cancelling = h.manager.cancelRun(run.runId);
-      shortcut.release();
-      await cancelling;
+        await relaunch();
+        await shortcut.whenReached;
+        final cancelling = h.manager.cancelRun(run.runId);
+        shortcut.release();
+        await cancelling;
 
-      expect(writes.written, isNot(contains(UploadRunState.needsFolder)));
-      expect(
-        (await h.runs.find(h.token, run.runId))!.state,
-        UploadRunState.cancelled,
-      );
-    });
+        expect(writes.written, isNot(contains(UploadRunState.needsFolder)));
+        expect(
+          (await h.runs.find(h.token, run.runId))!.state,
+          UploadRunState.cancelled,
+        );
+      },
+    );
   });
 
   group('a folder run on macOS', () {
@@ -616,61 +641,63 @@ void main() {
           [state, batchUuid],
         );
 
-    test('a run preparing, or sending with files that need bytes from here, '
-        'waits for its folder; one whose files are on the server goes on',
-        () async {
-      Future<String> run(String state, List<String> intentStates) async {
-        final r = await h.runs.create(
-          h.token,
-          kind: UploadRunKind.folder,
-          label: 'Music',
-          rootPath: '${h.dir.path}/Music',
-          autoImport: false,
-          filesFound: intentStates.length,
-        );
-        if (state != UploadRunState.preparing) {
-          await h.runs.update(h.token, r.runId, state: state);
-        }
-        for (var i = 0; i < intentStates.length; i++) {
-          await h.store.insertAll(h.token, [
-            NewUploadIntent(
-              itemUuid: '${r.runId}-$i',
-              batchUuid: 'b-${r.runId}',
-              selectionIndex: i,
-              displayName: 'f$i.flac',
-              runId: r.runId,
-              descriptor: UploadSourceDescriptor(
-                path: '${h.dir.path}/Music/${r.runId}-$i.flac',
-                length: 5,
-                sha256: 'ab' * 32,
-                mtimeMs: null,
+    test(
+      'a run preparing, or sending with files that need bytes from here, '
+      'waits for its folder; one whose files are on the server goes on',
+      () async {
+        Future<String> run(String state, List<String> intentStates) async {
+          final r = await h.runs.create(
+            h.token,
+            kind: UploadRunKind.folder,
+            label: 'Music',
+            rootPath: '${h.dir.path}/Music',
+            autoImport: false,
+            filesFound: intentStates.length,
+          );
+          if (state != UploadRunState.preparing) {
+            await h.runs.update(h.token, r.runId, state: state);
+          }
+          for (var i = 0; i < intentStates.length; i++) {
+            await h.store.insertAll(h.token, [
+              NewUploadIntent(
+                itemUuid: '${r.runId}-$i',
+                batchUuid: 'b-${r.runId}',
+                selectionIndex: i,
+                displayName: 'f$i.flac',
+                runId: r.runId,
+                descriptor: UploadSourceDescriptor(
+                  path: '${h.dir.path}/Music/${r.runId}-$i.flac',
+                  length: 5,
+                  sha256: 'ab' * 32,
+                  mtimeMs: null,
+                ),
               ),
-            ),
-          ], state: intentStates[i]);
+            ], state: intentStates[i]);
+          }
+          return r.runId;
         }
-        return r.runId;
-      }
 
-      final preparing = await run(UploadRunState.preparing, const []);
-      final allocated = await run(UploadRunState.sending, [
-        ServerItemState.allocated,
-        ServerItemState.imported,
-      ]);
-      final stored = await run(UploadRunState.sending, [
-        UploadIntentState.allocating,
-      ]);
-      final onServer = await run(UploadRunState.sending, [
-        ServerItemState.validating,
-        ServerItemState.imported,
-      ]);
+        final preparing = await run(UploadRunState.preparing, const []);
+        final allocated = await run(UploadRunState.sending, [
+          ServerItemState.allocated,
+          ServerItemState.imported,
+        ]);
+        final stored = await run(UploadRunState.sending, [
+          UploadIntentState.allocating,
+        ]);
+        final onServer = await run(UploadRunState.sending, [
+          ServerItemState.validating,
+          ServerItemState.imported,
+        ]);
 
-      await relaunch();
+        await relaunch();
 
-      expect(await stateOf(preparing), UploadRunState.needsFolder);
-      expect(await stateOf(allocated), UploadRunState.needsFolder);
-      expect(await stateOf(stored), UploadRunState.needsFolder);
-      expect(await stateOf(onServer), UploadRunState.sending);
-    });
+        expect(await stateOf(preparing), UploadRunState.needsFolder);
+        expect(await stateOf(allocated), UploadRunState.needsFolder);
+        expect(await stateOf(stored), UploadRunState.needsFolder);
+        expect(await stateOf(onServer), UploadRunState.sending);
+      },
+    );
 
     test('a run waiting for its folder does nothing by itself, across '
         'relaunches', () async {
@@ -709,13 +736,15 @@ void main() {
       final r = await folderRun({'a.flac': 'aaa', 'b.flac': 'bbbb'});
       // The first file needs reselecting; the second batch was never sent.
       await setBatch(r.batches.first, UploadIntentState.needsReselect);
-      final waitingItem = (await h.db
-              .customSelect(
-                'SELECT item_uuid FROM upload_intents WHERE batch_uuid = ?',
-                variables: [Variable(r.batches.first)],
-              )
-              .getSingle())
-          .data['item_uuid'] as String;
+      final waitingItem =
+          (await h.db
+                      .customSelect(
+                        'SELECT item_uuid FROM upload_intents WHERE batch_uuid = ?',
+                        variables: [Variable(r.batches.first)],
+                      )
+                      .getSingle())
+                  .data['item_uuid']
+              as String;
       final link = Link('${h.dir.path}/MusicLink')..createSync(r.root.path);
       final reading = _ReadingShortcut(h.shortcut);
       h.shortcut = reading;
@@ -739,33 +768,37 @@ void main() {
       expect(run.filesPrepared, 2);
     });
 
-    test('a different folder answers false and the run keeps waiting',
-        () async {
-      final r = await folderRun({'a.flac': 'aaa'});
-      final other = Directory('${h.dir.path}/Other')..createSync();
-      File('${other.path}/a.flac').writeAsStringSync('aaa');
-      await h.manager.quiesce();
-      await relaunch();
-      expect(await stateOf(r.runId), UploadRunState.needsFolder);
+    test(
+      'a different folder answers false and the run keeps waiting',
+      () async {
+        final r = await folderRun({'a.flac': 'aaa'});
+        final other = Directory('${h.dir.path}/Other')..createSync();
+        File('${other.path}/a.flac').writeAsStringSync('aaa');
+        await h.manager.quiesce();
+        await relaunch();
+        expect(await stateOf(r.runId), UploadRunState.needsFolder);
 
-      expect(await h.manager.continueFolderRun(r.runId, other.path), isFalse);
-      await h.pump();
+        expect(await h.manager.continueFolderRun(r.runId, other.path), isFalse);
+        await h.pump();
 
-      expect(await stateOf(r.runId), UploadRunState.needsFolder);
-    });
+        expect(await stateOf(r.runId), UploadRunState.needsFolder);
+      },
+    );
 
     test('a continue whose walk was stopped changes nothing', () async {
       final r = await folderRun({'a.flac': 'aaa', 'b.flac': 'bbbb'});
       await h.manager.quiesce();
       await relaunch();
       expect(await stateOf(r.runId), UploadRunState.needsFolder);
-      Future<int> intents() async => (await h.db
-              .customSelect(
-                'SELECT COUNT(*) AS n FROM upload_intents WHERE run_id = ?',
-                variables: [Variable(r.runId)],
-              )
-              .getSingle())
-          .data['n'] as int;
+      Future<int> intents() async =>
+          (await h.db
+                      .customSelect(
+                        'SELECT COUNT(*) AS n FROM upload_intents WHERE run_id = ?',
+                        variables: [Variable(r.runId)],
+                      )
+                      .getSingle())
+                  .data['n']
+              as int;
       final intentsBefore = await intents();
       final before = (await h.runs.find(h.token, r.runId))!;
 

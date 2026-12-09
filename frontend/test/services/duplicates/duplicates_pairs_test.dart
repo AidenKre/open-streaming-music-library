@@ -76,7 +76,9 @@ void main() {
   group('badge', () {
     test('the three bands read as the spec words them', () {
       expect(
-        duplicateBadgeText(pair('a', 'b', kind: 'exact', band: 'exact', score: null)),
+        duplicateBadgeText(
+          pair('a', 'b', kind: 'exact', band: 'exact', score: null),
+        ),
         'Exact copy',
       );
       expect(
@@ -140,7 +142,10 @@ void main() {
       expect(duplicateFieldText(t, DuplicateField.bitrate), '900 kbps');
       expect(duplicateFieldText(t, DuplicateField.sampleRate), '44.1 kHz');
       expect(
-        duplicateFieldText(track('x', sampleRateHz: 48000), DuplicateField.sampleRate),
+        duplicateFieldText(
+          track('x', sampleRateHz: 48000),
+          DuplicateField.sampleRate,
+        ),
         '48 kHz',
       );
       expect(duplicateFieldText(t, DuplicateField.duration), '3:05');
@@ -193,9 +198,20 @@ void main() {
       ]);
       expect(
         copyIdentityLines(
-          track('b', codec: 'mp3', bitrateKbps: 320, album: null, sampleRateHz: null),
+          track(
+            'b',
+            codec: 'mp3',
+            bitrateKbps: 320,
+            album: null,
+            sampleRateHz: null,
+          ),
         ),
-        ['Format: MP3', 'Bitrate: 320 kbps', 'Duration: 3:05', 'Added: 2026-03-15'],
+        [
+          'Format: MP3',
+          'Bitrate: 320 kbps',
+          'Duration: 3:05',
+          'Added: 2026-03-15',
+        ],
       );
     });
   });
@@ -236,8 +252,20 @@ void main() {
     });
 
     test('values that read the same are not a difference', () {
-      final a = track('a', codec: 'FLAC', bitrateKbps: 900.2, durationS: 185.1, addedAt: _mar15noon);
-      final b = track('b', codec: 'flac', bitrateKbps: 899.8, durationS: 185.9, addedAt: _mar15one);
+      final a = track(
+        'a',
+        codec: 'FLAC',
+        bitrateKbps: 900.2,
+        durationS: 185.1,
+        addedAt: _mar15noon,
+      );
+      final b = track(
+        'b',
+        codec: 'flac',
+        bitrateKbps: 899.8,
+        durationS: 185.9,
+        addedAt: _mar15one,
+      );
       expect(differingFields(a, b), isEmpty);
     });
 
@@ -250,9 +278,27 @@ void main() {
 
   group('order', () {
     test('band, then score descending, then uuid_a, then uuid_b', () {
-      final exact1 = pair('a1', 'b1', kind: 'exact', band: 'exact', score: null);
-      final exact2 = pair('a1', 'b2', kind: 'exact', band: 'exact', score: null);
-      final exact3 = pair('a2', 'b0', kind: 'exact', band: 'exact', score: null);
+      final exact1 = pair(
+        'a1',
+        'b1',
+        kind: 'exact',
+        band: 'exact',
+        score: null,
+      );
+      final exact2 = pair(
+        'a1',
+        'b2',
+        kind: 'exact',
+        band: 'exact',
+        score: null,
+      );
+      final exact3 = pair(
+        'a2',
+        'b0',
+        kind: 'exact',
+        band: 'exact',
+        score: null,
+      );
       final strongHi = pair('a0', 'b0', band: 'strong', score: 0.95);
       final strongLo = pair('a0', 'b1', band: 'strong', score: 0.85);
       final possible = pair('a0', 'b0', band: 'possible', score: 0.99);
@@ -263,7 +309,13 @@ void main() {
 
     test('an exact pair (null score) ranks as 1.0 within its band', () {
       final scored = pair('a9', 'b9', kind: 'exact', band: 'exact', score: 0.5);
-      final unscored = pair('a1', 'b1', kind: 'exact', band: 'exact', score: null);
+      final unscored = pair(
+        'a1',
+        'b1',
+        kind: 'exact',
+        band: 'exact',
+        score: null,
+      );
       // 1.0 > 0.5, so the unscored pair comes first despite its later uuid order
       // being irrelevant here.
       expect(compareDuplicatePairs(unscored, scored), lessThan(0));

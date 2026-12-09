@@ -84,11 +84,17 @@ void main() {
       final small = await record(range);
       await seedMany();
       final large = await record(range);
-      expect(large.length, small.length,
-          reason: 'statement count does not grow with history');
+      expect(
+        large.length,
+        small.length,
+        reason: 'statement count does not grow with history',
+      );
       for (final s in large) {
-        expect(s.rows, lessThanOrEqualTo(31),
-            reason: 'at most one row per bucket or ranked entity:\n${s.sql}');
+        expect(
+          s.rows,
+          lessThanOrEqualTo(31),
+          reason: 'at most one row per bucket or ranked entity:\n${s.sql}',
+        );
       }
     });
   }
@@ -98,41 +104,46 @@ void main() {
     for (final range in [StatsRange.last30Days, StatsRange.allTime]) {
       final statements = await record(range);
       expect(
-        statements.where((s) => s.sql.contains('seconds_played > $maxListenSeconds')),
+        statements.where(
+          (s) => s.sql.contains('seconds_played > $maxListenSeconds'),
+        ),
         isEmpty,
       );
     }
   });
 
-  test('every history query uses the existing kind/occurred_at index', () async {
-    await seedMany();
-    final statements = await record(StatsRange.last30Days);
-    final history = statements.where((s) => s.sql.contains('history_events'));
-    expect(history, isNotEmpty);
-    for (final s in history) {
-      final plan = await db
-          .customSelect(
-            'EXPLAIN QUERY PLAN ${s.sql}',
-            variables: [for (final a in s.args) Variable(a)],
-          )
-          .get();
-      final details = [for (final r in plan) r.read<String>('detail')];
-      // Evidence for the index decision. ignore: avoid_print
-      print('PLAN ${s.sql}\n  ${details.join('\n  ')}');
-      expect(
-        details.any(
-          (d) =>
-              d.contains('history_events') &&
-              d.contains('idx_history_events_kind_occurred'),
-        ),
-        isTrue,
-        reason: 'history_events read through the kind index:\n$details',
-      );
-      expect(
-        details.where((d) => d.startsWith('SCAN history_events')),
-        isEmpty,
-        reason: 'no full table scan of history_events:\n$details',
-      );
-    }
-  });
+  test(
+    'every history query uses the existing kind/occurred_at index',
+    () async {
+      await seedMany();
+      final statements = await record(StatsRange.last30Days);
+      final history = statements.where((s) => s.sql.contains('history_events'));
+      expect(history, isNotEmpty);
+      for (final s in history) {
+        final plan = await db
+            .customSelect(
+              'EXPLAIN QUERY PLAN ${s.sql}',
+              variables: [for (final a in s.args) Variable(a)],
+            )
+            .get();
+        final details = [for (final r in plan) r.read<String>('detail')];
+        // Evidence for the index decision. ignore: avoid_print
+        print('PLAN ${s.sql}\n  ${details.join('\n  ')}');
+        expect(
+          details.any(
+            (d) =>
+                d.contains('history_events') &&
+                d.contains('idx_history_events_kind_occurred'),
+          ),
+          isTrue,
+          reason: 'history_events read through the kind index:\n$details',
+        );
+        expect(
+          details.where((d) => d.startsWith('SCAN history_events')),
+          isEmpty,
+          reason: 'no full table scan of history_events:\n$details',
+        );
+      }
+    },
+  );
 }

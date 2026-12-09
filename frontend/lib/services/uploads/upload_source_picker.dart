@@ -38,9 +38,9 @@ class NativeUploadSourcePicker implements UploadSourcePicker {
     Future<List<fs.XFile>> Function()? openFiles,
     Future<fs.XFile?> Function()? openFile,
     Future<String?> Function()? getDirectoryPath,
-  })  : _openFiles = openFiles ?? (() => fs.openFiles()),
-        _openFile = openFile ?? (() => fs.openFile()),
-        _getDirectoryPath = getDirectoryPath ?? (() => fs.getDirectoryPath());
+  }) : _openFiles = openFiles ?? (() => fs.openFiles()),
+       _openFile = openFile ?? (() => fs.openFile()),
+       _getDirectoryPath = getDirectoryPath ?? (() => fs.getDirectoryPath());
 
   final Future<List<fs.XFile>> Function() _openFiles;
   final Future<fs.XFile?> Function() _openFile;
@@ -63,7 +63,9 @@ class NativeUploadSourcePicker implements UploadSourcePicker {
     final unavailable = <String>[];
     for (final file in files) {
       try {
-        sources.add(await FileUploadSource.open(file.path, displayName: file.name));
+        sources.add(
+          await FileUploadSource.open(file.path, displayName: file.name),
+        );
       } on UploadSourceUnavailable {
         unavailable.add(file.name);
       }

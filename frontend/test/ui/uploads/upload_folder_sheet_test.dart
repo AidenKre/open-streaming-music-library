@@ -75,25 +75,31 @@ void main() {
     expect(find.text('Upload as new'), findsNothing);
   });
 
-  testWidgets('says how many audio files and how much data the folder holds',
-      (tester) async {
+  testWidgets('says how many audio files and how much data the folder holds', (
+    tester,
+  ) async {
     final bytes = (38.2 * 1024 * 1024 * 1024).round();
     await _show(tester, _walk(5012, bytes: bytes));
 
-    expect(find.text('5,012 audio files (${formatBytes(bytes)}) in Music'),
-        findsOneWidget);
+    expect(
+      find.text('5,012 audio files (${formatBytes(bytes)}) in Music'),
+      findsOneWidget,
+    );
     expect(formatBytes(bytes), '38.20 GB');
   });
 
   testWidgets('one audio file reads in the singular', (tester) async {
     await _show(tester, _walk(1, bytes: 38 * 1024 * 1024));
 
-    expect(find.text('1 audio file (${formatBytes(38 * 1024 * 1024)}) in Music'),
-        findsOneWidget);
+    expect(
+      find.text('1 audio file (${formatBytes(38 * 1024 * 1024)}) in Music'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('other files ignored: plural, singular, and no line at 0',
-      (tester) async {
+  testWidgets('other files ignored: plural, singular, and no line at 0', (
+    tester,
+  ) async {
     await _show(tester, _walk(2, other: 3));
     expect(find.text('3 other files ignored'), findsOneWidget);
 
@@ -104,54 +110,70 @@ void main() {
     expect(find.textContaining('other file'), findsNothing);
   });
 
-  testWidgets('unreadable folders: plural, singular, and no line at 0',
-      (tester) async {
+  testWidgets('unreadable folders: plural, singular, and no line at 0', (
+    tester,
+  ) async {
     await _show(tester, _walk(2, unreadableFolders: 2));
     expect(
-        find.text(
-            "2 folders couldn't be read in full, so not all of their files are included."),
-        findsOneWidget);
+      find.text(
+        "2 folders couldn't be read in full, so not all of their files are included.",
+      ),
+      findsOneWidget,
+    );
 
     await _show(tester, _walk(2, unreadableFolders: 1));
     expect(
-        find.text(
-            "1 folder couldn't be read in full, so not all of its files are included."),
-        findsOneWidget);
+      find.text(
+        "1 folder couldn't be read in full, so not all of its files are included.",
+      ),
+      findsOneWidget,
+    );
 
     await _show(tester, _walk(2));
     expect(find.textContaining("couldn't be read in full"), findsNothing);
   });
 
-  testWidgets('unreadable audio files: plural, singular, and no line at 0',
-      (tester) async {
+  testWidgets('unreadable audio files: plural, singular, and no line at 0', (
+    tester,
+  ) async {
     await _show(tester, _walk(2, unreadableAudioFiles: 3));
-    expect(find.text("3 audio files couldn't be read and are not included."),
-        findsOneWidget);
+    expect(
+      find.text("3 audio files couldn't be read and are not included."),
+      findsOneWidget,
+    );
 
     await _show(tester, _walk(2, unreadableAudioFiles: 1));
-    expect(find.text("1 audio file couldn't be read and is not included."),
-        findsOneWidget);
+    expect(
+      find.text("1 audio file couldn't be read and is not included."),
+      findsOneWidget,
+    );
 
     await _show(tester, _walk(2));
     expect(find.textContaining("couldn't be read and"), findsNothing);
   });
 
-  testWidgets('linked items: plural, singular, and no line at 0',
-      (tester) async {
+  testWidgets('linked items: plural, singular, and no line at 0', (
+    tester,
+  ) async {
     await _show(tester, _walk(2, linksSkipped: 4));
-    expect(find.text('4 linked folders or files are not included.'),
-        findsOneWidget);
+    expect(
+      find.text('4 linked folders or files are not included.'),
+      findsOneWidget,
+    );
 
     await _show(tester, _walk(2, linksSkipped: 1));
-    expect(find.text('1 linked folder or file is not included.'),
-        findsOneWidget);
+    expect(
+      find.text('1 linked folder or file is not included.'),
+      findsOneWidget,
+    );
 
     await _show(tester, _walk(2));
     expect(find.textContaining('linked folder'), findsNothing);
   });
 
-  testWidgets('archives: plural with separators, singular, and no line at 0',
-      (tester) async {
+  testWidgets('archives: plural with separators, singular, and no line at 0', (
+    tester,
+  ) async {
     await _show(tester, _walk(2, archivesSkipped: 2));
     expect(find.text('2 archives are not included.'), findsOneWidget);
 
@@ -165,12 +187,20 @@ void main() {
     expect(find.byKey(const ValueKey('folder-sheet-archives')), findsNothing);
   });
 
-  testWidgets('the switch shows the setting and a tap calls onSwitch',
-      (tester) async {
+  testWidgets('the switch shows the setting and a tap calls onSwitch', (
+    tester,
+  ) async {
     final changes = <bool>[];
-    await _show(tester, _walk(1), importWithoutReview: true, onSwitch: changes.add);
+    await _show(
+      tester,
+      _walk(1),
+      importWithoutReview: true,
+      onSwitch: changes.add,
+    );
 
-    final tile = find.byKey(const ValueKey('folder-sheet-import-without-review'));
+    final tile = find.byKey(
+      const ValueKey('folder-sheet-import-without-review'),
+    );
     expect(tester.widget<Switch>(tile).value, isTrue);
     expect(find.text('Import without review'), findsOneWidget);
 

@@ -24,13 +24,18 @@ import '../../helpers/owned_file_cleanup_rows.dart';
 import '../../helpers/test_database.dart';
 
 Future<List<Map<String, Object?>>> _cleanupRows(AppDatabase db) =>
-    ownedFileCleanupRows(
-        db, const ['path', 'root_kind', 'size', 'local_binding_id', 'attempts']);
+    ownedFileCleanupRows(db, const [
+      'path',
+      'root_kind',
+      'size',
+      'local_binding_id',
+      'attempts',
+    ]);
 
 Future<(String?, String?)> _paths(AppDatabase db, String uuid) async {
-  final row = await (db.select(db.tracks)
-        ..where((t) => t.uuidId.equals(uuid)))
-      .getSingle();
+  final row = await (db.select(
+    db.tracks,
+  )..where((t) => t.uuidId.equals(uuid))).getSingle();
   return (row.filePath, row.damagedFilePath);
 }
 
@@ -97,8 +102,9 @@ void main() {
     String uuid, {
     String? filePath,
     String? damagedFilePath,
-  }) =>
-      db.into(db.tracks).insert(
+  }) => db
+      .into(db.tracks)
+      .insert(
         TracksCompanion.insert(
           uuidId: uuid,
           createdAt: 0,
@@ -117,17 +123,19 @@ void main() {
         bulk ? m.deleteDownloadsForUuids([uuid]) : m.deleteDownload(uuid);
 
     group(name, () {
-      test('deletes the download and its damaged copy and leaves no row',
-          () async {
-        final f = download('u1.m4a');
-        final d = download('u1.damaged.m4a');
-        await insertTrack('u1', filePath: f.path, damagedFilePath: d.path);
-        await delete(buildManager(), 'u1');
-        expect((f.existsSync(), d.existsSync()), (false, false));
-        expect(await _paths(db, 'u1'), (null, null));
-        expect(await _cleanupRows(db), isEmpty);
-        expect(retryRequests, 0);
-      });
+      test(
+        'deletes the download and its damaged copy and leaves no row',
+        () async {
+          final f = download('u1.m4a');
+          final d = download('u1.damaged.m4a');
+          await insertTrack('u1', filePath: f.path, damagedFilePath: d.path);
+          await delete(buildManager(), 'u1');
+          expect((f.existsSync(), d.existsSync()), (false, false));
+          expect(await _paths(db, 'u1'), (null, null));
+          expect(await _cleanupRows(db), isEmpty);
+          expect(retryRequests, 0);
+        },
+      );
 
       test('an unlink failure keeps a durable row and asks for a retry; the '
           'retry deletes the file', () async {
@@ -155,7 +163,7 @@ void main() {
 
         unlinkError = null;
         await seedTestBinding(db); // a pass fences on a session's binding
-    await cleanup.runPass({'retry'});
+        await cleanup.runPass({'retry'});
         expect(f.existsSync(), isFalse);
         expect(await _cleanupRows(db), isEmpty);
       });
@@ -166,10 +174,7 @@ void main() {
         await insertTrack('u1', filePath: f.path);
         unlinkError = const FileSystemException('Cannot delete file');
         await delete(buildManager(), 'u1');
-        expect(
-          (await _cleanupRows(db)).single['local_binding_id'],
-          token,
-        );
+        expect((await _cleanupRows(db)).single['local_binding_id'], token);
       });
 
       test('the reference is never dropped without its cleanup row', () async {
@@ -182,32 +187,39 @@ void main() {
         expect(f.existsSync(), isTrue);
       });
 
-      test('a recorded file outside the downloads root is never deleted',
-          () async {
-        final outside = File(p.join(docs.path, 'notes.m4a'))
-          ..writeAsBytesSync([1, 2, 3]);
-        await insertTrack('u1', filePath: outside.path);
-        await delete(buildManager(), 'u1');
-        expect(await _paths(db, 'u1'), (null, null));
-        expect(outside.existsSync(), isTrue);
-        expect(await _cleanupRows(db), isEmpty);
-      });
+      test(
+        'a recorded file outside the downloads root is never deleted',
+        () async {
+          final outside = File(p.join(docs.path, 'notes.m4a'))
+            ..writeAsBytesSync([1, 2, 3]);
+          await insertTrack('u1', filePath: outside.path);
+          await delete(buildManager(), 'u1');
+          expect(await _paths(db, 'u1'), (null, null));
+          expect(outside.existsSync(), isTrue);
+          expect(await _cleanupRows(db), isEmpty);
+        },
+      );
 
       // Only the listed track's files are read.
-      test("another track's download and damaged copy are left alone",
-          () async {
-        final f = download('u1.m4a');
-        final other = download('u2.m4a');
-        final otherDamaged = download('u2.damaged.m4a');
-        await insertTrack('u1', filePath: f.path);
-        await insertTrack('u2',
-            filePath: other.path, damagedFilePath: otherDamaged.path);
-        await delete(buildManager(), 'u1');
-        expect(f.existsSync(), isFalse);
-        expect((other.existsSync(), otherDamaged.existsSync()), (true, true));
-        expect(await _paths(db, 'u2'), (other.path, otherDamaged.path));
-        expect(await _cleanupRows(db), isEmpty);
-      });
+      test(
+        "another track's download and damaged copy are left alone",
+        () async {
+          final f = download('u1.m4a');
+          final other = download('u2.m4a');
+          final otherDamaged = download('u2.damaged.m4a');
+          await insertTrack('u1', filePath: f.path);
+          await insertTrack(
+            'u2',
+            filePath: other.path,
+            damagedFilePath: otherDamaged.path,
+          );
+          await delete(buildManager(), 'u1');
+          expect(f.existsSync(), isFalse);
+          expect((other.existsSync(), otherDamaged.existsSync()), (true, true));
+          expect(await _paths(db, 'u2'), (other.path, otherDamaged.path));
+          expect(await _cleanupRows(db), isEmpty);
+        },
+      );
 
       // A damaged download keeps its path in both
       // columns; it is enqueued once.
@@ -226,9 +238,11 @@ void main() {
         final f = download('u1.m4a');
         final d = download('u1.damaged.m4a');
         await insertTrack('u1', filePath: f.path, damagedFilePath: d.path);
-        await insertTrack('u2',
-            filePath: download('u2.m4a').path,
-            damagedFilePath: download('u2.damaged.m4a').path);
+        await insertTrack(
+          'u2',
+          filePath: download('u2.m4a').path,
+          damagedFilePath: download('u2.damaged.m4a').path,
+        );
         final manager = DownloadManager(
           apiClient: testApiClient(
             'http://test:8080',
@@ -247,8 +261,10 @@ void main() {
         );
         addTearDown(manager.dispose);
         await delete(manager, 'u1');
-        expect([for (final r in await _cleanupRows(db)) r['path']],
-            [f.path, d.path]);
+        expect(
+          [for (final r in await _cleanupRows(db)) r['path']],
+          [f.path, d.path],
+        );
       });
     });
   }
@@ -265,9 +281,9 @@ void main() {
       final manager = buildManager();
       final seenAtNotification = <(bool, int)>[];
       final seen = Completer<void>();
-      final sub = db
-          .tableUpdates(TableUpdateQuery.onTable(db.tracks))
-          .listen((_) async {
+      final sub = db.tableUpdates(TableUpdateQuery.onTable(db.tracks)).listen((
+        _,
+      ) async {
         seenAtNotification.add((
           f.existsSync(),
           (await _cleanupRows(db)).length,
@@ -282,8 +298,11 @@ void main() {
       }
       await seen.future;
       expect(seenAtNotification, isNotEmpty);
-      expect(seenAtNotification.first, (false, 0),
-          reason: 'file deleted and row cleared before the change is seen');
+      expect(
+        seenAtNotification.first,
+        (false, 0),
+        reason: 'file deleted and row cleared before the change is seen',
+      );
     });
   }
 

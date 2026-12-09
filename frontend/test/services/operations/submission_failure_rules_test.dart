@@ -19,7 +19,11 @@ void main() {
           final e = apiError(status, 'some_code', retryable: retryable);
           expect(
             refusalIsFinal(e),
-            isA<SubmissionTerminal>().having((t) => t.code, 'code', 'some_code'),
+            isA<SubmissionTerminal>().having(
+              (t) => t.code,
+              'code',
+              'some_code',
+            ),
           );
         });
       }
@@ -66,7 +70,10 @@ void main() {
     test('only a 401 answer', () {
       expect(isUnauthorized(apiError(401, 'auth_required')), isTrue);
       expect(isUnauthorized(apiError(403, 'forbidden')), isFalse);
-      expect(isUnauthorized(NetworkException('lost', attemptsMade: 1)), isFalse);
+      expect(
+        isUnauthorized(NetworkException('lost', attemptsMade: 1)),
+        isFalse,
+      );
       expect(
         isUnauthorized(StatusQueryFailed(apiError(401, 'auth_required'))),
         isFalse,

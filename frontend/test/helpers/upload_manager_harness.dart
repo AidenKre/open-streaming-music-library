@@ -133,7 +133,10 @@ class ManualTimers {
     return t;
   }
 
-  List<ManualTimer> get active => [for (final t in all) if (t.isActive) t];
+  List<ManualTimer> get active => [
+    for (final t in all)
+      if (t.isActive) t,
+  ];
 
   /// Fires every active timer of exactly [d] (or all, when null).
   void fire([Duration? d]) {
@@ -234,8 +237,11 @@ class UploadHarness {
   }) async {
     final db = testDatabase(interceptor: interceptor, closeAtEnd: false);
     final binding = ServerBindingRepository(db);
-    final token =
-        await seedTestBinding(db, instanceId: instanceId, reconciled: true);
+    final token = await seedTestBinding(
+      db,
+      instanceId: instanceId,
+      reconciled: true,
+    );
     final gate = ControlledGate(db);
     final h = UploadHarness._(db, binding, token, gate);
     h.instanceId = instanceId;
@@ -309,8 +315,11 @@ class UploadHarness {
   final _prunePassEnded = Completer<void>();
 
   /// The run store over this harness's database.
-  late final UploadRunStore runs =
-      UploadRunStore(db: db, binding: binding, clock: clock);
+  late final UploadRunStore runs = UploadRunStore(
+    db: db,
+    binding: binding,
+    clock: clock,
+  );
 
   /// The manager's `/app/info` re-read (null: none).
   Future<void> Function()? refreshCapabilities;
@@ -373,20 +382,24 @@ class UploadHarness {
       if (entry == null) {
         return Future.error(const UploadSourceUnavailable());
       }
-      return Future.value(_HarnessFile(
-        _files,
-        path: path,
-        displayName: displayName ?? path.split('/').last,
-        length: entry.bytes.length,
-      ));
+      return Future.value(
+        _HarnessFile(
+          _files,
+          path: path,
+          displayName: displayName ?? path.split('/').last,
+          length: entry.bytes.length,
+        ),
+      );
     }
     final f = File(path);
     if (!f.existsSync()) return Future.error(const UploadSourceUnavailable());
-    return Future.value(FileUploadSource(
-      path: path,
-      displayName: displayName ?? path.split('/').last,
-      length: f.lengthSync(),
-    ));
+    return Future.value(
+      FileUploadSource(
+        path: path,
+        displayName: displayName ?? path.split('/').last,
+        length: f.lengthSync(),
+      ),
+    );
   }
 
   /// The intent store over this harness's database.
@@ -480,13 +493,14 @@ class UploadHarness {
   }
 
   Future<List<Map<String, Object?>>> intents() async => [
-    for (final r in await db
-        .customSelect(
-          'SELECT item_uuid, batch_uuid, last_state, last_error_code, '
-          'transfer_operation_uuid, local_binding_id FROM upload_intents '
-          'ORDER BY batch_uuid, selection_index',
-        )
-        .get())
+    for (final r
+        in await db
+            .customSelect(
+              'SELECT item_uuid, batch_uuid, last_state, last_error_code, '
+              'transfer_operation_uuid, local_binding_id FROM upload_intents '
+              'ORDER BY batch_uuid, selection_index',
+            )
+            .get())
       r.data,
   ];
 
@@ -496,12 +510,13 @@ class UploadHarness {
   };
 
   Future<List<Map<String, Object?>>> submissions() async => [
-    for (final r in await db
-        .customSelect(
-          'SELECT operation_uuid, kind, state, error_code, updated_at '
-          'FROM durable_submissions ORDER BY created_at, operation_uuid',
-        )
-        .get())
+    for (final r
+        in await db
+            .customSelect(
+              'SELECT operation_uuid, kind, state, error_code, updated_at '
+              'FROM durable_submissions ORDER BY created_at, operation_uuid',
+            )
+            .get())
       r.data,
   ];
 
@@ -512,4 +527,3 @@ class UploadHarness {
     _dir?.deleteSync(recursive: true);
   }
 }
-

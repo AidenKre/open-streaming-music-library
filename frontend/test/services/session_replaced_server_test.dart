@@ -189,13 +189,23 @@ void main() {
     expect(service().serverBlocked.value, ServerBlockedReason.differentServer);
     expect(gate().state, isA<BindingDifferentServer>());
     expect(c.read(offlineModeProvider), isTrue);
-    expect(await store.read(), testCredentials,
-        reason: 'the sign-in is kept, as for any 401');
-    expect(server.withToken, hasLength(1),
-        reason: 'only the request that found the other server carried the '
-            'token');
-    expect(server.requests.where((r) => r.path == '/app/info'), isEmpty,
-        reason: "the 401's own stamp named the sender: no identity read");
+    expect(
+      await store.read(),
+      testCredentials,
+      reason: 'the sign-in is kept, as for any 401',
+    );
+    expect(
+      server.withToken,
+      hasLength(1),
+      reason:
+          'only the request that found the other server carried the '
+          'token',
+    );
+    expect(
+      server.requests.where((r) => r.path == '/app/info'),
+      isEmpty,
+      reason: "the 401's own stamp named the sender: no identity read",
+    );
   });
 
   test('the bound server answering again clears the block, and the same '
@@ -215,8 +225,11 @@ void main() {
     expect(service().serverBlocked.value, ServerBlockedReason.none);
     expect(c.read(offlineModeProvider), isFalse);
     expect(await api().getJson(['tracks']), isA<Map<String, dynamic>>());
-    expect(recoveries, contains(RecoveryTrigger.boundServerBack),
-        reason: 'the runners the other server parked are resumed');
+    expect(
+      recoveries,
+      contains(RecoveryTrigger.boundServerBack),
+      reason: 'the runners the other server parked are resumed',
+    );
   });
 
   test('a token revoked meanwhile: the bound server back, the resumed work '
@@ -230,8 +243,10 @@ void main() {
     server.instanceId = 'inst-1'; // the bound server, which revoked the token
     await gate().startConnection('http://s');
     await pumpEventQueue();
-    expect(recoveries.where((t) => t == RecoveryTrigger.boundServerBack),
-        hasLength(1));
+    expect(
+      recoveries.where((t) => t == RecoveryTrigger.boundServerBack),
+      hasLength(1),
+    );
     expect(gate().state, isA<BindingVerified>());
 
     // The resumed work's first request.
@@ -239,13 +254,19 @@ void main() {
     await pumpEventQueue();
     expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
     expect(gate().state, isA<BindingSignedOut>());
-    expect(server.withToken.where((r) => r.servedBy == 'inst-1'),
-        hasLength(1), reason: 'one request reached the bound server');
+    expect(
+      server.withToken.where((r) => r.servedBy == 'inst-1'),
+      hasLength(1),
+      reason: 'one request reached the bound server',
+    );
 
     await gate().startConnection('http://s'); // later edges change nothing
     await pumpEventQueue();
-    expect(recoveries.where((t) => t == RecoveryTrigger.boundServerBack),
-        hasLength(1), reason: 'no resume after a real sign-out');
+    expect(
+      recoveries.where((t) => t == RecoveryTrigger.boundServerBack),
+      hasLength(1),
+      reason: 'no resume after a real sign-out',
+    );
     expect(gate().state, isA<BindingSignedOut>());
   });
 
@@ -257,22 +278,37 @@ void main() {
 
     await expectLater(api().getJson(['tracks']), throwsA(isA<ApiException>()));
     await pumpEventQueue();
-    expect(server.requests.last.path, '/app/info',
-        reason: 'the identity read is out, and held');
+    expect(
+      server.requests.last.path,
+      '/app/info',
+      reason: 'the identity read is out, and held',
+    );
 
     expect(gate().allowsTokenTo(Uri.parse('http://s/tracks')), isFalse);
-    expect(gate().lastVerdictFailed, isTrue,
-        reason: 'streams count as unavailable while the identity is read');
-    expect(gate().maySendTokenTo('http://s'), isFalse,
-        reason: 'not even a log-out revoke goes to an unknown server');
+    expect(
+      gate().lastVerdictFailed,
+      isTrue,
+      reason: 'streams count as unavailable while the identity is read',
+    );
+    expect(
+      gate().maySendTokenTo('http://s'),
+      isFalse,
+      reason: 'not even a log-out revoke goes to an unknown server',
+    );
     // A request made meanwhile waits for the verdict, then is withheld.
     final meanwhile = api().getJson(['tracks']);
     await pumpEventQueue();
     expect(server.withToken, hasLength(1));
-    expect(service().serverBlocked.value, ServerBlockedReason.none,
-        reason: 'nothing is concluded before the identity is known');
-    expect(c.read(offlineModeProvider), isFalse,
-        reason: 'offline comes with the verdict, not with the 401');
+    expect(
+      service().serverBlocked.value,
+      ServerBlockedReason.none,
+      reason: 'nothing is concluded before the identity is known',
+    );
+    expect(
+      c.read(offlineModeProvider),
+      isFalse,
+      reason: 'offline comes with the verdict, not with the 401',
+    );
 
     hold.complete();
     await expectLater(meanwhile, throwsA(isA<TokenWithheldException>()));
@@ -293,15 +329,24 @@ void main() {
 
     expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
     expect(gate().state, isA<BindingSignedOut>());
-    expect(states.whereType<BindingVerified>(), isEmpty,
-        reason: 'the identity read does not reopen the gate in between');
+    expect(
+      states.whereType<BindingVerified>(),
+      isEmpty,
+      reason: 'the identity read does not reopen the gate in between',
+    );
     expect(c.read(offlineModeProvider), isTrue);
     expect(server.withToken, hasLength(1));
     expect(await store.read(), testCredentials);
-    expect(recoveries, isNot(contains(RecoveryTrigger.boundServerBack)),
-        reason: 'a real sign-out resumes nothing');
-    expect(server.requests.where((r) => r.path == '/app/info'), isEmpty,
-        reason: "the bound server's stamp on the 401: signed out at once");
+    expect(
+      recoveries,
+      isNot(contains(RecoveryTrigger.boundServerBack)),
+      reason: 'a real sign-out resumes nothing',
+    );
+    expect(
+      server.requests.where((r) => r.path == '/app/info'),
+      isEmpty,
+      reason: "the bound server's stamp on the 401: signed out at once",
+    );
   });
 
   test('a responder that is not an OSML server (401 everywhere, no stamp): '
@@ -313,8 +358,11 @@ void main() {
 
     await expectLater(api().getJson(['tracks']), throwsA(isA<ApiException>()));
     await pumpEventQueue();
-    expect(service().serverBlocked.value, ServerBlockedReason.none,
-        reason: 'who sent the 401 cannot be told: nothing is concluded');
+    expect(
+      service().serverBlocked.value,
+      ServerBlockedReason.none,
+      reason: 'who sent the 401 cannot be told: nothing is concluded',
+    );
     expect(gate().state, isA<BindingUnverified>());
     expect(gate().isVerifiedNow, isFalse, reason: 'the token stays withheld');
     expect(server.withToken, hasLength(1));

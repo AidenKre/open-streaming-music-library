@@ -32,8 +32,12 @@ const _b = 'bbbbbbbb-0000-4000-8000-000000000002';
 
 class _Signal extends Notifier<LastfmPlaybackSignal> {
   @override
-  LastfmPlaybackSignal build() =>
-      (status: PlayerStatus.idle, itemId: null, trackUuid: null, atStart: false);
+  LastfmPlaybackSignal build() => (
+    status: PlayerStatus.idle,
+    itemId: null,
+    trackUuid: null,
+    atStart: false,
+  );
 
   void set(
     PlayerStatus status, {
@@ -48,8 +52,9 @@ class _Signal extends Notifier<LastfmPlaybackSignal> {
   );
 }
 
-final _signalProvider =
-    NotifierProvider<_Signal, LastfmPlaybackSignal>(_Signal.new);
+final _signalProvider = NotifierProvider<_Signal, LastfmPlaybackSignal>(
+  _Signal.new,
+);
 
 class _Account extends LastfmService {
   _Account(this._initial);
@@ -61,7 +66,8 @@ class _Account extends LastfmService {
   void set(LastfmAccount account) => state = AsyncData(account);
 
   /// A failed re-read: Riverpod keeps the previous value on the error.
-  void fail() => state = AsyncError(StateError('read failed'), StackTrace.empty);
+  void fail() =>
+      state = AsyncError(StateError('read failed'), StackTrace.empty);
 }
 
 LastfmKnown _known({
@@ -80,13 +86,16 @@ LastfmKnown _known({
 
 class _Rig {
   _Rig(LastfmAccount account) {
-    container = ProviderContainer(overrides: [
-      lastfmPlaybackSignalProvider
-          .overrideWith((ref) => ref.watch(_signalProvider)),
-      offlineModeProvider.overrideWith(() => TestOffline(false)),
-      lastfmServiceProvider.overrideWith(() => _Account(account)),
-      ...lastfmOverrides(api),
-    ]);
+    container = ProviderContainer(
+      overrides: [
+        lastfmPlaybackSignalProvider.overrideWith(
+          (ref) => ref.watch(_signalProvider),
+        ),
+        offlineModeProvider.overrideWith(() => TestOffline(false)),
+        lastfmServiceProvider.overrideWith(() => _Account(account)),
+        ...lastfmOverrides(api),
+      ],
+    );
     container.listen(lastfmNowPlayingProvider, (_, _) {});
   }
 
@@ -115,8 +124,10 @@ class _Rig {
   void account(LastfmAccount a) =>
       (container.read(lastfmServiceProvider.notifier) as _Account).set(a);
 
-  List<String> get sent =>
-      [for (final c in api.calls) if (c.startsWith('nowPlaying')) c];
+  List<String> get sent => [
+    for (final c in api.calls)
+      if (c.startsWith('nowPlaying')) c,
+  ];
 
   void dispose() => container.dispose();
 }
@@ -128,61 +139,75 @@ class _Player extends QueuePlayer {
   @override
   AudioState build() => const AudioState();
 
-  void emit(String track, Duration position,
-          {PlayerStatus status = PlayerStatus.playing, int item = 1}) =>
-      state = AudioState(
-        playback: PlaybackSlice(
-          currentTrack: TrackUI(
-              uuidId: track,
-              createdAt: 0,
-              lastUpdated: 0,
-              duration: 300,
-              bitrateKbps: null,
-              sampleRateHz: null,
-              channels: null,
-              hasAlbumArt: false),
-          status: status,
-          playWhenReady: status == PlayerStatus.playing,
-          position: position,
-        ),
-        queue: QueueSlice(
-          currentItemId: item,
-          repeatMode: QueueRepeatMode.one,
-        ),
-      );
+  void emit(
+    String track,
+    Duration position, {
+    PlayerStatus status = PlayerStatus.playing,
+    int item = 1,
+  }) => state = AudioState(
+    playback: PlaybackSlice(
+      currentTrack: TrackUI(
+        uuidId: track,
+        createdAt: 0,
+        lastUpdated: 0,
+        duration: 300,
+        bitrateKbps: null,
+        sampleRateHz: null,
+        channels: null,
+        hasAlbumArt: false,
+      ),
+      status: status,
+      playWhenReady: status == PlayerStatus.playing,
+      position: position,
+    ),
+    queue: QueueSlice(currentItemId: item, repeatMode: QueueRepeatMode.one),
+  );
 }
 
 /// The real signal provider over [_Player] (no signal override).
 class _RealSignalRig {
   _RealSignalRig() {
-    container = ProviderContainer(overrides: [
-      queuePlayerProvider.overrideWith(_Player.new),
-      offlineModeProvider.overrideWith(() => TestOffline(false)),
-      lastfmServiceProvider.overrideWith(() => _Account(_known())),
-      ...lastfmOverrides(api),
-    ]);
+    container = ProviderContainer(
+      overrides: [
+        queuePlayerProvider.overrideWith(_Player.new),
+        offlineModeProvider.overrideWith(() => TestOffline(false)),
+        lastfmServiceProvider.overrideWith(() => _Account(_known())),
+        ...lastfmOverrides(api),
+      ],
+    );
     container.listen(lastfmNowPlayingProvider, (_, _) {});
   }
 
   final api = FakeLastfmApi();
   late final ProviderContainer container;
 
-  void at(int ms,
-          {PlayerStatus status = PlayerStatus.playing,
-          String track = _a,
-          int item = 1}) =>
-      (container.read(queuePlayerProvider.notifier) as _Player)
-          .emit(track, Duration(milliseconds: ms), status: status, item: item);
+  void at(
+    int ms, {
+    PlayerStatus status = PlayerStatus.playing,
+    String track = _a,
+    int item = 1,
+  }) => (container.read(queuePlayerProvider.notifier) as _Player).emit(
+    track,
+    Duration(milliseconds: ms),
+    status: status,
+    item: item,
+  );
 
-  List<String> get sent =>
-      [for (final c in api.calls) if (c.startsWith('nowPlaying')) c];
+  List<String> get sent => [
+    for (final c in api.calls)
+      if (c.startsWith('nowPlaying')) c,
+  ];
 
   void dispose() => container.dispose();
 }
 
 /// Plays from [fromMs] to [toMs] in one-second position updates.
 Future<void> _playThrough(
-    WidgetTester t, _RealSignalRig rig, int fromMs, int toMs) async {
+  WidgetTester t,
+  _RealSignalRig rig,
+  int fromMs,
+  int toMs,
+) async {
   for (var ms = fromMs; ms <= toMs; ms += 1000) {
     rig.at(ms);
     await t.pump(const Duration(seconds: 1));
@@ -272,8 +297,9 @@ void main() {
     expect(rig.sent, ['nowPlaying $_a']);
   });
 
-  testWidgets('already sent for this item: pause and resume send nothing',
-      (t) async {
+  testWidgets('already sent for this item: pause and resume send nothing', (
+    t,
+  ) async {
     final rig = _Rig(_known());
     addTearDown(rig.dispose);
     await t.pump();
@@ -289,8 +315,7 @@ void main() {
   // The same item playing again from its start (repeat-one, a one-item
   // repeat-all queue, Previous restarting the track) is a new notice after
   // another 5 s; a resume at the same place is not.
-  testWidgets('the same item restarting from its start sends again',
-      (t) async {
+  testWidgets('the same item restarting from its start sends again', (t) async {
     final rig = _Rig(_known());
     addTearDown(rig.dispose);
     await t.pump();
@@ -310,8 +335,7 @@ void main() {
     expect(rig.sent, hasLength(2), reason: 'one notice per playthrough');
   });
 
-  testWidgets('still at the start after a pause: no second notice',
-      (t) async {
+  testWidgets('still at the start after a pause: no second notice', (t) async {
     final rig = _Rig(_known());
     addTearDown(rig.dispose);
     await t.pump();
@@ -378,8 +402,9 @@ void main() {
     expect(rig.sent, ['nowPlaying $_a']);
   });
 
-  testWidgets('opting in on the Integrations page starts the dwell then',
-      (t) async {
+  testWidgets('opting in on the Integrations page starts the dwell then', (
+    t,
+  ) async {
     final rig = _Rig(_known(state: 'connected_disabled'));
     addTearDown(rig.dispose);
     await t.pump();
@@ -416,12 +441,11 @@ void main() {
     expect(rig.sent, isEmpty);
   });
 
-  testWidgets('a failed notice is never retried and shows nothing',
-      (t) async {
+  testWidgets('a failed notice is never retried and shows nothing', (t) async {
     final rig = _Rig(_known());
     addTearDown(rig.dispose);
-    rig.api.onNowPlaying =
-        (_) async => throw lastfmApiError(503, 'lastfm_unavailable');
+    rig.api.onNowPlaying = (_) async =>
+        throw lastfmApiError(503, 'lastfm_unavailable');
     await t.pump();
     rig.play(_a);
     await t.pump(const Duration(seconds: 5));
@@ -444,8 +468,9 @@ void main() {
   // on the same item (repeat-one) or a seek back to 0 from mid-track starts a
   // fresh notice; a pause and resume inside the first 5 s does not.
   group('through the real playback signal (9-R2-07)', () {
-    testWidgets('repeat-one: the position wraps to 0, a second notice',
-        (t) async {
+    testWidgets('repeat-one: the position wraps to 0, a second notice', (
+      t,
+    ) async {
       final rig = _RealSignalRig();
       addTearDown(rig.dispose);
       await t.pump();
@@ -460,8 +485,9 @@ void main() {
       expect(rig.sent, hasLength(2), reason: 'one notice per playthrough');
     });
 
-    testWidgets('a seek to 0 from mid-track: one new notice after 5 s',
-        (t) async {
+    testWidgets('a seek to 0 from mid-track: one new notice after 5 s', (
+      t,
+    ) async {
       final rig = _RealSignalRig();
       addTearDown(rig.dispose);
       await t.pump();
@@ -522,8 +548,9 @@ void main() {
       expect(rig.sent, ['nowPlaying $_a']);
     });
 
-    testWidgets('pause and resume inside the first 5 s: no second notice',
-        (t) async {
+    testWidgets('pause and resume inside the first 5 s: no second notice', (
+      t,
+    ) async {
       final rig = _RealSignalRig();
       addTearDown(rig.dispose);
       await t.pump();
@@ -535,30 +562,39 @@ void main() {
       rig.at(1500); // resumed, still inside the first 5 s
       await t.pump(const Duration(seconds: 1));
       await _playThrough(t, rig, 2500, 30000);
-      expect(rig.sent, hasLength(1), reason: 'no restart edge: still the start');
+      expect(
+        rig.sent,
+        hasLength(1),
+        reason: 'no restart edge: still the start',
+      );
     });
   });
 
-  test('SC-27/SC-26: only the select over QueuePlayer state; no ui import',
-      () {
-    final source =
-        File('lib/services/lastfm/lastfm_now_playing.dart').readAsStringSync();
-    final imports = RegExp(r"^import '([^']+)';", multiLine: true)
-        .allMatches(source)
-        .map((m) => m.group(1)!)
-        .toList();
-    final playback =
-        imports.where((i) => i.startsWith('package:frontend/playback/'));
+  test('SC-27/SC-26: only the select over QueuePlayer state; no ui import', () {
+    final source = File(
+      'lib/services/lastfm/lastfm_now_playing.dart',
+    ).readAsStringSync();
+    final imports = RegExp(
+      r"^import '([^']+)';",
+      multiLine: true,
+    ).allMatches(source).map((m) => m.group(1)!).toList();
+    final playback = imports.where(
+      (i) => i.startsWith('package:frontend/playback/'),
+    );
     expect(playback.toSet(), {
       'package:frontend/playback/audio_providers.dart',
       'package:frontend/playback/audio_state.dart',
     });
-    expect(imports.where((i) => i.startsWith('package:frontend/ui/')),
-        isEmpty);
-    expect(imports.where((i) => i.contains('history')), isEmpty,
-        reason: 'no history record');
-    expect(RegExp(r'queuePlayerProvider\.select\(').allMatches(source),
-        hasLength(1));
+    expect(imports.where((i) => i.startsWith('package:frontend/ui/')), isEmpty);
+    expect(
+      imports.where((i) => i.contains('history')),
+      isEmpty,
+      reason: 'no history record',
+    );
+    expect(
+      RegExp(r'queuePlayerProvider\.select\(').allMatches(source),
+      hasLength(1),
+    );
     expect(source.contains('queuePlayerProvider.notifier'), isFalse);
   });
 }

@@ -73,5 +73,7 @@ final serverBindingRepositoryProvider = Provider<ServerBindingRepository>((
 final boundApiClientProvider = Provider<ApiClient>(
   (ref) => ref
       .watch(apiClientProvider)
-      .withInstanceCheck(ref.read(serverBindingRepositoryProvider).checkServedBy),
+      .withInstanceCheck(
+        ref.read(serverBindingRepositoryProvider).checkServedBy,
+      ),
 );

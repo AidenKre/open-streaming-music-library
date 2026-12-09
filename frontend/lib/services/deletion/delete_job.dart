@@ -35,7 +35,10 @@ enum DeleteJobPhase {
   unknown;
 
   bool get isTerminal =>
-      this == rejected || this == completed || this == partial || this == failed;
+      this == rejected ||
+      this == completed ||
+      this == partial ||
+      this == failed;
 }
 
 /// One target's outcome.

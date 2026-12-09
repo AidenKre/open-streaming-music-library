@@ -46,7 +46,8 @@ class _Review implements UploadReviewTransport {
     return Future.any([
       reply,
       abortTrigger.then<Map<String, dynamic>>(
-          (_) => throw const UploadTransferAborted()),
+        (_) => throw const UploadTransferAborted(),
+      ),
     ]);
   }
 }
@@ -75,21 +76,27 @@ void main() {
     h.api.openPuts.single.complete(state: 'review_ready');
     await h.pump();
     h.api.onGetItem = (item) async => UploadItem.fromJson(
-        itemJson(item, state: 'review_ready', reviewVersion: 1));
+      itemJson(item, state: 'review_ready', reviewVersion: 1),
+    );
   });
   tearDown(() => h.dispose());
 
-  Future<Map<String, Object?>> intent() async => (await h.db
-          .customSelect(
-            "SELECT operation_uuid, last_state, last_error_code "
-            "FROM upload_intents WHERE item_uuid = 'u-2'",
-          )
-          .getSingle())
-      .data;
+  Future<Map<String, Object?>> intent() async =>
+      (await h.db
+              .customSelect(
+                "SELECT operation_uuid, last_state, last_error_code "
+                "FROM upload_intents WHERE item_uuid = 'u-2'",
+              )
+              .getSingle())
+          .data;
 
   Future<void> submit(Map<String, dynamic> body, {int version = 1}) =>
-      h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
-          reviewVersion: version, body: body);
+      h.manager.submitReviewAction(
+        'u-2',
+        ReviewActionKind.commit,
+        reviewVersion: version,
+        body: body,
+      );
 
   /// Lets every backoff and poll timer fire once more.
   Future<void> laterPasses() async {
@@ -113,8 +120,9 @@ void main() {
     final row = await intent();
     expect(row['last_state'], 'review_ready');
     expect(row['last_error_code'], 'tag_write_unsupported');
-    final sub = (await h.submissions())
-        .firstWhere((s) => s['operation_uuid'] == row['operation_uuid']);
+    final sub = (await h.submissions()).firstWhere(
+      (s) => s['operation_uuid'] == row['operation_uuid'],
+    );
     expect(sub['state'], 'rejected');
   });
 
@@ -139,12 +147,16 @@ void main() {
 
   test('a stale version (409) leaves the item reviewable with that code, '
       'even when the item still carries an older error', () async {
-    h.api.onGetItem = (item) async => UploadItem.fromJson(itemJson(item,
+    h.api.onGetItem = (item) async => UploadItem.fromJson(
+      itemJson(
+        item,
         state: 'review_ready',
         reviewVersion: 2,
-        error: {'code': 'upload_commit_failed', 'retryable': true}));
-    review.answer = (_) async => throw apiError(
-        409, 'upload_review_version_conflict', retryable: false);
+        error: {'code': 'upload_commit_failed', 'retryable': true},
+      ),
+    );
+    review.answer = (_) async =>
+        throw apiError(409, 'upload_review_version_conflict', retryable: false);
 
     await submit(_body());
     await h.pump();
@@ -158,8 +170,9 @@ void main() {
 
   test('a submit marks the item review_submitted with no error before the '
       'answer arrives', () async {
-    await h.store.update(h.token, ['u-2'],
-        lastErrorCode: const Value('upload_commit_failed'));
+    await h.store.update(h.token, [
+      'u-2',
+    ], lastErrorCode: const Value('upload_commit_failed'));
     final answer = Completer<Map<String, dynamic>>();
     final sent = Completer<void>();
     review.answer = (_) {
@@ -188,7 +201,8 @@ void main() {
     expect((await intent())['last_state'], 'review_submitted');
 
     h.api.onGetItem = (item) async => UploadItem.fromJson(
-        itemJson(item, state: 'committing', reviewVersion: 1));
+      itemJson(item, state: 'committing', reviewVersion: 1),
+    );
     await laterPasses();
     expect((await intent())['last_state'], 'committing');
     expect(review.sent, hasLength(1));
@@ -198,7 +212,8 @@ void main() {
       'back the transfer of an allocated file in the same pass', () async {
     review.answer = (_) async => throw const TokenWithheldException();
     h.api.onGetItem = (item) async => UploadItem.fromJson(
-        itemJson(item, state: 'allocated', reviewVersion: 1));
+      itemJson(item, state: 'allocated', reviewVersion: 1),
+    );
     await submit(_body());
     await h.pump();
     expect(review.sent, hasLength(1));
@@ -213,10 +228,16 @@ void main() {
     h.timers.fire(const Duration(seconds: 1));
     await h.pump();
 
-    expect(review.sent.length, greaterThan(1),
-        reason: 'the withheld review send is tried again in the retry pass');
-    expect(h.api.puts, hasLength(2),
-        reason: 'the pass went on to start the allocated file');
+    expect(
+      review.sent.length,
+      greaterThan(1),
+      reason: 'the withheld review send is tried again in the retry pass',
+    );
+    expect(
+      h.api.puts,
+      hasLength(2),
+      reason: 'the pass went on to start the allocated file',
+    );
     expect((await intent())['last_state'], 'review_submitted');
   });
 
@@ -256,24 +277,27 @@ void main() {
     expect(review.sent, hasLength(1));
   });
 
-  test('a submit for a state other than review_ready does not overwrite it',
-      () async {
-    await h.store.update(h.token, ['u-2'],
-        lastState: const Value('committing'));
-    final answer = Completer<Map<String, dynamic>>();
-    final sent = Completer<void>();
-    review.answer = (_) {
-      if (!sent.isCompleted) sent.complete();
-      return answer.future;
-    };
+  test(
+    'a submit for a state other than review_ready does not overwrite it',
+    () async {
+      await h.store.update(h.token, [
+        'u-2',
+      ], lastState: const Value('committing'));
+      final answer = Completer<Map<String, dynamic>>();
+      final sent = Completer<void>();
+      review.answer = (_) {
+        if (!sent.isCompleted) sent.complete();
+        return answer.future;
+      };
 
-    await submit(_body());
-    await sent.future;
+      await submit(_body());
+      await sent.future;
 
-    expect((await intent())['last_state'], 'committing');
-    answer.complete(itemJson('u-2', state: 'committing', reviewVersion: 1));
-    await h.pump();
-  });
+      expect((await intent())['last_state'], 'committing');
+      answer.complete(itemJson('u-2', state: 'committing', reviewVersion: 1));
+      await h.pump();
+    },
+  );
 
   // After an accepted commit failed on the server (item back to review_ready at
   // a new version), a Confirm still carrying the old version must not reuse the
@@ -285,20 +309,26 @@ void main() {
     await h.pump();
     expect((await intent())['last_state'], 'committing');
     // The commit failed on the server: review_ready at version 2.
-    await h.store.update(h.token, ['u-2'],
-        lastState: const Value('review_ready'),
-        lastErrorCode: const Value('upload_commit_failed'));
+    await h.store.update(
+      h.token,
+      ['u-2'],
+      lastState: const Value('review_ready'),
+      lastErrorCode: const Value('upload_commit_failed'),
+    );
     h.api.onGetItem = (item) async => UploadItem.fromJson(
-        itemJson(item, state: 'review_ready', reviewVersion: 2));
-    review.answer = (_) async => throw apiError(
-        409, 'upload_review_version_conflict', retryable: false);
+      itemJson(item, state: 'review_ready', reviewVersion: 2),
+    );
+    review.answer = (_) async =>
+        throw apiError(409, 'upload_review_version_conflict', retryable: false);
 
     await submit(_body()); // still version 1
     await h.pump();
 
     expect(review.sent, hasLength(2));
-    expect(review.sent[1]['operation_uuid'],
-        isNot(review.sent[0]['operation_uuid']));
+    expect(
+      review.sent[1]['operation_uuid'],
+      isNot(review.sent[0]['operation_uuid']),
+    );
     final row = await intent();
     expect(row['last_state'], 'review_ready');
     expect(row['last_error_code'], 'upload_review_version_conflict');
@@ -333,14 +363,16 @@ void main() {
     await submit(_body());
     await h.pump();
     final op = (await intent())['operation_uuid'];
-    Future<Object?> subState() async => (await h.submissions())
-        .firstWhere((s) => s['operation_uuid'] == op)['state'];
+    Future<Object?> subState() async => (await h.submissions()).firstWhere(
+      (s) => s['operation_uuid'] == op,
+    )['state'];
     expect(await subState(), 'ambiguous');
 
     // The poll read the commit's outcome while its own answer was lost.
     await h.store.update(h.token, ['u-2'], lastState: const Value('imported'));
     h.api.onGetItem = (item) async => UploadItem.fromJson(
-        itemJson(item, state: 'imported', reviewVersion: 1));
+      itemJson(item, state: 'imported', reviewVersion: 1),
+    );
     await laterPasses();
     expect(await subState(), 'accepted');
     expect((await intent())['last_state'], 'imported');
@@ -362,13 +394,15 @@ void main() {
         throw apiError(403, 'forbidden', retryable: false);
     await laterPasses();
     var row = await intent();
-    final sub = (await h.submissions())
-        .firstWhere((s) => s['operation_uuid'] == row['operation_uuid']);
+    final sub = (await h.submissions()).firstWhere(
+      (s) => s['operation_uuid'] == row['operation_uuid'],
+    );
     expect(sub['state'], isNot('rejected'));
     expect(row['last_state'], 'review_submitted');
 
     h.api.onGetItem = (item) async => UploadItem.fromJson(
-        itemJson(item, state: 'committing', reviewVersion: 1));
+      itemJson(item, state: 'committing', reviewVersion: 1),
+    );
     await laterPasses();
     row = await intent();
     expect(row['last_state'], 'committing');
@@ -388,33 +422,42 @@ void main() {
     };
 
     Future<void> fromConflict() async {
-      await h.store.update(h.token, ['u-2'],
-          lastState: const Value('duplicate_conflict'));
+      await h.store.update(h.token, [
+        'u-2',
+      ], lastState: const Value('duplicate_conflict'));
     }
 
     for (final still in ['duplicate_conflict', 'review_ready']) {
-      test('the item still reads $still: the same operation is sent again',
-          () async {
-        await fromConflict();
-        var n = 0;
-        review.answer = (item) async {
-          if (n++ == 0) throw NetworkException('lost', attemptsMade: 1);
-          return itemJson(item, state: 'duplicate', reviewVersion: 1);
-        };
-        h.api.onGetItem = (item) async => UploadItem.fromJson(
-            itemJson(item, state: still, reviewVersion: 1));
+      test(
+        'the item still reads $still: the same operation is sent again',
+        () async {
+          await fromConflict();
+          var n = 0;
+          review.answer = (item) async {
+            if (n++ == 0) throw NetworkException('lost', attemptsMade: 1);
+            return itemJson(item, state: 'duplicate', reviewVersion: 1);
+          };
+          h.api.onGetItem = (item) async => UploadItem.fromJson(
+            itemJson(item, state: still, reviewVersion: 1),
+          );
 
-        await h.manager.submitReviewAction(
-            'u-2', ReviewActionKind.resolveDuplicate,
-            reviewVersion: 1, body: resolveBody());
-        await h.pump();
-        await laterPasses();
+          await h.manager.submitReviewAction(
+            'u-2',
+            ReviewActionKind.resolveDuplicate,
+            reviewVersion: 1,
+            body: resolveBody(),
+          );
+          await h.pump();
+          await laterPasses();
 
-        expect(review.sent, hasLength(2));
-        expect(review.sent[1]['operation_uuid'],
-            review.sent[0]['operation_uuid']);
-        expect((await intent())['last_state'], 'duplicate');
-      });
+          expect(review.sent, hasLength(2));
+          expect(
+            review.sent[1]['operation_uuid'],
+            review.sent[0]['operation_uuid'],
+          );
+          expect((await intent())['last_state'], 'duplicate');
+        },
+      );
     }
 
     test('the item reads duplicate: accepted, not sent again', () async {
@@ -422,11 +465,15 @@ void main() {
       review.answer = (_) async =>
           throw NetworkException('lost', attemptsMade: 1);
       h.api.onGetItem = (item) async => UploadItem.fromJson(
-          itemJson(item, state: 'duplicate', reviewVersion: 1));
+        itemJson(item, state: 'duplicate', reviewVersion: 1),
+      );
 
       await h.manager.submitReviewAction(
-          'u-2', ReviewActionKind.resolveDuplicate,
-          reviewVersion: 1, body: resolveBody());
+        'u-2',
+        ReviewActionKind.resolveDuplicate,
+        reviewVersion: 1,
+        body: resolveBody(),
+      );
       await h.pump();
       await laterPasses();
 
@@ -439,7 +486,8 @@ void main() {
       review.answer = (_) async =>
           throw NetworkException('lost', attemptsMade: 1);
       h.api.onGetItem = (item) async => UploadItem.fromJson(
-          itemJson(item, state: 'duplicate_conflict', reviewVersion: 1));
+        itemJson(item, state: 'duplicate_conflict', reviewVersion: 1),
+      );
 
       await submit(_body());
       await h.pump();

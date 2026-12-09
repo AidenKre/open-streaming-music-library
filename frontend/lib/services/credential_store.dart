@@ -3,7 +3,8 @@ import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show MissingPluginException, PlatformException;
+import 'package:flutter/services.dart'
+    show MissingPluginException, PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:frontend/models/credential_storage_status.dart';
@@ -39,7 +40,9 @@ bool secureStorageIsUnusable(Object error) {
     final int? status = details is int
         ? details
         : int.tryParse(
-            RegExp(r'Code:\s*(-\d+)').firstMatch(error.message ?? '')?.group(1) ??
+            RegExp(
+                  r'Code:\s*(-\d+)',
+                ).firstMatch(error.message ?? '')?.group(1) ??
                 '',
           );
     return status == -34018 || status == -25291;
@@ -178,7 +181,8 @@ class CredentialsUnavailableException implements Exception {
   final String? reason;
 
   @override
-  String toString() => 'CredentialsUnavailableException(${reason ?? 'unknown'})';
+  String toString() =>
+      'CredentialsUnavailableException(${reason ?? 'unknown'})';
 }
 
 /// Stores the session's [Credentials] in secure storage, with an owner-only
@@ -193,9 +197,11 @@ class CredentialStore implements LocalResettable {
   CredentialStore({
     required SecureCredentialBackend secure,
     required Directory directory,
+
     /// Test seam for the owner-only chmod; defaults to [Process.run].
     Future<ProcessResult> Function(String executable, List<String> arguments)?
-        runProcess,
+    runProcess,
+
     /// Test seam for deleting the fallback file; defaults to [File.delete].
     Future<void> Function(File file)? deleteFile,
   }) : _secure = secure,

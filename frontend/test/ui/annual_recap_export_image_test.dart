@@ -83,9 +83,9 @@ void main() {
       MaterialApp(
         home: Builder(
           builder: (context) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(textScale),
-            ),
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
             child: Scaffold(
               body: RecapExportFrame(recap: recap, boundaryKey: boundary),
             ),
@@ -138,14 +138,13 @@ void main() {
 
   testWidgets('the layout is the same at any viewport and text scale, and '
       'its last line lies inside the image', (tester) async {
-    await pumpFrame(
-      tester,
-      fullest(),
-      viewport: const Size(1600, 1200),
-    );
+    await pumpFrame(tester, fullest(), viewport: const Size(1600, 1200));
     final wide = inExport(tester, footer);
     final wideTitle = inExport(tester, title);
-    expect(tester.getSize(find.byKey(root)).aspectRatio, closeTo(540 / 675, 1e-6));
+    expect(
+      tester.getSize(find.byKey(root)).aspectRatio,
+      closeTo(540 / 675, 1e-6),
+    );
 
     await pumpFrame(
       tester,
@@ -173,8 +172,9 @@ void main() {
   // The export does not inherit the ambient DefaultTextStyle (the
   // preview dialog's is taller): its text has the same style and size
   // wherever it is built.
-  testWidgets('the ambient text style does not reach the export',
-      (tester) async {
+  testWidgets('the ambient text style does not reach the export', (
+    tester,
+  ) async {
     Future<(TextStyle?, Size)> titleUnder(TextStyle ambient) async {
       await tester.binding.setSurfaceSize(const Size(1600, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -183,7 +183,10 @@ void main() {
           home: Scaffold(
             body: DefaultTextStyle(
               style: ambient,
-              child: RecapExportFrame(recap: fullest(), boundaryKey: GlobalKey()),
+              child: RecapExportFrame(
+                recap: fullest(),
+                boundaryKey: GlobalKey(),
+              ),
             ),
           ),
         ),
@@ -249,8 +252,12 @@ void main() {
         findsOneWidget,
       );
       expect(
-        inFooter(find.text('From your listening history on all your devices, '
-            'as synced to this one.')),
+        inFooter(
+          find.text(
+            'From your listening history on all your devices, '
+            'as synced to this one.',
+          ),
+        ),
         findsOneWidget,
       );
       expect(inImage(find.textContaining('this device')), findsNothing);

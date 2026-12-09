@@ -77,14 +77,14 @@ class RetryPolicy {
 
   @override
   int get hashCode => Object.hash(
-        maxAttempts,
-        baseDelay,
-        maxRetryAfter,
-        perAttemptTimeout,
-        triggerOfflineHook,
-        // Order-independent hash for the status-code set.
-        Object.hashAllUnordered(retryableStatusCodes),
-      );
+    maxAttempts,
+    baseDelay,
+    maxRetryAfter,
+    perAttemptTimeout,
+    triggerOfflineHook,
+    // Order-independent hash for the status-code set.
+    Object.hashAllUnordered(retryableStatusCodes),
+  );
 
   @override
   String toString() =>

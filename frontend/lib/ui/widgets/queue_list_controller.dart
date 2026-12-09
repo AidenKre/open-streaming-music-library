@@ -86,12 +86,13 @@ abstract interface class QueueListControls implements Listenable {
 /// Creates a page-scoped [QueueListControls] (disposed by its widget).
 final queueListControllerFactoryProvider =
     Provider<QueueListControls Function()>(
-      (ref) => () => QueueListController(
-        repository: ref.read(queueRepositoryProvider),
-        player: ref.read(playerControlsProvider),
-        isOffline: () => ref.read(streamsUnavailableProvider)(),
-        codecs: () => ref.read(codecSupportProvider),
-      ),
+      (ref) =>
+          () => QueueListController(
+            repository: ref.read(queueRepositoryProvider),
+            player: ref.read(playerControlsProvider),
+            isOffline: () => ref.read(streamsUnavailableProvider)(),
+            codecs: () => ref.read(codecSupportProvider),
+          ),
     );
 
 class QueueListController extends ChangeNotifier implements QueueListControls {
@@ -156,8 +157,9 @@ class QueueListController extends ChangeNotifier implements QueueListControls {
           PlaybackAvailability.of(
             offline: offline,
             downloaded: e.track.isDownloaded ? 1 : 0,
-            undecodable:
-                e.track.isDownloaded && !codecs.playsDownload(e.track) ? 1 : 0,
+            undecodable: e.track.isDownloaded && !codecs.playsDownload(e.track)
+                ? 1
+                : 0,
             total: 1,
           ),
         ),
@@ -269,8 +271,14 @@ class QueueListController extends ChangeNotifier implements QueueListControls {
       _notify();
       return;
     }
-    final start = (currentPlayPosition - initialLeadingCount).clamp(0, totalCount - 1);
-    final limit = (initialLeadingCount + initialTrailingCount + 1).clamp(1, totalCount - start);
+    final start = (currentPlayPosition - initialLeadingCount).clamp(
+      0,
+      totalCount - 1,
+    );
+    final limit = (initialLeadingCount + initialTrailingCount + 1).clamp(
+      1,
+      totalCount - start,
+    );
     try {
       final tracks = await _repo.getSessionTracksPage(
         sessionId,
@@ -298,8 +306,12 @@ class QueueListController extends ChangeNotifier implements QueueListControls {
       _error = error;
       _errorPage = null;
       _errorFromVisibleReload = false;
-      _failedInitialLoad =
-          (sessionId, expectedQueueVersion, currentPlayPosition, totalCount);
+      _failedInitialLoad = (
+        sessionId,
+        expectedQueueVersion,
+        currentPlayPosition,
+        totalCount,
+      );
       _isInitialLoad = false;
       _notify();
     }
@@ -329,14 +341,21 @@ class QueueListController extends ChangeNotifier implements QueueListControls {
     _notify();
     final localIndex = anchorLocalIndex.clamp(0, _tracks.length - 1);
     final anchorItemId = _tracks[localIndex].itemId;
-    final desiredLimit = totalCount < _tracks.length ? totalCount : _tracks.length;
+    final desiredLimit = totalCount < _tracks.length
+        ? totalCount
+        : _tracks.length;
     try {
-      final anchorEntry = await _repo.getPlaybackEntryForItem(sessionId, anchorItemId);
+      final anchorEntry = await _repo.getPlaybackEntryForItem(
+        sessionId,
+        anchorItemId,
+      );
       if (_stale(sessionId, expectedQueueVersion, generation)) {
         _settleSuperseded(viewport: generation == _viewportGeneration);
         return null;
       }
-      final maxStart = totalCount > desiredLimit ? totalCount - desiredLimit : 0;
+      final maxStart = totalCount > desiredLimit
+          ? totalCount - desiredLimit
+          : 0;
       final start = anchorEntry == null
           ? _startPlayPosition.clamp(0, maxStart)
           : (anchorEntry.playPosition - localIndex).clamp(0, maxStart);
@@ -383,7 +402,10 @@ class QueueListController extends ChangeNotifier implements QueueListControls {
     if (sessionId == null) return 0;
     final expectedQueueVersion = _queueVersion;
     final generation = _loadGeneration;
-    final fetchStart = (_startPlayPosition - pageSize).clamp(0, _startPlayPosition);
+    final fetchStart = (_startPlayPosition - pageSize).clamp(
+      0,
+      _startPlayPosition,
+    );
     final limit = _startPlayPosition - fetchStart;
     if (limit <= 0) {
       _hasMoreBefore = false;

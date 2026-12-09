@@ -58,8 +58,15 @@ class _Lcg {
 }
 
 class PerfEvent {
-  PerfEvent(this.uuid, this.kind, this.type, this.ref, this.at, this.seconds,
-      this.length);
+  PerfEvent(
+    this.uuid,
+    this.kind,
+    this.type,
+    this.ref,
+    this.at,
+    this.seconds,
+    this.length,
+  );
   final String uuid;
   final String kind;
   final String type;
@@ -101,8 +108,8 @@ class PerfFixture {
       final kind = shape < 20
           ? 'clicked'
           : shape < 30
-              ? 'scrobble_v2'
-              : 'play';
+          ? 'scrobble_v2'
+          : 'play';
       final type = shape >= 30 && shape < 40 ? 'album' : 'track';
       // Skewed popularity (cube of a uniform), so rankings have heads,
       // long tails and many ties; 2 % of plays name a gone track.
@@ -135,8 +142,17 @@ class PerfFixture {
         1 => 0.0,
         _ => (30000 + rng.below(370000)) / 1000,
       };
-      eventList.add(PerfEvent('pe-${i.toString().padLeft(6, '0')}', kind, type,
-          ref, at, seconds, length));
+      eventList.add(
+        PerfEvent(
+          'pe-${i.toString().padLeft(6, '0')}',
+          kind,
+          type,
+          ref,
+          at,
+          seconds,
+          length,
+        ),
+      );
     }
     return PerfFixture._(trackList, eventList);
   }
@@ -162,8 +178,8 @@ class PerfFixture {
   static int _trackAlbum(int i) => i % 307 == 0
       ? 7777
       : i % 233 == 0
-          ? perfAlbumCount + 1 + i % 10
-          : i % perfAlbumCount + 1;
+      ? perfAlbumCount + 1 + i % 10
+      : i % perfAlbumCount + 1;
 
   /// The track's own artist: usually its album's artist; every 97th track
   /// another artist (track artist differs from album artist); every 211th
@@ -184,47 +200,61 @@ class PerfFixture {
   Future<void> seed(AppDatabase db, {int? eventLimit}) async {
     await db.batch((b) {
       for (var a = 1; a <= perfArtistCount; a++) {
-        b.insert(db.artists,
-            ArtistsCompanion(id: Value(a), name: Value('Artist $a')));
+        b.insert(
+          db.artists,
+          ArtistsCompanion(id: Value(a), name: Value('Artist $a')),
+        );
       }
       for (var al = 1; al <= perfAlbumCount + 10; al++) {
-        b.insert(db.albums, AlbumsCompanion(
-          id: Value(al),
-          name: Value('Album $al'),
-          artistId: Value(_albumArtist(al)),
-          isSingleGrouping: const Value(false),
-        ));
+        b.insert(
+          db.albums,
+          AlbumsCompanion(
+            id: Value(al),
+            name: Value('Album $al'),
+            artistId: Value(_albumArtist(al)),
+            isSingleGrouping: const Value(false),
+          ),
+        );
       }
       for (final t in tracks) {
-        b.insert(db.tracks, TracksCompanion.insert(
-          uuidId: t.uuid,
-          createdAt: 1700000000,
-          lastUpdated: 1700000100,
-          revision: 1,
-        ));
-        b.insert(db.trackmetadata, TrackmetadataCompanion(
-          uuidId: Value(t.uuid),
-          title: Value('Title ${t.uuid}'),
-          artist: Value('Artist ${t.artistId}'),
-          album: Value('Album ${t.albumId}'),
-          artistId: Value(t.artistId),
-          albumId: Value(t.albumId),
-          duration: const Value(180.0),
-        ));
+        b.insert(
+          db.tracks,
+          TracksCompanion.insert(
+            uuidId: t.uuid,
+            createdAt: 1700000000,
+            lastUpdated: 1700000100,
+            revision: 1,
+          ),
+        );
+        b.insert(
+          db.trackmetadata,
+          TrackmetadataCompanion(
+            uuidId: Value(t.uuid),
+            title: Value('Title ${t.uuid}'),
+            artist: Value('Artist ${t.artistId}'),
+            album: Value('Album ${t.albumId}'),
+            artistId: Value(t.artistId),
+            albumId: Value(t.albumId),
+            duration: const Value(180.0),
+          ),
+        );
       }
     });
     await db.batch((b) {
       for (final e in events.take(eventLimit ?? events.length)) {
-        b.insert(db.historyEvents, HistoryEventsCompanion.insert(
-          eventUuid: e.uuid,
-          kind: e.kind,
-          entityType: e.type,
-          entityRef: e.ref,
-          occurredAt: e.at,
-          secondsPlayed: Value(e.seconds),
-          trackLength: Value(e.length),
-          pendingUpload: false,
-        ));
+        b.insert(
+          db.historyEvents,
+          HistoryEventsCompanion.insert(
+            eventUuid: e.uuid,
+            kind: e.kind,
+            entityType: e.type,
+            entityRef: e.ref,
+            occurredAt: e.at,
+            secondsPlayed: Value(e.seconds),
+            trackLength: Value(e.length),
+            pendingUpload: false,
+          ),
+        );
       }
     });
   }
@@ -246,7 +276,8 @@ class PerfFixture {
       if (e.kind != 'play' || e.type != 'track') continue;
       final s = e.seconds;
       if (s == null || !(s > 0) || s == double.infinity) continue;
-      final inWindow = (startMs == null || e.at >= startMs) && e.at < countedEnd;
+      final inWindow =
+          (startMs == null || e.at >= startMs) && e.at < countedEnd;
       if (s > _oracleMaxSeconds) continue;
       if (e.at >= perfNowMs) future++;
       if (!inWindow) continue;
@@ -301,13 +332,12 @@ void _add<K>(Map<K, List<int>> m, K key, int micros, bool qualified) {
 }
 
 /// Micros DESC, qualified DESC, key ASC.
-List<(K, int, int)> _rank<K extends Comparable<Object?>>(Map<K, List<int>> m) => [
-  for (final e in m.entries) (e.key, e.value[0], e.value[1]),
-]..sort((a, b) {
-    if (a.$2 != b.$2) return b.$2.compareTo(a.$2);
-    if (a.$3 != b.$3) return b.$3.compareTo(a.$3);
-    return Comparable.compare(a.$1, b.$1);
-  });
+List<(K, int, int)> _rank<K extends Comparable<Object?>>(Map<K, List<int>> m) =>
+    [for (final e in m.entries) (e.key, e.value[0], e.value[1])]..sort((a, b) {
+      if (a.$2 != b.$2) return b.$2.compareTo(a.$2);
+      if (a.$3 != b.$3) return b.$3.compareTo(a.$3);
+      return Comparable.compare(a.$1, b.$1);
+    });
 
 class PerfExpect {
   PerfExpect({

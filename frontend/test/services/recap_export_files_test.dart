@@ -52,11 +52,8 @@ void main() {
     for (final f in dest.listSync()) p.basename(f.path),
   ];
 
-  Future<RecapSaveOutcome> save([Uint8List? bytes]) => files.save(
-    bytes ?? png,
-    suggestedName: name,
-    type: RecapExportType.png,
-  );
+  Future<RecapSaveOutcome> save([Uint8List? bytes]) =>
+      files.save(bytes ?? png, suggestedName: name, type: RecapExportType.png);
 
   group('save', () {
     test('writes the bytes where the user chose, through a temporary '
@@ -72,7 +69,10 @@ void main() {
       final during = platform.filesWhileOpen.single;
       expect(during, hasLength(1));
       expect(
-        p.isWithin(p.join(tempRoot.path, RecapExportFiles.folderName), during.single),
+        p.isWithin(
+          p.join(tempRoot.path, RecapExportFiles.folderName),
+          during.single,
+        ),
         isTrue,
       );
       expect(tempFiles(), isEmpty);
@@ -134,16 +134,20 @@ void main() {
       expect(tempFiles(), isEmpty);
     });
 
-    test('a temporary file that cannot be written fails before the panel '
-        'opens', skip: skipUnlessChmodDenies, () async {
-      Process.runSync('chmod', ['555', tempRoot.path]);
-      platform.nextSaveLocation = () => p.join(dest.path, name);
+    test(
+      'a temporary file that cannot be written fails before the panel '
+      'opens',
+      skip: skipUnlessChmodDenies,
+      () async {
+        Process.runSync('chmod', ['555', tempRoot.path]);
+        platform.nextSaveLocation = () => p.join(dest.path, name);
 
-      expect(await save(), RecapSaveOutcome.failed);
+        expect(await save(), RecapSaveOutcome.failed);
 
-      expect(platform.saveRequests, isEmpty);
-      expect(destNames(), isEmpty);
-    });
+        expect(platform.saveRequests, isEmpty);
+        expect(destNames(), isEmpty);
+      },
+    );
 
     test('a platform without a save panel writes nothing', () async {
       platform.canSave = false;
@@ -157,7 +161,9 @@ void main() {
 
     test('leftovers in the owned folder are removed; nothing outside it '
         'is touched', () async {
-      final owned = Directory(p.join(tempRoot.path, RecapExportFiles.folderName));
+      final owned = Directory(
+        p.join(tempRoot.path, RecapExportFiles.folderName),
+      );
       final stale = File(p.join(owned.path, 'old-export', 'x.png'))
         ..createSync(recursive: true);
       final foreign = File(p.join(tempRoot.path, 'someone-else.txt'))
@@ -170,58 +176,64 @@ void main() {
       expect(foreign.readAsStringSync(), 'keep');
     });
 
-    test('a temporary file that cannot be removed is logged without its '
-        'path and removed by the next export',
-        skip: skipUnlessChmodDenies, () async {
-      final owned = p.join(tempRoot.path, RecapExportFiles.folderName);
-      platform.nextSaveLocation = () => p.join(dest.path, name);
-      platform.whilePanelOpen = () async {
-        Process.runSync('chmod', ['555', owned]);
-      };
+    test(
+      'a temporary file that cannot be removed is logged without its '
+      'path and removed by the next export',
+      skip: skipUnlessChmodDenies,
+      () async {
+        final owned = p.join(tempRoot.path, RecapExportFiles.folderName);
+        platform.nextSaveLocation = () => p.join(dest.path, name);
+        platform.whilePanelOpen = () async {
+          Process.runSync('chmod', ['555', owned]);
+        };
 
-      expect(await save(), RecapSaveOutcome.saved);
-      // The export's own folder could not be removed: something is left.
-      expect(Directory(owned).listSync(), isNotEmpty);
-      expect(logs, isNotEmpty);
-      for (final line in logs) {
-        expect(line, isNot(contains(root.path)));
-      }
+        expect(await save(), RecapSaveOutcome.saved);
+        // The export's own folder could not be removed: something is left.
+        expect(Directory(owned).listSync(), isNotEmpty);
+        expect(logs, isNotEmpty);
+        for (final line in logs) {
+          expect(line, isNot(contains(root.path)));
+        }
 
-      Process.runSync('chmod', ['755', owned]);
-      platform.whilePanelOpen = null;
-      platform.nextSaveLocation = () => null;
-      await save();
+        Process.runSync('chmod', ['755', owned]);
+        platform.whilePanelOpen = null;
+        platform.nextSaveLocation = () => null;
+        await save();
 
-      expect(Directory(owned).listSync(), isEmpty);
-    });
+        expect(Directory(owned).listSync(), isEmpty);
+      },
+    );
 
     // Under the macOS sandbox (or across volumes) the move from the temporary
     // folder can fail; the bytes are then written in place. Here the move fails
     // because the export's own folder is made read-only while the panel is
     // open.
     for (final existing in [false, true]) {
-      test('when the move fails the bytes are written in place '
-          '(${existing ? 'confirmed replace' : 'new file'})',
-          skip: skipUnlessChmodDenies, () async {
-        final target = File(p.join(dest.path, name));
-        if (existing) target.writeAsStringSync('old');
-        platform.nextSaveLocation = () => target.path;
-        String? exportDir;
-        platform.whilePanelOpen = () async {
-          exportDir = p.dirname(platform.filesWhileOpen.last.single);
-          Process.runSync('chmod', ['555', exportDir!]);
-        };
+      test(
+        'when the move fails the bytes are written in place '
+        '(${existing ? 'confirmed replace' : 'new file'})',
+        skip: skipUnlessChmodDenies,
+        () async {
+          final target = File(p.join(dest.path, name));
+          if (existing) target.writeAsStringSync('old');
+          platform.nextSaveLocation = () => target.path;
+          String? exportDir;
+          platform.whilePanelOpen = () async {
+            exportDir = p.dirname(platform.filesWhileOpen.last.single);
+            Process.runSync('chmod', ['555', exportDir!]);
+          };
 
-        expect(await save(), RecapSaveOutcome.saved);
+          expect(await save(), RecapSaveOutcome.saved);
 
-        expect(target.readAsBytesSync(), png);
-        expect(destNames(), [name]);
-        Process.runSync('chmod', ['755', exportDir!]);
-        platform.whilePanelOpen = null;
-        platform.nextSaveLocation = () => null;
-        await save();
-        expect(tempFiles(), isEmpty);
-      });
+          expect(target.readAsBytesSync(), png);
+          expect(destNames(), [name]);
+          Process.runSync('chmod', ['755', exportDir!]);
+          platform.whilePanelOpen = null;
+          platform.nextSaveLocation = () => null;
+          await save();
+          expect(tempFiles(), isEmpty);
+        },
+      );
     }
 
     test('an owned folder that is a symbolic link is refused, and nothing '
@@ -229,8 +241,9 @@ void main() {
       final elsewhere = Directory(p.join(root.path, 'elsewhere'))..createSync();
       final precious = File(p.join(elsewhere.path, 'precious.txt'))
         ..writeAsStringSync('keep');
-      Link(p.join(tempRoot.path, RecapExportFiles.folderName))
-          .createSync(elsewhere.path);
+      Link(
+        p.join(tempRoot.path, RecapExportFiles.folderName),
+      ).createSync(elsewhere.path);
       platform.nextSaveLocation = () => p.join(dest.path, name);
 
       expect(await save(), RecapSaveOutcome.failed);
@@ -358,14 +371,18 @@ void main() {
       expect(tempRoot.listSync(), isEmpty);
     });
 
-    test('a temporary file that cannot be written fails before the sheet '
-        'opens', skip: skipUnlessChmodDenies, () async {
-      Process.runSync('chmod', ['555', tempRoot.path]);
+    test(
+      'a temporary file that cannot be written fails before the sheet '
+      'opens',
+      skip: skipUnlessChmodDenies,
+      () async {
+        Process.runSync('chmod', ['555', tempRoot.path]);
 
-      expect(await share(), RecapShareOutcome.failed);
+        expect(await share(), RecapShareOutcome.failed);
 
-      expect(platform.shareRequests, isEmpty);
-    });
+        expect(platform.shareRequests, isEmpty);
+      },
+    );
 
     test('released while the sheet is open (page left mid-export): the file '
         'is removed once the sheet answers', () async {
@@ -468,28 +485,33 @@ void main() {
       await files.resetLocalState();
 
       expect(precious.readAsStringSync(), 'keep');
-      expect(FileSystemEntity.typeSync(owned(), followLinks: false),
-          FileSystemEntityType.notFound);
+      expect(
+        FileSystemEntity.typeSync(owned(), followLinks: false),
+        FileSystemEntityType.notFound,
+      );
     });
 
     // A folder that cannot be removed is logged and left for the next export's
     // sweep; it never fails the reset (which would keep the reset marker and
     // refuse every connect).
-    test('a folder that cannot be removed is logged, not a reset failure',
-        skip: skipUnlessChmodDenies, () async {
-      final leftover = Directory(p.join(owned(), 'export-crashed'))
-        ..createSync(recursive: true);
-      File(p.join(leftover.path, name)).writeAsBytesSync(png);
-      Process.runSync('chmod', ['555', leftover.path]);
+    test(
+      'a folder that cannot be removed is logged, not a reset failure',
+      skip: skipUnlessChmodDenies,
+      () async {
+        final leftover = Directory(p.join(owned(), 'export-crashed'))
+          ..createSync(recursive: true);
+        File(p.join(leftover.path, name)).writeAsBytesSync(png);
+        Process.runSync('chmod', ['555', leftover.path]);
 
-      await files.resetLocalState();
+        await files.resetLocalState();
 
-      expect(logs, isNotEmpty);
-      for (final line in logs) {
-        expect(line, isNot(contains(root.path)));
-      }
-      Process.runSync('chmod', ['755', leftover.path]);
-    });
+        expect(logs, isNotEmpty);
+        for (final line in logs) {
+          expect(line, isNot(contains(root.path)));
+        }
+        Process.runSync('chmod', ['755', leftover.path]);
+      },
+    );
 
     test('a later share after the reset still works', () async {
       expect(await share(), RecapShareOutcome.shared);
@@ -515,37 +537,50 @@ void main() {
     test('the save panel', () async {
       platform.panelError = StateError('panel broke at /secret/place');
       expect(await save(), RecapSaveOutcome.failed);
-      expectOneLine('recap save: the save panel failed', 'StateError',
-          ['panel broke', '/secret/place']);
+      expectOneLine('recap save: the save panel failed', 'StateError', [
+        'panel broke',
+        '/secret/place',
+      ]);
     });
 
     test('placing the file', () async {
       final target = p.join(dest.path, 'missing-folder', name);
       platform.nextSaveLocation = () => target;
       expect(await save(), RecapSaveOutcome.failed);
-      expectOneLine('recap save: placing the file failed', 'Exception',
-          ['missing-folder', name]);
+      expectOneLine('recap save: placing the file failed', 'Exception', [
+        'missing-folder',
+        name,
+      ]);
     });
 
     test('the temporary file cannot be written', () async {
       expect(
-        await files.save(png,
-            suggestedName: p.join('no-such-folder', name),
-            type: RecapExportType.png),
+        await files.save(
+          png,
+          suggestedName: p.join('no-such-folder', name),
+          type: RecapExportType.png,
+        ),
         RecapSaveOutcome.failed,
       );
       expect(platform.saveRequests, isEmpty);
-      expectOneLine('recap save: writing the temporary file failed',
-          'Exception', ['no-such-folder', name]);
+      expectOneLine(
+        'recap save: writing the temporary file failed',
+        'Exception',
+        ['no-such-folder', name],
+      );
     });
 
-    test('the export folder cannot be prepared',
-        skip: skipUnlessChmodDenies, () async {
-      Process.runSync('chmod', ['555', tempRoot.path]);
-      expect(await save(), RecapSaveOutcome.failed);
-      expectOneLine('recap save: preparing the export failed', 'Exception',
-          [RecapExportFiles.folderName]);
-    });
+    test(
+      'the export folder cannot be prepared',
+      skip: skipUnlessChmodDenies,
+      () async {
+        Process.runSync('chmod', ['555', tempRoot.path]);
+        expect(await save(), RecapSaveOutcome.failed);
+        expectOneLine('recap save: preparing the export failed', 'Exception', [
+          RecapExportFiles.folderName,
+        ]);
+      },
+    );
 
     test('the share sheet', () async {
       platform.shareError = StateError('sheet broke at /secret/place');
@@ -553,8 +588,10 @@ void main() {
         await files.share(png, suggestedName: name, type: RecapExportType.png),
         RecapShareOutcome.failed,
       );
-      expectOneLine('recap share failed', 'StateError',
-          ['sheet broke', '/secret/place']);
+      expectOneLine('recap share failed', 'StateError', [
+        'sheet broke',
+        '/secret/place',
+      ]);
     });
   });
 }

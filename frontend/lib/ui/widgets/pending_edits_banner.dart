@@ -83,8 +83,7 @@ class _OutboxIssuesList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final conflicts =
-        ref.watch(conflictedEditIssuesProvider).value ?? const [];
+    final conflicts = ref.watch(conflictedEditIssuesProvider).value ?? const [];
     final rejected = ref.watch(rejectedEditIssuesProvider).value ?? const [];
     return SafeArea(
       child: Column(
@@ -117,9 +116,7 @@ class _OutboxIssuesList extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.block),
                 title: Text(row.trackName),
-                subtitle: Text(
-                  row.rejectionReason ?? 'Rejected by the server',
-                ),
+                subtitle: Text(row.rejectionReason ?? 'Rejected by the server'),
                 trailing: TextButton(
                   onPressed: () => ref
                       .read(editControlsProvider)

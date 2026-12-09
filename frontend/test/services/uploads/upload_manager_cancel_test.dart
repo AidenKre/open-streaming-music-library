@@ -19,8 +19,7 @@ import 'package:frontend/services/uploads/upload_manager.dart'
     show RetryOutcome;
 import 'package:frontend/services/uploads/upload_preparation.dart'
     show PreparationShortcut;
-import 'package:frontend/services/uploads/upload_run_store.dart'
-    show UploadRun;
+import 'package:frontend/services/uploads/upload_run_store.dart' show UploadRun;
 import 'package:frontend/services/uploads/upload_types.dart'
     show UploadIntentMissing;
 
@@ -61,8 +60,10 @@ void main() {
       throwsA(isA<UploadIntentMissing>()),
     );
     await h.pump();
-    expect(h.api.calls.skip(calls).where((c) => c.contains('no-such-item')),
-        isEmpty);
+    expect(
+      h.api.calls.skip(calls).where((c) => c.contains('no-such-item')),
+      isEmpty,
+    );
     expect(await h.states(), before);
   });
 
@@ -81,8 +82,7 @@ void main() {
     expect([for (final p in h.api.openPuts) p.itemUuid], ['u-3']);
   });
 
-  test('cancelling a file waiting for a slot sends only the DELETE',
-      () async {
+  test('cancelling a file waiting for a slot sends only the DELETE', () async {
     await addTwoVerified();
     await h.manager.cancel('u-3');
     await h.pump();
@@ -116,11 +116,8 @@ void main() {
     await addTwoVerified();
     h.api.openPuts.single.complete(state: 'validating');
     await h.pump();
-    h.api.onCancel = (item) async => throw apiError(
-      409,
-      'upload_item_not_cancellable',
-      retryable: false,
-    );
+    h.api.onCancel = (item) async =>
+        throw apiError(409, 'upload_item_not_cancellable', retryable: false);
     h.api.onGetItem = (item) async =>
         UploadItem.fromJson(itemJson(item, state: 'validating'));
 
@@ -130,8 +127,7 @@ void main() {
     expect(await state('u-2'), 'validating');
   });
 
-  test('a DELETE that gets no answer is sent again by a later pass',
-      () async {
+  test('a DELETE that gets no answer is sent again by a later pass', () async {
     await addTwoVerified();
     var first = true;
     h.api.onCancel = (item) async {
@@ -223,8 +219,10 @@ void main() {
     h.timers.fire();
     await h.pump();
     expect(h.api.calls, containsAllInOrder(['allocate u-1', 'cancelItem u-2']));
-    expect(h.api.calls.indexOf('cancelItem u-2'),
-        greaterThan(h.api.calls.lastIndexOf('allocate u-1')));
+    expect(
+      h.api.calls.indexOf('cancelItem u-2'),
+      greaterThan(h.api.calls.lastIndexOf('allocate u-1')),
+    );
     expect(await state('u-2'), 'cancelled');
   });
 
@@ -246,7 +244,8 @@ void main() {
     h.api.onCancel = (item) async {
       deletes++;
       return UploadItem.fromJson(
-          itemJson(item, batchUuid: 'u-1', state: 'cancelled'));
+        itemJson(item, batchUuid: 'u-1', state: 'cancelled'),
+      );
     };
     await h.manager.cancel('u-2');
     await h.pump();
@@ -326,19 +325,13 @@ void main() {
         ServerItemState.cancelled,
         ServerItemState.cancelled,
       ]);
-      expect(
-        h.api.calls.where((c) => c.startsWith('cancelItem')),
-        isEmpty,
-      );
+      expect(h.api.calls.where((c) => c.startsWith('cancelItem')), isEmpty);
       final run = (await h.runs.forBinding(h.token)).single;
       expect(run.state, UploadRunState.sending);
-      expect(
-        [
-          for (final r in await h.intents())
-            if (r['batch_uuid'] == batchUuids.last) r['item_uuid'],
-        ],
-        hasLength(2),
-      );
+      expect([
+        for (final r in await h.intents())
+          if (r['batch_uuid'] == batchUuids.last) r['item_uuid'],
+      ], hasLength(2));
     });
 
     test('that may have been sent and is refused at the storage limit leaves '
@@ -358,13 +351,10 @@ void main() {
       ]);
       final run = (await h.runs.forBinding(h.token)).single;
       expect(run.state, UploadRunState.sending);
-      expect(
-        [
-          for (final r in await h.intents())
-            if (r['batch_uuid'] == batchUuids.last) r['item_uuid'],
-        ],
-        hasLength(2),
-      );
+      expect([
+        for (final r in await h.intents())
+          if (r['batch_uuid'] == batchUuids.last) r['item_uuid'],
+      ], hasLength(2));
     });
   });
 
@@ -389,10 +379,10 @@ void main() {
       batchUuids = result.batchUuids;
       expect(batchUuids, hasLength(2));
       expect(h.api.allocations, isEmpty);
-      expect([for (final r in await h.submissions()) r['state']], [
-        'prepared',
-        'prepared',
-      ]);
+      expect(
+        [for (final r in await h.submissions()) r['state']],
+        ['prepared', 'prepared'],
+      );
       runId = (await h.runs.forBinding(h.token)).single.runId;
     });
 
@@ -425,9 +415,16 @@ void main() {
       expect(h.api.calls.where((c) => c.startsWith('allocate')), isEmpty);
 
       await UploadRecordPruner(
-        intents: UploadIntentStore(db: h.db, binding: h.binding, clock: h.clock),
-        submissions:
-            DurableSubmission(db: h.db, binding: h.binding, clock: h.clock),
+        intents: UploadIntentStore(
+          db: h.db,
+          binding: h.binding,
+          clock: h.clock,
+        ),
+        submissions: DurableSubmission(
+          db: h.db,
+          binding: h.binding,
+          clock: h.clock,
+        ),
         unfinishedDeletionJobs: () async => <String>{},
         now: () => DateTime.fromMillisecondsSinceEpoch(
           h.clock.nowUtcMs() + 31 * 86400000,
@@ -485,16 +482,32 @@ void main() {
     /// The server has lost the file's source: a Retry returns it to
     /// `allocated`, waiting for its bytes again.
     void retryNeedsBytes(UploadHarness k) {
-      k.api.onGetItem = (item) async => UploadItem.fromJson(itemJson(item,
+      k.api.onGetItem = (item) async => UploadItem.fromJson(
+        itemJson(
+          item,
           batchUuid: 'u-1',
           state: 'failed',
           reviewVersion: 3,
-          error: {'code': 'upload_source_missing', 'retryable': true}));
+          error: {'code': 'upload_source_missing', 'retryable': true},
+        ),
+      );
       k.api.onRetry = (item, version) async {
-        k.api.onGetItem = (item) async => UploadItem.fromJson(itemJson(item,
-            batchUuid: 'u-1', state: 'allocated', reviewVersion: version + 1));
-        return UploadItem.fromJson(itemJson(item,
-            batchUuid: 'u-1', state: 'allocated', reviewVersion: version + 1));
+        k.api.onGetItem = (item) async => UploadItem.fromJson(
+          itemJson(
+            item,
+            batchUuid: 'u-1',
+            state: 'allocated',
+            reviewVersion: version + 1,
+          ),
+        );
+        return UploadItem.fromJson(
+          itemJson(
+            item,
+            batchUuid: 'u-1',
+            state: 'allocated',
+            reviewVersion: version + 1,
+          ),
+        );
       };
     }
 
@@ -502,11 +515,11 @@ void main() {
         k.api.puts.where((p) => p.itemUuid == item).length;
 
     Future<void> failOnServer(UploadHarness k, String item) => k.store.update(
-          k.token,
-          [item],
-          lastState: const Value('failed'),
-          lastErrorCode: const Value('upload_source_missing'),
-        );
+      k.token,
+      [item],
+      lastState: const Value('failed'),
+      lastErrorCode: const Value('upload_source_missing'),
+    );
 
     Future<void> oneFileChecked(UploadHarness k) async {
       await k.verify();
@@ -527,8 +540,9 @@ void main() {
       h.api.onGetItem = (item) async =>
           UploadItem.fromJson(itemJson(item, state: 'validating'));
 
-      await h.manager
-          .cancelRun((await h.runs.forBinding(h.token)).single.runId);
+      await h.manager.cancelRun(
+        (await h.runs.forBinding(h.token)).single.runId,
+      );
       await h.pump();
 
       expect(put.aborted, isTrue);
@@ -549,11 +563,8 @@ void main() {
       await addTwoVerified();
       h.api.openPuts.single.complete(state: 'validating');
       await h.pump();
-      h.api.onCancel = (item) async => throw apiError(
-        409,
-        'upload_item_not_cancellable',
-        retryable: false,
-      );
+      h.api.onCancel = (item) async =>
+          throw apiError(409, 'upload_item_not_cancellable', retryable: false);
       h.api.onGetItem = (item) async =>
           UploadItem.fromJson(itemJson(item, state: 'validating'));
       await h.manager.cancel('u-2');
@@ -575,26 +586,29 @@ void main() {
 
     // A path test, not a pin of cancel's read-back: the Retry below removes
     // the entry by itself.
-    test('a Cancel whose write did not land leaves the file sendable',
-        () async {
-      await oneFileChecked(h);
-      await h.store.update(h.token, ['u-2'],
-          lastState: const Value('committing'));
+    test(
+      'a Cancel whose write did not land leaves the file sendable',
+      () async {
+        await oneFileChecked(h);
+        await h.store.update(h.token, [
+          'u-2',
+        ], lastState: const Value('committing'));
 
-      await h.manager.cancel('u-2');
-      await h.pump();
+        await h.manager.cancel('u-2');
+        await h.pump();
 
-      expect(await state('u-2'), 'committing');
-      expect(h.api.calls, isNot(contains('cancelItem u-2')));
+        expect(await state('u-2'), 'committing');
+        expect(h.api.calls, isNot(contains('cancelItem u-2')));
 
-      await failOnServer(h, 'u-2');
-      retryNeedsBytes(h);
-      final before = putsOf(h, 'u-2');
-      await h.manager.retry('u-2');
-      await h.pump();
+        await failOnServer(h, 'u-2');
+        retryNeedsBytes(h);
+        final before = putsOf(h, 'u-2');
+        await h.manager.retry('u-2');
+        await h.pump();
 
-      expect(putsOf(h, 'u-2'), before + 1);
-    });
+        expect(putsOf(h, 'u-2'), before + 1);
+      },
+    );
 
     test('a queued file whose Cancel could not be written is still sent, '
         'with no Retry', () async {
@@ -695,51 +709,57 @@ void main() {
       return (k: k, runId: run.runId, held: held);
     }
 
-    test('whose Cancel could not be written prepares the rest of its files',
-        () async {
-      final (:k, :runId, :held) = await resumed(failCancel: true);
+    test(
+      'whose Cancel could not be written prepares the rest of its files',
+      () async {
+        final (:k, :runId, :held) = await resumed(failCancel: true);
 
-      final cancelling = k.manager.cancelRun(runId);
-      held.release();
-      await expectLater(cancelling, throwsA(anything));
-      final run = await withinTime(
-        waitForEmission<UploadRun>(
-          subscribe: (onValue) {
-            final sub = k.runs
-                .watchForBinding(k.token)
-                .map((runs) => runs.singleWhere((r) => r.runId == runId))
-                .listen(onValue);
-            return () {
-              sub.cancel();
-            };
-          },
-          matches: (r) => r.state != UploadRunState.preparing,
-        ),
-        reason: 'the resumed upload to end its preparation',
-      );
+        final cancelling = k.manager.cancelRun(runId);
+        held.release();
+        await expectLater(cancelling, throwsA(anything));
+        final run = await withinTime(
+          waitForEmission<UploadRun>(
+            subscribe: (onValue) {
+              final sub = k.runs
+                  .watchForBinding(k.token)
+                  .map((runs) => runs.singleWhere((r) => r.runId == runId))
+                  .listen(onValue);
+              return () {
+                sub.cancel();
+              };
+            },
+            matches: (r) => r.state != UploadRunState.preparing,
+          ),
+          reason: 'the resumed upload to end its preparation',
+        );
 
-      final intents = await k.store.forBinding(k.token);
-      expect([for (final i in intents) i.displayName]..sort(),
-          ['a.flac', 'b.flac']);
-      expect(run.filesPrepared, 2);
-      expect(run.state, UploadRunState.sending);
-    });
+        final intents = await k.store.forBinding(k.token);
+        expect([for (final i in intents) i.displayName]..sort(), [
+          'a.flac',
+          'b.flac',
+        ]);
+        expect(run.filesPrepared, 2);
+        expect(run.state, UploadRunState.sending);
+      },
+    );
 
-    test('whose Cancel was written ends cancelled and prepares nothing more',
-        () async {
-      final (:k, :runId, :held) = await resumed(failCancel: false);
+    test(
+      'whose Cancel was written ends cancelled and prepares nothing more',
+      () async {
+        final (:k, :runId, :held) = await resumed(failCancel: false);
 
-      final cancelling = k.manager.cancelRun(runId);
-      held.release();
-      await cancelling;
-      await k.pump();
+        final cancelling = k.manager.cancelRun(runId);
+        held.release();
+        await cancelling;
+        await k.pump();
 
-      final run = (await k.runs.find(k.token, runId))!;
-      expect(run.state, UploadRunState.cancelled);
-      expect(run.filesPrepared, 1);
-      final intents = await k.store.forBinding(k.token);
-      expect([for (final i in intents) i.displayName], ['a.flac']);
-    });
+        final run = (await k.runs.find(k.token, runId))!;
+        expect(run.state, UploadRunState.cancelled);
+        expect(run.filesPrepared, 1);
+        final intents = await k.store.forBinding(k.token);
+        expect([for (final i in intents) i.displayName], ['a.flac']);
+      },
+    );
   });
 }
 

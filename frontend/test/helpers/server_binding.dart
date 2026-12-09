@@ -44,7 +44,9 @@ Future<String> seedTestBinding(
   }
   if (reconciled) {
     await repo.runFenced(
-        binding.localBindingId, repo.markCatalogReconciledInTransaction);
+      binding.localBindingId,
+      repo.markCatalogReconciledInTransaction,
+    );
   }
   return binding.localBindingId;
 }
@@ -129,8 +131,12 @@ class ControlledGate {
   }) {
     probedUrls.add(baseUrl);
     reportOfflineFlags.add(reportOffline);
-    final ticket =
-        ProbeTicket._(this, probedUrls.length, baseUrl, reportOffline);
+    final ticket = ProbeTicket._(
+      this,
+      probedUrls.length,
+      baseUrl,
+      reportOffline,
+    );
     _pending.add(ticket);
     for (final w in [..._waiters]) {
       if (w.matches(ticket)) {
@@ -300,7 +306,8 @@ Override autoVerifiedGateOverride({
   final gate = ServerBindingGate(
     repository: ref.read(serverBindingRepositoryProvider),
     signedInUserId: testUserId,
-    probe: ({required String baseUrl, required bool reportOffline}) async => ServerIdentity(instanceId),
+    probe: ({required String baseUrl, required bool reportOffline}) async =>
+        ServerIdentity(instanceId),
     backoff: BackoffSchedule(jitter: 0),
   );
   if (startOnRead) unawaited(gate.startConnection(baseUrl));

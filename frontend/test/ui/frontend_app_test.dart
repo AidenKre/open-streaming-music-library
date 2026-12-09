@@ -73,29 +73,28 @@ void main() {
     Future<Credentials?> Function()? loadCredentials,
     SessionEventLogFile? sessionEventLog,
     List<Override> extraOverrides = const [],
-  }) =>
-      FrontendApp(
-        db: db,
-        sessionEventLog: sessionEventLog,
-        audioHandler: AudioServiceBridge(),
-        coverArtDirectory: dir,
-        loadSessionUrl: load,
-        credentialStore: store,
-        loadCredentials: loadCredentials ??
-            () async {
-              await credentialGate?.future;
-              return store.read();
-            },
-        testOverrides: [
-          sessionControlsProvider
-              .overrideWith((ref) => FakeSessionControls(
-                    phase: SessionPhase.starting,
-                  )),
-          recoveryServiceProvider.overrideWith(_NoRecovery.new),
-          playerControlsProvider.overrideWithValue(FakePlayerControls()),
-          ...extraOverrides,
-        ],
-      );
+  }) => FrontendApp(
+    db: db,
+    sessionEventLog: sessionEventLog,
+    audioHandler: AudioServiceBridge(),
+    coverArtDirectory: dir,
+    loadSessionUrl: load,
+    credentialStore: store,
+    loadCredentials:
+        loadCredentials ??
+        () async {
+          await credentialGate?.future;
+          return store.read();
+        },
+    testOverrides: [
+      sessionControlsProvider.overrideWith(
+        (ref) => FakeSessionControls(phase: SessionPhase.starting),
+      ),
+      recoveryServiceProvider.overrideWith(_NoRecovery.new),
+      playerControlsProvider.overrideWithValue(FakePlayerControls()),
+      ...extraOverrides,
+    ],
+  );
 
   ProviderContainer scopeOf(WidgetTester tester) =>
       ProviderScope.containerOf(tester.element(find.byType(StartupGate)));
@@ -131,8 +130,11 @@ void main() {
     final rebuilt = onSessionChanged!();
     await tester.pump();
     expect(loads, hasLength(2), reason: 're-read before the rebuild');
-    expect(identical(scopeOf(tester), first), isTrue,
-        reason: 'the old scope stays until the URL is read');
+    expect(
+      identical(scopeOf(tester), first),
+      isTrue,
+      reason: 'the old scope stays until the URL is read',
+    );
 
     loads.last.complete('http://new:2');
     await rebuilt;
@@ -182,8 +184,9 @@ void main() {
     username: 'bob',
   );
 
-  testWidgets('the scope gets the stored credentials and the store',
-      (tester) async {
+  testWidgets('the scope gets the stored credentials and the store', (
+    tester,
+  ) async {
     await tester.runAsync(() => store.save(alice));
     await tester.pumpWidget(app());
     loads.single.complete('http://saved:1');
@@ -198,8 +201,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('no stored credentials: the scope is signed out',
-      (tester) async {
+  testWidgets('no stored credentials: the scope is signed out', (tester) async {
     await tester.pumpWidget(app());
     loads.single.complete('http://saved:1');
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
@@ -212,15 +214,19 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('no scope is built until the credentials have loaded',
-      (tester) async {
+  testWidgets('no scope is built until the credentials have loaded', (
+    tester,
+  ) async {
     credentialGate = Completer<void>();
     await tester.pumpWidget(app());
     loads.single.complete('http://saved:1');
     await tester.pump();
     await tester.pump();
-    expect(find.byType(StartupGate), findsNothing,
-        reason: 'the URL alone is not enough');
+    expect(
+      find.byType(StartupGate),
+      findsNothing,
+      reason: 'the URL alone is not enough',
+    );
 
     credentialGate!.complete();
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
@@ -230,8 +236,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('onSessionChanged re-reads the credentials for the new scope',
-      (tester) async {
+  testWidgets('onSessionChanged re-reads the credentials for the new scope', (
+    tester,
+  ) async {
     await tester.runAsync(() => store.save(alice));
     await tester.pumpWidget(app());
     loads.single.complete('http://saved:1');
@@ -257,14 +264,19 @@ void main() {
 
   // Overlapping onSessionChanged calls apply only the newest result, and a
   // failing credentials read still builds a scope.
-  testWidgets('an older load finishing last never replaces a newer one',
-      (tester) async {
+  testWidgets('an older load finishing last never replaces a newer one', (
+    tester,
+  ) async {
     final credentialLoads = <Completer<Credentials?>>[];
-    await tester.pumpWidget(app(loadCredentials: () {
-      final c = Completer<Credentials?>();
-      credentialLoads.add(c);
-      return c.future;
-    }));
+    await tester.pumpWidget(
+      app(
+        loadCredentials: () {
+          final c = Completer<Credentials?>();
+          credentialLoads.add(c);
+          return c.future;
+        },
+      ),
+    );
     loads.single.complete('http://saved:1');
     await tester.pump();
     credentialLoads.single.complete(null);
@@ -292,9 +304,9 @@ void main() {
 
   testWidgets('a credentials read that fails still builds a signed-out '
       'scope', (tester) async {
-    await tester.pumpWidget(app(
-      loadCredentials: () async => throw CredentialsUnavailableException(),
-    ));
+    await tester.pumpWidget(
+      app(loadCredentials: () async => throw CredentialsUnavailableException()),
+    );
     loads.single.complete('http://saved:1');
     await tester.pump();
     await tester.pump();
@@ -306,11 +318,12 @@ void main() {
 
   // Unknown is not absent: the scope learns the read failed, so launch shows
   // a retry state instead of Log in.
-  testWidgets('a failed credentials read is marked unavailable in the scope',
-      (tester) async {
-    await tester.pumpWidget(app(
-      loadCredentials: () async => throw CredentialsUnavailableException(),
-    ));
+  testWidgets('a failed credentials read is marked unavailable in the scope', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      app(loadCredentials: () async => throw CredentialsUnavailableException()),
+    );
     loads.single.complete('http://saved:1');
     await tester.pump();
     await tester.pump();
@@ -321,8 +334,9 @@ void main() {
 
   // A prefs failure while loading the saved URL must not leave the splash
   // up forever: the scope is built with no URL.
-  testWidgets('a session-URL load that throws still builds a scope',
-      (tester) async {
+  testWidgets('a session-URL load that throws still builds a scope', (
+    tester,
+  ) async {
     await tester.pumpWidget(app());
     loads.single.completeError(StateError('prefs plugin failed'));
     await tester.pump();
@@ -333,8 +347,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('a read that finds nothing is not "unavailable"',
-      (tester) async {
+  testWidgets('a read that finds nothing is not "unavailable"', (tester) async {
     await tester.pumpWidget(app(loadCredentials: () async => null));
     loads.single.complete('http://saved:1');
     await tester.pump();
@@ -346,27 +359,39 @@ void main() {
 
   // The scope's 401 hook is the session's signed-out reason, once the bound
   // server's identity is read again.
-  testWidgets("the scope's 401 hook sets the session's signed-out reason",
-      (tester) async {
+  testWidgets("the scope's 401 hook sets the session's signed-out reason", (
+    tester,
+  ) async {
     await tester.runAsync(() async {
       await store.save(alice);
-      await seedTestBinding(db,
-          baseUrl: 'http://saved:1', instanceId: 'inst-1', userId: alice.userId);
+      await seedTestBinding(
+        db,
+        baseUrl: 'http://saved:1',
+        instanceId: 'inst-1',
+        userId: alice.userId,
+      );
     });
-    await tester.pumpWidget(app(extraOverrides: [
-      // The bound server answers the identity read.
-      serverBindingGateProvider.overrideWith((ref) {
-        final gate = ServerBindingGate(
-          repository: ref.read(serverBindingRepositoryProvider),
-          signedInUserId: alice.userId,
-          probe: ({required String baseUrl, required bool reportOffline}) async =>
-              const ServerIdentity('inst-1'),
-          backoff: BackoffSchedule(jitter: 0),
-        );
-        ref.onDispose(gate.dispose);
-        return gate;
-      }),
-    ]));
+    await tester.pumpWidget(
+      app(
+        extraOverrides: [
+          // The bound server answers the identity read.
+          serverBindingGateProvider.overrideWith((ref) {
+            final gate = ServerBindingGate(
+              repository: ref.read(serverBindingRepositoryProvider),
+              signedInUserId: alice.userId,
+              probe:
+                  ({
+                    required String baseUrl,
+                    required bool reportOffline,
+                  }) async => const ServerIdentity('inst-1'),
+              backoff: BackoffSchedule(jitter: 0),
+            );
+            ref.onDispose(gate.dispose);
+            return gate;
+          }),
+        ],
+      ),
+    );
     loads.single.complete('http://saved:1');
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();

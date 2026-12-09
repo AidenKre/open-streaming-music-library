@@ -102,10 +102,7 @@ class _UnavailableCard extends StatelessWidget {
         album.name ?? 'Unknown Album',
         Icons.album,
       ),
-      ArtistEntity(:final ArtistUI artist) => (
-        artist.name,
-        Icons.person,
-      ),
+      ArtistEntity(:final ArtistUI artist) => (artist.name, Icons.person),
     };
     return LibraryCard(
       cover: Container(

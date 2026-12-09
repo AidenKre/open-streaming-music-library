@@ -15,9 +15,10 @@ import '../repositories/listening_stats_workbook.dart';
 
 const _fixture = 'test/fixtures/annual_recap/recap_fixture.json';
 
-String monthLabel(int ms) => DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true)
-    .toIso8601String()
-    .substring(0, 7);
+String monthLabel(int ms) => DateTime.fromMillisecondsSinceEpoch(
+  ms,
+  isUtc: true,
+).toIso8601String().substring(0, 7);
 
 /// Records every `load` and forwards it.
 class CountingStatsRepository extends ListeningStatsRepository {
@@ -114,31 +115,21 @@ void main() {
             r['qualifiedPlays'] as int,
           ),
       ];
-      expect(
-        [
-          for (final t in recap.topTracks)
-            (t.entity.uuidId, t.listeningSeconds, t.qualifiedPlays),
-        ],
-        ranked('topTracks'),
-      );
-      expect(
-        [
-          for (final a in recap.topArtists)
-            (a.entity.id, a.listeningSeconds, a.qualifiedPlays),
-        ],
-        ranked('topArtists'),
-      );
-      expect(
-        [
-          for (final a in recap.topAlbums)
-            (a.entity.id, a.listeningSeconds, a.qualifiedPlays),
-        ],
-        ranked('topAlbums'),
-      );
+      expect([
+        for (final t in recap.topTracks)
+          (t.entity.uuidId, t.listeningSeconds, t.qualifiedPlays),
+      ], ranked('topTracks'));
+      expect([
+        for (final a in recap.topArtists)
+          (a.entity.id, a.listeningSeconds, a.qualifiedPlays),
+      ], ranked('topArtists'));
+      expect([
+        for (final a in recap.topAlbums)
+          (a.entity.id, a.listeningSeconds, a.qualifiedPlays),
+      ], ranked('topAlbums'));
     });
 
-    test('${c.name}: exactly one load, of the year, under the token',
-        () async {
+    test('${c.name}: exactly one load, of the year, under the token', () async {
       await service.load(year, tokenFor(c));
       expect(stats.loads, [
         (StatsRange.year(year), c.boundary!, c.capturedNowMs),
@@ -146,19 +137,21 @@ void main() {
     });
   }
 
-  test('2025: the busiest-month tie goes to March, the top-five tie to t-e',
-      () async {
-    // Spelled out from the fixture's notes so a regenerated fixture that
-    // lost the ties fails here.
-    final c = fixture.cases.firstWhere((c) => c.json['year'] == 2025);
-    final recap = await service.load(2025, tokenFor(c));
-    final march = recap.months[2].listeningSeconds;
-    final july = recap.months[6].listeningSeconds;
-    expect(march, july);
-    expect(monthLabel(recap.busiestMonth!.startUtcMs), '2025-03');
-    expect(recap.topTracks.last.entity.uuidId, 't-e');
-    expect(recap.topTracks.last.listeningSeconds, 250.0);
-  });
+  test(
+    '2025: the busiest-month tie goes to March, the top-five tie to t-e',
+    () async {
+      // Spelled out from the fixture's notes so a regenerated fixture that
+      // lost the ties fails here.
+      final c = fixture.cases.firstWhere((c) => c.json['year'] == 2025);
+      final recap = await service.load(2025, tokenFor(c));
+      final march = recap.months[2].listeningSeconds;
+      final july = recap.months[6].listeningSeconds;
+      expect(march, july);
+      expect(monthLabel(recap.busiestMonth!.startUtcMs), '2025-03');
+      expect(recap.topTracks.last.entity.uuidId, 't-e');
+      expect(recap.topTracks.last.listeningSeconds, 250.0);
+    },
+  );
 
   group('snapshot', () {
     test('one token: the history boundary and the clock\'s now', () async {
@@ -169,38 +162,44 @@ void main() {
       expect(token.filterKey, annualRecapFilterKey);
     });
 
-    test('a given year: that year\'s recap and the years to choose from',
-        () async {
-      final snap = await service.snapshot(year: 2025);
-      expect(snap.recap.year, 2025);
-      expect(snap.recap.token.boundaryLocalId, fixture.maxLocalId);
-      expect(
-        snap.years,
-        (fixture.json['yearsWithListening']! as List).cast<int>(),
-      );
-    });
+    test(
+      'a given year: that year\'s recap and the years to choose from',
+      () async {
+        final snap = await service.snapshot(year: 2025);
+        expect(snap.recap.year, 2025);
+        expect(snap.recap.token.boundaryLocalId, fixture.maxLocalId);
+        expect(
+          snap.years,
+          (fixture.json['yearsWithListening']! as List).cast<int>(),
+        );
+      },
+    );
 
-    test('a failing years read gives null years; the recap still returns',
-        () async {
-      final failing = AnnualRecapService(
-        _FailingYearsRepository(db, BrowseRepository(db)),
-        HistorySnapshotService(db, clock: clock),
-      );
-      final snap = await failing.snapshot(year: 2025);
-      expect(snap.years, isNull);
-      expect(snap.recap.year, 2025);
-    });
+    test(
+      'a failing years read gives null years; the recap still returns',
+      () async {
+        final failing = AnnualRecapService(
+          _FailingYearsRepository(db, BrowseRepository(db)),
+          HistorySnapshotService(db, clock: clock),
+        );
+        final snap = await failing.snapshot(year: 2025);
+        expect(snap.years, isNull);
+        expect(snap.recap.year, 2025);
+      },
+    );
   });
 
   group('years to choose from', () {
-    test('the years with listening and the current UTC year, newest first',
-        () async {
-      final c = fixture.cases.first;
-      expect(
-        await service.years(tokenFor(c)),
-        (fixture.json['yearsWithListening']! as List).cast<int>(),
-      );
-    });
+    test(
+      'the years with listening and the current UTC year, newest first',
+      () async {
+        final c = fixture.cases.first;
+        expect(
+          await service.years(tokenFor(c)),
+          (fixture.json['yearsWithListening']! as List).cast<int>(),
+        );
+      },
+    );
 
     test('the current UTC year is offered even without listening', () async {
       final c = fixture.cases.first;

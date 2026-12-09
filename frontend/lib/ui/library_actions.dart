@@ -73,8 +73,10 @@ class LibraryActions implements LibraryActionControls {
   // every play path reads, so only members that can play now are queued.
   Future<List<TrackUI>> _members(LibraryScope scope) => _ref
       .read(browseRepositoryProvider)
-      .getTracksForScope(scope,
-          offline: _ref.read(streamsUnavailableProvider)());
+      .getTracksForScope(
+        scope,
+        offline: _ref.read(streamsUnavailableProvider)(),
+      );
 
   // Download and Delete act on the whole collection, offline or not: Delete
   // must reach damaged files and fence queued downloads of every member, and
@@ -93,22 +95,33 @@ class LibraryActions implements LibraryActionControls {
 
   @override
   Future<PlaybackOutcome> play(LibraryScope collection) => _submitMembers(
-        collection,
-        (uuids, intent) => PlayCollection(collection, uuids,
-            shuffle: ShuffleStart.canonical, intent: intent),
-      );
+    collection,
+    (uuids, intent) => PlayCollection(
+      collection,
+      uuids,
+      shuffle: ShuffleStart.canonical,
+      intent: intent,
+    ),
+  );
 
   @override
   Future<PlaybackOutcome> shuffle(LibraryScope collection) => _submitMembers(
-        collection,
-        (uuids, intent) => PlayCollection(collection, uuids,
-            shuffle: ShuffleStart.random, intent: intent),
-      );
+    collection,
+    (uuids, intent) => PlayCollection(
+      collection,
+      uuids,
+      shuffle: ShuffleStart.random,
+      intent: intent,
+    ),
+  );
 
   Future<PlaybackOutcome> _enqueue(
-          LibraryScope scope, EnqueuePosition position) =>
-      _submitMembers(scope,
-          (uuids, intent) => Enqueue(uuids, position, intent: intent));
+    LibraryScope scope,
+    EnqueuePosition position,
+  ) => _submitMembers(
+    scope,
+    (uuids, intent) => Enqueue(uuids, position, intent: intent),
+  );
 
   /// The shared pipeline: membership, then the server binding, then one
   /// submit. An ended session or an empty membership is [RejectedEmpty]
@@ -129,10 +142,13 @@ class LibraryActions implements LibraryActionControls {
       return Failed(error);
     }
     if (!_ref.mounted) return const RejectedEmpty();
-    return _ref.read(playbackRequestsProvider).submit(build(
-          [for (final t in tracks) t.uuidId],
-          HistoryIntent.forScope(scope, binding),
-        ));
+    return _ref
+        .read(playbackRequestsProvider)
+        .submit(
+          build([
+            for (final t in tracks) t.uuidId,
+          ], HistoryIntent.forScope(scope, binding)),
+        );
   }
 
   @override
@@ -145,12 +161,16 @@ class LibraryActions implements LibraryActionControls {
     if (startIndex < 0 || startIndex >= tracks.length) {
       return const RejectedEmpty();
     }
-    return _ref.read(playbackRequestsProvider).submit(PlayList(
-          [for (final t in tracks) t.uuidId],
-          startIndex,
-          ListSource(source),
-          intent: HistoryIntent.track(tracks[startIndex].uuidId),
-        ));
+    return _ref
+        .read(playbackRequestsProvider)
+        .submit(
+          PlayList(
+            [for (final t in tracks) t.uuidId],
+            startIndex,
+            ListSource(source),
+            intent: HistoryIntent.track(tracks[startIndex].uuidId),
+          ),
+        );
   }
 
   @override
@@ -159,14 +179,21 @@ class LibraryActions implements LibraryActionControls {
     AlbumScope? album,
     required bool downloadedOnly,
   }) {
-    return _ref.read(playbackRequestsProvider).submit(PlayQuery(
-          source: BrowseSource(browseQueueSource(album),
-              artistId: album?.artistId, albumId: album?.albumId),
-          currentUuid: track.uuidId,
-          order: CollectionOrdering.tracksFor(album),
-          downloadedOnly: downloadedOnly,
-          intent: HistoryIntent.track(track.uuidId),
-        ));
+    return _ref
+        .read(playbackRequestsProvider)
+        .submit(
+          PlayQuery(
+            source: BrowseSource(
+              browseQueueSource(album),
+              artistId: album?.artistId,
+              albumId: album?.albumId,
+            ),
+            currentUuid: track.uuidId,
+            order: CollectionOrdering.tracksFor(album),
+            downloadedOnly: downloadedOnly,
+            intent: HistoryIntent.track(track.uuidId),
+          ),
+        );
   }
 
   @override
@@ -222,11 +249,11 @@ const nothingPlaysOfflineMessage = 'Nothing here plays offline.';
 /// The one outcome to user-facing text mapping for playback requests; null
 /// when there is nothing to say.
 String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
-      Accepted() || Superseded() => null,
-      RejectedEmpty() => 'Nothing to play here right now.',
-      RejectedUnplayableOffline() => nothingPlaysOfflineMessage,
-      Failed() => "Couldn't start playback.",
-    };
+  Accepted() || Superseded() => null,
+  RejectedEmpty() => 'Nothing to play here right now.',
+  RejectedUnplayableOffline() => nothingPlaysOfflineMessage,
+  Failed() => "Couldn't start playback.",
+};
 
 /// Shown when a library menu's Download did not go through. It
 /// fails only on a local fault of unknown cause, which a retry is not known
@@ -242,13 +269,12 @@ const redownloadFailedMessage = "Couldn't queue re-download.";
 /// The message after a damaged or out-of-date re-download: null when every
 /// track was queued, [redownloadFailedMessage] when none was, else how many
 /// of them could not be.
-String? redownloadResultMessage(({int failed, int total}) r) =>
-    r.failed == 0
-        ? null
-        : r.failed == r.total
-            ? redownloadFailedMessage
-            : "Couldn't queue re-download for ${r.failed} of ${r.total} "
-                'tracks.';
+String? redownloadResultMessage(({int failed, int total}) r) => r.failed == 0
+    ? null
+    : r.failed == r.total
+    ? redownloadFailedMessage
+    : "Couldn't queue re-download for ${r.failed} of ${r.total} "
+          'tracks.';
 
 /// Shown when a library menu's Delete download(s) did not finish.
 String deleteDownloadsFailedMessage(LibraryScope scope) => scope is TrackScope

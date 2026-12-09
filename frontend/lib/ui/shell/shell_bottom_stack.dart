@@ -76,8 +76,7 @@ class ShellBottomStack extends StatelessWidget {
                   backgroundColor: Colors.transparent,
                   elevation: 0,
                   selectedIndex: selectedTab.index,
-                  onDestinationSelected: (i) =>
-                      onSelectTab(ShellTab.values[i]),
+                  onDestinationSelected: (i) => onSelectTab(ShellTab.values[i]),
                   destinations: [
                     for (final tab in ShellTab.values)
                       NavigationDestination(

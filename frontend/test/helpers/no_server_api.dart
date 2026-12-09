@@ -6,6 +6,6 @@ import 'package:http/testing.dart';
 /// the unconfigured client these tests used to get implicitly, every request
 /// fails at the transport level (a NetworkException).
 ApiClient noServerApi() => testApiClient(
-      '',
-      MockClient((_) async => throw http.ClientException('no server in this test')),
-    );
+  '',
+  MockClient((_) async => throw http.ClientException('no server in this test')),
+);

@@ -16,8 +16,7 @@ import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
-import 'package:frontend/services/uploads/uploads_overview.dart'
-    show UploadRow;
+import 'package:frontend/services/uploads/uploads_overview.dart' show UploadRow;
 import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart'
@@ -243,18 +242,20 @@ void main() {
         );
       }
       await tester.runAsync(() async {
-        await db.into(db.uploadRuns).insert(
-          UploadRunsCompanion.insert(
-            runId: 'run-0',
-            localBindingId: token,
-            kind: 'files',
-            label: 'Files',
-            autoImport: false,
-            state: 'sending',
-            createdAt: 1,
-            updatedAt: 1,
-          ),
-        );
+        await db
+            .into(db.uploadRuns)
+            .insert(
+              UploadRunsCompanion.insert(
+                runId: 'run-0',
+                localBindingId: token,
+                kind: 'files',
+                label: 'Files',
+                autoImport: false,
+                state: 'sending',
+                createdAt: 1,
+                updatedAt: 1,
+              ),
+            );
         await _seedPage(
           db,
           token,
@@ -296,11 +297,12 @@ void main() {
             uploadManagerProvider.overrideWithValue(harness.manager),
             uploadsVisibilityProvider.overrideWithValue(visibility),
             uploadsControllerFactoryProvider.overrideWith(
-              (Ref ref) => () => _ObservedController(
-                ref,
-                onForeground: onForeground,
-                firstRow: firstRow,
-              ),
+              (Ref ref) =>
+                  () => _ObservedController(
+                    ref,
+                    onForeground: onForeground,
+                    firstRow: firstRow,
+                  ),
             ),
           ],
         ),
@@ -344,12 +346,13 @@ void main() {
             for (final a in q.args) '${a.runtimeType}:$a',
           ].join('\u0000');
           final plan = plans[key] ??= [
-            for (final r in await db
-                .customSelect(
-                  'EXPLAIN QUERY PLAN ${q.sql}',
-                  variables: [for (final a in q.args) Variable<Object>(a)],
-                )
-                .get())
+            for (final r
+                in await db
+                    .customSelect(
+                      'EXPLAIN QUERY PLAN ${q.sql}',
+                      variables: [for (final a in q.args) Variable<Object>(a)],
+                    )
+                    .get())
               r.read<String>('detail'),
           ];
           queries.add((sql: q.sql, args: q.args, rows: q.rows, plan: plan));
@@ -400,9 +403,7 @@ void main() {
           'SCAN ${m.group(1)}',
       };
       expect(
-        q.plan.where(
-          (d) => d.startsWith('SCAN ') && !runsScans.contains(d),
-        ),
+        q.plan.where((d) => d.startsWith('SCAN ') && !runsScans.contains(d)),
         isEmpty,
         reason: '$name: a full scan:\n${q.sql}\n${q.plan}',
       );

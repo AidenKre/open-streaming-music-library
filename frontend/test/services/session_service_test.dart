@@ -31,10 +31,17 @@ class _FakeReset extends LocalResetService {
   }
 }
 
-http.Client _server(int status) => MockClient((req) async =>
-    req.url.path.endsWith('/app/info')
-        ? http.Response('{"server":{"instance_id":"inst-1"},"auth":{"version":1,"signup_enabled":true}}', 200)
-        : http.Response(status == 200 ? '{"message":"Healthy"}' : '{"message":"nope"}', status));
+http.Client _server(int status) => MockClient(
+  (req) async => req.url.path.endsWith('/app/info')
+      ? http.Response(
+          '{"server":{"instance_id":"inst-1"},"auth":{"version":1,"signup_enabled":true}}',
+          200,
+        )
+      : http.Response(
+          status == 200 ? '{"message":"Healthy"}' : '{"message":"nope"}',
+          status,
+        ),
+);
 http.Client _unreachable() =>
     MockClient((_) async => throw const SocketException('down'));
 
@@ -46,10 +53,11 @@ void main() {
   void useClient(http.Client client) => transport.inner = client;
 
   // [disposeAtEnd] false: the case disposes the scope itself.
-  Future<ProviderContainer> make(
-      {bool offline = false,
-      LocalResetException? failure,
-      bool disposeAtEnd = true}) async {
+  Future<ProviderContainer> make({
+    bool offline = false,
+    LocalResetException? failure,
+    bool disposeAtEnd = true,
+  }) async {
     // A session writes its binding row and verifies the connection through the
     // binding gate (identity probe answered immediately).
     final db = testDatabase();
@@ -75,7 +83,11 @@ void main() {
     c.read(offlineModeProvider);
     // The signed-in user's binding row: stored credentials are used only
     // with a row for their user; login creates it.
-    await seedTestBinding(db, baseUrl: 'http://s', userId: testCredentials.userId);
+    await seedTestBinding(
+      db,
+      baseUrl: 'http://s',
+      userId: testCredentials.userId,
+    );
     return c;
   }
 
@@ -85,8 +97,10 @@ void main() {
     test('no saved URL: signed out', () async {
       SharedPreferences.setMockInitialValues({});
       await make();
-      expect((await service().resumeSavedSession()).kind,
-          SessionStartKind.serverAddress);
+      expect(
+        (await service().resumeSavedSession()).kind,
+        SessionStartKind.serverAddress,
+      );
     });
 
     test('healthy saved server: online', () async {
@@ -105,8 +119,10 @@ void main() {
       final start = await service().resumeSavedSession();
       expect(start.kind, SessionStartKind.offline);
       expect(c.read(offlineModeProvider), isTrue);
-      expect((await SharedPreferences.getInstance()).getString('serverUrl'),
-          'http://s');
+      expect(
+        (await SharedPreferences.getInstance()).getString('serverUrl'),
+        'http://s',
+      );
     });
 
     test('a 4xx at the saved server: offline session, URL kept', () async {
@@ -117,8 +133,10 @@ void main() {
       final start = await service().resumeSavedSession();
       expect(start.kind, SessionStartKind.offline);
       expect(c.read(offlineModeProvider), isTrue);
-      expect((await SharedPreferences.getInstance()).getString('serverUrl'),
-          'http://s');
+      expect(
+        (await SharedPreferences.getInstance()).getString('serverUrl'),
+        'http://s',
+      );
     });
   });
 
@@ -128,8 +146,10 @@ void main() {
       await make(offline: true);
       useClient(_server(200));
       expect(await service().connect('http://new'), isA<ConnectSucceeded>());
-      expect((await SharedPreferences.getInstance()).getString('serverUrl'),
-          'http://new');
+      expect(
+        (await SharedPreferences.getInstance()).getString('serverUrl'),
+        'http://new',
+      );
       expect(c.read(offlineModeProvider), isFalse);
     });
 
@@ -138,8 +158,10 @@ void main() {
       await make();
       useClient(_unreachable());
       expect(await service().connect('http://typo'), isA<ConnectFailed>());
-      expect((await SharedPreferences.getInstance()).getString('serverUrl'),
-          isNull);
+      expect(
+        (await SharedPreferences.getInstance()).getString('serverUrl'),
+        isNull,
+      );
       expect(c.read(offlineModeProvider), isFalse);
     });
   });
@@ -168,49 +190,58 @@ void main() {
         ],
       );
       addTearDown(c2.dispose);
-      expect(await c2.read(sessionServiceProvider).resetLocalData(),
-          isA<LocalResetException>());
+      expect(
+        await c2.read(sessionServiceProvider).resetLocalData(),
+        isA<LocalResetException>(),
+      );
     });
   });
 
-  group('session readiness is the model\'s (playback restore waits for it)',
-      () {
-    test('online and offline resumes are ready, a 4xx one too', () async {
-      SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      await make();
-      useClient(_server(200));
-      await service().resumeSavedSession();
-      await pumpEventQueue(); // online: ready on the binding gate's verdict
-      expect(c.read(sessionReadinessProvider).isReady, isTrue,
-          reason: 'online cold start must be ready');
+  group(
+    'session readiness is the model\'s (playback restore waits for it)',
+    () {
+      test('online and offline resumes are ready, a 4xx one too', () async {
+        SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
+        await make();
+        useClient(_server(200));
+        await service().resumeSavedSession();
+        await pumpEventQueue(); // online: ready on the binding gate's verdict
+        expect(
+          c.read(sessionReadinessProvider).isReady,
+          isTrue,
+          reason: 'online cold start must be ready',
+        );
 
-      SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      await make();
-      useClient(_unreachable());
-      await service().resumeSavedSession();
-      expect(c.read(sessionReadinessProvider).isReady, isTrue);
+        SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
+        await make();
+        useClient(_unreachable());
+        await service().resumeSavedSession();
+        expect(c.read(sessionReadinessProvider).isReady, isTrue);
 
-      SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      await make();
-      useClient(_server(404)); // a 4xx opens offline, as a 5xx does
-      await service().resumeSavedSession();
-      expect(c.read(sessionReadinessProvider).isReady, isTrue);
-    });
+        SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
+        await make();
+        useClient(_server(404)); // a 4xx opens offline, as a 5xx does
+        await service().resumeSavedSession();
+        expect(c.read(sessionReadinessProvider).isReady, isTrue);
+      });
 
-    // A successful connect goes to Log in; the session (and playback restore)
-    // starts only after login rebuilds the scope.
-    test('neither a failed nor a successful connect is ready (Log in next)',
+      // A successful connect goes to Log in; the session (and playback restore)
+      // starts only after login rebuilds the scope.
+      test(
+        'neither a failed nor a successful connect is ready (Log in next)',
         () async {
-      SharedPreferences.setMockInitialValues({});
-      await make();
-      useClient(_unreachable());
-      await service().connect('http://typo');
-      expect(c.read(sessionReadinessProvider).isReady, isFalse);
-      useClient(_server(200));
-      expect(await service().connect('http://ok'), isA<ConnectSucceeded>());
-      expect(c.read(sessionReadinessProvider).isReady, isFalse);
-    });
-  });
+          SharedPreferences.setMockInitialValues({});
+          await make();
+          useClient(_unreachable());
+          await service().connect('http://typo');
+          expect(c.read(sessionReadinessProvider).isReady, isFalse);
+          useClient(_server(200));
+          expect(await service().connect('http://ok'), isA<ConnectSucceeded>());
+          expect(c.read(sessionReadinessProvider).isReady, isFalse);
+        },
+      );
+    },
+  );
 
   test('session activation runs one catalog sync (not per call)', () async {
     SharedPreferences.setMockInitialValues({});
@@ -223,17 +254,21 @@ void main() {
   });
 
   // A failed initial sync can be retried by the user.
-  test('syncLibrary runs a catalog sync each time (Retry after activation)',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final sync = RecordingTrackSync();
-    c = testContainer(overrides: [trackSyncProvider.overrideWith(() => sync)]);
-    await c.read(trackSyncProvider.future);
-    await service().onSessionActivated();
-    await service().syncLibrary();
-    await service().syncLibrary();
-    expect(sync.syncs, 3);
-  });
+  test(
+    'syncLibrary runs a catalog sync each time (Retry after activation)',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final sync = RecordingTrackSync();
+      c = testContainer(
+        overrides: [trackSyncProvider.overrideWith(() => sync)],
+      );
+      await c.read(trackSyncProvider.future);
+      await service().onSessionActivated();
+      await service().syncLibrary();
+      await service().syncLibrary();
+      expect(sync.syncs, 3);
+    },
+  );
 }
 
 class _Throwing extends LocalResetService {

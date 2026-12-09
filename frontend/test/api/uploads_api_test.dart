@@ -64,8 +64,8 @@ Map<String, dynamic> _batchJson() => {
 /// bytes) and answers with [answer], stamped with [stamp].
 class _UploadServer extends http.BaseClient {
   String? stamp = boundInstance;
-  (int, Object?) Function(String method, Uri url) answer =
-      (_, _) => (200, _itemJson());
+  (int, Object?) Function(String method, Uri url) answer = (_, _) =>
+      (200, _itemJson());
   final requests = <({String method, Uri url, List<int> body})>[];
 
   /// Completes when the next body chunk may be read (null: no wait).
@@ -169,31 +169,36 @@ void main() {
       'usage',
       'putContent',
     ]) {
-      test('$name sends nothing while the gate is unverified, then goes',
-          () async {
-        server.answer = (method, url) => switch (name) {
-          'allocate' => (201, {
-            'batch': _batchJson(),
-            'items': [_itemJson()],
-            'limits': <String, Object?>{},
-          }),
-          'getBatch' => (200, _batchJson()),
-          'listBatches' => (200, {'batches': [], 'next_after': null}),
-          'listItems' => (200, {'items': [], 'next_after': null}),
-          'usage' => (200, _usageJson()),
-          _ => (200, _itemJson()),
-        };
-        var done = false;
-        final call = calls()[name]!().whenComplete(() => done = true);
-        await pumpEventQueue();
+      test(
+        '$name sends nothing while the gate is unverified, then goes',
+        () async {
+          server.answer = (method, url) => switch (name) {
+            'allocate' => (
+              201,
+              {
+                'batch': _batchJson(),
+                'items': [_itemJson()],
+                'limits': <String, Object?>{},
+              },
+            ),
+            'getBatch' => (200, _batchJson()),
+            'listBatches' => (200, {'batches': [], 'next_after': null}),
+            'listItems' => (200, {'items': [], 'next_after': null}),
+            'usage' => (200, _usageJson()),
+            _ => (200, _itemJson()),
+          };
+          var done = false;
+          final call = calls()[name]!().whenComplete(() => done = true);
+          await pumpEventQueue();
 
-        expect(server.requests, isEmpty);
-        expect(done, isFalse);
+          expect(server.requests, isEmpty);
+          expect(done, isFalse);
 
-        await verify();
-        await call;
-        expect(server.requests, hasLength(1));
-      });
+          await verify();
+          await call;
+          expect(server.requests, hasLength(1));
+        },
+      );
     }
 
     test('knownFiles never waits at the gate: it throws and sends nothing '
@@ -228,11 +233,14 @@ void main() {
     setUp(verify);
 
     test('allocate POSTs the frozen body to /tracks/uploads', () async {
-      server.answer = (_, _) => (201, {
-        'batch': _batchJson(),
-        'items': [_itemJson()],
-        'limits': {'max_files_per_batch': 100},
-      });
+      server.answer = (_, _) => (
+        201,
+        {
+          'batch': _batchJson(),
+          'items': [_itemJson()],
+          'limits': {'max_files_per_batch': 100},
+        },
+      );
 
       final result = await api.allocate(frozen());
 
@@ -245,11 +253,14 @@ void main() {
     });
 
     test('an exact replay (200) answers the same allocation', () async {
-      server.answer = (_, _) => (200, {
-        'batch': _batchJson(),
-        'items': [_itemJson()],
-        'limits': <String, Object?>{},
-      });
+      server.answer = (_, _) => (
+        200,
+        {
+          'batch': _batchJson(),
+          'items': [_itemJson()],
+          'limits': <String, Object?>{},
+        },
+      );
 
       final result = await api.allocate(frozen());
 
@@ -263,40 +274,56 @@ void main() {
       expect(server.requests, hasLength(1));
     });
 
-    test('a different body for the same batch is a 409 operation_conflict',
-        () async {
-      server.answer = (_, _) => (409, {
-        'detail': {
-          'error': 'operation_conflict',
-          'message': 'different',
-          'retryable': false,
-        },
-      });
+    test(
+      'a different body for the same batch is a 409 operation_conflict',
+      () async {
+        server.answer = (_, _) => (
+          409,
+          {
+            'detail': {
+              'error': 'operation_conflict',
+              'message': 'different',
+              'retryable': false,
+            },
+          },
+        );
 
-      await expectLater(
-        api.allocate(frozen()),
-        throwsA(isA<ApiException>()
-            .having((e) => e.errorCode, 'code', 'operation_conflict')
-            .having((e) => e.retryable, 'retryable', false)),
-      );
-    });
+        await expectLater(
+          api.allocate(frozen()),
+          throwsA(
+            isA<ApiException>()
+                .having((e) => e.errorCode, 'code', 'operation_conflict')
+                .having((e) => e.retryable, 'retryable', false),
+          ),
+        );
+      },
+    );
 
     test('a limit refusal is a 413 naming the limit', () async {
-      server.answer = (_, _) => (413, {
-        'detail': {
-          'error': 'upload_limit_exceeded',
-          'message': 'too many',
-          'retryable': false,
-          'limit': 'max_files_per_batch',
-          'limit_value': 100,
+      server.answer = (_, _) => (
+        413,
+        {
+          'detail': {
+            'error': 'upload_limit_exceeded',
+            'message': 'too many',
+            'retryable': false,
+            'limit': 'max_files_per_batch',
+            'limit_value': 100,
+          },
         },
-      });
+      );
 
       await expectLater(
         api.allocate(frozen()),
-        throwsA(isA<ApiException>()
-            .having((e) => e.statusCode, 'status', 413)
-            .having((e) => e.details?['limit'], 'limit', 'max_files_per_batch')),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'status', 413)
+              .having(
+                (e) => e.details?['limit'],
+                'limit',
+                'max_files_per_batch',
+              ),
+        ),
       );
     });
 
@@ -318,8 +345,20 @@ void main() {
 
     test('lists send after and limit only when given', () async {
       server.answer = (_, url) => url.path.endsWith('/items')
-          ? (200, {'items': [_itemJson()], 'next_after': 'c2'})
-          : (200, {'batches': [_batchJson()], 'next_after': null});
+          ? (
+              200,
+              {
+                'items': [_itemJson()],
+                'next_after': 'c2',
+              },
+            )
+          : (
+              200,
+              {
+                'batches': [_batchJson()],
+                'next_after': null,
+              },
+            );
 
       await api.listBatches();
       final batches = await api.listBatches(after: 'c1', limit: 100);
@@ -327,29 +366,41 @@ void main() {
 
       expect(server.requests[0].url.path, '/tracks/uploads');
       expect(server.requests[0].url.queryParameters, isEmpty);
-      expect(server.requests[1].url.queryParameters,
-          {'after': 'c1', 'limit': '100'});
+      expect(server.requests[1].url.queryParameters, {
+        'after': 'c1',
+        'limit': '100',
+      });
       expect(server.requests[2].url.path, '/tracks/uploads/$_batch/items');
-      expect(server.requests[2].url.queryParameters,
-          {'after': 'c1', 'limit': '50'});
+      expect(server.requests[2].url.queryParameters, {
+        'after': 'c1',
+        'limit': '50',
+      });
       expect(batches.nextAfter, isNull);
       expect(items.nextAfter, 'c2');
       expect(items.items.single.itemUuid, _item);
     });
 
     test('an unknown item is a 404 upload_item_not_found', () async {
-      server.answer = (_, _) => (404, {
-        'detail': {
-          'error': 'upload_item_not_found',
-          'message': 'Upload item not found.',
-          'retryable': false,
+      server.answer = (_, _) => (
+        404,
+        {
+          'detail': {
+            'error': 'upload_item_not_found',
+            'message': 'Upload item not found.',
+            'retryable': false,
+          },
         },
-      });
+      );
 
       await expectLater(
         api.getItem(_item),
-        throwsA(isA<ApiException>()
-            .having((e) => e.errorCode, 'code', 'upload_item_not_found')),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.errorCode,
+            'code',
+            'upload_item_not_found',
+          ),
+        ),
       );
     });
 
@@ -374,47 +425,50 @@ void main() {
       expect(usage.limit, isA<SizeLimitNone>());
     });
 
-    test('knownFiles posts the digests and lengths and reads the answer',
-        () async {
-      server.answer = (_, _) => (200, {
-        'known': [
+    test(
+      'knownFiles posts the digests and lengths and reads the answer',
+      () async {
+        server.answer = (_, _) => (
+          200,
           {
-            'sha256': 'a' * 64,
-            'byte_length': 3,
-            'status': 'in_library',
-            'track_uuid': 'track-1',
-            'item_uuid': null,
-            'state': null,
-            'error_code': null,
+            'known': [
+              {
+                'sha256': 'a' * 64,
+                'byte_length': 3,
+                'status': 'in_library',
+                'track_uuid': 'track-1',
+                'item_uuid': null,
+                'state': null,
+                'error_code': null,
+              },
+            ],
           },
-        ],
-      });
+        );
 
-      final known = await api.knownFiles([
-        KnownFileQuery('a' * 64, 3),
-        KnownFileQuery('b' * 64, 5),
-      ]);
+        final known = await api.knownFiles([
+          KnownFileQuery('a' * 64, 3),
+          KnownFileQuery('b' * 64, 5),
+        ]);
 
-      expect(server.requests.single.method, 'POST');
-      expect(server.requests.single.url.path, '/tracks/uploads/known-files');
-      expect(jsonDecode(utf8.decode(server.requests.single.body)), {
-        'files': [
-          {'sha256': 'a' * 64, 'byte_length': 3},
-          {'sha256': 'b' * 64, 'byte_length': 5},
-        ],
-      });
-      expect(known.single.status, KnownFileStatus.inLibrary);
-      expect(known.single.trackUuid, 'track-1');
-    });
+        expect(server.requests.single.method, 'POST');
+        expect(server.requests.single.url.path, '/tracks/uploads/known-files');
+        expect(jsonDecode(utf8.decode(server.requests.single.body)), {
+          'files': [
+            {'sha256': 'a' * 64, 'byte_length': 3},
+            {'sha256': 'b' * 64, 'byte_length': 5},
+          ],
+        });
+        expect(known.single.status, KnownFileStatus.inLibrary);
+        expect(known.single.trackUuid, 'track-1');
+      },
+    );
 
     test('knownFiles throws the server\'s 404 as an ApiException', () async {
       server.answer = (_, _) => (404, {'detail': 'Not Found'});
 
       await expectLater(
         api.knownFiles([KnownFileQuery('a' * 64, 3)]),
-        throwsA(
-          isA<ApiException>().having((e) => e.statusCode, 'status', 404),
-        ),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 404)),
       );
     });
 
@@ -441,8 +495,11 @@ void main() {
     test('putContent of a changed source never completes the body', () async {
       final received = <int>[];
       server.onBodyChunk = (_) async {};
-      final source =
-          MemoryUploadSource(['ab'.codeUnits, 'cd'.codeUnits, 'eX'.codeUnits]);
+      final source = MemoryUploadSource([
+        'ab'.codeUnits,
+        'cd'.codeUnits,
+        'eX'.codeUnits,
+      ]);
 
       await expectLater(
         api.putContent(
@@ -451,8 +508,13 @@ void main() {
           expectedLength: 6,
           expectedSha256: _abcdefSha256,
         ),
-        throwsA(isA<UploadSourceChanged>()
-            .having((e) => e.change, 'change', SourceChange.digest)),
+        throwsA(
+          isA<UploadSourceChanged>().having(
+            (e) => e.change,
+            'change',
+            SourceChange.digest,
+          ),
+        ),
       );
       for (final r in server.requests) {
         received.addAll(r.body);
@@ -461,14 +523,17 @@ void main() {
     });
 
     test('a busy slot answer carries retryable and retry_after_s', () async {
-      server.answer = (_, _) => (503, {
-        'detail': {
-          'error': 'upload_slots_busy',
-          'message': 'busy',
-          'retryable': true,
-          'retry_after_s': 5,
+      server.answer = (_, _) => (
+        503,
+        {
+          'detail': {
+            'error': 'upload_slots_busy',
+            'message': 'busy',
+            'retryable': true,
+            'retry_after_s': 5,
+          },
         },
-      });
+      );
 
       await expectLater(
         api.putContent(
@@ -477,9 +542,11 @@ void main() {
           expectedLength: 6,
           expectedSha256: _abcdefSha256,
         ),
-        throwsA(isA<ApiException>()
-            .having((e) => e.retryable, 'retryable', true)
-            .having((e) => e.retryAfter, 'after', const Duration(seconds: 5))),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.retryable, 'retryable', true)
+              .having((e) => e.retryAfter, 'after', const Duration(seconds: 5)),
+        ),
       );
       expect(server.requests, hasLength(1));
     });
@@ -514,7 +581,8 @@ void main() {
 
   group('review r1 #2: an abort reaches a call waiting at the gate', () {
     final cases = <String, Future<Object?> Function(UploadsApi, Future<void>)>{
-      'allocate': (a, abort) => a.allocate(_frozenForAbort, abortTrigger: abort),
+      'allocate': (a, abort) =>
+          a.allocate(_frozenForAbort, abortTrigger: abort),
       'getItem': (a, abort) => a.getItem(_item, abortTrigger: abort),
       'getBatch': (a, abort) => a.getBatch(_batch, abortTrigger: abort),
       'listBatches': (a, abort) => a.listBatches(abortTrigger: abort),
@@ -543,17 +611,19 @@ void main() {
       });
     }
 
-    test('an abort that already fired sends nothing even once verified',
-        () async {
-      await verify();
-      final abort = Completer<void>()..complete();
+    test(
+      'an abort that already fired sends nothing even once verified',
+      () async {
+        await verify();
+        final abort = Completer<void>()..complete();
 
-      await expectLater(
-        api.getItem(_item, abortTrigger: abort.future),
-        throwsA(isA<UploadTransferAborted>()),
-      );
-      expect(server.requests, isEmpty);
-    });
+        await expectLater(
+          api.getItem(_item, abortTrigger: abort.future),
+          throwsA(isA<UploadTransferAborted>()),
+        );
+        expect(server.requests, isEmpty);
+      },
+    );
   });
 
   group('another server answers (SC-01 rule 6)', () {
@@ -570,30 +640,43 @@ void main() {
         );
         expect(
           controlled.gate.state,
-          isA<BindingDifferentServer>()
-              .having((s) => s.serverInstanceId, 'server', otherInstance),
+          isA<BindingDifferentServer>().having(
+            (s) => s.serverInstanceId,
+            'server',
+            otherInstance,
+          ),
         );
 
         // Nothing further goes out: the next call waits at the gate.
         final sent = server.requests.length;
-        unawaited(calls()['getItem']!().then<Object?>((_) => null, onError: (_) => null));
+        unawaited(
+          calls()['getItem']!().then<Object?>(
+            (_) => null,
+            onError: (_) => null,
+          ),
+        );
         await pumpEventQueue();
         expect(server.requests.length, sent);
       });
     }
 
-    test('an error status from another server is not an ApiException',
-        () async {
-      server.stamp = otherInstance;
-      server.answer = (_, _) => (409, {
-        'detail': {'error': 'operation_conflict', 'retryable': false},
-      });
+    test(
+      'an error status from another server is not an ApiException',
+      () async {
+        server.stamp = otherInstance;
+        server.answer = (_, _) => (
+          409,
+          {
+            'detail': {'error': 'operation_conflict', 'retryable': false},
+          },
+        );
 
-      await expectLater(
-        api.allocate(frozen()),
-        throwsA(isA<ServerInstanceChangedException>()),
-      );
-    });
+        await expectLater(
+          api.allocate(frozen()),
+          throwsA(isA<ServerInstanceChangedException>()),
+        );
+      },
+    );
 
     test('a pre-Phase-7 server (no stamp) is accepted', () async {
       server.stamp = null;
@@ -606,21 +689,23 @@ void main() {
   });
 
   group('provider', () {
-    test('uploadsApiProvider uses the bound client and the scope gate',
-        () async {
-      final c = testContainer(
-        db: db,
-        api: testApiClient('http://s', server),
-        gate: controlled.gate,
-      );
-      await verify();
-      server.stamp = otherInstance;
+    test(
+      'uploadsApiProvider uses the bound client and the scope gate',
+      () async {
+        final c = testContainer(
+          db: db,
+          api: testApiClient('http://s', server),
+          gate: controlled.gate,
+        );
+        await verify();
+        server.stamp = otherInstance;
 
-      await expectLater(
-        c.read(uploadsApiProvider).getItem(_item),
-        throwsA(isA<ServerInstanceChangedException>()),
-      );
-      expect(controlled.gate.state, isA<BindingDifferentServer>());
-    });
+        await expectLater(
+          c.read(uploadsApiProvider).getItem(_item),
+          throwsA(isA<ServerInstanceChangedException>()),
+        );
+        expect(controlled.gate.state, isA<BindingDifferentServer>());
+      },
+    );
   });
 }

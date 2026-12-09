@@ -45,13 +45,15 @@ void main() {
 
     // Review major 2: launch finished an interrupted reset; it ends like any
     // finished reset (the view rebuilds the scope), with no failure to show.
-    test('a launch that finished an interrupted reset completes a reset',
-        () async {
-      service.start = const SessionStart(SessionStartKind.resetFinished);
-      await session().start();
-      expect(session().phase, SessionPhase.resetComplete);
-      expect(session().resetFailure, isNull);
-    });
+    test(
+      'a launch that finished an interrupted reset completes a reset',
+      () async {
+        service.start = const SessionStart(SessionStartKind.resetFinished);
+        await session().start();
+        expect(session().phase, SessionPhase.resetComplete);
+        expect(session().resetFailure, isNull);
+      },
+    );
 
     test(
       'readiness is not the controller\'s rule (the model marks it)',
@@ -104,20 +106,22 @@ void main() {
       expect(session().connectError, isNull);
     });
 
-    test('one connect at a time: a second tap while one runs sends nothing',
-        () async {
-      await session().start();
-      service.connectGate = Completer<void>();
-      final first = session().connect('http://ok');
-      final second = session().connect('http://ok');
-      service.connectGate!.complete();
-      await Future.wait([first, second]);
-      expect(service.connects, 1);
-      expect(session().phase, SessionPhase.logIn);
+    test(
+      'one connect at a time: a second tap while one runs sends nothing',
+      () async {
+        await session().start();
+        service.connectGate = Completer<void>();
+        final first = session().connect('http://ok');
+        final second = session().connect('http://ok');
+        service.connectGate!.complete();
+        await Future.wait([first, second]);
+        expect(service.connects, 1);
+        expect(session().phase, SessionPhase.logIn);
 
-      await session().connect('http://ok'); // the next one runs again
-      expect(service.connects, 2);
-    });
+        await session().connect('http://ok'); // the next one runs again
+        expect(service.connects, 2);
+      },
+    );
 
     test(
       'disconnect: resetting, then complete with an honest failure',
@@ -172,23 +176,24 @@ void main() {
         expect(service.switchedTo, isEmpty);
       });
 
-      test('confirm: resetting, then complete; the reset keeps the new URL',
-          () async {
-        await askSwitch();
-        service.resetGate = Completer<void>();
-        final done = session().confirmServerSwitch();
-        expect(session().phase, SessionPhase.resetting);
-        expect(session().pendingServerSwitch, isNull);
-        service.resetGate!.complete();
-        await done;
-        expect(service.switchedTo, ['http://b']);
-        expect(service.resets, 0, reason: 'not the URL-dropping disconnect');
-        expect(session().phase, SessionPhase.resetComplete);
-      });
+      test(
+        'confirm: resetting, then complete; the reset keeps the new URL',
+        () async {
+          await askSwitch();
+          service.resetGate = Completer<void>();
+          final done = session().confirmServerSwitch();
+          expect(session().phase, SessionPhase.resetting);
+          expect(session().pendingServerSwitch, isNull);
+          service.resetGate!.complete();
+          await done;
+          expect(service.switchedTo, ['http://b']);
+          expect(service.resets, 0, reason: 'not the URL-dropping disconnect');
+          expect(session().phase, SessionPhase.resetComplete);
+        },
+      );
     });
 
-    test('the blocked state mirrors the model and notifies the view',
-        () async {
+    test('the blocked state mirrors the model and notifies the view', () async {
       var notified = 0;
       session().addListener(() => notified++);
       expect(session().serverBlocked, ServerBlockedReason.none);
@@ -222,9 +227,10 @@ void main() {
     group('a storage fault in the model', () {
       test('at launch: the retry screen, not the splash', () async {
         service.startError = StateError('prefs unreadable');
-        final error = await session()
-            .start()
-            .then<Object?>((_) => null, onError: (Object e) => e);
+        final error = await session().start().then<Object?>(
+          (_) => null,
+          onError: (Object e) => e,
+        );
         expect(session().phase, SessionPhase.credentialsUnavailable);
         expect(error, isNull, reason: 'start never throws into the view');
         // The retry screen names the saved session, not the stored sign-in.
@@ -241,44 +247,60 @@ void main() {
         expect(session().launchFailed, isFalse);
       });
 
-      test('at connect: the server-address screen, and connect completes',
-          () async {
-        await session().start();
-        service.connectThrows = StateError('database is locked');
-        final error = await session()
-            .connect('http://x')
-            .then<Object?>((_) => null, onError: (Object e) => e);
-        expect(error, isNull, reason: 'connect never throws into the view');
-        expect(session().phase, SessionPhase.serverAddress);
-        expect(session().connectError,
-            'This device could not save the server address.');
-      });
-
-      test("at connect: an earlier attempt's error is not left on screen",
-          () async {
-        await session().start();
-        service.connectError = 'Could not reach the server.';
-        await session().connect('http://x');
-        expect(session().connectError, 'Could not reach the server.');
-        service.connectThrows = StateError('database is locked');
-        await session()
-            .connect('http://x')
-            .then<void>((_) {}, onError: (Object _) {});
-        expect(session().connectError,
+      test(
+        'at connect: the server-address screen, and connect completes',
+        () async {
+          await session().start();
+          service.connectThrows = StateError('database is locked');
+          final error = await session()
+              .connect('http://x')
+              .then<Object?>((_) => null, onError: (Object e) => e);
+          expect(error, isNull, reason: 'connect never throws into the view');
+          expect(session().phase, SessionPhase.serverAddress);
+          expect(
+            session().connectError,
             'This device could not save the server address.',
-            reason: 'the old message would name the wrong cause');
-      });
+          );
+        },
+      );
 
-      test('in a reset: the reset still completes and its failure is shown',
-          () async {
-        service.resetThrows = StateError('disk I/O error');
-        await session().disconnect().then<void>((_) {}, onError: (Object _) {});
-        expect(session().phase, SessionPhase.resetComplete);
-        final failure = session().resetFailure;
-        expect(failure, isNotNull);
-        expect(failure!.failures.any((f) => !f.quiesce), isTrue,
-            reason: 'nothing may be assumed wiped: shown as incomplete');
-      });
+      test(
+        "at connect: an earlier attempt's error is not left on screen",
+        () async {
+          await session().start();
+          service.connectError = 'Could not reach the server.';
+          await session().connect('http://x');
+          expect(session().connectError, 'Could not reach the server.');
+          service.connectThrows = StateError('database is locked');
+          await session()
+              .connect('http://x')
+              .then<void>((_) {}, onError: (Object _) {});
+          expect(
+            session().connectError,
+            'This device could not save the server address.',
+            reason: 'the old message would name the wrong cause',
+          );
+        },
+      );
+
+      test(
+        'in a reset: the reset still completes and its failure is shown',
+        () async {
+          service.resetThrows = StateError('disk I/O error');
+          await session().disconnect().then<void>(
+            (_) {},
+            onError: (Object _) {},
+          );
+          expect(session().phase, SessionPhase.resetComplete);
+          final failure = session().resetFailure;
+          expect(failure, isNotNull);
+          expect(
+            failure!.failures.any((f) => !f.quiesce),
+            isTrue,
+            reason: 'nothing may be assumed wiped: shown as incomplete',
+          );
+        },
+      );
     });
 
     // A local database of another schema version gets its own screen (its
@@ -301,15 +323,17 @@ void main() {
         expect(session().databaseRefused, isFalse);
       });
 
-      test('at connect: the refusal screen, not the save-failed sentence',
-          () async {
-        await session().start();
-        service.connectThrows = refusal;
-        await session().connect('http://x');
-        expect(session().phase, SessionPhase.credentialsUnavailable);
-        expect(session().databaseRefused, isTrue);
-        expect(session().connectError, isNull);
-      });
+      test(
+        'at connect: the refusal screen, not the save-failed sentence',
+        () async {
+          await session().start();
+          service.connectThrows = refusal;
+          await session().connect('http://x');
+          expect(session().phase, SessionPhase.credentialsUnavailable);
+          expect(session().databaseRefused, isTrue);
+          expect(session().connectError, isNull);
+        },
+      );
 
       test('any other connect fault keeps the save-failed sentence', () async {
         await session().start();
@@ -317,13 +341,17 @@ void main() {
         await session().connect('http://x');
         expect(session().phase, SessionPhase.serverAddress);
         expect(session().databaseRefused, isFalse);
-        expect(session().connectError,
-            'This device could not save the server address.');
+        expect(
+          session().connectError,
+          'This device could not save the server address.',
+        );
       });
 
       test('at sign-in: the refusal screen, not a sign-in sentence', () async {
-        service.start = const SessionStart(SessionStartKind.logIn,
-            serverUrl: 'http://s');
+        service.start = const SessionStart(
+          SessionStartKind.logIn,
+          serverUrl: 'http://s',
+        );
         await session().start();
         service.signInThrows = refusal;
         await session().login('alice', 'pw-alice-1');
@@ -332,17 +360,21 @@ void main() {
         expect(session().authError, isNull);
       });
 
-      test('any other sign-in fault reads "Could not finish signing in."',
-          () async {
-        service.start = const SessionStart(SessionStartKind.logIn,
-            serverUrl: 'http://s');
-        await session().start();
-        service.signInThrows = StateError('database is locked');
-        await session().login('alice', 'pw-alice-1');
-        expect(session().phase, SessionPhase.logIn);
-        expect(session().databaseRefused, isFalse);
-        expect(session().authError, 'Could not finish signing in.');
-      });
+      test(
+        'any other sign-in fault reads "Could not finish signing in."',
+        () async {
+          service.start = const SessionStart(
+            SessionStartKind.logIn,
+            serverUrl: 'http://s',
+          );
+          await session().start();
+          service.signInThrows = StateError('database is locked');
+          await session().login('alice', 'pw-alice-1');
+          expect(session().phase, SessionPhase.logIn);
+          expect(session().databaseRefused, isFalse);
+          expect(session().authError, 'Could not finish signing in.');
+        },
+      );
 
       test('Reset… resets like Disconnect', () async {
         service.startError = refusal;
@@ -352,8 +384,11 @@ void main() {
         expect(session().phase, SessionPhase.resetComplete);
         await session().acknowledgeReset();
         expect(session().phase, SessionPhase.serverAddress);
-        expect(session().databaseRefused, isFalse,
-            reason: 'the reset replaced that database');
+        expect(
+          session().databaseRefused,
+          isFalse,
+          reason: 'the reset replaced that database',
+        );
       });
     });
 
@@ -371,28 +406,41 @@ void main() {
           SignInNotSavedFailure(StateError('keychain'), StackTrace.empty);
 
       test('only the sign-in was not saved: the sentence', () async {
-        expect(await after(LocalResetException([notSaved()])),
-            'Could not save the sign-in on this device.');
-      });
-
-      test('with a quiesce failure too: still the sentence', () async {
         expect(
-          await after(LocalResetException([
-            LocalResetFailure(int, StateError('in flight'), StackTrace.empty,
-                quiesce: true),
-            notSaved(),
-          ])),
+          await after(LocalResetException([notSaved()])),
           'Could not save the sign-in on this device.',
         );
       });
 
-      test('with a wipe failure too: none (the reset is incomplete)',
-          () async {
+      test('with a quiesce failure too: still the sentence', () async {
         expect(
-          await after(LocalResetException([
-            LocalResetFailure(int, StateError('wipe failed'), StackTrace.empty),
-            notSaved(),
-          ])),
+          await after(
+            LocalResetException([
+              LocalResetFailure(
+                int,
+                StateError('in flight'),
+                StackTrace.empty,
+                quiesce: true,
+              ),
+              notSaved(),
+            ]),
+          ),
+          'Could not save the sign-in on this device.',
+        );
+      });
+
+      test('with a wipe failure too: none (the reset is incomplete)', () async {
+        expect(
+          await after(
+            LocalResetException([
+              LocalResetFailure(
+                int,
+                StateError('wipe failed'),
+                StackTrace.empty,
+              ),
+              notSaved(),
+            ]),
+          ),
           isNull,
         );
       });
@@ -408,24 +456,39 @@ void main() {
       }
 
       LocalResetFailure downloadsLeft() => LocalResetFailure(
-          DownloadManager, const DownloadsLeftByReset(2), StackTrace.empty);
+        DownloadManager,
+        const DownloadsLeftByReset(2),
+        StackTrace.empty,
+      );
 
-      test('downloads left outside the folder: the downloads sentence',
-          () async {
-        expect(await after(LocalResetException([downloadsLeft()])),
-            downloadsLeftByResetMessage);
-      });
+      test(
+        'downloads left outside the folder: the downloads sentence',
+        () async {
+          expect(
+            await after(LocalResetException([downloadsLeft()])),
+            downloadsLeftByResetMessage,
+          );
+        },
+      );
 
-      test('any other wipe failure: the fixed sentence, without its text',
-          () async {
-        expect(
-          await after(LocalResetException([
-            downloadsLeft(),
-            LocalResetFailure(int, StateError('wipe failed'), StackTrace.empty),
-          ])),
-          'Some local data could not be cleared.',
-        );
-      });
+      test(
+        'any other wipe failure: the fixed sentence, without its text',
+        () async {
+          expect(
+            await after(
+              LocalResetException([
+                downloadsLeft(),
+                LocalResetFailure(
+                  int,
+                  StateError('wipe failed'),
+                  StackTrace.empty,
+                ),
+              ]),
+            ),
+            'Some local data could not be cleared.',
+          );
+        },
+      );
 
       test('no failure: none', () async {
         await session().disconnect();
@@ -435,10 +498,9 @@ void main() {
 
     test('the loss summaries come from the model', () async {
       service.losses = ['2 unsent metadata edits'];
-      expect(
-        await session().pendingLossSummaries(),
-        ['2 unsent metadata edits'],
-      );
+      expect(await session().pendingLossSummaries(), [
+        '2 unsent metadata edits',
+      ]);
     });
 
     // The log-out warning's counts are the model's.
@@ -487,7 +549,9 @@ void main() {
       final fake = await pump(tester, SessionPhase.starting);
       fake.set(SessionPhase.serverAddress, error: 'rejected');
       await tester.pump();
-      final login = tester.widget<ServerAddressPage>(find.byType(ServerAddressPage));
+      final login = tester.widget<ServerAddressPage>(
+        find.byType(ServerAddressPage),
+      );
       expect(login.error, 'rejected');
       await login.onConnect('http://x');
       expect(fake.calls, ['start', 'connect http://x']);
@@ -501,10 +565,17 @@ void main() {
         SessionPhase.resetting,
         onSessionChanged: () async => rebuilt++,
       );
-      fake.set(SessionPhase.resetComplete, failure: LocalResetException([
-        LocalResetFailure(int, TimeoutException('history pass in flight'),
-            StackTrace.empty, quiesce: true),
-      ]));
+      fake.set(
+        SessionPhase.resetComplete,
+        failure: LocalResetException([
+          LocalResetFailure(
+            int,
+            TimeoutException('history pass in flight'),
+            StackTrace.empty,
+            quiesce: true,
+          ),
+        ]),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Reset incomplete'), findsNothing);
@@ -524,10 +595,17 @@ void main() {
         onSessionChanged: () async => rebuilt++,
       );
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      fake.set(SessionPhase.resetComplete, failure: LocalResetException([
-        LocalResetFailure(int, StateError('wipe failed'), StackTrace.empty,
-            participant: Object()),
-      ]));
+      fake.set(
+        SessionPhase.resetComplete,
+        failure: LocalResetException([
+          LocalResetFailure(
+            int,
+            StateError('wipe failed'),
+            StackTrace.empty,
+            participant: Object(),
+          ),
+        ]),
+      );
       // The splash spinner animates forever: bounded pumps, not settle.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
@@ -545,17 +623,24 @@ void main() {
     testWidgets('a sign-in not saved after a clean wipe is not shown as an '
         'incomplete reset', (tester) async {
       final fake = await pump(tester, SessionPhase.resetting);
-      fake.set(SessionPhase.resetComplete, failure: LocalResetException([
-        SignInNotSavedFailure(StateError('keychain'), StackTrace.empty),
-      ]));
+      fake.set(
+        SessionPhase.resetComplete,
+        failure: LocalResetException([
+          SignInNotSavedFailure(StateError('keychain'), StackTrace.empty),
+        ]),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Reset incomplete'), findsNothing);
       // The dialog has a title of its own.
-      expect(find.widgetWithText(AlertDialog, 'Sign-in not saved'),
-          findsOneWidget);
-      expect(find.text('Could not save the sign-in on this device.'),
-          findsOneWidget);
+      expect(
+        find.widgetWithText(AlertDialog, 'Sign-in not saved'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Could not save the sign-in on this device.'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('OK'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
@@ -566,25 +651,33 @@ void main() {
     // read; the same retry screen names the saved session, and keeps both
     // buttons and what they do.
     group('the retry screen', () {
-      const sessionUnreadable = "This device's saved session could not be read.";
+      const sessionUnreadable =
+          "This device's saved session could not be read.";
       const signInUnreadable = 'Your sign-in could not be read.';
-      const signInKept = 'Your saved sign-in is still on this device. Try '
+      const signInKept =
+          'Your saved sign-in is still on this device. Try '
           'again, or log in again to replace it.';
 
-      testWidgets('after a launch fault: the saved session, both buttons',
-          (tester) async {
+      testWidgets('after a launch fault: the saved session, both buttons', (
+        tester,
+      ) async {
         final fake = FakeSessionControls(
           phase: SessionPhase.credentialsUnavailable,
         )..launchFailed = true;
-        await tester.pumpWidget(ProviderScope(
-          overrides: [sessionControlsProvider.overrideWithValue(fake)],
-          child: const MaterialApp(home: StartupGate()),
-        ));
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [sessionControlsProvider.overrideWithValue(fake)],
+            child: const MaterialApp(home: StartupGate()),
+          ),
+        );
         await tester.pump();
         expect(find.text(sessionUnreadable), findsOneWidget);
         expect(find.text(signInUnreadable), findsNothing);
-        expect(find.text(signInKept), findsNothing,
-            reason: 'whether a sign-in is stored is not known here');
+        expect(
+          find.text(signInKept),
+          findsNothing,
+          reason: 'whether a sign-in is stored is not known here',
+        );
         await tester.tap(find.text('Try again'));
         await tester.tap(find.text('Log in again'));
         await tester.pump();
@@ -598,30 +691,35 @@ void main() {
       const replaces =
           'Logging in again replaces any sign-in saved on this device.';
 
-      testWidgets('after a launch fault: says what Log in again does',
-          (tester) async {
+      testWidgets('after a launch fault: says what Log in again does', (
+        tester,
+      ) async {
         final fake = FakeSessionControls(
           phase: SessionPhase.credentialsUnavailable,
         )..launchFailed = true;
-        await tester.pumpWidget(ProviderScope(
-          overrides: [sessionControlsProvider.overrideWithValue(fake)],
-          child: const MaterialApp(home: StartupGate()),
-        ));
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [sessionControlsProvider.overrideWithValue(fake)],
+            child: const MaterialApp(home: StartupGate()),
+          ),
+        );
         await tester.pump();
         expect(find.text(sessionUnreadable), findsOneWidget);
         expect(find.text(replaces), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
       });
 
-      testWidgets('an unreadable stored sign-in: no launch-fault sentence',
-          (tester) async {
+      testWidgets('an unreadable stored sign-in: no launch-fault sentence', (
+        tester,
+      ) async {
         await pump(tester, SessionPhase.credentialsUnavailable);
         expect(find.text(replaces), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
       });
 
-      testWidgets('an unreadable stored sign-in: the sign-in texts as before',
-          (tester) async {
+      testWidgets('an unreadable stored sign-in: the sign-in texts as before', (
+        tester,
+      ) async {
         final fake = await pump(tester, SessionPhase.credentialsUnavailable);
         expect(find.text(signInUnreadable), findsOneWidget);
         expect(find.text(signInKept), findsOneWidget);
@@ -636,24 +734,27 @@ void main() {
     // The sentence and Reset…, which opens the existing "Reset and
     // disconnect?" sheet.
     group('a database of another version', () {
-      const refusedText = "This device's saved app data was made by a "
+      const refusedText =
+          "This device's saved app data was made by a "
           "different version of the app and can't be opened. Resetting "
           "removes this device's downloads, settings and sign-in. Nothing on "
           'the server changes.';
-      const sessionUnreadable = "This device's saved session could not be read.";
+      const sessionUnreadable =
+          "This device's saved session could not be read.";
       const uncounted = 'Some unsent changes could not be counted';
 
       Future<FakeSessionControls> refused(WidgetTester tester) async {
-        final fake = FakeSessionControls(
-          phase: SessionPhase.credentialsUnavailable,
-        )
-          ..launchFailed = true
-          ..databaseRefused = true
-          ..lossSummaries = const [uncounted];
-        await tester.pumpWidget(ProviderScope(
-          overrides: [sessionControlsProvider.overrideWithValue(fake)],
-          child: const MaterialApp(home: StartupGate()),
-        ));
+        final fake =
+            FakeSessionControls(phase: SessionPhase.credentialsUnavailable)
+              ..launchFailed = true
+              ..databaseRefused = true
+              ..lossSummaries = const [uncounted];
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [sessionControlsProvider.overrideWithValue(fake)],
+            child: const MaterialApp(home: StartupGate()),
+          ),
+        );
         await tester.pump();
         return fake;
       }
@@ -671,8 +772,11 @@ void main() {
         expect(find.text(refusedText), findsOneWidget);
         expect(find.text('Reset…'), findsOneWidget);
         expect(find.text(sessionUnreadable), findsNothing);
-        expect(find.text('Try again'), findsNothing,
-            reason: 'trying again cannot open this database');
+        expect(
+          find.text('Try again'),
+          findsNothing,
+          reason: 'trying again cannot open this database',
+        );
         expect(find.text('Log in again'), findsNothing);
         await tester.pump(const Duration(minutes: 5));
         expect(fake.calls, ['start']);
@@ -702,8 +806,9 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
 
-      testWidgets('a second tap while the losses are read opens one sheet',
-          (tester) async {
+      testWidgets('a second tap while the losses are read opens one sheet', (
+        tester,
+      ) async {
         final fake = await refused(tester);
         final gate = Completer<List<String>>();
         fake.lossSummariesGate = gate;
@@ -723,10 +828,12 @@ void main() {
         final fake = FakeSessionControls(
           phase: SessionPhase.credentialsUnavailable,
         )..launchFailed = true;
-        await tester.pumpWidget(ProviderScope(
-          overrides: [sessionControlsProvider.overrideWithValue(fake)],
-          child: const MaterialApp(home: StartupGate()),
-        ));
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [sessionControlsProvider.overrideWithValue(fake)],
+            child: const MaterialApp(home: StartupGate()),
+          ),
+        );
         await tester.pump();
         expect(find.text(refusedText), findsNothing);
         expect(find.text('Reset…'), findsNothing);
@@ -747,8 +854,9 @@ void main() {
         return fake;
       }
 
-      testWidgets('asks to confirm, naming the server and what will be lost',
-          (tester) async {
+      testWidgets('asks to confirm, naming the server and what will be lost', (
+        tester,
+      ) async {
         await ask(tester);
         expect(find.text('Connect to a different server?'), findsOneWidget);
         expect(find.textContaining('http://b'), findsOneWidget);

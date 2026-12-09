@@ -69,32 +69,37 @@ void main() {
     expect(await h.submitAll([('c', 3)]), 'op-2');
   });
 
-  test('a job still being sent (no answer yet) also blocks its tracks',
-      () async {
-    final sent = Completer<void>();
-    final answer = Completer<DeletionJobDto>();
-    h.api.onCreateJob = (_) {
-      sent.complete();
-      return answer.future;
-    };
-    await h.submitAll([('a', 1)]);
-    await sent.future;
-    try {
-      expect(h.job('op-1')!.phase, DeleteJobPhase.submitting);
-      expect(h.manager.awaitingAnswer(const ['a']), isTrue);
+  test(
+    'a job still being sent (no answer yet) also blocks its tracks',
+    () async {
+      final sent = Completer<void>();
+      final answer = Completer<DeletionJobDto>();
+      h.api.onCreateJob = (_) {
+        sent.complete();
+        return answer.future;
+      };
+      await h.submitAll([('a', 1)]);
+      await sent.future;
+      try {
+        expect(h.job('op-1')!.phase, DeleteJobPhase.submitting);
+        expect(h.manager.awaitingAnswer(const ['a']), isTrue);
 
-      await expectAwaitingRefusal([('a', 1)], held: true);
-      expect(answer.isCompleted, isFalse,
-          reason: 'refused while the send is still unanswered');
-    } finally {
-      answer.complete(
-        DeletionJobDto.fromJson(
-          deletionJobJson('op-1', [deletionItemJson('a', baseRevision: 1)]),
-        ),
-      );
-      await h.settlePass();
-    }
-  });
+        await expectAwaitingRefusal([('a', 1)], held: true);
+        expect(
+          answer.isCompleted,
+          isFalse,
+          reason: 'refused while the send is still unanswered',
+        );
+      } finally {
+        answer.complete(
+          DeletionJobDto.fromJson(
+            deletionJobJson('op-1', [deletionItemJson('a', baseRevision: 1)]),
+          ),
+        );
+        await h.settlePass();
+      }
+    },
+  );
 
   test('once the server answers (accepted), the tracks are no longer '
       'awaiting', () async {

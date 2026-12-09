@@ -20,8 +20,10 @@ import 'package:frontend/database/database.dart';
 
 import '../helpers/test_database.dart';
 
-Future<List<Map<String, Object?>>> _rows(GeneratedDatabase db, String sql) async =>
-    [for (final r in await db.customSelect(sql).get()) r.data];
+Future<List<Map<String, Object?>>> _rows(
+  GeneratedDatabase db,
+  String sql,
+) async => [for (final r in await db.customSelect(sql).get()) r.data];
 
 /// Runs one read-only query on a live database and gives its rows.
 typedef _LiveReader = Future<List<Map<String, Object?>>> Function(String sql);
@@ -171,16 +173,19 @@ Future<(int, Set<String>)> _rawFile(
   late int version;
   late Set<String> names;
   final probe = _Probe(
-    NativeDatabase(file, setup: (raw) {
-      for (final s in statements) {
-        raw.execute(s);
-      }
-      version = raw.userVersion;
-      names = {
-        for (final r in raw.select('SELECT name FROM sqlite_master'))
-          r['name']! as String,
-      };
-    }),
+    NativeDatabase(
+      file,
+      setup: (raw) {
+        for (final s in statements) {
+          raw.execute(s);
+        }
+        version = raw.userVersion;
+        names = {
+          for (final r in raw.select('SELECT name FROM sqlite_master'))
+            r['name']! as String,
+        };
+      },
+    ),
     1,
   );
   try {
@@ -381,11 +386,13 @@ const _cleanupColumns = [
   ('created_at', 1, 0),
 ];
 
-Future<List<(String, int, int)>> _columns(GeneratedDatabase db, String table) async =>
-    [
-      for (final c in await _rows(db, 'PRAGMA table_info($table)'))
-        (c['name']! as String, c['notnull']! as int, c['pk']! as int),
-    ];
+Future<List<(String, int, int)>> _columns(
+  GeneratedDatabase db,
+  String table,
+) async => [
+  for (final c in await _rows(db, 'PRAGMA table_info($table)'))
+    (c['name']! as String, c['notnull']! as int, c['pk']! as int),
+];
 
 Future<Map<String, int>> _notNull(GeneratedDatabase db, String table) async => {
   for (final c in await _rows(db, 'PRAGMA table_info($table)'))
@@ -431,12 +438,11 @@ Future<void> _insertCleanup(
   AppDatabase db, {
   String path = '/docs/tracks/u1.m4a',
   String rootKind = 'downloads',
-}) =>
-    db.customStatement(
-      'INSERT INTO owned_file_cleanup (path, root_kind, size, mtime, '
-      'local_binding_id, created_at) VALUES (?, ?, 3, 1700, ?, 5)',
-      [path, rootKind, 'bind-1'],
-    );
+}) => db.customStatement(
+  'INSERT INTO owned_file_cleanup (path, root_kind, size, mtime, '
+  'local_binding_id, created_at) VALUES (?, ?, 3, 1700, ?, 5)',
+  [path, rootKind, 'bind-1'],
+);
 
 // ── The version-1 snapshot guard ─────────────────────────────────────────
 //
@@ -518,7 +524,7 @@ List<int> _topLevel(String s, bool Function(int i) at) {
 /// A CREATE TABLE statement split into its column definitions (by column
 /// name, in order), its table constraints and what follows the bracket.
 ({Map<String, String> columns, List<String> constraints, String options})
-    _tableParts(String sql) {
+_tableParts(String sql) {
   final open = sql.indexOf('(');
   final close = _pastClosing(sql, open);
   final body = sql.substring(open + 1, close - 1);
@@ -527,9 +533,10 @@ List<int> _topLevel(String s, bool Function(int i) at) {
   final constraints = <String>[];
   for (var k = 0; k + 1 < cuts.length; k++) {
     final part = body.substring(cuts[k] + 1, cuts[k + 1]).trim();
-    if (RegExp(r'^(PRIMARY KEY|UNIQUE|CHECK|FOREIGN KEY|CONSTRAINT)\b',
-            caseSensitive: false)
-        .hasMatch(part)) {
+    if (RegExp(
+      r'^(PRIMARY KEY|UNIQUE|CHECK|FOREIGN KEY|CONSTRAINT)\b',
+      caseSensitive: false,
+    ).hasMatch(part)) {
       constraints.add(part);
     } else {
       final name = RegExp(r'^"([^"]+)"|^(\S+)').firstMatch(part)!;
@@ -562,9 +569,13 @@ Map<String, String> _columnClauses(String definition) {
   final rest = definition.substring(name.end).trim();
   String? keywordAt(int i) {
     if (i > 0 && rest[i - 1] != ' ') return null;
-    return _columnKeywords.where((k) =>
-        rest.startsWith(k, i) &&
-        (i + k.length == rest.length || ' ('.contains(rest[i + k.length])))
+    return _columnKeywords
+        .where(
+          (k) =>
+              rest.startsWith(k, i) &&
+              (i + k.length == rest.length ||
+                  ' ('.contains(rest[i + k.length])),
+        )
         .firstOrNull;
   }
 
@@ -576,11 +587,16 @@ Map<String, String> _columnClauses(String definition) {
     }
   }
   final clauses = <String, String>{
-    'type': rest.substring(0, starts.isEmpty ? rest.length : starts.first).trim(),
+    'type': rest
+        .substring(0, starts.isEmpty ? rest.length : starts.first)
+        .trim(),
   };
   for (var k = 0; k < starts.length; k++) {
     final text = rest
-        .substring(starts[k], k + 1 < starts.length ? starts[k + 1] : rest.length)
+        .substring(
+          starts[k],
+          k + 1 < starts.length ? starts[k + 1] : rest.length,
+        )
         .trim();
     final keyword = _columnKeywords.firstWhere((w) => text.startsWith(w));
     final key = keyword.endsWith('NULL') ? 'nullability' : keyword;
@@ -591,8 +607,9 @@ Map<String, String> _columnClauses(String definition) {
 
 /// A CREATE INDEX statement by property, or null when it does not parse.
 Map<String, String>? _indexParts(String sql) {
-  final head = RegExp(r'^CREATE (UNIQUE )?INDEX "?([^"\s]+)"? ON "?([^"\s(]+)"? ?')
-      .firstMatch(sql);
+  final head = RegExp(
+    r'^CREATE (UNIQUE )?INDEX "?([^"\s]+)"? ON "?([^"\s(]+)"? ?',
+  ).firstMatch(sql);
   if (head == null || head.end >= sql.length || sql[head.end] != '(') {
     return null;
   }
@@ -617,9 +634,13 @@ List<String> _tableSqlDifferences(String table, String snap, String live) {
     final x = a.columns[c];
     final y = b.columns[c];
     if (y == null) {
-      out.add('table $table, column $c: in the snapshot, not in the live database');
+      out.add(
+        'table $table, column $c: in the snapshot, not in the live database',
+      );
     } else if (x == null) {
-      out.add('table $table, column $c: in the live database, not in the snapshot');
+      out.add(
+        'table $table, column $c: in the live database, not in the snapshot',
+      );
     } else if (x != y) {
       final px = _columnClauses(x);
       final py = _columnClauses(y);
@@ -629,9 +650,11 @@ List<String> _tableSqlDifferences(String table, String snap, String live) {
             'table $table, column $c, $k: snapshot ${_shown(px[k])}, '
                 'live ${_shown(py[k])}',
       ];
-      out.addAll(props.isNotEmpty
-          ? props
-          : ['table $table, column $c: definition: snapshot `$x`, live `$y`']);
+      out.addAll(
+        props.isNotEmpty
+            ? props
+            : ['table $table, column $c: definition: snapshot `$x`, live `$y`'],
+      );
     }
   }
   final orderA = a.columns.keys.join(', ');
@@ -641,19 +664,25 @@ List<String> _tableSqlDifferences(String table, String snap, String live) {
   }
   for (final k in a.constraints) {
     if (!b.constraints.contains(k)) {
-      out.add('table $table, table constraint `$k`: in the snapshot, '
-          'not in the live database');
+      out.add(
+        'table $table, table constraint `$k`: in the snapshot, '
+        'not in the live database',
+      );
     }
   }
   for (final k in b.constraints) {
     if (!a.constraints.contains(k)) {
-      out.add('table $table, table constraint `$k`: in the live database, '
-          'not in the snapshot');
+      out.add(
+        'table $table, table constraint `$k`: in the live database, '
+        'not in the snapshot',
+      );
     }
   }
   if (a.options != b.options) {
-    out.add('table $table, table options: snapshot ${_shown(a.options)}, '
-        'live ${_shown(b.options)}');
+    out.add(
+      'table $table, table options: snapshot ${_shown(a.options)}, '
+      'live ${_shown(b.options)}',
+    );
   }
   return out.isNotEmpty
       ? out
@@ -667,7 +696,8 @@ List<String> _indexSqlDifferences(String index, String snap, String live) {
   final out = [
     if (a != null && b != null)
       for (final k in a.keys)
-        if (a[k] != b[k]) 'index $index, $k: snapshot `${a[k]}`, live `${b[k]}`',
+        if (a[k] != b[k])
+          'index $index, $k: snapshot `${a[k]}`, live `${b[k]}`',
   ];
   return out.isNotEmpty
       ? out
@@ -729,16 +759,21 @@ Future<List<String>> _snapshotDifferences(
     final now = live[name];
     if (now == null) {
       final kind = snap!.startsWith('CREATE TABLE') ? 'table' : 'index';
-      diffs.add('CREATE statements: $kind $name: in the snapshot, '
-          'not in the live database');
+      diffs.add(
+        'CREATE statements: $kind $name: in the snapshot, '
+        'not in the live database',
+      );
     } else if (snap == null) {
-      diffs.add('CREATE statements: ${now.$1} $name: in the live database, '
-          'not in the snapshot');
+      diffs.add(
+        'CREATE statements: ${now.$1} $name: in the live database, '
+        'not in the snapshot',
+      );
     } else if (snap != now.$3) {
       diffs.addAll([
-        for (final d in now.$1 == 'table'
-            ? _tableSqlDifferences(name, snap, now.$3)
-            : _indexSqlDifferences(name, snap, now.$3))
+        for (final d
+            in now.$1 == 'table'
+                ? _tableSqlDifferences(name, snap, now.$3)
+                : _indexSqlDifferences(name, snap, now.$3))
           'CREATE statements: $d',
       ]);
     }
@@ -765,7 +800,9 @@ Future<List<String>> _snapshotDifferences(
   void entity(String what) => diffs.add('entities: $what');
 
   for (final name in live.keys.toSet().difference(nameOf.values.toSet())) {
-    entity('${live[name]!.$1} $name: in the live database, not in the snapshot');
+    entity(
+      '${live[name]!.$1} $name: in the live database, not in the snapshot',
+    );
   }
   for (final e in entities) {
     final data = e['data']! as Map<String, Object?>;
@@ -785,16 +822,28 @@ Future<List<String>> _snapshotDifferences(
       };
       final snapOrder = [for (final c in columns) c['name']! as String];
       for (final c in snapOrder.toSet().difference(xinfo.keys.toSet())) {
-        entity('table $name, column $c: in the snapshot, not in the live database');
+        entity(
+          'table $name, column $c: in the snapshot, not in the live database',
+        );
       }
       for (final c in xinfo.keys.toSet().difference(snapOrder.toSet())) {
-        entity('table $name, column $c: in the live database, not in the snapshot');
+        entity(
+          'table $name, column $c: in the live database, not in the snapshot',
+        );
       }
-      final common = [for (final c in snapOrder) if (xinfo.containsKey(c)) c];
-      final liveOrder = [for (final c in xinfo.keys) if (snapOrder.contains(c)) c];
+      final common = [
+        for (final c in snapOrder)
+          if (xinfo.containsKey(c)) c,
+      ];
+      final liveOrder = [
+        for (final c in xinfo.keys)
+          if (snapOrder.contains(c)) c,
+      ];
       if (common.join(', ') != liveOrder.join(', ')) {
-        entity('table $name, column order: snapshot ${common.join(', ')}; '
-            'live ${liveOrder.join(', ')}');
+        entity(
+          'table $name, column order: snapshot ${common.join(', ')}; '
+          'live ${liveOrder.join(', ')}',
+        );
       }
       for (final c in columns) {
         final col = c['name']! as String;
@@ -802,8 +851,10 @@ Future<List<String>> _snapshotDifferences(
         if (x == null) continue;
         void prop(String p, Object? snap, Object? liveValue) {
           if (snap != liveValue) {
-            entity('table $name, column $col, $p: snapshot ${_shown(snap)}, '
-                'live ${_shown(liveValue)}');
+            entity(
+              'table $name, column $col, $p: snapshot ${_shown(snap)}, '
+              'live ${_shown(liveValue)}',
+            );
           }
         }
 
@@ -811,11 +862,17 @@ Future<List<String>> _snapshotDifferences(
         prop('nullable', c['nullable'], x['notnull'] == 0);
         final dart = c['default_dart'] as String?;
         if (dart != null && _defaultSql(dart) == null) {
-          entity('table $name, column $col, default: the snapshot records '
-              '`$dart`, a form this guard does not read (compare it by hand '
-              'and extend _defaultSql)');
+          entity(
+            'table $name, column $col, default: the snapshot records '
+            '`$dart`, a form this guard does not read (compare it by hand '
+            'and extend _defaultSql)',
+          );
         } else {
-          prop('default', dart == null ? null : _defaultSql(dart), x['dflt_value']);
+          prop(
+            'default',
+            dart == null ? null : _defaultSql(dart),
+            x['dflt_value'],
+          );
         }
         final generated = (c['dsl_features'] as List? ?? const [])
             .whereType<Map>()
@@ -824,53 +881,78 @@ Future<List<String>> _snapshotDifferences(
             .firstOrNull;
         prop(
           'generated',
-          generated == null ? 'no' : (generated['stored'] == true ? 'stored' : 'virtual'),
-          switch (x['hidden']) { 2 => 'virtual', 3 => 'stored', _ => 'no' },
+          generated == null
+              ? 'no'
+              : (generated['stored'] == true ? 'stored' : 'virtual'),
+          switch (x['hidden']) {
+            2 => 'virtual',
+            3 => 'stored',
+            _ => 'no',
+          },
         );
         final definition = parts.columns[col] ?? '';
         for (final key in ['defaultConstraints', 'customConstraints']) {
           final text = c[key] as String?;
           if (text != null && !definition.contains(_normalSql(text))) {
-            entity('table $name, column $col, constraint `$text` ($key): '
-                'not in the live definition `$definition`');
+            entity(
+              'table $name, column $col, constraint `$text` ($key): '
+              'not in the live definition `$definition`',
+            );
           }
         }
       }
       final pk = data['explicit_pk'] as List?;
       if (pk != null) {
         final livePk = [
-          for (final c in (xinfo.values.where((c) => (c['pk']! as int) > 0).toList()
+          for (final c
+              in (xinfo.values.where((c) => (c['pk']! as int) > 0).toList()
                 ..sort((a, b) => (a['pk']! as int).compareTo(b['pk']! as int))))
             c['name'],
         ];
         if (pk.join(', ') != livePk.join(', ')) {
-          entity('table $name, primary key: snapshot (${pk.join(', ')}), '
-              'live (${livePk.join(', ')})');
+          entity(
+            'table $name, primary key: snapshot (${pk.join(', ')}), '
+            'live (${livePk.join(', ')})',
+          );
         }
       }
-      for (final k in (data['constraints'] as List? ?? const []).cast<String>()) {
+      for (final k
+          in (data['constraints'] as List? ?? const []).cast<String>()) {
         if (!now.$3.contains(_normalSql(k))) {
-          entity('table $name, table constraint `$k`: in the snapshot, '
-              'not in the live database');
+          entity(
+            'table $name, table constraint `$k`: in the snapshot, '
+            'not in the live database',
+          );
         }
       }
-      if ((data['without_rowid'] == true) != parts.options.contains('WITHOUT ROWID')) {
-        entity('table $name, without rowid: snapshot ${data['without_rowid']}, '
-            'live ${parts.options.contains('WITHOUT ROWID')}');
+      if ((data['without_rowid'] == true) !=
+          parts.options.contains('WITHOUT ROWID')) {
+        entity(
+          'table $name, without rowid: snapshot ${data['without_rowid']}, '
+          'live ${parts.options.contains('WITHOUT ROWID')}',
+        );
       }
       if ((data['is_virtual'] == true) != now.$3.startsWith('CREATE VIRTUAL')) {
-        entity('table $name, virtual: snapshot ${data['is_virtual']}, live '
-            '${now.$3.startsWith('CREATE VIRTUAL')}');
+        entity(
+          'table $name, virtual: snapshot ${data['is_virtual']}, live '
+          '${now.$3.startsWith('CREATE VIRTUAL')}',
+        );
       }
     } else {
       final on = nameOf[data['on']];
-      if (on != now.$2) entity('index $name, table: snapshot `$on`, live `${now.$2}`');
-      final unique = (await query(
-        "SELECT \"unique\" FROM pragma_index_list('${now.$2}') WHERE name = '$name'",
-      )).single['unique'] == 1;
+      if (on != now.$2) {
+        entity('index $name, table: snapshot `$on`, live `${now.$2}`');
+      }
+      final unique =
+          (await query(
+            "SELECT \"unique\" FROM pragma_index_list('${now.$2}') WHERE name = '$name'",
+          )).single['unique'] ==
+          1;
       if ((data['unique'] == true) != unique) {
-        entity('index $name, unique: snapshot ${data['unique'] == true ? 'yes' : 'no'}, '
-            'live ${unique ? 'yes' : 'no'}');
+        entity(
+          'index $name, unique: snapshot ${data['unique'] == true ? 'yes' : 'no'}, '
+          'live ${unique ? 'yes' : 'no'}',
+        );
       }
       final sql = data['sql'] as String?;
       if (sql != null && _normalSql(sql) != now.$3) {
@@ -887,8 +969,10 @@ Future<List<String>> _snapshotDifferences(
             if (c['key'] == 1) '${c['name']}${c['desc'] == 1 ? ' DESC' : ''}',
         ];
         if (snapKeys.join(', ') != liveKeys.join(', ')) {
-          entity('index $name, columns: snapshot `${snapKeys.join(', ')}`, '
-              'live `${liveKeys.join(', ')}`');
+          entity(
+            'index $name, columns: snapshot `${snapKeys.join(', ')}`, '
+            'live `${liveKeys.join(', ')}`',
+          );
         }
       }
     }
@@ -933,122 +1017,152 @@ void main() {
         await _stamp(file, stored);
         final before = await _stateOf(file, version: stored);
         expect(before.$1, stored, reason: 'fixture sanity');
-        expect(before.$3['trackmetadata'], hasLength(1), reason: 'fixture sanity');
+        expect(
+          before.$3['trackmetadata'],
+          hasLength(1),
+          reason: 'fixture sanity',
+        );
 
         final db = AppDatabase(NativeDatabase(file));
         // The refusal names both versions and
         // nothing else (no path).
         await expectLater(
           db.customSelect('SELECT 1').get(),
-          throwsA(isA<DatabaseVersionRefused>()
-              .having((e) => e.found, 'found', stored)
-              .having((e) => e.expected, 'expected', 1)
-              .having((e) => '$e', 'text', isNot(contains(dir.path)))),
+          throwsA(
+            isA<DatabaseVersionRefused>()
+                .having((e) => e.found, 'found', stored)
+                .having((e) => e.expected, 'expected', 1)
+                .having((e) => '$e', 'text', isNot(contains(dir.path))),
+          ),
         );
         await db.close();
 
         final after = await _stateOf(file, version: stored);
         expect(after.$1, stored, reason: 'the stored version is unchanged');
-        expect(after.$2, before.$2, reason: 'no table, index or trigger changed');
+        expect(
+          after.$2,
+          before.$2,
+          reason: 'no table, index or trigger changed',
+        );
         expect(after.$3, before.$3, reason: 'no row changed');
       });
     }
   });
 
   group('the place for upgrade steps', () {
-    test('a subclass at version 2 runs its one step on a version-1 file',
-        () async {
-      final file = await installedCopy(await newCaseDir());
-      final before = await _stateOf(file, version: 1);
-      final calls = <(int, int)>[];
-      final db = _NextVersionDb(NativeDatabase(file), (m, from, to) async {
-        calls.add((from, to));
-        await m.database.customStatement(
-          'CREATE TABLE fake_v2 (id INTEGER PRIMARY KEY, note TEXT)',
+    test(
+      'a subclass at version 2 runs its one step on a version-1 file',
+      () async {
+        final file = await installedCopy(await newCaseDir());
+        final before = await _stateOf(file, version: 1);
+        final calls = <(int, int)>[];
+        final db = _NextVersionDb(NativeDatabase(file), (m, from, to) async {
+          calls.add((from, to));
+          await m.database.customStatement(
+            'CREATE TABLE fake_v2 (id INTEGER PRIMARY KEY, note TEXT)',
+          );
+          await m.database.customStatement(
+            "INSERT INTO fake_v2 (id, note) VALUES (1, 'step ran')",
+          );
+        });
+        addTearDown(db.close);
+
+        expect(await _version(db), 2);
+        expect(calls, [(1, 2)]);
+        expect(await _rows(db, 'SELECT id, note FROM fake_v2'), [
+          {'id': 1, 'note': 'step ran'},
+        ]);
+        final rows = await _allRows(db);
+        expect(rows.remove('fake_v2'), isNotNull);
+        expect(rows, before.$3, reason: 'existing rows survive the step');
+      },
+    );
+
+    test(
+      'a step that fails leaves the file at version 1 with nothing added',
+      () async {
+        final file = await installedCopy(await newCaseDir());
+        final before = await _stateOf(file, version: 1);
+        final failing = _NextVersionDb(NativeDatabase(file), (
+          m,
+          from,
+          to,
+        ) async {
+          // Writes DDL, a row and the version before it fails: the one
+          // transaction must undo all three.
+          await m.database.customStatement(
+            'CREATE TABLE fake_v2 (id INTEGER PRIMARY KEY)',
+          );
+          await m.database.customStatement(
+            'INSERT INTO fake_v2 (id) VALUES (1)',
+          );
+          await m.database.customStatement(
+            "UPDATE sync_cursors SET value = 99 WHERE stream = 'catalog'",
+          );
+          await m.database.customStatement('PRAGMA user_version = 2');
+          throw StateError('fake step failed');
+        });
+        await expectLater(
+          failing.customSelect('SELECT 1').get(),
+          throwsA(isA<StateError>()),
         );
-        await m.database.customStatement(
-          "INSERT INTO fake_v2 (id, note) VALUES (1, 'step ran')",
+        await failing.close();
+
+        final after = await _stateOf(file, version: 1);
+        expect(after.$1, 1, reason: 'the version write was rolled back');
+        expect(
+          after.$2,
+          before.$2,
+          reason: 'the table creation was rolled back',
         );
-      });
-      addTearDown(db.close);
+        expect(after.$3, before.$3, reason: 'the row writes were rolled back');
 
-      expect(await _version(db), 2);
-      expect(calls, [(1, 2)]);
-      expect(await _rows(db, 'SELECT id, note FROM fake_v2'), [
-        {'id': 1, 'note': 'step ran'},
-      ]);
-      final rows = await _allRows(db);
-      expect(rows.remove('fake_v2'), isNotNull);
-      expect(rows, before.$3, reason: 'existing rows survive the step');
-    });
+        // The app (version 1) still opens the untouched file.
+        final app = AppDatabase(NativeDatabase(file));
+        expect(await _version(app), 1);
+        await app.close();
 
-    test('a step that fails leaves the file at version 1 with nothing added',
-        () async {
-      final file = await installedCopy(await newCaseDir());
-      final before = await _stateOf(file, version: 1);
-      final failing = _NextVersionDb(NativeDatabase(file), (m, from, to) async {
-        // Writes DDL, a row and the version before it fails: the one
-        // transaction must undo all three.
-        await m.database.customStatement(
-          'CREATE TABLE fake_v2 (id INTEGER PRIMARY KEY)',
+        // And the upgrade can be retried: a working step now succeeds.
+        final retried = _NextVersionDb(NativeDatabase(file), (
+          m,
+          from,
+          to,
+        ) async {
+          await m.database.customStatement(
+            'CREATE TABLE fake_v2 (id INTEGER PRIMARY KEY)',
+          );
+        });
+        addTearDown(retried.close);
+        expect(await _version(retried), 2);
+        expect(await _rows(retried, 'SELECT id FROM fake_v2'), isEmpty);
+      },
+    );
+
+    test(
+      'the version is committed with the steps, before drift writes it',
+      () async {
+        // The open fails after onUpgrade returned: drift never writes the
+        // version, so only onUpgrade's own write inside its transaction can
+        // record that the step ran (a re-run would fail on the existing table).
+        final file = await installedCopy(await newCaseDir());
+        final db = _NextVersionDb(
+          NativeDatabase(file),
+          (m, from, to) async => m.database.customStatement(
+            'CREATE TABLE fake_v2 (id INTEGER PRIMARY KEY)',
+          ),
+          failBeforeOpen: true,
         );
-        await m.database.customStatement('INSERT INTO fake_v2 (id) VALUES (1)');
-        await m.database.customStatement(
-          "UPDATE sync_cursors SET value = 99 WHERE stream = 'catalog'",
+        await expectLater(
+          db.customSelect('SELECT 1').get(),
+          throwsA(isA<StateError>()),
         );
-        await m.database.customStatement('PRAGMA user_version = 2');
-        throw StateError('fake step failed');
-      });
-      await expectLater(
-        failing.customSelect('SELECT 1').get(),
-        throwsA(isA<StateError>()),
-      );
-      await failing.close();
+        await db.close();
 
-      final after = await _stateOf(file, version: 1);
-      expect(after.$1, 1, reason: 'the version write was rolled back');
-      expect(after.$2, before.$2, reason: 'the table creation was rolled back');
-      expect(after.$3, before.$3, reason: 'the row writes were rolled back');
-
-      // The app (version 1) still opens the untouched file.
-      final app = AppDatabase(NativeDatabase(file));
-      expect(await _version(app), 1);
-      await app.close();
-
-      // And the upgrade can be retried: a working step now succeeds.
-      final retried = _NextVersionDb(NativeDatabase(file), (m, from, to) async {
-        await m.database.customStatement(
-          'CREATE TABLE fake_v2 (id INTEGER PRIMARY KEY)',
-        );
-      });
-      addTearDown(retried.close);
-      expect(await _version(retried), 2);
-      expect(await _rows(retried, 'SELECT id FROM fake_v2'), isEmpty);
-    });
-
-    test('the version is committed with the steps, before drift writes it',
-        () async {
-      // The open fails after onUpgrade returned: drift never writes the
-      // version, so only onUpgrade's own write inside its transaction can
-      // record that the step ran (a re-run would fail on the existing table).
-      final file = await installedCopy(await newCaseDir());
-      final db = _NextVersionDb(
-        NativeDatabase(file),
-        (m, from, to) async => m.database.customStatement(
-          'CREATE TABLE fake_v2 (id INTEGER PRIMARY KEY)',
-        ),
-        failBeforeOpen: true,
-      );
-      await expectLater(
-        db.customSelect('SELECT 1').get(),
-        throwsA(isA<StateError>()),
-      );
-      await db.close();
-
-      final after = await _stateOf(file, version: 2);
-      expect(after.$1, 2);
-      expect([for (final o in after.$2) o.$2], contains('fake_v2'));
-    });
+        final after = await _stateOf(file, version: 2);
+        expect(after.$1, 2);
+        expect([for (final o in after.$2) o.$2], contains('fake_v2'));
+      },
+    );
   });
 
   // A first launch stopped part-way through creating the database
@@ -1085,40 +1199,48 @@ void main() {
       expect(await _schema(app), await (referenceSchema ??= freshSchema()));
     }
 
-    test('a statement that fails in SQLite leaves nothing of the creation',
-        () async {
-      final file = File('${(await newCaseDir()).path}/app.db');
-      // A trigger that already has the name of one onCreate makes, so that
-      // statement fails after the tables and an earlier trigger were made.
-      const planted = [
-        'CREATE TABLE x(a)',
-        'CREATE TRIGGER catalog_attribution_insert AFTER INSERT ON x '
-            'BEGIN SELECT 1; END',
-      ];
-      final (plantedVersion, plantedNames) = await _rawFile(file, planted);
-      expect(plantedVersion, 0, reason: 'fixture sanity');
-      expect(plantedNames, {'x', 'catalog_attribution_insert'},
-          reason: 'fixture sanity');
+    test(
+      'a statement that fails in SQLite leaves nothing of the creation',
+      () async {
+        final file = File('${(await newCaseDir()).path}/app.db');
+        // A trigger that already has the name of one onCreate makes, so that
+        // statement fails after the tables and an earlier trigger were made.
+        const planted = [
+          'CREATE TABLE x(a)',
+          'CREATE TRIGGER catalog_attribution_insert AFTER INSERT ON x '
+              'BEGIN SELECT 1; END',
+        ];
+        final (plantedVersion, plantedNames) = await _rawFile(file, planted);
+        expect(plantedVersion, 0, reason: 'fixture sanity');
+        expect(plantedNames, {
+          'x',
+          'catalog_attribution_insert',
+        }, reason: 'fixture sanity');
 
-      final db = AppDatabase(NativeDatabase(file));
-      await expectLater(
-        db.customSelect('SELECT 1').get(),
-        throwsA(isA<SqliteException>()),
-      );
-      await db.close();
+        final db = AppDatabase(NativeDatabase(file));
+        await expectLater(
+          db.customSelect('SELECT 1').get(),
+          throwsA(isA<SqliteException>()),
+        );
+        await db.close();
 
-      final (version, names) = await _rawFile(file);
-      expect(version, 0, reason: 'the version was not stamped');
-      expect(names, {'x', 'catalog_attribution_insert'},
-          reason: 'only what was there before: no trackmetadata, no trigger, '
-              'no search table');
+        final (version, names) = await _rawFile(file);
+        expect(version, 0, reason: 'the version was not stamped');
+        expect(
+          names,
+          {'x', 'catalog_attribution_insert'},
+          reason:
+              'only what was there before: no trackmetadata, no trigger, '
+              'no search table',
+        );
 
-      await _rawFile(file, [
-        'DROP TRIGGER catalog_attribution_insert',
-        'DROP TABLE x',
-      ]);
-      await expectNextLaunchOpens(file);
-    });
+        await _rawFile(file, [
+          'DROP TRIGGER catalog_attribution_insert',
+          'DROP TABLE x',
+        ]);
+        await expectNextLaunchOpens(file);
+      },
+    );
 
     for (final point in [
       'CREATE TRIGGER history_content',
@@ -1126,38 +1248,45 @@ void main() {
       'CREATE VIRTUAL TABLE IF NOT EXISTS fts_albums',
       'PRAGMA user_version',
     ]) {
-      test('stopped at `$point`: nothing stays and the next launch creates it',
-          () async {
+      test(
+        'stopped at `$point`: nothing stays and the next launch creates it',
+        () async {
+          final file = File('${(await newCaseDir()).path}/app.db');
+          final db = _FailingCreationDb(NativeDatabase(file), failOn: point);
+          await expectLater(
+            db.customSelect('SELECT 1').get(),
+            throwsA(isA<StateError>()),
+          );
+          await db.close();
+
+          final (version, names) = await _rawFile(file);
+          expect(version, 0, reason: 'the version was not stamped');
+          expect(names, isEmpty, reason: 'no schema object stayed');
+          await expectNextLaunchOpens(file);
+        },
+      );
+    }
+
+    test(
+      'stopped after onCreate returned: stamped version 1, and it opens',
+      () async {
+        // drift writes the version itself only after the open finished; the
+        // stamp must already be in onCreate's own transaction.
         final file = File('${(await newCaseDir()).path}/app.db');
-        final db = _FailingCreationDb(NativeDatabase(file), failOn: point);
+        final db = _FailingCreationDb(
+          NativeDatabase(file),
+          failBeforeOpen: true,
+        );
         await expectLater(
           db.customSelect('SELECT 1').get(),
           throwsA(isA<StateError>()),
         );
         await db.close();
 
-        final (version, names) = await _rawFile(file);
-        expect(version, 0, reason: 'the version was not stamped');
-        expect(names, isEmpty, reason: 'no schema object stayed');
+        expect((await _rawFile(file)).$1, 1);
         await expectNextLaunchOpens(file);
-      });
-    }
-
-    test('stopped after onCreate returned: stamped version 1, and it opens',
-        () async {
-      // drift writes the version itself only after the open finished; the
-      // stamp must already be in onCreate's own transaction.
-      final file = File('${(await newCaseDir()).path}/app.db');
-      final db = _FailingCreationDb(NativeDatabase(file), failBeforeOpen: true);
-      await expectLater(
-        db.customSelect('SELECT 1').get(),
-        throwsA(isA<StateError>()),
-      );
-      await db.close();
-
-      expect((await _rawFile(file)).$1, 1);
-      await expectNextLaunchOpens(file);
-    });
+      },
+    );
   });
 
   group('a fresh install', () {
@@ -1176,13 +1305,18 @@ void main() {
           if (o.$1 == type && !o.$2.startsWith('sqlite_')) o.$2,
       };
       final tables = named('table');
-      expect(tables.difference(_searchTables).where((t) => !t.startsWith('fts_')),
-          unorderedEquals(_tables));
+      expect(
+        tables.difference(_searchTables).where((t) => !t.startsWith('fts_')),
+        unorderedEquals(_tables),
+      );
       expect(tables, containsAll(_searchTables));
       for (final fts in _searchTables) {
         final sql = objects.singleWhere((o) => o.$2 == fts).$4!;
-        expect(sql, startsWith('CREATE VIRTUAL TABLE $fts USING fts5('),
-            reason: fts);
+        expect(
+          sql,
+          startsWith('CREATE VIRTUAL TABLE $fts USING fts5('),
+          reason: fts,
+        );
       }
       expect(named('index'), unorderedEquals(_indexes));
       expect({
@@ -1202,7 +1336,8 @@ void main() {
       expect(
         diffs,
         isEmpty,
-        reason: 'The app database no longer matches $_snapshotPath, the '
+        reason:
+            'The app database no longer matches $_snapshotPath, the '
             'record of schema version 1 that the first upgrade step will be '
             'generated against:\n  ${diffs.join('\n  ')}\n'
             'If you changed lib/database/tables.dart (or database.dart) on '
@@ -1216,36 +1351,48 @@ void main() {
 
     // The run table's CHECKs refuse a kind, a state or an auto_import that
     // the contract does not list.
-    test('upload_runs refuses a kind, state or auto_import outside the lists',
-        () async {
-      Future<void> insertRun({
-        String id = 'r1',
-        String kind = 'folder',
-        String state = 'preparing',
-        int autoImport = 0,
-      }) => db.customStatement(
-        'INSERT INTO upload_runs (run_id, local_binding_id, kind, label, '
-        'auto_import, state, created_at, updated_at) '
-        "VALUES ('$id', 'bind-1', '$kind', 'Music', $autoImport, '$state', 1, 1)",
-      );
+    test(
+      'upload_runs refuses a kind, state or auto_import outside the lists',
+      () async {
+        Future<void> insertRun({
+          String id = 'r1',
+          String kind = 'folder',
+          String state = 'preparing',
+          int autoImport = 0,
+        }) => db.customStatement(
+          'INSERT INTO upload_runs (run_id, local_binding_id, kind, label, '
+          'auto_import, state, created_at, updated_at) '
+          "VALUES ('$id', 'bind-1', '$kind', 'Music', $autoImport, '$state', 1, 1)",
+        );
 
-      for (final kind in ['folder', 'files']) {
-        await insertRun(id: 'k-$kind', kind: kind);
-      }
-      for (final state in [
-        'preparing', 'needs_folder', 'sending', 'stopped_at_limit', 'done',
-        'cancelled',
-      ]) {
-        await insertRun(id: 's-$state', state: state);
-      }
-      await insertRun(id: 'a1', autoImport: 1);
-      await expectLater(insertRun(id: 'bad-kind', kind: 'zip'),
-          throwsA(isA<SqliteException>()));
-      await expectLater(insertRun(id: 'bad-state', state: 'paused'),
-          throwsA(isA<SqliteException>()));
-      await expectLater(insertRun(id: 'bad-auto', autoImport: 2),
-          throwsA(isA<SqliteException>()));
-    });
+        for (final kind in ['folder', 'files']) {
+          await insertRun(id: 'k-$kind', kind: kind);
+        }
+        for (final state in [
+          'preparing',
+          'needs_folder',
+          'sending',
+          'stopped_at_limit',
+          'done',
+          'cancelled',
+        ]) {
+          await insertRun(id: 's-$state', state: state);
+        }
+        await insertRun(id: 'a1', autoImport: 1);
+        await expectLater(
+          insertRun(id: 'bad-kind', kind: 'zip'),
+          throwsA(isA<SqliteException>()),
+        );
+        await expectLater(
+          insertRun(id: 'bad-state', state: 'paused'),
+          throwsA(isA<SqliteException>()),
+        );
+        await expectLater(
+          insertRun(id: 'bad-auto', autoImport: 2),
+          throwsA(isA<SqliteException>()),
+        );
+      },
+    );
 
     test('upload_runs counts and root_path may be unknown (null)', () async {
       await db.customStatement(
@@ -1255,8 +1402,13 @@ void main() {
       );
       final row = (await _rows(db, 'SELECT * FROM upload_runs')).single;
       for (final c in [
-        'root_path', 'files_found', 'bytes_found', 'files_prepared',
-        'already_on_server', 'left_out', 'not_sent_limit',
+        'root_path',
+        'files_found',
+        'bytes_found',
+        'files_prepared',
+        'already_on_server',
+        'left_out',
+        'not_sent_limit',
       ]) {
         expect(row[c], isNull, reason: c);
       }
@@ -1264,21 +1416,24 @@ void main() {
 
     test('upload_digest_cache holds a digest per binding and path, every '
         'column required', () async {
-      expect([
-        for (final r in await _rows(
-          db,
-          'SELECT name, "notnull", pk '
-          "FROM pragma_table_info('upload_digest_cache') ORDER BY cid",
-        ))
-          (r['name'], r['notnull'], r['pk']),
-      ], [
-        ('local_binding_id', 1, 1),
-        ('source_path', 1, 2),
-        ('byte_length', 1, 0),
-        ('mtime_ms', 1, 0),
-        ('sha256', 1, 0),
-        ('hashed_at', 1, 0),
-      ]);
+      expect(
+        [
+          for (final r in await _rows(
+            db,
+            'SELECT name, "notnull", pk '
+            "FROM pragma_table_info('upload_digest_cache') ORDER BY cid",
+          ))
+            (r['name'], r['notnull'], r['pk']),
+        ],
+        [
+          ('local_binding_id', 1, 1),
+          ('source_path', 1, 2),
+          ('byte_length', 1, 0),
+          ('mtime_ms', 1, 0),
+          ('sha256', 1, 0),
+          ('hashed_at', 1, 0),
+        ],
+      );
       Future<void> insert() => db.customStatement(
         'INSERT INTO upload_digest_cache (local_binding_id, source_path, '
         'byte_length, mtime_ms, sha256, hashed_at) '
@@ -1288,66 +1443,77 @@ void main() {
       await expectLater(insert(), throwsA(isA<SqliteException>()));
     });
 
-    test('upload_intents has its four indexes and no last_error_message',
-        () async {
-      Future<List<String>> indexColumns(String name) async => [
-        for (final r in await _rows(
-          db,
-          "SELECT name FROM pragma_index_info('$name') ORDER BY seqno",
-        ))
-          r['name']! as String,
-      ];
-      expect(await indexColumns('idx_upload_intents_state'),
-          [
-            'local_binding_id',
-            'last_state',
-            'created_at',
-            'batch_uuid',
-            'selection_index',
-            'item_uuid',
-          ]);
-      expect(await indexColumns('idx_upload_intents_digest'),
-          ['local_binding_id', 'expected_sha256']);
-      expect(await indexColumns('idx_upload_intents_path'),
-          ['local_binding_id', 'source_path']);
-      expect(await indexColumns('idx_upload_intents_run'),
-          ['local_binding_id', 'run_id', 'last_state']);
-      final names = {
-        for (final c in await _columns(db, 'upload_intents')) c.$1,
-      };
-      expect(names, isNot(contains('last_error_message')));
-      final cleanup = {
-        for (final c in await _columns(db, 'owned_file_cleanup')) c.$1,
-      };
-      expect(cleanup, isNot(contains('dev')));
-      expect(cleanup, isNot(contains('ino')));
-    });
+    test(
+      'upload_intents has its four indexes and no last_error_message',
+      () async {
+        Future<List<String>> indexColumns(String name) async => [
+          for (final r in await _rows(
+            db,
+            "SELECT name FROM pragma_index_info('$name') ORDER BY seqno",
+          ))
+            r['name']! as String,
+        ];
+        expect(await indexColumns('idx_upload_intents_state'), [
+          'local_binding_id',
+          'last_state',
+          'created_at',
+          'batch_uuid',
+          'selection_index',
+          'item_uuid',
+        ]);
+        expect(await indexColumns('idx_upload_intents_digest'), [
+          'local_binding_id',
+          'expected_sha256',
+        ]);
+        expect(await indexColumns('idx_upload_intents_path'), [
+          'local_binding_id',
+          'source_path',
+        ]);
+        expect(await indexColumns('idx_upload_intents_run'), [
+          'local_binding_id',
+          'run_id',
+          'last_state',
+        ]);
+        final names = {
+          for (final c in await _columns(db, 'upload_intents')) c.$1,
+        };
+        expect(names, isNot(contains('last_error_message')));
+        final cleanup = {
+          for (final c in await _columns(db, 'owned_file_cleanup')) c.$1,
+        };
+        expect(cleanup, isNot(contains('dev')));
+        expect(cleanup, isNot(contains('ino')));
+      },
+    );
 
-    test('upload_intents has an index that serves the Uploads list order',
-        () async {
-      final columns = [
-        for (final r in await _rows(
-          db,
-          "SELECT name FROM pragma_index_info('idx_upload_intents_order') "
-          'ORDER BY seqno',
-        ))
-          r['name']! as String,
-      ];
-      expect(columns, [
-        'local_binding_id',
-        'parent_item_uuid',
-        'created_at',
-        'batch_uuid',
-        'selection_index',
-        'item_uuid',
-      ]);
-    });
+    test(
+      'upload_intents has an index that serves the Uploads list order',
+      () async {
+        final columns = [
+          for (final r in await _rows(
+            db,
+            "SELECT name FROM pragma_index_info('idx_upload_intents_order') "
+            'ORDER BY seqno',
+          ))
+            r['name']! as String,
+        ];
+        expect(columns, [
+          'local_binding_id',
+          'parent_item_uuid',
+          'created_at',
+          'batch_uuid',
+          'selection_index',
+          'item_uuid',
+        ]);
+      },
+    );
 
     // name_lower has one unique index: the automatic one of its unique()
     // constraint.
-    test('a second artist with the same lower-cased name is refused',
-        () async {
-      await db.customStatement("INSERT INTO artists (id, name) VALUES (1, 'Abba')");
+    test('a second artist with the same lower-cased name is refused', () async {
+      await db.customStatement(
+        "INSERT INTO artists (id, name) VALUES (1, 'Abba')",
+      );
       await expectLater(
         db.customStatement("INSERT INTO artists (id, name) VALUES (2, 'ABBA')"),
         throwsA(isA<SqliteException>()),
@@ -1369,43 +1535,58 @@ void main() {
       expect(await _columns(db, 'owned_file_cleanup'), _cleanupColumns);
 
       final binding = await _notNull(db, 'server_binding');
-      expect(binding.keys, containsAll([
-        'instance_id',
-        'local_binding_id',
-        'last_base_url',
-        'bound_at',
-        'catalog_reconciled_at_binding',
-        'user_id',
-      ]));
+      expect(
+        binding.keys,
+        containsAll([
+          'instance_id',
+          'local_binding_id',
+          'last_base_url',
+          'bound_at',
+          'catalog_reconciled_at_binding',
+          'user_id',
+        ]),
+      );
       expect(binding['instance_id'], 0, reason: 'NULL = provisional/legacy');
       expect(binding['user_id'], 0, reason: 'NULL = unknown user, never 0');
-      expect((await _notNull(db, 'sync_cursors')).keys,
-          containsAll(['stream', 'value']));
+      expect(
+        (await _notNull(db, 'sync_cursors')).keys,
+        containsAll(['stream', 'value']),
+      );
 
       // Unknown audio properties are NULL, never 0.
       final meta = await _notNull(db, 'trackmetadata');
-      for (final col in ['duration', 'bitrate_kbps', 'sample_rate_hz', 'channels']) {
+      for (final col in [
+        'duration',
+        'bitrate_kbps',
+        'sample_rate_hz',
+        'channels',
+      ]) {
         expect(meta[col], 0, reason: 'trackmetadata.$col is nullable');
       }
       expect((await _notNull(db, 'tracks'))['damaged_file_path'], 0);
     });
 
-    test('queue_sessions has no column for a resume point that nothing reads',
-        () async {
-      expect([for (final c in await _columns(db, 'queue_sessions')) c.$1], [
-        'id',
-        'is_active',
-        'created_at',
-        'updated_at',
-        'source_type',
-        'source_artist_id',
-        'source_album_id',
-        'current_item_id',
-        'current_position_ms',
-        'repeat_mode',
-        'shuffle_enabled',
-      ]);
-    });
+    test(
+      'queue_sessions has no column for a resume point that nothing reads',
+      () async {
+        expect(
+          [for (final c in await _columns(db, 'queue_sessions')) c.$1],
+          [
+            'id',
+            'is_active',
+            'created_at',
+            'updated_at',
+            'source_type',
+            'source_artist_id',
+            'source_album_id',
+            'current_item_id',
+            'current_position_ms',
+            'repeat_mode',
+            'shuffle_enabled',
+          ],
+        );
+      },
+    );
   });
 
   // The guard above must fail for every kind of
@@ -1429,26 +1610,24 @@ void main() {
     Future<List<Map<String, Object?>>> unchangedLive(String sql) =>
         answers.putIfAbsent(sql, () => _rows(db, sql));
 
-    Map<String, Object?> data(Map<String, Object?> snap, String name) =>
-        [
-          for (final e in snap['entities']! as List)
-            (e as Map)['data'] as Map<String, Object?>,
-        ].singleWhere((d) => d['name'] == name);
+    Map<String, Object?> data(Map<String, Object?> snap, String name) => [
+      for (final e in snap['entities']! as List)
+        (e as Map)['data'] as Map<String, Object?>,
+    ].singleWhere((d) => d['name'] == name);
 
     Map<String, Object?> column(
       Map<String, Object?> snap,
       String table,
       String name,
-    ) =>
-        (data(snap, table)['columns']! as List)
-            .cast<Map<String, Object?>>()
-            .singleWhere((c) => c['name'] == name);
+    ) => (data(snap, table)['columns']! as List)
+        .cast<Map<String, Object?>>()
+        .singleWhere((c) => c['name'] == name);
 
     /// Replaces [from] by [to] in the CREATE statement of [name].
     void sql(Map<String, Object?> snap, String name, String from, String to) {
-      final entry = (snap['fixed_sql']! as List)
-          .cast<Map>()
-          .singleWhere((e) => e['name'] == name);
+      final entry = (snap['fixed_sql']! as List).cast<Map>().singleWhere(
+        (e) => e['name'] == name,
+      );
       final statement = ((entry['sql']! as List).single as Map);
       final before = statement['sql']! as String;
       expect(before, contains(from), reason: 'fixture: $name has `$from`');
@@ -1465,7 +1644,12 @@ void main() {
       ),
       (
         'a removed CHECK',
-        (s) => sql(s, 'owned_file_cleanup', " CHECK (root_kind IN ('downloads'))", ''),
+        (s) => sql(
+          s,
+          'owned_file_cleanup',
+          " CHECK (root_kind IN ('downloads'))",
+          '',
+        ),
         'CREATE statements: table owned_file_cleanup, column root_kind, CHECK: '
             "snapshot none, live `CHECK (root_kind IN ('downloads'))`",
       ),
@@ -1477,24 +1661,36 @@ void main() {
       ),
       (
         'a changed table UNIQUE',
-        (s) => sql(s, 'queue_session_items', 'UNIQUE(session_id, queue_type, position)',
-            'UNIQUE(session_id, position)'),
+        (s) => sql(
+          s,
+          'queue_session_items',
+          'UNIQUE(session_id, queue_type, position)',
+          'UNIQUE(session_id, position)',
+        ),
         'CREATE statements: table queue_session_items, table constraint '
             '`UNIQUE(session_id, queue_type, position)`: in the live database, '
             'not in the snapshot',
       ),
       (
         'a changed table PRIMARY KEY',
-        (s) => sql(s, 'durable_submissions', 'PRIMARY KEY(operation_uuid)',
-            'PRIMARY KEY(operation_uuid, kind)'),
+        (s) => sql(
+          s,
+          'durable_submissions',
+          'PRIMARY KEY(operation_uuid)',
+          'PRIMARY KEY(operation_uuid, kind)',
+        ),
         'CREATE statements: table durable_submissions, table constraint '
             '`PRIMARY KEY(operation_uuid, kind)`: in the snapshot, not in the '
             'live database',
       ),
       (
         'a column made nullable',
-        (s) => sql(s, 'queue_sessions', '"repeat_mode" TEXT NOT NULL',
-            '"repeat_mode" TEXT NULL'),
+        (s) => sql(
+          s,
+          'queue_sessions',
+          '"repeat_mode" TEXT NOT NULL',
+          '"repeat_mode" TEXT NULL',
+        ),
         'CREATE statements: table queue_sessions, column repeat_mode, '
             'nullability: snapshot `NULL`, live `NOT NULL`',
       ),
@@ -1506,20 +1702,30 @@ void main() {
       ),
       (
         'an index made unique',
-        (s) => sql(s, 'idx_albums_name_lower', 'CREATE INDEX', 'CREATE UNIQUE INDEX'),
+        (s) => sql(
+          s,
+          'idx_albums_name_lower',
+          'CREATE INDEX',
+          'CREATE UNIQUE INDEX',
+        ),
         'CREATE statements: index idx_albums_name_lower, unique: snapshot `yes`, '
             'live `no`',
       ),
       (
         'an index made non-unique',
-        (s) => sql(s, 'idx_albums_regular', 'CREATE UNIQUE INDEX', 'CREATE INDEX'),
+        (s) =>
+            sql(s, 'idx_albums_regular', 'CREATE UNIQUE INDEX', 'CREATE INDEX'),
         'CREATE statements: index idx_albums_regular, unique: snapshot `no`, '
             'live `yes`',
       ),
       (
         "a SQL-declared index's WHERE",
-        (s) => sql(s, 'idx_albums_regular', 'WHERE is_single_grouping = 0',
-            'WHERE is_single_grouping = 1'),
+        (s) => sql(
+          s,
+          'idx_albums_regular',
+          'WHERE is_single_grouping = 0',
+          'WHERE is_single_grouping = 1',
+        ),
         'CREATE statements: index idx_albums_regular, WHERE: snapshot '
             '`is_single_grouping = 1`, live `is_single_grouping = 0`',
       ),
@@ -1531,8 +1737,9 @@ void main() {
       ),
       (
         'an index added to the tables',
-        (s) => (s['fixed_sql']! as List)
-            .removeWhere((e) => (e as Map)['name'] == 'idx_genre_nocase'),
+        (s) => (s['fixed_sql']! as List).removeWhere(
+          (e) => (e as Map)['name'] == 'idx_genre_nocase',
+        ),
         'CREATE statements: index idx_genre_nocase: in the live database, not '
             'in the snapshot',
       ),
@@ -1543,7 +1750,8 @@ void main() {
           'sql': [
             {
               'dialect': 'sqlite',
-              'sql': 'CREATE TABLE IF NOT EXISTS "ghost_table" '
+              'sql':
+                  'CREATE TABLE IF NOT EXISTS "ghost_table" '
                   '("id" INTEGER NOT NULL);',
             },
           ],
@@ -1556,7 +1764,10 @@ void main() {
         (s) => (s['fixed_sql']! as List).add({
           'name': 'idx_ghost',
           'sql': [
-            {'dialect': 'sqlite', 'sql': 'CREATE INDEX idx_ghost ON albums (year);'},
+            {
+              'dialect': 'sqlite',
+              'sql': 'CREATE INDEX idx_ghost ON albums (year);',
+            },
           ],
         }),
         'CREATE statements: index idx_ghost: in the snapshot, not in the live '
@@ -1564,29 +1775,45 @@ void main() {
       ),
       (
         'a column removed from the tables',
-        (s) => sql(s, 'tracks', '"damaged_file_path" TEXT NULL',
-            '"damaged_file_path" TEXT NULL, "ghost_column" TEXT NULL'),
+        (s) => sql(
+          s,
+          'tracks',
+          '"damaged_file_path" TEXT NULL',
+          '"damaged_file_path" TEXT NULL, "ghost_column" TEXT NULL',
+        ),
         'CREATE statements: table tracks, column ghost_column: in the snapshot, '
             'not in the live database',
       ),
       (
         'a column type',
-        (s) => sql(s, 'tracks', '"revision" INTEGER NOT NULL',
-            '"revision" TEXT NOT NULL'),
+        (s) => sql(
+          s,
+          'tracks',
+          '"revision" INTEGER NOT NULL',
+          '"revision" TEXT NOT NULL',
+        ),
         'CREATE statements: table tracks, column revision, type: snapshot '
             '`TEXT`, live `INTEGER`',
       ),
       (
         'the column order',
-        (s) => sql(s, 'sync_cursors', '"stream" TEXT NOT NULL, "value" INTEGER NOT NULL',
-            '"value" INTEGER NOT NULL, "stream" TEXT NOT NULL'),
+        (s) => sql(
+          s,
+          'sync_cursors',
+          '"stream" TEXT NOT NULL, "value" INTEGER NOT NULL',
+          '"value" INTEGER NOT NULL, "stream" TEXT NOT NULL',
+        ),
         'CREATE statements: table sync_cursors, column order: snapshot value, '
             'stream; live stream, value',
       ),
       (
         'the table options',
-        (s) => sql(s, 'sync_cursors', 'PRIMARY KEY ("stream"));',
-            'PRIMARY KEY ("stream")) WITHOUT ROWID;'),
+        (s) => sql(
+          s,
+          'sync_cursors',
+          'PRIMARY KEY ("stream"));',
+          'PRIMARY KEY ("stream")) WITHOUT ROWID;',
+        ),
         'CREATE statements: table sync_cursors, table options: snapshot '
             '`WITHOUT ROWID`, live ``',
       ),
@@ -1605,16 +1832,22 @@ void main() {
       ),
       (
         'an entity custom constraint (CHECK)',
-        (s) => column(s, 'owned_file_cleanup', 'root_kind')['customConstraints'] =
-            "NOT NULL CHECK (root_kind IN ('downloads', 'covers'))",
+        (s) =>
+            column(s, 'owned_file_cleanup', 'root_kind')['customConstraints'] =
+                "NOT NULL CHECK (root_kind IN ('downloads', 'covers'))",
         'entities: table owned_file_cleanup, column root_kind, constraint '
             "`NOT NULL CHECK (root_kind IN ('downloads', 'covers'))` "
             '(customConstraints): not in the live definition',
       ),
       (
         'an entity column constraint',
-        (s) => column(s, 'queue_session_items', 'session_id')['defaultConstraints'] =
-            'REFERENCES queue_sessions (id) ON DELETE RESTRICT',
+        (s) =>
+            column(
+                  s,
+                  'queue_session_items',
+                  'session_id',
+                )['defaultConstraints'] =
+                'REFERENCES queue_sessions (id) ON DELETE RESTRICT',
         'entities: table queue_session_items, column session_id, constraint '
             '`REFERENCES queue_sessions (id) ON DELETE RESTRICT` '
             '(defaultConstraints): not in the live definition',
@@ -1630,7 +1863,8 @@ void main() {
       ),
       (
         'an entity primary key',
-        (s) => data(s, 'queue_session_play_order')['explicit_pk'] = ['session_id'],
+        (s) =>
+            data(s, 'queue_session_play_order')['explicit_pk'] = ['session_id'],
         'entities: table queue_session_play_order, primary key: snapshot '
             '(session_id), live (session_id, play_position)',
       ),
@@ -1681,7 +1915,8 @@ void main() {
       (
         'a missing entity',
         (s) => (s['entities']! as List).removeWhere(
-            (e) => ((e as Map)['data'] as Map)['name'] == 'idx_genre_nocase'),
+          (e) => ((e as Map)['data'] as Map)['name'] == 'idx_genre_nocase',
+        ),
         'entities: index idx_genre_nocase: in the live database, not in the '
             'snapshot',
       ),
@@ -1708,8 +1943,9 @@ void main() {
       ),
       (
         'an entity column missing from the snapshot',
-        (s) => (data(s, 'sync_cursors')['columns']! as List)
-            .removeWhere((c) => (c as Map)['name'] == 'value'),
+        (s) => (data(s, 'sync_cursors')['columns']! as List).removeWhere(
+          (c) => (c as Map)['name'] == 'value',
+        ),
         'entities: table sync_cursors, column value: in the live database, not '
             'in the snapshot',
       ),
@@ -1817,7 +2053,9 @@ void main() {
     test('local_id is autoincrement (never reused after delete)', () async {
       await _insertEvent(db, uuid: 'a');
       await _insertEvent(db, uuid: 'b');
-      await db.customStatement("DELETE FROM history_events WHERE event_uuid = 'b'");
+      await db.customStatement(
+        "DELETE FROM history_events WHERE event_uuid = 'b'",
+      );
       await _insertEvent(db, uuid: 'c');
       final ids = await _rows(
         db,
@@ -1829,8 +2067,9 @@ void main() {
     test('history_content bumps only when a payload value changes', () async {
       await _insertEvent(db);
       expect(await _counter(db), 0, reason: 'insert is not a payload update');
-      Future<void> update(String set) =>
-          db.customStatement("UPDATE history_events SET $set WHERE event_uuid = 'e1'");
+      Future<void> update(String set) => db.customStatement(
+        "UPDATE history_events SET $set WHERE event_uuid = 'e1'",
+      );
       await update('pending_upload = 0, server_revision = 9, received_at = 77');
       expect(await _counter(db), 0, reason: 'metadata is not payload');
       await update("kind = 'play'");
@@ -1852,37 +2091,39 @@ void main() {
       }
     });
 
-    test('a Drift write to history_events reaches local_counters watchers',
-        () async {
-      await _insertEvent(db);
-      final seen = StreamIterator(
-        db
-            .customSelect(
-              "SELECT value FROM local_counters WHERE key = 'history_content'",
-              readsFrom: {_table(db, 'local_counters')},
-            )
-            .watch()
-            .map((rows) => rows.isEmpty ? 0 : rows.single.read<int>('value')),
-      );
-      // Registered after the database's close, so it runs before it.
-      addTearDown(seen.cancel);
-      // The bound only ends a wait that would otherwise never end.
-      Future<int> next() async {
-        expect(
-          await seen.moveNext().timeout(const Duration(seconds: 10)),
-          isTrue,
+    test(
+      'a Drift write to history_events reaches local_counters watchers',
+      () async {
+        await _insertEvent(db);
+        final seen = StreamIterator(
+          db
+              .customSelect(
+                "SELECT value FROM local_counters WHERE key = 'history_content'",
+                readsFrom: {_table(db, 'local_counters')},
+              )
+              .watch()
+              .map((rows) => rows.isEmpty ? 0 : rows.single.read<int>('value')),
         );
-        return seen.current;
-      }
+        // Registered after the database's close, so it runs before it.
+        addTearDown(seen.cancel);
+        // The bound only ends a wait that would otherwise never end.
+        Future<int> next() async {
+          expect(
+            await seen.moveNext().timeout(const Duration(seconds: 10)),
+            isTrue,
+          );
+          return seen.current;
+        }
 
-      expect(await next(), 0);
-      await db.customUpdate(
-        "UPDATE history_events SET kind = 'clicked' WHERE event_uuid = 'e1'",
-        updates: {_table(db, 'history_events')},
-        updateKind: UpdateKind.update,
-      );
-      expect(await next(), 1);
-    });
+        expect(await next(), 0);
+        await db.customUpdate(
+          "UPDATE history_events SET kind = 'clicked' WHERE event_uuid = 'e1'",
+          updates: {_table(db, 'history_events')},
+          updateKind: UpdateKind.update,
+        );
+        expect(await next(), 1);
+      },
+    );
 
     test('at most one listen draft accumulates', () async {
       Future<void> draft(String id, String state) => db.customStatement(
@@ -1898,54 +2139,69 @@ void main() {
       await expectLater(draft('l5', 'paused'), throwsA(anything));
     });
 
-    test('failure and conflict-archive records exist with their keys',
-        () async {
-      await db.customStatement(
-        'INSERT INTO history_sync_failures (event_uuid, reason, detail, '
-        "failed_at) VALUES ('e1', 'conflict', 'x', 1)",
-      );
-      await expectLater(
-        db.customStatement(
+    test(
+      'failure and conflict-archive records exist with their keys',
+      () async {
+        await db.customStatement(
           'INSERT INTO history_sync_failures (event_uuid, reason, detail, '
-          "failed_at) VALUES ('e1', 'rejected', NULL, 2)",
-        ),
-        throwsA(anything),
-      );
-      await db.customStatement(
-        'INSERT INTO history_conflict_archive (event_uuid, payload_json, '
-        "archived_at) VALUES ('e1', '{}', 1), ('e1', '{}', 2)",
-      );
-      final rows = await _rows(db, 'SELECT archive_id FROM history_conflict_archive');
-      expect(rows.length, 2);
-    });
+          "failed_at) VALUES ('e1', 'conflict', 'x', 1)",
+        );
+        await expectLater(
+          db.customStatement(
+            'INSERT INTO history_sync_failures (event_uuid, reason, detail, '
+            "failed_at) VALUES ('e1', 'rejected', NULL, 2)",
+          ),
+          throwsA(anything),
+        );
+        await db.customStatement(
+          'INSERT INTO history_conflict_archive (event_uuid, payload_json, '
+          "archived_at) VALUES ('e1', '{}', 1), ('e1', '{}', 2)",
+        );
+        final rows = await _rows(
+          db,
+          'SELECT archive_id FROM history_conflict_archive',
+        );
+        expect(rows.length, 2);
+      },
+    );
   });
 
-  group('a fresh install: submissions, upload intents and the cleanup queue',
-      () {
+  group('a fresh install: submissions, upload intents and the cleanup queue', () {
     test('durable_submissions.state accepts only the SC-14 states', () async {
       final db = testDatabase();
-      for (final s in ['prepared', 'sent', 'accepted', 'rejected', 'ambiguous']) {
+      for (final s in [
+        'prepared',
+        'sent',
+        'accepted',
+        'rejected',
+        'ambiguous',
+      ]) {
         await db.customStatement('DELETE FROM durable_submissions');
         await _insertSubmission(db, state: s);
       }
       await db.customStatement('DELETE FROM durable_submissions');
-      await expectLater(_insertSubmission(db, state: 'done'), throwsA(anything));
+      await expectLater(
+        _insertSubmission(db, state: 'done'),
+        throwsA(anything),
+      );
       expect(await _rows(db, 'SELECT * FROM durable_submissions'), isEmpty);
     });
 
-    test('a local reset wipes durable submissions and upload intents',
-        () async {
-      final db = testDatabase();
-      await _insertSubmission(db, state: 'sent');
-      await db.customStatement(
-        'INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, '
-        'display_name, last_state, local_binding_id, created_at, updated_at) '
-        "VALUES ('i1', 'b1', 0, 'a.flac', 'selected', 'bind-1', 1, 1)",
-      );
-      await db.resetLocalData();
-      expect(await _rows(db, 'SELECT * FROM durable_submissions'), isEmpty);
-      expect(await _rows(db, 'SELECT * FROM upload_intents'), isEmpty);
-    });
+    test(
+      'a local reset wipes durable submissions and upload intents',
+      () async {
+        final db = testDatabase();
+        await _insertSubmission(db, state: 'sent');
+        await db.customStatement(
+          'INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, '
+          'display_name, last_state, local_binding_id, created_at, updated_at) '
+          "VALUES ('i1', 'b1', 0, 'a.flac', 'selected', 'bind-1', 1, 1)",
+        );
+        await db.resetLocalData();
+        expect(await _rows(db, 'SELECT * FROM durable_submissions'), isEmpty);
+        expect(await _rows(db, 'SELECT * FROM upload_intents'), isEmpty);
+      },
+    );
 
     test('a local reset wipes the remembered digests', () async {
       final db = testDatabase();

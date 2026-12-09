@@ -122,5 +122,6 @@ final httpClientProvider = Provider<http.Client>((ref) {
 final unauthenticatedApiClientProvider =
     Provider<ApiClient Function(String url)>(
       (ref) =>
-          (url) => UnauthenticatedClient.forUrl(url, ref.read(httpClientProvider)),
+          (url) =>
+              UnauthenticatedClient.forUrl(url, ref.read(httpClientProvider)),
     );

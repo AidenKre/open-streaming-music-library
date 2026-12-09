@@ -22,13 +22,15 @@ void main() {
       expect(e.effective('artist', 'Current'), 'Current');
     });
 
-    test('explicit null is a clear — touched but null, distinct from untouched',
-        () {
-      final e = const MetadataEdit.empty().set('album', null);
-      expect(e.isTouched('album'), isTrue);
-      expect(e.effective('album', 'Old'), isNull);
-      expect(e.toPayload(), {'album': null});
-    });
+    test(
+      'explicit null is a clear — touched but null, distinct from untouched',
+      () {
+        final e = const MetadataEdit.empty().set('album', null);
+        expect(e.isTouched('album'), isTrue);
+        expect(e.effective('album', 'Old'), isNull);
+        expect(e.toPayload(), {'album': null});
+      },
+    );
 
     test('clearTouched reverts a field to untouched', () {
       final e = const MetadataEdit.empty().set('genre', 'Rock');
@@ -37,12 +39,15 @@ void main() {
       expect(reverted.effective('genre', 'Jazz'), 'Jazz');
     });
 
-    test('toPayload contains only touched fields, including explicit clears', () {
-      final e = const MetadataEdit.empty()
-          .set('title', 'T')
-          .set('artist', null);
-      expect(e.toPayload(), {'title': 'T', 'artist': null});
-    });
+    test(
+      'toPayload contains only touched fields, including explicit clears',
+      () {
+        final e = const MetadataEdit.empty()
+            .set('title', 'T')
+            .set('artist', null);
+        expect(e.toPayload(), {'title': 'T', 'artist': null});
+      },
+    );
 
     test('value equality by touched set and values', () {
       final a = const MetadataEdit.empty().set('title', 'X');

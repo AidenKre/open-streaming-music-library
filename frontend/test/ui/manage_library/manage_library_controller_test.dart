@@ -190,8 +190,7 @@ void main() {
       expect(m.availability, ServerDeleteAvailability.enabled);
     });
 
-    test('turned off, not offered, offline and loading are distinct',
-        () async {
+    test('turned off, not offered, offline and loading are distinct', () async {
       await build(
         feature: () async => const AdvertisedFeature(
           LibraryToolsFeature(
@@ -312,7 +311,10 @@ void main() {
       await m.review.requestPreview();
       await h.pump();
       final shown = m.review.preview!;
-      expect(await m.review.confirm(shown, confirmedCount: shown.count), isTrue);
+      expect(
+        await m.review.confirm(shown, confirmedCount: shown.count),
+        isTrue,
+      );
       await h.pump();
       return m.review.submittedOperation!;
     }
@@ -326,7 +328,10 @@ void main() {
       expect(job.phase, DeleteJobPhase.accepted);
       expect(job.phaseText, jobPhaseText(DeleteJobPhase.accepted));
       // The fake server's preview titles ("Title <uuid>").
-      expect(job.targets.map((t) => t.title), ['Title s1', 'Title twin-aaaa1111']);
+      expect(job.targets.map((t) => t.title), [
+        'Title s1',
+        'Title twin-aaaa1111',
+      ]);
 
       h.api.serverJobs[op] = deletionJobJson(op, [
         deletionItemJson(
@@ -368,16 +373,18 @@ void main() {
       ]);
     });
 
-    test('a job refused because the switch was turned off explains itself',
-        () async {
-      await build();
-      h.api.onCreateJob = (_) async =>
-          throw apiError(403, 'library_delete_disabled', retryable: false);
-      await submitted(['s1']);
-      final job = m.jobs.single;
-      expect(job.phase, DeleteJobPhase.rejected);
-      expect(job.refusal, deletionErrorText('library_delete_disabled'));
-    });
+    test(
+      'a job refused because the switch was turned off explains itself',
+      () async {
+        await build();
+        h.api.onCreateJob = (_) async =>
+            throw apiError(403, 'library_delete_disabled', retryable: false);
+        await submitted(['s1']);
+        final job = m.jobs.single;
+        expect(job.phase, DeleteJobPhase.rejected);
+        expect(job.refusal, deletionErrorText('library_delete_disabled'));
+      },
+    );
 
     test('a lost answer shows as being checked', () async {
       await build();
@@ -420,20 +427,21 @@ void main() {
         ['C', 'B', 'A'],
       ];
       for (final order in insertions) {
-        test('undated first, then newest first: published ${order.join()}',
-            () async {
-          final jobs = _JobsOnly();
-          await build(manager: jobs);
-          for (final op in order) {
-            jobs.publish({'A': a, 'B': b, 'C': cc}[op]!);
-            await h.pump();
-          }
-          expect(m.jobs.map((j) => j.operationUuid), ['B', 'A', 'C']);
-        });
+        test(
+          'undated first, then newest first: published ${order.join()}',
+          () async {
+            final jobs = _JobsOnly();
+            await build(manager: jobs);
+            for (final op in order) {
+              jobs.publish({'A': a, 'B': b, 'C': cc}[op]!);
+              await h.pump();
+            }
+            expect(m.jobs.map((j) => j.operationUuid), ['B', 'A', 'C']);
+          },
+        );
       }
 
-      test('same date: the one that became known later comes first',
-          () async {
+      test('same date: the one that became known later comes first', () async {
         final jobs = _JobsOnly();
         await build(manager: jobs);
         for (final j in [
@@ -451,8 +459,9 @@ void main() {
       test('a refused job stays below a later dated job', () async {
         final jobs = _JobsOnly();
         await build(manager: jobs);
-        jobs.publish(job('R', null,
-            phase: DeleteJobPhase.rejected, submittedAtMs: 150000));
+        jobs.publish(
+          job('R', null, phase: DeleteJobPhase.rejected, submittedAtMs: 150000),
+        );
         await h.pump();
         jobs.publish(job('A', 200));
         await h.pump();
@@ -464,8 +473,12 @@ void main() {
       // A refused job and an accepted job whose receipt could not be read:
       // neither has a server date.
       final undated = {
-        'R': job('R', null,
-            phase: DeleteJobPhase.rejected, submittedAtMs: 250000),
+        'R': job(
+          'R',
+          null,
+          phase: DeleteJobPhase.rejected,
+          submittedAtMs: 250000,
+        ),
         'Q': job('Q', null, submittedAtMs: 150000),
         'A': job('A', 200),
       };
@@ -521,66 +534,83 @@ void main() {
             serverArtist: artist,
           );
 
-      test('a job on a second device shows the names the server sent',
-          () async {
-        final jobs = _JobsOnly();
-        await build(manager: jobs);
-        jobs.publish(
-          jobWith([item('gone-1', title: 'Server Song', artist: 'Server Artist')]),
-        );
-        await h.pump();
-        final t = m.jobs.single.targets.single;
-        expect(t.title, 'Server Song');
-        expect(t.artist, 'Server Artist');
-      });
+      test(
+        'a job on a second device shows the names the server sent',
+        () async {
+          final jobs = _JobsOnly();
+          await build(manager: jobs);
+          jobs.publish(
+            jobWith([
+              item('gone-1', title: 'Server Song', artist: 'Server Artist'),
+            ]),
+          );
+          await h.pump();
+          final t = m.jobs.single.targets.single;
+          expect(t.title, 'Server Song');
+          expect(t.artist, 'Server Artist');
+        },
+      );
 
-      test('an item with no title or an empty one reads Unknown track',
-          () async {
-        final jobs = _JobsOnly();
-        await build(manager: jobs);
-        jobs.publish(
-          jobWith([item('gone-1'), item('gone-2', title: '', artist: '')]),
-        );
-        await h.pump();
-        final targets = m.jobs.single.targets;
-        expect(targets.map((t) => t.title), ['Unknown track', 'Unknown track']);
-        expect(targets.map((t) => t.artist), [null, null]);
-      });
+      test(
+        'an item with no title or an empty one reads Unknown track',
+        () async {
+          final jobs = _JobsOnly();
+          await build(manager: jobs);
+          jobs.publish(
+            jobWith([item('gone-1'), item('gone-2', title: '', artist: '')]),
+          );
+          await h.pump();
+          final targets = m.jobs.single.targets;
+          expect(targets.map((t) => t.title), [
+            'Unknown track',
+            'Unknown track',
+          ]);
+          expect(targets.map((t) => t.artist), [null, null]);
+        },
+      );
 
-      test('an item whose track is still local shows the local title',
-          () async {
-        final jobs = _JobsOnly();
-        await build(manager: jobs);
-        jobs.publish(
-          jobWith([item('s1', title: 'Server Song', artist: 'Server Artist')]),
-        );
-        await h.pump();
-        final t = m.jobs.single.targets.single;
-        expect(t.title, 'First Song');
-        expect(t.artist, 'Artist');
-      });
+      test(
+        'an item whose track is still local shows the local title',
+        () async {
+          final jobs = _JobsOnly();
+          await build(manager: jobs);
+          jobs.publish(
+            jobWith([
+              item('s1', title: 'Server Song', artist: 'Server Artist'),
+            ]),
+          );
+          await h.pump();
+          final t = m.jobs.single.targets.single;
+          expect(t.title, 'First Song');
+          expect(t.artist, 'Artist');
+        },
+      );
     });
 
     group('a followed receipt that cannot be read', () {
-      test('while not connected shows needs-connection, not a failed load',
-          () async {
-        final jobs = _JobsOnly();
-        await build(manager: jobs);
-        m.openReceipt('op-1');
-        jobs.failures.add(
-          (operationUuid: 'op-1', reason: FollowFailure.needsConnection),
-        );
-        expect(m.receiptsLoad, ReceiptsLoad.needsConnection);
-        expect(m.receiptsUnreachableText, isNotEmpty);
-      });
+      test(
+        'while not connected shows needs-connection, not a failed load',
+        () async {
+          final jobs = _JobsOnly();
+          await build(manager: jobs);
+          m.openReceipt('op-1');
+          jobs.failures.add((
+            operationUuid: 'op-1',
+            reason: FollowFailure.needsConnection,
+          ));
+          expect(m.receiptsLoad, ReceiptsLoad.needsConnection);
+          expect(m.receiptsUnreachableText, isNotEmpty);
+        },
+      );
 
       test('for any other reason still shows a failed load', () async {
         final jobs = _JobsOnly();
         await build(manager: jobs);
         m.openReceipt('op-1');
-        jobs.failures.add(
-          (operationUuid: 'op-1', reason: FollowFailure.unreadable),
-        );
+        jobs.failures.add((
+          operationUuid: 'op-1',
+          reason: FollowFailure.unreadable,
+        ));
         expect(m.receiptsLoad, ReceiptsLoad.failed);
       });
     });
@@ -622,11 +652,13 @@ void main() {
 
         jobs.publish(jobOf('op1', 's1'));
         await h.pump();
-        jobs.publish(DeleteJob(
-          operationUuid: 'op1',
-          phase: DeleteJobPhase.unconfirmed,
-          targets: const [DeletionTargetDto(uuidId: 's1', baseRevision: 2)],
-        ));
+        jobs.publish(
+          DeleteJob(
+            operationUuid: 'op1',
+            phase: DeleteJobPhase.unconfirmed,
+            targets: const [DeletionTargetDto(uuidId: 's1', baseRevision: 2)],
+          ),
+        );
         await h.pump();
 
         expect(browse.reads, [
@@ -651,20 +683,26 @@ void main() {
         capture();
         final jobs = _JobsOnly();
         await build(manager: jobs, browse: _FailingBrowse());
-        jobs.publish(const DeleteJob(
-          operationUuid: 'op1',
-          phase: DeleteJobPhase.accepted,
-          targets: [DeletionTargetDto(uuidId: 's1', baseRevision: 4)],
-        ));
+        jobs.publish(
+          const DeleteJob(
+            operationUuid: 'op1',
+            phase: DeleteJobPhase.accepted,
+            targets: [DeletionTargetDto(uuidId: 's1', baseRevision: 4)],
+          ),
+        );
         await h.pump();
-        expect(printed, [allOf(contains('StateError'), contains('hydrate boom'))]);
+        expect(printed, [
+          allOf(contains('StateError'), contains('hydrate boom')),
+        ]);
       });
 
       test('for a selection change logs the error', () async {
         capture();
         await build(browse: _FailingBrowse());
         await select([ghost('s1')]);
-        expect(printed, [allOf(contains('StateError'), contains('hydrate boom'))]);
+        expect(printed, [
+          allOf(contains('StateError'), contains('hydrate boom')),
+        ]);
       });
     });
   });
@@ -735,10 +773,18 @@ void main() {
     test('opening a receipt shows its targets with local titles where they '
         'still resolve', () async {
       h.api.serverJobs['r1'] = deletionJobJson('r1', [
-        deletionItemJson('s1', baseRevision: 4, status: 'conflict',
-            error: 'conflict'),
-        deletionItemJson('gone-2', baseRevision: 1, status: 'deleted',
-            tombstoneRevision: 2),
+        deletionItemJson(
+          's1',
+          baseRevision: 4,
+          status: 'conflict',
+          error: 'conflict',
+        ),
+        deletionItemJson(
+          'gone-2',
+          baseRevision: 1,
+          status: 'deleted',
+          tombstoneRevision: 2,
+        ),
       ], status: 'partial');
       h.api.onListJobs = (after, limit) async => DeletionJobPageDto(
         jobs: [summary('r1', 'partial', 100)],
@@ -776,8 +822,12 @@ void main() {
     test('Retry follows the job that failed again and its card clears the '
         'failure line', () async {
       h.api.serverJobs['r1'] = deletionJobJson('r1', [
-        deletionItemJson('gone-2', baseRevision: 1, status: 'deleted',
-            tombstoneRevision: 2),
+        deletionItemJson(
+          'gone-2',
+          baseRevision: 1,
+          status: 'deleted',
+          tombstoneRevision: 2,
+        ),
       ], status: 'succeeded');
       final answer = h.api.onGetJob;
       h.api.onGetJob = (op) async =>
@@ -831,30 +881,32 @@ void main() {
       expect(h.api.callsOf('getJob'), ['getJob r1', 'getJob r1']);
     });
 
-    test('Retry with nothing failed reads nothing and adds no row twice',
-        () async {
-      h.api.onListJobs = (after, limit) async => after == null
-          ? DeletionJobPageDto(
-              jobs: [summary('r1', 'succeeded', 100)],
-              nextAfter: 'cur-1',
-            )
-          : DeletionJobPageDto(
-              jobs: [summary('r2', 'succeeded', 101)],
-              nextAfter: null,
-            );
-      await build();
-      await m.loadReceipts();
-      await m.loadMoreReceipts();
-      await h.pump();
-      expect(m.receiptsLoad, ReceiptsLoad.loaded);
-      expect(m.receipts.map((r) => r.operationUuid), ['r1', 'r2']);
+    test(
+      'Retry with nothing failed reads nothing and adds no row twice',
+      () async {
+        h.api.onListJobs = (after, limit) async => after == null
+            ? DeletionJobPageDto(
+                jobs: [summary('r1', 'succeeded', 100)],
+                nextAfter: 'cur-1',
+              )
+            : DeletionJobPageDto(
+                jobs: [summary('r2', 'succeeded', 101)],
+                nextAfter: null,
+              );
+        await build();
+        await m.loadReceipts();
+        await m.loadMoreReceipts();
+        await h.pump();
+        expect(m.receiptsLoad, ReceiptsLoad.loaded);
+        expect(m.receipts.map((r) => r.operationUuid), ['r1', 'r2']);
 
-      await m.retryReceipts();
-      await h.pump();
-      expect(h.api.callsOf('listJobs'), ['listJobs null', 'listJobs cur-1']);
-      expect(m.receipts.map((r) => r.operationUuid), ['r1', 'r2']);
-      expect(m.receiptsLoad, ReceiptsLoad.loaded);
-    });
+        await m.retryReceipts();
+        await h.pump();
+        expect(h.api.callsOf('listJobs'), ['listJobs null', 'listJobs cur-1']);
+        expect(m.receipts.map((r) => r.operationUuid), ['r1', 'r2']);
+        expect(m.receiptsLoad, ReceiptsLoad.loaded);
+      },
+    );
 
     test('a receipt failure during a page load neither lets Retry start a '
         'second request nor duplicates the page', () async {
@@ -878,8 +930,11 @@ void main() {
 
       m.openReceipt('r1');
       await h.pump();
-      expect(m.receiptsLoad, ReceiptsLoad.loading,
-          reason: 'the failure does not overwrite the list\'s own state');
+      expect(
+        m.receiptsLoad,
+        ReceiptsLoad.loading,
+        reason: 'the failure does not overwrite the list\'s own state',
+      );
 
       unawaited(m.retryReceipts());
       held.complete(
@@ -920,8 +975,12 @@ void main() {
     test('a failed read of the list is still shown after a followed job '
         'succeeds', () async {
       h.api.serverJobs['r1'] = deletionJobJson('r1', [
-        deletionItemJson('gone-2', baseRevision: 1, status: 'deleted',
-            tombstoneRevision: 2),
+        deletionItemJson(
+          'gone-2',
+          baseRevision: 1,
+          status: 'deleted',
+          tombstoneRevision: 2,
+        ),
       ], status: 'succeeded');
       h.api.onListJobs = (after, limit) async => throw StateError('boom');
       await build();
@@ -933,27 +992,33 @@ void main() {
       expect(m.receiptsLoad, ReceiptsLoad.failed);
     });
 
-    test('a followed job the server does not know is reported to the page',
-        () async {
-      // No stored job: the fake answers 404 deletion_job_not_found.
-      h.api.onListJobs = (after, limit) async => DeletionJobPageDto(
-        jobs: [summary('r1', 'partial', 100)],
-        nextAfter: null,
-      );
-      await build();
-      await m.loadReceipts();
-      m.openReceipt('r1');
-      await h.pump();
-      expect(m.receiptsLoad, ReceiptsLoad.failed);
-    });
+    test(
+      'a followed job the server does not know is reported to the page',
+      () async {
+        // No stored job: the fake answers 404 deletion_job_not_found.
+        h.api.onListJobs = (after, limit) async => DeletionJobPageDto(
+          jobs: [summary('r1', 'partial', 100)],
+          nextAfter: null,
+        );
+        await build();
+        await m.loadReceipts();
+        m.openReceipt('r1');
+        await h.pump();
+        expect(m.receiptsLoad, ReceiptsLoad.failed);
+      },
+    );
 
     // A receipt tapped while the app is offline is answered by the manager
     // itself (its pass cannot run), not left without a word.
     test('a receipt opened while offline needs a connection, Retry offline '
         'keeps it, and Retry online reads that receipt', () async {
       h.api.serverJobs['r1'] = deletionJobJson('r1', [
-        deletionItemJson('gone-2', baseRevision: 1, status: 'deleted',
-            tombstoneRevision: 2),
+        deletionItemJson(
+          'gone-2',
+          baseRevision: 1,
+          status: 'deleted',
+          tombstoneRevision: 2,
+        ),
       ], status: 'succeeded');
       h.api.onListJobs = (after, limit) async => DeletionJobPageDto(
         jobs: [summary('r1', 'succeeded', 100)],
@@ -992,14 +1057,16 @@ void main() {
     // Deletion history never spins for ever. Offline, or with the binding
     // unverified, it says it needs a connection at once (as the preview
     // does) and Retry works once connected.
-    test('offline: needs a connection, nothing is asked of the server',
-        () async {
-      await build(isOffline: true);
-      await m.loadReceipts();
-      await h.pump();
-      expect(m.receiptsLoad, ReceiptsLoad.needsConnection);
-      expect(h.api.callsOf('listJobs'), isEmpty);
-    });
+    test(
+      'offline: needs a connection, nothing is asked of the server',
+      () async {
+        await build(isOffline: true);
+        await m.loadReceipts();
+        await h.pump();
+        expect(m.receiptsLoad, ReceiptsLoad.needsConnection);
+        expect(h.api.callsOf('listJobs'), isEmpty);
+      },
+    );
 
     // Opened offline, it reloads by itself once the app is back online (no
     // Retry tap), as it does when the binding verifies.
@@ -1020,14 +1087,16 @@ void main() {
       expect(m.receipts.map((r) => r.operationUuid), ['r1']);
     });
 
-    test('online again before Deletion history was opened asks nothing',
-        () async {
-      await build(isOffline: true);
-      offline.set(false);
-      await h.pump();
-      expect(h.api.callsOf('listJobs'), isEmpty);
-      expect(m.receiptsLoad, ReceiptsLoad.idle);
-    });
+    test(
+      'online again before Deletion history was opened asks nothing',
+      () async {
+        await build(isOffline: true);
+        offline.set(false);
+        await h.pump();
+        expect(h.api.callsOf('listJobs'), isEmpty);
+        expect(m.receiptsLoad, ReceiptsLoad.idle);
+      },
+    );
 
     test('binding unverified: needs a connection at once; Retry after '
         'verification loads', () async {

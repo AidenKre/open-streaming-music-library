@@ -75,11 +75,10 @@ void main() {
     poll();
     await h.pump();
     expect(lists(), before);
-    expect(
-      [for (final t in h.timers.active)
-        if (t.duration == UploadPolling.visibleInterval) t],
-      isEmpty,
-    );
+    expect([
+      for (final t in h.timers.active)
+        if (t.duration == UploadPolling.visibleInterval) t,
+    ], isEmpty);
   });
 
   test('visible but offline: no poll', () async {
@@ -135,8 +134,9 @@ void main() {
     h.clock.advance(const Duration(minutes: 1));
     await h.manager.addFiles([await h.file('b.flac', 'abcd')]);
     await h.pump();
-    final newer = (await h.intents())
-        .singleWhere((r) => r['item_uuid'] != 'u-2');
+    final newer = (await h.intents()).singleWhere(
+      (r) => r['item_uuid'] != 'u-2',
+    );
     final item = newer['item_uuid']! as String;
     final batch = newer['batch_uuid']! as String;
     expect(batch, isNot('u-1'));
@@ -169,8 +169,9 @@ void main() {
       h.clock.advance(const Duration(minutes: 1));
       await h.manager.addFiles([await h.file('b.flac', 'abcd')]);
       await h.pump();
-      final newer = (await h.intents())
-          .singleWhere((r) => r['item_uuid'] != 'u-2');
+      final newer = (await h.intents()).singleWhere(
+        (r) => r['item_uuid'] != 'u-2',
+      );
       final item = newer['item_uuid']! as String;
       final batch = newer['batch_uuid']! as String;
       h.api.openPuts.single.complete(state: 'validating', batchUuid: batch);
@@ -179,9 +180,11 @@ void main() {
       return (item, batch);
     }
 
-    Future<String?> errorOf(String item) async => (await h.intents())
-        .singleWhere((r) => r['item_uuid'] == item)['last_error_code']
-        as String?;
+    Future<String?> errorOf(String item) async =>
+        (await h.intents()).singleWhere(
+              (r) => r['item_uuid'] == item,
+            )['last_error_code']
+            as String?;
 
     int listsOf(String batch) =>
         h.api.calls.where((c) => c == 'listItems $batch').length;
@@ -195,8 +198,9 @@ void main() {
     test('a stale committing row in a pruned batch ends as expired, and the '
         'newer batch is still polled', () async {
       // Left committing when the page closed mid-commit, long ago.
-      await h.store.update(h.token, ['u-2'],
-          lastState: const Value('committing'));
+      await h.store.update(h.token, [
+        'u-2',
+      ], lastState: const Value('committing'));
       final (item, _) = await newerBatch();
       h.api.onListItems = (b, after) async {
         if (b == 'u-1') {
@@ -259,7 +263,9 @@ void main() {
       h.api.onListItems = (b, after) async {
         if (b == 'u-1') {
           throw ServerInstanceChangedException(
-              boundInstanceId: 'inst-1', servedBy: 'inst-2');
+            boundInstanceId: 'inst-1',
+            servedBy: 'inst-2',
+          );
         }
         return readyPage(item, b);
       };
@@ -274,28 +280,32 @@ void main() {
     });
   });
 
-  test('TR-UPLOAD-03 the poll keeps the failed item\'s retryable flag',
-      () async {
-    h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
-      'items': [
-        {
-          ...itemJson('u-2', batchUuid: batch, state: 'failed'),
-          'error': {'code': 'insufficient_storage', 'retryable': true},
-        },
-      ],
-      'next_after': null,
-    });
-    visible.value = true;
-    await h.pump();
-    poll();
-    await h.pump();
-    expect((await h.states())['u-2'], 'failed');
-    final stored = await h.db
-        .customSelect("SELECT last_error_retryable AS f FROM upload_intents "
-            "WHERE item_uuid = 'u-2'")
-        .getSingle();
-    expect(stored.data['f'], 1);
-  });
+  test(
+    'TR-UPLOAD-03 the poll keeps the failed item\'s retryable flag',
+    () async {
+      h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
+        'items': [
+          {
+            ...itemJson('u-2', batchUuid: batch, state: 'failed'),
+            'error': {'code': 'insufficient_storage', 'retryable': true},
+          },
+        ],
+        'next_after': null,
+      });
+      visible.value = true;
+      await h.pump();
+      poll();
+      await h.pump();
+      expect((await h.states())['u-2'], 'failed');
+      final stored = await h.db
+          .customSelect(
+            "SELECT last_error_retryable AS f FROM upload_intents "
+            "WHERE item_uuid = 'u-2'",
+          )
+          .getSingle();
+      expect(stored.data['f'], 1);
+    },
+  );
 
   test('every page of the batch is read', () async {
     final afters = <String?>[];
@@ -321,9 +331,11 @@ void main() {
       return UploadItemPage.fromJson({
         'items': [
           for (var i = start; i < end; i++)
-            itemJson(i == 249 ? 'u-2' : 'x-$i',
-                batchUuid: batch,
-                state: i == 249 ? 'review_ready' : 'validating'),
+            itemJson(
+              i == 249 ? 'u-2' : 'x-$i',
+              batchUuid: batch,
+              state: i == 249 ? 'review_ready' : 'validating',
+            ),
         ],
         'next_after': end < 250 ? '$end' : null,
       });
@@ -344,8 +356,14 @@ void main() {
     }
 
     void refuse(int retryAfterS) {
-      h.api.openPuts.single.fail(apiError(503, 'upload_slots_busy',
-          retryable: true, retryAfterS: retryAfterS));
+      h.api.openPuts.single.fail(
+        apiError(
+          503,
+          'upload_slots_busy',
+          retryable: true,
+          retryAfterS: retryAfterS,
+        ),
+      );
     }
 
     test('passes that end while the slot waits do not lengthen the wait: '
@@ -385,8 +403,7 @@ void main() {
     });
   });
 
-  test('a cursor the server already gave ends the read of the batch',
-      () async {
+  test('a cursor the server already gave ends the read of the batch', () async {
     final afters = <String?>[];
     h.api.onListItems = (batch, after) async {
       afters.add(after);
@@ -405,19 +422,20 @@ void main() {
   });
 
   group('the Cancel box asks for one pass at once', () {
-    int batchLists() =>
-        h.api.calls.where((c) => c == 'listBatches').length;
+    int batchLists() => h.api.calls.where((c) => c == 'listBatches').length;
 
-    test('visible: one more batch-list request, the timer not advanced',
-        () async {
-      serverSays('validating');
-      visible.value = true;
-      await h.pump();
-      final before = batchLists();
-      h.manager.pollNow();
-      await h.pump();
-      expect(batchLists(), before + 1);
-    });
+    test(
+      'visible: one more batch-list request, the timer not advanced',
+      () async {
+        serverSays('validating');
+        visible.value = true;
+        await h.pump();
+        final before = batchLists();
+        h.manager.pollNow();
+        await h.pump();
+        expect(batchLists(), before + 1);
+      },
+    );
 
     test('offline: no request', () async {
       visible.value = true;

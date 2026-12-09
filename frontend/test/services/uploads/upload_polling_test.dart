@@ -93,36 +93,46 @@ void main() {
       expect(polling.hiddenListDue, isTrue);
     });
 
-    test('item pages are due only for the batches whose counts changed',
-        () async {
-      var changed = <int>{};
-      api.onListBatches = pagesOf(() => five00(changed: changed));
-      await polling.refreshBatches();
-      final due = [
-        for (var i = 0; i < 500; i++)
-          if (polling.needsItems('b-$i', readUnlisted: false)) 'b-$i',
-      ];
-      expect(due.length, 500, reason: 'never read: all are due');
-      due.forEach(polling.itemsRead);
+    test(
+      'item pages are due only for the batches whose counts changed',
+      () async {
+        var changed = <int>{};
+        api.onListBatches = pagesOf(() => five00(changed: changed));
+        await polling.refreshBatches();
+        final due = [
+          for (var i = 0; i < 500; i++)
+            if (polling.needsItems('b-$i', readUnlisted: false)) 'b-$i',
+        ];
+        expect(due.length, 500, reason: 'never read: all are due');
+        due.forEach(polling.itemsRead);
 
-      changed = {3, 250};
-      await polling.refreshBatches();
-      expect([
-        for (var i = 0; i < 500; i++)
-          if (polling.needsItems('b-$i', readUnlisted: false)) 'b-$i',
-      ], ['b-3', 'b-250']);
-    });
+        changed = {3, 250};
+        await polling.refreshBatches();
+        expect(
+          [
+            for (var i = 0; i < 500; i++)
+              if (polling.needsItems('b-$i', readUnlisted: false)) 'b-$i',
+          ],
+          ['b-3', 'b-250'],
+        );
+      },
+    );
 
-    test('a batch whose item pages were not read to the end stays due',
-        () async {
-      api.onListBatches = pagesOf(() => [summary('b-0', {'validating': 1})]);
-      await polling.refreshBatches();
-      await polling.refreshBatches();
-      expect(polling.needsItems('b-0', readUnlisted: false), isTrue);
-    });
+    test(
+      'a batch whose item pages were not read to the end stays due',
+      () async {
+        api.onListBatches = pagesOf(
+          () => [
+            summary('b-0', {'validating': 1}),
+          ],
+        );
+        await polling.refreshBatches();
+        await polling.refreshBatches();
+        expect(polling.needsItems('b-0', readUnlisted: false), isTrue);
+      },
+    );
 
-    test('a batch the list does not name is due only when asked for',
-        () async {
+    test('a batch the list does not name is due only when asked for', () async {
       api.onListBatches = pagesOf(() => const []);
       await polling.refreshBatches();
       expect(polling.needsItems('gone', readUnlisted: true), isTrue);
@@ -150,7 +160,11 @@ void main() {
     });
 
     test('a read that throws leaves the summaries as they were', () async {
-      api.onListBatches = pagesOf(() => [summary('b-0', {'validating': 1})]);
+      api.onListBatches = pagesOf(
+        () => [
+          summary('b-0', {'validating': 1}),
+        ],
+      );
       await polling.refreshBatches();
       api.onListBatches = (after) async =>
           throw apiError(503, 'unavailable', retryable: true);
@@ -160,11 +174,13 @@ void main() {
 
     test('a list that repeats a cursor is a failed read and keeps the old '
         'summaries', () async {
-      api.onListBatches = pagesOf(() => [
-        summary('a', {'validating': 1}),
-        summary('b', {'validating': 1}),
-        summary('c', {'validating': 1}),
-      ]);
+      api.onListBatches = pagesOf(
+        () => [
+          summary('a', {'validating': 1}),
+          summary('b', {'validating': 1}),
+          summary('c', {'validating': 1}),
+        ],
+      );
       await polling.refreshBatches();
       expect(polling.batches.value.keys, ['a', 'b', 'c']);
 
@@ -174,7 +190,9 @@ void main() {
       api.onListBatches = (after) async {
         afters.add(after);
         return UploadBatchPage.fromJson({
-          'batches': [summary(after == null ? 'a' : 'b', {'validating': 1})],
+          'batches': [
+            summary(after == null ? 'a' : 'b', {'validating': 1}),
+          ],
           'next_after': afters.length < 10 ? 'x' : null,
         });
       };
@@ -377,8 +395,11 @@ void main() {
         label: 'x',
         autoImport: false,
       );
-      await h2.runs.update(h2.token, r.runId,
-          state: UploadRunState.stoppedAtLimit);
+      await h2.runs.update(
+        h2.token,
+        r.runId,
+        state: UploadRunState.stoppedAtLimit,
+      );
       await h2.store.insertAll(h2.token, [
         NewUploadIntent(
           itemUuid: 'i-1',
@@ -436,17 +457,19 @@ void main() {
       expect(await h.runs.anyActive(h.token), isTrue);
     });
 
-    test('while hidden, one file the server checks keeps the run active',
-        () async {
-      await run(UploadRunState.sending, [
-        ServerItemState.reviewReady,
-        ServerItemState.duplicateConflict,
-        UploadIntentState.needsReselect,
-        UploadIntentState.sourceChanged,
-        ServerItemState.validating,
-      ]);
-      expect(await h.runs.anyActiveWhileHidden(h.token), isTrue);
-    });
+    test(
+      'while hidden, one file the server checks keeps the run active',
+      () async {
+        await run(UploadRunState.sending, [
+          ServerItemState.reviewReady,
+          ServerItemState.duplicateConflict,
+          UploadIntentState.needsReselect,
+          UploadIntentState.sourceChanged,
+          ServerItemState.validating,
+        ]);
+        expect(await h.runs.anyActiveWhileHidden(h.token), isTrue);
+      },
+    );
 
     test('while hidden, a preparing run with no intent is active and a run '
         'waiting for its folder is not', () async {
@@ -460,7 +483,11 @@ void main() {
         label: 'two files',
         autoImport: false,
       );
-      await h2.runs.update(h2.token, r.runId, state: UploadRunState.needsFolder);
+      await h2.runs.update(
+        h2.token,
+        r.runId,
+        state: UploadRunState.needsFolder,
+      );
       await h2.store.insertAll(h2.token, [
         NewUploadIntent(
           itemUuid: '${r.runId}-0',
@@ -479,31 +506,34 @@ void main() {
       expect(await h2.runs.anyActiveWhileHidden(h2.token), isFalse);
     });
 
-    test('the hidden question is one statement read through the run index',
-        () async {
-      final plan = await h.db
-          .customSelect(
-            'EXPLAIN QUERY PLAN ${UploadRunStore.hiddenActiveSql}',
-            variables: [Variable<String>(h.token)],
-          )
-          .get();
-      final details = [for (final r in plan) r.read<String>('detail')];
-      expect(
-        details.any(
-          (d) =>
-              d.contains('upload_intents') &&
-              d.contains('idx_upload_intents_run') &&
-              d.contains('run_id=?'),
-        ),
-        isTrue,
-        reason: 'upload_intents is read through its run index by run id:\n$details',
-      );
-      expect(
-        details.where((d) => d.startsWith('SCAN upload_intents')),
-        isEmpty,
-        reason: 'no scan of upload_intents without an index:\n$details',
-      );
-    });
+    test(
+      'the hidden question is one statement read through the run index',
+      () async {
+        final plan = await h.db
+            .customSelect(
+              'EXPLAIN QUERY PLAN ${UploadRunStore.hiddenActiveSql}',
+              variables: [Variable<String>(h.token)],
+            )
+            .get();
+        final details = [for (final r in plan) r.read<String>('detail')];
+        expect(
+          details.any(
+            (d) =>
+                d.contains('upload_intents') &&
+                d.contains('idx_upload_intents_run') &&
+                d.contains('run_id=?'),
+          ),
+          isTrue,
+          reason:
+              'upload_intents is read through its run index by run id:\n$details',
+        );
+        expect(
+          details.where((d) => d.startsWith('SCAN upload_intents')),
+          isEmpty,
+          reason: 'no scan of upload_intents without an index:\n$details',
+        );
+      },
+    );
 
     test('the question is one statement read through the run index, with no '
         'scan of the intents', () async {
@@ -522,7 +552,8 @@ void main() {
               d.contains('run_id=?'),
         ),
         isTrue,
-        reason: 'upload_intents is read through its run index by run id:\n$details',
+        reason:
+            'upload_intents is read through its run index by run id:\n$details',
       );
       expect(
         details.where((d) => d.startsWith('SCAN upload_intents')),
@@ -553,8 +584,9 @@ void main() {
       h.clock.advance(const Duration(minutes: 1));
       await h.manager.addFiles([await h.file('b.flac', 'abcd')]);
       await h.pump();
-      final newer = (await h.intents())
-          .singleWhere((r) => r['item_uuid'] != 'u-2');
+      final newer = (await h.intents()).singleWhere(
+        (r) => r['item_uuid'] != 'u-2',
+      );
       h.api.openPuts.single.complete(
         state: 'validating',
         batchUuid: newer['batch_uuid']! as String,
@@ -668,10 +700,9 @@ void main() {
       h.clock.advance(UploadPolling.followLimit + const Duration(minutes: 1));
       h.timers.fire();
       await h.pump();
-      expect(
-        [for (final t in h.timers.active) t.duration],
-        isNot(contains(UploadPolling.hiddenInterval)),
-      );
+      expect([
+        for (final t in h.timers.active) t.duration,
+      ], isNot(contains(UploadPolling.hiddenInterval)));
 
       h.api.calls.clear();
       h.clock.advance(UploadPolling.hiddenInterval);
@@ -717,7 +748,8 @@ void main() {
     test('a 401 parks the poll until the bound server is back', () async {
       visible.value = true;
       await h.pump();
-      h.api.onListBatches = (after) async => throw apiError(401, 'unauthorized');
+      h.api.onListBatches = (after) async =>
+          throw apiError(401, 'unauthorized');
       h.api.calls.clear();
       await poll();
       expect(listBatches(), 1);
@@ -739,10 +771,11 @@ void main() {
       h.clock.advance(UploadPolling.followLimit + const Duration(minutes: 1));
       h.timers.fire();
       await h.pump();
-      h.api.onListBatches = (after) async => throw ServerInstanceChangedException(
-        boundInstanceId: 'inst-1',
-        servedBy: 'inst-2',
-      );
+      h.api.onListBatches = (after) async =>
+          throw ServerInstanceChangedException(
+            boundInstanceId: 'inst-1',
+            servedBy: 'inst-2',
+          );
       h.api.calls.clear();
       h.clock.advance(UploadPolling.hiddenInterval);
       h.timers.fire(UploadPolling.hiddenInterval);
@@ -761,9 +794,17 @@ void main() {
 
     setUp(() async {
       visible = ValueNotifier(false);
-      h = await UploadHarness.create(visible: visible, review: FakeReviewTransport(
-        answer: (kind, item) async => itemJson(item, batchUuid: 'u-1',
-            state: 'committing', reviewVersion: 1)));
+      h = await UploadHarness.create(
+        visible: visible,
+        review: FakeReviewTransport(
+          answer: (kind, item) async => itemJson(
+            item,
+            batchUuid: 'u-1',
+            state: 'committing',
+            reviewVersion: 1,
+          ),
+        ),
+      );
       h.feature = const AdvertisedFeature(
         UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 1)),
         fromCache: false,
@@ -778,17 +819,17 @@ void main() {
       // The user commits on the open page; the server keeps it committing.
       visible.value = true;
       await h.pump();
-      await h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
-          reviewVersion: 1,
-          body: const {
-            'base_review_version': 1,
-            'edits': <String, Object?>{},
-            'write_tags': false,
-            'acknowledged_duplicates': {
-              'library_tracks': [],
-              'staged_items': [],
-            },
-          });
+      await h.manager.submitReviewAction(
+        'u-2',
+        ReviewActionKind.commit,
+        reviewVersion: 1,
+        body: const {
+          'base_review_version': 1,
+          'edits': <String, Object?>{},
+          'write_tags': false,
+          'acknowledged_duplicates': {'library_tracks': [], 'staged_items': []},
+        },
+      );
       await h.pump();
       expect((await h.states())['u-2'], 'committing');
       h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
@@ -848,9 +889,17 @@ void main() {
 
     Future<void> start(List<String> names) async {
       visible = ValueNotifier(false);
-      h = await UploadHarness.create(visible: visible, review: FakeReviewTransport(
-        answer: (kind, item) async => itemJson(item, batchUuid: 'u-1',
-            state: 'committing', reviewVersion: 1)));
+      h = await UploadHarness.create(
+        visible: visible,
+        review: FakeReviewTransport(
+          answer: (kind, item) async => itemJson(
+            item,
+            batchUuid: 'u-1',
+            state: 'committing',
+            reviewVersion: 1,
+          ),
+        ),
+      );
       h.feature = AdvertisedFeature(
         UploadsFeature(
           version: 1,
@@ -901,8 +950,7 @@ void main() {
 
     tearDown(() => h.dispose());
 
-    int itemReads() =>
-        h.api.calls.where((c) => c == 'listItems $batch').length;
+    int itemReads() => h.api.calls.where((c) => c == 'listItems $batch').length;
 
     Future<void> poll() async {
       h.api.calls.clear();
@@ -911,17 +959,17 @@ void main() {
     }
 
     Future<void> commit(String item) async {
-      await h.manager.submitReviewAction(item, ReviewActionKind.commit,
-          reviewVersion: 1,
-          body: const {
-            'base_review_version': 1,
-            'edits': <String, Object?>{},
-            'write_tags': false,
-            'acknowledged_duplicates': {
-              'library_tracks': [],
-              'staged_items': [],
-            },
-          });
+      await h.manager.submitReviewAction(
+        item,
+        ReviewActionKind.commit,
+        reviewVersion: 1,
+        body: const {
+          'base_review_version': 1,
+          'edits': <String, Object?>{},
+          'write_tags': false,
+          'acknowledged_duplicates': {'library_tracks': [], 'staged_items': []},
+        },
+      );
       await h.pump();
       expect((await h.states())[item], 'committing');
     }
@@ -931,48 +979,50 @@ void main() {
         r['item_uuid']! as String: r['last_error_code'] as String?,
     };
 
-    test('the same counts with a later update time read the items again',
-        () async {
-      await start(['a.flac', 'b.flac']);
-      final [x, y] = items;
+    test(
+      'the same counts with a later update time read the items again',
+      () async {
+        await start(['a.flac', 'b.flac']);
+        final [x, y] = items;
 
-      // The server puts both up for review.
-      states = {x: 'review_ready', y: 'review_ready'};
-      counts = {'review_ready': 2};
-      updatedAt = 2;
-      await poll();
-      expect((await h.states()).values.toSet(), {'review_ready'});
+        // The server puts both up for review.
+        states = {x: 'review_ready', y: 'review_ready'};
+        counts = {'review_ready': 2};
+        updatedAt = 2;
+        await poll();
+        expect((await h.states()).values.toSet(), {'review_ready'});
 
-      // This device imports x; the read that follows sees it importing.
-      await commit(x);
-      states = {x: 'committing', y: 'review_ready'};
-      counts = {'review_ready': 1, 'committing': 1};
-      updatedAt = 3;
-      await poll();
-      expect(itemReads(), 1);
+        // This device imports x; the read that follows sees it importing.
+        await commit(x);
+        states = {x: 'committing', y: 'review_ready'};
+        counts = {'review_ready': 1, 'committing': 1};
+        updatedAt = 3;
+        await poll();
+        expect(itemReads(), 1);
 
-      // The server could not import x and put it back for review, while
-      // another device imported y: the counts are the same as at that read.
-      states = {x: 'review_ready', y: 'committing'};
-      errors = {x: refused};
-      updatedAt = 4;
-      await poll();
+        // The server could not import x and put it back for review, while
+        // another device imported y: the counts are the same as at that read.
+        states = {x: 'review_ready', y: 'committing'};
+        errors = {x: refused};
+        updatedAt = 4;
+        await poll();
 
-      expect(itemReads(), 1, reason: 'a later update time: read again');
-      expect((await h.states())[x], 'review_ready');
-      expect((await storedErrors())[x], refused);
+        expect(itemReads(), 1, reason: 'a later update time: read again');
+        expect((await h.states())[x], 'review_ready');
+        expect((await storedErrors())[x], refused);
 
-      // Where the Uploads rows are worded: x can't be imported and keeps
-      // its Cancel.
-      final row = overviewOfIntents(
-        intents: await h.store.forBinding(h.token),
-        progress: const {},
-        availability: UploadsAvailability.available,
-      ).rows.singleWhere((r) => r.itemUuid == x);
-      expect(row.statusText, "Can't be imported");
-      expect(row.offersCancel, isTrue);
-      expect(row.canCancel, isTrue);
-    });
+        // Where the Uploads rows are worded: x can't be imported and keeps
+        // its Cancel.
+        final row = overviewOfIntents(
+          intents: await h.store.forBinding(h.token),
+          progress: const {},
+          availability: UploadsAvailability.available,
+        ).rows.singleWhere((r) => r.itemUuid == x);
+        expect(row.statusText, "Can't be imported");
+        expect(row.offersCancel, isTrue);
+        expect(row.canCancel, isTrue);
+      },
+    );
 
     test('after a commit the server accepted, the next poll reads the items '
         'even when the summary is what it was', () async {
@@ -995,13 +1045,15 @@ void main() {
       expect((await storedErrors())[x], refused);
     });
 
-    test('nothing changed and nothing done here: no item page is read',
-        () async {
-      await start(['a.flac']);
-      await poll();
-      await poll();
-      expect(itemReads(), 0);
-    });
+    test(
+      'nothing changed and nothing done here: no item page is read',
+      () async {
+        await start(['a.flac']);
+        await poll();
+        await poll();
+        expect(itemReads(), 0);
+      },
+    );
   });
 
   group('the batch list once no run is active', () {
@@ -1110,36 +1162,37 @@ void main() {
       }
     });
 
-    test("a cancel that ends a run's last file is followed by one list read",
-        () async {
-      final runId = await sendingRun();
-      await insert('i-1', ServerItemState.imported, runId: runId);
-      await insert('i-2', ServerItemState.reviewReady, runId: runId);
-      listed = {
-        'b-1': {'imported': 1, 'review_ready': 1},
-      };
-      visible.value = true;
-      await h.pump();
-      expect(await h.runs.anyActive(h.token), isTrue);
+    test(
+      "a cancel that ends a run's last file is followed by one list read",
+      () async {
+        final runId = await sendingRun();
+        await insert('i-1', ServerItemState.imported, runId: runId);
+        await insert('i-2', ServerItemState.reviewReady, runId: runId);
+        listed = {
+          'b-1': {'imported': 1, 'review_ready': 1},
+        };
+        visible.value = true;
+        await h.pump();
+        expect(await h.runs.anyActive(h.token), isTrue);
 
-      listed = {
-        'b-1': {'imported': 1, 'cancelled': 1},
-      };
-      h.api.calls.clear();
-      await h.manager.cancel('i-2');
-      await h.pump();
-      await poll();
-      await poll();
-      expect(await h.runs.anyActive(h.token), isFalse);
-      expect(listBatches(), 1);
-      expect(
-        h.manager.batches.value['b-1']?.stateCounts,
-        {'imported': 1, 'cancelled': 1},
-      );
-    });
+        listed = {
+          'b-1': {'imported': 1, 'cancelled': 1},
+        };
+        h.api.calls.clear();
+        await h.manager.cancel('i-2');
+        await h.pump();
+        await poll();
+        await poll();
+        expect(await h.runs.anyActive(h.token), isFalse);
+        expect(listBatches(), 1);
+        expect(h.manager.batches.value['b-1']?.stateCounts, {
+          'imported': 1,
+          'cancelled': 1,
+        });
+      },
+    );
 
-    test('a poll whose item read ends a row owes one more list read',
-        () async {
+    test('a poll whose item read ends a row owes one more list read', () async {
       // A ZIP's file: it carries no run.
       await insert('c-1', ServerItemState.validating);
       listed = {
@@ -1185,8 +1238,7 @@ void main() {
       await h.pump();
       expect(await h.runs.anyActive(h.token), isFalse);
 
-      int itemReads() =>
-          h.api.calls.where((c) => c == 'listItems b-1').length;
+      int itemReads() => h.api.calls.where((c) => c == 'listItems b-1').length;
       final lists = <int>[];
       final reads = <int>[];
       for (var tick = 0; tick < 3; tick++) {
@@ -1196,11 +1248,10 @@ void main() {
         reads.add(itemReads());
       }
       expect(lists, [1, 1, 1], reason: 'the list is read at each tick');
-      expect(
-        reads.skip(1),
-        [0, 0],
-        reason: 'an unchanged summary reads no item page',
-      );
+      expect(reads.skip(1), [
+        0,
+        0,
+      ], reason: 'an unchanged summary reads no item page');
 
       // The other device sends one file: the counts change.
       listed = {
@@ -1216,10 +1267,9 @@ void main() {
       h.api.calls.clear();
       await poll();
       expect(itemReads(), 0);
-      expect(
-        (await h.states()).values.toSet(),
-        {UploadIntentState.onOtherDevice},
-      );
+      expect((await h.states()).values.toSet(), {
+        UploadIntentState.onOtherDevice,
+      });
     });
 
     test('a file another device has been sending for minutes keeps the line '
@@ -1232,8 +1282,7 @@ void main() {
       };
       visible.value = true;
       await h.pump();
-      int itemReads() =>
-          h.api.calls.where((c) => c == 'listItems b-1').length;
+      int itemReads() => h.api.calls.where((c) => c == 'listItems b-1').length;
       expect(itemReads(), greaterThan(0), reason: 'the first read sees it');
       expect(h.manager.otherDeviceSending.value, {'b-1'});
       h.api.calls.clear();
@@ -1242,8 +1291,9 @@ void main() {
       for (var tick = 0; tick < 60; tick++) {
         h.clock.advance(const Duration(seconds: 5));
         await poll();
-        expect(h.manager.otherDeviceSending.value, {'b-1'},
-            reason: 'tick $tick');
+        expect(h.manager.otherDeviceSending.value, {
+          'b-1',
+        }, reason: 'tick $tick');
       }
       expect(itemReads(), 0, reason: 'an unchanged summary reads no item page');
 
@@ -1266,10 +1316,9 @@ void main() {
       };
       visible.value = true;
       await h.pump();
-      expect(
-        h.manager.batches.value['other-device']?.stateCounts,
-        {'imported': 3},
-      );
+      expect(h.manager.batches.value['other-device']?.stateCounts, {
+        'imported': 3,
+      });
     });
   });
 
@@ -1296,13 +1345,23 @@ void main() {
     await h.pump();
     expect(armed(), isNot(contains(UploadPolling.hiddenInterval)));
 
-    h.api.onGetItem = (item) async => UploadItem.fromJson(itemJson(item,
+    h.api.onGetItem = (item) async => UploadItem.fromJson(
+      itemJson(
+        item,
         batchUuid: 'u-1',
         state: 'failed',
         reviewVersion: 3,
-        error: {'code': 'probe_timeout', 'retryable': true}));
-    h.api.onRetry = (item, version) async => UploadItem.fromJson(itemJson(item,
-        batchUuid: 'u-1', state: 'validating', reviewVersion: version + 1));
+        error: {'code': 'probe_timeout', 'retryable': true},
+      ),
+    );
+    h.api.onRetry = (item, version) async => UploadItem.fromJson(
+      itemJson(
+        item,
+        batchUuid: 'u-1',
+        state: 'validating',
+        reviewVersion: version + 1,
+      ),
+    );
     await h.manager.retry('u-2');
     await h.pump();
 
@@ -1310,7 +1369,11 @@ void main() {
     expect(await h.runs.anyActiveWhileHidden(h.token), isTrue);
     expect(armed(), contains(UploadPolling.hiddenInterval));
 
-    h.api.onListBatches = pagesOf(() => [summary('u-1', {'imported': 1})]);
+    h.api.onListBatches = pagesOf(
+      () => [
+        summary('u-1', {'imported': 1}),
+      ],
+    );
     h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
       'items': [itemJson('u-2', batchUuid: 'u-1', state: 'imported')],
       'next_after': null,

@@ -245,7 +245,11 @@ class FakeLibraryToolsApi implements LibraryToolsApi {
   /// Possible duplicates. The defaults throw: the delete-jobs model
   /// never calls them. The Possible duplicates tests (test/ui/duplicates/)
   /// set the ones they need.
-  Future<DuplicatePairPageDto> Function(String? status, String? after, int? limit)
+  Future<DuplicatePairPageDto> Function(
+    String? status,
+    String? after,
+    int? limit,
+  )
   onListDuplicates = (status, after, limit) =>
       throw UnimplementedError('not used by the delete-jobs model');
   Future<DuplicateSummaryDto> Function() onDuplicateSummary = () =>
@@ -290,7 +294,10 @@ class FakeLibraryToolsApi implements LibraryToolsApi {
     Future<void>? abortTrigger,
   }) {
     _record('dismissPair $uuidA,$uuidB');
-    return _abortable(Future.sync(() => onDismissPair(uuidA, uuidB)), abortTrigger);
+    return _abortable(
+      Future.sync(() => onDismissPair(uuidA, uuidB)),
+      abortTrigger,
+    );
   }
 
   @override
@@ -300,7 +307,10 @@ class FakeLibraryToolsApi implements LibraryToolsApi {
     Future<void>? abortTrigger,
   }) {
     _record('restorePair $uuidA,$uuidB');
-    return _abortable(Future.sync(() => onRestorePair(uuidA, uuidB)), abortTrigger);
+    return _abortable(
+      Future.sync(() => onRestorePair(uuidA, uuidB)),
+      abortTrigger,
+    );
   }
 }
 

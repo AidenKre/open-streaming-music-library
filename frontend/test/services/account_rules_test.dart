@@ -23,8 +23,10 @@ void main() {
     });
 
     test('a confirmation that does not match is refused', () {
-      expect(newAccountInputProblem('sam', '12345678', '12345679'),
-          contains('match'));
+      expect(
+        newAccountInputProblem('sam', '12345678', '12345679'),
+        contains('match'),
+      );
     });
 
     test('a blank username is refused', () {

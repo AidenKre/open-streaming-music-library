@@ -38,7 +38,9 @@ void main() {
             builder: (context) => Scaffold(
               body: TextButton(
                 onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const DuplicatesPage()),
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DuplicatesPage(),
+                  ),
                 ),
                 child: const Text('open duplicates'),
               ),
@@ -54,13 +56,17 @@ void main() {
   Finder inRow(Finder f) =>
       find.descendant(of: find.byKey(const Key('pair-$key')), matching: f);
 
-  testWidgets('#2 #3 a pair with a deletion shows its outcome and no Delete',
-      (tester) async {
+  testWidgets('#2 #3 a pair with a deletion shows its outcome and no Delete', (
+    tester,
+  ) async {
     fake.canDeleteCopy = true;
     fake.deleteStatuses[key] = 'Not deleted: the server was working on it';
     fake.blocked.add(key);
     await open(tester);
-    expect(inRow(find.text('Not deleted: the server was working on it')), findsOne);
+    expect(
+      inRow(find.text('Not deleted: the server was working on it')),
+      findsOne,
+    );
     expect(find.text('Delete this copy'), findsNothing);
     fake.blocked.clear();
     fake.notify();

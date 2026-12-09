@@ -100,34 +100,41 @@ void main() {
     ),
   );
 
-  Future<int> pendingCount() async => (await db
-          .customSelect(
-            'SELECT COUNT(*) AS n FROM history_events WHERE pending_upload = 1',
-          )
-          .getSingle())
-      .read<int>('n');
+  Future<int> pendingCount() async =>
+      (await db
+              .customSelect(
+                'SELECT COUNT(*) AS n FROM history_events WHERE pending_upload = 1',
+              )
+              .getSingle())
+          .read<int>('n');
 
   group('an upload meeting database_busy', () {
-    test('a 1 s answer does not bring the next pass earlier than the backoff',
-        () async {
-      await insertEvent('a');
-      final runner = runnerFor(FakeHistoryApi(
-        onPost: (_) async => throw _busy(1),
-        onChanges: emptyPage,
-      ));
-      runner.request('timer');
-      await runner.whenIdle();
-      expect(delays, hasLength(1));
-      expect(delays.single, greaterThanOrEqualTo(const Duration(seconds: 1)));
-      expect(delays.single, BackoffSchedule.defaultSteps.first);
-    });
+    test(
+      'a 1 s answer does not bring the next pass earlier than the backoff',
+      () async {
+        await insertEvent('a');
+        final runner = runnerFor(
+          FakeHistoryApi(
+            onPost: (_) async => throw _busy(1),
+            onChanges: emptyPage,
+          ),
+        );
+        runner.request('timer');
+        await runner.whenIdle();
+        expect(delays, hasLength(1));
+        expect(delays.single, greaterThanOrEqualTo(const Duration(seconds: 1)));
+        expect(delays.single, BackoffSchedule.defaultSteps.first);
+      },
+    );
 
     test('a 30 s answer delays the next pass to 30 s', () async {
       await insertEvent('a');
-      final runner = runnerFor(FakeHistoryApi(
-        onPost: (_) async => throw _busy(30),
-        onChanges: emptyPage,
-      ));
+      final runner = runnerFor(
+        FakeHistoryApi(
+          onPost: (_) async => throw _busy(30),
+          onChanges: emptyPage,
+        ),
+      );
       runner.request('timer');
       await runner.whenIdle();
       expect(delays, [const Duration(seconds: 30)]);
@@ -156,35 +163,41 @@ void main() {
   });
 
   group('a pull meeting database_busy', () {
-    test('a 30 s answer delays the next pass to 30 s, then it resumes',
-        () async {
-      var busy = true;
-      final api = FakeHistoryApi(
-        onPost: acknowledgeAll,
-        onChanges: (after, limit) async =>
-            busy ? throw _busy(30) : emptyPage(after, limit),
-      );
-      final runner = runnerFor(api);
-      runner.request('timer');
-      await runner.whenIdle();
-      expect(delays, [const Duration(seconds: 30)]);
+    test(
+      'a 30 s answer delays the next pass to 30 s, then it resumes',
+      () async {
+        var busy = true;
+        final api = FakeHistoryApi(
+          onPost: acknowledgeAll,
+          onChanges: (after, limit) async =>
+              busy ? throw _busy(30) : emptyPage(after, limit),
+        );
+        final runner = runnerFor(api);
+        runner.request('timer');
+        await runner.whenIdle();
+        expect(delays, [const Duration(seconds: 30)]);
 
-      busy = false;
-      fires.single();
-      await runner.whenIdle();
-      expect(api.changeRequests, hasLength(2));
-      expect(delays, hasLength(1));
-    });
+        busy = false;
+        fires.single();
+        await runner.whenIdle();
+        expect(api.changeRequests, hasLength(2));
+        expect(delays, hasLength(1));
+      },
+    );
 
-    test('a 1 s answer does not bring the next pass earlier than the backoff',
-        () async {
-      final runner = runnerFor(FakeHistoryApi(
-        onPost: acknowledgeAll,
-        onChanges: (_, _) async => throw _busy(1),
-      ));
-      runner.request('timer');
-      await runner.whenIdle();
-      expect(delays.single, BackoffSchedule.defaultSteps.first);
-    });
+    test(
+      'a 1 s answer does not bring the next pass earlier than the backoff',
+      () async {
+        final runner = runnerFor(
+          FakeHistoryApi(
+            onPost: acknowledgeAll,
+            onChanges: (_, _) async => throw _busy(1),
+          ),
+        );
+        runner.request('timer');
+        await runner.whenIdle();
+        expect(delays.single, BackoffSchedule.defaultSteps.first);
+      },
+    );
   });
 }

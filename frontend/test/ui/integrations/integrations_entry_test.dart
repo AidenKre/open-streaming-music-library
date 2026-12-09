@@ -71,11 +71,13 @@ void main() {
 
     test('a block without a lastfm entry: no row', () async {
       final api = FakeLastfmApi();
-      final c = _scope(api,
-          block: const AdvertisedFeature(
-            IntegrationsFeature(version: 1),
-            fromCache: false,
-          ));
+      final c = _scope(
+        api,
+        block: const AdvertisedFeature(
+          IntegrationsFeature(version: 1),
+          fromCache: false,
+        ),
+      );
       expect(await _entry(c), isFalse);
       expect(api.calls, isEmpty);
     });
@@ -98,14 +100,16 @@ void main() {
 
     test('available: true from the cache shows it too', () async {
       final api = FakeLastfmApi();
-      final c = _scope(api,
-          block: const AdvertisedFeature(
-            IntegrationsFeature(
-              version: 1,
-              lastfm: LastfmIntegration(available: true),
-            ),
-            fromCache: true,
-          ));
+      final c = _scope(
+        api,
+        block: const AdvertisedFeature(
+          IntegrationsFeature(
+            version: 1,
+            lastfm: LastfmIntegration(available: true),
+          ),
+          fromCache: true,
+        ),
+      );
       expect(await _entry(c), isTrue);
       expect(api.calls, isEmpty);
     });
@@ -136,35 +140,38 @@ void main() {
       expect(await _entry(c), isFalse);
     });
 
-    test('available: false from the cache (status unknown): no row',
-        () async {
+    test('available: false from the cache (status unknown): no row', () async {
       final api = FakeLastfmApi();
-      final c = _scope(api,
-          block: const AdvertisedFeature(
-            IntegrationsFeature(
-              version: 1,
-              lastfm: LastfmIntegration(available: false),
-            ),
-            fromCache: true,
-          ));
+      final c = _scope(
+        api,
+        block: const AdvertisedFeature(
+          IntegrationsFeature(
+            version: 1,
+            lastfm: LastfmIntegration(available: false),
+          ),
+          fromCache: true,
+        ),
+      );
       expect(await _entry(c), isFalse);
       expect(api.calls, isEmpty);
     });
   });
 
   group('each time Settings opens, the status is read again', () {
-    test('a connection made elsewhere shows the row on the next open',
-        () async {
-      final api = FakeLastfmApi()
-        ..onStatus = () async => lastfmStatus(state: 'not_connected');
-      final c = _scope(api, block: liveIntegrations(available: false));
-      expect(await _entry(c), isFalse);
-      api.onStatus = () async => lastfmStatus(state: 'enabled');
-      c.read(settingsControlsProvider).onSettingsOpened();
-      await _settle();
-      expect(c.read(lastfmIntegrationsEntryProvider), isTrue);
-      expect(api.calls, ['status', 'status']);
-    });
+    test(
+      'a connection made elsewhere shows the row on the next open',
+      () async {
+        final api = FakeLastfmApi()
+          ..onStatus = () async => lastfmStatus(state: 'not_connected');
+        final c = _scope(api, block: liveIntegrations(available: false));
+        expect(await _entry(c), isFalse);
+        api.onStatus = () async => lastfmStatus(state: 'enabled');
+        c.read(settingsControlsProvider).onSettingsOpened();
+        await _settle();
+        expect(c.read(lastfmIntegrationsEntryProvider), isTrue);
+        expect(api.calls, ['status', 'status']);
+      },
+    );
 
     test('a disconnect elsewhere hides it on the next open', () async {
       final api = FakeLastfmApi()
@@ -177,17 +184,18 @@ void main() {
       expect(c.read(lastfmIntegrationsEntryProvider), isFalse);
     });
 
-    test('nothing is asked when nothing listens to the Last.fm state',
-        () async {
-      final api = FakeLastfmApi();
-      final c = _scope(api);
-      c.read(settingsControlsProvider).onSettingsOpened();
-      await _settle();
-      expect(api.calls, isEmpty);
-    });
+    test(
+      'nothing is asked when nothing listens to the Last.fm state',
+      () async {
+        final api = FakeLastfmApi();
+        final c = _scope(api);
+        c.read(settingsControlsProvider).onSettingsOpened();
+        await _settle();
+        expect(api.calls, isEmpty);
+      },
+    );
 
-    test('the model state is re-read too (Now Playing learns of it)',
-        () async {
+    test('the model state is re-read too (Now Playing learns of it)', () async {
       final api = FakeLastfmApi()
         ..onStatus = () async => lastfmStatus(state: 'connected_disabled');
       final c = _scope(api, block: liveIntegrations(available: true));
@@ -208,8 +216,9 @@ void main() {
       expect(_row(c).sectionId, 'library_tools');
     });
 
-    testWidgets('the row opens SessionDestination.integrations',
-        (tester) async {
+    testWidgets('the row opens SessionDestination.integrations', (
+      tester,
+    ) async {
       final fake = FakeIntegrationsControls.known(status(state: 'enabled'));
       final c = ProviderContainer();
       final row = _row(c);
@@ -218,9 +227,7 @@ void main() {
         ProviderScope(
           overrides: [
             sessionControlsProvider.overrideWithValue(FakeSessionControls()),
-            integrationsControllerFactoryProvider.overrideWithValue(
-              () => fake,
-            ),
+            integrationsControllerFactoryProvider.overrideWithValue(() => fake),
           ],
           child: MaterialApp(
             home: SessionHost(
@@ -235,9 +242,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(IntegrationsPage), findsOneWidget);
       expect(
-        ModalRoute.of(tester.element(find.byType(IntegrationsPage)))!
-            .settings
-            .name,
+        ModalRoute.of(
+          tester.element(find.byType(IntegrationsPage)),
+        )!.settings.name,
         'session/integrations',
       );
       await teardownTree(tester);

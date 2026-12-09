@@ -43,7 +43,9 @@ void main() {
     ]);
     return repo.createSessionFromExplicitList(
       sourceType: 'test',
-      trackUuids: [for (var i = 0; i < n; i++) 't${i.toString().padLeft(3, '0')}'],
+      trackUuids: [
+        for (var i = 0; i < n; i++) 't${i.toString().padLeft(3, '0')}',
+      ],
     );
   }
 
@@ -69,11 +71,19 @@ void main() {
   test('a first look plans an initial load around the current item', () async {
     final s = await session(300);
     expect(
-      list.plan(sessionId: s, queueVersion: 1, currentPlayPosition: 100, totalCount: 300),
+      list.plan(
+        sessionId: s,
+        queueVersion: 1,
+        currentPlayPosition: 100,
+        totalCount: 300,
+      ),
       QueueReloadKind.initial,
     );
     await list.loadInitial(
-      sessionId: s, expectedQueueVersion: 1, currentPlayPosition: 100, totalCount: 300,
+      sessionId: s,
+      expectedQueueVersion: 1,
+      currentPlayPosition: 100,
+      totalCount: 300,
     );
     expect(list.startPlayPosition, 60); // 40 before the current item
     expect(list.rows, hasLength(101)); // 40 before + current + 60 after
@@ -83,16 +93,29 @@ void main() {
     expect(list.shouldScrollToCurrent, isTrue);
     // Nothing changed: no new load.
     expect(
-      list.plan(sessionId: s, queueVersion: 1, currentPlayPosition: 100, totalCount: 300),
+      list.plan(
+        sessionId: s,
+        queueVersion: 1,
+        currentPlayPosition: 100,
+        totalCount: 300,
+      ),
       QueueReloadKind.none,
     );
   });
 
   test('paging after and before grows the window contiguously', () async {
     final s = await session(300);
-    list.plan(sessionId: s, queueVersion: 1, currentPlayPosition: 100, totalCount: 300);
+    list.plan(
+      sessionId: s,
+      queueVersion: 1,
+      currentPlayPosition: 100,
+      totalCount: 300,
+    );
     await list.loadInitial(
-      sessionId: s, expectedQueueVersion: 1, currentPlayPosition: 100, totalCount: 300,
+      sessionId: s,
+      expectedQueueVersion: 1,
+      currentPlayPosition: 100,
+      totalCount: 300,
     );
     await list.loadAfter(totalCount: 300);
     expect(list.rows, hasLength(181));
@@ -106,22 +129,42 @@ void main() {
 
   test('reloadVisible re-anchors after an edit before the anchor', () async {
     final s = await session(300);
-    list.plan(sessionId: s, queueVersion: 1, currentPlayPosition: 100, totalCount: 300);
+    list.plan(
+      sessionId: s,
+      queueVersion: 1,
+      currentPlayPosition: 100,
+      totalCount: 300,
+    );
     await list.loadInitial(
-      sessionId: s, expectedQueueVersion: 1, currentPlayPosition: 100, totalCount: 300,
+      sessionId: s,
+      expectedQueueVersion: 1,
+      currentPlayPosition: 100,
+      totalCount: 300,
     );
     // Window starts at 60; anchor on local row 30 = play position 90 (t090).
     expect(list.rows[30].entry.track.uuidId, 't090');
     // Remove an item BEFORE the anchor (position 70): t090 moves to 89.
-    final removed = (await repo.getPlaybackEntries(s, startPlayPosition: 70, limit: 1)).single;
+    final removed = (await repo.getPlaybackEntries(
+      s,
+      startPlayPosition: 70,
+      limit: 1,
+    )).single;
     await repo.removeItem(s, removed.itemId);
     expect(
-      list.plan(sessionId: s, queueVersion: 2, currentPlayPosition: 100, totalCount: 299),
+      list.plan(
+        sessionId: s,
+        queueVersion: 2,
+        currentPlayPosition: 100,
+        totalCount: 299,
+      ),
       QueueReloadKind.visible,
     );
     final newIndex = await list.reloadVisible(
-      sessionId: s, expectedQueueVersion: 2, currentPlayPosition: 99,
-      totalCount: 299, anchorLocalIndex: 30,
+      sessionId: s,
+      expectedQueueVersion: 2,
+      currentPlayPosition: 99,
+      totalCount: 299,
+      anchorLocalIndex: 30,
     );
     expect(list.startPlayPosition, 59, reason: 'window shifts with the anchor');
     expect(newIndex, 30);
@@ -130,16 +173,32 @@ void main() {
 
   test('reloadVisible reports a removed anchor as null', () async {
     final s = await session(300);
-    list.plan(sessionId: s, queueVersion: 1, currentPlayPosition: 100, totalCount: 300);
+    list.plan(
+      sessionId: s,
+      queueVersion: 1,
+      currentPlayPosition: 100,
+      totalCount: 300,
+    );
     await list.loadInitial(
-      sessionId: s, expectedQueueVersion: 1, currentPlayPosition: 100, totalCount: 300,
+      sessionId: s,
+      expectedQueueVersion: 1,
+      currentPlayPosition: 100,
+      totalCount: 300,
     );
     final anchor = list.rows[30].entry;
     await repo.removeItem(s, anchor.itemId);
-    list.plan(sessionId: s, queueVersion: 2, currentPlayPosition: 100, totalCount: 299);
+    list.plan(
+      sessionId: s,
+      queueVersion: 2,
+      currentPlayPosition: 100,
+      totalCount: 299,
+    );
     final newIndex = await list.reloadVisible(
-      sessionId: s, expectedQueueVersion: 2, currentPlayPosition: 99,
-      totalCount: 299, anchorLocalIndex: 30,
+      sessionId: s,
+      expectedQueueVersion: 2,
+      currentPlayPosition: 99,
+      totalCount: 299,
+      anchorLocalIndex: 30,
     );
     expect(newIndex, isNull);
     expect(list.rows.any((r) => r.entry.itemId == anchor.itemId), isFalse);
@@ -147,9 +206,17 @@ void main() {
 
   test('loadBefore at the start of the queue loads nothing', () async {
     final s = await session(10);
-    list.plan(sessionId: s, queueVersion: 1, currentPlayPosition: 0, totalCount: 10);
+    list.plan(
+      sessionId: s,
+      queueVersion: 1,
+      currentPlayPosition: 0,
+      totalCount: 10,
+    );
     await list.loadInitial(
-      sessionId: s, expectedQueueVersion: 1, currentPlayPosition: 0, totalCount: 10,
+      sessionId: s,
+      expectedQueueVersion: 1,
+      currentPlayPosition: 0,
+      totalCount: 10,
     );
     expect(list.hasMoreBefore, isFalse);
     expect(await list.loadBefore(totalCount: 10), 0);
@@ -158,20 +225,41 @@ void main() {
 
   test('a load for an outdated queue version is dropped', () async {
     final s = await session(10);
-    list.plan(sessionId: s, queueVersion: 1, currentPlayPosition: 0, totalCount: 10);
+    list.plan(
+      sessionId: s,
+      queueVersion: 1,
+      currentPlayPosition: 0,
+      totalCount: 10,
+    );
     // The queue changes before the planned load runs.
-    list.plan(sessionId: s, queueVersion: 2, currentPlayPosition: 0, totalCount: 10);
+    list.plan(
+      sessionId: s,
+      queueVersion: 2,
+      currentPlayPosition: 0,
+      totalCount: 10,
+    );
     await list.loadInitial(
-      sessionId: s, expectedQueueVersion: 1, currentPlayPosition: 0, totalCount: 10,
+      sessionId: s,
+      expectedQueueVersion: 1,
+      currentPlayPosition: 0,
+      totalCount: 10,
     );
     expect(list.rows, isEmpty);
   });
 
   test('row availability comes from PlaybackAvailability (offline)', () async {
     final s = await session(2, downloaded: {0});
-    list.plan(sessionId: s, queueVersion: 1, currentPlayPosition: 0, totalCount: 2);
+    list.plan(
+      sessionId: s,
+      queueVersion: 1,
+      currentPlayPosition: 0,
+      totalCount: 2,
+    );
     await list.loadInitial(
-      sessionId: s, expectedQueueVersion: 1, currentPlayPosition: 0, totalCount: 2,
+      sessionId: s,
+      expectedQueueVersion: 1,
+      currentPlayPosition: 0,
+      totalCount: 2,
     );
     expect(list.rows.map((r) => r.availability.canPlay), [true, true]);
     offline.set(true);
@@ -199,29 +287,56 @@ void main() {
     expect(player.calls, ['skipTo 7', 'remove 9']);
   });
 
-  test('a failed initial load does not automatically retry on every rebuild',
-      () async {
-    final failing = QueueListController(
-      repository: _FailingQueueRepository(db),
-      player: player,
-      isOffline: () => false,
-    );
-    addTearDown(failing.dispose);
-    expect(failing.plan(sessionId: 1, queueVersion: 1,
-        currentPlayPosition: 0, totalCount: 1), QueueReloadKind.initial);
-    await failing.loadInitial(sessionId: 1, expectedQueueVersion: 1,
-        currentPlayPosition: 0, totalCount: 1);
-    expect(failing.error, isA<StateError>());
-    expect(failing.isInitialLoad, isFalse);
-    // FullPlayer calls plan() on each notification. A failure must remain
-    // settled until an explicit retry or a changed queue, not start a
-    // fetch -> notify -> fetch loop at the display refresh rate.
-    expect(failing.plan(sessionId: 1, queueVersion: 1,
-        currentPlayPosition: 0, totalCount: 1), QueueReloadKind.none);
-    expect(failing.plan(sessionId: 1, queueVersion: 2,
-        currentPlayPosition: 0, totalCount: 2), QueueReloadKind.initial,
-        reason: 'a changed queue can recover without a manual retry');
-  });
+  test(
+    'a failed initial load does not automatically retry on every rebuild',
+    () async {
+      final failing = QueueListController(
+        repository: _FailingQueueRepository(db),
+        player: player,
+        isOffline: () => false,
+      );
+      addTearDown(failing.dispose);
+      expect(
+        failing.plan(
+          sessionId: 1,
+          queueVersion: 1,
+          currentPlayPosition: 0,
+          totalCount: 1,
+        ),
+        QueueReloadKind.initial,
+      );
+      await failing.loadInitial(
+        sessionId: 1,
+        expectedQueueVersion: 1,
+        currentPlayPosition: 0,
+        totalCount: 1,
+      );
+      expect(failing.error, isA<StateError>());
+      expect(failing.isInitialLoad, isFalse);
+      // FullPlayer calls plan() on each notification. A failure must remain
+      // settled until an explicit retry or a changed queue, not start a
+      // fetch -> notify -> fetch loop at the display refresh rate.
+      expect(
+        failing.plan(
+          sessionId: 1,
+          queueVersion: 1,
+          currentPlayPosition: 0,
+          totalCount: 1,
+        ),
+        QueueReloadKind.none,
+      );
+      expect(
+        failing.plan(
+          sessionId: 1,
+          queueVersion: 2,
+          currentPlayPosition: 0,
+          totalCount: 2,
+        ),
+        QueueReloadKind.initial,
+        reason: 'a changed queue can recover without a manual retry',
+      );
+    },
+  );
 
   for (final before in [false, true]) {
     final which = before ? 'earlier' : 'later';
@@ -229,13 +344,24 @@ void main() {
         'error', () async {
       final flaky = _FailNextPageRepository(db);
       final l = QueueListController(
-          repository: flaky, player: player, isOffline: () => false);
+        repository: flaky,
+        player: player,
+        isOffline: () => false,
+      );
       addTearDown(l.dispose);
       final s = await session(300);
-      l.plan(sessionId: s, queueVersion: 1, currentPlayPosition: 100,
-          totalCount: 300);
-      await l.loadInitial(sessionId: s, expectedQueueVersion: 1,
-          currentPlayPosition: 100, totalCount: 300);
+      l.plan(
+        sessionId: s,
+        queueVersion: 1,
+        currentPlayPosition: 100,
+        totalCount: 300,
+      );
+      await l.loadInitial(
+        sessionId: s,
+        expectedQueueVersion: 1,
+        currentPlayPosition: 100,
+        totalCount: 300,
+      );
       expect(l.rows, hasLength(101));
       Future<void> page() async => before
           ? await l.loadBefore(totalCount: 300)
@@ -244,8 +370,11 @@ void main() {
       flaky.failNextPage = true;
       await page();
       expect(l.error, isA<StateError>());
-      expect(l.failedPage, before ? QueuePage.before : QueuePage.after,
-          reason: 'Retry can repeat this read in place');
+      expect(
+        l.failedPage,
+        before ? QueuePage.before : QueuePage.after,
+        reason: 'Retry can repeat this read in place',
+      );
       expect(l.rows, hasLength(101), reason: 'the rows stay');
 
       await page();
@@ -259,103 +388,186 @@ void main() {
       'more rows load, until a reload succeeds', () async {
     final flaky = _FailNextPageRepository(db);
     final l = QueueListController(
-        repository: flaky, player: player, isOffline: () => false);
+      repository: flaky,
+      player: player,
+      isOffline: () => false,
+    );
     addTearDown(l.dispose);
     final s = await session(300);
-    l.plan(sessionId: s, queueVersion: 1, currentPlayPosition: 100,
-        totalCount: 300);
-    await l.loadInitial(sessionId: s, expectedQueueVersion: 1,
-        currentPlayPosition: 100, totalCount: 300);
-    l.plan(sessionId: s, queueVersion: 2, currentPlayPosition: 100,
-        totalCount: 300);
+    l.plan(
+      sessionId: s,
+      queueVersion: 1,
+      currentPlayPosition: 100,
+      totalCount: 300,
+    );
+    await l.loadInitial(
+      sessionId: s,
+      expectedQueueVersion: 1,
+      currentPlayPosition: 100,
+      totalCount: 300,
+    );
+    l.plan(
+      sessionId: s,
+      queueVersion: 2,
+      currentPlayPosition: 100,
+      totalCount: 300,
+    );
     flaky.failNextPage = true;
-    await l.reloadVisible(sessionId: s, expectedQueueVersion: 2,
-        currentPlayPosition: 100, totalCount: 300, anchorLocalIndex: 30);
+    await l.reloadVisible(
+      sessionId: s,
+      expectedQueueVersion: 2,
+      currentPlayPosition: 100,
+      totalCount: 300,
+      anchorLocalIndex: 30,
+    );
     expect(l.error, isA<StateError>());
     expect(l.failedPage, isNull);
 
     await l.loadAfter(totalCount: 300);
     expect(l.rows.length, greaterThan(101), reason: 'the page loaded');
-    expect(l.error, isA<StateError>(),
-        reason: 'the rows on screen were not re-read yet');
+    expect(
+      l.error,
+      isA<StateError>(),
+      reason: 'the rows on screen were not re-read yet',
+    );
 
-    await l.loadInitial(sessionId: s, expectedQueueVersion: 2,
-        currentPlayPosition: 100, totalCount: 300);
+    await l.loadInitial(
+      sessionId: s,
+      expectedQueueVersion: 2,
+      currentPlayPosition: 100,
+      totalCount: 300,
+    );
     expect(l.error, isNull);
   });
 
   // The view's Retry repeats the read that failed: a re-read of the rows on
   // screen in place, an initial load around the playing track.
-  test('a failed re-read of the rows on screen says so until a re-read '
-      'succeeds; a failed first load and a failed page read never do',
-      () async {
-    final flaky = _FailNextPageRepository(db);
-    final l = QueueListController(
-        repository: flaky, player: player, isOffline: () => false);
-    addTearDown(l.dispose);
-    final s = await session(300);
-    expect(l.failedVisibleReload, isFalse, reason: 'no error yet');
+  test(
+    'a failed re-read of the rows on screen says so until a re-read '
+    'succeeds; a failed first load and a failed page read never do',
+    () async {
+      final flaky = _FailNextPageRepository(db);
+      final l = QueueListController(
+        repository: flaky,
+        player: player,
+        isOffline: () => false,
+      );
+      addTearDown(l.dispose);
+      final s = await session(300);
+      expect(l.failedVisibleReload, isFalse, reason: 'no error yet');
 
-    // A first load that fails.
-    l.plan(sessionId: s, queueVersion: 1, currentPlayPosition: 100,
-        totalCount: 300);
-    flaky.failNextPage = true;
-    await l.loadInitial(sessionId: s, expectedQueueVersion: 1,
-        currentPlayPosition: 100, totalCount: 300);
-    expect(l.error, isA<StateError>());
-    expect(l.failedVisibleReload, isFalse, reason: 'a first load');
-    await l.loadInitial(sessionId: s, expectedQueueVersion: 1,
-        currentPlayPosition: 100, totalCount: 300);
-    expect(l.error, isNull);
+      // A first load that fails.
+      l.plan(
+        sessionId: s,
+        queueVersion: 1,
+        currentPlayPosition: 100,
+        totalCount: 300,
+      );
+      flaky.failNextPage = true;
+      await l.loadInitial(
+        sessionId: s,
+        expectedQueueVersion: 1,
+        currentPlayPosition: 100,
+        totalCount: 300,
+      );
+      expect(l.error, isA<StateError>());
+      expect(l.failedVisibleReload, isFalse, reason: 'a first load');
+      await l.loadInitial(
+        sessionId: s,
+        expectedQueueVersion: 1,
+        currentPlayPosition: 100,
+        totalCount: 300,
+      );
+      expect(l.error, isNull);
 
-    // A page read that fails.
-    flaky.failNextPage = true;
-    await l.loadAfter(totalCount: 300);
-    expect(l.failedPage, QueuePage.after);
-    expect(l.failedVisibleReload, isFalse, reason: 'a page read');
-    await l.loadAfter(totalCount: 300);
-    expect(l.error, isNull);
+      // A page read that fails.
+      flaky.failNextPage = true;
+      await l.loadAfter(totalCount: 300);
+      expect(l.failedPage, QueuePage.after);
+      expect(l.failedVisibleReload, isFalse, reason: 'a page read');
+      await l.loadAfter(totalCount: 300);
+      expect(l.error, isNull);
 
-    // A re-read of the rows on screen that fails.
-    l.plan(sessionId: s, queueVersion: 2, currentPlayPosition: 100,
-        totalCount: 300);
-    flaky.failNextPage = true;
-    await l.reloadVisible(sessionId: s, expectedQueueVersion: 2,
-        currentPlayPosition: 100, totalCount: 300, anchorLocalIndex: 30);
-    expect(l.error, isA<StateError>());
-    expect(l.failedPage, isNull);
-    expect(l.failedVisibleReload, isTrue);
-    await l.loadAfter(totalCount: 300);
-    expect(l.failedVisibleReload, isTrue,
-        reason: 'more rows loaded; the rows on screen are still the old ones');
+      // A re-read of the rows on screen that fails.
+      l.plan(
+        sessionId: s,
+        queueVersion: 2,
+        currentPlayPosition: 100,
+        totalCount: 300,
+      );
+      flaky.failNextPage = true;
+      await l.reloadVisible(
+        sessionId: s,
+        expectedQueueVersion: 2,
+        currentPlayPosition: 100,
+        totalCount: 300,
+        anchorLocalIndex: 30,
+      );
+      expect(l.error, isA<StateError>());
+      expect(l.failedPage, isNull);
+      expect(l.failedVisibleReload, isTrue);
+      await l.loadAfter(totalCount: 300);
+      expect(
+        l.failedVisibleReload,
+        isTrue,
+        reason: 'more rows loaded; the rows on screen are still the old ones',
+      );
 
-    // Retry: the same read again, which succeeds.
-    final anchor = await l.reloadVisible(sessionId: s, expectedQueueVersion: 2,
-        currentPlayPosition: 100, totalCount: 300, anchorLocalIndex: 30);
-    expect(anchor, 30, reason: 'the row the person was at keeps its place');
-    expect(l.error, isNull);
-    expect(l.failedVisibleReload, isFalse);
+      // Retry: the same read again, which succeeds.
+      final anchor = await l.reloadVisible(
+        sessionId: s,
+        expectedQueueVersion: 2,
+        currentPlayPosition: 100,
+        totalCount: 300,
+        anchorLocalIndex: 30,
+      );
+      expect(anchor, 30, reason: 'the row the person was at keeps its place');
+      expect(l.error, isNull);
+      expect(l.failedVisibleReload, isFalse);
 
-    // A failed re-read followed by a failed first load (the playing track
-    // left the loaded rows): the newest failure is the first load's, so
-    // Retry loads around the playing track.
-    l.plan(sessionId: s, queueVersion: 3, currentPlayPosition: 100,
-        totalCount: 300);
-    flaky.failNextPage = true;
-    await l.reloadVisible(sessionId: s, expectedQueueVersion: 3,
-        currentPlayPosition: 100, totalCount: 300, anchorLocalIndex: 30);
-    expect(l.failedVisibleReload, isTrue);
-    expect(
-        l.plan(sessionId: s, queueVersion: 3, currentPlayPosition: 10,
-            totalCount: 300),
-        QueueReloadKind.initial);
-    flaky.failNextPage = true;
-    await l.loadInitial(sessionId: s, expectedQueueVersion: 3,
-        currentPlayPosition: 10, totalCount: 300);
-    expect(l.error, isA<StateError>());
-    expect(l.failedPage, isNull);
-    expect(l.failedVisibleReload, isFalse, reason: 'a first load failed last');
-  });
+      // A failed re-read followed by a failed first load (the playing track
+      // left the loaded rows): the newest failure is the first load's, so
+      // Retry loads around the playing track.
+      l.plan(
+        sessionId: s,
+        queueVersion: 3,
+        currentPlayPosition: 100,
+        totalCount: 300,
+      );
+      flaky.failNextPage = true;
+      await l.reloadVisible(
+        sessionId: s,
+        expectedQueueVersion: 3,
+        currentPlayPosition: 100,
+        totalCount: 300,
+        anchorLocalIndex: 30,
+      );
+      expect(l.failedVisibleReload, isTrue);
+      expect(
+        l.plan(
+          sessionId: s,
+          queueVersion: 3,
+          currentPlayPosition: 10,
+          totalCount: 300,
+        ),
+        QueueReloadKind.initial,
+      );
+      flaky.failNextPage = true;
+      await l.loadInitial(
+        sessionId: s,
+        expectedQueueVersion: 3,
+        currentPlayPosition: 10,
+        totalCount: 300,
+      );
+      expect(l.error, isA<StateError>());
+      expect(l.failedPage, isNull);
+      expect(
+        l.failedVisibleReload,
+        isFalse,
+        reason: 'a first load failed last',
+      );
+    },
+  );
 
   // A slow read cannot overwrite a newer one. A skip can move the current
   // item out of the window at an unchanged queue version while a visible
@@ -364,40 +576,80 @@ void main() {
       'overwrite it', () async {
     final gated = _GatedPageRepository(db);
     final gatedList = QueueListController(
-        repository: gated, player: player, isOffline: () => false);
+      repository: gated,
+      player: player,
+      isOffline: () => false,
+    );
     addTearDown(gatedList.dispose);
     final s = await session(300);
-    gatedList.plan(sessionId: s, queueVersion: 1, currentPlayPosition: 100,
-        totalCount: 300);
-    await gatedList.loadInitial(sessionId: s, expectedQueueVersion: 1,
-        currentPlayPosition: 100, totalCount: 300);
+    gatedList.plan(
+      sessionId: s,
+      queueVersion: 1,
+      currentPlayPosition: 100,
+      totalCount: 300,
+    );
+    await gatedList.loadInitial(
+      sessionId: s,
+      expectedQueueVersion: 1,
+      currentPlayPosition: 100,
+      totalCount: 300,
+    );
     expect(gatedList.startPlayPosition, 60);
 
     // A queue edit: the visible window is re-read; its page read is slow.
-    expect(gatedList.plan(sessionId: s, queueVersion: 2,
-        currentPlayPosition: 100, totalCount: 300), QueueReloadKind.visible);
+    expect(
+      gatedList.plan(
+        sessionId: s,
+        queueVersion: 2,
+        currentPlayPosition: 100,
+        totalCount: 300,
+      ),
+      QueueReloadKind.visible,
+    );
     gated.holdNextPage = Completer<void>();
-    final slow = gatedList.reloadVisible(sessionId: s, expectedQueueVersion: 2,
-        currentPlayPosition: 100, totalCount: 300, anchorLocalIndex: 30);
+    final slow = gatedList.reloadVisible(
+      sessionId: s,
+      expectedQueueVersion: 2,
+      currentPlayPosition: 100,
+      totalCount: 300,
+      anchorLocalIndex: 30,
+    );
     await gated.pageHeld.future;
 
     // Meanwhile playback moves far ahead: a newer initial load.
-    expect(gatedList.plan(sessionId: s, queueVersion: 2,
-        currentPlayPosition: 250, totalCount: 300), QueueReloadKind.initial);
-    await gatedList.loadInitial(sessionId: s, expectedQueueVersion: 2,
-        currentPlayPosition: 250, totalCount: 300);
+    expect(
+      gatedList.plan(
+        sessionId: s,
+        queueVersion: 2,
+        currentPlayPosition: 250,
+        totalCount: 300,
+      ),
+      QueueReloadKind.initial,
+    );
+    await gatedList.loadInitial(
+      sessionId: s,
+      expectedQueueVersion: 2,
+      currentPlayPosition: 250,
+      totalCount: 300,
+    );
     expect(gatedList.startPlayPosition, 210);
 
     var notified = 0;
     gatedList.addListener(() => notified++);
     gated.holdNextPage!.complete();
     expect(await slow, isNull, reason: 'the slow reload was superseded');
-    expect(notified, greaterThan(0),
-        reason: 'its flag clears and the view plans again');
+    expect(
+      notified,
+      greaterThan(0),
+      reason: 'its flag clears and the view plans again',
+    );
     expect(gatedList.startPlayPosition, 210);
     expect(gatedList.rows.first.entry.track.uuidId, 't210');
-    expect(gatedList.rows.map((r) => r.entry.playPosition),
-        contains(250), reason: 'the current item stays in the window');
+    expect(
+      gatedList.rows.map((r) => r.entry.playPosition),
+      contains(250),
+      reason: 'the current item stays in the window',
+    );
     expect(gatedList.isViewportReload, isFalse);
   });
 
@@ -405,26 +657,50 @@ void main() {
       'extend it', () async {
     final gated = _GatedPageRepository(db);
     final gatedList = QueueListController(
-        repository: gated, player: player, isOffline: () => false);
+      repository: gated,
+      player: player,
+      isOffline: () => false,
+    );
     addTearDown(gatedList.dispose);
     final s = await session(300);
-    gatedList.plan(sessionId: s, queueVersion: 1, currentPlayPosition: 100,
-        totalCount: 300);
-    await gatedList.loadInitial(sessionId: s, expectedQueueVersion: 1,
-        currentPlayPosition: 100, totalCount: 300);
+    gatedList.plan(
+      sessionId: s,
+      queueVersion: 1,
+      currentPlayPosition: 100,
+      totalCount: 300,
+    );
+    await gatedList.loadInitial(
+      sessionId: s,
+      expectedQueueVersion: 1,
+      currentPlayPosition: 100,
+      totalCount: 300,
+    );
     gated.holdNextPage = Completer<void>();
     final slow = gatedList.loadAfter(totalCount: 300);
     await gated.pageHeld.future;
-    expect(gatedList.plan(sessionId: s, queueVersion: 1,
-        currentPlayPosition: 250, totalCount: 300), QueueReloadKind.initial);
-    await gatedList.loadInitial(sessionId: s, expectedQueueVersion: 1,
-        currentPlayPosition: 250, totalCount: 300);
+    expect(
+      gatedList.plan(
+        sessionId: s,
+        queueVersion: 1,
+        currentPlayPosition: 250,
+        totalCount: 300,
+      ),
+      QueueReloadKind.initial,
+    );
+    await gatedList.loadInitial(
+      sessionId: s,
+      expectedQueueVersion: 1,
+      currentPlayPosition: 250,
+      totalCount: 300,
+    );
     gated.holdNextPage!.complete();
     await slow;
     expect(gatedList.startPlayPosition, 210);
-    expect(gatedList.rows.map((r) => r.entry.playPosition),
-        [for (var p = 210; p < 300; p++) p],
-        reason: 'one contiguous window, the newer one');
+    expect(
+      gatedList.rows.map((r) => r.entry.playPosition),
+      [for (var p = 210; p < 300; p++) p],
+      reason: 'one contiguous window, the newer one',
+    );
   });
 }
 
@@ -434,7 +710,8 @@ class _FailNextPageRepository extends QueueRepository {
   bool failNextPage = false;
 
   @override
-  Future<List<QueueTrackEntry>> getSessionTracksPage(int sessionId, {
+  Future<List<QueueTrackEntry>> getSessionTracksPage(
+    int sessionId, {
     required int startPlayPosition,
     required int limit,
   }) {
@@ -442,8 +719,11 @@ class _FailNextPageRepository extends QueueRepository {
       failNextPage = false;
       return Future.error(StateError('temporary read failure'));
     }
-    return super.getSessionTracksPage(sessionId,
-        startPlayPosition: startPlayPosition, limit: limit);
+    return super.getSessionTracksPage(
+      sessionId,
+      startPlayPosition: startPlayPosition,
+      limit: limit,
+    );
   }
 }
 
@@ -455,12 +735,16 @@ class _GatedPageRepository extends QueueRepository {
   final pageHeld = Completer<void>();
 
   @override
-  Future<List<QueueTrackEntry>> getSessionTracksPage(int sessionId, {
+  Future<List<QueueTrackEntry>> getSessionTracksPage(
+    int sessionId, {
     required int startPlayPosition,
     required int limit,
   }) async {
-    final rows = await super.getSessionTracksPage(sessionId,
-        startPlayPosition: startPlayPosition, limit: limit);
+    final rows = await super.getSessionTracksPage(
+      sessionId,
+      startPlayPosition: startPlayPosition,
+      limit: limit,
+    );
     final hold = holdNextPage;
     if (hold != null && !pageHeld.isCompleted) {
       pageHeld.complete();
@@ -474,7 +758,8 @@ class _FailingQueueRepository extends QueueRepository {
   _FailingQueueRepository(super.db);
 
   @override
-  Future<List<QueueTrackEntry>> getSessionTracksPage(int sessionId, {
+  Future<List<QueueTrackEntry>> getSessionTracksPage(
+    int sessionId, {
     required int startPlayPosition,
     required int limit,
   }) async => throw StateError('queue read failed');

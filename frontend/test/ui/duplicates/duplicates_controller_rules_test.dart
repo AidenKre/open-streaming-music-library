@@ -88,8 +88,11 @@ void main() {
       expect(review.canConfirm, isFalse);
       expect(review.preview, isNull);
       expect(jobs.api.createBodies, isEmpty);
-      expect(h.dup.message, 'This pair changed while you were reviewing it. '
-          'Nothing was deleted.');
+      expect(
+        h.dup.message,
+        'This pair changed while you were reviewing it. '
+        'Nothing was deleted.',
+      );
       h.dup.endDeleteCopy(review);
     });
 
@@ -108,43 +111,54 @@ void main() {
       h.dup.endDeleteCopy(review);
     });
 
-    test('#4 a sync that deleted a copy of the pair drops the open review',
-        () async {
-      await h.open(extra: manager());
-      final review = await started('b1');
-      h.sync.runOnce(deleted: {'a1'});
-      await pumpEventQueue();
-      // The list is reloading; "Review again" must not bring it back.
-      await review.requestPreview();
-      await jobs.pump();
-      expect(review.canConfirm, isFalse);
-      expect(jobs.api.createBodies, isEmpty);
-      h.dup.endDeleteCopy(review);
-    });
+    test(
+      '#4 a sync that deleted a copy of the pair drops the open review',
+      () async {
+        await h.open(extra: manager());
+        final review = await started('b1');
+        h.sync.runOnce(deleted: {'a1'});
+        await pumpEventQueue();
+        // The list is reloading; "Review again" must not bring it back.
+        await review.requestPreview();
+        await jobs.pump();
+        expect(review.canConfirm, isFalse);
+        expect(jobs.api.createBodies, isEmpty);
+        h.dup.endDeleteCopy(review);
+      },
+    );
 
-    test('#2 the outcome of the copy\'s deletion is shown on its pair',
-        () async {
-      await h.open(extra: manager());
-      final row = h.row('a1|b1');
-      expect(h.dup.deleteStatus(row), isNull);
-      final review = await started('b1');
-      expect(await review.confirm(review.preview!, confirmedCount: 1), isTrue);
-      h.dup.endDeleteCopy(review);
-      await jobs.pump();
-      expect(h.dup.deleteStatus(row), isNotNull);
-      final op = jobs.manager.jobs.value.keys.single;
-      jobs.api.serverJobs[op] = deletionJobJson(op, [
-        deletionItemJson('b1', baseRevision: 7, status: 'conflict',
-            error: 'conflict'),
-      ], status: 'failed');
-      jobs.timers.fire();
-      await jobs.pump();
-      await pumpEventQueue();
-      expect(
-        h.dup.deleteStatus(row),
-        'Not deleted: the track changed after you selected it',
-      );
-    });
+    test(
+      '#2 the outcome of the copy\'s deletion is shown on its pair',
+      () async {
+        await h.open(extra: manager());
+        final row = h.row('a1|b1');
+        expect(h.dup.deleteStatus(row), isNull);
+        final review = await started('b1');
+        expect(
+          await review.confirm(review.preview!, confirmedCount: 1),
+          isTrue,
+        );
+        h.dup.endDeleteCopy(review);
+        await jobs.pump();
+        expect(h.dup.deleteStatus(row), isNotNull);
+        final op = jobs.manager.jobs.value.keys.single;
+        jobs.api.serverJobs[op] = deletionJobJson(op, [
+          deletionItemJson(
+            'b1',
+            baseRevision: 7,
+            status: 'conflict',
+            error: 'conflict',
+          ),
+        ], status: 'failed');
+        jobs.timers.fire();
+        await jobs.pump();
+        await pumpEventQueue();
+        expect(
+          h.dup.deleteStatus(row),
+          'Not deleted: the track changed after you selected it',
+        );
+      },
+    );
 
     test('#3 while one copy is being deleted, neither copy of the pair can '
         'be deleted again; another pair still can', () async {
@@ -159,7 +173,12 @@ void main() {
       // Deleted: still blocked (the other copy may be the last one).
       final op = jobs.manager.jobs.value.keys.single;
       jobs.api.serverJobs[op] = deletionJobJson(op, [
-        deletionItemJson('b1', baseRevision: 7, status: 'deleted', tombstoneRevision: 50),
+        deletionItemJson(
+          'b1',
+          baseRevision: 7,
+          status: 'deleted',
+          tombstoneRevision: 50,
+        ),
       ], status: 'succeeded');
       jobs.timers.fire();
       await jobs.pump();
@@ -168,41 +187,61 @@ void main() {
       expect(h.dup.deleteStatus(h.row('a1|b1')), 'Deleted');
     });
 
-    test('#3 a copy being deleted also blocks the other pairs it is in',
-        () async {
-      h.pages['open']![null] = dupPage([
-        dupPair('a1', 'b1', trackB: dupTrack('b1', revision: 7)),
-        dupPair('b1', 'c1', band: 'strong', trackA: dupTrack('b1', revision: 7)),
-        dupPair('d1', 'e1', band: 'possible', score: 0.6),
-      ]);
-      await h.open(extra: manager());
-      final review = h.dup.startDeleteCopy(h.row('a1|b1'), 'b1')!;
-      await jobs.pump();
-      expect(await review.confirm(review.preview!, confirmedCount: 1), isTrue);
-      h.dup.endDeleteCopy(review);
-      await jobs.pump();
-      expect(h.dup.deleteBlocked(h.row('b1|c1')), isTrue);
-      expect(h.dup.startDeleteCopy(h.row('b1|c1'), 'c1'), isNull);
-      expect(h.dup.deleteStatus(h.row('b1|c1')), isNotNull);
-      expect(h.dup.deleteBlocked(h.row('d1|e1')), isFalse);
-    });
+    test(
+      '#3 a copy being deleted also blocks the other pairs it is in',
+      () async {
+        h.pages['open']![null] = dupPage([
+          dupPair('a1', 'b1', trackB: dupTrack('b1', revision: 7)),
+          dupPair(
+            'b1',
+            'c1',
+            band: 'strong',
+            trackA: dupTrack('b1', revision: 7),
+          ),
+          dupPair('d1', 'e1', band: 'possible', score: 0.6),
+        ]);
+        await h.open(extra: manager());
+        final review = h.dup.startDeleteCopy(h.row('a1|b1'), 'b1')!;
+        await jobs.pump();
+        expect(
+          await review.confirm(review.preview!, confirmedCount: 1),
+          isTrue,
+        );
+        h.dup.endDeleteCopy(review);
+        await jobs.pump();
+        expect(h.dup.deleteBlocked(h.row('b1|c1')), isTrue);
+        expect(h.dup.startDeleteCopy(h.row('b1|c1'), 'c1'), isNull);
+        expect(h.dup.deleteStatus(h.row('b1|c1')), isNotNull);
+        expect(h.dup.deleteBlocked(h.row('d1|e1')), isFalse);
+      },
+    );
 
-    test('#3 a deletion that ended without deleting unblocks the pair',
-        () async {
-      await h.open(extra: manager());
-      final review = await started('b1');
-      expect(await review.confirm(review.preview!, confirmedCount: 1), isTrue);
-      h.dup.endDeleteCopy(review);
-      await jobs.pump();
-      final op = jobs.manager.jobs.value.keys.single;
-      jobs.api.serverJobs[op] = deletionJobJson(op, [
-        deletionItemJson('b1', baseRevision: 7, status: 'busy', error: 'busy'),
-      ], status: 'failed');
-      jobs.timers.fire();
-      await jobs.pump();
-      await pumpEventQueue();
-      expect(h.dup.deleteBlocked(h.row('a1|b1')), isFalse);
-    });
+    test(
+      '#3 a deletion that ended without deleting unblocks the pair',
+      () async {
+        await h.open(extra: manager());
+        final review = await started('b1');
+        expect(
+          await review.confirm(review.preview!, confirmedCount: 1),
+          isTrue,
+        );
+        h.dup.endDeleteCopy(review);
+        await jobs.pump();
+        final op = jobs.manager.jobs.value.keys.single;
+        jobs.api.serverJobs[op] = deletionJobJson(op, [
+          deletionItemJson(
+            'b1',
+            baseRevision: 7,
+            status: 'busy',
+            error: 'busy',
+          ),
+        ], status: 'failed');
+        jobs.timers.fire();
+        await jobs.pump();
+        await pumpEventQueue();
+        expect(h.dup.deleteBlocked(h.row('a1|b1')), isFalse);
+      },
+    );
 
     test('#10 a second Delete while a review is open starts nothing and '
         'leaves the open review intact', () async {
@@ -255,7 +294,10 @@ void main() {
       for (final copy in [row.a, row.b]) {
         expect(copy.identityLines, contains('Album: Album'));
         expect(copy.identityLines, isNot(contains(startsWith('ID '))));
-        expect(copy.identityLines, isNot(contains(contains(copy.uuid.substring(0, 8)))));
+        expect(
+          copy.identityLines,
+          isNot(contains(contains(copy.uuid.substring(0, 8)))),
+        );
       }
     });
   });
@@ -271,25 +313,27 @@ void main() {
       expect(h.dup.setAside(stale), isFalse);
     });
 
-    test('#7 a failed Undo after a chip change leaves the other list alone',
-        () async {
-      await h.open();
-      final row = h.row('a2|b2');
-      h.dup.setAside(row);
-      await pumpEventQueue();
-      h.pages['dismissed']![null] = dupPage([
-        dupPair('a2', 'b2', band: 'strong', status: 'dismissed'),
-      ]);
-      h.dup.setFilter(DuplicatesFilter.dismissed);
-      await pumpEventQueue();
-      expect(h.keys(), ['a2|b2']);
-      h.api.onRestorePair = (a, b) async =>
-          throw apiError(500, 'internal', retryable: true);
-      h.dup.undo(row);
-      await pumpEventQueue();
-      // The restore failed: the pair is still dismissed, and listed here.
-      expect(h.keys(), ['a2|b2']);
-    });
+    test(
+      '#7 a failed Undo after a chip change leaves the other list alone',
+      () async {
+        await h.open();
+        final row = h.row('a2|b2');
+        h.dup.setAside(row);
+        await pumpEventQueue();
+        h.pages['dismissed']![null] = dupPage([
+          dupPair('a2', 'b2', band: 'strong', status: 'dismissed'),
+        ]);
+        h.dup.setFilter(DuplicatesFilter.dismissed);
+        await pumpEventQueue();
+        expect(h.keys(), ['a2|b2']);
+        h.api.onRestorePair = (a, b) async =>
+            throw apiError(500, 'internal', retryable: true);
+        h.dup.undo(row);
+        await pumpEventQueue();
+        // The restore failed: the pair is still dismissed, and listed here.
+        expect(h.keys(), ['a2|b2']);
+      },
+    );
 
     test('#8 a page asked for before the dismissal landed does not bring the '
         'pair back', () async {
@@ -311,7 +355,9 @@ void main() {
     late DuplicatesPreviewModel model;
     await h.open(
       extra: [
-        previewPlayerProvider.overrideWith(() => model = DuplicatesPreviewModel()),
+        previewPlayerProvider.overrideWith(
+          () => model = DuplicatesPreviewModel(),
+        ),
       ],
     );
     h.container.listen(previewPlayerProvider, (_, _) {});

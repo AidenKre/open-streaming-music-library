@@ -29,16 +29,17 @@ class ClickRecorder {
     required ServerBindingRepository binding,
     required Clock clock,
     String Function()? newEventUuid,
-  })  : _history = history,
-        _binding = binding,
-        _clock = clock,
-        _newEventUuid = newEventUuid ?? (() => const Uuid().v4());
+  }) : _history = history,
+       _binding = binding,
+       _clock = clock,
+       _newEventUuid = newEventUuid ?? (() => const Uuid().v4());
 
   static const maxPending = 50;
   final HistoryRepository _history;
   final ServerBindingRepository _binding;
   final Clock _clock;
   final String Function() _newEventUuid;
+
   /// Unsaved clicks with the binding each was accepted under.
   final List<({String token, HistoryEventPayload event})> _pending = [];
   bool _flushing = false;
@@ -55,8 +56,10 @@ class ClickRecorder {
     if (binding == null) return; // no session store to record into
     _pending.add((token: binding.localBindingId, event: event));
     if (_pending.length > maxPending) {
-      developer.log('Click buffer full; dropping the oldest unsaved click',
-          name: 'ClickRecorder');
+      developer.log(
+        'Click buffer full; dropping the oldest unsaved click',
+        name: 'ClickRecorder',
+      );
       _pending.removeAt(0);
     }
     await _flush();
@@ -77,12 +80,19 @@ class ClickRecorder {
         } on ArgumentError catch (error) {
           // A payload that can never be valid (as for listens): retrying it
           // would hold back every later click.
-          developer.log('Dropping an invalid click', name: 'ClickRecorder',
-              error: error);
+          developer.log(
+            'Dropping an invalid click',
+            name: 'ClickRecorder',
+            error: error,
+          );
           _pending.remove(next);
         } catch (error, stackTrace) {
-          developer.log('Recording a click failed; it will be retried',
-              name: 'ClickRecorder', error: error, stackTrace: stackTrace);
+          developer.log(
+            'Recording a click failed; it will be retried',
+            name: 'ClickRecorder',
+            error: error,
+            stackTrace: stackTrace,
+          );
           return;
         }
       }

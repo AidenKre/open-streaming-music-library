@@ -46,9 +46,7 @@ class DownloadOutcome {
   static const authRequired = DownloadOutcome._(
     DownloadOutcomeKind.authRequired,
   );
-  static const notVerified = DownloadOutcome._(
-    DownloadOutcomeKind.notVerified,
-  );
+  static const notVerified = DownloadOutcome._(DownloadOutcomeKind.notVerified);
   static DownloadOutcome success(int sizeBytes) =>
       DownloadOutcome._(DownloadOutcomeKind.success, sizeBytes: sizeBytes);
   static DownloadOutcome otherFailure(
@@ -205,7 +203,11 @@ class TrackDownloader {
       response = await _apiClient.send(
         () => http.Request(
           'GET',
-          buildTrackStreamUri(_apiClient.baseUrl, job.uuidId, quality: job.quality),
+          buildTrackStreamUri(
+            _apiClient.baseUrl,
+            job.uuidId,
+            quality: job.quality,
+          ),
         ),
       );
     } on ApiException catch (e) {
@@ -327,7 +329,8 @@ class TrackDownloader {
       if (expected != null && expected >= 0 && received != expected) {
         await _deleteIfExists(partial);
         return DownloadOutcome.otherFailure(
-            'Incomplete download: received $received of $expected bytes');
+          'Incomplete download: received $received of $expected bytes',
+        );
       }
 
       // Parse the actual bitrate the server served (may differ from source).
@@ -432,8 +435,9 @@ class TrackDownloader {
       if (beforeDbWrite != null) await beforeDbWrite(uuidId);
 
       Future<_CleanupRows> enqueueLate({bool clearRow = false}) async {
-        final token = (await ServerBindingRepository(_db).current())
-            ?.localBindingId;
+        final token = (await ServerBindingRepository(
+          _db,
+        ).current())?.localBindingId;
         final ids = await _db.transaction(() async {
           if (clearRow) {
             await (_db.update(_db.tracks)
@@ -460,8 +464,9 @@ class TrackDownloader {
       // referencing: the replaced file and a superseded damaged copy,
       // whose mark this write clears. Nothing is deleted here;
       // the rows are cleaned after the lock is released.
-      final swapToken = (await ServerBindingRepository(_db).current())
-          ?.localBindingId;
+      final swapToken = (await ServerBindingRepository(
+        _db,
+      ).current())?.localBindingId;
       // A record step that throws (its transaction rolled back) leaves the
       // renamed file referenced by no row: it goes to the durable clean-up
       // like a late commit, which keeps it if a row names it after all. If
@@ -470,14 +475,15 @@ class TrackDownloader {
       final ({int rows, List<int> ids}) swap;
       try {
         swap = await _db.transaction(() async {
-          final damaged = (await (_db.select(_db.tracks)
-                    ..where((t) => t.uuidId.equals(uuidId)))
-                  .getSingleOrNull())
-              ?.damagedFilePath;
+          final damaged =
+              (await (_db.select(
+                    _db.tracks,
+                  )..where((t) => t.uuidId.equals(uuidId))).getSingleOrNull())
+                  ?.damagedFilePath;
           final rows =
-              await (_db.update(_db.tracks)
-                    ..where((t) => t.uuidId.equals(uuidId)))
-                  .write(
+              await (_db.update(
+                _db.tracks,
+              )..where((t) => t.uuidId.equals(uuidId))).write(
                 TracksCompanion(
                   damagedFilePath: const Value(null),
                   filePath: Value(destination.path),
@@ -490,10 +496,8 @@ class TrackDownloader {
                 ),
               );
           if (rows == 0) return (rows: 0, ids: const <int>[]);
-          final superseded = {
-            ?replacesFilePath,
-            ?damaged,
-          }..remove(destination.path);
+          final superseded = {?replacesFilePath, ?damaged}
+            ..remove(destination.path);
           return (
             rows: rows,
             ids: await _ownedCleanup.enqueueInTransaction(
@@ -688,8 +692,9 @@ class TrackDownloader {
     try {
       // Fenced on the binding the sweep started under: a session that ends
       // while it runs must not have its finds enqueued under the next one.
-      final token = (await ServerBindingRepository(_db).current())
-          ?.localBindingId;
+      final token = (await ServerBindingRepository(
+        _db,
+      ).current())?.localBindingId;
       if (FileSystemEntity.typeSync(dir.path, followLinks: false) !=
           FileSystemEntityType.directory) {
         return;
@@ -808,15 +813,13 @@ class TrackDownloader {
       token = (await ServerBindingRepository(_db).current())?.localBindingId;
       (paths, ids) = await _db.transaction(() async {
         final recorded = await _db.ownedTrackFilePaths();
-        await (_db.update(_db.tracks)
-              ..where(
-                (t) => t.filePath.isNotNull() | t.damagedFilePath.isNotNull(),
-              ))
+        await (_db.update(_db.tracks)..where(
+              (t) => t.filePath.isNotNull() | t.damagedFilePath.isNotNull(),
+            ))
             .write(clearedDownloadColumns);
         // Files an earlier delete queued and no track names any more are
         // the previous user's too: attempted and looked for like the rest.
-        final queued =
-            await _db.select(_db.ownedFileCleanupEntries).get();
+        final queued = await _db.select(_db.ownedFileCleanupEntries).get();
         final all = [...recorded, for (final r in queued) r.path];
         if (linked) {
           // Nothing behind the link is deleted: no row is left to try.

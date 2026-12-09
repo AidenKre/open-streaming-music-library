@@ -348,9 +348,10 @@ class TransferExecutor {
   void _heldWaits(String itemUuid) {
     final answers = (_heldAnswers[itemUuid] ?? 0) + 1;
     _heldAnswers[itemUuid] = answers;
-    final step = _heldByServerWaits[answers <= _heldByServerWaits.length
-        ? answers - 1
-        : _heldByServerWaits.length - 1];
+    final step =
+        _heldByServerWaits[answers <= _heldByServerWaits.length
+            ? answers - 1
+            : _heldByServerWaits.length - 1];
     _heldNotBefore[itemUuid] = _clock.nowUtcMs() + step.inMilliseconds;
   }
 

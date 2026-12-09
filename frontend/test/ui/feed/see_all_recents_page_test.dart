@@ -145,8 +145,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('loading shows a progress indicator and no cards',
-      (tester) async {
+  testWidgets('loading shows a progress indicator and no cards', (
+    tester,
+  ) async {
     await pumpSeeAll(tester);
     expect(_spinner, findsOneWidget);
     expect(find.text('No recently played items'), findsNothing);
@@ -178,17 +179,19 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('a failed next page keeps the cards and offers Retry at the end',
-      (tester) async {
-    await pumpSeeAll(tester);
-    fake.show(entities: _tracks(3), hasMore: true, failed: true);
-    await tester.pump();
-    expect(_card('track:t0'), findsOneWidget);
-    expect(_spinner, findsNothing);
-    await tester.tap(find.widgetWithText(TextButton, 'Retry'));
-    expect(fake.retries, 1);
-    await teardownTree(tester);
-  });
+  testWidgets(
+    'a failed next page keeps the cards and offers Retry at the end',
+    (tester) async {
+      await pumpSeeAll(tester);
+      fake.show(entities: _tracks(3), hasMore: true, failed: true);
+      await tester.pump();
+      expect(_card('track:t0'), findsOneWidget);
+      expect(_spinner, findsNothing);
+      await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+      expect(fake.retries, 1);
+      await teardownTree(tester);
+    },
+  );
 
   testWidgets('a trailing loader while more pages exist; none on the last '
       'page', (tester) async {
@@ -250,8 +253,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('New activity and History changed notices with Refresh',
-      (tester) async {
+  testWidgets('New activity and History changed notices with Refresh', (
+    tester,
+  ) async {
     await pumpSeeAll(tester);
     fake.show(entities: _tracks(2), notice: SnapshotStaleness.newActivity);
     await tester.pump();
@@ -300,8 +304,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('the last card ends above the shell bottom chrome',
-      (tester) async {
+  testWidgets('the last card ends above the shell bottom chrome', (
+    tester,
+  ) async {
     const inset = 150.0;
     await pumpSeeAll(tester, size: const Size(400, 800), bottomInset: inset);
     fake.show(entities: _tracks(30));
@@ -364,8 +369,9 @@ void main() {
     Future<void> load(int i, String prefix) async {
       pager.captures[i].done.complete(pager.tokenFor(pager.captures[i]));
       await tester.pump();
-      pager.pages[i].done
-          .complete(pageOf([for (var n = 0; n < 30; n++) '$prefix$n']));
+      pager.pages[i].done.complete(
+        pageOf([for (var n = 0; n < 30; n++) '$prefix$n']),
+      );
       await tester.pumpAndSettle();
     }
 

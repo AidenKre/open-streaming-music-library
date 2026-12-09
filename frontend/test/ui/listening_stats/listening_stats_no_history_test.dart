@@ -17,35 +17,41 @@ import '../../helpers/test_database.dart';
 void main() {
   late AppDatabase db;
   late ProviderContainer container;
-  final clock = FakeClock(startUtcMs: DateTime.utc(2026, 11, 12, 12).millisecondsSinceEpoch);
+  final clock = FakeClock(
+    startUtcMs: DateTime.utc(2026, 11, 12, 12).millisecondsSinceEpoch,
+  );
 
   setUp(() async {
     db = testDatabase();
     container = testContainer(db: db, clock: clock);
-    await db.into(db.historyEvents).insert(
-      HistoryEventsCompanion.insert(
-        eventUuid: 'ev-1',
-        kind: 'play',
-        entityType: 'track',
-        entityRef: 'gone-track',
-        occurredAt: DateTime.utc(2026, 11, 10).millisecondsSinceEpoch,
-        secondsPlayed: const Value(95.5),
-        pendingUpload: true,
-      ),
-    );
+    await db
+        .into(db.historyEvents)
+        .insert(
+          HistoryEventsCompanion.insert(
+            eventUuid: 'ev-1',
+            kind: 'play',
+            entityType: 'track',
+            entityRef: 'gone-track',
+            occurredAt: DateTime.utc(2026, 11, 10).millisecondsSinceEpoch,
+            secondsPlayed: const Value(95.5),
+            pendingUpload: true,
+          ),
+        );
   });
 
   Future<List<Object?>> historyRows() async => [
-    for (final r in await db.customSelect(
-      'SELECT * FROM history_events ORDER BY local_id',
-    ).get())
+    for (final r
+        in await db
+            .customSelect('SELECT * FROM history_events ORDER BY local_id')
+            .get())
       r.data.toString(),
   ];
 
   Future<List<Object?>> counters() async => [
-    for (final r in await db.customSelect(
-      'SELECT key, value FROM local_counters ORDER BY key',
-    ).get())
+    for (final r
+        in await db
+            .customSelect('SELECT key, value FROM local_counters ORDER BY key')
+            .get())
       r.data.toString(),
   ];
 

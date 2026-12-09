@@ -33,7 +33,8 @@ Future<SyncResult> applySyncTombstone(
   List<String> uuids, {
   QueueRepository? queueRepository,
 }) async {
-  final token = (await ServerBindingRepository(db).current())?.localBindingId ??
+  final token =
+      (await ServerBindingRepository(db).current())?.localBindingId ??
       await seedTestBinding(db);
   final revision = await SyncCursorStore(db).read(SyncStream.catalog) + 1;
   final page = {
@@ -48,8 +49,11 @@ Future<SyncResult> applySyncTombstone(
     'http://test',
     MockClient((request) async {
       if (request.url.path == '/changes') {
-        return http.Response(jsonEncode(page), 200,
-            headers: {'content-type': 'application/json'});
+        return http.Response(
+          jsonEncode(page),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
       }
       throw StateError('Unexpected tombstone request: ${request.url}');
     }),

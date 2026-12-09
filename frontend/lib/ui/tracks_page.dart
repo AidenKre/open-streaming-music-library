@@ -150,10 +150,7 @@ class _TracksPageState extends ConsumerState<TracksPage>
     final body = Column(
       children: [
         if (_album != null)
-          CollectionActionHeader(
-            scope: _album!,
-            empty: paginationLoadedEmpty,
-          ),
+          CollectionActionHeader(scope: _album!, empty: paginationLoadedEmpty),
         if (hasBrowseControls) buildBrowseHeader(hintText: 'Search tracks'),
         if (widget.browseAll && widget.selection == null)
           const LibrarySyncStatusView(showProgress: false),
@@ -191,9 +188,7 @@ class _TracksPageState extends ConsumerState<TracksPage>
 
   /// Selection mode: the window loaded, with nothing in it, and no filter.
   bool get _libraryEmpty =>
-      hasBrowseControls &&
-      !filters.downloaded &&
-      paginationLoadedEmpty;
+      hasBrowseControls && !filters.downloaded && paginationLoadedEmpty;
 
   Widget _buildBrowseList(_RowContext rows) {
     return ListView.builder(

@@ -27,13 +27,13 @@ void main() {
     return ProviderScope(
       overrides: [
         coverArtCacheProvider.overrideWithValue(
-        CoverArtCacheManager.noop(
-          api: testApiClient(
-            'http://localhost:8000',
-            MockClient((_) async => http.Response('', 404)),
+          CoverArtCacheManager.noop(
+            api: testApiClient(
+              'http://localhost:8000',
+              MockClient((_) async => http.Response('', 404)),
+            ),
           ),
         ),
-      ),
       ],
       child: MaterialApp(
         home: Scaffold(
@@ -169,32 +169,35 @@ void main() {
   // tile that did not fail keeps its image.
   group('reconnecting', () {
     Widget tile(_FlakyDiskCache cache, TestOffline offline) => ProviderScope(
-          overrides: [
-            offlineModeProvider.overrideWith(() => offline),
-            coverArtCacheProvider.overrideWithValue(CoverArtCacheManager(
-              api: testApiClient(
-                'http://localhost:8000',
-                MockClient((_) async => http.Response('', 500)),
-              ),
-              cache: cache,
-            )),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: CoverArtImage(
-                hasAlbumArt: true,
-                coverArtId: 7,
-                width: 48,
-                height: 48,
-                borderRadius: BorderRadius.circular(4),
-                fallback: const Icon(Icons.music_note),
-              ),
+      overrides: [
+        offlineModeProvider.overrideWith(() => offline),
+        coverArtCacheProvider.overrideWithValue(
+          CoverArtCacheManager(
+            api: testApiClient(
+              'http://localhost:8000',
+              MockClient((_) async => http.Response('', 500)),
             ),
+            cache: cache,
           ),
-        );
+        ),
+      ],
+      child: MaterialApp(
+        home: Scaffold(
+          body: CoverArtImage(
+            hasAlbumArt: true,
+            coverArtId: 7,
+            width: 48,
+            height: 48,
+            borderRadius: BorderRadius.circular(4),
+            fallback: const Icon(Icons.music_note),
+          ),
+        ),
+      ),
+    );
 
-    testWidgets('a tile whose load failed loads again on reconnect',
-        (tester) async {
+    testWidgets('a tile whose load failed loads again on reconnect', (
+      tester,
+    ) async {
       final cache = _FlakyDiskCache(fail: true);
       final offline = TestOffline(false);
       await tester.pumpWidget(tile(cache, offline));
@@ -203,8 +206,9 @@ void main() {
       expect(find.byIcon(Icons.music_note), findsOneWidget);
 
       // The app keeps the offline flag alive; here the test does.
-      ProviderScope.containerOf(tester.element(find.byType(Scaffold)))
-          .listen(offlineModeProvider, (_, _) {});
+      ProviderScope.containerOf(
+        tester.element(find.byType(Scaffold)),
+      ).listen(offlineModeProvider, (_, _) {});
       offline.set(true);
       await tester.pump();
       offline.set(false);
@@ -222,8 +226,9 @@ void main() {
       final offline = TestOffline(false);
       await tester.pumpWidget(tile(cache, offline));
       await tester.pump();
-      ProviderScope.containerOf(tester.element(find.byType(Scaffold)))
-          .listen(offlineModeProvider, (_, _) {});
+      ProviderScope.containerOf(
+        tester.element(find.byType(Scaffold)),
+      ).listen(offlineModeProvider, (_, _) {});
       for (var i = 0; i < 2; i++) {
         offline.set(true);
         await tester.pump();
@@ -235,8 +240,9 @@ void main() {
       imageCache.clear();
     });
 
-    testWidgets('a tile that has not failed is not loaded again',
-        (tester) async {
+    testWidgets('a tile that has not failed is not loaded again', (
+      tester,
+    ) async {
       final cache = _FlakyDiskCache(fail: false);
       final offline = TestOffline(false);
       await tester.pumpWidget(tile(cache, offline));
@@ -244,8 +250,9 @@ void main() {
       final before = tester.widget<Image>(find.byType(Image)).image;
 
       // The app keeps the offline flag alive; here the test does.
-      ProviderScope.containerOf(tester.element(find.byType(Scaffold)))
-          .listen(offlineModeProvider, (_, _) {});
+      ProviderScope.containerOf(
+        tester.element(find.byType(Scaffold)),
+      ).listen(offlineModeProvider, (_, _) {});
       offline.set(true);
       await tester.pump();
       offline.set(false);
@@ -279,4 +286,3 @@ class _FlakyDiskCache extends Fake implements BaseCacheManager {
         : Completer<File>().future;
   }
 }
-

@@ -59,12 +59,14 @@ final class CollectionSource extends QueueSource {
   /// Only an album or artist scope names a collection; any other scope is a
   /// programming error.
   factory CollectionSource.of(LibraryScope scope) => switch (scope) {
-        AlbumScope() =>
-          CollectionSource._('album', scope.artistId, scope.albumId),
-        ArtistScope() => CollectionSource._('artist', scope.artistId, null),
-        _ => throw ArgumentError.value(
-            scope, 'collection', 'not an album or artist scope'),
-      };
+    AlbumScope() => CollectionSource._('album', scope.artistId, scope.albumId),
+    ArtistScope() => CollectionSource._('artist', scope.artistId, null),
+    _ => throw ArgumentError.value(
+      scope,
+      'collection',
+      'not an album or artist scope',
+    ),
+  };
 
   @override
   final String sourceType;
@@ -113,8 +115,12 @@ enum ShuffleStart { canonical, random }
 /// canonically ordered, availability-filtered membership; the collection
 /// follows its own [shuffle] start, not the sticky shuffle.
 final class PlayCollection extends PlaybackRequest {
-  const PlayCollection(this.collection, this.uuids,
-      {required this.shuffle, super.intent});
+  const PlayCollection(
+    this.collection,
+    this.uuids, {
+    required this.shuffle,
+    super.intent,
+  });
   final LibraryScope collection;
   final List<String> uuids;
   final ShuffleStart shuffle;
@@ -217,9 +223,18 @@ class PlaybackRequests {
     if (outcome is Accepted && intent != null) {
       // The one click emit site: once per accepted request, outside
       // the playback lane, never awaited by playback.
-      unawaited(_ref.read(clickRecorderProvider).record(intent).catchError(
-          (Object error) => developer.log('Click not recorded',
-              name: 'PlaybackRequests', error: error)));
+      unawaited(
+        _ref
+            .read(clickRecorderProvider)
+            .record(intent)
+            .catchError(
+              (Object error) => developer.log(
+                'Click not recorded',
+                name: 'PlaybackRequests',
+                error: error,
+              ),
+            ),
+      );
     }
     return outcome;
   }
@@ -228,32 +243,35 @@ class PlaybackRequests {
     try {
       return switch (request) {
         PlayList() => await _replace(
-            empty: request.uuids.isEmpty,
-            prepare: (shuffle, repeat) => _queue.createSessionFromExplicitList(
-                  sourceType: request.source.sourceType,
-                  sourceArtistId: request.source.artistId,
-                  sourceAlbumId: request.source.albumId,
-                  trackUuids: request.uuids,
-                  currentIndex: request.startIndex,
-                  repeatMode: repeat,
-                  shuffleEnabled: shuffle,
-                  activate: false,
-                )),
+          empty: request.uuids.isEmpty,
+          prepare: (shuffle, repeat) => _queue.createSessionFromExplicitList(
+            sourceType: request.source.sourceType,
+            sourceArtistId: request.source.artistId,
+            sourceAlbumId: request.source.albumId,
+            trackUuids: request.uuids,
+            currentIndex: request.startIndex,
+            repeatMode: repeat,
+            shuffleEnabled: shuffle,
+            activate: false,
+          ),
+        ),
         PlayQuery() => await _replace(
-            empty: false,
-            prepare: (shuffle, repeat) => _queue.createSessionFromQuery(
-                  sourceType: request.source.sourceType,
-                  sourceArtistId: request.source.artistId,
-                  sourceAlbumId: request.source.albumId,
-                  currentUuid: request.currentUuid,
-                  orderBy: request.order,
-                  repeatMode: repeat,
-                  shuffleEnabled: shuffle,
-                  // Offline a browse queue holds only what can play.
-                  downloadedOnly:
-                      request.downloadedOnly || _ref.read(streamsUnavailableProvider)(),
-                  activate: false,
-                )),
+          empty: false,
+          prepare: (shuffle, repeat) => _queue.createSessionFromQuery(
+            sourceType: request.source.sourceType,
+            sourceArtistId: request.source.artistId,
+            sourceAlbumId: request.source.albumId,
+            currentUuid: request.currentUuid,
+            orderBy: request.order,
+            repeatMode: repeat,
+            shuffleEnabled: shuffle,
+            // Offline a browse queue holds only what can play.
+            downloadedOnly:
+                request.downloadedOnly ||
+                _ref.read(streamsUnavailableProvider)(),
+            activate: false,
+          ),
+        ),
         Enqueue() => await _enqueue(request),
         PlayCollection() => await _playCollection(request),
       };
@@ -278,8 +296,11 @@ class PlaybackRequests {
         repeatMode: repeat,
         shuffleEnabled: random,
         playOrder: random
-            ? _ref.read(queueOrderManagerProvider).initializeShuffled(
-                List.generate(request.uuids.length, (i) => i))
+            ? _ref
+                  .read(queueOrderManagerProvider)
+                  .initializeShuffled(
+                    List.generate(request.uuids.length, (i) => i),
+                  )
             : null,
         activate: false,
       ),
@@ -318,8 +339,11 @@ class PlaybackRequests {
     return false;
   }
 
-  Future<PlaybackOutcome> _enqueueAdmitted(Enqueue request, int admittedAt,
-      MonotonicStopwatch sinceSubmitted) async {
+  Future<PlaybackOutcome> _enqueueAdmitted(
+    Enqueue request,
+    int admittedAt,
+    MonotonicStopwatch sinceSubmitted,
+  ) async {
     // Its place in the one admission order is its submission: a
     // replacement (or stop) admitted meanwhile is newer and wins, whether
     // or not it has activated yet; an earlier Enqueue's own start is not
@@ -328,8 +352,7 @@ class PlaybackRequests {
     var uuids = request.uuids;
     // Whether a queue existed when the Enqueue was admitted: one that
     // vanished during the offline filter was stopped.
-    final hadSession =
-        _ref.read(queuePlayerProvider).queue.sessionId != null;
+    final hadSession = _ref.read(queuePlayerProvider).queue.sessionId != null;
     if (_ref.read(streamsUnavailableProvider)()) {
       // Offline, with or without an active queue: only what plays from a
       // local file, by the resolver's
@@ -358,16 +381,20 @@ class PlaybackRequests {
         onAdmitted: _enqueueFallbackRevisions.add,
         empty: false,
         prepare: (shuffle, repeat) => _queue.createSessionFromExplicitList(
-              sourceType: const CustomQueueSource().sourceType,
-              trackUuids: uuids,
-              repeatMode: repeat,
-              shuffleEnabled: shuffle,
-              activate: false,
-            ),
+          sourceType: const CustomQueueSource().sourceType,
+          trackUuids: uuids,
+          repeatMode: repeat,
+          shuffleEnabled: shuffle,
+          activate: false,
+        ),
       );
     }
-    final result = await _player.enqueue(uuids, request.position,
-        expectedSessionId: sessionId, sinceSubmitted: sinceSubmitted);
+    final result = await _player.enqueue(
+      uuids,
+      request.position,
+      expectedSessionId: sessionId,
+      sinceSubmitted: sinceSubmitted,
+    );
     return result == EnqueueResult.applied
         ? Accepted(sessionId)
         : const Superseded();
@@ -397,7 +424,9 @@ class PlaybackRequests {
       final state = _ref.read(queuePlayerProvider);
       try {
         prepared = await prepare(
-            state.shuffle.shuffleOn, state.queue.repeatMode.name);
+          state.shuffle.shuffleOn,
+          state.queue.repeatMode.name,
+        );
       } on NothingToQueue {
         return const RejectedEmpty(); // any other error is a failure
       }
@@ -410,8 +439,11 @@ class PlaybackRequests {
       // stale: re-resolve (bounded) or end empty.
       int? previousPlayPosition;
       for (var attempt = 0; attempt <= _maxReResolves; attempt++) {
-        final landing = await _resolveLanding(sessionId, revision,
-            previousPlayPosition: previousPlayPosition);
+        final landing = await _resolveLanding(
+          sessionId,
+          revision,
+          previousPlayPosition: previousPlayPosition,
+        );
         if (landing.outcome != null) {
           await _discard(sessionId);
           return landing.outcome!;
@@ -420,12 +452,19 @@ class PlaybackRequests {
         previousPlayPosition = target.entry.playPosition;
         try {
           await _queue.setPreparedCurrentItem(
-              sessionId, target.entry.itemId, target.entry.playPosition);
+            sessionId,
+            target.entry.itemId,
+            target.entry.playPosition,
+          );
         } on PreparedSessionGone {
           continue; // the target is gone: re-resolve
         }
-        final result = await player.activatePreparedSession(sessionId, target,
-            autoPlay: true, requestRevision: revision);
+        final result = await player.activatePreparedSession(
+          sessionId,
+          target,
+          autoPlay: true,
+          requestRevision: revision,
+        );
         if (result == ActivationResult.accepted) return Accepted(sessionId);
         if (result == ActivationResult.stale) continue;
         await _discard(sessionId);
@@ -449,24 +488,30 @@ class PlaybackRequests {
   /// that ends the request (superseded, empty, unplayable offline). On a
   /// retry, a current item that was removed is replaced by the entry now at
   /// the previous target's play position (its successor).
-  Future<({PlaybackTarget? target, PlaybackOutcome? outcome})>
-      _resolveLanding(int sessionId, int revision,
-          {int? previousPlayPosition}) async {
+  Future<({PlaybackTarget? target, PlaybackOutcome? outcome})> _resolveLanding(
+    int sessionId,
+    int revision, {
+    int? previousPlayPosition,
+  }) async {
     final player = _player;
     final snapshot = await _queue.getSessionSnapshot(sessionId);
     var preferred = snapshot?.currentItem;
     if (snapshot != null &&
         previousPlayPosition != null &&
         snapshot.session.currentItemId == null) {
-      final successor = await _queue.getPlaybackEntries(sessionId,
-          startPlayPosition: previousPlayPosition, limit: 1);
+      final successor = await _queue.getPlaybackEntries(
+        sessionId,
+        startPlayPosition: previousPlayPosition,
+        limit: 1,
+      );
       if (successor.isNotEmpty) preferred = successor.first;
     }
     if (snapshot == null || preferred == null) {
       return (target: null, outcome: const RejectedEmpty());
     }
     final offline = _ref.read(streamsUnavailableProvider)();
-    final resolution = await _ref.read(playbackTargetResolverProvider)
+    final resolution = await _ref
+        .read(playbackTargetResolverProvider)
         .resolveStart(
           sessionId: sessionId,
           preferredItemId: preferred.itemId,
@@ -488,7 +533,7 @@ class PlaybackRequests {
         target: null,
         outcome: offline
             ? const RejectedUnplayableOffline()
-            : const RejectedEmpty()
+            : const RejectedEmpty(),
       );
     }
     return (target: target, outcome: null);
@@ -503,5 +548,6 @@ class PlaybackRequests {
   }
 }
 
-final playbackRequestsProvider =
-    Provider<PlaybackRequests>((ref) => PlaybackRequests(ref));
+final playbackRequestsProvider = Provider<PlaybackRequests>(
+  (ref) => PlaybackRequests(ref),
+);

@@ -46,8 +46,7 @@ void main() {
 
   // A file that is on disk but fails to play is a damaged download, not
   // unknown (it was never skipped as gone).
-  test('a present file that fails is a damaged download, never gone',
-      () async {
+  test('a present file that fails is a damaged download, never gone', () async {
     files.add('/here');
     expect(await classify(path: '/here'), SourceFailureKind.damagedLocalFile);
     expect(probes, 0);
@@ -55,8 +54,10 @@ void main() {
 
   test('an uncertain failure of a present file stays unknown', () async {
     files.add('/here');
-    expect(await classify(path: '/here', uncertain: true),
-        SourceFailureKind.unknown);
+    expect(
+      await classify(path: '/here', uncertain: true),
+      SourceFailureKind.unknown,
+    );
   });
 
   test("a track the local catalog no longer has (tombstone) is gone", () async {
@@ -83,14 +84,19 @@ void main() {
     expect(probes, before, reason: 'no network check while offline');
   });
 
-  test('a track the server still has, or an uncertain failure, is unknown',
-      () async {
-    statuses['t'] = 200;
-    expect(await classify(), SourceFailureKind.unknown);
-    known.clear();
-    expect(await classify(uncertain: true), SourceFailureKind.unknown,
-        reason: 'identity was not settled: nothing is confirmed');
-  });
+  test(
+    'a track the server still has, or an uncertain failure, is unknown',
+    () async {
+      statuses['t'] = 200;
+      expect(await classify(), SourceFailureKind.unknown);
+      known.clear();
+      expect(
+        await classify(uncertain: true),
+        SourceFailureKind.unknown,
+        reason: 'identity was not settled: nothing is confirmed',
+      );
+    },
+  );
 
   // A 401 keeps the failure non-skipping; the session is already signed out.
   test('a 401 from the bounded track check is unknown: never gone or '
@@ -102,30 +108,49 @@ void main() {
   group('the bounded track check (production mapping)', () {
     test('an answer maps to 200, an HTTP rejection to its status', () async {
       expect(await trackStatusVia(_Api(() async => _dto()), 't'), 200);
-      expect(await trackStatusVia(
-          _Api(() async => throw ApiException(404, 'gone')), 't'), 404);
-      expect(await trackStatusVia(
-          _Api(() async => throw ApiException(410, 'gone')), 't'), 410);
+      expect(
+        await trackStatusVia(
+          _Api(() async => throw ApiException(404, 'gone')),
+          't',
+        ),
+        404,
+      );
+      expect(
+        await trackStatusVia(
+          _Api(() async => throw ApiException(410, 'gone')),
+          't',
+        ),
+        410,
+      );
     });
 
-    test('no answer (network failure, timeout) is null, never gone',
-        () async {
-      expect(await trackStatusVia(
-          _Api(() async => throw NetworkException('down', attemptsMade: 1)), 't'), isNull);
-      expect(await trackStatusVia(
-          _Api(() => Completer<ClientTrackDto>().future), 't',
-          timeout: const Duration(milliseconds: 1)), isNull);
+    test('no answer (network failure, timeout) is null, never gone', () async {
+      expect(
+        await trackStatusVia(
+          _Api(() async => throw NetworkException('down', attemptsMade: 1)),
+          't',
+        ),
+        isNull,
+      );
+      expect(
+        await trackStatusVia(
+          _Api(() => Completer<ClientTrackDto>().future),
+          't',
+          timeout: const Duration(milliseconds: 1),
+        ),
+        isNull,
+      );
     });
   });
 }
 
 ClientTrackDto _dto() => ClientTrackDto.fromJson({
-      'uuid_id': 't',
-      'created_at': 1,
-      'last_updated': 1,
-      'revision': 1,
-      'metadata': {'title': 'T'},
-    });
+  'uuid_id': 't',
+  'created_at': 1,
+  'last_updated': 1,
+  'revision': 1,
+  'metadata': {'title': 'T'},
+});
 
 class _Api extends TracksApi {
   _Api(this._get) : super(api: noServerApi());
@@ -133,4 +158,3 @@ class _Api extends TracksApi {
   @override
   Future<ClientTrackDto> getTrack(String uuidId) => _get();
 }
-

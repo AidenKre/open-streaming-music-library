@@ -151,8 +151,10 @@ void main() {
       c.dispose();
       c.deselect('a');
       c.refreshRevision('a', 5);
-      expect([for (final e in c.selection.entries) (e.uuid, e.baseRevision)],
-          [('a', 1)]);
+      expect(
+        [for (final e in c.selection.entries) (e.uuid, e.baseRevision)],
+        [('a', 1)],
+      );
     });
   });
 }

@@ -258,7 +258,10 @@ void main() {
           throw const SocketException('down');
         }),
       );
-      await expectLater(api.getTrack('uuid-1'), throwsA(isA<NetworkException>()));
+      await expectLater(
+        api.getTrack('uuid-1'),
+        throwsA(isA<NetworkException>()),
+      );
       expect(calls, 1);
     });
 
@@ -320,7 +323,10 @@ void main() {
           bodies.add(req.body);
           if (bodies.length == 1) throw const SocketException('reset');
           if (bodies.length == 2) return Response('busy', 503);
-          return Response(jsonEncode({'uuid_id': 'uuid-1', 'revision': 2}), 200);
+          return Response(
+            jsonEncode({'uuid_id': 'uuid-1', 'revision': 2}),
+            200,
+          );
         }),
       );
 
@@ -328,7 +334,9 @@ void main() {
 
       expect(answer['revision'], 2);
       expect(bodies, hasLength(3));
-      expect(bodies.toSet(), {jsonEncode({'title': 'X'})});
+      expect(bodies.toSet(), {
+        jsonEncode({'title': 'X'}),
+      });
     });
 
     test('patchTrack does not retry a 409 conflict', () async {

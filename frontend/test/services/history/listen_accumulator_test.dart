@@ -9,12 +9,14 @@ void main() {
   setUp(() => acc = ListenAccumulator());
 
   void at(double positionSeconds, double monotonicSeconds) => acc.sample(
-      positionMicros: (positionSeconds * _s).round(),
-      monotonicMicros: (monotonicSeconds * _s).round());
+    positionMicros: (positionSeconds * _s).round(),
+    monotonicMicros: (monotonicSeconds * _s).round(),
+  );
 
   void anchorAt(double positionSeconds, double monotonicSeconds) => acc.anchor(
-      positionMicros: (positionSeconds * _s).round(),
-      monotonicMicros: (monotonicSeconds * _s).round());
+    positionMicros: (positionSeconds * _s).round(),
+    monotonicMicros: (monotonicSeconds * _s).round(),
+  );
 
   test('positions 0, 0, 1 s at 0, .5, 1 s credit exactly 1 s', () {
     anchorAt(0, 0);
@@ -31,15 +33,13 @@ void main() {
     expect(acc.creditedMicros, 3 * _s);
   });
 
-  test('credit is bounded by elapsed time (a position jump is not credit)',
-      () {
+  test('credit is bounded by elapsed time (a position jump is not credit)', () {
     anchorAt(0, 0);
     at(30, 1); // the plugin's position leapt: only 1 s really passed
     expect(acc.creditedMicros, 1 * _s);
   });
 
-  test('credit is bounded by position (a stalled position earns nothing)',
-      () {
+  test('credit is bounded by position (a stalled position earns nothing)', () {
     anchorAt(10, 0);
     at(10, 5);
     expect(acc.creditedMicros, 0);
@@ -75,20 +75,26 @@ void main() {
     expect(acc.creditedMicros, 3 * _s);
   });
 
-  test('a position behind the anchor re-anchors there: a stale anchor (the '
-      'previous item\'s end, seen live at auto-advance) never zeroes a listen', () {
-    anchorAt(45, 0); // the new item's first observation still says 45 s
-    at(0.2, 0.2); // real positions restart near 0
-    at(3, 3);
-    expect(acc.creditedMicros, (2.8 * _s).round());
-  });
+  test(
+    'a position behind the anchor re-anchors there: a stale anchor (the '
+    'previous item\'s end, seen live at auto-advance) never zeroes a listen',
+    () {
+      anchorAt(45, 0); // the new item's first observation still says 45 s
+      at(0.2, 0.2); // real positions restart near 0
+      at(3, 3);
+      expect(acc.creditedMicros, (2.8 * _s).round());
+    },
+  );
 
   test('a snap back after credit (a stall after the plugin extrapolated '
       'ahead, seen live) never credits the replayed span twice', () {
     anchorAt(3, 0);
     at(5, 2); // credited 2 s, the last 1 s extrapolated during a stall
-    acc.sample(positionMicros: 4 * _s, monotonicMicros: (2.5 * _s).round(),
-        settling: true); // buffering reports the real 4 s
+    acc.sample(
+      positionMicros: 4 * _s,
+      monotonicMicros: (2.5 * _s).round(),
+      settling: true,
+    ); // buffering reports the real 4 s
     acc.close();
     anchorAt(4, 3); // resume where audio is
     at(5.5, 4.5);
@@ -99,16 +105,20 @@ void main() {
       'actually reached (seen live: 7.76 s extrapolated, 3.77 s real)', () {
     anchorAt(0, 0);
     at(7.76, 7.76); // "ready and playing" while the stream had stalled
-    acc.sample(positionMicros: (3.77 * _s).round(),
-        monotonicMicros: 8 * _s, settling: true); // buffering: the real position
+    acc.sample(
+      positionMicros: (3.77 * _s).round(),
+      monotonicMicros: 8 * _s,
+      settling: true,
+    ); // buffering: the real position
     expect(acc.creditedMicros, (3.77 * _s).round());
   });
 
   group('branch audit (5B): stale anchors, late stalls, stray ticks', () {
     void settle(double positionSeconds, double monotonicSeconds) => acc.sample(
-        positionMicros: (positionSeconds * _s).round(),
-        monotonicMicros: (monotonicSeconds * _s).round(),
-        settling: true);
+      positionMicros: (positionSeconds * _s).round(),
+      monotonicMicros: (monotonicSeconds * _s).round(),
+      settling: true,
+    );
 
     test('short → long advance: a stale anchor with one extrapolated tick '
         'still re-anchors (M2)', () {

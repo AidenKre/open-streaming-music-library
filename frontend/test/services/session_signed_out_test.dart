@@ -36,9 +36,8 @@ import '../helpers/test_credentials.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 
-http.Client _healthy() => MockClient(
-  (_) async => http.Response('{"message":"Healthy"}', 200),
-);
+http.Client _healthy() =>
+    MockClient((_) async => http.Response('{"message":"Healthy"}', 200));
 
 /// A gate whose published states the test scripts (to drive a
 /// `BindingVerified` after the sign-out, which a real closed gate never
@@ -152,45 +151,62 @@ void main() {
     test('a 401 withholds the token at once and decides nothing before the '
         "server's identity is read", () async {
       service().onUnauthorized();
-      expect(controlled.gate.isVerifiedNow, isFalse,
-          reason: 'set synchronously, before the response is returned');
-      expect(controlled.gate.allowsTokenTo(Uri.parse('http://s/tracks')),
-          isFalse);
+      expect(
+        controlled.gate.isVerifiedNow,
+        isFalse,
+        reason: 'set synchronously, before the response is returned',
+      );
+      expect(
+        controlled.gate.allowsTokenTo(Uri.parse('http://s/tracks')),
+        isFalse,
+      );
       await pumpEventQueue();
       expect(controlled.pendingProbes, 1);
       expect(service().serverBlocked.value, ServerBlockedReason.none);
     });
 
-    test('the bound server answering: signedOut, the gate closed, offline on',
-        () async {
-      await unauthorizedByBoundServer();
-      expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
-      expect(controlled.gate.state, isA<BindingSignedOut>());
-      expect(c.read(offlineModeProvider), isTrue);
-      expect(c.read(offlineModeProvider.notifier).isPolling, isFalse,
-          reason: 'a healthy server must not flip a signed-out app online');
-    });
+    test(
+      'the bound server answering: signedOut, the gate closed, offline on',
+      () async {
+        await unauthorizedByBoundServer();
+        expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
+        expect(controlled.gate.state, isA<BindingSignedOut>());
+        expect(c.read(offlineModeProvider), isTrue);
+        expect(
+          c.read(offlineModeProvider.notifier).isPolling,
+          isFalse,
+          reason: 'a healthy server must not flip a signed-out app online',
+        );
+      },
+    );
 
     // The app is already offline with a health poll
     // scheduled when the 401 comes; the 401 stops that poll too.
-    test('already offline with a health poll scheduled: the 401 stops it',
-        () async {
-      OfflineModeNotifier.pollInterval = const Duration(hours: 1);
-      final offline = c.read(offlineModeProvider.notifier)..enterOffline();
-      expect(offline.isPolling, isTrue);
-      await unauthorizedByBoundServer();
-      expect(c.read(offlineModeProvider), isTrue);
-      expect(offline.isPolling, isFalse,
-          reason: 'no health poll may bring a signed-out app back online');
-    });
+    test(
+      'already offline with a health poll scheduled: the 401 stops it',
+      () async {
+        OfflineModeNotifier.pollInterval = const Duration(hours: 1);
+        final offline = c.read(offlineModeProvider.notifier)..enterOffline();
+        expect(offline.isPolling, isTrue);
+        await unauthorizedByBoundServer();
+        expect(c.read(offlineModeProvider), isTrue);
+        expect(
+          offline.isPolling,
+          isFalse,
+          reason: 'no health poll may bring a signed-out app back online',
+        );
+      },
+    );
 
-    test('a healthy health poll does not bring a signed-out app online',
-        () async {
-      await unauthorizedByBoundServer();
-      await pumpEventQueue(times: 50);
-      expect(c.read(offlineModeProvider), isTrue);
-      expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
-    });
+    test(
+      'a healthy health poll does not bring a signed-out app online',
+      () async {
+        await unauthorizedByBoundServer();
+        await pumpEventQueue(times: 50);
+        expect(c.read(offlineModeProvider), isTrue);
+        expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
+      },
+    );
 
     test('a later connection edge does not clear signedOut', () async {
       await unauthorizedByBoundServer();
@@ -206,22 +222,24 @@ void main() {
       expect(await store.read(), isNotNull);
     });
 
-    test('repeated 401s are idempotent: one identity read, one sign-out',
-        () async {
-      service().onUnauthorized();
-      await pumpEventQueue();
-      expect(controlled.pendingProbes, 1);
-      service().onUnauthorized();
-      await pumpEventQueue();
-      expect(controlled.pendingProbes, 1);
-      controlled.respond('inst-1');
-      await pumpEventQueue();
-      expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
-      service().onUnauthorized();
-      await pumpEventQueue();
-      expect(controlled.pendingProbes, 0);
-      expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
-    });
+    test(
+      'repeated 401s are idempotent: one identity read, one sign-out',
+      () async {
+        service().onUnauthorized();
+        await pumpEventQueue();
+        expect(controlled.pendingProbes, 1);
+        service().onUnauthorized();
+        await pumpEventQueue();
+        expect(controlled.pendingProbes, 1);
+        controlled.respond('inst-1');
+        await pumpEventQueue();
+        expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
+        service().onUnauthorized();
+        await pumpEventQueue();
+        expect(controlled.pendingProbes, 0);
+        expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
+      },
+    );
 
     test('differentServer wins over a later 401', () async {
       final edge = controlled.gate.startConnection('http://s');
@@ -229,14 +247,21 @@ void main() {
       controlled.respond('inst-2');
       await edge;
       await pumpEventQueue();
-      expect(service().serverBlocked.value,
-          ServerBlockedReason.differentServer);
+      expect(
+        service().serverBlocked.value,
+        ServerBlockedReason.differentServer,
+      );
       service().onUnauthorized();
       await pumpEventQueue();
-      expect(controlled.pendingProbes, 0,
-          reason: 'the other server explains the 401: nothing to check');
-      expect(service().serverBlocked.value,
-          ServerBlockedReason.differentServer);
+      expect(
+        controlled.pendingProbes,
+        0,
+        reason: 'the other server explains the 401: nothing to check',
+      );
+      expect(
+        service().serverBlocked.value,
+        ServerBlockedReason.differentServer,
+      );
       expect(c.read(offlineModeProvider), isTrue);
     });
 
@@ -256,8 +281,10 @@ void main() {
       gate = _ScriptedGate(db);
       addTearDown(gate.dispose);
       c = container(gate);
-      expect((await service().resumeSavedSession()).kind,
-          SessionStartKind.online);
+      expect(
+        (await service().resumeSavedSession()).kind,
+        SessionStartKind.online,
+      );
     });
 
     Future<void> publish(BindingGateState s) async {
@@ -295,31 +322,41 @@ void main() {
       await publish(signedOut);
       await publish(verified);
       expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
-      expect(c.read(offlineModeProvider), isTrue,
-          reason: 'offline stays on while signed out');
+      expect(
+        c.read(offlineModeProvider),
+        isTrue,
+        reason: 'offline stays on while signed out',
+      );
     });
 
     test('BindingVerified clears differentServer alone (D14)', () async {
       await publish(different);
-      expect(service().serverBlocked.value,
-          ServerBlockedReason.differentServer);
+      expect(
+        service().serverBlocked.value,
+        ServerBlockedReason.differentServer,
+      );
       await publish(verified);
       expect(service().serverBlocked.value, ServerBlockedReason.none);
       expect(c.read(offlineModeProvider), isFalse);
-      expect(recoveries, [RecoveryTrigger.boundServerBack],
-          reason: 'work parked by the other server resumes');
+      expect(recoveries, [
+        RecoveryTrigger.boundServerBack,
+      ], reason: 'work parked by the other server resumes');
     });
 
-    test('both apply: differentServer wins; verified leaves signedOut',
-        () async {
-      await publish(signedOut);
-      await publish(different);
-      expect(service().serverBlocked.value,
-          ServerBlockedReason.differentServer);
-      await publish(verified);
-      expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
-      expect(c.read(offlineModeProvider), isTrue);
-      expect(recoveries, isEmpty, reason: 'signed out: nothing resumes');
-    });
+    test(
+      'both apply: differentServer wins; verified leaves signedOut',
+      () async {
+        await publish(signedOut);
+        await publish(different);
+        expect(
+          service().serverBlocked.value,
+          ServerBlockedReason.differentServer,
+        );
+        await publish(verified);
+        expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
+        expect(c.read(offlineModeProvider), isTrue);
+        expect(recoveries, isEmpty, reason: 'signed out: nothing resumes');
+      },
+    );
   });
 }

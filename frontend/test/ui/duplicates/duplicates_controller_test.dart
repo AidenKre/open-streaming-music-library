@@ -112,29 +112,33 @@ void main() {
   }
 
   group('opening', () {
-    test('loads the summary and the first Open page, in the server order',
-        () async {
-      summary = dupSummary(open: 3);
-      pages['open']![null] = dupPage([
-        dupPair('a1', 'b1'),
-        dupPair('a2', 'b2', band: 'strong', score: 0.95),
-        dupPair('a3', 'b3', band: 'possible', score: 0.7),
-      ]);
-      await open();
-      expect(api.calls, containsAll(['duplicateSummary ', 'listDuplicates open null']));
-      expect(dup.filter, DuplicatesFilter.open);
-      expect(dup.summaryLoad, DuplicatesLoad.loaded);
-      expect(dup.header!.scanLine, 'Checked 10 of 10 tracks');
-      expect(dup.listLoad, DuplicatesLoad.loaded);
-      expect(keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
-      expect([for (final p in dup.pairs) p.badge], [
-        'Exact copy',
-        'Very likely same recording',
-        'Possibly same song',
-      ]);
-      expect([for (final p in dup.pairs) p.isExact], [true, false, false]);
-      expect(dup.hasMore, isFalse);
-    });
+    test(
+      'loads the summary and the first Open page, in the server order',
+      () async {
+        summary = dupSummary(open: 3);
+        pages['open']![null] = dupPage([
+          dupPair('a1', 'b1'),
+          dupPair('a2', 'b2', band: 'strong', score: 0.95),
+          dupPair('a3', 'b3', band: 'possible', score: 0.7),
+        ]);
+        await open();
+        expect(
+          api.calls,
+          containsAll(['duplicateSummary ', 'listDuplicates open null']),
+        );
+        expect(dup.filter, DuplicatesFilter.open);
+        expect(dup.summaryLoad, DuplicatesLoad.loaded);
+        expect(dup.header!.scanLine, 'Checked 10 of 10 tracks');
+        expect(dup.listLoad, DuplicatesLoad.loaded);
+        expect(keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+        expect(
+          [for (final p in dup.pairs) p.badge],
+          ['Exact copy', 'Very likely same recording', 'Possibly same song'],
+        );
+        expect([for (final p in dup.pairs) p.isExact], [true, false, false]);
+        expect(dup.hasMore, isFalse);
+      },
+    );
 
     test('a row compares its copies by the model rule', () async {
       pages['open']![null] = dupPage([
@@ -184,54 +188,59 @@ void main() {
   });
 
   group('keyset paging', () {
-    test('the next page is asked for with the cursor and the same status',
-        () async {
-      pages['open']![null] = dupPage([dupPair('a1', 'b1')], next: 'c1');
-      pages['open']!['c1'] = dupPage([dupPair('a2', 'b2')], next: 'c2');
-      pages['open']!['c2'] = dupPage([dupPair('a3', 'b3')]);
-      await open();
-      expect(dup.hasMore, isTrue);
-      await dup.loadMore();
-      await dup.loadMore();
-      await pumpEventQueue();
-      expect(keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
-      expect(api.callsOf('listDuplicates'), [
-        'listDuplicates open null',
-        'listDuplicates open c1',
-        'listDuplicates open c2',
-      ]);
-      expect(dup.hasMore, isFalse);
-      await dup.loadMore();
-      expect(api.callsOf('listDuplicates'), hasLength(3));
-    });
+    test(
+      'the next page is asked for with the cursor and the same status',
+      () async {
+        pages['open']![null] = dupPage([dupPair('a1', 'b1')], next: 'c1');
+        pages['open']!['c1'] = dupPage([dupPair('a2', 'b2')], next: 'c2');
+        pages['open']!['c2'] = dupPage([dupPair('a3', 'b3')]);
+        await open();
+        expect(dup.hasMore, isTrue);
+        await dup.loadMore();
+        await dup.loadMore();
+        await pumpEventQueue();
+        expect(keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+        expect(api.callsOf('listDuplicates'), [
+          'listDuplicates open null',
+          'listDuplicates open c1',
+          'listDuplicates open c2',
+        ]);
+        expect(dup.hasMore, isFalse);
+        await dup.loadMore();
+        expect(api.callsOf('listDuplicates'), hasLength(3));
+      },
+    );
 
-    test('a Load more refused as not connected resumes at its page once the '
-        'binding verifies, keeping the pairs shown and those set aside',
-        () async {
-      pages['open']![null] = dupPage(
-        [dupPair('a1', 'b1'), dupPair('a2', 'b2'), dupPair('a3', 'b3')],
-        next: 'c1',
-      );
-      pages['open']!['c1'] = dupPage([dupPair('a4', 'b4')]);
-      api.onDismissPair = (a, b) async => dupStatus(a, b, 'dismissed');
-      await open();
-      expect(dup.setAside(dup.pairs.first), isTrue);
-      api.bindingVerified = false;
-      await dup.loadMore();
-      expect(dup.listLoad, DuplicatesLoad.needsConnection);
-      expect(keys(), ['a2|b2', 'a3|b3']);
-      expect(dup.hasMore, isTrue);
+    test(
+      'a Load more refused as not connected resumes at its page once the '
+      'binding verifies, keeping the pairs shown and those set aside',
+      () async {
+        pages['open']![null] = dupPage([
+          dupPair('a1', 'b1'),
+          dupPair('a2', 'b2'),
+          dupPair('a3', 'b3'),
+        ], next: 'c1');
+        pages['open']!['c1'] = dupPage([dupPair('a4', 'b4')]);
+        api.onDismissPair = (a, b) async => dupStatus(a, b, 'dismissed');
+        await open();
+        expect(dup.setAside(dup.pairs.first), isTrue);
+        api.bindingVerified = false;
+        await dup.loadMore();
+        expect(dup.listLoad, DuplicatesLoad.needsConnection);
+        expect(keys(), ['a2|b2', 'a3|b3']);
+        expect(dup.hasMore, isTrue);
 
-      api.bindingVerified = true;
-      await until(() => dup.listLoad == DuplicatesLoad.loaded);
-      expect(api.callsOf('listDuplicates'), [
-        'listDuplicates open null',
-        'listDuplicates open c1',
-      ]);
-      expect(keys(), ['a2|b2', 'a3|b3', 'a4|b4']);
-      expect(dup.listLoad, DuplicatesLoad.loaded);
-      expect(dup.hasMore, isFalse);
-    });
+        api.bindingVerified = true;
+        await until(() => dup.listLoad == DuplicatesLoad.loaded);
+        expect(api.callsOf('listDuplicates'), [
+          'listDuplicates open null',
+          'listDuplicates open c1',
+        ]);
+        expect(keys(), ['a2|b2', 'a3|b3', 'a4|b4']);
+        expect(dup.listLoad, DuplicatesLoad.loaded);
+        expect(dup.hasMore, isFalse);
+      },
+    );
 
     test("the list notice's Retry after a Load more refused as not connected "
         'asks for the same page and keeps the pairs shown', () async {
@@ -339,40 +348,43 @@ void main() {
   });
 
   group('chips', () {
-    test('a chip change starts a new listing, never with the old cursor',
-        () async {
-      pages['open']![null] = dupPage([dupPair('a1', 'b1')], next: 'open-c');
-      pages['dismissed']![null] = dupPage(
-        [dupPair('d1', 'e1', status: 'dismissed')],
-        next: 'dis-c',
-      );
-      pages['dismissed']!['dis-c'] =
-          dupPage([dupPair('d2', 'e2', status: 'dismissed')]);
-      await open();
-      dup.setFilter(DuplicatesFilter.dismissed);
-      await pumpEventQueue();
-      expect(dup.filter, DuplicatesFilter.dismissed);
-      expect(keys(), ['d1|e1']);
-      await dup.loadMore();
-      await pumpEventQueue();
-      expect(keys(), ['d1|e1', 'd2|e2']);
-      expect(api.callsOf('listDuplicates'), [
-        'listDuplicates open null',
-        'listDuplicates dismissed null',
-        'listDuplicates dismissed dis-c',
-      ]);
-      dup.setFilter(DuplicatesFilter.open);
-      await pumpEventQueue();
-      expect(keys(), ['a1|b1']);
-      expect(api.callsOf('listDuplicates').last, 'listDuplicates open null');
-    });
+    test(
+      'a chip change starts a new listing, never with the old cursor',
+      () async {
+        pages['open']![null] = dupPage([dupPair('a1', 'b1')], next: 'open-c');
+        pages['dismissed']![null] = dupPage([
+          dupPair('d1', 'e1', status: 'dismissed'),
+        ], next: 'dis-c');
+        pages['dismissed']!['dis-c'] = dupPage([
+          dupPair('d2', 'e2', status: 'dismissed'),
+        ]);
+        await open();
+        dup.setFilter(DuplicatesFilter.dismissed);
+        await pumpEventQueue();
+        expect(dup.filter, DuplicatesFilter.dismissed);
+        expect(keys(), ['d1|e1']);
+        await dup.loadMore();
+        await pumpEventQueue();
+        expect(keys(), ['d1|e1', 'd2|e2']);
+        expect(api.callsOf('listDuplicates'), [
+          'listDuplicates open null',
+          'listDuplicates dismissed null',
+          'listDuplicates dismissed dis-c',
+        ]);
+        dup.setFilter(DuplicatesFilter.open);
+        await pumpEventQueue();
+        expect(keys(), ['a1|b1']);
+        expect(api.callsOf('listDuplicates').last, 'listDuplicates open null');
+      },
+    );
 
     test('a late page of the earlier chip is dropped', () async {
       pages['open']![null] = dupPage([dupPair('a1', 'b1')], next: 'open-c');
       await open();
       final late = Completer<DuplicatePairPageDto>();
-      api.onListDuplicates = (status, after, limit) async =>
-          status == 'open' ? late.future : dupPage([dupPair('d1', 'e1', status: 'dismissed')]);
+      api.onListDuplicates = (status, after, limit) async => status == 'open'
+          ? late.future
+          : dupPage([dupPair('d1', 'e1', status: 'dismissed')]);
       unawaited(dup.loadMore());
       await pumpEventQueue();
       dup.setFilter(DuplicatesFilter.dismissed);
@@ -395,10 +407,10 @@ void main() {
     test("a sync that deleted a member removes its pair, keeps the place in "
         'the list and reloads the counts', () async {
       summary = dupSummary(open: 3);
-      pages['open']![null] = dupPage(
-        [dupPair('a1', 'b1'), dupPair('a2', 'b2')],
-        next: 'c1',
-      );
+      pages['open']![null] = dupPage([
+        dupPair('a1', 'b1'),
+        dupPair('a2', 'b2'),
+      ], next: 'c1');
       pages['open']!['c1'] = dupPage([dupPair('a3', 'b3', band: 'strong')]);
       await open();
       await dup.loadMore();
@@ -421,10 +433,10 @@ void main() {
     // cursor stay.
     test('a sync that deleted nothing re-reads only the summary and keeps '
         'the list (every resume, every macOS refocus)', () async {
-      pages['open']![null] = dupPage(
-        [dupPair('a1', 'b1'), dupPair('a2', 'b2')],
-        next: 'c1',
-      );
+      pages['open']![null] = dupPage([
+        dupPair('a1', 'b1'),
+        dupPair('a2', 'b2'),
+      ], next: 'c1');
       pages['open']!['c1'] = dupPage([dupPair('a3', 'b3', band: 'strong')]);
       await open();
       await dup.loadMore();
@@ -442,22 +454,24 @@ void main() {
       expect(dup.header!.scanLine, 'Checked 11 of 12 tracks');
     });
 
-    test('while a sync re-reads the summary, the old header stays on show',
-        () async {
-      pages['open']![null] = dupPage([dupPair('a1', 'b1')]);
-      await open();
-      final held = Completer<DuplicateSummaryDto>();
-      api.onDuplicateSummary = () => held.future;
-      sync.runOnce();
-      await pumpEventQueue();
-      expect(api.callsOf('duplicateSummary'), hasLength(2));
-      expect(dup.summaryLoad, DuplicatesLoad.loaded, reason: 'no spinner');
-      expect(dup.header!.scanLine, 'Checked 10 of 10 tracks');
-      held.complete(dupSummary(total: 12, exactPending: 1));
-      await pumpEventQueue();
-      expect(dup.header!.scanLine, 'Checked 11 of 12 tracks');
-      expect(keys(), ['a1|b1']);
-    });
+    test(
+      'while a sync re-reads the summary, the old header stays on show',
+      () async {
+        pages['open']![null] = dupPage([dupPair('a1', 'b1')]);
+        await open();
+        final held = Completer<DuplicateSummaryDto>();
+        api.onDuplicateSummary = () => held.future;
+        sync.runOnce();
+        await pumpEventQueue();
+        expect(api.callsOf('duplicateSummary'), hasLength(2));
+        expect(dup.summaryLoad, DuplicatesLoad.loaded, reason: 'no spinner');
+        expect(dup.header!.scanLine, 'Checked 10 of 10 tracks');
+        held.complete(dupSummary(total: 12, exactPending: 1));
+        await pumpEventQueue();
+        expect(dup.header!.scanLine, 'Checked 11 of 12 tracks');
+        expect(keys(), ['a1|b1']);
+      },
+    );
 
     // A sync that finishes after the app went offline asks the server
     // nothing, so no failed read replaces the header with "couldn't load".
@@ -570,10 +584,10 @@ void main() {
 
     test('back online after a failed later page and a lost reply to a '
         'dismissal: the list is read again from the first page', () async {
-      pages['open']![null] = dupPage(
-        [dupPair('a1', 'b1'), dupPair('a2', 'b2')],
-        next: 'c1',
-      );
+      pages['open']![null] = dupPage([
+        dupPair('a1', 'b1'),
+        dupPair('a2', 'b2'),
+      ], next: 'c1');
       pages['open']!['c1'] = dupPage([dupPair('a3', 'b3')]);
       await open(realOffline: true);
       final list = api.onListDuplicates;
@@ -742,15 +756,17 @@ void main() {
       expect(keys(), ['a|b']);
     });
 
-    test('a disposed page asks nothing when the binding verifies later',
-        () async {
-      api.bindingVerified = false;
-      await open();
-      final calls = api.calls.length;
-      dup.dispose();
-      api.bindingVerified = true;
-      await pumpEventQueue();
-      expect(api.calls, hasLength(calls));
-    });
+    test(
+      'a disposed page asks nothing when the binding verifies later',
+      () async {
+        api.bindingVerified = false;
+        await open();
+        final calls = api.calls.length;
+        dup.dispose();
+        api.bindingVerified = true;
+        await pumpEventQueue();
+        expect(api.calls, hasLength(calls));
+      },
+    );
   });
 }

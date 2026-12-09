@@ -46,21 +46,15 @@ Future<void> seedOneUploadAllocation(
       ),
     ),
   ], state: 'allocating');
-  await DurableSubmission(
-    db: h.db,
-    binding: h.binding,
-    clock: h.clock,
-  ).prepare(
+  await DurableSubmission(db: h.db, binding: h.binding, clock: h.clock).prepare(
     kind: 'upload_allocation',
     operationUuid: seededAllocationBatch,
     frozenBodyJson: seededAllocationBody,
     bindingToken: h.token,
   );
   if (state != SubmissionState.prepared) {
-    await (h.db.update(
-      h.db.durableSubmissions,
-    )..where((t) => t.operationUuid.equals(seededAllocationBatch))).write(
-      DurableSubmissionsCompanion(state: Value(state.name)),
-    );
+    await (h.db.update(h.db.durableSubmissions)
+          ..where((t) => t.operationUuid.equals(seededAllocationBatch)))
+        .write(DurableSubmissionsCompanion(state: Value(state.name)));
   }
 }

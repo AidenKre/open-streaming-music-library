@@ -26,11 +26,11 @@ sealed class StatsRange {
 }
 
 StatsWindow _yearWindow(int year, int now) => StatsWindow(
-      startUtcMs: DateTime.utc(year).millisecondsSinceEpoch,
-      endUtcMs: DateTime.utc(year + 1).millisecondsSinceEpoch,
-      capturedNowUtcMs: now,
-      unit: StatsBucketUnit.month,
-    );
+  startUtcMs: DateTime.utc(year).millisecondsSinceEpoch,
+  endUtcMs: DateTime.utc(year + 1).millisecondsSinceEpoch,
+  capturedNowUtcMs: now,
+  unit: StatsBucketUnit.month,
+);
 
 /// `[now − days·24 h, now)`.
 final class RollingDaysRange extends StatsRange {
@@ -62,9 +62,9 @@ final class ThisUtcYearRange extends StatsRange {
 
   @override
   StatsWindow resolve(int capturedNowUtcMs) => _yearWindow(
-        DateTime.fromMillisecondsSinceEpoch(capturedNowUtcMs, isUtc: true).year,
-        capturedNowUtcMs,
-      );
+    DateTime.fromMillisecondsSinceEpoch(capturedNowUtcMs, isUtc: true).year,
+    capturedNowUtcMs,
+  );
 
   @override
   bool operator ==(Object other) => other is ThisUtcYearRange;
@@ -95,11 +95,11 @@ final class AllTimeRange extends StatsRange {
 
   @override
   StatsWindow resolve(int capturedNowUtcMs) => StatsWindow(
-        startUtcMs: null,
-        endUtcMs: capturedNowUtcMs,
-        capturedNowUtcMs: capturedNowUtcMs,
-        unit: StatsBucketUnit.month,
-      );
+    startUtcMs: null,
+    endUtcMs: capturedNowUtcMs,
+    capturedNowUtcMs: capturedNowUtcMs,
+    unit: StatsBucketUnit.month,
+  );
 
   @override
   bool operator ==(Object other) => other is AllTimeRange;
@@ -141,7 +141,9 @@ final class StatsWindow {
     final isDay = unit == StatsBucketUnit.day;
     DateTime floor(int ms) {
       final d = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
-      return isDay ? DateTime.utc(d.year, d.month, d.day) : DateTime.utc(d.year, d.month);
+      return isDay
+          ? DateTime.utc(d.year, d.month, d.day)
+          : DateTime.utc(d.year, d.month);
     }
 
     DateTime next(DateTime d) => isDay
@@ -160,10 +162,12 @@ final class StatsWindow {
     }
     final spans = <StatsBucketSpan>[];
     for (var d = first; !d.isAfter(last); d = next(d)) {
-      spans.add(StatsBucketSpan(
-        d.millisecondsSinceEpoch,
-        next(d).millisecondsSinceEpoch,
-      ));
+      spans.add(
+        StatsBucketSpan(
+          d.millisecondsSinceEpoch,
+          next(d).millisecondsSinceEpoch,
+        ),
+      );
     }
     return StatsBucketPlan(List.unmodifiable(spans), capped: capped);
   }

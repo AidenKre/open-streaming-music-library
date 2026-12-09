@@ -23,8 +23,14 @@ void main() {
     db = testDatabase(closeAtEnd: false);
     harness = await BrowseHarness.create(db);
     await seedLibrary(db, const [
-      SeedTrack(uuid: 'a', title: 'Song a', artistId: 1, artist: 'Ann',
-          albumId: 2, album: 'Second'),
+      SeedTrack(
+        uuid: 'a',
+        title: 'Song a',
+        artistId: 1,
+        artist: 'Ann',
+        albumId: 2,
+        album: 'Second',
+      ),
     ]);
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
     final seed = CatalogSeed(db);
@@ -37,10 +43,11 @@ void main() {
   });
 
   Future<List<String>> clicks() async {
-    final rows = await (db.select(db.historyEvents)
-          ..where((e) => e.kind.equals('clicked'))
-          ..orderBy([(e) => OrderingTerm(expression: e.localId)]))
-        .get();
+    final rows =
+        await (db.select(db.historyEvents)
+              ..where((e) => e.kind.equals('clicked'))
+              ..orderBy([(e) => OrderingTerm(expression: e.localId)]))
+            .get();
     return [for (final r in rows) '${r.entityType}:${r.entityRef}'];
   }
 
@@ -58,8 +65,9 @@ void main() {
     ('album', 'album:2', TracksPage),
     ('artist', 'artist:1', AlbumsPage),
   ]) {
-    testWidgets('an $label tap opens its page and records nothing',
-        (tester) async {
+    testWidgets('an $label tap opens its page and records nothing', (
+      tester,
+    ) async {
       await pumpHome(tester);
       expect(find.byKey(ValueKey(key)), findsOneWidget);
 
@@ -67,10 +75,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(page), findsOneWidget);
       expect(harness.audio.calls, isEmpty);
-      expect(
-        await tester.runAsync(clicks),
-        ['album:srv-1:2', 'artist:srv-1:1'],
-      );
+      expect(await tester.runAsync(clicks), [
+        'album:srv-1:2',
+        'artist:srv-1:1',
+      ]);
       await teardownTree(tester);
     });
   }

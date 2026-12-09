@@ -43,7 +43,13 @@ void main() {
     await seed.album(11, artistId: 1, single: true);
     await seed.album(12, artistId: 2, name: 'Plain', year: 1999);
     await seed.album(13, artistId: 3, name: 'Remote Art', year: 2001);
-    await seed.track('t10a', artistId: 1, albumId: 10, trackNumber: 1, art: 101);
+    await seed.track(
+      't10a',
+      artistId: 1,
+      albumId: 10,
+      trackNumber: 1,
+      art: 101,
+    );
     await seed.track(
       't10b',
       artistId: 1,
@@ -54,7 +60,13 @@ void main() {
     );
     await seed.track('t11a', artistId: 1, albumId: 11, downloaded: true);
     await seed.track('t12a', artistId: 2, albumId: 12, downloaded: true);
-    await seed.track('t13a', artistId: 3, albumId: 13, trackNumber: 1, art: 301);
+    await seed.track(
+      't13a',
+      artistId: 3,
+      albumId: 13,
+      trackNumber: 1,
+      art: 301,
+    );
     await seed.track(
       't13b',
       artistId: 3,
@@ -99,10 +111,12 @@ void main() {
         for (final a in await repo.getAlbumsByIds([10, 11, 12, 13])) a.id: a,
       };
       final local = {
-        for (final a in await repo.getAlbumsByIds(
-          [10, 11, 12, 13],
-          downloadedArtOnly: true,
-        ))
+        for (final a in await repo.getAlbumsByIds([
+          10,
+          11,
+          12,
+          13,
+        ], downloadedArtOnly: true))
           a.id: a,
       };
       expect(_album(online[10]!), (10, 'First', 'Aria', 1, 2020, false, 101));
@@ -116,7 +130,13 @@ void main() {
 
     test('a damaged download does not supply local art', () async {
       await seed.album(14, artistId: 2, name: 'Damaged', year: 2010);
-      await seed.track('t14a', artistId: 2, albumId: 14, art: 401, damaged: true);
+      await seed.track(
+        't14a',
+        artistId: 2,
+        albumId: 14,
+        art: 401,
+        damaged: true,
+      );
       final local = await repo.getAlbumsByIds([14], downloadedArtOnly: true);
       expect(local.single.coverArtId, isNull);
     });
@@ -152,12 +172,21 @@ void main() {
     test('independent expectations: remote art online, local-only art '
         'offline', () async {
       final online = await repo.getArtistsByIds([1, 2, 3]);
-      final local = await repo.getArtistsByIds(
-        [1, 2, 3],
-        downloadedArtOnly: true,
-      );
-      expect(online.map(_artist), [(1, 'Aria', 101), (2, 'Bram', null), (3, 'Cleo', 301)]);
-      expect(local.map(_artist), [(1, 'Aria', 201), (2, 'Bram', null), (3, 'Cleo', null)]);
+      final local = await repo.getArtistsByIds([
+        1,
+        2,
+        3,
+      ], downloadedArtOnly: true);
+      expect(online.map(_artist), [
+        (1, 'Aria', 101),
+        (2, 'Bram', null),
+        (3, 'Cleo', 301),
+      ]);
+      expect(local.map(_artist), [
+        (1, 'Aria', 201),
+        (2, 'Bram', null),
+        (3, 'Cleo', null),
+      ]);
     });
   });
 
@@ -174,8 +203,16 @@ void main() {
         browse.map((t) => t.uuidId).toList(),
       );
       expect(
-        got.map((t) => (t.uuidId, t.title, t.albumId, t.artistId, t.isDownloaded)).toList(),
-        browse.map((t) => (t.uuidId, t.title, t.albumId, t.artistId, t.isDownloaded)).toList(),
+        got
+            .map(
+              (t) => (t.uuidId, t.title, t.albumId, t.artistId, t.isDownloaded),
+            )
+            .toList(),
+        browse
+            .map(
+              (t) => (t.uuidId, t.title, t.albumId, t.artistId, t.isDownloaded),
+            )
+            .toList(),
       );
     });
   });

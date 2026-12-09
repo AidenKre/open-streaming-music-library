@@ -27,20 +27,27 @@ void main() {
 
   SessionControls session() => c.read(sessionControlsProvider);
 
-  test('a saved URL without credentials opens Log in, showing the URL',
-      () async {
-    service.start =
-        const SessionStart(SessionStartKind.logIn, serverUrl: 'http://s');
-    await session().start();
-    expect(session().phase, SessionPhase.logIn);
-    expect(session().serverUrl, 'http://s');
-  });
+  test(
+    'a saved URL without credentials opens Log in, showing the URL',
+    () async {
+      service.start = const SessionStart(
+        SessionStartKind.logIn,
+        serverUrl: 'http://s',
+      );
+      await session().start();
+      expect(session().phase, SessionPhase.logIn);
+      expect(session().serverUrl, 'http://s');
+    },
+  );
 
   // The notice that the stored sign-in could not be removed is shown on
   // Log in.
   test("Log in shows the model's launch notice", () async {
-    service.start = const SessionStart(SessionStartKind.logIn,
-        serverUrl: 'http://s', error: 'could not remove');
+    service.start = const SessionStart(
+      SessionStartKind.logIn,
+      serverUrl: 'http://s',
+      error: 'could not remove',
+    );
     await session().start();
     expect(session().phase, SessionPhase.logIn);
     expect(session().authError, 'could not remove');
@@ -75,12 +82,18 @@ void signInGroup() {
     late ProviderContainer c;
 
     setUp(() async {
-      c = ProviderContainer(overrides: [
-        sessionServiceProvider
-            .overrideWith((ref) => service = FakeSessionService(
-                start: const SessionStart(SessionStartKind.logIn,
-                    serverUrl: 'http://s'))),
-      ]);
+      c = ProviderContainer(
+        overrides: [
+          sessionServiceProvider.overrideWith(
+            (ref) => service = FakeSessionService(
+              start: const SessionStart(
+                SessionStartKind.logIn,
+                serverUrl: 'http://s',
+              ),
+            ),
+          ),
+        ],
+      );
       c.read(sessionServiceProvider);
       await c.read(sessionControlsProvider).start();
     });
@@ -88,14 +101,16 @@ void signInGroup() {
 
     SessionControls session() => c.read(sessionControlsProvider);
 
-    test('login forwards to the model; a failure shows the server message',
-        () async {
-      service.outcome = const SignInFailed('Wrong username or password.');
-      await session().login('sam', 'secret-pw');
-      expect(service.calls, ['login sam']);
-      expect(session().authError, 'Wrong username or password.');
-      expect(session().phase, SessionPhase.logIn);
-    });
+    test(
+      'login forwards to the model; a failure shows the server message',
+      () async {
+        service.outcome = const SignInFailed('Wrong username or password.');
+        await session().login('sam', 'secret-pw');
+        expect(service.calls, ['login sam']);
+        expect(session().authError, 'Wrong username or password.');
+        expect(session().phase, SessionPhase.logIn);
+      },
+    );
 
     // A sign-in that throws ends the attempt with a sentence; the next
     // attempt runs.
@@ -132,18 +147,20 @@ void signInGroup() {
       expect(session().phase, SessionPhase.serverAddress);
     });
 
-    test('register checks the confirmation and the minimum length first',
-        () async {
-      session().showCreateAccount();
-      await session().register('sam', '1234567', '1234567');
-      expect(service.calls, isEmpty);
-      expect(session().authError, contains('8'));
-      await session().register('sam', '12345678', '12345670');
-      expect(service.calls, isEmpty);
-      expect(session().authError, contains('match'));
-      await session().register('sam', '12345678', '12345678');
-      expect(service.calls, ['register sam']);
-    });
+    test(
+      'register checks the confirmation and the minimum length first',
+      () async {
+        session().showCreateAccount();
+        await session().register('sam', '1234567', '1234567');
+        expect(service.calls, isEmpty);
+        expect(session().authError, contains('8'));
+        await session().register('sam', '12345678', '12345670');
+        expect(service.calls, isEmpty);
+        expect(session().authError, contains('match'));
+        await session().register('sam', '12345678', '12345678');
+        expect(service.calls, ['register sam']);
+      },
+    );
 
     test('a server refusal on Create account shows its message', () async {
       session().showCreateAccount();
@@ -222,17 +239,22 @@ void signInGroup() {
       await first;
       expect(service.calls, ['login sam']);
       session().changeServer();
-      expect(session().phase, SessionPhase.serverAddress,
-          reason: 'allowed again once the sign-in finished');
+      expect(
+        session().phase,
+        SessionPhase.serverAddress,
+        reason: 'allowed again once the sign-in finished',
+      );
     });
 
     // The banner's Log in keeps the unsent uploads and deletions; the
     // controller only passes that on.
-    test('a log-out that keeps the unsent changes says so to the model',
-        () async {
-      await session().logOutKeepingUnsent();
-      expect(service.calls, ['logout keep']);
-    });
+    test(
+      'a log-out that keeps the unsent changes says so to the model',
+      () async {
+        await session().logOutKeepingUnsent();
+        expect(service.calls, ['logout keep']);
+      },
+    );
 
     test('a second logout while one runs is ignored', () async {
       service.logoutGate = Completer<void>();
@@ -246,13 +268,15 @@ void signInGroup() {
 
     // A logout the model could not finish never throws out of the
     // controller, and a later Log out still reaches the model.
-    test('a failed logout is swallowed and does not block the next one',
-        () async {
-      service.logoutError = StateError('could not clear');
-      await session().logout();
-      await session().logout();
-      expect(service.calls, ['logout', 'logout']);
-    });
+    test(
+      'a failed logout is swallowed and does not block the next one',
+      () async {
+        service.logoutError = StateError('could not clear');
+        await session().logout();
+        await session().logout();
+        expect(service.calls, ['logout', 'logout']);
+      },
+    );
 
     // "Log in again" is the model's forget, then Log in.
     test('"Log in again" asks the model to forget the sign-in, then shows '
@@ -273,8 +297,11 @@ void signInGroup() {
       expect(service.calls, isNot(contains('resetLocalData')));
       service.logoutGate!.complete();
       await first;
-      expect(session().phase, SessionPhase.logIn,
-          reason: 'without a rebuild hook it ends at Log in');
+      expect(
+        session().phase,
+        SessionPhase.logIn,
+        reason: 'without a rebuild hook it ends at Log in',
+      );
     });
 
     test('a reset in progress blocks Log out', () async {

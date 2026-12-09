@@ -20,7 +20,8 @@ class _RecordingQueuePlayer extends QueuePlayer {
   @override
   Future<void> stop() async => calls.add('stop');
   @override
-  Future<void> seek(Duration requested) async => calls.add('seek ${requested.inSeconds}');
+  Future<void> seek(Duration requested) async =>
+      calls.add('seek ${requested.inSeconds}');
   @override
   Future<void> skipNext() async => calls.add('next');
   @override
@@ -43,7 +44,9 @@ void main() {
 
   setUp(() {
     audio = _RecordingQueuePlayer();
-    c = ProviderContainer(overrides: [queuePlayerProvider.overrideWith(() => audio)]);
+    c = ProviderContainer(
+      overrides: [queuePlayerProvider.overrideWith(() => audio)],
+    );
   });
   tearDown(() => c.dispose());
 
@@ -64,8 +67,18 @@ void main() {
     await p.setVolume(0.5);
     await p.stop();
     expect(audio.calls, [
-      'toggle', 'resume', 'pause', 'seek 12', 'next', 'previous',
-      'skipTo 7', 'shuffle', 'repeat', 'remove 9', 'volume 0.5', 'stop',
+      'toggle',
+      'resume',
+      'pause',
+      'seek 12',
+      'next',
+      'previous',
+      'skipTo 7',
+      'shuffle',
+      'repeat',
+      'remove 9',
+      'volume 0.5',
+      'stop',
     ]);
   });
 

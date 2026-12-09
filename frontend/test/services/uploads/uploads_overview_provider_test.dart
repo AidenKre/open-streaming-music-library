@@ -9,7 +9,8 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:drift/drift.dart' show QueryExecutor, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/uploads_api.dart' show uploadsApiProvider;
-import 'package:frontend/database/database.dart' show AppDatabase, UploadIntentsCompanion;
+import 'package:frontend/database/database.dart'
+    show AppDatabase, UploadIntentsCompanion;
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadTally, UploadUsage;
 import 'package:frontend/models/feature_blocks.dart';
@@ -28,8 +29,7 @@ import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import '../../helpers/fake_session_service.dart';
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/query_probes.dart' show RowCounter;
-import '../../helpers/run_async_until.dart'
-    show waitForEmission, withinTime;
+import '../../helpers/run_async_until.dart' show waitForEmission, withinTime;
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart' show testContainer;
 import '../../helpers/test_database.dart' show testDatabase;
@@ -122,23 +122,24 @@ void main() {
 
   ProviderContainer container({
     Future<AdvertisedFeature<UploadsFeature>?> Function()? feature,
-  }) =>
-    testContainer(
-      overrides: [
-        uploadStateCountsProvider.overrideWith((ref) => stateCounts.stream),
-        uploadRunCountsProvider.overrideWith((ref) async* {
-          yield const <String, Map<String, int>>{};
-          yield* runCounts.stream;
-        }),
-        uploadRunsProvider.overrideWith((ref) => Stream.value(const <UploadRun>[])),
-        uploadManagerProvider.overrideWithValue(manager),
-        sessionServiceProvider.overrideWithValue(session),
-        offlineModeProvider.overrideWith(() => offline),
-        uploadsFeatureProvider.overrideWith(
-          (ref) => (feature ?? () async => _live)(),
-        ),
-      ],
-    );
+  }) => testContainer(
+    overrides: [
+      uploadStateCountsProvider.overrideWith((ref) => stateCounts.stream),
+      uploadRunCountsProvider.overrideWith((ref) async* {
+        yield const <String, Map<String, int>>{};
+        yield* runCounts.stream;
+      }),
+      uploadRunsProvider.overrideWith(
+        (ref) => Stream.value(const <UploadRun>[]),
+      ),
+      uploadManagerProvider.overrideWithValue(manager),
+      sessionServiceProvider.overrideWithValue(session),
+      offlineModeProvider.overrideWith(() => offline),
+      uploadsFeatureProvider.overrideWith(
+        (ref) => (feature ?? () async => _live)(),
+      ),
+    ],
+  );
 
   /// Listens (Riverpod 3 pauses unlistened providers) and returns a reader.
   UploadsOverview? Function() watch(ProviderContainer c) {
@@ -148,18 +149,27 @@ void main() {
 
   /// The overview's values for [waitForEmission], the current one first.
   void Function() Function(void Function(UploadsOverview? overview) onValue)
-  overviewOf(ProviderContainer c) => (onValue) => c
-      .listen(uploadsOverviewProvider, (_, next) => onValue(next),
-          fireImmediately: true)
-      .close;
+  overviewOf(ProviderContainer c) =>
+      (onValue) => c
+          .listen(
+            uploadsOverviewProvider,
+            (_, next) => onValue(next),
+            fireImmediately: true,
+          )
+          .close;
 
   /// [provider]'s values for [waitForEmission], the current one first.
   void Function() Function(void Function(T value) onValue) valuesOf<T>(
     ProviderContainer c,
     ProviderListenable<T> provider,
-  ) => (onValue) => c
-      .listen<T>(provider, (_, next) => onValue(next), fireImmediately: true)
-      .close;
+  ) =>
+      (onValue) => c
+          .listen<T>(
+            provider,
+            (_, next) => onValue(next),
+            fireImmediately: true,
+          )
+          .close;
 
   /// The first overview, loaded, that [matches] holds for; listened before
   /// [trigger] runs.
@@ -202,11 +212,10 @@ void main() {
     );
     await stateCountsListened.future;
     expect(read(), isNull);
-    await sendStateCounts(
-      c,
-      {'allocated': 1, 'review_ready': 1},
-      (o) => o.counts.total == 2,
-    );
+    await sendStateCounts(c, {
+      'allocated': 1,
+      'review_ready': 1,
+    }, (o) => o.counts.total == 2);
     expect(read()!.counts.total, 2);
     expect(read()!.availability, UploadsAvailability.available);
     await sendStateCounts(c, {'imported': 1}, (o) => o.counts.total == 1);
@@ -214,28 +223,30 @@ void main() {
     expect(read()!.counts.done, 1);
   });
 
-  test('the totals count intents of no run too, the runs their own, live',
-      () async {
-    final c = container();
-    final read = watch(c);
-    await sendStateCounts(c, {'allocated': 1}, (o) => o.counts.total == 1);
-    // The one item with no run is counted by itself.
-    expect(read()!.counts.total, 1);
-    await runCountsListened.future;
-    await overviewWhere(
-      c,
-      (o) => o.counts.total == 50001 && o.counts.done == 10000,
-      trigger: () {
-        runCounts.add({
-          'r1': {'allocated': 40000, 'imported': 10000},
-        });
-        stateCounts.add({'allocated': 40001, 'imported': 10000});
-      },
-    );
-    expect(read()!.counts.total, 50001);
-    expect(read()!.counts.inProgress, 40001);
-    expect(read()!.counts.done, 10000);
-  });
+  test(
+    'the totals count intents of no run too, the runs their own, live',
+    () async {
+      final c = container();
+      final read = watch(c);
+      await sendStateCounts(c, {'allocated': 1}, (o) => o.counts.total == 1);
+      // The one item with no run is counted by itself.
+      expect(read()!.counts.total, 1);
+      await runCountsListened.future;
+      await overviewWhere(
+        c,
+        (o) => o.counts.total == 50001 && o.counts.done == 10000,
+        trigger: () {
+          runCounts.add({
+            'r1': {'allocated': 40000, 'imported': 10000},
+          });
+          stateCounts.add({'allocated': 40001, 'imported': 10000});
+        },
+      );
+      expect(read()!.counts.total, 50001);
+      expect(read()!.counts.inProgress, 40001);
+      expect(read()!.counts.done, 10000);
+    },
+  );
 
   test("the manager's progress is live", () async {
     final c = container();
@@ -293,11 +304,9 @@ void main() {
   test('offline: network actions off, back on when online again', () async {
     final c = container();
     final read = watch(c);
-    await sendStateCounts(
-      c,
-      {'review_ready': 1},
-      (o) => o.counts.readyForReview == 1,
-    );
+    await sendStateCounts(c, {
+      'review_ready': 1,
+    }, (o) => o.counts.readyForReview == 1);
     expect(read()!.counts.readyForReview, 1);
     await overviewWhere(
       c,
@@ -314,8 +323,7 @@ void main() {
     expect(read()!.availability, UploadsAvailability.available);
   });
 
-  test('a different server or sign-out pauses network actions, live',
-      () async {
+  test('a different server or sign-out pauses network actions, live', () async {
     final c = container();
     final read = watch(c);
     await sendStateCounts(c, {'allocated': 1}, (_) => true);
@@ -325,8 +333,10 @@ void main() {
       trigger: () =>
           session.blocked.value = ServerBlockedReason.differentServer,
     );
-    expect(c.read(uploadsServerBlockedProvider),
-        ServerBlockedReason.differentServer);
+    expect(
+      c.read(uploadsServerBlockedProvider),
+      ServerBlockedReason.differentServer,
+    );
     expect(read()!.availability, UploadsAvailability.serverBlocked);
     // Both reasons read as serverBlocked: the reason itself is observed.
     await waitForEmission<ServerBlockedReason>(
@@ -345,10 +355,8 @@ void main() {
 
   test('a cached block never enables network actions (SC-03)', () async {
     final c = container(
-      feature: () async => const AdvertisedFeature(
-        UploadsFeature(version: 1),
-        fromCache: true,
-      ),
+      feature: () async =>
+          const AdvertisedFeature(UploadsFeature(version: 1), fromCache: true),
     );
     final read = watch(c);
     await featureSettled(c);
@@ -378,15 +386,17 @@ void main() {
     Future<AdvertisedFeature<UploadsFeature>?> unknown() =>
         Future.error(const FeatureInfoUnknown());
 
-    test('online: waiting for the server to answer, not "not offered"',
-        () async {
-      final c = container(feature: unknown);
-      final read = watch(c);
-      await featureSettled(c);
-      await sendStateCounts(c, {'allocated': 1}, (_) => true);
-      expect(read()!.availability, UploadsAvailability.cachedOnly);
-      expect(read()!.canAddFiles, isFalse);
-    });
+    test(
+      'online: waiting for the server to answer, not "not offered"',
+      () async {
+        final c = container(feature: unknown);
+        final read = watch(c);
+        await featureSettled(c);
+        await sendStateCounts(c, {'allocated': 1}, (_) => true);
+        expect(read()!.availability, UploadsAvailability.cachedOnly);
+        expect(read()!.canAddFiles, isFalse);
+      },
+    );
 
     test('offline keeps its place in the order', () async {
       offline = TestOffline(true);
@@ -407,9 +417,7 @@ void main() {
     });
 
     test('any other error still reads as no block', () async {
-      final c = container(
-        feature: () => Future.error(StateError('boom')),
-      );
+      final c = container(feature: () => Future.error(StateError('boom')));
       final read = watch(c);
       await featureSettled(c);
       await sendStateCounts(c, const {}, (_) => true);
@@ -459,8 +467,10 @@ void main() {
       matches: (v) => v.hasValue,
     );
     expect(read()!.counts.total, 512);
-    expect(c.read(uploadStateCountsProvider).value,
-        {'imported': 256, 'allocated': 256});
+    expect(c.read(uploadStateCountsProvider).value, {
+      'imported': 256,
+      'allocated': 256,
+    });
     // Every fifth row has no run: the runs hold 409 of the 512.
     expect(c.read(uploadRunCountsProvider).value, {
       'run-0': {'imported': 204},
@@ -469,9 +479,9 @@ void main() {
 
     final runsChanged =
         waitForEmission<AsyncValue<Map<String, Map<String, int>>>>(
-      subscribe: valuesOf(c, uploadRunCountsProvider),
-      matches: (v) => v.value?['run-1']?['imported'] == 1,
-    );
+          subscribe: valuesOf(c, uploadRunCountsProvider),
+          matches: (v) => v.value?['run-1']?['imported'] == 1,
+        );
     final stateChanged = waitForEmission<AsyncValue<Map<String, int>>>(
       subscribe: valuesOf(c, uploadStateCountsProvider),
       matches: (v) => v.value?['imported'] == 257,
@@ -490,8 +500,10 @@ void main() {
     counter.counting = false;
     expect(read()!.counts.done, 257);
     expect(read()!.counts.total, 512);
-    expect(c.read(uploadStateCountsProvider).value,
-        {'imported': 257, 'allocated': 255});
+    expect(c.read(uploadStateCountsProvider).value, {
+      'imported': 257,
+      'allocated': 255,
+    });
     expect(c.read(uploadRunCountsProvider).value, {
       'run-0': {'imported': 204},
       'run-1': {'allocated': 204, 'imported': 1},
@@ -519,19 +531,21 @@ void main() {
       filesFound: 10,
     );
     for (final n in [0, 1]) {
-      await db.into(db.uploadIntents).insert(
-        UploadIntentsCompanion.insert(
-          itemUuid: 'i-$n',
-          batchUuid: 'b-1',
-          selectionIndex: n,
-          displayName: 'f$n.flac',
-          lastState: 'allocated',
-          localBindingId: token,
-          createdAt: 1,
-          updatedAt: 1,
-          runId: const Value('r1'),
-        ),
-      );
+      await db
+          .into(db.uploadIntents)
+          .insert(
+            UploadIntentsCompanion.insert(
+              itemUuid: 'i-$n',
+              batchUuid: 'b-1',
+              selectionIndex: n,
+              displayName: 'f$n.flac',
+              lastState: 'allocated',
+              localBindingId: token,
+              createdAt: 1,
+              updatedAt: 1,
+              runId: const Value('r1'),
+            ),
+          );
     }
     final c = testContainer(
       db: db,
@@ -673,8 +687,11 @@ void main() {
     Future<void> runsRead(bool Function(List<UploadRun> runs) matches) =>
         waitForEmission<AsyncValue<List<UploadRun>>>(
           subscribe: (onValue) => c
-              .listen(uploadRunsProvider, (_, next) => onValue(next),
-                  fireImmediately: true)
+              .listen(
+                uploadRunsProvider,
+                (_, next) => onValue(next),
+                fireImmediately: true,
+              )
               .close,
           matches: (v) => v is AsyncData<List<UploadRun>> && matches(v.value),
         );
@@ -719,84 +736,89 @@ void main() {
       expect(reads.last.single.state, UploadRunState.done);
     });
 
-    test('a write that changes no run row reads the rows again no more',
-        () async {
-      await insertRun();
-      listenToRuns();
-      await runsRead((_) => true);
-      // A first real change, so that every read of the first load has landed
-      // before the count below is taken.
-      final first = runsRead((runs) => runs.single.filesPrepared == 3);
-      await db.customUpdate(
-        "UPDATE upload_runs SET files_prepared = 3, updated_at = 2 "
-        "WHERE run_id = 'r1'",
-        updates: {db.uploadRuns},
-      );
-      await first;
-      final before = reads.length;
+    test(
+      'a write that changes no run row reads the rows again no more',
+      () async {
+        await insertRun();
+        listenToRuns();
+        await runsRead((_) => true);
+        // A first real change, so that every read of the first load has landed
+        // before the count below is taken.
+        final first = runsRead((runs) => runs.single.filesPrepared == 3);
+        await db.customUpdate(
+          "UPDATE upload_runs SET files_prepared = 3, updated_at = 2 "
+          "WHERE run_id = 'r1'",
+          updates: {db.uploadRuns},
+        );
+        await first;
+        final before = reads.length;
 
-      await db.customUpdate(
-        "UPDATE upload_runs SET files_prepared = 3 WHERE run_id = 'r1'",
-        updates: {db.uploadRuns},
-      );
-      // A real change after the no-op: when its read has landed, the no-op's
-      // read would have landed before it.
-      final real = runsRead((runs) => runs.single.filesPrepared == 9);
-      await db.customUpdate(
-        "UPDATE upload_runs SET files_prepared = 9, updated_at = 5 "
-        "WHERE run_id = 'r1'",
-        updates: {db.uploadRuns},
-      );
-      await real;
+        await db.customUpdate(
+          "UPDATE upload_runs SET files_prepared = 3 WHERE run_id = 'r1'",
+          updates: {db.uploadRuns},
+        );
+        // A real change after the no-op: when its read has landed, the no-op's
+        // read would have landed before it.
+        final real = runsRead((runs) => runs.single.filesPrepared == 9);
+        await db.customUpdate(
+          "UPDATE upload_runs SET files_prepared = 9, updated_at = 5 "
+          "WHERE run_id = 'r1'",
+          updates: {db.uploadRuns},
+        );
+        await real;
 
-      expect(
-        reads.length,
-        before + 1,
-        reason: 'nothing changed in the first write, so nothing was read for it',
-      );
-    });
+        expect(
+          reads.length,
+          before + 1,
+          reason:
+              'nothing changed in the first write, so nothing was read for it',
+        );
+      },
+    );
   });
 
   group('the storage line', () {
-    test('is read when the last local upload ends, before any timer tick',
-        () async {
-      final usageRead = Completer<void>();
-      var reads = 0;
-      final api = FakeUploadsApi()
-        ..onUsage = () async {
-          reads++;
-          if (!usageRead.isCompleted) usageRead.complete();
-          return UploadUsage(
-            libraryBytes: 1,
-            librarySizesUnknown: 0,
-            waitingBytes: 0,
-            waitingToCheck: 0,
-            limit: const SizeLimitNone(),
-          );
-        };
-      final c = testContainer(
-        overrides: [
-          uploadsApiProvider.overrideWithValue(api),
-          uploadStateCountsProvider.overrideWith((ref) => stateCounts.stream),
-          uploadManagerProvider.overrideWithValue(manager),
-        ],
-      );
-      final sub = c.listen(uploadUsageProvider, (_, _) {});
-      addTearDown(sub.close);
-      await stateCountsListened.future;
+    test(
+      'is read when the last local upload ends, before any timer tick',
+      () async {
+        final usageRead = Completer<void>();
+        var reads = 0;
+        final api = FakeUploadsApi()
+          ..onUsage = () async {
+            reads++;
+            if (!usageRead.isCompleted) usageRead.complete();
+            return UploadUsage(
+              libraryBytes: 1,
+              librarySizesUnknown: 0,
+              waitingBytes: 0,
+              waitingToCheck: 0,
+              limit: const SizeLimitNone(),
+            );
+          };
+        final c = testContainer(
+          overrides: [
+            uploadsApiProvider.overrideWithValue(api),
+            uploadStateCountsProvider.overrideWith((ref) => stateCounts.stream),
+            uploadManagerProvider.overrideWithValue(manager),
+          ],
+        );
+        final sub = c.listen(uploadUsageProvider, (_, _) {});
+        addTearDown(sub.close);
+        await stateCountsListened.future;
 
-      stateCounts.add({'transferring': 1});
-      await pumpEventQueue();
-      expect(reads, 0, reason: 'work started: nothing is read before a tick');
+        stateCounts.add({'transferring': 1});
+        await pumpEventQueue();
+        expect(reads, 0, reason: 'work started: nothing is read before a tick');
 
-      // No batch changed and the timer was never advanced.
-      stateCounts.add({'imported': 1});
-      await withinTime(
-        usageRead.future,
-        limit: const Duration(seconds: 2),
-        reason: 'a read of the usage after the last local upload ended',
-      );
-      expect(reads, 1);
-    });
+        // No batch changed and the timer was never advanced.
+        stateCounts.add({'imported': 1});
+        await withinTime(
+          usageRead.future,
+          limit: const Duration(seconds: 2),
+          reason: 'a read of the usage after the last local upload ended',
+        );
+        expect(reads, 1);
+      },
+    );
   });
 }

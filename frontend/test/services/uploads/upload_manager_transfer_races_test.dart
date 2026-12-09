@@ -66,10 +66,7 @@ class _HeldShortcut implements PreparationShortcut {
 }
 
 AdvertisedFeature<UploadsFeature> _limits(int receives) => AdvertisedFeature(
-  UploadsFeature(
-    version: 1,
-    limits: UploadLimits(receivesPerDevice: receives),
-  ),
+  UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: receives)),
   fromCache: false,
 );
 
@@ -85,8 +82,7 @@ void main() {
   int count(String call) => h.api.calls.where((c) => c == call).length;
 
   test('#1 a cancel made while the allocation is in flight survives its '
-      'answer: the file is cancelled on the server and never sent',
-      () async {
+      'answer: the file is cancelled on the server and never sent', () async {
     h.feature = _limits(1);
     final answer = Completer<AllocationResult>();
     final allocate = h.api.onAllocate;
@@ -111,8 +107,7 @@ void main() {
     expect(h.api.calls.length, lessThan(10), reason: '${h.api.calls}');
   });
 
-  test('#1 a poll answer read before a cancel does not overwrite it',
-      () async {
+  test('#1 a poll answer read before a cancel does not overwrite it', () async {
     await h.dispose();
     final visible = ValueNotifier(false);
     h = await UploadHarness.create(visible: visible);
@@ -133,17 +128,16 @@ void main() {
     await listed.future;
     expect(h.api.calls.last, 'listItems u-1');
 
-    h.api.onCancel = (item) async => throw apiError(
-      409,
-      'upload_item_not_cancellable',
-      retryable: false,
-    );
+    h.api.onCancel = (item) async =>
+        throw apiError(409, 'upload_item_not_cancellable', retryable: false);
     await h.manager.cancel('u-2');
     expect((await row('u-2'))['last_state'], UploadIntentState.cancelling);
-    page.complete(UploadItemPage.fromJson({
-      'items': [itemJson('u-2', batchUuid: 'u-1', state: 'review_ready')],
-      'next_after': null,
-    }));
+    page.complete(
+      UploadItemPage.fromJson({
+        'items': [itemJson('u-2', batchUuid: 'u-1', state: 'review_ready')],
+        'next_after': null,
+      }),
+    );
     await pumpEventQueue();
     // The poll's answer, read before the cancel, must not replace it.
     expect((await row('u-2'))['last_state'], UploadIntentState.cancelling);
@@ -236,35 +230,41 @@ void main() {
     expect(count('getItem u-2'), lessThan(4), reason: '${h.api.calls}');
   });
 
-  test('#4 a success on the other slot does not cut a busy wait short',
-      () async {
-    h.feature = _limits(2);
-    await h.verify();
-    await h.manager.addFiles([
-      await h.file('a.flac', 'abc'),
-      await h.file('b.flac', 'abcd'),
-    ]);
-    await h.pump();
-    // Two slots race to the wire: which PUT the fake sees first is not
-    // the manager's to fix, so the busy file is whichever one answers busy.
-    final [busy, other] = h.api.openPuts;
-    busy.fail(
-        apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 30));
-    await h.pump();
-    other.complete();
-    await h.pump();
+  test(
+    '#4 a success on the other slot does not cut a busy wait short',
+    () async {
+      h.feature = _limits(2);
+      await h.verify();
+      await h.manager.addFiles([
+        await h.file('a.flac', 'abc'),
+        await h.file('b.flac', 'abcd'),
+      ]);
+      await h.pump();
+      // Two slots race to the wire: which PUT the fake sees first is not
+      // the manager's to fix, so the busy file is whichever one answers busy.
+      final [busy, other] = h.api.openPuts;
+      busy.fail(
+        apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 30),
+      );
+      await h.pump();
+      other.complete();
+      await h.pump();
 
-    h.manager.request('appResume', bypassBackoff: true);
-    await h.pump();
-    expect(h.api.puts, hasLength(2),
-        reason: 'no file is sent again before retry_after');
+      h.manager.request('appResume', bypassBackoff: true);
+      await h.pump();
+      expect(
+        h.api.puts,
+        hasLength(2),
+        reason: 'no file is sent again before retry_after',
+      );
 
-    h.clock.advance(const Duration(seconds: 30));
-    h.timers.fire();
-    await h.pump();
-    expect(h.api.puts, hasLength(3));
-    expect(h.api.puts.last.itemUuid, busy.itemUuid);
-  });
+      h.clock.advance(const Duration(seconds: 30));
+      h.timers.fire();
+      await h.pump();
+      expect(h.api.puts, hasLength(3));
+      expect(h.api.puts.last.itemUuid, busy.itemUuid);
+    },
+  );
 
   test('#5 a different-server answer to the pre-PUT status GET leaves the '
       'intent exactly as before the pass', () async {
@@ -298,26 +298,28 @@ void main() {
     expect(after['transfer_operation_uuid'], before['transfer_operation_uuid']);
   });
 
-  test('#6 a different-server answer on one slot stops the other PUT',
-      () async {
-    h.feature = _limits(2);
-    await h.verify();
-    await h.manager.addFiles([
-      await h.file('a.flac', 'abc'),
-      await h.file('b.flac', 'abcd'),
-    ]);
-    await h.pump();
-    final [a, b] = h.api.openPuts;
-    final e = ServerInstanceChangedException(
-      boundInstanceId: 'inst-1',
-      servedBy: 'inst-2',
-    );
-    h.gate.gate.reportDifferentInstance(h.gate.gate.verifiedConnection!, e);
-    a.fail(e);
-    await h.pump();
+  test(
+    '#6 a different-server answer on one slot stops the other PUT',
+    () async {
+      h.feature = _limits(2);
+      await h.verify();
+      await h.manager.addFiles([
+        await h.file('a.flac', 'abc'),
+        await h.file('b.flac', 'abcd'),
+      ]);
+      await h.pump();
+      final [a, b] = h.api.openPuts;
+      final e = ServerInstanceChangedException(
+        boundInstanceId: 'inst-1',
+        servedBy: 'inst-2',
+      );
+      h.gate.gate.reportDifferentInstance(h.gate.gate.verifiedConnection!, e);
+      a.fail(e);
+      await h.pump();
 
-    expect(b.aborted, isTrue);
-  });
+      expect(b.aborted, isTrue);
+    },
+  );
 
   test('#7 quiesce waits for running transfers to settle; nothing is sent '
       'or written after it returns', () async {
@@ -330,8 +332,11 @@ void main() {
     expect(h.manager.progressOf('u-2').value, 1);
     // The aborted PUT's follow-up work must finish inside quiesce.
     await h.manager.quiesce();
-    expect(h.manager.progress.value, isEmpty,
-        reason: 'the transfer settled before quiesce returned');
+    expect(
+      h.manager.progress.value,
+      isEmpty,
+      reason: 'the transfer settled before quiesce returned',
+    );
     final calls = h.api.calls.length;
     final rows = await h.intents();
     await h.pump();
@@ -406,9 +411,7 @@ void main() {
     await readAsked.future;
     await h.manager.cancel('u-2');
     expect((await row('u-2'))['last_state'], UploadIntentState.cancelling);
-    read.complete(
-      UploadItem.fromJson(itemJson('u-2', state: 'review_ready')),
-    );
+    read.complete(UploadItem.fromJson(itemJson('u-2', state: 'review_ready')));
     await submit;
     await pumpEventQueue();
 

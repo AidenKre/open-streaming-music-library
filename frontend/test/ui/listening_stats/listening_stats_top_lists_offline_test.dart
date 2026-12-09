@@ -52,8 +52,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('offline: a remote-only album still opens its detail page',
-      (tester) async {
+  testWidgets('offline: a remote-only album still opens its detail page', (
+    tester,
+  ) async {
     await h.open(tester, lists(), offline: true);
     await tester.tap(inCard('album:10', 'One'));
     await tester.pumpAndSettle();

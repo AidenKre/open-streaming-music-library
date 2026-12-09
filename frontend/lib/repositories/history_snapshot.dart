@@ -123,7 +123,8 @@ Selectable<QueryRow> _snapshotSelect(
   return db.customSelect(
     'SELECT ${cols.join(', ')}',
     variables: [
-      if (boundary) for (final kind in kindList) Variable.withString(kind),
+      if (boundary)
+        for (final kind in kindList) Variable.withString(kind),
       Variable.withString(_historyContentKey),
       if (attribution) Variable.withString(_catalogAttributionKey),
     ],
@@ -259,8 +260,10 @@ class SnapshotFreshness {
   /// grow, so a scoped max above it is a new event of those kinds); events
   /// of other kinds leave the scope fresh. Counters are unscoped. An empty
   /// [kinds] throws [ArgumentError].
-  Stream<SnapshotStaleness> watch(HistorySnapshotToken token,
-      {Set<String>? kinds}) {
+  Stream<SnapshotStaleness> watch(
+    HistorySnapshotToken token, {
+    Set<String>? kinds,
+  }) {
     if (kinds != null && kinds.isEmpty) {
       throw ArgumentError.value(kinds, 'kinds', 'must not be empty');
     }

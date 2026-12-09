@@ -16,8 +16,8 @@ import 'package:frontend/services/clock.dart';
 /// arrive.
 class BatchListRepeatedCursor extends StateError {
   BatchListRepeatedCursor(Map<String, UploadBatch> received)
-      : received = Map.unmodifiable(received),
-        super('batch list repeated a cursor');
+    : received = Map.unmodifiable(received),
+      super('batch list repeated a cursor');
   final Map<String, UploadBatch> received;
 }
 
@@ -78,8 +78,7 @@ class UploadPolling {
   /// The summary of each batch (its counts and update time) as it was when
   /// its item pages were last read to the end; a batch is read again only
   /// when either differs.
-  final _readSummaries =
-      <String, ({Map<String, int> counts, int updatedAt})>{};
+  final _readSummaries = <String, ({Map<String, int> counts, int updatedAt})>{};
 
   /// The batches in which this device changed an item on the server since
   /// their item pages were last read: its own picture is then ahead of that

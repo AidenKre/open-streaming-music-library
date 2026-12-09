@@ -32,8 +32,8 @@ import 'package:frontend/services/uploads/upload_source.dart';
 /// [UploadTransferAborted]. No call retries a mutation on its own.
 class UploadsApi {
   UploadsApi({required ApiClient api, required ServerBindingGate gate})
-      : _api = api,
-        _gate = gate;
+    : _api = api,
+      _gate = gate;
 
   final ApiClient _api;
   final ServerBindingGate _gate;
@@ -91,21 +91,30 @@ class UploadsApi {
     String frozenBodyJson, {
     Future<void>? abortTrigger,
   }) => _gated(() async {
-    final json = await _api.postJson(
-      ['tracks', 'uploads'],
-      body: jsonDecode(frozenBodyJson) as Map<String, dynamic>,
-    );
+    final json = await _api.postJson([
+      'tracks',
+      'uploads',
+    ], body: jsonDecode(frozenBodyJson) as Map<String, dynamic>);
     return AllocationResult.fromJson(json);
   }, abortTrigger);
 
   /// `GET /tracks/uploads/items/{item}`: the authoritative status.
-  Future<UploadItem> getItem(String itemUuid, {Future<void>? abortTrigger}) => _gated(() async {
-    final json = await _api.getJson(['tracks', 'uploads', 'items', itemUuid]);
-    return UploadItem.fromJson(json);
-  }, abortTrigger);
+  Future<UploadItem> getItem(String itemUuid, {Future<void>? abortTrigger}) =>
+      _gated(() async {
+        final json = await _api.getJson([
+          'tracks',
+          'uploads',
+          'items',
+          itemUuid,
+        ]);
+        return UploadItem.fromJson(json);
+      }, abortTrigger);
 
   /// `GET /tracks/uploads/{batch}`.
-  Future<UploadBatch> getBatch(String batchUuid, {Future<void>? abortTrigger}) => _gated(() async {
+  Future<UploadBatch> getBatch(
+    String batchUuid, {
+    Future<void>? abortTrigger,
+  }) => _gated(() async {
     final json = await _api.getJson(['tracks', 'uploads', batchUuid]);
     return UploadBatch.fromJson(json);
   }, abortTrigger);
@@ -115,14 +124,13 @@ class UploadsApi {
     String? after,
     int? limit,
     Future<void>? abortTrigger,
-  }) =>
-      _gated(() async {
-        final json = await _api.getJson(
-          ['tracks', 'uploads'],
-          query: _pageQuery(after, limit),
-        );
-        return UploadBatchPage.fromJson(json);
-      }, abortTrigger);
+  }) => _gated(() async {
+    final json = await _api.getJson([
+      'tracks',
+      'uploads',
+    ], query: _pageQuery(after, limit));
+    return UploadBatchPage.fromJson(json);
+  }, abortTrigger);
 
   /// `GET /tracks/uploads/{batch}/items?after=&limit=`.
   ///
@@ -139,13 +147,19 @@ class UploadsApi {
     int? limit,
     Future<void>? abortTrigger,
     BindingWait wait = BindingWait.untilVerified,
-  }) => _gated(() async {
-    final json = await _api.getJson(
-      ['tracks', 'uploads', batchUuid, 'items'],
-      query: _pageQuery(after, limit),
-    );
-    return UploadItemPage.fromJson(json);
-  }, abortTrigger, wait: wait);
+  }) => _gated(
+    () async {
+      final json = await _api.getJson([
+        'tracks',
+        'uploads',
+        batchUuid,
+        'items',
+      ], query: _pageQuery(after, limit));
+      return UploadItemPage.fromJson(json);
+    },
+    abortTrigger,
+    wait: wait,
+  );
 
   /// `POST /tracks/uploads/known-files`: which of [files] (at most 200 per
   /// call) the server already holds; the answer lists only those it knows.
@@ -158,17 +172,31 @@ class UploadsApi {
   Future<List<KnownFile>> knownFiles(
     List<KnownFileQuery> files, {
     Future<void>? abortTrigger,
-  }) => _gated(() async {
-    final json = await _api.postJson(
-      ['tracks', 'uploads', 'known-files'],
-      body: {'files': [for (final f in files) f.toJson()]},
-    );
-    return KnownFiles.fromJson(json).known;
-  }, abortTrigger, wait: BindingWait.failFast);
+  }) => _gated(
+    () async {
+      final json = await _api.postJson(
+        ['tracks', 'uploads', 'known-files'],
+        body: {
+          'files': [for (final f in files) f.toJson()],
+        },
+      );
+      return KnownFiles.fromJson(json).known;
+    },
+    abortTrigger,
+    wait: BindingWait.failFast,
+  );
 
   /// `DELETE /tracks/uploads/items/{item}`: cancel (a repeat answers 200).
-  Future<UploadItem> cancelItem(String itemUuid, {Future<void>? abortTrigger}) => _gated(() async {
-    final json = await _api.deleteJson(['tracks', 'uploads', 'items', itemUuid]);
+  Future<UploadItem> cancelItem(
+    String itemUuid, {
+    Future<void>? abortTrigger,
+  }) => _gated(() async {
+    final json = await _api.deleteJson([
+      'tracks',
+      'uploads',
+      'items',
+      itemUuid,
+    ]);
     return UploadItem.fromJson(json);
   }, abortTrigger);
 

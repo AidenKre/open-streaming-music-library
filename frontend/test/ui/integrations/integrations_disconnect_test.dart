@@ -10,12 +10,14 @@ import 'package:flutter_test/flutter_test.dart';
 import '../browse_harness.dart' show teardownTree;
 import 'fake_integrations_controls.dart';
 
-const _reminder = 'You can also remove the application under Last.fm '
+const _reminder =
+    'You can also remove the application under Last.fm '
     'settings → Applications on last.fm.';
 
 void main() {
-  testWidgets('the page reminds of Last.fm settings → Applications',
-      (tester) async {
+  testWidgets('the page reminds of Last.fm settings → Applications', (
+    tester,
+  ) async {
     final fake = FakeIntegrationsControls.known(status(state: 'enabled'));
     await pumpIntegrations(tester, fake);
     expect(find.text(_reminder), findsOneWidget);
@@ -29,8 +31,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Disconnect Last.fm?'), findsOneWidget);
     expect(
-      find.text('Scrobbles still waiting are discarded. Coming back needs a '
-          'new approval and a new confirmation. $_reminder'),
+      find.text(
+        'Scrobbles still waiting are discarded. Coming back needs a '
+        'new approval and a new confirmation. $_reminder',
+      ),
       findsOneWidget,
     );
     await tester.tap(find.text('Cancel'));
@@ -52,15 +56,35 @@ void main() {
   });
 
   for (final (label, fake) in [
-    ('block off', () => FakeIntegrationsControls.known(
-        status(state: 'enabled'), available: false)),
-    ('stopped', () => FakeIntegrationsControls.known(
-        status(service: 'stopped', state: 'enabled'))),
-    ('awaiting', () => FakeIntegrationsControls.known(
-        status(state: 'awaiting_authorization', needsReconnect: null,
-            account: null))),
-    ('needs reconnect', () => FakeIntegrationsControls.known(
-        status(state: 'enabled', needsReconnect: true))),
+    (
+      'block off',
+      () => FakeIntegrationsControls.known(
+        status(state: 'enabled'),
+        available: false,
+      ),
+    ),
+    (
+      'stopped',
+      () => FakeIntegrationsControls.known(
+        status(service: 'stopped', state: 'enabled'),
+      ),
+    ),
+    (
+      'awaiting',
+      () => FakeIntegrationsControls.known(
+        status(
+          state: 'awaiting_authorization',
+          needsReconnect: null,
+          account: null,
+        ),
+      ),
+    ),
+    (
+      'needs reconnect',
+      () => FakeIntegrationsControls.known(
+        status(state: 'enabled', needsReconnect: true),
+      ),
+    ),
   ]) {
     testWidgets('Disconnect is offered ($label)', (tester) async {
       final f = fake();

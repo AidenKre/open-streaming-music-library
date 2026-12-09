@@ -20,8 +20,7 @@ void main() {
   late BrowseHarness harness;
   late List<String> requests;
 
-  setUpAll(() {
-  });
+  setUpAll(() {});
 
   setUp(() async {
     db = testDatabase();

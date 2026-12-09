@@ -50,30 +50,35 @@ void main() {
     triggers = _Triggers();
     recorder = _Recorder();
     recorderBuilds = 0;
-    final c = ProviderContainer(overrides: [
-      historySyncTriggersProvider.overrideWithValue(triggers),
-      recoveryServiceProvider.overrideWith((ref) => recovery = _Recovery(ref)),
-      listenRecorderProvider.overrideWith((ref) {
-        recorderBuilds++;
-        return recorder;
-      }),
-    ]);
+    final c = ProviderContainer(
+      overrides: [
+        historySyncTriggersProvider.overrideWithValue(triggers),
+        recoveryServiceProvider.overrideWith(
+          (ref) => recovery = _Recovery(ref),
+        ),
+        listenRecorderProvider.overrideWith((ref) {
+          recorderBuilds++;
+          return recorder;
+        }),
+      ],
+    );
     addTearDown(c.dispose);
     return c;
   }
 
-  test('resume: foreground, app-resume recovery, and the recorder hears it',
-      () {
-    final c = scope();
-    c.listen(listenRecorderProvider, (_, _) {}); // started by the wiring
-    c.read(appLifecycleServiceProvider).changed(AppLifecycleState.resumed);
-    expect(triggers.foreground, [true]);
-    expect(recovery.runs, [RecoveryTrigger.appResume]);
-    expect(recorder.states, [AppLifecycleState.resumed]);
-  });
+  test(
+    'resume: foreground, app-resume recovery, and the recorder hears it',
+    () {
+      final c = scope();
+      c.listen(listenRecorderProvider, (_, _) {}); // started by the wiring
+      c.read(appLifecycleServiceProvider).changed(AppLifecycleState.resumed);
+      expect(triggers.foreground, [true]);
+      expect(recovery.runs, [RecoveryTrigger.appResume]);
+      expect(recorder.states, [AppLifecycleState.resumed]);
+    },
+  );
 
-  test('background: not foreground, no recovery; the recorder checkpoints',
-      () {
+  test('background: not foreground, no recovery; the recorder checkpoints', () {
     final c = scope();
     c.read(recoveryServiceProvider);
     c.listen(listenRecorderProvider, (_, _) {});
@@ -104,8 +109,10 @@ void main() {
         c.listen(listenRecorderProvider, (_, _) {});
         c.read(appLifecycleServiceProvider).changed(state);
         expect(triggers.foreground, [state == AppLifecycleState.resumed]);
-        expect(recovery.runs,
-            state == AppLifecycleState.resumed ? [RecoveryTrigger.appResume] : []);
+        expect(
+          recovery.runs,
+          state == AppLifecycleState.resumed ? [RecoveryTrigger.appResume] : [],
+        );
         expect(recorder.states, [state]);
       });
     }
@@ -120,7 +127,8 @@ void main() {
     TargetPlatform.linux,
   ]) {
     for (final state in AppLifecycleState.values) {
-      final polls = state == AppLifecycleState.resumed ||
+      final polls =
+          state == AppLifecycleState.resumed ||
           state == AppLifecycleState.inactive;
       test('${platform.name} ${state.name}: history polls '
           '${polls ? 'while the window is visible' : 'not at all'}', () {
@@ -131,8 +139,10 @@ void main() {
         c.read(appLifecycleServiceProvider).changed(state);
         expect(triggers.foreground, [polls]);
         // Recovery still runs only on a real resume (focus regained).
-        expect(recovery.runs,
-            state == AppLifecycleState.resumed ? [RecoveryTrigger.appResume] : []);
+        expect(
+          recovery.runs,
+          state == AppLifecycleState.resumed ? [RecoveryTrigger.appResume] : [],
+        );
         expect(recorder.states, [state]);
       });
     }

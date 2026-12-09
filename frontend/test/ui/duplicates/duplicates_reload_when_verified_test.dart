@@ -23,25 +23,27 @@ void main() {
 
   tearDown(() => h.dispose());
 
-  test('two refused reads wait once; once verified each is read again once',
-      () async {
-    api.bindingVerified = false;
-    await h.open();
-    expect(h.dup.summaryLoad, DuplicatesLoad.needsConnection);
-    expect(h.dup.listLoad, DuplicatesLoad.needsConnection);
-    // A Retry while waiting is refused again and adds no wait.
-    await h.dup.refresh();
-    await pumpEventQueue();
-    expect(api.waits, hasLength(1));
-    expect(api.calls, isEmpty);
+  test(
+    'two refused reads wait once; once verified each is read again once',
+    () async {
+      api.bindingVerified = false;
+      await h.open();
+      expect(h.dup.summaryLoad, DuplicatesLoad.needsConnection);
+      expect(h.dup.listLoad, DuplicatesLoad.needsConnection);
+      // A Retry while waiting is refused again and adds no wait.
+      await h.dup.refresh();
+      await pumpEventQueue();
+      expect(api.waits, hasLength(1));
+      expect(api.calls, isEmpty);
 
-    api.verify();
-    await pumpEventQueue();
-    expect(api.callsOf('duplicateSummary'), hasLength(1));
-    expect(api.callsOf('listDuplicates'), hasLength(1));
-    expect(h.dup.summaryLoad, DuplicatesLoad.loaded);
-    expect(h.dup.listLoad, DuplicatesLoad.loaded);
-  });
+      api.verify();
+      await pumpEventQueue();
+      expect(api.callsOf('duplicateSummary'), hasLength(1));
+      expect(api.callsOf('listDuplicates'), hasLength(1));
+      expect(h.dup.summaryLoad, DuplicatesLoad.loaded);
+      expect(h.dup.listLoad, DuplicatesLoad.loaded);
+    },
+  );
 
   test('only the list was refused: only the list is read again', () async {
     await h.open();

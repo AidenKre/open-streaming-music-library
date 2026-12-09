@@ -30,7 +30,10 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     noSessionApi = apiClientProvider.overrideWithValue(
-      testApiClient('', MockClient((_) async => fail('no session: no requests'))),
+      testApiClient(
+        '',
+        MockClient((_) async => fail('no session: no requests')),
+      ),
     );
     db = testDatabase();
     harness = await BrowseHarness.create(db);
@@ -141,8 +144,9 @@ void main() {
 
   // In a field, Escape first lets the field's own chain act (Autocomplete
   // options, a dialog) before leaving the field.
-  testWidgets('Escape hides Autocomplete options, then leaves the field',
-      (tester) async {
+  testWidgets('Escape hides Autocomplete options, then leaves the field', (
+    tester,
+  ) async {
     final ctx = await pumpHost(tester);
     unawaited(
       Navigator.of(ctx).push(
@@ -209,7 +213,10 @@ void main() {
     await tester.pumpWidget(
       harness.wrap(
         const SessionHost(root: Text('shell')),
-        overrides: [noSessionApi, sessionControlsProvider.overrideWithValue(fake)],
+        overrides: [
+          noSessionApi,
+          sessionControlsProvider.overrideWithValue(fake),
+        ],
       ),
     );
     await tester.pump();
@@ -217,7 +224,10 @@ void main() {
     await tester.pumpWidget(
       harness.wrap(
         const SessionHost(root: Text('shell again')),
-        overrides: [noSessionApi, sessionControlsProvider.overrideWithValue(fake)],
+        overrides: [
+          noSessionApi,
+          sessionControlsProvider.overrideWithValue(fake),
+        ],
       ),
     );
     await tester.pump();

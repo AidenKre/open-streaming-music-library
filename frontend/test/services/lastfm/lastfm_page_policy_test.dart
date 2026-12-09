@@ -57,42 +57,83 @@ const _f = false;
 void main() {
   group('available, running, online', () {
     test('not connected: Connect only', () {
-      expect(_flags(_offer(state: 'not_connected')),
-          (_t, _f, _f, _f, _f, _f, _f));
+      expect(_flags(_offer(state: 'not_connected')), (
+        _t,
+        _f,
+        _f,
+        _f,
+        _f,
+        _f,
+        _f,
+      ));
     });
 
     test('awaiting approval: Finish, Start again (Connect), Disconnect', () {
-      expect(_flags(_offer(state: 'awaiting_authorization')),
-          (_t, _t, _f, _t, _f, _f, _f));
+      expect(_flags(_offer(state: 'awaiting_authorization')), (
+        _t,
+        _t,
+        _f,
+        _t,
+        _f,
+        _f,
+        _f,
+      ));
     });
 
     test('connected, not opted in: opt-in and Disconnect, never Connect', () {
-      expect(_flags(_offer(state: 'connected_disabled', needsReconnect: false)),
-          (_f, _f, _t, _t, _f, _f, _f));
+      expect(
+        _flags(_offer(state: 'connected_disabled', needsReconnect: false)),
+        (_f, _f, _t, _t, _f, _f, _f),
+      );
     });
 
     test('enabled and healthy: Disconnect only', () {
-      expect(_flags(_offer(state: 'enabled', needsReconnect: false)),
-          (_f, _f, _f, _t, _f, _f, _f));
+      expect(_flags(_offer(state: 'enabled', needsReconnect: false)), (
+        _f,
+        _f,
+        _f,
+        _t,
+        _f,
+        _f,
+        _f,
+      ));
     });
 
     test('enabled, needs reconnect: prompt and Reconnect', () {
-      expect(_flags(_offer(state: 'enabled', needsReconnect: true)),
-          (_t, _f, _f, _t, _f, _f, _t));
+      expect(_flags(_offer(state: 'enabled', needsReconnect: true)), (
+        _t,
+        _f,
+        _f,
+        _t,
+        _f,
+        _f,
+        _t,
+      ));
     });
 
     test('connected not opted in, needs reconnect: Reconnect, no opt-in', () {
-      expect(_flags(_offer(state: 'connected_disabled', needsReconnect: true)),
-          (_t, _f, _f, _t, _f, _f, _t));
+      expect(
+        _flags(_offer(state: 'connected_disabled', needsReconnect: true)),
+        (_t, _f, _f, _t, _f, _f, _t),
+      );
     });
 
-    test('connected with an unknown repair flag: neither opt-in nor Connect',
-        () {
-      for (final state in ['connected_disabled', 'enabled']) {
-        expect(_flags(_offer(state: state, needsReconnect: null)),
-            (_f, _f, _f, _t, _f, _f, _f), reason: state);
-      }
-    });
+    test(
+      'connected with an unknown repair flag: neither opt-in nor Connect',
+      () {
+        for (final state in ['connected_disabled', 'enabled']) {
+          expect(_flags(_offer(state: state, needsReconnect: null)), (
+            _f,
+            _f,
+            _f,
+            _t,
+            _f,
+            _f,
+            _f,
+          ), reason: state);
+        }
+      },
+    );
 
     test('connected without a connection ID: no opt-in', () {
       expect(
@@ -123,8 +164,15 @@ void main() {
     });
 
     test('an unknown account state: Disconnect only', () {
-      expect(_flags(_offer(state: 'something_new')),
-          (_f, _f, _f, _t, _f, _f, _f));
+      expect(_flags(_offer(state: 'something_new')), (
+        _f,
+        _f,
+        _f,
+        _t,
+        _f,
+        _f,
+        _f,
+      ));
     });
   });
 
@@ -155,14 +203,28 @@ void main() {
 
     test('Finish, Reconnect and Disconnect are offered', () {
       for (final state in ['enabled', 'connected_disabled']) {
-        expect(_flags(pending(state: state)), (_t, _t, _f, _t, _f, _f, _t),
-            reason: state);
+        expect(_flags(pending(state: state)), (
+          _t,
+          _t,
+          _f,
+          _t,
+          _f,
+          _f,
+          _t,
+        ), reason: state);
       }
     });
 
     test('a healthy connection with a stray token is not offered Finish', () {
-      expect(_flags(pending(needsReconnect: false)),
-          (_f, _f, _f, _t, _f, _f, _f));
+      expect(_flags(pending(needsReconnect: false)), (
+        _f,
+        _f,
+        _f,
+        _t,
+        _f,
+        _f,
+        _f,
+      ));
     });
 
     test('offline, stopped or turned off: no Finish', () {
@@ -174,20 +236,33 @@ void main() {
 
   group('server stopped (available)', () {
     test('shows stopped; no Connect or Finish; opt-in still works', () {
-      expect(_flags(_offer(service: 'stopped', state: 'not_connected')),
-          (_f, _f, _f, _f, _t, _f, _f));
-      expect(_flags(_offer(service: 'stopped', state: 'awaiting_authorization')),
-          (_f, _f, _f, _t, _t, _f, _f));
+      expect(_flags(_offer(service: 'stopped', state: 'not_connected')), (
+        _f,
+        _f,
+        _f,
+        _f,
+        _t,
+        _f,
+        _f,
+      ));
       expect(
-        _flags(_offer(
-          service: 'stopped',
-          state: 'connected_disabled',
-          needsReconnect: false,
-        )),
+        _flags(_offer(service: 'stopped', state: 'awaiting_authorization')),
+        (_f, _f, _f, _t, _t, _f, _f),
+      );
+      expect(
+        _flags(
+          _offer(
+            service: 'stopped',
+            state: 'connected_disabled',
+            needsReconnect: false,
+          ),
+        ),
         (_f, _f, _t, _t, _t, _f, _f),
       );
       expect(
-        _flags(_offer(service: 'stopped', state: 'enabled', needsReconnect: true)),
+        _flags(
+          _offer(service: 'stopped', state: 'enabled', needsReconnect: true),
+        ),
         (_f, _f, _f, _t, _t, _f, _t),
       );
     });
@@ -210,37 +285,41 @@ void main() {
     for (final service in ['off', 'stopped', 'running']) {
       test('service $service', () {
         expect(
-          _flags(_offer(
-            available: false,
-            service: service,
-            state: 'not_connected',
-          )),
+          _flags(
+            _offer(available: false, service: service, state: 'not_connected'),
+          ),
           (_f, _f, _f, _f, service == 'stopped', service != 'stopped', _f),
         );
         expect(
-          _flags(_offer(
-            available: false,
-            service: service,
-            state: 'awaiting_authorization',
-          )),
+          _flags(
+            _offer(
+              available: false,
+              service: service,
+              state: 'awaiting_authorization',
+            ),
+          ),
           (_f, _f, _f, _t, service == 'stopped', service != 'stopped', _f),
         );
         expect(
-          _flags(_offer(
-            available: false,
-            service: service,
-            state: 'connected_disabled',
-            needsReconnect: false,
-          )),
+          _flags(
+            _offer(
+              available: false,
+              service: service,
+              state: 'connected_disabled',
+              needsReconnect: false,
+            ),
+          ),
           (_f, _f, _f, _t, service == 'stopped', service != 'stopped', _f),
         );
         expect(
-          _flags(_offer(
-            available: false,
-            service: service,
-            state: 'enabled',
-            needsReconnect: true,
-          )),
+          _flags(
+            _offer(
+              available: false,
+              service: service,
+              state: 'enabled',
+              needsReconnect: true,
+            ),
+          ),
           (_f, _f, _f, _t, service == 'stopped', service != 'stopped', _t),
         );
       });
@@ -249,11 +328,13 @@ void main() {
     test('a server answering off while the block said available is turned '
         'off too', () {
       expect(
-        _flags(_offer(
-          service: 'off',
-          state: 'connected_disabled',
-          needsReconnect: false,
-        )),
+        _flags(
+          _offer(
+            service: 'off',
+            state: 'connected_disabled',
+            needsReconnect: false,
+          ),
+        ),
         (_f, _f, _f, _t, _f, _t, _f),
       );
     });
@@ -268,7 +349,11 @@ void main() {
       ('enabled', true),
     ]) {
       test('$state (needs_reconnect $reconnect)', () {
-        final o = _offer(state: state, needsReconnect: reconnect, online: false);
+        final o = _offer(
+          state: state,
+          needsReconnect: reconnect,
+          online: false,
+        );
         expect(
           (o.canConnect, o.canFinish, o.canOptIn, o.canDisconnect),
           (_f, _f, _f, _f),

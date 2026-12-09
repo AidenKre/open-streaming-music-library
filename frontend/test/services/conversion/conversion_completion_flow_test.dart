@@ -257,8 +257,8 @@ void main() {
     final row = (db.select(db.tracks)..where((t) => t.uuidId.equals('u1')))
         .watchSingle()
         .listen((t) {
-      if (t.revision == 2) revisionLanded = true;
-    });
+          if (t.revision == 2) revisionLanded = true;
+        });
     return () async {
       await pumpUntil(tester, () => jobDone && revisionLanded);
       jobs.close();
@@ -275,72 +275,79 @@ void main() {
   }
 
   testWidgets(
-      'a running conversion finishing -> poll sees Done -> fresh sync pulls '
-      'the new revision -> the stale banner appears', (tester) async {
-    final h = await pumpHarness(tester);
-    final jobs = h.container.read(conversionJobsProvider);
-    expect(jobs.single.isRunning, isTrue);
-    expect(bannerText, findsNothing);
-    expect(server.changesGets, 0, reason: 'no sync while the job is running');
+    'a running conversion finishing -> poll sees Done -> fresh sync pulls '
+    'the new revision -> the stale banner appears',
+    (tester) async {
+      final h = await pumpHarness(tester);
+      final jobs = h.container.read(conversionJobsProvider);
+      expect(jobs.single.isRunning, isTrue);
+      expect(bannerText, findsNothing);
+      expect(server.changesGets, 0, reason: 'no sync while the job is running');
 
-    // Still running at the next poll: nothing happens.
-    final jobsGetsBefore = server.jobsGets;
-    await tester.pump(interval);
-    await settleIdlePoll(tester, jobsGetsBefore);
-    expect(server.changesGets, 0);
-    expect(bannerText, findsNothing);
+      // Still running at the next poll: nothing happens.
+      final jobsGetsBefore = server.jobsGets;
+      await tester.pump(interval);
+      await settleIdlePoll(tester, jobsGetsBefore);
+      expect(server.changesGets, 0);
+      expect(bannerText, findsNothing);
 
-    final settle = armSettle(tester, h.container);
-    server.completeConversion();
-    await tester.pump(interval); // the poll that sees Done
-    await settle();
+      final settle = armSettle(tester, h.container);
+      server.completeConversion();
+      await tester.pump(interval); // the poll that sees Done
+      await settle();
 
-    expect(h.container.read(conversionJobsProvider).single.isDone, isTrue);
-    expect(server.changesGets, 1, reason: 'exactly one fresh sync fired');
-    final row = await (db.select(db.tracks)
-          ..where((t) => t.uuidId.equals('u1')))
-        .getSingle();
-    expect(row.revision, 2, reason: 'the /changes upsert landed');
-    expect(row.downloadedAtRevision, 1);
-    expect(bannerText, findsOneWidget);
-    expect(find.textContaining('1 downloaded track'), findsOneWidget);
+      expect(h.container.read(conversionJobsProvider).single.isDone, isTrue);
+      expect(server.changesGets, 1, reason: 'exactly one fresh sync fired');
+      final row = await (db.select(
+        db.tracks,
+      )..where((t) => t.uuidId.equals('u1'))).getSingle();
+      expect(row.revision, 2, reason: 'the /changes upsert landed');
+      expect(row.downloadedAtRevision, 1);
+      expect(bannerText, findsOneWidget);
+      expect(find.textContaining('1 downloaded track'), findsOneWidget);
 
-    // Nothing active any more: polling has stopped.
-    await tester.pump(interval * 5);
-    expect(server.changesGets, 1);
-    await teardownTree(tester);
-  });
+      // Nothing active any more: polling has stopped.
+      await tester.pump(interval * 5);
+      expect(server.changesGets, 1);
+      await teardownTree(tester);
+    },
+  );
 
   testWidgets(
-      'a cancel that loses to completion (cancelled: false) settles as Done on '
-      'the next poll and syncs; Cancelled is never shown', (tester) async {
-    final h = await pumpHarness(tester);
-    expect(h.container.read(conversionJobsProvider).single.isRunning, isTrue);
+    'a cancel that loses to completion (cancelled: false) settles as Done on '
+    'the next poll and syncs; Cancelled is never shown',
+    (tester) async {
+      final h = await pumpHarness(tester);
+      expect(h.container.read(conversionJobsProvider).single.isRunning, isTrue);
 
-    // The worker finishes just before the DELETE lands.
-    server.onDelete = server.completeConversion;
-    await h.container.read(conversionJobsProvider.notifier).cancel(1);
-    await tester.pump();
+      // The worker finishes just before the DELETE lands.
+      server.onDelete = server.completeConversion;
+      await h.container.read(conversionJobsProvider.notifier).cancel(1);
+      await tester.pump();
 
-    expect(server.deletes, ['/jobs/1']);
-    expect(h.container.read(conversionJobsProvider).single.isRunning, isTrue,
-        reason: 'cancelled:false leaves the local job for the poll to settle');
-    expect(server.changesGets, 0);
+      expect(server.deletes, ['/jobs/1']);
+      expect(
+        h.container.read(conversionJobsProvider).single.isRunning,
+        isTrue,
+        reason: 'cancelled:false leaves the local job for the poll to settle',
+      );
+      expect(server.changesGets, 0);
 
-    final settle = armSettle(tester, h.container);
-    await tester.pump(interval);
-    await settle();
+      final settle = armSettle(tester, h.container);
+      await tester.pump(interval);
+      await settle();
 
-    expect(h.container.read(conversionJobsProvider).single.isDone, isTrue);
-    expect(server.changesGets, 1, reason: 'the Done transition synced');
-    expect(bannerText, findsOneWidget);
-    expect(
-      h.history.expand((s) => s).where((j) => j.isCancelled),
-      isEmpty,
-      reason: 'the provider never published a Cancelled job',
-    );
+      expect(h.container.read(conversionJobsProvider).single.isDone, isTrue);
+      expect(server.changesGets, 1, reason: 'the Done transition synced');
+      expect(bannerText, findsOneWidget);
+      expect(
+        h.history.expand((s) => s).where((j) => j.isCancelled),
+        isEmpty,
+        reason: 'the provider never published a Cancelled job',
+      );
 
-    await tester.pump(interval * 5);
-    await teardownTree(tester);
-  });
+      await tester.pump(interval * 5);
+      await teardownTree(tester);
+    },
+  );
 }

@@ -36,8 +36,7 @@ import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart'
     show ReviewTryAgain;
-import 'package:frontend/services/uploads/upload_run_store.dart'
-    show UploadRun;
+import 'package:frontend/services/uploads/upload_run_store.dart' show UploadRun;
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:frontend/ui/preview_controller.dart';
@@ -84,8 +83,12 @@ UploadItem _item(
   },
 });
 
-UploadIntentRecord _intent(String uuid, String state, {String? code,
-    String batch = 'b-1'}) => intentRecord(
+UploadIntentRecord _intent(
+  String uuid,
+  String state, {
+  String? code,
+  String batch = 'b-1',
+}) => intentRecord(
   uuid,
   batchUuid: batch,
   displayName: '$uuid.flac',
@@ -140,8 +143,10 @@ class _Review implements UploadReview {
   Completer<void>? submitGate;
 
   @override
-  Future<List<UploadItem>> snapshot(String batchUuid,
-      {Set<String> keep = const {}}) async {
+  Future<List<UploadItem>> snapshot(
+    String batchUuid, {
+    Set<String> keep = const {},
+  }) async {
     calls.add('snapshot $batchUuid');
     lastKeep = keep;
     // The list as the server had it when the read started.
@@ -175,8 +180,7 @@ class _Review implements UploadReview {
     }
     await itemGate?.future;
     if (itemError != null) throw itemError!;
-    return server[itemUuid] ??
-        snap.firstWhere((i) => i.itemUuid == itemUuid);
+    return server[itemUuid] ?? snap.firstWhere((i) => i.itemUuid == itemUuid);
   }
 
   /// Holds one item's draft load until completed.
@@ -196,8 +200,11 @@ class _Review implements UploadReview {
   }
 
   @override
-  Future<void> confirm(UploadItem item, MetadataEdit edits,
-      {required bool writeTags}) async {
+  Future<void> confirm(
+    UploadItem item,
+    MetadataEdit edits, {
+    required bool writeTags,
+  }) async {
     calls.add('confirm ${item.itemUuid} v${item.reviewVersion}');
     confirmed.add((item.itemUuid, item.reviewVersion, edits, writeTags));
     await submitGate?.future;
@@ -273,8 +280,11 @@ void main() {
 
   setUp(() {
     review = _Review()
-      ..snap = [_item('a', index: 0), _item('b', index: 1),
-        _item('c', index: 2)];
+      ..snap = [
+        _item('a', index: 0),
+        _item('b', index: 1),
+        _item('c', index: 2),
+      ];
     preview = RecordingPreviewControls();
     intents = StreamController<List<UploadIntentRecord>>.broadcast();
     watched = [];
@@ -298,8 +308,10 @@ void main() {
           return intents.stream;
         }),
         uploadsOverviewProvider.overrideWith((ref) => ref.watch(overview)),
-        uploadedTrackProvider.overrideWith((ref, uuid) =>
-            (tracks[uuid] ??= StreamController<TrackUI?>.broadcast()).stream),
+        uploadedTrackProvider.overrideWith(
+          (ref, uuid) =>
+              (tracks[uuid] ??= StreamController<TrackUI?>.broadcast()).stream,
+        ),
       ],
     );
   });
@@ -316,30 +328,38 @@ void main() {
   /// The controller's notifications for [waitForEmission]: the listener is
   /// added first, then the controller's current state is handed over.
   void Function() Function(void Function(UploadReviewControls c) onValue)
-      changesOf(UploadReviewControls c) => (onValue) {
-            void listener() => onValue(c);
-            c.addListener(listener);
-            onValue(c);
-            return () => c.removeListener(listener);
-          };
+  changesOf(UploadReviewControls c) => (onValue) {
+    void listener() => onValue(c);
+    c.addListener(listener);
+    onValue(c);
+    return () => c.removeListener(listener);
+  };
 
   /// Confirm for the item and review version on screen (what the confirm
   /// sheet captures when it opens).
-  Future<void> confirmShown(UploadReviewControls c,
-          {required bool writeTags}) =>
-      c.confirm(
-        itemUuid: c.current!.itemUuid,
-        reviewVersion: c.current!.reviewVersion,
-        writeTags: writeTags,
-      );
+  Future<void> confirmShown(
+    UploadReviewControls c, {
+    required bool writeTags,
+  }) => c.confirm(
+    itemUuid: c.current!.itemUuid,
+    reviewVersion: c.current!.reviewVersion,
+    writeTags: writeTags,
+  );
 
-  Future<UploadReviewControls> started({String? at,
-      List<UploadIntentRecord>? local}) async {
+  Future<UploadReviewControls> started({
+    String? at,
+    List<UploadIntentRecord>? local,
+  }) async {
     final c = container.read(uploadReviewControllerFactoryProvider)();
     await c.start('b-1', startAt: at);
-    intents.add(local ??
-        [_intent('a', 'review_ready'), _intent('b', 'review_ready'),
-          _intent('c', 'review_ready')]);
+    intents.add(
+      local ??
+          [
+            _intent('a', 'review_ready'),
+            _intent('b', 'review_ready'),
+            _intent('c', 'review_ready'),
+          ],
+    );
     await settle();
     return c;
   }
@@ -388,17 +408,19 @@ void main() {
       c.dispose();
     });
 
-    test('a snapshot that fails to load says so; starting again works',
-        () async {
-      review.snapshotError = Exception('down');
-      final c = container.read(uploadReviewControllerFactoryProvider)();
-      await c.start('b-1');
-      expect(c.load, ReviewLoad.failed);
-      review.snapshotError = null;
-      await c.start('b-1');
-      expect(c.load, ReviewLoad.ready);
-      c.dispose();
-    });
+    test(
+      'a snapshot that fails to load says so; starting again works',
+      () async {
+        review.snapshotError = Exception('down');
+        final c = container.read(uploadReviewControllerFactoryProvider)();
+        await c.start('b-1');
+        expect(c.load, ReviewLoad.failed);
+        review.snapshotError = null;
+        await c.start('b-1');
+        expect(c.load, ReviewLoad.ready);
+        c.dispose();
+      },
+    );
 
     test('nothing ready: no current item, no position', () async {
       review.snap = [];
@@ -413,9 +435,11 @@ void main() {
   // A failed load says why, and offers Try again only where it
   // can help (a different server or a sign-out is cleared by the banner).
   group('a failed load names its reason', () {
-    Future<UploadReviewControls> failedWith(Object error,
-        {ServerBlockedReason block = ServerBlockedReason.none,
-        String? at}) async {
+    Future<UploadReviewControls> failedWith(
+      Object error, {
+      ServerBlockedReason block = ServerBlockedReason.none,
+      String? at,
+    }) async {
       container.read(blocked.notifier).state = block;
       review.snapshotError = error;
       final c = container.read(uploadReviewControllerFactoryProvider)();
@@ -424,8 +448,7 @@ void main() {
       return c;
     }
 
-    test('a different server: that reason, Try again does not help',
-        () async {
+    test('a different server: that reason, Try again does not help', () async {
       final c = await failedWith(
         const BindingNotVerified(BindingRefusal.differentServer),
         block: ServerBlockedReason.differentServer,
@@ -453,8 +476,11 @@ void main() {
         NetworkException('down', attemptsMade: 1),
       ]) {
         final c = await failedWith(error);
-        expect(c.loadUnreachable, LibraryToolsUnreachable.needsConnection,
-            reason: '$error');
+        expect(
+          c.loadUnreachable,
+          LibraryToolsUnreachable.needsConnection,
+          reason: '$error',
+        );
         expect(c.loadRetryHelps, isTrue, reason: '$error');
         c.dispose();
       }
@@ -470,14 +496,15 @@ void main() {
     // The server's own sentence for a refusal it calls final is the page's
     // sentence; a retryable answer or any other failure has none.
     ApiException refusedWith({required bool retryable}) => ApiException(
-        503,
-        jsonEncode({
-          'detail': {
-            'error': 'library_folder_unusable',
-            'message': libraryPermissionText,
-            'retryable': retryable,
-          },
-        }));
+      503,
+      jsonEncode({
+        'detail': {
+          'error': 'library_folder_unusable',
+          'message': libraryPermissionText,
+          'retryable': retryable,
+        },
+      }),
+    );
 
     test('a final refusal from the server: its sentence, no reason, and a '
         'later load that succeeds clears it', () async {
@@ -491,15 +518,17 @@ void main() {
       c.dispose();
     });
 
-    test('a retryable answer or any other failure has no server sentence',
-        () async {
-      final retryable = await failedWith(refusedWith(retryable: true));
-      expect(retryable.loadRefusal, isNull);
-      retryable.dispose();
-      final other = await failedWith(StateError('broken'));
-      expect(other.loadRefusal, isNull);
-      other.dispose();
-    });
+    test(
+      'a retryable answer or any other failure has no server sentence',
+      () async {
+        final retryable = await failedWith(refusedWith(retryable: true));
+        expect(retryable.loadRefusal, isNull);
+        retryable.dispose();
+        final other = await failedWith(StateError('broken'));
+        expect(other.loadRefusal, isNull);
+        other.dispose();
+      },
+    );
 
     // While the session is blocked, the banner's reason is the page's
     // reason, whatever made the load fail: Try again cannot clear a block.
@@ -527,25 +556,27 @@ void main() {
       c.dispose();
     });
 
-    test('the session blocking after the failure changes the reason and '
-        'takes Try again away; a load that then succeeds has no reason',
-        () async {
-      final c = await failedWith(const BindingNotVerified());
-      var notified = 0;
-      c.addListener(() => notified++);
-      container.read(blocked.notifier).state = ServerBlockedReason.signedOut;
-      await settle();
-      expect(notified, greaterThan(0));
-      expect(c.loadUnreachable, LibraryToolsUnreachable.signedOut);
-      expect(c.loadRetryHelps, isFalse);
+    test(
+      'the session blocking after the failure changes the reason and '
+      'takes Try again away; a load that then succeeds has no reason',
+      () async {
+        final c = await failedWith(const BindingNotVerified());
+        var notified = 0;
+        c.addListener(() => notified++);
+        container.read(blocked.notifier).state = ServerBlockedReason.signedOut;
+        await settle();
+        expect(notified, greaterThan(0));
+        expect(c.loadUnreachable, LibraryToolsUnreachable.signedOut);
+        expect(c.loadRetryHelps, isFalse);
 
-      container.read(blocked.notifier).state = ServerBlockedReason.none;
-      review.snapshotError = null;
-      await c.start('b-1');
-      expect(c.load, ReviewLoad.ready);
-      expect(c.loadUnreachable, isNull);
-      c.dispose();
-    });
+        container.read(blocked.notifier).state = ServerBlockedReason.none;
+        review.snapshotError = null;
+        await c.start('b-1');
+        expect(c.load, ReviewLoad.ready);
+        expect(c.loadUnreachable, isNull);
+        c.dispose();
+      },
+    );
   });
 
   // The review: a load refused while the session shows a different
@@ -557,9 +588,9 @@ void main() {
     int snapshots() =>
         review.calls.where((c) => c.startsWith('snapshot')).length;
 
-    Future<UploadReviewControls> refusedAsDifferentServer(
-        {Object error =
-            const BindingNotVerified(BindingRefusal.differentServer)}) async {
+    Future<UploadReviewControls> refusedAsDifferentServer({
+      Object error = const BindingNotVerified(BindingRefusal.differentServer),
+    }) async {
       container.read(blocked.notifier).state =
           ServerBlockedReason.differentServer;
       review.snapshotError = error;
@@ -576,19 +607,21 @@ void main() {
       await settle();
     }
 
-    test('the block clears: the generic failure with Try again, nothing read',
-        () async {
-      final c = await refusedAsDifferentServer();
-      var notified = 0;
-      c.addListener(() => notified++);
-      await blockClears();
-      expect(notified, greaterThan(0));
-      expect(c.load, ReviewLoad.failed);
-      expect(c.loadUnreachable, isNull);
-      expect(c.loadRetryHelps, isTrue);
-      expect(snapshots(), 1);
-      c.dispose();
-    });
+    test(
+      'the block clears: the generic failure with Try again, nothing read',
+      () async {
+        final c = await refusedAsDifferentServer();
+        var notified = 0;
+        c.addListener(() => notified++);
+        await blockClears();
+        expect(notified, greaterThan(0));
+        expect(c.load, ReviewLoad.failed);
+        expect(c.loadUnreachable, isNull);
+        expect(c.loadRetryHelps, isTrue);
+        expect(snapshots(), 1);
+        c.dispose();
+      },
+    );
 
     test('also when the load had failed for want of a connection while the '
         'block showed', () async {
@@ -629,18 +662,20 @@ void main() {
       expect(snapshots(), 1);
     });
 
-    test('a block that returns after clearing takes Try again away again',
-        () async {
-      final c = await refusedAsDifferentServer();
-      await blockClears();
-      expect(c.loadRetryHelps, isTrue);
-      container.read(blocked.notifier).state = ServerBlockedReason.signedOut;
-      await settle();
-      expect(c.loadUnreachable, LibraryToolsUnreachable.signedOut);
-      expect(c.loadRetryHelps, isFalse);
-      expect(snapshots(), 1);
-      c.dispose();
-    });
+    test(
+      'a block that returns after clearing takes Try again away again',
+      () async {
+        final c = await refusedAsDifferentServer();
+        await blockClears();
+        expect(c.loadRetryHelps, isTrue);
+        container.read(blocked.notifier).state = ServerBlockedReason.signedOut;
+        await settle();
+        expect(c.loadUnreachable, LibraryToolsUnreachable.signedOut);
+        expect(c.loadRetryHelps, isFalse);
+        expect(snapshots(), 1);
+        c.dispose();
+      },
+    );
 
     test('a failure that needed a connection while signed out: once the '
         'sign-out clears, the generic failure with Try again, and nothing '
@@ -661,34 +696,36 @@ void main() {
   });
 
   group('drafts and navigation', () {
-    test("Next and Previous restore each item's own values and nulls",
-        () async {
-      review.drafts['b'] = const MetadataEdit.empty().set('title', 'Bee');
-      final c = await started();
-      expect(c.detectedValue('title'), 'Title of a');
+    test(
+      "Next and Previous restore each item's own values and nulls",
+      () async {
+        review.drafts['b'] = const MetadataEdit.empty().set('title', 'Bee');
+        final c = await started();
+        expect(c.detectedValue('title'), 'Title of a');
 
-      final aEdit = const MetadataEdit.empty().set('title', null);
-      c.editChanged(aEdit);
-      await settle();
-      expect(review.saved.last, ('a', aEdit));
+        final aEdit = const MetadataEdit.empty().set('title', null);
+        c.editChanged(aEdit);
+        await settle();
+        expect(review.saved.last, ('a', aEdit));
 
-      await c.next();
-      expect(c.current!.itemUuid, 'b');
-      expect(c.edit, const MetadataEdit.empty().set('title', 'Bee'));
-      expect(c.detectedValue('title'), 'Title of b');
+        await c.next();
+        expect(c.current!.itemUuid, 'b');
+        expect(c.edit, const MetadataEdit.empty().set('title', 'Bee'));
+        expect(c.detectedValue('title'), 'Title of b');
 
-      await c.next();
-      expect(c.edit, const MetadataEdit.empty());
-      expect(c.canNext, isFalse);
+        await c.next();
+        expect(c.edit, const MetadataEdit.empty());
+        expect(c.canNext, isFalse);
 
-      await c.previous();
-      await c.previous();
-      expect(c.current!.itemUuid, 'a');
-      expect(c.edit.isTouched('title'), isTrue);
-      expect(c.edit.values['title'], isNull);
-      expect(c.canPrevious, isFalse);
-      c.dispose();
-    });
+        await c.previous();
+        await c.previous();
+        expect(c.current!.itemUuid, 'a');
+        expect(c.edit.isTouched('title'), isTrue);
+        expect(c.edit.values['title'], isNull);
+        expect(c.canPrevious, isFalse);
+        c.dispose();
+      },
+    );
 
     test('moving to an item reads it again (current version)', () async {
       final c = await started();
@@ -711,34 +748,44 @@ void main() {
       c.dispose();
     });
 
-    test('the preview stops when the item changes and when the page closes',
-        () async {
-      final c = await started();
-      await c.next();
-      expect(preview.calls, contains('close'));
-      preview.calls.clear();
-      c.dispose();
-      expect(preview.calls, contains('close'));
-    });
+    test(
+      'the preview stops when the item changes and when the page closes',
+      () async {
+        final c = await started();
+        await c.next();
+        expect(preview.calls, contains('close'));
+        preview.calls.clear();
+        c.dispose();
+        expect(preview.calls, contains('close'));
+      },
+    );
 
     // The preview stops when the person asks to move on, before the next
     // item's draft is read: a preview that starts to sound during that read
     // would leave the music paused once it is closed.
-    for (final (name, from, to) in [('Next', 'a', 'b'), ('Previous', 'b', 'a')]) {
-      test('$name stops the preview before the item\'s draft is read',
-          () async {
-        final c = await started(at: from);
-        final gate = review.draftGates[to] = Completer<void>();
-        final moving = name == 'Next' ? c.next() : c.previous();
-        await settle();
-        expect(c.current!.itemUuid, from,
-            reason: 'precondition: the draft is still being read');
-        expect(preview.calls, ['close']);
-        gate.complete();
-        await moving;
-        expect(c.current!.itemUuid, to);
-        c.dispose();
-      });
+    for (final (name, from, to) in [
+      ('Next', 'a', 'b'),
+      ('Previous', 'b', 'a'),
+    ]) {
+      test(
+        '$name stops the preview before the item\'s draft is read',
+        () async {
+          final c = await started(at: from);
+          final gate = review.draftGates[to] = Completer<void>();
+          final moving = name == 'Next' ? c.next() : c.previous();
+          await settle();
+          expect(
+            c.current!.itemUuid,
+            from,
+            reason: 'precondition: the draft is still being read',
+          );
+          expect(preview.calls, ['close']);
+          gate.complete();
+          await moving;
+          expect(c.current!.itemUuid, to);
+          c.dispose();
+        },
+      );
     }
 
     for (final name in ['Import', 'Skip']) {
@@ -757,8 +804,11 @@ void main() {
         review.server['a'] = _item('a', state: 'imported', result: 't-1');
         local({'a': ('imported', null), 'b': ('review_ready', null)});
         await settle();
-        expect(c.current!.itemUuid, 'a',
-            reason: 'precondition: the next draft is still being read');
+        expect(
+          c.current!.itemUuid,
+          'a',
+          reason: 'precondition: the next draft is still being read',
+        );
         expect(preview.calls, ['close']);
         gate.complete();
         await settle();
@@ -778,8 +828,11 @@ void main() {
       gate.complete();
       await moving;
       expect(c.current!.itemUuid, 'b');
-      expect(preview.calls.last, 'close',
-          reason: 'a\'s preview does not play on over b');
+      expect(
+        preview.calls.last,
+        'close',
+        reason: 'a\'s preview does not play on over b',
+      );
       c.dispose();
     });
 
@@ -809,8 +862,7 @@ void main() {
       c.dispose();
     });
 
-    test('Skip goes to the model skip (empty edits, no tag writing)',
-        () async {
+    test('Skip goes to the model skip (empty edits, no tag writing)', () async {
       final c = await started();
       c.editChanged(const MetadataEdit.empty().set('title', 'ignored'));
       await c.skip();
@@ -819,22 +871,28 @@ void main() {
       c.dispose();
     });
 
-    test('one submit at a time: a second tap while sending sends nothing',
-        () async {
-      review.submitGate = Completer<void>();
-      final c = await started();
-      final first = confirmShown(c, writeTags: false);
-      await settle();
-      expect(c.busy, isTrue);
-      await confirmShown(c, writeTags: false);
-      await c.skip();
-      review.submitGate!.complete();
-      await first;
-      expect(review.calls.where((x) => x.startsWith('confirm') ||
-          x.startsWith('skip')), hasLength(1));
-      expect(c.busy, isFalse);
-      c.dispose();
-    });
+    test(
+      'one submit at a time: a second tap while sending sends nothing',
+      () async {
+        review.submitGate = Completer<void>();
+        final c = await started();
+        final first = confirmShown(c, writeTags: false);
+        await settle();
+        expect(c.busy, isTrue);
+        await confirmShown(c, writeTags: false);
+        await c.skip();
+        review.submitGate!.complete();
+        await first;
+        expect(
+          review.calls.where(
+            (x) => x.startsWith('confirm') || x.startsWith('skip'),
+          ),
+          hasLength(1),
+        );
+        expect(c.busy, isFalse);
+        c.dispose();
+      },
+    );
 
     // Cancel and the duplicate choice wait for a review submit, like Confirm
     // and Skip.
@@ -852,7 +910,8 @@ void main() {
       c.chooseDuplicates(DuplicateGroup.library);
       expect(
         review.calls.where(
-            (x) => x.startsWith('cancel') || x.startsWith('choose')),
+          (x) => x.startsWith('cancel') || x.startsWith('choose'),
+        ),
         isEmpty,
       );
       expect(review.chosen, isEmpty);
@@ -865,31 +924,40 @@ void main() {
       c.dispose();
     });
 
-    test('offline: Confirm and Skip send nothing, Cancel is still sent',
-        () async {
-      final c = await started();
-      container.read(overview.notifier).state = fakeUploadsOverview(const [],
-          availability: UploadsAvailability.offline);
-      await settle();
-      expect(c.current!.canConfirm, isFalse);
-      await confirmShown(c, writeTags: false);
-      await c.skip();
-      await c.cancelItem();
-      expect(review.confirmed, isEmpty);
-      expect(review.calls.where((x) => x.startsWith('skip')), isEmpty);
-      expect(review.calls.where((x) => x.startsWith('cancel')).length, 1);
-      c.dispose();
-    });
+    test(
+      'offline: Confirm and Skip send nothing, Cancel is still sent',
+      () async {
+        final c = await started();
+        container.read(overview.notifier).state = fakeUploadsOverview(
+          const [],
+          availability: UploadsAvailability.offline,
+        );
+        await settle();
+        expect(c.current!.canConfirm, isFalse);
+        await confirmShown(c, writeTags: false);
+        await c.skip();
+        await c.cancelItem();
+        expect(review.confirmed, isEmpty);
+        expect(review.calls.where((x) => x.startsWith('skip')), isEmpty);
+        expect(review.calls.where((x) => x.startsWith('cancel')).length, 1);
+        c.dispose();
+      },
+    );
 
     test('an Import tapped for the file on screen while offline says nothing '
         'was imported', () async {
       final c = await started();
       final opened = (c.current!.itemUuid, c.current!.reviewVersion);
-      container.read(overview.notifier).state = fakeUploadsOverview(const [],
-          availability: UploadsAvailability.offline);
+      container.read(overview.notifier).state = fakeUploadsOverview(
+        const [],
+        availability: UploadsAvailability.offline,
+      );
       await settle();
       await c.confirm(
-          itemUuid: opened.$1, reviewVersion: opened.$2, writeTags: false);
+        itemUuid: opened.$1,
+        reviewVersion: opened.$2,
+        writeTags: false,
+      );
       expect(review.confirmed, isEmpty);
       expect(c.notice, 'Unavailable while offline. Nothing was imported.');
       c.dispose();
@@ -899,14 +967,21 @@ void main() {
         'be reached', () async {
       final c = await started();
       final opened = (c.current!.itemUuid, c.current!.reviewVersion);
-      container.read(overview.notifier).state =
-          fakeUploadsOverview(const [], transfersPaused: true);
+      container.read(overview.notifier).state = fakeUploadsOverview(
+        const [],
+        transfersPaused: true,
+      );
       await settle();
       await c.confirm(
-          itemUuid: opened.$1, reviewVersion: opened.$2, writeTags: false);
+        itemUuid: opened.$1,
+        reviewVersion: opened.$2,
+        writeTags: false,
+      );
       expect(review.confirmed, isEmpty);
-      expect(c.notice,
-          "Can't reach your server right now. Nothing was imported.");
+      expect(
+        c.notice,
+        "Can't reach your server right now. Nothing was imported.",
+      );
       c.dispose();
     });
 
@@ -914,15 +989,22 @@ void main() {
         'was imported', () async {
       final c = await started();
       final opened = (c.current!.itemUuid, c.current!.reviewVersion);
-      container.read(overview.notifier).state = fakeUploadsOverview(const [],
-          availability: UploadsAvailability.serverBlocked);
+      container.read(overview.notifier).state = fakeUploadsOverview(
+        const [],
+        availability: UploadsAvailability.serverBlocked,
+      );
       await settle();
       await c.confirm(
-          itemUuid: opened.$1, reviewVersion: opened.$2, writeTags: false);
+        itemUuid: opened.$1,
+        reviewVersion: opened.$2,
+        writeTags: false,
+      );
       expect(review.confirmed, isEmpty);
-      expect(c.notice,
-          'Unavailable while network features are paused. Nothing was '
-          'imported.');
+      expect(
+        c.notice,
+        'Unavailable while network features are paused. Nothing was '
+        'imported.',
+      );
       c.dispose();
     });
 
@@ -949,21 +1031,25 @@ void main() {
     // nothing happened, without a Try again.
     for (final action in ['confirm', 'skip']) {
       test('$action for an item this device has no record of: nothing is '
-          'reported done, the list reloads, and the reason is shown',
-          () async {
+          'reported done, the list reloads, and the reason is shown', () async {
         review.submitError = const UploadIntentMissing();
         final c = await started();
-        final snapshots = review.calls.where((x) => x.startsWith('snapshot'))
+        final snapshots = review.calls
+            .where((x) => x.startsWith('snapshot'))
             .length;
         action == 'confirm'
             ? await confirmShown(c, writeTags: false)
             : await c.skip();
         await settle();
-        expect(c.notice,
-            "This file isn't in this device's list of uploads, so nothing "
-            'was sent.');
-        expect(review.calls.where((x) => x.startsWith('snapshot')).length,
-            snapshots + 1);
+        expect(
+          c.notice,
+          "This file isn't in this device's list of uploads, so nothing "
+          'was sent.',
+        );
+        expect(
+          review.calls.where((x) => x.startsWith('snapshot')).length,
+          snapshots + 1,
+        );
         expect(c.lastImported, isNull);
         expect(c.busy, isFalse);
         expect(c.current!.itemUuid, 'a');
@@ -975,7 +1061,9 @@ void main() {
       final down = NetworkException('down', attemptsMade: 1);
       final busy = ApiException(503, '{"detail": {"error": "database_busy"}}');
       final conflict = ApiException(
-          409, '{"detail": {"error": "upload_review_version_conflict"}}');
+        409,
+        '{"detail": {"error": "upload_review_version_conflict"}}',
+      );
       const reach = "Can't reach your server right now.";
       const busyText = 'The server is busy. Try again in a moment.';
       const conflictText =
@@ -998,11 +1086,13 @@ void main() {
       review.cancelError = null;
       review.retryError = conflict;
       review.snap = [
-        reviewItem('a',
-            state: 'duplicate_conflict',
-            version: 3,
-            check: duplicateCheckJson(),
-            conflicts: [libraryMatchJson('t-new')]),
+        reviewItem(
+          'a',
+          state: 'duplicate_conflict',
+          version: 3,
+          check: duplicateCheckJson(),
+          conflicts: [libraryMatchJson('t-new')],
+        ),
       ];
       c = await started(local: [_intent('a', 'duplicate_conflict')]);
       await c.backToReview();
@@ -1028,15 +1118,20 @@ void main() {
         'reloads and the reason is shown', () async {
       review.cancelError = const UploadIntentMissing();
       final c = await started();
-      final snapshots =
-          review.calls.where((x) => x.startsWith('snapshot')).length;
+      final snapshots = review.calls
+          .where((x) => x.startsWith('snapshot'))
+          .length;
       await c.cancelItem();
       await settle();
-      expect(c.notice,
-          "This file isn't in this device's list of uploads, so nothing "
-          'was sent.');
-      expect(review.calls.where((x) => x.startsWith('snapshot')).length,
-          snapshots + 1);
+      expect(
+        c.notice,
+        "This file isn't in this device's list of uploads, so nothing "
+        'was sent.',
+      );
+      expect(
+        review.calls.where((x) => x.startsWith('snapshot')).length,
+        snapshots + 1,
+      );
       c.dispose();
     });
   });
@@ -1045,13 +1140,17 @@ void main() {
   group('another device is sending the upload', () {
     test('a waiting row reads as being sent while the upload is seen '
         'arriving, and as not found here once it is not', () async {
-      final c = await started(local: [
-        _intent('a', 'on_other_device'),
-        _intent('b', 'review_ready'),
-        _intent('c', 'review_ready'),
-      ]);
-      container.read(overview.notifier).state =
-          fakeUploadsOverview(const [], otherDeviceSending: {'b-1'});
+      final c = await started(
+        local: [
+          _intent('a', 'on_other_device'),
+          _intent('b', 'review_ready'),
+          _intent('c', 'review_ready'),
+        ],
+      );
+      container.read(overview.notifier).state = fakeUploadsOverview(
+        const [],
+        otherDeviceSending: {'b-1'},
+      );
       await settle();
       expect(c.current!.statusText, 'Waiting for the file');
       expect(c.current!.errorText, 'Another device is sending this upload.');
@@ -1068,14 +1167,18 @@ void main() {
 
     test('a row being received from another device reads as such; paused '
         'transfers read Paused, as on the Uploads page', () async {
-      final c = await started(local: [
-        _intent('a', 'receiving'),
-        _intent('b', 'review_ready'),
-        _intent('c', 'review_ready'),
-      ]);
+      final c = await started(
+        local: [
+          _intent('a', 'receiving'),
+          _intent('b', 'review_ready'),
+          _intent('c', 'review_ready'),
+        ],
+      );
       expect(c.current!.statusText, 'Uploading from another device');
-      container.read(overview.notifier).state =
-          fakeUploadsOverview(const [], transfersPaused: true);
+      container.read(overview.notifier).state = fakeUploadsOverview(
+        const [],
+        transfersPaused: true,
+      );
       await settle();
       expect(c.current!.statusText, 'Paused');
       c.dispose();
@@ -1084,8 +1187,10 @@ void main() {
     test('while transfers are paused Cancel this item still works, and '
         'everything that needs the server is off', () async {
       final c = await started();
-      container.read(overview.notifier).state =
-          fakeUploadsOverview(const [], transfersPaused: true);
+      container.read(overview.notifier).state = fakeUploadsOverview(
+        const [],
+        transfersPaused: true,
+      );
       await settle();
       expect(c.current!.canCancel, isTrue);
       expect(c.current!.canConfirm, isFalse);
@@ -1097,8 +1202,10 @@ void main() {
     test('while offline Cancel this item still works, and everything that '
         'needs the server is off', () async {
       final c = await started();
-      container.read(overview.notifier).state = fakeUploadsOverview(const [],
-          availability: UploadsAvailability.offline);
+      container.read(overview.notifier).state = fakeUploadsOverview(
+        const [],
+        availability: UploadsAvailability.offline,
+      );
       await settle();
       expect(c.current!.canCancel, isTrue);
       expect(c.current!.canConfirm, isFalse);
@@ -1188,9 +1295,11 @@ void main() {
       await settle();
 
       expect(c.current!.itemUuid, 'a');
-      expect(c.current!.errorText,
-          'This file changed on the server since you opened it. Check it '
-          'and confirm again.');
+      expect(
+        c.current!.errorText,
+        'This file changed on the server since you opened it. Check it '
+        'and confirm again.',
+      );
       await confirmShown(c, writeTags: false);
       expect(review.confirmed.single.$2, 3);
       c.dispose();
@@ -1286,8 +1395,11 @@ void main() {
       );
 
       expect(c.currentTrack, isNull, reason: 'no View track on the item');
-      expect(c.lastImported!.track, isNull,
-          reason: 'no View track on the imported line');
+      expect(
+        c.lastImported!.track,
+        isNull,
+        reason: 'no View track on the imported line',
+      );
       expect(c.lastImported!.displayName, 'c.flac');
       expect(c.current!.itemUuid, 'c');
       expect(c.current!.done, isTrue);
@@ -1318,60 +1430,64 @@ void main() {
       c.dispose();
     });
 
-    test('closed as a duplicate: advances and says already in the library',
-        () async {
-      final c = await started();
-      local({'a': ('committing', null)});
-      await settle();
-      review.itemError = Exception('offline');
-      local({'a': ('duplicate', null)});
-      await settle();
+    test(
+      'closed as a duplicate: advances and says already in the library',
+      () async {
+        final c = await started();
+        local({'a': ('committing', null)});
+        await settle();
+        review.itemError = Exception('offline');
+        local({'a': ('duplicate', null)});
+        await settle();
 
-      expect(c.current!.itemUuid, 'b');
-      expect(c.lastImported!.displayName, 'a.flac');
-      expect(c.lastImported!.alreadyInLibrary, isTrue);
-      c.dispose();
-    });
+        expect(c.current!.itemUuid, 'b');
+        expect(c.lastImported!.displayName, 'a.flac');
+        expect(c.lastImported!.alreadyInLibrary, isTrue);
+        c.dispose();
+      },
+    );
 
-    test('the read is tried again on the next intent change; View track '
-        'appears once it lands and the track resolves; then no more reads',
-        () async {
-      final c = await started(at: 'c');
-      local({'c': ('committing', null)});
-      await settle();
-      review.itemError = Exception('offline');
-      local({'c': ('imported', null)});
-      await settle();
-      expect(c.current!.itemUuid, 'c');
-      expect(c.current!.done, isTrue);
-      expect(c.lastImported!.displayName, 'c.flac');
-      expect(c.currentTrack, isNull);
+    test(
+      'the read is tried again on the next intent change; View track '
+      'appears once it lands and the track resolves; then no more reads',
+      () async {
+        final c = await started(at: 'c');
+        local({'c': ('committing', null)});
+        await settle();
+        review.itemError = Exception('offline');
+        local({'c': ('imported', null)});
+        await settle();
+        expect(c.current!.itemUuid, 'c');
+        expect(c.current!.done, isTrue);
+        expect(c.lastImported!.displayName, 'c.flac');
+        expect(c.currentTrack, isNull);
 
-      // Still failing: tried again, nothing thrown, nothing lost.
-      review.calls.clear();
-      local({'c': ('imported', null), 'b': ('review_ready', null)});
-      await settle();
-      expect(review.calls, contains('item c'));
-      expect(c.lastImported!.displayName, 'c.flac');
+        // Still failing: tried again, nothing thrown, nothing lost.
+        review.calls.clear();
+        local({'c': ('imported', null), 'b': ('review_ready', null)});
+        await settle();
+        expect(review.calls, contains('item c'));
+        expect(c.lastImported!.displayName, 'c.flac');
 
-      review.itemError = null;
-      review.server['c'] = _item('c', state: 'imported', result: 't-3');
-      review.calls.clear();
-      local({'c': ('imported', null), 'b': ('committing', null)});
-      await settle();
-      expect(review.calls, contains('item c'));
+        review.itemError = null;
+        review.server['c'] = _item('c', state: 'imported', result: 't-3');
+        review.calls.clear();
+        local({'c': ('imported', null), 'b': ('committing', null)});
+        await settle();
+        expect(review.calls, contains('item c'));
 
-      tracks['t-3']!.add(_track('t-3'));
-      await settle();
-      expect(c.currentTrack!.uuidId, 't-3');
-      expect(c.lastImported!.track!.uuidId, 't-3');
+        tracks['t-3']!.add(_track('t-3'));
+        await settle();
+        expect(c.currentTrack!.uuidId, 't-3');
+        expect(c.lastImported!.track!.uuidId, 't-3');
 
-      review.calls.clear();
-      local({'c': ('imported', null), 'b': ('review_ready', null)});
-      await settle();
-      expect(review.calls, isNot(contains('item c')));
-      c.dispose();
-    });
+        review.calls.clear();
+        local({'c': ('imported', null), 'b': ('review_ready', null)});
+        await settle();
+        expect(review.calls, isNot(contains('item c')));
+        c.dispose();
+      },
+    );
   });
 
   group('U32-FE-UPL-REVIEW-B-01 review r1', () {
@@ -1443,19 +1559,22 @@ void main() {
       return c;
     }
 
-    test('B-07 a read refused for good is not asked again on later changes',
-        () async {
-      final c = await importedWithRefusedRead(ApiException(
-          404, '{"detail": {"error": "upload_item_not_found"}}'));
-      for (var i = 0; i < 2; i++) {
-        local({'c': ('imported', null), 'b': ('review_ready', null)});
-        await settle();
-        local({'c': ('imported', null), 'b': ('committing', null)});
-        await settle();
-      }
-      expect(review.calls, isNot(contains('item c')));
-      c.dispose();
-    });
+    test(
+      'B-07 a read refused for good is not asked again on later changes',
+      () async {
+        final c = await importedWithRefusedRead(
+          ApiException(404, '{"detail": {"error": "upload_item_not_found"}}'),
+        );
+        for (var i = 0; i < 2; i++) {
+          local({'c': ('imported', null), 'b': ('review_ready', null)});
+          await settle();
+          local({'c': ('imported', null), 'b': ('committing', null)});
+          await settle();
+        }
+        expect(review.calls, isNot(contains('item c')));
+        c.dispose();
+      },
+    );
 
     for (final (name, error) in [
       ('429', ApiException(429, '{"detail": {"error": "rate_limited"}}')),
@@ -1464,36 +1583,40 @@ void main() {
         ApiException(409, '{"detail": {"error": "busy", "retryable": true}}'),
       ),
     ]) {
-      test('B-07 a refusal that may change ($name) is still asked again',
-          () async {
-        final c = await importedWithRefusedRead(error);
-        local({'c': ('imported', null), 'b': ('review_ready', null)});
-        await settle();
-        expect(review.calls, contains('item c'));
-        c.dispose();
-      });
+      test(
+        'B-07 a refusal that may change ($name) is still asked again',
+        () async {
+          final c = await importedWithRefusedRead(error);
+          local({'c': ('imported', null), 'b': ('review_ready', null)});
+          await settle();
+          expect(review.calls, contains('item c'));
+          c.dispose();
+        },
+      );
     }
   });
 
   group('View track', () {
-    test('offered only once the imported track resolves after the sync',
-        () async {
-      final c = await started(at: 'c');
-      local({'c': ('committing', null)});
-      await settle();
-      review.server['c'] = _item('c', state: 'imported', result: 't-3');
-      local({'c': ('imported', null)});
-      await settle();
-      expect(c.currentTrack, isNull);
-      expect(c.lastImported!.track, isNull);
+    test(
+      'offered only once the imported track resolves after the sync',
+      () async {
+        final c = await started(at: 'c');
+        local({'c': ('committing', null)});
+        await settle();
+        review.server['c'] = _item('c', state: 'imported', result: 't-3');
+        local({'c': ('imported', null)});
+        await settle();
+        expect(c.currentTrack, isNull);
+        expect(c.lastImported!.track, isNull);
 
-      tracks['t-3']!.add(_track('t-3'));
-      await settle();
+        tracks['t-3']!.add(_track('t-3'));
+        await settle();
 
-      expect(c.currentTrack!.uuidId, 't-3');
-      expect(c.lastImported!.track!.uuidId, 't-3');
-      c.dispose();
-    });
+        expect(c.currentTrack!.uuidId, 't-3');
+        expect(c.lastImported!.track!.uuidId, 't-3');
+        c.dispose();
+      },
+    );
 
     test('a ready item has no track to view', () async {
       final c = await started();
@@ -1550,22 +1673,24 @@ void main() {
       c.dispose();
     });
 
-    test('7-R1-20 the re-read lands later and updates the item it read',
-        () async {
-      final c = await started();
-      review.itemGate = Completer<void>();
-      review.server['b'] = _item('b', index: 1, version: 5);
-      unawaited(c.next());
-      await settle();
-      expect(c.current!.itemUuid, 'b');
-      expect(c.current!.reviewVersion, 1);
+    test(
+      '7-R1-20 the re-read lands later and updates the item it read',
+      () async {
+        final c = await started();
+        review.itemGate = Completer<void>();
+        review.server['b'] = _item('b', index: 1, version: 5);
+        unawaited(c.next());
+        await settle();
+        expect(c.current!.itemUuid, 'b');
+        expect(c.current!.reviewVersion, 1);
 
-      review.itemGate!.complete();
-      await settle();
-      expect(c.current!.itemUuid, 'b');
-      expect(c.current!.reviewVersion, 5);
-      c.dispose();
-    });
+        review.itemGate!.complete();
+        await settle();
+        expect(c.current!.itemUuid, 'b');
+        expect(c.current!.reviewVersion, 5);
+        c.dispose();
+      },
+    );
 
     test('7-R1-20 a re-read that lands after the user moved on does not move '
         'the review back', () async {
@@ -1585,8 +1710,7 @@ void main() {
       c.dispose();
     });
 
-    test('7-R1-20 leaving the page while a re-read is held is quiet',
-        () async {
+    test('7-R1-20 leaving the page while a re-read is held is quiet', () async {
       final c = await started();
       review.itemGate = Completer<void>();
       unawaited(c.next());
@@ -1607,7 +1731,10 @@ void main() {
       expect(c.current!.itemUuid, 'b');
 
       await c.confirm(
-          itemUuid: target.$1, reviewVersion: target.$2, writeTags: true);
+        itemUuid: target.$1,
+        reviewVersion: target.$2,
+        writeTags: true,
+      );
       await settle();
       expect(review.confirmed, isEmpty);
       c.dispose();
@@ -1618,11 +1745,17 @@ void main() {
       final c = await started();
       final opened = c.current!.reviewVersion;
       review.server['a'] = _item('a', version: 2);
-      local({'a': ('validating', null), 'b': ('review_ready', null),
-        'c': ('review_ready', null)});
+      local({
+        'a': ('validating', null),
+        'b': ('review_ready', null),
+        'c': ('review_ready', null),
+      });
       await settle();
-      local({'a': ('review_ready', null), 'b': ('review_ready', null),
-        'c': ('review_ready', null)});
+      local({
+        'a': ('review_ready', null),
+        'b': ('review_ready', null),
+        'c': ('review_ready', null),
+      });
       await settle();
       expect(c.current!.itemUuid, 'a');
       expect(c.current!.reviewVersion, 2);
@@ -1643,11 +1776,17 @@ void main() {
         'advanced never imports the next item', () async {
       final c = await started();
       review.server['a'] = _item('a', state: 'imported', result: 't-1');
-      local({'a': ('committing', null), 'b': ('review_ready', null),
-        'c': ('review_ready', null)});
+      local({
+        'a': ('committing', null),
+        'b': ('review_ready', null),
+        'c': ('review_ready', null),
+      });
       await settle();
-      local({'a': ('imported', null), 'b': ('review_ready', null),
-        'c': ('review_ready', null)});
+      local({
+        'a': ('imported', null),
+        'b': ('review_ready', null),
+        'c': ('review_ready', null),
+      });
       await settle();
       expect(c.current!.itemUuid, 'b');
 
@@ -1730,8 +1869,11 @@ void main() {
       final c = await started();
       review.holdEachRead = true;
       await c.next(); // re-read of b held (it will answer v1)
-      review.snap = [..._abc().take(1), _item('b', index: 1, version: 2),
-        ..._abc().skip(2)];
+      review.snap = [
+        ..._abc().take(1),
+        _item('b', index: 1, version: 2),
+        ..._abc().skip(2),
+      ];
       await c.refresh(); // newer: b at v2
       await settle();
       expect(c.current!.reviewVersion, 2);
@@ -1797,8 +1939,7 @@ void main() {
       c.dispose();
     });
 
-    test('#6 a draft that cannot be saved is not an uncaught error',
-        () async {
+    test('#6 a draft that cannot be saved is not an uncaught error', () async {
       review.saveError = Exception('fenced');
       final c = await started();
       c.editChanged(const MetadataEdit.empty().set('title', 'x'));
@@ -1807,8 +1948,7 @@ void main() {
       c.dispose();
     });
 
-    test('#7 a draft that cannot be read still moves, with no edits',
-        () async {
+    test('#7 a draft that cannot be read still moves, with no edits', () async {
       final c = await started();
       review.draftError = Exception('reset');
       await c.next();
@@ -1817,28 +1957,33 @@ void main() {
       c.dispose();
     });
 
-    test('#9 a Refresh that changes the current item stops the preview',
-        () async {
-      final c = await started(at: 'b');
-      preview.calls.clear();
-      review.snap = [_item('a', index: 0), _item('c', index: 2)];
-      await c.refresh();
-      expect(c.current!.itemUuid, isNot('b'));
-      expect(preview.calls, contains('close'));
-      c.dispose();
-    });
+    test(
+      '#9 a Refresh that changes the current item stops the preview',
+      () async {
+        final c = await started(at: 'b');
+        preview.calls.clear();
+        review.snap = [_item('a', index: 0), _item('c', index: 2)];
+        await c.refresh();
+        expect(c.current!.itemUuid, isNot('b'));
+        expect(preview.calls, contains('close'));
+        c.dispose();
+      },
+    );
   });
 
   group('Try again', () {
-    UploadIntentRecord lostFile({String code = 'upload_source_missing',
-            String? sha256 = 'abc'}) =>
-        intentRecord('a',
-            batchUuid: 'b-1',
-            displayName: 'a.flac',
-            state: 'failed',
-            lastErrorCode: code,
-            localBindingId: 'bind',
-            expectedSha256: sha256);
+    UploadIntentRecord lostFile({
+      String code = 'upload_source_missing',
+      String? sha256 = 'abc',
+    }) => intentRecord(
+      'a',
+      batchUuid: 'b-1',
+      displayName: 'a.flac',
+      state: 'failed',
+      lastErrorCode: code,
+      localBindingId: 'bind',
+      expectedSha256: sha256,
+    );
 
     test('an import that failed is offered Try again, which imports it as '
         'it is', () async {
@@ -1850,18 +1995,20 @@ void main() {
       c.dispose();
     });
 
-    test('an edit in the form takes Try again away; undoing it brings it back',
-        () async {
-      review.snap = [_item('a', holdReason: 'import_failed')];
-      final c = await started(local: [_intent('a', 'review_ready')]);
-      c.editChanged(const MetadataEdit.empty().set('artist', 'X'));
-      expect(c.current!.tryAgain, isNull);
-      await c.tryAgain();
-      expect(review.calls.where((x) => x.startsWith('skip')), isEmpty);
-      c.editChanged(c.edit.clearTouched('artist'));
-      expect(c.current!.tryAgain, ReviewTryAgain.importAsIs);
-      c.dispose();
-    });
+    test(
+      'an edit in the form takes Try again away; undoing it brings it back',
+      () async {
+        review.snap = [_item('a', holdReason: 'import_failed')];
+        final c = await started(local: [_intent('a', 'review_ready')]);
+        c.editChanged(const MetadataEdit.empty().set('artist', 'X'));
+        expect(c.current!.tryAgain, isNull);
+        await c.tryAgain();
+        expect(review.calls.where((x) => x.startsWith('skip')), isEmpty);
+        c.editChanged(c.edit.clearTouched('artist'));
+        expect(c.current!.tryAgain, ReviewTryAgain.importAsIs);
+        c.dispose();
+      },
+    );
 
     test('after Refresh moves to another file, Try again waits for its saved '
         'draft', () async {
@@ -1872,10 +2019,9 @@ void main() {
           _item('a'),
           _item('b', index: 1, holdReason: 'import_failed'),
         ];
-        final c = await started(local: [
-          _intent('a', 'review_ready'),
-          _intent('b', 'review_ready'),
-        ]);
+        final c = await started(
+          local: [_intent('a', 'review_ready'), _intent('b', 'review_ready')],
+        );
         review.snap = [_item('b', index: 1, holdReason: 'import_failed')];
         if (saved) {
           review.drafts['b'] = const MetadataEdit.empty().set('artist', 'X');
@@ -1886,51 +2032,59 @@ void main() {
         local({'b': ('review_ready', null)});
         await settle();
         expect(c.current!.itemUuid, 'b');
-        expect(c.current!.tryAgain, isNull,
-            reason: 'its saved draft is not read yet');
+        expect(
+          c.current!.tryAgain,
+          isNull,
+          reason: 'its saved draft is not read yet',
+        );
         await c.tryAgain();
         expect(review.calls.where((x) => x.startsWith('skip')), isEmpty);
         gate.complete();
         await r;
-        expect(c.current!.tryAgain,
-            saved ? isNull : ReviewTryAgain.importAsIs);
+        expect(c.current!.tryAgain, saved ? isNull : ReviewTryAgain.importAsIs);
         c.dispose();
         review.draftGates.remove('b');
       }
     });
 
-    test('a file the server lost, with its bytes here, is sent again',
-        () async {
-      review.snap = [_item('a', state: 'failed')];
-      final c = await started(local: [lostFile()]);
-      expect(c.current!.tryAgain, ReviewTryAgain.sendAgain);
-      review.calls.clear();
-      await c.tryAgain();
-      expect(review.calls, contains('backToReview a'));
-      expect(c.notice, isNull);
-      c.dispose();
-    });
-
-    test('nothing else is offered Try again, and calling it sends nothing',
-        () async {
-      for (final (item, local) in <(UploadItem, UploadIntentRecord)>[
-        (_item('a', holdReason: 'needs_tags'), _intent('a', 'review_ready')),
-        (_item('a'), _intent('a', 'review_ready')),
-        (_item('a', state: 'failed'), lostFile(sha256: null)),
-        (_item('a', state: 'failed'), lostFile(code: 'probe_timeout')),
-      ]) {
-        review.snap = [item];
+    test(
+      'a file the server lost, with its bytes here, is sent again',
+      () async {
+        review.snap = [_item('a', state: 'failed')];
+        final c = await started(local: [lostFile()]);
+        expect(c.current!.tryAgain, ReviewTryAgain.sendAgain);
         review.calls.clear();
-        final c = await started(local: [local]);
-        expect(c.current!.tryAgain, isNull);
         await c.tryAgain();
-        expect(
-            review.calls.where((x) =>
-                x.startsWith('skip') || x.startsWith('backToReview')),
-            isEmpty);
+        expect(review.calls, contains('backToReview a'));
+        expect(c.notice, isNull);
         c.dispose();
-      }
-    });
+      },
+    );
+
+    test(
+      'nothing else is offered Try again, and calling it sends nothing',
+      () async {
+        for (final (item, local) in <(UploadItem, UploadIntentRecord)>[
+          (_item('a', holdReason: 'needs_tags'), _intent('a', 'review_ready')),
+          (_item('a'), _intent('a', 'review_ready')),
+          (_item('a', state: 'failed'), lostFile(sha256: null)),
+          (_item('a', state: 'failed'), lostFile(code: 'probe_timeout')),
+        ]) {
+          review.snap = [item];
+          review.calls.clear();
+          final c = await started(local: [local]);
+          expect(c.current!.tryAgain, isNull);
+          await c.tryAgain();
+          expect(
+            review.calls.where(
+              (x) => x.startsWith('skip') || x.startsWith('backToReview'),
+            ),
+            isEmpty,
+          );
+          c.dispose();
+        }
+      },
+    );
 
     test('a failure of Try again names its cause', () async {
       review.snap = [_item('a', state: 'failed')];
@@ -1940,9 +2094,11 @@ void main() {
       expect(c.notice, 'The server is busy. Try again in a moment.');
       review.retryError = const UploadIntentMissing();
       await c.tryAgain();
-      expect(c.notice,
-          "This file isn't in this device's list of uploads, so nothing "
-          'was sent.');
+      expect(
+        c.notice,
+        "This file isn't in this device's list of uploads, so nothing "
+        'was sent.',
+      );
       c.dispose();
     });
   });
@@ -1951,11 +2107,13 @@ void main() {
     test('back to review frees the buttons before the follow-up read '
         'answers', () async {
       review.snap = [
-        reviewItem('a',
-            state: 'duplicate_conflict',
-            version: 3,
-            check: duplicateCheckJson(),
-            conflicts: [libraryMatchJson('t-new')]),
+        reviewItem(
+          'a',
+          state: 'duplicate_conflict',
+          version: 3,
+          check: duplicateCheckJson(),
+          conflicts: [libraryMatchJson('t-new')],
+        ),
       ];
       final c = await started(local: [_intent('a', 'duplicate_conflict')]);
       review.itemGate = Completer<void>();
@@ -1985,20 +2143,27 @@ void main() {
       c.dispose();
     });
 
-    test('an Import for a file that moved on says so and sends nothing',
-        () async {
-      final c = await started();
-      final opened = (c.current!.itemUuid, c.current!.reviewVersion);
-      await c.next();
-      expect(c.current!.itemUuid, 'b');
-      await c.confirm(
-          itemUuid: opened.$1, reviewVersion: opened.$2, writeTags: false);
-      expect(review.confirmed, isEmpty);
-      expect(c.notice,
+    test(
+      'an Import for a file that moved on says so and sends nothing',
+      () async {
+        final c = await started();
+        final opened = (c.current!.itemUuid, c.current!.reviewVersion);
+        await c.next();
+        expect(c.current!.itemUuid, 'b');
+        await c.confirm(
+          itemUuid: opened.$1,
+          reviewVersion: opened.$2,
+          writeTags: false,
+        );
+        expect(review.confirmed, isEmpty);
+        expect(
+          c.notice,
           'This file changed while you were choosing. Check it and import '
-          'again.');
-      c.dispose();
-    });
+          'again.',
+        );
+        c.dispose();
+      },
+    );
 
     test('an Import for the file on screen that can no longer be confirmed '
         'says so and sends nothing', () async {
@@ -2014,13 +2179,16 @@ void main() {
       expect(c.notice, isNull);
 
       await c.confirm(
-          itemUuid: 'c',
-          reviewVersion: c.current!.reviewVersion,
-          writeTags: false);
+        itemUuid: 'c',
+        reviewVersion: c.current!.reviewVersion,
+        writeTags: false,
+      );
       expect(review.confirmed, isEmpty);
-      expect(c.notice,
-          'This file changed while you were choosing. Check it and import '
-          'again.');
+      expect(
+        c.notice,
+        'This file changed while you were choosing. Check it and import '
+        'again.',
+      );
       c.dispose();
     });
 
@@ -2057,11 +2225,17 @@ void main() {
 
   group('duplicates', () {
     final exact = duplicateCheckJson(matches: [libraryMatchJson('t-1')]);
-    final fingerprint = duplicateCheckJson(matches: [
-      libraryMatchJson('fp-low', kind: 'fingerprint', score: 0.6),
-      libraryMatchJson('fp-best', kind: 'fingerprint', band: 'strong',
-          score: 0.9),
-    ]);
+    final fingerprint = duplicateCheckJson(
+      matches: [
+        libraryMatchJson('fp-low', kind: 'fingerprint', score: 0.6),
+        libraryMatchJson(
+          'fp-best',
+          kind: 'fingerprint',
+          band: 'strong',
+          score: 0.9,
+        ),
+      ],
+    );
 
     test('the batch summary is computed over the snapshot', () async {
       review.snap = [
@@ -2070,9 +2244,11 @@ void main() {
         reviewItem('c', index: 2),
       ];
       final c = await started();
-      expect(c.duplicateSummary?.line,
-          '1 of 3 files may already be in your library · '
-          '1 file not checked for duplicates yet');
+      expect(
+        c.duplicateSummary?.line,
+        '1 of 3 files may already be in your library · '
+        '1 file not checked for duplicates yet',
+      );
       c.dispose();
     });
 
@@ -2125,8 +2301,10 @@ void main() {
       await c.dontImport();
       review.snap = [reviewItem('a', check: exact)];
       await c.refresh();
-      container.read(overview.notifier).state = fakeUploadsOverview(const [],
-          availability: UploadsAvailability.offline);
+      container.read(overview.notifier).state = fakeUploadsOverview(
+        const [],
+        availability: UploadsAvailability.offline,
+      );
       await settle();
       await c.useExisting();
       expect(review.calls.where((x) => x.startsWith('resolve')), isEmpty);
@@ -2163,12 +2341,12 @@ void main() {
         reviewItem('a', index: 0, check: exact),
         reviewItem('b', index: 1),
       ];
-      final c = await started(local: [_intent('a', 'review_ready'),
-        _intent('b', 'review_ready')]);
+      final c = await started(
+        local: [_intent('a', 'review_ready'), _intent('b', 'review_ready')],
+      );
       local({'a': ('review_submitted', null), 'b': ('review_ready', null)});
       await settle();
-      review.server['a'] =
-          reviewItem('a', state: 'duplicate', check: exact);
+      review.server['a'] = reviewItem('a', state: 'duplicate', check: exact);
       local({'a': ('duplicate', null), 'b': ('review_ready', null)});
       await settle();
       expect(c.current!.itemUuid, 'b');
@@ -2176,28 +2354,31 @@ void main() {
     });
 
     group('duplicate_conflict', () {
-      UploadItem conflicted() => reviewItem('a',
-          state: 'duplicate_conflict',
-          version: 3,
-          check: duplicateCheckJson(),
-          conflicts: [libraryMatchJson('t-new')]);
+      UploadItem conflicted() => reviewItem(
+        'a',
+        state: 'duplicate_conflict',
+        version: 3,
+        check: duplicateCheckJson(),
+        conflicts: [libraryMatchJson('t-new')],
+      );
 
-      test('Use existing resolves to the new match at the item version',
-          () async {
-        review.snap = [conflicted()];
-        final c = await started(local: [_intent('a', 'duplicate_conflict')]);
-        expect(c.current!.conflict, isNotNull);
-        await c.useExisting();
-        expect(review.calls, contains('resolve a v3 t-new'));
-        c.dispose();
-      });
+      test(
+        'Use existing resolves to the new match at the item version',
+        () async {
+          review.snap = [conflicted()];
+          final c = await started(local: [_intent('a', 'duplicate_conflict')]);
+          expect(c.current!.conflict, isNotNull);
+          await c.useExisting();
+          expect(review.calls, contains('resolve a v3 t-new'));
+          c.dispose();
+        },
+      );
 
       test('Back to review retries and reads the item again', () async {
         review.snap = [conflicted()];
         final c = await started(local: [_intent('a', 'duplicate_conflict')]);
         review.calls.clear();
-        review.server['a'] =
-            reviewItem('a', state: 'validating', version: 4);
+        review.server['a'] = reviewItem('a', state: 'validating', version: 4);
         await waitForEmission<UploadReviewControls>(
           subscribe: changesOf(c),
           matches: (c) => c.current!.reviewVersion == 4,
@@ -2213,48 +2394,61 @@ void main() {
           'list reloads and the reason is shown, no Try again', () async {
         review.snap = [conflicted()];
         final c = await started(local: [_intent('a', 'duplicate_conflict')]);
-        final snapshots =
-            review.calls.where((x) => x.startsWith('snapshot')).length;
+        final snapshots = review.calls
+            .where((x) => x.startsWith('snapshot'))
+            .length;
         review.retryError = const UploadIntentMissing();
         await c.backToReview();
         await settle();
-        expect(c.notice,
-            "This file isn't in this device's list of uploads, so nothing "
-            'was sent.');
-        expect(review.calls.where((x) => x.startsWith('snapshot')).length,
-            snapshots + 1);
+        expect(
+          c.notice,
+          "This file isn't in this device's list of uploads, so nothing "
+          'was sent.',
+        );
+        expect(
+          review.calls.where((x) => x.startsWith('snapshot')).length,
+          snapshots + 1,
+        );
         expect(c.busy, isFalse);
         c.dispose();
       });
 
-      test('Back to review refused or failed: plain words, item kept',
-          () async {
-        review.snap = [conflicted()];
-        final c = await started(local: [_intent('a', 'duplicate_conflict')]);
-        review.retryOutcome = RetryOutcome.notRetryable;
-        await c.backToReview();
-        expect(c.notice, "This file can't be retried.");
-        review.retryOutcome = RetryOutcome.changed;
-        await c.backToReview();
-        expect(c.notice,
+      test(
+        'Back to review refused or failed: plain words, item kept',
+        () async {
+          review.snap = [conflicted()];
+          final c = await started(local: [_intent('a', 'duplicate_conflict')]);
+          review.retryOutcome = RetryOutcome.notRetryable;
+          await c.backToReview();
+          expect(c.notice, "This file can't be retried.");
+          review.retryOutcome = RetryOutcome.changed;
+          await c.backToReview();
+          expect(
+            c.notice,
             'This file changed on the server. Check its status and try '
-            'again.');
-        review.retryError = Exception('down');
-        await c.backToReview();
-        expect(c.notice, 'Something went wrong. Try again.');
-        expect(c.current!.itemUuid, 'a');
-        c.dispose();
-      });
+            'again.',
+          );
+          review.retryError = Exception('down');
+          await c.backToReview();
+          expect(c.notice, 'Something went wrong. Try again.');
+          expect(c.current!.itemUuid, 'a');
+          c.dispose();
+        },
+      );
 
       test('offline: Back to review sends nothing', () async {
         review.snap = [conflicted()];
         final c = await started(local: [_intent('a', 'duplicate_conflict')]);
         container.read(overview.notifier).state = fakeUploadsOverview(
-            const [], availability: UploadsAvailability.offline);
+          const [],
+          availability: UploadsAvailability.offline,
+        );
         await settle();
         await c.backToReview();
-        expect(review.calls.where((x) => x.startsWith('backToReview')),
-            isEmpty);
+        expect(
+          review.calls.where((x) => x.startsWith('backToReview')),
+          isEmpty,
+        );
         c.dispose();
       });
     });
@@ -2278,8 +2472,9 @@ void main() {
         await db.close();
       });
       final token = await seedTestBinding(db, reconciled: true);
-      Future<void> insert(String uuid, String batch, int index) =>
-          db.into(db.uploadIntents).insert(
+      Future<void> insert(String uuid, String batch, int index) => db
+          .into(db.uploadIntents)
+          .insert(
             UploadIntentsCompanion.insert(
               itemUuid: uuid,
               batchUuid: batch,
@@ -2413,22 +2608,24 @@ void main() {
       c.dispose();
     });
 
-    test('an import at the last file of a batch goes on to the next batch',
-        () async {
-      twoBatches();
-      final c = container.read(uploadReviewControllerFactoryProvider)();
-      await c.start('b-1', startAt: 'b', moreBatches: ['b-2']);
-      await settle();
-      expect(c.positionText, '2/5');
-      local({'a': ('review_ready', null), 'b': ('review_ready', null)});
-      await settle();
-      review.server['b'] = _item('b', state: 'imported');
-      local({'a': ('review_ready', null), 'b': ('imported', null)});
-      await settle();
-      expect(c.current!.itemUuid, 'c');
-      expect(c.positionText, '3/5');
-      c.dispose();
-    });
+    test(
+      'an import at the last file of a batch goes on to the next batch',
+      () async {
+        twoBatches();
+        final c = container.read(uploadReviewControllerFactoryProvider)();
+        await c.start('b-1', startAt: 'b', moreBatches: ['b-2']);
+        await settle();
+        expect(c.positionText, '2/5');
+        local({'a': ('review_ready', null), 'b': ('review_ready', null)});
+        await settle();
+        review.server['b'] = _item('b', state: 'imported');
+        local({'a': ('review_ready', null), 'b': ('imported', null)});
+        await settle();
+        expect(c.current!.itemUuid, 'c');
+        expect(c.positionText, '3/5');
+        c.dispose();
+      },
+    );
 
     test('nothing to review only when no batch has a file', () async {
       review.snapByBatch
@@ -2468,25 +2665,33 @@ void main() {
       c.dispose();
     });
 
-    test('a duplicate in the other batch of the review reads as this upload',
-        () async {
-      review.snapByBatch
-        ..['b-1'] = [
-          reviewItem('a',
-              check: duplicateCheckJson(matches: [
-                stagedMatchJson('c', filename: 'c.flac', batchUuid: 'b-2'),
-              ])),
-        ]
-        ..['b-2'] = [reviewItem('c', batchUuid: 'b-2')];
-      final c = container.read(uploadReviewControllerFactoryProvider)();
-      await c.start('b-1', moreBatches: ['b-2']);
-      await settle();
-      expect(c.duplicateSummary!.line, contains('within this upload'));
-      expect(c.duplicateSummary!.line, isNot(contains('another upload')));
-      expect(c.current!.duplicates.banners.single.rows.single.details,
-          'in this upload');
-      c.dispose();
-    });
+    test(
+      'a duplicate in the other batch of the review reads as this upload',
+      () async {
+        review.snapByBatch
+          ..['b-1'] = [
+            reviewItem(
+              'a',
+              check: duplicateCheckJson(
+                matches: [
+                  stagedMatchJson('c', filename: 'c.flac', batchUuid: 'b-2'),
+                ],
+              ),
+            ),
+          ]
+          ..['b-2'] = [reviewItem('c', batchUuid: 'b-2')];
+        final c = container.read(uploadReviewControllerFactoryProvider)();
+        await c.start('b-1', moreBatches: ['b-2']);
+        await settle();
+        expect(c.duplicateSummary!.line, contains('within this upload'));
+        expect(c.duplicateSummary!.line, isNot(contains('another upload')));
+        expect(
+          c.current!.duplicates.banners.single.rows.single.details,
+          'in this upload',
+        );
+        c.dispose();
+      },
+    );
 
     test('one watch serves every batch of the review', () async {
       twoBatches();
@@ -2578,8 +2783,11 @@ void main() {
       await c.refresh();
       await settle();
       final reads = review.calls.where((x) => x.startsWith('snapshot'));
-      expect(reads.skip(reads.length - 3),
-          ['snapshot b-1', 'snapshot b-2', 'snapshot b-3']);
+      expect(reads.skip(reads.length - 3), [
+        'snapshot b-1',
+        'snapshot b-2',
+        'snapshot b-3',
+      ]);
       expect(c.total, 7);
       expect(c.positionText, '1/7');
       expect(c.current!.itemUuid, 'a');
@@ -2665,9 +2873,7 @@ void main() {
     });
 
     test('the counter writes separators from 1,000', () async {
-      review.snap = [
-        for (var i = 0; i < 1200; i++) _item('i$i', index: i),
-      ];
+      review.snap = [for (var i = 0; i < 1200; i++) _item('i$i', index: i)];
       final c = container.read(uploadReviewControllerFactoryProvider)();
       await c.start('b-1', startAt: 'i1000');
       await settle();
@@ -2677,5 +2883,8 @@ void main() {
   });
 }
 
-List<UploadItem> _abc() =>
-    [_item('a', index: 0), _item('b', index: 1), _item('c', index: 2)];
+List<UploadItem> _abc() => [
+  _item('a', index: 0),
+  _item('b', index: 1),
+  _item('c', index: 2),
+];

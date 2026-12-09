@@ -23,16 +23,20 @@ void main() {
       b.banners.singleWhere((x) => x.kind == kind);
 
   /// Unix seconds of 14:02 today, local time (the wording is local).
-  final at1402 =
-      DateTime(2026, 11, 12, 14, 2).millisecondsSinceEpoch ~/ 1000;
+  final at1402 = DateTime(2026, 11, 12, 14, 2).millisecondsSinceEpoch ~/ 1000;
 
   group('staged matches', () {
     test('exact, same batch: "Same audio as x.flac in this upload"; a '
         'decision is required until Import both', () {
-      final item = reviewItem('i-2', batchUuid: 'b-1',
-          check: duplicateCheckJson(matches: [
+      final item = reviewItem(
+        'i-2',
+        batchUuid: 'b-1',
+        check: duplicateCheckJson(
+          matches: [
             stagedMatchJson('i-1', filename: 'x.flac', batchUuid: 'b-1'),
-          ]));
+          ],
+        ),
+      );
       final b = DuplicateBanners.of(item);
       final staged = bannerOf(b, DuplicateBannerKind.exactStaged);
       expect(staged.headline, 'Same audio as x.flac in this upload');
@@ -42,58 +46,103 @@ void main() {
       expect(staged.needsChoice, isTrue);
       expect(b.needsChoice, isTrue);
 
-      final chosen =
-          DuplicateBanners.of(item, chosen: {DuplicateGroup.staged});
+      final chosen = DuplicateBanners.of(item, chosen: {DuplicateGroup.staged});
       expect(chosen.needsChoice, isFalse);
     });
 
     test('exact, another batch: named by its time', () {
-      final item = reviewItem('i-2', batchUuid: 'b-2',
-          check: duplicateCheckJson(matches: [
-            stagedMatchJson('i-1', filename: 'x.flac', batchUuid: 'b-1',
-                batchCreatedAt: at1402),
-          ]));
+      final item = reviewItem(
+        'i-2',
+        batchUuid: 'b-2',
+        check: duplicateCheckJson(
+          matches: [
+            stagedMatchJson(
+              'i-1',
+              filename: 'x.flac',
+              batchUuid: 'b-1',
+              batchCreatedAt: at1402,
+            ),
+          ],
+        ),
+      );
       final staged = bannerOf(
-          DuplicateBanners.of(item), DuplicateBannerKind.exactStaged);
+        DuplicateBanners.of(item),
+        DuplicateBannerKind.exactStaged,
+      );
       expect(staged.headline, 'Same audio as x.flac in your upload from 14:02');
       expect(staged.rows.single.details, 'in your upload from 14:02');
     });
 
     test('exact, another batch of the same review: "in this upload"', () {
-      final item = reviewItem('i-2', batchUuid: 'b-1',
-          check: duplicateCheckJson(matches: [
-            stagedMatchJson('i-1', filename: 'x.flac', batchUuid: 'b-2',
-                batchCreatedAt: at1402),
-          ]));
+      final item = reviewItem(
+        'i-2',
+        batchUuid: 'b-1',
+        check: duplicateCheckJson(
+          matches: [
+            stagedMatchJson(
+              'i-1',
+              filename: 'x.flac',
+              batchUuid: 'b-2',
+              batchCreatedAt: at1402,
+            ),
+          ],
+        ),
+      );
       final staged = bannerOf(
-          DuplicateBanners.of(item, sameUpload: {'b-1', 'b-2'}),
-          DuplicateBannerKind.exactStaged);
+        DuplicateBanners.of(item, sameUpload: {'b-1', 'b-2'}),
+        DuplicateBannerKind.exactStaged,
+      );
       expect(staged.headline, 'Same audio as x.flac in this upload');
       expect(staged.rows.single.details, 'in this upload');
       expect(
-          bannerOf(DuplicateBanners.of(item), DuplicateBannerKind.exactStaged)
-              .rows.single.details,
-          'in your upload from 14:02');
+        bannerOf(
+          DuplicateBanners.of(item),
+          DuplicateBannerKind.exactStaged,
+        ).rows.single.details,
+        'in your upload from 14:02',
+      );
     });
 
     test('another batch of unknown time: "in another upload"', () {
-      final item = reviewItem('i-2', batchUuid: 'b-2',
-          check: duplicateCheckJson(matches: [
-            stagedMatchJson('i-1', filename: 'x.flac', batchUuid: 'b-1',
-                batchCreatedAt: null),
-          ]));
+      final item = reviewItem(
+        'i-2',
+        batchUuid: 'b-2',
+        check: duplicateCheckJson(
+          matches: [
+            stagedMatchJson(
+              'i-1',
+              filename: 'x.flac',
+              batchUuid: 'b-1',
+              batchCreatedAt: null,
+            ),
+          ],
+        ),
+      );
       expect(
-          bannerOf(DuplicateBanners.of(item), DuplicateBannerKind.exactStaged)
-              .headline,
-          'Same audio as x.flac in another upload');
+        bannerOf(
+          DuplicateBanners.of(item),
+          DuplicateBannerKind.exactStaged,
+        ).headline,
+        'Same audio as x.flac in another upload',
+      );
     });
 
     test('fingerprint: "Sounds like x.mp3 in this upload", advisory', () {
-      final item = reviewItem('i-2', batchUuid: 'b-1',
-          check: duplicateCheckJson(matches: [
-            stagedMatchJson('i-1', kind: 'fingerprint', score: 0.8,
-                filename: 'x.mp3', batchUuid: 'b-1'),
-          ]));
+      final item = reviewItem(
+        'i-2',
+        batchUuid: 'b-1',
+        check: duplicateCheckJson(
+          matches: [
+            stagedMatchJson(
+              'i-1',
+              kind: 'fingerprint',
+              score: 0.8,
+              filename: 'x.mp3',
+              batchUuid: 'b-1',
+            ),
+          ],
+        ),
+      );
       final b = DuplicateBanners.of(item);
       final fp = bannerOf(b, DuplicateBannerKind.fingerprintStaged);
       expect(fp.headline, 'Sounds like x.mp3 in this upload');
@@ -103,33 +152,44 @@ void main() {
 
     test('a staged item that is gone is shown as unavailable, never hidden, '
         'and still needs the decision', () {
-      final item = reviewItem('i-2', check: duplicateCheckJson(matches: [
-        stagedMatchJson('i-1', available: false),
-      ]));
+      final item = reviewItem(
+        'i-2',
+        check: duplicateCheckJson(
+          matches: [stagedMatchJson('i-1', available: false)],
+        ),
+      );
       final b = DuplicateBanners.of(item);
       final staged = bannerOf(b, DuplicateBannerKind.exactStaged);
       expect(staged.rows.single.available, isFalse);
-      expect(staged.rows.single.title,
-          'A file that is no longer in your uploads');
-      expect(staged.headline,
-          'Same audio as a file that is no longer in your uploads');
+      expect(
+        staged.rows.single.title,
+        'A file that is no longer in your uploads',
+      );
+      expect(
+        staged.headline,
+        'Same audio as a file that is no longer in your uploads',
+      );
       expect(b.needsChoice, isTrue);
     });
 
     test('a library and a staged exact match need both decisions', () {
-      final item = reviewItem('i-2', check: duplicateCheckJson(matches: [
-        libraryMatchJson('t-1'),
-        stagedMatchJson('i-1'),
-      ]));
+      final item = reviewItem(
+        'i-2',
+        check: duplicateCheckJson(
+          matches: [libraryMatchJson('t-1'), stagedMatchJson('i-1')],
+        ),
+      );
       expect(
-          DuplicateBanners.of(item, chosen: {DuplicateGroup.library})
-              .needsChoice,
-          isTrue);
+        DuplicateBanners.of(item, chosen: {DuplicateGroup.library}).needsChoice,
+        isTrue,
+      );
       expect(
-          DuplicateBanners.of(item,
-              chosen: {DuplicateGroup.library, DuplicateGroup.staged})
-              .needsChoice,
-          isFalse);
+        DuplicateBanners.of(
+          item,
+          chosen: {DuplicateGroup.library, DuplicateGroup.staged},
+        ).needsChoice,
+        isFalse,
+      );
     });
   });
 
@@ -143,7 +203,8 @@ void main() {
 
     test('"No duplicates found" only when both layers are complete', () {
       final b = DuplicateBanners.of(
-          reviewItem('i-1', check: duplicateCheckJson()));
+        reviewItem('i-1', check: duplicateCheckJson()),
+      );
       expect(b.coverage, 'No duplicates found');
       expect(b.notes, isEmpty);
     });
@@ -161,51 +222,70 @@ void main() {
     });
 
     test('a failed or unreadable check says so', () {
-      final failed = DuplicateBanners.of(reviewItem('i-1',
-          check: duplicateCheckJson(status: 'failed')));
-      expect(failed.coverage,
-          "The duplicate check couldn't run for this file");
-      final unreadable = DuplicateBanners.of(reviewItem('i-1',
-          check: {'version': 1, 'status': 'complete', 'matches': 3}));
-      expect(unreadable.coverage,
-          "The duplicate check couldn't run for this file");
+      final failed = DuplicateBanners.of(
+        reviewItem('i-1', check: duplicateCheckJson(status: 'failed')),
+      );
+      expect(failed.coverage, "The duplicate check couldn't run for this file");
+      final unreadable = DuplicateBanners.of(
+        reviewItem(
+          'i-1',
+          check: {'version': 1, 'status': 'complete', 'matches': 3},
+        ),
+      );
+      expect(
+        unreadable.coverage,
+        "The duplicate check couldn't run for this file",
+      );
     });
 
     test('the item\'s own fingerprint and exact states, in words', () {
       String? noteFor(Map<String, dynamic> check) {
-        final notes =
-            DuplicateBanners.of(reviewItem('i-1', check: check)).notes;
+        final notes = DuplicateBanners.of(
+          reviewItem('i-1', check: check),
+        ).notes;
         return notes.isEmpty ? null : notes.single;
       }
 
       for (final state in ['too_short', 'low_information']) {
         expect(
-            noteFor(duplicateCheckJson(
-                fingerprint: coverageJson(subject: state))),
-            'Too short or quiet to compare by sound');
+          noteFor(
+            duplicateCheckJson(fingerprint: coverageJson(subject: state)),
+          ),
+          'Too short or quiet to compare by sound',
+        );
       }
       expect(
-          noteFor(duplicateCheckJson(
-              fingerprint: coverageJson(subject: 'unavailable'))),
-          'Only exact copies are detected on this server');
+        noteFor(
+          duplicateCheckJson(fingerprint: coverageJson(subject: 'unavailable')),
+        ),
+        'Only exact copies are detected on this server',
+      );
       for (final state in ['failed', 'pending', null]) {
         expect(
-            noteFor(duplicateCheckJson(
-                fingerprint: coverageJson(subject: state))),
-            "This file couldn't be compared by sound");
+          noteFor(
+            duplicateCheckJson(fingerprint: coverageJson(subject: state)),
+          ),
+          "This file couldn't be compared by sound",
+        );
       }
       for (final state in ['unsupported', 'failed', 'pending']) {
         expect(
-            noteFor(duplicateCheckJson(exact: coverageJson(subject: state))),
-            "This file couldn't be checked for exact copies");
+          noteFor(duplicateCheckJson(exact: coverageJson(subject: state))),
+          "This file couldn't be checked for exact copies",
+        );
       }
     });
 
     test('with matches there is no coverage line, but the notes stay', () {
-      final b = DuplicateBanners.of(reviewItem('i-1',
+      final b = DuplicateBanners.of(
+        reviewItem(
+          'i-1',
           check: duplicateCheckJson(
-              fingerprint: coverageJson(subject: 'unavailable'),
-              matches: [libraryMatchJson('t-1')])));
+            fingerprint: coverageJson(subject: 'unavailable'),
+            matches: [libraryMatchJson('t-1')],
+          ),
+        ),
+      );
       expect(b.coverage, isNull);
       expect(b.notes, ['Only exact copies are detected on this server']);
     });
@@ -214,14 +294,20 @@ void main() {
   group('duplicate_conflict', () {
     test('the new matching tracks, with Use existing on the first one still '
         'available', () {
-      final item = reviewItem('i-1', state: 'duplicate_conflict', conflicts: [
-        libraryMatchJson('t-gone', available: false),
-        libraryMatchJson('t-new', title: 'New', artist: 'Band'),
-        libraryMatchJson('t-other'),
-      ]);
+      final item = reviewItem(
+        'i-1',
+        state: 'duplicate_conflict',
+        conflicts: [
+          libraryMatchJson('t-gone', available: false),
+          libraryMatchJson('t-new', title: 'New', artist: 'Band'),
+          libraryMatchJson('t-other'),
+        ],
+      );
       final c = DuplicateConflictView.of(item);
-      expect(c.headline,
-          'This audio was added to your library after your review');
+      expect(
+        c.headline,
+        'This audio was added to your library after your review',
+      );
       expect([for (final r in c.rows) r.available], [false, true, true]);
       expect(c.rows[1].title, 'New — Band');
       expect(c.useExistingTrackUuid, 't-new');
@@ -229,16 +315,21 @@ void main() {
 
     test('no conflict list (or none available): nothing to resolve to', () {
       expect(
-          DuplicateConflictView.of(
-                  reviewItem('i-1', state: 'duplicate_conflict'))
-              .useExistingTrackUuid,
-          isNull);
+        DuplicateConflictView.of(
+          reviewItem('i-1', state: 'duplicate_conflict'),
+        ).useExistingTrackUuid,
+        isNull,
+      );
       expect(
-          DuplicateConflictView.of(reviewItem('i-1',
-                  state: 'duplicate_conflict',
-                  conflicts: [libraryMatchJson('t', available: false)]))
-              .useExistingTrackUuid,
-          isNull);
+        DuplicateConflictView.of(
+          reviewItem(
+            'i-1',
+            state: 'duplicate_conflict',
+            conflicts: [libraryMatchJson('t', available: false)],
+          ),
+        ).useExistingTrackUuid,
+        isNull,
+      );
     });
   });
 }

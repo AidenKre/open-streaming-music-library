@@ -138,10 +138,7 @@ void main() {
       fake.select(items);
       await pumpPage(tester);
       final text = bannerText(tester);
-      expect(
-        text,
-        unavailableText(DeleteJobsUnavailableReason.notAdvertised),
-      );
+      expect(text, unavailableText(DeleteJobsUnavailableReason.notAdvertised));
       expect(
         text,
         isNot(unavailableText(DeleteJobsUnavailableReason.switchedOff)),
@@ -233,11 +230,17 @@ void main() {
       expect(inPanel('Alpha Song'), findsNWidgets(2));
       expect(inPanel('No longer in your library on this device'), findsOne);
       expect(
-        find.descendant(of: panel, matching: find.textContaining('Alpha Artist')),
+        find.descendant(
+          of: panel,
+          matching: find.textContaining('Alpha Artist'),
+        ),
         findsWidgets,
       );
       expect(
-        find.descendant(of: panel, matching: find.textContaining('Alpha Album')),
+        find.descendant(
+          of: panel,
+          matching: find.textContaining('Alpha Album'),
+        ),
         findsWidgets,
       );
       expect(
@@ -279,7 +282,10 @@ void main() {
       fake.select(const []);
       await tester.pumpAndSettle();
       expect(find.byKey(_panel), findsNothing);
-      expect(tester.widget<FilledButton>(find.byKey(_review)).onPressed, isNull);
+      expect(
+        tester.widget<FilledButton>(find.byKey(_review)).onPressed,
+        isNull,
+      );
       await teardownTree(tester);
     });
   });
@@ -296,7 +302,10 @@ void main() {
     expect(find.text('open manage'), findsOne);
     expect(fake.calls, contains('dispose'));
     expect(fake.fakeReview.calls, isNot(contains('requestPreview')));
-    expect(fake.fakeReview.calls.where((c) => c.startsWith('confirm')), isEmpty);
+    expect(
+      fake.fakeReview.calls.where((c) => c.startsWith('confirm')),
+      isEmpty,
+    );
     await teardownTree(tester);
   });
 
@@ -430,14 +439,16 @@ void main() {
 
     testWidgets('Deletion history job targets', (tester) async {
       final jobs = await pumpReal(tester);
-      jobs.publish(const DeleteJob(
-        operationUuid: 'op1',
-        phase: DeleteJobPhase.accepted,
-        targets: [
-          DeletionTargetDto(uuidId: twinA, baseRevision: 1),
-          DeletionTargetDto(uuidId: twinB, baseRevision: 1),
-        ],
-      ));
+      jobs.publish(
+        const DeleteJob(
+          operationUuid: 'op1',
+          phase: DeleteJobPhase.accepted,
+          targets: [
+            DeletionTargetDto(uuidId: twinA, baseRevision: 1),
+            DeletionTargetDto(uuidId: twinB, baseRevision: 1),
+          ],
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Deletion history'));
       await tester.pumpAndSettle();

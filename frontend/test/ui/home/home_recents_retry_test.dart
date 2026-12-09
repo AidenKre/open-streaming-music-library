@@ -40,8 +40,14 @@ void main() {
   setUp(() async {
     db = testDatabase();
     await seedLibrary(db, const [
-      SeedTrack(uuid: 'a', title: 'Alpha Song', artistId: 1, artist: 'Ann',
-          albumId: 1, album: 'One'),
+      SeedTrack(
+        uuid: 'a',
+        title: 'Alpha Song',
+        artistId: 1,
+        artist: 'Ann',
+        albumId: 1,
+        album: 'One',
+      ),
     ]);
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
     await CatalogSeed(db).click('track', 'a', at: 1000);
@@ -49,24 +55,31 @@ void main() {
     addTearDown(harness.dispose);
   });
 
-  testWidgets('a failed recents query shows Retry; Retry shows the rail',
-      (tester) async {
+  testWidgets('a failed recents query shows Retry; Retry shows the rail', (
+    tester,
+  ) async {
     final repo = _FailFirstRecents(db);
-    await tester.pumpWidget(harness.wrap(
-      const HomePage(),
-      overrides: [recentlyPlayedRepositoryProvider.overrideWithValue(repo)],
-    ));
+    await tester.pumpWidget(
+      harness.wrap(
+        const HomePage(),
+        overrides: [recentlyPlayedRepositoryProvider.overrideWithValue(repo)],
+      ),
+    );
     await runAsyncUntil(
-        tester, () => find.text('Retry').evaluate().isNotEmpty,
-        reason: 'the failed query offers Retry');
+      tester,
+      () => find.text('Retry').evaluate().isNotEmpty,
+      reason: 'the failed query offers Retry',
+    );
     expect(find.text('Recently played'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Alpha Song'), findsNothing);
 
     await tester.tap(find.text('Retry'));
     await runAsyncUntil(
-        tester, () => find.text('Alpha Song').evaluate().isNotEmpty,
-        reason: 'Retry shows the rail');
+      tester,
+      () => find.text('Alpha Song').evaluate().isNotEmpty,
+      reason: 'Retry shows the rail',
+    );
     expect(repo.queries, 2);
     expect(find.text('Retry'), findsNothing);
     expect(find.text('Alpha Song'), findsOneWidget);

@@ -74,27 +74,36 @@ void main() {
   for (final status in [PlayerStatus.playing, PlayerStatus.paused]) {
     testWidgets('play/pause asks the model to toggle ($status)', (t) async {
       final controls = await _pump(t, status: status);
-      await t.tap(find.byIcon(
-        status == PlayerStatus.playing
-            ? Icons.pause_circle_filled
-            : Icons.play_circle_filled,
-      ));
+      await t.tap(
+        find.byIcon(
+          status == PlayerStatus.playing
+              ? Icons.pause_circle_filled
+              : Icons.play_circle_filled,
+        ),
+      );
       expect(controls.calls, ['toggle']);
     });
   }
 
-  testWidgets('an unknown duration shows as unknown and cannot be scrubbed',
-      (t) async {
+  testWidgets('an unknown duration shows as unknown and cannot be scrubbed', (
+    t,
+  ) async {
     await _pump(t, duration: null);
     expect(find.text('--:--'), findsOneWidget);
-    final slider = t.widget<Slider>(find.byKey(const Key('now_playing_seek_slider')));
+    final slider = t.widget<Slider>(
+      find.byKey(const Key('now_playing_seek_slider')),
+    );
     expect(slider.onChanged, isNull);
   });
 
-  testWidgets('while loading with play desired the control shows pause',
-      (t) async {
-    final controls =
-        await _pump(t, status: PlayerStatus.loading, playWhenReady: true);
+  testWidgets('while loading with play desired the control shows pause', (
+    t,
+  ) async {
+    final controls = await _pump(
+      t,
+      status: PlayerStatus.loading,
+      playWhenReady: true,
+    );
     await t.tap(find.byIcon(Icons.pause_circle_filled));
     expect(controls.calls, ['toggle']);
   });
@@ -113,8 +122,9 @@ void main() {
     expect(controls.calls.last, startsWith('volume'));
   });
 
-  testWidgets('releasing the scrubber sends one seek to the controller',
-      (t) async {
+  testWidgets('releasing the scrubber sends one seek to the controller', (
+    t,
+  ) async {
     final controls = await _pump(t);
     final slider = find.byKey(const Key('now_playing_seek_slider'));
     await t.tapAt(t.getCenter(slider));
@@ -122,10 +132,13 @@ void main() {
     expect(controls.calls.where((c) => c.startsWith('seek')), hasLength(1));
   });
 
-  testWidgets('unknown (zero) duration: elapsed shows the real position',
-      (t) async {
+  testWidgets('unknown (zero) duration: elapsed shows the real position', (
+    t,
+  ) async {
     await _pump(t, duration: Duration.zero);
-    final elapsed = t.widget<Text>(find.byKey(const Key('now_playing_elapsed')));
+    final elapsed = t.widget<Text>(
+      find.byKey(const Key('now_playing_elapsed')),
+    );
     expect(elapsed.data, '0:30');
   });
 }

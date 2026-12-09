@@ -157,8 +157,9 @@ void main() {
 
     expect(h.api.allocationCalls, ['allocate u-1', 'getBatch u-1']);
     expect(
-      (await h.submissions())
-          .singleWhere((s) => s['kind'] == 'upload_allocation')['state'],
+      (await h.submissions()).singleWhere(
+        (s) => s['kind'] == 'upload_allocation',
+      )['state'],
       'accepted',
     );
     expect((await h.intents()).single['last_state'], isIn(_allocatedOrLater));
@@ -200,8 +201,11 @@ void main() {
     h.manager.resumeAfterBoundServerBack();
     h.manager.request('boundServerBack', bypassBackoff: true);
     await h.pump();
-    expect(h.api.calls.length, greaterThan(calls),
-        reason: 'the upload pass runs again');
+    expect(
+      h.api.calls.length,
+      greaterThan(calls),
+      reason: 'the upload pass runs again',
+    );
   });
 
   // A withheld token means nothing was sent: the rows stay as they were (not
@@ -225,8 +229,11 @@ void main() {
 
     h.timers.fire();
     await h.pump();
-    expect(h.api.allocationCalls, ['allocate u-1', 'allocate u-1'],
-        reason: 'no batch status query: nothing had been sent');
+    expect(
+      h.api.allocationCalls,
+      ['allocate u-1', 'allocate u-1'],
+      reason: 'no batch status query: nothing had been sent',
+    );
     expect((await h.intents()).single['last_state'], isIn(_allocatedOrLater));
   });
 
@@ -258,38 +265,38 @@ void main() {
       'allocate ${second['batch_uuid']}',
     ]);
     expect(second['last_state'], isIn(_allocatedOrLater));
-    expect(
-      h.api.calls.where((c) => c.startsWith('putContent')),
-      ['putContent ${second['item_uuid']}'],
-    );
+    expect(h.api.calls.where((c) => c.startsWith('putContent')), [
+      'putContent ${second['item_uuid']}',
+    ]);
   });
 
-  test('an unreadable item page at page entry does not stop the dispatch',
-      () async {
-    await h.dispose();
-    final visible = ValueNotifier(false);
-    h = await UploadHarness.create(visible: visible);
-    h.api.onListBatches = (after) async => UploadBatchPage.fromJson({
-      'batches': [batchJson('b-9', itemCount: 1)],
-      'next_after': null,
-    });
-    h.api.onListItems = (batch, after) async =>
-        throw const FormatException('unreadable page');
-    await h.manager.addFiles([await h.file('a.flac', 'abc')]);
-    visible.value = true;
-    await h.pump();
+  test(
+    'an unreadable item page at page entry does not stop the dispatch',
+    () async {
+      await h.dispose();
+      final visible = ValueNotifier(false);
+      h = await UploadHarness.create(visible: visible);
+      h.api.onListBatches = (after) async => UploadBatchPage.fromJson({
+        'batches': [batchJson('b-9', itemCount: 1)],
+        'next_after': null,
+      });
+      h.api.onListItems = (batch, after) async =>
+          throw const FormatException('unreadable page');
+      await h.manager.addFiles([await h.file('a.flac', 'abc')]);
+      visible.value = true;
+      await h.pump();
 
-    await h.verify(); // one pass: no backoff timer is fired
-    await h.api.putEntered();
+      await h.verify(); // one pass: no backoff timer is fired
+      await h.api.putEntered();
 
-    expect(h.api.calls, contains('listItems b-9'));
-    final row = (await h.intents()).single;
-    expect(row['last_state'], isIn(_allocatedOrLater));
-    expect(
-      h.api.calls.where((c) => c.startsWith('putContent')),
-      ['putContent ${row['item_uuid']}'],
-    );
-  });
+      expect(h.api.calls, contains('listItems b-9'));
+      final row = (await h.intents()).single;
+      expect(row['last_state'], isIn(_allocatedOrLater));
+      expect(h.api.calls.where((c) => c.startsWith('putContent')), [
+        'putContent ${row['item_uuid']}',
+      ]);
+    },
+  );
 
   test('an answer from another server leaves the rows exactly as they were '
       'and nothing more is sent', () async {
@@ -472,7 +479,8 @@ void main() {
     ], state: UploadIntentState.allocating);
     final records = await store.forBinding(h.token);
     final shuffled = [records[2], records[0], records[1]];
-    final expected = '{"batch_uuid":"b-7","items":['
+    final expected =
+        '{"batch_uuid":"b-7","items":['
         '{"item_uuid":"i-0","filename":"a.flac","byte_length":3,'
         '"sha256":"${'aa' * 32}"},'
         '{"item_uuid":"i-1","filename":"b.flac","byte_length":4,'
@@ -480,8 +488,11 @@ void main() {
         '{"item_uuid":"i-2","filename":"c.flac","byte_length":5,'
         '"sha256":"${'cc' * 32}"}]}';
     expect(allocationRequestOf(run, shuffled).toFrozenJson(), expected);
-    expect(allocationRequestOf(null, shuffled).toFrozenJson(), expected,
-        reason: 'nothing of a run goes into the body');
+    expect(
+      allocationRequestOf(null, shuffled).toFrozenJson(),
+      expected,
+      reason: 'nothing of a run goes into the body',
+    );
 
     await h.verify();
     h.manager.start();

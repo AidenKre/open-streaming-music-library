@@ -48,10 +48,8 @@ class DeletionReviewSheet extends StatelessWidget {
   final Map<String, List<String>> details;
 
   @override
-  Widget build(BuildContext context) => _CloseWhenNothingToReview(
-    review: review,
-    child: _content(),
-  );
+  Widget build(BuildContext context) =>
+      _CloseWhenNothingToReview(review: review, child: _content());
 
   Widget _content() => ListenableBuilder(
     listenable: review,
@@ -71,11 +69,7 @@ class DeletionReviewSheet extends StatelessWidget {
               const Center(child: CircularProgressIndicator()),
             if (preview != null && review.stage == ReviewStage.ready) ...[
               for (final t in preview.targets)
-                _TargetRow(
-                  review,
-                  t,
-                  details[t.uuid] ?? const [],
-                ),
+                _TargetRow(review, t, details[t.uuid] ?? const []),
             ],
             if (message != null) ...[
               const SizedBox(height: 8),

@@ -160,13 +160,17 @@ void main() {
       () async {
         final log = <String>[];
         final container = _containerWith([
-          _Recording('sync', RecoveryPriority.sync,
-              const {RecoveryTrigger.networkRecovered}, log),
-          _Recording('resume', RecoveryPriority.resumeDownloads,
-              const {RecoveryTrigger.networkRecovered}, log),
+          _Recording('sync', RecoveryPriority.sync, const {
+            RecoveryTrigger.networkRecovered,
+          }, log),
+          _Recording('resume', RecoveryPriority.resumeDownloads, const {
+            RecoveryTrigger.networkRecovered,
+          }, log),
           // Different trigger — must be skipped on networkRecovered.
-          _Recording('reconcile', RecoveryPriority.reconcileDownloads,
-              const {RecoveryTrigger.coldStart, RecoveryTrigger.appResume}, log),
+          _Recording('reconcile', RecoveryPriority.reconcileDownloads, const {
+            RecoveryTrigger.coldStart,
+            RecoveryTrigger.appResume,
+          }, log),
         ]);
 
         await container
@@ -197,8 +201,10 @@ void main() {
     test('a member firing on multiple triggers runs on each', () async {
       final log = <String>[];
       final container = _containerWith([
-        _Recording('reconcile', RecoveryPriority.reconcileDownloads,
-            const {RecoveryTrigger.coldStart, RecoveryTrigger.appResume}, log),
+        _Recording('reconcile', RecoveryPriority.reconcileDownloads, const {
+          RecoveryTrigger.coldStart,
+          RecoveryTrigger.appResume,
+        }, log),
       ]);
       final service = container.read(recoveryServiceProvider);
 
@@ -212,33 +218,35 @@ void main() {
   });
 
   group('RecoveryService failure isolation', () {
-    test('a throwing member does not abort the rest and never throws', () async {
-      final log = <String>[];
-      const t = {RecoveryTrigger.networkRecovered};
-      final container = _containerWith([
-        _Recording('first', 100, t, log),
-        _Throwing(50, t, log),
-        _Recording('last', 10, t, log),
-      ]);
+    test(
+      'a throwing member does not abort the rest and never throws',
+      () async {
+        final log = <String>[];
+        const t = {RecoveryTrigger.networkRecovered};
+        final container = _containerWith([
+          _Recording('first', 100, t, log),
+          _Throwing(50, t, log),
+          _Recording('last', 10, t, log),
+        ]);
 
-      // Must complete normally — recovery is fire-and-forget and never
-      // surfaces failure to the caller.
-      await expectLater(
-        container
-            .read(recoveryServiceProvider)
-            .runFor(RecoveryTrigger.networkRecovered),
-        completes,
-      );
+        // Must complete normally — recovery is fire-and-forget and never
+        // surfaces failure to the caller.
+        await expectLater(
+          container
+              .read(recoveryServiceProvider)
+              .runFor(RecoveryTrigger.networkRecovered),
+          completes,
+        );
 
-      expect(log, ['first', 'threw', 'last']);
-    });
+        expect(log, ['first', 'threw', 'last']);
+      },
+    );
   });
 
   group('RecoveryService per-trigger re-entrancy', () {
     test('a second run for an in-flight trigger dedupes onto it', () async {
       final log = <String>[];
-      final blocking =
-          _Blocking(const {RecoveryTrigger.networkRecovered}, log);
+      final blocking = _Blocking(const {RecoveryTrigger.networkRecovered}, log);
       final container = _containerWith([blocking]);
       final service = container.read(recoveryServiceProvider);
 
@@ -272,92 +280,104 @@ void main() {
       }
     });
 
-    test('different triggers run concurrently, not blocked by each other',
-        () async {
-      final log = <String>[];
-      final coldBlocking = _Blocking(const {RecoveryTrigger.coldStart}, log);
-      final netBlocking =
-          _Blocking(const {RecoveryTrigger.networkRecovered}, log);
-      final container = _containerWith([coldBlocking, netBlocking]);
-      final service = container.read(recoveryServiceProvider);
+    test(
+      'different triggers run concurrently, not blocked by each other',
+      () async {
+        final log = <String>[];
+        final coldBlocking = _Blocking(const {RecoveryTrigger.coldStart}, log);
+        final netBlocking = _Blocking(const {
+          RecoveryTrigger.networkRecovered,
+        }, log);
+        final container = _containerWith([coldBlocking, netBlocking]);
+        final service = container.read(recoveryServiceProvider);
 
-      final cold = service.runFor(RecoveryTrigger.coldStart);
-      final net = service.runFor(RecoveryTrigger.networkRecovered);
-      try {
-        // Both bodies entered before either released — distinct triggers do
-        // not serialize against one another.
-        await Future.wait([
-          coldBlocking.entered.future,
-          netBlocking.entered.future,
-        ]).timeout(_entryBound);
-        expect(coldBlocking.calls, 1);
-        expect(netBlocking.calls, 1);
+        final cold = service.runFor(RecoveryTrigger.coldStart);
+        final net = service.runFor(RecoveryTrigger.networkRecovered);
+        try {
+          // Both bodies entered before either released — distinct triggers do
+          // not serialize against one another.
+          await Future.wait([
+            coldBlocking.entered.future,
+            netBlocking.entered.future,
+          ]).timeout(_entryBound);
+          expect(coldBlocking.calls, 1);
+          expect(netBlocking.calls, 1);
 
-        coldBlocking.release.complete();
-        netBlocking.release.complete();
-        await Future.wait([cold, net]);
-      } finally {
-        coldBlocking.releaseIfHeld();
-        netBlocking.releaseIfHeld();
-      }
-    });
+          coldBlocking.release.complete();
+          netBlocking.release.complete();
+          await Future.wait([cold, net]);
+        } finally {
+          coldBlocking.releaseIfHeld();
+          netBlocking.releaseIfHeld();
+        }
+      },
+    );
   });
 
   group('recoverablesProvider default registration', () {
-    test(
-      'advertises sync, app-info, history, resume-downloads, '
-      'resume-conversions, and reconcile adapters',
-      () {
-        // No member overrides — exercises the real default list. The adapters
-        // are private, so assert by count + trigger coverage rather than type.
-        final container = ProviderContainer();
-        addTearDown(container.dispose);
+    test('advertises sync, app-info, history, resume-downloads, '
+        'resume-conversions, and reconcile adapters', () {
+      // No member overrides — exercises the real default list. The adapters
+      // are private, so assert by count + trigger coverage rather than type.
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
 
-        final registered = container.read(recoverablesProvider);
-        expect(registered, hasLength(9));
+      final registered = container.read(recoverablesProvider);
+      expect(registered, hasLength(9));
 
-        final networkMembers = registered
-            .where((r) => r.triggers.contains(RecoveryTrigger.networkRecovered))
-            .toList();
-        expect(networkMembers, hasLength(7),
-            reason: 'sync + app-info + history + uploads + delete-jobs + '
-                'resume-downloads + resume-conversions fire on network '
-                'recovery');
+      final networkMembers = registered
+          .where((r) => r.triggers.contains(RecoveryTrigger.networkRecovered))
+          .toList();
+      expect(
+        networkMembers,
+        hasLength(7),
+        reason:
+            'sync + app-info + history + uploads + delete-jobs + '
+            'resume-downloads + resume-conversions fire on network '
+            'recovery',
+      );
 
-        final coldMembers = registered
-            .where((r) => r.triggers.contains(RecoveryTrigger.coldStart))
-            .toList();
-        expect(coldMembers, hasLength(6),
-            reason: 'reconcile + resume-conversions + history + uploads + '
-                'delete-jobs + owned-file cleanup fire on cold start');
+      final coldMembers = registered
+          .where((r) => r.triggers.contains(RecoveryTrigger.coldStart))
+          .toList();
+      expect(
+        coldMembers,
+        hasLength(6),
+        reason:
+            'reconcile + resume-conversions + history + uploads + '
+            'delete-jobs + owned-file cleanup fire on cold start',
+      );
 
-        final conversionMembers = registered
-            .where((r) =>
-                r.recoveryPriority == RecoveryPriority.resumeConversions)
-            .toList();
-        expect(conversionMembers, hasLength(1));
-        expect(
-          conversionMembers.single.triggers,
-          containsAll(<RecoveryTrigger>{
-            RecoveryTrigger.networkRecovered,
-            RecoveryTrigger.coldStart,
-            RecoveryTrigger.appResume,
-          }),
-          reason: 'conversion polling restarts on reconnect and catches up '
-              'on cold start and resume',
-        );
+      final conversionMembers = registered
+          .where(
+            (r) => r.recoveryPriority == RecoveryPriority.resumeConversions,
+          )
+          .toList();
+      expect(conversionMembers, hasLength(1));
+      expect(
+        conversionMembers.single.triggers,
+        containsAll(<RecoveryTrigger>{
+          RecoveryTrigger.networkRecovered,
+          RecoveryTrigger.coldStart,
+          RecoveryTrigger.appResume,
+        }),
+        reason:
+            'conversion polling restarts on reconnect and catches up '
+            'on cold start and resume',
+      );
 
-        final reconcileMembers = coldMembers
-            .where((r) => r.recoveryPriority == RecoveryPriority.reconcileDownloads)
-            .toList();
-        expect(reconcileMembers, hasLength(1));
-        expect(
-          reconcileMembers.single.triggers,
-          contains(RecoveryTrigger.appResume),
-          reason: 'reconcile also fires on resume',
-        );
-      },
-    );
+      final reconcileMembers = coldMembers
+          .where(
+            (r) => r.recoveryPriority == RecoveryPriority.reconcileDownloads,
+          )
+          .toList();
+      expect(reconcileMembers, hasLength(1));
+      expect(
+        reconcileMembers.single.triggers,
+        contains(RecoveryTrigger.appResume),
+        reason: 'reconcile also fires on resume',
+      );
+    });
 
     // The bound server is verified again after a different-server block:
     // the four runners a 401 from the other server can park resume.
@@ -528,58 +548,64 @@ void main() {
     // One failed /app/info read while online leaves the cached blob, and
     // a cached block never starts a request: without a re-read on resume,
     // deletions and Last.fm stay off until a restart or an offline flap.
-    test('appResume re-reads a cached app info while online, not a live one',
-        () async {
-      var loads = 0;
-      var answerLive = false;
-      final container = ProviderContainer(
-        overrides: [
-          offlineModeProvider.overrideWith(() => TestOffline(false)),
-          appInfoProvider.overrideWith((ref) async {
-            loads++;
-            return answerLive ? defaultAppInfo() : defaultAppInfo().asCached();
-          }),
-        ],
-      );
-      addTearDown(container.dispose);
-      await container.read(appInfoProvider.future);
-      expect(loads, 1);
+    test(
+      'appResume re-reads a cached app info while online, not a live one',
+      () async {
+        var loads = 0;
+        var answerLive = false;
+        final container = ProviderContainer(
+          overrides: [
+            offlineModeProvider.overrideWith(() => TestOffline(false)),
+            appInfoProvider.overrideWith((ref) async {
+              loads++;
+              return answerLive
+                  ? defaultAppInfo()
+                  : defaultAppInfo().asCached();
+            }),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(appInfoProvider.future);
+        expect(loads, 1);
 
-      final member = container
-          .read(recoverablesProvider)
-          .singleWhere((r) => r.recoveryPriority == RecoveryPriority.appInfo);
+        final member = container
+            .read(recoverablesProvider)
+            .singleWhere((r) => r.recoveryPriority == RecoveryPriority.appInfo);
 
-      answerLive = true;
-      await member.recover(RecoveryTrigger.appResume);
-      expect(loads, 2, reason: 'the cached blob is read again');
-      expect((await container.read(appInfoProvider.future)).fromCache, false);
+        answerLive = true;
+        await member.recover(RecoveryTrigger.appResume);
+        expect(loads, 2, reason: 'the cached blob is read again');
+        expect((await container.read(appInfoProvider.future)).fromCache, false);
 
-      await member.recover(RecoveryTrigger.appResume);
-      await member.recover(RecoveryTrigger.boundServerBack);
-      expect(loads, 2, reason: 'a live blob is not read again');
-    });
+        await member.recover(RecoveryTrigger.appResume);
+        await member.recover(RecoveryTrigger.boundServerBack);
+        expect(loads, 2, reason: 'a live blob is not read again');
+      },
+    );
 
-    test('appResume does not re-read a cached app info while offline',
-        () async {
-      var loads = 0;
-      final container = ProviderContainer(
-        overrides: [
-          offlineModeProvider.overrideWith(() => TestOffline(true)),
-          appInfoProvider.overrideWith((ref) async {
-            loads++;
-            return defaultAppInfo().asCached();
-          }),
-        ],
-      );
-      addTearDown(container.dispose);
-      await container.read(appInfoProvider.future);
+    test(
+      'appResume does not re-read a cached app info while offline',
+      () async {
+        var loads = 0;
+        final container = ProviderContainer(
+          overrides: [
+            offlineModeProvider.overrideWith(() => TestOffline(true)),
+            appInfoProvider.overrideWith((ref) async {
+              loads++;
+              return defaultAppInfo().asCached();
+            }),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(appInfoProvider.future);
 
-      await container
-          .read(recoverablesProvider)
-          .singleWhere((r) => r.recoveryPriority == RecoveryPriority.appInfo)
-          .recover(RecoveryTrigger.appResume);
-      expect(loads, 1);
-    });
+        await container
+            .read(recoverablesProvider)
+            .singleWhere((r) => r.recoveryPriority == RecoveryPriority.appInfo)
+            .recover(RecoveryTrigger.appResume);
+        expect(loads, 1);
+      },
+    );
 
     test('sync also fires on app resume', () {
       // A server-side change made while the app was backgrounded is only

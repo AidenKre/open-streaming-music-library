@@ -11,7 +11,7 @@ final bool chmodDenies = _probe();
 Object get skipUnlessChmodDenies => chmodDenies
     ? false
     : 'chmod does not deny access here (root, Windows, or modes not '
-        'enforced)';
+          'enforced)';
 
 bool _probe() {
   if (Platform.isWindows) return false;

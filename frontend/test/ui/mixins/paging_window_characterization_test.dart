@@ -188,9 +188,7 @@ void main() {
   });
 
   testWidgets('the quiet period: the first answer shows at once, a burst is '
-      'held, and the latest rows land when 150 ms have passed', (
-    tester,
-  ) async {
+      'held, and the latest rows land when 150 ms have passed', (tester) async {
     final page = await pumpPage(tester);
     source.last.answer(3);
     await tester.pump();
@@ -241,8 +239,11 @@ void main() {
     await scrollToEnd(tester);
     source.last.fail();
     await settle(tester);
-    expect(source.last.listening, isTrue,
-        reason: 'a failed window stays subscribed until replaced');
+    expect(
+      source.last.listening,
+      isTrue,
+      reason: 'a failed window stays subscribed until replaced',
+    );
 
     await scrollToEnd(tester);
     await tester.tap(find.text('Retry'));

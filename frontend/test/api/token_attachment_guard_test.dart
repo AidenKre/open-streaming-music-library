@@ -55,18 +55,22 @@ import '../helpers/test_database.dart';
 /// Pattern name -> regular expression (applied per line, comments removed).
 final _patterns = <String, RegExp>{
   'bearerAuthHeader(': RegExp(r'bearerAuthHeader\('),
-  'Authorization literal': RegExp(r'''['"]authorization['"]''',
-      caseSensitive: false),
+  'Authorization literal': RegExp(
+    r'''['"]authorization['"]''',
+    caseSensitive: false,
+  ),
   'authorizationHeader': RegExp(r'authorizationHeader'),
   'Bearer literal': RegExp(r'''['"]Bearer '''),
   'access_token': RegExp(r'access_token'),
   'mediaToken read': RegExp(r'\.mediaToken\b'),
-  'credentials .token read':
-      RegExp(r'(\w*[cC]red\w*\??\.token\b|\bc\.token\b)'),
+  'credentials .token read': RegExp(
+    r'(\w*[cC]red\w*\??\.token\b|\bc\.token\b)',
+  ),
   'new AuthenticatedClient': RegExp(r'\bAuthenticatedClient\('),
   'revoke exemption': RegExp(r'\b(revokeExemption|revokeOnceClient)\('),
-  'raw HTTP client':
-      RegExp(r'(\bhttp\.Client\(\)|\bHttpClient\(|\bIOClient\()'),
+  'raw HTTP client': RegExp(
+    r'(\bhttp\.Client\(\)|\bHttpClient\(|\bIOClient\()',
+  ),
   // A media token handed to a URL builder.
   'mediaToken: argument': RegExp(r'\bmediaToken:'),
 };
@@ -204,15 +208,20 @@ class _SpyArtCache extends Fake implements BaseCacheManager {
       : _lookupWaiters.putIfAbsent(coverArtId, Completer<void>.new).future;
 
   @override
-  Future<file.File> getSingleFile(String url,
-      {String? key, Map<String, String>? headers}) {
+  Future<file.File> getSingleFile(
+    String url, {
+    String? key,
+    Map<String, String>? headers,
+  }) {
     seen.add(_Seen('GET(cache)', Uri.parse(url), headers ?? const {}));
     return Future.error(const SocketException('spy: no network'));
   }
 
   @override
-  Future<FileInfo?> getFileFromCache(String key,
-      {bool ignoreMemCache = false}) async {
+  Future<FileInfo?> getFileFromCache(
+    String key, {
+    bool ignoreMemCache = false,
+  }) async {
     final id = int.parse(Uri.parse(key).pathSegments.last);
     lookups.add(id);
     _lookupWaiters.remove(id)?.complete();
@@ -248,8 +257,10 @@ class _NoWarmTimer extends Fake implements QueueWarmService {
 }
 
 http.Response _json(Object body, [int status = 200]) => http.Response(
-    jsonEncode(body), status,
-    headers: {'content-type': 'application/json'});
+  jsonEncode(body),
+  status,
+  headers: {'content-type': 'application/json'},
+);
 
 void main() {
   group('static: every token attachment is in a reviewed place', () {
@@ -268,17 +279,24 @@ void main() {
       // A reviewed place that disappeared also needs the list updated.
       _allowed.forEach((path, counts) {
         counts.forEach((pattern, n) {
-          if ((found[path]?[pattern] ?? 0) != n && n > 0 &&
+          if ((found[path]?[pattern] ?? 0) != n &&
+              n > 0 &&
               !problems.any((p) => p.startsWith('$path: $pattern '))) {
-            problems.add('$path: $pattern x${found[path]?[pattern] ?? 0} '
-                '(allowed: $n)');
+            problems.add(
+              '$path: $pattern x${found[path]?[pattern] ?? 0} '
+              '(allowed: $n)',
+            );
           }
         });
       });
-      expect(problems, isEmpty,
-          reason: 'A request that carries the session or media token must '
-              'go through AuthenticatedClient (sign-off OPEN-M-11). If this '
-              'place is reviewed and safe, add it to _allowed with a reason.');
+      expect(
+        problems,
+        isEmpty,
+        reason:
+            'A request that carries the session or media token must '
+            'go through AuthenticatedClient (sign-off OPEN-M-11). If this '
+            'place is reviewed and safe, add it to _allowed with a reason.',
+      );
     });
 
     // The process-wide cover-art disk cache
@@ -288,7 +306,10 @@ void main() {
     test('the cover-art disk cache sends through the scope token route', () {
       final main = libSources()['main.dart']!;
       expect(main, isNot(contains('DefaultCacheManager()')));
-      expect(main, contains('HttpFileService(httpClient: scopeTokenRoute.client)'));
+      expect(
+        main,
+        contains('HttpFileService(httpClient: scopeTokenRoute.client)'),
+      );
     });
 
     // The player puts the media token in a stream
@@ -296,9 +317,16 @@ void main() {
     // the gate's verdicts into the engine.
     test('the player attaches the media token only through the permit', () {
       final engine = libSources()['playback/just_audio_engine.dart']!;
-      expect(engine,
-          contains('final token = allowToken ? _permittedMediaToken(bare) : null;'));
-      expect(engine, contains('quality: quality, mediaToken: token);'));
+      expect(
+        engine,
+        contains(
+          'final token = allowToken ? _permittedMediaToken(bare) : null;',
+        ),
+      );
+      expect(
+        engine,
+        matches(RegExp(r'quality: quality,\s*mediaToken: token,\s*\);')),
+      );
       final wiring = libSources()['playback/audio_dependencies.dart']!;
       expect(wiring, contains('mediaTokenPermit: gate,'));
       expect(wiring, contains('ref.read(streamsUnavailableProvider)'));
@@ -309,8 +337,10 @@ void main() {
 
     test('the scan sees the one place (it is not vacuous)', () {
       final found = _scan();
-      expect(found['lib/api/authenticated_client.dart']?['bearerAuthHeader('],
-          3);
+      expect(
+        found['lib/api/authenticated_client.dart']?['bearerAuthHeader('],
+        3,
+      );
       expect(found.keys, contains('lib/api/api_client_provider.dart'));
     });
   });
@@ -332,11 +362,19 @@ void main() {
       seen = [];
       artCache = _SpyArtCache(seen);
       await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-A');
-      await db.into(db.tracks).insert(
-          TracksCompanion.insert(
-              uuidId: 'u1', createdAt: 0, lastUpdated: 0, revision: 1));
-      await db.into(db.trackmetadata).insert(
-          TrackmetadataCompanion.insert(uuidId: 'u1'));
+      await db
+          .into(db.tracks)
+          .insert(
+            TracksCompanion.insert(
+              uuidId: 'u1',
+              createdAt: 0,
+              lastUpdated: 0,
+              revision: 1,
+            ),
+          );
+      await db
+          .into(db.trackmetadata)
+          .insert(TrackmetadataCompanion.insert(uuidId: 'u1'));
     });
 
     tearDown(() async {
@@ -350,10 +388,12 @@ void main() {
         sessionUrl: 'http://s',
         credentials: testCredentials,
         overrides: [
-          httpClientProvider.overrideWithValue(MockClient((req) async {
-            seen.add(_Seen(req.method, req.url, req.headers));
-            return server(req);
-          })),
+          httpClientProvider.overrideWithValue(
+            MockClient((req) async {
+              seen.add(_Seen(req.method, req.url, req.headers));
+              return server(req);
+            }),
+          ),
           coverArtDiskCacheProvider.overrideWithValue(artCache),
           coverArtDirectoryProvider.overrideWithValue(dir),
           downloadDirectoryProvider.overrideWithValue(() async => dir),
@@ -381,32 +421,35 @@ void main() {
       await quietly(() => trackStatusVia(c.read(tracksApiProvider), 'u1'));
       await quietly(() => c.read(jobsApiProvider).getJobs(uuidId: 'u1'));
       await quietly(() => c.read(jobsApiProvider).cancelJob(1));
-      await quietly(
-          () => c.read(conversionJobsProvider.notifier).refreshAll());
+      await quietly(() => c.read(conversionJobsProvider.notifier).refreshAll());
       await quietly(() => c.read(historyApiProvider).changes(after: 0));
-      await quietly(() => c
-          .read(settingsProvider.notifier)
-          .setStreamQualityFull('256'));
+      await quietly(
+        () => c.read(settingsProvider.notifier).setStreamQualityFull('256'),
+      );
       await quietly(() => c.read(localCoverArtStoreProvider).download(7));
-      await quietly(() => c.read(downloadManagerProvider).enqueueTracks([
-            const TrackUI(
-              uuidId: 'u1',
-              createdAt: 0,
-              lastUpdated: 0,
-              title: 't',
-              artist: 'a',
-              duration: 120,
-              bitrateKbps: 320,
-              sampleRateHz: 44100,
-              channels: 2,
-              hasAlbumArt: false,
-            ),
-          ], quality: '320'));
+      await quietly(
+        () => c.read(downloadManagerProvider).enqueueTracks([
+          const TrackUI(
+            uuidId: 'u1',
+            createdAt: 0,
+            lastUpdated: 0,
+            title: 't',
+            artist: 'a',
+            duration: 120,
+            bitrateKbps: 320,
+            sampleRateHz: 44100,
+            channels: 2,
+            hasAlbumArt: false,
+          ),
+        ], quality: '320'),
+      );
       await quietly(() => revokeBestEffort(api));
       c.read(coverArtCacheProvider).prefetch([8]);
-      await quietly(() => c
-          .read(coverArtCacheProvider)
-          .resolveArtUri(hasAlbumArt: true, coverArtId: 9));
+      await quietly(
+        () => c
+            .read(coverArtCacheProvider)
+            .resolveArtUri(hasAlbumArt: true, coverArtId: 9),
+      );
       // The two senders that run on by themselves: the download worker and
       // the prefetch.
       await _downloadSettled(c.read(downloadManagerProvider), 'u1');
@@ -421,13 +464,20 @@ void main() {
       await quietly(() => tools.listJobs(waitForBinding: false));
       await quietly(() => tools.listDuplicates(waitForBinding: false));
       await quietly(() => tools.duplicateSummary(waitForBinding: false));
-      detached(() => tools.preview(
-          const [DeletionTargetDto(uuidId: 'u1', baseRevision: 1)]));
-      detached(() => tools.createJob(DeletionJobRequestDto(
+      detached(
+        () => tools.preview(const [
+          DeletionTargetDto(uuidId: 'u1', baseRevision: 1),
+        ]),
+      );
+      detached(
+        () => tools.createJob(
+          DeletionJobRequestDto(
             operationUuid: '33333333-3333-4333-8333-333333333333',
             targets: const [DeletionTargetDto(uuidId: 'u1', baseRevision: 1)],
             confirmedCount: 1,
-          ).toFrozenJson()));
+          ).toFrozenJson(),
+        ),
+      );
       detached(() => tools.getJob('33333333-3333-4333-8333-333333333333'));
       detached(() => tools.dismissPair('u1', 'u2'));
       final uploads = c.read(uploadsApiProvider);
@@ -455,7 +505,9 @@ void main() {
     /// the scope), then each has ended; the senders that did not wait have
     /// all finished in the tested verdict before this.
     Future<void> closeAndJoin(
-        ProviderContainer c, List<Future<void>> waiting) async {
+      ProviderContainer c,
+      List<Future<void>> waiting,
+    ) async {
       c.read(serverBindingGateProvider).dispose();
       await Future.wait(waiting);
     }
@@ -466,10 +518,10 @@ void main() {
 
     test('the identity check fails (unverified)', () async {
       server = (req) async => switch (req.url.path) {
-            '/' || '' => _json({'message': 'Healthy'}),
-            '/app/info' => http.Response('boom', 500),
-            _ => _json({}),
-          };
+        '/' || '' => _json({'message': 'Healthy'}),
+        '/app/info' => http.Response('boom', 500),
+        _ => _json({}),
+      };
       final c = scope();
       await launchWith(c);
       expect(c.read(serverBindingGateProvider).state, isA<BindingUnverified>());
@@ -478,28 +530,35 @@ void main() {
       expect(c.read(serverBindingGateProvider).state, isA<BindingUnverified>());
       await closeAndJoin(c, waiting);
 
-      expect(seen.where((r) => r.url.path == '/app/info'), isNotEmpty,
-          reason: 'the check itself went out, without the token');
+      expect(
+        seen.where((r) => r.url.path == '/app/info'),
+        isNotEmpty,
+        reason: 'the check itself went out, without the token',
+      );
       expect(seen.where((r) => r.carriesToken), isEmpty, reason: '$seen');
     });
 
     test('a different server answers at the saved address', () async {
       server = (req) async => switch (req.url.path) {
-            '/' || '' => _json({'message': 'Healthy'}),
-            '/app/info' => _json({
-                'server': {'instance_id': 'inst-OTHER'},
-                'auth': {'version': 1, 'signup_enabled': false},
-              }),
-            _ => _json({}),
-          };
+        '/' || '' => _json({'message': 'Healthy'}),
+        '/app/info' => _json({
+          'server': {'instance_id': 'inst-OTHER'},
+          'auth': {'version': 1, 'signup_enabled': false},
+        }),
+        _ => _json({}),
+      };
       final c = scope();
       await launchWith(c);
-      expect(c.read(serverBindingGateProvider).state,
-          isA<BindingDifferentServer>());
+      expect(
+        c.read(serverBindingGateProvider).state,
+        isA<BindingDifferentServer>(),
+      );
 
       final waiting = await driveEverySender(c);
-      expect(c.read(serverBindingGateProvider).state,
-          isA<BindingDifferentServer>());
+      expect(
+        c.read(serverBindingGateProvider).state,
+        isA<BindingDifferentServer>(),
+      );
       await closeAndJoin(c, waiting);
 
       expect(seen.where((r) => r.carriesToken), isEmpty, reason: '$seen');
@@ -507,13 +566,13 @@ void main() {
 
     test('verified, but the app is offline', () async {
       server = (req) async => switch (req.url.path) {
-            '/' || '' => _json({'message': 'Healthy'}),
-            '/app/info' => _json({
-                'server': {'instance_id': 'inst-A'},
-                'auth': {'version': 1, 'signup_enabled': false},
-              }),
-            _ => _json({}),
-          };
+        '/' || '' => _json({'message': 'Healthy'}),
+        '/app/info' => _json({
+          'server': {'instance_id': 'inst-A'},
+          'auth': {'version': 1, 'signup_enabled': false},
+        }),
+        _ => _json({}),
+      };
       final c = scope();
       await launchWith(c);
       expect(c.read(serverBindingGateProvider).state, isA<BindingVerified>());
@@ -527,26 +586,27 @@ void main() {
       expect(seen.where((r) => r.carriesToken), isEmpty, reason: '$seen');
     });
 
-    test('control: verified and online, the same senders do carry it',
-        () async {
-      server = (req) async => switch (req.url.path) {
-            '/' || '' => _json({'message': 'Healthy'}),
-            '/app/info' => _json({
-                'server': {'instance_id': 'inst-A'},
-                'auth': {'version': 1, 'signup_enabled': false},
-              }),
-            _ => _json({}),
-          };
-      final c = scope();
-      await launchWith(c);
-      expect(c.read(serverBindingGateProvider).state, isA<BindingVerified>());
+    test(
+      'control: verified and online, the same senders do carry it',
+      () async {
+        server = (req) async => switch (req.url.path) {
+          '/' || '' => _json({'message': 'Healthy'}),
+          '/app/info' => _json({
+            'server': {'instance_id': 'inst-A'},
+            'auth': {'version': 1, 'signup_enabled': false},
+          }),
+          _ => _json({}),
+        };
+        final c = scope();
+        await launchWith(c);
+        expect(c.read(serverBindingGateProvider).state, isA<BindingVerified>());
 
-      await Future.wait(await driveEverySender(c));
+        await Future.wait(await driveEverySender(c));
 
-      final carried = {
-        for (final r in seen.where((r) => r.carriesToken)) r.url.path,
-      };
-      expect(
+        final carried = {
+          for (final r in seen.where((r) => r.carriesToken)) r.url.path,
+        };
+        expect(
           carried,
           containsAll([
             '/tracks', '/tracks/u1', '/jobs',
@@ -557,7 +617,9 @@ void main() {
             // Last.fm settings on this app's server.
             '/settings/integrations/lastfm',
           ]),
-          reason: 'the sweep reaches the token client: $seen');
-    });
+          reason: 'the sweep reaches the token client: $seen',
+        );
+      },
+    );
   });
 }

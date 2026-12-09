@@ -57,8 +57,8 @@ const _resolveBody =
 /// Records every request and answers with [answer], stamped with [stamp].
 class _Server extends http.BaseClient {
   String? stamp = boundInstance;
-  (int, Object?) Function(String method, Uri url) answer =
-      (_, _) => (202, _itemJson());
+  (int, Object?) Function(String method, Uri url) answer = (_, _) =>
+      (202, _itemJson());
   final requests = <({String method, Uri url, String body})>[];
 
   @override
@@ -115,18 +115,20 @@ void main() {
 
   group('the gate', () {
     for (final name in ['commit', 'resolveDuplicate', 'retry']) {
-      test('$name sends nothing while the gate is unverified, then goes',
-          () async {
-        var done = false;
-        final call = calls()[name]!().whenComplete(() => done = true);
-        await pumpEventQueue();
-        expect(server.requests, isEmpty);
-        expect(done, isFalse);
+      test(
+        '$name sends nothing while the gate is unverified, then goes',
+        () async {
+          var done = false;
+          final call = calls()[name]!().whenComplete(() => done = true);
+          await pumpEventQueue();
+          expect(server.requests, isEmpty);
+          expect(done, isFalse);
 
-        await verify();
-        await call;
-        expect(server.requests, hasLength(1));
-      });
+          await verify();
+          await call;
+          expect(server.requests, hasLength(1));
+        },
+      );
     }
   });
 
@@ -169,37 +171,47 @@ void main() {
       expect(item.rawState, 'duplicate');
     });
 
-    test('retry POSTs the expected review version and reads the item',
-        () async {
-      server.answer = (_, _) =>
-          (200, _itemJson(state: 'validating', reviewVersion: 4));
+    test(
+      'retry POSTs the expected review version and reads the item',
+      () async {
+        server.answer = (_, _) =>
+            (200, _itemJson(state: 'validating', reviewVersion: 4));
 
-      final item = await api.retry(_item, expectedReviewVersion: 3);
+        final item = await api.retry(_item, expectedReviewVersion: 3);
 
-      final r = server.requests.single;
-      expect(r.method, 'POST');
-      expect(r.url.path, '/tracks/uploads/items/$_item/retry');
-      expect(jsonDecode(r.body), {'expected_review_version': 3});
-      expect(item.reviewVersion, 4);
-    });
+        final r = server.requests.single;
+        expect(r.method, 'POST');
+        expect(r.url.path, '/tracks/uploads/items/$_item/retry');
+        expect(jsonDecode(r.body), {'expected_review_version': 3});
+        expect(item.reviewVersion, 4);
+      },
+    );
 
     test('a stale version is an ApiException with its code and the current '
         'version', () async {
-      server.answer = (_, _) => (409, {
-        'detail': {
-          'error': 'upload_review_version_conflict',
-          'message': 'changed',
-          'retryable': false,
-          'review_version': 2,
+      server.answer = (_, _) => (
+        409,
+        {
+          'detail': {
+            'error': 'upload_review_version_conflict',
+            'message': 'changed',
+            'retryable': false,
+            'review_version': 2,
+          },
         },
-      });
+      );
 
       await expectLater(
         api.commit(_item, _commitBody),
-        throwsA(isA<ApiException>()
-            .having((e) => e.statusCode, 'status', 409)
-            .having((e) => e.errorCode, 'code',
-                'upload_review_version_conflict')),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'status', 409)
+              .having(
+                (e) => e.errorCode,
+                'code',
+                'upload_review_version_conflict',
+              ),
+        ),
       );
     });
 
@@ -227,9 +239,9 @@ void main() {
         expect(controlled.gate.state, isA<BindingDifferentServer>());
 
         final sent = server.requests.length;
-        unawaited(api
-            .getItem(_item)
-            .then<Object?>((_) => null, onError: (_) => null));
+        unawaited(
+          api.getItem(_item).then<Object?>((_) => null, onError: (_) => null),
+        );
         await pumpEventQueue();
         expect(server.requests.length, sent);
       });
@@ -239,28 +251,36 @@ void main() {
   group('the HTTP review transport', () {
     setUp(verify);
 
-    test('a commit goes to the commit route and answers the item JSON',
-        () async {
-      server.answer = (_, _) => (202, _itemJson(state: 'committing'));
+    test(
+      'a commit goes to the commit route and answers the item JSON',
+      () async {
+        server.answer = (_, _) => (202, _itemJson(state: 'committing'));
 
-      final json = await HttpUploadReviewTransport(api)
-          .send(ReviewActionKind.commit, _item, _commitBody);
+        final json = await HttpUploadReviewTransport(
+          api,
+        ).send(ReviewActionKind.commit, _item, _commitBody);
 
-      expect(server.requests.single.url.path,
-          '/tracks/uploads/items/$_item/commit');
-      expect(json['state'], 'committing');
-      expect(json['item_uuid'], _item);
-    });
+        expect(
+          server.requests.single.url.path,
+          '/tracks/uploads/items/$_item/commit',
+        );
+        expect(json['state'], 'committing');
+        expect(json['item_uuid'], _item);
+      },
+    );
 
     test('a resolve-duplicate goes to its route', () async {
       server.answer = (_, _) =>
           (200, _itemJson(state: 'duplicate', resultTrack: _track));
 
-      final json = await HttpUploadReviewTransport(api)
-          .send(ReviewActionKind.resolveDuplicate, _item, _resolveBody);
+      final json = await HttpUploadReviewTransport(
+        api,
+      ).send(ReviewActionKind.resolveDuplicate, _item, _resolveBody);
 
-      expect(server.requests.single.url.path,
-          '/tracks/uploads/items/$_item/resolve-duplicate');
+      expect(
+        server.requests.single.url.path,
+        '/tracks/uploads/items/$_item/resolve-duplicate',
+      );
       expect(json['state'], 'duplicate');
     });
 
@@ -283,21 +303,25 @@ void main() {
       expect(server.requests, isEmpty);
     });
 
-    test('the provider default is the HTTP transport on the scope API',
-        () async {
-      final c = testContainer(
-        db: db,
-        api: testApiClient('http://s', server),
-        gate: controlled.gate,
-      );
+    test(
+      'the provider default is the HTTP transport on the scope API',
+      () async {
+        final c = testContainer(
+          db: db,
+          api: testApiClient('http://s', server),
+          gate: controlled.gate,
+        );
 
-      final json = await c
-          .read(uploadReviewTransportProvider)
-          .send(ReviewActionKind.commit, _item, _commitBody);
+        final json = await c
+            .read(uploadReviewTransportProvider)
+            .send(ReviewActionKind.commit, _item, _commitBody);
 
-      expect(json['state'], 'committing');
-      expect(server.requests.single.url.path,
-          '/tracks/uploads/items/$_item/commit');
-    });
+        expect(json['state'], 'committing');
+        expect(
+          server.requests.single.url.path,
+          '/tracks/uploads/items/$_item/commit',
+        );
+      },
+    );
   });
 }

@@ -32,15 +32,17 @@ import 'package:frontend/ui/settings/settings_registry.dart';
 
 import '../../helpers/duplicate_fixtures.dart';
 import '../../helpers/fake_library_tools_api.dart';
-import '../../helpers/fake_audio_focus.dart' show RelinquishingOwner, FakeTimers;
+import '../../helpers/fake_audio_focus.dart'
+    show RelinquishingOwner, FakeTimers;
 import '../../helpers/fake_preview_engine.dart' show FakePreviewEngine;
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import 'fake_duplicates_controls.dart';
 
-SettingsRowContribution _row(ProviderContainer c) =>
-    c.read(settingsRowsProvider).singleWhere(
+SettingsRowContribution _row(ProviderContainer c) => c
+    .read(settingsRowsProvider)
+    .singleWhere(
       (r) =>
           r.sectionId == 'library_tools' &&
           r.isAvailable == duplicateReviewAdvertisedProvider,
@@ -84,7 +86,9 @@ void main() {
       c.dispose();
       await tester.pumpWidget(
         h.wrap(
-          SessionHost(root: Scaffold(body: Builder(builder: row.build))),
+          SessionHost(
+            root: Scaffold(body: Builder(builder: row.build)),
+          ),
           overrides: [
             sessionControlsProvider.overrideWithValue(FakeSessionControls()),
             duplicatesControllerFactoryProvider.overrideWithValue(() => fake),
@@ -96,7 +100,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(DuplicatesPage), findsOneWidget);
       expect(
-        ModalRoute.of(tester.element(find.byType(DuplicatesPage)))!.settings.name,
+        ModalRoute.of(
+          tester.element(find.byType(DuplicatesPage)),
+        )!.settings.name,
         'session/duplicates',
       );
       await teardownTree(tester);
@@ -139,7 +145,9 @@ void main() {
             builder: (context) => Scaffold(
               body: TextButton(
                 onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const DuplicatesPage()),
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DuplicatesPage(),
+                  ),
                 ),
                 child: const Text('open duplicates'),
               ),
@@ -240,8 +248,11 @@ void main() {
       await tester.pageBack();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
-      expect(find.byType(DuplicatesPage), findsOneWidget,
-          reason: 'precondition: the page is still animating out');
+      expect(
+        find.byType(DuplicatesPage),
+        findsOneWidget,
+        reason: 'precondition: the page is still animating out',
+      );
       expect(focus.holder, AudioOutput.queue);
       expect(library.returns, 1);
       expect(engines.single.disposed, isTrue);
@@ -263,7 +274,10 @@ void main() {
       engines.single.finishLoad(const Duration(seconds: 30));
       await tester.runAsync(() => pumpEventQueue());
       await tester.pump();
-      expect(container.read(previewPlayerProvider).status, PreviewStatus.playing);
+      expect(
+        container.read(previewPlayerProvider).status,
+        PreviewStatus.playing,
+      );
 
       await tester.pageBack();
       await tester.pumpAndSettle();

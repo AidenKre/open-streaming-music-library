@@ -5,11 +5,7 @@ class ArtistUI {
   final String name;
   final int? coverArtId;
 
-  const ArtistUI({
-    required this.id,
-    required this.name,
-    this.coverArtId,
-  });
+  const ArtistUI({required this.id, required this.name, this.coverArtId});
 
   factory ArtistUI.fromQueryRow(QueryRow row) {
     return ArtistUI(

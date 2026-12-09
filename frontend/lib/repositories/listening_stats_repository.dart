@@ -38,9 +38,7 @@ class ListeningStatsRepository {
     StatsRange range,
     int boundaryLocalId,
     int capturedNowUtcMs,
-  ) => _db.transaction(
-    () => _load(range, boundaryLocalId, capturedNowUtcMs),
-  );
+  ) => _db.transaction(() => _load(range, boundaryLocalId, capturedNowUtcMs));
 
   /// Counted listens within the boundary still waiting to upload that
   /// started in [range]'s counted window at [capturedNowUtcMs]: the ones the
@@ -147,12 +145,15 @@ class ListeningStatsRepository {
       futureTimestampCount: totals.read<int>('future'),
       buckets: buckets,
       chartCapped: plan.capped,
-      topTracks: _entries(_ranked<TrackUI, String>(
-          trackRows, tracks, (t) => t.uuidId)),
-      topArtists:
-          _entries(_ranked<ArtistUI, int>(artistRows, artists, (a) => a.id)),
-      topAlbums:
-          _entries(_ranked<AlbumUI, int>(albumRows, albums, (a) => a.id)),
+      topTracks: _entries(
+        _ranked<TrackUI, String>(trackRows, tracks, (t) => t.uuidId),
+      ),
+      topArtists: _entries(
+        _ranked<ArtistUI, int>(artistRows, artists, (a) => a.id),
+      ),
+      topAlbums: _entries(
+        _ranked<AlbumUI, int>(albumRows, albums, (a) => a.id),
+      ),
     );
   }
 
@@ -251,7 +252,10 @@ class ListeningStatsRepository {
       final String k => Variable.withString(k),
       null => null,
       final k => throw ArgumentError.value(
-          k, 'after.key', 'must be an int or a String'),
+        k,
+        'after.key',
+        'must be an int or a String',
+      ),
     };
     return _db
         .customSelect(
@@ -262,7 +266,7 @@ class ListeningStatsRepository {
           'WHERE $_baseFilter AND $_inRange AND k IS NOT NULL '
           'GROUP BY k '
           '${after == null ? '' : 'HAVING micros < ?7 OR (micros = ?7 AND '
-              '(q < ?8 OR (q = ?8 AND k > ?9))) '}'
+                    '(q < ?8 OR (q = ?8 AND k > ?9))) '}'
           'ORDER BY micros DESC, q DESC, k ASC LIMIT ?6',
           variables: [
             ...vars,
@@ -333,15 +337,15 @@ class ListeningStatsRepository {
     RankCursor<String>? after,
     required int limit,
   }) => _rankingPage<TrackUI, String>(
-        range,
-        boundaryLocalId,
-        capturedNowUtcMs,
-        keyExpr: _trackKey,
-        after: after,
-        limit: limit,
-        hydrate: _browse.getTracksByUuids,
-        idOf: (t) => t.uuidId,
-      );
+    range,
+    boundaryLocalId,
+    capturedNowUtcMs,
+    keyExpr: _trackKey,
+    after: after,
+    limit: limit,
+    hydrate: _browse.getTracksByUuids,
+    idOf: (t) => t.uuidId,
+  );
 
   /// One keyset page of the artist ranking (current catalog parent ids).
   Future<List<RankedPageEntry<ArtistUI, int>>> artistRanking(
@@ -351,18 +355,16 @@ class ListeningStatsRepository {
     RankCursor<int>? after,
     required int limit,
   }) => _rankingPage<ArtistUI, int>(
-        range,
-        boundaryLocalId,
-        capturedNowUtcMs,
-        keyExpr: _artistKey,
-        after: after,
-        limit: limit,
-        hydrate: (ids) => _browse.getArtistsByIds(
-          ids,
-          downloadedArtOnly: _downloadedArtOnly(),
-        ),
-        idOf: (a) => a.id,
-      );
+    range,
+    boundaryLocalId,
+    capturedNowUtcMs,
+    keyExpr: _artistKey,
+    after: after,
+    limit: limit,
+    hydrate: (ids) =>
+        _browse.getArtistsByIds(ids, downloadedArtOnly: _downloadedArtOnly()),
+    idOf: (a) => a.id,
+  );
 
   /// One keyset page of the album ranking (current catalog parent ids).
   Future<List<RankedPageEntry<AlbumUI, int>>> albumRanking(
@@ -372,18 +374,16 @@ class ListeningStatsRepository {
     RankCursor<int>? after,
     required int limit,
   }) => _rankingPage<AlbumUI, int>(
-        range,
-        boundaryLocalId,
-        capturedNowUtcMs,
-        keyExpr: _albumKey,
-        after: after,
-        limit: limit,
-        hydrate: (ids) => _browse.getAlbumsByIds(
-          ids,
-          downloadedArtOnly: _downloadedArtOnly(),
-        ),
-        idOf: (a) => a.id,
-      );
+    range,
+    boundaryLocalId,
+    capturedNowUtcMs,
+    keyExpr: _albumKey,
+    after: after,
+    limit: limit,
+    hydrate: (ids) =>
+        _browse.getAlbumsByIds(ids, downloadedArtOnly: _downloadedArtOnly()),
+    idOf: (a) => a.id,
+  );
 
   /// The shared paged-ranking body: the same variables as [_load], the one
   /// ranking query, then hydration and the row-to-entry mapping.
@@ -403,8 +403,9 @@ class ListeningStatsRepository {
     return _ranked<T, K>(rows, entities, idOf);
   }
 
-  List<RankedEntry<T>> _entries<T, K>(List<RankedPageEntry<T, K>> l) =>
-      [for (final e in l) e.entry];
+  List<RankedEntry<T>> _entries<T, K>(List<RankedPageEntry<T, K>> l) => [
+    for (final e in l) e.entry,
+  ];
 
   /// Ranked rows joined to their hydrated entities, in rank order; a row
   /// whose entity did not hydrate is skipped.
@@ -473,7 +474,8 @@ String _monthKey(int utcMs) {
 
 /// Play events of tracks within the insertion boundary, whatever their
 /// seconds.
-const _playRows = "kind = '${HistoryKind.play}' AND entity_type = 'track' "
+const _playRows =
+    "kind = '${HistoryKind.play}' AND entity_type = 'track' "
     'AND local_id <= ?1';
 
 /// Finalized positive play events of tracks within the insertion boundary,

@@ -34,13 +34,15 @@ class DamagedDownloadsSection extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ListTile(
-            leading: Icon(Icons.report_problem_outlined,
-                color: colors.onErrorContainer),
+            leading: Icon(
+              Icons.report_problem_outlined,
+              color: colors.onErrorContainer,
+            ),
             title: Text(damagedDownloadsLabel(damaged.length)),
             subtitle: Text(
               offline
                   ? 'They are skipped while offline. Re-download them when '
-                      'you are back online.'
+                        'you are back online.'
                   : 'They stream until you re-download them.',
             ),
           ),
@@ -121,10 +123,16 @@ class _DamagedRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListTile(
       dense: true,
-      title: Text(trackTitleOrUnknown(track.title),
-          maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle:
-          Text(track.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(
+        trackTitleOrUnknown(track.title),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        track.subtitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       // Delete stays available while a re-download waits (e.g. queued
       // offline): it also cancels the queued job.
       trailing: Row(

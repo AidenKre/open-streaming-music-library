@@ -96,24 +96,26 @@ void main() {
     expect(p.listeners, isEmpty);
   });
 
-  test('a value published after the trigger has finished ends the wait',
-      () async {
-    final p = _Publisher<String>();
-    final triggered = Completer<void>();
+  test(
+    'a value published after the trigger has finished ends the wait',
+    () async {
+      final p = _Publisher<String>();
+      final triggered = Completer<void>();
 
-    final got = waitForEmission<String>(
-      subscribe: p.subscribe,
-      matches: (v) => v == 'b',
-      trigger: triggered.complete,
-    );
-    await triggered.future;
-    p.emit('a');
-    expect(p.listeners, hasLength(1));
-    p.emit('b');
+      final got = waitForEmission<String>(
+        subscribe: p.subscribe,
+        matches: (v) => v == 'b',
+        trigger: triggered.complete,
+      );
+      await triggered.future;
+      p.emit('a');
+      expect(p.listeners, hasLength(1));
+      p.emit('b');
 
-    expect(await got, 'b');
-    expect(p.listeners, isEmpty);
-  });
+      expect(await got, 'b');
+      expect(p.listeners, isEmpty);
+    },
+  );
 
   test('an error of the predicate fails the wait with its own stack and '
       'unsubscribes', () async {
@@ -142,8 +144,10 @@ void main() {
       error = e;
       stack = s;
     }
-    expect(error, isA<StateError>()
-        .having((e) => e.message, 'message', 'bad value'));
+    expect(
+      error,
+      isA<StateError>().having((e) => e.message, 'message', 'bad value'),
+    );
     expect(stack.toString(), origin.toString());
     expect(p.listeners, isEmpty);
     expect(p.unsubscribed, 1);
@@ -174,8 +178,10 @@ void main() {
       error = e;
       stack = s;
     }
-    expect(error, isA<StateError>()
-        .having((e) => e.message, 'message', 'not sent'));
+    expect(
+      error,
+      isA<StateError>().having((e) => e.message, 'message', 'not sent'),
+    );
     expect(stack.toString(), origin.toString());
     expect(p.listeners, isEmpty);
     expect(p.unsubscribed, 1);
@@ -189,10 +195,9 @@ void main() {
       expect(p.unsubscribed, 1);
     });
 
-    unawaited(waitForEmission<int>(
-      subscribe: p.subscribe,
-      matches: (_) => false,
-    ));
+    unawaited(
+      waitForEmission<int>(subscribe: p.subscribe, matches: (_) => false),
+    );
     p.emit(1);
 
     expect(p.listeners, hasLength(1));

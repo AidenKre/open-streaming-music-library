@@ -73,9 +73,9 @@ void main() {
 
   setUp(() {
     gate = _StatesGate();
-    c = ProviderContainer(overrides: [
-      serverBindingGateProvider.overrideWithValue(gate),
-    ]);
+    c = ProviderContainer(
+      overrides: [serverBindingGateProvider.overrideWithValue(gate)],
+    );
     c.listen(streamsUnavailableNowProvider, (_, _) {});
   });
 
@@ -104,15 +104,20 @@ void main() {
         gate.publish(s);
         await pumpEventQueue();
         final now = c.read(streamsUnavailableNowProvider);
-        expect(now, c.read(streamsUnavailableProvider)(),
-            reason: 'offline $offline, $s');
         expect(
-            now,
-            remoteStreamsUnavailable(
-                offline: offline,
-                gate: s,
-                lastVerdictFailed: gate.lastVerdictFailed),
-            reason: 'offline $offline, $s');
+          now,
+          c.read(streamsUnavailableProvider)(),
+          reason: 'offline $offline, $s',
+        );
+        expect(
+          now,
+          remoteStreamsUnavailable(
+            offline: offline,
+            gate: s,
+            lastVerdictFailed: gate.lastVerdictFailed,
+          ),
+          reason: 'offline $offline, $s',
+        );
       }
     }
   });
@@ -120,8 +125,11 @@ void main() {
   test('a pending verdict (launch, resume, refocus) changes nothing: no '
       'flicker', () async {
     final seen = <bool>[];
-    c.listen<bool>(streamsUnavailableNowProvider, (_, next) => seen.add(next),
-        fireImmediately: true);
+    c.listen<bool>(
+      streamsUnavailableNowProvider,
+      (_, next) => seen.add(next),
+      fireImmediately: true,
+    );
     gate.publish(const BindingVerifying()); // launch check running
     await pumpEventQueue();
     gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
@@ -141,8 +149,11 @@ void main() {
   // buttons and upload rows to "available".
   test('a failed check being retried stays unavailable: no blink', () async {
     final seen = <bool>[];
-    c.listen<bool>(streamsUnavailableNowProvider, (_, next) => seen.add(next),
-        fireImmediately: true);
+    c.listen<bool>(
+      streamsUnavailableNowProvider,
+      (_, next) => seen.add(next),
+      fireImmediately: true,
+    );
     gate.publish(BindingUnverified(StateError('x')));
     await pumpEventQueue();
     gate.publish(const BindingVerifying()); // the retry
@@ -162,11 +173,14 @@ void main() {
     for (final offline in [false, true]) {
       test('a gate that cannot be built: only the offline flag decides '
           '(${offline ? 'offline' : 'online'})', () {
-        final broken = ProviderContainer(overrides: [
-          serverBindingGateProvider
-              .overrideWith((ref) => throw StateError('no gate')),
-          offlineModeProvider.overrideWith(() => TestOffline(offline)),
-        ]);
+        final broken = ProviderContainer(
+          overrides: [
+            serverBindingGateProvider.overrideWith(
+              (ref) => throw StateError('no gate'),
+            ),
+            offlineModeProvider.overrideWith(() => TestOffline(offline)),
+          ],
+        );
         addTearDown(broken.dispose);
         broken.listen(streamsUnavailableNowProvider, (_, _) {});
         expect(broken.read(streamsUnavailableProvider)(), offline);
@@ -177,10 +191,12 @@ void main() {
     test('a last verdict that cannot be read counts as not failed', () async {
       final unreadable = _UnreadableVerdictGate();
       addTearDown(unreadable.close);
-      final c2 = ProviderContainer(overrides: [
-        serverBindingGateProvider.overrideWithValue(unreadable),
-        offlineModeProvider.overrideWith(() => TestOffline(false)),
-      ]);
+      final c2 = ProviderContainer(
+        overrides: [
+          serverBindingGateProvider.overrideWithValue(unreadable),
+          offlineModeProvider.overrideWith(() => TestOffline(false)),
+        ],
+      );
       addTearDown(c2.dispose);
       c2.listen(streamsUnavailableNowProvider, (_, _) {});
       unreadable.publish(BindingUnverified(StateError('x')));
@@ -191,36 +207,39 @@ void main() {
     });
   });
 
-  test('a track that is not downloaded: under a failed check its play state '
-      'is exactly the offline one; during a pending verdict the online one',
-      () async {
-    PlaybackAvailability read() {
-      final sub = c.listen(
+  test(
+    'a track that is not downloaded: under a failed check its play state '
+    'is exactly the offline one; during a pending verdict the online one',
+    () async {
+      PlaybackAvailability read() {
+        final sub = c.listen(
           playbackAvailabilityProvider(const TrackScope(_notDownloaded)),
-          (_, _) {});
-      final value = sub.read();
-      sub.close();
-      return value;
-    }
+          (_, _) {},
+        );
+        final value = sub.read();
+        sub.close();
+        return value;
+      }
 
-    gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
-    await pumpEventQueue();
-    final online = read();
-    setOffline(true);
-    await pumpEventQueue();
-    final offline = read();
-    expect(offline, isNot(online), reason: 'precondition');
+      gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
+      await pumpEventQueue();
+      final online = read();
+      setOffline(true);
+      await pumpEventQueue();
+      final offline = read();
+      expect(offline, isNot(online), reason: 'precondition');
 
-    setOffline(false);
-    gate.publish(BindingUnverified(StateError('x')));
-    await pumpEventQueue();
-    expect(read(), offline);
+      setOffline(false);
+      gate.publish(BindingUnverified(StateError('x')));
+      await pumpEventQueue();
+      expect(read(), offline);
 
-    // A pending verdict after a success (launch, resume, refocus); a retry
-    // after the failed check stays unavailable (tested above).
-    gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
-    gate.publish(const BindingVerifying());
-    await pumpEventQueue();
-    expect(read(), online);
-  });
+      // A pending verdict after a success (launch, resume, refocus); a retry
+      // after the failed check stays unavailable (tested above).
+      gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
+      gate.publish(const BindingVerifying());
+      await pumpEventQueue();
+      expect(read(), online);
+    },
+  );
 }

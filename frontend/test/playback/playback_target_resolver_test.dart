@@ -10,10 +10,13 @@ import 'package:frontend/repositories/queue_repository.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/test_database.dart';
 
-
 QueuePlaybackEntry entry(int id, {String? path}) => QueuePlaybackEntry(
-  itemId: id, queueType: QueueItemTypes.main, canonicalPosition: id - 1,
-  playPosition: id - 1, uuidId: 't$id', filePath: path,
+  itemId: id,
+  queueType: QueueItemTypes.main,
+  canonicalPosition: id - 1,
+  playPosition: id - 1,
+  uuidId: 't$id',
+  filePath: path,
 );
 
 class _Queue extends QueueRepository {
@@ -21,15 +24,21 @@ class _Queue extends QueueRepository {
   List<QueuePlaybackEntry> entries = [];
   int reads = 0;
   @override
-  Future<List<QueuePlaybackEntry>> getPlaybackEntries(int sessionId, {
-    int startPlayPosition = 0, int? limit,
+  Future<List<QueuePlaybackEntry>> getPlaybackEntries(
+    int sessionId, {
+    int startPlayPosition = 0,
+    int? limit,
   }) async {
     reads++;
     final rows = entries.where((e) => e.playPosition >= startPlayPosition);
     return (limit == null ? rows : rows.take(limit)).toList();
   }
+
   @override
-  Future<QueuePlaybackEntry?> getPlaybackEntryForItem(int sessionId, int itemId) async {
+  Future<QueuePlaybackEntry?> getPlaybackEntryForItem(
+    int sessionId,
+    int itemId,
+  ) async {
     reads++;
     return entries.where((e) => e.itemId == itemId).firstOrNull;
   }
@@ -44,12 +53,19 @@ void main() {
     db = testDatabase();
     queue = _Queue(db);
     existing.clear();
-    resolver = PlaybackTargetResolver(queue, fileExists: (path) async => existing.contains(path));
+    resolver = PlaybackTargetResolver(
+      queue,
+      fileExists: (path) async => existing.contains(path),
+    );
   });
 
   Future<PlaybackTargetResolution> start(int item, {bool offline = true}) =>
-      resolver.resolveStart(sessionId: 1, preferredItemId: item,
-        totalCount: queue.entries.length, offline: offline);
+      resolver.resolveStart(
+        sessionId: 1,
+        preferredItemId: item,
+        totalCount: queue.entries.length,
+        offline: offline,
+      );
 
   test('online start keeps the chosen remote item', () async {
     queue.entries = [entry(1), entry(2, path: '/b')];
@@ -67,20 +83,30 @@ void main() {
     expect(result.target?.sourceKind, PlaybackSourceKind.local);
   });
 
-  test('offline fallback prefers forward and returns missing-file issues', () async {
-    queue.entries = [entry(1, path: '/a'), entry(2, path: '/missing'), entry(3, path: '/c')];
-    existing.addAll(['/a', '/c']);
-    final result = await start(2);
-    expect(result.target?.entry.itemId, 3);
-    final issue = result.issues.whereType<LocalFileMissing>().single;
-    expect((issue.trackUuid, issue.path), ('t2', '/missing'));
-  });
+  test(
+    'offline fallback prefers forward and returns missing-file issues',
+    () async {
+      queue.entries = [
+        entry(1, path: '/a'),
+        entry(2, path: '/missing'),
+        entry(3, path: '/c'),
+      ];
+      existing.addAll(['/a', '/c']);
+      final result = await start(2);
+      expect(result.target?.entry.itemId, 3);
+      final issue = result.issues.whereType<LocalFileMissing>().single;
+      expect((issue.trackUuid, issue.path), ('t2', '/missing'));
+    },
+  );
 
-  test('offline fallback searches backward if nothing ahead is playable', () async {
-    queue.entries = [entry(1, path: '/a'), entry(2), entry(3)];
-    existing.add('/a');
-    expect((await start(2)).target?.entry.itemId, 1);
-  });
+  test(
+    'offline fallback searches backward if nothing ahead is playable',
+    () async {
+      queue.entries = [entry(1, path: '/a'), entry(2), entry(3)];
+      existing.add('/a');
+      expect((await start(2)).target?.entry.itemId, 1);
+    },
+  );
 
   test('a rejected resolution keeps its missing-file issues', () async {
     queue.entries = [entry(1, path: '/missing')];
@@ -89,22 +115,35 @@ void main() {
     expect(result.issues.whereType<LocalFileMissing>().single.path, '/missing');
   });
 
-  test('online advance chooses adjacent entry, not a later local one', () async {
-    queue.entries = [entry(1), entry(2), entry(3, path: '/c')];
-    existing.add('/c');
-    final result = await resolver.resolveAdvance(sessionId: 1,
-      fromPlayPosition: 0, direction: PlayOrderDirection.forward,
-      repeatMode: 'off', totalCount: 3, offline: false);
-    expect(result.target?.entry.itemId, 2);
-    expect(result.target?.sourceKind, PlaybackSourceKind.remote);
-  });
+  test(
+    'online advance chooses adjacent entry, not a later local one',
+    () async {
+      queue.entries = [entry(1), entry(2), entry(3, path: '/c')];
+      existing.add('/c');
+      final result = await resolver.resolveAdvance(
+        sessionId: 1,
+        fromPlayPosition: 0,
+        direction: PlayOrderDirection.forward,
+        repeatMode: 'off',
+        totalCount: 3,
+        offline: false,
+      );
+      expect(result.target?.entry.itemId, 2);
+      expect(result.target?.sourceKind, PlaybackSourceKind.remote);
+    },
+  );
 
   test('repeat-all wraps once; an all-unplayable queue terminates', () async {
     queue.entries = [entry(1, path: '/a'), entry(2)];
     existing.add('/a');
     Future<PlaybackTargetResolution> advance() => resolver.resolveAdvance(
-      sessionId: 1, fromPlayPosition: 1, direction: PlayOrderDirection.forward,
-      repeatMode: 'all', totalCount: 2, offline: true);
+      sessionId: 1,
+      fromPlayPosition: 1,
+      direction: PlayOrderDirection.forward,
+      repeatMode: 'all',
+      totalCount: 2,
+      offline: true,
+    );
     expect((await advance()).target?.entry.itemId, 1);
     existing.clear();
     expect((await advance()).target, isNull);
@@ -125,12 +164,29 @@ void main() {
   test('branch audit (5B.0b F10): online advance boundaries', () async {
     queue.entries = [entry(1), entry(2), entry(3)];
     Future<int?> adv(int from, PlayOrderDirection d, String repeat) async =>
-        (await resolver.resolveAdvance(sessionId: 1, fromPlayPosition: from,
-            direction: d, repeatMode: repeat, totalCount: 3, offline: false))
-            .target?.entry.itemId;
-    expect(await adv(2, PlayOrderDirection.forward, 'off'), isNull, reason: 'end, repeat off');
-    expect(await adv(0, PlayOrderDirection.backward, 'all'), 3, reason: 'wraps backward');
-    expect(await adv(2, PlayOrderDirection.forward, 'one'), isNull, reason: 'repeat one acts like off here');
+        (await resolver.resolveAdvance(
+          sessionId: 1,
+          fromPlayPosition: from,
+          direction: d,
+          repeatMode: repeat,
+          totalCount: 3,
+          offline: false,
+        )).target?.entry.itemId;
+    expect(
+      await adv(2, PlayOrderDirection.forward, 'off'),
+      isNull,
+      reason: 'end, repeat off',
+    );
+    expect(
+      await adv(0, PlayOrderDirection.backward, 'all'),
+      3,
+      reason: 'wraps backward',
+    );
+    expect(
+      await adv(2, PlayOrderDirection.forward, 'one'),
+      isNull,
+      reason: 'repeat one acts like off here',
+    );
   });
 
   test('online start rejects a missing preferred item', () async {
@@ -141,16 +197,30 @@ void main() {
 
   for (final hasFallback in [false, true]) {
     test('advance keeps missing-file issues, fallback=$hasFallback', () async {
-      queue.entries = [entry(1), entry(2, path: '/missing'), entry(3, path: '/c')];
+      queue.entries = [
+        entry(1),
+        entry(2, path: '/missing'),
+        entry(3, path: '/c'),
+      ];
       if (hasFallback) existing.add('/c');
-      final result = await resolver.resolveAdvance(sessionId: 1,
-        fromPlayPosition: 0, direction: PlayOrderDirection.forward,
-        repeatMode: 'off', totalCount: 3, offline: true);
+      final result = await resolver.resolveAdvance(
+        sessionId: 1,
+        fromPlayPosition: 0,
+        direction: PlayOrderDirection.forward,
+        repeatMode: 'off',
+        totalCount: 3,
+        offline: true,
+      );
       expect(result.target?.entry.itemId, hasFallback ? 3 : null);
-      final missing = result.issues.whereType<LocalFileMissing>()
-          .where((issue) => issue.trackUuid == 't2').toList();
-      expect(missing, hasLength(1),
-          reason: 'the skipped missing file is reported once');
+      final missing = result.issues
+          .whereType<LocalFileMissing>()
+          .where((issue) => issue.trackUuid == 't2')
+          .toList();
+      expect(
+        missing,
+        hasLength(1),
+        reason: 'the skipped missing file is reported once',
+      );
       expect(missing.single.path, '/missing');
     });
   }
@@ -160,11 +230,17 @@ void main() {
     final stat = Completer<bool>();
     final slow = PlaybackTargetResolver(queue, fileExists: (_) => stat.future);
     var decided = false;
-    final pending = slow.resolveStart(sessionId: 1, preferredItemId: 1,
-        totalCount: 2, offline: true).then((r) {
-      decided = true;
-      return r;
-    });
+    final pending = slow
+        .resolveStart(
+          sessionId: 1,
+          preferredItemId: 1,
+          totalCount: 2,
+          offline: true,
+        )
+        .then((r) {
+          decided = true;
+          return r;
+        });
     await pumpEventQueue();
     expect(decided, isFalse, reason: 'no decision before the stat answers');
     stat.complete(true);
@@ -178,21 +254,34 @@ void main() {
   // (offline it is skipped, never retried as a file).
   test('offline, an undecodable or suspected download is skipped', () async {
     final policy = LocalSourcePolicy(
-        codecs: const CodecSupport({AudioCodecFamily.mp3}));
-    final withPolicy = PlaybackTargetResolver(queue,
-        fileExists: (path) async => existing.contains(path),
-        localSources: policy);
+      codecs: const CodecSupport({AudioCodecFamily.mp3}),
+    );
+    final withPolicy = PlaybackTargetResolver(
+      queue,
+      fileExists: (path) async => existing.contains(path),
+      localSources: policy,
+    );
     queue.entries = [
-      QueuePlaybackEntry(itemId: 1, queueType: QueueItemTypes.main,
-          canonicalPosition: 0, playPosition: 0, uuidId: 't1',
-          filePath: '/a', downloadedCodec: 'flac'),
+      QueuePlaybackEntry(
+        itemId: 1,
+        queueType: QueueItemTypes.main,
+        canonicalPosition: 0,
+        playPosition: 0,
+        uuidId: 't1',
+        filePath: '/a',
+        downloadedCodec: 'flac',
+      ),
       entry(2, path: '/b'),
       entry(3, path: '/c'),
     ];
     existing.addAll(['/a', '/b', '/c']);
     policy.suspect('t2', '/b');
-    final result = await withPolicy.resolveStart(sessionId: 1,
-        preferredItemId: 1, totalCount: 3, offline: true);
+    final result = await withPolicy.resolveStart(
+      sessionId: 1,
+      preferredItemId: 1,
+      totalCount: 3,
+      offline: true,
+    );
     expect(result.target?.entry.itemId, 3);
     expect(result.issues, isEmpty, reason: 'neither file is missing');
   });
@@ -204,50 +293,77 @@ void main() {
     late PlaybackTargetResolver filter;
     final onDisk = <String>{};
 
-    Future<void> download(String uuid, String codec,
-        {bool damaged = false}) async {
+    Future<void> download(
+      String uuid,
+      String codec, {
+      bool damaged = false,
+    }) async {
       final path = '/dl/$uuid.$codec';
-      await (library.update(library.tracks)
-            ..where((t) => t.uuidId.equals(uuid)))
-          .write(TracksCompanion(
-        filePath: Value(path),
-        downloadedAtRevision: const Value(1),
-        downloadedCodec: Value(codec),
-        damagedFilePath: Value(damaged ? path : null),
-      ));
+      await (library.update(
+        library.tracks,
+      )..where((t) => t.uuidId.equals(uuid))).write(
+        TracksCompanion(
+          filePath: Value(path),
+          downloadedAtRevision: const Value(1),
+          downloadedCodec: Value(codec),
+          damagedFilePath: Value(damaged ? path : null),
+        ),
+      );
     }
 
     setUp(() async {
       library = testDatabase();
       await seedLibrary(library, [
         for (final u in ['p1', 'p2', 'x1', 'm1', 'r1', 'd1', 'n1'])
-          SeedTrack(uuid: u, title: u, artistId: 1, artist: 'Ann',
-              albumId: 1, album: 'A'),
+          SeedTrack(
+            uuid: u,
+            title: u,
+            artistId: 1,
+            artist: 'Ann',
+            albumId: 1,
+            album: 'A',
+          ),
       ]);
       onDisk.clear();
-      filter = PlaybackTargetResolver(QueueRepository(library),
-          fileExists: (path) async => onDisk.contains(path),
-          localSources: LocalSourcePolicy(
-              codecs: const CodecSupport({AudioCodecFamily.mp3})));
+      filter = PlaybackTargetResolver(
+        QueueRepository(library),
+        fileExists: (path) async => onDisk.contains(path),
+        localSources: LocalSourcePolicy(
+          codecs: const CodecSupport({AudioCodecFamily.mp3}),
+        ),
+      );
     });
 
-    test('keeps decodable downloads on disk, in order, and drops the rest',
-        () async {
-      await download('p1', 'mp3');
-      await download('p2', 'mp3');
-      await download('x1', 'flac'); // undecodable on this device
-      await download('m1', 'mp3'); // recorded, missing on disk
-      await download('d1', 'mp3', damaged: true);
-      // r1: never downloaded.
-      onDisk.addAll(['/dl/p1.mp3', '/dl/p2.mp3', '/dl/x1.flac', '/dl/d1.mp3']);
-      final result = await filter
-          .filterPlayableOffline(['p2', 'x1', 'm1', 'r1', 'd1', 'p1']);
-      expect(result.playable, ['p2', 'p1']);
-      expect(result.issues, hasLength(1));
-      final issue = result.issues.single as LocalFileMissing;
-      expect(issue.trackUuid, 'm1');
-      expect(issue.path, '/dl/m1.mp3');
-    });
+    test(
+      'keeps decodable downloads on disk, in order, and drops the rest',
+      () async {
+        await download('p1', 'mp3');
+        await download('p2', 'mp3');
+        await download('x1', 'flac'); // undecodable on this device
+        await download('m1', 'mp3'); // recorded, missing on disk
+        await download('d1', 'mp3', damaged: true);
+        // r1: never downloaded.
+        onDisk.addAll([
+          '/dl/p1.mp3',
+          '/dl/p2.mp3',
+          '/dl/x1.flac',
+          '/dl/d1.mp3',
+        ]);
+        final result = await filter.filterPlayableOffline([
+          'p2',
+          'x1',
+          'm1',
+          'r1',
+          'd1',
+          'p1',
+        ]);
+        expect(result.playable, ['p2', 'p1']);
+        expect(result.issues, hasLength(1));
+        final issue = result.issues.single as LocalFileMissing;
+        expect(issue.trackUuid, 'm1');
+        expect(issue.path, '/dl/m1.mp3');
+      },
+    );
 
     test('a duplicate member stays duplicated', () async {
       await download('p1', 'mp3');
@@ -271,9 +387,11 @@ void main() {
 
     test('a suspected download is not played from its file', () async {
       final policy = LocalSourcePolicy();
-      final suspicious = PlaybackTargetResolver(QueueRepository(library),
-          fileExists: (path) async => onDisk.contains(path),
-          localSources: policy);
+      final suspicious = PlaybackTargetResolver(
+        QueueRepository(library),
+        fileExists: (path) async => onDisk.contains(path),
+        localSources: policy,
+      );
       await download('p1', 'mp3');
       await download('p2', 'mp3');
       onDisk.addAll(['/dl/p1.mp3', '/dl/p2.mp3']);
@@ -282,48 +400,75 @@ void main() {
       expect(result.playable, ['p2']);
     });
 
-    test('checks the files together and keeps the order of the answer',
-        () async {
-      await download('p1', 'mp3');
-      await download('m1', 'mp3');
-      await download('n1', 'mp3');
-      final asked = <String>[];
-      final answers = <String, Completer<bool>>{};
-      final together = PlaybackTargetResolver(QueueRepository(library),
+    test(
+      'checks the files together and keeps the order of the answer',
+      () async {
+        await download('p1', 'mp3');
+        await download('m1', 'mp3');
+        await download('n1', 'mp3');
+        final asked = <String>[];
+        final answers = <String, Completer<bool>>{};
+        final together = PlaybackTargetResolver(
+          QueueRepository(library),
           fileExists: (path) {
             asked.add(path);
             return (answers[path] = Completer<bool>()).future;
           },
           localSources: LocalSourcePolicy(
-              codecs: const CodecSupport({AudioCodecFamily.mp3})));
-      final pending = together.filterPlayableOffline(['n1', 'p1', 'm1', 'p1']);
-      await pumpEventQueue();
-      expect(asked, hasLength(3),
-          reason: 'all three checks are in flight before any completes');
-      for (final path in asked.reversed) {
-        answers[path]!.complete(path == '/dl/p1.mp3');
-      }
-      final result = await pending;
-      expect(result.playable, ['p1', 'p1']);
-      expect([for (final i in result.issues.cast<LocalFileMissing>()) i.path],
-          [for (final path in asked) if (path != '/dl/p1.mp3') path]);
-    });
+            codecs: const CodecSupport({AudioCodecFamily.mp3}),
+          ),
+        );
+        final pending = together.filterPlayableOffline([
+          'n1',
+          'p1',
+          'm1',
+          'p1',
+        ]);
+        await pumpEventQueue();
+        expect(
+          asked,
+          hasLength(3),
+          reason: 'all three checks are in flight before any completes',
+        );
+        for (final path in asked.reversed) {
+          answers[path]!.complete(path == '/dl/p1.mp3');
+        }
+        final result = await pending;
+        expect(result.playable, ['p1', 'p1']);
+        expect(
+          [for (final i in result.issues.cast<LocalFileMissing>()) i.path],
+          [
+            for (final path in asked)
+              if (path != '/dl/p1.mp3') path,
+          ],
+        );
+      },
+    );
 
-    test('never has more than 64 file checks in flight, and keeps the order',
-        () async {
-      final uuids = [for (var i = 0; i < 1000; i++) 'bulk$i'];
-      await seedLibrary(library, [
-        for (final u in uuids)
-          SeedTrack(uuid: u, title: u, artistId: 1, artist: 'Ann',
-              albumId: 1, album: 'A'),
-      ]);
-      await library.customStatement(
+    test(
+      'never has more than 64 file checks in flight, and keeps the order',
+      () async {
+        final uuids = [for (var i = 0; i < 1000; i++) 'bulk$i'];
+        await seedLibrary(library, [
+          for (final u in uuids)
+            SeedTrack(
+              uuid: u,
+              title: u,
+              artistId: 1,
+              artist: 'Ann',
+              albumId: 1,
+              album: 'A',
+            ),
+        ]);
+        await library.customStatement(
           "UPDATE tracks SET file_path = '/dl/' || uuid_id || '.mp3', "
           "downloaded_at_revision = 1, downloaded_codec = 'mp3' "
-          "WHERE uuid_id LIKE 'bulk%'");
-      var inFlight = 0;
-      var peak = 0;
-      final bounded = PlaybackTargetResolver(QueueRepository(library),
+          "WHERE uuid_id LIKE 'bulk%'",
+        );
+        var inFlight = 0;
+        var peak = 0;
+        final bounded = PlaybackTargetResolver(
+          QueueRepository(library),
           fileExists: (path) async {
             inFlight++;
             if (inFlight > peak) peak = inFlight;
@@ -334,19 +479,24 @@ void main() {
             return !path.endsWith('0.mp3') && !path.endsWith('3.mp3');
           },
           localSources: LocalSourcePolicy(
-              codecs: const CodecSupport({AudioCodecFamily.mp3})));
-      final result = await bounded.filterPlayableOffline(uuids);
-      expect(peak, lessThanOrEqualTo(64));
-      expect(result.playable, [
-        for (final u in uuids)
-          if (!u.endsWith('0') && !u.endsWith('3')) u
-      ]);
-      expect(result.issues, hasLength(uuids.length - result.playable.length));
-      expect([for (final i in result.issues.cast<LocalFileMissing>()) i.path],
+            codecs: const CodecSupport({AudioCodecFamily.mp3}),
+          ),
+        );
+        final result = await bounded.filterPlayableOffline(uuids);
+        expect(peak, lessThanOrEqualTo(64));
+        expect(result.playable, [
+          for (final u in uuids)
+            if (!u.endsWith('0') && !u.endsWith('3')) u,
+        ]);
+        expect(result.issues, hasLength(uuids.length - result.playable.length));
+        expect(
+          [for (final i in result.issues.cast<LocalFileMissing>()) i.path],
           unorderedEquals([
-        for (final u in uuids)
-          if (u.endsWith('0') || u.endsWith('3')) '/dl/$u.mp3'
-      ]));
-    });
+            for (final u in uuids)
+              if (u.endsWith('0') || u.endsWith('3')) '/dl/$u.mp3',
+          ]),
+        );
+      },
+    );
   });
 }

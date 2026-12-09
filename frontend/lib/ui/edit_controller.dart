@@ -113,7 +113,8 @@ class EditIssue {
 
 /// Conflicted edits for the resolution sheet, each named for a person.
 final conflictedEditIssuesProvider = FutureProvider<List<EditIssue>>(
-  (ref) async => _issuesFor(ref, await ref.watch(conflictedEditsProvider.future)),
+  (ref) async =>
+      _issuesFor(ref, await ref.watch(conflictedEditsProvider.future)),
 );
 
 /// Rejected edits for the banner sheet, each named for a person.
@@ -128,9 +129,9 @@ Future<List<EditIssue>> _issuesFor(Ref ref, List<PendingEdit> rows) async {
   // edit's original values, else "Unknown track") and never empties the list.
   var tracks = const <TrackUI>[];
   try {
-    tracks = await ref
-        .read(browseRepositoryProvider)
-        .getTracksByUuids([for (final row in rows) row.uuidId]);
+    tracks = await ref.read(browseRepositoryProvider).getTracksByUuids([
+      for (final row in rows) row.uuidId,
+    ]);
   } catch (_) {}
   final byUuid = {for (final track in tracks) track.uuidId: track};
   return [

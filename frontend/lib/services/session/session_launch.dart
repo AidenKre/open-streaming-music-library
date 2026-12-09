@@ -35,10 +35,9 @@ class _SessionLaunch {
   /// lands; the reason goes to the log.
   static const _loggedOutNotice = 'You have been logged out.';
 
-  void _logSignInDropped(String reason) =>
-      _ref.read(sessionEventLogProvider)(
-        'Stored sign-in dropped at launch: reason=$reason',
-      );
+  void _logSignInDropped(String reason) => _ref.read(sessionEventLogProvider)(
+    'Stored sign-in dropped at launch: reason=$reason',
+  );
 
   /// Whether stored credentials may be used at launch: only with a binding
   /// row whose user is theirs. Never attach credentials to requests for a
@@ -117,8 +116,10 @@ class _SessionLaunch {
     // Credentials decide the route before anything is sent or created:
     // unreadable is unknown, never Log in; absent is Log in.
     if (_ref.read(credentialsUnavailableProvider)) {
-      return SessionStart(SessionStartKind.credentialsUnavailable,
-          serverUrl: url);
+      return SessionStart(
+        SessionStartKind.credentialsUnavailable,
+        serverUrl: url,
+      );
     }
     final credentials = _ref.read(credentialsProvider);
     if (credentials == null) {
@@ -130,13 +131,16 @@ class _SessionLaunch {
     }
     switch (await _storedSignInVerdict(credentials)) {
       case _StoredSignIn.usable:
-        await _signInFlow.takeOverKeptRecords(); // a login closed before its take-over
+        await _signInFlow
+            .takeOverKeptRecords(); // a login closed before its take-over
       case _StoredSignIn.noBinding:
         return _dropStoredSignIn(url, 'no_binding');
       case _StoredSignIn.otherUser:
         return _dropStoredSignIn(url, 'binding_other_user');
     }
-    final result = await _ref.read(publicApiClientProvider).healthCheck(retry: false);
+    final result = await _ref
+        .read(publicApiClientProvider)
+        .healthCheck(retry: false);
     switch (result.status) {
       case HealthStatus.ok:
         _block.watchServerBlock();

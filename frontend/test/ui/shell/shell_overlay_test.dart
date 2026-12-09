@@ -1,4 +1,5 @@
-import 'package:frontend/services/session_service.dart' show ServerBlockedReason;
+import 'package:frontend/services/session_service.dart'
+    show ServerBlockedReason;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -23,7 +24,6 @@ import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
-
 
   setUp(() async {
     db = testDatabase(closeAtEnd: false);
@@ -148,9 +148,11 @@ void main() {
 
   // Blocked behaves as offline, but says why and offers the way out instead
   // of the generic offline banner.
-  testWidgets('a blocked session shows its banner instead of the offline one',
-      (tester) async {
-    final session = FakeSessionControls()..serverBlocked = ServerBlockedReason.differentServer;
+  testWidgets('a blocked session shows its banner instead of the offline one', (
+    tester,
+  ) async {
+    final session = FakeSessionControls()
+      ..serverBlocked = ServerBlockedReason.differentServer;
     await pumpShell(tester, session: session);
     h.offline.set(true);
     await tester.pumpAndSettle();

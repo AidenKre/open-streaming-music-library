@@ -102,24 +102,28 @@ void main() {
 
     expect(puts(), 2);
     expect((await intent())['transfer_operation_uuid'], op);
-    expect(h.api.calls.where((c) => c == 'getItem u-2').length,
-        greaterThanOrEqualTo(2));
+    expect(
+      h.api.calls.where((c) => c == 'getItem u-2').length,
+      greaterThanOrEqualTo(2),
+    );
   });
 
   test('a busy answer whose Retry-After header is zero waits the transfer '
       'backoff, not zero', () async {
     await addOne();
-    h.api.openPuts.single.fail(ApiException(
-      503,
-      jsonEncode({
-        'detail': {
-          'error': 'upload_slots_busy',
-          'message': 'upload_slots_busy',
-          'retryable': true,
-        },
-      }),
-      headerRetryAfter: Duration.zero,
-    ));
+    h.api.openPuts.single.fail(
+      ApiException(
+        503,
+        jsonEncode({
+          'detail': {
+            'error': 'upload_slots_busy',
+            'message': 'upload_slots_busy',
+            'retryable': true,
+          },
+        }),
+        headerRetryAfter: Duration.zero,
+      ),
+    );
     await h.pump();
 
     expect((await intent())['last_state'], 'allocated');
@@ -140,23 +144,28 @@ void main() {
     expect(puts(), 2);
   });
 
-  test('a busy answer repeated waits at least retry_after every time',
-      () async {
-    await addOne();
-    for (var round = 0; round < 3; round++) {
-      h.api.openPuts.single.fail(
-        apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 5),
-      );
-      await h.pump();
-      final waits = [for (final t in h.timers.active) t.duration];
-      expect(waits.every((d) => d >= const Duration(seconds: 5)), isTrue,
-          reason: 'round $round: $waits');
-      h.clock.advance(waits.reduce((a, b) => a > b ? a : b));
-      h.timers.fire();
-      await h.pump();
-    }
-    expect(puts(), 4);
-  });
+  test(
+    'a busy answer repeated waits at least retry_after every time',
+    () async {
+      await addOne();
+      for (var round = 0; round < 3; round++) {
+        h.api.openPuts.single.fail(
+          apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 5),
+        );
+        await h.pump();
+        final waits = [for (final t in h.timers.active) t.duration];
+        expect(
+          waits.every((d) => d >= const Duration(seconds: 5)),
+          isTrue,
+          reason: 'round $round: $waits',
+        );
+        h.clock.advance(waits.reduce((a, b) => a > b ? a : b));
+        h.timers.fire();
+        await h.pump();
+      }
+      expect(puts(), 4);
+    },
+  );
 
   test('a retryable refusal (507) is retried after a backoff under the same '
       'operation id', () async {
@@ -210,8 +219,10 @@ void main() {
     expect((await intent())['transfer_operation_uuid'], op);
     final calls = h.api.calls;
     final second = calls.lastIndexOf('putContent u-2');
-    expect(calls.sublist(calls.indexOf('putContent u-2') + 1, second),
-        contains('getItem u-2'));
+    expect(
+      calls.sublist(calls.indexOf('putContent u-2') + 1, second),
+      contains('getItem u-2'),
+    );
   });
 
   // While a cut transfer waits out its backoff no byte moves; the row says it
@@ -270,53 +281,55 @@ void main() {
   // progress" until the server lets it go. It must not keep the only send
   // slot: the next file goes out, and the held file is asked again later,
   // each time after a longer wait.
-  test('a file the server still holds lets the next file take its slot',
-      () async {
-    h.api.onGetItem = (item) async => UploadItem.fromJson(
-      itemJson(item, state: item == 'u-2' ? 'receiving' : 'allocated'),
-    );
-    await h.manager.addFiles([
-      await h.file('a.flac', 'abc'),
-      await h.file('b.flac', 'abcd'),
-    ]);
-    await h.pump();
-    int asks() => h.api.calls.where((c) => c == 'getItem u-2').length;
-    Future<Map<String, Object?>> held() async =>
-        (await h.intents()).firstWhere((r) => r['item_uuid'] == 'u-2');
-    expect(asks(), 1);
+  test(
+    'a file the server still holds lets the next file take its slot',
+    () async {
+      h.api.onGetItem = (item) async => UploadItem.fromJson(
+        itemJson(item, state: item == 'u-2' ? 'receiving' : 'allocated'),
+      );
+      await h.manager.addFiles([
+        await h.file('a.flac', 'abc'),
+        await h.file('b.flac', 'abcd'),
+      ]);
+      await h.pump();
+      int asks() => h.api.calls.where((c) => c == 'getItem u-2').length;
+      Future<Map<String, Object?>> held() async =>
+          (await h.intents()).firstWhere((r) => r['item_uuid'] == 'u-2');
+      expect(asks(), 1);
 
-    // Past the held file's first wait, short of a stalled send.
-    h.clock.advance(const Duration(seconds: 10));
-    h.timers.fire();
-    await h.pump();
-    // The second file is sending; the held one was not asked again first.
-    expect([for (final p in h.api.openPuts) p.itemUuid], ['u-3']);
-    expect(asks(), 1);
-    expect((await held())['last_state'], 'allocated');
+      // Past the held file's first wait, short of a stalled send.
+      h.clock.advance(const Duration(seconds: 10));
+      h.timers.fire();
+      await h.pump();
+      // The second file is sending; the held one was not asked again first.
+      expect([for (final p in h.api.openPuts) p.itemUuid], ['u-3']);
+      expect(asks(), 1);
+      expect((await held())['last_state'], 'allocated');
 
-    h.api.openPuts.single.complete();
-    await h.pump();
-    for (var round = 0; round < 10 && asks() < 5; round++) {
+      h.api.openPuts.single.complete();
+      await h.pump();
+      for (var round = 0; round < 10 && asks() < 5; round++) {
+        h.clock.advance(const Duration(minutes: 10));
+        h.timers.fire();
+        await h.pump();
+      }
+      expect(asks(), 5);
+      expect([for (final p in h.api.puts) p.itemUuid], ['u-3']);
+      expect((await held())['last_state'], 'allocated');
+
+      // After five such answers it waits longer than 30 s ...
+      h.clock.advance(const Duration(seconds: 30));
+      h.timers.fire();
+      await h.pump();
+      expect(asks(), 5);
+
+      // ... and it is still asked again.
       h.clock.advance(const Duration(minutes: 10));
       h.timers.fire();
       await h.pump();
-    }
-    expect(asks(), 5);
-    expect([for (final p in h.api.puts) p.itemUuid], ['u-3']);
-    expect((await held())['last_state'], 'allocated');
-
-    // After five such answers it waits longer than 30 s ...
-    h.clock.advance(const Duration(seconds: 30));
-    h.timers.fire();
-    await h.pump();
-    expect(asks(), 5);
-
-    // ... and it is still asked again.
-    h.clock.advance(const Duration(minutes: 10));
-    h.timers.fire();
-    await h.pump();
-    expect(asks(), 6);
-  });
+      expect(asks(), 6);
+    },
+  );
 
   // A held file's wait is its own: it does not hold back the passes, so
   // the open Uploads page keeps reading the statuses at its own rhythm.
@@ -372,8 +385,10 @@ void main() {
       await h.manager.cancel('u-2');
       await h.pump();
       expect((await intent())['last_state'], 'cancelled');
-      expect([for (final r in await h.runs.forBinding(h.token)) r.state],
-          ['done']);
+      expect(
+        [for (final r in await h.runs.forBinding(h.token)) r.state],
+        ['done'],
+      );
       // The hidden page's run poll ends at its next tick, which finds no
       // run active; nothing else waits.
       h.timers.fire(UploadPolling.hiddenInterval);
@@ -396,23 +411,25 @@ void main() {
     });
   });
 
-  test('a 401 is a wait: the row is not failed and nothing more is sent',
-      () async {
-    await addOne();
-    h.api.openPuts.single.fail(
-      apiError(401, 'auth_required', retryable: false),
-    );
-    await h.pump();
+  test(
+    'a 401 is a wait: the row is not failed and nothing more is sent',
+    () async {
+      await addOne();
+      h.api.openPuts.single.fail(
+        apiError(401, 'auth_required', retryable: false),
+      );
+      await h.pump();
 
-    final row = await intent();
-    expect(row['last_state'], isNot(anyOf('failed', 'rejected')));
-    expect(row['last_error_code'], 'upload_interrupted');
-    h.clock.advance(const Duration(hours: 1));
-    h.timers.fire();
-    h.manager.start();
-    await h.pump();
-    expect(puts(), 1);
-  });
+      final row = await intent();
+      expect(row['last_state'], isNot(anyOf('failed', 'rejected')));
+      expect(row['last_error_code'], 'upload_interrupted');
+      h.clock.advance(const Duration(hours: 1));
+      h.timers.fire();
+      h.manager.start();
+      await h.pump();
+      expect(puts(), 1);
+    },
+  );
 
   test('a 401 parks the uploads even when the row write of the cut send '
       'fails: the next file is not allocated', () async {
@@ -532,10 +549,12 @@ void main() {
     // The bad answer's read, then a wait before any other read.
     await untilEvents(3);
     expect(events[1], 'read');
-    expect(events[2], isA<ManualTimer>(),
-        reason: 'the status was read again before a wait: $events');
-    int gets() =>
-        t.api.calls.where((c) => c == 'getItem u-2').length - before;
+    expect(
+      events[2],
+      isA<ManualTimer>(),
+      reason: 'the status was read again before a wait: $events',
+    );
+    int gets() => t.api.calls.where((c) => c == 'getItem u-2').length - before;
     expect(gets(), 1);
     expect(t.api.puts.length, 1);
     final wait = events[2] as ManualTimer;
@@ -548,8 +567,11 @@ void main() {
     wait.fire();
     await untilEvents(5);
     expect(events[3], 'read');
-    expect(events[4], isA<ManualTimer>(),
-        reason: 'the status was read again before a wait: $events');
+    expect(
+      events[4],
+      isA<ManualTimer>(),
+      reason: 'the status was read again before a wait: $events',
+    );
     expect(gets(), 2);
     expect([for (final t in t.timers.active) t.duration], isNotEmpty);
   });
@@ -585,48 +607,48 @@ void main() {
       await h.pump();
     }
 
-    Future<Map<String, Object?>> row(String itemUuid) async => (await h.intents())
-        .firstWhere((r) => r['item_uuid'] == itemUuid);
+    Future<Map<String, Object?>> row(String itemUuid) async =>
+        (await h.intents()).firstWhere((r) => r['item_uuid'] == itemUuid);
 
-    int cancels() =>
-        h.api.calls.where((c) => c == 'cancelItem u-2').length;
+    int cancels() => h.api.calls.where((c) => c == 'cancelItem u-2').length;
 
-    test('storage_limit_exceeded: failed, not retryable, one cancel, the '
-        'next file starts, and the run counts it as not sent for the limit',
-        () async {
-      await addTwo();
-      h.api.openPuts.single.fail(
-        apiError(413, 'storage_limit_exceeded', retryable: false),
-      );
-      await h.pump();
+    test(
+      'storage_limit_exceeded: failed, not retryable, one cancel, the '
+      'next file starts, and the run counts it as not sent for the limit',
+      () async {
+        await addTwo();
+        h.api.openPuts.single.fail(
+          apiError(413, 'storage_limit_exceeded', retryable: false),
+        );
+        await h.pump();
 
-      final failed = await row('u-2');
-      expect(failed['last_state'], 'failed');
-      expect(failed['last_error_code'], 'storage_limit_exceeded');
-      expect(cancels(), 1);
-      final overview = overviewOfIntents(
-        intents: await h.store.forBinding(h.token),
-        progress: h.manager.progress.value,
-        availability: UploadsAvailability.available,
-      );
-      expect(
-        overview.rows.firstWhere((r) => r.itemUuid == 'u-2').offersRetry,
-        isFalse,
-      );
-      expect([for (final p in h.api.openPuts) p.itemUuid], ['u-3']);
-      final run = (await h.runs.forBinding(h.token)).single;
-      expect(run.notSentLimit, 1);
+        final failed = await row('u-2');
+        expect(failed['last_state'], 'failed');
+        expect(failed['last_error_code'], 'storage_limit_exceeded');
+        expect(cancels(), 1);
+        final overview = overviewOfIntents(
+          intents: await h.store.forBinding(h.token),
+          progress: h.manager.progress.value,
+          availability: UploadsAvailability.available,
+        );
+        expect(
+          overview.rows.firstWhere((r) => r.itemUuid == 'u-2').offersRetry,
+          isFalse,
+        );
+        expect([for (final p in h.api.openPuts) p.itemUuid], ['u-3']);
+        final run = (await h.runs.forBinding(h.token)).single;
+        expect(run.notSentLimit, 1);
 
-      // The cancel's answer does not change the row, and nothing is cancelled
-      // twice.
-      h.manager.start();
-      await h.pump();
-      expect((await row('u-2'))['last_state'], 'failed');
-      expect(cancels(), 1);
-    });
+        // The cancel's answer does not change the row, and nothing is cancelled
+        // twice.
+        h.manager.start();
+        await h.pump();
+        expect((await row('u-2'))['last_state'], 'failed');
+        expect(cancels(), 1);
+      },
+    );
 
-    test('the cancel answering with any state leaves the row failed',
-        () async {
+    test('the cancel answering with any state leaves the row failed', () async {
       h.api.onCancel = (item) async =>
           UploadItem.fromJson(itemJson(item, state: 'committing'));
       await addTwo();

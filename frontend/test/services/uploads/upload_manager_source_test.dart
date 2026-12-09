@@ -48,21 +48,25 @@ void main() {
     await h.api.putEntered(itemUuid: 'u-3');
 
     expect((await row('u-2'))['last_state'], UploadIntentState.needsReselect);
-    expect(h.api.calls.where((c) => c.endsWith(' u-2') && !c.startsWith('allocate')),
-        isEmpty);
+    expect(
+      h.api.calls.where((c) => c.endsWith(' u-2') && !c.startsWith('allocate')),
+      isEmpty,
+    );
     expect([for (final p in h.api.openPuts) p.itemUuid], ['u-3']);
   });
 
-  test('a file whose length changed is a changed source; nothing is sent',
-      () async {
-    final (a, _) = await addTwo();
-    h.writeFile(a, 'abcdef');
-    await h.verify();
-    await h.api.putEntered(itemUuid: 'u-3');
+  test(
+    'a file whose length changed is a changed source; nothing is sent',
+    () async {
+      final (a, _) = await addTwo();
+      h.writeFile(a, 'abcdef');
+      await h.verify();
+      await h.api.putEntered(itemUuid: 'u-3');
 
-    expect((await row('u-2'))['last_state'], UploadIntentState.sourceChanged);
-    expect(h.api.puts.where((p) => p.itemUuid == 'u-2'), isEmpty);
-  });
+      expect((await row('u-2'))['last_state'], UploadIntentState.sourceChanged);
+      expect(h.api.puts.where((p) => p.itemUuid == 'u-2'), isEmpty);
+    },
+  );
 
   test('a source that changes during the PUT ends the transfer for good; it '
       'is not sent again on its own', () async {
@@ -74,8 +78,9 @@ void main() {
     await h.pump();
 
     expect((await row('u-2'))['last_state'], UploadIntentState.sourceChanged);
-    final sub = (await h.submissions())
-        .firstWhere((s) => s['operation_uuid'] == op);
+    final sub = (await h.submissions()).firstWhere(
+      (s) => s['operation_uuid'] == op,
+    );
     expect(sub['state'], 'rejected');
 
     h.clock.advance(const Duration(hours: 1));
@@ -84,8 +89,7 @@ void main() {
     expect(h.api.puts.where((p) => p.itemUuid == 'u-2'), hasLength(1));
   });
 
-  test('a source that disappears during the PUT needs reselecting',
-      () async {
+  test('a source that disappears during the PUT needs reselecting', () async {
     await addTwo();
     await h.verify();
     await h.api.putEntered(itemUuid: 'u-2');
@@ -159,7 +163,10 @@ void main() {
         .getSingle();
     expect(path.data['source_path'], copy.path);
     final store = UploadIntentStore(
-        db: h.db, binding: h.binding, clock: h.clock);
+      db: h.db,
+      binding: h.binding,
+      clock: h.clock,
+    );
     expect((await store.findByPath(h.token, copy.path))?.itemUuid, 'u-2');
     expect(await store.findByPath(h.token, a.path), isNull);
   });
@@ -173,11 +180,15 @@ void main() {
     final before = await row('u-2');
 
     final other = await h.file('other.flac', 'xyz');
-    expect(await h.manager.reselect('u-2', other),
-        ReselectOutcome.differentFile);
+    expect(
+      await h.manager.reselect('u-2', other),
+      ReselectOutcome.differentFile,
+    );
     final longer = await h.file('longer.flac', 'abcd');
-    expect(await h.manager.reselect('u-2', longer),
-        ReselectOutcome.differentFile);
+    expect(
+      await h.manager.reselect('u-2', longer),
+      ReselectOutcome.differentFile,
+    );
     expect(await row('u-2'), before);
   });
 
@@ -193,15 +204,20 @@ void main() {
     expect((await row('u-2'))['last_state'], 'validating');
   });
 
-  test('a changed source can be replaced by reselecting the original bytes',
-      () async {
-    final (a, _) = await addTwo();
-    h.writeFile(a, 'abcdef');
-    await h.verify();
-    await h.api.putEntered(itemUuid: 'u-3');
-    expect((await row('u-2'))['last_state'], UploadIntentState.sourceChanged);
+  test(
+    'a changed source can be replaced by reselecting the original bytes',
+    () async {
+      final (a, _) = await addTwo();
+      h.writeFile(a, 'abcdef');
+      await h.verify();
+      await h.api.putEntered(itemUuid: 'u-3');
+      expect((await row('u-2'))['last_state'], UploadIntentState.sourceChanged);
 
-    final original = await h.file('restored.flac', 'abc');
-    expect(await h.manager.reselect('u-2', original), ReselectOutcome.accepted);
-  });
+      final original = await h.file('restored.flac', 'abc');
+      expect(
+        await h.manager.reselect('u-2', original),
+        ReselectOutcome.accepted,
+      );
+    },
+  );
 }

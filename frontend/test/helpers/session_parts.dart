@@ -41,7 +41,8 @@ List<Override> sessionOverrides({
   if (gate != null) serverBindingGateProvider.overrideWithValue(gate),
   if (credentials != null) credentialsProvider.overrideWithValue(credentials),
   if (store != null) credentialStoreProvider.overrideWithValue(store),
-  if (quiescables != null) localQuiescablesProvider.overrideWithValue(quiescables),
+  if (quiescables != null)
+    localQuiescablesProvider.overrideWithValue(quiescables),
   if (resettables != null)
     localResettablesProvider.overrideWithValue(resettables),
   if (onSessionChanged != null)

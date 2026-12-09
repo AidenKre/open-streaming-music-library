@@ -83,9 +83,9 @@ void main() {
 
   /// A row left by an attempt that failed earlier (e.g. before a restart).
   Future<void> pendingRow(File f) => db.transaction(
-    () => c
-        .read(ownedFileCleanupProvider)
-        .enqueueInTransaction([f.path], localBindingId: null),
+    () => c.read(ownedFileCleanupProvider).enqueueInTransaction([
+      f.path,
+    ], localBindingId: null),
   );
 
   RecoverableService member() => c
@@ -94,14 +94,22 @@ void main() {
         (r) => r.recoveryPriority == RecoveryPriority.ownedFileCleanup,
       );
 
-  test('the recovery member is local-only and fires on cold start and resume',
-      () {
-    final m = member();
-    expect(m.requiresBinding, isFalse);
-    expect(m.triggers, {RecoveryTrigger.coldStart, RecoveryTrigger.appResume});
-  });
+  test(
+    'the recovery member is local-only and fires on cold start and resume',
+    () {
+      final m = member();
+      expect(m.requiresBinding, isFalse);
+      expect(m.triggers, {
+        RecoveryTrigger.coldStart,
+        RecoveryTrigger.appResume,
+      });
+    },
+  );
 
-  for (final trigger in [RecoveryTrigger.coldStart, RecoveryTrigger.appResume]) {
+  for (final trigger in [
+    RecoveryTrigger.coldStart,
+    RecoveryTrigger.appResume,
+  ]) {
     test('${trigger.name} retries the kept rows through the runner', () async {
       final f = download('u1.m4a');
       await pendingRow(f);
@@ -112,26 +120,33 @@ void main() {
     });
   }
 
-  test('a failed Delete download attempt requests a pass that retries it',
-      () async {
-    final f = download('u1.m4a');
-    await db.into(db.tracks).insert(
-      TracksCompanion.insert(
-        uuidId: 'u1',
-        createdAt: 0,
-        lastUpdated: 0,
-        revision: 1,
-        filePath: Value(f.path),
-      ),
-    );
-    failuresLeft = 1; // the immediate attempt fails, the runner's pass works
-    await c.read(downloadManagerProvider).deleteDownload('u1');
-    expect(c.read(ownedFileCleanupRunnerProvider).isRunning, isTrue,
-        reason: 'the kept row requested a pass');
-    await c.read(ownedFileCleanupRunnerProvider).whenIdle();
-    expect(f.existsSync(), isFalse);
-    expect(await _pending(db), 0);
-  });
+  test(
+    'a failed Delete download attempt requests a pass that retries it',
+    () async {
+      final f = download('u1.m4a');
+      await db
+          .into(db.tracks)
+          .insert(
+            TracksCompanion.insert(
+              uuidId: 'u1',
+              createdAt: 0,
+              lastUpdated: 0,
+              revision: 1,
+              filePath: Value(f.path),
+            ),
+          );
+      failuresLeft = 1; // the immediate attempt fails, the runner's pass works
+      await c.read(downloadManagerProvider).deleteDownload('u1');
+      expect(
+        c.read(ownedFileCleanupRunnerProvider).isRunning,
+        isTrue,
+        reason: 'the kept row requested a pass',
+      );
+      await c.read(ownedFileCleanupRunnerProvider).whenIdle();
+      expect(f.existsSync(), isFalse);
+      expect(await _pending(db), 0);
+    },
+  );
 
   test('the runner is quiesced with the scope', () async {
     final runner = c.read(ownedFileCleanupRunnerProvider);

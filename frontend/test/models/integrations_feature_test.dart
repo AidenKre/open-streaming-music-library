@@ -54,10 +54,21 @@ void main() {
       1,
       'integrations',
       <String, Object?>{},
-      {'lastfm': {'available': true}}, // no version
-      {'version': '1', 'lastfm': {'available': true}},
-      {'version': 0, 'lastfm': {'available': true}},
-      {'version': 1.0, 'lastfm': {'available': true}},
+      {
+        'lastfm': {'available': true},
+      }, // no version
+      {
+        'version': '1',
+        'lastfm': {'available': true},
+      },
+      {
+        'version': 0,
+        'lastfm': {'available': true},
+      },
+      {
+        'version': 1.0,
+        'lastfm': {'available': true},
+      },
     ]) {
       final f = FeatureBlocks.fromJson({
         'history': {'version': 1},
@@ -109,7 +120,9 @@ void main() {
   });
 
   test('no integrations block: absent', () {
-    final info = AppInfo.fromJson({'history': {'version': 1}});
+    final info = AppInfo.fromJson({
+      'history': {'version': 1},
+    });
     expect(info.features.integrations, isNull);
   });
 }

@@ -18,14 +18,20 @@ void main() {
   late AppDatabase db;
   late BrowseHarness harness;
 
-  setUpAll(() {
-  });
+  setUpAll(() {});
 
   setUp(() async {
     db = testDatabase();
     await seedLibrary(db, const [
-      SeedTrack(uuid: 'u1', title: 'Song', artistId: 4, artist: 'Ann',
-          albumId: 9, album: 'Ann - Singles', albumIsSingles: true),
+      SeedTrack(
+        uuid: 'u1',
+        title: 'Song',
+        artistId: 4,
+        artist: 'Ann',
+        albumId: 9,
+        album: 'Ann - Singles',
+        albumIsSingles: true,
+      ),
     ]);
     harness = await BrowseHarness.create(db);
     addTearDown(harness.dispose);
@@ -33,15 +39,22 @@ void main() {
 
   Future<BuildContext> pumpHost(WidgetTester tester) async {
     late BuildContext hostContext;
-    await tester.pumpWidget(harness.wrap(Builder(builder: (context) {
-      hostContext = context;
-      return const Scaffold(body: Text('host'));
-    })));
+    await tester.pumpWidget(
+      harness.wrap(
+        Builder(
+          builder: (context) {
+            hostContext = context;
+            return const Scaffold(body: Text('host'));
+          },
+        ),
+      ),
+    );
     return hostContext;
   }
 
-  testWidgets('album detail carries album id and artist id; Singles title',
-      (tester) async {
+  testWidgets('album detail carries album id and artist id; Singles title', (
+    tester,
+  ) async {
     final context = await pumpHost(tester);
     openAlbumDetail(
       context,
@@ -83,8 +96,10 @@ void main() {
     // ignore: use_build_context_synchronously
     openTrackInfo(context, track!);
     await tester.pumpAndSettle();
-    expect(tester.widget<GetInfoPage>(find.byType(GetInfoPage)).track.uuidId,
-        'u1');
+    expect(
+      tester.widget<GetInfoPage>(find.byType(GetInfoPage)).track.uuidId,
+      'u1',
+    );
     await teardownTree(tester);
   });
 }

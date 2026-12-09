@@ -40,10 +40,23 @@ void main() {
   setUp(() async {
     db = testDatabase();
     await seedLibrary(db, const [
-      SeedTrack(uuid: 'a', title: 'A', artistId: 1, artist: 'Ann',
-          albumId: 1, album: 'One'),
-      SeedTrack(uuid: 'b', title: 'B', artistId: 1, artist: 'Ann',
-          albumId: 1, album: 'One', trackNumber: 2),
+      SeedTrack(
+        uuid: 'a',
+        title: 'A',
+        artistId: 1,
+        artist: 'Ann',
+        albumId: 1,
+        album: 'One',
+      ),
+      SeedTrack(
+        uuid: 'b',
+        title: 'B',
+        artistId: 1,
+        artist: 'Ann',
+        albumId: 1,
+        album: 'One',
+        trackNumber: 2,
+      ),
     ]);
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
     // An older click: the fake clock's "now" is far later.
@@ -72,30 +85,35 @@ void main() {
     c.addListener(check);
     check();
     return done.future
-        .timeout(const Duration(seconds: 5),
-            onTimeout: () => fail('never "$want"; last: ${_describe(c.recents)}'))
+        .timeout(
+          const Duration(seconds: 5),
+          onTimeout: () => fail('never "$want"; last: ${_describe(c.recents)}'),
+        )
         .whenComplete(() => c.removeListener(check));
   }
 
   Future<List<(String, String)>> clicks() async {
     await pumpEventQueue();
-    final rows = await (db.select(db.historyEvents)
-          ..where((e) => e.kind.equals('clicked'))
-          ..orderBy([(e) => OrderingTerm(expression: e.localId)]))
-        .get();
+    final rows =
+        await (db.select(db.historyEvents)
+              ..where((e) => e.kind.equals('clicked'))
+              ..orderBy([(e) => OrderingTerm(expression: e.localId)]))
+            .get();
     return [for (final r in rows) (r.entityType, r.entityRef)];
   }
 
   Future<TrackUI> track(String uuid) async =>
-      (await container.read(browseRepositoryProvider).getTracksByUuids([uuid]))
-          .single;
+      (await container.read(browseRepositoryProvider).getTracksByUuids([
+        uuid,
+      ])).single;
 
   /// The items of the session the player activated, in queue order.
   Future<List<String>> activatedQueue() async {
-    final rows = await (db.select(db.queueSessionItems)
-          ..where((i) => i.sessionId.equals(player.activated.single))
-          ..orderBy([(i) => OrderingTerm(expression: i.position)]))
-        .get();
+    final rows =
+        await (db.select(db.queueSessionItems)
+              ..where((i) => i.sessionId.equals(player.activated.single))
+              ..orderBy([(i) => OrderingTerm(expression: i.position)]))
+            .get();
     return [for (final r in rows) r.uuidId];
   }
 

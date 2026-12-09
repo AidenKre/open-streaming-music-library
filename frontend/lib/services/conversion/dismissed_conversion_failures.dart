@@ -33,10 +33,9 @@ class PrefsDismissedConversionFailures implements DismissedConversionFailures {
     final prefs = await _ref.read(sharedPreferencesProvider.future);
     final ids = await read()
       ..add(jobId);
-    final saved = await prefs.setStringList(
-      dismissedConversionFailuresKey,
-      [for (final id in ids) '$id'],
-    );
+    final saved = await prefs.setStringList(dismissedConversionFailuresKey, [
+      for (final id in ids) '$id',
+    ]);
     if (!saved) throw StateError('not saved');
   }
 }

@@ -68,12 +68,19 @@ void main() {
     await pumpEventQueue();
 
     expect(s.session.serverBlocked.value, ServerBlockedReason.signedOut);
-    expect(_events, isEmpty,
-        reason: 'no quiesce (playback admission stays open), no wipe, no '
-            'rebuild');
+    expect(
+      _events,
+      isEmpty,
+      reason:
+          'no quiesce (playback admission stays open), no wipe, no '
+          'rebuild',
+    );
     final after = await ServerBindingRepository(s.db).current();
-    expect(after!.localBindingId, before!.localBindingId,
-        reason: 'not rotated: queue and listen writes still land');
+    expect(
+      after!.localBindingId,
+      before!.localBindingId,
+      reason: 'not rotated: queue and listen writes still land',
+    );
     expect(s.container.read(sessionReadinessProvider).isReady, isTrue);
     expect(await s.store.read(), isNotNull);
   });
@@ -82,30 +89,37 @@ void main() {
   // still completes: participants quiesced, credentials deleted, URL kept, the
   // scope rebuilt (it then opens at Log in), and no request carries the revoked
   // token (the gate is not verified).
-  test("the banner's Log in: logout completes from the signed-out state",
-      () async {
-    await s.session.resumeSavedSession();
-    await pumpEventQueue();
-    await expectLater(
-      s.container.read(apiClientProvider).getJson(['tracks']),
-      throwsA(anything),
-    );
-    await pumpEventQueue(); // the bound server's identity is read again first
-    expect(s.session.serverBlocked.value, ServerBlockedReason.signedOut);
-    final sent = s.server.private.length;
+  test(
+    "the banner's Log in: logout completes from the signed-out state",
+    () async {
+      await s.session.resumeSavedSession();
+      await pumpEventQueue();
+      await expectLater(
+        s.container.read(apiClientProvider).getJson(['tracks']),
+        throwsA(anything),
+      );
+      await pumpEventQueue(); // the bound server's identity is read again first
+      expect(s.session.serverBlocked.value, ServerBlockedReason.signedOut);
+      final sent = s.server.private.length;
 
-    await s.session.logout();
+      await s.session.logout();
 
-    expect(_events, [
-      'quiesce playback',
-      'quiesce listens',
-      'quiesce history',
-      'onSessionChanged',
-    ]);
-    expect(await s.store.read(), isNull);
-    expect(s.server.private.length, sent, reason: 'no revoke with a revoked '
-        'token through a closed gate');
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('serverUrl'), 'http://s');
-  });
+      expect(_events, [
+        'quiesce playback',
+        'quiesce listens',
+        'quiesce history',
+        'onSessionChanged',
+      ]);
+      expect(await s.store.read(), isNull);
+      expect(
+        s.server.private.length,
+        sent,
+        reason:
+            'no revoke with a revoked '
+            'token through a closed gate',
+      );
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('serverUrl'), 'http://s');
+    },
+  );
 }

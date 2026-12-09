@@ -106,10 +106,16 @@ Future<void> _expectPoints(
   for (final (i, (title, body)) in points.indexed) {
     final point = byKey('integrations.optIn.point.${i + 1}');
     expect(point, findsOneWidget, reason: title);
-    expect(find.descendant(of: point, matching: find.text(title)),
-        findsOneWidget, reason: title);
-    expect(find.descendant(of: point, matching: find.text(body)),
-        findsOneWidget, reason: title);
+    expect(
+      find.descendant(of: point, matching: find.text(title)),
+      findsOneWidget,
+      reason: title,
+    );
+    expect(
+      find.descendant(of: point, matching: find.text(body)),
+      findsOneWidget,
+      reason: title,
+    );
   }
   expect(byKey('integrations.optIn.point.8'), findsNothing);
 }
@@ -198,10 +204,16 @@ void main() {
     for (final (i, (title, body)) in _points.indexed) {
       final point = byKey('integrations.optIn.point.${i + 1}');
       expect(point, findsOneWidget, reason: title);
-      expect(find.descendant(of: point, matching: find.text(title)),
-          findsOneWidget, reason: title);
-      expect(find.descendant(of: point, matching: find.text(body)),
-          findsOneWidget, reason: title);
+      expect(
+        find.descendant(of: point, matching: find.text(title)),
+        findsOneWidget,
+        reason: title,
+      );
+      expect(
+        find.descendant(of: point, matching: find.text(body)),
+        findsOneWidget,
+        reason: title,
+      );
     }
     expect(byKey('integrations.optIn.point.8'), findsNothing);
     await teardownTree(tester);
@@ -223,8 +235,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('point 2 links the terms and the privacy policy',
-      (tester) async {
+  testWidgets('point 2 links the terms and the privacy policy', (tester) async {
     final fake = FakeIntegrationsControls.known(
       status(state: 'connected_disabled'),
     );
@@ -239,8 +250,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('nothing is sent until Start scrobbling is tapped',
-      (tester) async {
+  testWidgets('nothing is sent until Start scrobbling is tapped', (
+    tester,
+  ) async {
     final fake = FakeIntegrationsControls.known(
       status(state: 'connected_disabled'),
     );
@@ -267,13 +279,17 @@ void main() {
   testWidgets('no opt-in when it is not offered (offline, enabled, needs '
       'reconnect, no name)', (tester) async {
     for (final fake in [
-      FakeIntegrationsControls.known(status(state: 'connected_disabled'),
-          online: false),
+      FakeIntegrationsControls.known(
+        status(state: 'connected_disabled'),
+        online: false,
+      ),
       FakeIntegrationsControls.known(status(state: 'enabled')),
       FakeIntegrationsControls.known(
-          status(state: 'connected_disabled', needsReconnect: true)),
+        status(state: 'connected_disabled', needsReconnect: true),
+      ),
       FakeIntegrationsControls.known(
-          status(state: 'connected_disabled', account: null)),
+        status(state: 'connected_disabled', account: null),
+      ),
     ]) {
       await pumpIntegrations(tester, fake);
       expect(byKey('integrations.optIn'), findsNothing);
@@ -282,8 +298,9 @@ void main() {
     }
   });
 
-  testWidgets('connected, not opted in, without the opt-in: says so',
-      (tester) async {
+  testWidgets('connected, not opted in, without the opt-in: says so', (
+    tester,
+  ) async {
     final fake = FakeIntegrationsControls.known(
       status(state: 'connected_disabled'),
       online: false,

@@ -76,10 +76,7 @@ class SyncService {
        _removeUnusedCovers = removeUnusedCovers,
        _ownedCleanup =
            ownedFileCleanup ??
-           OwnedFileCleanup(
-             db: db,
-             documentsDirectory: appFilesDirectory,
-           );
+           OwnedFileCleanup(db: db, documentsDirectory: appFilesDirectory);
 
   /// The binding token this run's writes are fenced by, for work sharing the
   /// run's critical section (the edit outbox flush).
@@ -93,11 +90,12 @@ class SyncService {
   /// leaks. A caller reads this after a failure to publish what an earlier
   /// page did change.
   SyncResult get committedChanges => SyncResult(
-        affectedQueueSessionIds:
-            Set.unmodifiable(_committed.affectedQueueSessionIds),
-        deletedTrackUuids: Set.unmodifiable(_committed.deletedTrackUuids),
-        endedQueueSessionIds: Set.unmodifiable(_committed.endedSessionIds),
-      );
+    affectedQueueSessionIds: Set.unmodifiable(
+      _committed.affectedQueueSessionIds,
+    ),
+    deletedTrackUuids: Set.unmodifiable(_committed.deletedTrackUuids),
+    endedQueueSessionIds: Set.unmodifiable(_committed.endedSessionIds),
+  );
 
   Future<SyncResult> syncChanges() async {
     // The catalog watermark (last monotonic revision applied) lives in
@@ -111,7 +109,6 @@ class SyncService {
   }
 
   Future<void> _applyPages(int after) async {
-
     // Page through the revision-ordered change stream. Upserts and deletes
     // interleave by revision; apply them in order so a later delete of a
     // uuid wins over an earlier upsert. Each page and its cursor advance
@@ -155,19 +152,23 @@ class SyncService {
       // Final page: the highest revision actually seen, if any.
       final newCursor = cursor ?? lastAppliedRevision;
       final page = _SyncEffects();
-      await _binding.runFenced(_bindingToken, servedBy: response.servedBy, () async {
-        final searchBefore = await _readSearchBeforePage(response.changes);
-        await _applyChanges(response.changes, page);
-        await _updateSearchIndex(searchBefore, page);
-        if (newCursor != null) {
-          await _cursors.write(SyncStream.catalog, newCursor);
-        }
-        // Final page: the first complete catalog sync since binding,
-        // committed with that page.
-        if (cursor == null) {
-          await _binding.markCatalogReconciledInTransaction();
-        }
-      });
+      await _binding.runFenced(
+        _bindingToken,
+        servedBy: response.servedBy,
+        () async {
+          final searchBefore = await _readSearchBeforePage(response.changes);
+          await _applyChanges(response.changes, page);
+          await _updateSearchIndex(searchBefore, page);
+          if (newCursor != null) {
+            await _cursors.write(SyncStream.catalog, newCursor);
+          }
+          // Final page: the first complete catalog sync since binding,
+          // committed with that page.
+          if (cursor == null) {
+            await _binding.markCatalogReconciledInTransaction();
+          }
+        },
+      );
       // The page is committed: only now do its changes count.
       _committed.addCommitted(page);
       // Only once the deletes are committed.
@@ -288,8 +289,9 @@ class SyncService {
       final run = changes.sublist(i, j);
       switch (type) {
         case ChangeEntryType.upsert:
-          effects.parentRowsPruned +=
-              await _upsertTracks([for (final e in run) e.track!]);
+          effects.parentRowsPruned += await _upsertTracks([
+            for (final e in run) e.track!,
+          ]);
         case ChangeEntryType.delete:
           await _deleteTracks([for (final e in run) e.uuidId], effects);
       }

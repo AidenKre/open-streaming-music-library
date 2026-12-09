@@ -26,11 +26,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/owned_file_cleanup_rows.dart';
 import '../../helpers/test_database.dart';
 
-Map<String, Object?> _delete(String uuid, int rev) =>
-    {'type': 'delete', 'revision': rev, 'uuid_id': uuid, 'track': null};
+Map<String, Object?> _delete(String uuid, int rev) => {
+  'type': 'delete',
+  'revision': rev,
+  'uuid_id': uuid,
+  'track': null,
+};
 
-Map<String, Object?> _page(List<Map<String, Object?>> changes, int latest) =>
-    {'changes': changes, 'nextCursor': null, 'latestRevision': latest};
+Map<String, Object?> _page(List<Map<String, Object?>> changes, int latest) => {
+  'changes': changes,
+  'nextCursor': null,
+  'latestRevision': latest,
+};
 
 Future<List<Map<String, Object?>>> _cleanupRows(AppDatabase db) =>
     ownedFileCleanupRows(db, const ['path', 'local_binding_id', 'attempts']);
@@ -50,9 +57,9 @@ void main() {
     db = testDatabase(closeAtEnd: false);
     docs = await Directory.systemTemp.createTemp('owned_cleanup_sync');
     tracks = Directory(p.join(docs.path, 'tracks'))..createSync();
-    token = (await ServerBindingRepository(db)
-            .ensureProvisional('http://test:8080'))
-        .localBindingId;
+    token = (await ServerBindingRepository(
+      db,
+    ).ensureProvisional('http://test:8080')).localBindingId;
     unlinkError = null;
     holdResponses = null;
     requestArrived = null;
@@ -77,7 +84,7 @@ void main() {
   Future<SyncService> service({
     LocalCoverArtStore? covers,
     Future<void> Function(Iterable<int>, Future<bool> Function(int))?
-        removeCovers,
+    removeCovers,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final api = testApiClient(
@@ -87,8 +94,11 @@ void main() {
         requestArrived = null;
         if (holdResponses != null) await holdResponses!.future;
         if (req.url.pathSegments.first == 'changes') {
-          return http.Response(jsonEncode(changes), 200,
-              headers: {'content-type': 'application/json'});
+          return http.Response(
+            jsonEncode(changes),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
         }
         return http.Response('gone', 404);
       }),
@@ -110,8 +120,9 @@ void main() {
     String uuid, {
     String? filePath,
     String? damagedFilePath,
-  }) =>
-      db.into(db.tracks).insert(
+  }) => db
+      .into(db.tracks)
+      .insert(
         TracksCompanion.insert(
           uuidId: uuid,
           createdAt: 0,
@@ -122,21 +133,24 @@ void main() {
         ),
       );
 
-  Future<List<String>> trackUuids() async =>
-      [for (final t in await db.select(db.tracks).get()) t.uuidId];
+  Future<List<String>> trackUuids() async => [
+    for (final t in await db.select(db.tracks).get()) t.uuidId,
+  ];
 
   group('a /changes tombstone', () {
-    test('deletes the downloaded and damaged files and leaves no row',
-        () async {
-      final f = download('u1.m4a');
-      final d = download('u1.damaged.m4a');
-      await insertTrack('u1', filePath: f.path, damagedFilePath: d.path);
-      changes = _page([_delete('u1', 2)], 2);
-      await (await service()).syncChanges();
-      expect(await trackUuids(), isEmpty);
-      expect((f.existsSync(), d.existsSync()), (false, false));
-      expect(await _cleanupRows(db), isEmpty);
-    });
+    test(
+      'deletes the downloaded and damaged files and leaves no row',
+      () async {
+        final f = download('u1.m4a');
+        final d = download('u1.damaged.m4a');
+        await insertTrack('u1', filePath: f.path, damagedFilePath: d.path);
+        changes = _page([_delete('u1', 2)], 2);
+        await (await service()).syncChanges();
+        expect(await trackUuids(), isEmpty);
+        expect((f.existsSync(), d.existsSync()), (false, false));
+        expect(await _cleanupRows(db), isEmpty);
+      },
+    );
 
     test('an unlink failure keeps a durable row with the sync token; a '
         'retry deletes the file', () async {
@@ -188,27 +202,31 @@ void main() {
       expect(await _cleanupRows(db), isEmpty);
     });
 
-    test('a recorded file outside the downloads root is never deleted',
-        () async {
-      final outside = File(p.join(docs.path, 'notes.m4a'))
-        ..writeAsBytesSync([1, 2, 3]);
-      await insertTrack('u1', filePath: outside.path);
-      changes = _page([_delete('u1', 2)], 2);
-      await (await service()).syncChanges();
-      expect(await trackUuids(), isEmpty);
-      expect(outside.existsSync(), isTrue);
-      expect(await _cleanupRows(db), isEmpty);
-    });
+    test(
+      'a recorded file outside the downloads root is never deleted',
+      () async {
+        final outside = File(p.join(docs.path, 'notes.m4a'))
+          ..writeAsBytesSync([1, 2, 3]);
+        await insertTrack('u1', filePath: outside.path);
+        changes = _page([_delete('u1', 2)], 2);
+        await (await service()).syncChanges();
+        expect(await trackUuids(), isEmpty);
+        expect(outside.existsSync(), isTrue);
+        expect(await _cleanupRows(db), isEmpty);
+      },
+    );
 
     // Only the tombstoned track's files are read.
-    test("another track's download and damaged copy are left alone",
-        () async {
+    test("another track's download and damaged copy are left alone", () async {
       final f = download('u1.m4a');
       final other = download('u2.m4a');
       final otherDamaged = download('u2.damaged.m4a');
       await insertTrack('u1', filePath: f.path);
-      await insertTrack('u2',
-          filePath: other.path, damagedFilePath: otherDamaged.path);
+      await insertTrack(
+        'u2',
+        filePath: other.path,
+        damagedFilePath: otherDamaged.path,
+      );
       changes = _page([_delete('u1', 2)], 2);
       await (await service()).syncChanges();
       expect(await trackUuids(), ['u2']);
@@ -224,9 +242,11 @@ void main() {
       final f = download('u1.m4a');
       final d = download('u1.damaged.m4a');
       await insertTrack('u1', filePath: f.path, damagedFilePath: d.path);
-      await insertTrack('u2',
-          filePath: download('u2.m4a').path,
-          damagedFilePath: download('u2.damaged.m4a').path);
+      await insertTrack(
+        'u2',
+        filePath: download('u2.m4a').path,
+        damagedFilePath: download('u2.damaged.m4a').path,
+      );
       cleanup = OwnedFileCleanup(
         db: db,
         documentsDirectory: () async => throw const FileSystemException('no'),
@@ -235,8 +255,10 @@ void main() {
       changes = _page([_delete('u1', 2)], 2);
       await (await service()).syncChanges();
       expect(await trackUuids(), ['u2']);
-      expect([for (final r in await _cleanupRows(db)) r['path']],
-          [f.path, d.path]);
+      expect(
+        [for (final r in await _cleanupRows(db)) r['path']],
+        [f.path, d.path],
+      );
     });
   });
 
@@ -259,22 +281,34 @@ void main() {
       covers = await LocalCoverArtStore.create(
         directoryProvider: () async => docs,
         apiClient: testApiClient(
-            'http://test:8080', MockClient((_) async => http.Response('', 404))),
+          'http://test:8080',
+          MockClient((_) async => http.Response('', 404)),
+        ),
       );
     });
 
-    File storedCover(int id) =>
-        covers.fileFor(id)..writeAsBytesSync([7, 7]);
+    File storedCover(int id) => covers.fileFor(id)..writeAsBytesSync([7, 7]);
 
-    Future<void> track(String uuid, int cover,
-        {bool file = false, bool damaged = false}) async {
-      await insertTrack(uuid,
-          filePath: file ? download('$uuid.m4a').path : null,
-          damagedFilePath: damaged ? download('$uuid.damaged.m4a').path : null);
-      await db.into(db.trackmetadata).insert(TrackmetadataCompanion.insert(
-          uuidId: uuid,
-          hasAlbumArt: const Value(true),
-          coverArtId: Value(cover)));
+    Future<void> track(
+      String uuid,
+      int cover, {
+      bool file = false,
+      bool damaged = false,
+    }) async {
+      await insertTrack(
+        uuid,
+        filePath: file ? download('$uuid.m4a').path : null,
+        damagedFilePath: damaged ? download('$uuid.damaged.m4a').path : null,
+      );
+      await db
+          .into(db.trackmetadata)
+          .insert(
+            TrackmetadataCompanion.insert(
+              uuidId: uuid,
+              hasAlbumArt: const Value(true),
+              coverArtId: Value(cover),
+            ),
+          );
     }
 
     test('a cover another downloaded track shares stays when one is '
@@ -302,8 +336,7 @@ void main() {
       expect(other.existsSync(), isTrue, reason: 'another track\'s cover');
     });
 
-    test('a cover a damaged copy of another track still uses stays',
-        () async {
+    test('a cover a damaged copy of another track still uses stays', () async {
       final cover = storedCover(5);
       await track('u1', 5, file: true);
       await track('u2', 5, damaged: true);
@@ -322,15 +355,17 @@ void main() {
       expect(cover.existsSync(), isFalse);
     });
 
-    test('a refetch that finds the track gone removes its unused cover',
-        () async {
-      final cover = storedCover(5);
-      await track('u1', 5, file: true);
-      await db.rebuildFtsIndexes(); // the refetch applies a search delta
-      await (await service(covers: covers)).refetchAndApplyTrack('u1');
-      expect(await trackUuids(), isEmpty);
-      expect(cover.existsSync(), isFalse);
-    });
+    test(
+      'a refetch that finds the track gone removes its unused cover',
+      () async {
+        final cover = storedCover(5);
+        await track('u1', 5, file: true);
+        await db.rebuildFtsIndexes(); // the refetch applies a search delta
+        await (await service(covers: covers)).refetchAndApplyTrack('u1');
+        expect(await trackUuids(), isEmpty);
+        expect(cover.existsSync(), isFalse);
+      },
+    );
 
     test('a page arriving after a reset fence removes no cover', () async {
       final cover = storedCover(5);
@@ -348,8 +383,7 @@ void main() {
 
     // A page whose transaction fails after its deletes ran
     // (here the cursor write) is rolled back, and its covers stay.
-    test('a page that fails after its deletes ran removes no cover',
-        () async {
+    test('a page that fails after its deletes ran removes no cover', () async {
       final cover = storedCover(5);
       await track('u1', 5, file: true);
       changes = _page([_delete('u1', 2)], 2);
@@ -371,11 +405,12 @@ void main() {
       await track('u1', 5, file: true);
       changes = _page([_delete('u1', 2)], 2);
       var asked = 0;
-      await (await service(removeCovers: (ids, inUse) async {
-        asked++;
-        throw const FileSystemException('Cannot delete file');
-      }))
-          .syncChanges();
+      await (await service(
+        removeCovers: (ids, inUse) async {
+          asked++;
+          throw const FileSystemException('Cannot delete file');
+        },
+      )).syncChanges();
       expect(asked, 1);
       expect(await trackUuids(), isEmpty);
       expect(await SyncCursorStore(db).read(SyncStream.catalog), 2);

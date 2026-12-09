@@ -10,7 +10,9 @@ const _abcdefSha256 =
     'bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721';
 
 /// Listens to [body] to the end; returns the bytes received and the error.
-Future<({List<int> bytes, Object? error})> _drain(Stream<List<int>> body) async {
+Future<({List<int> bytes, Object? error})> _drain(
+  Stream<List<int>> body,
+) async {
   final bytes = <int>[];
   Object? error;
   try {
@@ -28,12 +30,18 @@ Matcher _changed(SourceChange change) =>
 
 void main() {
   test('an unchanged source yields exactly its bytes, then ends', () async {
-    final source = MemoryUploadSource(
-      ['ab'.codeUnits, 'cd'.codeUnits, 'ef'.codeUnits],
-    );
+    final source = MemoryUploadSource([
+      'ab'.codeUnits,
+      'cd'.codeUnits,
+      'ef'.codeUnits,
+    ]);
 
     final result = await _drain(
-      verifiedUploadBody(source, expectedLength: 6, expectedSha256: _abcdefSha256),
+      verifiedUploadBody(
+        source,
+        expectedLength: 6,
+        expectedSha256: _abcdefSha256,
+      ),
     );
 
     expect(result.error, isNull);
@@ -56,27 +64,39 @@ void main() {
     expect(result.bytes.length, 6);
   });
 
-  test('other bytes of the same length: digest change, last chunk withheld',
-      () async {
-    final source = MemoryUploadSource(
-      ['ab'.codeUnits, 'cd'.codeUnits, 'eX'.codeUnits],
-    );
+  test(
+    'other bytes of the same length: digest change, last chunk withheld',
+    () async {
+      final source = MemoryUploadSource([
+        'ab'.codeUnits,
+        'cd'.codeUnits,
+        'eX'.codeUnits,
+      ]);
 
-    final result = await _drain(
-      verifiedUploadBody(source, expectedLength: 6, expectedSha256: _abcdefSha256),
-    );
+      final result = await _drain(
+        verifiedUploadBody(
+          source,
+          expectedLength: 6,
+          expectedSha256: _abcdefSha256,
+        ),
+      );
 
-    expect(result.error, _changed(SourceChange.digest));
-    // The server never receives a complete body, so it can't fail the
-    // allocation on a digest mismatch.
-    expect(result.bytes.length, lessThan(6));
-  });
+      expect(result.error, _changed(SourceChange.digest));
+      // The server never receives a complete body, so it can't fail the
+      // allocation on a digest mismatch.
+      expect(result.bytes.length, lessThan(6));
+    },
+  );
 
   test('a single-chunk changed source sends nothing', () async {
     final source = MemoryUploadSource(['abcdeX'.codeUnits]);
 
     final result = await _drain(
-      verifiedUploadBody(source, expectedLength: 6, expectedSha256: _abcdefSha256),
+      verifiedUploadBody(
+        source,
+        expectedLength: 6,
+        expectedSha256: _abcdefSha256,
+      ),
     );
 
     expect(result.error, _changed(SourceChange.digest));
@@ -84,12 +104,19 @@ void main() {
   });
 
   test('a longer source stops before the excess and is cancelled', () async {
-    final source = MemoryUploadSource(
-      ['abc'.codeUnits, 'def'.codeUnits, 'g'.codeUnits, 'h'.codeUnits],
-    );
+    final source = MemoryUploadSource([
+      'abc'.codeUnits,
+      'def'.codeUnits,
+      'g'.codeUnits,
+      'h'.codeUnits,
+    ]);
 
     final result = await _drain(
-      verifiedUploadBody(source, expectedLength: 6, expectedSha256: _abcdefSha256),
+      verifiedUploadBody(
+        source,
+        expectedLength: 6,
+        expectedSha256: _abcdefSha256,
+      ),
     );
 
     expect(result.error, _changed(SourceChange.length));
@@ -98,26 +125,37 @@ void main() {
     expect(source.openStreams, 0);
   });
 
-  test('a shorter source is a length change and the body stays short',
-      () async {
-    final source = MemoryUploadSource(['abc'.codeUnits, 'de'.codeUnits]);
+  test(
+    'a shorter source is a length change and the body stays short',
+    () async {
+      final source = MemoryUploadSource(['abc'.codeUnits, 'de'.codeUnits]);
 
-    final result = await _drain(
-      verifiedUploadBody(source, expectedLength: 6, expectedSha256: _abcdefSha256),
-    );
+      final result = await _drain(
+        verifiedUploadBody(
+          source,
+          expectedLength: 6,
+          expectedSha256: _abcdefSha256,
+        ),
+      );
 
-    expect(result.error, _changed(SourceChange.length));
-    expect(result.bytes.length, lessThan(5));
-  });
+      expect(result.error, _changed(SourceChange.length));
+      expect(result.bytes.length, lessThan(5));
+    },
+  );
 
   test('a read failure surfaces as UploadSourceUnavailable', () async {
-    final source = MemoryUploadSource(
-      ['ab'.codeUnits, 'cd'.codeUnits, 'ef'.codeUnits],
-      failAfterChunks: 2,
-    );
+    final source = MemoryUploadSource([
+      'ab'.codeUnits,
+      'cd'.codeUnits,
+      'ef'.codeUnits,
+    ], failAfterChunks: 2);
 
     final result = await _drain(
-      verifiedUploadBody(source, expectedLength: 6, expectedSha256: _abcdefSha256),
+      verifiedUploadBody(
+        source,
+        expectedLength: 6,
+        expectedSha256: _abcdefSha256,
+      ),
     );
 
     expect(result.error, isA<UploadSourceUnavailable>());
@@ -126,16 +164,20 @@ void main() {
   test('nothing is read until the body is listened to', () async {
     final source = MemoryUploadSource(['abcdef'.codeUnits]);
 
-    verifiedUploadBody(source, expectedLength: 6, expectedSha256: _abcdefSha256);
+    verifiedUploadBody(
+      source,
+      expectedLength: 6,
+      expectedSha256: _abcdefSha256,
+    );
     await pumpEventQueue();
 
     expect(source.opens, 0);
   });
 
   test('cancelling the body cancels the source read', () async {
-    final source = MemoryUploadSource(
-      [for (var i = 0; i < 6; i++) 'x'.codeUnits],
-    );
+    final source = MemoryUploadSource([
+      for (var i = 0; i < 6; i++) 'x'.codeUnits,
+    ]);
     final body = verifiedUploadBody(
       source,
       expectedLength: 6,

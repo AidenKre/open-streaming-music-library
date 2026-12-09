@@ -163,11 +163,13 @@ class _SignInFlow {
     try {
       final prefs = await _ref.read(sharedPreferencesProvider.future);
       // An existing row is returned unchanged: it is this same pair.
-      await _ref.read(serverBindingRepositoryProvider).ensureProvisional(
-        h.url,
-        userId: h.session.user.id,
-        instanceId: h.session.serverInstanceId,
-      );
+      await _ref
+          .read(serverBindingRepositoryProvider)
+          .ensureProvisional(
+            h.url,
+            userId: h.session.user.id,
+            instanceId: h.session.serverInstanceId,
+          );
       await prefs.setString(SessionService.serverUrlKey, h.url);
     } catch (_) {
       try {

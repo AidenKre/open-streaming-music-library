@@ -206,16 +206,17 @@ class HistorySyncService {
     return const PassFailed(BackoffReason.capabilityMissing);
   }
 
-  bool _canRequest(String token) =>
-      !_isOffline() && _verifiedToken() == token;
+  bool _canRequest(String token) => !_isOffline() && _verifiedToken() == token;
 
   /// Up to [maxBatchesPerPass] batches. [PassDone] when nothing is left,
   /// [PassMoreWork] when the budget ran out, [PassFailed] when uploading
   /// stopped (the pull still runs, except for a missing endpoint).
   Future<PassOutcome> _upload(String token, int? connection) async {
     for (var i = 0; i < maxBatchesPerPass; i++) {
-      final batch =
-          await _repository.nextUploadBatch(token, maxEvents: _batchEvents);
+      final batch = await _repository.nextUploadBatch(
+        token,
+        maxEvents: _batchEvents,
+      );
       if (batch == null) return const PassDone();
       if (!_canRequest(token)) return const PassFailed(BackoffReason.offline);
       try {
@@ -243,23 +244,38 @@ class HistorySyncService {
                 ? batch.eventUuids.where(conflicting.contains).toList()
                 : <String>[];
             if (ids.isEmpty) {
-              _update(lastError: 'Invalid history conflict response: no submitted UUIDs');
+              _update(
+                lastError:
+                    'Invalid history conflict response: no submitted UUIDs',
+              );
               return const PassFailed(BackoffReason.transient);
             }
             await _quarantine(
-                token, ids, HistoryFailureReason.conflict, e.detailMessage);
+              token,
+              ids,
+              HistoryFailureReason.conflict,
+              e.detailMessage,
+            );
           case 413 when batch.events.length > 1:
             _batchEvents = batch.events.length ~/ 2;
           case 413:
-            await _quarantine(token, batch.eventUuids,
-                HistoryFailureReason.rejected, e.detailMessage);
+            await _quarantine(
+              token,
+              batch.eventUuids,
+              HistoryFailureReason.rejected,
+              e.detailMessage,
+            );
           case 422:
             final indices = <int>{};
             for (final error in e.validationErrors ?? const []) {
               final loc = error is Map ? error['loc'] : null;
-              if (loc is List && loc.length >= 3 &&
-                  loc[0] == 'body' && loc[1] == 'events' &&
-                  loc[2] is int && loc[2] >= 0 && loc[2] < batch.events.length) {
+              if (loc is List &&
+                  loc.length >= 3 &&
+                  loc[0] == 'body' &&
+                  loc[1] == 'events' &&
+                  loc[2] is int &&
+                  loc[2] >= 0 &&
+                  loc[2] < batch.events.length) {
                 indices.add(loc[2] as int);
               }
             }
@@ -267,15 +283,22 @@ class HistorySyncService {
               _batchEvents = batch.events.length ~/ 2;
               continue;
             }
-            final ids = indices.isEmpty ? batch.eventUuids : [
-              for (final index in indices) batch.events[index].eventUuid,
-            ];
+            final ids = indices.isEmpty
+                ? batch.eventUuids
+                : [for (final index in indices) batch.events[index].eventUuid];
             await _quarantine(
-                token, ids, HistoryFailureReason.rejected, e.detailMessage);
+              token,
+              ids,
+              HistoryFailureReason.rejected,
+              e.detailMessage,
+            );
           case 404:
             return _capabilityMissing();
           default:
-            return PassFailed(BackoffReason.transient, retryAfter: e.retryAfter);
+            return PassFailed(
+              BackoffReason.transient,
+              retryAfter: e.retryAfter,
+            );
         }
       } on ServerInstanceChangedException catch (e) {
         // Thrown before applyAck: nothing was written. No lastError (ids must
@@ -352,9 +375,9 @@ class HistorySyncService {
     } on ApiException catch (e) {
       if (e.statusCode == 401) return const PassParked();
       _update(
-          lastError: e.detailMessage ?? e.toString(),
-          syncRefusal: e.finalRefusalMessage,
-        );
+        lastError: e.detailMessage ?? e.toString(),
+        syncRefusal: e.finalRefusalMessage,
+      );
       // A missing endpoint is a server without history support, like a
       // missing upload endpoint: wait for the capability, don't retry.
       if (e.statusCode == 404) return _capabilityMissing();

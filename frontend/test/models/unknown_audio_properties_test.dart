@@ -115,7 +115,9 @@ void main() {
         'revision': 3,
       });
       await db.into(db.tracks).insert(tracksCompanionFromDto(dto));
-      await db.into(db.trackmetadata).insert(trackmetadataCompanionFromDto(dto));
+      await db
+          .into(db.trackmetadata)
+          .insert(trackmetadataCompanionFromDto(dto));
       final row = await db
           .customSelect(
             'SELECT duration, sample_rate_hz, channels FROM trackmetadata',
@@ -133,15 +135,17 @@ void main() {
     test('fromQueryRow keeps unknown as null', () async {
       final db = testDatabase();
       await db.into(db.tracks).insert(_track.toCompanion(true));
-      await db.into(db.trackmetadata).insert(
-        _meta
-            .copyWith(
-              duration: const Value(null),
-              sampleRateHz: const Value(null),
-              channels: const Value(null),
-            )
-            .toCompanion(true),
-      );
+      await db
+          .into(db.trackmetadata)
+          .insert(
+            _meta
+                .copyWith(
+                  duration: const Value(null),
+                  sampleRateHz: const Value(null),
+                  channels: const Value(null),
+                )
+                .toCompanion(true),
+          );
       final row = await db
           .customSelect(
             'SELECT t.*, tm.* FROM tracks t '
@@ -183,10 +187,7 @@ void main() {
     await tester.pumpAndSettle();
 
     Finder rowValue(String label) => find.descendant(
-      of: find.ancestor(
-        of: find.text(label),
-        matching: find.byType(Row),
-      ),
+      of: find.ancestor(of: find.text(label), matching: find.byType(Row)),
       matching: find.text('—'),
     );
     expect(rowValue('Duration'), findsOneWidget);
@@ -202,13 +203,13 @@ void main() {
       ProviderScope(
         overrides: [
           coverArtCacheProvider.overrideWithValue(
-        CoverArtCacheManager.noop(
-          api: testApiClient(
-            'http://localhost:8000',
-            MockClient((_) async => http.Response('', 404)),
+            CoverArtCacheManager.noop(
+              api: testApiClient(
+                'http://localhost:8000',
+                MockClient((_) async => http.Response('', 404)),
+              ),
+            ),
           ),
-        ),
-      ),
         ],
         child: MaterialApp(
           home: Scaffold(body: TrackTile(track: _unknownTrack())),

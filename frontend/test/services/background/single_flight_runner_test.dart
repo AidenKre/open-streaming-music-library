@@ -8,7 +8,8 @@ import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 
 class _Timers {
-  final scheduled = <({Duration delay, void Function() fire, bool Function() active})>[];
+  final scheduled =
+      <({Duration delay, void Function() fire, bool Function() active})>[];
   Timer call(Duration delay, void Function() fire) {
     final t = _FakeTimer();
     scheduled.add((delay: delay, fire: fire, active: () => t.isActive));
@@ -132,16 +133,22 @@ void main() {
     await settle();
     pending[3].complete(const PassFailed(BackoffReason.transient));
     await settle();
-    expect(timers.scheduled.last.delay, const Duration(seconds: 1), reason: 'reset');
+    expect(
+      timers.scheduled.last.delay,
+      const Duration(seconds: 1),
+      reason: 'reset',
+    );
   });
 
   test('a Retry-After floor and the non-ladder waits are used', () async {
     runner.request('timer');
     await settle();
-    pending[0].complete(const PassFailed(
-      BackoffReason.transient,
-      retryAfter: Duration(seconds: 20),
-    ));
+    pending[0].complete(
+      const PassFailed(
+        BackoffReason.transient,
+        retryAfter: Duration(seconds: 20),
+      ),
+    );
     await settle();
     expect(timers.scheduled.last.delay, const Duration(seconds: 20));
     timers.fireLast();
@@ -151,47 +158,57 @@ void main() {
     expect(timers.scheduled.last.delay, BackoffSchedule.defaultCapabilityWait);
   });
 
-  test('a request during backoff waits for the retry; a recovery edge does not',
-      () async {
-    runner.request('timer');
-    await settle();
-    pending[0].complete(const PassFailed(BackoffReason.transient));
-    await settle();
-    runner.request('localInsert');
-    await settle();
-    expect(passes, hasLength(1), reason: 'no busy loop on local writes');
-    runner.request('networkRecovered', bypassBackoff: true);
-    await settle();
-    expect(passes, hasLength(2));
-    expect(passes[1], {'localInsert', 'networkRecovered'});
-    expect(timers.scheduled.single.active(), isFalse, reason: 'retry cancelled');
-  });
+  test(
+    'a request during backoff waits for the retry; a recovery edge does not',
+    () async {
+      runner.request('timer');
+      await settle();
+      pending[0].complete(const PassFailed(BackoffReason.transient));
+      await settle();
+      runner.request('localInsert');
+      await settle();
+      expect(passes, hasLength(1), reason: 'no busy loop on local writes');
+      runner.request('networkRecovered', bypassBackoff: true);
+      await settle();
+      expect(passes, hasLength(2));
+      expect(passes[1], {'localInsert', 'networkRecovered'});
+      expect(
+        timers.scheduled.single.active(),
+        isFalse,
+        reason: 'retry cancelled',
+      );
+    },
+  );
 
   // A "sync now" made while a pass runs must survive that pass failing.
-  test('a bypass request during a pass that then fails reruns at once',
-      () async {
-    runner.request('poll');
-    await settle();
-    runner.request('keepServerVersion', bypassBackoff: true);
-    pending[0].complete(const PassFailed(BackoffReason.permanent));
-    await settle();
-    expect(passes, hasLength(2), reason: 'not parked behind the backoff');
-    expect(passes[1], {'keepServerVersion'});
-  });
+  test(
+    'a bypass request during a pass that then fails reruns at once',
+    () async {
+      runner.request('poll');
+      await settle();
+      runner.request('keepServerVersion', bypassBackoff: true);
+      pending[0].complete(const PassFailed(BackoffReason.permanent));
+      await settle();
+      expect(passes, hasLength(2), reason: 'not parked behind the backoff');
+      expect(passes[1], {'keepServerVersion'});
+    },
+  );
 
-  test('a throwing pass is a transient failure, never an escaped error',
-      () async {
-    final throwing = SingleFlightRunner(
-      name: 'boom',
-      backoff: BackoffSchedule(jitter: 0),
-      timer: timers.call,
-      pass: (_) async => throw StateError('pass bug'),
-    );
-    throwing.request('timer');
-    await settle();
-    expect(timers.scheduled.single.delay, const Duration(seconds: 1));
-    expect(throwing.isRunning, isFalse);
-  });
+  test(
+    'a throwing pass is a transient failure, never an escaped error',
+    () async {
+      final throwing = SingleFlightRunner(
+        name: 'boom',
+        backoff: BackoffSchedule(jitter: 0),
+        timer: timers.call,
+        pass: (_) async => throw StateError('pass bug'),
+      );
+      throwing.request('timer');
+      await settle();
+      expect(timers.scheduled.single.delay, const Duration(seconds: 1));
+      expect(throwing.isRunning, isFalse);
+    },
+  );
 
   test('whenIdle completes once nothing runs or is queued', () async {
     runner.request('timer');
@@ -307,39 +324,43 @@ void main() {
   // A pass that hit a 401 parks the runner until the scope rebuild (a
   // new runner): no backoff retry, and later requests start no pass,
   // instead of retrying every 30 s.
-  test('a parked pass schedules no retry and later requests run nothing',
-      () async {
-    runner.request('timer');
-    await settle();
-    pending[0].complete(const PassParked());
-    await settle();
-    expect(timers.scheduled, isEmpty, reason: 'no backoff retry');
-    expect(runner.isRunning, isFalse);
-    runner.request('localInsert');
-    runner.request('networkRecovered', bypassBackoff: true);
-    await settle();
-    expect(passes, hasLength(1));
-    await runner.quiesce(); // still quiesces cleanly
-  });
+  test(
+    'a parked pass schedules no retry and later requests run nothing',
+    () async {
+      runner.request('timer');
+      await settle();
+      pending[0].complete(const PassParked());
+      await settle();
+      expect(timers.scheduled, isEmpty, reason: 'no backoff retry');
+      expect(runner.isRunning, isFalse);
+      runner.request('localInsert');
+      runner.request('networkRecovered', bypassBackoff: true);
+      await settle();
+      expect(passes, hasLength(1));
+      await runner.quiesce(); // still quiesces cleanly
+    },
+  );
 
   // A 401 from another server at the address parked the runner; once the
   // bound server is verified again the session reopens it (the scope and its
   // sign-in stay), and the next request runs a pass.
-  test('a parked runner reopened by resumeParked runs the next request',
-      () async {
-    runner.request('timer');
-    await settle();
-    pending[0].complete(const PassParked());
-    await settle();
+  test(
+    'a parked runner reopened by resumeParked runs the next request',
+    () async {
+      runner.request('timer');
+      await settle();
+      pending[0].complete(const PassParked());
+      await settle();
 
-    runner.resumeParked();
-    runner.request('boundServerBack', bypassBackoff: true);
-    await settle();
-    expect(passes, hasLength(2));
-    expect(passes.last, {'boundServerBack'});
-    pending[1].complete(const PassDone());
-    await settle();
-  });
+      runner.resumeParked();
+      runner.request('boundServerBack', bypassBackoff: true);
+      await settle();
+      expect(passes, hasLength(2));
+      expect(passes.last, {'boundServerBack'});
+      pending[1].complete(const PassDone());
+      await settle();
+    },
+  );
 
   test('resumeParked never reopens a quiesced runner, and does nothing to a '
       'runner that is not parked', () async {

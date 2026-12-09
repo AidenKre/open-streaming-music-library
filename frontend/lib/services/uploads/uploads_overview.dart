@@ -258,8 +258,7 @@ class UploadRow {
 /// A file the page counts as cancelled: one that is, and one the user
 /// cancelled whose server was not told yet (`cancelling`).
 bool _countsCancelled(String state) =>
-    state == ServerItemState.cancelled ||
-    state == UploadIntentState.cancelling;
+    state == ServerItemState.cancelled || state == UploadIntentState.cancelling;
 
 /// How many items are in each group.
 class UploadCounts {
@@ -293,7 +292,9 @@ class UploadCounts {
         return;
       }
       final refused = group == UploadIntentStore.refusedReviewGroup;
-      final adopted = group.startsWith(UploadIntentStore.otherDeviceGroupPrefix);
+      final adopted = group.startsWith(
+        UploadIntentStore.otherDeviceGroupPrefix,
+      );
       final state = refused
           ? ServerItemState.reviewReady
           : adopted
@@ -387,26 +388,26 @@ class UploadRunSummary {
     int? tallyKept,
     this.waitingForServer = false,
   }) : runId = run.runId,
-      label = run.label,
-      state = run.state,
-      filesFound = run.filesFound,
-      bytesFound = run.bytesFound,
-      filesPrepared = run.filesPrepared,
-      alreadyOnServer = run.alreadyOnServer,
-      leftOut = run.leftOut,
-      notSentLimit = run.notSentLimit,
-      rows = byState.values.fold(0, (a, b) => a + b),
-      keptCount = tallyKept,
-      waitingForBytes = needsBytesHereStates.fold(
-        0,
-        (sum, state) => sum + (byState[state] ?? 0),
-      ),
-      nothingLeftToDo =
-          run.state != UploadRunState.preparing &&
-          run.state != UploadRunState.needsFolder &&
-          !byState.entries.any(
-            (e) => e.value > 0 && UploadRunStore.leftToDo(e.key),
-          ) {
+       label = run.label,
+       state = run.state,
+       filesFound = run.filesFound,
+       bytesFound = run.bytesFound,
+       filesPrepared = run.filesPrepared,
+       alreadyOnServer = run.alreadyOnServer,
+       leftOut = run.leftOut,
+       notSentLimit = run.notSentLimit,
+       rows = byState.values.fold(0, (a, b) => a + b),
+       keptCount = tallyKept,
+       waitingForBytes = needsBytesHereStates.fold(
+         0,
+         (sum, state) => sum + (byState[state] ?? 0),
+       ),
+       nothingLeftToDo =
+           run.state != UploadRunState.preparing &&
+           run.state != UploadRunState.needsFolder &&
+           !byState.entries.any(
+             (e) => e.value > 0 && UploadRunStore.leftToDo(e.key),
+           ) {
     final found = filesFound;
     final held = heldFiles;
     final prepared = filesPrepared ?? 0;
@@ -426,7 +427,9 @@ class UploadRunSummary {
     // the line where it is known (rows here can lag it after a kill), else
     // from the run's own rows.
     final needBytes = tallyNeedBytes ?? waitingForBytes;
-    filesLeft = found == null ? null : (notAdded < 0 ? 0 : notAdded) + needBytes;
+    filesLeft = found == null
+        ? null
+        : (notAdded < 0 ? 0 : notAdded) + needBytes;
     cancelCount = found == null || tallyNeedBytes == null
         ? null
         : (state == UploadRunState.preparing ||
@@ -860,16 +863,17 @@ class UploadsOverview {
     UploadTallyReads? reads,
   ) {
     if (reads == null) return const [];
-    final others = [
-      for (final b in batches.values)
-        if (reads.batchesRead.contains(b.batchUuid) &&
-            reads.batchRuns[b.batchUuid] == null &&
-            b.tally != null)
-          b,
-    ]..sort((a, b) {
-        final byTime = b.createdAt.compareTo(a.createdAt);
-        return byTime != 0 ? byTime : b.batchUuid.compareTo(a.batchUuid);
-      });
+    final others =
+        [
+          for (final b in batches.values)
+            if (reads.batchesRead.contains(b.batchUuid) &&
+                reads.batchRuns[b.batchUuid] == null &&
+                b.tally != null)
+              b,
+        ]..sort((a, b) {
+          final byTime = b.createdAt.compareTo(a.createdAt);
+          return byTime != 0 ? byTime : b.batchUuid.compareTo(a.batchUuid);
+        });
     return [
       for (final b in others)
         UploadBatchSummary(

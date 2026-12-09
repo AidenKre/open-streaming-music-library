@@ -46,18 +46,26 @@ class _Wire extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     requests.add(request);
     return http.StreamedResponse(
-      Stream.value(utf8.encode(jsonEncode({
-        'service': 'running',
-        'state': 'not_connected',
-        'needs_reconnect': false,
-        'account_name': null,
-        'connection_id': null,
-        'approval_expires_at': null,
-        'counts': {
-          'pending': 0, 'sent': 0, 'ignored': 0, 'failed': 0, 'dropped': 0,
-        },
-        'recent_problems': [],
-      }))),
+      Stream.value(
+        utf8.encode(
+          jsonEncode({
+            'service': 'running',
+            'state': 'not_connected',
+            'needs_reconnect': false,
+            'account_name': null,
+            'connection_id': null,
+            'approval_expires_at': null,
+            'counts': {
+              'pending': 0,
+              'sent': 0,
+              'ignored': 0,
+              'failed': 0,
+              'dropped': 0,
+            },
+            'recent_problems': [],
+          }),
+        ),
+      ),
       200,
       headers: {
         'content-type': 'application/json',
@@ -109,8 +117,13 @@ void main() {
     offline = true;
     await expectLater(
       api.status(),
-      throwsA(isA<BindingNotVerified>()
-          .having((e) => e.reason, 'reason', BindingRefusal.notYet)),
+      throwsA(
+        isA<BindingNotVerified>().having(
+          (e) => e.reason,
+          'reason',
+          BindingRefusal.notYet,
+        ),
+      ),
     );
     expect(wire.requests, isEmpty);
   });
@@ -127,14 +140,25 @@ void main() {
       offline = true;
       Object? error;
       var done = false;
-      unawaited(act(api).then((_) => done = true, onError: (Object e) {
-        error = e;
-        done = true;
-      }));
+      unawaited(
+        act(api).then(
+          (_) => done = true,
+          onError: (Object e) {
+            error = e;
+            done = true;
+          },
+        ),
+      );
       await pumpEventQueue();
       expect(done, isTrue, reason: 'no 10 s wait');
-      expect(error, isA<BindingNotVerified>()
-          .having((e) => e.reason, 'reason', BindingRefusal.notYet));
+      expect(
+        error,
+        isA<BindingNotVerified>().having(
+          (e) => e.reason,
+          'reason',
+          BindingRefusal.notYet,
+        ),
+      );
       expect(wire.requests, isEmpty);
     });
   }
@@ -158,11 +182,14 @@ void main() {
       gate: gate,
     );
     offline = true;
-    final c = testContainer(overrides: [
-      lastfmApiProvider.overrideWithValue(counting),
-      integrationsFeatureProvider.overrideWith(
-          (ref) async => liveIntegrations()),
-    ]);
+    final c = testContainer(
+      overrides: [
+        lastfmApiProvider.overrideWithValue(counting),
+        integrationsFeatureProvider.overrideWith(
+          (ref) async => liveIntegrations(),
+        ),
+      ],
+    );
     c.listen(lastfmServiceProvider, (_, _) {});
     try {
       await c.read(lastfmServiceProvider.future);
@@ -180,7 +207,9 @@ void main() {
 
   test('control: verified and online, status goes with the token', () async {
     await api.status();
-    expect(wire.requests.single.headers['Authorization'],
-        'Bearer ${testCredentials.token}');
+    expect(
+      wire.requests.single.headers['Authorization'],
+      'Bearer ${testCredentials.token}',
+    );
   });
 }

@@ -137,43 +137,45 @@ void main() {
 
     // One failed /app/info read while online leaves the cached blob: Retry
     // reads the capabilities again, not only the same cached answer.
-    test('refresh re-reads app info after an unreachable first answer',
-        () async {
-      var loads = 0;
-      const info = AppInfo(
-        features: FeatureBlocks(
-          integrations: IntegrationsFeature(
-            version: 1,
-            lastfm: LastfmIntegration(available: true),
+    test(
+      'refresh re-reads app info after an unreachable first answer',
+      () async {
+        var loads = 0;
+        const info = AppInfo(
+          features: FeatureBlocks(
+            integrations: IntegrationsFeature(
+              version: 1,
+              lastfm: LastfmIntegration(available: true),
+            ),
           ),
-        ),
-      );
-      final api = FakeLastfmApi()
-        ..onStatus = () async => lastfmStatus(state: 'not_connected');
-      final container = ProviderContainer(
-        overrides: [
-          lastfmApiProvider.overrideWithValue(api),
-          appInfoProvider.overrideWith((ref) async {
-            loads++;
-            return loads == 1 ? info.asCached() : info;
-          }),
-          externalBrowserProvider.overrideWithValue(FakeExternalBrowser()),
-          offlineModeProvider.overrideWith(() => TestOffline(false)),
-        ],
-      );
-      addTearDown(container.dispose);
-      final c = container.read(integrationsControllerFactoryProvider)();
-      addTearDown(c.dispose);
-      await settle();
-      expect(c.view.load, IntegrationsLoad.unreachable);
-      expect(api.calls, isEmpty);
+        );
+        final api = FakeLastfmApi()
+          ..onStatus = () async => lastfmStatus(state: 'not_connected');
+        final container = ProviderContainer(
+          overrides: [
+            lastfmApiProvider.overrideWithValue(api),
+            appInfoProvider.overrideWith((ref) async {
+              loads++;
+              return loads == 1 ? info.asCached() : info;
+            }),
+            externalBrowserProvider.overrideWithValue(FakeExternalBrowser()),
+            offlineModeProvider.overrideWith(() => TestOffline(false)),
+          ],
+        );
+        addTearDown(container.dispose);
+        final c = container.read(integrationsControllerFactoryProvider)();
+        addTearDown(c.dispose);
+        await settle();
+        expect(c.view.load, IntegrationsLoad.unreachable);
+        expect(api.calls, isEmpty);
 
-      await c.refresh();
-      await settle();
-      expect(loads, 2);
-      expect(c.view.load, IntegrationsLoad.known);
-      expect(api.calls.where((x) => x == 'status'), hasLength(1));
-    });
+        await c.refresh();
+        await settle();
+        expect(loads, 2);
+        expect(c.view.load, IntegrationsLoad.known);
+        expect(api.calls.where((x) => x == 'status'), hasLength(1));
+      },
+    );
 
     test('available: false travels into the view and the offer', () async {
       final rig = _rig(
@@ -205,23 +207,46 @@ void main() {
     test('problem rows carry the model reason; the order is kept', () async {
       final rig = _rig();
       rig.api.onStatus = () async => lastfmStatus(
-        counts: {'pending': 1, 'sent': 2, 'ignored': 1, 'failed': 0,
-            'dropped': 1},
+        counts: {
+          'pending': 1,
+          'sent': 2,
+          'ignored': 1,
+          'failed': 0,
+          'dropped': 1,
+        },
         recentProblems: [
-          {'artist': 'Artist B', 'track': 'Track B', 'listened_at': 2000,
-              'status': 'dropped', 'code': 'too_old'},
-          {'artist': 'Artist A', 'track': 'Track A', 'listened_at': 1000,
-              'status': 'ignored', 'code': '1'},
+          {
+            'artist': 'Artist B',
+            'track': 'Track B',
+            'listened_at': 2000,
+            'status': 'dropped',
+            'code': 'too_old',
+          },
+          {
+            'artist': 'Artist A',
+            'track': 'Track A',
+            'listened_at': 1000,
+            'status': 'ignored',
+            'code': '1',
+          },
         ],
       );
       final c = await rig.start();
       expect(
         c.view.problems.map((p) => (p.artist, p.track, p.listenedAt, p.reason)),
         [
-          ('Artist B', 'Track B', 2000,
-              'Not sent: it was more than 14 days old before it could be sent.'),
-          ('Artist A', 'Track A', 1000,
-              'Last.fm ignored it because of the artist name.'),
+          (
+            'Artist B',
+            'Track B',
+            2000,
+            'Not sent: it was more than 14 days old before it could be sent.',
+          ),
+          (
+            'Artist A',
+            'Track A',
+            1000,
+            'Last.fm ignored it because of the artist name.',
+          ),
         ],
       );
     });
@@ -231,18 +256,27 @@ void main() {
     test('a damaged problem row is shown with unknown names', () async {
       final rig = _rig();
       rig.api.onStatus = () async => lastfmStatus(
-        counts: {'pending': 0, 'sent': 0, 'ignored': 0, 'failed': 1,
-            'dropped': 0},
+        counts: {
+          'pending': 0,
+          'sent': 0,
+          'ignored': 0,
+          'failed': 1,
+          'dropped': 0,
+        },
         recentProblems: [
-          {'artist': null, 'track': null, 'listened_at': 3000,
-              'status': 'failed', 'code': null},
+          {
+            'artist': null,
+            'track': null,
+            'listened_at': 3000,
+            'status': 'failed',
+            'code': null,
+          },
         ],
       );
       final c = await rig.start();
-      expect(
-        c.view.problems.map((p) => (p.artist, p.track, p.listenedAt)),
-        [('Unknown artist', 'Unknown track', 3000)],
-      );
+      expect(c.view.problems.map((p) => (p.artist, p.track, p.listenedAt)), [
+        ('Unknown artist', 'Unknown track', 3000),
+      ]);
     });
 
     test('going offline and back updates the offer and notifies', () async {
@@ -312,17 +346,19 @@ void main() {
       expect(rig.browser.opened, isEmpty);
     });
 
-    test('a healthy connection is never offered Connect: nothing sent',
-        () async {
-      for (final state in ['connected_disabled', 'enabled']) {
-        final rig = _rig(state: state, needsReconnect: false);
-        final c = await rig.start();
-        rig.api.calls.clear();
-        await c.connect();
-        expect(rig.api.calls, isEmpty, reason: state);
-        expect(rig.browser.opened, isEmpty, reason: state);
-      }
-    });
+    test(
+      'a healthy connection is never offered Connect: nothing sent',
+      () async {
+        for (final state in ['connected_disabled', 'enabled']) {
+          final rig = _rig(state: state, needsReconnect: false);
+          final c = await rig.start();
+          rig.api.calls.clear();
+          await c.connect();
+          expect(rig.api.calls, isEmpty, reason: state);
+          expect(rig.browser.opened, isEmpty, reason: state);
+        }
+      },
+    );
 
     test('offline: nothing sent', () async {
       final rig = _rig(state: 'not_connected', offline: true);
@@ -350,7 +386,10 @@ void main() {
     test('not approved yet is said in OSML words', () async {
       final rig = _rig(state: 'awaiting_authorization');
       rig.api.onComplete = () async => throw lastfmApiError(
-          409, 'lastfm_not_authorized_yet', retryable: true);
+        409,
+        'lastfm_not_authorized_yet',
+        retryable: true,
+      );
       final c = await rig.start();
       await c.finish();
       expect(c.message, lastfmProblemText(LastfmProblem.notAuthorizedYet));
@@ -422,15 +461,17 @@ void main() {
     // Not "Nothing was changed.": a connection that dropped after the
     // request was sent may have disconnected Last.fm, and the app cannot
     // tell, so nothing is promised.
-    test('disconnect while the server is unreachable promises nothing',
-        () async {
-      final rig = _rig(state: 'enabled', needsReconnect: false);
-      final c = await rig.start();
-      rig.api.onDisconnect = () async =>
-          throw NetworkException('refused', attemptsMade: 1);
-      await c.disconnect();
-      expect(c.message, "Can't reach your server right now.");
-    });
+    test(
+      'disconnect while the server is unreachable promises nothing',
+      () async {
+        final rig = _rig(state: 'enabled', needsReconnect: false);
+        final c = await rig.start();
+        rig.api.onDisconnect = () async =>
+            throw NetworkException('refused', attemptsMade: 1);
+        await c.disconnect();
+        expect(c.message, "Can't reach your server right now.");
+      },
+    );
 
     test('a disconnect that timed out may have been applied: no "nothing '
         'was changed"', () async {
@@ -445,20 +486,25 @@ void main() {
       expect(c.message, lastfmProblemText(LastfmProblem.timedOut));
     });
 
-    test('finish while the server is unreachable keeps its own words',
-        () async {
-      final rig = _rig(state: 'awaiting_authorization');
-      rig.api.onComplete = () async =>
-          throw NetworkException('refused', attemptsMade: 1);
-      final c = await rig.start();
-      await c.finish();
-      expect(c.message, lastfmProblemText(LastfmProblem.unreachable));
-    });
+    test(
+      'finish while the server is unreachable keeps its own words',
+      () async {
+        final rig = _rig(state: 'awaiting_authorization');
+        rig.api.onComplete = () async =>
+            throw NetworkException('refused', attemptsMade: 1);
+        final c = await rig.start();
+        await c.finish();
+        expect(c.message, lastfmProblemText(LastfmProblem.unreachable));
+      },
+    );
 
     test('a new action clears the previous message', () async {
       final rig = _rig(state: 'awaiting_authorization');
       rig.api.onComplete = () async => throw lastfmApiError(
-          409, 'lastfm_not_authorized_yet', retryable: true);
+        409,
+        'lastfm_not_authorized_yet',
+        retryable: true,
+      );
       final c = await rig.start();
       await c.finish();
       expect(c.message, isNotNull);
@@ -501,8 +547,9 @@ void main() {
       final pending = c.connect();
       await settle();
       c.dispose();
-      gate.complete(LastfmAuthorization.fromJson(
-          {'authorization_url': fakeLastfmUrl}));
+      gate.complete(
+        LastfmAuthorization.fromJson({'authorization_url': fakeLastfmUrl}),
+      );
       await pending;
       await settle();
       expect(rig.browser.opened, isEmpty);
@@ -527,34 +574,39 @@ void main() {
   group('fix r1', () {
     // The action's own words survive a failing re-read; both are shown, and
     // Retry clears the action's words.
-    test('action error + failing re-read: both texts; Retry clears it',
-        () async {
-      final rig = _rig(state: 'awaiting_authorization');
-      final c = await rig.start();
-      rig.api.onComplete = () async => throw lastfmApiError(
-            409,
-            'lastfm_account_mismatch',
-            extra: {
-              'stored_account': 'listener_01',
-              'approved_account': 'other_02',
-            },
-          );
-      rig.api.onStatus = () async => throw lastfmApiError(500, 'boom');
-      await c.finish();
-      await settle();
-      expect(c.view.load, IntegrationsLoad.failed);
-      expect(c.view.loadError, lastfmProblemText(LastfmProblem.failed));
-      expect(c.message, contains(lastfmProblemText(LastfmProblem.accountMismatch)));
-      expect(c.message, contains('listener_01'));
-      expect(c.message, contains('other_02'));
+    test(
+      'action error + failing re-read: both texts; Retry clears it',
+      () async {
+        final rig = _rig(state: 'awaiting_authorization');
+        final c = await rig.start();
+        rig.api.onComplete = () async => throw lastfmApiError(
+          409,
+          'lastfm_account_mismatch',
+          extra: {
+            'stored_account': 'listener_01',
+            'approved_account': 'other_02',
+          },
+        );
+        rig.api.onStatus = () async => throw lastfmApiError(500, 'boom');
+        await c.finish();
+        await settle();
+        expect(c.view.load, IntegrationsLoad.failed);
+        expect(c.view.loadError, lastfmProblemText(LastfmProblem.failed));
+        expect(
+          c.message,
+          contains(lastfmProblemText(LastfmProblem.accountMismatch)),
+        );
+        expect(c.message, contains('listener_01'));
+        expect(c.message, contains('other_02'));
 
-      rig.api.onStatus = () async => lastfmStatus(state: 'enabled');
-      await c.refresh();
-      expect(c.message, isNull, reason: 'Retry clears the old action words');
-      await settle();
-      expect(c.view.load, IntegrationsLoad.known);
-      expect(c.message, isNull);
-    });
+        rig.api.onStatus = () async => lastfmStatus(state: 'enabled');
+        await c.refresh();
+        expect(c.message, isNull, reason: 'Retry clears the old action words');
+        await settle();
+        expect(c.view.load, IntegrationsLoad.known);
+        expect(c.message, isNull);
+      },
+    );
 
     // Retry from the failed state shows loading while the new read runs
     // (Riverpod 3 keeps the error while it reloads).
@@ -575,24 +627,29 @@ void main() {
 
     // The binding not verified is a stable, explained state with Retry,
     // never an endless spinner.
-    test('binding not verified: needs a connection, explained, not loading',
-        () async {
-      final rig = _rig();
-      rig.api.onStatus = () async => throw const BindingNotVerified();
-      final c = await rig.start();
-      expect(c.view.load, IntegrationsLoad.failed);
-      expect(c.view.loadError,
-          lastfmProblemText(LastfmProblem.needsConnection));
-    });
+    test(
+      'binding not verified: needs a connection, explained, not loading',
+      () async {
+        final rig = _rig();
+        rig.api.onStatus = () async => throw const BindingNotVerified();
+        final c = await rig.start();
+        expect(c.view.load, IntegrationsLoad.failed);
+        expect(
+          c.view.loadError,
+          lastfmProblemText(LastfmProblem.needsConnection),
+        );
+      },
+    );
 
     // An action answered by another server ends (busy cleared) with its own
     // words, although the re-read then fails fast.
-    test('an action answered by another server ends with its words',
-        () async {
+    test('an action answered by another server ends with its words', () async {
       final rig = _rig(state: 'enabled', needsReconnect: false);
       final c = await rig.start();
       rig.api.onDisconnect = () async => throw ServerInstanceChangedException(
-          boundInstanceId: 'a', servedBy: 'b');
+        boundInstanceId: 'a',
+        servedBy: 'b',
+      );
       // The gate now blocks as a different server (its own words).
       rig.api.onStatus = () async =>
           throw const BindingNotVerified(BindingRefusal.differentServer);
@@ -601,8 +658,10 @@ void main() {
       expect(c.busy, isFalse);
       expect(c.message, lastfmProblemText(LastfmProblem.serverChanged));
       expect(c.view.load, IntegrationsLoad.failed);
-      expect(c.view.loadError,
-          lastfmProblemText(LastfmProblem.differentServer));
+      expect(
+        c.view.loadError,
+        lastfmProblemText(LastfmProblem.differentServer),
+      );
     });
 
     // The page says what is true for each gate state.
@@ -611,14 +670,16 @@ void main() {
       (BindingRefusal.noSession, LastfmProblem.signedOut),
       (BindingRefusal.notYet, LastfmProblem.needsConnection),
     ]) {
-      test('binding refused ($why): the load error says ${problem.name}',
-          () async {
-        final rig = _rig();
-        rig.api.onStatus = () async => throw BindingNotVerified(why);
-        final c = await rig.start();
-        expect(c.view.load, IntegrationsLoad.failed);
-        expect(c.view.loadError, lastfmProblemText(problem));
-      });
+      test(
+        'binding refused ($why): the load error says ${problem.name}',
+        () async {
+          final rig = _rig();
+          rig.api.onStatus = () async => throw BindingNotVerified(why);
+          final c = await rig.start();
+          expect(c.view.load, IntegrationsLoad.failed);
+          expect(c.view.loadError, lastfmProblemText(problem));
+        },
+      );
     }
   });
 
@@ -627,87 +688,102 @@ void main() {
     // nothing was changed, in words other than the load error's (never the
     // same text twice), and that survives the page recovering by itself:
     // otherwise the tap silently did nothing.
-    test('refused for no connection: nothing was changed, said once, kept',
-        () async {
-      final rig = _rig(state: 'enabled', needsReconnect: false);
-      final c = await rig.start();
-      rig.api.onDisconnect = () async => throw const BindingNotVerified();
-      rig.api.onStatus = () async => throw const BindingNotVerified();
-      await c.disconnect();
-      await settle();
-      expect(c.busy, isFalse);
-      expect(c.view.load, IntegrationsLoad.failed);
-      expect(c.view.loadError,
-          lastfmProblemText(LastfmProblem.needsConnection));
-      expect(c.message, _notSentYet);
-      expect(c.message, isNot(c.view.loadError), reason: 'not said twice');
+    test(
+      'refused for no connection: nothing was changed, said once, kept',
+      () async {
+        final rig = _rig(state: 'enabled', needsReconnect: false);
+        final c = await rig.start();
+        rig.api.onDisconnect = () async => throw const BindingNotVerified();
+        rig.api.onStatus = () async => throw const BindingNotVerified();
+        await c.disconnect();
+        await settle();
+        expect(c.busy, isFalse);
+        expect(c.view.load, IntegrationsLoad.failed);
+        expect(
+          c.view.loadError,
+          lastfmProblemText(LastfmProblem.needsConnection),
+        );
+        expect(c.message, _notSentYet);
+        expect(c.message, isNot(c.view.loadError), reason: 'not said twice');
 
-      rig.api.onStatus = () async => lastfmStatus(state: 'enabled');
-      rig.api.verifyAgain();
-      await settle();
-      expect(c.view.load, IntegrationsLoad.known);
-      expect(c.message, _notSentYet);
-    });
+        rig.api.onStatus = () async => lastfmStatus(state: 'enabled');
+        rig.api.verifyAgain();
+        await settle();
+        expect(c.view.load, IntegrationsLoad.known);
+        expect(c.message, _notSentYet);
+      },
+    );
 
     // The gate verified between the refused tap and its re-read: the page is
     // known again, and the tap must not have silently done nothing.
-    test('refused, then the re-read succeeds: nothing was changed is said',
-        () async {
-      final rig = _rig(state: 'awaiting_authorization');
-      final c = await rig.start();
-      rig.api.onComplete = () async => throw const BindingNotVerified();
-      await c.finish();
-      await settle();
-      expect(c.view.load, IntegrationsLoad.known);
-      expect(c.message, _notSentYet);
-    });
+    test(
+      'refused, then the re-read succeeds: nothing was changed is said',
+      () async {
+        final rig = _rig(state: 'awaiting_authorization');
+        final c = await rig.start();
+        rig.api.onComplete = () async => throw const BindingNotVerified();
+        await c.finish();
+        await settle();
+        expect(c.view.load, IntegrationsLoad.known);
+        expect(c.message, _notSentYet);
+      },
+    );
 
-    test('refused on a different server: nothing was changed, explained once',
-        () async {
-      final rig = _rig(state: 'enabled', needsReconnect: false);
-      final c = await rig.start();
-      const refused = BindingNotVerified(BindingRefusal.differentServer);
-      rig.api.onDisconnect = () async => throw refused;
-      rig.api.onStatus = () async => throw refused;
-      await c.disconnect();
-      await settle();
-      expect(c.view.loadError,
-          lastfmProblemText(LastfmProblem.differentServer));
-      expect(c.message, 'Nothing was changed.');
-    });
+    test(
+      'refused on a different server: nothing was changed, explained once',
+      () async {
+        final rig = _rig(state: 'enabled', needsReconnect: false);
+        final c = await rig.start();
+        const refused = BindingNotVerified(BindingRefusal.differentServer);
+        rig.api.onDisconnect = () async => throw refused;
+        rig.api.onStatus = () async => throw refused;
+        await c.disconnect();
+        await settle();
+        expect(
+          c.view.loadError,
+          lastfmProblemText(LastfmProblem.differentServer),
+        );
+        expect(c.message, 'Nothing was changed.');
+      },
+    );
 
     // An automatic recovery (a status re-read after reconnecting) never
     // clears an action's result message; it stays until the user acts again
     // (a new action or Retry) or leaves the page.
-    test('an action message survives the account recovering by itself',
-        () async {
-      final rig = _rig(state: 'awaiting_authorization');
-      final c = await rig.start();
-      rig.api.onComplete = () async => throw lastfmApiError(
-          409, 'lastfm_not_authorized_yet', retryable: true);
-      rig.api.onStatus = () async => throw lastfmApiError(500, 'boom');
-      await c.finish();
-      await settle();
-      expect(c.message, lastfmProblemText(LastfmProblem.notAuthorizedYet));
+    test(
+      'an action message survives the account recovering by itself',
+      () async {
+        final rig = _rig(state: 'awaiting_authorization');
+        final c = await rig.start();
+        rig.api.onComplete = () async => throw lastfmApiError(
+          409,
+          'lastfm_not_authorized_yet',
+          retryable: true,
+        );
+        rig.api.onStatus = () async => throw lastfmApiError(500, 'boom');
+        await c.finish();
+        await settle();
+        expect(c.message, lastfmProblemText(LastfmProblem.notAuthorizedYet));
 
-      rig.api.onStatus = () async => lastfmStatus(state: 'enabled');
-      rig.api.verifyAgain();
-      await settle();
-      expect(c.view.load, IntegrationsLoad.known);
-      expect(c.message, lastfmProblemText(LastfmProblem.notAuthorizedYet));
-    });
+        rig.api.onStatus = () async => lastfmStatus(state: 'enabled');
+        rig.api.verifyAgain();
+        await settle();
+        expect(c.view.load, IntegrationsLoad.known);
+        expect(c.message, lastfmProblemText(LastfmProblem.notAuthorizedYet));
+      },
+    );
 
     test('the mismatch names survive a resume re-read', () async {
       final rig = _rig(state: 'awaiting_authorization');
       final c = await rig.start();
       rig.api.onComplete = () async => throw lastfmApiError(
-            409,
-            'lastfm_account_mismatch',
-            extra: {
-              'stored_account': 'listener_01',
-              'approved_account': 'other_02',
-            },
-          );
+        409,
+        'lastfm_account_mismatch',
+        extra: {
+          'stored_account': 'listener_01',
+          'approved_account': 'other_02',
+        },
+      );
       rig.api.onStatus = () async => throw const BindingNotVerified();
       await c.finish();
       await settle();
@@ -782,8 +858,10 @@ void main() {
           lastfmStatus(state: 'enabled', account: 'DJ Example');
       final c = await rig.start();
       await c.openProfile();
-      expect(rig.browser.opened.single.toString(),
-          'https://www.last.fm/user/DJ%20Example');
+      expect(
+        rig.browser.opened.single.toString(),
+        'https://www.last.fm/user/DJ%20Example',
+      );
     });
 
     test('no account name: the profile opens nothing', () async {
@@ -795,12 +873,14 @@ void main() {
       expect(rig.browser.opened, isEmpty);
     });
 
-    test('links open while offline too (the browser needs no server)',
-        () async {
-      final rig = _rig(offline: true);
-      final c = await rig.start();
-      await c.openCredit();
-      expect(rig.browser.opened, hasLength(1));
-    });
+    test(
+      'links open while offline too (the browser needs no server)',
+      () async {
+        final rig = _rig(offline: true);
+        final c = await rig.start();
+        await c.openCredit();
+        expect(rig.browser.opened, hasLength(1));
+      },
+    );
   });
 }

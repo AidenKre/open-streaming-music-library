@@ -20,28 +20,30 @@ void main() {
   tearDown(() => h.dispose());
 
   group('R1-1 polling survives one unreadable job', () {
-    test('a malformed answer for one job; the next job is still polled',
-        () async {
-      await h.verify();
-      await h.submitAll([('a', 1)]);
-      await h.submitAll([('b', 1)]);
-      await h.pump();
+    test(
+      'a malformed answer for one job; the next job is still polled',
+      () async {
+        await h.verify();
+        await h.submitAll([('a', 1)]);
+        await h.submitAll([('b', 1)]);
+        await h.pump();
 
-      h.api.serverJobs['op-2'] = deletionJobJson('op-2', [
-        deletionItemJson('b', status: 'deleted', tombstoneRevision: 7),
-      ], status: 'succeeded');
-      final getJob = h.api.onGetJob;
-      h.api.onGetJob = (op) async {
-        if (op == 'op-1') throw const FormatException('items must be a list');
-        return getJob(op);
-      };
-      h.timers.fire();
-      await h.pump();
+        h.api.serverJobs['op-2'] = deletionJobJson('op-2', [
+          deletionItemJson('b', status: 'deleted', tombstoneRevision: 7),
+        ], status: 'succeeded');
+        final getJob = h.api.onGetJob;
+        h.api.onGetJob = (op) async {
+          if (op == 'op-1') throw const FormatException('items must be a list');
+          return getJob(op);
+        };
+        h.timers.fire();
+        await h.pump();
 
-      expect(h.job('op-2')!.phase, DeleteJobPhase.completed);
-      expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
-      expect(h.syncRequests, 1);
-    });
+        expect(h.job('op-2')!.phase, DeleteJobPhase.completed);
+        expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
+        expect(h.syncRequests, 1);
+      },
+    );
 
     test('a sync owed before an unexpected failure in the same pass is still '
         'requested', () async {
@@ -70,8 +72,7 @@ void main() {
   });
 
   group('R1-2 a preview belongs to the scope that produced it', () {
-    test('a preview from an earlier scope is refused by the new one',
-        () async {
+    test('a preview from an earlier scope is refused by the new one', () async {
       await h.verify();
       final preview = await h.preview([('a', 1)]);
       await h.manager.quiesce();
@@ -126,17 +127,21 @@ void main() {
     });
   });
 
-  test('R1-3 a preview while the gate is not verified is unavailable at once',
-      () async {
-    // The gate never verifies (no connection, or blocked: another server).
-    await expectLater(
-      h.preview([('a', 1)]).timeout(const Duration(seconds: 5)),
-      throwsA(isA<DeleteJobsUnavailable>().having(
-        (e) => e.reason,
-        'reason',
-        DeleteJobsUnavailableReason.notConnected,
-      )),
-    );
-    expect(h.api.calls, isEmpty);
-  });
+  test(
+    'R1-3 a preview while the gate is not verified is unavailable at once',
+    () async {
+      // The gate never verifies (no connection, or blocked: another server).
+      await expectLater(
+        h.preview([('a', 1)]).timeout(const Duration(seconds: 5)),
+        throwsA(
+          isA<DeleteJobsUnavailable>().having(
+            (e) => e.reason,
+            'reason',
+            DeleteJobsUnavailableReason.notConnected,
+          ),
+        ),
+      );
+      expect(h.api.calls, isEmpty);
+    },
+  );
 }

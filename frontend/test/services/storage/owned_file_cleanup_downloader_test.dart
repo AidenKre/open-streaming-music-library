@@ -114,9 +114,16 @@ void main() {
     return manager;
   }
 
-  Future<void> insertTrack(String uuid) => db.into(db.tracks).insert(
-    TracksCompanion.insert(uuidId: uuid, createdAt: 0, lastUpdated: 0, revision: 1),
-  );
+  Future<void> insertTrack(String uuid) => db
+      .into(db.tracks)
+      .insert(
+        TracksCompanion.insert(
+          uuidId: uuid,
+          createdAt: 0,
+          lastUpdated: 0,
+          revision: 1,
+        ),
+      );
 
   Future<void> tombstone(String uuid) =>
       db.customStatement('DELETE FROM tracks WHERE uuid_id = ?', [uuid]);
@@ -157,7 +164,7 @@ void main() {
 
       unlinkError = null;
       await seedTestBinding(db); // a pass fences on a session's binding
-    await cleanup.runPass({'retry'});
+      await cleanup.runPass({'retry'});
       expect(audioFiles(), isEmpty);
       expect(await _cleanupRows(db), isEmpty);
     });
@@ -181,9 +188,9 @@ void main() {
     releaseHook.complete();
     await delete;
     await _waitForFinish(manager);
-    final row = await (db.select(db.tracks)
-          ..where((t) => t.uuidId.equals('u1')))
-        .getSingle();
+    final row = await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('u1'))).getSingle();
     expect(row.filePath, isNull);
     final files = audioFiles();
     expect(files, hasLength(1), reason: 'the unlink failed');
@@ -214,9 +221,9 @@ void main() {
     final second = buildManager();
     await second.enqueueTracks([_track('u1')], quality: '320');
     await _waitForFinish(second);
-    final row = await (db.select(db.tracks)
-          ..where((t) => t.uuidId.equals('u1')))
-        .getSingle();
+    final row = await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('u1'))).getSingle();
     expect(row.filePath, stale['path']);
 
     await seedTestBinding(db); // a pass fences on a session's binding
@@ -261,9 +268,9 @@ void main() {
     expect(await retry, {staleIds.single: OwnedCleanupOutcome.retired});
     await _waitForFinish(manager);
     expect(File(path).existsSync(), isTrue);
-    final row = await (db.select(db.tracks)
-          ..where((t) => t.uuidId.equals('u1')))
-        .getSingle();
+    final row = await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('u1'))).getSingle();
     expect(row.filePath, path);
   });
   // A re-download at another quality (a replacement) drops the reference to the
@@ -289,21 +296,23 @@ void main() {
       downloadedQuality: '128',
     );
 
-    Future<void> insertDownloaded(String uuid, {String? damaged}) =>
-        db.into(db.tracks).insert(TracksCompanion.insert(
-              uuidId: uuid,
-              createdAt: 0,
-              lastUpdated: 0,
-              revision: 1,
-              filePath: Value(old),
-              damagedFilePath: Value(damaged),
-              downloadedBitrateKbps: const Value(128),
-              downloadedQuality: const Value('128'),
-            ));
+    Future<void> insertDownloaded(String uuid, {String? damaged}) => db
+        .into(db.tracks)
+        .insert(
+          TracksCompanion.insert(
+            uuidId: uuid,
+            createdAt: 0,
+            lastUpdated: 0,
+            revision: 1,
+            filePath: Value(old),
+            damagedFilePath: Value(damaged),
+            downloadedBitrateKbps: const Value(128),
+            downloadedQuality: const Value('128'),
+          ),
+        );
 
     Future<Track> row(String uuid) =>
-        (db.select(db.tracks)..where((t) => t.uuidId.equals(uuid)))
-            .getSingle();
+        (db.select(db.tracks)..where((t) => t.uuidId.equals(uuid))).getSingle();
 
     setUp(() {
       tracks.createSync(recursive: true);
@@ -323,8 +332,10 @@ void main() {
       expect(now.filePath, isNot(old));
       expect(File(now.filePath!).existsSync(), isTrue);
       expect(File(old).existsSync(), isTrue, reason: 'the unlink failed');
-      expect([for (final r in await _cleanupRows(db)) (r['path'], r['attempts'])],
-          [(old, 1)]);
+      expect(
+        [for (final r in await _cleanupRows(db)) (r['path'], r['attempts'])],
+        [(old, 1)],
+      );
       expect(retryRequests, greaterThan(0));
 
       unlinkError = null;
@@ -335,30 +346,34 @@ void main() {
       expect(await _cleanupRows(db), isEmpty);
     });
 
-    test('the old file is deleted only once the row points at the new one',
-        () async {
-      await insertDownloaded('u1');
-      final seenAtDelete = <String?>[];
-      final probing = OwnedFileCleanup(
-        db: db,
-        documentsDirectory: () async => docs,
-        locks: OwnedPathLocks(),
-        deleteFile: (file) async {
-          if (file.path == old) seenAtDelete.add((await row('u1')).filePath);
-          await file.delete();
-        },
-      );
-      cleanup = probing;
-      final manager = buildManager();
-      await manager.enqueueTracksAtQuality([downloaded('u1')], quality: '320');
-      await _waitForFinish(manager);
+    test(
+      'the old file is deleted only once the row points at the new one',
+      () async {
+        await insertDownloaded('u1');
+        final seenAtDelete = <String?>[];
+        final probing = OwnedFileCleanup(
+          db: db,
+          documentsDirectory: () async => docs,
+          locks: OwnedPathLocks(),
+          deleteFile: (file) async {
+            if (file.path == old) seenAtDelete.add((await row('u1')).filePath);
+            await file.delete();
+          },
+        );
+        cleanup = probing;
+        final manager = buildManager();
+        await manager.enqueueTracksAtQuality([
+          downloaded('u1'),
+        ], quality: '320');
+        await _waitForFinish(manager);
 
-      final now = (await row('u1')).filePath;
-      expect(seenAtDelete, [now], reason: 'deleted once, after the swap');
-      expect(now, isNot(old));
-      expect(File(old).existsSync(), isFalse);
-      expect(await _cleanupRows(db), isEmpty);
-    });
+        final now = (await row('u1')).filePath;
+        expect(seenAtDelete, [now], reason: 'deleted once, after the swap');
+        expect(now, isNot(old));
+        expect(File(old).existsSync(), isFalse);
+        expect(await _cleanupRows(db), isEmpty);
+      },
+    );
 
     test('a superseded damaged copy goes through the cleanup too', () async {
       final damaged = p.join(tracks.path, 'u1.bad.mp3');
@@ -371,14 +386,18 @@ void main() {
 
       final now = await row('u1');
       expect((now.filePath == old, now.damagedFilePath), (false, null));
-      expect({for (final r in await _cleanupRows(db)) r['path']},
-          {old, damaged});
+      expect(
+        {for (final r in await _cleanupRows(db)) r['path']},
+        {old, damaged},
+      );
 
       unlinkError = null;
       await seedTestBinding(db);
       await cleanup.runPass({'retry'});
-      expect((File(old).existsSync(), File(damaged).existsSync()),
-          (false, false));
+      expect(
+        (File(old).existsSync(), File(damaged).existsSync()),
+        (false, false),
+      );
       expect(await _cleanupRows(db), isEmpty);
     });
 
@@ -386,15 +405,16 @@ void main() {
         'playable and enqueues nothing of it', () async {
       await insertDownloaded('u1');
       final manager = buildManager();
-      manager.testHookBeforeDbWrite =
-          (_) async => throw const FileSystemException('disk full');
+      manager.testHookBeforeDbWrite = (_) async =>
+          throw const FileSystemException('disk full');
       await manager.enqueueTracksAtQuality([downloaded('u1')], quality: '320');
       await _waitForFinish(manager);
 
       expect((await row('u1')).filePath, old);
       expect(File(old).readAsBytesSync(), [9, 9]);
-      expect(
-          [for (final r in await _cleanupRows(db)) r['path']], isNot(contains(old)));
+      expect([
+        for (final r in await _cleanupRows(db)) r['path'],
+      ], isNot(contains(old)));
     });
   });
 }

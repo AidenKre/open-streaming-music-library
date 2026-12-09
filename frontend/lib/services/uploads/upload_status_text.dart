@@ -59,8 +59,7 @@ String? reviewRefusalText(String? code) => switch (code) {
   'insufficient_storage' || 'free_space_unknown' =>
     "The server doesn't have enough free space to import this file "
         'right now.',
-  'probe_timeout' ||
-  'probe_unavailable' =>
+  'probe_timeout' || 'probe_unavailable' =>
     "The server couldn't check this file right now. Try again.",
   'upload_item_not_committable' =>
     "This file can't be imported in its current state.",
@@ -86,8 +85,7 @@ String reviewActionFailedText(Object error) => switch (error) {
   BindingNotVerified() => "Can't reach your server right now.",
   ApiException(statusCode: 503, :final finalRefusalMessage?) =>
     finalRefusalMessage,
-  ApiException(statusCode: 503) =>
-    'The server is busy. Try again in a moment.',
+  ApiException(statusCode: 503) => 'The server is busy. Try again in a moment.',
   ApiException(:final errorCode) =>
     reviewRefusalText(errorCode) ?? uploadActionFailedText,
   _ => uploadActionFailedText,
@@ -186,42 +184,34 @@ String uploadStatusText(
   String? errorCode,
   bool paused = false,
   UploadHoldReason? holdReason,
-}) =>
-    switch ((state, errorCode)) {
-      (
-        ServerItemState.allocated,
-        'upload_slots_busy' || 'upload_write_failed',
-      ) =>
-        'Waiting for the server',
-      (
-        ServerItemState.allocated,
-        'insufficient_storage' || 'free_space_unknown',
-      ) =>
-        'Waiting for space',
-      (UploadIntentState.allocating || ServerItemState.allocated, _) =>
-        'Queued',
-      (UploadIntentState.transferring || ServerItemState.receiving, _) =>
-        paused ? 'Paused' : 'Uploading',
-      (ServerItemState.validating, _) => 'Checking',
-      (UploadIntentState.reviewSubmitted, _) => 'Sending',
-      (ServerItemState.reviewReady, 'upload_library_changed') =>
-        "Can't be imported",
-      (ServerItemState.reviewReady, _) => holdReasonText(holdReason),
-      (ServerItemState.committing, _) => 'Importing',
-      (ServerItemState.imported, _) => 'Imported',
-      (ServerItemState.duplicate, _) => 'Already in your library',
-      (ServerItemState.expanded, _) => 'Archive unpacked',
-      (ServerItemState.failed, _) => 'Failed',
-      (ServerItemState.duplicateConflict, _) => 'Needs a decision',
-      (ServerItemState.expired, _) => 'Expired',
-      (ServerItemState.cancelled, _) => 'Cancelled',
-      (UploadIntentState.cancelling, _) => 'Cancelling',
-      (UploadIntentState.sourceChanged, _) => 'File changed',
-      (UploadIntentState.needsReselect, _) => 'Reselect file to retry',
-      (UploadIntentState.rejected, _) => 'Not accepted',
-      (UploadIntentState.onOtherDevice, _) => 'Waiting for the file',
-      _ => 'Unknown status',
-    };
+}) => switch ((state, errorCode)) {
+  (ServerItemState.allocated, 'upload_slots_busy' || 'upload_write_failed') =>
+    'Waiting for the server',
+  (ServerItemState.allocated, 'insufficient_storage' || 'free_space_unknown') =>
+    'Waiting for space',
+  (UploadIntentState.allocating || ServerItemState.allocated, _) => 'Queued',
+  (UploadIntentState.transferring || ServerItemState.receiving, _) =>
+    paused ? 'Paused' : 'Uploading',
+  (ServerItemState.validating, _) => 'Checking',
+  (UploadIntentState.reviewSubmitted, _) => 'Sending',
+  (ServerItemState.reviewReady, 'upload_library_changed') =>
+    "Can't be imported",
+  (ServerItemState.reviewReady, _) => holdReasonText(holdReason),
+  (ServerItemState.committing, _) => 'Importing',
+  (ServerItemState.imported, _) => 'Imported',
+  (ServerItemState.duplicate, _) => 'Already in your library',
+  (ServerItemState.expanded, _) => 'Archive unpacked',
+  (ServerItemState.failed, _) => 'Failed',
+  (ServerItemState.duplicateConflict, _) => 'Needs a decision',
+  (ServerItemState.expired, _) => 'Expired',
+  (ServerItemState.cancelled, _) => 'Cancelled',
+  (UploadIntentState.cancelling, _) => 'Cancelling',
+  (UploadIntentState.sourceChanged, _) => 'File changed',
+  (UploadIntentState.needsReselect, _) => 'Reselect file to retry',
+  (UploadIntentState.rejected, _) => 'Not accepted',
+  (UploadIntentState.onOtherDevice, _) => 'Waiting for the file',
+  _ => 'Unknown status',
+};
 
 /// A longer explanation for an item in [state], or null when the status
 /// says it all. [bytesHere]: this device holds the file's bytes (it was
@@ -238,142 +228,134 @@ String? uploadDetailText(
   bool fromArchive = false,
   bool retryOffered = true,
   String? displayName,
-}) =>
-    switch (state) {
-      ServerItemState.allocated => switch (errorCode) {
-        'upload_slots_busy' =>
-          'The server is busy with other uploads. This one will start soon.',
-        'insufficient_storage' =>
-          "The server doesn't have enough free space right now. This file "
-              'will be sent when space is free.',
-        'free_space_unknown' =>
-          "The server can't check its free space right now. This file will "
-              'be sent when it can.',
-        'upload_write_failed' =>
-          "The server couldn't store the file. It will be sent again.",
-        'upload_interrupted' ||
-        'upload_idle_timeout' ||
-        'upload_incomplete' =>
-          'The upload was interrupted. It will start again.',
-        _ => null,
-      },
-      // Only a device that holds the bytes sends it. Shown only while no
-      // other device is seen sending the upload (otherDeviceSendingText
-      // then); also reached on the device that added it, after it lost its
-      // record (a sign-out and sign-in, a reset), so name no device.
-      UploadIntentState.onOtherDevice =>
-        "This device cannot find this file, so it can't send it. Cancel it "
-            'and add it again.',
-      UploadIntentState.needsReselect =>
-        'This app can no longer open the file. Pick the same file again to '
-            'continue.',
-      UploadIntentState.sourceChanged =>
-        'The file changed after it was picked. Pick the original file again, '
-            'or cancel it and add it again.',
-      ServerItemState.failed ||
-      UploadIntentState.rejected => switch (errorCode) {
-        'upload_archive_children_held' => archiveChildrenHeldText,
-        'upload_too_large' => 'This file is larger than the server accepts.',
-        'upload_limit_exceeded' =>
-          'This upload is over a limit set by the server.',
-        'storage_limit_exceeded' =>
-          displayName != null && displayName.toLowerCase().endsWith('.zip')
-              ? storageLimitArchiveText
-              : storageLimitFileText,
-        'upload_digest_mismatch' ||
-        'upload_length_mismatch' =>
-          'The server received different bytes than the file you picked.',
-        'upload_write_failed' => 'The server could not store the file.',
-        // An archive's file list offers no Retry or Cancel for a file.
-        'insufficient_storage' when fromArchive || !retryOffered =>
-          "The server doesn't have enough free space.",
-        'insufficient_storage' =>
-          "The server doesn't have enough free space. Try again later.",
-        'free_space_unknown' when fromArchive || !retryOffered =>
-          "The server can't check its free space right now.",
-        'free_space_unknown' =>
-          "The server can't check its free space right now. Try again later.",
-        'upload_item_not_receivable' =>
-          'The server no longer accepts this file.',
-        'source_unavailable' => "The file couldn't be read.",
-        'upload_invalid_audio' => "This file isn't readable audio.",
-        'upload_unsupported_audio' =>
-          "The server doesn't accept this audio format.",
-        'probe_timeout' when fromArchive || !retryOffered =>
-          "The server couldn't check this file in time.",
-        'probe_timeout' =>
-          "The server couldn't check this file in time. Try again.",
-        'probe_unavailable' when fromArchive || !retryOffered =>
-          "The server can't check files right now.",
-        'probe_unavailable' =>
-          "The server can't check files right now. Try again later.",
-        'upload_validation_failed' when fromArchive || !retryOffered =>
-          "The server couldn't finish checking this file.",
-        'upload_validation_failed' =>
-          "The server couldn't finish checking this file. Try again.",
-        // Retry needs the bytes again: only a device that has them can
-        // send it. The device that added it is not named: it often can't
-        // retry either.
-        'upload_source_missing' when fromArchive =>
-          archiveFileSourceMissingText,
-        'upload_source_missing' when !bytesHere =>
-          'The server no longer has the received file, and this device '
-              'cannot find it. Add the file again to upload it.',
-        'upload_source_missing' when !retryOffered =>
-          'The server no longer has the received file.',
-        'upload_source_missing' =>
-          'The server no longer has the received file. Try again to send it.',
-        'upload_archive_unsupported' =>
-          "This server doesn't accept ZIP archives.",
-        'upload_archive_invalid' => "This isn't a valid ZIP archive.",
-        'upload_archive_corrupt' => 'The ZIP archive is damaged.',
-        'upload_archive_unsafe_path' ||
-        'upload_archive_unsafe_member' =>
-          "The ZIP archive contains a file that isn't allowed.",
-        'upload_archive_encrypted' => 'The ZIP archive is password-protected.',
-        'upload_archive_unsupported_compression' =>
-          "The ZIP archive uses a compression method that isn't supported.",
-        'upload_archive_duplicate_names' =>
-          'The ZIP archive has two files with the same name.',
-        'upload_archive_nested' => 'The ZIP archive contains another archive.',
-        'upload_archive_too_many_members' =>
-          'The ZIP archive contains too many files.',
-        'upload_archive_ratio_exceeded' =>
-          'The ZIP archive looks unsafe to unpack.',
-        'upload_batch_expired' =>
-          'The server no longer has this upload. Add the file again.',
-        libraryPermissionDeniedCode => libraryPermissionText,
-        _ => "The upload couldn't be completed.",
-      },
-      ServerItemState.reviewReady => switch (errorCode) {
-        null => null,
-        // The refused copy stays on the server until cancelled. A file of an
-        // archive has no Cancel in the archive's row or file list: the
-        // archive is added again.
-        'upload_library_changed' when fromArchive =>
-          "This file could not be imported: the server's library folder was "
-              "changed outside the server. After the server's admin fixes "
-              'it, add the archive again.',
-        'upload_library_changed' =>
-          "This file could not be imported: the server's library folder was "
-              "changed outside the server. After the server's admin fixes "
-              'it, cancel this upload and add the file again.',
-        'library_folder_unusable' =>
-          "This account's music folder on the server is not usable. The "
-              "server's admin needs to fix it.",
-        _ => reviewRefusalText(errorCode) ??
-            "The import couldn't be finished. Try again.",
-      },
-      ServerItemState.duplicateConflict =>
-        'A matching track was added to your library after review.',
-      ServerItemState.expired when errorCode == 'upload_batch_not_found' =>
-        'The server no longer has a record of this upload. Check your '
-            "library, and add the file again if it isn't there.",
-      ServerItemState.expired =>
-        'This file was kept too long without being imported. Add it again '
-            'to upload it.',
-      _ => null,
-    };
+}) => switch (state) {
+  ServerItemState.allocated => switch (errorCode) {
+    'upload_slots_busy' =>
+      'The server is busy with other uploads. This one will start soon.',
+    'insufficient_storage' =>
+      "The server doesn't have enough free space right now. This file "
+          'will be sent when space is free.',
+    'free_space_unknown' =>
+      "The server can't check its free space right now. This file will "
+          'be sent when it can.',
+    'upload_write_failed' =>
+      "The server couldn't store the file. It will be sent again.",
+    'upload_interrupted' ||
+    'upload_idle_timeout' ||
+    'upload_incomplete' => 'The upload was interrupted. It will start again.',
+    _ => null,
+  },
+  // Only a device that holds the bytes sends it. Shown only while no
+  // other device is seen sending the upload (otherDeviceSendingText
+  // then); also reached on the device that added it, after it lost its
+  // record (a sign-out and sign-in, a reset), so name no device.
+  UploadIntentState.onOtherDevice =>
+    "This device cannot find this file, so it can't send it. Cancel it "
+        'and add it again.',
+  UploadIntentState.needsReselect =>
+    'This app can no longer open the file. Pick the same file again to '
+        'continue.',
+  UploadIntentState.sourceChanged =>
+    'The file changed after it was picked. Pick the original file again, '
+        'or cancel it and add it again.',
+  ServerItemState.failed || UploadIntentState.rejected => switch (errorCode) {
+    'upload_archive_children_held' => archiveChildrenHeldText,
+    'upload_too_large' => 'This file is larger than the server accepts.',
+    'upload_limit_exceeded' => 'This upload is over a limit set by the server.',
+    'storage_limit_exceeded' =>
+      displayName != null && displayName.toLowerCase().endsWith('.zip')
+          ? storageLimitArchiveText
+          : storageLimitFileText,
+    'upload_digest_mismatch' || 'upload_length_mismatch' =>
+      'The server received different bytes than the file you picked.',
+    'upload_write_failed' => 'The server could not store the file.',
+    // An archive's file list offers no Retry or Cancel for a file.
+    'insufficient_storage' when fromArchive || !retryOffered =>
+      "The server doesn't have enough free space.",
+    'insufficient_storage' =>
+      "The server doesn't have enough free space. Try again later.",
+    'free_space_unknown' when fromArchive || !retryOffered =>
+      "The server can't check its free space right now.",
+    'free_space_unknown' =>
+      "The server can't check its free space right now. Try again later.",
+    'upload_item_not_receivable' => 'The server no longer accepts this file.',
+    'source_unavailable' => "The file couldn't be read.",
+    'upload_invalid_audio' => "This file isn't readable audio.",
+    'upload_unsupported_audio' =>
+      "The server doesn't accept this audio format.",
+    'probe_timeout' when fromArchive || !retryOffered =>
+      "The server couldn't check this file in time.",
+    'probe_timeout' =>
+      "The server couldn't check this file in time. Try again.",
+    'probe_unavailable' when fromArchive || !retryOffered =>
+      "The server can't check files right now.",
+    'probe_unavailable' =>
+      "The server can't check files right now. Try again later.",
+    'upload_validation_failed' when fromArchive || !retryOffered =>
+      "The server couldn't finish checking this file.",
+    'upload_validation_failed' =>
+      "The server couldn't finish checking this file. Try again.",
+    // Retry needs the bytes again: only a device that has them can
+    // send it. The device that added it is not named: it often can't
+    // retry either.
+    'upload_source_missing' when fromArchive => archiveFileSourceMissingText,
+    'upload_source_missing' when !bytesHere =>
+      'The server no longer has the received file, and this device '
+          'cannot find it. Add the file again to upload it.',
+    'upload_source_missing' when !retryOffered =>
+      'The server no longer has the received file.',
+    'upload_source_missing' =>
+      'The server no longer has the received file. Try again to send it.',
+    'upload_archive_unsupported' => "This server doesn't accept ZIP archives.",
+    'upload_archive_invalid' => "This isn't a valid ZIP archive.",
+    'upload_archive_corrupt' => 'The ZIP archive is damaged.',
+    'upload_archive_unsafe_path' || 'upload_archive_unsafe_member' =>
+      "The ZIP archive contains a file that isn't allowed.",
+    'upload_archive_encrypted' => 'The ZIP archive is password-protected.',
+    'upload_archive_unsupported_compression' =>
+      "The ZIP archive uses a compression method that isn't supported.",
+    'upload_archive_duplicate_names' =>
+      'The ZIP archive has two files with the same name.',
+    'upload_archive_nested' => 'The ZIP archive contains another archive.',
+    'upload_archive_too_many_members' =>
+      'The ZIP archive contains too many files.',
+    'upload_archive_ratio_exceeded' =>
+      'The ZIP archive looks unsafe to unpack.',
+    'upload_batch_expired' =>
+      'The server no longer has this upload. Add the file again.',
+    libraryPermissionDeniedCode => libraryPermissionText,
+    _ => "The upload couldn't be completed.",
+  },
+  ServerItemState.reviewReady => switch (errorCode) {
+    null => null,
+    // The refused copy stays on the server until cancelled. A file of an
+    // archive has no Cancel in the archive's row or file list: the
+    // archive is added again.
+    'upload_library_changed' when fromArchive =>
+      "This file could not be imported: the server's library folder was "
+          "changed outside the server. After the server's admin fixes "
+          'it, add the archive again.',
+    'upload_library_changed' =>
+      "This file could not be imported: the server's library folder was "
+          "changed outside the server. After the server's admin fixes "
+          'it, cancel this upload and add the file again.',
+    'library_folder_unusable' =>
+      "This account's music folder on the server is not usable. The "
+          "server's admin needs to fix it.",
+    _ =>
+      reviewRefusalText(errorCode) ??
+          "The import couldn't be finished. Try again.",
+  },
+  ServerItemState.duplicateConflict =>
+    'A matching track was added to your library after review.',
+  ServerItemState.expired when errorCode == 'upload_batch_not_found' =>
+    'The server no longer has a record of this upload. Check your '
+        "library, and add the file again if it isn't there.",
+  ServerItemState.expired =>
+    'This file was kept too long without being imported. Add it again '
+        'to upload it.',
+  _ => null,
+};
 
 /// Why a picked file was left out of an upload.
 String leftOutReasonText(LeftOutReason reason) => switch (reason) {
@@ -431,12 +413,15 @@ String? runLine(
     return 'Not uploaded, over your storage limit: ${formatCount(notSent)} '
         '${notSent == 1 ? 'file' : 'files'}';
   }
-  final active = state == UploadRunState.preparing || state == UploadRunState.sending;
+  final active =
+      state == UploadRunState.preparing || state == UploadRunState.sending;
   if (!active) return null;
   if (!connected) {
     // A server that answered and offers no uploads is reachable: the banner
     // names the cause, so the line does not claim a lost connection.
-    return serverOffersUploads ? 'Paused: not connected to the server' : 'Paused';
+    return serverOffersUploads
+        ? 'Paused: not connected to the server'
+        : 'Paused';
   }
   if (state != UploadRunState.preparing) return null;
   if (run.waitingForServer) return 'Waiting for the server to answer';

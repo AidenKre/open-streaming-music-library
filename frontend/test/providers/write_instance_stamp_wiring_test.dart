@@ -53,30 +53,35 @@ void main() {
     await db.close();
   });
 
-  test('a refetch answered by another instance changes nothing locally',
-      () async {
-    server.stamp = otherInstance;
-    server.onGetTrack = (uuid) => (200, trackJson(uuid, title: 'Foreign'));
-    final before = await catalogAndOutboxSnapshot(db);
+  test(
+    'a refetch answered by another instance changes nothing locally',
+    () async {
+      server.stamp = otherInstance;
+      server.onGetTrack = (uuid) => (200, trackJson(uuid, title: 'Foreign'));
+      final before = await catalogAndOutboxSnapshot(db);
 
-    final refreshed =
-        await c.read(trackSyncProvider.notifier).refreshTrack('u1');
-    await pumpEventQueue();
+      final refreshed = await c
+          .read(trackSyncProvider.notifier)
+          .refreshTrack('u1');
+      await pumpEventQueue();
 
-    expect(refreshed, isFalse);
-    expect(await catalogAndOutboxSnapshot(db), before);
-    expect(
-      controlled.gate.state,
-      isA<BindingDifferentServer>()
-          .having((s) => s.serverInstanceId, 'server', otherInstance),
-    );
-    final state = c.read(trackSyncProvider).value!;
-    expect(state.error ?? '', isNot(contains(otherInstance)));
-    expect(state.error ?? '', isNot(contains(boundInstance)));
-  });
+      expect(refreshed, isFalse);
+      expect(await catalogAndOutboxSnapshot(db), before);
+      expect(
+        controlled.gate.state,
+        isA<BindingDifferentServer>().having(
+          (s) => s.serverInstanceId,
+          'server',
+          otherInstance,
+        ),
+      );
+      final state = c.read(trackSyncProvider).value!;
+      expect(state.error ?? '', isNot(contains(otherInstance)));
+      expect(state.error ?? '', isNot(contains(boundInstance)));
+    },
+  );
 
-  test('a 404 from another instance does not delete the local track',
-      () async {
+  test('a 404 from another instance does not delete the local track', () async {
     server.stamp = otherInstance;
     server.onGetTrack = (_) => (404, {'detail': 'gone'});
     final before = await catalogAndOutboxSnapshot(db);
@@ -92,8 +97,9 @@ void main() {
     server.stamp = boundInstance.toUpperCase();
     server.onGetTrack = (uuid) => (200, trackJson(uuid, title: 'Server'));
 
-    final refreshed =
-        await c.read(trackSyncProvider.notifier).refreshTrack('u1');
+    final refreshed = await c
+        .read(trackSyncProvider.notifier)
+        .refreshTrack('u1');
 
     expect(refreshed, isTrue);
     final meta = await db.select(db.trackmetadata).getSingle();
@@ -105,8 +111,9 @@ void main() {
     server.stamp = null;
     server.onGetTrack = (_) => (404, {'detail': 'gone'});
 
-    final refreshed =
-        await c.read(trackSyncProvider.notifier).refreshTrack('u1');
+    final refreshed = await c
+        .read(trackSyncProvider.notifier)
+        .refreshTrack('u1');
 
     expect(refreshed, isTrue);
     expect(await db.select(db.tracks).get(), isEmpty);

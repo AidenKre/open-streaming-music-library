@@ -11,8 +11,10 @@ const _sessionAdapter = 'lib/playback/audio_session_port.dart';
 
 /// Files in lib/ that import or export [package] (either quote style).
 List<String> _referencing(String package, {required String except}) {
-  final pattern = RegExp('^\\s*(import|export)\\s+[\'"]package:$package/',
-      multiLine: true);
+  final pattern = RegExp(
+    '^\\s*(import|export)\\s+[\'"]package:$package/',
+    multiLine: true,
+  );
   return [
     for (final MapEntry(key: key, value: source) in libSources().entries)
       if (!key.endsWith('.g.dart') &&
@@ -66,7 +68,10 @@ void main() {
   test('only PlaybackRequests emits clicks and drives admission', () {
     const owner = 'lib/playback/playback_requests.dart';
     final allowed = {
-      'clickRecorderProvider': {owner, 'lib/services/history/click_recorder.dart'},
+      'clickRecorderProvider': {
+        owner,
+        'lib/services/history/click_recorder.dart',
+      },
       'ClickRecorder(': {'lib/services/history/click_recorder.dart'},
       'admitReplacement(': {owner, 'lib/playback/queue_player.dart'},
       'activatePreparedSession(': {owner, 'lib/playback/queue_player.dart'},

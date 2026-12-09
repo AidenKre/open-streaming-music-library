@@ -25,17 +25,22 @@ import 'package:frontend/services/uploads/upload_polling.dart';
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/upload_manager_harness.dart';
 
-Map<String, dynamic> _remote(String uuid,
-        {String state = 'review_ready', int index = 0, int version = 1}) =>
-    itemJson(uuid,
-        batchUuid: 'b-9',
-        state: state,
-        selectionIndex: index,
-        filename: '$uuid.flac',
-        expectedBytes: 3,
-        expectedSha256:
-            'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
-        reviewVersion: version);
+Map<String, dynamic> _remote(
+  String uuid, {
+  String state = 'review_ready',
+  int index = 0,
+  int version = 1,
+}) => itemJson(
+  uuid,
+  batchUuid: 'b-9',
+  state: state,
+  selectionIndex: index,
+  filename: '$uuid.flac',
+  expectedBytes: 3,
+  expectedSha256:
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+  reviewVersion: version,
+);
 
 void main() {
   late UploadHarness h;
@@ -49,14 +54,19 @@ void main() {
 
   setUp(() async {
     visible = ValueNotifier(false);
-    transport = FakeReviewTransport(answer: (kind, item) async {
-      final body = jsonDecode(transport.sent.last.frozenBodyJson)
-          as Map<String, dynamic>;
-      return itemJson(item,
+    transport = FakeReviewTransport(
+      answer: (kind, item) async {
+        final body =
+            jsonDecode(transport.sent.last.frozenBodyJson)
+                as Map<String, dynamic>;
+        return itemJson(
+          item,
           batchUuid: 'b-9',
           state: 'committing',
-          reviewVersion: body['base_review_version'] as int? ?? 1);
-    });
+          reviewVersion: body['base_review_version'] as int? ?? 1,
+        );
+      },
+    );
     h = await UploadHarness.create(visible: visible, review: transport);
     h.feature = live;
   });
@@ -87,11 +97,12 @@ void main() {
 
   /// The stored retryable flag of every row, by item UUID.
   Future<Map<String, Object?>> storedFlags() async => {
-    for (final r in await h.db
-        .customSelect(
-          'SELECT item_uuid, last_error_retryable AS f FROM upload_intents',
-        )
-        .get())
+    for (final r
+        in await h.db
+            .customSelect(
+              'SELECT item_uuid, last_error_retryable AS f FROM upload_intents',
+            )
+            .get())
       r.data['item_uuid'] as String: r.data['f'],
   };
 
@@ -163,10 +174,7 @@ void main() {
       final first = after == null;
       return UploadItemPage.fromJson({
         'items': [
-          {
-            ..._remote('$batch-${first ? 1 : 2}'),
-            'batch_uuid': batch,
-          },
+          {..._remote('$batch-${first ? 1 : 2}'), 'batch_uuid': batch},
         ],
         'next_after': first ? 'ic-2' : null,
       });
@@ -303,40 +311,44 @@ void main() {
     });
     h.api.onListItems = (batch, after) async =>
         throw ServerInstanceChangedException(
-            boundInstanceId: 'inst-1', servedBy: 'inst-2');
+          boundInstanceId: 'inst-1',
+          servedBy: 'inst-2',
+        );
     await enter();
 
     expect(await row('x'), isNull);
     expect(await h.intents(), isEmpty);
   });
 
-  test('the batches are listed once per page entry, not on every poll',
-      () async {
-    await h.verify();
-    server([_remote('x')]);
-    await enter();
-    // Each entry: the adoption's listing, which the poll's read shares.
-    int lists() => h.api.calls.where((c) => c == 'listBatches').length;
-    expect(lists(), 1);
+  test(
+    'the batches are listed once per page entry, not on every poll',
+    () async {
+      await h.verify();
+      server([_remote('x')]);
+      await enter();
+      // Each entry: the adoption's listing, which the poll's read shares.
+      int lists() => h.api.calls.where((c) => c == 'listBatches').length;
+      expect(lists(), 1);
 
-    h.timers.fire(UploadPolling.visibleInterval);
-    await h.pump();
-    expect(lists(), 1);
+      h.timers.fire(UploadPolling.visibleInterval);
+      await h.pump();
+      expect(lists(), 1);
 
-    visible.value = false;
-    await h.pump();
-    await enter();
-    expect(lists(), 2);
-  });
+      visible.value = false;
+      await h.pump();
+      await enter();
+      expect(lists(), 2);
+    },
+  );
 
   /// Holds one `imported` row here in each of [batches].
-  Future<void> holdImported(List<String> batches) => h.store.adoptChildren(
-    h.token,
-    [
-      for (final b in batches)
-        UploadItem.fromJson(itemJson('$b-1', batchUuid: b, state: 'imported')),
-    ],
-  );
+  Future<void> holdImported(List<String> batches) =>
+      h.store.adoptChildren(h.token, [
+        for (final b in batches)
+          UploadItem.fromJson(
+            itemJson('$b-1', batchUuid: b, state: 'imported'),
+          ),
+      ]);
 
   /// The server lists [batches] 100 a page, each with its [counts].
   void listBatchesOf(
@@ -375,11 +387,14 @@ void main() {
       'differ, 100 items a page', () async {
     await h.verify();
     await holdImported(['b-same', 'b-changed']);
-    listBatchesOf(['b-same', 'b-new', 'b-changed'], {
-      'b-same': {'imported': 1},
-      'b-new': {'review_ready': 1},
-      'b-changed': {'imported': 1, 'review_ready': 1},
-    });
+    listBatchesOf(
+      ['b-same', 'b-new', 'b-changed'],
+      {
+        'b-same': {'imported': 1},
+        'b-new': {'review_ready': 1},
+        'b-changed': {'imported': 1, 'review_ready': 1},
+      },
+    );
     await enter();
 
     expect(h.api.calls.where((c) => c.startsWith('listItems')), [
@@ -402,29 +417,33 @@ void main() {
     expect(h.api.calls.where((c) => c.startsWith('listItems')), isEmpty);
   });
 
-  test('a batch with no row here that holds one file still open is read',
-      () async {
-    await h.verify();
-    listBatchesOf(['b-open'], {
-      'b-open': {'imported': 99, 'failed': 1},
-    });
-    h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
-      'items': [
-        if (batch == 'b-open')
-          itemJson('open-1', batchUuid: 'b-open', state: 'failed'),
-      ],
-      'next_after': null,
-    });
-    await enter();
+  test(
+    'a batch with no row here that holds one file still open is read',
+    () async {
+      await h.verify();
+      listBatchesOf(
+        ['b-open'],
+        {
+          'b-open': {'imported': 99, 'failed': 1},
+        },
+      );
+      h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
+        'items': [
+          if (batch == 'b-open')
+            itemJson('open-1', batchUuid: 'b-open', state: 'failed'),
+        ],
+        'next_after': null,
+      });
+      await enter();
 
-    expect(h.api.calls.where((c) => c.startsWith('listItems')), [
-      'listItems b-open',
-    ]);
-    expect((await row('open-1'))?['last_state'], 'failed');
-  });
+      expect(h.api.calls.where((c) => c.startsWith('listItems')), [
+        'listItems b-open',
+      ]);
+      expect((await row('open-1'))?['last_state'], 'failed');
+    },
+  );
 
-  test('R-5 re-entering while a listing runs lists again afterwards',
-      () async {
+  test('R-5 re-entering while a listing runs lists again afterwards', () async {
     await h.verify();
     server([_remote('x')]);
     final hold = Completer<void>();
@@ -467,13 +486,18 @@ void main() {
     server([_remote('x')]);
     await enter();
 
-    await h.manager.submitReviewAction('x', ReviewActionKind.commit,
-        reviewVersion: 1,
-        body: {'base_review_version': 1, 'edits': {}, 'write_tags': false});
+    await h.manager.submitReviewAction(
+      'x',
+      ReviewActionKind.commit,
+      reviewVersion: 1,
+      body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+    );
     await h.pump();
 
-    expect([for (final s in transport.sent) (s.kind, s.itemUuid)],
-        [(ReviewActionKind.commit, 'x')]);
+    expect(
+      [for (final s in transport.sent) (s.kind, s.itemUuid)],
+      [(ReviewActionKind.commit, 'x')],
+    );
     expect((await row('x'))!['last_state'], 'committing');
   });
 
@@ -529,11 +553,9 @@ void main() {
       h.api.openPuts.single.complete(state: localState, batchUuid: 'u-1');
       await h.pump();
       if (localState == 'failed') {
-        await h.store.update(
-          h.token,
-          ['u-2'],
-          lastErrorCode: const Value('probe_timeout'),
-        );
+        await h.store.update(h.token, [
+          'u-2',
+        ], lastErrorCode: const Value('probe_timeout'));
       }
       expect((await row('u-2'))!['last_state'], localState);
     }
@@ -599,21 +621,26 @@ void main() {
       expect((await h.overviewRow()).offersRetry, isFalse);
     });
 
-    test('a row the server still calls failed stays failed with Retry',
-        () async {
-      await local('failed');
-      listed('failed', error: {
-        'code': 'probe_timeout',
-        'message': 'probe_timeout',
-        'retryable': true,
-      });
-      await enter();
+    test(
+      'a row the server still calls failed stays failed with Retry',
+      () async {
+        await local('failed');
+        listed(
+          'failed',
+          error: {
+            'code': 'probe_timeout',
+            'message': 'probe_timeout',
+            'retryable': true,
+          },
+        );
+        await enter();
 
-      final after = await row('u-2');
-      expect(after!['last_state'], 'failed');
-      expect(after['last_error_code'], 'probe_timeout');
-      expect((await h.overviewRow()).offersRetry, isTrue);
-    });
+        final after = await row('u-2');
+        expect(after!['last_state'], 'failed');
+        expect(after['last_error_code'], 'probe_timeout');
+        expect((await h.overviewRow()).offersRetry, isTrue);
+      },
+    );
 
     for (final state in ['allocated', 'receiving']) {
       test('a failed row whose file the server is still waiting for ($state) '
@@ -628,15 +655,17 @@ void main() {
       });
     }
 
-    test('an unpacked archive cancelled elsewhere takes the cancelled state',
-        () async {
-      await local('expanded');
-      listed('cancelled');
-      await enter();
+    test(
+      'an unpacked archive cancelled elsewhere takes the cancelled state',
+      () async {
+        await local('expanded');
+        listed('cancelled');
+        await enter();
 
-      expect((await row('u-2'))!['last_state'], 'cancelled');
-      expect((await h.overviewRow()).offersChildren, isFalse);
-    });
+        expect((await row('u-2'))!['last_state'], 'cancelled');
+        expect((await h.overviewRow()).offersChildren, isFalse);
+      },
+    );
 
     // The server lists no batch u-1: it forgot it (retention).
     void forgotten() {
@@ -723,35 +752,45 @@ void main() {
   group('whether another device is sending', () {
     void poll() => h.timers.fire(UploadPolling.visibleInterval);
 
-    test('a waiting row whose upload starts arriving: sent, at the next poll',
-        () async {
-      await h.verify();
-      server([_remote('x', state: 'allocated', version: 0)]);
-      await enter();
-      h.manager.request('again', bypassBackoff: true);
-      await h.pump();
-      expect((await row('x'))!['last_state'], 'on_other_device');
-      expect(h.manager.otherDeviceSending.value, isEmpty,
-          reason: 'nothing of it is arriving');
+    test(
+      'a waiting row whose upload starts arriving: sent, at the next poll',
+      () async {
+        await h.verify();
+        server([_remote('x', state: 'allocated', version: 0)]);
+        await enter();
+        h.manager.request('again', bypassBackoff: true);
+        await h.pump();
+        expect((await row('x'))!['last_state'], 'on_other_device');
+        expect(
+          h.manager.otherDeviceSending.value,
+          isEmpty,
+          reason: 'nothing of it is arriving',
+        );
 
-      server([_remote('x', state: 'receiving', version: 0)]);
-      poll();
-      await h.pump();
-      expect(h.manager.otherDeviceSending.value, {'b-9'});
-      expect((await row('x'))!['last_state'], 'on_other_device',
-          reason: 'the stored state is the mirror rule\'s, unchanged');
-    });
+        server([_remote('x', state: 'receiving', version: 0)]);
+        poll();
+        await h.pump();
+        expect(h.manager.otherDeviceSending.value, {'b-9'});
+        expect(
+          (await row('x'))!['last_state'],
+          'on_other_device',
+          reason: 'the stored state is the mirror rule\'s, unchanged',
+        );
+      },
+    );
 
-    test('another file of the upload arriving counts for the waiting one',
-        () async {
-      await h.verify();
-      server([
-        _remote('x', state: 'allocated', version: 0),
-        _remote('y', state: 'receiving', index: 1, version: 0),
-      ]);
-      await enter();
-      expect(h.manager.otherDeviceSending.value, {'b-9'});
-    });
+    test(
+      'another file of the upload arriving counts for the waiting one',
+      () async {
+        await h.verify();
+        server([
+          _remote('x', state: 'allocated', version: 0),
+          _remote('y', state: 'receiving', index: 1, version: 0),
+        ]);
+        await enter();
+        expect(h.manager.otherDeviceSending.value, {'b-9'});
+      },
+    );
 
     // The poll that reads a waiting row's batch also applies the mirror rule,
     // so a file that arrived is never told to be added again.
@@ -771,44 +810,48 @@ void main() {
 
     // A batch the server forgot ends its waiting rows, like the others, instead
     // of being read every 5 s.
-    test('a waiting row of a batch the server forgot ends as expired',
-        () async {
-      await h.verify();
-      server([_remote('x', state: 'allocated', version: 0)]);
-      await enter();
-      h.manager.request('again', bypassBackoff: true);
-      await h.pump();
-      expect((await row('x'))!['last_state'], 'on_other_device');
-      // The server forgot the batch: it lists it no more.
-      h.api.onListBatches = (after) async =>
-          UploadBatchPage.fromJson({'batches': [], 'next_after': null});
-      h.api.onListItems = (batch, after) async =>
-          throw apiError(404, 'upload_batch_not_found', retryable: false);
-      poll();
-      await h.pump();
-      expect((await row('x'))!['last_state'], 'expired');
-      expect((await row('x'))!['last_error_code'], 'upload_batch_not_found');
-    });
+    test(
+      'a waiting row of a batch the server forgot ends as expired',
+      () async {
+        await h.verify();
+        server([_remote('x', state: 'allocated', version: 0)]);
+        await enter();
+        h.manager.request('again', bypassBackoff: true);
+        await h.pump();
+        expect((await row('x'))!['last_state'], 'on_other_device');
+        // The server forgot the batch: it lists it no more.
+        h.api.onListBatches = (after) async =>
+            UploadBatchPage.fromJson({'batches': [], 'next_after': null});
+        h.api.onListItems = (batch, after) async =>
+            throw apiError(404, 'upload_batch_not_found', retryable: false);
+        poll();
+        await h.pump();
+        expect((await row('x'))!['last_state'], 'expired');
+        expect((await row('x'))!['last_error_code'], 'upload_batch_not_found');
+      },
+    );
 
     // A change seen against a read from before a long absence is not dated now.
-    test('reopening the page long after: a change since is not "being sent"',
-        () async {
-      await h.verify();
-      server([
-        _remote('x', state: 'allocated', version: 0),
-        _remote('y', state: 'allocated', index: 1, version: 0),
-      ]);
-      await enter();
-      visible.value = false;
-      await h.pump();
-      h.clock.advance(const Duration(minutes: 20));
-      server([
-        _remote('x', state: 'allocated', version: 0),
-        _remote('y', state: 'validating', index: 1, version: 0),
-      ]);
-      await enter();
-      expect(h.manager.otherDeviceSending.value, isEmpty);
-    });
+    test(
+      'reopening the page long after: a change since is not "being sent"',
+      () async {
+        await h.verify();
+        server([
+          _remote('x', state: 'allocated', version: 0),
+          _remote('y', state: 'allocated', index: 1, version: 0),
+        ]);
+        await enter();
+        visible.value = false;
+        await h.pump();
+        h.clock.advance(const Duration(minutes: 20));
+        server([
+          _remote('x', state: 'allocated', version: 0),
+          _remote('y', state: 'validating', index: 1, version: 0),
+        ]);
+        await enter();
+        expect(h.manager.otherDeviceSending.value, isEmpty);
+      },
+    );
 
     // With no pass running (offline here; also a backoff), the open page's poll
     // tick still lets time end "being sent".
@@ -845,8 +888,9 @@ void main() {
       h.clock.advance(const Duration(seconds: 5));
       poll();
       await h.pump();
-      expect(h.manager.otherDeviceSending.value, {'b-9'},
-          reason: 'within the minute');
+      expect(h.manager.otherDeviceSending.value, {
+        'b-9',
+      }, reason: 'within the minute');
 
       h.clock.advance(const Duration(seconds: 56));
       poll();
@@ -865,8 +909,9 @@ void main() {
       await h.pump();
       h.api.openPuts.single.complete(state: 'review_ready', batchUuid: 'u-1');
       await h.pump();
-      await h.store.update(h.token, ['u-2'],
-          draftJson: const Value('{"title":"Mine"}'));
+      await h.store.update(h.token, [
+        'u-2',
+      ], draftJson: const Value('{"title":"Mine"}'));
       expect((await row('u-2'))!['last_state'], 'review_ready');
       expect((await row('u-2'))!['expected_sha256'], isNotNull);
 
@@ -883,12 +928,14 @@ void main() {
       h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
         'items': batch == 'u-1'
             ? [
-                itemJson('u-2',
-                    batchUuid: 'u-1',
-                    state: 'review_ready',
-                    filename: 'a.flac',
-                    expectedBytes: 3,
-                    reviewVersion: 1),
+                itemJson(
+                  'u-2',
+                  batchUuid: 'u-1',
+                  state: 'review_ready',
+                  filename: 'a.flac',
+                  expectedBytes: 3,
+                  reviewVersion: 1,
+                ),
               ]
             : <Object>[],
         'next_after': null,
@@ -904,11 +951,13 @@ void main() {
       h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
         'items': batch == 'u-1'
             ? [
-                itemJson('u-2',
-                    batchUuid: 'u-1',
-                    state: 'allocated',
-                    filename: 'a.flac',
-                    expectedBytes: 3),
+                itemJson(
+                  'u-2',
+                  batchUuid: 'u-1',
+                  state: 'allocated',
+                  filename: 'a.flac',
+                  expectedBytes: 3,
+                ),
               ]
             : <Object>[],
         'next_after': null,
@@ -938,8 +987,10 @@ void main() {
       expect(r['operation_uuid'], isNull);
       expect(r['transfer_operation_uuid'], isNull);
       expect(r['draft_json'], isNull);
-      expect([for (final i in await h.store.forBinding(current)) i.itemUuid],
-          ['u-2']);
+      expect(
+        [for (final i in await h.store.forBinding(current)) i.itemUuid],
+        ['u-2'],
+      );
       expect(h.api.puts, hasLength(1), reason: 'nothing is sent again');
     });
 
@@ -947,13 +998,18 @@ void main() {
       await pickThenSignOutAndIn();
       await enter();
 
-      await h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
-          reviewVersion: 1,
-          body: {'base_review_version': 1, 'edits': {}, 'write_tags': false});
+      await h.manager.submitReviewAction(
+        'u-2',
+        ReviewActionKind.commit,
+        reviewVersion: 1,
+        body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+      );
       await h.pump();
 
-      expect([for (final s in transport.sent) (s.kind, s.itemUuid)],
-          [(ReviewActionKind.commit, 'u-2')]);
+      expect(
+        [for (final s in transport.sent) (s.kind, s.itemUuid)],
+        [(ReviewActionKind.commit, 'u-2')],
+      );
       expect((await row('u-2'))!['last_state'], 'committing');
     });
 
@@ -968,8 +1024,7 @@ void main() {
       expect((await row('u-2'))!['last_state'], 'cancelled');
     });
 
-    test('a cached feature block after the sign-in changes nothing',
-        () async {
+    test('a cached feature block after the sign-in changes nothing', () async {
       await pickThenSignOutAndIn();
       h.feature = const AdvertisedFeature(
         UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 1)),
@@ -1040,19 +1095,21 @@ void main() {
       expect((await row('x'))!['last_state'], 'cancelled');
     });
 
-    test('once the other device sent it, the next page entry shows it',
-        () async {
-      await h.verify();
-      server([_remote('x', state: 'allocated', version: 0)]);
-      await enter();
-      expect((await row('x'))!['last_state'], 'on_other_device');
+    test(
+      'once the other device sent it, the next page entry shows it',
+      () async {
+        await h.verify();
+        server([_remote('x', state: 'allocated', version: 0)]);
+        await enter();
+        expect((await row('x'))!['last_state'], 'on_other_device');
 
-      visible.value = false;
-      await h.pump();
-      server([_remote('x')]);
-      await enter();
-      expect((await row('x'))!['last_state'], 'review_ready');
-    });
+        visible.value = false;
+        await h.pump();
+        server([_remote('x')]);
+        await enter();
+        expect((await row('x'))!['last_state'], 'review_ready');
+      },
+    );
 
     test('a retry the server answers with allocated waits for the other '
         'device too', () async {
@@ -1062,10 +1119,11 @@ void main() {
           ..['error'] = {'code': 'upload_source_missing', 'retryable': true},
       ]);
       await enter();
-      h.api.onGetItem = (item) async => UploadItem.fromJson(
-          _remote(item, state: 'failed'));
+      h.api.onGetItem = (item) async =>
+          UploadItem.fromJson(_remote(item, state: 'failed'));
       h.api.onRetry = (item, version) async => UploadItem.fromJson(
-          _remote(item, state: 'allocated', version: version + 1));
+        _remote(item, state: 'allocated', version: version + 1),
+      );
 
       expect(await h.manager.retry('x'), RetryOutcome.accepted);
       await h.pump();
@@ -1082,7 +1140,8 @@ void main() {
       await h.manager.addFiles([await h.file('a.flac', 'abc')]);
       await h.pump();
       h.api.openPuts.single.fail(
-          apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 30));
+        apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 30),
+      );
       await h.pump();
       expect((await row('u-2'))!['last_error_code'], 'upload_slots_busy');
 
@@ -1100,7 +1159,8 @@ void main() {
       await h.manager.addFiles([await h.file('a.flac', 'abc')]);
       await h.pump();
       h.api.openPuts.single.fail(
-          apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 30));
+        apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 30),
+      );
       await h.pump();
 
       server([_remote('x', state: 'transferring', version: 0)]);
@@ -1115,7 +1175,8 @@ void main() {
       await h.manager.addFiles([await h.file('a.flac', 'abc')]);
       await h.pump();
       h.api.openPuts.single.fail(
-          apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 30));
+        apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 30),
+      );
       await h.pump();
       server([_remote('x', state: 'receiving', version: 0)]);
       await enter();

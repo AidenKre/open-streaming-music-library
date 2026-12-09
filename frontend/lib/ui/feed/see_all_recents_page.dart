@@ -91,7 +91,8 @@ class _SeeAllRecentsPageState extends ConsumerState<SeeAllRecentsPage> {
                     vertical: 4,
                   ),
                   child: NewActivityNotice(
-                    message: _controls.notice == SnapshotStaleness.historyChanged
+                    message:
+                        _controls.notice == SnapshotStaleness.historyChanged
                         ? 'History changed'
                         : 'New activity',
                     actionLabel: 'Refresh',
@@ -141,10 +142,7 @@ class _SeeAllRecentsPageState extends ConsumerState<SeeAllRecentsPage> {
         controller: _scroll,
         slivers: [
           SliverPadding(
-            padding: ShellChromeInsets.padEnd(
-              context,
-              const EdgeInsets.all(8),
-            ),
+            padding: ShellChromeInsets.padEnd(context, const EdgeInsets.all(8)),
             sliver: SliverMainAxisGroup(
               slivers: [
                 SliverGrid(
@@ -152,16 +150,13 @@ class _SeeAllRecentsPageState extends ConsumerState<SeeAllRecentsPage> {
                     maxCrossAxisExtent: FeedCardExtent.cardWidth,
                     mainAxisExtent: FeedCardExtent.of(context).height,
                   ),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, i) {
-                      final entity = entities[i];
-                      return KeyedSubtree(
-                        key: entity.key,
-                        child: cardFor(entity, onTap: () => _tap(entity)),
-                      );
-                    },
-                    childCount: entities.length,
-                  ),
+                  delegate: SliverChildBuilderDelegate((context, i) {
+                    final entity = entities[i];
+                    return KeyedSubtree(
+                      key: entity.key,
+                      child: cardFor(entity, onTap: () => _tap(entity)),
+                    );
+                  }, childCount: entities.length),
                 ),
                 if (_controls.hasMore)
                   SliverToBoxAdapter(

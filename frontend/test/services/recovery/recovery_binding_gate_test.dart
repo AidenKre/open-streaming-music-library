@@ -51,8 +51,9 @@ void main() {
       MockClient((_) async => fail('unexpected request')),
     );
     db = testDatabase();
-    await ServerBindingRepository(db)
-        .ensureProvisional('http://a', userId: 1, instanceId: 'inst-1');
+    await ServerBindingRepository(
+      db,
+    ).ensureProvisional('http://a', userId: 1, instanceId: 'inst-1');
     probes = [];
     log = [];
     gate = ServerBindingGate(
@@ -86,22 +87,23 @@ void main() {
     });
   });
 
-
   RecoveryService recovery() => c.read(recoveryServiceProvider);
 
-  test('coldStart: local members run now, network members wait for the gate',
-      () async {
-    final run = recovery().runFor(RecoveryTrigger.coldStart);
-    await pumpEventQueue();
-    expect(log, ['local:coldStart']);
-    expect(probes, isEmpty, reason: 'coldStart is not a connection edge');
+  test(
+    'coldStart: local members run now, network members wait for the gate',
+    () async {
+      final run = recovery().runFor(RecoveryTrigger.coldStart);
+      await pumpEventQueue();
+      expect(log, ['local:coldStart']);
+      expect(probes, isEmpty, reason: 'coldStart is not a connection edge');
 
-    unawaited(gate.startConnection('http://a')); // the session starts
-    await pumpEventQueue();
-    probes.single.complete(const ServerIdentity('inst-1'));
-    await run;
-    expect(log, ['local:coldStart', 'net:coldStart']);
-  });
+      unawaited(gate.startConnection('http://a')); // the session starts
+      await pumpEventQueue();
+      probes.single.complete(const ServerIdentity('inst-1'));
+      await run;
+      expect(log, ['local:coldStart', 'net:coldStart']);
+    },
+  );
 
   // The verification from before an outage or a suspend must not stand while
   // the app is back online. The edge clears it and starts the new probe in the
@@ -137,36 +139,44 @@ void main() {
     RecoveryTrigger.networkRecovered,
     RecoveryTrigger.appResume,
   ]) {
-    test('${trigger.name} starts a new verification and waits for it',
-        () async {
-      // Already verified on an earlier connection.
-      unawaited(gate.startConnection('http://a'));
-      await pumpEventQueue();
-      probes.single.complete(const ServerIdentity('inst-1'));
-      await gate.awaitVerified();
+    test(
+      '${trigger.name} starts a new verification and waits for it',
+      () async {
+        // Already verified on an earlier connection.
+        unawaited(gate.startConnection('http://a'));
+        await pumpEventQueue();
+        probes.single.complete(const ServerIdentity('inst-1'));
+        await gate.awaitVerified();
 
-      final run = recovery().runFor(trigger);
-      await pumpEventQueue();
-      expect(probes, hasLength(2), reason: 'the edge re-verifies');
-      expect(log, ['local:${trigger.name}']);
-      probes[1].complete(const ServerIdentity('inst-1'));
-      await run;
-      expect(log, ['local:${trigger.name}', 'net:${trigger.name}']);
-    });
+        final run = recovery().runFor(trigger);
+        await pumpEventQueue();
+        expect(probes, hasLength(2), reason: 'the edge re-verifies');
+        expect(log, ['local:${trigger.name}']);
+        probes[1].complete(const ServerIdentity('inst-1'));
+        await run;
+        expect(log, ['local:${trigger.name}', 'net:${trigger.name}']);
+      },
+    );
   }
 
-  test('a different server blocks network members; local ones still run',
-      () async {
-    final repo = ServerBindingRepository(db);
-    final token = (await repo.current())!.localBindingId;
-    await repo.recordVerified(token, instanceId: 'inst-1', baseUrl: 'http://a');
-    unawaited(recovery().runFor(RecoveryTrigger.appResume));
-    await pumpEventQueue();
-    probes.single.complete(const ServerIdentity('inst-2'));
-    await pumpEventQueue();
-    expect(gate.state, isA<BindingDifferentServer>());
-    expect(log, ['local:appResume']);
-  });
+  test(
+    'a different server blocks network members; local ones still run',
+    () async {
+      final repo = ServerBindingRepository(db);
+      final token = (await repo.current())!.localBindingId;
+      await repo.recordVerified(
+        token,
+        instanceId: 'inst-1',
+        baseUrl: 'http://a',
+      );
+      unawaited(recovery().runFor(RecoveryTrigger.appResume));
+      await pumpEventQueue();
+      probes.single.complete(const ServerIdentity('inst-2'));
+      await pumpEventQueue();
+      expect(gate.state, isA<BindingDifferentServer>());
+      expect(log, ['local:appResume']);
+    },
+  );
 
   // A run waiting on the gate must not swallow later edges.
   test('every edge re-verifies and runs local members, even while an earlier '
@@ -192,16 +202,18 @@ void main() {
     expect(log.where((l) => l == 'net:appResume'), hasLength(1));
   });
 
-  test('when already verified, coldStart network members run promptly',
-      () async {
-    unawaited(gate.startConnection('http://a'));
-    await pumpEventQueue();
-    probes.single.complete(const ServerIdentity('inst-1'));
-    await gate.awaitVerified();
-    await recovery().runFor(RecoveryTrigger.coldStart);
-    expect(log, ['local:coldStart', 'net:coldStart']);
-    expect(probes, hasLength(1));
-  });
+  test(
+    'when already verified, coldStart network members run promptly',
+    () async {
+      unawaited(gate.startConnection('http://a'));
+      await pumpEventQueue();
+      probes.single.complete(const ServerIdentity('inst-1'));
+      await gate.awaitVerified();
+      await recovery().runFor(RecoveryTrigger.coldStart);
+      expect(log, ['local:coldStart', 'net:coldStart']);
+      expect(probes, hasLength(1));
+    },
+  );
 
   test('the real members declare which need the binding', () {
     final real = ProviderContainer(

@@ -44,7 +44,10 @@ class EntityInfo {
     final rawActions = (json['actions'] as List<dynamic>? ?? const []);
     return EntityInfo(
       fields: rawFields
-          .map((f) => FieldDescriptor.fromJson(Map<String, dynamic>.from(f as Map)))
+          .map(
+            (f) =>
+                FieldDescriptor.fromJson(Map<String, dynamic>.from(f as Map)),
+          )
           .toList(),
       actions: rawActions.map((a) => a as String).toList(),
     );
@@ -133,7 +136,11 @@ class ConversionCapabilities {
     final rawPresets = (json['bitrate_presets'] as List<dynamic>? ?? const []);
     return ConversionCapabilities(
       targets: rawTargets
-          .map((t) => ConversionTargetInfo.fromJson(Map<String, dynamic>.from(t as Map)))
+          .map(
+            (t) => ConversionTargetInfo.fromJson(
+              Map<String, dynamic>.from(t as Map),
+            ),
+          )
           .toList(),
       bitratePresets: rawPresets.map((p) => p as int).toList(),
     );
@@ -197,8 +204,9 @@ class AppInfo {
     if (rawEntities is Map) {
       for (final entry in rawEntities.entries) {
         try {
-          entities[entry.key as String] =
-              EntityInfo.fromJson(Map<String, dynamic>.from(entry.value as Map));
+          entities[entry.key as String] = EntityInfo.fromJson(
+            Map<String, dynamic>.from(entry.value as Map),
+          );
         } on TypeError {
           continue;
         }

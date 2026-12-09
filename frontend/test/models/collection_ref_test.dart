@@ -9,15 +9,14 @@ const _bound = 'inst-A';
 ServerBindingRecord _binding({
   String? instanceId = _bound,
   bool reconciled = true,
-}) =>
-    ServerBindingRecord(
-      instanceId: instanceId,
-      localBindingId: 'token',
-      lastBaseUrl: 'http://test',
-      boundAtMs: 0,
-      catalogReconciled: reconciled,
-      userId: 1,
-    );
+}) => ServerBindingRecord(
+  instanceId: instanceId,
+  localBindingId: 'token',
+  lastBaseUrl: 'http://test',
+  boundAtMs: 0,
+  catalogReconciled: reconciled,
+  userId: 1,
+);
 
 void main() {
   group('tryParse accepts only <bound instance>:<canonical positive id>', () {
@@ -88,24 +87,27 @@ void main() {
     const artist = ArtistScope(artistId: 3);
 
     test('reconciled binding with an instance: album and artist refs', () {
-      expect(CollectionRef.fromScope(album, _binding())?.format(),
-          'inst-A:17');
-      expect(CollectionRef.fromScope(artist, _binding())?.format(),
-          'inst-A:3');
+      expect(CollectionRef.fromScope(album, _binding())?.format(), 'inst-A:17');
+      expect(CollectionRef.fromScope(artist, _binding())?.format(), 'inst-A:3');
     });
 
     test('readiness absent: no ref', () {
-      expect(CollectionRef.fromScope(album, _binding(reconciled: false)),
-          isNull);
-      expect(CollectionRef.fromScope(artist, _binding(reconciled: false)),
-          isNull);
+      expect(
+        CollectionRef.fromScope(album, _binding(reconciled: false)),
+        isNull,
+      );
+      expect(
+        CollectionRef.fromScope(artist, _binding(reconciled: false)),
+        isNull,
+      );
     });
 
     test('no instance id (provisional or legacy binding): no ref', () {
-      expect(CollectionRef.fromScope(album, _binding(instanceId: null)),
-          isNull);
-      expect(CollectionRef.fromScope(album, _binding(instanceId: '')),
-          isNull);
+      expect(
+        CollectionRef.fromScope(album, _binding(instanceId: null)),
+        isNull,
+      );
+      expect(CollectionRef.fromScope(album, _binding(instanceId: '')), isNull);
     });
 
     test('no binding row: no ref', () {
@@ -125,24 +127,32 @@ void main() {
         hasAlbumArt: false,
       );
       expect(CollectionRef.fromScope(TrackScope(track), _binding()), isNull);
-      expect(CollectionRef.fromScope(TracksScope(const [track]), _binding()),
-          isNull);
+      expect(
+        CollectionRef.fromScope(TracksScope(const [track]), _binding()),
+        isNull,
+      );
     });
 
     test('a non-positive parent id is never formatted', () {
       expect(
-          CollectionRef.fromScope(
-              const AlbumScope(artistId: 3, albumId: 0), _binding()),
-          isNull);
+        CollectionRef.fromScope(
+          const AlbumScope(artistId: 3, albumId: 0),
+          _binding(),
+        ),
+        isNull,
+      );
       expect(
-          CollectionRef.fromScope(const ArtistScope(artistId: -2), _binding()),
-          isNull);
+        CollectionRef.fromScope(const ArtistScope(artistId: -2), _binding()),
+        isNull,
+      );
     });
 
     test('what fromScope formats, tryParse reads back', () {
       final ref = CollectionRef.fromScope(album, _binding())!;
       expect(
-          CollectionRef.tryParse(ref.format(), boundInstanceId: _bound), ref);
+        CollectionRef.tryParse(ref.format(), boundInstanceId: _bound),
+        ref,
+      );
     });
   });
 
@@ -151,7 +161,9 @@ void main() {
     final b = CollectionRef.tryParse('inst-A:5', boundInstanceId: _bound);
     expect(a, b);
     expect(a.hashCode, b.hashCode);
-    expect(a == CollectionRef.tryParse('inst-A:6', boundInstanceId: _bound),
-        isFalse);
+    expect(
+      a == CollectionRef.tryParse('inst-A:6', boundInstanceId: _bound),
+      isFalse,
+    );
   });
 }

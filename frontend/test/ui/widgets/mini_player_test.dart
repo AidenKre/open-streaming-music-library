@@ -71,8 +71,9 @@ Future<void> _pumpMiniPlayer(
       databaseProvider.overrideWithValue(db),
       coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
       queuePlayerProvider.overrideWith(
-        () => _TestQueuePlayer(_audioStateWith(track,
-            status: status, playWhenReady: playWhenReady)),
+        () => _TestQueuePlayer(
+          _audioStateWith(track, status: status, playWhenReady: playWhenReady),
+        ),
       ),
       if (controls != null) playerControlsProvider.overrideWithValue(controls),
     ],
@@ -98,8 +99,7 @@ Future<void> _pumpMiniPlayer(
 }
 
 void main() {
-  setUpAll(() {
-  });
+  setUpAll(() {});
 
   group('MiniPlayer cover art', () {
     testWidgets('shows fallback music note when track has no cover art', (
@@ -148,8 +148,13 @@ void main() {
       tester,
     ) async {
       final controls = FakePlayerControls();
-      await _pumpMiniPlayer(tester, _track(),
-          status: PlayerStatus.loading, playWhenReady: true, controls: controls);
+      await _pumpMiniPlayer(
+        tester,
+        _track(),
+        status: PlayerStatus.loading,
+        playWhenReady: true,
+        controls: controls,
+      );
       await tester.tap(find.byIcon(Icons.pause));
       expect(controls.calls, ['toggle']);
     });

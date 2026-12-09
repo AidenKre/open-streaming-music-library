@@ -58,8 +58,11 @@ class ServerBindingRepository {
   /// [instanceId]; a NULL one would be unknown (tests seed such rows).
   /// An existing row is returned unchanged: its user and instance are never
   /// overwritten.
-  Future<ServerBindingRecord> ensureProvisional(String baseUrl,
-      {int? userId, String? instanceId}) {
+  Future<ServerBindingRecord> ensureProvisional(
+    String baseUrl, {
+    int? userId,
+    String? instanceId,
+  }) {
     return _db.transaction(() async {
       final existing = await _select().getSingleOrNull();
       if (existing != null) return _toRecord(existing)!;
@@ -128,8 +131,13 @@ class ServerBindingRepository {
   /// the server's until a reset.
   Future<void> clearCatalogReconciled(String token, {String? servedBy}) =>
       runFenced(token, servedBy: servedBy, () async {
-        await _db.update(_db.serverBinding).write(
-            const ServerBindingCompanion(catalogReconciledAtBinding: Value(false)));
+        await _db
+            .update(_db.serverBinding)
+            .write(
+              const ServerBindingCompanion(
+                catalogReconciledAtBinding: Value(false),
+              ),
+            );
       });
 
   /// Logout's fence: mints a new `local_binding_id` and keeps
@@ -140,7 +148,9 @@ class ServerBindingRepository {
     return _db.transaction(() async {
       final existing = await _select().getSingleOrNull();
       if (existing == null) return null;
-      await _db.update(_db.serverBinding).write(
+      await _db
+          .update(_db.serverBinding)
+          .write(
             ServerBindingCompanion(localBindingId: Value(_newBindingId())),
           );
       return _toRecord(await _select().getSingle());

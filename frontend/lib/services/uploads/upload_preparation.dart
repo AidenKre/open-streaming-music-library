@@ -390,7 +390,11 @@ class UploadPreparation {
     if (maxFileBytes != null && source.length > maxFileBytes) {
       return _leaveOut(source, LeftOutReason.tooLarge);
     }
-    var key = await _shortcut.lookup(source.path, source.length, source.mtimeMs);
+    var key = await _shortcut.lookup(
+      source.path,
+      source.length,
+      source.mtimeMs,
+    );
     if (key == null) {
       try {
         // A stop ends the wait for the hash at once, and its reading at the
@@ -556,11 +560,13 @@ class UploadPreparation {
       final Map<({String sha256, int length}), KnownFileStatus> answer;
       try {
         // A stop ends the wait for the server's answer at once.
-        final answered = await Future.any<
-            Map<({String sha256, int length}), KnownFileStatus>?>([
-          _known.lookup([for (final p in call) p.key]),
-          _stopped.future.then((_) => null),
-        ]);
+        final answered =
+            await Future.any<
+              Map<({String sha256, int length}), KnownFileStatus>?
+            >([
+              _known.lookup([for (final p in call) p.key]),
+              _stopped.future.then((_) => null),
+            ]);
         if (answered == null || _stopping) return false;
         answer = answered;
         _setWaitingForServer(false);
@@ -641,8 +647,7 @@ class UploadPreparation {
       await Future.any([_askAgain(), _stopped.future]);
       if (_stopping) return false;
     } while (!_failureWasWithheld &&
-        _clock.nowUtcMs() <
-            _failedAtMs + knownFilesRetryDelay.inMilliseconds);
+        _clock.nowUtcMs() < _failedAtMs + knownFilesRetryDelay.inMilliseconds);
     return true;
   }
 

@@ -149,11 +149,13 @@ void main() {
     c.removeListener(onChange);
   }
 
-  List<String> uuids(LibrarySearchController c) =>
-      [for (final t in c.results.tracks) t.uuidId];
+  List<String> uuids(LibrarySearchController c) => [
+    for (final t in c.results.tracks) t.uuidId,
+  ];
 
-  Map<String, _Shown> shown(LibrarySearchController c) =>
-      {for (final t in c.results.tracks) t.uuidId: _shown(t)};
+  Map<String, _Shown> shown(LibrarySearchController c) => {
+    for (final t in c.results.tracks) t.uuidId: _shown(t),
+  };
 
   /// The columns the download commit writes (`TrackDownloader`'s swap).
   Future<void> finishDownload() =>
@@ -178,9 +180,9 @@ void main() {
     expect(marked, isTrue);
   }
 
-  Future<void> removeDownload() =>
-      (db.update(db.tracks)..where((t) => t.uuidId.equals('b1')))
-          .write(clearedDownloadColumns);
+  Future<void> removeDownload() => (db.update(
+    db.tracks,
+  )..where((t) => t.uuidId.equals('b1'))).write(clearedDownloadColumns);
 
   test('an unfiltered search shows each download event on the listed row, '
       'in place', () async {
@@ -213,12 +215,12 @@ void main() {
     expect(uuids(c), order, reason: 'rows stay in place');
   });
 
-  test('a listed track that left the library stays listed as it was',
-      () async {
+  test('a listed track that left the library stays listed as it was', () async {
     final c = await searchBlue();
     final order = uuids(c);
-    await (db.delete(db.trackmetadata)..where((t) => t.uuidId.equals('b2')))
-        .go();
+    await (db.delete(
+      db.trackmetadata,
+    )..where((t) => t.uuidId.equals('b2'))).go();
     await (db.delete(db.tracks)..where((t) => t.uuidId.equals('b2'))).go();
     await finishDownload();
 

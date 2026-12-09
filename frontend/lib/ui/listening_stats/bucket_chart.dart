@@ -108,9 +108,7 @@ class BucketTable extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Row(
               children: [
-                Expanded(
-                  child: Text(bucketLabel(buckets[i].startUtcMs, unit)),
-                ),
+                Expanded(child: Text(bucketLabel(buckets[i].startUtcMs, unit))),
                 Flexible(
                   child: Text(
                     formatListeningTime(buckets[i].listeningSeconds),

@@ -26,18 +26,22 @@ class StampedServer {
 
   /// PATCH /tracks/{uuid} (an edit). Default: 200 with revision 6.
   (int, Object?) Function(String uuid, Map<String, dynamic> body) onPatchTrack =
-      (uuid, _) => (200, {'uuid_id': uuid, 'revision': 6, 'master_written': false});
+      (uuid, _) =>
+          (200, {'uuid_id': uuid, 'revision': 6, 'master_written': false});
 
   /// GET /tracks/{uuid} (single-track refetch). Default: 404.
-  (int, Object?) Function(String uuid) onGetTrack = (_) => (404, {'detail': 'gone'});
+  (int, Object?) Function(String uuid) onGetTrack = (_) =>
+      (404, {'detail': 'gone'});
 
   /// POST /history (a listen batch; the answer is its acknowledgement).
   /// Default: every event acknowledged.
-  (int, Object?) Function(List<String> eventUuids) onPostHistory =
-      (uuids) => (200, {'acknowledged': uuids});
+  (int, Object?) Function(List<String> eventUuids) onPostHistory = (uuids) =>
+      (200, {'acknowledged': uuids});
 
-  List<String> requestsMatching(String prefix) =>
-      [for (final r in requests) if (r.startsWith(prefix)) r];
+  List<String> requestsMatching(String prefix) => [
+    for (final r in requests)
+      if (r.startsWith(prefix)) r,
+  ];
 
   http.Response _answer(int status, Object? body) => http.Response(
     jsonEncode(body),
@@ -65,7 +69,11 @@ class StampedServer {
         return _answer(status, body);
       }
       if (req.method == 'GET' && segs.length == 1 && segs[0] == 'changes') {
-        return _answer(200, {'changes': [], 'latestRevision': 0, 'nextCursor': null});
+        return _answer(200, {
+          'changes': [],
+          'latestRevision': 0,
+          'nextCursor': null,
+        });
       }
       if (req.method == 'POST' && segs.length == 1 && segs[0] == 'history') {
         final events = (jsonDecode(req.body) as Map)['events'] as List;
@@ -78,7 +86,11 @@ class StampedServer {
           segs.length == 2 &&
           segs[0] == 'history' &&
           segs[1] == 'changes') {
-        return _answer(200, {'events': [], 'nextCursor': null, 'latestRevision': 0});
+        return _answer(200, {
+          'events': [],
+          'nextCursor': null,
+          'latestRevision': 0,
+        });
       }
       return _answer(404, {'detail': 'not scripted'});
     }),
@@ -86,7 +98,11 @@ class StampedServer {
 }
 
 /// A single-track GET payload (the `ClientTrack` shape).
-Map<String, Object?> trackJson(String uuid, {String title = 'Server', int revision = 9}) => {
+Map<String, Object?> trackJson(
+  String uuid, {
+  String title = 'Server',
+  int revision = 9,
+}) => {
   'uuid_id': uuid,
   'created_at': 0,
   'last_updated': 0,
@@ -121,11 +137,14 @@ Future<void> seedTrackRow(
     "VALUES (?, ?, 'OldA', 'OldAlb', 1, 1, 1, 2, 0)",
     [uuid, title],
   );
-  final rowid = (await db
-          .customSelect('SELECT rowid AS r FROM trackmetadata WHERE uuid_id = ?',
-              variables: [Variable.withString(uuid)])
-          .getSingle())
-      .read<int>('r');
+  final rowid =
+      (await db
+              .customSelect(
+                'SELECT rowid AS r FROM trackmetadata WHERE uuid_id = ?',
+                variables: [Variable.withString(uuid)],
+              )
+              .getSingle())
+          .read<int>('r');
   await db.customStatement(
     'INSERT INTO fts_tracks(rowid, title, artist_name, album_name) '
     "VALUES (?, ?, 'OldA', 'OldAlb')",

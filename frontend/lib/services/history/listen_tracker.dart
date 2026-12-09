@@ -77,8 +77,11 @@ class ListenTracker {
     PlaybackTransitionCause.reconcileContinuation,
   };
 
-  ListenUpdate observe(PlaybackObservation o,
-      {required int monotonicMicros, required int nowUtcMs}) {
+  ListenUpdate observe(
+    PlaybackObservation o, {
+    required int monotonicMicros,
+    required int nowUtcMs,
+  }) {
     final runtime = _runtimeId;
     if (runtime != null && o.runtimeId < runtime) {
       return ListenUpdate(current: _current); // a replaced engine
@@ -100,12 +103,14 @@ class ListenTracker {
     final position = o.position.inMicroseconds;
     final cause = o.transitionCause;
     var current = _current;
-    final otherItem = current != null &&
+    final otherItem =
+        current != null &&
         (current.itemId != source.itemId ||
             current.sessionId != source.sessionId);
     var checkpoint = false;
 
-    final restart = cause == PlaybackTransitionCause.repeatOneRestart ||
+    final restart =
+        cause == PlaybackTransitionCause.repeatOneRestart ||
         (current != null &&
             _wraps.contains(cause) &&
             _accumulator.creditedMicros >= restartWindow.inMicroseconds &&
@@ -114,11 +119,14 @@ class ListenTracker {
       closed = _close() ?? closed;
       current = null;
     } else if (cause == PlaybackTransitionCause.stop) {
-      if (current != null && o.playing &&
+      if (current != null &&
+          o.playing &&
           o.processingState == EngineProcessingState.ready) {
         _accumulator.sample(
-            positionMicros: position, monotonicMicros: monotonicMicros,
-            rate: o.rate);
+          positionMicros: position,
+          monotonicMicros: monotonicMicros,
+          rate: o.rate,
+        );
       }
       closed = _close() ?? closed;
       return ListenUpdate(closed: closed, current: null, checkpoint: true);
@@ -131,8 +139,10 @@ class ListenTracker {
     if (o.processingState == EngineProcessingState.completed) {
       if (current != null) {
         _accumulator.sample(
-            positionMicros: position, monotonicMicros: monotonicMicros,
-            rate: o.rate);
+          positionMicros: position,
+          monotonicMicros: monotonicMicros,
+          rate: o.rate,
+        );
         closed = _close() ?? closed;
       }
       return ListenUpdate(closed: closed, current: null, checkpoint: true);
@@ -142,7 +152,11 @@ class ListenTracker {
         o.playing && o.processingState == EngineProcessingState.ready;
     // A listen starts when audio does (a restored, paused item is not one).
     if (current == null && !active) {
-      return ListenUpdate(closed: closed, current: null, checkpoint: checkpoint);
+      return ListenUpdate(
+        closed: closed,
+        current: null,
+        checkpoint: checkpoint,
+      );
     }
     current ??= _current = ListenOccurrence(
       generation: ++_generation,
@@ -163,20 +177,29 @@ class ListenTracker {
 
     if (active) {
       _accumulator.sample(
-          positionMicros: position, monotonicMicros: monotonicMicros,
-          rate: o.rate);
+        positionMicros: position,
+        monotonicMicros: monotonicMicros,
+        rate: o.rate,
+      );
     } else if (_accumulator.anchored) {
       // Pause or buffering: credit the tail with this position, then close.
       // This observation settles the interval: a stall the plugin reported
       // late carries the real position here.
       _accumulator.sample(
-          positionMicros: position, monotonicMicros: monotonicMicros,
-          rate: o.rate, settling: true);
+        positionMicros: position,
+        monotonicMicros: monotonicMicros,
+        rate: o.rate,
+        settling: true,
+      );
       _accumulator.close();
       checkpoint = true;
     }
     current.creditedMicros = _accumulator.creditedMicros;
-    return ListenUpdate(closed: closed, current: current, checkpoint: checkpoint);
+    return ListenUpdate(
+      closed: closed,
+      current: current,
+      checkpoint: checkpoint,
+    );
   }
 
   ListenOccurrence? _close() {

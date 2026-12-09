@@ -55,33 +55,48 @@ void main() {
     test('no live scope: withheld, nothing reaches the transport', () async {
       final route = ScopeTokenRoute();
       await expectLater(
-        route.client.send(http.Request('GET', art)..headers.addAll(aliceHeader())),
+        route.client.send(
+          http.Request('GET', art)..headers.addAll(aliceHeader()),
+        ),
         throwsA(isA<TokenWithheldException>()),
       );
-      await expectLater(route.client.send(http.Request('GET', art)),
-          throwsA(isA<TokenWithheldException>()));
+      await expectLater(
+        route.client.send(http.Request('GET', art)),
+        throwsA(isA<TokenWithheldException>()),
+      );
       expect(wire, isEmpty);
     });
 
-    test("a live scope whose permit allows: sent with that scope's token",
-        () async {
-      final route = ScopeTokenRoute();
-      route.attach(AuthenticatedClient(transport, testCredentials,
-          permit: const FixedPermit()));
-      await route.client
-          .send(http.Request('GET', art)..headers.addAll(aliceHeader()));
-      expect(auth(wire.single), 'Bearer ${testCredentials.token}');
-    });
+    test(
+      "a live scope whose permit allows: sent with that scope's token",
+      () async {
+        final route = ScopeTokenRoute();
+        route.attach(
+          AuthenticatedClient(
+            transport,
+            testCredentials,
+            permit: const FixedPermit(),
+          ),
+        );
+        await route.client.send(
+          http.Request('GET', art)..headers.addAll(aliceHeader()),
+        );
+        expect(auth(wire.single), 'Bearer ${testCredentials.token}');
+      },
+    );
 
     test('a request queued while allowed and sent after the permit turned '
         'no is withheld at the send', () async {
       final route = ScopeTokenRoute();
       final permit = _Permit(true);
       route.attach(
-          AuthenticatedClient(transport, testCredentials, permit: permit));
+        AuthenticatedClient(transport, testCredentials, permit: permit),
+      );
       permit.allow = false; // went offline / different server / signed out
       await expectLater(
-        route.client.send(http.Request('GET', art)..headers.addAll(aliceHeader())),
+        route.client.send(
+          http.Request('GET', art)..headers.addAll(aliceHeader()),
+        ),
         throwsA(isA<TokenWithheldException>()),
       );
       expect(wire, isEmpty);
@@ -90,15 +105,23 @@ void main() {
     test("after a switch, a queued request with the old scope's token is "
         "refused, never sent with either token", () async {
       final route = ScopeTokenRoute();
-      final alice = AuthenticatedClient(transport, testCredentials,
-          permit: const FixedPermit());
-      final bob =
-          AuthenticatedClient(transport, _bob, permit: const FixedPermit());
+      final alice = AuthenticatedClient(
+        transport,
+        testCredentials,
+        permit: const FixedPermit(),
+      );
+      final bob = AuthenticatedClient(
+        transport,
+        _bob,
+        permit: const FixedPermit(),
+      );
       route.attach(alice);
       route.attach(bob);
       route.detach(alice); // the old scope's disposal does not detach bob
       await expectLater(
-        route.client.send(http.Request('GET', art)..headers.addAll(aliceHeader())),
+        route.client.send(
+          http.Request('GET', art)..headers.addAll(aliceHeader()),
+        ),
         throwsA(anything),
       );
       expect(wire, isEmpty);
@@ -111,13 +134,19 @@ void main() {
       final route = ScopeTokenRoute();
       final permit = _Permit(false);
       route.attach(
-          AuthenticatedClient(transport, testCredentials, permit: permit));
+        AuthenticatedClient(transport, testCredentials, permit: permit),
+      );
       final service = HttpFileService(httpClient: route.client);
-      await expectLater(service.get(art.toString(), headers: aliceHeader()),
-          throwsA(isA<TokenWithheldException>()));
+      await expectLater(
+        service.get(art.toString(), headers: aliceHeader()),
+        throwsA(isA<TokenWithheldException>()),
+      );
       expect(wire, isEmpty);
       permit.allow = true;
-      final response = await service.get(art.toString(), headers: aliceHeader());
+      final response = await service.get(
+        art.toString(),
+        headers: aliceHeader(),
+      );
       expect(response.statusCode, 200);
       expect(auth(wire.single), 'Bearer ${testCredentials.token}');
     });
@@ -130,41 +159,47 @@ void main() {
       await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-1');
     });
 
-    test("each scope's token client is the live one; disposal detaches it",
-        () async {
-      final route = ScopeTokenRoute();
-      final controlled = ControlledGate(db);
-      addTearDown(controlled.dispose);
-      final c = testContainer(
-        db: db,
-        gate: controlled.gate,
-        credentials: testCredentials,
-        sessionUrl: 'http://s',
-        overrides: [
-          httpClientProvider.overrideWithValue(transport),
-          scopeTokenRouteProvider.overrideWithValue(route),
-        ],
-        disposeAtEnd: false,
-      );
-      var disposed = false;
-      try {
-        c.read(apiClientProvider);
+    test(
+      "each scope's token client is the live one; disposal detaches it",
+      () async {
+        final route = ScopeTokenRoute();
+        final controlled = ControlledGate(db);
+        addTearDown(controlled.dispose);
+        final c = testContainer(
+          db: db,
+          gate: controlled.gate,
+          credentials: testCredentials,
+          sessionUrl: 'http://s',
+          overrides: [
+            httpClientProvider.overrideWithValue(transport),
+            scopeTokenRouteProvider.overrideWithValue(route),
+          ],
+          disposeAtEnd: false,
+        );
+        var disposed = false;
+        try {
+          c.read(apiClientProvider);
 
-        // Not verified yet: the cover request is withheld at its send.
-        await expectLater(route.client.send(http.Request('GET', art)),
-            throwsA(isA<TokenWithheldException>()));
-        await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
-        await route.client.send(http.Request('GET', art));
-        expect(auth(wire.single), 'Bearer ${testCredentials.token}');
+          // Not verified yet: the cover request is withheld at its send.
+          await expectLater(
+            route.client.send(http.Request('GET', art)),
+            throwsA(isA<TokenWithheldException>()),
+          );
+          await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
+          await route.client.send(http.Request('GET', art));
+          expect(auth(wire.single), 'Bearer ${testCredentials.token}');
 
-        c.dispose();
-        disposed = true;
-        await expectLater(route.client.send(http.Request('GET', art)),
-            throwsA(isA<TokenWithheldException>()));
-        expect(wire, hasLength(1));
-      } finally {
-        if (!disposed) c.dispose();
-      }
-    });
+          c.dispose();
+          disposed = true;
+          await expectLater(
+            route.client.send(http.Request('GET', art)),
+            throwsA(isA<TokenWithheldException>()),
+          );
+          expect(wire, hasLength(1));
+        } finally {
+          if (!disposed) c.dispose();
+        }
+      },
+    );
   });
 }

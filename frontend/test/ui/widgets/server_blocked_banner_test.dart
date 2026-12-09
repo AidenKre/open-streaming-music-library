@@ -3,7 +3,8 @@
 // that names what will be lost.
 import 'dart:async';
 
-import 'package:frontend/services/session_service.dart' show ServerBlockedReason;
+import 'package:frontend/services/session_service.dart'
+    show ServerBlockedReason;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,8 +52,9 @@ void main() {
     expect(find.widgetWithText(TextButton, 'Disconnect'), findsOneWidget);
   });
 
-  testWidgets('Reset asks first, naming what will be lost; confirm resets',
-      (tester) async {
+  testWidgets('Reset asks first, naming what will be lost; confirm resets', (
+    tester,
+  ) async {
     final fake = await pump(tester);
     await tester.tap(find.widgetWithText(TextButton, 'Reset'));
     await tester.pumpAndSettle();
@@ -94,8 +96,9 @@ void main() {
     ('Disconnect', 'Disconnect'),
     ('Reset', 'Disconnect'),
   ]) {
-    testWidgets('$first, then $second while the losses are read: one sheet',
-        (tester) async {
+    testWidgets('$first, then $second while the losses are read: one sheet', (
+      tester,
+    ) async {
       final fake = await pump(tester);
       final gate = Completer<List<String>>();
       fake.lossSummariesGate = gate;
@@ -113,8 +116,11 @@ void main() {
       expect(fake.calls, isEmpty);
       await tester.tap(find.widgetWithText(TextButton, second));
       await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsOneWidget,
-          reason: 'the guard is released once the sheet closes');
+      expect(
+        find.byType(BottomSheet),
+        findsOneWidget,
+        reason: 'the guard is released once the sheet closes',
+      );
       await teardownTree(tester);
     });
   }
@@ -130,8 +136,9 @@ void main() {
       return fake;
     }
 
-    testWidgets('says signed out and offers Log in, not Reset/Disconnect',
-        (tester) async {
+    testWidgets('says signed out and offers Log in, not Reset/Disconnect', (
+      tester,
+    ) async {
       await pumpSignedOut(tester);
       expect(find.textContaining('Signed out'), findsOneWidget);
       expect(find.widgetWithText(TextButton, 'Log in'), findsOneWidget);
@@ -168,8 +175,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('different server wins: its banner, not the signed-out one',
-        (tester) async {
+    testWidgets('different server wins: its banner, not the signed-out one', (
+      tester,
+    ) async {
       final fake = await pumpSignedOut(tester);
       fake.setBlocked(ServerBlockedReason.differentServer);
       await tester.pump();

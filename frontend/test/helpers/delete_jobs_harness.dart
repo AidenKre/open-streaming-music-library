@@ -31,8 +31,11 @@ class DeleteJobsHarness {
   }) async {
     final db = database ?? AppDatabase(NativeDatabase.memory());
     final binding = ServerBindingRepository(db);
-    final token =
-        await seedTestBinding(db, instanceId: instanceId, reconciled: true);
+    final token = await seedTestBinding(
+      db,
+      instanceId: instanceId,
+      reconciled: true,
+    );
     final gate = ControlledGate(db);
     final h = DeleteJobsHarness._(db, binding, token, gate);
     h.instanceId = instanceId;
@@ -114,13 +117,14 @@ class DeleteJobsHarness {
   DeleteJob? job(String op) => manager.jobs.value[op];
 
   Future<List<Map<String, Object?>>> submissions() async => [
-    for (final r in await db
-        .customSelect(
-          'SELECT operation_uuid, kind, local_binding_id, frozen_body_json, '
-          'state, receipt_json, error_code FROM durable_submissions '
-          'ORDER BY created_at, operation_uuid',
-        )
-        .get())
+    for (final r
+        in await db
+            .customSelect(
+              'SELECT operation_uuid, kind, local_binding_id, frozen_body_json, '
+              'state, receipt_json, error_code FROM durable_submissions '
+              'ORDER BY created_at, operation_uuid',
+            )
+            .get())
       r.data,
   ];
 

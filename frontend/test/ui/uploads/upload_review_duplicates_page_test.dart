@@ -86,10 +86,14 @@ void main() {
     await tester.pump();
   }
 
-  VoidCallback? onPressed(WidgetTester tester, String label) =>
-      tester.widget<ButtonStyleButton>(find.ancestor(
+  VoidCallback? onPressed(WidgetTester tester, String label) => tester
+      .widget<ButtonStyleButton>(
+        find.ancestor(
           of: find.text(label),
-          matching: find.bySubtype<ButtonStyleButton>())).onPressed;
+          matching: find.bySubtype<ButtonStyleButton>(),
+        ),
+      )
+      .onPressed;
 
   Future<void> tapText(WidgetTester tester, String label) async {
     await tester.ensureVisible(find.text(label));
@@ -97,42 +101,58 @@ void main() {
     await tester.pump();
   }
 
-  List<String> sent() =>
-      [for (final c in fake.calls) if (!c.startsWith('start')) c];
+  List<String> sent() => [
+    for (final c in fake.calls)
+      if (!c.startsWith('start')) c,
+  ];
 
-  final exact = duplicateCheckJson(matches: [
-    libraryMatchJson('t-1',
+  final exact = duplicateCheckJson(
+    matches: [
+      libraryMatchJson(
+        't-1',
         title: 'Airbag',
         artist: 'Radiohead',
         album: 'OK Computer',
         codec: 'flac',
         bitrateKbps: 920,
-        durationS: 287),
-  ]);
+        durationS: 287,
+      ),
+    ],
+  );
 
   group('batch summary', () {
     testWidgets('the summary line and every footnote', (tester) async {
       fake.duplicateSummary = DuplicateSummary.of([
         reviewItem('a', check: exact),
-        reviewItem('b', check: duplicateCheckJson(
+        reviewItem(
+          'b',
+          check: duplicateCheckJson(
             exact: coverageJson(pending: 3),
-            fingerprint: coverageJson(subject: 'unavailable'))),
+            fingerprint: coverageJson(subject: 'unavailable'),
+          ),
+        ),
       ]);
       fake.show(fakeReviewView('a', check: exact));
       await pump(tester);
-      expect(find.text('1 of 2 files may already be in your library'),
-          findsOneWidget);
-      expect(find.text('Only exact copies are detected on this server'),
-          findsOneWidget);
+      expect(
+        find.text('1 of 2 files may already be in your library'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Only exact copies are detected on this server'),
+        findsOneWidget,
+      );
       expect(find.text('3 library tracks not yet scanned'), findsOneWidget);
       expect(find.textContaining('No duplicates'), findsNothing);
       await teardownTree(tester);
     });
 
-    testWidgets('"No duplicates found" only for a fully covered snapshot',
-        (tester) async {
-      fake.duplicateSummary =
-          DuplicateSummary.of([reviewItem('a', check: duplicateCheckJson())]);
+    testWidgets('"No duplicates found" only for a fully covered snapshot', (
+      tester,
+    ) async {
+      fake.duplicateSummary = DuplicateSummary.of([
+        reviewItem('a', check: duplicateCheckJson()),
+      ]);
       fake.show(fakeReviewView('a', check: duplicateCheckJson()));
       await pump(tester);
       // The summary and the item's own line.
@@ -144,19 +164,26 @@ void main() {
   group('exact library match', () {
     testWidgets('the banner, the existing track next to this file, and '
         'Confirm and Skip off until a choice', (tester) async {
-      fake.show(fakeReviewView('a', check: exact, detected: {
-        'v': 1,
-        'codec': 'mp3',
-        'bitrate_kbps': 320.0,
-        'duration_s': 287.0,
-        'tags': {},
-      }));
+      fake.show(
+        fakeReviewView(
+          'a',
+          check: exact,
+          detected: {
+            'v': 1,
+            'codec': 'mp3',
+            'bitrate_kbps': 320.0,
+            'duration_s': 287.0,
+            'tags': {},
+          },
+        ),
+      );
       await pump(tester);
-      expect(find.text('This audio is already in your library'),
-          findsOneWidget);
+      expect(
+        find.text('This audio is already in your library'),
+        findsOneWidget,
+      );
       expect(find.text('Airbag — Radiohead'), findsOneWidget);
-      expect(find.text('OK Computer · FLAC · 920 kbps · 4:47'),
-          findsOneWidget);
+      expect(find.text('OK Computer · FLAC · 920 kbps · 4:47'), findsOneWidget);
       expect(find.text('This file: MP3 · 320 kbps · 4:47'), findsOneWidget);
       expect(onPressed(tester, 'Confirm and import'), isNull);
       expect(onPressed(tester, 'Skip edits and import'), isNull);
@@ -169,13 +196,16 @@ void main() {
 
     testWidgets('after Import as separate track: Confirm and Skip work and '
         'the choice is shown', (tester) async {
-      fake.show(fakeReviewView('a', check: exact,
-          chosen: {DuplicateGroup.library}));
+      fake.show(
+        fakeReviewView('a', check: exact, chosen: {DuplicateGroup.library}),
+      );
       await pump(tester);
       expect(onPressed(tester, 'Confirm and import'), isNotNull);
       expect(onPressed(tester, 'Skip edits and import'), isNotNull);
-      expect(find.text('It will be imported as a separate track.'),
-          findsOneWidget);
+      expect(
+        find.text('It will be imported as a separate track.'),
+        findsOneWidget,
+      );
       expect(find.text('Import as separate track'), findsNothing);
       await teardownTree(tester);
     });
@@ -190,22 +220,31 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('the existing track that is playing can be paused',
-        (tester) async {
+    testWidgets('the existing track that is playing can be paused', (
+      tester,
+    ) async {
       fake.show(fakeReviewView('a', check: exact));
-      await pump(tester,
-          previewState: const PreviewState(
-              source: LibraryTrackPreview('t-1'),
-              status: PreviewStatus.playing));
+      await pump(
+        tester,
+        previewState: const PreviewState(
+          source: LibraryTrackPreview('t-1'),
+          status: PreviewStatus.playing,
+        ),
+      );
       await tapText(tester, 'Pause existing');
       expect(preview.calls, ['pause']);
       await teardownTree(tester);
     });
 
     testWidgets('five rows, "+3 more" opens the full list', (tester) async {
-      fake.show(fakeReviewView('a', check: duplicateCheckJson(matches: [
-        for (var i = 1; i <= 8; i++) libraryMatchJson('t-$i'),
-      ])));
+      fake.show(
+        fakeReviewView(
+          'a',
+          check: duplicateCheckJson(
+            matches: [for (var i = 1; i <= 8; i++) libraryMatchJson('t-$i')],
+          ),
+        ),
+      );
       await pump(tester);
       expect(find.text('Title t-5 — Artist t-5'), findsOneWidget);
       expect(find.text('Title t-6 — Artist t-6'), findsNothing);
@@ -217,14 +256,22 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a gone track is listed as unavailable and cannot be played',
-        (tester) async {
-      fake.show(fakeReviewView('a', check: duplicateCheckJson(matches: [
-        libraryMatchJson('t-gone', available: false),
-      ])));
+    testWidgets('a gone track is listed as unavailable and cannot be played', (
+      tester,
+    ) async {
+      fake.show(
+        fakeReviewView(
+          'a',
+          check: duplicateCheckJson(
+            matches: [libraryMatchJson('t-gone', available: false)],
+          ),
+        ),
+      );
       await pump(tester);
-      expect(find.text('A track that is no longer in your library'),
-          findsOneWidget);
+      expect(
+        find.text('A track that is no longer in your library'),
+        findsOneWidget,
+      );
       expect(find.text('Play existing'), findsNothing);
       expect(onPressed(tester, 'Use existing track'), isNull);
       expect(onPressed(tester, 'Import as separate track'), isNotNull);
@@ -235,13 +282,32 @@ void main() {
   group('fingerprint library match', () {
     testWidgets("advisory: Confirm works; Don't import goes to the "
         'controller', (tester) async {
-      fake.show(fakeReviewView('a', check: duplicateCheckJson(matches: [
-        libraryMatchJson('t-1', kind: 'fingerprint', band: 'possible',
-            score: 0.8, title: 'Title', artist: 'Artist', durationS: 252),
-      ])));
+      fake.show(
+        fakeReviewView(
+          'a',
+          check: duplicateCheckJson(
+            matches: [
+              libraryMatchJson(
+                't-1',
+                kind: 'fingerprint',
+                band: 'possible',
+                score: 0.8,
+                title: 'Title',
+                artist: 'Artist',
+                durationS: 252,
+              ),
+            ],
+          ),
+        ),
+      );
       await pump(tester);
-      expect(find.text('Possibly the same song as Title — Artist '
-          '(FLAC, 4:12)'), findsOneWidget);
+      expect(
+        find.text(
+          'Possibly the same song as Title — Artist '
+          '(FLAC, 4:12)',
+        ),
+        findsOneWidget,
+      );
       expect(onPressed(tester, 'Confirm and import'), isNotNull);
       expect(onPressed(tester, 'Skip edits and import'), isNotNull);
       expect(find.text('Use existing track'), findsNothing);
@@ -252,8 +318,9 @@ void main() {
   });
 
   group('the item\'s own coverage', () {
-    testWidgets('not checked yet is never worded as no duplicates',
-        (tester) async {
+    testWidgets('not checked yet is never worded as no duplicates', (
+      tester,
+    ) async {
       fake.show(fakeReviewView('a'));
       await pump(tester);
       expect(find.text('Not checked for duplicates yet'), findsOneWidget);
@@ -263,13 +330,23 @@ void main() {
 
     testWidgets('partial coverage: no "No duplicates" claim; the reason '
         'in words', (tester) async {
-      fake.show(fakeReviewView('a', check: duplicateCheckJson(
-          fingerprint: coverageJson(subject: 'too_short'))));
+      fake.show(
+        fakeReviewView(
+          'a',
+          check: duplicateCheckJson(
+            fingerprint: coverageJson(subject: 'too_short'),
+          ),
+        ),
+      );
       await pump(tester);
-      expect(find.text('No matches among what could be compared'),
-          findsOneWidget);
-      expect(find.text('Too short or quiet to compare by sound'),
-          findsOneWidget);
+      expect(
+        find.text('No matches among what could be compared'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Too short or quiet to compare by sound'),
+        findsOneWidget,
+      );
       expect(find.textContaining('No duplicates'), findsNothing);
       await teardownTree(tester);
     });
@@ -280,12 +357,18 @@ void main() {
   group('staged matches', () {
     testWidgets('exact: "Same audio as x.flac in this upload"; Import both; '
         'Confirm and Skip off until then', (tester) async {
-      fake.show(fakeReviewView('a', check: duplicateCheckJson(matches: [
-        stagedMatchJson('x', filename: 'x.flac', batchUuid: 'b-1'),
-      ])));
+      fake.show(
+        fakeReviewView(
+          'a',
+          check: duplicateCheckJson(
+            matches: [
+              stagedMatchJson('x', filename: 'x.flac', batchUuid: 'b-1'),
+            ],
+          ),
+        ),
+      );
       await pump(tester);
-      expect(find.text('Same audio as x.flac in this upload'),
-          findsOneWidget);
+      expect(find.text('Same audio as x.flac in this upload'), findsOneWidget);
       expect(onPressed(tester, 'Confirm and import'), isNull);
       expect(onPressed(tester, 'Skip edits and import'), isNull);
       expect(find.text('Play existing'), findsNothing);
@@ -294,11 +377,16 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('after Import both: Confirm works and the choice is shown',
-        (tester) async {
-      fake.show(fakeReviewView('a',
+    testWidgets('after Import both: Confirm works and the choice is shown', (
+      tester,
+    ) async {
+      fake.show(
+        fakeReviewView(
+          'a',
           check: duplicateCheckJson(matches: [stagedMatchJson('x')]),
-          chosen: {DuplicateGroup.staged}));
+          chosen: {DuplicateGroup.staged},
+        ),
+      );
       await pump(tester);
       expect(find.text('Both files will be imported.'), findsOneWidget);
       expect(find.text('Import both'), findsNothing);
@@ -306,12 +394,25 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('fingerprint: "Sounds like x.mp3 in this upload", advisory',
-        (tester) async {
-      fake.show(fakeReviewView('a', check: duplicateCheckJson(matches: [
-        stagedMatchJson('x', kind: 'fingerprint', score: 0.8,
-            filename: 'x.mp3', batchUuid: 'b-1'),
-      ])));
+    testWidgets('fingerprint: "Sounds like x.mp3 in this upload", advisory', (
+      tester,
+    ) async {
+      fake.show(
+        fakeReviewView(
+          'a',
+          check: duplicateCheckJson(
+            matches: [
+              stagedMatchJson(
+                'x',
+                kind: 'fingerprint',
+                score: 0.8,
+                filename: 'x.mp3',
+                batchUuid: 'b-1',
+              ),
+            ],
+          ),
+        ),
+      );
       await pump(tester);
       expect(find.text('Sounds like x.mp3 in this upload'), findsOneWidget);
       expect(find.text('Import both'), findsNothing);
@@ -322,22 +423,30 @@ void main() {
   });
 
   group('duplicate_conflict', () {
-    final conflicts = [
-      libraryMatchJson('t-new', title: 'New', artist: 'Band'),
-    ];
+    final conflicts = [libraryMatchJson('t-new', title: 'New', artist: 'Band')];
 
     testWidgets('the new matching track with Use existing track and Back to '
         'review; nothing else to send', (tester) async {
-      fake.show(fakeReviewView('a', state: 'duplicate_conflict',
-          check: exact, conflicts: conflicts));
+      fake.show(
+        fakeReviewView(
+          'a',
+          state: 'duplicate_conflict',
+          check: exact,
+          conflicts: conflicts,
+        ),
+      );
       await pump(tester);
       expect(find.text('Needs a decision'), findsOneWidget);
-      expect(find.text('This audio was added to your library after your '
-          'review'), findsOneWidget);
+      expect(
+        find.text(
+          'This audio was added to your library after your '
+          'review',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('New — Band'), findsOneWidget);
       expect(find.text('Import as separate track'), findsNothing);
-      expect(find.text('This audio is already in your library'),
-          findsNothing);
+      expect(find.text('This audio is already in your library'), findsNothing);
       expect(onPressed(tester, 'Confirm and import'), isNull);
       expect(onPressed(tester, 'Skip edits and import'), isNull);
 
@@ -349,10 +458,17 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('offline: shown, nothing can be sent or played',
-        (tester) async {
-      fake.show(fakeReviewView('a', state: 'duplicate_conflict',
-          online: false, conflicts: conflicts));
+    testWidgets('offline: shown, nothing can be sent or played', (
+      tester,
+    ) async {
+      fake.show(
+        fakeReviewView(
+          'a',
+          state: 'duplicate_conflict',
+          online: false,
+          conflicts: conflicts,
+        ),
+      );
       await pump(tester);
       expect(find.text('New — Band'), findsOneWidget);
       expect(onPressed(tester, 'Use existing track'), isNull);
@@ -372,19 +488,21 @@ void main() {
       fake.show(fakeReviewView('a', state: 'expired', check: exact));
       await tester.pump();
       expect(find.text('Expired'), findsOneWidget);
-      expect(find.text('This audio is already in your library'),
-          findsNothing);
+      expect(find.text('This audio is already in your library'), findsNothing);
       expect(find.text('Use existing track'), findsNothing);
       expect(find.text('Import as separate track'), findsNothing);
       await teardownTree(tester);
     });
 
-    testWidgets('offline: the banner stays, its actions are off',
-        (tester) async {
+    testWidgets('offline: the banner stays, its actions are off', (
+      tester,
+    ) async {
       fake.show(fakeReviewView('a', check: exact, online: false));
       await pump(tester);
-      expect(find.text('This audio is already in your library'),
-          findsOneWidget);
+      expect(
+        find.text('This audio is already in your library'),
+        findsOneWidget,
+      );
       expect(onPressed(tester, 'Use existing track'), isNull);
       expect(onPressed(tester, 'Import as separate track'), isNull);
       expect(onPressed(tester, 'Play existing'), isNull);
@@ -395,10 +513,17 @@ void main() {
     testWidgets('while a request is being sent, Use existing and Don\'t '
         'import are off', (tester) async {
       fake.busy = true;
-      fake.show(fakeReviewView('a', check: duplicateCheckJson(matches: [
-        libraryMatchJson('t-1'),
-        libraryMatchJson('t-fp', kind: 'fingerprint', score: 0.9),
-      ])));
+      fake.show(
+        fakeReviewView(
+          'a',
+          check: duplicateCheckJson(
+            matches: [
+              libraryMatchJson('t-1'),
+              libraryMatchJson('t-fp', kind: 'fingerprint', score: 0.9),
+            ],
+          ),
+        ),
+      );
       await pump(tester);
       expect(onPressed(tester, 'Use existing track'), isNull);
       expect(onPressed(tester, "Don't import"), isNull);
@@ -410,10 +535,14 @@ void main() {
   // An item closed as a duplicate (Use existing track, Don't import) was not
   // imported; the page says it is already in the library and still offers
   // View track for that existing track.
-  testWidgets('r1 #1 an item closed as a duplicate is not called imported',
-      (tester) async {
-    fake.lastImported =
-        const ReviewImported('a.flac', null, alreadyInLibrary: true);
+  testWidgets('r1 #1 an item closed as a duplicate is not called imported', (
+    tester,
+  ) async {
+    fake.lastImported = const ReviewImported(
+      'a.flac',
+      null,
+      alreadyInLibrary: true,
+    );
     fake.show(fakeReviewView('b'));
     await pump(tester);
     expect(find.text('“a.flac” is already in your library'), findsOneWidget);
@@ -426,10 +555,13 @@ void main() {
   testWidgets('r1 #2 a playing existing track can be paused after the item '
       'was sent', (tester) async {
     fake.show(fakeReviewView('a', state: 'review_submitted', check: exact));
-    await pump(tester,
-        previewState: const PreviewState(
-            source: LibraryTrackPreview('t-1'),
-            status: PreviewStatus.playing));
+    await pump(
+      tester,
+      previewState: const PreviewState(
+        source: LibraryTrackPreview('t-1'),
+        status: PreviewStatus.playing,
+      ),
+    );
     expect(find.text('Pause existing'), findsNothing);
     expect(onPressed(tester, 'Pause preview'), isNotNull);
     await tapText(tester, 'Pause preview');
@@ -440,19 +572,24 @@ void main() {
   testWidgets('r1 #7 Play this file turns into Pause this file while it '
       'plays', (tester) async {
     fake.show(fakeReviewView('a', check: exact));
-    await pump(tester,
-        previewState: const PreviewState(
-            source: StagedUploadPreview('a'), status: PreviewStatus.playing));
+    await pump(
+      tester,
+      previewState: const PreviewState(
+        source: StagedUploadPreview('a'),
+        status: PreviewStatus.playing,
+      ),
+    );
     await tapText(tester, 'Pause this file');
     expect(preview.calls, ['pause']);
     await teardownTree(tester);
   });
 
-  testWidgets('r1 #8 a new review version folds the "+N more" list again',
-      (tester) async {
-    final eight = duplicateCheckJson(matches: [
-      for (var i = 1; i <= 8; i++) libraryMatchJson('t-$i'),
-    ]);
+  testWidgets('r1 #8 a new review version folds the "+N more" list again', (
+    tester,
+  ) async {
+    final eight = duplicateCheckJson(
+      matches: [for (var i = 1; i <= 8; i++) libraryMatchJson('t-$i')],
+    );
     fake.show(fakeReviewView('a', version: 1, check: eight));
     await pump(tester);
     await tapText(tester, '+3 more');
@@ -466,38 +603,50 @@ void main() {
   // A preview that is still loading can always be stopped, from every
   // control that would show Pause while it plays.
   group('7-R1-36 a loading preview can be stopped', () {
-    testWidgets('this item, no longer previewable (sent): Pause preview',
-        (tester) async {
+    testWidgets('this item, no longer previewable (sent): Pause preview', (
+      tester,
+    ) async {
       fake.show(fakeReviewView('a', state: 'review_submitted', check: exact));
-      await pump(tester,
-          previewState: const PreviewState(
-              source: StagedUploadPreview('a'),
-              status: PreviewStatus.loading));
+      await pump(
+        tester,
+        previewState: const PreviewState(
+          source: StagedUploadPreview('a'),
+          status: PreviewStatus.loading,
+        ),
+      );
       expect(onPressed(tester, 'Pause preview'), isNotNull);
       await tapText(tester, 'Pause preview');
       expect(preview.calls, ['pause']);
       await teardownTree(tester);
     });
 
-    testWidgets('Play this file while it loads: Pause this file',
-        (tester) async {
+    testWidgets('Play this file while it loads: Pause this file', (
+      tester,
+    ) async {
       fake.show(fakeReviewView('a', check: exact));
-      await pump(tester,
-          previewState: const PreviewState(
-              source: StagedUploadPreview('a'),
-              status: PreviewStatus.loading));
+      await pump(
+        tester,
+        previewState: const PreviewState(
+          source: StagedUploadPreview('a'),
+          status: PreviewStatus.loading,
+        ),
+      );
       await tapText(tester, 'Pause this file');
       expect(preview.calls, ['pause']);
       await teardownTree(tester);
     });
 
-    testWidgets('an existing track while it loads: Pause existing',
-        (tester) async {
+    testWidgets('an existing track while it loads: Pause existing', (
+      tester,
+    ) async {
       fake.show(fakeReviewView('a', check: exact));
-      await pump(tester,
-          previewState: const PreviewState(
-              source: LibraryTrackPreview('t-1'),
-              status: PreviewStatus.loading));
+      await pump(
+        tester,
+        previewState: const PreviewState(
+          source: LibraryTrackPreview('t-1'),
+          status: PreviewStatus.loading,
+        ),
+      );
       await tapText(tester, 'Pause existing');
       expect(preview.calls, ['pause']);
       await teardownTree(tester);

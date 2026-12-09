@@ -16,13 +16,13 @@ class _Binding extends ServerBindingRepository {
   String token = 'b1';
   @override
   Future<ServerBindingRecord?> current() async => ServerBindingRecord(
-        instanceId: null,
-        localBindingId: token,
-        lastBaseUrl: 'http://x',
-        boundAtMs: 0,
-        catalogReconciled: false,
-        userId: null,
-      );
+    instanceId: null,
+    localBindingId: token,
+    lastBaseUrl: 'http://x',
+    boundAtMs: 0,
+    catalogReconciled: false,
+    userId: null,
+  );
 }
 
 class _GatedHistory extends HistoryRepository {
@@ -32,7 +32,10 @@ class _GatedHistory extends HistoryRepository {
   final fencedTokens = <String>{};
   int failures = 0;
   @override
-  Future<void> insertLocal(String bindingToken, HistoryEventPayload event) async {
+  Future<void> insertLocal(
+    String bindingToken,
+    HistoryEventPayload event,
+  ) async {
     final g = gate;
     if (g != null) {
       gate = null;
@@ -56,8 +59,11 @@ void main() {
     final db = testDatabase();
     final binding = _Binding(db);
     final history = _GatedHistory(db);
-    final recorder =
-        ClickRecorder(history: history, binding: binding, clock: FakeClock());
+    final recorder = ClickRecorder(
+      history: history,
+      binding: binding,
+      clock: FakeClock(),
+    );
     final gate = history.gate = Completer<void>();
     final first = recorder.record(const HistoryIntent.track('a'));
     await pumpEventQueue();
@@ -68,16 +74,22 @@ void main() {
     await first;
     await second;
     await pumpEventQueue();
-    expect(history.inserted, contains(('b2', 'b')),
-        reason: 'the new click is inserted under its own binding');
+    expect(
+      history.inserted,
+      contains(('b2', 'b')),
+      reason: 'the new click is inserted under its own binding',
+    );
   });
 
   test('a fenced binding drops only its own clicks', () async {
     final db = testDatabase();
     final binding = _Binding(db);
     final history = _GatedHistory(db);
-    final recorder =
-        ClickRecorder(history: history, binding: binding, clock: FakeClock());
+    final recorder = ClickRecorder(
+      history: history,
+      binding: binding,
+      clock: FakeClock(),
+    );
     history.failures = 1;
     await recorder.record(const HistoryIntent.track('a')); // b1, kept
     binding.token = 'b2';
@@ -91,7 +103,10 @@ void main() {
     final db = testDatabase();
     final history = _GatedHistory(db);
     final recorder = ClickRecorder(
-        history: history, binding: _Binding(db), clock: FakeClock());
+      history: history,
+      binding: _Binding(db),
+      clock: FakeClock(),
+    );
     await recorder.record(const HistoryIntent.track(''));
     await recorder.record(const HistoryIntent.track('a'));
     await recorder.record(const HistoryIntent.track('b'));
@@ -102,7 +117,10 @@ void main() {
     final db = testDatabase();
     final history = _GatedHistory(db);
     final recorder = ClickRecorder(
-        history: history, binding: _Binding(db), clock: FakeClock());
+      history: history,
+      binding: _Binding(db),
+      clock: FakeClock(),
+    );
     history.failures = ClickRecorder.maxPending + 5;
     for (var i = 0; i < ClickRecorder.maxPending + 5; i++) {
       await recorder.record(HistoryIntent.track('t$i'));

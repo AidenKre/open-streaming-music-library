@@ -57,7 +57,13 @@ DuplicateSummaryDto summary({
     ),
     fingerprintCoverage: FingerprintCoverageDto(
       pending: fpPending,
-      current: rest([fpPending, fpFailed, fpUnavailable, fpTooShort, fpLowInfo]),
+      current: rest([
+        fpPending,
+        fpFailed,
+        fpUnavailable,
+        fpTooShort,
+        fpLowInfo,
+      ]),
       unavailable: fpUnavailable,
       tooShort: fpTooShort,
       lowInformation: fpLowInfo,
@@ -112,10 +118,13 @@ void main() {
 
     test('failed tracks are counted per layer, as not checked', () {
       final h = duplicatesHeader(summary(exactFailed: 3, fpFailed: 1));
-      expect(h.notes, containsAll([
-        "3 tracks couldn't be checked for exact copies",
-        "1 track couldn't be fingerprinted",
-      ]));
+      expect(
+        h.notes,
+        containsAll([
+          "3 tracks couldn't be checked for exact copies",
+          "1 track couldn't be fingerprinted",
+        ]),
+      );
       expect(h.outcome, isNull);
     });
 
@@ -209,21 +218,25 @@ void main() {
 
     // A known part is shown as a lower bound when the other part of
     // the not-comparable count is unknown (never hidden, never a total).
-    test('a known too-short count is shown when the quiet count is unknown',
-        () {
-      final h = duplicatesHeader(summary(fpTooShort: 40, fpLowInfo: null));
-      expect(h.notes, [
-        'At least 40 tracks are too short or too quiet to compare by sound',
-      ]);
-    });
+    test(
+      'a known too-short count is shown when the quiet count is unknown',
+      () {
+        final h = duplicatesHeader(summary(fpTooShort: 40, fpLowInfo: null));
+        expect(h.notes, [
+          'At least 40 tracks are too short or too quiet to compare by sound',
+        ]);
+      },
+    );
 
-    test('a known quiet count is shown when the too-short count is unknown',
-        () {
-      final h = duplicatesHeader(summary(fpTooShort: null, fpLowInfo: 1));
-      expect(h.notes, [
-        'At least 1 track is too short or too quiet to compare by sound',
-      ]);
-    });
+    test(
+      'a known quiet count is shown when the too-short count is unknown',
+      () {
+        final h = duplicatesHeader(summary(fpTooShort: null, fpLowInfo: 1));
+        expect(h.notes, [
+          'At least 1 track is too short or too quiet to compare by sound',
+        ]);
+      },
+    );
 
     test('a lower bound of zero claims nothing', () {
       final h = duplicatesHeader(summary(fpTooShort: 0, fpLowInfo: null));
@@ -232,5 +245,9 @@ void main() {
   });
 }
 
-String _all(DuplicatesHeader h) =>
-    [h.toolMissing, h.scanLine, ...h.notes, h.outcome].whereType<String>().join('\n');
+String _all(DuplicatesHeader h) => [
+  h.toolMissing,
+  h.scanLine,
+  ...h.notes,
+  h.outcome,
+].whereType<String>().join('\n');

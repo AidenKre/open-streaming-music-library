@@ -76,21 +76,27 @@ void main() {
     b.read(coverArtCacheProvider).prefetch([7]);
     await pumpEventQueue();
 
-    expect(disk.requested, ['http://a:1/cover_art/7', 'http://b:2/cover_art/7']);
+    expect(disk.requested, [
+      'http://a:1/cover_art/7',
+      'http://b:2/cover_art/7',
+    ]);
   });
 
-  test("the local cover-art store downloads through its scope's client",
-      () async {
-    final a = scope('http://a:1');
+  test(
+    "the local cover-art store downloads through its scope's client",
+    () async {
+      final a = scope('http://a:1');
 
-    expect(await a.read(localCoverArtStoreProvider).download(9), isTrue);
+      expect(await a.read(localCoverArtStoreProvider).download(9), isTrue);
 
-    expect(served.map((u) => u.toString()), ['http://a:1/cover_art/9']);
-    expect(a.read(localCoverArtStoreProvider).has(9), isTrue);
-  });
+      expect(served.map((u) => u.toString()), ['http://a:1/cover_art/9']);
+      expect(a.read(localCoverArtStoreProvider).has(9), isTrue);
+    },
+  );
 
-  testWidgets('CoverArtImage reads the scope-bound cover-art provider',
-      (tester) async {
+  testWidgets('CoverArtImage reads the scope-bound cover-art provider', (
+    tester,
+  ) async {
     final manager = CoverArtCacheManager(
       api: testApiClient(
         'http://scope:3',

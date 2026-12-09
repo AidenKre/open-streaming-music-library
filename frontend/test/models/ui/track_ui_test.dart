@@ -223,7 +223,9 @@ void main() {
       });
 
       await db.into(db.tracks).insert(tracksCompanionFromDto(dto));
-      await db.into(db.trackmetadata).insert(trackmetadataCompanionFromDto(dto));
+      await db
+          .into(db.trackmetadata)
+          .insert(trackmetadataCompanionFromDto(dto));
 
       final rows = await db.getTracks(
         orderBy: [OrderParameter(column: 'uuid_id')],
@@ -271,7 +273,9 @@ void main() {
       });
 
       await db.into(db.tracks).insert(tracksCompanionFromDto(dto));
-      await db.into(db.trackmetadata).insert(trackmetadataCompanionFromDto(dto));
+      await db
+          .into(db.trackmetadata)
+          .insert(trackmetadataCompanionFromDto(dto));
 
       final rows = await db.getTracks(
         orderBy: [OrderParameter(column: 'uuid_id')],
@@ -296,7 +300,9 @@ void main() {
       });
 
       await db.into(db.tracks).insert(tracksCompanionFromDto(dto));
-      await db.into(db.trackmetadata).insert(trackmetadataCompanionFromDto(dto));
+      await db
+          .into(db.trackmetadata)
+          .insert(trackmetadataCompanionFromDto(dto));
 
       final rows = await db.getTracks(
         orderBy: [OrderParameter(column: 'uuid_id')],
@@ -308,32 +314,34 @@ void main() {
     // Unknown is not "not damaged": every track query selects
     // damaged_file_path. A row from a query that forgot it must fail, not read
     // as an undamaged download.
-    test('a damaged copy is read from the row; a row without the '
-        'damaged_file_path column fails instead of reading "not damaged"',
-        () async {
-      await db.customStatement(
-        "INSERT INTO tracks (uuid_id, file_path, damaged_file_path, "
-        "created_at, last_updated, revision) "
-        "VALUES ('qr-dmg', '/f/qr-dmg', '/f/qr-dmg', 1, 1, 1)",
-      );
-      await db.customStatement(
-        "INSERT INTO trackmetadata (uuid_id, has_album_art) "
-        "VALUES ('qr-dmg', 0)",
-      );
-      final row = (await db.getTrackByUuid('qr-dmg')).single;
-      final damaged = TrackUI.fromQueryRow(row);
-      expect(damaged.damagedFilePath, '/f/qr-dmg');
-      expect(damaged.isDownloadDamaged, isTrue);
+    test(
+      'a damaged copy is read from the row; a row without the '
+      'damaged_file_path column fails instead of reading "not damaged"',
+      () async {
+        await db.customStatement(
+          "INSERT INTO tracks (uuid_id, file_path, damaged_file_path, "
+          "created_at, last_updated, revision) "
+          "VALUES ('qr-dmg', '/f/qr-dmg', '/f/qr-dmg', 1, 1, 1)",
+        );
+        await db.customStatement(
+          "INSERT INTO trackmetadata (uuid_id, has_album_art) "
+          "VALUES ('qr-dmg', 0)",
+        );
+        final row = (await db.getTrackByUuid('qr-dmg')).single;
+        final damaged = TrackUI.fromQueryRow(row);
+        expect(damaged.damagedFilePath, '/f/qr-dmg');
+        expect(damaged.isDownloadDamaged, isTrue);
 
-      final withoutColumn = QueryRow(
-        Map.of(row.data)..remove('damaged_file_path'),
-        db,
-      );
-      expect(
-        () => TrackUI.fromQueryRow(withoutColumn),
-        throwsA(isA<StateError>()),
-      );
-    });
+        final withoutColumn = QueryRow(
+          Map.of(row.data)..remove('damaged_file_path'),
+          db,
+        );
+        expect(
+          () => TrackUI.fromQueryRow(withoutColumn),
+          throwsA(isA<StateError>()),
+        );
+      },
+    );
   });
 
   group('coverArtId from a stored row', () {
@@ -385,99 +393,127 @@ void main() {
     });
 
     test('false when revision or downloadedAtRevision is unknown', () {
-      expect(downloaded(revision: null, downloadedAtRevision: 1).isStaleDownload, isFalse);
-      expect(downloaded(revision: 5, downloadedAtRevision: null).isStaleDownload, isFalse);
+      expect(
+        downloaded(revision: null, downloadedAtRevision: 1).isStaleDownload,
+        isFalse,
+      );
+      expect(
+        downloaded(revision: 5, downloadedAtRevision: null).isStaleDownload,
+        isFalse,
+      );
     });
 
     test('false when revision has not advanced past downloadedAtRevision', () {
-      expect(downloaded(revision: 5, downloadedAtRevision: 5).isStaleDownload, isFalse);
-      expect(downloaded(revision: 4, downloadedAtRevision: 5).isStaleDownload, isFalse);
+      expect(
+        downloaded(revision: 5, downloadedAtRevision: 5).isStaleDownload,
+        isFalse,
+      );
+      expect(
+        downloaded(revision: 4, downloadedAtRevision: 5).isStaleDownload,
+        isFalse,
+      );
     });
 
     test('true when revision advanced past downloadedAtRevision', () {
-      expect(downloaded(revision: 6, downloadedAtRevision: 5).isStaleDownload, isTrue);
+      expect(
+        downloaded(revision: 6, downloadedAtRevision: 5).isStaleDownload,
+        isTrue,
+      );
     });
 
     test('false once dismissed at the current revision', () {
       expect(
-        downloaded(revision: 6, downloadedAtRevision: 5, staleDismissedAtRevision: 6)
-            .isStaleDownload,
+        downloaded(
+          revision: 6,
+          downloadedAtRevision: 5,
+          staleDismissedAtRevision: 6,
+        ).isStaleDownload,
         isFalse,
       );
     });
 
     test('re-arms when revision climbs again after a dismiss', () {
       expect(
-        downloaded(revision: 7, downloadedAtRevision: 5, staleDismissedAtRevision: 6)
-            .isStaleDownload,
+        downloaded(
+          revision: 7,
+          downloadedAtRevision: 5,
+          staleDismissedAtRevision: 6,
+        ).isStaleDownload,
         isTrue,
       );
     });
 
-    test(
-      'agrees with the SQL staleDownloadPredicate over every null/ordering '
-      'combination',
-      () async {
-        final db = testDatabase();
-        const values = <int?>[null, 4, 5, 6];
-        var i = 0;
-        final expected = <String, bool>{};
-        // Damaged: the file is kept, but it is not a usable download, so never
-        // stale.
-        for (final (hasFile, damaged) in [(true, false), (false, false), (true, true)]) {
-          for (final rev in values.whereType<int>()) {
-            for (final dl in values) {
-              for (final dismissed in values) {
-                final uuid = 'u${i++}';
-                await db.customStatement(
-                  'INSERT INTO tracks (uuid_id, created_at, last_updated, '
-                  'revision, file_path, downloaded_at_revision, '
-                  'stale_dismissed_at_revision, damaged_file_path) '
-                  'VALUES (?, 0, 0, ?, ?, ?, ?, ?)',
-                  [uuid, rev, hasFile ? '/f/$uuid' : null, dl, dismissed,
-                   damaged ? '/f/$uuid' : null],
-                );
-                await db.customStatement(
-                  'INSERT INTO trackmetadata (uuid_id, duration, '
-                  'bitrate_kbps, sample_rate_hz, channels) '
-                  'VALUES (?, 1, 1, 1, 2)',
-                  [uuid],
-                );
-                expected[uuid] = TrackUI(
-                  uuidId: uuid,
-                  filePath: hasFile ? '/f/$uuid' : null,
-                  createdAt: 0,
-                  lastUpdated: 0,
-                  revision: rev,
-                  duration: 1,
-                  bitrateKbps: 1,
-                  sampleRateHz: 1,
-                  channels: 2,
-                  hasAlbumArt: false,
-                  downloadedAtRevision: dl,
-                  staleDismissedAtRevision: dismissed,
-                  damagedFilePath: damaged ? '/f/$uuid' : null,
-                ).isStaleDownload;
-              }
+    test('agrees with the SQL staleDownloadPredicate over every null/ordering '
+        'combination', () async {
+      final db = testDatabase();
+      const values = <int?>[null, 4, 5, 6];
+      var i = 0;
+      final expected = <String, bool>{};
+      // Damaged: the file is kept, but it is not a usable download, so never
+      // stale.
+      for (final (hasFile, damaged) in [
+        (true, false),
+        (false, false),
+        (true, true),
+      ]) {
+        for (final rev in values.whereType<int>()) {
+          for (final dl in values) {
+            for (final dismissed in values) {
+              final uuid = 'u${i++}';
+              await db.customStatement(
+                'INSERT INTO tracks (uuid_id, created_at, last_updated, '
+                'revision, file_path, downloaded_at_revision, '
+                'stale_dismissed_at_revision, damaged_file_path) '
+                'VALUES (?, 0, 0, ?, ?, ?, ?, ?)',
+                [
+                  uuid,
+                  rev,
+                  hasFile ? '/f/$uuid' : null,
+                  dl,
+                  dismissed,
+                  damaged ? '/f/$uuid' : null,
+                ],
+              );
+              await db.customStatement(
+                'INSERT INTO trackmetadata (uuid_id, duration, '
+                'bitrate_kbps, sample_rate_hz, channels) '
+                'VALUES (?, 1, 1, 1, 2)',
+                [uuid],
+              );
+              expected[uuid] = TrackUI(
+                uuidId: uuid,
+                filePath: hasFile ? '/f/$uuid' : null,
+                createdAt: 0,
+                lastUpdated: 0,
+                revision: rev,
+                duration: 1,
+                bitrateKbps: 1,
+                sampleRateHz: 1,
+                channels: 2,
+                hasAlbumArt: false,
+                downloadedAtRevision: dl,
+                staleDismissedAtRevision: dismissed,
+                damagedFilePath: damaged ? '/f/$uuid' : null,
+              ).isStaleDownload;
             }
           }
         }
+      }
 
-        final sqlStale = {
-          for (final r in await db.watchStaleDownloads().first)
-            r.read<String>('uuid_id'),
-        };
-        final dartStale = {
-          for (final e in expected.entries)
-            if (e.value) e.key,
-        };
-        expect(dartStale, isNotEmpty);
-        expect(sqlStale, dartStale);
-        // And every row the SQL returns maps to a TrackUI that agrees.
-        for (final r in await db.watchStaleDownloads().first) {
-          expect(TrackUI.fromQueryRow(r).isStaleDownload, isTrue);
-        }
-      },
-    );
+      final sqlStale = {
+        for (final r in await db.watchStaleDownloads().first)
+          r.read<String>('uuid_id'),
+      };
+      final dartStale = {
+        for (final e in expected.entries)
+          if (e.value) e.key,
+      };
+      expect(dartStale, isNotEmpty);
+      expect(sqlStale, dartStale);
+      // And every row the SQL returns maps to a TrackUI that agrees.
+      for (final r in await db.watchStaleDownloads().first) {
+        expect(TrackUI.fromQueryRow(r).isStaleDownload, isTrue);
+      }
+    });
   });
 }

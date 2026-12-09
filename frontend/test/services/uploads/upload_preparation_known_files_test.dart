@@ -78,12 +78,13 @@ void main() {
         name.group(1)!,
   ];
 
-  Future<Map<String, Object?>> onlyRun() async => (await h.db
-      .customSelect(
-        'SELECT already_on_server, left_out, files_prepared FROM upload_runs',
-      )
-      .getSingle())
-      .data;
+  Future<Map<String, Object?>> onlyRun() async =>
+      (await h.db
+              .customSelect(
+                'SELECT already_on_server, left_out, files_prepared FROM upload_runs',
+              )
+              .getSingle())
+          .data;
 
   test('in_library counts already_on_server, waiting and failed_before '
       'count left_out, and none of the three is queued', () async {
@@ -167,7 +168,9 @@ void main() {
     await h.manager.addFiles([source]);
     await h.pump();
     expect(allocatedNames(), ['a.flac']);
-    await h.db.customStatement("UPDATE upload_intents SET last_state = 'imported'");
+    await h.db.customStatement(
+      "UPDATE upload_intents SET last_state = 'imported'",
+    );
     shortcut.asked.clear();
 
     await h.manager.addFiles([await h.reopen(source)]);

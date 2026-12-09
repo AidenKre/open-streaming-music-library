@@ -47,18 +47,14 @@ enum AudioCodecFamily {
 @immutable
 class CodecSupport {
   /// Could not be determined: everything counts as decodable.
-  const CodecSupport.unknown()
-      : _decodable = null,
-        hasEngine = true;
+  const CodecSupport.unknown() : _decodable = null, hasEngine = true;
 
   /// No playback engine on this platform (Windows/Linux today).
-  const CodecSupport.noEngine()
-      : _decodable = const {},
-        hasEngine = false;
+  const CodecSupport.noEngine() : _decodable = const {}, hasEngine = false;
 
   const CodecSupport(Set<AudioCodecFamily> decodable)
-      : _decodable = decodable,
-        hasEngine = true;
+    : _decodable = decodable,
+      hasEngine = true;
 
   /// Every family (Apple: AVFoundation decodes all five on iOS 13+ and
   /// macOS 10.13+).
@@ -89,7 +85,8 @@ class CodecSupport {
   /// can't play from the file; offline it is skipped), else its source's
   /// (an "original" stream plays transcoded instead).
   String? unsupportedCodecOf(TrackUI track) => unsupportedLabel(
-      track.isDownloaded ? track.downloadedCodec : track.codec);
+    track.isDownloaded ? track.downloadedCodec : track.codec,
+  );
 
   /// Whether [track] can play from its download on this device.
   bool playsDownload(TrackUI track) =>
@@ -111,15 +108,19 @@ class CodecSupport {
         return all;
       case TargetPlatform.android:
         try {
-          final names = await methodChannel
-              .invokeListMethod<String>('decodableAudioCodecs');
+          final names = await methodChannel.invokeListMethod<String>(
+            'decodableAudioCodecs',
+          );
           if (names == null) return const CodecSupport.unknown();
           return CodecSupport({
             for (final name in names) ?AudioCodecFamily.of(name),
           });
         } catch (error) {
-          developer.log('Codec probe failed; treating codecs as unknown',
-              name: 'CodecSupport', error: error);
+          developer.log(
+            'Codec probe failed; treating codecs as unknown',
+            name: 'CodecSupport',
+            error: error,
+          );
           return const CodecSupport.unknown();
         }
       case TargetPlatform.windows:
@@ -139,16 +140,19 @@ class CodecSupport {
 
   @override
   int get hashCode => Object.hash(
-      hasEngine, _decodable == null ? null : Object.hashAllUnordered(_decodable));
+    hasEngine,
+    _decodable == null ? null : Object.hashAllUnordered(_decodable),
+  );
 
   @override
   String toString() => _decodable == null
       ? 'CodecSupport.unknown'
       : 'CodecSupport(${_decodable.map((f) => f.name).join(', ')}'
-          '${hasEngine ? '' : ', no engine'})';
+            '${hasEngine ? '' : ', no engine'})';
 }
 
 /// Probed in `main` before the app starts and overridden there; unknown
 /// (everything decodable) until then and in tests.
-final codecSupportProvider =
-    Provider<CodecSupport>((ref) => const CodecSupport.unknown());
+final codecSupportProvider = Provider<CodecSupport>(
+  (ref) => const CodecSupport.unknown(),
+);

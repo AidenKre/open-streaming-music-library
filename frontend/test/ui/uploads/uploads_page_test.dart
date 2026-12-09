@@ -41,7 +41,8 @@ class _ScriptedListReads extends UploadsListReads {
   _ScriptedListReads(super.store, super.binding);
 
   final counts = <StreamController<int>>[];
-  final pages = <({int offset, StreamController<List<UploadIntentRecord>> c})>[];
+  final pages =
+      <({int offset, StreamController<List<UploadIntentRecord>> c})>[];
   final requested = <int>[];
   final cancelled = <int>[];
 
@@ -279,9 +280,7 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('opening the page asks for fresh figures once', (
-      tester,
-    ) async {
+    testWidgets('opening the page asks for fresh figures once', (tester) async {
       await pumpPage(tester, fakeUploadsOverview([fakeUploadRow('a')]));
       expect(fake.usageRefreshes, 1);
       await teardownTree(tester);
@@ -339,10 +338,9 @@ void main() {
     testWidgets('a run that is not connected reads Paused', (tester) async {
       await pumpPage(
         tester,
-        fakeUploadsOverview(
-          [fakeUploadRow('a')],
-          availability: UploadsAvailability.offline,
-        ),
+        fakeUploadsOverview([
+          fakeUploadRow('a'),
+        ], availability: UploadsAvailability.offline),
         runs: [
           run(
             'r1',
@@ -352,10 +350,7 @@ void main() {
           ),
         ],
       );
-      expect(
-        find.text('Paused: not connected to the server'),
-        findsOneWidget,
-      );
+      expect(find.text('Paused: not connected to the server'), findsOneWidget);
       await teardownTree(tester);
     });
 
@@ -407,9 +402,7 @@ void main() {
       await pumpPage(
         tester,
         fakeUploadsOverview([fakeUploadRow('a')]),
-        runs: [
-          run('send', 'B', cancel: true, cancelCount: 40, keptCount: 60),
-        ],
+        runs: [run('send', 'B', cancel: true, cancelCount: 40, keptCount: 60)],
       );
       await tester.tap(
         find.descendant(
@@ -443,9 +436,7 @@ void main() {
       await pumpPage(
         tester,
         fakeUploadsOverview([fakeUploadRow('a')]),
-        runs: [
-          run('send', 'B', cancel: true, cancelCount: 50, keptCount: 10),
-        ],
+        runs: [run('send', 'B', cancel: true, cancelCount: 50, keptCount: 10)],
       );
       await tester.tap(
         find.descendant(
@@ -526,9 +517,7 @@ void main() {
       await pumpPage(
         tester,
         fakeUploadsOverview([fakeUploadRow('a')]),
-        runs: [
-          run('send', 'B', cancel: true, cancelCount: 5, keptCount: 1),
-        ],
+        runs: [run('send', 'B', cancel: true, cancelCount: 5, keptCount: 1)],
       );
       Finder cancel() => find.descendant(
         of: find.byKey(const ValueKey('upload-run-send')),
@@ -573,9 +562,7 @@ void main() {
       addTearDown(tester.view.reset);
       fake = controls
         ..overview = fakeUploadsOverview([fakeUploadRow('a')])
-        ..runs = [
-          run('send', 'B', cancel: true, cancelCount: 5, keptCount: 1),
-        ];
+        ..runs = [run('send', 'B', cancel: true, cancelCount: 5, keptCount: 1)];
       review = FakeUploadReviewControls();
       await tester.pumpWidget(
         harness.wrap(
@@ -663,8 +650,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('a sending row shows its progress; unknown is indeterminate',
-      (tester) async {
+  testWidgets('a sending row shows its progress; unknown is indeterminate', (
+    tester,
+  ) async {
     await pumpPage(
       tester,
       fakeUploadsOverview([
@@ -679,7 +667,10 @@ void main() {
       _inRow('a', find.byType(LinearProgressIndicator)),
     );
     expect(a.value, closeTo(0.3, 1e-9));
-    expect(_inRow('a', find.textContaining('3.0 MB of 10.0 MB')), findsOneWidget);
+    expect(
+      _inRow('a', find.textContaining('3.0 MB of 10.0 MB')),
+      findsOneWidget,
+    );
     final b = tester.widget<LinearProgressIndicator>(
       _inRow('b', find.byType(LinearProgressIndicator)),
     );
@@ -775,8 +766,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('the cancel button names its file for screen readers',
-      (tester) async {
+  testWidgets('the cancel button names its file for screen readers', (
+    tester,
+  ) async {
     final handle = tester.ensureSemantics();
     await pumpPage(
       tester,
@@ -797,8 +789,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('while adding, Add files is busy and cannot be tapped again',
-      (tester) async {
+  testWidgets('while adding, Add files is busy and cannot be tapped again', (
+    tester,
+  ) async {
     await pumpPage(tester, fakeUploadsOverview(const []));
     fake.set(adding: true);
     await tester.pump();
@@ -812,8 +805,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('left-out files are listed with their reason, dismissible',
-      (tester) async {
+  testWidgets('left-out files are listed with their reason, dismissible', (
+    tester,
+  ) async {
     await pumpPage(tester, fakeUploadsOverview(const []));
     fake.set(
       notice: const UploadsNotice('2 files were left out', [
@@ -824,7 +818,10 @@ void main() {
     await tester.pump();
     expect(find.text('2 files were left out'), findsOneWidget);
     expect(find.text('empty.flac: The file is empty.'), findsOneWidget);
-    expect(find.text("locked.flac: The file couldn't be read."), findsOneWidget);
+    expect(
+      find.text("locked.flac: The file couldn't be read."),
+      findsOneWidget,
+    );
     await tester.tap(find.byTooltip('Dismiss'));
     await tester.pump();
     expect(fake.calls, ['dismissNotice']);
@@ -836,21 +833,21 @@ void main() {
       'disabled with the reason', (tester) async {
     await pumpPage(
       tester,
-      fakeUploadsOverview(
-        [
-          fakeUploadRow(
-            'a',
-            status: 'Ready for review',
-            reviewTags: true,
-            cancel: true,
-            enabled: false,
-          ),
-        ],
-        availability: UploadsAvailability.offline,
-      ),
+      fakeUploadsOverview([
+        fakeUploadRow(
+          'a',
+          status: 'Ready for review',
+          reviewTags: true,
+          cancel: true,
+          enabled: false,
+        ),
+      ], availability: UploadsAvailability.offline),
     );
     expect(find.byType(OfflineBanner), findsOneWidget);
-    expect(_inRow('a', find.textContaining('Ready for review')), findsOneWidget);
+    expect(
+      _inRow('a', find.textContaining('Ready for review')),
+      findsOneWidget,
+    );
     expect(
       tester
           .widget<FilledButton>(find.widgetWithText(FilledButton, 'Add files'))
@@ -859,26 +856,30 @@ void main() {
     );
     expect(
       tester
-          .widget<TextButton>(_inRow('a', find.widgetWithText(TextButton, 'Review tags')))
+          .widget<TextButton>(
+            _inRow('a', find.widgetWithText(TextButton, 'Review tags')),
+          )
           .onPressed,
       isNull,
     );
     expect(
-      tester
-          .widget<IconButton>(_inRow('a', find.byType(IconButton)))
-          .onPressed,
+      tester.widget<IconButton>(_inRow('a', find.byType(IconButton))).onPressed,
       isNull,
     );
     expect(find.byTooltip('Unavailable while offline'), findsWidgets);
-    await tester.tap(_inRow('a', find.text('Review tags')), warnIfMissed: false);
+    await tester.tap(
+      _inRow('a', find.text('Review tags')),
+      warnIfMissed: false,
+    );
     await tester.tap(find.text('Add files'), warnIfMissed: false);
     await tester.pump();
     expect(fake.calls, isEmpty);
     await teardownTree(tester);
   });
 
-  testWidgets('different server: the blocked banner, not the offline one',
-      (tester) async {
+  testWidgets('different server: the blocked banner, not the offline one', (
+    tester,
+  ) async {
     session.serverBlocked = ServerBlockedReason.differentServer;
     await pumpPage(
       tester,
@@ -910,11 +911,15 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('a server that has not answered yet, or offers no uploads',
-      (tester) async {
+  testWidgets('a server that has not answered yet, or offers no uploads', (
+    tester,
+  ) async {
     await pumpPage(
       tester,
-      fakeUploadsOverview(const [], availability: UploadsAvailability.cachedOnly),
+      fakeUploadsOverview(
+        const [],
+        availability: UploadsAvailability.cachedOnly,
+      ),
     );
     expect(find.text('Waiting for the server to answer'), findsOneWidget);
     fake.set(
@@ -929,14 +934,14 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('back online: actions come back without reopening the page',
-      (tester) async {
+  testWidgets('back online: actions come back without reopening the page', (
+    tester,
+  ) async {
     await pumpPage(
       tester,
-      fakeUploadsOverview(
-        [fakeUploadRow('a', cancel: true, enabled: false)],
-        availability: UploadsAvailability.offline,
-      ),
+      fakeUploadsOverview([
+        fakeUploadRow('a', cancel: true, enabled: false),
+      ], availability: UploadsAvailability.offline),
     );
     fake.set(overview: fakeUploadsOverview([fakeUploadRow('a', cancel: true)]));
     await tester.pump();
@@ -990,8 +995,9 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
-  testWidgets('Show files loads the archive and opens its file list',
-      (tester) async {
+  testWidgets('Show files loads the archive and opens its file list', (
+    tester,
+  ) async {
     await openZip(tester);
     expect(fake.calls, ['loadChildren b-1/zip']);
     expect(find.widgetWithText(AppBar, 'album.zip'), findsOneWidget);
@@ -1021,8 +1027,7 @@ void main() {
     );
     await tester.pump();
     expect(find.text('2 valid · 1 failed'), findsOneWidget);
-    Finder childRow(String uuid) =>
-        find.byKey(ValueKey('upload-child-$uuid'));
+    Finder childRow(String uuid) => find.byKey(ValueKey('upload-child-$uuid'));
     expect(
       find.descendant(of: childRow('c1'), matching: find.text('c1.flac')),
       findsOneWidget,
@@ -1045,7 +1050,10 @@ void main() {
     await openZip(tester);
     fake.setChildren('zip', ChildListLoaded(zip(const [], skipped: 4)));
     await tester.pump();
-    expect(find.text('2 valid · 1 failed · 4 other files ignored'), findsOneWidget);
+    expect(
+      find.text('2 valid · 1 failed · 4 other files ignored'),
+      findsOneWidget,
+    );
     await teardownTree(tester);
   });
 
@@ -1053,7 +1061,10 @@ void main() {
     await openZip(tester);
     fake.setChildren('zip', const ChildListFailed());
     await tester.pump();
-    expect(find.text("Couldn't load the files in this archive."), findsOneWidget);
+    expect(
+      find.text("Couldn't load the files in this archive."),
+      findsOneWidget,
+    );
     await tester.tap(find.widgetWithText(TextButton, 'Try again'));
     await tester.pump();
     expect(fake.calls, ['loadChildren b-1/zip', 'loadChildren b-1/zip']);
@@ -1062,56 +1073,64 @@ void main() {
 
   // A file reviewed from the list changes the list; it is read again when
   // the review closes.
-  testWidgets("returning from a file's review reads the archive's files again",
-      (tester) async {
-    await openZip(tester);
-    fake.setChildren(
-      'zip',
-      ChildListLoaded(
-        zip([
-          const UploadChildRow(
-            itemUuid: 'c1',
-            displayName: 'c1.flac',
-            statusText: 'Ready for review',
-            detailText: null,
-            needsAttention: false,
-            offersReviewTags: true,
-          ),
-          child('c2'),
-        ]),
-      ),
-    );
-    await tester.pump();
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('upload-child-c1')),
-        matching: find.text('Review tags'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(UploadReviewPage), findsOneWidget);
-    expect(review.calls, contains('start b-1 c1'));
-    expect(fake.calls, ['loadChildren b-1/zip']);
+  testWidgets(
+    "returning from a file's review reads the archive's files again",
+    (tester) async {
+      await openZip(tester);
+      fake.setChildren(
+        'zip',
+        ChildListLoaded(
+          zip([
+            const UploadChildRow(
+              itemUuid: 'c1',
+              displayName: 'c1.flac',
+              statusText: 'Ready for review',
+              detailText: null,
+              needsAttention: false,
+              offersReviewTags: true,
+            ),
+            child('c2'),
+          ]),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('upload-child-c1')),
+          matching: find.text('Review tags'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(UploadReviewPage), findsOneWidget);
+      expect(review.calls, contains('start b-1 c1'));
+      expect(fake.calls, ['loadChildren b-1/zip']);
 
-    Navigator.of(tester.element(find.byType(UploadReviewPage))).pop();
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.byType(UploadReviewPage), findsNothing);
-    // Quietly: the list stays on screen while it is read.
-    expect(fake.calls, ['loadChildren b-1/zip', 'loadChildren b-1/zip quiet']);
-    await teardownTree(tester);
-  });
+      Navigator.of(tester.element(find.byType(UploadReviewPage))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(UploadReviewPage), findsNothing);
+      // Quietly: the list stays on screen while it is read.
+      expect(fake.calls, [
+        'loadChildren b-1/zip',
+        'loadChildren b-1/zip quiet',
+      ]);
+      await teardownTree(tester);
+    },
+  );
 
   // The archive's own row keeps its state: upload_manager_adoption_test,
   // 'an unpacked archive whose batch the server forgot keeps its state'.
-  testWidgets('a list the server no longer keeps says so, with no Try again',
-      (tester) async {
+  testWidgets('a list the server no longer keeps says so, with no Try again', (
+    tester,
+  ) async {
     await openZip(tester);
     fake.setChildren('zip', const ChildListGone());
     await tester.pump();
     expect(
-      find.text('The server no longer keeps the list of files from this '
-          'archive. Check your library for the files it imported.'),
+      find.text(
+        'The server no longer keeps the list of files from this '
+        'archive. Check your library for the files it imported.',
+      ),
       findsOneWidget,
     );
     expect(find.text("Couldn't load the files in this archive."), findsNothing);
@@ -1124,10 +1143,9 @@ void main() {
     await openZip(tester);
     fake.setChildren('zip', const ChildListFailed());
     fake.set(
-      overview: fakeUploadsOverview(
-        [fakeUploadRow('zip', children: true, enabled: false)],
-        availability: UploadsAvailability.offline,
-      ),
+      overview: fakeUploadsOverview([
+        fakeUploadRow('zip', children: true, enabled: false),
+      ], availability: UploadsAvailability.offline),
     );
     await tester.pump();
     expect(
@@ -1149,8 +1167,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('leaving the files page closes that archive\'s list',
-      (tester) async {
+  testWidgets('leaving the files page closes that archive\'s list', (
+    tester,
+  ) async {
     await openZip(tester);
     expect(fake.closedChildren, isEmpty);
     await tester.pageBack();
@@ -1194,44 +1213,43 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('narrow window at text scale 2: no overflow, actions reachable',
-      (tester) async {
+  testWidgets('narrow window at text scale 2: no overflow, actions reachable', (
+    tester,
+  ) async {
     largeText(tester);
     await pumpPage(
       tester,
-      fakeUploadsOverview(
-        [
-          fakeUploadRow(
-            'a',
-            name: longName,
-            status: 'Uploading',
-            size: '123.4 MB of 250.0 MB',
-            sending: true,
-            sent: 1,
-            total: 2,
-            cancel: true,
-          ),
-          fakeUploadRow(
-            'b',
-            name: longName,
-            status: 'Reselect file to retry',
-            detail:
-                'This app can no longer open the file. Pick the same file '
-                'again to continue.',
-            attention: true,
-            reselect: true,
-            cancel: true,
-          ),
-          fakeUploadRow(
-            'c',
-            name: longName,
-            status: 'Ready for review',
-            reviewTags: true,
-            cancel: true,
-          ),
-          fakeUploadRow('d', name: longName, children: true),
-        ],
-      ),
+      fakeUploadsOverview([
+        fakeUploadRow(
+          'a',
+          name: longName,
+          status: 'Uploading',
+          size: '123.4 MB of 250.0 MB',
+          sending: true,
+          sent: 1,
+          total: 2,
+          cancel: true,
+        ),
+        fakeUploadRow(
+          'b',
+          name: longName,
+          status: 'Reselect file to retry',
+          detail:
+              'This app can no longer open the file. Pick the same file '
+              'again to continue.',
+          attention: true,
+          reselect: true,
+          cancel: true,
+        ),
+        fakeUploadRow(
+          'c',
+          name: longName,
+          status: 'Ready for review',
+          reviewTags: true,
+          cancel: true,
+        ),
+        fakeUploadRow('d', name: longName, children: true),
+      ]),
       size: const Size(320, 640),
     );
     fake.set(
@@ -1263,11 +1281,7 @@ void main() {
         await tester.pumpAndSettle();
       }
     }
-    expect(fake.calls, [
-      'cancel a',
-      'reselect b',
-      'loadChildren b-1/d',
-    ]);
+    expect(fake.calls, ['cancel a', 'reselect b', 'loadChildren b-1/d']);
     // Review tags opened the review of the row's batch at that file.
     await tester.pumpAndSettle();
     expect(find.byType(UploadReviewPage), findsOneWidget);
@@ -1275,8 +1289,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('a long name ends with an ellipsis; the full name is available',
-      (tester) async {
+  testWidgets('a long name ends with an ellipsis; the full name is available', (
+    tester,
+  ) async {
     await pumpPage(
       tester,
       fakeUploadsOverview([fakeUploadRow('a', name: longName)]),
@@ -1289,8 +1304,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('an archive with more than 100 files, narrow at text scale 2',
-      (tester) async {
+  testWidgets('an archive with more than 100 files, narrow at text scale 2', (
+    tester,
+  ) async {
     largeText(tester);
     await pumpPage(
       tester,
@@ -1354,16 +1370,16 @@ void main() {
       ServerBlockedReason.signedOut,
     ),
   ]) {
-    testWidgets('$name banner: no overflow at 320 px and text scale 2',
-        (tester) async {
+    testWidgets('$name banner: no overflow at 320 px and text scale 2', (
+      tester,
+    ) async {
       largeText(tester);
       session.serverBlocked = reason;
       await pumpPage(
         tester,
-        fakeUploadsOverview(
-          [fakeUploadRow('a', cancel: true, enabled: false)],
-          availability: availability,
-        ),
+        fakeUploadsOverview([
+          fakeUploadRow('a', cancel: true, enabled: false),
+        ], availability: availability),
         size: const Size(320, 640),
       );
       expect(tester.takeException(), isNull);
@@ -1380,15 +1396,15 @@ void main() {
 
   // ---- The file list while network work is off -------------
 
-  testWidgets('a file list waiting on a paused network says why',
-      (tester) async {
+  testWidgets('a file list waiting on a paused network says why', (
+    tester,
+  ) async {
     await openZip(tester);
     fake.setChildren('zip', const ChildListLoading());
     fake.set(
-      overview: fakeUploadsOverview(
-        [fakeUploadRow('zip', children: true, enabled: false)],
-        availability: UploadsAvailability.serverBlocked,
-      ),
+      overview: fakeUploadsOverview([
+        fakeUploadRow('zip', children: true, enabled: false),
+      ], availability: UploadsAvailability.serverBlocked),
     );
     await tester.pump();
     expect(
@@ -1400,8 +1416,9 @@ void main() {
 
   // ---- Every row action names its file ----------------------
 
-  testWidgets('row actions and progress name their file for screen readers',
-      (tester) async {
+  testWidgets('row actions and progress name their file for screen readers', (
+    tester,
+  ) async {
     final handle = tester.ensureSemantics();
     await pumpPage(
       tester,
@@ -1689,20 +1706,14 @@ void main() {
       fake.set(overview: fakeUploadsOverview(const []));
       await tester.pump();
 
-      expect(
-        find.text('Looking for audio files in Music…'),
-        findsOneWidget,
-      );
+      expect(find.text('Looking for audio files in Music…'), findsOneWidget);
       expect(find.textContaining('0 found'), findsNothing);
       fake.folderWalk = (folderName: 'Music', audioFound: 0);
       fake.set(overview: fakeUploadsOverview(const []));
       await tester.pump();
       // Nothing found yet: the form without a count, whatever the walk has
       // reported.
-      expect(
-        find.text('Looking for audio files in Music…'),
-        findsOneWidget,
-      );
+      expect(find.text('Looking for audio files in Music…'), findsOneWidget);
       expect(find.textContaining('0 found'), findsNothing);
       expect(find.widgetWithText(FilledButton, 'Add files'), findsOneWidget);
       expect(find.text('Adding files…'), findsNothing);
@@ -1754,10 +1765,7 @@ void main() {
         );
         final folder = tester.widget<FilledButton>(addFolder());
         expect(folder.onPressed == null, files.onPressed == null);
-        expect(
-          folder.onPressed != null,
-          !adding && overview.canAddFiles,
-        );
+        expect(folder.onPressed != null, !adding && overview.canAddFiles);
       }
 
       await pumpPage(
@@ -1791,11 +1799,7 @@ void main() {
 
     Future<_AskingControls> openSheet(WidgetTester tester) async {
       final asking = _AskingControls()..offersAddFolder = true;
-      await pumpPage(
-        tester,
-        fakeUploadsOverview(const []),
-        controls: asking,
-      );
+      await pumpPage(tester, fakeUploadsOverview(const []), controls: asking);
       await tester.tap(addFolder());
       await tester.pumpAndSettle();
       return asking;
@@ -1832,7 +1836,9 @@ void main() {
       tester,
     ) async {
       final asking = await openSheet(tester);
-      final key = find.byKey(const ValueKey('folder-sheet-import-without-review'));
+      final key = find.byKey(
+        const ValueKey('folder-sheet-import-without-review'),
+      );
       expect(tester.widget<Switch>(key).value, isFalse);
       await tester.tap(key);
       await tester.pump();
@@ -1862,10 +1868,7 @@ void main() {
         runs: [waiting('r1'), waiting('r2', pick: false)],
       );
       expect(find.text('Choose folder'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('choose-folder-r2')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey('choose-folder-r2')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('choose-folder-r1')));
       await tester.pump();
       expect(fake.calls, ['chooseFolderAgain r1']);
@@ -1877,10 +1880,9 @@ void main() {
     ) async {
       await pumpPage(
         tester,
-        fakeUploadsOverview(
-          [fakeUploadRow('a')],
-          availability: UploadsAvailability.offline,
-        ),
+        fakeUploadsOverview([
+          fakeUploadRow('a'),
+        ], availability: UploadsAvailability.offline),
         runs: [waiting('r1')],
       );
       TextButton button() => tester.widget<TextButton>(
@@ -1978,8 +1980,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('each run and each other batch shows its tally line',
-        (tester) async {
+    testWidgets('each run and each other batch shows its tally line', (
+      tester,
+    ) async {
       await pumpPage(
         tester,
         fakeUploadsOverview([fakeUploadRow('a')]),
@@ -2012,8 +2015,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('Try again (5) on a run and on a batch calls the controls',
-        (tester) async {
+    testWidgets('Try again (5) on a run and on a batch calls the controls', (
+      tester,
+    ) async {
       await pumpPage(
         tester,
         fakeUploadsOverview([fakeUploadRow('a')]),
@@ -2051,8 +2055,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('no Try again for 0 failed imports or an unknown number',
-        (tester) async {
+    testWidgets('no Try again for 0 failed imports or an unknown number', (
+      tester,
+    ) async {
       await pumpPage(
         tester,
         fakeUploadsOverview([fakeUploadRow('a')]),
@@ -2065,14 +2070,14 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('Try again is off while network actions are off',
-        (tester) async {
+    testWidgets('Try again is off while network actions are off', (
+      tester,
+    ) async {
       await pumpPage(
         tester,
-        fakeUploadsOverview(
-          [fakeUploadRow('a')],
-          availability: UploadsAvailability.offline,
-        ),
+        fakeUploadsOverview([
+          fakeUploadRow('a'),
+        ], availability: UploadsAvailability.offline),
         runs: [run('r1', tally: 't', importFailed: 5)],
       );
       final button = tester.widget<TextButton>(
@@ -2086,10 +2091,9 @@ void main() {
         'Retry are off and say why; Add files stays on', (tester) async {
       await pumpPage(
         tester,
-        fakeUploadsOverview(
-          [fakeUploadRow('a', retry: true, enabled: false)],
-          transfersPaused: true,
-        ),
+        fakeUploadsOverview([
+          fakeUploadRow('a', retry: true, enabled: false),
+        ], transfersPaused: true),
         runs: [
           run('r1', tally: 't', importFailed: 2, reviewBatchUuid: 'b-run'),
         ],
@@ -2097,7 +2101,11 @@ void main() {
       const why = "Can't reach your server right now.";
       for (final label in ['Try again (2)', 'Review tags', 'Retry']) {
         final button = find.widgetWithText(TextButton, label);
-        expect(tester.widget<TextButton>(button).onPressed, isNull, reason: label);
+        expect(
+          tester.widget<TextButton>(button).onPressed,
+          isNull,
+          reason: label,
+        );
         expect(
           find.ancestor(
             of: button,
@@ -2111,7 +2119,9 @@ void main() {
       }
       expect(
         tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Add files'))
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Add files'),
+            )
             .onPressed,
         isNotNull,
       );
@@ -2156,10 +2166,7 @@ void main() {
       await teardownTree(tester);
 
       // Another device's batch line is one batch: no more batches.
-      await pumpPage(
-        tester,
-        fakeUploadsOverview([fakeUploadRow('a')]),
-      );
+      await pumpPage(tester, fakeUploadsOverview([fakeUploadRow('a')]));
       fake.otherBatches = [batch('o1', tally: 't', reviewBatchUuid: 'o1')];
       fake.set(overview: fakeUploadsOverview([fakeUploadRow('a')]));
       await tester.pump();
@@ -2169,8 +2176,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('no Review tags on a line without a batch to review',
-        (tester) async {
+    testWidgets('no Review tags on a line without a batch to review', (
+      tester,
+    ) async {
       await pumpPage(
         tester,
         fakeUploadsOverview([fakeUploadRow('a')]),

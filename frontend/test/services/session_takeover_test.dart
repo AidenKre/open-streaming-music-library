@@ -52,7 +52,7 @@ final _log = <String>[];
 /// A removal that fails (a discard whose removal failed).
 class _FailingRemoval extends DeadSignInRecords {
   _FailingRemoval(AppDatabase db)
-      : super(db: db, binding: ServerBindingRepository(db));
+    : super(db: db, binding: ServerBindingRepository(db));
   @override
   Future<void> removeAllBut(String currentToken) async =>
       throw StateError('database is locked');
@@ -61,7 +61,7 @@ class _FailingRemoval extends DeadSignInRecords {
 /// A take-over that fails (the login swallows it and goes on).
 class _FailingTakeOver extends DeadSignInRecords {
   _FailingTakeOver(AppDatabase db)
-      : super(db: db, binding: ServerBindingRepository(db));
+    : super(db: db, binding: ServerBindingRepository(db));
   @override
   Future<void> takeOver(String currentToken) async =>
       throw StateError('database is locked');
@@ -92,8 +92,12 @@ void main() {
     secure = FakeSecureBackend();
     store = TestCredentialStore(secure: secure);
     await store.save(_alice);
-    oldToken = await seedTestBinding(db,
-        baseUrl: 'http://s', instanceId: 'inst-1', userId: 7);
+    oldToken = await seedTestBinding(
+      db,
+      baseUrl: 'http://s',
+      instanceId: 'inst-1',
+      userId: 7,
+    );
   });
 
   tearDown(() async {
@@ -103,29 +107,30 @@ void main() {
   });
 
   http.Client transport() => MockClient((req) async {
-        _log.add('${req.method} ${req.url.path}');
-        const json = {'content-type': 'application/json'};
-        if ('${req.method} ${req.url.path}' == 'POST /auth/login') {
-          return http.Response(
-              jsonEncode({
-                'token': 'tok-new',
-                'media_token': 'med-new',
-                'server_instance_id': loginInstance,
-                'user': {
-                  'id': loginUserId,
-                  'username': loginUsername,
-                  'is_admin': false,
-                  'is_master_admin': false,
-                },
-              }),
-              200,
-              headers: json);
-        }
-        if ('${req.method} ${req.url.path}' == 'POST /auth/logout') {
-          return http.Response('', 204);
-        }
-        return http.Response('{}', 200, headers: json);
-      });
+    _log.add('${req.method} ${req.url.path}');
+    const json = {'content-type': 'application/json'};
+    if ('${req.method} ${req.url.path}' == 'POST /auth/login') {
+      return http.Response(
+        jsonEncode({
+          'token': 'tok-new',
+          'media_token': 'med-new',
+          'server_instance_id': loginInstance,
+          'user': {
+            'id': loginUserId,
+            'username': loginUsername,
+            'is_admin': false,
+            'is_master_admin': false,
+          },
+        }),
+        200,
+        headers: json,
+      );
+    }
+    if ('${req.method} ${req.url.path}' == 'POST /auth/logout') {
+      return http.Response('', 204);
+    }
+    return http.Response('{}', 200, headers: json);
+  });
 
   /// The signed-in scope that logs out (A), or the Log in scope (B).
   ProviderContainer scope({
@@ -141,8 +146,9 @@ void main() {
       sessionUrl: 'http://s',
       overrides: [
         httpClientProvider.overrideWithValue(t),
-        unauthenticatedApiClientProvider
-            .overrideWithValue((url) => testApiClient(url, t)),
+        unauthenticatedApiClientProvider.overrideWithValue(
+          (url) => testApiClient(url, t),
+        ),
         credentialStoreProvider.overrideWithValue(store),
         downloadDirectoryProvider.overrideWithValue(() async => dir),
         localQuiescablesProvider.overrideWithValue(const []),
@@ -168,29 +174,44 @@ void main() {
           "(?, 'b-1', 0, 'a.flac', ?, 'abc', 3, ?, 'xfer-1', ?, ?, 1, 1)",
           [item, _source, state, draft, oldToken],
         );
-    Future<void> submission(String op, String kind, String state, String body) =>
-        db.customStatement(
-          'INSERT INTO durable_submissions (operation_uuid, kind, '
-          'local_binding_id, frozen_body_json, state, created_at, '
-          'updated_at) VALUES (?, ?, ?, ?, ?, 1, 1)',
-          [op, kind, oldToken, body, state],
-        );
+    Future<void> submission(
+      String op,
+      String kind,
+      String state,
+      String body,
+    ) => db.customStatement(
+      'INSERT INTO durable_submissions (operation_uuid, kind, '
+      'local_binding_id, frozen_body_json, state, created_at, '
+      'updated_at) VALUES (?, ?, ?, ?, ?, 1, 1)',
+      [op, kind, oldToken, body, state],
+    );
     await intent('u-1', 'transferring', draft: _draft);
     await intent('u-2', 'cancelling');
     await submission('xfer-1', 'upload_content', 'sent', '{}');
-    await submission('del-1', 'track_deletion', 'prepared',
-        '{"targets":[{"uuid_id":"a","base_revision":1}],"confirmed_count":1}');
-    await submission('del-2', 'track_deletion', 'sent',
-        '{"targets":[{"uuid_id":"b","base_revision":4}],"confirmed_count":1}');
+    await submission(
+      'del-1',
+      'track_deletion',
+      'prepared',
+      '{"targets":[{"uuid_id":"a","base_revision":1}],"confirmed_count":1}',
+    );
+    await submission(
+      'del-2',
+      'track_deletion',
+      'sent',
+      '{"targets":[{"uuid_id":"b","base_revision":4}],"confirmed_count":1}',
+    );
   }
 
   Future<List<String>> tokens() async => [
-        for (final r in await db
-            .customSelect('SELECT local_binding_id AS t FROM upload_intents '
-                'UNION ALL SELECT local_binding_id FROM durable_submissions')
+    for (final r
+        in await db
+            .customSelect(
+              'SELECT local_binding_id AS t FROM upload_intents '
+              'UNION ALL SELECT local_binding_id FROM durable_submissions',
+            )
             .get())
-          r.read<String>('t'),
-      ];
+      r.read<String>('t'),
+  ];
 
   Future<int> rows() async => (await tokens()).length;
 
@@ -199,8 +220,9 @@ void main() {
 
   /// The banner's Log in after a rejected session: a log-out that keeps the
   /// unsent records.
-  Future<void> sessionEndedLogOut() =>
-      scope(signedIn: true).read(sessionServiceProvider).logout(keepUnsent: true);
+  Future<void> sessionEndedLogOut() => scope(
+    signedIn: true,
+  ).read(sessionServiceProvider).logout(keepUnsent: true);
 
   group('same user, same server', () {
     test('the new sign-in takes the kept records over, unchanged; the login '
@@ -213,65 +235,85 @@ void main() {
       expect(rotated, isNot(oldToken));
       _log.clear();
 
-      final outcome =
-          await scope().read(sessionServiceProvider).login('alice', 'pw');
+      final outcome = await scope()
+          .read(sessionServiceProvider)
+          .login('alice', 'pw');
 
       expect(outcome, isA<SignInSucceeded>());
       expect(_log, ['POST /auth/login']);
       final now = await current();
       expect(now, rotated, reason: 'the same-pair login keeps the row');
-      expect((await tokens()).toSet(), {now},
-          reason: 'every kept record belongs to the new sign-in');
-      final u1 = (await db
-              .customSelect("SELECT * FROM upload_intents WHERE item_uuid = 'u-1'")
-              .getSingle())
-          .data;
+      expect(
+        (await tokens()).toSet(),
+        {now},
+        reason: 'every kept record belongs to the new sign-in',
+      );
+      final u1 =
+          (await db
+                  .customSelect(
+                    "SELECT * FROM upload_intents WHERE item_uuid = 'u-1'",
+                  )
+                  .getSingle())
+              .data;
       expect(u1['last_state'], 'transferring');
       expect(u1['source_path'], _source);
       expect(u1['expected_sha256'], 'abc');
       expect(u1['draft_json'], _draft);
       expect(u1['transfer_operation_uuid'], 'xfer-1');
       final states = {
-        for (final r in await db
-            .customSelect('SELECT operation_uuid AS o, state AS s '
-                'FROM durable_submissions')
-            .get())
+        for (final r
+            in await db
+                .customSelect(
+                  'SELECT operation_uuid AS o, state AS s '
+                  'FROM durable_submissions',
+                )
+                .get())
           r.read<String>('o'): r.read<String>('s'),
       };
       expect(states, {'xfer-1': 'sent', 'del-1': 'prepared', 'del-2': 'sent'});
     });
 
-    test('a second keep after a failed take-over keeps the first rows',
-        () async {
-      await seedUnsent();
-      await sessionEndedLogOut();
-      final outcome = await scope(deadRecords: _FailingTakeOver(db))
-          .read(sessionServiceProvider)
-          .login('alice', 'pw');
-      expect(outcome, isA<SignInSucceeded>());
-      expect((await tokens()).toSet(), {oldToken},
-          reason: 'the take-over failed: the rows still carry the first token');
+    test(
+      'a second keep after a failed take-over keeps the first rows',
+      () async {
+        await seedUnsent();
+        await sessionEndedLogOut();
+        final outcome = await scope(
+          deadRecords: _FailingTakeOver(db),
+        ).read(sessionServiceProvider).login('alice', 'pw');
+        expect(outcome, isA<SignInSucceeded>());
+        expect(
+          (await tokens()).toSet(),
+          {oldToken},
+          reason: 'the take-over failed: the rows still carry the first token',
+        );
 
-      await sessionEndedLogOut();
-      expect(await rows(), 5, reason: 'kept on the device');
-      await scope().read(sessionServiceProvider).login('alice', 'pw');
+        await sessionEndedLogOut();
+        expect(await rows(), 5, reason: 'kept on the device');
+        await scope().read(sessionServiceProvider).login('alice', 'pw');
 
-      expect((await tokens()).toSet(), {await current()},
-          reason: 'every row of the first sign-in reaches the new one');
-      expect(await rows(), 5);
-    });
+        expect(
+          (await tokens()).toSet(),
+          {await current()},
+          reason: 'every row of the first sign-in reaches the new one',
+        );
+        expect(await rows(), 5);
+      },
+    );
 
     // Only the records the session-ended log-out
     // kept are taken over. Records the user discarded (whose removal failed)
     // and leftovers of older sign-ins are removed, never sent.
     test('a discard whose removal failed is never taken over', () async {
       await seedUnsent();
-      await scope(signedIn: true, deadRecords: _FailingRemoval(db))
-          .read(sessionServiceProvider)
-          .logout();
+      await scope(
+        signedIn: true,
+        deadRecords: _FailingRemoval(db),
+      ).read(sessionServiceProvider).logout();
       expect(await rows(), 5, reason: 'the removal failed');
-      final outcome =
-          await scope().read(sessionServiceProvider).login('alice', 'pw');
+      final outcome = await scope()
+          .read(sessionServiceProvider)
+          .login('alice', 'pw');
       expect(outcome, isA<SignInSucceeded>());
       expect(await rows(), 0, reason: 'removed at the login, not taken over');
     });
@@ -298,11 +340,11 @@ void main() {
     test('runs and intents of the kept token go to the new sign-in, the '
         "rest are deleted", () async {
       Future<void> run(String id, String token) => db.customStatement(
-            'INSERT INTO upload_runs (run_id, local_binding_id, kind, label, '
-            "auto_import, state, created_at, updated_at) VALUES (?, ?, "
-            "'folder', 'Music', 0, 'sending', 1, 1)",
-            [id, token],
-          );
+        'INSERT INTO upload_runs (run_id, local_binding_id, kind, label, '
+        "auto_import, state, created_at, updated_at) VALUES (?, ?, "
+        "'folder', 'Music', 0, 'sending', 1, 1)",
+        [id, token],
+      );
       await seedUnsent();
       await run('r-kept', oldToken);
       await run('r-old', 'an-older-sign-in');
@@ -317,14 +359,20 @@ void main() {
       final now = await current();
 
       final runs = await db
-          .customSelect('SELECT run_id AS r, local_binding_id AS t '
-              'FROM upload_runs')
+          .customSelect(
+            'SELECT run_id AS r, local_binding_id AS t '
+            'FROM upload_runs',
+          )
           .get();
-      expect({for (final r in runs) r.read<String>('r'): r.read<String>('t')},
-          {'r-kept': now});
+      expect(
+        {for (final r in runs) r.read<String>('r'): r.read<String>('t')},
+        {'r-kept': now},
+      );
       final intents = await db
-          .customSelect('SELECT item_uuid AS i, local_binding_id AS t '
-              'FROM upload_intents')
+          .customSelect(
+            'SELECT item_uuid AS i, local_binding_id AS t '
+            'FROM upload_intents',
+          )
           .get();
       expect(
         {for (final r in intents) r.read<String>('i'): r.read<String>('t')},
@@ -337,10 +385,17 @@ void main() {
       final binding = ServerBindingRepository(db);
       final clock = FakeClock();
       final run = await UploadRunStore(db: db, binding: binding, clock: clock)
-          .create(oldToken,
-              kind: 'files', label: 'Selected files', autoImport: false);
-      await UploadIntentStore(db: db, binding: binding, clock: clock)
-          .insertAll(oldToken, [
+          .create(
+            oldToken,
+            kind: 'files',
+            label: 'Selected files',
+            autoImport: false,
+          );
+      await UploadIntentStore(
+        db: db,
+        binding: binding,
+        clock: clock,
+      ).insertAll(oldToken, [
         NewUploadIntent(
           itemUuid: 'i-run',
           batchUuid: 'b-run',
@@ -360,14 +415,20 @@ void main() {
       final now = await current();
 
       final runs = await db
-          .customSelect('SELECT run_id AS r, local_binding_id AS t '
-              'FROM upload_runs')
+          .customSelect(
+            'SELECT run_id AS r, local_binding_id AS t '
+            'FROM upload_runs',
+          )
           .get();
-      expect({for (final r in runs) r.read<String>('r'): r.read<String>('t')},
-          {run.runId: now});
+      expect(
+        {for (final r in runs) r.read<String>('r'): r.read<String>('t')},
+        {run.runId: now},
+      );
       final intent = await db
-          .customSelect("SELECT run_id AS r, local_binding_id AS t "
-              "FROM upload_intents WHERE item_uuid = 'i-run'")
+          .customSelect(
+            "SELECT run_id AS r, local_binding_id AS t "
+            "FROM upload_intents WHERE item_uuid = 'i-run'",
+          )
           .getSingle();
       expect(intent.read<String>('r'), run.runId);
       expect(intent.read<String>('t'), now);
@@ -386,8 +447,9 @@ void main() {
       await seedUnsent();
       await scope(signedIn: true).read(sessionServiceProvider).logout();
       expect(await rows(), 0, reason: 'discarded, as the sheet said');
-      final outcome =
-          await scope().read(sessionServiceProvider).login('alice', 'pw');
+      final outcome = await scope()
+          .read(sessionServiceProvider)
+          .login('alice', 'pw');
       expect(outcome, isA<SignInSucceeded>());
       expect(await rows(), 0);
     });
@@ -410,23 +472,27 @@ void main() {
       expect(await current(), isNot(oldToken));
       expect(await store.read(), isNull, reason: 'bob is not stored yet');
 
-      final losses = await b.read(sessionServiceProvider).pendingLossSummaries();
+      final losses = await b
+          .read(sessionServiceProvider)
+          .pendingLossSummaries();
       expect(losses, contains('1 upload not yet sent'));
       expect(losses, contains('2 deletions not yet confirmed'));
     });
 
-    test('confirming removes every kept record before bob is signed in',
-        () async {
-      await seedUnsent();
-      await sessionEndedLogOut();
-      final b = scope();
-      await b.read(sessionServiceProvider).login('bob', 'pw');
-      await b.read(sessionServiceProvider).confirmPendingSignIn();
-      expect(await rows(), 0);
-      final row = (await ServerBindingRepository(db).current())!;
-      expect(row.userId, 8);
-      expect((await store.read())!.userId, 8);
-    });
+    test(
+      'confirming removes every kept record before bob is signed in',
+      () async {
+        await seedUnsent();
+        await sessionEndedLogOut();
+        final b = scope();
+        await b.read(sessionServiceProvider).login('bob', 'pw');
+        await b.read(sessionServiceProvider).confirmPendingSignIn();
+        expect(await rows(), 0);
+        final row = (await ServerBindingRepository(db).current())!;
+        expect(row.userId, 8);
+        expect((await store.read())!.userId, 8);
+      },
+    );
 
     test('cancelling keeps them, still not taken over', () async {
       await seedUnsent();
@@ -450,7 +516,9 @@ void main() {
       final outcome = await b.read(sessionServiceProvider).login('alice', 'pw');
       expect(outcome, isA<SignInDifferentServer>());
       expect((await tokens()).toSet(), {oldToken});
-      final losses = await b.read(sessionServiceProvider).pendingLossSummaries();
+      final losses = await b
+          .read(sessionServiceProvider)
+          .pendingLossSummaries();
       expect(losses, contains('1 upload not yet sent'));
       expect(losses, contains('2 deletions not yet confirmed'));
     });

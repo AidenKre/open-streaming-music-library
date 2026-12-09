@@ -6,19 +6,21 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex {
   /// sending anything. Rows already rejected keep their own reason; `take_server`
   /// rows are untouched. Run inside the transaction that deletes the tracks.
   Future<void> rejectUnsentEditsOfDeletedTracks(List<String> uuids) =>
-      (update(pendingEdits)
-            ..where(
-              (t) =>
-                  t.uuidId.isIn(uuids) &
-                  t.status.isIn(const [PendingEditStatus.pending, PendingEditStatus.conflicted]),
-            ))
+      (update(pendingEdits)..where(
+            (t) =>
+                t.uuidId.isIn(uuids) &
+                t.status.isIn(const [
+                  PendingEditStatus.pending,
+                  PendingEditStatus.conflicted,
+                ]),
+          ))
           .write(
-        const PendingEditsCompanion(
-          status: Value(PendingEditStatus.rejected),
-          rejectionReason: Value(trackGoneRejectionReason),
-          serverRevision: Value(null),
-        ),
-      );
+            const PendingEditsCompanion(
+              status: Value(PendingEditStatus.rejected),
+              rejectionReason: Value(trackGoneRejectionReason),
+              serverRevision: Value(null),
+            ),
+          );
 
   // ── Optimistic edit write (outbox) ────────────────────────────────────
 
@@ -97,10 +99,16 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex {
   /// `rejected` row's edit was already reverted, so neither should leak into
   /// a fresh save.
   Future<String?> pendingWriteMode(String uuidId) async {
-    final row = await (select(pendingEdits)
-          ..where((t) => t.uuidId.equals(uuidId))
-          ..where((t) => t.status.isIn(const [PendingEditStatus.pending, PendingEditStatus.conflicted])))
-        .getSingleOrNull();
+    final row =
+        await (select(pendingEdits)
+              ..where((t) => t.uuidId.equals(uuidId))
+              ..where(
+                (t) => t.status.isIn(const [
+                  PendingEditStatus.pending,
+                  PendingEditStatus.conflicted,
+                ]),
+              ))
+            .getSingleOrNull();
     return row?.writeMode;
   }
 
@@ -153,8 +161,8 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex {
   /// `take_server` rows are excluded at the source: they are resolution
   /// markers awaiting their refetch, not user-visible outbox rows.
   Stream<({int pending, int conflicted, int rejected})>
-      watchPendingEditCounts() =>
-          _pendingEditCountsQuery().watch().map(_editCounts);
+  watchPendingEditCounts() =>
+      _pendingEditCountsQuery().watch().map(_editCounts);
 
   /// One-shot form of [watchPendingEditCounts] (same definition).
   Future<({int pending, int conflicted, int rejected})> pendingEditCounts() =>

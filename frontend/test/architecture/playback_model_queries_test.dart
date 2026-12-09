@@ -9,10 +9,10 @@ import '../helpers/lib_sources.dart';
 /// Every file under lib/playback/ (generated ones too), keyed `lib/playback/...`,
 /// with line comments removed so docs that name a symbol don't count.
 Map<String, String> _playbackCode() => {
-      for (final MapEntry(key: key, value: source) in libSources().entries)
-        if (key.startsWith('playback/'))
-          'lib/$key': sourceWithoutLineComments(source),
-    };
+  for (final MapEntry(key: key, value: source) in libSources().entries)
+    if (key.startsWith('playback/'))
+      'lib/$key': sourceWithoutLineComments(source),
+};
 
 void main() {
   test('lib/playback is not empty', () {
@@ -50,10 +50,9 @@ void main() {
         if (RegExp(r'\bdatabaseProvider\b').hasMatch(code)) path,
     ];
     expect(readers, [allowed]);
-    final uses = RegExp(r'databaseProvider\)\.(\w+)\(')
-        .allMatches(playback[allowed]!)
-        .map((m) => m.group(1))
-        .toSet();
+    final uses = RegExp(
+      r'databaseProvider\)\.(\w+)\(',
+    ).allMatches(playback[allowed]!).map((m) => m.group(1)).toSet();
     expect(uses, {'getTrackByUuid'});
   });
 
@@ -61,20 +60,28 @@ void main() {
     final users = [
       for (final MapEntry(key: key, value: source) in libSources().entries)
         if (!'lib/$key'.startsWith('lib/services/history/') &&
-            RegExp(r'\bclickRecorderProvider\b')
-                .hasMatch(sourceWithoutLineComments(source)))
+            RegExp(
+              r'\bclickRecorderProvider\b',
+            ).hasMatch(sourceWithoutLineComments(source)))
           'lib/$key',
     ];
     expect(users, ['lib/playback/playback_requests.dart']);
     final source = _playbackCode()['lib/playback/playback_requests.dart']!;
-    expect(RegExp(r'\bclickRecorderProvider\b').allMatches(source),
-        hasLength(1));
+    expect(
+      RegExp(r'\bclickRecorderProvider\b').allMatches(source),
+      hasLength(1),
+    );
     final submit = source.indexOf('Future<PlaybackOutcome> submit(');
-    final nextMethod =
-        source.indexOf('Future<PlaybackOutcome> _submit(', submit);
+    final nextMethod = source.indexOf(
+      'Future<PlaybackOutcome> _submit(',
+      submit,
+    );
     final use = source.indexOf('clickRecorderProvider');
     expect(submit, greaterThanOrEqualTo(0));
-    expect(use, inExclusiveRange(submit, nextMethod),
-        reason: 'inside submit, after the outcome is known');
+    expect(
+      use,
+      inExclusiveRange(submit, nextMethod),
+      reason: 'inside submit, after the outcome is known',
+    );
   });
 }

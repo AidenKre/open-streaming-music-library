@@ -69,10 +69,7 @@ String? duplicateDeleteStatus(DuplicatePairDto pair, Iterable<DeleteJob> jobs) {
     }
   }
   if (job.phase == DeleteJobPhase.rejected) {
-    return deletionErrorText(
-      job.rejectionCode,
-      sentence: job.rejectionMessage,
-    );
+    return deletionErrorText(job.rejectionCode, sentence: job.rejectionMessage);
   }
   return jobPhaseText(job.phase);
 }

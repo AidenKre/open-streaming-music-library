@@ -6,10 +6,10 @@ import 'dart:io';
 /// and holding its raw text. Read from disk once per isolate, on first use;
 /// the map cannot be changed.
 Map<String, String> libSources() => _sources ??= Map.unmodifiable({
-      for (final entity in Directory('lib').listSync(recursive: true))
-        if (entity is File && entity.path.endsWith('.dart'))
-          entity.path.substring('lib/'.length): entity.readAsStringSync(),
-    });
+  for (final entity in Directory('lib').listSync(recursive: true))
+    if (entity is File && entity.path.endsWith('.dart'))
+      entity.path.substring('lib/'.length): entity.readAsStringSync(),
+});
 
 Map<String, String>? _sources;
 

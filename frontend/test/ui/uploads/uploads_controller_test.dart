@@ -188,9 +188,7 @@ void main() {
         uploadUsageProvider.overrideWith(() => usage),
         sharedPreferencesProvider.overrideWith((_) async => prefs),
         settingsProvider.overrideWith(_Settings.new),
-        uploadsOverviewProvider.overrideWith(
-          (ref) => ref.watch(overviewState),
-        ),
+        uploadsOverviewProvider.overrideWith((ref) => ref.watch(overviewState)),
       ],
     );
     dir = Directory.systemTemp.createTempSync('uploads_controller_test');
@@ -206,7 +204,8 @@ void main() {
       container.read(uploadsControllerFactoryProvider)();
 
   Future<FileUploadSource> file(String name, {int bytes = 4}) async {
-    final f = File('${dir.path}/$name')..writeAsBytesSync(List.filled(bytes, 1));
+    final f = File('${dir.path}/$name')
+      ..writeAsBytesSync(List.filled(bytes, 1));
     return FileUploadSource.open(f.path);
   }
 
@@ -237,25 +236,29 @@ void main() {
       expect(visibility.visible.value, isFalse);
     });
 
-    test('the usage line follows the usage figures, null while unknown',
-        () async {
-      final c = create();
-      expect(c.usageText, isNull);
-      usage.emit(const UploadUsage(
-        libraryBytes: 2048,
-        librarySizesUnknown: 0,
-        waitingBytes: 0,
-        waitingToCheck: 0,
-        limit: SizeLimitBytes(1024 * 1024),
-      ));
-      await settle();
-      expect(c.usageText, usageLineText(usage.state));
-      expect(c.usageText, '2.0 KB of 1.0 MB used');
-      usage.emit(null);
-      await settle();
-      expect(c.usageText, isNull);
-      c.dispose();
-    });
+    test(
+      'the usage line follows the usage figures, null while unknown',
+      () async {
+        final c = create();
+        expect(c.usageText, isNull);
+        usage.emit(
+          const UploadUsage(
+            libraryBytes: 2048,
+            librarySizesUnknown: 0,
+            waitingBytes: 0,
+            waitingToCheck: 0,
+            limit: SizeLimitBytes(1024 * 1024),
+          ),
+        );
+        await settle();
+        expect(c.usageText, usageLineText(usage.state));
+        expect(c.usageText, '2.0 KB of 1.0 MB used');
+        usage.emit(null);
+        await settle();
+        expect(c.usageText, isNull);
+        c.dispose();
+      },
+    );
 
     test('Uploads opening reads the usage once; hiding does not', () {
       final c = create();
@@ -385,7 +388,9 @@ void main() {
     test('the run and batch lines come from the model values', () async {
       final c = create();
       container.read(overviewState.notifier).state = withLines(
-        runs: [run('r1', tally: '1 file · 1 imported', failed: 5, review: 'b1')],
+        runs: [
+          run('r1', tally: '1 file · 1 imported', failed: 5, review: 'b1'),
+        ],
         others: const [
           UploadBatchSummary(
             batchUuid: 'o1',
@@ -413,7 +418,9 @@ void main() {
     test('a run line carries every batch to review, oldest first', () async {
       final c = create();
       container.read(overviewState.notifier).state = withLines(
-        runs: [run('r1', review: 'b1', reviews: ['b1', 'b2'])],
+        runs: [
+          run('r1', review: 'b1', reviews: ['b1', 'b2']),
+        ],
       );
       await settle();
       expect(c.runs.single.reviewBatchUuids, ['b1', 'b2']);
@@ -424,14 +431,16 @@ void main() {
       final c = create();
       expect(c.waitingToCheckLine, isNull);
       expect(c.serverBusyLine, isNull);
-      usage.emit(const UploadUsage(
-        libraryBytes: 0,
-        librarySizesUnknown: 0,
-        waitingBytes: 0,
-        waitingToCheck: 480,
-        limit: SizeLimitBytes(1024),
-        backgroundPaused: true,
-      ));
+      usage.emit(
+        const UploadUsage(
+          libraryBytes: 0,
+          librarySizesUnknown: 0,
+          waitingBytes: 0,
+          waitingToCheck: 480,
+          limit: SizeLimitBytes(1024),
+          backgroundPaused: true,
+        ),
+      );
       await settle();
       expect(c.waitingToCheckLine, '480 files waiting to be checked');
       expect(
@@ -480,23 +489,25 @@ void main() {
       c.dispose();
     });
 
-    test('Try again on a second run works while the first one is being sent',
-        () async {
-      final c = create();
-      manager.retryGate = Completer<void>();
-      final first = c.retryFailedImports(runId: 'a');
-      final second = c.retryFailedImports(runId: 'b');
-      expect(manager.calls, ['retryFailedImports a', 'retryFailedImports b']);
-      expect(c.retryingImports(runId: 'a'), isTrue);
-      expect(c.retryingImports(runId: 'b'), isTrue);
-      expect(c.retryingImports(batchUuid: 'a'), isFalse);
-      manager.retryGate!.complete();
-      await first;
-      await second;
-      expect(c.retryingImports(runId: 'a'), isFalse);
-      expect(c.retryingImports(runId: 'b'), isFalse);
-      c.dispose();
-    });
+    test(
+      'Try again on a second run works while the first one is being sent',
+      () async {
+        final c = create();
+        manager.retryGate = Completer<void>();
+        final first = c.retryFailedImports(runId: 'a');
+        final second = c.retryFailedImports(runId: 'b');
+        expect(manager.calls, ['retryFailedImports a', 'retryFailedImports b']);
+        expect(c.retryingImports(runId: 'a'), isTrue);
+        expect(c.retryingImports(runId: 'b'), isTrue);
+        expect(c.retryingImports(batchUuid: 'a'), isFalse);
+        manager.retryGate!.complete();
+        await first;
+        await second;
+        expect(c.retryingImports(runId: 'a'), isFalse);
+        expect(c.retryingImports(runId: 'b'), isFalse);
+        c.dispose();
+      },
+    );
 
     test('a failed Try again is the page notice, never thrown', () async {
       final c = create();
@@ -656,46 +667,33 @@ void main() {
         run('canc', 'cancelled'),
       ]);
       await settle();
-      expect([for (final r in c.runs) r.runId], [
-        'prep',
-        'send',
-        'need',
-        'lim',
-        'done',
-        'canc',
-      ]);
-      expect([for (final r in c.runs) r.label], [
-        'Run prep',
-        'Run send',
-        'Run need',
-        'Run lim',
-        'Run done',
-        'Run canc',
-      ]);
-      expect([for (final r in c.runs) r.line], [
-        'Preparing 3 of 12,000',
-        null,
-        'Choose the folder again to continue',
-        'Not uploaded, over your storage limit: 2 files',
-        null,
-        null,
-      ]);
-      expect([for (final r in c.runs) r.offersCancel], [
-        true,
-        true,
-        true,
-        false,
-        false,
-        false,
-      ]);
-      expect([for (final r in c.runs) r.offersFolderPick], [
-        false,
-        false,
-        true,
-        false,
-        false,
-        false,
-      ]);
+      expect(
+        [for (final r in c.runs) r.runId],
+        ['prep', 'send', 'need', 'lim', 'done', 'canc'],
+      );
+      expect(
+        [for (final r in c.runs) r.label],
+        ['Run prep', 'Run send', 'Run need', 'Run lim', 'Run done', 'Run canc'],
+      );
+      expect(
+        [for (final r in c.runs) r.line],
+        [
+          'Preparing 3 of 12,000',
+          null,
+          'Choose the folder again to continue',
+          'Not uploaded, over your storage limit: 2 files',
+          null,
+          null,
+        ],
+      );
+      expect(
+        [for (final r in c.runs) r.offersCancel],
+        [true, true, true, false, false, false],
+      );
+      expect(
+        [for (final r in c.runs) r.offersFolderPick],
+        [false, false, true, false, false, false],
+      );
       c.dispose();
     });
 
@@ -706,10 +704,13 @@ void main() {
         run('send', 'sending', byState: const {'transferring': 1}),
       ], availability: UploadsAvailability.offline);
       await settle();
-      expect([for (final r in c.runs) r.line], [
-        'Paused: not connected to the server',
-        'Paused: not connected to the server',
-      ]);
+      expect(
+        [for (final r in c.runs) r.line],
+        [
+          'Paused: not connected to the server',
+          'Paused: not connected to the server',
+        ],
+      );
       c.dispose();
     });
 
@@ -745,10 +746,10 @@ void main() {
       ], availability: UploadsAvailability.offline);
       await settle();
       expect([for (final r in c.runs) r.offersCancel], [false, false]);
-      expect([for (final r in c.runs) r.line], [
-        null,
-        'Not uploaded, over your storage limit: 1 file',
-      ]);
+      expect(
+        [for (final r in c.runs) r.line],
+        [null, 'Not uploaded, over your storage limit: 1 file'],
+      );
       c.dispose();
     });
 
@@ -835,7 +836,9 @@ void main() {
       final c = create();
       picker.queue
         ..add(UploadSelection(sources: [await file('a.flac')], unavailable: []))
-        ..add(UploadSelection(sources: [await file('b.flac')], unavailable: []));
+        ..add(
+          UploadSelection(sources: [await file('b.flac')], unavailable: []),
+        );
       manager
         ..storesRun = true
         ..addGate = Completer();
@@ -861,24 +864,26 @@ void main() {
       c.dispose();
     });
 
-    test('a run that is never stored leaves adding true until the add ends',
-        () async {
-      final c = create();
-      picker.queue.add(
-        UploadSelection(sources: [await file('a.flac')], unavailable: []),
-      );
-      manager
-        ..addGate = Completer()
-        ..addError = const UploadsUnavailable();
-      final done = c.addFiles();
-      await settle();
-      expect(c.adding, isTrue);
-      manager.addGate!.complete();
-      await done;
-      expect(c.adding, isFalse);
-      expect(c.notice?.title, "Uploads aren't available right now");
-      c.dispose();
-    });
+    test(
+      'a run that is never stored leaves adding true until the add ends',
+      () async {
+        final c = create();
+        picker.queue.add(
+          UploadSelection(sources: [await file('a.flac')], unavailable: []),
+        );
+        manager
+          ..addGate = Completer()
+          ..addError = const UploadsUnavailable();
+        final done = c.addFiles();
+        await settle();
+        expect(c.adding, isTrue);
+        manager.addGate!.complete();
+        await done;
+        expect(c.adding, isFalse);
+        expect(c.notice?.title, "Uploads aren't available right now");
+        c.dispose();
+      },
+    );
 
     test('a second tap while adding does not pick again', () async {
       final c = create();
@@ -903,8 +908,7 @@ void main() {
       c.dispose();
     });
 
-    test('left-out files are named with the reason (zero-byte rule)',
-        () async {
+    test('left-out files are named with the reason (zero-byte rule)', () async {
       final c = create();
       picker.queue.add(
         UploadSelection(
@@ -925,26 +929,28 @@ void main() {
       c.dispose();
     });
 
-    test('left-out files: 20 named, then "and N more files", as Add folder',
-        () async {
-      final c = create();
-      picker.queue.add(
-        UploadSelection(sources: [await file('a.flac')], unavailable: []),
-      );
-      manager.addResult = AddFilesResult(
-        batchUuids: const [],
-        leftOut: [
-          for (var i = 0; i < 30; i++)
-            LeftOutFile('f$i.flac', LeftOutReason.empty),
-        ],
-      );
-      await c.addFiles();
-      expect(c.notice?.title, '30 files were left out');
-      expect(c.notice?.lines.length, 21);
-      expect(c.notice?.lines[19], 'f19.flac: The file is empty.');
-      expect(c.notice?.lines.last, 'and 10 more files');
-      c.dispose();
-    });
+    test(
+      'left-out files: 20 named, then "and N more files", as Add folder',
+      () async {
+        final c = create();
+        picker.queue.add(
+          UploadSelection(sources: [await file('a.flac')], unavailable: []),
+        );
+        manager.addResult = AddFilesResult(
+          batchUuids: const [],
+          leftOut: [
+            for (var i = 0; i < 30; i++)
+              LeftOutFile('f$i.flac', LeftOutReason.empty),
+          ],
+        );
+        await c.addFiles();
+        expect(c.notice?.title, '30 files were left out');
+        expect(c.notice?.lines.length, 21);
+        expect(c.notice?.lines[19], 'f19.flac: The file is empty.');
+        expect(c.notice?.lines.last, 'and 10 more files');
+        c.dispose();
+      },
+    );
 
     test('the left-out title has the thousands separator', () async {
       final c = create();
@@ -1016,11 +1022,11 @@ void main() {
   group('Add folder', () {
     FolderWalkResult walkOf(int n, {int other = 0, int archives = 0}) =>
         FolderWalkResult(
-      audioFiles: [for (var i = 0; i < n; i++) File('/m/Music/$i.flac')],
-      bytesFound: n * 4,
-      otherFiles: other,
-      archivesSkipped: archives,
-    );
+          audioFiles: [for (var i = 0; i < n; i++) File('/m/Music/$i.flac')],
+          bytesFound: n * 4,
+          otherFiles: other,
+          archivesSkipped: archives,
+        );
 
     Future<bool> Function(FolderWalkResult, String, bool) answer(
       bool upload, {
@@ -1124,37 +1130,45 @@ void main() {
       c.dispose();
     });
 
-    test('a folder with no audio file and some archives says how many',
-        () async {
-      final c = create();
-      picker.folders.add('/m/Music');
-      manager.walkResult = walkOf(0, archives: 2);
+    test(
+      'a folder with no audio file and some archives says how many',
+      () async {
+        final c = create();
+        picker.folders.add('/m/Music');
+        manager.walkResult = walkOf(0, archives: 2);
 
-      await c.addFolder(confirm: (_, _, _) async => true);
-      expect(c.notice?.title,
-          'No audio files in Music. 2 archives are not included.');
+        await c.addFolder(confirm: (_, _, _) async => true);
+        expect(
+          c.notice?.title,
+          'No audio files in Music. 2 archives are not included.',
+        );
 
-      manager.walkResult = walkOf(0, archives: 1);
-      picker.folders.add('/m/Music');
-      await c.addFolder(confirm: (_, _, _) async => true);
-      expect(c.notice?.title,
-          'No audio files in Music. 1 archive is not included.');
-      c.dispose();
-    });
+        manager.walkResult = walkOf(0, archives: 1);
+        picker.folders.add('/m/Music');
+        await c.addFolder(confirm: (_, _, _) async => true);
+        expect(
+          c.notice?.title,
+          'No audio files in Music. 1 archive is not included.',
+        );
+        c.dispose();
+      },
+    );
 
-    test('a root that cannot be read says so, naming the folder only',
-        () async {
-      final c = create();
-      picker.folders.add('/m/Music');
-      manager.walkError = const UploadSourceUnavailable();
+    test(
+      'a root that cannot be read says so, naming the folder only',
+      () async {
+        final c = create();
+        picker.folders.add('/m/Music');
+        manager.walkError = const UploadSourceUnavailable();
 
-      await c.addFolder(confirm: answer(true));
+        await c.addFolder(confirm: answer(true));
 
-      expect(c.notice?.title, "The folder Music couldn't be read.");
-      expect(manager.folderAdds, isEmpty);
-      expect(c.adding, isFalse);
-      c.dispose();
-    });
+        expect(c.notice?.title, "The folder Music couldn't be read.");
+        expect(manager.folderAdds, isEmpty);
+        expect(c.adding, isFalse);
+        c.dispose();
+      },
+    );
 
     test('adding is true from the pick until addFolder returns, and a '
         'second tap picks nothing', () async {
@@ -1346,28 +1360,30 @@ void main() {
       c.dispose();
     });
 
-    test('left-out files: all named up to 20, then "and N more files"',
-        () async {
-      final c = create();
-      picker.folders.add('/m/Music');
-      manager.walkResult = walkOf(25);
-      manager.addResult = AddFilesResult(
-        batchUuids: const [],
-        leftOut: [
-          for (var i = 0; i < 25; i++)
-            LeftOutFile('f$i.flac', LeftOutReason.empty),
-        ],
-      );
+    test(
+      'left-out files: all named up to 20, then "and N more files"',
+      () async {
+        final c = create();
+        picker.folders.add('/m/Music');
+        manager.walkResult = walkOf(25);
+        manager.addResult = AddFilesResult(
+          batchUuids: const [],
+          leftOut: [
+            for (var i = 0; i < 25; i++)
+              LeftOutFile('f$i.flac', LeftOutReason.empty),
+          ],
+        );
 
-      await c.addFolder(confirm: answer(true));
+        await c.addFolder(confirm: answer(true));
 
-      expect(c.notice?.title, '25 files were left out');
-      expect(c.notice?.lines.length, 21);
-      expect(c.notice?.lines.first, 'f0.flac: The file is empty.');
-      expect(c.notice?.lines[19], 'f19.flac: The file is empty.');
-      expect(c.notice?.lines.last, 'and 5 more files');
-      c.dispose();
-    });
+        expect(c.notice?.title, '25 files were left out');
+        expect(c.notice?.lines.length, 21);
+        expect(c.notice?.lines.first, 'f0.flac: The file is empty.');
+        expect(c.notice?.lines[19], 'f19.flac: The file is empty.');
+        expect(c.notice?.lines.last, 'and 5 more files');
+        c.dispose();
+      },
+    );
 
     test('20 left-out files get no "more" line', () async {
       final c = create();
@@ -1479,11 +1495,9 @@ void main() {
       expect(manager.continued, [(runId: 'need', path: '/m/Other')]);
       expect(manager.walked, ['/m/Other']);
       expect(names, ['Other']);
-      expect(
-        flags,
-        [true],
-        reason: 'the sheet is told this folder is not the upload\'s own',
-      );
+      expect(flags, [
+        true,
+      ], reason: 'the sheet is told this folder is not the upload\'s own');
       expect(manager.folderAdds.single.path, '/m/Other');
       expect(c.adding, isFalse);
       c.dispose();
@@ -1498,7 +1512,10 @@ void main() {
       manager.continueAnswer = true;
       var asked = false;
 
-      await c.chooseFolderAgain('need', confirm: (_, _, _) async => asked = true);
+      await c.chooseFolderAgain(
+        'need',
+        confirm: (_, _, _) async => asked = true,
+      );
 
       expect(manager.continued, [(runId: 'need', path: '/m/Music')]);
       expect(asked, isFalse);
@@ -1649,7 +1666,10 @@ void main() {
       manager.continueAnswer = false;
       var asked = false;
 
-      await c.chooseFolderAgain('need', confirm: (_, _, _) async => asked = true);
+      await c.chooseFolderAgain(
+        'need',
+        confirm: (_, _, _) async => asked = true,
+      );
 
       expect(manager.continued, [(runId: 'need', path: '/m/Music')]);
       expect(asked, isFalse, reason: 'confirm was not called');
@@ -1691,31 +1711,30 @@ void main() {
 
       await c.chooseFolderAgain('need', confirm: answer(true));
 
-      expect(
-        c.notice?.title,
-        'Unavailable while network features are paused',
-      );
+      expect(c.notice?.title, 'Unavailable while network features are paused');
       c.dispose();
     });
 
-    test('Choose folder offline: its own folder still continues the run',
-        () async {
-      container.read(overviewState.notifier).state = withWaitingRun(
-        availability: UploadsAvailability.offline,
-      );
-      final c = create();
-      await settle();
-      picker.folders.add('/m/Music');
-      manager.continueAnswer = true;
+    test(
+      'Choose folder offline: its own folder still continues the run',
+      () async {
+        container.read(overviewState.notifier).state = withWaitingRun(
+          availability: UploadsAvailability.offline,
+        );
+        final c = create();
+        await settle();
+        picker.folders.add('/m/Music');
+        manager.continueAnswer = true;
 
-      await c.chooseFolderAgain('need', confirm: answer(true));
+        await c.chooseFolderAgain('need', confirm: answer(true));
 
-      expect(manager.continued, [(runId: 'need', path: '/m/Music')]);
-      expect(c.notice, isNull);
-      expect(manager.walked, isEmpty);
-      expect(manager.folderAdds, isEmpty);
-      c.dispose();
-    });
+        expect(manager.continued, [(runId: 'need', path: '/m/Music')]);
+        expect(c.notice, isNull);
+        expect(manager.walked, isEmpty);
+        expect(manager.folderAdds, isEmpty);
+        c.dispose();
+      },
+    );
 
     test('Choose folder with a cancelled panel does nothing', () async {
       container.read(overviewState.notifier).state = withWaitingRun();
@@ -1782,28 +1801,30 @@ void main() {
 
     // The reload after a file's review keeps the list on screen while it
     // runs and when it fails.
-    test('a quiet reload keeps the shown list until a new one arrives',
-        () async {
-      final c = create();
-      children.answer.complete(_zip);
-      await c.loadChildren('b-1', 'zip');
-      final shown = c.childrenOf('zip');
+    test(
+      'a quiet reload keeps the shown list until a new one arrives',
+      () async {
+        final c = create();
+        children.answer.complete(_zip);
+        await c.loadChildren('b-1', 'zip');
+        final shown = c.childrenOf('zip');
 
-      children.answer = Completer();
-      final failing = c.loadChildren('b-1', 'zip', quiet: true);
-      expect(c.childrenOf('zip'), same(shown));
-      children.answer.completeError(Exception('network'));
-      await failing;
-      expect(c.childrenOf('zip'), same(shown));
+        children.answer = Completer();
+        final failing = c.loadChildren('b-1', 'zip', quiet: true);
+        expect(c.childrenOf('zip'), same(shown));
+        children.answer.completeError(Exception('network'));
+        await failing;
+        expect(c.childrenOf('zip'), same(shown));
 
-      final next = _zip;
-      children.answer = Completer()..complete(next);
-      await c.loadChildren('b-1', 'zip', quiet: true);
-      expect(c.childrenOf('zip'), isNot(same(shown)));
-      expect((c.childrenOf('zip')! as ChildListLoaded).children, same(next));
-      expect(children.requests, hasLength(3));
-      c.dispose();
-    });
+        final next = _zip;
+        children.answer = Completer()..complete(next);
+        await c.loadChildren('b-1', 'zip', quiet: true);
+        expect(c.childrenOf('zip'), isNot(same(shown)));
+        expect((c.childrenOf('zip')! as ChildListLoaded).children, same(next));
+        expect(children.requests, hasLength(3));
+        c.dispose();
+      },
+    );
 
     // The server keeps an archive's record for its retention time, then
     // removes it: the read answers 404 `upload_batch_not_found`.
@@ -1812,7 +1833,8 @@ void main() {
       final c = create();
       final done = c.loadChildren('b-1', 'zip');
       children.answer.completeError(
-          apiError(404, 'upload_batch_not_found', retryable: false));
+        apiError(404, 'upload_batch_not_found', retryable: false),
+      );
       await done;
       expect(c.childrenOf('zip'), isA<ChildListGone>());
 
@@ -1821,7 +1843,8 @@ void main() {
       final shown = c.childrenOf('zip');
       children.answer = Completer()
         ..completeError(
-            apiError(404, 'upload_batch_not_found', retryable: false));
+          apiError(404, 'upload_batch_not_found', retryable: false),
+        );
       await c.loadChildren('b-1', 'zip', quiet: true);
       expect(c.childrenOf('zip'), isA<ChildListGone>());
       expect(shown, isA<ChildListLoaded>());
@@ -1838,16 +1861,18 @@ void main() {
       c.dispose();
     });
 
-    test('a quiet reload of a list that never loaded shows its progress',
-        () async {
-      final c = create();
-      final done = c.loadChildren('b-1', 'zip', quiet: true);
-      expect(c.childrenOf('zip'), isA<ChildListLoading>());
-      children.answer.completeError(Exception('network'));
-      await done;
-      expect(c.childrenOf('zip'), isA<ChildListFailed>());
-      c.dispose();
-    });
+    test(
+      'a quiet reload of a list that never loaded shows its progress',
+      () async {
+        final c = create();
+        final done = c.loadChildren('b-1', 'zip', quiet: true);
+        expect(c.childrenOf('zip'), isA<ChildListLoading>());
+        children.answer.completeError(Exception('network'));
+        await done;
+        expect(c.childrenOf('zip'), isA<ChildListFailed>());
+        c.dispose();
+      },
+    );
 
     test('a list read again while its files are checked replaces the shown '
         'one; a read for an older load does not', () async {
@@ -1877,18 +1902,20 @@ void main() {
       c.dispose();
     });
 
-    test('closing the files page, or the Uploads page, stops its reads',
-        () async {
-      final c = create();
-      children.answer.complete(_zip);
-      await c.loadChildren('b-1', 'zip');
-      c.closeChildren('zip');
-      expect(children.closed, ['zip']);
-      c.dispose();
-      expect(children.closed, ['zip', 'zip']);
-      c.closeChildren('zip');
-      expect(children.closed, hasLength(2));
-    });
+    test(
+      'closing the files page, or the Uploads page, stops its reads',
+      () async {
+        final c = create();
+        children.answer.complete(_zip);
+        await c.loadChildren('b-1', 'zip');
+        c.closeChildren('zip');
+        expect(children.closed, ['zip']);
+        c.dispose();
+        expect(children.closed, ['zip', 'zip']);
+        c.closeChildren('zip');
+        expect(children.closed, hasLength(2));
+      },
+    );
 
     test('an answer after dispose is dropped', () async {
       final c = create();
@@ -1904,20 +1931,22 @@ void main() {
   group('review r1', () {
     const failed = "Something went wrong. Try again.";
 
-    test('a late answer of an older child load never replaces a newer one',
-        () async {
-      final c = create();
-      final first = children.answer;
-      final a = c.loadChildren('b-1', 'zip');
-      children.answer = Completer();
-      final b = c.loadChildren('b-1', 'zip');
-      children.answer.complete(_zip);
-      await b;
-      first.completeError(Exception('late'));
-      await a;
-      expect(c.childrenOf('zip'), isA<ChildListLoaded>());
-      c.dispose();
-    });
+    test(
+      'a late answer of an older child load never replaces a newer one',
+      () async {
+        final c = create();
+        final first = children.answer;
+        final a = c.loadChildren('b-1', 'zip');
+        children.answer = Completer();
+        final b = c.loadChildren('b-1', 'zip');
+        children.answer.complete(_zip);
+        await b;
+        first.completeError(Exception('late'));
+        await a;
+        expect(c.childrenOf('zip'), isA<ChildListLoaded>());
+        c.dispose();
+      },
+    );
 
     test('a picker failure on Add files is explained, never thrown', () async {
       final c = create();
@@ -1956,27 +1985,30 @@ void main() {
       c.dispose();
     });
 
-    test('a second reselect while one is picking does not pick again',
-        () async {
-      final c = create();
-      picker.gate = Completer();
-      final first = c.reselect('i-1');
-      await settle();
-      await c.reselect('i-1');
-      picker.gate!.complete();
-      await first;
-      expect(picker.picks, 1);
-      c.dispose();
-    });
+    test(
+      'a second reselect while one is picking does not pick again',
+      () async {
+        final c = create();
+        picker.gate = Completer();
+        final first = c.reselect('i-1');
+        await settle();
+        await c.reselect('i-1');
+        picker.gate!.complete();
+        await first;
+        expect(picker.picks, 1);
+        c.dispose();
+      },
+    );
 
-    test('a cancel for an item this device has no record of says so',
-        () async {
+    test('a cancel for an item this device has no record of says so', () async {
       final c = create();
       manager.cancelError = const UploadIntentMissing();
       await c.cancel('i-1');
-      expect(c.notice?.title,
-          "This file isn't in this device's list of uploads, so nothing "
-          'was sent.');
+      expect(
+        c.notice?.title,
+        "This file isn't in this device's list of uploads, so nothing "
+        'was sent.',
+      );
       c.dispose();
     });
 
@@ -2010,39 +2042,44 @@ void main() {
       );
     });
 
-    test('the page size is 100 and the count starts when it is first asked',
-        () async {
-      expect(uploadsListPageSize, 100);
-      final c = create();
-      expect(reads.countListens, 0);
-      expect(c.rowCount, isNull);
-      expect(reads.countListens, 1);
-      reads.count.add(50000);
-      await settle();
-      expect(c.rowCount, 50000);
-      c.dispose();
-    });
+    test(
+      'the page size is 100 and the count starts when it is first asked',
+      () async {
+        expect(uploadsListPageSize, 100);
+        final c = create();
+        expect(reads.countListens, 0);
+        expect(c.rowCount, isNull);
+        expect(reads.countListens, 1);
+        reads.count.add(50000);
+        await settle();
+        expect(c.rowCount, 50000);
+        c.dispose();
+      },
+    );
 
     test('a failed read of the row count is exposed, not thrown', () async {
       final errors = <Object>[];
       final done = Completer<void>();
-      runZonedGuarded(() async {
-        final c = create();
-        expect(c.rowsFailed, isFalse);
-        expect(c.rowCount, isNull);
-        var notified = 0;
-        c.addListener(() => notified++);
-        final before = notified;
-        reads.count.addError(StateError('database is busy'));
-        await settle();
-        expect(c.rowsFailed, isTrue);
-        expect(notified, greaterThan(before));
-        c.dispose();
-        done.complete();
-      }, (e, _) {
-        errors.add(e);
-        if (!done.isCompleted) done.complete();
-      });
+      runZonedGuarded(
+        () async {
+          final c = create();
+          expect(c.rowsFailed, isFalse);
+          expect(c.rowCount, isNull);
+          var notified = 0;
+          c.addListener(() => notified++);
+          final before = notified;
+          reads.count.addError(StateError('database is busy'));
+          await settle();
+          expect(c.rowsFailed, isTrue);
+          expect(notified, greaterThan(before));
+          c.dispose();
+          done.complete();
+        },
+        (e, _) {
+          errors.add(e);
+          if (!done.isCompleted) done.complete();
+        },
+      );
       await done.future;
       expect(errors, isEmpty);
     });
@@ -2050,136 +2087,157 @@ void main() {
     test('a failed read of a page is exposed, not thrown', () async {
       final errors = <Object>[];
       final done = Completer<void>();
-      runZonedGuarded(() async {
-        final c = create();
-        c.rowShown(0);
-        expect(c.rowsFailed, isFalse);
-        reads.pageControllers[0]!.addError(StateError('database is busy'));
-        await settle();
-        expect(c.rowsFailed, isTrue);
-        c.dispose();
-        done.complete();
-      }, (e, _) {
-        errors.add(e);
-        if (!done.isCompleted) done.complete();
-      });
+      runZonedGuarded(
+        () async {
+          final c = create();
+          c.rowShown(0);
+          expect(c.rowsFailed, isFalse);
+          reads.pageControllers[0]!.addError(StateError('database is busy'));
+          await settle();
+          expect(c.rowsFailed, isTrue);
+          c.dispose();
+          done.complete();
+        },
+        (e, _) {
+          errors.add(e);
+          if (!done.isCompleted) done.complete();
+        },
+      );
       await done.future;
       expect(errors, isEmpty);
     });
 
-    test('a failed count read is forgotten once the count is read again',
-        () async {
-      final errors = <Object>[];
-      final done = Completer<void>();
-      runZonedGuarded(() async {
-        final c = create();
-        expect(c.rowCount, isNull);
-        var notified = 0;
-        c.addListener(() => notified++);
-        reads.count.addError(StateError('database is busy'));
-        await settle();
-        expect(c.rowsFailed, isTrue);
-        final before = notified;
-        reads.count.add(3);
-        await settle();
-        expect(c.rowsFailed, isFalse);
-        expect(c.rowCount, 3);
-        expect(notified, greaterThan(before));
-        c.dispose();
-        done.complete();
-      }, (e, _) {
-        errors.add(e);
-        if (!done.isCompleted) done.complete();
-      });
-      await done.future;
-      expect(errors, isEmpty);
-    });
+    test(
+      'a failed count read is forgotten once the count is read again',
+      () async {
+        final errors = <Object>[];
+        final done = Completer<void>();
+        runZonedGuarded(
+          () async {
+            final c = create();
+            expect(c.rowCount, isNull);
+            var notified = 0;
+            c.addListener(() => notified++);
+            reads.count.addError(StateError('database is busy'));
+            await settle();
+            expect(c.rowsFailed, isTrue);
+            final before = notified;
+            reads.count.add(3);
+            await settle();
+            expect(c.rowsFailed, isFalse);
+            expect(c.rowCount, 3);
+            expect(notified, greaterThan(before));
+            c.dispose();
+            done.complete();
+          },
+          (e, _) {
+            errors.add(e);
+            if (!done.isCompleted) done.complete();
+          },
+        );
+        await done.future;
+        expect(errors, isEmpty);
+      },
+    );
 
     test('a failed page read is forgotten once that page is read again; a '
         'failed page let go stays failed and keeps its listener until its next '
         'value', () async {
       final errors = <Object>[];
       final done = Completer<void>();
-      runZonedGuarded(() async {
-        final c = create();
-        c.rowShown(0);
-        reads.pageControllers[0]!.addError(StateError('database is busy'));
-        await settle();
-        expect(c.rowsFailed, isTrue);
-        reads.pageControllers[0]!.add(const []);
-        await settle();
-        expect(c.rowsFailed, isFalse);
-        reads.pageControllers[0]!.addError(StateError('database is busy'));
-        await settle();
-        expect(c.rowsFailed, isTrue);
-        c.rowHidden(0);
-        expect(c.rowsFailed, isTrue);
-        expect(reads.pageControllers[0]!.hasListener, isTrue);
-        var notified = 0;
-        c.addListener(() => notified++);
-        reads.pageControllers[0]!.add(const []);
-        await settle();
-        expect(c.rowsFailed, isFalse);
-        expect(notified, greaterThan(0));
-        c.dispose();
-        done.complete();
-      }, (e, _) {
-        errors.add(e);
-        if (!done.isCompleted) done.complete();
-      });
+      runZonedGuarded(
+        () async {
+          final c = create();
+          c.rowShown(0);
+          reads.pageControllers[0]!.addError(StateError('database is busy'));
+          await settle();
+          expect(c.rowsFailed, isTrue);
+          reads.pageControllers[0]!.add(const []);
+          await settle();
+          expect(c.rowsFailed, isFalse);
+          reads.pageControllers[0]!.addError(StateError('database is busy'));
+          await settle();
+          expect(c.rowsFailed, isTrue);
+          c.rowHidden(0);
+          expect(c.rowsFailed, isTrue);
+          expect(reads.pageControllers[0]!.hasListener, isTrue);
+          var notified = 0;
+          c.addListener(() => notified++);
+          reads.pageControllers[0]!.add(const []);
+          await settle();
+          expect(c.rowsFailed, isFalse);
+          expect(notified, greaterThan(0));
+          c.dispose();
+          done.complete();
+        },
+        (e, _) {
+          errors.add(e);
+          if (!done.isCompleted) done.complete();
+        },
+      );
       await done.future;
       expect(errors, isEmpty);
     });
 
-    test('dispose cancels the listener a failed page kept after it was let go',
-        () async {
-      final errors = <Object>[];
-      final done = Completer<void>();
-      runZonedGuarded(() async {
-        final c = create();
-        c.rowShown(0);
-        reads.pageControllers[0]!.addError(StateError('database is busy'));
-        await settle();
-        c.rowHidden(0);
-        expect(reads.pageControllers[0]!.hasListener, isTrue);
-        c.dispose();
-        expect(reads.pageControllers[0]!.hasListener, isFalse);
-        done.complete();
-      }, (e, _) {
-        errors.add(e);
-        if (!done.isCompleted) done.complete();
-      });
-      await done.future;
-      expect(errors, isEmpty);
-    });
+    test(
+      'dispose cancels the listener a failed page kept after it was let go',
+      () async {
+        final errors = <Object>[];
+        final done = Completer<void>();
+        runZonedGuarded(
+          () async {
+            final c = create();
+            c.rowShown(0);
+            reads.pageControllers[0]!.addError(StateError('database is busy'));
+            await settle();
+            c.rowHidden(0);
+            expect(reads.pageControllers[0]!.hasListener, isTrue);
+            c.dispose();
+            expect(reads.pageControllers[0]!.hasListener, isFalse);
+            done.complete();
+          },
+          (e, _) {
+            errors.add(e);
+            if (!done.isCompleted) done.complete();
+          },
+        );
+        await done.future;
+        expect(errors, isEmpty);
+      },
+    );
 
-    test('one source read again does not hide another that still fails',
-        () async {
-      final errors = <Object>[];
-      final done = Completer<void>();
-      runZonedGuarded(() async {
-        final c = create();
-        expect(c.rowCount, isNull);
-        c.rowShown(0);
-        reads.count.addError(StateError('database is busy'));
-        reads.pageControllers[0]!.addError(StateError('database is busy'));
-        await settle();
-        expect(c.rowsFailed, isTrue);
-        reads.pageControllers[0]!.add(const []);
-        await settle();
-        expect(c.rowsFailed, isTrue);
-        reads.count.add(3);
-        await settle();
-        expect(c.rowsFailed, isFalse);
-        c.dispose();
-        done.complete();
-      }, (e, _) {
-        errors.add(e);
-        if (!done.isCompleted) done.complete();
-      });
-      await done.future;
-      expect(errors, isEmpty);
-    });
+    test(
+      'one source read again does not hide another that still fails',
+      () async {
+        final errors = <Object>[];
+        final done = Completer<void>();
+        runZonedGuarded(
+          () async {
+            final c = create();
+            expect(c.rowCount, isNull);
+            c.rowShown(0);
+            reads.count.addError(StateError('database is busy'));
+            reads.pageControllers[0]!.addError(StateError('database is busy'));
+            await settle();
+            expect(c.rowsFailed, isTrue);
+            reads.pageControllers[0]!.add(const []);
+            await settle();
+            expect(c.rowsFailed, isTrue);
+            reads.count.add(3);
+            await settle();
+            expect(c.rowsFailed, isFalse);
+            c.dispose();
+            done.complete();
+          },
+          (e, _) {
+            errors.add(e);
+            if (!done.isCompleted) done.complete();
+          },
+        );
+        await done.future;
+        expect(errors, isEmpty);
+      },
+    );
 
     test('only the pages with a row on screen are listened to; a page '
         'scrolled away is let go', () async {
@@ -2190,8 +2248,11 @@ void main() {
       expect(reads.pageListens.keys, unorderedEquals([0, 100]));
       expect(reads.openPages, unorderedEquals([0, 100]));
       c.rowHidden(99);
-      expect(reads.openPages, unorderedEquals([0, 100]),
-          reason: 'row 0 keeps the first page');
+      expect(
+        reads.openPages,
+        unorderedEquals([0, 100]),
+        reason: 'row 0 keeps the first page',
+      );
       c.rowHidden(0);
       expect(reads.openPages, [100]);
       c.rowShown(25000);
@@ -2200,8 +2261,7 @@ void main() {
       expect(reads.openPages, isEmpty);
     });
 
-    test('a row whose page is not loaded is null, never another row',
-        () async {
+    test('a row whose page is not loaded is null, never another row', () async {
       final c = create();
       c.rowShown(250);
       expect(c.rowAt(250), isNull);
@@ -2264,35 +2324,36 @@ void main() {
       c.dispose();
     });
 
-    test('a failed next page is told, and read again only on Try again',
-        () async {
-      final (:c, :api, :failing) = paged();
-      int reads() => api.calls.where((x) => x.startsWith('listItems')).length;
-      await c.loadChildren('b-1', 'zip');
-      var notified = 0;
-      c.addListener(() => notified++);
-      failing.add('p1');
-      await c.loadMoreChildren('zip');
-      expect(c.childrenLoadFailed('zip'), isTrue);
-      expect(notified, greaterThan(0));
-      expect(shownRows(c), 100);
-      expect(reads(), 2);
-      await c.loadMoreChildren('zip');
-      expect(reads(), 2, reason: 'a rebuild near the end asks nothing');
-      failing.clear();
-      await c.loadMoreChildren('zip', retry: true);
-      expect(reads(), 3);
-      expect(c.childrenLoadFailed('zip'), isFalse);
-      expect(shownRows(c), 200);
-      c.dispose();
-    });
+    test(
+      'a failed next page is told, and read again only on Try again',
+      () async {
+        final (:c, :api, :failing) = paged();
+        int reads() => api.calls.where((x) => x.startsWith('listItems')).length;
+        await c.loadChildren('b-1', 'zip');
+        var notified = 0;
+        c.addListener(() => notified++);
+        failing.add('p1');
+        await c.loadMoreChildren('zip');
+        expect(c.childrenLoadFailed('zip'), isTrue);
+        expect(notified, greaterThan(0));
+        expect(shownRows(c), 100);
+        expect(reads(), 2);
+        await c.loadMoreChildren('zip');
+        expect(reads(), 2, reason: 'a rebuild near the end asks nothing');
+        failing.clear();
+        await c.loadMoreChildren('zip', retry: true);
+        expect(reads(), 3);
+        expect(c.childrenLoadFailed('zip'), isFalse);
+        expect(shownRows(c), 200);
+        c.dispose();
+      },
+    );
 
     // The server removes an archive's record after its retention time: the
     // next page then answers 404 `upload_batch_not_found`, and asking again
     // cannot help.
     test('a next page of an archive the server no longer keeps reads as '
-        'gone, with no Try again',
-        () async {
+        'gone, with no Try again', () async {
       final (:c, :api, failing: _) = paged();
       await c.loadChildren('b-1', 'zip');
       final ok = api.onListItems;
@@ -2367,10 +2428,7 @@ void main() {
         hasLength(100),
       );
       expect(c.childrenHaveMore('zip'), isTrue);
-      await Future.wait([
-        c.loadMoreChildren('zip'),
-        c.loadMoreChildren('zip'),
-      ]);
+      await Future.wait([c.loadMoreChildren('zip'), c.loadMoreChildren('zip')]);
       expect(
         (c.childrenOf('zip')! as ChildListLoaded).children.children,
         hasLength(200),

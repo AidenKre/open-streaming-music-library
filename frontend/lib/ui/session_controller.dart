@@ -338,6 +338,7 @@ class SessionController extends ChangeNotifier implements SessionControls {
     _authError = null;
     _set(SessionPhase.logIn);
   }
+
   @override
   String? get connectError => _connectError;
   @override
@@ -463,8 +464,7 @@ class SessionController extends ChangeNotifier implements SessionControls {
       _service.pendingLossSummaries();
 
   @override
-  Future<LogoutLosses> pendingLogoutLosses() =>
-      _service.pendingLogoutLosses();
+  Future<LogoutLosses> pendingLogoutLosses() => _service.pendingLogoutLosses();
 
   @override
   Future<void> disconnect() => _runReset(_service.resetLocalData);
@@ -478,9 +478,7 @@ class SessionController extends ChangeNotifier implements SessionControls {
 
   /// resetting -> resetComplete around one model reset; a second reset
   /// while one runs, or while signing out, is ignored.
-  Future<void> _runReset(
-    Future<LocalResetException?> Function() reset,
-  ) async {
+  Future<void> _runReset(Future<LocalResetException?> Function() reset) async {
     if (_phase == SessionPhase.resetting || _phase == SessionPhase.signingOut) {
       return;
     }

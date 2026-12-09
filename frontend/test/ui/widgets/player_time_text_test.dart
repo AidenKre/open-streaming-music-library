@@ -35,26 +35,32 @@ class _StateQueuePlayer extends QueuePlayer {
 }
 
 AudioState _state(Duration position, Duration duration) => AudioState(
-      playback: PlaybackSlice(
-        currentTrack: _track,
-        status: PlayerStatus.paused,
-        position: position,
-        catalogDuration: duration,
-      ),
-      queue: const QueueSlice(currentItemId: 1, totalCount: 1),
-    );
+  playback: PlaybackSlice(
+    currentTrack: _track,
+    status: PlayerStatus.paused,
+    position: position,
+    catalogDuration: duration,
+  ),
+  queue: const QueueSlice(currentItemId: 1, totalCount: 1),
+);
 
 Future<void> _pump(WidgetTester tester, Widget child, AudioState state) async {
   final db = testDatabase();
-  final container = testContainer(db: db, overrides: [
-    coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-    queuePlayerProvider.overrideWith(() => _StateQueuePlayer(state)),
-  ]);
-  await tester.pumpWidget(UncontrolledProviderScope(
-    container: container,
-    child: MaterialApp(
-        home: Scaffold(body: SizedBox(height: 700, child: child))),
-  ));
+  final container = testContainer(
+    db: db,
+    overrides: [
+      coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+      queuePlayerProvider.overrideWith(() => _StateQueuePlayer(state)),
+    ],
+  );
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        home: Scaffold(body: SizedBox(height: 700, child: child)),
+      ),
+    ),
+  );
   await tester.pump();
 }
 
@@ -62,8 +68,9 @@ void main() {
   const longPosition = Duration(hours: 1, minutes: 1, seconds: 5);
   const longDuration = Duration(minutes: 90);
 
-  testWidgets('the mini player shows a position past an hour as h:mm:ss',
-      (tester) async {
+  testWidgets('the mini player shows a position past an hour as h:mm:ss', (
+    tester,
+  ) async {
     await _pump(tester, const MiniPlayer(), _state(longPosition, longDuration));
     expect(find.text('1:01:05'), findsOneWidget);
     expect(find.text('61:05'), findsNothing);
@@ -74,11 +81,13 @@ void main() {
       'h:mm:ss', (tester) async {
     await _pump(tester, const FullPlayer(), _state(longPosition, longDuration));
     expect(
-        tester.widget<Text>(find.byKey(const Key('now_playing_elapsed'))).data,
-        '1:01:05');
+      tester.widget<Text>(find.byKey(const Key('now_playing_elapsed'))).data,
+      '1:01:05',
+    );
     expect(
-        tester.widget<Text>(find.byKey(const Key('now_playing_duration'))).data,
-        '1:30:00');
+      tester.widget<Text>(find.byKey(const Key('now_playing_duration'))).data,
+      '1:30:00',
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -89,11 +98,13 @@ void main() {
     expect(find.text('5:07'), findsOneWidget);
     await _pump(tester, const FullPlayer(), _state(position, duration));
     expect(
-        tester.widget<Text>(find.byKey(const Key('now_playing_elapsed'))).data,
-        '5:07');
+      tester.widget<Text>(find.byKey(const Key('now_playing_elapsed'))).data,
+      '5:07',
+    );
     expect(
-        tester.widget<Text>(find.byKey(const Key('now_playing_duration'))).data,
-        '59:59');
+      tester.widget<Text>(find.byKey(const Key('now_playing_duration'))).data,
+      '59:59',
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

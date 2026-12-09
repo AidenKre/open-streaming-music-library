@@ -10,20 +10,33 @@ import 'package:frontend/services/library_tools_pages.dart';
 void main() {
   group('libraryToolsUnreachable', () {
     const r = LibraryToolsUnreachable.values;
-    final rows = <(ServerBlockedReason, BindingRefusal?, LibraryToolsUnreachable)>[
-      (ServerBlockedReason.none, null, r[0]),
-      (ServerBlockedReason.none, BindingRefusal.notYet, r[0]),
-      (ServerBlockedReason.none, BindingRefusal.differentServer,
-          LibraryToolsUnreachable.differentServer),
-      (ServerBlockedReason.none, BindingRefusal.noSession,
-          LibraryToolsUnreachable.signedOut),
-      for (final refusal in [null, ...BindingRefusal.values])
-        (ServerBlockedReason.differentServer, refusal,
-            LibraryToolsUnreachable.differentServer),
-      for (final refusal in [null, ...BindingRefusal.values])
-        (ServerBlockedReason.signedOut, refusal,
-            LibraryToolsUnreachable.signedOut),
-    ];
+    final rows =
+        <(ServerBlockedReason, BindingRefusal?, LibraryToolsUnreachable)>[
+          (ServerBlockedReason.none, null, r[0]),
+          (ServerBlockedReason.none, BindingRefusal.notYet, r[0]),
+          (
+            ServerBlockedReason.none,
+            BindingRefusal.differentServer,
+            LibraryToolsUnreachable.differentServer,
+          ),
+          (
+            ServerBlockedReason.none,
+            BindingRefusal.noSession,
+            LibraryToolsUnreachable.signedOut,
+          ),
+          for (final refusal in [null, ...BindingRefusal.values])
+            (
+              ServerBlockedReason.differentServer,
+              refusal,
+              LibraryToolsUnreachable.differentServer,
+            ),
+          for (final refusal in [null, ...BindingRefusal.values])
+            (
+              ServerBlockedReason.signedOut,
+              refusal,
+              LibraryToolsUnreachable.signedOut,
+            ),
+        ];
     for (final (blocked, refusal, expected) in rows) {
       test('blocked ${blocked.name}, refused ${refusal?.name ?? '-'}: '
           '${expected.name}', () {

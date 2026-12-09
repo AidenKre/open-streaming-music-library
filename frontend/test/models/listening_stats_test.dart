@@ -3,9 +3,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/listening_stats.dart';
 
-int utc(int y, [int mo = 1, int d = 1, int h = 0, int mi = 0, int s = 0,
-        int ms = 0]) =>
-    DateTime.utc(y, mo, d, h, mi, s, ms).millisecondsSinceEpoch;
+int utc(
+  int y, [
+  int mo = 1,
+  int d = 1,
+  int h = 0,
+  int mi = 0,
+  int s = 0,
+  int ms = 0,
+]) => DateTime.utc(y, mo, d, h, mi, s, ms).millisecondsSinceEpoch;
 
 String label(int ms) {
   final d = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
@@ -19,8 +25,7 @@ List<String> spans(StatsBucketPlan plan) => [
 String day(int y, int mo, int d) =>
     '${label(utc(y, mo, d))}..${label(utc(y, mo, d + 1))}';
 
-String month(int y, int mo) =>
-    '${label(utc(y, mo))}..${label(utc(y, mo + 1))}';
+String month(int y, int mo) => '${label(utc(y, mo))}..${label(utc(y, mo + 1))}';
 
 void main() {
   final now = utc(2026, 1, 3, 12); // 2026-01-03T12:00Z
@@ -81,8 +86,7 @@ void main() {
     test('ranges are value-equal (they key snapshot tokens)', () {
       expect(const RollingDaysRange(7), StatsRange.last7Days);
       expect(RollingDaysRange(7.abs()), StatsRange.last7Days);
-      expect(RollingDaysRange(7.abs()).hashCode,
-          StatsRange.last7Days.hashCode);
+      expect(RollingDaysRange(7.abs()).hashCode, StatsRange.last7Days.hashCode);
       expect(StatsRange.year(2025), UtcYearRange(2025.abs()));
       expect(StatsRange.year(2025).hashCode, UtcYearRange(2025.abs()).hashCode);
       expect(StatsRange.year(2025), isNot(StatsRange.year(2026)));
@@ -157,17 +161,17 @@ void main() {
     });
 
     test('all time starts at the earliest listen month when within 24', () {
-      final plan = StatsRange.allTime.resolve(now).bucketPlan(
-        earliestListenUtcMs: utc(2025, 11, 30, 23, 59),
-      );
+      final plan = StatsRange.allTime
+          .resolve(now)
+          .bucketPlan(earliestListenUtcMs: utc(2025, 11, 30, 23, 59));
       expect(spans(plan), [month(2025, 11), month(2025, 12), month(2026, 1)]);
       expect(plan.capped, isFalse);
     });
 
     test('all time is capped to the latest 24 months when older', () {
-      final plan = StatsRange.allTime.resolve(now).bucketPlan(
-        earliestListenUtcMs: utc(2023, 6, 15, 8),
-      );
+      final plan = StatsRange.allTime
+          .resolve(now)
+          .bucketPlan(earliestListenUtcMs: utc(2023, 6, 15, 8));
       expect(plan.spans, hasLength(24));
       expect(spans(plan).first, month(2024, 2));
       expect(spans(plan).last, month(2026, 1));
@@ -175,24 +179,26 @@ void main() {
     });
 
     test('exactly 24 months of history is not capped', () {
-      final plan = StatsRange.allTime.resolve(now).bucketPlan(
-        earliestListenUtcMs: utc(2024, 2),
-      );
+      final plan = StatsRange.allTime
+          .resolve(now)
+          .bucketPlan(earliestListenUtcMs: utc(2024, 2));
       expect(plan.spans, hasLength(24));
       expect(plan.capped, isFalse);
     });
 
     test('now at exactly 1 January: the last bucket is December', () {
-      final plan = StatsRange.allTime.resolve(utc(2026)).bucketPlan(
-        earliestListenUtcMs: utc(2025, 12, 31, 23, 59, 59, 999),
-      );
+      final plan = StatsRange.allTime
+          .resolve(utc(2026))
+          .bucketPlan(earliestListenUtcMs: utc(2025, 12, 31, 23, 59, 59, 999));
       expect(spans(plan), [month(2025, 12)]);
     });
 
     test('bucket lists are unmodifiable', () {
       final plan = StatsRange.last7Days.resolve(now).bucketPlan();
-      expect(() => plan.spans.add(const StatsBucketSpan(0, 1)),
-          throwsUnsupportedError);
+      expect(
+        () => plan.spans.add(const StatsBucketSpan(0, 1)),
+        throwsUnsupportedError,
+      );
     });
   });
 }

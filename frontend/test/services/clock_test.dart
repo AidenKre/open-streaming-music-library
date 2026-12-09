@@ -21,7 +21,10 @@ void main() {
     expect(clock.nowUtcMs(), 3000);
     expect(stopwatch.elapsed, const Duration(seconds: 2));
     clock.jumpWallClock(const Duration(hours: -1));
-    expect(stopwatch.elapsed, const Duration(seconds: 2),
-        reason: 'monotonic time ignores wall-clock corrections');
+    expect(
+      stopwatch.elapsed,
+      const Duration(seconds: 2),
+      reason: 'monotonic time ignores wall-clock corrections',
+    );
   });
 }

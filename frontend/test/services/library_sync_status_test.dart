@@ -11,7 +11,6 @@ import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 
-
 /// The bounded initial-sync feedback reads one model status.
 void main() {
   Future<(ProviderContainer, RecordingTrackSync, TestOffline)> make(
@@ -55,11 +54,13 @@ void main() {
   // A restored server is its own status.
   test('a library sync that found the server restored: serverRestored, '
       'offline idle', () async {
-    final (c, sync, off) = await make(const TrackSyncState(
-      error: 'boom',
-      libraryError: 'boom',
-      libraryServerRestored: true,
-    ));
+    final (c, sync, off) = await make(
+      const TrackSyncState(
+        error: 'boom',
+        libraryError: 'boom',
+        libraryServerRestored: true,
+      ),
+    );
     expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.serverRestored);
     off.set(true);
     expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.idle);
@@ -88,7 +89,8 @@ void main() {
   // A library sync the server refused with `retryable: false` and a
   // sentence of its own: that sentence, only while the status is failed.
   group('the server\'s sentence for a refusal a retry cannot help', () {
-    const sentence = "This account's music folder on the server is not "
+    const sentence =
+        "This account's music folder on the server is not "
         "usable. The server's admin needs to fix it.";
     const refused = TrackSyncState(
       error: 'refused',
@@ -115,11 +117,13 @@ void main() {
 
     test('null while a sync runs, and after a later success', () async {
       final (c, sync, _) = await make(refused);
-      sync.set(const TrackSyncState(
-        isSyncing: true,
-        librarySyncing: true,
-        libraryRefusal: sentence,
-      ));
+      sync.set(
+        const TrackSyncState(
+          isSyncing: true,
+          librarySyncing: true,
+          libraryRefusal: sentence,
+        ),
+      );
       expect(c.read(librarySyncRefusalProvider), isNull);
       sync.set(const TrackSyncState(libraryRefusal: sentence));
       expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.idle);
@@ -171,9 +175,13 @@ void main() {
       );
       expect(await c.read(libraryCatalogSyncedProvider.future), isFalse);
       // The sync's final page stores the marker; then the sync ends.
-      await db.update(db.serverBinding).write(
-        const ServerBindingCompanion(catalogReconciledAtBinding: Value(true)),
-      );
+      await db
+          .update(db.serverBinding)
+          .write(
+            const ServerBindingCompanion(
+              catalogReconciledAtBinding: Value(true),
+            ),
+          );
       sync.set(const TrackSyncState());
       expect(await c.read(libraryCatalogSyncedProvider.future), isTrue);
     });

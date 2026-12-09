@@ -39,10 +39,12 @@ LastfmStatus _status({
 
 String _countText(WidgetTester tester, String kind) {
   final texts = tester
-      .widgetList<Text>(find.descendant(
-        of: byKey('integrations.count.$kind'),
-        matching: find.byType(Text),
-      ))
+      .widgetList<Text>(
+        find.descendant(
+          of: byKey('integrations.count.$kind'),
+          matching: find.byType(Text),
+        ),
+      )
       .map((t) => t.data ?? '')
       .toList();
   return texts.join(' | ');
@@ -53,8 +55,9 @@ const _midYear = 1782907200000;
 
 void main() {
   group('the account', () {
-    testWidgets('"Scrobbling to" the name; the name opens the profile',
-        (tester) async {
+    testWidgets('"Scrobbling to" the name; the name opens the profile', (
+      tester,
+    ) async {
       final fake = FakeIntegrationsControls.known(_status());
       await pumpIntegrations(tester, fake);
       expect(find.text('Scrobbling to'), findsOneWidget);
@@ -102,19 +105,28 @@ void main() {
     });
 
     testWidgets('zero is 0', (tester) async {
-      final fake = FakeIntegrationsControls.known(_status(counts: const {
-        'pending': 0, 'sent': 0, 'ignored': 0, 'failed': 0, 'dropped': 0,
-      }));
+      final fake = FakeIntegrationsControls.known(
+        _status(
+          counts: const {
+            'pending': 0,
+            'sent': 0,
+            'ignored': 0,
+            'failed': 0,
+            'dropped': 0,
+          },
+        ),
+      );
       await pumpIntegrations(tester, fake);
       expect(_countText(tester, 'sent'), 'Sent | 0');
       await teardownTree(tester);
     });
 
-    testWidgets('a count the server did not give is Unknown, never 0',
-        (tester) async {
-      final fake = FakeIntegrationsControls.known(_status(counts: const {
-        'pending': 1, 'sent': 'many', 'ignored': -1,
-      }));
+    testWidgets('a count the server did not give is Unknown, never 0', (
+      tester,
+    ) async {
+      final fake = FakeIntegrationsControls.known(
+        _status(counts: const {'pending': 1, 'sent': 'many', 'ignored': -1}),
+      );
       await pumpIntegrations(tester, fake);
       expect(_countText(tester, 'pending'), 'Waiting | 1');
       expect(_countText(tester, 'sent'), 'Sent | Unknown');
@@ -165,8 +177,9 @@ void main() {
   });
 
   group('did not go through', () {
-    testWidgets('each row: track, artist, date and the reason, in order',
-        (tester) async {
+    testWidgets('each row: track, artist, date and the reason, in order', (
+      tester,
+    ) async {
       final fake = FakeIntegrationsControls.known(
         _status(),
         problems: const [
@@ -188,20 +201,31 @@ void main() {
       expect(find.text("Didn't go through"), findsOneWidget);
       expect(byKey('integrations.problem.2'), findsNothing);
       for (final (i, (artist, track, reason)) in [
-        ('Simon & Garfunkel', 'Don’t Know Why',
-            'Last.fm ignored it because of the artist name.'),
+        (
+          'Simon & Garfunkel',
+          'Don’t Know Why',
+          'Last.fm ignored it because of the artist name.',
+        ),
         ('AC/DC', '東京', 'Not sent.'),
       ].indexed) {
         final row = byKey('integrations.problem.$i');
         expect(row, findsOneWidget);
-        expect(find.descendant(of: row, matching: find.textContaining(track)),
-            findsOneWidget);
-        expect(find.descendant(of: row, matching: find.textContaining(artist)),
-            findsOneWidget);
-        expect(find.descendant(of: row, matching: find.text(reason)),
-            findsOneWidget);
-        expect(find.descendant(of: row, matching: find.textContaining('2026')),
-            findsOneWidget);
+        expect(
+          find.descendant(of: row, matching: find.textContaining(track)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: row, matching: find.textContaining(artist)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: row, matching: find.text(reason)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: row, matching: find.textContaining('2026')),
+          findsOneWidget,
+        );
       }
       await teardownTree(tester);
     });

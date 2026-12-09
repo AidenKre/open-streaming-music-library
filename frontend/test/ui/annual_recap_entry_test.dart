@@ -102,17 +102,19 @@ void main() {
         (1, DateTime.utc(2025, 3, 10), 300.0),
         (2, DateTime.utc(2026, 2, 14), 200.0),
       ]) {
-        await db.into(db.historyEvents).insert(
-          HistoryEventsCompanion.insert(
-            eventUuid: 'ev-$i',
-            kind: 'play',
-            entityType: 'track',
-            entityRef: 'gone-$i',
-            occurredAt: at.millisecondsSinceEpoch,
-            secondsPlayed: Value(secs),
-            pendingUpload: i == 2,
-          ),
-        );
+        await db
+            .into(db.historyEvents)
+            .insert(
+              HistoryEventsCompanion.insert(
+                eventUuid: 'ev-$i',
+                kind: 'play',
+                entityType: 'track',
+                entityRef: 'gone-$i',
+                occurredAt: at.millisecondsSinceEpoch,
+                secondsPlayed: Value(secs),
+                pendingUpload: i == 2,
+              ),
+            );
       }
     });
 
@@ -123,9 +125,8 @@ void main() {
 
     Future<List<String>> snapshot() async => [
       for (final table in ['history_events', 'local_counters'])
-        for (final r in await db
-            .customSelect('SELECT * FROM $table ORDER BY 1')
-            .get())
+        for (final r
+            in await db.customSelect('SELECT * FROM $table ORDER BY 1').get())
           '$table ${r.data}',
     ];
 

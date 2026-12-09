@@ -55,20 +55,24 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     controls = _FakeControls();
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        sharedPreferencesProvider.overrideWith((_) async => prefs),
-        credentialStoreTestOverride(),
-        offlineModeProvider.overrideWith(() => TestOffline(false)),
-        sessionControlsProvider.overrideWithValue(FakeSessionControls()),
-        historyDiagnosticsProvider.overrideWith((ref) => Stream.value(diagnostics)),
-        syncDiagnosticsControlsProvider.overrideWithValue(controls),
-      ],
-      child: MaterialApp(
-        theme: ThemeData(splashFactory: NoSplash.splashFactory),
-        home: home ?? const SessionHost(root: SettingsPage()),
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWith((_) async => prefs),
+          credentialStoreTestOverride(),
+          offlineModeProvider.overrideWith(() => TestOffline(false)),
+          sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+          historyDiagnosticsProvider.overrideWith(
+            (ref) => Stream.value(diagnostics),
+          ),
+          syncDiagnosticsControlsProvider.overrideWithValue(controls),
+        ],
+        child: MaterialApp(
+          theme: ThemeData(splashFactory: NoSplash.splashFactory),
+          home: home ?? const SessionHost(root: SettingsPage()),
+        ),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
   }
 
@@ -84,18 +88,46 @@ void main() {
   group('Settings row', () {
     for (final (label, diag, summary) in <(String, HistoryDiagnostics, String)>[
       ('caught up', const HistoryDiagnostics(), 'Up to date'),
-      ('pending', const HistoryDiagnostics(pending: 3), '3 events waiting to upload'),
-      ('held back', const HistoryDiagnostics(quarantined: 2), '2 events held back'),
-      ('waiting', const HistoryDiagnostics(waitingForServerSupport: true, pending: 4),
-          'Waiting for server history support'),
-      ('conflict', HistoryDiagnostics(conflicts: [_conflict]), '1 conflict needs your choice'),
-      ('restored', const HistoryDiagnostics(serverRegressed: true, pending: 1),
-          'Server history looks restored'),
-      ('error', const HistoryDiagnostics(lastError: 'boom'), 'Last sync failed'),
-      ('listen not saved', const HistoryDiagnostics(listenError: 'disk full'),
-          'A listen could not be saved'),
-      ('frozen listens', const HistoryDiagnostics(frozenListens: 2),
-          '2 listens waiting to be saved'),
+      (
+        'pending',
+        const HistoryDiagnostics(pending: 3),
+        '3 events waiting to upload',
+      ),
+      (
+        'held back',
+        const HistoryDiagnostics(quarantined: 2),
+        '2 events held back',
+      ),
+      (
+        'waiting',
+        const HistoryDiagnostics(waitingForServerSupport: true, pending: 4),
+        'Waiting for server history support',
+      ),
+      (
+        'conflict',
+        HistoryDiagnostics(conflicts: [_conflict]),
+        '1 conflict needs your choice',
+      ),
+      (
+        'restored',
+        const HistoryDiagnostics(serverRegressed: true, pending: 1),
+        'Server history looks restored',
+      ),
+      (
+        'error',
+        const HistoryDiagnostics(lastError: 'boom'),
+        'Last sync failed',
+      ),
+      (
+        'listen not saved',
+        const HistoryDiagnostics(listenError: 'disk full'),
+        'A listen could not be saved',
+      ),
+      (
+        'frozen listens',
+        const HistoryDiagnostics(frozenListens: 2),
+        '2 listens waiting to be saved',
+      ),
     ]) {
       testWidgets('summarizes: $label', (tester) async {
         await pump(tester, diag);
@@ -124,10 +156,14 @@ void main() {
     // (the row's own sentence).
     testWidgets('shows counts and that the last sync failed, never the raw '
         "error; Retry is the controller's", (tester) async {
-      await page(tester, const HistoryDiagnostics(
-        pending: 3, quarantined: 2,
-        lastError: 'ApiException(500): {"detail":"boom"}',
-      ));
+      await page(
+        tester,
+        const HistoryDiagnostics(
+          pending: 3,
+          quarantined: 2,
+          lastError: 'ApiException(500): {"detail":"boom"}',
+        ),
+      );
       expect(find.textContaining('Waiting to upload: 3'), findsOneWidget);
       expect(find.textContaining('Held back: 2'), findsOneWidget);
       expect(find.text('Last sync failed'), findsOneWidget);
@@ -139,26 +175,40 @@ void main() {
 
     testWidgets('listen recording failures and the checkpoint limitation are '
         'shown (Phase 5 §7)', (tester) async {
-      await page(tester, const HistoryDiagnostics(
-        frozenListens: 1, listenError: 'Bad state: disk full',
-      ));
-      expect(find.textContaining('Listens waiting to be saved: 1'),
-          findsOneWidget);
+      await page(
+        tester,
+        const HistoryDiagnostics(
+          frozenListens: 1,
+          listenError: 'Bad state: disk full',
+        ),
+      );
+      expect(
+        find.textContaining('Listens waiting to be saved: 1'),
+        findsOneWidget,
+      );
       // The row's sentence, not the raw error.
       expect(find.text('A listen could not be saved'), findsOneWidget);
       expect(find.textContaining('Bad state'), findsNothing);
       expect(find.textContaining('last 5 seconds'), findsOneWidget);
     });
 
-    testWidgets('waiting for server support is explained, not "offline"',
-        (tester) async {
-      await page(tester, const HistoryDiagnostics(waitingForServerSupport: true));
-      expect(find.textContaining('Waiting for server history support'), findsOneWidget);
+    testWidgets('waiting for server support is explained, not "offline"', (
+      tester,
+    ) async {
+      await page(
+        tester,
+        const HistoryDiagnostics(waitingForServerSupport: true),
+      );
+      expect(
+        find.textContaining('Waiting for server history support'),
+        findsOneWidget,
+      );
       expect(find.textContaining('offline'), findsNothing);
     });
 
-    testWidgets('a restored server explains the recovery path (D17)',
-        (tester) async {
+    testWidgets('a restored server explains the recovery path (D17)', (
+      tester,
+    ) async {
       await page(tester, const HistoryDiagnostics(serverRegressed: true));
       expect(find.textContaining('restored'), findsWidgets);
       expect(find.textContaining('Disconnect'), findsOneWidget);
@@ -174,46 +224,67 @@ void main() {
       // Never the track's internal reference.
       expect(find.textContaining('track-abc'), findsNothing);
       expect(find.textContaining('Unknown track'), findsWidgets);
-      await tester.tap(find.widgetWithText(FilledButton, 'Keep server version'));
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Keep server version'),
+      );
       await tester.pumpAndSettle();
       expect(controls.calls, isEmpty, reason: 'confirmation first');
       expect(find.text("Keep the server's version?"), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Keep server version').last);
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Keep server version').last,
+      );
       await tester.pumpAndSettle();
       expect(controls.calls, ['keep mine@5']);
     });
 
     testWidgets('a conflict card names the track by title and artist, never '
         'its id', (tester) async {
-      await page(tester, HistoryDiagnostics(
-        conflicts: [_conflict],
-        trackNames: const {'track-abc': 'Aria — Artist 01'},
-      ));
+      await page(
+        tester,
+        HistoryDiagnostics(
+          conflicts: [_conflict],
+          trackNames: const {'track-abc': 'Aria — Artist 01'},
+        ),
+      );
       expect(find.textContaining('Aria — Artist 01'), findsNWidgets(2));
       expect(find.textContaining('track-abc'), findsNothing);
     });
 
-    testWidgets('cancelling the confirmation keeps the conflict', (tester) async {
+    testWidgets('cancelling the confirmation keeps the conflict', (
+      tester,
+    ) async {
       await page(tester, HistoryDiagnostics(conflicts: [_conflict]));
-      await tester.tap(find.widgetWithText(FilledButton, 'Keep server version'));
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Keep server version'),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(controls.calls, isEmpty);
     });
 
-    testWidgets('summaries expose conflicts in type, timestamp and duration', (tester) async {
+    testWidgets('summaries expose conflicts in type, timestamp and duration', (
+      tester,
+    ) async {
       const server = HistoryServerEvent(
         payload: HistoryEventPayload(
-          eventUuid: 'mine', kind: 'play', entityType: 'future-type',
-          entityRef: 'track-abc', occurredAt: 2000,
-          secondsPlayed: 30.5, trackLength: 100,
+          eventUuid: 'mine',
+          kind: 'play',
+          entityType: 'future-type',
+          entityRef: 'track-abc',
+          occurredAt: 2000,
+          secondsPlayed: 30.5,
+          trackLength: 100,
         ),
-        revision: 5, receivedAt: 7,
+        revision: 5,
+        receivedAt: 7,
       );
-      await page(tester, HistoryDiagnostics(conflicts: [
-        (local: _payload(30.5), server: server),
-      ]));
+      await page(
+        tester,
+        HistoryDiagnostics(
+          conflicts: [(local: _payload(30.5), server: server)],
+        ),
+      );
       expect(find.textContaining('future-type'), findsOneWidget);
       expect(find.textContaining('1970-01-01T00:00:01.000Z'), findsOneWidget);
       expect(find.textContaining('1970-01-01T00:00:02.000Z'), findsOneWidget);

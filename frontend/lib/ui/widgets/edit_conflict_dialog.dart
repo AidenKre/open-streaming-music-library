@@ -26,8 +26,7 @@ Future<ConflictResolution?> showEditConflictDialog(
           child: const Text('Decide later'),
         ),
         TextButton(
-          onPressed: () =>
-              Navigator.of(ctx).pop(ConflictResolution.takeServer),
+          onPressed: () => Navigator.of(ctx).pop(ConflictResolution.takeServer),
           child: const Text('Take server'),
         ),
         FilledButton(

@@ -37,8 +37,7 @@ ProviderContainer _container({
 );
 
 void main() {
-  test('online: the block the server sent, usable for network work',
-      () async {
+  test('online: the block the server sent, usable for network work', () async {
     SharedPreferences.setMockInitialValues({});
     final c = _container(
       offline: false,
@@ -52,25 +51,29 @@ void main() {
     expect(featureForNetwork(advertised), same(advertised.block));
   });
 
-  test('offline: the cached block is shown but never enables network work',
-      () async {
-    SharedPreferences.setMockInitialValues(
-        {'appInfo.cache': jsonEncode(_blob)});
-    final c = _container(
-      offline: true,
-      server: () => throw StateError('offline: no request'),
-    );
+  test(
+    'offline: the cached block is shown but never enables network work',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'appInfo.cache': jsonEncode(_blob),
+      });
+      final c = _container(
+        offline: true,
+        server: () => throw StateError('offline: no request'),
+      );
 
-    final advertised = await readTestProvider(c, integrationsFeatureProvider);
+      final advertised = await readTestProvider(c, integrationsFeatureProvider);
 
-    expect(advertised!.fromCache, isTrue);
-    expect(advertised.block.lastfm!.available, isTrue);
-    expect(featureForNetwork(advertised), isNull);
-  });
+      expect(advertised!.fromCache, isTrue);
+      expect(advertised.block.lastfm!.available, isTrue);
+      expect(featureForNetwork(advertised), isNull);
+    },
+  );
 
   test('a failed refresh falls back to the cache: fromCache', () async {
-    SharedPreferences.setMockInitialValues(
-        {'appInfo.cache': jsonEncode(_blob)});
+    SharedPreferences.setMockInitialValues({
+      'appInfo.cache': jsonEncode(_blob),
+    });
     final c = _container(offline: false, server: () => http.Response('x', 500));
 
     final advertised = await readTestProvider(c, integrationsFeatureProvider);
@@ -78,22 +81,24 @@ void main() {
     expect(featureForNetwork(advertised), isNull);
   });
 
-  test('a server without the block: absent; other features unaffected',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final c = _container(
-      offline: false,
-      server: () => http.Response(
-        jsonEncode({
-          'entities': {},
-          'history': {'version': 1},
-        }),
-        200,
-      ),
-    );
+  test(
+    'a server without the block: absent; other features unaffected',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final c = _container(
+        offline: false,
+        server: () => http.Response(
+          jsonEncode({
+            'entities': {},
+            'history': {'version': 1},
+          }),
+          200,
+        ),
+      );
 
-    expect(await readTestProvider(c, integrationsFeatureProvider), isNull);
-    expect(featureForNetwork<IntegrationsFeature>(null), isNull);
-    expect(await readTestProvider(c, historyFeatureProvider), isNotNull);
-  });
+      expect(await readTestProvider(c, integrationsFeatureProvider), isNull);
+      expect(featureForNetwork<IntegrationsFeature>(null), isNull);
+      expect(await readTestProvider(c, historyFeatureProvider), isNotNull);
+    },
+  );
 }

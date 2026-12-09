@@ -45,7 +45,6 @@ List<RediscoverCandidate> _ranked(int n, {bool Function(int)? downloaded}) => [
     ),
 ];
 
-
 SuggestionCandidate _cand(
   String uuid,
   int artistId, {
@@ -106,7 +105,9 @@ void main() {
         filter: _all,
       );
       expect(_uuids(s.rediscover), [
-        'r00', 'r01', 'r02',
+        'r00',
+        'r01',
+        'r02',
         for (var i = 4; i <= 20; i++) 'r${i.toString().padLeft(2, '0')}',
       ]);
     });
@@ -135,7 +136,16 @@ void main() {
 
       final s = selectSuggestions(pools, filter: _downloaded);
       expect(_uuids(s.rediscover), [
-        'r01', 'r05', 'r22', 'r23', 'r24', 'r25', 'r26', 'r27', 'r28', 'r29',
+        'r01',
+        'r05',
+        'r22',
+        'r23',
+        'r24',
+        'r25',
+        'r26',
+        'r27',
+        'r28',
+        'r29',
       ]);
     });
 
@@ -153,8 +163,12 @@ void main() {
 
     test('Downloaded off keeps remote candidates', () {
       final s = selectSuggestions(
-        _pools(rediscover: [_rd('remote', micros: 5), _rd('local', micros: 4,
-            downloaded: true)]),
+        _pools(
+          rediscover: [
+            _rd('remote', micros: 5),
+            _rd('local', micros: 4, downloaded: true),
+          ],
+        ),
         filter: _all,
       );
       expect(_uuids(s.rediscover), ['remote', 'local']);
@@ -172,10 +186,7 @@ void main() {
         selectSuggestions(pools, currentUuid: 'only', filter: _all).rediscover,
         isEmpty,
       );
-      expect(
-        selectSuggestions(pools, filter: _downloaded).rediscover,
-        isEmpty,
-      );
+      expect(selectSuggestions(pools, filter: _downloaded).rediscover, isEmpty);
     });
 
     test('the same pools give the same list, whatever their order', () {
@@ -249,16 +260,12 @@ void main() {
           ),
         ],
       );
-      final s = selectSuggestions(
-        pools,
-        currentUuid: 'z-titled',
-        filter: _all,
-      );
+      final s = selectSuggestions(pools, currentUuid: 'z-titled', filter: _all);
       expect(_uuids(s.moreFromArtists), ['a-untitled', 'b-untitled']);
-      expect(
-        _uuids(selectSuggestions(pools, filter: _all).moreFromArtists),
-        ['z-titled', 'a-untitled'],
-      );
+      expect(_uuids(selectSuggestions(pools, filter: _all).moreFromArtists), [
+        'z-titled',
+        'a-untitled',
+      ]);
     });
 
     test('takes ten of more than ten artists, capped at 20', () {
@@ -275,47 +282,49 @@ void main() {
       ]);
     });
 
-    test('artists with no eligible candidate are dropped before taking ten',
-        () {
-      // 12 artists, rank = id. Under Downloaded: artist 2 has only remote
-      // candidates, artist 5's only candidate is the current track, artist 8
-      // has none at all. Dropping them first lets 11 and 12 in: nine artists
-      // are eligible, all taken.
-      final pools = _pools(
-        artists: [
-          for (var a = 1; a <= 12; a++)
-            ArtistPool(
-              artistId: a,
-              recentMicros: 100 - a,
-              recentQualifiedPlays: 1,
-              candidates: switch (a) {
-                2 => [_cand('x2-1', 2), _cand('x2-2', 2)],
-                5 => [_cand('x5-1', 5, downloaded: true)],
-                8 => const [],
-                _ => [_cand('x$a-1', a, downloaded: true)],
-              },
-            ),
-        ],
-      );
-      final s = selectSuggestions(
-        pools,
-        currentUuid: 'x5-1',
-        filter: _downloaded,
-      );
-      expect(_uuids(s.moreFromArtists), [
-        for (final a in [1, 3, 4, 6, 7, 9, 10, 11, 12]) 'x$a-1',
-      ]);
-      // Without the filter artist 2 is back: exactly ten eligible artists.
-      final unfiltered = selectSuggestions(
-        pools,
-        currentUuid: 'x5-1',
-        filter: _all,
-      );
-      expect(_uuids(unfiltered.moreFromArtists), [
-        for (final a in [1, 2, 3, 4, 6, 7, 9, 10, 11, 12]) 'x$a-1',
-        'x2-2',
-      ]);
-    });
+    test(
+      'artists with no eligible candidate are dropped before taking ten',
+      () {
+        // 12 artists, rank = id. Under Downloaded: artist 2 has only remote
+        // candidates, artist 5's only candidate is the current track, artist 8
+        // has none at all. Dropping them first lets 11 and 12 in: nine artists
+        // are eligible, all taken.
+        final pools = _pools(
+          artists: [
+            for (var a = 1; a <= 12; a++)
+              ArtistPool(
+                artistId: a,
+                recentMicros: 100 - a,
+                recentQualifiedPlays: 1,
+                candidates: switch (a) {
+                  2 => [_cand('x2-1', 2), _cand('x2-2', 2)],
+                  5 => [_cand('x5-1', 5, downloaded: true)],
+                  8 => const [],
+                  _ => [_cand('x$a-1', a, downloaded: true)],
+                },
+              ),
+          ],
+        );
+        final s = selectSuggestions(
+          pools,
+          currentUuid: 'x5-1',
+          filter: _downloaded,
+        );
+        expect(_uuids(s.moreFromArtists), [
+          for (final a in [1, 3, 4, 6, 7, 9, 10, 11, 12]) 'x$a-1',
+        ]);
+        // Without the filter artist 2 is back: exactly ten eligible artists.
+        final unfiltered = selectSuggestions(
+          pools,
+          currentUuid: 'x5-1',
+          filter: _all,
+        );
+        expect(_uuids(unfiltered.moreFromArtists), [
+          for (final a in [1, 2, 3, 4, 6, 7, 9, 10, 11, 12]) 'x$a-1',
+          'x2-2',
+        ]);
+      },
+    );
 
     test('the Downloaded filter applies before the two per artist', () {
       final pools = _pools(
@@ -334,10 +343,10 @@ void main() {
           ),
         ],
       );
-      expect(
-        _uuids(selectSuggestions(pools, filter: _all).moreFromArtists),
-        ['a', 'b'],
-      );
+      expect(_uuids(selectSuggestions(pools, filter: _all).moreFromArtists), [
+        'a',
+        'b',
+      ]);
       expect(
         _uuids(selectSuggestions(pools, filter: _downloaded).moreFromArtists),
         ['c', 'd'],
@@ -345,34 +354,50 @@ void main() {
     });
 
     test('the current track is excluded before the two per artist', () {
-      final pools = _pools(artists: [_artist(1, ['a', 'b', 'c'], micros: 1, q: 1)]);
+      final pools = _pools(
+        artists: [
+          _artist(1, ['a', 'b', 'c'], micros: 1, q: 1),
+        ],
+      );
       expect(
         _uuids(
-          selectSuggestions(pools, currentUuid: 'a', filter: _all)
-              .moreFromArtists,
+          selectSuggestions(
+            pools,
+            currentUuid: 'a',
+            filter: _all,
+          ).moreFromArtists,
         ),
         ['b', 'c'],
       );
     });
 
-    test('no artists, or none with an eligible candidate, collapses the rail',
-        () {
-      expect(selectSuggestions(_pools(), filter: _all).moreFromArtists, isEmpty);
-      final pools = _pools(
-        artists: [
-          _artist(1, ['remote'], micros: 1, q: 1),
-          _artist(2, [], micros: 1, q: 1),
-        ],
-      );
-      expect(
-        selectSuggestions(pools, filter: _downloaded).moreFromArtists,
-        isEmpty,
-      );
-    });
+    test(
+      'no artists, or none with an eligible candidate, collapses the rail',
+      () {
+        expect(
+          selectSuggestions(_pools(), filter: _all).moreFromArtists,
+          isEmpty,
+        );
+        final pools = _pools(
+          artists: [
+            _artist(1, ['remote'], micros: 1, q: 1),
+            _artist(2, [], micros: 1, q: 1),
+          ],
+        );
+        expect(
+          selectSuggestions(pools, filter: _downloaded).moreFromArtists,
+          isEmpty,
+        );
+      },
+    );
 
     test('the rails are independent: Rediscover empty, artists not', () {
       final s = selectSuggestions(
-        _pools(artists: [_artist(1, ['a'], micros: 1, q: 1)]),
+        _pools(
+          artists: [
+            _artist(1, ['a'], micros: 1, q: 1),
+          ],
+        ),
         filter: _all,
       );
       expect(s.rediscover, isEmpty);

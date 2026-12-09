@@ -5,24 +5,25 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
-const _sha =
-    'abababababababababababababababababababababababababababababababab';
+const _sha = 'abababababababababababababababababababababababababababababababab';
 
 void main() {
-  test('the four columns give the descriptor, the modification time included',
-      () {
-    final back = UploadSourceDescriptor.fromColumns(
-      sourcePath: '/music/a.flac',
-      sourceMtimeMs: 1700000000123,
-      expectedLength: 3,
-      expectedSha256: _sha,
-    );
+  test(
+    'the four columns give the descriptor, the modification time included',
+    () {
+      final back = UploadSourceDescriptor.fromColumns(
+        sourcePath: '/music/a.flac',
+        sourceMtimeMs: 1700000000123,
+        expectedLength: 3,
+        expectedSha256: _sha,
+      );
 
-    expect(back!.path, '/music/a.flac');
-    expect(back.mtimeMs, 1700000000123);
-    expect(back.length, 3);
-    expect(back.sha256, _sha);
-  });
+      expect(back!.path, '/music/a.flac');
+      expect(back.mtimeMs, 1700000000123);
+      expect(back.length, 3);
+      expect(back.sha256, _sha);
+    },
+  );
 
   test('a null modification time reads as unknown, not as zero', () {
     final back = UploadSourceDescriptor.fromColumns(

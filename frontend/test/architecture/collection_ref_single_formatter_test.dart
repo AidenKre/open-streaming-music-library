@@ -15,21 +15,24 @@ const _intent = 'lib/models/history_intent.dart';
 /// `file:line: text` for every line of lib/ (outside [except]) matching
 /// [pattern].
 List<String> _offenders(RegExp pattern, {required Set<String> except}) => [
-      for (final MapEntry(key: key, value: source) in libSources().entries)
-        if (!key.endsWith('.g.dart') && !except.contains('lib/$key'))
-          for (final (i, line) in const LineSplitter().convert(source).indexed)
-            if (pattern.hasMatch(line)) 'lib/$key:${i + 1}: ${line.trim()}',
-    ];
+  for (final MapEntry(key: key, value: source) in libSources().entries)
+    if (!key.endsWith('.g.dart') && !except.contains('lib/$key'))
+      for (final (i, line) in const LineSplitter().convert(source).indexed)
+        if (pattern.hasMatch(line)) 'lib/$key:${i + 1}: ${line.trim()}',
+];
 
 /// An instance id (or a bound prefix) interpolated right before a colon:
 /// `'$instanceId:'`, `'${binding.instanceId!}:'`, `'${b.instanceId ?? ''}:'`,
 /// `'$bound:'`, `'$boundInstanceId:'`.
-final _prefixFormat = RegExp(r'\$(\{[^}]*([iI]nstance|[bB]ound)[^}]*\}'
-    r'|[A-Za-z_]*([iI]nstance|[bB]ound)[A-Za-z0-9_]*):');
+final _prefixFormat = RegExp(
+  r'\$(\{[^}]*([iI]nstance|[bB]ound)[^}]*\}'
+  r'|[A-Za-z_]*([iI]nstance|[bB]ound)[A-Za-z0-9_]*):',
+);
 
 /// A string split or searched on a colon, literal or RegExp.
 final _colonParse = RegExp(
-    r'''\b(split|indexOf|lastIndexOf|contains)\(\s*(RegExp\(\s*r?)?['"]:['"]''');
+  r'''\b(split|indexOf|lastIndexOf|contains)\(\s*(RegExp\(\s*r?)?['"]:['"]''',
+);
 
 /// Any `HistoryIntent(...)` construction: outside the model file only
 /// `HistoryIntent.track` and `HistoryIntent.forScope` build intents.

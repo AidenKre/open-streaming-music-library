@@ -43,10 +43,13 @@ Future<void> _seed(AppDatabase db) async {
 
 /// How many entries of the search [table] match [term].
 Future<int> _matches(AppDatabase db, String table, String term) async =>
-    (await db.customSelect(
-      'SELECT count(*) AS n FROM $table WHERE $table MATCH ?',
-      variables: [Variable.withString(term)],
-    ).getSingle()).read<int>('n');
+    (await db
+            .customSelect(
+              'SELECT count(*) AS n FROM $table WHERE $table MATCH ?',
+              variables: [Variable.withString(term)],
+            )
+            .getSingle())
+        .read<int>('n');
 
 /// The seeded artist, album and track are all found.
 Future<void> _expectSeedFound(AppDatabase db) async {
@@ -69,7 +72,10 @@ void main() {
   group('a rebuild that fails part-way leaves the index as it was', () {
     test('artists and albums: the album refill fails', () async {
       db.failOn = 'INSERT INTO fts_albums(rowid';
-      await expectLater(db.rebuildParentFtsIndexes(), throwsA(isA<StateError>()));
+      await expectLater(
+        db.rebuildParentFtsIndexes(),
+        throwsA(isA<StateError>()),
+      );
       db.failOn = null;
 
       await _expectSeedFound(db);
@@ -77,7 +83,10 @@ void main() {
 
     test('artists and albums: the artist refill fails', () async {
       db.failOn = 'INSERT INTO fts_artists(rowid';
-      await expectLater(db.rebuildParentFtsIndexes(), throwsA(isA<StateError>()));
+      await expectLater(
+        db.rebuildParentFtsIndexes(),
+        throwsA(isA<StateError>()),
+      );
       db.failOn = null;
 
       await _expectSeedFound(db);
@@ -85,16 +94,24 @@ void main() {
 
     test('the whole index: the track refill fails, and the artists and albums '
         'it rebuilt first are rolled back too', () async {
-      await db.customStatement("UPDATE artists SET name = 'Blondie' WHERE id = 1");
+      await db.customStatement(
+        "UPDATE artists SET name = 'Blondie' WHERE id = 1",
+      );
       db.failOn = 'INSERT INTO fts_tracks(rowid';
       await expectLater(db.rebuildFtsIndexes(), throwsA(isA<StateError>()));
       db.failOn = null;
 
-      expect(await _matches(db, 'fts_tracks', 'queen'), 1,
-          reason: 'the track index was not left empty');
+      expect(
+        await _matches(db, 'fts_tracks', 'queen'),
+        1,
+        reason: 'the track index was not left empty',
+      );
       await _expectSeedFound(db);
-      expect(await _matches(db, 'fts_artists', 'blondie'), 0,
-          reason: 'the artist rebuild is part of the one that failed');
+      expect(
+        await _matches(db, 'fts_artists', 'blondie'),
+        0,
+        reason: 'the artist rebuild is part of the one that failed',
+      );
     });
   });
 
@@ -131,28 +148,33 @@ void main() {
       await _expectSeedFound(db);
     });
 
-    test('that fails is undone alone: the caller can go on and commit',
-        () async {
-      await db.transaction(() async {
-        db.failOn = 'INSERT INTO fts_albums(rowid';
-        await expectLater(
-          db.rebuildParentFtsIndexes(),
-          throwsA(isA<StateError>()),
-        );
-        db.failOn = null;
-        expect(await _matches(db, 'fts_albums', 'arrival'), 1,
-            reason: 'inside the caller, the failed rebuild is already undone');
-        await db.customStatement(
-          "INSERT INTO artists (id, name) VALUES (2, 'Blondie')",
-        );
-      });
+    test(
+      'that fails is undone alone: the caller can go on and commit',
+      () async {
+        await db.transaction(() async {
+          db.failOn = 'INSERT INTO fts_albums(rowid';
+          await expectLater(
+            db.rebuildParentFtsIndexes(),
+            throwsA(isA<StateError>()),
+          );
+          db.failOn = null;
+          expect(
+            await _matches(db, 'fts_albums', 'arrival'),
+            1,
+            reason: 'inside the caller, the failed rebuild is already undone',
+          );
+          await db.customStatement(
+            "INSERT INTO artists (id, name) VALUES (2, 'Blondie')",
+          );
+        });
 
-      await _expectSeedFound(db);
-      expect(
-        await db.customSelect('SELECT id FROM artists WHERE id = 2').get(),
-        hasLength(1),
-        reason: "the caller's own write committed",
-      );
-    });
+        await _expectSeedFound(db);
+        expect(
+          await db.customSelect('SELECT id FROM artists WHERE id = 2').get(),
+          hasLength(1),
+          reason: "the caller's own write committed",
+        );
+      },
+    );
   });
 }

@@ -25,7 +25,6 @@ void main() {
   late AppDatabase db;
   late BrowseHarness h;
 
-
   setUp(() async {
     db = testDatabase(closeAtEnd: false);
     await seedLibrary(db, const [
@@ -124,21 +123,34 @@ void main() {
     tester,
   ) async {
     await pumpShell(tester, size: const Size(800, 400), banners: false);
-    await tester.tap(find.descendant(
-      of: find.byType(NavigationBar),
-      matching: find.text('Search'),
-    ));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Search'),
+      ),
+    );
     await tester.pumpAndSettle();
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     await tester.pumpAndSettle();
     final error = tester.takeException();
-    final fieldIsReachable = find.byType(TextField).hitTestable().evaluate().length;
+    final fieldIsReachable = find
+        .byType(TextField)
+        .hitTestable()
+        .evaluate()
+        .length;
     final resultsHeight = tester.getSize(find.byType(SectionedFeedView)).height;
     await tester.enterText(find.byType(TextField), 'needle');
     tester.view.viewInsets = const FakeViewPadding();
     await tester.pumpAndSettle();
-    final query = tester.widget<TextField>(find.byType(TextField)).controller!.text;
-    final navigationRestored = find.byType(NavigationBar).hitTestable().evaluate().isNotEmpty;
+    final query = tester
+        .widget<TextField>(find.byType(TextField))
+        .controller!
+        .text;
+    final navigationRestored = find
+        .byType(NavigationBar)
+        .hitTestable()
+        .evaluate()
+        .isNotEmpty;
     await teardownTree(tester);
     expect(error, isNull);
     expect(fieldIsReachable, 1);
@@ -151,8 +163,9 @@ void main() {
     tester,
   ) async {
     await pumpShell(tester, size: const Size(800, 260), textScale: 2);
-    ScaffoldMessenger.of(tester.element(find.byType(AppShell)))
-        .showSnackBar(const SnackBar(content: Text('Saved')));
+    ScaffoldMessenger.of(
+      tester.element(find.byType(AppShell)),
+    ).showSnackBar(const SnackBar(content: Text('Saved')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     final errors = <Object>[];

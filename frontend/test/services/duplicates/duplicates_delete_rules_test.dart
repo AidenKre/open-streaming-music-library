@@ -47,15 +47,18 @@ void main() {
     };
     for (final phase in DeleteJobPhase.values) {
       for (final status in DeleteItemStatus.values) {
-        final frees = phase == DeleteJobPhase.rejected ||
+        final frees =
+            phase == DeleteJobPhase.rejected ||
             (phase.isTerminal && notDeleted.contains(status));
-        test('${phase.name} / ${status.name}: ${frees ? 'frees' : 'blocks'}',
-            () {
-          expect(
-            jobFreesCopy(_job(phase, ['b1'], items: {'b1': status}), 'b1'),
-            frees,
-          );
-        });
+        test(
+          '${phase.name} / ${status.name}: ${frees ? 'frees' : 'blocks'}',
+          () {
+            expect(
+              jobFreesCopy(_job(phase, ['b1'], items: {'b1': status}), 'b1'),
+              frees,
+            );
+          },
+        );
       }
       final frees = phase == DeleteJobPhase.rejected;
       test('${phase.name} / no outcome for the copy: '
@@ -75,26 +78,46 @@ void main() {
     final pair = dupPair('a1', 'b1');
 
     test('nothing known: not blocked', () {
-      expect(duplicateDeleteBlocked(pair, jobs: {}, submitted: [],
-          unfinishedKnown: true), isFalse);
+      expect(
+        duplicateDeleteBlocked(
+          pair,
+          jobs: {},
+          submitted: [],
+          unfinishedKnown: true,
+        ),
+        isFalse,
+      );
     });
 
     test('the server\'s unfinished deletions not read yet: blocked', () {
-      expect(duplicateDeleteBlocked(pair, jobs: {}, submitted: [],
-          unfinishedKnown: false), isTrue);
+      expect(
+        duplicateDeleteBlocked(
+          pair,
+          jobs: {},
+          submitted: [],
+          unfinishedKnown: false,
+        ),
+        isTrue,
+      );
     });
 
     test('a submitted deletion blocks until its job is listed', () {
       final submitted = [(operation: 'op', pairKey: 'b1|c1', uuid: 'b1')];
       expect(
-        duplicateDeleteBlocked(pair, jobs: {}, submitted: submitted,
-            unfinishedKnown: true),
+        duplicateDeleteBlocked(
+          pair,
+          jobs: {},
+          submitted: submitted,
+          unfinishedKnown: true,
+        ),
         isTrue,
       );
       expect(
         duplicateDeleteBlocked(
           pair,
-          jobs: {'op': _job(DeleteJobPhase.rejected, ['b1'])},
+          jobs: {
+            'op': _job(DeleteJobPhase.rejected, ['b1']),
+          },
           submitted: submitted,
           unfinishedKnown: true,
         ),
@@ -102,18 +125,20 @@ void main() {
       );
     });
 
-    test('a submitted deletion of another pair\'s other copy does not block',
-        () {
-      expect(
-        duplicateDeleteBlocked(
-          pair,
-          jobs: {},
-          submitted: [(operation: 'op', pairKey: 'b1|c1', uuid: 'c1')],
-          unfinishedKnown: true,
-        ),
-        isFalse,
-      );
-    });
+    test(
+      'a submitted deletion of another pair\'s other copy does not block',
+      () {
+        expect(
+          duplicateDeleteBlocked(
+            pair,
+            jobs: {},
+            submitted: [(operation: 'op', pairKey: 'b1|c1', uuid: 'c1')],
+            unfinishedKnown: true,
+          ),
+          isFalse,
+        );
+      },
+    );
 
     test('any job on either copy that does not free it blocks', () {
       expect(
@@ -134,14 +159,24 @@ void main() {
   test('duplicateDeleteStatus: the newest job, the copy\'s outcome first', () {
     final pair = dupPair('a1', 'b1');
     final jobs = [
-      _job(DeleteJobPhase.failed, ['b1'],
-          items: {'b1': DeleteItemStatus.busy}, op: 'op-1'),
-      _job(DeleteJobPhase.completed, ['a1'],
-          items: {'a1': DeleteItemStatus.deleted}, op: 'op-2'),
+      _job(
+        DeleteJobPhase.failed,
+        ['b1'],
+        items: {'b1': DeleteItemStatus.busy},
+        op: 'op-1',
+      ),
+      _job(
+        DeleteJobPhase.completed,
+        ['a1'],
+        items: {'a1': DeleteItemStatus.deleted},
+        op: 'op-2',
+      ),
     ];
     expect(duplicateDeleteStatus(pair, jobs), 'Deleted');
-    expect(duplicateDeleteStatus(pair, jobs.take(1)),
-        'Not deleted: the server was working on it');
+    expect(
+      duplicateDeleteStatus(pair, jobs.take(1)),
+      'Not deleted: the server was working on it',
+    );
     expect(duplicateDeleteStatus(pair, const []), isNull);
   });
 
@@ -152,10 +187,13 @@ void main() {
       String status = 'open',
       int ra = 3,
       int rb = 7,
-    }) => dupPair(a, b,
-        status: status,
-        trackA: dupTrack(a, revision: ra),
-        trackB: dupTrack(b, revision: rb, codec: 'mp3'));
+    }) => dupPair(
+      a,
+      b,
+      status: status,
+      trackA: dupTrack(a, revision: ra),
+      trackB: dupTrack(b, revision: rb, codec: 'mp3'),
+    );
 
     final base = p();
     final rows = <(String, DuplicatePairDto, bool)>[

@@ -86,7 +86,9 @@ class _Section extends StatelessWidget {
           children: [
             Row(
               children: [
-                Expanded(child: Text(title, style: theme.textTheme.titleMedium)),
+                Expanded(
+                  child: Text(title, style: theme.textTheme.titleMedium),
+                ),
                 if (cards.isNotEmpty && token != null)
                   TextButton(
                     onPressed: () => openListeningRanking(context, kind, token),

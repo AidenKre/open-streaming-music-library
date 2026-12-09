@@ -99,14 +99,16 @@ void main() {
 
     // A secure read that fails (a locked iOS device) is unknown, not "signed
     // out".
-    test('a failing secure read with no file is unavailable, not absent',
-        () async {
-      secure.readError = StateError('errSecInteractionNotAllowed');
-      await expectLater(
-        store.read(),
-        throwsA(isA<CredentialsUnavailableException>()),
-      );
-    });
+    test(
+      'a failing secure read with no file is unavailable, not absent',
+      () async {
+        secure.readError = StateError('errSecInteractionNotAllowed');
+        await expectLater(
+          store.read(),
+          throwsA(isA<CredentialsUnavailableException>()),
+        );
+      },
+    );
 
     test('the iOS keychain item stays readable after the first unlock', () {
       expect(
@@ -142,13 +144,16 @@ void main() {
       expect(dirListing(), [CredentialStore.fallbackFileName]);
     }, testOn: '!windows');
 
-    test('the fallback file is readable and writable by the owner only',
-        () async {
-      secure.makeUnusable();
-      await store.save(_alice);
-      final mode = (await fallback().stat()).mode & 0x1ff;
-      expect(mode.toRadixString(8), '600');
-    }, testOn: '!windows');
+    test(
+      'the fallback file is readable and writable by the owner only',
+      () async {
+        secure.makeUnusable();
+        await store.save(_alice);
+        final mode = (await fallback().stat()).mode & 0x1ff;
+        expect(mode.toRadixString(8), '600');
+      },
+      testOn: '!windows',
+    );
 
     test('diagnostics say the fallback file is in use, and why', () async {
       secure.makeUnusable();
@@ -163,10 +168,7 @@ void main() {
     test('diagnostics say secure storage is in use', () async {
       await store.save(_alice);
       expect(store.status.value.kind, CredentialStorageKind.secure);
-      expect(
-        store.status.value.diagnosticsLine,
-        isNot(contains('file')),
-      );
+      expect(store.status.value.diagnosticsLine, isNot(contains('file')));
     });
 
     test('a read that falls back to the file also reports it', () async {
@@ -200,21 +202,25 @@ void main() {
       expect(await store.read(), _alice);
     });
 
-    test('a fallback save also clears the older secure value when it can',
-        () async {
-      await store.save(_alice);
-      secure.writeError = StateError('keychain busy');
-      await store.save(_bob);
-      expect(secure.values, isEmpty);
-    });
+    test(
+      'a fallback save also clears the older secure value when it can',
+      () async {
+        await store.save(_alice);
+        secure.writeError = StateError('keychain busy');
+        await store.save(_bob);
+        expect(secure.values, isEmpty);
+      },
+    );
 
-    test('precedence: an empty secure store falls through to the file',
-        () async {
-      secure.makeUnusable();
-      await store.save(_bob);
-      secure.readError = null; // usable again, but holds nothing
-      expect(await store.read(), _bob);
-    });
+    test(
+      'precedence: an empty secure store falls through to the file',
+      () async {
+        secure.makeUnusable();
+        await store.save(_bob);
+        secure.readError = null; // usable again, but holds nothing
+        expect(await store.read(), _bob);
+      },
+    );
 
     test('a successful secure write deletes the fallback file', () async {
       secure.makeUnusable();
@@ -233,14 +239,16 @@ void main() {
     // With an unusable keychain the secure delete fails too, so the
     // fallback record is replaced by the signed-out marker: the token
     // is gone and the store reads as signed out.
-    test('delete replaces the fallback record with the signed-out marker',
-        () async {
-      secure.makeUnusable();
-      await store.save(_alice);
-      await store.delete();
-      expect(await fallback().readAsString(), isNot(contains('api-token-A')));
-      expect(await store.read(), isNull);
-    });
+    test(
+      'delete replaces the fallback record with the signed-out marker',
+      () async {
+        secure.makeUnusable();
+        await store.save(_alice);
+        await store.delete();
+        expect(await fallback().readAsString(), isNot(contains('api-token-A')));
+        expect(await store.read(), isNull);
+      },
+    );
 
     test('with a working keychain, delete removes the file and the secure '
         'value', () async {
@@ -281,22 +289,27 @@ void main() {
       expect(await file.readAsString(), isNot(contains('api-token-A')));
     }, testOn: '!windows');
 
-    test('a later successful secure save replaces the signed-out marker',
-        () async {
-      await store.save(_alice);
-      secure.deleteError = StateError('keychain locked');
-      await store.delete();
-      secure.deleteError = null;
-      await store.save(_bob);
-      expect(await fallback().exists(), isFalse);
-      expect(await store.read(), _bob);
-    });
+    test(
+      'a later successful secure save replaces the signed-out marker',
+      () async {
+        await store.save(_alice);
+        secure.deleteError = StateError('keychain locked');
+        await store.delete();
+        secure.deleteError = null;
+        await store.save(_bob);
+        expect(await fallback().exists(), isFalse);
+        expect(await store.read(), _bob);
+      },
+    );
 
     test('delete reports a failure when neither the secure delete nor the '
         'marker succeeds', () async {
       final blocker = File('${dir.path}/not-a-directory');
       await blocker.writeAsString('x');
-      final blocked = CredentialStore(secure: secure, directory: Directory(blocker.path));
+      final blocked = CredentialStore(
+        secure: secure,
+        directory: Directory(blocker.path),
+      );
       secure.values[CredentialStore.secureKey] = jsonEncode(_alice.toJson());
       secure.deleteError = StateError('keychain locked');
       await expectLater(blocked.delete(), throwsA(anything));
@@ -316,72 +329,88 @@ void main() {
   // retry state, never Log in). A fallback file that can't be restricted
   // to its owner is never written (a world-readable token file is
   // refused).
-  test('a chmod that fails refuses the fallback file and leaves none',
-      () async {
-    final calls = <List<String>>[];
-    final refusing = CredentialStore(
-      secure: secure,
-      directory: dir,
-      runProcess: (executable, arguments) async {
-        calls.add([executable, ...arguments]);
-        return ProcessResult(0, 1, '', 'Operation not permitted');
-      },
-    );
-    secure.makeUnusable();
-    await expectLater(refusing.save(_alice), throwsA(isA<FileSystemException>()));
-    expect(calls.single.take(2), ['chmod', '600']);
-    expect(dirListing(), isEmpty);
-    expect(await refusing.read(), isNull);
-  }, skip: !(Platform.isMacOS || Platform.isLinux));
+  test(
+    'a chmod that fails refuses the fallback file and leaves none',
+    () async {
+      final calls = <List<String>>[];
+      final refusing = CredentialStore(
+        secure: secure,
+        directory: dir,
+        runProcess: (executable, arguments) async {
+          calls.add([executable, ...arguments]);
+          return ProcessResult(0, 1, '', 'Operation not permitted');
+        },
+      );
+      secure.makeUnusable();
+      await expectLater(
+        refusing.save(_alice),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(calls.single.take(2), ['chmod', '600']);
+      expect(dirListing(), isEmpty);
+      expect(await refusing.read(), isNull);
+    },
+    skip: !(Platform.isMacOS || Platform.isLinux),
+  );
 
   group('secure storage errors are classified', () {
     PlatformException darwin(int status, String message) => PlatformException(
-          code: 'Unexpected security result code',
-          message: message,
-          details: status,
-        );
+      code: 'Unexpected security result code',
+      message: message,
+      details: status,
+    );
 
     final unusable = <String, Object>{
       'macOS/iOS -34018 (missing entitlement, unsigned or ad-hoc build)':
           darwin(-34018, "A required entitlement isn't present."),
-      'macOS/iOS -34018 named only in the message':
-          PlatformException(
-            code: 'Unexpected security result code',
-            message: "Code: -34018, Message: A required entitlement isn't "
-                'present.',
-          ),
-      'macOS -25291 (no keychain is available)':
-          darwin(-25291, 'No keychain is available.'),
+      'macOS/iOS -34018 named only in the message': PlatformException(
+        code: 'Unexpected security result code',
+        message:
+            "Code: -34018, Message: A required entitlement isn't "
+            'present.',
+      ),
+      'macOS -25291 (no keychain is available)': darwin(
+        -25291,
+        'No keychain is available.',
+      ),
       'Linux without a Secret Service (no keyring)': PlatformException(
         code: 'Libsecret error',
-        message: 'secret_service_get_sync: The name org.freedesktop.secrets '
+        message:
+            'secret_service_get_sync: The name org.freedesktop.secrets '
             'was not provided by any .service files',
       ),
       // The GDBus form of "no Secret Service installed".
       'Linux: D-Bus has no Secret Service to start (ServiceUnknown)':
           PlatformException(
-        code: 'Libsecret error',
-        message: 'GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The '
-            'name org.freedesktop.secrets was not provided by any .service '
-            'files',
-      ),
+            code: 'Libsecret error',
+            message:
+                'GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The '
+                'name org.freedesktop.secrets was not provided by any .service '
+                'files',
+          ),
       // Matched on the D-Bus error name with the Secret Service's own name,
       // not on dbus-daemon's sentence: dbus-broker (Fedora, Arch) words it
       // differently. (This wording is a made-up example, not a quote.)
       'Linux: ServiceUnknown for the Secret Service in another wording':
           PlatformException(
-        code: 'Libsecret error',
-        message: 'GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The '
-            'name org.freedesktop.secrets is not activatable',
+            code: 'Libsecret error',
+            message:
+                'GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The '
+                'name org.freedesktop.secrets is not activatable',
+          ),
+      'no secure-storage plugin on this platform': MissingPluginException(
+        'No implementation found for method read',
       ),
-      'no secure-storage plugin on this platform':
-          MissingPluginException('No implementation found for method read'),
     };
     final transient = <String, Object>{
-      'iOS -25308 (interaction not allowed: locked device)':
-          darwin(-25308, 'User interaction is not allowed.'),
-      'Linux keyring locked':
-          PlatformException(code: 'KeyringLocked', message: 'KeyringLocked'),
+      'iOS -25308 (interaction not allowed: locked device)': darwin(
+        -25308,
+        'User interaction is not allowed.',
+      ),
+      'Linux keyring locked': PlatformException(
+        code: 'KeyringLocked',
+        message: 'KeyringLocked',
+      ),
       'any other Linux libsecret error': PlatformException(
         code: 'Libsecret error',
         message: 'secret_password_lookupv_sync: Timeout was reached',
@@ -391,40 +420,47 @@ void main() {
       // silent switch to the fallback file.
       'Linux: the Secret Service is slow to start (activation timeout)':
           PlatformException(
-        code: 'Libsecret error',
-        message: 'Error calling StartServiceByName for '
-            'org.freedesktop.secrets: Timeout was reached',
-      ),
+            code: 'Libsecret error',
+            message:
+                'Error calling StartServiceByName for '
+                'org.freedesktop.secrets: Timeout was reached',
+          ),
       'Linux: the Secret Service exited while starting': PlatformException(
         code: 'Libsecret error',
-        message: 'GDBus.Error:org.freedesktop.DBus.Error.Spawn.ChildExited: '
+        message:
+            'GDBus.Error:org.freedesktop.DBus.Error.Spawn.ChildExited: '
             'Process org.freedesktop.secrets exited with status 1',
       ),
       'Linux: ServiceUnknown for another bus name': PlatformException(
         code: 'Libsecret error',
-        message: 'GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The '
+        message:
+            'GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The '
             'name :1.42 was not provided by any .service files',
       ),
       'Linux: ServiceUnknown for another bus name, quoted': PlatformException(
         code: 'Libsecret error',
-        message: 'GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The '
+        message:
+            'GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The '
             "name ':1.42' was not provided by any .service files",
       ),
       // The keyring is there; only its prompter is missing.
       'Linux: ServiceUnknown for the keyring\'s prompter': PlatformException(
         code: 'Libsecret error',
-        message: 'GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The '
+        message:
+            'GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The '
             'name org.gnome.keyring.SystemPrompter was not provided by any '
             '.service files',
       ),
       'Linux: ServiceUnknown naming no service': PlatformException(
         code: 'Libsecret error',
-        message: 'GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The '
+        message:
+            'GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The '
             'name is not activatable',
       ),
       'Linux: another D-Bus error from the Secret Service': PlatformException(
         code: 'Libsecret error',
-        message: 'GDBus.Error:org.freedesktop.DBus.Error.NoReply: Did not '
+        message:
+            'GDBus.Error:org.freedesktop.DBus.Error.NoReply: Did not '
             'receive a reply',
       ),
       'an error of unknown shape': StateError('something else'),
@@ -451,23 +487,31 @@ void main() {
     test('an unusable secure store with a file reads the file', () async {
       secure.makeUnusable();
       await store.save(_alice);
-      expect(await CredentialStore(secure: secure, directory: dir).read(),
-          _alice);
+      expect(
+        await CredentialStore(secure: secure, directory: dir).read(),
+        _alice,
+      );
     });
 
-    test('an unusable store never strands a launch: every relaunch before '
-        'the first login reads signed out, and a login lands in the file',
-        () async {
-      secure.makeUnusable();
-      for (var launch = 0; launch < 3; launch++) {
-        expect(await CredentialStore(secure: secure, directory: dir).read(),
-            isNull);
-      }
-      await CredentialStore(secure: secure, directory: dir).save(_alice);
-      expect(await fallback().exists(), isTrue);
-      expect(await CredentialStore(secure: secure, directory: dir).read(),
-          _alice);
-    });
+    test(
+      'an unusable store never strands a launch: every relaunch before '
+      'the first login reads signed out, and a login lands in the file',
+      () async {
+        secure.makeUnusable();
+        for (var launch = 0; launch < 3; launch++) {
+          expect(
+            await CredentialStore(secure: secure, directory: dir).read(),
+            isNull,
+          );
+        }
+        await CredentialStore(secure: secure, directory: dir).save(_alice);
+        expect(await fallback().exists(), isTrue);
+        expect(
+          await CredentialStore(secure: secure, directory: dir).read(),
+          _alice,
+        );
+      },
+    );
   });
 
   // Once this run signed out (logout, a wipe, or the retry screen's "Log
@@ -478,7 +522,10 @@ void main() {
     CredentialStore blockedStore() {
       final blocker = File('${dir.path}/not-a-directory');
       blocker.writeAsStringSync('x');
-      return CredentialStore(secure: secure, directory: Directory(blocker.path));
+      return CredentialStore(
+        secure: secure,
+        directory: Directory(blocker.path),
+      );
     }
 
     test('a delete that clears nothing still throws, reads signed out for '
@@ -490,8 +537,10 @@ void main() {
       expect(await blocked.read(), isNull);
       expect(blocked.clearFailed, isTrue);
       // The next launch reads what is really stored: the old sign-in.
-      final nextLaunch =
-          CredentialStore(secure: secure, directory: Directory('${dir.path}/not-a-directory'));
+      final nextLaunch = CredentialStore(
+        secure: secure,
+        directory: Directory('${dir.path}/not-a-directory'),
+      );
       expect(await nextLaunch.read(), _alice);
       expect(nextLaunch.clearFailed, isFalse);
     });
@@ -513,17 +562,19 @@ void main() {
       expect(await store.read(), isNull);
     });
 
-    test('the next successful save is read back and clears the failure',
-        () async {
-      final blocked = blockedStore();
-      secure.values[CredentialStore.secureKey] = jsonEncode(_alice.toJson());
-      secure.deleteError = StateError('keychain locked');
-      await expectLater(blocked.delete(), throwsA(anything));
-      secure.deleteError = null;
-      await blocked.save(_bob);
-      expect(blocked.clearFailed, isFalse);
-      expect(await blocked.read(), _bob);
-    });
+    test(
+      'the next successful save is read back and clears the failure',
+      () async {
+        final blocked = blockedStore();
+        secure.values[CredentialStore.secureKey] = jsonEncode(_alice.toJson());
+        secure.deleteError = StateError('keychain locked');
+        await expectLater(blocked.delete(), throwsA(anything));
+        secure.deleteError = null;
+        await blocked.save(_bob);
+        expect(blocked.clearFailed, isFalse);
+        expect(await blocked.read(), _bob);
+      },
+    );
   });
 
   // The secure delete works, but the fallback file (read first at every
@@ -545,39 +596,54 @@ void main() {
     test('the signed-out marker replaces the file: the next launch reads '
         'signed out', () async {
       await signInToFile();
-      final store =
-          CredentialStore(secure: secure, directory: dir, deleteFile: throwingDelete);
-      final error = await store
-          .delete()
-          .then<Object?>((_) => null, onError: (Object e) => e);
+      final store = CredentialStore(
+        secure: secure,
+        directory: dir,
+        deleteFile: throwingDelete,
+      );
+      final error = await store.delete().then<Object?>(
+        (_) => null,
+        onError: (Object e) => e,
+      );
       final nextLaunch = CredentialStore(secure: secure, directory: dir);
-      expect(await nextLaunch.read(), isNull,
-          reason: 'the next launch must not sign the user back in');
+      expect(
+        await nextLaunch.read(),
+        isNull,
+        reason: 'the next launch must not sign the user back in',
+      );
       expect(error, isNull, reason: 'the marker took over: nothing failed');
       expect(store.clearFailed, isFalse);
       expect(await store.read(), isNull);
     });
 
-    test('when the marker cannot be written either, delete throws and says '
-        'the clear failed', () async {
-      await signInToFile();
-      final store = CredentialStore(
-        secure: secure,
-        directory: dir,
-        deleteFile: throwingDelete,
-        // The owner-only chmod of the marker's temp file fails.
-        runProcess: (_, _) async => ProcessResult(0, 1, '', 'denied'),
-      );
-      final error = await store
-          .delete()
-          .then<Object?>((_) => null, onError: (Object e) => e);
-      expect(store.clearFailed, isTrue,
-          reason: 'the stored sign-in is still on disk');
-      expect(error, isNotNull);
-      expect(await store.read(), isNull, reason: 'this run stays signed out');
-    }, skip: !(Platform.isMacOS || Platform.isLinux)
-        ? 'the marker write runs chmod only on macOS and Linux'
-        : false);
+    test(
+      'when the marker cannot be written either, delete throws and says '
+      'the clear failed',
+      () async {
+        await signInToFile();
+        final store = CredentialStore(
+          secure: secure,
+          directory: dir,
+          deleteFile: throwingDelete,
+          // The owner-only chmod of the marker's temp file fails.
+          runProcess: (_, _) async => ProcessResult(0, 1, '', 'denied'),
+        );
+        final error = await store.delete().then<Object?>(
+          (_) => null,
+          onError: (Object e) => e,
+        );
+        expect(
+          store.clearFailed,
+          isTrue,
+          reason: 'the stored sign-in is still on disk',
+        );
+        expect(error, isNotNull);
+        expect(await store.read(), isNull, reason: 'this run stays signed out');
+      },
+      skip: !(Platform.isMacOS || Platform.isLinux)
+          ? 'the marker write runs chmod only on macOS and Linux'
+          : false,
+    );
   });
 
   group('iOS stale keychain after a reinstall', () {

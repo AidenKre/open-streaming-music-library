@@ -232,9 +232,7 @@ class LocalResetService {
         }
       }
     } catch (e, st) {
-      failures.add(
-        LocalResetFailure(ServerBindingRepository, e, st),
-      );
+      failures.add(LocalResetFailure(ServerBindingRepository, e, st));
     }
     closeGateForGood();
     await _revokeWith(revoker);

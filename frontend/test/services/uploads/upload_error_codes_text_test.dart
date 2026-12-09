@@ -35,10 +35,15 @@ Map<String, String?> _textsFor(String code) {
     texts['status $state'] = uploadStatusText(state, errorCode: code);
     texts['detail $state'] = uploadDetailText(state, errorCode: code);
   }
-  texts['status failed, from an archive'] =
-      uploadStatusText('failed', errorCode: code);
-  texts['detail failed, from an archive'] =
-      uploadDetailText('failed', errorCode: code, fromArchive: true);
+  texts['status failed, from an archive'] = uploadStatusText(
+    'failed',
+    errorCode: code,
+  );
+  texts['detail failed, from an archive'] = uploadDetailText(
+    'failed',
+    errorCode: code,
+    fromArchive: true,
+  );
   return texts;
 }
 
@@ -78,10 +83,16 @@ void main() {
     for (final code in [...codes, ..._quotaCodes, _unknownCode]) {
       final texts = _textsFor(code);
       for (final MapEntry(key: where, value: text) in texts.entries) {
-        expect(text?.toLowerCase() ?? '', isNot(contains('quota')),
-            reason: '$code, $where');
-        expect(text?.toLowerCase() ?? '', isNot(contains('upload space')),
-            reason: '$code, $where');
+        expect(
+          text?.toLowerCase() ?? '',
+          isNot(contains('quota')),
+          reason: '$code, $where',
+        );
+        expect(
+          text?.toLowerCase() ?? '',
+          isNot(contains('upload space')),
+          reason: '$code, $where',
+        );
       }
     }
     for (final code in _quotaCodes) {
@@ -95,25 +106,34 @@ void main() {
     }
   });
 
-  test('the storage codes are exactly the three, each a code of the server', () {
-    expect(storageCodes, {
-      'storage_limit_exceeded',
-      'insufficient_storage',
-      'free_space_unknown',
-    });
-    expect(codes, containsAll(storageCodes));
-  });
+  test(
+    'the storage codes are exactly the three, each a code of the server',
+    () {
+      expect(storageCodes, {
+        'storage_limit_exceeded',
+        'insufficient_storage',
+        'free_space_unknown',
+      });
+      expect(codes, containsAll(storageCodes));
+    },
+  );
   group('a 503 on a review action', () {
     ApiException answer(Map<String, Object?> detail) =>
         ApiException(503, jsonEncode({'detail': detail}));
 
     test('a final refusal with a sentence shows that sentence', () {
-      final text = reviewActionFailedText(answer({
-        'error': 'library_folder_unusable',
-        'message': "Your library folder can't be used. Ask the server's admin.",
-        'retryable': false,
-      }));
-      expect(text, "Your library folder can't be used. Ask the server's admin.");
+      final text = reviewActionFailedText(
+        answer({
+          'error': 'library_folder_unusable',
+          'message':
+              "Your library folder can't be used. Ask the server's admin.",
+          'retryable': false,
+        }),
+      );
+      expect(
+        text,
+        "Your library folder can't be used. Ask the server's admin.",
+      );
       expect(text, isNot(contains('Try again in a moment')));
     });
 
@@ -121,35 +141,43 @@ void main() {
       const busy = 'The server is busy. Try again in a moment.';
       expect(reviewActionFailedText(ApiException(503, 'busy')), busy);
       expect(
-        reviewActionFailedText(answer({
-          'error': 'database_busy',
-          'message': 'Some other sentence.',
-          'retryable': true,
-        })),
+        reviewActionFailedText(
+          answer({
+            'error': 'database_busy',
+            'message': 'Some other sentence.',
+            'retryable': true,
+          }),
+        ),
         busy,
       );
     });
 
-    test('a final refusal without a sentence still says the server is busy',
-        () {
-      expect(
-        reviewActionFailedText(
-          answer({'error': 'library_folder_unusable', 'retryable': false}),
-        ),
-        'The server is busy. Try again in a moment.',
-      );
-    });
+    test(
+      'a final refusal without a sentence still says the server is busy',
+      () {
+        expect(
+          reviewActionFailedText(
+            answer({'error': 'library_folder_unusable', 'retryable': false}),
+          ),
+          'The server is busy. Try again in a moment.',
+        );
+      },
+    );
 
-    test('a final refusal with a blank message still says the server is busy',
-        () {
-      expect(
-        reviewActionFailedText(answer({
-          'error': 'library_folder_unusable',
-          'message': '   ',
-          'retryable': false,
-        })),
-        'The server is busy. Try again in a moment.',
-      );
-    });
+    test(
+      'a final refusal with a blank message still says the server is busy',
+      () {
+        expect(
+          reviewActionFailedText(
+            answer({
+              'error': 'library_folder_unusable',
+              'message': '   ',
+              'retryable': false,
+            }),
+          ),
+          'The server is busy. Try again in a moment.',
+        );
+      },
+    );
   });
 }

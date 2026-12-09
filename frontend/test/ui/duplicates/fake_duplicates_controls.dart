@@ -70,7 +70,8 @@ class FakeDuplicatesControls extends ChangeNotifier
   void notify() => notifyListeners();
 
   @override
-  void setFilter(DuplicatesFilter filter) => calls.add('setFilter ${filter.name}');
+  void setFilter(DuplicatesFilter filter) =>
+      calls.add('setFilter ${filter.name}');
 
   @override
   Future<void> loadMore() async => calls.add('loadMore');
@@ -119,10 +120,7 @@ class FakeDuplicatesControls extends ChangeNotifier
   void leave() => calls.add('leave');
 
   @override
-  DeletionReviewControls? startDeleteCopy(
-    DuplicatePairView pair,
-    String uuid,
-  ) {
+  DeletionReviewControls? startDeleteCopy(DuplicatePairView pair, String uuid) {
     calls.add('startDeleteCopy ${pair.key} $uuid');
     return reviewToStart;
   }

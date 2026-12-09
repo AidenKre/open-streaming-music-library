@@ -56,21 +56,22 @@ import '../browse_harness.dart';
 import '../fake_uploads_controls.dart';
 
 UploadItem _item(String uuid, {int index = 0}) => reviewItem(
-      uuid,
-      index: index,
-      detected: {
-        'v': 1,
-        'tags': {'title': 'Title of $uuid', 'artist': null},
-      },
-    );
+  uuid,
+  index: index,
+  detected: {
+    'v': 1,
+    'tags': {'title': 'Title of $uuid', 'artist': null},
+  },
+);
 
 class _Review implements UploadReview {
   final snap = [_item('u1', index: 0), _item('u2', index: 1)];
 
   @override
-  Future<List<UploadItem>> snapshot(String batchUuid,
-          {Set<String> keep = const {}}) async =>
-      [...snap];
+  Future<List<UploadItem>> snapshot(
+    String batchUuid, {
+    Set<String> keep = const {},
+  }) async => [...snap];
 
   @override
   Future<UploadItem> item(String itemUuid) async =>
@@ -109,13 +110,16 @@ class _Home extends StatelessWidget {
   const _Home();
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: TextButton(
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) =>
-                  const UploadReviewPage(batchUuid: 'b-1', startAt: 'u1'))),
-          child: const Text('open review'),
+    body: TextButton(
+      onPressed: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              const UploadReviewPage(batchUuid: 'b-1', startAt: 'u1'),
         ),
-      );
+      ),
+      child: const Text('open review'),
+    ),
+  );
 }
 
 class _Bridge extends AudioServiceBridge {}
@@ -179,12 +183,17 @@ class _ObservedReviewController extends UploadReviewController {
   final disposed = Completer<void>();
 
   @override
-  Future<void> start(String batchUuid,
-          {String? startAt,
-          List<String> moreBatches = const [],
-          String? runId}) =>
-      started = super.start(batchUuid,
-          startAt: startAt, moreBatches: moreBatches, runId: runId);
+  Future<void> start(
+    String batchUuid, {
+    String? startAt,
+    List<String> moreBatches = const [],
+    String? runId,
+  }) => started = super.start(
+    batchUuid,
+    startAt: startAt,
+    moreBatches: moreBatches,
+    runId: runId,
+  );
 
   @override
   Future<void> next() {
@@ -207,14 +216,13 @@ Future<T> _stateOf<T>(
   ProviderListenable<T> provider,
   bool Function(T value) matches, {
   FutureOr<void> Function()? trigger,
-}) =>
-    waitForEmission<T>(
-      subscribe: (onValue) => container
-          .listen<T>(provider, (_, v) => onValue(v), fireImmediately: true)
-          .close,
-      matches: matches,
-      trigger: trigger,
-    );
+}) => waitForEmission<T>(
+  subscribe: (onValue) => container
+      .listen<T>(provider, (_, v) => onValue(v), fireImmediately: true)
+      .close,
+  matches: matches,
+  trigger: trigger,
+);
 
 void main() {
   late AppDatabase db;
@@ -278,22 +286,28 @@ void main() {
   /// and the database run there); then a frame for what it set off. Work
   /// that never ends fails the test, named by [reason], after the
   /// wall-clock failure bound of [withinTime].
-  Future<void> join(WidgetTester tester, Future<void> work,
-      {String reason = 'the awaited work'}) async {
+  Future<void> join(
+    WidgetTester tester,
+    Future<void> work, {
+    String reason = 'the awaited work',
+  }) async {
     var done = false;
     Object? error;
     StackTrace? stack;
     // Completed as [work] ends; made in the real zone, so runAsync sees it.
     final ended = realZone.run(Completer<void>.new);
-    work.then((_) {
-      done = true;
-      ended.complete();
-    }, onError: (Object e, StackTrace s) {
-      error = e;
-      stack = s;
-      done = true;
-      ended.complete();
-    });
+    work.then(
+      (_) {
+        done = true;
+        ended.complete();
+      },
+      onError: (Object e, StackTrace s) {
+        error = e;
+        stack = s;
+        done = true;
+        ended.complete();
+      },
+    );
     await tester.pump();
     if (!done) {
       await tester.runAsync(() => withinTime(ended.future, reason: reason));
@@ -305,80 +319,107 @@ void main() {
   /// Music plays from the library (it holds the output), and the review
   /// page is open on its first item. With [lateReport] the library withholds
   /// its pause report.
-  Future<void> musicPlayingOnReviewPage(WidgetTester tester,
-      {bool lateReport = false}) async {
+  Future<void> musicPlayingOnReviewPage(
+    WidgetTester tester, {
+    bool lateReport = false,
+  }) async {
     library = lateReport ? _LateReportLibrary() : _Library();
     library.pauseEntered = pauseEntered;
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    container = testContainer(db: db, api: noServerApi(), disposeAtEnd: false,
-        overrides: [
-      coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-      localCoverArtStoreProvider.overrideWithValue(harness.coverStore),
-      downloadManagerProvider.overrideWithValue(harness.manager),
-      offlineModeProvider.overrideWith(() => TestOffline(false)),
-      trackSyncProvider.overrideWith(StubTrackSync.new),
-      appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
-      conversionJobsProvider.overrideWith(EmptyConversionJobs.new),
-      sessionReadinessProvider
-          .overrideWithValue(SessionReadiness()..markReady()),
-      clockProvider.overrideWithValue(FakeClock()),
-      playbackEngineProvider.overrideWithValue(library),
-      audioFocusProvider.overrideWithValue(focus),
-      audioSessionPortProvider.overrideWithValue(sessionPort),
-      audioServiceProvider.overrideWithValue(_Bridge()),
-      downloadStatusVersionProvider.overrideWith((ref) => downloads.stream),
-      uploadReviewProvider.overrideWithValue(review),
-      uploadReviewIntentsProvider.overrideWithValue((_) => intents.stream),
-      uploadsOverviewProvider
-          .overrideWith((ref) => fakeUploadsOverview(const [])),
-      uploadedTrackProvider
-          .overrideWith((ref, uuid) => const Stream<TrackUI?>.empty()),
-      previewSourceUrisProvider.overrideWithValue(PreviewSourceUris(
-        baseUrl: 'http://srv:1',
-        mediaToken: 'mt',
-        mayAttachToken: () async => true,
-        isOffline: () => false,
-      )),
-      previewEngineFactoryProvider.overrideWithValue(() {
-        final e = _Preview(() {
-          if (!loadEntered.isCompleted) loadEntered.complete();
-        });
-        previews.add(e);
-        return e;
-      }),
-      previewControlsProvider
-          .overrideWith((ref) => preview = _ObservedPreviewController(ref)),
-      uploadReviewControllerFactoryProvider.overrideWith(
-          (ref) => () => controller = _ObservedReviewController(ref)),
-    ]);
+    container = testContainer(
+      db: db,
+      api: noServerApi(),
+      disposeAtEnd: false,
+      overrides: [
+        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+        localCoverArtStoreProvider.overrideWithValue(harness.coverStore),
+        downloadManagerProvider.overrideWithValue(harness.manager),
+        offlineModeProvider.overrideWith(() => TestOffline(false)),
+        trackSyncProvider.overrideWith(StubTrackSync.new),
+        appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
+        conversionJobsProvider.overrideWith(EmptyConversionJobs.new),
+        sessionReadinessProvider.overrideWithValue(
+          SessionReadiness()..markReady(),
+        ),
+        clockProvider.overrideWithValue(FakeClock()),
+        playbackEngineProvider.overrideWithValue(library),
+        audioFocusProvider.overrideWithValue(focus),
+        audioSessionPortProvider.overrideWithValue(sessionPort),
+        audioServiceProvider.overrideWithValue(_Bridge()),
+        downloadStatusVersionProvider.overrideWith((ref) => downloads.stream),
+        uploadReviewProvider.overrideWithValue(review),
+        uploadReviewIntentsProvider.overrideWithValue((_) => intents.stream),
+        uploadsOverviewProvider.overrideWith(
+          (ref) => fakeUploadsOverview(const []),
+        ),
+        uploadedTrackProvider.overrideWith(
+          (ref, uuid) => const Stream<TrackUI?>.empty(),
+        ),
+        previewSourceUrisProvider.overrideWithValue(
+          PreviewSourceUris(
+            baseUrl: 'http://srv:1',
+            mediaToken: 'mt',
+            mayAttachToken: () async => true,
+            isOffline: () => false,
+          ),
+        ),
+        previewEngineFactoryProvider.overrideWithValue(() {
+          final e = _Preview(() {
+            if (!loadEntered.isCompleted) loadEntered.complete();
+          });
+          previews.add(e);
+          return e;
+        }),
+        previewControlsProvider.overrideWith(
+          (ref) => preview = _ObservedPreviewController(ref),
+        ),
+        uploadReviewControllerFactoryProvider.overrideWith(
+          (ref) =>
+              () => controller = _ObservedReviewController(ref),
+        ),
+      ],
+    );
     // The library player is built and started outside the test's fake time,
     // so its start-up work completes.
     await tester.runAsync(() async {
       container.listen(queuePlayerProvider, (_, _) {});
       final fixture = LibraryFixture(db);
       await fixture.insertSingles(['a', 'b']);
-      await playFromTrackList(container, const ['a', 'b'],
-          await fixture.track('a'), sourceType: 'test');
+      await playFromTrackList(
+        container,
+        const ['a', 'b'],
+        await fixture.track('a'),
+        sourceType: 'test',
+      );
       expect(await focus.beforePlay(AudioOutput.queue), isTrue);
-      final playing = _stateOf<bool>(container, audioPlayWhenReadyProvider,
-          (wants) => wants && container.read(currentTrackProvider)?.uuidId == 'a',
-          trigger: () => library.emitPlayerState(
-              const EngineTransportState(true, EngineProcessingState.ready)));
+      final playing = _stateOf<bool>(
+        container,
+        audioPlayWhenReadyProvider,
+        (wants) => wants && container.read(currentTrackProvider)?.uuidId == 'a',
+        trigger: () => library.emitPlayerState(
+          const EngineTransportState(true, EngineProcessingState.ready),
+        ),
+      );
       await playing;
     });
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: const MaterialApp(home: _Home()),
-    ));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: _Home()),
+      ),
+    );
     await tester.pump();
     await tester.tap(find.text('open review'));
     await tester.pumpAndSettle();
     await join(tester, controller!.started!);
     expect(find.byType(UploadReviewPage), findsOneWidget);
-    expect(container.read(audioPlayWhenReadyProvider), isTrue,
-        reason: 'precondition: music plays');
+    expect(
+      container.read(audioPlayWhenReadyProvider),
+      isTrue,
+      reason: 'precondition: music plays',
+    );
     expect(focus.holder, AudioOutput.queue);
   }
 
@@ -386,13 +427,18 @@ void main() {
   /// happens (in the app the hand-over and the preview's load complete
   /// within that time); then the page is gone. Only fake time passes while
   /// the page animates.
-  Future<void> leaveThePage(WidgetTester tester,
-      {Future<void> Function()? meanwhile}) async {
+  Future<void> leaveThePage(
+    WidgetTester tester, {
+    Future<void> Function()? meanwhile,
+  }) async {
     await tester.pageBack();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.byType(UploadReviewPage), findsOneWidget,
-        reason: 'precondition: the page is still animating out');
+    expect(
+      find.byType(UploadReviewPage),
+      findsOneWidget,
+      reason: 'precondition: the page is still animating out',
+    );
     if (meanwhile != null) {
       await meanwhile();
       await tester.pump(const Duration(milliseconds: 50));
@@ -418,15 +464,17 @@ void main() {
   Future<void> joinMusicResume(WidgetTester tester) async {
     if (focus.holder != AudioOutput.queue) return;
     await join(
-        tester,
-        _stateOf<bool>(
-            container, audioPlayWhenReadyProvider, (wants) => wants),
-        reason: 'the library plays again');
+      tester,
+      _stateOf<bool>(container, audioPlayWhenReadyProvider, (wants) => wants),
+      reason: 'the library plays again',
+    );
   }
 
   /// Checks the music plays on as before, once its resume was joined.
-  Future<void> expectMusicPlaysOn(WidgetTester tester,
-      {required int playsBefore}) async {
+  Future<void> expectMusicPlaysOn(
+    WidgetTester tester, {
+    required int playsBefore,
+  }) async {
     await joinMusicResume(tester);
     expect(library.wantsPlaying, isTrue, reason: 'the music plays again');
     expect(library.playCalls, playsBefore + 1);
@@ -434,8 +482,11 @@ void main() {
     expect(container.read(currentTrackProvider)?.uuidId, 'a');
     expect(library.seekedItems, isEmpty, reason: 'same track, same position');
     expect(focus.holder, AudioOutput.queue);
-    expect(previews.fold<int>(0, (n, e) => n + e.plays), 0,
-        reason: 'the preview never sounded');
+    expect(
+      previews.fold<int>(0, (n, e) => n + e.plays),
+      0,
+      reason: 'the preview never sounded',
+    );
     expect(container.read(previewPlayerProvider).status, PreviewStatus.idle);
   }
 
@@ -449,11 +500,14 @@ void main() {
     expect(library.wantsPlaying, isFalse, reason: 'the hand-over paused it');
     expect(container.read(previewPlayerProvider).status, PreviewStatus.loading);
 
-    await leaveThePage(tester, meanwhile: () async {
-      if (!previews.single.disposed) {
-        previews.single.finishLoad(const Duration(seconds: 30));
-      }
-    });
+    await leaveThePage(
+      tester,
+      meanwhile: () async {
+        if (!previews.single.disposed) {
+          previews.single.finishLoad(const Duration(seconds: 30));
+        }
+      },
+    );
     await expectMusicPlaysOn(tester, playsBefore: plays);
     await teardownTree(tester);
   });
@@ -465,21 +519,28 @@ void main() {
     final plays = library.playCalls;
     await playPreview(tester, untilLoad: false);
     expect(library.pauseCalls, 1, reason: 'the library paused for it');
-    expect(focus.holder, AudioOutput.queue,
-        reason: 'precondition: not yet acknowledged');
+    expect(
+      focus.holder,
+      AudioOutput.queue,
+      reason: 'precondition: not yet acknowledged',
+    );
     expect(container.read(previewPlayerProvider).status, PreviewStatus.loading);
 
-    await leaveThePage(tester, meanwhile: () async {
-      // The pause's report arrives now, and then the preview's load completes.
-      if (!library.wantsPlaying) {
-        library.emitPlayerState(
-            const EngineTransportState(false, EngineProcessingState.ready));
-      }
-      await tester.pump(const Duration(milliseconds: 20));
-      for (final e in previews) {
-        if (!e.disposed && e.loads.isNotEmpty) e.finishLoad(null);
-      }
-    });
+    await leaveThePage(
+      tester,
+      meanwhile: () async {
+        // The pause's report arrives now, and then the preview's load completes.
+        if (!library.wantsPlaying) {
+          library.emitPlayerState(
+            const EngineTransportState(false, EngineProcessingState.ready),
+          );
+        }
+        await tester.pump(const Duration(milliseconds: 20));
+        for (final e in previews) {
+          if (!e.disposed && e.loads.isNotEmpty) e.finishLoad(null);
+        }
+      },
+    );
     await expectMusicPlaysOn(tester, playsBefore: plays);
     await teardownTree(tester);
   });
@@ -517,8 +578,11 @@ void main() {
     });
     await tester.tap(find.text('Next'));
     await join(tester, draftEntered.future);
-    expect(review.draftGate, isNull,
-        reason: 'precondition: the next item\'s draft is being read');
+    expect(
+      review.draftGate,
+      isNull,
+      reason: 'precondition: the next item\'s draft is being read',
+    );
     previews.single.finishLoad(const Duration(seconds: 30));
     // The old preview's play ends while the draft is still held.
     await join(tester, Future.wait(preview.plays));
@@ -526,8 +590,11 @@ void main() {
     await join(tester, controller!.nexts.single);
     await join(tester, Future.wait(preview.closes));
     await tester.pumpAndSettle();
-    expect(find.text('2/2'), findsOneWidget,
-        reason: 'precondition: the review moved to the next item');
+    expect(
+      find.text('2/2'),
+      findsOneWidget,
+      reason: 'precondition: the review moved to the next item',
+    );
     await expectMusicPlaysOn(tester, playsBefore: plays);
     await teardownTree(tester);
   });
@@ -556,8 +623,9 @@ void main() {
   });
 
   testWidgets('leaving after the preview sounded: the music stays paused '
-      '(unchanged), and the preview stops at once, not when the page is gone',
-      (tester) async {
+      '(unchanged), and the preview stops at once, not when the page is gone', (
+    tester,
+  ) async {
     await musicPlayingOnReviewPage(tester);
     final plays = library.playCalls;
     await playPreview(tester);
@@ -569,10 +637,16 @@ void main() {
     await tester.pageBack();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.byType(UploadReviewPage), findsOneWidget,
-        reason: 'precondition: the page is still animating out');
-    expect(previews.single.disposed, isTrue,
-        reason: 'stopped when the person left');
+    expect(
+      find.byType(UploadReviewPage),
+      findsOneWidget,
+      reason: 'precondition: the page is still animating out',
+    );
+    expect(
+      previews.single.disposed,
+      isTrue,
+      reason: 'stopped when the person left',
+    );
     await tester.pumpAndSettle();
     await join(tester, controller!.disposed.future);
     await join(tester, Future.wait(preview.closes));
@@ -583,8 +657,11 @@ void main() {
     final state = container.read(previewPlayerProvider);
     expect(state.status, PreviewStatus.idle);
     expect(state.source, isNull);
-    expect(focus.holder, isNot(AudioOutput.preview),
-        reason: 'the output is released');
+    expect(
+      focus.holder,
+      isNot(AudioOutput.preview),
+      reason: 'the output is released',
+    );
     await teardownTree(tester);
   });
 
@@ -595,12 +672,19 @@ void main() {
     await playPreview(tester);
     expect(focus.holder, AudioOutput.preview, reason: 'precondition: granted');
     await join(
-        tester,
-        _stateOf<PreviewState>(container, previewPlayerProvider,
-            (s) => s.status != PreviewStatus.loading,
-            trigger: () => sessionPort.emit(const AudioBecameNoisy())));
-    expect(focus.holder, AudioOutput.preview,
-        reason: 'unplugged headphones keep the output');
+      tester,
+      _stateOf<PreviewState>(
+        container,
+        previewPlayerProvider,
+        (s) => s.status != PreviewStatus.loading,
+        trigger: () => sessionPort.emit(const AudioBecameNoisy()),
+      ),
+    );
+    expect(
+      focus.holder,
+      AudioOutput.preview,
+      reason: 'unplugged headphones keep the output',
+    );
     await leaveThePage(tester);
     expect(library.playCalls, plays);
     expect(container.read(audioPlayWhenReadyProvider), isFalse);

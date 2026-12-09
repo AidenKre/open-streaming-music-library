@@ -108,9 +108,7 @@ class SeeAllRecentsController
   ) => _pager.page(token, after, _pageSize);
 
   @override
-  Future<
-    (HistorySnapshotToken, SnapshotPageResult<ResolvedRecent, RecentRef>?)
-  >
+  Future<(HistorySnapshotToken, SnapshotPageResult<ResolvedRecent, RecentRef>?)>
   captureSnapshot() async =>
       (await _pager.capture(downloadedOnly: filters.downloaded), null);
 

@@ -90,8 +90,11 @@ void main() {
     focus.bind(AudioOutput.queue, owner);
     expect(await focus.beforePlay(AudioOutput.queue), isTrue);
     focus.release(AudioOutput.queue, owner);
-    expect(await focus.beforePlay(AudioOutput.queue), isFalse,
-        reason: 'no owner, no audio');
+    expect(
+      await focus.beforePlay(AudioOutput.queue),
+      isFalse,
+      reason: 'no owner, no audio',
+    );
   });
 
   test('the session is subscribed once an owner binds', () async {
@@ -173,10 +176,14 @@ void main() {
       expect(transfer.holder, AudioOutput.queue);
       bool? mayPlay;
       unawaited(
-          transfer.beforePlay(AudioOutput.preview).then((g) => mayPlay = g));
+        transfer.beforePlay(AudioOutput.preview).then((g) => mayPlay = g),
+      );
       await pumpEventQueue();
-      expect(mayPlay, isNull,
-          reason: 'preview may not sound before the library acknowledged');
+      expect(
+        mayPlay,
+        isNull,
+        reason: 'preview may not sound before the library acknowledged',
+      );
       queue.acknowledge();
       await pumpEventQueue();
       expect(granted, isTrue);
@@ -202,7 +209,8 @@ void main() {
       await hold(AudioOutput.preview);
       bool? granted;
       unawaited(
-          transfer.beforePlay(AudioOutput.queue).then((g) => granted = g));
+        transfer.beforePlay(AudioOutput.queue).then((g) => granted = g),
+      );
       await pumpEventQueue();
       expect(preview.relinquishes, 1);
       expect(granted, isNull);
@@ -228,7 +236,8 @@ void main() {
       await hold(AudioOutput.preview);
       bool? library;
       unawaited(
-          transfer.beforePlay(AudioOutput.queue).then((g) => library = g));
+        transfer.beforePlay(AudioOutput.queue).then((g) => library = g),
+      );
       await pumpEventQueue();
       expect(preview.relinquishes, 1);
       // Preview is asked to play again before it acknowledged.
@@ -252,8 +261,11 @@ void main() {
       await pumpEventQueue();
       expect(granted, isFalse);
       expect(transfer.holder, AudioOutput.queue);
-      expect(await transfer.beforePlay(AudioOutput.queue), isTrue,
-          reason: 'nothing stays blocked after the bound');
+      expect(
+        await transfer.beforePlay(AudioOutput.queue),
+        isTrue,
+        reason: 'nothing stays blocked after the bound',
+      );
       queue.acknowledge(); // too late: no grant
       await pumpEventQueue();
       expect(transfer.holder, AudioOutput.queue);
@@ -279,17 +291,21 @@ void main() {
       expect(transfer.holder, AudioOutput.queue);
     });
 
-    test('a holder released mid-transfer leaves the output to the acquirer',
-        () async {
-      await hold(AudioOutput.queue);
-      bool? granted;
-      unawaited(transfer.acquire(AudioOutput.preview).then((g) => granted = g));
-      await pumpEventQueue();
-      transfer.release(AudioOutput.queue, queue);
-      await pumpEventQueue();
-      expect(granted, isTrue);
-      expect(transfer.holder, AudioOutput.preview);
-    });
+    test(
+      'a holder released mid-transfer leaves the output to the acquirer',
+      () async {
+        await hold(AudioOutput.queue);
+        bool? granted;
+        unawaited(
+          transfer.acquire(AudioOutput.preview).then((g) => granted = g),
+        );
+        await pumpEventQueue();
+        transfer.release(AudioOutput.queue, queue);
+        await pumpEventQueue();
+        expect(granted, isTrue);
+        expect(transfer.holder, AudioOutput.preview);
+      },
+    );
 
     test('an output with no owner cannot acquire', () async {
       transfer.release(AudioOutput.preview, preview);
@@ -318,8 +334,11 @@ void main() {
       expect(transfer.yieldedBy(AudioOutput.queue), isFalse);
       unawaited(transfer.acquire(AudioOutput.preview));
       await pumpEventQueue();
-      expect(transfer.yieldedBy(AudioOutput.queue), isTrue,
-          reason: 'yielded from the moment the transfer away starts');
+      expect(
+        transfer.yieldedBy(AudioOutput.queue),
+        isTrue,
+        reason: 'yielded from the moment the transfer away starts',
+      );
       queue.acknowledge();
       await pumpEventQueue();
       transfer.giveUp(AudioOutput.preview);
@@ -333,19 +352,23 @@ void main() {
       expect(transfer.holder, AudioOutput.queue);
     });
 
-    test('R1-05: giving up an output whose acquire is pending cancels it',
-        () async {
-      await hold(AudioOutput.queue);
-      bool? granted;
-      unawaited(transfer.acquire(AudioOutput.preview).then((g) => granted = g));
-      await pumpEventQueue();
-      transfer.giveUp(AudioOutput.preview);
-      await pumpEventQueue();
-      expect(granted, isFalse);
-      queue.acknowledge();
-      await pumpEventQueue();
-      expect(transfer.holder, AudioOutput.queue);
-    });
+    test(
+      'R1-05: giving up an output whose acquire is pending cancels it',
+      () async {
+        await hold(AudioOutput.queue);
+        bool? granted;
+        unawaited(
+          transfer.acquire(AudioOutput.preview).then((g) => granted = g),
+        );
+        await pumpEventQueue();
+        transfer.giveUp(AudioOutput.preview);
+        await pumpEventQueue();
+        expect(granted, isFalse);
+        queue.acknowledge();
+        await pumpEventQueue();
+        expect(transfer.holder, AudioOutput.queue);
+      },
+    );
 
     test('giving up an output it does not hold changes nothing', () async {
       await hold(AudioOutput.queue);
@@ -374,23 +397,24 @@ void main() {
       expect(queue.calls, isEmpty);
     });
 
-    test('with nobody holding the output, events go to the library',
-        () async {
+    test('with nobody holding the output, events go to the library', () async {
       port.emit(const AudioBecameNoisy());
       await pumpEventQueue();
       expect(queue.calls, ['noisy']);
       expect(preview.calls, isEmpty);
     });
 
-    test('after preview gives the output up, events go to the library again',
-        () async {
-      await hold(AudioOutput.preview);
-      transfer.giveUp(AudioOutput.preview);
-      port.emit(const AudioBecameNoisy());
-      await pumpEventQueue();
-      expect(queue.calls, ['noisy']);
-      expect(preview.calls, isEmpty);
-    });
+    test(
+      'after preview gives the output up, events go to the library again',
+      () async {
+        await hold(AudioOutput.preview);
+        transfer.giveUp(AudioOutput.preview);
+        port.emit(const AudioBecameNoisy());
+        await pumpEventQueue();
+        expect(queue.calls, ['noisy']);
+        expect(preview.calls, isEmpty);
+      },
+    );
 
     test('during a transfer both the holder and the pending target hear the '
         'event', () async {
@@ -429,85 +453,103 @@ void main() {
         expect(transfer.yieldedBy(AudioOutput.queue), isFalse);
         expect(queue.returns, 1);
         expect(await transfer.beforePlay(AudioOutput.queue), isTrue);
-        expect(preview.relinquishes, asked,
-            reason: 'the library plays again without asking the preview');
+        expect(
+          preview.relinquishes,
+          asked,
+          reason: 'the library plays again without asking the preview',
+        );
       });
 
-      test('while its transfer is still pending: the transfer ends refused, '
-          'the holder keeps the output, is not yielded, and is told once',
-          () async {
-        await hold(AudioOutput.queue);
-        bool? granted;
-        unawaited(
-            transfer.acquire(AudioOutput.preview).then((g) => granted = g));
-        await pumpEventQueue();
-        expect(granted, isNull);
-        transfer.handBack(AudioOutput.preview);
-        await pumpEventQueue();
-        expect(granted, isFalse);
-        expect(transfer.holder, AudioOutput.queue);
-        expect(transfer.yieldedBy(AudioOutput.queue), isFalse);
-        expect(queue.returns, 1);
-        expect(timers.active, isEmpty);
-        queue.acknowledge(); // a late acknowledgement changes nothing
-        await pumpEventQueue();
-        expect(transfer.holder, AudioOutput.queue);
-      });
+      test(
+        'while its transfer is still pending: the transfer ends refused, '
+        'the holder keeps the output, is not yielded, and is told once',
+        () async {
+          await hold(AudioOutput.queue);
+          bool? granted;
+          unawaited(
+            transfer.acquire(AudioOutput.preview).then((g) => granted = g),
+          );
+          await pumpEventQueue();
+          expect(granted, isNull);
+          transfer.handBack(AudioOutput.preview);
+          await pumpEventQueue();
+          expect(granted, isFalse);
+          expect(transfer.holder, AudioOutput.queue);
+          expect(transfer.yieldedBy(AudioOutput.queue), isFalse);
+          expect(queue.returns, 1);
+          expect(timers.active, isEmpty);
+          queue.acknowledge(); // a late acknowledgement changes nothing
+          await pumpEventQueue();
+          expect(transfer.holder, AudioOutput.queue);
+        },
+      );
 
-      test('an output that neither holds nor waits hands nothing back',
-          () async {
-        await hold(AudioOutput.queue);
-        transfer.handBack(AudioOutput.preview);
-        expect(transfer.holder, AudioOutput.queue);
-        expect(queue.returns, 0);
-      });
+      test(
+        'an output that neither holds nor waits hands nothing back',
+        () async {
+          await hold(AudioOutput.queue);
+          transfer.handBack(AudioOutput.preview);
+          expect(transfer.holder, AudioOutput.queue);
+          expect(queue.returns, 0);
+        },
+      );
 
-      test('an output that is already being taken back hands nothing back',
-          () async {
-        await hold(AudioOutput.preview);
-        bool? back;
-        unawaited(
-            transfer.beforePlay(AudioOutput.queue).then((g) => back = g));
-        await pumpEventQueue();
-        expect(back, isNull);
-        transfer.handBack(AudioOutput.preview);
-        expect(queue.returns, 0);
-        expect(transfer.holder, AudioOutput.preview,
-            reason: 'the transfer to the library is still waiting');
-        preview.acknowledge();
-        await pumpEventQueue();
-        expect(back, isTrue);
-        expect(transfer.holder, AudioOutput.queue);
-      });
+      test(
+        'an output that is already being taken back hands nothing back',
+        () async {
+          await hold(AudioOutput.preview);
+          bool? back;
+          unawaited(
+            transfer.beforePlay(AudioOutput.queue).then((g) => back = g),
+          );
+          await pumpEventQueue();
+          expect(back, isNull);
+          transfer.handBack(AudioOutput.preview);
+          expect(queue.returns, 0);
+          expect(
+            transfer.holder,
+            AudioOutput.preview,
+            reason: 'the transfer to the library is still waiting',
+          );
+          preview.acknowledge();
+          await pumpEventQueue();
+          expect(back, isTrue);
+          expect(transfer.holder, AudioOutput.queue);
+        },
+      );
     });
 
     group('7-R1-23: a superseded transfer leaves its holder not yielded', () {
-      test('giving up the pending target while the library still holds',
-          () async {
-        await hold(AudioOutput.queue);
-        unawaited(transfer.acquire(AudioOutput.preview));
-        await pumpEventQueue();
-        expect(transfer.yieldedBy(AudioOutput.queue), isTrue);
-        transfer.giveUp(AudioOutput.preview);
-        await pumpEventQueue();
-        expect(transfer.holder, AudioOutput.queue);
-        expect(transfer.yieldedBy(AudioOutput.queue), isFalse);
-        queue.acknowledge(); // the late acknowledgement changes nothing
-        await pumpEventQueue();
-        expect(transfer.holder, AudioOutput.queue);
-        expect(transfer.yieldedBy(AudioOutput.queue), isFalse);
-      });
+      test(
+        'giving up the pending target while the library still holds',
+        () async {
+          await hold(AudioOutput.queue);
+          unawaited(transfer.acquire(AudioOutput.preview));
+          await pumpEventQueue();
+          expect(transfer.yieldedBy(AudioOutput.queue), isTrue);
+          transfer.giveUp(AudioOutput.preview);
+          await pumpEventQueue();
+          expect(transfer.holder, AudioOutput.queue);
+          expect(transfer.yieldedBy(AudioOutput.queue), isFalse);
+          queue.acknowledge(); // the late acknowledgement changes nothing
+          await pumpEventQueue();
+          expect(transfer.holder, AudioOutput.queue);
+          expect(transfer.yieldedBy(AudioOutput.queue), isFalse);
+        },
+      );
 
-      test('releasing the pending target while the library still holds',
-          () async {
-        await hold(AudioOutput.queue);
-        unawaited(transfer.acquire(AudioOutput.preview));
-        await pumpEventQueue();
-        transfer.release(AudioOutput.preview, preview);
-        await pumpEventQueue();
-        expect(transfer.holder, AudioOutput.queue);
-        expect(transfer.yieldedBy(AudioOutput.queue), isFalse);
-      });
+      test(
+        'releasing the pending target while the library still holds',
+        () async {
+          await hold(AudioOutput.queue);
+          unawaited(transfer.acquire(AudioOutput.preview));
+          await pumpEventQueue();
+          transfer.release(AudioOutput.preview, preview);
+          await pumpEventQueue();
+          expect(transfer.holder, AudioOutput.queue);
+          expect(transfer.yieldedBy(AudioOutput.queue), isFalse);
+        },
+      );
 
       test('with nobody holding, the asked output stays yielded (it gave '
           'nothing back)', () async {
@@ -522,17 +564,19 @@ void main() {
         expect(transfer.yieldedBy(AudioOutput.queue), isTrue);
       });
 
-      test('a library holder whose transfer was superseded plays at once',
-          () async {
-        await hold(AudioOutput.queue);
-        final asked = preview.relinquishes;
-        unawaited(transfer.acquire(AudioOutput.preview));
-        await pumpEventQueue();
-        transfer.giveUp(AudioOutput.preview);
-        expect(await transfer.beforePlay(AudioOutput.queue), isTrue);
-        expect(preview.relinquishes, asked, reason: 'nobody else is asked');
-        expect(transfer.yieldedBy(AudioOutput.queue), isFalse);
-      });
+      test(
+        'a library holder whose transfer was superseded plays at once',
+        () async {
+          await hold(AudioOutput.queue);
+          final asked = preview.relinquishes;
+          unawaited(transfer.acquire(AudioOutput.preview));
+          await pumpEventQueue();
+          transfer.giveUp(AudioOutput.preview);
+          expect(await transfer.beforePlay(AudioOutput.queue), isTrue);
+          expect(preview.relinquishes, asked, reason: 'nobody else is asked');
+          expect(transfer.yieldedBy(AudioOutput.queue), isFalse);
+        },
+      );
     });
   });
 }

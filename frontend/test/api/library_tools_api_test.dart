@@ -96,8 +96,8 @@ String _frozen() => DeletionJobRequestDto(
 /// stamped with [stamp].
 class _Server extends http.BaseClient {
   String? stamp = boundInstance;
-  (int, Object?) Function(String method, Uri url) answer =
-      (_, _) => (200, _jobJson());
+  (int, Object?) Function(String method, Uri url) answer = (_, _) =>
+      (200, _jobJson());
   final requests = <({String method, Uri url, String body})>[];
   final _waiters = <(int, Completer<void>)>[];
 
@@ -200,11 +200,8 @@ void main() {
     'listJobs' => (200, {'jobs': [], 'next_after': null}),
     'listDuplicates' => (200, {'pairs': [], 'next_after': null}),
     'duplicateSummary' => (200, _summaryJson()),
-    'dismissPair' || 'restorePair' => (200, {
-      'uuid_a': _a,
-      'uuid_b': _b,
-      'status': 'dismissed',
-    }),
+    'dismissPair' ||
+    'restorePair' => (200, {'uuid_a': _a, 'uuid_b': _b, 'status': 'dismissed'}),
     _ => (200, _jobJson()),
   };
 
@@ -214,48 +211,54 @@ void main() {
     // Read at the call: the names are listed before setUp builds [api].
     LibraryToolsApi target() => on ?? api;
     return {
-      'preview': ({abort}) => target().preview(
-        const [DeletionTargetDto(uuidId: _a, baseRevision: 4)],
-        abortTrigger: abort,
-      ),
-      'createJob': ({abort}) => target().createJob(_frozen(), abortTrigger: abort),
+      'preview': ({abort}) => target().preview(const [
+        DeletionTargetDto(uuidId: _a, baseRevision: 4),
+      ], abortTrigger: abort),
+      'createJob': ({abort}) =>
+          target().createJob(_frozen(), abortTrigger: abort),
       'getJob': ({abort}) => target().getJob(_op, abortTrigger: abort),
       'listJobs': ({abort}) => target().listJobs(abortTrigger: abort),
-      'listDuplicates': ({abort}) => target().listDuplicates(abortTrigger: abort),
+      'listDuplicates': ({abort}) =>
+          target().listDuplicates(abortTrigger: abort),
       'duplicateSummary': ({abort}) =>
           target().duplicateSummary(abortTrigger: abort),
-      'dismissPair': ({abort}) => target().dismissPair(_a, _b, abortTrigger: abort),
-      'restorePair': ({abort}) => target().restorePair(_a, _b, abortTrigger: abort),
+      'dismissPair': ({abort}) =>
+          target().dismissPair(_a, _b, abortTrigger: abort),
+      'restorePair': ({abort}) =>
+          target().restorePair(_a, _b, abortTrigger: abort),
     };
   }
 
   group('the gate (D33, OPEN-M-11)', () {
     for (final name in calls().keys) {
-      test('$name sends nothing while the gate is unverified, then goes once',
-          () async {
-        server.answer = (_, _) => answerFor(name);
-        final gate = _EntrySignalGate(controlled.gate);
-        var done = false;
-        final call =
-            calls(through(gate))[name]!().whenComplete(() => done = true);
-        await Future.any([gate.entered, server.recordedMoreThan(0)]);
+      test(
+        '$name sends nothing while the gate is unverified, then goes once',
+        () async {
+          server.answer = (_, _) => answerFor(name);
+          final gate = _EntrySignalGate(controlled.gate);
+          var done = false;
+          final call = calls(
+            through(gate),
+          )[name]!().whenComplete(() => done = true);
+          await Future.any([gate.entered, server.recordedMoreThan(0)]);
 
-        expect(server.requests, isEmpty);
-        expect(done, isFalse);
+          expect(server.requests, isEmpty);
+          expect(done, isFalse);
 
-        await verify();
-        await call;
-        expect(server.requests, hasLength(1));
-      });
+          await verify();
+          await call;
+          expect(server.requests, hasLength(1));
+        },
+      );
 
-      test('$name: an abort while waiting at the gate sends nothing',
-          () async {
+      test('$name: an abort while waiting at the gate sends nothing', () async {
         final abort = Completer<void>();
         final gate = _EntrySignalGate(controlled.gate);
         var done = false;
         final result = expectLater(
-          calls(through(gate))[name]!(abort: abort.future)
-              .whenComplete(() => done = true),
+          calls(through(gate))[name]!(
+            abort: abort.future,
+          ).whenComplete(() => done = true),
           throwsA(isA<LibraryToolsRequestAborted>()),
         );
         await Future.any([gate.entered, server.recordedMoreThan(0)]);
@@ -301,13 +304,15 @@ void main() {
         expect(server.requests, isEmpty);
       });
 
-      test('$name without waiting for the binding: verified sends once',
-          () async {
-        server.answer = (_, _) => answerFor(name);
-        await verify();
-        await call();
-        expect(server.requests, hasLength(1));
-      });
+      test(
+        '$name without waiting for the binding: verified sends once',
+        () async {
+          server.answer = (_, _) => answerFor(name);
+          await verify();
+          await call();
+          expect(server.requests, hasLength(1));
+        },
+      );
     }
   });
 
@@ -334,19 +339,21 @@ void main() {
       expect(preview.targets.single.title, 'Song');
     });
 
-    test('createJob POSTs exactly the frozen body, once, and parses the job',
-        () async {
-      server.answer = (_, _) => (202, _jobJson());
+    test(
+      'createJob POSTs exactly the frozen body, once, and parses the job',
+      () async {
+        server.answer = (_, _) => (202, _jobJson());
 
-      final job = await api.createJob(_frozen());
+        final job = await api.createJob(_frozen());
 
-      final r = server.requests.single;
-      expect(r.method, 'POST');
-      expect(r.url.path, '/tracks/deletions');
-      expect(jsonDecode(r.body), jsonDecode(_frozen()));
-      expect(job.operationUuid, _op);
-      expect(job.items.single.status, 'pending');
-    });
+        final r = server.requests.single;
+        expect(r.method, 'POST');
+        expect(r.url.path, '/tracks/deletions');
+        expect(jsonDecode(r.body), jsonDecode(_frozen()));
+        expect(job.operationUuid, _op);
+        expect(job.items.single.status, 'pending');
+      },
+    );
 
     // An accepted job whose receipt can't be read is
     // still known to be accepted; a refusal stays an ApiException.
@@ -354,13 +361,17 @@ void main() {
       ('a wrong-shaped job', {'unexpected': true}),
       ('a body that is not an object', [1]),
     ]) {
-      test('createJob: a 202 with $what is DeletionReceiptUnreadable',
-          () async {
-        server.answer = (_, _) => (202, body);
-        await expectLater(api.createJob(_frozen()),
-            throwsA(isA<DeletionReceiptUnreadable>()));
-        expect(server.requests, hasLength(1));
-      });
+      test(
+        'createJob: a 202 with $what is DeletionReceiptUnreadable',
+        () async {
+          server.answer = (_, _) => (202, body);
+          await expectLater(
+            api.createJob(_frozen()),
+            throwsA(isA<DeletionReceiptUnreadable>()),
+          );
+          expect(server.requests, hasLength(1));
+        },
+      );
     }
 
     test('createJob does not resend on its own (one attempt)', () async {
@@ -370,26 +381,30 @@ void main() {
       expect(server.requests, hasLength(1));
     });
 
-    test('getJob GETs the job by operation id; a 404 keeps its code',
-        () async {
+    test('getJob GETs the job by operation id; a 404 keeps its code', () async {
       server.answer = (_, _) => (200, _jobJson(status: 'running'));
       final job = await api.getJob(_op);
       expect(server.requests.single.method, 'GET');
       expect(server.requests.single.url.path, '/tracks/deletions/$_op');
       expect(job.status, 'running');
 
-      server.answer = (_, _) => (404, {
-        'detail': {
-          'error': 'deletion_job_not_found',
-          'message': 'Deletion job not found.',
-          'retryable': false,
+      server.answer = (_, _) => (
+        404,
+        {
+          'detail': {
+            'error': 'deletion_job_not_found',
+            'message': 'Deletion job not found.',
+            'retryable': false,
+          },
         },
-      });
+      );
       await expectLater(
         api.getJob(_op),
-        throwsA(isA<ApiException>()
-            .having((e) => e.statusCode, 'status', 404)
-            .having((e) => e.errorCode, 'code', 'deletion_job_not_found')),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'status', 404)
+              .having((e) => e.errorCode, 'code', 'deletion_job_not_found'),
+        ),
       );
     });
 
@@ -409,8 +424,11 @@ void main() {
       expect(q[1].queryParameters, {'after': 'c1', 'limit': '100'});
       expect(q[2].path, '/tracks/duplicates');
       expect(q[2].queryParameters, isEmpty);
-      expect(q[3].queryParameters,
-          {'status': 'dismissed', 'after': 'd1', 'limit': '50'});
+      expect(q[3].queryParameters, {
+        'status': 'dismissed',
+        'after': 'd1',
+        'limit': '50',
+      });
       expect(jobs.nextAfter, 'c2');
     });
 
@@ -432,11 +450,14 @@ void main() {
     test('summary, dismiss and restore use their routes', () async {
       server.answer = (method, url) => url.path.endsWith('/summary')
           ? (200, _summaryJson())
-          : (200, {
-              'uuid_a': _a,
-              'uuid_b': _b,
-              'status': url.path.endsWith('/dismiss') ? 'dismissed' : 'open',
-            });
+          : (
+              200,
+              {
+                'uuid_a': _a,
+                'uuid_b': _b,
+                'status': url.path.endsWith('/dismiss') ? 'dismissed' : 'open',
+              },
+            );
 
       final summary = await api.duplicateSummary();
       final dismissed = await api.dismissPair(_b, _a);
@@ -457,18 +478,26 @@ void main() {
     });
 
     test('the switch turned off is a 403 library_delete_disabled', () async {
-      server.answer = (_, _) => (403, {
-        'detail': {
-          'error': 'library_delete_disabled',
-          'message': 'Server deletion is turned off.',
-          'retryable': false,
+      server.answer = (_, _) => (
+        403,
+        {
+          'detail': {
+            'error': 'library_delete_disabled',
+            'message': 'Server deletion is turned off.',
+            'retryable': false,
+          },
         },
-      });
+      );
 
       await expectLater(
         api.createJob(_frozen()),
-        throwsA(isA<ApiException>()
-            .having((e) => e.errorCode, 'code', 'library_delete_disabled')),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.errorCode,
+            'code',
+            'library_delete_disabled',
+          ),
+        ),
       );
     });
   });
@@ -487,8 +516,11 @@ void main() {
         );
         expect(
           controlled.gate.state,
-          isA<BindingDifferentServer>()
-              .having((s) => s.serverInstanceId, 'server', otherInstance),
+          isA<BindingDifferentServer>().having(
+            (s) => s.serverInstanceId,
+            'server',
+            otherInstance,
+          ),
         );
 
         final sent = server.requests.length;
@@ -506,36 +538,43 @@ void main() {
       });
     }
 
-    test('an error status from another server is not an ApiException',
-        () async {
-      server.stamp = otherInstance;
-      server.answer = (_, _) => (404, {
-        'detail': {'error': 'deletion_job_not_found', 'retryable': false},
-      });
+    test(
+      'an error status from another server is not an ApiException',
+      () async {
+        server.stamp = otherInstance;
+        server.answer = (_, _) => (
+          404,
+          {
+            'detail': {'error': 'deletion_job_not_found', 'retryable': false},
+          },
+        );
 
-      await expectLater(
-        api.getJob(_op),
-        throwsA(isA<ServerInstanceChangedException>()),
-      );
-    });
+        await expectLater(
+          api.getJob(_op),
+          throwsA(isA<ServerInstanceChangedException>()),
+        );
+      },
+    );
   });
 
   group('provider', () {
-    test('libraryToolsApiProvider uses the bound client and the scope gate',
-        () async {
-      final c = testContainer(
-        db: db,
-        api: testApiClient('http://s', server),
-        gate: controlled.gate,
-      );
-      await verify();
-      server.stamp = otherInstance;
+    test(
+      'libraryToolsApiProvider uses the bound client and the scope gate',
+      () async {
+        final c = testContainer(
+          db: db,
+          api: testApiClient('http://s', server),
+          gate: controlled.gate,
+        );
+        await verify();
+        server.stamp = otherInstance;
 
-      await expectLater(
-        c.read(libraryToolsApiProvider).getJob(_op),
-        throwsA(isA<ServerInstanceChangedException>()),
-      );
-      expect(controlled.gate.state, isA<BindingDifferentServer>());
-    });
+        await expectLater(
+          c.read(libraryToolsApiProvider).getJob(_op),
+          throwsA(isA<ServerInstanceChangedException>()),
+        );
+        expect(controlled.gate.state, isA<BindingDifferentServer>());
+      },
+    );
   });
 }

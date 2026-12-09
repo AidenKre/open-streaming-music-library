@@ -68,20 +68,23 @@ void main() {
   }
 
   group('entry', () {
-    test('starts loading the 7-day range (DEV-9-15 item 9), with the four presets', () {
-      expect(c.ranges, [
-        StatsRange.last7Days,
-        StatsRange.last30Days,
-        StatsRange.thisUtcYear,
-        StatsRange.allTime,
-      ]);
-      expect(c.range, StatsRange.last7Days);
-      expect(c.state, isA<StatsLoading>());
-      expect(c.notice, SnapshotStaleness.fresh);
-      expect(snapshots.captures, hasLength(1));
-      expect(snapshots.captures.single.filterKey, StatsRange.last7Days);
-      expect(repo.loads, isEmpty, reason: 'load waits for the token');
-    });
+    test(
+      'starts loading the 7-day range (DEV-9-15 item 9), with the four presets',
+      () {
+        expect(c.ranges, [
+          StatsRange.last7Days,
+          StatsRange.last30Days,
+          StatsRange.thisUtcYear,
+          StatsRange.allTime,
+        ]);
+        expect(c.range, StatsRange.last7Days);
+        expect(c.state, isA<StatsLoading>());
+        expect(c.notice, SnapshotStaleness.fresh);
+        expect(snapshots.captures, hasLength(1));
+        expect(snapshots.captures.single.filterKey, StatsRange.last7Days);
+        expect(repo.loads, isEmpty, reason: 'load waits for the token');
+      },
+    );
 
     test('loads with the token\'s boundary and captured now', () async {
       snapshots.captures.single.done.complete(
@@ -122,14 +125,16 @@ void main() {
       expect(state.hasHistory, isFalse);
     });
 
-    test('a failed capture is an error, not zeros, and keeps the range',
-        () async {
-      c.setRange(StatsRange.allTime);
-      snapshots.captures.last.done.completeError(StateError('db'));
-      await settle();
-      expect(c.state, isA<StatsFailed>());
-      expect(c.range, StatsRange.allTime);
-    });
+    test(
+      'a failed capture is an error, not zeros, and keeps the range',
+      () async {
+        c.setRange(StatsRange.allTime);
+        snapshots.captures.last.done.completeError(StateError('db'));
+        await settle();
+        expect(c.state, isA<StatsFailed>());
+        expect(c.range, StatsRange.allTime);
+      },
+    );
 
     test('a failed load is an error', () async {
       snapshots.captures.single.done.complete(tokenFor(StatsRange.last7Days));
@@ -202,7 +207,11 @@ void main() {
       oldLoad.done.complete(statsFor(StatsRange.last7Days, seconds: 99));
       oldHas.done.complete(true);
       await settle();
-      expect(c.state, isA<StatsLoading>(), reason: 'the stale result is dropped');
+      expect(
+        c.state,
+        isA<StatsLoading>(),
+        reason: 'the stale result is dropped',
+      );
       await complete(1);
       expect((c.state as StatsReady).stats.range, StatsRange.last30Days);
       expect(repo.loads.last.range, StatsRange.last30Days);
@@ -225,8 +234,7 @@ void main() {
       expect(state.hasHistory, isTrue);
     });
 
-    test('an overtaken load failing late does not fail the new one',
-        () async {
+    test('an overtaken load failing late does not fail the new one', () async {
       snapshots.captures[0].done.complete(tokenFor(StatsRange.last7Days));
       await settle();
       final oldLoad = repo.loads.single;

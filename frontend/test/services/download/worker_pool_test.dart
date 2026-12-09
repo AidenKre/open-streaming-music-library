@@ -21,7 +21,11 @@ Future<void> _insertTrack(AppDatabase db, String uuid) async {
       .into(db.tracks)
       .insert(
         TracksCompanion.insert(
-          uuidId: uuid, createdAt: 0, lastUpdated: 0, revision: 1),
+          uuidId: uuid,
+          createdAt: 0,
+          lastUpdated: 0,
+          revision: 1,
+        ),
       );
   await db
       .into(db.trackmetadata)
@@ -125,8 +129,7 @@ class _ObservedDownloader extends TrackDownloader {
     required DownloadJob job,
     required bool Function() generationCheck,
     required void Function(double progress) onProgress,
-    required void Function(Future<void> Function() canceller)
-        registerCanceller,
+    required void Function(Future<void> Function() canceller) registerCanceller,
     required void Function() unregisterCanceller,
     bool Function()? isCancelled,
   }) async {
@@ -161,8 +164,7 @@ class _HeldAfterDownload extends TrackDownloader {
     required DownloadJob job,
     required bool Function() generationCheck,
     required void Function(double progress) onProgress,
-    required void Function(Future<void> Function() canceller)
-        registerCanceller,
+    required void Function(Future<void> Function() canceller) registerCanceller,
     required void Function() unregisterCanceller,
     bool Function()? isCancelled,
   }) async {
@@ -234,62 +236,59 @@ void main() {
     if (await tempDir.exists()) await tempDir.delete(recursive: true);
   });
 
-  test(
-    'pump dispatches at most maxConcurrent (4) jobs at once',
-    () async {
-      final gate = Completer<void>();
-      final client = _GatedClient(gate);
-      // Rebuild downloader so it uses the gated client.
-      final dl = TrackDownloader(
-        db: db,
-        coverArtStore: coverStore,
-        directoryProvider: () async => tempDir,
-        apiClient: testApiClient('http://test:8080', client),
-      );
+  test('pump dispatches at most maxConcurrent (4) jobs at once', () async {
+    final gate = Completer<void>();
+    final client = _GatedClient(gate);
+    // Rebuild downloader so it uses the gated client.
+    final dl = TrackDownloader(
+      db: db,
+      coverArtStore: coverStore,
+      directoryProvider: () async => tempDir,
+      apiClient: testApiClient('http://test:8080', client),
+    );
 
-      var completedCount = 0;
-      final allCompleted = Completer<void>();
-      final pool = WorkerPool(
-        queue: queue,
-        downloader: dl,
-        isOffline: () => false,
-        onCompleted: () {
-          if (++completedCount == 5) allCompleted.complete();
-        },
-      );
-      expect(WorkerPool.maxConcurrent, 4);
+    var completedCount = 0;
+    final allCompleted = Completer<void>();
+    final pool = WorkerPool(
+      queue: queue,
+      downloader: dl,
+      isOffline: () => false,
+      onCompleted: () {
+        if (++completedCount == 5) allCompleted.complete();
+      },
+    );
+    expect(WorkerPool.maxConcurrent, 4);
 
-      for (var i = 0; i < 5; i++) {
-        await _insertTrack(db, 'u$i');
-      }
-      queue.addAll([for (var i = 0; i < 5; i++) _job('u$i')]);
+    for (var i = 0; i < 5; i++) {
+      await _insertTrack(db, 'u$i');
+    }
+    queue.addAll([for (var i = 0; i < 5; i++) _job('u$i')]);
 
-      pool.pump();
+    pool.pump();
 
-      // pump marks the jobs it dispatches Active synchronously.
-      expect(
-        queue.state.jobs.where((j) => j.isActive).length,
-        WorkerPool.maxConcurrent,
-      );
-      // Once those downloads are in flight (held by the gate), nothing
-      // more has started.
-      await client.sentAtLeast(WorkerPool.maxConcurrent);
-      expect(client.sent, WorkerPool.maxConcurrent);
-      final activeCount = queue.state.jobs.where((j) => j.isActive).length;
-      expect(activeCount, WorkerPool.maxConcurrent);
-      expect(
-        queue.state.jobs.where((j) => j.isQueued).length,
-        5 - WorkerPool.maxConcurrent,
-      );
+    // pump marks the jobs it dispatches Active synchronously.
+    expect(
+      queue.state.jobs.where((j) => j.isActive).length,
+      WorkerPool.maxConcurrent,
+    );
+    // Once those downloads are in flight (held by the gate), nothing
+    // more has started.
+    await client.sentAtLeast(WorkerPool.maxConcurrent);
+    expect(client.sent, WorkerPool.maxConcurrent);
+    final activeCount = queue.state.jobs.where((j) => j.isActive).length;
+    expect(activeCount, WorkerPool.maxConcurrent);
+    expect(
+      queue.state.jobs.where((j) => j.isQueued).length,
+      5 - WorkerPool.maxConcurrent,
+    );
 
-      // Release the gate so all jobs finish, then wait for the last one.
-      gate.complete();
-      await allCompleted.future;
-      expect(client.sent, 5);
-      expect(client.maxOpen, WorkerPool.maxConcurrent);
-      expect(completedCount, 5);
-    },
-  );
+    // Release the gate so all jobs finish, then wait for the last one.
+    gate.complete();
+    await allCompleted.future;
+    expect(client.sent, 5);
+    expect(client.maxOpen, WorkerPool.maxConcurrent);
+    expect(completedCount, 5);
+  });
 
   test('reset cancels in-flight workers and clears queue', () async {
     final gate = Completer<void>();
@@ -332,149 +331,171 @@ void main() {
   // A reset (log-out, server switch) must not wait without end for a hung
   // download worker. The wait is bounded; a worker it gives up on must not
   // record a download or leave a file when it wakes up after the reset.
-  test('reset gives up on a hung worker, whose late commit is refused',
-      () async {
-    final hold = Completer<void>();
-    final atRecord = Completer<void>();
-    final dl = _ObservedDownloader(
-      db: db,
-      coverArtStore: coverStore,
-      directoryProvider: () async => tempDir,
-      apiClient: testApiClient(
-        'http://test:8080',
-        MockClient((_) async => http.Response.bytes([1, 2, 3], 200,
-            headers: {'x-audio-extension': 'm4a'})),
-      ),
-    );
-    // Hung between the rename and the record step (e.g. a stalled disk).
-    dl.testHookBeforeDbWrite = (_) async {
-      atRecord.complete();
-      await hold.future;
-    };
-    final timers = _ArmedTimers();
-    final pool = WorkerPool(
-      queue: queue,
-      downloader: dl,
-      isOffline: () => false,
-      onCompleted: () {},
-      timer: timers.call,
-    );
-    await _insertTrack(db, 'a');
-    queue.addAll([_job('a')]);
-    pool.pump();
-    await atRecord.future;
+  test(
+    'reset gives up on a hung worker, whose late commit is refused',
+    () async {
+      final hold = Completer<void>();
+      final atRecord = Completer<void>();
+      final dl = _ObservedDownloader(
+        db: db,
+        coverArtStore: coverStore,
+        directoryProvider: () async => tempDir,
+        apiClient: testApiClient(
+          'http://test:8080',
+          MockClient(
+            (_) async => http.Response.bytes(
+              [1, 2, 3],
+              200,
+              headers: {'x-audio-extension': 'm4a'},
+            ),
+          ),
+        ),
+      );
+      // Hung between the rename and the record step (e.g. a stalled disk).
+      dl.testHookBeforeDbWrite = (_) async {
+        atRecord.complete();
+        await hold.future;
+      };
+      final timers = _ArmedTimers();
+      final pool = WorkerPool(
+        queue: queue,
+        downloader: dl,
+        isOffline: () => false,
+        onCompleted: () {},
+        timer: timers.call,
+      );
+      await _insertTrack(db, 'a');
+      queue.addAll([_job('a')]);
+      pool.pump();
+      await atRecord.future;
 
-    // Without the bound this never returns (the test times out).
-    final reset = pool.reset();
-    await timers.armed.future;
-    timers.fire(WorkerPool.resetWorkerWaitBound);
-    await reset;
-    expect(queue.state.jobs, isEmpty);
-    // A delete afterwards does not wait for the worker the reset gave up on.
-    await pool.fenceUuid('a');
+      // Without the bound this never returns (the test times out).
+      final reset = pool.reset();
+      await timers.armed.future;
+      timers.fire(WorkerPool.resetWorkerWaitBound);
+      await reset;
+      expect(queue.state.jobs, isEmpty);
+      // A delete afterwards does not wait for the worker the reset gave up on.
+      await pool.fenceUuid('a');
 
-    // The abandoned worker wakes up after the reset finished.
-    hold.complete();
-    expect((await dl.finished.future).kind, DownloadOutcomeKind.cancelled);
-    final row = await (db.select(db.tracks)
-          ..where((t) => t.uuidId.equals('a')))
-        .getSingle();
-    expect(row.filePath, isNull, reason: 'the late commit was recorded');
-    final tracks = Directory('${tempDir.path}/tracks');
-    expect(tracks.existsSync() ? tracks.listSync() : const [], isEmpty,
-        reason: 'the late commit left a file');
-    expect(queue.state.jobs, isEmpty);
-  });
+      // The abandoned worker wakes up after the reset finished.
+      hold.complete();
+      expect((await dl.finished.future).kind, DownloadOutcomeKind.cancelled);
+      final row = await (db.select(
+        db.tracks,
+      )..where((t) => t.uuidId.equals('a'))).getSingle();
+      expect(row.filePath, isNull, reason: 'the late commit was recorded');
+      final tracks = Directory('${tempDir.path}/tracks');
+      expect(
+        tracks.existsSync() ? tracks.listSync() : const [],
+        isEmpty,
+        reason: 'the late commit left a file',
+      );
+      expect(queue.state.jobs, isEmpty);
+    },
+  );
 
   // The worker a reset gave up on finishes later. It must not drop the
   // entry of a newer worker for the same track, or a delete would stop
   // waiting for that one and its commit would undo the delete.
-  test('an abandoned worker finishing late leaves a newer worker tracked',
-      () async {
-    final hold = Completer<void>();
-    final atRecord = Completer<void>();
-    final dl = _ObservedDownloader(
-      db: db,
-      coverArtStore: coverStore,
-      directoryProvider: () async => tempDir,
-      apiClient: testApiClient(
-        'http://test:8080',
-        MockClient((_) async => http.Response.bytes([1, 2, 3], 200,
-            headers: {'x-audio-extension': 'm4a'})),
-      ),
-    );
-    dl.testHookBeforeDbWrite = (_) async {
-      atRecord.complete();
-      await hold.future;
-    };
-    final timers = _ArmedTimers();
-    final ends = StreamController<String>.broadcast();
-    addTearDown(ends.close);
-    final pool = WorkerPool(
-      queue: queue,
-      downloader: dl,
-      isOffline: () => false,
-      onCompleted: () {},
-      timer: timers.call,
-      onWorkerFinished: ends.add,
-    );
-    await _insertTrack(db, 'a');
-    queue.addAll([_job('a')]);
-    pool.pump();
-    await atRecord.future;
-    final reset = pool.reset();
-    await timers.armed.future;
-    timers.fire(WorkerPool.resetWorkerWaitBound); // gives up on the first worker
-    await reset;
+  test(
+    'an abandoned worker finishing late leaves a newer worker tracked',
+    () async {
+      final hold = Completer<void>();
+      final atRecord = Completer<void>();
+      final dl = _ObservedDownloader(
+        db: db,
+        coverArtStore: coverStore,
+        directoryProvider: () async => tempDir,
+        apiClient: testApiClient(
+          'http://test:8080',
+          MockClient(
+            (_) async => http.Response.bytes(
+              [1, 2, 3],
+              200,
+              headers: {'x-audio-extension': 'm4a'},
+            ),
+          ),
+        ),
+      );
+      dl.testHookBeforeDbWrite = (_) async {
+        atRecord.complete();
+        await hold.future;
+      };
+      final timers = _ArmedTimers();
+      final ends = StreamController<String>.broadcast();
+      addTearDown(ends.close);
+      final pool = WorkerPool(
+        queue: queue,
+        downloader: dl,
+        isOffline: () => false,
+        onCompleted: () {},
+        timer: timers.call,
+        onWorkerFinished: ends.add,
+      );
+      await _insertTrack(db, 'a');
+      queue.addAll([_job('a')]);
+      pool.pump();
+      await atRecord.future;
+      final reset = pool.reset();
+      await timers.armed.future;
+      timers.fire(
+        WorkerPool.resetWorkerWaitBound,
+      ); // gives up on the first worker
+      await reset;
 
-    // A new download of the same track, held just before its rename.
-    final hold2 = Completer<void>();
-    final atRename2 = Completer<void>();
-    dl.testHookBeforeRename = (_) async {
-      atRename2.complete();
-      await hold2.future;
-    };
-    // A replacement download (a commit holds its file's path lock,
-    // and the abandoned worker still holds the lock on `a.m4a`; a
-    // replacement writes its own `a.new-<n>.m4a`).
-    queue.addAll([
-      DownloadJob(
-        uuidId: 'a',
-        title: 't',
-        artist: 'a',
-        quality: '320',
-        status: const Queued(),
-        replacesFilePath: '${tempDir.path}/tracks/a.m4a',
-      ),
-    ]);
-    pool.pump();
-    late final Future<void> delete;
-    try {
-      await atRename2.future;
+      // A new download of the same track, held just before its rename.
+      final hold2 = Completer<void>();
+      final atRename2 = Completer<void>();
+      dl.testHookBeforeRename = (_) async {
+        atRename2.complete();
+        await hold2.future;
+      };
+      // A replacement download (a commit holds its file's path lock,
+      // and the abandoned worker still holds the lock on `a.m4a`; a
+      // replacement writes its own `a.new-<n>.m4a`).
+      queue.addAll([
+        DownloadJob(
+          uuidId: 'a',
+          title: 't',
+          artist: 'a',
+          quality: '320',
+          status: const Queued(),
+          replacesFilePath: '${tempDir.path}/tracks/a.m4a',
+        ),
+      ]);
+      pool.pump();
+      late final Future<void> delete;
+      try {
+        await atRename2.future;
 
-      // The abandoned worker finishes now, and its entry is cleaned up.
-      final oldEnded = ends.stream.first;
-      hold.complete();
-      expect((await dl.finished.future).kind, DownloadOutcomeKind.cancelled);
-      expect(await oldEnded, 'a');
+        // The abandoned worker finishes now, and its entry is cleaned up.
+        final oldEnded = ends.stream.first;
+        hold.complete();
+        expect((await dl.finished.future).kind, DownloadOutcomeKind.cancelled);
+        expect(await oldEnded, 'a');
 
-      // Deleting the track waits for the newer worker...
-      var deleted = false;
-      delete = pool.fenceUuid('a').then((_) => deleted = true);
-      expect(pool.isFenced('a'), isTrue);
-      expect(deleted, isFalse,
-          reason: 'the delete stopped waiting for the running download');
-    } finally {
-      // ...which then sees the delete and commits nothing.
-      if (!hold.isCompleted) hold.complete();
-      hold2.complete();
-    }
-    await delete;
-    final row = await (db.select(db.tracks)
-          ..where((t) => t.uuidId.equals('a')))
-        .getSingle();
-    expect(row.filePath, isNull);
-  });
+        // Deleting the track waits for the newer worker...
+        var deleted = false;
+        delete = pool.fenceUuid('a').then((_) => deleted = true);
+        expect(pool.isFenced('a'), isTrue);
+        expect(
+          deleted,
+          isFalse,
+          reason: 'the delete stopped waiting for the running download',
+        );
+      } finally {
+        // ...which then sees the delete and commits nothing.
+        if (!hold.isCompleted) hold.complete();
+        hold2.complete();
+      }
+      await delete;
+      final row = await (db.select(
+        db.tracks,
+      )..where((t) => t.uuidId.equals('a'))).getSingle();
+      expect(row.filePath, isNull);
+    },
+  );
 
   // A job started while the reset waits for the old workers is not one the
   // reset gave up on. A later delete must still wait for it, or its commit
@@ -490,8 +511,13 @@ void main() {
       directoryProvider: () async => tempDir,
       apiClient: testApiClient(
         'http://test:8080',
-        MockClient((_) async => http.Response.bytes([1, 2, 3], 200,
-            headers: {'x-audio-extension': 'm4a'})),
+        MockClient(
+          (_) async => http.Response.bytes(
+            [1, 2, 3],
+            200,
+            headers: {'x-audio-extension': 'm4a'},
+          ),
+        ),
       ),
     );
     dl.testHookBeforeDbWrite = (uuid) async {
@@ -536,17 +562,20 @@ void main() {
       var deleted = false;
       delete = pool.fenceUuid('b').then((_) => deleted = true);
       expect(pool.isFenced('b'), isTrue);
-      expect(deleted, isFalse,
-          reason: 'the delete stopped waiting for the running download');
+      expect(
+        deleted,
+        isFalse,
+        reason: 'the delete stopped waiting for the running download',
+      );
     } finally {
       holdB.complete();
       if (!hold.isCompleted) hold.complete();
     }
     await delete;
     await aEnded; // the abandoned worker is done before the database closes
-    final row = await (db.select(db.tracks)
-          ..where((t) => t.uuidId.equals('b')))
-        .getSingle();
+    final row = await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('b'))).getSingle();
     expect(row.filePath, isNull);
   });
 
@@ -561,8 +590,11 @@ void main() {
         'http://test:8080',
         MockClient((_) async {
           requests++;
-          return http.Response.bytes([1, 2, 3], 200,
-              headers: {'x-audio-extension': 'm4a'});
+          return http.Response.bytes(
+            [1, 2, 3],
+            200,
+            headers: {'x-audio-extension': 'm4a'},
+          );
         }),
       ),
     );
@@ -610,10 +642,9 @@ void main() {
           : const [];
     }
 
-    Future<String?> recordedPath(String uuid) async =>
-        (await (db.select(db.tracks)..where((t) => t.uuidId.equals(uuid)))
-                .getSingle())
-            .filePath;
+    Future<String?> recordedPath(String uuid) async => (await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals(uuid))).getSingle()).filePath;
 
     test('a download receiving its body: the row leaves, the slot goes to '
         'the next job, no partial file stays', () async {
@@ -649,14 +680,19 @@ void main() {
       await pool.cancelActive('u0');
       expect(queue.state.jobs.map((j) => j.uuidId), isNot(contains('u0')));
       await client.sentAtLeast(5);
-      expect(queue.state.jobs.singleWhere((j) => j.uuidId == 'u4').isActive,
-          isTrue, reason: 'the freed slot runs the next queued job');
+      expect(
+        queue.state.jobs.singleWhere((j) => j.uuidId == 'u4').isActive,
+        isTrue,
+        reason: 'the freed slot runs the next queued job',
+      );
       expect(trackFiles().where((f) => f.startsWith('u0.')), isEmpty);
 
       gate.complete();
       await allCompleted.future;
-      expect(queue.state.jobs.map((j) => j.uuidId),
-          unorderedEquals(['u1', 'u2', 'u3', 'u4']));
+      expect(
+        queue.state.jobs.map((j) => j.uuidId),
+        unorderedEquals(['u1', 'u2', 'u3', 'u4']),
+      );
       expect(queue.state.jobs.every((j) => j.isCompleted), isTrue);
       expect(await recordedPath('u0'), isNull);
       expect(trackFiles().where((f) => f.startsWith('u0.')), isEmpty);
@@ -672,8 +708,13 @@ void main() {
         directoryProvider: () async => tempDir,
         apiClient: testApiClient(
           'http://test:8080',
-          MockClient((_) async => http.Response.bytes([1, 2, 3], 200,
-              headers: {'x-audio-extension': 'm4a'})),
+          MockClient(
+            (_) async => http.Response.bytes(
+              [1, 2, 3],
+              200,
+              headers: {'x-audio-extension': 'm4a'},
+            ),
+          ),
         ),
       );
       dl.testHookBeforeDbWrite = (_) async {
@@ -711,8 +752,13 @@ void main() {
         directoryProvider: () async => tempDir,
         apiClient: testApiClient(
           'http://test:8080',
-          MockClient((_) async => http.Response.bytes([1, 2, 3], 200,
-              headers: {'x-audio-extension': 'm4a'})),
+          MockClient(
+            (_) async => http.Response.bytes(
+              [1, 2, 3],
+              200,
+              headers: {'x-audio-extension': 'm4a'},
+            ),
+          ),
         ),
       );
       final pool = WorkerPool(
@@ -725,8 +771,9 @@ void main() {
       final old = File('${tempDir.path}/tracks/a.m4a');
       await old.create(recursive: true);
       await old.writeAsBytes([9, 9]);
-      await (db.update(db.tracks)..where((t) => t.uuidId.equals('a')))
-          .write(TracksCompanion(filePath: Value(old.path)));
+      await (db.update(db.tracks)..where((t) => t.uuidId.equals('a'))).write(
+        TracksCompanion(filePath: Value(old.path)),
+      );
       Future<void>? cancel;
       dl.testHookAfterRecord = (_) async {
         cancel = pool.cancelActive('a');
@@ -760,8 +807,13 @@ void main() {
         directoryProvider: () async => tempDir,
         apiClient: testApiClient(
           'http://test:8080',
-          MockClient((_) async => http.Response.bytes([1, 2, 3], 200,
-              headers: {'x-audio-extension': 'm4a'})),
+          MockClient(
+            (_) async => http.Response.bytes(
+              [1, 2, 3],
+              200,
+              headers: {'x-audio-extension': 'm4a'},
+            ),
+          ),
         ),
       );
       final pool = WorkerPool(

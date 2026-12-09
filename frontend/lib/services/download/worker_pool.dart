@@ -127,8 +127,12 @@ class WorkerPool {
           try {
             _onWorkerFinished?.call(uuidId);
           } catch (error, stack) {
-            developer.log('onWorkerFinished failed',
-                name: 'WorkerPool', error: error, stackTrace: stack);
+            developer.log(
+              'onWorkerFinished failed',
+              name: 'WorkerPool',
+              error: error,
+              stackTrace: stack,
+            );
           }
         }),
       );

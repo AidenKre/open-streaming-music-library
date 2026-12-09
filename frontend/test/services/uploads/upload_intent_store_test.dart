@@ -37,16 +37,17 @@ import '../../helpers/test_database.dart';
 import '../../helpers/upload_intent_record.dart' show newIntent, seedUploadRun;
 
 Future<List<Map<String, Object?>>> _rows(AppDatabase db) async => [
-  for (final r in await db
-      .customSelect(
-        'SELECT item_uuid, batch_uuid, selection_index, display_name, '
-        'source_path, source_mtime_ms, expected_sha256, expected_length, '
-        'last_state, '
-        'last_error_code, transfer_operation_uuid, '
-        'local_binding_id, created_at, updated_at '
-        'FROM upload_intents ORDER BY item_uuid',
-      )
-      .get())
+  for (final r
+      in await db
+          .customSelect(
+            'SELECT item_uuid, batch_uuid, selection_index, display_name, '
+            'source_path, source_mtime_ms, expected_sha256, expected_length, '
+            'last_state, '
+            'last_error_code, transfer_operation_uuid, '
+            'local_binding_id, created_at, updated_at '
+            'FROM upload_intents ORDER BY item_uuid',
+          )
+          .get())
     r.data,
 ];
 
@@ -78,10 +79,11 @@ void main() {
   });
 
   test('inserts a batch of intents under the binding, with the source '
-      'descriptor in its three columns and the path never elsewhere',
-      () async {
-    await store.insertAll(token, [_intent('i-1', 0), _intent('i-2', 1)],
-        state: UploadIntentState.allocating);
+      'descriptor in its three columns and the path never elsewhere', () async {
+    await store.insertAll(token, [
+      _intent('i-1', 0),
+      _intent('i-2', 1),
+    ], state: UploadIntentState.allocating);
 
     final rows = await _rows(db);
     expect(rows, [
@@ -136,8 +138,10 @@ void main() {
     ], state: UploadIntentState.allocating);
 
     final rows = await db
-        .customSelect('SELECT item_uuid, run_id, source_path, '
-            'source_mtime_ms FROM upload_intents ORDER BY item_uuid')
+        .customSelect(
+          'SELECT item_uuid, run_id, source_path, '
+          'source_mtime_ms FROM upload_intents ORDER BY item_uuid',
+        )
         .get();
 
     expect(rows[0].data, {
@@ -155,13 +159,18 @@ void main() {
   });
 
   test('findByPath reads one row of this sign-in in one statement', () async {
-    await store.insertAll(token, [_intent('i-1', 0), _intent('i-2', 1)],
-        state: UploadIntentState.allocating);
+    await store.insertAll(token, [
+      _intent('i-1', 0),
+      _intent('i-2', 1),
+    ], state: UploadIntentState.allocating);
 
     counter.reset();
     final found = await store.findByPath(token, '/music/i-2.flac');
     final none = await store.findByPath(token, '/music/other.flac');
-    final otherSignIn = await store.findByPath('not-this-token', '/music/i-2.flac');
+    final otherSignIn = await store.findByPath(
+      'not-this-token',
+      '/music/i-2.flac',
+    );
     final intentSql = _intentReads(counter);
 
     expect(found!.itemUuid, 'i-2');
@@ -171,14 +180,16 @@ void main() {
   });
 
   test('a token from before a reset or a logout writes nothing', () async {
-    await store.insertAll(token, [_intent('i-1', 0)],
-        state: UploadIntentState.allocating);
+    await store.insertAll(token, [
+      _intent('i-1', 0),
+    ], state: UploadIntentState.allocating);
     final before = await _rows(db);
 
     await binding.rotate(); // logout
     await expectLater(
-      store.insertAll(token, [_intent('i-2', 0, batch: 'b-2')],
-          state: UploadIntentState.allocating),
+      store.insertAll(token, [
+        _intent('i-2', 0, batch: 'b-2'),
+      ], state: UploadIntentState.allocating),
       throwsA(isA<BindingFencedException>()),
     );
     await expectLater(
@@ -190,8 +201,10 @@ void main() {
 
   test('update writes only the given columns, under the binding, and moves '
       'updated_at', () async {
-    await store.insertAll(token, [_intent('i-1', 0), _intent('i-2', 1)],
-        state: UploadIntentState.allocating);
+    await store.insertAll(token, [
+      _intent('i-1', 0),
+      _intent('i-2', 1),
+    ], state: UploadIntentState.allocating);
     clock.advance(const Duration(seconds: 2));
 
     await store.update(
@@ -221,22 +234,32 @@ void main() {
   });
 
   test('update of several items is one change', () async {
-    await store.insertAll(token, [_intent('i-1', 0), _intent('i-2', 1)],
-        state: UploadIntentState.allocating);
-    await store.update(token, ['i-1', 'i-2'],
-        lastState: const Value(UploadIntentState.rejected),
-        lastErrorCode: const Value('upload_limit_exceeded'));
-    expect([for (final r in await _rows(db)) r['last_state']],
-        ['rejected', 'rejected']);
+    await store.insertAll(token, [
+      _intent('i-1', 0),
+      _intent('i-2', 1),
+    ], state: UploadIntentState.allocating);
+    await store.update(
+      token,
+      ['i-1', 'i-2'],
+      lastState: const Value(UploadIntentState.rejected),
+      lastErrorCode: const Value('upload_limit_exceeded'),
+    );
+    expect(
+      [for (final r in await _rows(db)) r['last_state']],
+      ['rejected', 'rejected'],
+    );
   });
 
   test('reads list only the binding\'s intents, in batch then selection '
       'order, with the descriptor read back', () async {
-    await store.insertAll(token, [_intent('i-b', 1), _intent('i-a', 0)],
-        state: UploadIntentState.allocating);
+    await store.insertAll(token, [
+      _intent('i-b', 1),
+      _intent('i-a', 0),
+    ], state: UploadIntentState.allocating);
     clock.advance(const Duration(seconds: 1));
-    await store.insertAll(token, [_intent('i-c', 0, batch: 'b-2')],
-        state: UploadIntentState.allocating);
+    await store.insertAll(token, [
+      _intent('i-c', 0, batch: 'b-2'),
+    ], state: UploadIntentState.allocating);
     // A row left by an earlier sign-in (raw insert under another token).
     await db.customStatement(
       "INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, "
@@ -257,92 +280,108 @@ void main() {
 
   test('a row whose descriptor is missing reads back with a null '
       'descriptor (the source must be reselected)', () async {
-    await store.insertAll(token, [_intent('i-1', 0)],
-        state: UploadIntentState.allocated);
+    await store.insertAll(token, [
+      _intent('i-1', 0),
+    ], state: UploadIntentState.allocated);
     await store.update(token, ['i-1'], source: const Value(null));
     expect((await store.forBinding(token)).single.descriptor, isNull);
   });
 
-  Future<Map<String, Object?>> storedSource(String item) async => (await db
-          .customSelect(
-            'SELECT source_path, source_mtime_ms FROM upload_intents '
-            'WHERE item_uuid = ?',
-            variables: [Variable<String>(item)],
-          )
-          .getSingle())
-      .data;
+  Future<Map<String, Object?>> storedSource(String item) async =>
+      (await db
+              .customSelect(
+                'SELECT source_path, source_mtime_ms FROM upload_intents '
+                'WHERE item_uuid = ?',
+                variables: [Variable<String>(item)],
+              )
+              .getSingle())
+          .data;
 
-  test('update writes a source into both stored places and clears both',
-      () async {
-    await store.insertAll(token, [_intent('i-1', 0)],
-        state: UploadIntentState.allocated);
+  test(
+    'update writes a source into both stored places and clears both',
+    () async {
+      await store.insertAll(token, [
+        _intent('i-1', 0),
+      ], state: UploadIntentState.allocated);
 
-    await store.update(
-      token,
-      ['i-1'],
-      source: const Value(
-        UploadSourceDescriptor(
-          path: '/other/copy.flac',
-          length: 100,
-          sha256: 'ab',
-          mtimeMs: 77,
+      await store.update(
+        token,
+        ['i-1'],
+        source: const Value(
+          UploadSourceDescriptor(
+            path: '/other/copy.flac',
+            length: 100,
+            sha256: 'ab',
+            mtimeMs: 77,
+          ),
         ),
-      ),
-    );
-    var stored = await storedSource('i-1');
-    expect(stored['source_path'], '/other/copy.flac');
-    expect(stored['source_mtime_ms'], 77);
-    expect((await store.findByPath(token, '/other/copy.flac'))?.itemUuid,
-        'i-1');
-    expect(await store.findByPath(token, '/music/i-1.flac'), isNull);
+      );
+      var stored = await storedSource('i-1');
+      expect(stored['source_path'], '/other/copy.flac');
+      expect(stored['source_mtime_ms'], 77);
+      expect(
+        (await store.findByPath(token, '/other/copy.flac'))?.itemUuid,
+        'i-1',
+      );
+      expect(await store.findByPath(token, '/music/i-1.flac'), isNull);
 
-    await store.update(token, ['i-1'], source: const Value(null));
-    stored = await storedSource('i-1');
-    expect(stored['source_path'], isNull);
-    expect(stored['source_mtime_ms'], isNull);
-  });
+      await store.update(token, ['i-1'], source: const Value(null));
+      stored = await storedSource('i-1');
+      expect(stored['source_path'], isNull);
+      expect(stored['source_mtime_ms'], isNull);
+    },
+  );
 
   test('the whole-sign-in watch and the other-sign-in count are gone', () {
     // ignore: avoid_dynamic_calls
     expect(() => (store as dynamic).watch(token), throwsNoSuchMethodError);
     // ignore: avoid_dynamic_calls
-    expect(() => (store as dynamic).countOtherBindings(token),
-        throwsNoSuchMethodError);
+    expect(
+      () => (store as dynamic).countOtherBindings(token),
+      throwsNoSuchMethodError,
+    );
   });
 
   // A row of an earlier sign-in (a rotated binding) is dead. When the current
   // binding's server listing names its item, the item is adopted for the
   // current binding afresh, never re-bound: nothing the dead row held is kept.
   group('7-R2-02 a listed item with a row of an earlier sign-in', () {
-    UploadItem listed(String uuid,
-            {String state = 'review_ready', String? parent, String batch = 'b-1'}) =>
-        UploadItem.fromJson({
-          ...itemJson(uuid,
-              batchUuid: batch, state: state, filename: '$uuid.flac'),
-          'parent_item_uuid': parent,
-        });
+    UploadItem listed(
+      String uuid, {
+      String state = 'review_ready',
+      String? parent,
+      String batch = 'b-1',
+    }) => UploadItem.fromJson({
+      ...itemJson(uuid, batchUuid: batch, state: state, filename: '$uuid.flac'),
+      'parent_item_uuid': parent,
+    });
 
-    Future<Map<String, Object?>> rowOf(String uuid) async => (await db
-            .customSelect(
-              'SELECT * FROM upload_intents WHERE item_uuid = ?',
-              variables: [Variable.withString(uuid)],
-            )
-            .getSingle())
-        .data;
+    Future<Map<String, Object?>> rowOf(String uuid) async =>
+        (await db
+                .customSelect(
+                  'SELECT * FROM upload_intents WHERE item_uuid = ?',
+                  variables: [Variable.withString(uuid)],
+                )
+                .getSingle())
+            .data;
 
     Future<String> signOutAndIn() async =>
         (await binding.rotate())!.localBindingId;
 
     test('top-level: adopted under the current binding, sourceless, with no '
         'digest, operations or draft', () async {
-      await store.insertAll(token, [_intent('i-1', 0)],
-          state: UploadIntentState.transferring);
-      await store.update(token, ['i-1'],
-          lastState: const Value('review_ready'),
-          operationUuid: const Value('op-1'),
-          transferOperationUuid: const Value('t-1'),
-          reviewGeneration: const Value(1),
-          draftJson: const Value('{"title":"Mine"}'));
+      await store.insertAll(token, [
+        _intent('i-1', 0),
+      ], state: UploadIntentState.transferring);
+      await store.update(
+        token,
+        ['i-1'],
+        lastState: const Value('review_ready'),
+        operationUuid: const Value('op-1'),
+        transferOperationUuid: const Value('t-1'),
+        reviewGeneration: const Value(1),
+        draftJson: const Value('{"title":"Mine"}'),
+      );
       final current = await signOutAndIn();
 
       await store.adoptListedItems(current, [listed('i-1')]);
@@ -356,38 +395,44 @@ void main() {
       expect(r['transfer_operation_uuid'], isNull);
       expect(r['review_generation'], isNull);
       expect(r['draft_json'], isNull);
-      expect([for (final i in await store.forBinding(current)) i.itemUuid],
-          ['i-1']);
+      expect(
+        [for (final i in await store.forBinding(current)) i.itemUuid],
+        ['i-1'],
+      );
     });
 
-    test('a ZIP child of an adopted archive, through either adoption path',
-        () async {
-      await store.insertAll(token, [_intent('zip', 0)],
-          state: UploadIntentState.allocated);
-      await store.adoptChildren(token, [
-        listed('c-1', parent: 'zip'),
-        listed('c-2', parent: 'zip'),
-      ]);
-      final current = await signOutAndIn();
+    test(
+      'a ZIP child of an adopted archive, through either adoption path',
+      () async {
+        await store.insertAll(token, [
+          _intent('zip', 0),
+        ], state: UploadIntentState.allocated);
+        await store.adoptChildren(token, [
+          listed('c-1', parent: 'zip'),
+          listed('c-2', parent: 'zip'),
+        ]);
+        final current = await signOutAndIn();
 
-      await store.adoptListedItems(current, [
-        listed('zip', state: 'expanded'),
-        listed('c-1', parent: 'zip'),
-      ]);
-      await store.adoptListedChildren(current, [listed('c-2', parent: 'zip')]);
+        await store.adoptListedItems(current, [
+          listed('zip', state: 'expanded'),
+          listed('c-1', parent: 'zip'),
+        ]);
+        await store.adoptListedChildren(current, [
+          listed('c-2', parent: 'zip'),
+        ]);
 
-      for (final uuid in ['zip', 'c-1', 'c-2']) {
-        final r = await rowOf(uuid);
-        expect(r['local_binding_id'], current, reason: uuid);
-        expect(r['source_path'], isNull, reason: uuid);
-        expect(r['expected_sha256'], isNull, reason: uuid);
-      }
-      expect((await rowOf('c-2'))['parent_item_uuid'], 'zip');
-    });
+        for (final uuid in ['zip', 'c-1', 'c-2']) {
+          final r = await rowOf(uuid);
+          expect(r['local_binding_id'], current, reason: uuid);
+          expect(r['source_path'], isNull, reason: uuid);
+          expect(r['expected_sha256'], isNull, reason: uuid);
+        }
+        expect((await rowOf('c-2'))['parent_item_uuid'], 'zip');
+      },
+    );
 
     test('a row of the current binding is never replaced', () async {
-      await store.insertAll(token, [_intent('i-1', 0)],
-          state: 'review_ready');
+      await store.insertAll(token, [_intent('i-1', 0)], state: 'review_ready');
       final before = await rowOf('i-1');
 
       await store.adoptListedItems(token, [listed('i-1', state: 'failed')]);
@@ -395,18 +440,24 @@ void main() {
       expect(await rowOf('i-1'), before);
     });
 
-    test('a dead row the listing does not name stays dead: never shown',
-        () async {
-      await store.insertAll(token, [_intent('i-1', 0), _intent('i-2', 1)],
-          state: 'review_ready');
-      final current = await signOutAndIn();
+    test(
+      'a dead row the listing does not name stays dead: never shown',
+      () async {
+        await store.insertAll(token, [
+          _intent('i-1', 0),
+          _intent('i-2', 1),
+        ], state: 'review_ready');
+        final current = await signOutAndIn();
 
-      await store.adoptListedItems(current, [listed('i-1')]);
+        await store.adoptListedItems(current, [listed('i-1')]);
 
-      expect([for (final i in await store.forBinding(current)) i.itemUuid],
-          ['i-1']);
-      expect((await rowOf('i-2'))['local_binding_id'], token);
-    });
+        expect(
+          [for (final i in await store.forBinding(current)) i.itemUuid],
+          ['i-1'],
+        );
+        expect((await rowOf('i-2'))['local_binding_id'], token);
+      },
+    );
 
     // A log-out that kept its unsent work leaves its rows under the old
     // token until the same user's take-over moves them. A take-over that
@@ -428,16 +479,19 @@ void main() {
 
       test('a kept row is left for the take-over, which gives it back with '
           'its source and draft', () async {
-        await store.insertAll(token, [_intent('i-1', 0)],
-            state: UploadIntentState.allocated);
-        await store.update(token, ['i-1'],
-            draftJson: const Value('{"title":"Mine"}'));
+        await store.insertAll(token, [
+          _intent('i-1', 0),
+        ], state: UploadIntentState.allocated);
+        await store.update(token, [
+          'i-1',
+        ], draftJson: const Value('{"title":"Mine"}'));
         final pathBefore = (await rowOf('i-1'))['source_path'];
         await records.keepForNextLogin(token);
         final current = await signOutAndIn();
 
-        await keptAware
-            .adoptListedItems(current, [listed('i-1', state: 'allocated')]);
+        await keptAware.adoptListedItems(current, [
+          listed('i-1', state: 'allocated'),
+        ]);
         await records.takeOver(current);
 
         final r = await rowOf('i-1');
@@ -448,51 +502,62 @@ void main() {
         expect(r['draft_json'], '{"title":"Mine"}');
       });
 
-      test("the app's own store, from its provider, leaves a kept row alone",
-          () async {
-        final container = ProviderContainer(
-          overrides: [
-            databaseProvider.overrideWithValue(db),
-            serverBindingRepositoryProvider.overrideWithValue(binding),
-            clockProvider.overrideWithValue(clock),
-          ],
-        );
-        addTearDown(container.dispose);
-        await store.insertAll(token, [_intent('i-1', 0)],
-            state: UploadIntentState.allocated);
-        await store.update(token, ['i-1'],
-            draftJson: const Value('{"title":"Mine"}'));
-        final pathBefore = (await rowOf('i-1'))['source_path'];
-        await container.read(deadSignInRecordsProvider).keepForNextLogin(token);
-        final current = await signOutAndIn();
+      test(
+        "the app's own store, from its provider, leaves a kept row alone",
+        () async {
+          final container = ProviderContainer(
+            overrides: [
+              databaseProvider.overrideWithValue(db),
+              serverBindingRepositoryProvider.overrideWithValue(binding),
+              clockProvider.overrideWithValue(clock),
+            ],
+          );
+          addTearDown(container.dispose);
+          await store.insertAll(token, [
+            _intent('i-1', 0),
+          ], state: UploadIntentState.allocated);
+          await store.update(token, [
+            'i-1',
+          ], draftJson: const Value('{"title":"Mine"}'));
+          final pathBefore = (await rowOf('i-1'))['source_path'];
+          await container
+              .read(deadSignInRecordsProvider)
+              .keepForNextLogin(token);
+          final current = await signOutAndIn();
 
-        await container
-            .read(uploadIntentStoreProvider)
-            .adoptListedItems(current, [listed('i-1', state: 'allocated')]);
+          await container.read(uploadIntentStoreProvider).adoptListedItems(
+            current,
+            [listed('i-1', state: 'allocated')],
+          );
 
-        final r = await rowOf('i-1');
-        expect(r['local_binding_id'], token);
-        expect(r['last_state'], UploadIntentState.allocated);
-        expect(r['source_path'], isNotNull);
-        expect(r['source_path'], pathBefore);
-        expect(r['draft_json'], '{"title":"Mine"}');
-      });
+          final r = await rowOf('i-1');
+          expect(r['local_binding_id'], token);
+          expect(r['last_state'], UploadIntentState.allocated);
+          expect(r['source_path'], isNotNull);
+          expect(r['source_path'], pathBefore);
+          expect(r['draft_json'], '{"title":"Mine"}');
+        },
+      );
 
-      test('a row of a token that was not kept is still adopted afresh',
-          () async {
-        await store.insertAll(token, [_intent('i-1', 0)],
-            state: UploadIntentState.allocated);
-        await records.keepForNextLogin('another-sign-in');
-        final current = await signOutAndIn();
+      test(
+        'a row of a token that was not kept is still adopted afresh',
+        () async {
+          await store.insertAll(token, [
+            _intent('i-1', 0),
+          ], state: UploadIntentState.allocated);
+          await records.keepForNextLogin('another-sign-in');
+          final current = await signOutAndIn();
 
-        await keptAware
-            .adoptListedItems(current, [listed('i-1', state: 'allocated')]);
+          await keptAware.adoptListedItems(current, [
+            listed('i-1', state: 'allocated'),
+          ]);
 
-        final r = await rowOf('i-1');
-        expect(r['local_binding_id'], current);
-        expect(r['last_state'], UploadIntentState.onOtherDevice);
-        expect(r['source_path'], isNull);
-      });
+          final r = await rowOf('i-1');
+          expect(r['local_binding_id'], current);
+          expect(r['last_state'], UploadIntentState.onOtherDevice);
+          expect(r['source_path'], isNull);
+        },
+      );
     });
   });
 
@@ -533,7 +598,9 @@ void main() {
         'failed': 1,
       });
       await insertMany(token, 'run-b', {'review_ready': 24998, 'imported': 1});
-      await insertMany('another-sign-in', 'run-a', {'imported': 7}, prefix: 'x-');
+      await insertMany('another-sign-in', 'run-a', {
+        'imported': 7,
+      }, prefix: 'x-');
       await insertMany('another-sign-in', 'run-c', {'failed': 3}, prefix: 'x-');
 
       counter.reset();
@@ -628,19 +695,21 @@ void main() {
         state: 'preparing',
         filesPrepared: 1,
       );
-      await db.into(db.uploadIntents).insert(
-        UploadIntentsCompanion.insert(
-          itemUuid: 'quiet-0',
-          batchUuid: 'quiet-batch',
-          selectionIndex: 0,
-          displayName: 'f0.flac',
-          lastState: 'allocated',
-          localBindingId: token,
-          createdAt: 1,
-          updatedAt: 1,
-          runId: const Value('quiet-run'),
-        ),
-      );
+      await db
+          .into(db.uploadIntents)
+          .insert(
+            UploadIntentsCompanion.insert(
+              itemUuid: 'quiet-0',
+              batchUuid: 'quiet-batch',
+              selectionIndex: 0,
+              displayName: 'f0.flac',
+              lastState: 'allocated',
+              localBindingId: token,
+              createdAt: 1,
+              updatedAt: 1,
+              runId: const Value('quiet-run'),
+            ),
+          );
       final loaded = Completer<void>();
       final changed = Completer<void>();
       final sub = store.watchRunCounts(token).listen((counts) {
@@ -735,33 +804,35 @@ void main() {
       );
     });
 
-    testWidgets('emits when a count changes, not when only another column does',
-        (tester) async {
-      await insertMany(token, {'allocated': 2});
-      final seen = <Map<String, int>>[];
-      final sub = store.watchStateCounts(token).listen(seen.add);
-      await tester.pump();
-      expect(seen, [
-        {'allocated': 2},
-      ]);
-      await db.customUpdate(
-        "UPDATE upload_intents SET display_name = 'renamed.flac' "
-        "WHERE item_uuid = 'none-0'",
-        updates: {db.uploadIntents},
-      );
-      await tester.pump(UploadIntentStore.countGap);
-      expect(seen, hasLength(1));
-      await db.customUpdate(
-        "UPDATE upload_intents SET last_state = 'imported' "
-        "WHERE item_uuid = 'none-0'",
-        updates: {db.uploadIntents},
-      );
-      await tester.pump(UploadIntentStore.countGap);
-      expect(seen.last, {'allocated': 1, 'imported': 1});
-      expect(seen, hasLength(2));
-      unawaited(sub.cancel());
-      await tester.pump();
-    });
+    testWidgets(
+      'emits when a count changes, not when only another column does',
+      (tester) async {
+        await insertMany(token, {'allocated': 2});
+        final seen = <Map<String, int>>[];
+        final sub = store.watchStateCounts(token).listen(seen.add);
+        await tester.pump();
+        expect(seen, [
+          {'allocated': 2},
+        ]);
+        await db.customUpdate(
+          "UPDATE upload_intents SET display_name = 'renamed.flac' "
+          "WHERE item_uuid = 'none-0'",
+          updates: {db.uploadIntents},
+        );
+        await tester.pump(UploadIntentStore.countGap);
+        expect(seen, hasLength(1));
+        await db.customUpdate(
+          "UPDATE upload_intents SET last_state = 'imported' "
+          "WHERE item_uuid = 'none-0'",
+          updates: {db.uploadIntents},
+        );
+        await tester.pump(UploadIntentStore.countGap);
+        expect(seen.last, {'allocated': 1, 'imported': 1});
+        expect(seen, hasLength(2));
+        unawaited(sub.cancel());
+        await tester.pump();
+      },
+    );
 
     test("another sign-in's intents never count", () async {
       await insertMany('another-sign-in', {'imported': 3}, prefix: 'x-');
@@ -896,15 +967,53 @@ void main() {
 
     test('the files of a run waiting for its folder are a group of their '
         'own, and the header says so instead of in progress', () async {
-      await seedUploadRun(db,
-          runId: 'r-wait', bindingToken: token, state: 'needs_folder');
-      await seedUploadRun(db,
-          runId: 'r-send', bindingToken: token, state: 'sending');
-      await insertRow('w1', 'allocated', batch: 'b-w', runId: 'r-wait', index: 0);
-      await insertRow('w2', 'allocating', batch: 'b-w', runId: 'r-wait', index: 1);
-      await insertRow('w3', 'needs_reselect', batch: 'b-w', runId: 'r-wait', index: 2);
-      await insertRow('w4', 'imported', batch: 'b-w', runId: 'r-wait', index: 3);
-      await insertRow('s1', 'allocated', batch: 'b-s', runId: 'r-send', index: 4);
+      await seedUploadRun(
+        db,
+        runId: 'r-wait',
+        bindingToken: token,
+        state: 'needs_folder',
+      );
+      await seedUploadRun(
+        db,
+        runId: 'r-send',
+        bindingToken: token,
+        state: 'sending',
+      );
+      await insertRow(
+        'w1',
+        'allocated',
+        batch: 'b-w',
+        runId: 'r-wait',
+        index: 0,
+      );
+      await insertRow(
+        'w2',
+        'allocating',
+        batch: 'b-w',
+        runId: 'r-wait',
+        index: 1,
+      );
+      await insertRow(
+        'w3',
+        'needs_reselect',
+        batch: 'b-w',
+        runId: 'r-wait',
+        index: 2,
+      );
+      await insertRow(
+        'w4',
+        'imported',
+        batch: 'b-w',
+        runId: 'r-wait',
+        index: 3,
+      );
+      await insertRow(
+        's1',
+        'allocated',
+        batch: 'b-s',
+        runId: 'r-send',
+        index: 4,
+      );
       await insertRow('n1', 'allocated', index: 5);
 
       final counts = await store.watchTopLevelCounts(token).first;
@@ -931,67 +1040,77 @@ void main() {
       );
     });
 
-    testWidgets('the group follows the run: once its folder is back, the files are '
-        'in progress again', (tester) async {
-      await seedUploadRun(db,
-          runId: 'r-wait', bindingToken: token, state: 'needs_folder');
-      await insertRow('w1', 'allocated', batch: 'b-w', runId: 'r-wait');
-      final seen = <Map<String, int>>[];
-      final sub = store.watchTopLevelCounts(token).listen(seen.add);
-      await tester.pump();
-      expect(seen.last, {UploadIntentStore.waitingForFolderGroup: 1});
+    testWidgets(
+      'the group follows the run: once its folder is back, the files are '
+      'in progress again',
+      (tester) async {
+        await seedUploadRun(
+          db,
+          runId: 'r-wait',
+          bindingToken: token,
+          state: 'needs_folder',
+        );
+        await insertRow('w1', 'allocated', batch: 'b-w', runId: 'r-wait');
+        final seen = <Map<String, int>>[];
+        final sub = store.watchTopLevelCounts(token).listen(seen.add);
+        await tester.pump();
+        expect(seen.last, {UploadIntentStore.waitingForFolderGroup: 1});
 
-      await (db.update(db.uploadRuns)
-            ..where((r) => r.runId.equals('r-wait')))
-          .write(const UploadRunsCompanion(state: Value('sending')));
-      await tester.pump(UploadIntentStore.countGap);
+        await (db.update(db.uploadRuns)..where((r) => r.runId.equals('r-wait')))
+            .write(const UploadRunsCompanion(state: Value('sending')));
+        await tester.pump(UploadIntentStore.countGap);
 
-      expect(seen.last, {'allocated': 1});
-      unawaited(sub.cancel());
-      await tester.pump();
-    });
+        expect(seen.last, {'allocated': 1});
+        unawaited(sub.cancel());
+        await tester.pump();
+      },
+    );
 
-    testWidgets('emits when a count changes, not when only another column does',
-        (tester) async {
-      await insertRow('a', 'allocated');
-      final seen = <Map<String, int>>[];
-      final sub = store.watchTopLevelCounts(token).listen(seen.add);
-      await tester.pump();
-      expect(seen, [
-        {'allocated': 1},
-      ]);
-      await db.customUpdate(
-        "UPDATE upload_intents SET display_name = 'renamed.flac' "
-        "WHERE item_uuid = 'a'",
-        updates: {db.uploadIntents},
-      );
-      await tester.pump(UploadIntentStore.countGap);
-      expect(seen, hasLength(1));
-      unawaited(sub.cancel());
-      await tester.pump();
-    });
+    testWidgets(
+      'emits when a count changes, not when only another column does',
+      (tester) async {
+        await insertRow('a', 'allocated');
+        final seen = <Map<String, int>>[];
+        final sub = store.watchTopLevelCounts(token).listen(seen.add);
+        await tester.pump();
+        expect(seen, [
+          {'allocated': 1},
+        ]);
+        await db.customUpdate(
+          "UPDATE upload_intents SET display_name = 'renamed.flac' "
+          "WHERE item_uuid = 'a'",
+          updates: {db.uploadIntents},
+        );
+        await tester.pump(UploadIntentStore.countGap);
+        expect(seen, hasLength(1));
+        unawaited(sub.cancel());
+        await tester.pump();
+      },
+    );
   });
 
   group('watchBatch', () {
     test('the intents of one batch of this sign-in, in the display order, '
         'through the batch index', () async {
-      await store.insertAll(
-        token,
-        [_intent('a', 0), _intent('b', 1), _intent('c', 0, batch: 'b-2')],
-        state: 'allocating',
-      );
-      await db.into(db.uploadIntents).insert(
-        UploadIntentsCompanion.insert(
-          itemUuid: 'other',
-          batchUuid: 'b-1',
-          selectionIndex: 0,
-          displayName: 'other.flac',
-          lastState: 'allocating',
-          localBindingId: 'another-sign-in',
-          createdAt: 1,
-          updatedAt: 1,
-        ),
-      );
+      await store.insertAll(token, [
+        _intent('a', 0),
+        _intent('b', 1),
+        _intent('c', 0, batch: 'b-2'),
+      ], state: 'allocating');
+      await db
+          .into(db.uploadIntents)
+          .insert(
+            UploadIntentsCompanion.insert(
+              itemUuid: 'other',
+              batchUuid: 'b-1',
+              selectionIndex: 0,
+              displayName: 'other.flac',
+              lastState: 'allocating',
+              localBindingId: 'another-sign-in',
+              createdAt: 1,
+              updatedAt: 1,
+            ),
+          );
 
       counter.reset();
       final rows = await store.watchBatch(token, 'b-1').first;
@@ -1021,27 +1140,26 @@ void main() {
     test('a write to another batch does not emit again', () async {
       await store.insertAll(token, [_intent('a', 0)], state: 'allocating');
       final seen = <List<String>>[];
-      final sub = store.watchBatch(token, 'b-1').listen(
-        (rows) => seen.add([for (final r in rows) r.itemUuid]),
-      );
+      final sub = store
+          .watchBatch(token, 'b-1')
+          .listen((rows) => seen.add([for (final r in rows) r.itemUuid]));
       addTearDown(sub.cancel);
       await pumpEventQueue();
       expect(seen, [
         ['a'],
       ]);
-      await store.insertAll(
-        token,
-        [_intent('z', 0, batch: 'b-2')],
-        state: 'allocating',
-      );
+      await store.insertAll(token, [
+        _intent('z', 0, batch: 'b-2'),
+      ], state: 'allocating');
       await pumpEventQueue();
       expect(seen.last, ['a']);
     });
   });
 
   group('watchBatches', () {
-    Future<void> otherSignIn(String uuid, String batch) =>
-        db.into(db.uploadIntents).insert(
+    Future<void> otherSignIn(String uuid, String batch) => db
+        .into(db.uploadIntents)
+        .insert(
           UploadIntentsCompanion.insert(
             itemUuid: uuid,
             batchUuid: batch,
@@ -1063,16 +1181,12 @@ void main() {
 
     test('the intents of the listed batches of this sign-in, in the display '
         'order, in one statement through the batch index', () async {
-      await store.insertAll(
-        token,
-        [
-          _intent('a', 0),
-          _intent('b', 1),
-          _intent('c', 0, batch: 'b-2'),
-          _intent('d', 0, batch: 'b-3'),
-        ],
-        state: 'allocating',
-      );
+      await store.insertAll(token, [
+        _intent('a', 0),
+        _intent('b', 1),
+        _intent('c', 0, batch: 'b-2'),
+        _intent('d', 0, batch: 'b-3'),
+      ], state: 'allocating');
       await otherSignIn('other', 'b-1');
 
       counter.reset();
@@ -1099,11 +1213,10 @@ void main() {
     });
 
     test('a write to a row of a listed batch is emitted again', () async {
-      await store.insertAll(
-        token,
-        [_intent('a', 0), _intent('c', 0, batch: 'b-2')],
-        state: 'allocating',
-      );
+      await store.insertAll(token, [
+        _intent('a', 0),
+        _intent('c', 0, batch: 'b-2'),
+      ], state: 'allocating');
       final seen = <List<UploadIntentRecord>>[];
       final sub = store.watchBatches(token, ['b-1', 'b-2']).listen(seen.add);
       addTearDown(sub.cancel);
@@ -1119,15 +1232,11 @@ void main() {
 
     test('more batches than one statement binds: one statement over this '
         'sign-in, kept to the listed batches', () async {
-      await store.insertAll(
-        token,
-        [
-          _intent('first', 0, batch: 'k-0'),
-          _intent('last', 0, batch: 'k-500'),
-          _intent('elsewhere', 0, batch: 'not-listed'),
-        ],
-        state: 'allocating',
-      );
+      await store.insertAll(token, [
+        _intent('first', 0, batch: 'k-0'),
+        _intent('last', 0, batch: 'k-500'),
+        _intent('elsewhere', 0, batch: 'not-listed'),
+      ], state: 'allocating');
       final listed = [for (var n = 0; n <= 500; n++) 'k-$n'];
 
       counter.reset();
@@ -1137,8 +1246,7 @@ void main() {
       expect([for (final r in rows) r.itemUuid], ['first', 'last']);
       expect(intentSql, hasLength(1));
       expect(intentSql.single, isNot(contains('IN (')));
-      final details =
-          await planOf(intentSql.single, [Variable<String>(token)]);
+      final details = await planOf(intentSql.single, [Variable<String>(token)]);
       expect(
         details.where((d) => d.startsWith('SCAN upload_intents')),
         isEmpty,
@@ -1160,28 +1268,30 @@ void main() {
   group('forBindingInStates', () {
     test('reads the rows of the given states of this sign-in, in the display '
         'order, through the state index', () async {
-      await store.insertAll(
-        token,
-        [_intent('a', 0), _intent('b', 1), _intent('c', 2, batch: 'b-2')],
-        state: 'allocating',
-      );
+      await store.insertAll(token, [
+        _intent('a', 0),
+        _intent('b', 1),
+        _intent('c', 2, batch: 'b-2'),
+      ], state: 'allocating');
       await db.customUpdate(
         "UPDATE upload_intents SET last_state = 'imported' "
         "WHERE item_uuid = 'b'",
         updates: {db.uploadIntents},
       );
-      await db.into(db.uploadIntents).insert(
-        UploadIntentsCompanion.insert(
-          itemUuid: 'other',
-          batchUuid: 'b-9',
-          selectionIndex: 0,
-          displayName: 'other.flac',
-          lastState: 'allocating',
-          localBindingId: 'another-sign-in',
-          createdAt: 1,
-          updatedAt: 1,
-        ),
-      );
+      await db
+          .into(db.uploadIntents)
+          .insert(
+            UploadIntentsCompanion.insert(
+              itemUuid: 'other',
+              batchUuid: 'b-9',
+              selectionIndex: 0,
+              displayName: 'other.flac',
+              lastState: 'allocating',
+              localBindingId: 'another-sign-in',
+              createdAt: 1,
+              updatedAt: 1,
+            ),
+          );
 
       counter.reset();
       final rows = await store.forBindingInStates(token, {
@@ -1217,21 +1327,26 @@ void main() {
 
     test('forRun reads only the rows of that run of this sign-in, narrowed '
         'by states, in one statement through the run index', () async {
-      Future<void> row(String item, String run, String state,
-              {String? binding}) =>
-          db.into(db.uploadIntents).insert(
-                UploadIntentsCompanion.insert(
-                  itemUuid: item,
-                  batchUuid: 'b-$run',
-                  selectionIndex: 0,
-                  displayName: '$item.flac',
-                  lastState: state,
-                  localBindingId: binding ?? token,
-                  createdAt: 1,
-                  updatedAt: 1,
-                  runId: Value(run),
-                ),
-              );
+      Future<void> row(
+        String item,
+        String run,
+        String state, {
+        String? binding,
+      }) => db
+          .into(db.uploadIntents)
+          .insert(
+            UploadIntentsCompanion.insert(
+              itemUuid: item,
+              batchUuid: 'b-$run',
+              selectionIndex: 0,
+              displayName: '$item.flac',
+              lastState: state,
+              localBindingId: binding ?? token,
+              createdAt: 1,
+              updatedAt: 1,
+              runId: Value(run),
+            ),
+          );
       await row('a', 'run-1', 'allocating');
       await row('b', 'run-1', 'imported');
       await row('c', 'run-1', 'cancelling');
@@ -1279,46 +1394,53 @@ void main() {
     });
 
     test('countInStates counts without reading rows', () async {
-      await store.insertAll(
-        token,
-        [_intent('a', 0), _intent('b', 1)],
-        state: 'allocated',
+      await store.insertAll(token, [
+        _intent('a', 0),
+        _intent('b', 1),
+      ], state: 'allocated');
+      expect(
+        await store.countInStates(token, {'allocated', 'transferring'}),
+        2,
       );
-      expect(await store.countInStates(token, {'allocated', 'transferring'}), 2);
       expect(await store.countInStates(token, {'imported'}), 0);
     });
 
     test('countInStates leaves out the rows of a run in the excluded state, '
         'in one statement through the state index', () async {
       final runs = UploadRunStore(db: db, binding: binding, clock: clock);
-      final waiting = await runs.create(token,
-          kind: 'folder', label: 'Music', autoImport: false, filesFound: 2);
-      final other = await runs.create(token,
-          kind: 'folder', label: 'Other', autoImport: false, filesFound: 1);
+      final waiting = await runs.create(
+        token,
+        kind: 'folder',
+        label: 'Music',
+        autoImport: false,
+        filesFound: 2,
+      );
+      final other = await runs.create(
+        token,
+        kind: 'folder',
+        label: 'Other',
+        autoImport: false,
+        filesFound: 1,
+      );
       await runs.update(token, waiting.runId, state: 'needs_folder');
       NewUploadIntent inRun(String item, int index, String? run) =>
           newIntent(item, index: index, batch: 'b-$item', runId: run);
-      await store.insertAll(
-        token,
-        [
-          inRun('w-1', 0, waiting.runId),
-          inRun('w-2', 1, waiting.runId),
-          inRun('o-1', 2, other.runId),
-          inRun('none', 3, null),
-        ],
-        state: 'allocated',
-      );
+      await store.insertAll(token, [
+        inRun('w-1', 0, waiting.runId),
+        inRun('w-2', 1, waiting.runId),
+        inRun('o-1', 2, other.runId),
+        inRun('none', 3, null),
+      ], state: 'allocated');
 
       expect(
         await store.countInStates(token, {'allocated', 'transferring'}),
         4,
       );
       counter.reset();
-      final counted = await store.countInStates(
-        token,
-        {'allocated', 'transferring'},
-        excludeRunsInState: 'needs_folder',
-      );
+      final counted = await store.countInStates(token, {
+        'allocated',
+        'transferring',
+      }, excludeRunsInState: 'needs_folder');
       final intentSql = _intentReads(counter);
       expect(counted, 2);
       expect(intentSql, hasLength(1));
@@ -1351,25 +1473,24 @@ void main() {
 
   group('page, watchPage and the list\'s row count', () {
     /// The list's row count: the sum of the grouped top-level counts.
-    Future<int> rowCount() async => (await store.watchTopLevelCounts(token).first)
-        .values
-        .fold<int>(0, (a, b) => a + b);
+    Future<int> rowCount() async =>
+        (await store.watchTopLevelCounts(token).first).values.fold<int>(
+          0,
+          (a, b) => a + b,
+        );
 
     /// [count] rows for [binding]: createdAt rises with the index so the
     /// display order is the index order; every tenth row is a ZIP's file.
-    Future<void> insertRows(
-      String binding,
-      int count, {
-      String prefix = '',
-    }) => seedIntentSequence(
-      db,
-      count,
-      projection:
-          "?2 || printf('%06d', k), ?2 || 'batch-' || (k / 100), k % 100, "
-          "'f' || k || '.flac', 'imported', ?3, 1000 + k, 1, NULL, "
-          "CASE WHEN k % 10 = 9 THEN ?2 || 'zip' END, NULL, NULL",
-      variables: [Variable<String>(prefix), Variable<String>(binding)],
-    );
+    Future<void> insertRows(String binding, int count, {String prefix = ''}) =>
+        seedIntentSequence(
+          db,
+          count,
+          projection:
+              "?2 || printf('%06d', k), ?2 || 'batch-' || (k / 100), k % 100, "
+              "'f' || k || '.flac', 'imported', ?3, 1000 + k, 1, NULL, "
+              "CASE WHEN k % 10 = 9 THEN ?2 || 'zip' END, NULL, NULL",
+          variables: [Variable<String>(prefix), Variable<String>(binding)],
+        );
 
     Future<List<String>> planOf(String statement, List<Object?> args) async {
       final plan = await db
@@ -1414,10 +1535,10 @@ void main() {
       expect(await store.page(token, offset: 0, limit: 100), isEmpty);
       expect(await rowCount(), 0);
       await insertRows(token, 10);
-      expect(
-        [for (final r in await store.page(token, offset: 0, limit: 100)) r.itemUuid],
-        isNot(contains(startsWith('x-'))),
-      );
+      expect([
+        for (final r in await store.page(token, offset: 0, limit: 100))
+          r.itemUuid,
+      ], isNot(contains(startsWith('x-'))));
       expect(await rowCount(), 9);
     });
 
@@ -1429,11 +1550,9 @@ void main() {
           .listen((rows) => seen.add([for (final r in rows) r.itemUuid]));
       await pumpEventQueue();
       expect(seen.last, ['000000', '000001', '000002']);
-      await store.insertAll(
-        token,
-        [_intent('late', 0, batch: 'b-late')],
-        state: UploadIntentState.allocating,
-      );
+      await store.insertAll(token, [
+        _intent('late', 0, batch: 'b-late'),
+      ], state: UploadIntentState.allocating);
       await pumpEventQueue();
       expect(seen.last, hasLength(4));
       await sub.cancel();
@@ -1468,36 +1587,42 @@ void main() {
         updates: {db.uploadIntents},
       );
       await changed.future;
-      expect(seen, hasLength(2), reason: 'the write beyond the page is no emission');
-    });
-
-    test('the count is one grouped statement over the top-counts index, '
-        'reading no row, and 50,000 rows count without a scan of the table',
-        () async {
-      await insertRows(token, 50000);
-
-      counter.reset();
-      final count = await rowCount();
-      final intentSql = _intentReads(counter);
-
-      expect(count, 45000);
-      expect(intentSql, hasLength(1));
-      final details = await planOf(intentSql.single, [token]);
       expect(
-        details.any(
-          (d) =>
-              d.contains('COVERING INDEX idx_upload_intents_top_counts') &&
-              d.contains('parent_item_uuid'),
-        ),
-        isTrue,
-        reason: 'counted from the top-counts index alone:\n$details',
-      );
-      expect(
-        details.where((d) => d.startsWith('SCAN upload_intents')),
-        isEmpty,
-        reason: 'no scan of the intents:\n$details',
+        seen,
+        hasLength(2),
+        reason: 'the write beyond the page is no emission',
       );
     });
+
+    test(
+      'the count is one grouped statement over the top-counts index, '
+      'reading no row, and 50,000 rows count without a scan of the table',
+      () async {
+        await insertRows(token, 50000);
+
+        counter.reset();
+        final count = await rowCount();
+        final intentSql = _intentReads(counter);
+
+        expect(count, 45000);
+        expect(intentSql, hasLength(1));
+        final details = await planOf(intentSql.single, [token]);
+        expect(
+          details.any(
+            (d) =>
+                d.contains('COVERING INDEX idx_upload_intents_top_counts') &&
+                d.contains('parent_item_uuid'),
+          ),
+          isTrue,
+          reason: 'counted from the top-counts index alone:\n$details',
+        );
+        expect(
+          details.where((d) => d.startsWith('SCAN upload_intents')),
+          isEmpty,
+          reason: 'no scan of the intents:\n$details',
+        );
+      },
+    );
   });
 
   group('the reads the run tally needs', () {
@@ -1508,71 +1633,143 @@ void main() {
       String state = 'allocated',
       String? code,
       String? binding,
-    }) => db.into(db.uploadIntents).insert(
-      UploadIntentsCompanion.insert(
-        itemUuid: item,
-        batchUuid: batch,
-        selectionIndex: 0,
-        displayName: '$item.flac',
-        lastState: state,
-        localBindingId: binding ?? token,
-        createdAt: 1,
-        updatedAt: 1,
-        lastErrorCode: Value(code),
-        runId: Value(run),
-      ),
-    );
+    }) => db
+        .into(db.uploadIntents)
+        .insert(
+          UploadIntentsCompanion.insert(
+            itemUuid: item,
+            batchUuid: batch,
+            selectionIndex: 0,
+            displayName: '$item.flac',
+            lastState: state,
+            localBindingId: binding ?? token,
+            createdAt: 1,
+            updatedAt: 1,
+            lastErrorCode: Value(code),
+            runId: Value(run),
+          ),
+        );
 
-    test('selfCancelledCounts counts the run\'s failed rows with the limit or '
-        'size refusal, and the size refusals alone, and no other row',
-        () async {
-      await put('a', 'b-1', run: 'r1', state: 'failed', code: 'upload_too_large');
-      await put('b', 'b-1', run: 'r1', state: 'failed', code: 'upload_too_large');
-      for (final item in ['c', 'c2', 'c3']) {
-        await put(item, 'b-1',
-            run: 'r1', state: 'failed', code: 'storage_limit_exceeded');
-      }
-      await put('d', 'b-1', run: 'r1', state: 'failed', code: 'validation_failed');
-      await put('e', 'b-1', run: 'r1', state: 'failed');
-      await put('f', 'b-1', run: 'r1', state: 'rejected', code: 'upload_too_large');
-      await put('g', 'b-1', run: 'r1', code: 'upload_too_large');
-      await put('h', 'b-2', run: 'r2', state: 'failed', code: 'upload_too_large');
-      await put('i', 'b-3', run: 'r1', state: 'failed',
-          code: 'upload_too_large', binding: 'another-sign-in');
-      expect(await store.selfCancelledCounts(token, 'r1'),
-          (all: 5, failed: 2));
-      expect(await store.selfCancelledCounts(token, 'r2'),
-          (all: 1, failed: 1));
-      expect(await store.selfCancelledCounts(token, 'r3'),
-          (all: 0, failed: 0));
-    });
+    test(
+      'selfCancelledCounts counts the run\'s failed rows with the limit or '
+      'size refusal, and the size refusals alone, and no other row',
+      () async {
+        await put(
+          'a',
+          'b-1',
+          run: 'r1',
+          state: 'failed',
+          code: 'upload_too_large',
+        );
+        await put(
+          'b',
+          'b-1',
+          run: 'r1',
+          state: 'failed',
+          code: 'upload_too_large',
+        );
+        for (final item in ['c', 'c2', 'c3']) {
+          await put(
+            item,
+            'b-1',
+            run: 'r1',
+            state: 'failed',
+            code: 'storage_limit_exceeded',
+          );
+        }
+        await put(
+          'd',
+          'b-1',
+          run: 'r1',
+          state: 'failed',
+          code: 'validation_failed',
+        );
+        await put('e', 'b-1', run: 'r1', state: 'failed');
+        await put(
+          'f',
+          'b-1',
+          run: 'r1',
+          state: 'rejected',
+          code: 'upload_too_large',
+        );
+        await put('g', 'b-1', run: 'r1', code: 'upload_too_large');
+        await put(
+          'h',
+          'b-2',
+          run: 'r2',
+          state: 'failed',
+          code: 'upload_too_large',
+        );
+        await put(
+          'i',
+          'b-3',
+          run: 'r1',
+          state: 'failed',
+          code: 'upload_too_large',
+          binding: 'another-sign-in',
+        );
+        expect(await store.selfCancelledCounts(token, 'r1'), (
+          all: 5,
+          failed: 2,
+        ));
+        expect(await store.selfCancelledCounts(token, 'r2'), (
+          all: 1,
+          failed: 1,
+        ));
+        expect(await store.selfCancelledCounts(token, 'r3'), (
+          all: 0,
+          failed: 0,
+        ));
+      },
+    );
 
     test('selfCancelledCounts counts a row refused by permission in all and '
         'in the part the tally adds to failed', () async {
-      await put('a', 'b-1',
-          run: 'r1', state: 'failed', code: 'permission_refused');
-      expect(await store.selfCancelledCounts(token, 'r1'),
-          (all: 1, failed: 1));
+      await put(
+        'a',
+        'b-1',
+        run: 'r1',
+        state: 'failed',
+        code: 'permission_refused',
+      );
+      expect(await store.selfCancelledCounts(token, 'r1'), (all: 1, failed: 1));
     });
 
     test('mirrorReviewStates keeps a row refused by permission failed with '
         'its code when the server reports it cancelled', () async {
-      await put('a', 'b-1',
-          run: 'r1', state: 'failed', code: 'permission_refused');
+      await put(
+        'a',
+        'b-1',
+        run: 'r1',
+        state: 'failed',
+        code: 'permission_refused',
+      );
       await store.mirrorReviewStates(token, [
-        UploadItem.fromJson(itemJson('a',
-            batchUuid: 'b-1', state: 'cancelled', filename: 'a.flac')),
+        UploadItem.fromJson(
+          itemJson(
+            'a',
+            batchUuid: 'b-1',
+            state: 'cancelled',
+            filename: 'a.flac',
+          ),
+        ),
       ]);
-      final row = await (db.select(db.uploadIntents)
-            ..where((t) => t.itemUuid.equals('a')))
-          .getSingle();
+      final row = await (db.select(
+        db.uploadIntents,
+      )..where((t) => t.itemUuid.equals('a'))).getSingle();
       expect(row.lastState, 'failed');
       expect(row.lastErrorCode, 'permission_refused');
     });
 
     test('selfCancelledCounts is one grouped statement served by the run '
         'index', () async {
-      await put('a', 'b-1', run: 'r1', state: 'failed', code: 'upload_too_large');
+      await put(
+        'a',
+        'b-1',
+        run: 'r1',
+        state: 'failed',
+        code: 'upload_too_large',
+      );
       counter.reset();
       await store.selfCancelledCounts(token, 'r1');
       final reads = _intentReads(counter);
@@ -1609,7 +1806,11 @@ void main() {
       await put('f', 'b-5', run: 'r5', binding: 'another-sign-in');
       await put('g', 'b-6', run: 'r6');
       final runs = await store.batchRuns(token, {
-        'b-1', 'b-2', 'b-3', 'b-5', 'b-7',
+        'b-1',
+        'b-2',
+        'b-3',
+        'b-5',
+        'b-7',
       });
       expect(runs, {'b-1': 'r1', 'b-2': 'r2', 'b-3': null});
     });
@@ -1641,21 +1842,23 @@ void main() {
       int createdAt = 1,
       String? run,
       String? binding,
-    }) => db.into(db.uploadIntents).insert(
-      UploadIntentsCompanion.insert(
-        itemUuid: item,
-        batchUuid: 'b-1',
-        selectionIndex: 0,
-        displayName: '$item.flac',
-        lastState: state,
-        localBindingId: binding ?? token,
-        createdAt: createdAt,
-        updatedAt: createdAt,
-        expectedSha256: Value(digestOf ?? digest),
-        expectedLength: Value(length),
-        runId: Value(run),
-      ),
-    );
+    }) => db
+        .into(db.uploadIntents)
+        .insert(
+          UploadIntentsCompanion.insert(
+            itemUuid: item,
+            batchUuid: 'b-1',
+            selectionIndex: 0,
+            displayName: '$item.flac',
+            lastState: state,
+            localBindingId: binding ?? token,
+            createdAt: createdAt,
+            updatedAt: createdAt,
+            expectedSha256: Value(digestOf ?? digest),
+            expectedLength: Value(length),
+            runId: Value(run),
+          ),
+        );
 
     Future<String?> find({int length = 100, String? bindingToken}) async =>
         (await store.findWaitingByDigest(
@@ -1698,14 +1901,12 @@ void main() {
       expect(await find(length: 101), isNull);
       expect(await find(bindingToken: 'another-sign-in'), isNull);
       expect(
-        await store.findWaitingByDigest(
-          token,
-          sha256: 'ef' * 32,
-          length: 100,
-        ),
+        await store.findWaitingByDigest(token, sha256: 'ef' * 32, length: 100),
         isNull,
       );
-      await db.customStatement("UPDATE upload_intents SET local_binding_id = 'x'");
+      await db.customStatement(
+        "UPDATE upload_intents SET local_binding_id = 'x'",
+      );
       expect(await find(), isNull);
     });
 
@@ -1718,24 +1919,36 @@ void main() {
 
     test('answers none of a row of a run waiting for its folder', () async {
       final runs = UploadRunStore(db: db, binding: binding, clock: clock);
-      final waiting = await runs.create(token,
-          kind: 'folder', label: 'Music', autoImport: false, filesFound: 1);
-      final other = await runs.create(token,
-          kind: 'folder', label: 'Other', autoImport: false, filesFound: 1);
+      final waiting = await runs.create(
+        token,
+        kind: 'folder',
+        label: 'Music',
+        autoImport: false,
+        filesFound: 1,
+      );
+      final other = await runs.create(
+        token,
+        kind: 'folder',
+        label: 'Other',
+        autoImport: false,
+        filesFound: 1,
+      );
       await runs.update(token, waiting.runId, state: 'needs_folder');
       await put('in-waiting-run', createdAt: 9, run: waiting.runId);
       await put('in-other-run', createdAt: 2, run: other.runId);
       expect(await find(), 'in-other-run');
       await put('no-run', createdAt: 1);
       await db.customStatement(
-          "DELETE FROM upload_intents WHERE item_uuid = 'in-other-run'");
+        "DELETE FROM upload_intents WHERE item_uuid = 'in-other-run'",
+      );
       expect(await find(), 'no-run');
     });
   });
 
   group('findInRunByPath', () {
-    Future<void> put(String item, String run, {String? binding}) =>
-        db.into(db.uploadIntents).insert(
+    Future<void> put(String item, String run, {String? binding}) => db
+        .into(db.uploadIntents)
+        .insert(
           UploadIntentsCompanion.insert(
             itemUuid: item,
             batchUuid: 'b-1',
@@ -1754,22 +1967,32 @@ void main() {
         'another binding\'s', () async {
       await put('in-other-run', 'run-2');
       await put('in-other-binding', 'run-1', binding: 'another-sign-in');
-      expect(await store.findInRunByPath(token, 'run-1', '/music/a.flac'),
-          isNull);
+      expect(
+        await store.findInRunByPath(token, 'run-1', '/music/a.flac'),
+        isNull,
+      );
 
       await put('in-run', 'run-1');
       expect(
-        (await store.findInRunByPath(token, 'run-1', '/music/a.flac'))
-            ?.itemUuid,
+        (await store.findInRunByPath(
+          token,
+          'run-1',
+          '/music/a.flac',
+        ))?.itemUuid,
         'in-run',
       );
       expect(
-        (await store.findInRunByPath(token, 'run-2', '/music/a.flac'))
-            ?.itemUuid,
+        (await store.findInRunByPath(
+          token,
+          'run-2',
+          '/music/a.flac',
+        ))?.itemUuid,
         'in-other-run',
       );
-      expect(await store.findInRunByPath(token, 'run-1', '/music/b.flac'),
-          isNull);
+      expect(
+        await store.findInRunByPath(token, 'run-1', '/music/b.flac'),
+        isNull,
+      );
       expect(
         (await store.findInRunByPath(
           'another-sign-in',
@@ -1782,8 +2005,9 @@ void main() {
   });
 
   group('storeRetryable', () {
-    Future<void> failedRow(String item, String code, bool? retryable) =>
-        db.into(db.uploadIntents).insert(
+    Future<void> failedRow(String item, String code, bool? retryable) => db
+        .into(db.uploadIntents)
+        .insert(
           UploadIntentsCompanion.insert(
             itemUuid: item,
             batchUuid: 'b-1',
@@ -1807,10 +2031,9 @@ void main() {
         'Retry when its batch is listed again', () async {
       await failedRow('i-1', 'upload_archive_children_held', false);
 
-      await store.storeRetryable(
-        token,
-        [listedFailed('i-1', 'upload_archive_children_held')],
-      );
+      await store.storeRetryable(token, [
+        listedFailed('i-1', 'upload_archive_children_held'),
+      ]);
 
       expect((await store.find(token, 'i-1'))?.lastErrorRetryable, isFalse);
     });
@@ -1826,8 +2049,9 @@ void main() {
 
   test('the read of every row of a sign-in is marked for tests only, so the '
       'analyzer refuses a product caller', () {
-    final source = File('lib/services/uploads/upload_intent_store.dart')
-        .readAsStringSync();
+    final source = File(
+      'lib/services/uploads/upload_intent_store.dart',
+    ).readAsStringSync();
     final declaration = RegExp(
       r'(@visibleForTesting\s+)?Future<List<UploadIntentRecord>> forBinding\(',
     ).firstMatch(source);
@@ -1843,46 +2067,63 @@ void main() {
       String? parent,
       String? draft,
       String? binding,
-    }) => db.into(db.uploadIntents).insert(
-      UploadIntentsCompanion.insert(
-        itemUuid: item,
-        batchUuid: 'b-1',
-        selectionIndex: 0,
-        displayName: '$item.flac',
-        lastState: state,
-        localBindingId: binding ?? token,
-        createdAt: 1,
-        updatedAt: 1,
-        expectedSha256: Value(sha),
-        parentItemUuid: Value(parent),
-        draftJson: Value(draft),
-      ),
-    );
+    }) => db
+        .into(db.uploadIntents)
+        .insert(
+          UploadIntentsCompanion.insert(
+            itemUuid: item,
+            batchUuid: 'b-1',
+            selectionIndex: 0,
+            displayName: '$item.flac',
+            lastState: state,
+            localBindingId: binding ?? token,
+            createdAt: 1,
+            updatedAt: 1,
+            expectedSha256: Value(sha),
+            parentItemUuid: Value(parent),
+            draftJson: Value(draft),
+          ),
+        );
 
     test('the four counts come from one aggregate and a read of the drafts '
         'alone, never from every column of every row', () async {
       await put('unsent', 'allocated', sha: 'aa');
-      await put('unsent-other-sign-in', 'transferring', sha: 'bb',
-          binding: 'an-earlier-sign-in');
+      await put(
+        'unsent-other-sign-in',
+        'transferring',
+        sha: 'bb',
+        binding: 'an-earlier-sign-in',
+      );
       await put('adopted-unsent', 'allocated');
       await put('child-unsent', 'allocated', sha: 'cc', parent: 'zip');
       await put('sent', 'imported', sha: 'dd');
       await put('submitted', 'review_submitted');
       await put('cancelling', 'cancelling');
-      await put('typed', 'review_ready',
-          draft: '{"v":1,"edits":{"title":"x"}}');
-      await put('typed-conflict', 'duplicate_conflict',
-          draft: '{"v":1,"edits":{"title":"y"}}');
+      await put(
+        'typed',
+        'review_ready',
+        draft: '{"v":1,"edits":{"title":"x"}}',
+      );
+      await put(
+        'typed-conflict',
+        'duplicate_conflict',
+        draft: '{"v":1,"edits":{"title":"y"}}',
+      );
       await put('empty-object', 'review_ready', draft: '{}');
       await put('no-edits', 'review_ready', draft: '{"v":1,"edits":{}}');
       await put('not-json', 'review_ready', draft: 'not json');
       await put('no-draft', 'review_ready');
-      await put('draft-of-a-failed-row', 'failed',
-          draft: '{"v":1,"edits":{"title":"z"}}');
+      await put(
+        'draft-of-a-failed-row',
+        'failed',
+        draft: '{"v":1,"edits":{"title":"z"}}',
+      );
       counter.reset();
 
-      final counts = await UploadLossReporter(intents: store, binding: binding)
-          .counts();
+      final counts = await UploadLossReporter(
+        intents: store,
+        binding: binding,
+      ).counts();
 
       expect(counts!.unsent, 2);
       expect(counts.reviewDrafts, 2);
@@ -1953,14 +2194,15 @@ void main() {
       return ids;
     }
 
-    Future<int> runRows({String? state}) async => (await bigDb
-            .customSelect(
-              "SELECT COUNT(*) AS n FROM upload_intents "
-              "WHERE run_id = 'big-run'"
-              "${state == null ? '' : " AND last_state = '$state'"}",
-            )
-            .getSingle())
-        .read<int>('n');
+    Future<int> runRows({String? state}) async =>
+        (await bigDb
+                .customSelect(
+                  "SELECT COUNT(*) AS n FROM upload_intents "
+                  "WHERE run_id = 'big-run'"
+                  "${state == null ? '' : " AND last_state = '$state'"}",
+                )
+                .getSingle())
+            .read<int>('n');
 
     test('dropping its never-allocated files deletes each one and ends each '
         'cancelled one, no statement binding more than 500 ids', () async {
@@ -2005,9 +2247,7 @@ void main() {
       }
     });
   });
-
 }
-
 
 /// Keeps every UPDATE and DELETE that reaches SQLite, with its arguments.
 class _WriteRecorder extends QueryInterceptor {

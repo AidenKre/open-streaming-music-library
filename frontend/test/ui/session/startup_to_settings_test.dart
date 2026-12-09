@@ -36,7 +36,10 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     noSessionApi = apiClientProvider.overrideWithValue(
-      testApiClient('', MockClient((_) async => fail('no session: no requests'))),
+      testApiClient(
+        '',
+        MockClient((_) async => fail('no session: no requests')),
+      ),
     );
     db = testDatabase(closeAtEnd: false);
     harness = await BrowseHarness.create(db);
@@ -54,9 +57,11 @@ void main() {
         overrides: [
           noSessionApi,
           credentialStoreTestOverride(),
-          sessionServiceProvider.overrideWith((ref) => service =
-              FakeSessionService(
-                  start: const SessionStart(SessionStartKind.online))),
+          sessionServiceProvider.overrideWith(
+            (ref) => service = FakeSessionService(
+              start: const SessionStart(SessionStartKind.online),
+            ),
+          ),
         ],
       ),
     );
@@ -71,8 +76,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SettingsPage), findsOneWidget);
     final list = find.byType(Scrollable).last;
-    await tester.scrollUntilVisible(find.text('Disconnect'), 400,
-        scrollable: list);
+    await tester.scrollUntilVisible(
+      find.text('Disconnect'),
+      400,
+      scrollable: list,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Disconnect'));
     await tester.pumpAndSettle();
@@ -99,8 +107,12 @@ void main() {
     // A wipe step failed (data left behind); quiesce-only issues are not
     // shown.
     service.resetFailure = LocalResetException([
-      LocalResetFailure(int, StateError('wipe failed'), StackTrace.empty,
-          participant: Object()),
+      LocalResetFailure(
+        int,
+        StateError('wipe failed'),
+        StackTrace.empty,
+        participant: Object(),
+      ),
     ]);
     await openSettingsAndConfirmDisconnect(tester);
     expect(find.text('Reset incomplete'), findsOneWidget);

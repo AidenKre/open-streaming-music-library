@@ -133,18 +133,11 @@ class IntegrationsController extends ChangeNotifier
     implements IntegrationsControls {
   IntegrationsController(this._ref) {
     _subs = [
-      _ref.container.listen(
-        lastfmServiceProvider,
-        (prev, next) {
-          // An automatic recovery keeps the action's words.
-          _recompute();
-        },
-        fireImmediately: false,
-      ),
-      _ref.container.listen(
-        offlineModeProvider,
-        (prev, next) => _recompute(),
-      ),
+      _ref.container.listen(lastfmServiceProvider, (prev, next) {
+        // An automatic recovery keeps the action's words.
+        _recompute();
+      }, fireImmediately: false),
+      _ref.container.listen(offlineModeProvider, (prev, next) => _recompute()),
     ];
     _view = _compute();
   }
@@ -302,10 +295,8 @@ class IntegrationsController extends ChangeNotifier
   );
 
   @override
-  Future<void> disconnect() => _act(
-    (o) => o.canDisconnect,
-    () async => _service.disconnect(),
-  );
+  Future<void> disconnect() =>
+      _act((o) => o.canDisconnect, () async => _service.disconnect());
 
   Future<void> _link(Future<bool> Function(LastfmLinks l) open) async {
     if (_disposed) return;

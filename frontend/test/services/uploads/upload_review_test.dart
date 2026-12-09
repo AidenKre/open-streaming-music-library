@@ -40,8 +40,11 @@ class _Review implements UploadReviewTransport {
     String frozenBodyJson, {
     Future<void>? abortTrigger,
   }) async {
-    sent.add((kind, itemUuid,
-        jsonDecode(frozenBodyJson) as Map<String, dynamic>));
+    sent.add((
+      kind,
+      itemUuid,
+      jsonDecode(frozenBodyJson) as Map<String, dynamic>,
+    ));
     return itemJson(itemUuid, state: 'committing', reviewVersion: 1);
   }
 }
@@ -62,16 +65,21 @@ class _Decisions implements UploadDuplicateDecisions {
   Set<DuplicateGroup> chosenFor(UploadItem item) => const {};
 }
 
-Map<String, dynamic> _ready(String uuid, {
+Map<String, dynamic> _ready(
+  String uuid, {
   int index = 0,
   String state = 'review_ready',
   String? parent,
   String member = '',
   int version = 1,
 }) => {
-  ...itemJson(uuid,
-      batchUuid: 'u-1', state: state, selectionIndex: index,
-      reviewVersion: version),
+  ...itemJson(
+    uuid,
+    batchUuid: 'u-1',
+    state: state,
+    selectionIndex: index,
+    reviewVersion: version,
+  ),
   'parent_item_uuid': parent,
   'member_order_key': member,
 };
@@ -121,8 +129,11 @@ void main() {
     test('every page is read; only ready items, in server order', () async {
       final items = [
         for (var i = 0; i < 250; i++)
-          _ready('i-$i',
-              index: i, state: i % 5 == 0 ? 'validating' : 'review_ready'),
+          _ready(
+            'i-$i',
+            index: i,
+            state: i % 5 == 0 ? 'validating' : 'review_ready',
+          ),
       ];
       pages(items);
 
@@ -130,23 +141,25 @@ void main() {
 
       expect(
         [for (final i in snap) i.itemUuid],
-        [for (var i = 0; i < 250; i++) if (i % 5 != 0) 'i-$i'],
+        [
+          for (var i = 0; i < 250; i++)
+            if (i % 5 != 0) 'i-$i',
+        ],
       );
-      expect(h.api.calls.where((c) => c.startsWith('listItems')),
-          hasLength(3));
+      expect(h.api.calls.where((c) => c.startsWith('listItems')), hasLength(3));
     });
 
     test('the snapshot asks for pages of 100', () async {
-      final items = [
-        for (var i = 0; i < 250; i++) _ready('i-$i', index: i),
-      ];
+      final items = [for (var i = 0; i < 250; i++) _ready('i-$i', index: i)];
       pages(items);
 
       final snap = await review.snapshot('u-1');
 
       expect(h.api.listItemsLimits, [100, 100, 100]);
-      expect([for (final i in snap) i.itemUuid],
-          [for (var i = 0; i < 250; i++) 'i-$i']);
+      expect(
+        [for (final i in snap) i.itemUuid],
+        [for (var i = 0; i < 250; i++) 'i-$i'],
+      );
     });
 
     test('Refresh keeps the items already held, whatever their state, and '
@@ -187,9 +200,7 @@ void main() {
         if (++reads > 10) throw StateError('the same page read for ever');
         return UploadItemPage.fromJson({
           'items': [
-            after == null
-                ? _ready('a', index: 0)
-                : _ready('b', index: 1),
+            after == null ? _ready('a', index: 0) : _ready('b', index: 1),
           ],
           'next_after': 'x',
         });
@@ -208,8 +219,8 @@ void main() {
     });
 
     test('item() reads the authoritative item', () async {
-      h.api.onGetItem = (item) async => UploadItem.fromJson(
-          _ready(item, version: 4));
+      h.api.onGetItem = (item) async =>
+          UploadItem.fromJson(_ready(item, version: 4));
       final item = await review.item('u-2');
       expect(item.reviewVersion, 4);
     });
@@ -236,8 +247,14 @@ void main() {
       await h.store.adoptChildren(h.token, [
         UploadItem.fromJson(_ready('c-1', parent: 'u-2', member: 'x.flac')),
       ]);
-      await review.saveDraft('u-2', const MetadataEdit.empty().set('title', 'A'));
-      await review.saveDraft('c-1', const MetadataEdit.empty().set('title', null));
+      await review.saveDraft(
+        'u-2',
+        const MetadataEdit.empty().set('title', 'A'),
+      );
+      await review.saveDraft(
+        'c-1',
+        const MetadataEdit.empty().set('title', null),
+      );
 
       expect((await review.draftOf('u-2')).values['title'], 'A');
       final other = await review.draftOf('c-1');
@@ -249,26 +266,35 @@ void main() {
         'dropped', () async {
       expect(await review.draftOf('u-2'), const MetadataEdit.empty());
       await h.db.customStatement(
-          "UPDATE upload_intents SET draft_json = 'not json' "
-          "WHERE item_uuid = 'u-2'");
+        "UPDATE upload_intents SET draft_json = 'not json' "
+        "WHERE item_uuid = 'u-2'",
+      );
       expect(await review.draftOf('u-2'), const MetadataEdit.empty());
       await h.db.customStatement(
-          "UPDATE upload_intents SET draft_json = "
-          "'{\"v\":1,\"edits\":{\"title\":\"T\",\"path\":\"/x\"}}' "
-          "WHERE item_uuid = 'u-2'");
-      expect(await review.draftOf('u-2'),
-          const MetadataEdit.empty().set('title', 'T'));
+        "UPDATE upload_intents SET draft_json = "
+        "'{\"v\":1,\"edits\":{\"title\":\"T\",\"path\":\"/x\"}}' "
+        "WHERE item_uuid = 'u-2'",
+      );
+      expect(
+        await review.draftOf('u-2'),
+        const MetadataEdit.empty().set('title', 'T'),
+      );
     });
 
-    test('saving a draft sends nothing and leaves the item state alone',
-        () async {
-      final callsBefore = h.api.calls.length;
-      await review.saveDraft('u-2', const MetadataEdit.empty().set('title', 'X'));
-      await h.pump();
-      expect(h.api.calls.length, callsBefore);
-      expect(transport.sent, isEmpty);
-      expect((await h.states())['u-2'], 'review_ready');
-    });
+    test(
+      'saving a draft sends nothing and leaves the item state alone',
+      () async {
+        final callsBefore = h.api.calls.length;
+        await review.saveDraft(
+          'u-2',
+          const MetadataEdit.empty().set('title', 'X'),
+        );
+        await h.pump();
+        expect(h.api.calls.length, callsBefore);
+        expect(transport.sent, isEmpty);
+        expect((await h.states())['u-2'], 'review_ready');
+      },
+    );
   });
 
   group('submit', () {
@@ -290,14 +316,19 @@ void main() {
       expect(body['base_review_version'], 3);
       expect(body['edits'], {'album': null, 'title': 'New'});
       expect(body['write_tags'], isTrue);
-      expect(body['acknowledged_duplicates'],
-          {'library_tracks': [], 'staged_items': []});
+      expect(body['acknowledged_duplicates'], {
+        'library_tracks': [],
+        'staged_items': [],
+      });
       expect(body['operation_uuid'], isA<String>());
     });
 
     test('Skip sends empty edits and write_tags false, whatever the draft '
         'holds', () async {
-      await review.saveDraft('u-2', const MetadataEdit.empty().set('title', 'X'));
+      await review.saveDraft(
+        'u-2',
+        const MetadataEdit.empty().set('title', 'X'),
+      );
 
       await review.skip(ready());
       await h.pump();
@@ -308,23 +339,28 @@ void main() {
       expect(body['base_review_version'], 3);
     });
 
-    test('the acknowledged duplicates come from the duplicate decisions',
-        () async {
-      decisions.acks = AcknowledgedDuplicates(
-        libraryTracks: {for (var i = 7; i >= 1; i--) 't-$i'},
-        stagedItems: {'s-1'},
-      );
+    test(
+      'the acknowledged duplicates come from the duplicate decisions',
+      () async {
+        decisions.acks = AcknowledgedDuplicates(
+          libraryTracks: {for (var i = 7; i >= 1; i--) 't-$i'},
+          stagedItems: {'s-1'},
+        );
 
-      await review.confirm(ready(), const MetadataEdit.empty(),
-          writeTags: false);
-      await h.pump();
+        await review.confirm(
+          ready(),
+          const MetadataEdit.empty(),
+          writeTags: false,
+        );
+        await h.pump();
 
-      expect(decisions.asked, ['u-2']);
-      expect(transport.sent.single.$3['acknowledged_duplicates'], {
-        'library_tracks': [for (var i = 1; i <= 7; i++) 't-$i'],
-        'staged_items': ['s-1'],
-      });
-    });
+        expect(decisions.asked, ['u-2']);
+        expect(transport.sent.single.$3['acknowledged_duplicates'], {
+          'library_tracks': [for (var i = 1; i <= 7; i++) 't-$i'],
+          'staged_items': ['s-1'],
+        });
+      },
+    );
 
     // The real decisions, through the real commit body: the full list of exact
     // matches, however many the banner displays.
@@ -340,15 +376,20 @@ void main() {
       );
       final item = UploadItem.fromJson({
         ..._ready('u-2', version: 3),
-        'duplicate_check': duplicateCheckJson(matches: [
-          for (var i = 7; i >= 1; i--) libraryMatchJson('t-$i'),
-          libraryMatchJson('fp-1', kind: 'fingerprint', score: 0.9),
-        ]),
+        'duplicate_check': duplicateCheckJson(
+          matches: [
+            for (var i = 7; i >= 1; i--) libraryMatchJson('t-$i'),
+            libraryMatchJson('fp-1', kind: 'fingerprint', score: 0.9),
+          ],
+        ),
       });
       real.choose(item, DuplicateGroup.library);
 
-      await withRealDecisions.confirm(item, const MetadataEdit.empty(),
-          writeTags: false);
+      await withRealDecisions.confirm(
+        item,
+        const MetadataEdit.empty(),
+        writeTags: false,
+      );
       await h.pump();
 
       expect(transport.sent.single.$3['acknowledged_duplicates'], {
@@ -367,10 +408,11 @@ void main() {
   test('the default duplicate decisions acknowledge nothing (7B.2d fills '
       'them)', () {
     expect(
-        UploadDuplicateDecisions()
-            .acknowledgementsFor(UploadItem.fromJson(_ready('u-2')))
-            .isEmpty,
-        isTrue);
+      UploadDuplicateDecisions()
+          .acknowledgementsFor(UploadItem.fromJson(_ready('u-2')))
+          .isEmpty,
+      isTrue,
+    );
   });
 
   // The duplicate inputs reach the model. Use existing track / Don't import =
@@ -383,7 +425,9 @@ void main() {
     test('resolve-duplicate sends the chosen library track at the item\'s '
         'review version', () async {
       await review.resolveDuplicate(
-          UploadItem.fromJson(_ready('u-2', version: 3)), 't-9');
+        UploadItem.fromJson(_ready('u-2', version: 3)),
+        't-9',
+      );
       await h.pump();
 
       final (kind, item, body) = transport.sent.single;
@@ -413,12 +457,14 @@ void main() {
 
     test('Back to review retries the item at its current version', () async {
       h.api.onGetItem = (item) async => UploadItem.fromJson(
-          _ready(item, state: 'duplicate_conflict', version: 4));
+        _ready(item, state: 'duplicate_conflict', version: 4),
+      );
       int? sentVersion;
       h.api.onRetry = (item, version) async {
         sentVersion = version;
         return UploadItem.fromJson(
-            _ready(item, state: 'validating', version: version + 1));
+          _ready(item, state: 'validating', version: version + 1),
+        );
       };
 
       final outcome = await review.backToReview('u-2');
@@ -444,67 +490,83 @@ void main() {
   // review shows it as no longer reviewable. An item whose submit is in flight
   // is not overwritten.
   group('r1 #8 a fresh read updates the local mirror of a ready item', () {
-    test('a ready item that expired on the server is mirrored as expired',
-        () async {
-      h.api.onGetItem = (item) async => UploadItem.fromJson(
-          _ready(item, state: 'expired'));
-      final item = await review.item('u-2');
-      expect(item.rawState, 'expired');
-      expect((await h.states())['u-2'], 'expired');
-    });
+    test(
+      'a ready item that expired on the server is mirrored as expired',
+      () async {
+        h.api.onGetItem = (item) async =>
+            UploadItem.fromJson(_ready(item, state: 'expired'));
+        final item = await review.item('u-2');
+        expect(item.rawState, 'expired');
+        expect((await h.states())['u-2'], 'expired');
+      },
+    );
 
     test('a read of a failed item the server will not retry clears the '
         'row\'s Retry flag', () async {
-      await h.store.update(h.token, ['u-2'],
-          lastErrorRetryable: const Value(true));
+      await h.store.update(h.token, [
+        'u-2',
+      ], lastErrorRetryable: const Value(true));
       expect((await h.store.find(h.token, 'u-2'))?.lastErrorRetryable, isTrue);
       h.api.onGetItem = (item) async => UploadItem.fromJson(
-          itemJson(item, batchUuid: 'u-1', state: 'failed', reviewVersion: 1,
-              error: {'code': 'upload_archive_corrupt', 'retryable': false}));
+        itemJson(
+          item,
+          batchUuid: 'u-1',
+          state: 'failed',
+          reviewVersion: 1,
+          error: {'code': 'upload_archive_corrupt', 'retryable': false},
+        ),
+      );
       await review.item('u-2');
       final row = await h.store.find(h.token, 'u-2');
       expect(row?.lastState, 'failed');
       expect(row?.lastErrorRetryable, isFalse);
     });
 
-    test('a submitted item is left alone by a read that still says ready',
-        () async {
-      await h.store.update(h.token, ['u-2'],
-          lastState: const Value('review_submitted'));
-      h.api.onGetItem = (item) async => UploadItem.fromJson(_ready(item));
-      await review.item('u-2');
-      expect((await h.states())['u-2'], 'review_submitted');
-    });
+    test(
+      'a submitted item is left alone by a read that still says ready',
+      () async {
+        await h.store.update(h.token, [
+          'u-2',
+        ], lastState: const Value('review_submitted'));
+        h.api.onGetItem = (item) async => UploadItem.fromJson(_ready(item));
+        await review.item('u-2');
+        expect((await h.states())['u-2'], 'review_submitted');
+      },
+    );
   });
 
   // Every fresh read of an item mirrors an ended or changed server state over a
   // local `review_ready` or `duplicate_conflict`, wherever the review reads it
   // (navigation, Refresh / start through the snapshot).
   group('7-R1-21 an item that ended on the server', () {
-    Future<Map<String, Object?>> row() async => (await h.intents())
-        .firstWhere((r) => r['item_uuid'] == 'u-2');
+    Future<Map<String, Object?>> row() async =>
+        (await h.intents()).firstWhere((r) => r['item_uuid'] == 'u-2');
 
     test('a duplicate_conflict item read as expired is mirrored', () async {
-      await h.store.update(h.token, ['u-2'],
-          lastState: const Value('duplicate_conflict'));
+      await h.store.update(h.token, [
+        'u-2',
+      ], lastState: const Value('duplicate_conflict'));
       h.api.onGetItem = (item) async =>
           UploadItem.fromJson(_ready(item, state: 'expired'));
       await review.item('u-2');
       expect((await row())['last_state'], 'expired');
     });
 
-    test('Refresh (snapshot with keep) mirrors a kept item that expired',
-        () async {
-      pages([_ready('u-2', state: 'expired')]);
-      final snap = await review.snapshot('u-1', keep: {'u-2'});
-      expect([for (final i in snap) i.itemUuid], ['u-2']);
-      expect((await row())['last_state'], 'expired');
-    });
+    test(
+      'Refresh (snapshot with keep) mirrors a kept item that expired',
+      () async {
+        pages([_ready('u-2', state: 'expired')]);
+        final snap = await review.snapshot('u-1', keep: {'u-2'});
+        expect([for (final i in snap) i.itemUuid], ['u-2']);
+        expect((await row())['last_state'], 'expired');
+      },
+    );
 
     test('the snapshot mirrors a duplicate_conflict item cancelled '
         'elsewhere', () async {
-      await h.store.update(h.token, ['u-2'],
-          lastState: const Value('duplicate_conflict'));
+      await h.store.update(h.token, [
+        'u-2',
+      ], lastState: const Value('duplicate_conflict'));
       pages([_ready('u-2', state: 'cancelled')]);
       await review.snapshot('u-1');
       expect((await row())['last_state'], 'cancelled');
@@ -516,27 +578,33 @@ void main() {
       expect((await row())['last_state'], 'imported');
     });
 
-    test('a read that still says ready keeps the local refusal words',
-        () async {
-      await h.store.update(h.token, ['u-2'],
-          lastErrorCode: const Value('tag_write_unsupported'));
-      h.api.onGetItem = (item) async => UploadItem.fromJson(_ready(item));
-      await review.item('u-2');
-      pages([_ready('u-2')]);
-      await review.snapshot('u-1');
-      final r = await row();
-      expect(r['last_state'], 'review_ready');
-      expect(r['last_error_code'], 'tag_write_unsupported');
-    });
+    test(
+      'a read that still says ready keeps the local refusal words',
+      () async {
+        await h.store.update(h.token, [
+          'u-2',
+        ], lastErrorCode: const Value('tag_write_unsupported'));
+        h.api.onGetItem = (item) async => UploadItem.fromJson(_ready(item));
+        await review.item('u-2');
+        pages([_ready('u-2')]);
+        await review.snapshot('u-1');
+        final r = await row();
+        expect(r['last_state'], 'review_ready');
+        expect(r['last_error_code'], 'tag_write_unsupported');
+      },
+    );
 
-    test('an item being submitted is never overwritten by the snapshot',
-        () async {
-      await h.store.update(h.token, ['u-2'],
-          lastState: const Value('review_submitted'));
-      pages([_ready('u-2', state: 'expired')]);
-      await review.snapshot('u-1', keep: {'u-2'});
-      expect((await row())['last_state'], 'review_submitted');
-    });
+    test(
+      'an item being submitted is never overwritten by the snapshot',
+      () async {
+        await h.store.update(h.token, [
+          'u-2',
+        ], lastState: const Value('review_submitted'));
+        pages([_ready('u-2', state: 'expired')]);
+        await review.snapshot('u-1', keep: {'u-2'});
+        expect((await row())['last_state'], 'review_submitted');
+      },
+    );
   });
 
   // A read is not ordered against local writes, so it never puts one reviewable
@@ -544,22 +612,28 @@ void main() {
   // conflict would undo it). Only an ended state is mirrored over a reviewable
   // one.
   group('R-2 no reviewable state is mirrored over the other', () {
-    Future<String?> state() async => (await h.intents())
-        .firstWhere((r) => r['item_uuid'] == 'u-2')['last_state'] as String?;
+    Future<String?> state() async =>
+        (await h.intents()).firstWhere(
+              (r) => r['item_uuid'] == 'u-2',
+            )['last_state']
+            as String?;
 
-    test('a late read of duplicate_conflict does not undo a Back to review',
-        () async {
-      h.api.onGetItem = (item) async =>
-          UploadItem.fromJson(_ready(item, state: 'duplicate_conflict'));
-      await review.item('u-2');
-      pages([_ready('u-2', state: 'duplicate_conflict')]);
-      await review.snapshot('u-1');
-      expect(await state(), 'review_ready');
-    });
+    test(
+      'a late read of duplicate_conflict does not undo a Back to review',
+      () async {
+        h.api.onGetItem = (item) async =>
+            UploadItem.fromJson(_ready(item, state: 'duplicate_conflict'));
+        await review.item('u-2');
+        pages([_ready('u-2', state: 'duplicate_conflict')]);
+        await review.snapshot('u-1');
+        expect(await state(), 'review_ready');
+      },
+    );
 
     test('a late read of review_ready does not undo a conflict', () async {
-      await h.store.update(h.token, ['u-2'],
-          lastState: const Value('duplicate_conflict'));
+      await h.store.update(h.token, [
+        'u-2',
+      ], lastState: const Value('duplicate_conflict'));
       h.api.onGetItem = (item) async => UploadItem.fromJson(_ready(item));
       await review.item('u-2');
       pages([_ready('u-2')]);

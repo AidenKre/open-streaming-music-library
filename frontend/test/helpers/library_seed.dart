@@ -117,7 +117,6 @@ TracksCompanion _downloadedCompanion(String uuid) => TracksCompanion(
   downloadedAtRevision: const Value(1),
 );
 
-Future<void> markDownloaded(AppDatabase db, String uuid) =>
-    (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
-      _downloadedCompanion(uuid),
-    );
+Future<void> markDownloaded(AppDatabase db, String uuid) => (db.update(
+  db.tracks,
+)..where((t) => t.uuidId.equals(uuid))).write(_downloadedCompanion(uuid));

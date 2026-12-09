@@ -43,9 +43,9 @@ void main() {
     String? instanceId = 'inst-1',
     Object? auth = const {'version': 1, 'signup_enabled': true},
   }) => {
-        if (instanceId != null) 'server': {'instance_id': instanceId},
-        if (auth != null) 'auth': auth,
-      };
+    if (instanceId != null) 'server': {'instance_id': instanceId},
+    if (auth != null) 'auth': auth,
+  };
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -77,11 +77,15 @@ void main() {
     return testContainer(
       db: db,
       // The server-address screen's scope: no session URL, no credentials.
-      api: testApiClient('', MockClient((_) async => fail('scope client used'))),
+      api: testApiClient(
+        '',
+        MockClient((_) async => fail('scope client used')),
+      ),
       gate: controlled.gate,
       overrides: [
-        unauthenticatedApiClientProvider
-            .overrideWithValue((url) => testApiClient(url, transport)),
+        unauthenticatedApiClientProvider.overrideWithValue(
+          (url) => testApiClient(url, transport),
+        ),
         onSessionChangedProvider.overrideWithValue(() async => rebuilds++),
         sessionEventLogProvider.overrideWithValue(logLines.add),
       ],
@@ -96,7 +100,9 @@ void main() {
     test('checks health and /app/info once each, saves the URL, creates no '
         'row, starts no gate and does not rebuild', () async {
       final c = scope();
-      final outcome = await c.read(sessionServiceProvider).connect('http://new');
+      final outcome = await c
+          .read(sessionServiceProvider)
+          .connect('http://new');
       expect(outcome, isA<ConnectSucceeded>());
       expect((outcome as ConnectSucceeded).url, 'http://new');
       expect(requests, hasLength(2));
@@ -109,38 +115,48 @@ void main() {
       expect(rebuilds, 0, reason: 'no rebuild: no second health probe');
     });
 
-    test('a pre-M server (no auth block) is rejected with a clear message',
-        () async {
-      appInfo = info(auth: null);
-      final c = scope();
-      final outcome = await c.read(sessionServiceProvider).connect('http://old');
-      expect(outcome, isA<ConnectFailed>());
-      expect((outcome as ConnectFailed).message, contains('accounts'));
-      expect(await savedUrl(), isNull);
-      expect(await repo().current(), isNull);
-    });
+    test(
+      'a pre-M server (no auth block) is rejected with a clear message',
+      () async {
+        appInfo = info(auth: null);
+        final c = scope();
+        final outcome = await c
+            .read(sessionServiceProvider)
+            .connect('http://old');
+        expect(outcome, isA<ConnectFailed>());
+        expect((outcome as ConnectFailed).message, contains('accounts'));
+        expect(await savedUrl(), isNull);
+        expect(await repo().current(), isNull);
+      },
+    );
 
     test('an unsupported auth version is rejected', () async {
       appInfo = info(auth: {'version': 2, 'signup_enabled': true});
       final c = scope();
-      expect(await c.read(sessionServiceProvider).connect('http://x'),
-          isA<ConnectFailed>());
+      expect(
+        await c.read(sessionServiceProvider).connect('http://x'),
+        isA<ConnectFailed>(),
+      );
       expect(await savedUrl(), isNull);
     });
 
     test('a server without server.instance_id is rejected', () async {
       appInfo = info(instanceId: null);
       final c = scope();
-      expect(await c.read(sessionServiceProvider).connect('http://x'),
-          isA<ConnectFailed>());
+      expect(
+        await c.read(sessionServiceProvider).connect('http://x'),
+        isA<ConnectFailed>(),
+      );
       expect(await savedUrl(), isNull);
     });
 
     test('a failing /app/info saves nothing', () async {
       appInfoStatus = 500;
       final c = scope();
-      expect(await c.read(sessionServiceProvider).connect('http://x'),
-          isA<ConnectFailed>());
+      expect(
+        await c.read(sessionServiceProvider).connect('http://x'),
+        isA<ConnectFailed>(),
+      );
       expect(await savedUrl(), isNull);
       expect(rebuilds, 0);
     });
@@ -155,26 +171,37 @@ void main() {
       final outcome = await c.read(sessionServiceProvider).connect('http://x');
       expect(
         outcome,
-        isA<ConnectFailed>().having((o) => o.message, 'message',
-            "Could not read the server's identity."),
+        isA<ConnectFailed>().having(
+          (o) => o.message,
+          'message',
+          "Could not read the server's identity.",
+        ),
       );
-      expect(logLines,
-          ['Connect failed: reason=identity_unreadable error=ApiException']);
+      expect(logLines, [
+        'Connect failed: reason=identity_unreadable error=ApiException',
+      ]);
     });
 
-    test('an unreachable server: the fixed sentence, not the socket error',
-        () async {
-      healthUnreachable = true;
-      final c = scope();
-      final outcome = await c.read(sessionServiceProvider).connect('http://x');
-      expect(
-        outcome,
-        isA<ConnectFailed>()
-            .having((o) => o.message, 'message', 'Could not reach the server.'),
-      );
-      expect(logLines, ['Connect failed: reason=unreachable']);
-      expect(requests.where((r) => r.endsWith('/app/info')), isEmpty);
-    });
+    test(
+      'an unreachable server: the fixed sentence, not the socket error',
+      () async {
+        healthUnreachable = true;
+        final c = scope();
+        final outcome = await c
+            .read(sessionServiceProvider)
+            .connect('http://x');
+        expect(
+          outcome,
+          isA<ConnectFailed>().having(
+            (o) => o.message,
+            'message',
+            'Could not reach the server.',
+          ),
+        );
+        expect(logLines, ['Connect failed: reason=unreachable']);
+        expect(requests.where((r) => r.endsWith('/app/info')), isEmpty);
+      },
+    );
 
     // Only the launch with a saved sign-in counts a web page at the address as
     // unreachable. An address typed for the first time that answers with a web
@@ -187,8 +214,11 @@ void main() {
       final outcome = await c.read(sessionServiceProvider).connect('http://x');
       expect(
         outcome,
-        isA<ConnectFailed>()
-            .having((o) => o.message, 'message', 'Server error: 200'),
+        isA<ConnectFailed>().having(
+          (o) => o.message,
+          'message',
+          'Server error: 200',
+        ),
       );
       expect(requests.where((r) => r.endsWith('/app/info')), isEmpty);
       expect(await savedUrl(), isNull);
@@ -197,53 +227,79 @@ void main() {
     test('an unhealthy server is not probed further', () async {
       healthStatus = 500;
       final c = scope();
-      expect(await c.read(sessionServiceProvider).connect('http://x'),
-          isA<ConnectFailed>());
+      expect(
+        await c.read(sessionServiceProvider).connect('http://x'),
+        isA<ConnectFailed>(),
+      );
       expect(requests.where((r) => r.endsWith('/app/info')), isEmpty);
       expect(await savedUrl(), isNull);
     });
   });
 
   group('with a kept binding row and no credentials (O1)', () {
-    test('the same instance saves the URL and leaves the row as it was',
-        () async {
-      await repo().ensureProvisional('http://a', userId: 7, instanceId: 'inst-1');
-      final before = (await repo().current())!;
-      final c = scope();
-      final outcome =
-          await c.read(sessionServiceProvider).connect('http://a-new-address');
-      expect(outcome, isA<ConnectSucceeded>());
-      expect(await savedUrl(), 'http://a-new-address');
-      final row = (await repo().current())!;
-      expect(row.localBindingId, before.localBindingId);
-      expect(row.userId, 7);
-      expect(row.instanceId, 'inst-1');
-      await pumpEventQueue();
-      expect(controlled.pendingProbes, 0,
-          reason: 'the instance is compared through /app/info, not the gate');
-      expect(rebuilds, 0);
-    });
+    test(
+      'the same instance saves the URL and leaves the row as it was',
+      () async {
+        await repo().ensureProvisional(
+          'http://a',
+          userId: 7,
+          instanceId: 'inst-1',
+        );
+        final before = (await repo().current())!;
+        final c = scope();
+        final outcome = await c
+            .read(sessionServiceProvider)
+            .connect('http://a-new-address');
+        expect(outcome, isA<ConnectSucceeded>());
+        expect(await savedUrl(), 'http://a-new-address');
+        final row = (await repo().current())!;
+        expect(row.localBindingId, before.localBindingId);
+        expect(row.userId, 7);
+        expect(row.instanceId, 'inst-1');
+        await pumpEventQueue();
+        expect(
+          controlled.pendingProbes,
+          0,
+          reason: 'the instance is compared through /app/info, not the gate',
+        );
+        expect(rebuilds, 0);
+      },
+    );
 
-    test('a different instance is the different-server sheet; nothing saved',
-        () async {
-      await repo().ensureProvisional('http://a', userId: 7, instanceId: 'inst-1');
-      appInfo = info(instanceId: 'inst-2');
-      final c = scope();
-      final outcome = await c.read(sessionServiceProvider).connect('http://b');
-      expect(outcome, isA<ConnectDifferentServer>());
-      expect((outcome as ConnectDifferentServer).url, 'http://b');
-      expect(await savedUrl(), isNull);
-      expect((await repo().current())!.instanceId, 'inst-1');
-      await pumpEventQueue();
-      expect(controlled.pendingProbes, 0);
-    });
+    test(
+      'a different instance is the different-server sheet; nothing saved',
+      () async {
+        await repo().ensureProvisional(
+          'http://a',
+          userId: 7,
+          instanceId: 'inst-1',
+        );
+        appInfo = info(instanceId: 'inst-2');
+        final c = scope();
+        final outcome = await c
+            .read(sessionServiceProvider)
+            .connect('http://b');
+        expect(outcome, isA<ConnectDifferentServer>());
+        expect((outcome as ConnectDifferentServer).url, 'http://b');
+        expect(await savedUrl(), isNull);
+        expect((await repo().current())!.instanceId, 'inst-1');
+        await pumpEventQueue();
+        expect(controlled.pendingProbes, 0);
+      },
+    );
 
     test('a pre-M server is rejected even with a row', () async {
-      await repo().ensureProvisional('http://a', userId: 7, instanceId: 'inst-1');
+      await repo().ensureProvisional(
+        'http://a',
+        userId: 7,
+        instanceId: 'inst-1',
+      );
       appInfo = info(auth: null);
       final c = scope();
-      expect(await c.read(sessionServiceProvider).connect('http://a'),
-          isA<ConnectFailed>());
+      expect(
+        await c.read(sessionServiceProvider).connect('http://a'),
+        isA<ConnectFailed>(),
+      );
       expect(await savedUrl(), isNull);
     });
   });

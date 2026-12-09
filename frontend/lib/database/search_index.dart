@@ -219,9 +219,12 @@ mixin _SearchIndex on _$AppDatabase {
         chunk,
       );
     }
-    final parentsNow =
-        await _readParentFtsSources(before.artistIds, before.albumIds);
-    final parentsSame = parentsNow.length == before.parents.length &&
+    final parentsNow = await _readParentFtsSources(
+      before.artistIds,
+      before.albumIds,
+    );
+    final parentsSame =
+        parentsNow.length == before.parents.length &&
         parentsNow.containsAll(before.parents);
     if (parentsPruned || !parentsSame) await rebuildParentFtsIndexes();
   }

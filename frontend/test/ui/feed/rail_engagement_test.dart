@@ -113,8 +113,9 @@ void main() {
   });
 
   group('engagement', () {
-    testWidgets('a pointer down at the start is reported, and its release',
-        (tester) async {
+    testWidgets('a pointer down at the start is reported, and its release', (
+      tester,
+    ) async {
       await pumpRail(tester);
       final gesture = await tester.startGesture(cardCenter(tester, 't0'));
       await tester.pump();
@@ -200,7 +201,9 @@ void main() {
       rail(tester).jumpTo(300);
       await tester.pump();
       expect(
-        reports.where((r) => r == const RailEngagement(atStart: false, pointerDown: false)),
+        reports.where(
+          (r) => r == const RailEngagement(atStart: false, pointerDown: false),
+        ),
         hasLength(1),
       );
       await teardownTree(tester);
@@ -233,7 +236,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(reports.length, greaterThan(before));
-      expect(reports.last, const RailEngagement(atStart: false, pointerDown: false));
+      expect(
+        reports.last,
+        const RailEngagement(atStart: false, pointerDown: false),
+      );
       await teardownTree(tester);
     });
 
@@ -254,7 +260,9 @@ void main() {
       await pumpRail(tester);
       rail(tester).jumpTo(300);
       await tester.pump();
-      final cardBefore = tester.getTopLeft(find.byKey(const ValueKey('track:t2')));
+      final cardBefore = tester.getTopLeft(
+        find.byKey(const ValueKey('track:t2')),
+      );
       final bodyBefore = tester.getSize(
         find.byKey(const ValueKey('feed.rail.rediscover.body')),
       );

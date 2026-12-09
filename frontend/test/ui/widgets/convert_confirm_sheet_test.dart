@@ -36,18 +36,24 @@ Widget _harness(
 }
 
 void main() {
-  testWidgets('confirm button starts disabled until the checkbox is checked', (tester) async {
+  testWidgets('confirm button starts disabled until the checkbox is checked', (
+    tester,
+  ) async {
     await tester.pumpWidget(_harness((_) {}));
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
 
-    final confirmButton = tester.widget<FilledButton>(find.byType(FilledButton));
+    final confirmButton = tester.widget<FilledButton>(
+      find.byType(FilledButton),
+    );
     expect(confirmButton.onPressed, isNull);
 
     await tester.tap(find.byType(CheckboxListTile));
     await tester.pumpAndSettle();
 
-    final confirmButtonAfter = tester.widget<FilledButton>(find.byType(FilledButton));
+    final confirmButtonAfter = tester.widget<FilledButton>(
+      find.byType(FilledButton),
+    );
     expect(confirmButtonAfter.onPressed, isNotNull);
   });
 
@@ -65,7 +71,9 @@ void main() {
     expect(result, isTrue);
   });
 
-  testWidgets('cancel returns false without requiring the checkbox', (tester) async {
+  testWidgets('cancel returns false without requiring the checkbox', (
+    tester,
+  ) async {
     bool? result;
     await tester.pumpWidget(_harness((c) => result = c));
     await tester.tap(find.text('Open'));
@@ -123,7 +131,9 @@ void main() {
     expect(result, isTrue, reason: 'Convert stays enabled after the rebuild');
   });
 
-  testWidgets('shows the target codec and bitrate in the description', (tester) async {
+  testWidgets('shows the target codec and bitrate in the description', (
+    tester,
+  ) async {
     await tester.pumpWidget(_harness((_) {}));
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
@@ -139,18 +149,22 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('lossless -> lossy: strong irreversible quality-loss warning',
-        (tester) async {
+    testWidgets('lossless -> lossy: strong irreversible quality-loss warning', (
+      tester,
+    ) async {
       await open(tester, _harness((_) {}));
 
       expect(find.text('Permanent quality loss'), findsOneWidget);
-      expect(find.textContaining('lossless FLAC original to lossy AAC'),
-          findsOneWidget);
+      expect(
+        find.textContaining('lossless FLAC original to lossy AAC'),
+        findsOneWidget,
+      );
       expect(find.textContaining('never be recovered'), findsOneWidget);
     });
 
-    testWidgets('lossy -> lossless: no quality gained, much larger',
-        (tester) async {
+    testWidgets('lossy -> lossless: no quality gained, much larger', (
+      tester,
+    ) async {
       await open(
         tester,
         _harness(
@@ -169,8 +183,9 @@ void main() {
       expect(find.text('Permanent quality loss'), findsNothing);
     });
 
-    testWidgets('lossy same codec at >= current bitrate: pointless',
-        (tester) async {
+    testWidgets('lossy same codec at >= current bitrate: pointless', (
+      tester,
+    ) async {
       await open(
         tester,
         _harness(
@@ -185,8 +200,9 @@ void main() {
       expect(find.textContaining('gains no quality'), findsOneWidget);
     });
 
-    testWidgets('lossy same codec at a lower bitrate: generation loss',
-        (tester) async {
+    testWidgets('lossy same codec at a lower bitrate: generation loss', (
+      tester,
+    ) async {
       await open(
         tester,
         _harness((_) {}, sourceCodec: 'aac', sourceBitrateKbps: 320),
@@ -196,8 +212,9 @@ void main() {
       expect(find.textContaining('generation loss'), findsOneWidget);
     });
 
-    testWidgets('lossy -> different lossy codec: generation loss',
-        (tester) async {
+    testWidgets('lossy -> different lossy codec: generation loss', (
+      tester,
+    ) async {
       await open(
         tester,
         _harness(
@@ -213,8 +230,9 @@ void main() {
       expect(find.textContaining('lossy OPUS to lossy MP3'), findsOneWidget);
     });
 
-    testWidgets('lossless -> other lossless: neutral, still checkbox-gated',
-        (tester) async {
+    testWidgets('lossless -> other lossless: neutral, still checkbox-gated', (
+      tester,
+    ) async {
       await open(
         tester,
         _harness(

@@ -41,8 +41,12 @@ void main() {
       visible: visible,
       // Answers every commit `committing` (a fresh 202).
       review: FakeReviewTransport(
-        answer: (kind, item) async => itemJson(item,
-            batchUuid: 'u-1', state: 'committing', reviewVersion: 1),
+        answer: (kind, item) async => itemJson(
+          item,
+          batchUuid: 'u-1',
+          state: 'committing',
+          reviewVersion: 1,
+        ),
       ),
     );
     h.feature = const AdvertisedFeature(
@@ -60,8 +64,12 @@ void main() {
     visible.value = true;
     await h.pump();
     committedAtMs = h.clock.nowUtcMs();
-    await h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
-        reviewVersion: 1, body: _body);
+    await h.manager.submitReviewAction(
+      'u-2',
+      ReviewActionKind.commit,
+      reviewVersion: 1,
+      body: _body,
+    );
     await h.pump();
     expect((await h.states())['u-2'], 'committing');
     visible.value = false;
@@ -127,8 +135,9 @@ void main() {
     h.clock.advance(const Duration(minutes: 1));
     await h.manager.addFiles([await h.file('b.flac', 'abcd')]);
     await h.pump();
-    final other = (await h.intents())
-        .singleWhere((r) => r['item_uuid'] != 'u-2');
+    final other = (await h.intents()).singleWhere(
+      (r) => r['item_uuid'] != 'u-2',
+    );
     final batch = other['batch_uuid']! as String;
     h.api.openPuts.single.complete(state: 'validating', batchUuid: batch);
     await h.pump();
@@ -144,15 +153,19 @@ void main() {
   test('a commit that never ends is followed for at most followLimit after '
       'it was sent', () async {
     serverSays('committing');
-    advanceTo(committedAtMs +
-        UploadManager.followLimit.inMilliseconds -
-        const Duration(minutes: 1).inMilliseconds);
+    advanceTo(
+      committedAtMs +
+          UploadManager.followLimit.inMilliseconds -
+          const Duration(minutes: 1).inMilliseconds,
+    );
     await poll();
     expect(lists(), 1);
 
-    advanceTo(committedAtMs +
-        UploadManager.followLimit.inMilliseconds +
-        const Duration(seconds: 1).inMilliseconds);
+    advanceTo(
+      committedAtMs +
+          UploadManager.followLimit.inMilliseconds +
+          const Duration(seconds: 1).inMilliseconds,
+    );
     await poll();
     await poll();
     expect(lists(), 1);
@@ -211,7 +224,9 @@ void main() {
       'stops', () async {
     h.api.onListItems = (batch, after) async =>
         throw ServerInstanceChangedException(
-            boundInstanceId: 'inst-1', servedBy: 'inst-2');
+          boundInstanceId: 'inst-1',
+          servedBy: 'inst-2',
+        );
     await poll();
     expect(lists(), 1);
     expect((await h.states())['u-2'], 'committing');
@@ -233,8 +248,7 @@ void main() {
     expect((await h.states())['u-2'], 'imported');
   });
 
-  test('back on the page: one poll timer, the page poll as before',
-      () async {
+  test('back on the page: one poll timer, the page poll as before', () async {
     serverSays('committing');
     await poll();
     visible.value = true;
@@ -244,8 +258,7 @@ void main() {
 
   // A follow read still running when the manager quiesces arms no timer
   // afterwards.
-  test('rev #1 a quiesce during a follow read leaves no poll timer',
-      () async {
+  test('rev #1 a quiesce during a follow read leaves no poll timer', () async {
     final held = Completer<UploadItemPage>();
     final listed = Completer<void>();
     h.api.onListItems = (batch, after) {
@@ -256,10 +269,12 @@ void main() {
     await listed.future;
     expect(lists(), 1);
     final quiesced = h.manager.quiesce();
-    held.complete(UploadItemPage.fromJson({
-      'items': [itemJson('u-2', batchUuid: 'u-1', state: 'committing')],
-      'next_after': null,
-    }));
+    held.complete(
+      UploadItemPage.fromJson({
+        'items': [itemJson('u-2', batchUuid: 'u-1', state: 'committing')],
+        'next_after': null,
+      }),
+    );
     await quiesced;
     await h.pump();
     expect(pollTimers(), isEmpty);
@@ -292,8 +307,12 @@ void main() {
     final batch = b['batch_uuid']! as String;
     h.api.openPuts.single.complete(state: 'review_ready', batchUuid: batch);
     await h.pump();
-    await h.manager.submitReviewAction(item, ReviewActionKind.commit,
-        reviewVersion: 1, body: _body);
+    await h.manager.submitReviewAction(
+      item,
+      ReviewActionKind.commit,
+      reviewVersion: 1,
+      body: _body,
+    );
     await h.pump();
     expect((await h.states())[item], 'committing');
 

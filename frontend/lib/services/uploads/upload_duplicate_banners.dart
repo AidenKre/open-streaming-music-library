@@ -270,7 +270,9 @@ DuplicateRow _stagedRow(
 
 String _stagedHeadline(String opening, List<DuplicateRow> rows) {
   final first = rows.first;
-  if (!first.available) return '${opening}a file that is no longer in your uploads';
+  if (!first.available) {
+    return '${opening}a file that is no longer in your uploads';
+  }
   return '$opening${first.title} ${first.details}';
 }
 

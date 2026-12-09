@@ -80,36 +80,39 @@ void main() {
   Matcher refused(BindingRefusal why) =>
       isA<BindingNotVerified>().having((e) => e.reason, 'reason', why);
 
-  testWidgets('a pending check: the action waits exactly the gate\'s bound, '
-      'then is refused; nothing is sent, not even when the check passes later',
-      (tester) async {
-    await tester.runAsync(() async {
-      await openRig();
-      unawaited(gate.startConnection('http://s'));
-      await pumpEventQueue();
-      expect(gate.state, isA<BindingVerifying>());
-    });
-    act();
-    await tester.pump(_bound - _tick);
-    expect(done, isFalse, reason: 'one millisecond before the bound');
+  testWidgets(
+    'a pending check: the action waits exactly the gate\'s bound, '
+    'then is refused; nothing is sent, not even when the check passes later',
+    (tester) async {
+      await tester.runAsync(() async {
+        await openRig();
+        unawaited(gate.startConnection('http://s'));
+        await pumpEventQueue();
+        expect(gate.state, isA<BindingVerifying>());
+      });
+      act();
+      await tester.pump(_bound - _tick);
+      expect(done, isFalse, reason: 'one millisecond before the bound');
 
-    await tester.pump(_tick);
-    expect(done, isTrue, reason: 'at the bound');
-    expect(error, refused(BindingRefusal.notYet));
-    expect(sent, 0);
+      await tester.pump(_tick);
+      expect(done, isTrue, reason: 'at the bound');
+      expect(error, refused(BindingRefusal.notYet));
+      expect(sent, 0);
 
-    await tester.runAsync(() async {
-      probes.single.complete(const ServerIdentity(boundInstance));
-      await pumpEventQueue();
-      expect(gate.state, isA<BindingVerified>());
-    });
-    await tester.pump();
-    expect(sent, 0, reason: 'a refused action stays refused');
-    await tester.runAsync(closeRig);
-  });
+      await tester.runAsync(() async {
+        probes.single.complete(const ServerIdentity(boundInstance));
+        await pumpEventQueue();
+        expect(gate.state, isA<BindingVerified>());
+      });
+      await tester.pump();
+      expect(sent, 0, reason: 'a refused action stays refused');
+      await tester.runAsync(closeRig);
+    },
+  );
 
-  testWidgets('no check started yet: the same bound, no longer',
-      (tester) async {
+  testWidgets('no check started yet: the same bound, no longer', (
+    tester,
+  ) async {
     await tester.runAsync(openRig);
     expect(gate.state, isA<BindingIdle>());
     act();
@@ -123,8 +126,9 @@ void main() {
   });
 
   testWidgets('a failed check that is retried keeps the action waiting, and '
-      'the bound is not started again: one wait, the bound in total',
-      (tester) async {
+      'the bound is not started again: one wait, the bound in total', (
+    tester,
+  ) async {
     await tester.runAsync(() async {
       await openRig();
       unawaited(gate.startConnection('http://s'));
@@ -149,8 +153,9 @@ void main() {
     await tester.runAsync(closeRig);
   });
 
-  testWidgets('the check passing inside the bound sends at once, once',
-      (tester) async {
+  testWidgets('the check passing inside the bound sends at once, once', (
+    tester,
+  ) async {
     await tester.runAsync(() async {
       await openRig();
       unawaited(gate.startConnection('http://s'));
@@ -174,8 +179,9 @@ void main() {
     await tester.runAsync(closeRig);
   });
 
-  testWidgets('a different server answering inside the bound refuses at once',
-      (tester) async {
+  testWidgets('a different server answering inside the bound refuses at once', (
+    tester,
+  ) async {
     await tester.runAsync(() async {
       await openRig();
       unawaited(gate.startConnection('http://s'));

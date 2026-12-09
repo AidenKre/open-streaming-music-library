@@ -28,12 +28,7 @@ import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
 class _Sync extends TrackSyncNotifier {
-  _Sync({
-    this.result = true,
-    this.onSync,
-    this.refusal,
-    this.earlierRefusal,
-  });
+  _Sync({this.result = true, this.onSync, this.refusal, this.earlierRefusal});
   final bool result;
   final Future<void> Function()? onSync;
 
@@ -219,15 +214,19 @@ void main() {
       expect(s.sync.calls, 1, reason: 'a fresh sync first');
     });
 
-    test('a sync refused with the server sentence shows that sentence', () async {
-      const sentence = "Your library folder can't be used. Ask the server's admin.";
-      final s = scope(sync: _Sync(result: false, refusal: sentence));
-      final prep = await service(s.c).prepare('u1');
-      expect(prep, isA<ConversionRefused>());
-      expect((prep as ConversionRefused).message, sentence);
-      expect(s.sync.calls, 1);
-      expect(s.jobs.enqueued, isEmpty, reason: 'no POST is sent');
-    });
+    test(
+      'a sync refused with the server sentence shows that sentence',
+      () async {
+        const sentence =
+            "Your library folder can't be used. Ask the server's admin.";
+        final s = scope(sync: _Sync(result: false, refusal: sentence));
+        final prep = await service(s.c).prepare('u1');
+        expect(prep, isA<ConversionRefused>());
+        expect((prep as ConversionRefused).message, sentence);
+        expect(s.sync.calls, 1);
+        expect(s.jobs.enqueued, isEmpty, reason: 'no POST is sent');
+      },
+    );
 
     test('an old refusal is not shown when no sync ran at all', () async {
       // The admin fixed the library folder since; the connection check is
@@ -236,48 +235,59 @@ void main() {
       final s = scope(
         sync: _Sync(
           result: false,
-          earlierRefusal: "Your library folder can't be used. Ask the server's admin.",
+          earlierRefusal:
+              "Your library folder can't be used. Ask the server's admin.",
         ),
       );
       final prep = await service(s.c).prepare('u1');
       expect(prep, isA<ConversionRefused>());
-      expect((prep as ConversionRefused).message,
-          "Couldn't sync with the server. Try again.");
+      expect(
+        (prep as ConversionRefused).message,
+        "Couldn't sync with the server. Try again.",
+      );
       expect(s.sync.calls, 1);
     });
 
-    test('a sync that fails without a refusal keeps the generic sentence',
-        () async {
-      final s = scope(sync: _Sync(result: false));
-      final prep = await service(s.c).prepare('u1');
-      expect((prep as ConversionRefused).message,
-          "Couldn't sync with the server. Try again.");
-      expect(s.jobs.enqueued, isEmpty);
-    });
+    test(
+      'a sync that fails without a refusal keeps the generic sentence',
+      () async {
+        final s = scope(sync: _Sync(result: false));
+        final prep = await service(s.c).prepare('u1');
+        expect(
+          (prep as ConversionRefused).message,
+          "Couldn't sync with the server. Try again.",
+        );
+        expect(s.jobs.enqueued, isEmpty);
+      },
+    );
 
     // Every app resume (each window refocus on the desktop) re-probes the
     // server. Convert right after it waits for that check (bounded)
     // instead of failing "Couldn't sync" at once.
-    test('right after an app resume, Convert waits for the pending check',
-        () async {
-      await seedTestBinding(db, baseUrl: 'http://s');
-      final controlled = ControlledGate(db);
-      addTearDown(controlled.dispose);
-      unawaited(controlled.gate.startConnection('http://s'));
-      await pumpEventQueue();
-      controlled.respond('inst-1');
-      await controlled.gate.awaitVerified();
-      unawaited(controlled.gate.startConnection('http://s')); // the resume
-      await pumpEventQueue();
+    test(
+      'right after an app resume, Convert waits for the pending check',
+      () async {
+        await seedTestBinding(db, baseUrl: 'http://s');
+        final controlled = ControlledGate(db);
+        addTearDown(controlled.dispose);
+        unawaited(controlled.gate.startConnection('http://s'));
+        await pumpEventQueue();
+        controlled.respond('inst-1');
+        await controlled.gate.awaitVerified();
+        unawaited(controlled.gate.startConnection('http://s')); // the resume
+        await pumpEventQueue();
 
-      final s = scope(
-          sync: _FastFailSync(controlled.gate), gate: controlled.gate);
-      final prep = service(s.c).prepare('u1');
-      await pumpEventQueue();
-      controlled.respond('inst-1');
-      expect(await prep, isA<ConversionNeedsTarget>());
-      expect(s.sync.calls, 1);
-    });
+        final s = scope(
+          sync: _FastFailSync(controlled.gate),
+          gate: controlled.gate,
+        );
+        final prep = service(s.c).prepare('u1');
+        await pumpEventQueue();
+        controlled.respond('inst-1');
+        expect(await prep, isA<ConversionNeedsTarget>());
+        expect(s.sync.calls, 1);
+      },
+    );
 
     // Every provider is read before the first wait, so a rebuild of the
     // service while the fresh sync runs (its ref disposed) still gets
@@ -301,36 +311,40 @@ void main() {
 
     // Capabilities refreshed while the sync runs (recovery's refetch, or
     // the flush's 422 drift) are the ones checked.
-    test('capabilities refreshed during the sync are the ones checked',
-        () async {
-      var current = const AppInfo(); // advertises no convert
-      late ProviderContainer c;
-      final s = scope(
-        capsNow: () => current,
-        sync: _Sync(
-          onSync: () async {
-            current = _caps;
-            c.invalidate(appInfoProvider);
-          },
-        ),
-      );
-      c = s.c;
-      expect(await service(c).prepare('u1'), isA<ConversionNeedsTarget>());
-    });
+    test(
+      'capabilities refreshed during the sync are the ones checked',
+      () async {
+        var current = const AppInfo(); // advertises no convert
+        late ProviderContainer c;
+        final s = scope(
+          capsNow: () => current,
+          sync: _Sync(
+            onSync: () async {
+              current = _caps;
+              c.invalidate(appInfoProvider);
+            },
+          ),
+        );
+        c = s.c;
+        expect(await service(c).prepare('u1'), isA<ConversionNeedsTarget>());
+      },
+    );
 
     // The capabilities are read before the sync: a refusal that never gets
     // to them leaves no unhandled error behind (the test zone would report
     // it).
-    test('a refusal before the capability check leaves no stray error',
-        () async {
-      final s = scope(
-        sync: _Sync(result: false),
-        appInfoError: StateError('capabilities unavailable'),
-      );
-      final prep = await service(s.c).prepare('u1');
-      expect(prep, isA<ConversionRefused>());
-      await pumpEventQueue();
-    });
+    test(
+      'a refusal before the capability check leaves no stray error',
+      () async {
+        final s = scope(
+          sync: _Sync(result: false),
+          appInfoError: StateError('capabilities unavailable'),
+        );
+        final prep = await service(s.c).prepare('u1');
+        expect(prep, isA<ConversionRefused>());
+        await pumpEventQueue();
+      },
+    );
 
     test('the revision is read after the fresh sync', () async {
       final s = scope(
@@ -412,9 +426,11 @@ void main() {
             make: () => scope(),
             arrange: () => db
                 .customStatement("DELETE FROM trackmetadata WHERE uuid_id='u1'")
-                .then((_) => db.customStatement(
-                      "DELETE FROM tracks WHERE uuid_id='u1'",
-                    )),
+                .then(
+                  (_) => db.customStatement(
+                    "DELETE FROM tracks WHERE uuid_id='u1'",
+                  ),
+                ),
           ),
           'not advertised': (
             message: "This server doesn't support conversion.",
@@ -521,24 +537,27 @@ void main() {
       expect(s.jobs.enqueued, isEmpty);
     });
 
-    test('job_active: a readable message, and the jobs are refreshed', () async {
-      final s = scope(
-        jobs: _Jobs(
-          enqueueError: ApiException(
-            409,
-            jsonEncode({
-              'detail': {'error': 'job_active'},
-            }),
+    test(
+      'job_active: a readable message, and the jobs are refreshed',
+      () async {
+        final s = scope(
+          jobs: _Jobs(
+            enqueueError: ApiException(
+              409,
+              jsonEncode({
+                'detail': {'error': 'job_active'},
+              }),
+            ),
           ),
-        ),
-      );
-      final d = await draft(s.c);
-      final error = await service(
-        s.c,
-      ).submit(d, const ConvertTargetChoice(codec: 'aac', bitrateKbps: 192));
-      expect(error, 'A conversion for this track is already in progress.');
-      expect(s.jobs.refreshes, 1);
-    });
+        );
+        final d = await draft(s.c);
+        final error = await service(
+          s.c,
+        ).submit(d, const ConvertTargetChoice(codec: 'aac', bitrateKbps: 192));
+        expect(error, 'A conversion for this track is already in progress.');
+        expect(s.jobs.refreshes, 1);
+      },
+    );
 
     test('a network failure reads as unreachable', () async {
       final s = scope(
@@ -575,7 +594,8 @@ void main() {
     // looks again at its next start: trying again sooner does not help.
     // Where it knows the job's own sentence, it sends it as `message`.
     group('409 pending_recovery', () {
-      const fallback = 'The server has not finished an earlier change to '
+      const fallback =
+          'The server has not finished an earlier change to '
           'this track. The server checks this track at its next start.';
       String forDetail(Map<String, Object?> detail) =>
           conversionErrorMessage(_apiError(409, detail));
@@ -584,7 +604,8 @@ void main() {
         expect(
           forDetail({
             'error': 'pending_recovery',
-            'message': 'The conversion could not be finished. The server '
+            'message':
+                'The conversion could not be finished. The server '
                 'checks this track at its next start.',
           }),
           'The conversion could not be finished. The server checks this '
@@ -597,33 +618,45 @@ void main() {
       });
 
       test('a message that is empty or not text is not shown', () {
-        expect(forDetail({'error': 'pending_recovery', 'message': ''}),
-            fallback);
-        expect(forDetail({'error': 'pending_recovery', 'message': 7}),
-            fallback);
-        expect(forDetail({'error': 'pending_recovery', 'message': null}),
-            fallback);
+        expect(
+          forDetail({'error': 'pending_recovery', 'message': ''}),
+          fallback,
+        );
+        expect(
+          forDetail({'error': 'pending_recovery', 'message': 7}),
+          fallback,
+        );
+        expect(
+          forDetail({'error': 'pending_recovery', 'message': null}),
+          fallback,
+        );
       });
     });
 
     // A 507 for free space the server could not read is not "not enough
     // space": deleting files cannot help, so the sentence is the generic one.
     group('507', () {
-      test('free space that cannot be read: the conversion could not start', () {
-        expect(
-          conversionErrorMessage(_apiError(507, {
-            'error': 'free_space_unknown',
-            'message': 'Free disk space could not be determined.',
-            'retryable': true,
-          })),
-          'Could not start the conversion. Try again later.',
-        );
-      });
+      test(
+        'free space that cannot be read: the conversion could not start',
+        () {
+          expect(
+            conversionErrorMessage(
+              _apiError(507, {
+                'error': 'free_space_unknown',
+                'message': 'Free disk space could not be determined.',
+                'retryable': true,
+              }),
+            ),
+            'Could not start the conversion. Try again later.',
+          );
+        },
+      );
 
       test('not enough space keeps the old sentence', () {
         expect(
           conversionErrorMessage(
-              _apiError(507, {'error': 'insufficient_storage'})),
+            _apiError(507, {'error': 'insufficient_storage'}),
+          ),
           'Not enough disk space on the server.',
         );
       });
@@ -648,16 +681,20 @@ void main() {
         );
       });
 
-      test('without a message, or with one that is not text, the same sentence',
-          () {
-        expect(forDetail({'error': 'track_pending_deletion'}), sentence);
-        expect(
+      test(
+        'without a message, or with one that is not text, the same sentence',
+        () {
+          expect(forDetail({'error': 'track_pending_deletion'}), sentence);
+          expect(
             forDetail({'error': 'track_pending_deletion', 'message': ''}),
-            sentence);
-        expect(
+            sentence,
+          );
+          expect(
             forDetail({'error': 'track_pending_deletion', 'message': 7}),
-            sentence);
-      });
+            sentence,
+          );
+        },
+      );
     });
 
     // The server says what holds the converted file's path: only another
@@ -692,10 +729,7 @@ void main() {
           forDetail({'error': 'target_exists', 'taken_by': null}),
           fileThere,
         );
-        expect(
-          forDetail({'error': 'target_exists', 'taken_by': 7}),
-          fileThere,
-        );
+        expect(forDetail({'error': 'target_exists', 'taken_by': 7}), fileThere);
       });
     });
 
@@ -709,52 +743,78 @@ void main() {
         'The server has not finished an earlier change to this track. '
         'The server checks this track at its next start.',
       );
-      expect(conversionErrorMessage(_apiError(404, 'Track not found')),
-          'Track or its file was not found on the server.');
-      expect(conversionErrorMessage(_apiError(507, 'disk')),
-          'Not enough disk space on the server.');
+      expect(
+        conversionErrorMessage(_apiError(404, 'Track not found')),
+        'Track or its file was not found on the server.',
+      );
+      expect(
+        conversionErrorMessage(_apiError(507, 'disk')),
+        'Not enough disk space on the server.',
+      );
       const busy = 'The server is busy. Try again in a moment.';
       expect(conversionErrorMessage(_apiError(503, 'busy')), busy);
       expect(
-        conversionErrorMessage(_apiError(503, {
-          'error': 'database_busy',
-          'message': 'Some other sentence.',
-          'retryable': true,
-        })),
-        busy,
-      );
-      expect(
         conversionErrorMessage(
-          _apiError(503, {'error': 'library_folder_unusable', 'retryable': false}),
+          _apiError(503, {
+            'error': 'database_busy',
+            'message': 'Some other sentence.',
+            'retryable': true,
+          }),
         ),
         busy,
       );
       expect(
-        conversionErrorMessage(_apiError(503, {
-          'error': 'library_folder_unusable',
-          'message': '   ',
-          'retryable': false,
-        })),
+        conversionErrorMessage(
+          _apiError(503, {
+            'error': 'library_folder_unusable',
+            'retryable': false,
+          }),
+        ),
         busy,
       );
       expect(
-        conversionErrorMessage(_apiError(503, {
-          'error': 'library_folder_unusable',
-          'message': "Your library folder can't be used. Ask the server's admin.",
-          'retryable': false,
-        })),
+        conversionErrorMessage(
+          _apiError(503, {
+            'error': 'library_folder_unusable',
+            'message': '   ',
+            'retryable': false,
+          }),
+        ),
+        busy,
+      );
+      expect(
+        conversionErrorMessage(
+          _apiError(503, {
+            'error': 'library_folder_unusable',
+            'message':
+                "Your library folder can't be used. Ask the server's admin.",
+            'retryable': false,
+          }),
+        ),
         "Your library folder can't be used. Ask the server's admin.",
       );
-      expect(conversionErrorMessage(_apiError(422, 'bitrate must be one of 320, 256')),
-          "Can't convert: bitrate must be one of 320, 256");
       expect(
-        conversionErrorMessage(_apiError(422, [
-          {'loc': ['body'], 'msg': 'Field required', 'type': 'missing'},
-        ])),
+        conversionErrorMessage(
+          _apiError(422, 'bitrate must be one of 320, 256'),
+        ),
+        "Can't convert: bitrate must be one of 320, 256",
+      );
+      expect(
+        conversionErrorMessage(
+          _apiError(422, [
+            {
+              'loc': ['body'],
+              'msg': 'Field required',
+              'type': 'missing',
+            },
+          ]),
+        ),
         "Can't convert: Field required",
       );
-      expect(conversionErrorMessage(ApiException(500, 'Internal Server Error')),
-          'Could not start the conversion.');
+      expect(
+        conversionErrorMessage(ApiException(500, 'Internal Server Error')),
+        'Could not start the conversion.',
+      );
       expect(
         conversionErrorMessage(NetworkException('down', attemptsMade: 1)),
         "Couldn't reach the server. Try again.",

@@ -38,24 +38,33 @@ void main() {
   });
 
   http.Response answer(http.Request req) => req.url.path.endsWith('/app/info')
-      ? http.Response('{"server":{"instance_id":"inst-1"},"auth":{"version":1,"signup_enabled":true}}', 200)
+      ? http.Response(
+          '{"server":{"instance_id":"inst-1"},"auth":{"version":1,"signup_enabled":true}}',
+          200,
+        )
       : http.Response('{"message":"Healthy"}', healthStatus);
 
   List<Override> clients(String scopeUrl) => [
-        databaseProvider.overrideWithValue(db),
-        apiClientProvider.overrideWithValue(
-          testApiClient(scopeUrl, MockClient((req) async {
-            scopeRequests.add(req.url);
-            return answer(req);
-          })),
-        ),
-        unauthenticatedApiClientProvider.overrideWithValue(
-          (url) => testApiClient(url, MockClient((req) async {
-            preSessionRequests.add(req.url);
-            return answer(req);
-          })),
-        ),
-      ];
+    databaseProvider.overrideWithValue(db),
+    apiClientProvider.overrideWithValue(
+      testApiClient(
+        scopeUrl,
+        MockClient((req) async {
+          scopeRequests.add(req.url);
+          return answer(req);
+        }),
+      ),
+    ),
+    unauthenticatedApiClientProvider.overrideWithValue(
+      (url) => testApiClient(
+        url,
+        MockClient((req) async {
+          preSessionRequests.add(req.url);
+          return answer(req);
+        }),
+      ),
+    ),
+  ];
 
   group('the binding gate', () {
     test('passes the connection URL to its probe', () async {
@@ -71,10 +80,12 @@ void main() {
 
     test("probes another URL with a pre-session client, the session's own "
         'with the scope client', () async {
-      final c = ProviderContainer(overrides: [
-        ...clients('http://scope'),
-        credentialsProvider.overrideWithValue(testCredentials),
-      ]);
+      final c = ProviderContainer(
+        overrides: [
+          ...clients('http://scope'),
+          credentialsProvider.overrideWithValue(testCredentials),
+        ],
+      );
       addTearDown(c.dispose);
       await seedTestBinding(db, baseUrl: 'http://scope');
       final gate = c.read(serverBindingGateProvider);
@@ -118,12 +129,16 @@ void main() {
     test('checks the typed URL with a pre-session client, then saves it '
         'without rebuilding the scope', () async {
       final c = scope();
-      final outcome = await c.read(sessionServiceProvider).connect('http://new');
+      final outcome = await c
+          .read(sessionServiceProvider)
+          .connect('http://new');
 
       expect(outcome, isA<ConnectSucceeded>());
       expect(controlled.probedUrls, isEmpty, reason: 'the gate is not run');
-      expect(preSessionRequests.map((u) => '${u.host}${u.path}'),
-          ['new', 'new/app/info']);
+      expect(preSessionRequests.map((u) => '${u.host}${u.path}'), [
+        'new',
+        'new/app/info',
+      ]);
       expect(scopeRequests, isEmpty, reason: "the scope client has no URL");
       expect(savedUrlAtRebuild, isEmpty, reason: 'no rebuild before login');
       final prefs = await SharedPreferences.getInstance();
@@ -134,8 +149,10 @@ void main() {
       healthStatus = 500;
       final c = scope();
 
-      expect(await c.read(sessionServiceProvider).connect('http://typo'),
-          isA<ConnectFailed>());
+      expect(
+        await c.read(sessionServiceProvider).connect('http://typo'),
+        isA<ConnectFailed>(),
+      );
       expect(savedUrlAtRebuild, isEmpty);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString(SessionService.serverUrlKey), isNull);

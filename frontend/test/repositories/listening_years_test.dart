@@ -38,10 +38,10 @@ void main() {
 
     test('listens at or after now do not make a year', () async {
       // At 2025-06-01 only 2024's and 2025's earlier listens exist.
-      expect(
-        await repo.listeningYears(c.boundary!, utc(2025, 6)),
-        [2025, 2024],
-      );
+      expect(await repo.listeningYears(c.boundary!, utc(2025, 6)), [
+        2025,
+        2024,
+      ]);
       // At exactly 2025-01-01T00:00Z the first 2025 listen is "now": future.
       expect(await repo.listeningYears(c.boundary!, utc(2025)), [2024]);
     });
@@ -60,17 +60,19 @@ void main() {
       String kind = 'play',
       String type = 'track',
       double? seconds = 60,
-    }) => db.into(db.historyEvents).insert(
-      HistoryEventsCompanion.insert(
-        eventUuid: 'e${id++}',
-        kind: kind,
-        entityType: type,
-        entityRef: 't',
-        occurredAt: at,
-        secondsPlayed: Value(seconds),
-        pendingUpload: false,
-      ),
-    );
+    }) => db
+        .into(db.historyEvents)
+        .insert(
+          HistoryEventsCompanion.insert(
+            eventUuid: 'e${id++}',
+            kind: kind,
+            entityType: type,
+            entityRef: 't',
+            occurredAt: at,
+            secondsPlayed: Value(seconds),
+            pendingUpload: false,
+          ),
+        );
     await row(utc(2019, 5), kind: 'clicked');
     await row(utc(2020, 5), type: 'album');
     await row(utc(2021, 5), seconds: null);

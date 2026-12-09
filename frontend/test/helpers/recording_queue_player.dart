@@ -25,6 +25,8 @@ class RecordingQueuePlayer extends QueuePlayer {
   }
 
   @override
-  Future<void> reportIssues(Iterable<Object?> issues,
-      {bool publish = true}) async {}
+  Future<void> reportIssues(
+    Iterable<Object?> issues, {
+    bool publish = true,
+  }) async {}
 }

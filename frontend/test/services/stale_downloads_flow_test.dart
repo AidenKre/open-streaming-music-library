@@ -73,8 +73,9 @@ void main() {
       MockClient((req) async {
         final segs = req.url.pathSegments;
         if (segs.isNotEmpty && segs.first == 'changes') {
-          final after =
-              int.parse(req.url.queryParameters['after_revision'] ?? '0');
+          final after = int.parse(
+            req.url.queryParameters['after_revision'] ?? '0',
+          );
           return http.Response(
             jsonEncode({
               'changes': [
@@ -140,7 +141,10 @@ void main() {
         return () => manager.removeListener(listener);
       },
       matches: (jobs) {
-        final u1 = [for (final j in jobs) if (j.uuidId == 'u1') j];
+        final u1 = [
+          for (final j in jobs)
+            if (j.uuidId == 'u1') j,
+        ];
         if (u1.any((j) => j.isQueued || j.isActive)) {
           sawPending = true;
           return false;
@@ -153,8 +157,9 @@ void main() {
     );
   }
 
-  Future<List<String>> stale() async =>
-      [for (final t in await browse.watchStaleDownloads().first) t.uuidId];
+  Future<List<String>> stale() async => [
+    for (final t in await browse.watchStaleDownloads().first) t.uuidId,
+  ];
 
   Future<void> downloadU1({bool force = false}) async {
     final track = (await browse.getTrack('u1'))!;
@@ -196,26 +201,28 @@ void main() {
     expect(File(fresh.filePath!).existsSync(), isTrue);
   });
 
-  test('dismiss -> revision climbs again via a sync upsert -> reappears',
-      () async {
-    serverChange();
-    await sync.syncChanges();
-    await downloadU1();
+  test(
+    'dismiss -> revision climbs again via a sync upsert -> reappears',
+    () async {
+      serverChange();
+      await sync.syncChanges();
+      await downloadU1();
 
-    serverChange(); // e.g. artwork changed elsewhere
-    await sync.syncChanges();
-    expect(await stale(), ['u1']);
+      serverChange(); // e.g. artwork changed elsewhere
+      await sync.syncChanges();
+      expect(await stale(), ['u1']);
 
-    await db.dismissStaleDownload('u1');
-    expect(await stale(), isEmpty);
+      await db.dismissStaleDownload('u1');
+      expect(await stale(), isEmpty);
 
-    // A sync that re-delivers nothing new keeps it dismissed...
-    await sync.syncChanges();
-    expect(await stale(), isEmpty);
+      // A sync that re-delivers nothing new keeps it dismissed...
+      await sync.syncChanges();
+      expect(await stale(), isEmpty);
 
-    // ...but a second server-side change re-arms the warning.
-    serverChange(codec: 'aac');
-    await sync.syncChanges();
-    expect(await stale(), ['u1']);
-  });
+      // ...but a second server-side change re-arms the warning.
+      serverChange(codec: 'aac');
+      await sync.syncChanges();
+      expect(await stale(), ['u1']);
+    },
+  );
 }

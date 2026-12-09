@@ -7,8 +7,12 @@ import 'package:frontend/services/quality_presets.dart';
 /// only the queue player passes one, because just_audio can't send headers
 /// on every platform; the track downloader builds the URL without it. (The
 /// upload preview has its own builder, [buildStagedPreviewUri].)
-Uri buildTrackStreamUri(String baseUrl, String uuidId,
-    {String? quality, String? mediaToken}) {
+Uri buildTrackStreamUri(
+  String baseUrl,
+  String uuidId, {
+  String? quality,
+  String? mediaToken,
+}) {
   final baseUri = Uri.parse(baseUrl);
   final basePath = baseUri.pathSegments.where((segment) => segment.isNotEmpty);
   final query = <String, String>{
@@ -47,12 +51,22 @@ String redactMediaToken(String text, String? token) {
 
 /// The staged upload preview URL of item [itemUuid] under [baseUrl], with
 /// the media token as `access_token` (a media-token route).
-Uri buildStagedPreviewUri(String baseUrl, String itemUuid,
-        {String? mediaToken}) {
+Uri buildStagedPreviewUri(
+  String baseUrl,
+  String itemUuid, {
+  String? mediaToken,
+}) {
   final baseUri = Uri.parse(baseUrl);
   final basePath = baseUri.pathSegments.where((segment) => segment.isNotEmpty);
   return baseUri.replace(
-    pathSegments: [...basePath, 'tracks', 'uploads', 'items', itemUuid, 'preview'],
+    pathSegments: [
+      ...basePath,
+      'tracks',
+      'uploads',
+      'items',
+      itemUuid,
+      'preview',
+    ],
     queryParameters: mediaToken == null ? null : {'access_token': mediaToken},
   );
 }

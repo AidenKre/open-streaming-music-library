@@ -140,8 +140,11 @@ void main() {
   Future<void> tapRedownloadAndWait(WidgetTester tester, Finder button) async {
     await tester.runAsync(() async {
       await tester.tap(button);
-      expect(manager.redownloadDone, isNotNull,
-          reason: 'the gesture must invoke the download controller');
+      expect(
+        manager.redownloadDone,
+        isNotNull,
+        reason: 'the gesture must invoke the download controller',
+      );
       await manager.redownloadDone!.timeout(const Duration(seconds: 5));
     });
     await tester.pump();
@@ -170,8 +173,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('shows an honest count when a download is stale',
-      (tester) async {
+  testWidgets('shows an honest count when a download is stale', (tester) async {
     await _insertTrack(db, uuid: 'abc', revision: 6, downloadedAtRevision: 5);
 
     await mount(tester);
@@ -202,8 +204,9 @@ void main() {
     },
   );
 
-  testWidgets('turning the pref off while the banner is visible hides it',
-      (tester) async {
+  testWidgets('turning the pref off while the banner is visible hides it', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     await _insertTrack(db, uuid: 'abc', revision: 6, downloadedAtRevision: 5);
 
@@ -224,8 +227,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('the sheet shows the exact diff, rounding the master bitrate',
-      (tester) async {
+  testWidgets('the sheet shows the exact diff, rounding the master bitrate', (
+    tester,
+  ) async {
     await _insertTrack(
       db,
       uuid: 'abc',
@@ -256,42 +260,43 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets(
-    'same codec + the server\'s truncated bitrate header reads as '
-    '"Audio unchanged"',
-    (tester) async {
-      // The server sends X-Audio-Bitrate-Kbps as int(bitrate) -- truncated --
-      // so a 899.7 kbps master downloads as 899 (while 899.7 rounds to 900).
-      await _insertTrack(
-        db,
-        uuid: 'abc',
-        revision: 6,
-        downloadedAtRevision: 5,
-        codec: 'flac',
-        downloadedCodec: 'flac',
-        bitrateKbps: 899.7,
-        downloadedBitrateKbps: 899,
-        fileSizeBytes: 30 * 1024 * 1024,
-      );
+  testWidgets('same codec + the server\'s truncated bitrate header reads as '
+      '"Audio unchanged"', (tester) async {
+    // The server sends X-Audio-Bitrate-Kbps as int(bitrate) -- truncated --
+    // so a 899.7 kbps master downloads as 899 (while 899.7 rounds to 900).
+    await _insertTrack(
+      db,
+      uuid: 'abc',
+      revision: 6,
+      downloadedAtRevision: 5,
+      codec: 'flac',
+      downloadedCodec: 'flac',
+      bitrateKbps: 899.7,
+      downloadedBitrateKbps: 899,
+      fileSizeBytes: 30 * 1024 * 1024,
+    );
 
-      await mount(tester);
-      await tester.pump();
-      await openSheet(tester);
+    await mount(tester);
+    await tester.pump();
+    await openSheet(tester);
 
-      expect(
-        find.text('Audio unchanged — tags or artwork updated'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('kbps'), findsNothing);
-      expect(find.textContaining('MB'), findsNothing,
-          reason: 'the short-circuit wins even with a known file size');
+    expect(
+      find.text('Audio unchanged — tags or artwork updated'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('kbps'), findsNothing);
+    expect(
+      find.textContaining('MB'),
+      findsNothing,
+      reason: 'the short-circuit wins even with a known file size',
+    );
 
-      await teardownTree(tester);
-    },
-  );
+    await teardownTree(tester);
+  });
 
-  testWidgets('the diff omits the size when the download has no file size',
-      (tester) async {
+  testWidgets('the diff omits the size when the download has no file size', (
+    tester,
+  ) async {
     await _insertTrack(
       db,
       uuid: 'abc',
@@ -339,18 +344,19 @@ void main() {
 
     test('includes each known downloaded field, skipping unknown ones', () {
       expect(
-        staleDownloadDiffLabel(track(
-          downloadedCodec: 'flac',
-          downloadedBitrateKbps: 1000,
-          fileSizeBytes: 1536 * 1024,
-        )),
+        staleDownloadDiffLabel(
+          track(
+            downloadedCodec: 'flac',
+            downloadedBitrateKbps: 1000,
+            fileSizeBytes: 1536 * 1024,
+          ),
+        ),
         'Your download: flac, 1000 kbps, 1.5 MB  →  Server: aac, 192 kbps',
       );
       expect(
-        staleDownloadDiffLabel(track(
-          downloadedCodec: 'flac',
-          fileSizeBytes: 512 * 1024,
-        )),
+        staleDownloadDiffLabel(
+          track(downloadedCodec: 'flac', fileSizeBytes: 512 * 1024),
+        ),
         'Your download: flac, 512.0 KB  →  Server: aac, 192 kbps',
       );
       expect(
@@ -361,96 +367,104 @@ void main() {
 
     test('an unknown (null) bitrate is omitted; a real 0 is shown', () {
       expect(
-        staleDownloadDiffLabel(track(
-          downloadedCodec: 'mp3',
-          downloadedBitrateKbps: 320,
-          codec: 'flac',
-          bitrateKbps: null,
-        )),
+        staleDownloadDiffLabel(
+          track(
+            downloadedCodec: 'mp3',
+            downloadedBitrateKbps: 320,
+            codec: 'flac',
+            bitrateKbps: null,
+          ),
+        ),
         'Your download: mp3, 320 kbps  →  Server: flac',
       );
       expect(
-        staleDownloadDiffLabel(track(
-          downloadedCodec: 'flac',
-          downloadedBitrateKbps: 0,
-          fileSizeBytes: 1536 * 1024,
-        )),
+        staleDownloadDiffLabel(
+          track(
+            downloadedCodec: 'flac',
+            downloadedBitrateKbps: 0,
+            fileSizeBytes: 1536 * 1024,
+          ),
+        ),
         'Your download: flac, 0 kbps, 1.5 MB  →  Server: aac, 192 kbps',
       );
     });
 
-    test('same lossless codec is "audio unchanged" even with unknown bitrates',
-        () {
-      expect(
-        staleDownloadDiffLabel(track(
-          downloadedCodec: 'flac',
-          codec: 'flac',
-          bitrateKbps: null,
-        )),
-        'Audio unchanged — tags or artwork updated',
-      );
-      expect(
-        staleDownloadDiffLabel(track(
-          downloadedCodec: 'flac',
-          codec: 'flac',
-          bitrateKbps: 912.4,
-        )),
-        'Audio unchanged — tags or artwork updated',
-      );
-    });
-
-    test('same lossy codec needs matching bitrates to be "audio unchanged"', () {
-      expect(
-        staleDownloadDiffLabel(track(
-          downloadedCodec: 'aac',
-          downloadedBitrateKbps: 191,
-          bitrateKbps: 191.8,
-        )),
-        'Audio unchanged — tags or artwork updated',
-      );
-      expect(
-        staleDownloadDiffLabel(track(
-          downloadedCodec: 'aac',
-          downloadedBitrateKbps: 256,
-        )),
-        'Your download: aac, 256 kbps  →  Server: aac, 192 kbps',
-      );
-      // Unknown lossy bitrate: can't claim the audio is unchanged.
-      expect(
-        staleDownloadDiffLabel(track(downloadedCodec: 'aac')),
-        'Your download: aac  →  Server: aac, 192 kbps',
-      );
-    });
-  });
-
-  testWidgets('dismissing the last stale track removes its row and the banner',
-      (tester) async {
-    await _insertTrack(
-      db,
-      uuid: 'abc',
-      revision: 6,
-      downloadedAtRevision: 5,
-      title: 'Only One',
+    test(
+      'same lossless codec is "audio unchanged" even with unknown bitrates',
+      () {
+        expect(
+          staleDownloadDiffLabel(
+            track(downloadedCodec: 'flac', codec: 'flac', bitrateKbps: null),
+          ),
+          'Audio unchanged — tags or artwork updated',
+        );
+        expect(
+          staleDownloadDiffLabel(
+            track(downloadedCodec: 'flac', codec: 'flac', bitrateKbps: 912.4),
+          ),
+          'Audio unchanged — tags or artwork updated',
+        );
+      },
     );
 
-    await mount(tester);
-    await tester.pump();
-    await openSheet(tester);
-    expect(find.text('Only One'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('Dismiss'));
-    await tester.pump(const Duration(seconds: 1));
-
-    final row = await (db.select(
-      db.tracks,
-    )..where((t) => t.uuidId.equals('abc'))).getSingle();
-    expect(row.staleDismissedAtRevision, 6);
-    expect(find.text('Only One'), findsNothing);
-    expect(find.text('Nothing to review'), findsOneWidget);
-    expect(bannerText, findsNothing);
-
-    await teardownTree(tester);
+    test(
+      'same lossy codec needs matching bitrates to be "audio unchanged"',
+      () {
+        expect(
+          staleDownloadDiffLabel(
+            track(
+              downloadedCodec: 'aac',
+              downloadedBitrateKbps: 191,
+              bitrateKbps: 191.8,
+            ),
+          ),
+          'Audio unchanged — tags or artwork updated',
+        );
+        expect(
+          staleDownloadDiffLabel(
+            track(downloadedCodec: 'aac', downloadedBitrateKbps: 256),
+          ),
+          'Your download: aac, 256 kbps  →  Server: aac, 192 kbps',
+        );
+        // Unknown lossy bitrate: can't claim the audio is unchanged.
+        expect(
+          staleDownloadDiffLabel(track(downloadedCodec: 'aac')),
+          'Your download: aac  →  Server: aac, 192 kbps',
+        );
+      },
+    );
   });
+
+  testWidgets(
+    'dismissing the last stale track removes its row and the banner',
+    (tester) async {
+      await _insertTrack(
+        db,
+        uuid: 'abc',
+        revision: 6,
+        downloadedAtRevision: 5,
+        title: 'Only One',
+      );
+
+      await mount(tester);
+      await tester.pump();
+      await openSheet(tester);
+      expect(find.text('Only One'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Dismiss'));
+      await tester.pump(const Duration(seconds: 1));
+
+      final row = await (db.select(
+        db.tracks,
+      )..where((t) => t.uuidId.equals('abc'))).getSingle();
+      expect(row.staleDismissedAtRevision, 6);
+      expect(find.text('Only One'), findsNothing);
+      expect(find.text('Nothing to review'), findsOneWidget);
+      expect(bannerText, findsNothing);
+
+      await teardownTree(tester);
+    },
+  );
 
   testWidgets(
     'Re-download queues a forced replacement at the stored quality and then '
@@ -475,13 +489,20 @@ void main() {
       expect(job.uuidId, 'abc');
       expect(job.quality, '192', reason: 'the stored downloadedQuality');
       expect(job.isQueued, isTrue);
-      expect(job.replacesFilePath, stalePath,
-          reason: 'forced two-phase replacement of the existing same-quality '
-              'file (without force it would be skipped as already downloaded)');
+      expect(
+        job.replacesFilePath,
+        stalePath,
+        reason:
+            'forced two-phase replacement of the existing same-quality '
+            'file (without force it would be skipped as already downloaded)',
+      );
       expect(find.text('Re-download queued'), findsOneWidget);
       expect(find.text('Re-downloading…'), findsOneWidget);
-      expect(find.byTooltip('Re-download'), findsNothing,
-          reason: 'no second Re-download while one is pending');
+      expect(
+        find.byTooltip('Re-download'),
+        findsNothing,
+        reason: 'no second Re-download while one is pending',
+      );
 
       await teardownTree(tester);
     },
@@ -512,8 +533,9 @@ void main() {
     },
   );
 
-  testWidgets('many stale rows render without overflow and scroll',
-      (tester) async {
+  testWidgets('many stale rows render without overflow and scroll', (
+    tester,
+  ) async {
     for (var i = 0; i < 15; i++) {
       await _insertTrack(
         db,
@@ -600,8 +622,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('a failed Re-download shows the "Couldn\'t queue" snackbar',
-      (tester) async {
+  testWidgets('a failed Re-download shows the "Couldn\'t queue" snackbar', (
+    tester,
+  ) async {
     await _insertTrack(
       db,
       uuid: 'abc',
@@ -620,8 +643,11 @@ void main() {
     // No "Try again.".
     expect(find.text("Couldn't queue re-download."), findsOneWidget);
     expect(find.text('Re-download queued'), findsNothing);
-    expect(find.byTooltip('Re-download'), findsOneWidget,
-        reason: 'the row stays actionable, not stuck "Re-downloading…"');
+    expect(
+      find.byTooltip('Re-download'),
+      findsOneWidget,
+      reason: 'the row stays actionable, not stuck "Re-downloading…"',
+    );
 
     await teardownTree(tester);
   });
@@ -688,10 +714,16 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('sheet actions go through DownloadsControls (SC-26)',
-      (tester) async {
-    await _insertTrack(db, uuid: 'a', revision: 6, downloadedAtRevision: 5,
-        filePath: realFile('a'));
+  testWidgets('sheet actions go through DownloadsControls (SC-26)', (
+    tester,
+  ) async {
+    await _insertTrack(
+      db,
+      uuid: 'a',
+      revision: 6,
+      downloadedAtRevision: 5,
+      filePath: realFile('a'),
+    );
     final controls = FakeDownloadsControls();
     await mount(tester, controls: controls);
     await tester.pump();
@@ -705,7 +737,10 @@ void main() {
     await tester.tap(find.text('Dismiss all'));
     await tester.pump();
     expect(controls.calls, [
-      'redownload a', 'dismiss a', 'redownload a', 'dismissAll a',
+      'redownload a',
+      'dismiss a',
+      'redownload a',
+      'dismissAll a',
     ]);
     await teardownTree(tester);
   });
@@ -725,10 +760,12 @@ class _FlakyDownloadManager extends DownloadManager {
   Future<int>? redownloadDone;
 
   @override
-  Future<int> redownloadStale(List<TrackUI> tracks, {
+  Future<int> redownloadStale(
+    List<TrackUI> tracks, {
     required String fallbackQuality,
   }) => redownloadDone = super.redownloadStale(
-    tracks, fallbackQuality: fallbackQuality,
+    tracks,
+    fallbackQuality: fallbackQuality,
   );
 
   @override
@@ -755,5 +792,4 @@ class _FixedSettings extends SettingsNotifier {
       notifyStaleDownloads: _notify,
     );
   }
-
 }

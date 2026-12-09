@@ -67,10 +67,15 @@ class FakeTimers {
     return timer;
   }
 
-  List<(Duration, Timer)> get pending =>
-      [for (final t in _timers) if (t.isActive) (t.duration, t)];
+  List<(Duration, Timer)> get pending => [
+    for (final t in _timers)
+      if (t.isActive) (t.duration, t),
+  ];
 
-  List<Timer> get active => [for (final t in _timers) if (t.isActive) t];
+  List<Timer> get active => [
+    for (final t in _timers)
+      if (t.isActive) t,
+  ];
 
   void fireAll() {
     for (final t in List.of(_timers)) {

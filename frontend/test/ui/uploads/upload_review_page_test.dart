@@ -77,13 +77,20 @@ void main() {
     preview = RecordingPreviewControls();
   });
 
-  Future<void> pump(WidgetTester tester, {String? startAt = 'a',
-      List<String> moreBatches = const [], String? runId}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    String? startAt = 'a',
+    List<String> moreBatches = const [],
+    String? runId,
+  }) async {
     await pumpApp(
       tester,
       UploadReviewPage(
-          batchUuid: 'b-1', startAt: startAt, moreBatches: moreBatches,
-          runId: runId),
+        batchUuid: 'b-1',
+        startAt: startAt,
+        moreBatches: moreBatches,
+        runId: runId,
+      ),
       surface: const Size(900, 1600),
       overrides: [
         uploadReviewControllerFactoryProvider.overrideWithValue(() => fake),
@@ -96,14 +103,16 @@ void main() {
   }
 
   Finder titleField() => find.descendant(
-      of: find.byKey(const ValueKey('field_title')),
-      matching: find.byType(EditableText));
+    of: find.byKey(const ValueKey('field_title')),
+    matching: find.byType(EditableText),
+  );
 
   String titleText(WidgetTester tester) =>
       tester.widget<EditableText>(titleField()).controller.text;
 
-  testWidgets('it starts the review of the batch at the item asked for',
-      (tester) async {
+  testWidgets('it starts the review of the batch at the item asked for', (
+    tester,
+  ) async {
     await pump(tester, startAt: 'b');
     expect(fake.calls, contains('start b-1 b'));
     await teardownTree(tester);
@@ -112,8 +121,9 @@ void main() {
   testWidgets("it starts one review over the upload's other batches too, "
       'and Try again does the same', (tester) async {
     await pump(tester, startAt: null, moreBatches: const ['b-2']);
-    expect(fake.calls.where((c) => c.startsWith('start')),
-        ['start b-1 - +b-2']);
+    expect(fake.calls.where((c) => c.startsWith('start')), [
+      'start b-1 - +b-2',
+    ]);
 
     fake.load = ReviewLoad.failed;
     fake.loadRetryHelps = true;
@@ -121,17 +131,19 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Try again'));
     await tester.pump();
-    expect(fake.calls.where((c) => c.startsWith('start')),
-        ['start b-1 - +b-2', 'start b-1 - +b-2']);
+    expect(fake.calls.where((c) => c.startsWith('start')), [
+      'start b-1 - +b-2',
+      'start b-1 - +b-2',
+    ]);
     await teardownTree(tester);
   });
 
   testWidgets('opened from an upload, it starts with that upload, and Try '
       'again does the same', (tester) async {
-    await pump(tester, startAt: null, moreBatches: const ['b-2'],
-        runId: 'r1');
-    expect(fake.calls.where((c) => c.startsWith('start')),
-        ['start b-1 - +b-2 @r1']);
+    await pump(tester, startAt: null, moreBatches: const ['b-2'], runId: 'r1');
+    expect(fake.calls.where((c) => c.startsWith('start')), [
+      'start b-1 - +b-2 @r1',
+    ]);
 
     fake.load = ReviewLoad.failed;
     fake.loadRetryHelps = true;
@@ -139,13 +151,16 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Try again'));
     await tester.pump();
-    expect(fake.calls.where((c) => c.startsWith('start')),
-        ['start b-1 - +b-2 @r1', 'start b-1 - +b-2 @r1']);
+    expect(fake.calls.where((c) => c.startsWith('start')), [
+      'start b-1 - +b-2 @r1',
+      'start b-1 - +b-2 @r1',
+    ]);
     await teardownTree(tester);
   });
 
-  testWidgets('header 1/X, the file, its status and its error in words',
-      (tester) async {
+  testWidgets('header 1/X, the file, its status and its error in words', (
+    tester,
+  ) async {
     fake.show(
       fakeReviewView('b', code: 'upload_review_version_conflict'),
       position: 1,
@@ -156,17 +171,22 @@ void main() {
     expect(find.text('b.flac'), findsOneWidget);
     expect(find.text('Ready for review'), findsOneWidget);
     expect(
-        find.text('This file changed on the server since you opened it. '
-            'Check it and confirm again.'),
-        findsOneWidget);
+      find.text(
+        'This file changed on the server since you opened it. '
+        'Check it and confirm again.',
+      ),
+      findsOneWidget,
+    );
     await teardownTree(tester);
   });
 
   testWidgets('the form shows the detected tags with the draft over them; '
       'typing goes to the controller', (tester) async {
-    fake.show(fakeReviewView('a'),
-        detected: {'title': 'Detected A', 'artist': 'Someone'},
-        edit: const MetadataEdit.empty().set('artist', 'Edited'));
+    fake.show(
+      fakeReviewView('a'),
+      detected: {'title': 'Detected A', 'artist': 'Someone'},
+      edit: const MetadataEdit.empty().set('artist', 'Edited'),
+    );
     await pump(tester);
     expect(titleText(tester), 'Detected A');
     expect(find.text('Edited'), findsOneWidget);
@@ -179,9 +199,11 @@ void main() {
 
   testWidgets('no field value leaks from one item to the next; a cleared '
       'field stays empty when the user comes back', (tester) async {
-    fake.show(fakeReviewView('a'),
-        detected: {'title': 'Title A'},
-        edit: const MetadataEdit.empty().set('title', 'Edited A'));
+    fake.show(
+      fakeReviewView('a'),
+      detected: {'title': 'Title A'},
+      edit: const MetadataEdit.empty().set('title', 'Edited A'),
+    );
     await pump(tester);
     expect(titleText(tester), 'Edited A');
 
@@ -189,16 +211,19 @@ void main() {
     await tester.pump();
     expect(titleText(tester), 'Title B');
 
-    fake.show(fakeReviewView('a'),
-        detected: {'title': 'Title A'},
-        edit: const MetadataEdit.empty().set('title', null));
+    fake.show(
+      fakeReviewView('a'),
+      detected: {'title': 'Title A'},
+      edit: const MetadataEdit.empty().set('title', null),
+    );
     await tester.pump();
     expect(titleText(tester), '');
     await teardownTree(tester);
   });
 
-  testWidgets('a new review version of the same item rebuilds the form',
-      (tester) async {
+  testWidgets('a new review version of the same item rebuilds the form', (
+    tester,
+  ) async {
     fake.show(fakeReviewView('a', version: 1), detected: {'title': 'Old'});
     await pump(tester);
     expect(titleText(tester), 'Old');
@@ -210,16 +235,25 @@ void main() {
 
   testWidgets('Previous, Next, Skip edits and import, Cancel this item go to '
       'the controller', (tester) async {
-    fake.show(fakeReviewView('b'),
-        position: 1, total: 3, canPrevious: true, canNext: true);
+    fake.show(
+      fakeReviewView('b'),
+      position: 1,
+      total: 3,
+      canPrevious: true,
+      canNext: true,
+    );
     await pump(tester);
     await tester.tap(find.text('Previous'));
     await tester.tap(find.text('Next'));
     await tester.tap(find.text('Skip edits and import'));
     await tester.tap(find.text('Cancel this item'));
     await tester.pump();
-    expect(fake.calls.where((c) => !c.startsWith('start')),
-        ['previous', 'next', 'skip', 'cancel']);
+    expect(fake.calls.where((c) => !c.startsWith('start')), [
+      'previous',
+      'next',
+      'skip',
+      'cancel',
+    ]);
     await teardownTree(tester);
   });
 
@@ -227,8 +261,12 @@ void main() {
     fake.show(fakeReviewView('a'), total: 1);
     await pump(tester);
     for (final label in ['Previous', 'Next']) {
-      final b = tester.widget<ButtonStyleButton>(find.ancestor(
-          of: find.text(label), matching: find.bySubtype<ButtonStyleButton>()));
+      final b = tester.widget<ButtonStyleButton>(
+        find.ancestor(
+          of: find.text(label),
+          matching: find.bySubtype<ButtonStyleButton>(),
+        ),
+      );
       expect(b.onPressed, isNull, reason: label);
     }
     await teardownTree(tester);
@@ -240,10 +278,14 @@ void main() {
     await pump(tester);
     await tester.tap(find.text('Confirm and import'));
     await tester.pumpAndSettle();
-    expect(find.text('Write these tags into the imported file'),
-        findsOneWidget);
-    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
-        isFalse);
+    expect(
+      find.text('Write these tags into the imported file'),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isFalse,
+    );
     await tester.tap(find.text('Import'));
     await tester.pumpAndSettle();
     expect(fake.calls.last, 'confirm false');
@@ -251,8 +293,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('turning tag writing on is sent with the confirmation',
-      (tester) async {
+  testWidgets('turning tag writing on is sent with the confirmation', (
+    tester,
+  ) async {
     fake.show(fakeReviewView('a'));
     await pump(tester);
     await tester.tap(find.text('Confirm and import'));
@@ -280,8 +323,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('closing the sheet without Import sends nothing',
-      (tester) async {
+  testWidgets('closing the sheet without Import sends nothing', (tester) async {
     fake.show(fakeReviewView('a'));
     await pump(tester);
     await tester.tap(find.text('Confirm and import'));
@@ -301,8 +343,10 @@ void main() {
     final toggle = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
     expect(toggle.value, isFalse);
     expect(toggle.onChanged, isNull);
-    expect(find.text("This file type can't take written tags."),
-        findsOneWidget);
+    expect(
+      find.text("This file type can't take written tags."),
+      findsOneWidget,
+    );
     await teardownTree(tester);
   });
 
@@ -315,21 +359,29 @@ void main() {
     final toggle = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
     expect(toggle.onChanged, isNotNull);
     expect(
-        find.text("It isn't known yet whether this file can take written "
-            'tags. The server checks when you import.'),
-        findsOneWidget);
+      find.text(
+        "It isn't known yet whether this file can take written "
+        'tags. The server checks when you import.',
+      ),
+      findsOneWidget,
+    );
     expect(find.text("This file type can't take written tags."), findsNothing);
     await teardownTree(tester);
   });
 
-  testWidgets('while a submit is being sent, Confirm and Skip are off',
-      (tester) async {
+  testWidgets('while a submit is being sent, Confirm and Skip are off', (
+    tester,
+  ) async {
     fake.show(fakeReviewView('a'));
     fake.busy = true;
     await pump(tester);
     for (final label in ['Confirm and import', 'Skip edits and import']) {
-      final b = tester.widget<ButtonStyleButton>(find.ancestor(
-          of: find.text(label), matching: find.bySubtype<ButtonStyleButton>()));
+      final b = tester.widget<ButtonStyleButton>(
+        find.ancestor(
+          of: find.text(label),
+          matching: find.bySubtype<ButtonStyleButton>(),
+        ),
+      );
       expect(b.onPressed, isNull, reason: label);
     }
     await teardownTree(tester);
@@ -343,9 +395,11 @@ void main() {
     fake.busy = true;
     await pump(tester);
     ButtonStyleButton cancel() => tester.widget<ButtonStyleButton>(
-        find.ancestor(
-            of: find.text('Cancel this item'),
-            matching: find.bySubtype<ButtonStyleButton>()));
+      find.ancestor(
+        of: find.text('Cancel this item'),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      ),
+    );
     expect(cancel().onPressed, isNull);
     await tester.tap(find.text('Cancel this item'));
     await tester.pump();
@@ -368,10 +422,15 @@ void main() {
       'Cancel this item',
     ]) {
       final f = find.ancestor(
-          of: find.text(label), matching: find.bySubtype<ButtonStyleButton>());
+        of: find.text(label),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      );
       if (f.evaluate().isEmpty) continue;
-      expect(tester.widget<ButtonStyleButton>(f).onPressed, isNull,
-          reason: label);
+      expect(
+        tester.widget<ButtonStyleButton>(f).onPressed,
+        isNull,
+        reason: label,
+      );
     }
     await teardownTree(tester);
   });
@@ -392,11 +451,13 @@ void main() {
     fake.changed();
     await tester.pump();
     expect(
-        tester
-            .widget<ButtonStyleButton>(
-                find.byKey(const ValueKey('review-try-again')))
-            .onPressed,
-        isNull);
+      tester
+          .widget<ButtonStyleButton>(
+            find.byKey(const ValueKey('review-try-again')),
+          )
+          .onPressed,
+      isNull,
+    );
     await teardownTree(tester);
   });
 
@@ -429,8 +490,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('an imported item shown again offers View track for itself',
-      (tester) async {
+  testWidgets('an imported item shown again offers View track for itself', (
+    tester,
+  ) async {
     fake.show(fakeReviewView('a', state: 'imported', result: 't-1'));
     fake.currentTrack = _track;
     await pump(tester);
@@ -458,13 +520,20 @@ void main() {
       'Confirm and import',
       'Skip edits and import',
     ]) {
-      final b = tester.widget<ButtonStyleButton>(find.ancestor(
-          of: find.text(label), matching: find.bySubtype<ButtonStyleButton>()));
+      final b = tester.widget<ButtonStyleButton>(
+        find.ancestor(
+          of: find.text(label),
+          matching: find.bySubtype<ButtonStyleButton>(),
+        ),
+      );
       expect(b.onPressed, isNull, reason: label);
     }
-    final cancel = tester.widget<ButtonStyleButton>(find.ancestor(
+    final cancel = tester.widget<ButtonStyleButton>(
+      find.ancestor(
         of: find.text('Cancel this item'),
-        matching: find.bySubtype<ButtonStyleButton>()));
+        matching: find.bySubtype<ButtonStyleButton>(),
+      ),
+    );
     expect(cancel.onPressed, isNotNull);
     await tester.enterText(titleField(), 'Offline edit');
     await tester.pump();
@@ -472,8 +541,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('loading, a failed load with Try again, and nothing to review',
-      (tester) async {
+  testWidgets('loading, a failed load with Try again, and nothing to review', (
+    tester,
+  ) async {
     fake.load = ReviewLoad.loading;
     await pump(tester);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
@@ -508,27 +578,29 @@ void main() {
   });
 
   // A failed load names its reason; Try again only where it helps.
-  for (final (reason, retry, text) in <(LibraryToolsUnreachable?, bool, String)>[
-    (
-      LibraryToolsUnreachable.needsConnection,
-      true,
-      'The files to review need a connection.',
-    ),
-    (
-      LibraryToolsUnreachable.differentServer,
-      false,
-      'The files to review are not available: a different server answers '
-          'at this address.',
-    ),
-    (
-      LibraryToolsUnreachable.signedOut,
-      false,
-      'The files to review are not available: you are signed out.',
-    ),
-    (null, true, "Couldn't load the files to review."),
-  ]) {
-    testWidgets('a failed load: ${reason?.name ?? 'other failure'}',
-        (tester) async {
+  for (final (reason, retry, text)
+      in <(LibraryToolsUnreachable?, bool, String)>[
+        (
+          LibraryToolsUnreachable.needsConnection,
+          true,
+          'The files to review need a connection.',
+        ),
+        (
+          LibraryToolsUnreachable.differentServer,
+          false,
+          'The files to review are not available: a different server answers '
+              'at this address.',
+        ),
+        (
+          LibraryToolsUnreachable.signedOut,
+          false,
+          'The files to review are not available: you are signed out.',
+        ),
+        (null, true, "Couldn't load the files to review."),
+      ]) {
+    testWidgets('a failed load: ${reason?.name ?? 'other failure'}', (
+      tester,
+    ) async {
       fake.load = ReviewLoad.failed;
       fake.loadUnreachable = reason;
       fake.loadRetryHelps = retry;
@@ -569,8 +641,13 @@ void main() {
   });
 
   testWidgets('narrow window, large text: no overflow', (tester) async {
-    fake.show(fakeReviewView('a-very-long-file-name-that-goes-on-and-on'),
-        position: 9, total: 120, canPrevious: true, canNext: true);
+    fake.show(
+      fakeReviewView('a-very-long-file-name-that-goes-on-and-on'),
+      position: 9,
+      total: 120,
+      canPrevious: true,
+      canNext: true,
+    );
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await pump(tester);
@@ -582,24 +659,31 @@ void main() {
 
   // While this item's preview plays, Pause stays reachable even when the
   // item can no longer be previewed (after Confirm, offline).
-  testWidgets('r1 #9 Pause preview stays available while this item plays',
-      (tester) async {
+  testWidgets('r1 #9 Pause preview stays available while this item plays', (
+    tester,
+  ) async {
     fake.show(fakeReviewView('a', state: 'review_submitted'));
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(harness.wrap(
-      const UploadReviewPage(batchUuid: 'b-1', startAt: 'a'),
-      appInfo: defaultAppInfo(),
-      overrides: [
-        uploadReviewControllerFactoryProvider.overrideWithValue(() => fake),
-        previewControlsProvider.overrideWithValue(preview),
-        previewPlayerProvider.overrideWith(() => _PlayingPreview(
-            const PreviewState(
+    await tester.pumpWidget(
+      harness.wrap(
+        const UploadReviewPage(batchUuid: 'b-1', startAt: 'a'),
+        appInfo: defaultAppInfo(),
+        overrides: [
+          uploadReviewControllerFactoryProvider.overrideWithValue(() => fake),
+          previewControlsProvider.overrideWithValue(preview),
+          previewPlayerProvider.overrideWith(
+            () => _PlayingPreview(
+              const PreviewState(
                 source: StagedUploadPreview('a'),
-                status: PreviewStatus.playing))),
-      ],
-    ));
+                status: PreviewStatus.playing,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
     await tester.pump();
 
     await tester.tap(find.text('Pause preview'));

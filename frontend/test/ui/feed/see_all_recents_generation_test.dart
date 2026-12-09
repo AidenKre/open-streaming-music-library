@@ -59,7 +59,10 @@ void main() {
   });
 
   /// Captures and answers the first page of the entry snapshot.
-  Future<HistorySnapshotToken> enter(List<String> uuids, {bool more = true}) async {
+  Future<HistorySnapshotToken> enter(
+    List<String> uuids, {
+    bool more = true,
+  }) async {
     final t = await pager.grant(0);
     await pager.answer(0, pageOf(uuids, more: more));
     return t;
@@ -91,14 +94,16 @@ void main() {
       expect(keysOf(c), ['track:on']);
     });
 
-    test('a capture that completes after a chip flip requests no page',
-        () async {
-      c.setDownloaded(true);
-      await pager.grant(1);
-      await pager.grant(0);
-      expect(pager.pages, hasLength(1));
-      expect(pager.pages.single.token.filterKey, (downloadedOnly: true));
-    });
+    test(
+      'a capture that completes after a chip flip requests no page',
+      () async {
+        c.setDownloaded(true);
+        await pager.grant(1);
+        await pager.grant(0);
+        expect(pager.pages, hasLength(1));
+        expect(pager.pages.single.token.filterKey, (downloadedOnly: true));
+      },
+    );
 
     test('a next page that completes after Refresh is not appended; the new '
         'snapshot starts from no cursor', () async {
@@ -287,11 +292,13 @@ void main() {
     expect(pager.pages, hasLength(1));
   });
 
-  test('dispose during the entry capture: nothing is requested afterwards',
-      () async {
-    c.dispose();
-    disposed = true;
-    await pager.grant(0);
-    expect(pager.pages, isEmpty);
-  });
+  test(
+    'dispose during the entry capture: nothing is requested afterwards',
+    () async {
+      c.dispose();
+      disposed = true;
+      await pager.grant(0);
+      expect(pager.pages, isEmpty);
+    },
+  );
 }

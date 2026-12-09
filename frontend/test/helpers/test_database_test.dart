@@ -24,10 +24,11 @@ class _CountingSelects extends QueryInterceptor {
   }
 }
 
-Future<int> _bindings(AppDatabase db) async => (await db
-        .customSelect('SELECT COUNT(*) AS n FROM server_binding')
-        .getSingle())
-    .read<int>('n');
+Future<int> _bindings(AppDatabase db) async =>
+    (await db
+            .customSelect('SELECT COUNT(*) AS n FROM server_binding')
+            .getSingle())
+        .read<int>('n');
 
 Future<bool> _answers(AppDatabase db) async {
   try {
@@ -73,25 +74,29 @@ void main() {
       });
     });
 
-    test('the registered close ran after it; closeAtEnd false did not',
-        () async {
-      expect(openInLaterTeardown, isTrue);
-      expect(await _answers(closed), isFalse);
-      expect(await _answers(kept), isTrue);
-      await kept.close();
-    });
-  });
-
-  test('closing twice shares one result, also when both are in flight',
+    test(
+      'the registered close ran after it; closeAtEnd false did not',
       () async {
-    final db = testDatabase();
-
-    final first = db.close();
-    final second = db.close();
-
-    expect(identical(first, second), isTrue);
-    await Future.wait([first, second]);
-    expect(identical(db.close(), first), isTrue);
-    await db.close();
+        expect(openInLaterTeardown, isTrue);
+        expect(await _answers(closed), isFalse);
+        expect(await _answers(kept), isTrue);
+        await kept.close();
+      },
+    );
   });
+
+  test(
+    'closing twice shares one result, also when both are in flight',
+    () async {
+      final db = testDatabase();
+
+      final first = db.close();
+      final second = db.close();
+
+      expect(identical(first, second), isTrue);
+      await Future.wait([first, second]);
+      expect(identical(db.close(), first), isTrue);
+      await db.close();
+    },
+  );
 }

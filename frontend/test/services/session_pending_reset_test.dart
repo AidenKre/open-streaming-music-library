@@ -95,7 +95,8 @@ class _RefusedFileKept extends AppDatabase {
   Future<void> discardRefusedFile() async {}
 }
 
-const _notFinished = 'An earlier reset could not finish clearing local data, '
+const _notFinished =
+    'An earlier reset could not finish clearing local data, '
     'so no server can be connected yet. Connecting tries again.';
 
 /// Shown when connect or sign-in could not read whether an earlier reset is
@@ -118,31 +119,32 @@ void main() {
   tearDown(() => controlled.dispose());
 
   http.Client transport() => MockClient((req) async {
-        requests.add('${req.method} ${req.url.path}');
-        if (req.url.path == '/auth/login') {
-          return http.Response(
-            jsonEncode({
-              'token': 'tok',
-              'media_token': 'med',
-              'server_instance_id': 'inst-1',
-              'user': {
-                'id': testUserId,
-                'username': 'tester',
-                'is_admin': false,
-                'is_master_admin': false,
-              },
-            }),
-            200,
-          );
-        }
-        if (req.url.path.endsWith('/app/info')) {
-          return http.Response(
-              '{"server":{"instance_id":"inst-1"},'
-              '"auth":{"version":1,"signup_enabled":true}}',
-              200);
-        }
-        return http.Response('{"message":"Healthy"}', 200);
-      });
+    requests.add('${req.method} ${req.url.path}');
+    if (req.url.path == '/auth/login') {
+      return http.Response(
+        jsonEncode({
+          'token': 'tok',
+          'media_token': 'med',
+          'server_instance_id': 'inst-1',
+          'user': {
+            'id': testUserId,
+            'username': 'tester',
+            'is_admin': false,
+            'is_master_admin': false,
+          },
+        }),
+        200,
+      );
+    }
+    if (req.url.path.endsWith('/app/info')) {
+      return http.Response(
+        '{"server":{"instance_id":"inst-1"},'
+        '"auth":{"version":1,"signup_enabled":true}}',
+        200,
+      );
+    }
+    return http.Response('{"message":"Healthy"}', 200);
+  });
 
   Future<ProviderContainer> scope({
     bool markerUnreadable = false,
@@ -170,11 +172,13 @@ void main() {
         ),
         credentialStoreTestOverride(),
         if (markerUnreadable)
-          sharedPreferencesProvider
-              .overrideWith((_) async => _MarkerUnreadablePrefs(prefs)),
+          sharedPreferencesProvider.overrideWith(
+            (_) async => _MarkerUnreadablePrefs(prefs),
+          ),
         if (markerKept)
-          sharedPreferencesProvider
-              .overrideWith((_) async => _MarkerKeepingPrefs(prefs)),
+          sharedPreferencesProvider.overrideWith(
+            (_) async => _MarkerKeepingPrefs(prefs),
+          ),
         if (repository != null)
           serverBindingRepositoryProvider.overrideWithValue(repository),
         sessionEventLogProvider.overrideWithValue(events.add),
@@ -193,8 +197,12 @@ void main() {
   }
 
   group('asking whether a reset is pending fails', () {
-    setUp(() => SharedPreferences.setMockInitialValues(
-        {'serverUrl': 'http://s', LocalResetService.resetPendingKey: true}));
+    setUp(
+      () => SharedPreferences.setMockInitialValues({
+        'serverUrl': 'http://s',
+        LocalResetService.resetPendingKey: true,
+      }),
+    );
 
     test('at launch: the launch-fault screen, not a failed reset', () async {
       final c = await scope(markerUnreadable: true, signedIn: true);
@@ -204,56 +212,91 @@ void main() {
       expect(controls.launchFailed, isTrue);
       expect(controls.connectError, isNull);
       expect(requests, isEmpty, reason: 'nothing is sent');
-      expect(await ServerBindingRepository(db).current(), isNull,
-          reason: 'nothing binds');
+      expect(
+        await ServerBindingRepository(db).current(),
+        isNull,
+        reason: 'nothing binds',
+      );
       expect(events, ['Pending reset not checked: reason=marker_unreadable']);
-      expect(await marker(), isTrue, reason: 'untouched: asked again next time');
+      expect(
+        await marker(),
+        isTrue,
+        reason: 'untouched: asked again next time',
+      );
     });
 
-    test('at connect: refused with its own sentence; nothing sent or saved',
-        () async {
-      SharedPreferences.setMockInitialValues(
-          {LocalResetService.resetPendingKey: true});
-      final c = await scope(markerUnreadable: true);
-      final outcome = await c.read(sessionServiceProvider).connect('http://b');
-      expect(outcome,
-          isA<ConnectFailed>().having((o) => o.message, 'message',
-              _settingsUnreadable));
-      expect(requests, isEmpty);
-      expect((await SharedPreferences.getInstance()).getString('serverUrl'),
-          isNull);
-      expect(events, ['Pending reset not checked: reason=marker_unreadable']);
-      expect(await marker(), isTrue);
-    });
+    test(
+      'at connect: refused with its own sentence; nothing sent or saved',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          LocalResetService.resetPendingKey: true,
+        });
+        final c = await scope(markerUnreadable: true);
+        final outcome = await c
+            .read(sessionServiceProvider)
+            .connect('http://b');
+        expect(
+          outcome,
+          isA<ConnectFailed>().having(
+            (o) => o.message,
+            'message',
+            _settingsUnreadable,
+          ),
+        );
+        expect(requests, isEmpty);
+        expect(
+          (await SharedPreferences.getInstance()).getString('serverUrl'),
+          isNull,
+        );
+        expect(events, ['Pending reset not checked: reason=marker_unreadable']);
+        expect(await marker(), isTrue);
+      },
+    );
 
-    test('at sign-in: refused with the same sentence; nothing sent or stored',
-        () async {
-      final c = await scope(markerUnreadable: true);
-      final outcome =
-          await c.read(sessionServiceProvider).login('tester', 'pw-tester-1');
-      expect(outcome,
-          isA<SignInFailed>().having((o) => o.message, 'message',
-              _settingsUnreadable));
-      expect(requests, isEmpty, reason: 'no credentials were sent');
-      expect(await ServerBindingRepository(db).current(), isNull);
-      expect(events, ['Pending reset not checked: reason=marker_unreadable']);
-      expect(await marker(), isTrue);
-    });
+    test(
+      'at sign-in: refused with the same sentence; nothing sent or stored',
+      () async {
+        final c = await scope(markerUnreadable: true);
+        final outcome = await c
+            .read(sessionServiceProvider)
+            .login('tester', 'pw-tester-1');
+        expect(
+          outcome,
+          isA<SignInFailed>().having(
+            (o) => o.message,
+            'message',
+            _settingsUnreadable,
+          ),
+        );
+        expect(requests, isEmpty, reason: 'no credentials were sent');
+        expect(await ServerBindingRepository(db).current(), isNull);
+        expect(events, ['Pending reset not checked: reason=marker_unreadable']);
+        expect(await marker(), isTrue);
+      },
+    );
 
-    test('once the marker can be read, the pending reset is finished',
-        () async {
-      final first = await scope(markerUnreadable: true);
-      await first.read(sessionServiceProvider).connect('http://b');
-      final next = await scope();
-      final start = await next.read(sessionServiceProvider).resumeSavedSession();
-      expect(start.kind, SessionStartKind.resetFinished);
-      expect(await marker(), isNull);
-    });
+    test(
+      'once the marker can be read, the pending reset is finished',
+      () async {
+        final first = await scope(markerUnreadable: true);
+        await first.read(sessionServiceProvider).connect('http://b');
+        final next = await scope();
+        final start = await next
+            .read(sessionServiceProvider)
+            .resumeSavedSession();
+        expect(start.kind, SessionStartKind.resetFinished);
+        expect(await marker(), isNull);
+      },
+    );
   });
 
   group('finishing a pending reset fails', () {
-    setUp(() => SharedPreferences.setMockInitialValues(
-        {'serverUrl': 'http://s', LocalResetService.resetPendingKey: true}));
+    setUp(
+      () => SharedPreferences.setMockInitialValues({
+        'serverUrl': 'http://s',
+        LocalResetService.resetPendingKey: true,
+      }),
+    );
 
     Future<ProviderContainer> failing(String reason) async {
       switch (reason) {
@@ -262,22 +305,26 @@ void main() {
             repository: FailingFenceRepository(db, error: StateError(_raw)),
           );
         case 'database_wipe_failed':
-          return scope(wipe: [
-            ClearPrefsWipe(keepMarker: true),
-            FailingDbWipe(StateError(_raw)),
-          ]);
+          return scope(
+            wipe: [
+              ClearPrefsWipe(keepMarker: true),
+              FailingDbWipe(StateError(_raw)),
+            ],
+          );
         case 'marker_not_cleared':
           return scope(markerKept: true);
         default:
-          return scope(wipe: [
-            ClearPrefsWipe(keepMarker: true),
-            RecordingWipe(
-              'failing',
-              <String>[],
-              priority: ResetPriority.deleteFiles,
-              onReset: () async => throw StateError(_raw),
-            ),
-          ]);
+          return scope(
+            wipe: [
+              ClearPrefsWipe(keepMarker: true),
+              RecordingWipe(
+                'failing',
+                <String>[],
+                priority: ResetPriority.deleteFiles,
+                onReset: () async => throw StateError(_raw),
+              ),
+            ],
+          );
       }
     }
 
@@ -304,8 +351,10 @@ void main() {
     test('at connect: the same sentence; nothing sent', () async {
       final c = await failing('wipe_failed');
       final outcome = await c.read(sessionServiceProvider).connect('http://b');
-      expect(outcome,
-          isA<ConnectFailed>().having((o) => o.message, 'message', _notFinished));
+      expect(
+        outcome,
+        isA<ConnectFailed>().having((o) => o.message, 'message', _notFinished),
+      );
       expect(requests, isEmpty);
       expect(events, ['Pending reset not finished: reason=wipe_failed']);
       expect(await marker(), isTrue);
@@ -313,10 +362,13 @@ void main() {
 
     test('at sign-in: the same sentence; nothing sent', () async {
       final c = await failing('wipe_failed');
-      final outcome =
-          await c.read(sessionServiceProvider).login('tester', 'pw-tester-1');
-      expect(outcome,
-          isA<SignInFailed>().having((o) => o.message, 'message', _notFinished));
+      final outcome = await c
+          .read(sessionServiceProvider)
+          .login('tester', 'pw-tester-1');
+      expect(
+        outcome,
+        isA<SignInFailed>().having((o) => o.message, 'message', _notFinished),
+      );
       expect(requests, isEmpty);
       expect(events, ['Pending reset not finished: reason=wipe_failed']);
       expectNoRawText();
@@ -325,8 +377,7 @@ void main() {
 
     // A database of another version that the fence cannot get
     // past is named as such, not as a failed fence.
-    test('a refused database, at launch: logged as version_refused',
-        () async {
+    test('a refused database, at launch: logged as version_refused', () async {
       final refused = _RefusedFileKept();
       addTearDown(refused.close);
       final c = await scope(repository: _RefusedFence(db), database: refused);
@@ -342,33 +393,40 @@ void main() {
       final first = await failing('wipe_failed');
       await first.read(sessionServiceProvider).resumeSavedSession();
       final next = await scope();
-      final start = await next.read(sessionServiceProvider).resumeSavedSession();
+      final start = await next
+          .read(sessionServiceProvider)
+          .resumeSavedSession();
       expect(start.kind, SessionStartKind.resetFinished);
       expect(await marker(), isNull);
     });
-
   });
 
   // A marker of another type is a reset that was started (the app
   // only ever saves `true`): the launch finishes it.
   test('a marker of another type: the launch finishes the reset', () async {
-    SharedPreferences.setMockInitialValues(
-        {'serverUrl': 'http://s', LocalResetService.resetPendingKey: 'x'});
+    SharedPreferences.setMockInitialValues({
+      'serverUrl': 'http://s',
+      LocalResetService.resetPendingKey: 'x',
+    });
     final c = await scope();
     final start = await c.read(sessionServiceProvider).resumeSavedSession();
     expect(start.kind, SessionStartKind.resetFinished);
     expect(
-        (await SharedPreferences.getInstance())
-            .get(LocalResetService.resetPendingKey),
-        isNull);
+      (await SharedPreferences.getInstance()).get(
+        LocalResetService.resetPendingKey,
+      ),
+      isNull,
+    );
     expect(events, isEmpty);
   });
 
   test('nothing pending: nothing finished, nothing logged', () async {
     SharedPreferences.setMockInitialValues({});
     final c = await scope();
-    expect(await c.read(sessionServiceProvider).connect('http://b'),
-        isA<ConnectSucceeded>());
+    expect(
+      await c.read(sessionServiceProvider).connect('http://b'),
+      isA<ConnectSucceeded>(),
+    );
     expect(events, isEmpty);
   });
 }

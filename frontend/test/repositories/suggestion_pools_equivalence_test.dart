@@ -55,10 +55,23 @@ const _edgeRows = <(String, String, String, int, double?, double?)>[
 final _total = _edgeRows.length + _eventCount + 1;
 
 const _a44 = [
-  'eq-a44-played', 'eq-a44-unq', 'eq-a44-half', 'eq-a44-halfm',
-  'eq-a44-nolen', 'eq-a44-at', 'eq-a44-now', 'eq-a44-fut', 'eq-a44-album',
-  'eq-a44-click', 'eq-a44-zero', 'eq-a44-null', 'eq-a44-inf', 'eq-a44-huge',
-  'eq-a44-old', 'eq-a44-late', 'eq-a44-never',
+  'eq-a44-played',
+  'eq-a44-unq',
+  'eq-a44-half',
+  'eq-a44-halfm',
+  'eq-a44-nolen',
+  'eq-a44-at',
+  'eq-a44-now',
+  'eq-a44-fut',
+  'eq-a44-album',
+  'eq-a44-click',
+  'eq-a44-zero',
+  'eq-a44-null',
+  'eq-a44-inf',
+  'eq-a44-huge',
+  'eq-a44-old',
+  'eq-a44-late',
+  'eq-a44-never',
 ];
 
 /// glibc-constant LCG: the fixture's own seeded randomness.
@@ -115,14 +128,34 @@ Future<void> _seed(AppDatabase db) async {
     2 * _day,
   ];
   const seconds = <double?>[
-    null, 0.0, -1.0, double.infinity, 1e9, 1.0, 29.999, 30.0, 30.0, 45.0,
-    90.0, 120.0, 120.0, 200.0,
+    null,
+    0.0,
+    -1.0,
+    double.infinity,
+    1e9,
+    1.0,
+    29.999,
+    30.0,
+    30.0,
+    45.0,
+    90.0,
+    120.0,
+    120.0,
+    200.0,
   ];
   const lengths = <double?>[null, 0.0, 40.0, 59.998, 60.0, 100.0, 300.0];
   await db.batch((b) {
-    void row(int i, String ref, String kind, String type, int at, double? s,
-        double? length) =>
-      b.insert(db.historyEvents, HistoryEventsCompanion.insert(
+    void row(
+      int i,
+      String ref,
+      String kind,
+      String type,
+      int at,
+      double? s,
+      double? length,
+    ) => b.insert(
+      db.historyEvents,
+      HistoryEventsCompanion.insert(
         localId: Value(i),
         eventUuid: 'eqe-${i.toString().padLeft(5, '0')}',
         kind: kind,
@@ -132,9 +165,9 @@ Future<void> _seed(AppDatabase db) async {
         secondsPlayed: Value(s),
         trackLength: Value(length),
         pendingUpload: false,
-      ));
-    for (final (i, (ref, kind, type, offset, s, length))
-        in _edgeRows.indexed) {
+      ),
+    );
+    for (final (i, (ref, kind, type, offset, s, length)) in _edgeRows.indexed) {
       row(i + 1, ref, kind, type, _now + offset, s, length);
     }
     row(_total, 'eq-a44-late', 'play', 'track', _now - 3 * _day, 120.0, 300.0);
@@ -143,8 +176,8 @@ Future<void> _seed(AppDatabase db) async {
       final kind = shape < 3
           ? 'clicked'
           : shape < 5
-              ? 'scrobble_v2'
-              : 'play';
+          ? 'scrobble_v2'
+          : 'play';
       final type = shape >= 5 && shape < 7 ? 'album' : 'track';
       final String ref;
       if (rng.below(33) == 0) {
@@ -200,16 +233,26 @@ void main() {
   // track with no qualified counted listen started before now within the
   // boundary); null: artist 44 is not a recent artist.
   const always = {
-    'eq-a44-unq', 'eq-a44-halfm', 'eq-a44-nolen', 'eq-a44-fut',
-    'eq-a44-album', 'eq-a44-click', 'eq-a44-zero', 'eq-a44-null',
-    'eq-a44-inf', 'eq-a44-huge', 'eq-a44-never',
+    'eq-a44-unq',
+    'eq-a44-halfm',
+    'eq-a44-nolen',
+    'eq-a44-fut',
+    'eq-a44-album',
+    'eq-a44-click',
+    'eq-a44-zero',
+    'eq-a44-null',
+    'eq-a44-inf',
+    'eq-a44-huge',
+    'eq-a44-never',
   };
   final a44 = <String, Set<String>?>{
     'all rows, now': {...always, 'eq-a44-now'},
     'all rows, now - 1 ms': {...always, 'eq-a44-now', 'eq-a44-at'},
     'all rows, now + 1 ms': always,
     'boundary at 3/4 of the rows, now': {
-      ...always, 'eq-a44-now', 'eq-a44-late',
+      ...always,
+      'eq-a44-now',
+      'eq-a44-late',
     },
     'all rows, now - 14 days': null,
   };
@@ -223,57 +266,71 @@ void main() {
   };
 
   for (final MapEntry(key: name, value: (boundary, now)) in cases.entries) {
-    test('$name: artist pools and picks equal the shipped statement\'s',
-        () async {
-      final got = await repo.load(boundary, now);
-      final want = await legacyArtistPools(db, boundary, now);
-      expect(got.artists, hasLength(want.length));
-      final g = _normalized(got.artists);
-      final w = _normalized(want);
-      expect(g, w);
-      expect(
-        g[44] == null
-            ? null
-            : {for (final c in g[44]![2] as List<_Row>) c.$1},
-        a44[name],
-      );
+    test(
+      '$name: artist pools and picks equal the shipped statement\'s',
+      () async {
+        final got = await repo.load(boundary, now);
+        final want = await legacyArtistPools(db, boundary, now);
+        expect(got.artists, hasLength(want.length));
+        final g = _normalized(got.artists);
+        final w = _normalized(want);
+        expect(g, w);
+        expect(
+          g[44] == null
+              ? null
+              : {for (final c in g[44]![2] as List<_Row>) c.$1},
+          a44[name],
+        );
 
-      // The fixture reaches the edges it claims (not a vacuous match).
-      final candidates =
-          w.values.expand((v) => v[2] as List<_Row>).toList();
-      expect(w.length, greaterThan(artistCap));
-      expect(candidates.where((c) => c.$4), isNotEmpty);
-      expect(candidates.where((c) => !c.$4), isNotEmpty);
-      expect(candidates.where((c) => c.$3 == null), isNotEmpty);
-      expect(w.values.where((v) => (v[2] as List).isEmpty), isNotEmpty,
-          reason: 'a recent artist whose every track is played');
+        // The fixture reaches the edges it claims (not a vacuous match).
+        final candidates = w.values.expand((v) => v[2] as List<_Row>).toList();
+        expect(w.length, greaterThan(artistCap));
+        expect(candidates.where((c) => c.$4), isNotEmpty);
+        expect(candidates.where((c) => !c.$4), isNotEmpty);
+        expect(candidates.where((c) => c.$3 == null), isNotEmpty);
+        expect(
+          w.values.where((v) => (v[2] as List).isEmpty),
+          isNotEmpty,
+          reason: 'a recent artist whose every track is played',
+        );
 
-      final legacy = SuggestionPools(
-        boundaryLocalId: boundary,
-        capturedNowUtcMs: now,
-        rediscover: got.rediscover,
-        artists: want,
-      );
-      const off = BrowseFilters();
-      final on = off.userSetDownloaded(true);
-      final first = selectSuggestions(legacy, filter: off);
-      expect(first.moreFromArtists, hasLength(suggestionCap));
-      final currents = <String?>[
-        null,
-        first.moreFromArtists.first.uuid,
-        first.moreFromArtists.last.uuid,
-        if (first.rediscover.isNotEmpty) first.rediscover.first.uuid,
-      ];
-      for (final filter in [off, on]) {
-        for (final current in currents) {
-          final a = selectSuggestions(got, currentUuid: current, filter: filter);
-          final b =
-              selectSuggestions(legacy, currentUuid: current, filter: filter);
-          expect(a.moreFromArtists, b.moreFromArtists,
-              reason: 'current $current, downloaded ${filter.downloaded}');
-          expect(a.rediscover, b.rediscover);
+        final legacy = SuggestionPools(
+          boundaryLocalId: boundary,
+          capturedNowUtcMs: now,
+          rediscover: got.rediscover,
+          artists: want,
+        );
+        const off = BrowseFilters();
+        final on = off.userSetDownloaded(true);
+        final first = selectSuggestions(legacy, filter: off);
+        expect(first.moreFromArtists, hasLength(suggestionCap));
+        final currents = <String?>[
+          null,
+          first.moreFromArtists.first.uuid,
+          first.moreFromArtists.last.uuid,
+          if (first.rediscover.isNotEmpty) first.rediscover.first.uuid,
+        ];
+        for (final filter in [off, on]) {
+          for (final current in currents) {
+            final a = selectSuggestions(
+              got,
+              currentUuid: current,
+              filter: filter,
+            );
+            final b = selectSuggestions(
+              legacy,
+              currentUuid: current,
+              filter: filter,
+            );
+            expect(
+              a.moreFromArtists,
+              b.moreFromArtists,
+              reason: 'current $current, downloaded ${filter.downloaded}',
+            );
+            expect(a.rediscover, b.rediscover);
+          }
         }
-      }
-    });
+      },
+    );
   }
 }

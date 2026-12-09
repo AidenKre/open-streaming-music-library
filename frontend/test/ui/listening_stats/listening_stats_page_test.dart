@@ -27,8 +27,9 @@ void main() {
   setUp(() => h = StatsPageHarness());
   tearDown(() => h.close());
 
-  testWidgets('opening creates one controller; leaving disposes it',
-      (tester) async {
+  testWidgets('opening creates one controller; leaving disposes it', (
+    tester,
+  ) async {
     await h.open(tester);
     expect(h.created, 1);
     expect(find.text('Listening stats'), findsOneWidget);
@@ -38,8 +39,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('loading shows a spinner under a usable range selector',
-      (tester) async {
+  testWidgets('loading shows a spinner under a usable range selector', (
+    tester,
+  ) async {
     await h.open(tester);
     expect(_spinner, findsOneWidget);
     for (final label in ['7 days', '30 days', 'This year', 'All time']) {
@@ -53,11 +55,15 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('the range chips show the chosen range and forward taps',
-      (tester) async {
+  testWidgets('the range chips show the chosen range and forward taps', (
+    tester,
+  ) async {
     await h.open(tester);
-    await h.show(tester, StatsReady(sevenDays(), hasHistory: true, pendingListens: 0),
-        range: StatsRange.last7Days);
+    await h.show(
+      tester,
+      StatsReady(sevenDays(), hasHistory: true, pendingListens: 0),
+      range: StatsRange.last7Days,
+    );
     expect(_chip(tester, '7 days').selected, isTrue);
     expect(_chip(tester, '30 days').selected, isFalse);
     await tester.tap(find.widgetWithText(ChoiceChip, 'All time'));
@@ -68,21 +74,24 @@ void main() {
 
   testWidgets('the Refresh action forwards', (tester) async {
     await h.open(tester);
-    await h.show(tester, StatsReady(sevenDays(), hasHistory: true, pendingListens: 0));
+    await h.show(
+      tester,
+      StatsReady(sevenDays(), hasHistory: true, pendingListens: 0),
+    );
     await tester.tap(find.byTooltip('Refresh'));
     await tester.pump();
     expect(h.fake.refreshes, 1);
     await teardownTree(tester);
   });
 
-  testWidgets('the four summaries show the snapshot\'s values',
-      (tester) async {
+  testWidgets('the four summaries show the snapshot\'s values', (tester) async {
     await h.open(tester);
     await h.show(
       tester,
       StatsReady(
         sevenDays(seconds: 3660.9, plays: 12, tracks: 5, days: 3),
-        hasHistory: true, pendingListens: 0,
+        hasHistory: true,
+        pendingListens: 0,
       ),
       range: StatsRange.last7Days,
     );
@@ -98,10 +107,12 @@ void main() {
   });
 
   group('three distinct states', () {
-    testWidgets('no history at all: zeros and the empty copy',
-        (tester) async {
+    testWidgets('no history at all: zeros and the empty copy', (tester) async {
       await h.open(tester);
-      await h.show(tester, StatsReady(sevenDays(), hasHistory: false, pendingListens: 0));
+      await h.show(
+        tester,
+        StatsReady(sevenDays(), hasHistory: false, pendingListens: 0),
+      );
       expect(find.text(_emptyCopy), findsOneWidget);
       expect(summaryValue('time', '0 min'), findsOneWidget);
       expect(summaryValue('plays', '0'), findsOneWidget);
@@ -116,8 +127,11 @@ void main() {
     testWidgets('history but none in the range: zeros, no empty copy, the '
         'range still selectable', (tester) async {
       await h.open(tester);
-      await h.show(tester, StatsReady(sevenDays(), hasHistory: true, pendingListens: 0),
-          range: StatsRange.last7Days);
+      await h.show(
+        tester,
+        StatsReady(sevenDays(), hasHistory: true, pendingListens: 0),
+        range: StatsRange.last7Days,
+      );
       expect(find.text(_emptyCopy), findsNothing);
       expect(summaryValue('time', '0 min'), findsOneWidget);
       expect(summaryValue('plays', '0'), findsOneWidget);
@@ -137,8 +151,11 @@ void main() {
       await h.show(tester, const StatsFailed(), range: StatsRange.thisUtcYear);
       final notice = tester.getRect(find.byType(LoadFailureNotice));
       final retry = tester.getRect(_retry);
-      expect(notice.bottom - retry.bottom, 32,
-          reason: "only the notice's own padding below Retry");
+      expect(
+        notice.bottom - retry.bottom,
+        32,
+        reason: "only the notice's own padding below Retry",
+      );
       await teardownTree(tester);
     });
 

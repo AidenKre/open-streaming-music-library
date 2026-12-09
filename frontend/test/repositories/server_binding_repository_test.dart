@@ -47,24 +47,29 @@ void main() {
       expect(await rows(), hasLength(1));
     });
 
-    test('returns an existing row unchanged (no new token, URL kept)', () async {
-      await repo.ensureProvisional('http://a:8000');
-      now = 2000;
-      final again = await repo.ensureProvisional('http://other:9');
-      expect(again.localBindingId, 'binding-1');
-      expect(again.lastBaseUrl, 'http://a:8000');
-      expect(again.boundAtMs, 1000);
-      expect(await rows(), hasLength(1));
-    });
+    test(
+      'returns an existing row unchanged (no new token, URL kept)',
+      () async {
+        await repo.ensureProvisional('http://a:8000');
+        now = 2000;
+        final again = await repo.ensureProvisional('http://other:9');
+        expect(again.localBindingId, 'binding-1');
+        expect(again.lastBaseUrl, 'http://a:8000');
+        expect(again.boundAtMs, 1000);
+        expect(await rows(), hasLength(1));
+      },
+    );
 
     test('the default token is a random UUID v4', () async {
       final real = ServerBindingRepository(db);
       final b = await real.ensureProvisional('http://a');
       expect(
         b.localBindingId,
-        matches(RegExp(
-          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
-        )),
+        matches(
+          RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+          ),
+        ),
       );
     });
   });
@@ -95,8 +100,16 @@ void main() {
 
     test('same instance at a new URL only updates last_base_url', () async {
       final b = await repo.ensureProvisional('http://a');
-      await repo.recordVerified(b.localBindingId, instanceId: 'inst-1', baseUrl: 'http://a');
-      await repo.recordVerified(b.localBindingId, instanceId: 'inst-1', baseUrl: 'http://alias:1');
+      await repo.recordVerified(
+        b.localBindingId,
+        instanceId: 'inst-1',
+        baseUrl: 'http://a',
+      );
+      await repo.recordVerified(
+        b.localBindingId,
+        instanceId: 'inst-1',
+        baseUrl: 'http://alias:1',
+      );
       final after = (await repo.current())!;
       expect(after.instanceId, 'inst-1');
       expect(after.lastBaseUrl, 'http://alias:1');
@@ -105,15 +118,27 @@ void main() {
 
     test('a legacy server (no instance id) keeps the row NULL', () async {
       final b = await repo.ensureProvisional('http://a');
-      await repo.recordVerified(b.localBindingId, instanceId: null, baseUrl: 'http://a');
+      await repo.recordVerified(
+        b.localBindingId,
+        instanceId: null,
+        baseUrl: 'http://a',
+      );
       expect((await repo.current())!.instanceId, isNull);
     });
 
     test('refuses to overwrite a different known instance id', () async {
       final b = await repo.ensureProvisional('http://a');
-      await repo.recordVerified(b.localBindingId, instanceId: 'inst-1', baseUrl: 'http://a');
+      await repo.recordVerified(
+        b.localBindingId,
+        instanceId: 'inst-1',
+        baseUrl: 'http://a',
+      );
       await expectLater(
-        repo.recordVerified(b.localBindingId, instanceId: 'inst-2', baseUrl: 'http://a'),
+        repo.recordVerified(
+          b.localBindingId,
+          instanceId: 'inst-2',
+          baseUrl: 'http://a',
+        ),
         throwsStateError,
       );
       expect((await repo.current())!.instanceId, 'inst-1');
@@ -144,7 +169,9 @@ void main() {
           "INSERT INTO sync_cursors (stream, value) VALUES ('catalog', 5)",
         );
       });
-      final c = await db.customSelect('SELECT value FROM sync_cursors').getSingle();
+      final c = await db
+          .customSelect('SELECT value FROM sync_cursors')
+          .getSingle();
       expect(c.data['value'], 5);
     });
 
@@ -162,7 +189,10 @@ void main() {
         throwsA(isA<BindingFencedException>()),
       );
       expect(ran, isFalse);
-      expect(await db.customSelect('SELECT * FROM sync_cursors').get(), isEmpty);
+      expect(
+        await db.customSelect('SELECT * FROM sync_cursors').get(),
+        isEmpty,
+      );
     });
 
     test('a re-bind (new row, new token) still fences the old token', () async {
@@ -188,7 +218,10 @@ void main() {
         }),
         throwsStateError,
       );
-      expect(await db.customSelect('SELECT * FROM sync_cursors').get(), isEmpty);
+      expect(
+        await db.customSelect('SELECT * FROM sync_cursors').get(),
+        isEmpty,
+      );
     });
 
     test('the fence check and the write share one transaction', () async {
@@ -209,12 +242,18 @@ void main() {
       var fenced = false;
       final fencing = repo.fence().then((_) => fenced = true);
       await pumpEventQueue();
-      expect(fenced, isFalse, reason: 'the fence waits for the in-flight write');
+      expect(
+        fenced,
+        isFalse,
+        reason: 'the fence waits for the in-flight write',
+      );
       release.complete();
       await write;
       await fencing;
       expect(await repo.current(), isNull);
-      final c = await db.customSelect('SELECT value FROM sync_cursors').getSingle();
+      final c = await db
+          .customSelect('SELECT value FROM sync_cursors')
+          .getSingle();
       expect(c.data['value'], 5);
     });
   });
@@ -301,27 +340,37 @@ void main() {
   // the identity and the reconciled flag, so a late durable write from the
   // old scope is a no-op while every local store stays.
   group('rotate (logout fence)', () {
-    test('mints a new token and keeps instance, user, URL and reconciled',
-        () async {
-      final b = await repo.ensureProvisional('http://a',
-          userId: 7, instanceId: 'i1');
-      await repo.runFenced(
-          b.localBindingId, repo.markCatalogReconciledInTransaction);
-      final rotated = await repo.rotate();
-      expect(rotated, isNotNull);
-      expect(rotated!.localBindingId, isNot(b.localBindingId));
-      final row = (await repo.current())!;
-      expect(row.localBindingId, rotated.localBindingId);
-      expect(row.instanceId, 'i1');
-      expect(row.userId, 7);
-      expect(row.lastBaseUrl, 'http://a');
-      expect(row.catalogReconciled, isTrue);
-      expect(await rows(), hasLength(1));
-    });
+    test(
+      'mints a new token and keeps instance, user, URL and reconciled',
+      () async {
+        final b = await repo.ensureProvisional(
+          'http://a',
+          userId: 7,
+          instanceId: 'i1',
+        );
+        await repo.runFenced(
+          b.localBindingId,
+          repo.markCatalogReconciledInTransaction,
+        );
+        final rotated = await repo.rotate();
+        expect(rotated, isNotNull);
+        expect(rotated!.localBindingId, isNot(b.localBindingId));
+        final row = (await repo.current())!;
+        expect(row.localBindingId, rotated.localBindingId);
+        expect(row.instanceId, 'i1');
+        expect(row.userId, 7);
+        expect(row.lastBaseUrl, 'http://a');
+        expect(row.catalogReconciled, isTrue);
+        expect(await rows(), hasLength(1));
+      },
+    );
 
     test("a fenced write with the old scope's token is dropped", () async {
-      final b = await repo.ensureProvisional('http://a',
-          userId: 7, instanceId: 'i1');
+      final b = await repo.ensureProvisional(
+        'http://a',
+        userId: 7,
+        instanceId: 'i1',
+      );
       await repo.rotate();
       var ran = false;
       await expectLater(

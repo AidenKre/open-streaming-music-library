@@ -21,8 +21,7 @@ void main() {
   late BrowseHarness harness;
   late FakeLibraryActions actions;
 
-  setUpAll(() {
-  });
+  setUpAll(() {});
 
   setUp(() async {
     db = testDatabase();
@@ -66,7 +65,9 @@ void main() {
   testWidgets('album detail row tap plays the album query', (tester) async {
     await pump(
       tester,
-      const Scaffold(body: TracksPage.album(AlbumScope(artistId: 1, albumId: 2))),
+      const Scaffold(
+        body: TracksPage.album(AlbumScope(artistId: 1, albumId: 2)),
+      ),
     );
     await tester.tap(find.text('Kite Two'));
     expect(actions.calls, ['playQuery k2 album(1,2) downloadedOnly=false']);

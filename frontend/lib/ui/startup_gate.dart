@@ -136,7 +136,10 @@ class _StartupGateState extends ConsumerState<StartupGate> {
     // timed out (a request still in flight) is logged: the wipe ran and the
     // fence keeps its late work out of the new store.
     if (failure != null && failure.quiesceOnly) {
-      developer.log('Reset completed; quiesce issues: $failure', name: 'StartupGate');
+      developer.log(
+        'Reset completed; quiesce issues: $failure',
+        name: 'StartupGate',
+      );
     }
     // The sentence is the model's, never a failure's own text.
     final notSaved = _session.signInNotSavedNotice;

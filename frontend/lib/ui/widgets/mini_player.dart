@@ -101,8 +101,7 @@ class MiniPlayer extends ConsumerWidget {
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            formatTrackDuration(
-                                position.inMilliseconds / 1000),
+                            formatTrackDuration(position.inMilliseconds / 1000),
                             style: textTheme.bodySmall?.copyWith(
                               color: colors.onSurfaceVariant,
                             ),
@@ -128,9 +127,7 @@ class MiniPlayer extends ConsumerWidget {
                       ref.read(playerControlsProvider).skipPrevious(),
                 ),
                 IconButton(
-                  icon: Icon(
-                    playWhenReady ? Icons.pause : Icons.play_arrow,
-                  ),
+                  icon: Icon(playWhenReady ? Icons.pause : Icons.play_arrow),
                   // The model decides play vs pause when the command runs.
                   onPressed: () =>
                       ref.read(playerControlsProvider).togglePlayPause(),

@@ -392,7 +392,11 @@ class UploadZipChildren {
 
   /// What [page], read from [start], adds to the opened list; [inBlock]: the
   /// archive's block had begun before it.
-  _PageRead _parse(UploadItemPage page, String? start, {required bool inBlock}) {
+  _PageRead _parse(
+    UploadItemPage page,
+    String? start, {
+    required bool inBlock,
+  }) {
     final parentItemUuid = _parentItemUuid!;
     final into = _PageRead(start, inBlockAtStart: inBlock)
       ..firstItemUuid = page.items.isEmpty ? null : page.items.first.itemUuid

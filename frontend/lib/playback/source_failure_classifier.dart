@@ -63,8 +63,11 @@ class SourceFailureClassifier {
 /// The bounded authoritative check (5 s), through the existing
 /// `TracksApi.getTrack` (the take-server path uses the same request).
 @visibleForTesting
-Future<int?> trackStatusVia(TracksApi api, String trackUuid,
-    {Duration timeout = const Duration(seconds: 5)}) async {
+Future<int?> trackStatusVia(
+  TracksApi api,
+  String trackUuid, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
   try {
     await api.getTrack(trackUuid).timeout(timeout);
     return 200;
@@ -80,7 +83,8 @@ final sourceFailureClassifierProvider = Provider<SourceFailureClassifier>(
     fileExists: (path) => File(path).exists(),
     trackKnownLocally: (uuid) async =>
         (await ref.read(databaseProvider).getTrackByUuid(uuid)).isNotEmpty,
-    fetchTrackStatus: (uuid) => trackStatusVia(ref.read(tracksApiProvider), uuid),
+    fetchTrackStatus: (uuid) =>
+        trackStatusVia(ref.read(tracksApiProvider), uuid),
     isOffline: () => ref.read(offlineModeProvider),
   ),
 );

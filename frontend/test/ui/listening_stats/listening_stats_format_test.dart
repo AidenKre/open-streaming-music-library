@@ -41,10 +41,7 @@ void main() {
 
   group('bucket labels are UTC', () {
     test('a day bucket names its UTC date', () {
-      expect(
-        bucketLabel(_utc(2026, 11, 3), StatsBucketUnit.day),
-        '3 Nov 2026',
-      );
+      expect(bucketLabel(_utc(2026, 11, 3), StatsBucketUnit.day), '3 Nov 2026');
     });
 
     test('a month bucket names its UTC month', () {
@@ -61,7 +58,10 @@ void main() {
   });
 
   test('a captured instant is shown in UTC and says so', () {
-    expect(formatUtcInstant(_utc(2026, 11, 12, 14, 3)), '12 Nov 2026, 14:03 UTC');
+    expect(
+      formatUtcInstant(_utc(2026, 11, 12, 14, 3)),
+      '12 Nov 2026, 14:03 UTC',
+    );
     expect(formatUtcInstant(_utc(2026, 1, 2, 0, 5)), '2 Jan 2026, 00:05 UTC');
   });
 }
