@@ -5,19 +5,20 @@ writer "mid-compute" (after the bytes were read, before the result returns).
 """
 
 import hashlib
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 from app import config
 from app.services.audio_identity import KIND_PCM, ExactAudioHash, ExactUnavailable
 from app.services.duplicate_detection import MatcherParams
+from app.services.ffmpeg_runner import NO_OPTIONS, FfmpegProcessRegistry
+from app.services.identity_wakeup import IdentityWakeup
 from app.services.identity_worker import (
     AudioIdentityWorker,
     IdentityWorkerShared,
     default_matcher_version,
 )
-from app.services.identity_wakeup import IdentityWakeup
-from app.services.ffmpeg_runner import NO_OPTIONS, FfmpegProcessRegistry
 from app.services.work_pool import WorkPool
 from tests.manual_clock import ManualClock
 from tests.tool_call_capture import option_fields
@@ -48,7 +49,7 @@ class FakeCompute:
         self.calls: list[dict[str, Any]] = []
         self.results: list[Any] = []
         self.raises: list[BaseException] = []
-        self.mid: Optional[Callable[[], None]] = None
+        self.mid: Callable[[], None] | None = None
 
     def __call__(self, path, codec_hint, *, options=NO_OPTIONS):
         self.calls.append({"path": str(path), "codec_hint": codec_hint, **option_fields(options)})
@@ -142,7 +143,7 @@ class FakeFingerprinter:
         self.calls: list[dict[str, Any]] = []
         self.results: list[Any] = []
         self.raises: list[BaseException] = []
-        self.mid: Optional[Callable[[], None]] = None
+        self.mid: Callable[[], None] | None = None
 
     def fingerprint(self, path, *, max_seconds=120, options=NO_OPTIONS):
         self.calls.append({"path": str(path), "max_seconds": max_seconds, **option_fields(options)})
@@ -177,10 +178,10 @@ class FakeChild:
 
     def __init__(self, args: list[str]):
         self.args = args
-        self.returncode: Optional[int] = None
+        self.returncode: int | None = None
         self.killed = threading.Event()
 
-    def poll(self) -> Optional[int]:
+    def poll(self) -> int | None:
         return self.returncode
 
 
@@ -199,7 +200,7 @@ class BlockingCapture:
         self.calls: list[dict[str, Any]] = []
         self.children: list[FakeChild] = []
         self.kills: list[Any] = []
-        self.stop_set_at_kill: list[Optional[bool]] = []
+        self.stop_set_at_kill: list[bool | None] = []
         self.registered = threading.Event()
         self.released = False
         self._worker = None

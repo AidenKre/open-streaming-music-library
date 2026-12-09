@@ -1,21 +1,30 @@
-from contextlib import ExitStack
-from pathlib import Path
-from app.core.media_types import AUDIO_EXTENSIONS, ARCHIVE_EXTENSIONS
-from dataclasses import dataclass
-from typing import Callable
 import errno
+import gzip
+import json
 import logging
+import os
 import signal
 import stat
-import threading
-import json
-import os
-import gzip
 import struct
 import tarfile
+import threading
+from collections.abc import Callable
+from contextlib import ExitStack
+from dataclasses import dataclass
+from pathlib import Path
 
+from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS
 from app.core.operator_log import operator_logger
 from app.database import DatabaseError
+from app.services.ffmpeg_runner import (
+    CaptureOverflow,
+    CaptureTimeout,
+    FfmpegError,
+    FfmpegProcessRegistry,
+    ToolOptions,
+    run_capture,
+)
+from app.services.file_ops import OpenedSource, left_its_path, opened_source
 from app.services.import_archive import (
     ArchiveChanged,
     ArchiveNoSpace,
@@ -33,23 +42,14 @@ from app.services.import_outcome import (
     entry_key,
     expected_special_entry,
     file_identity,
-    importing_archive_members,
     file_signature,
+    importing_archive_members,
     open_regular_file,
     tell_operator,
 )
-from app.services.file_ops import OpenedSource, left_its_path, opened_source
-from app.services.ffmpeg_runner import (
-    CaptureOverflow,
-    CaptureTimeout,
-    FfmpegError,
-    FfmpegProcessRegistry,
-    ToolOptions,
-    run_capture,
-)
-from app.services.metadata import ProbeUnavailable  # re-exported: ingestion.ProbeUnavailable
 from app.services.metadata import (
     SHORT_PROBE_MAX_STDOUT_BYTES,
+    ProbeUnavailable,  # re-exported: ingestion.ProbeUnavailable
     probe_registration,
     probe_timeout,
     tool_options,

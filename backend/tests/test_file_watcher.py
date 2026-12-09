@@ -827,7 +827,7 @@ class TestALooseFileTakesOneBulkSlot:
                 asked.append((level, source))
                 stop.set()
                 assert should_stop()
-                return None
+                return
 
         on_file = MagicMock(return_value=ImportOutcome.IMPORTED)
         watcher = FileWatcher(

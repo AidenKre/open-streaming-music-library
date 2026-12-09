@@ -4,10 +4,14 @@ import os
 import stat
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from time import time as _wall_clock  # bound at import: a test may replace this module's `time`
-from typing import Callable, NamedTuple
+from typing import NamedTuple
+
+from watchdog.events import FileSystemEventHandler
+from watchdog.observers import Observer
 
 from app.core.operator_log import operator_logger
 from app.services.ffmpeg_runner import ToolOptions
@@ -34,8 +38,6 @@ from app.services.metadata import tool_options
 from app.services.waiting_work import WaitingWork
 from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
 from app.services.worker_thread import WorkerThread
-from watchdog.events import FileSystemEventHandler
-from watchdog.observers import Observer
 
 logger = logging.getLogger(__name__)
 

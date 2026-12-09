@@ -39,10 +39,9 @@ SHA_A, SHA_B, SHA_C = "a" * 64, "b" * 64, "c" * 64
 
 
 def _write(db, statements):
-    with contextlib.closing(connect(db.context.database_path)) as conn:
-        with conn:
-            for sql, values in statements:
-                conn.execute(sql, values)
+    with contextlib.closing(connect(db.context.database_path)) as conn, conn:
+        for sql, values in statements:
+            conn.execute(sql, values)
 
 
 def _track(db, owner_id) -> str:
@@ -357,7 +356,7 @@ def test_an_item_still_allocated_or_receiving_is_unknown(kdb, owner, state):
 
 
 def test_content_failure_codes_are_exactly_the_contracts_list():
-    assert CONTENT_FAILURE_CODES == frozenset(
+    assert frozenset(
         {
             "upload_unsupported_audio",
             "upload_archive_corrupt",
@@ -370,12 +369,12 @@ def test_content_failure_codes_are_exactly_the_contracts_list():
             "upload_archive_unsupported_compression",
             "upload_archive_duplicate_names",
         }
-    )
+    ) == CONTENT_FAILURE_CODES
 
 
 def test_every_content_failure_code_is_a_code_the_server_defines():
     defined = set(re.findall(r'"([a-z_]+)"', _UPLOAD_ERRORS.read_text()))
-    assert CONTENT_FAILURE_CODES <= defined
+    assert defined >= CONTENT_FAILURE_CODES
 
 
 def test_the_ratio_and_member_count_codes_are_not_content_codes_because_settings_decide_them():
@@ -594,19 +593,18 @@ def test_an_item_ended_as_duplicate_is_known_as_in_library_with_that_track(kdb, 
 
 def test_a_converted_tracks_original_file_is_no_longer_known_but_another_tracks_file_is(kdb, owner):
     converted, other = _track(kdb, owner), _track(kdb, owner)
-    with contextlib.closing(connect(kdb.context.database_path)) as conn:
-        with conn:
-            conn.execute(
-                "INSERT INTO trackmetadata (track_id, uuid_id, codec, has_album_art) "
-                "SELECT id, uuid_id, 'flac', 0 FROM tracks WHERE uuid_id = ?",
-                (converted,),
-            )
-            DatabaseCore._record_uploaded_file_in(
-                conn, owner_id=owner, sha256=SHA_A, byte_length=10, track_uuid=converted, now=1
-            )
-            DatabaseCore._record_uploaded_file_in(
-                conn, owner_id=owner, sha256=SHA_B, byte_length=20, track_uuid=other, now=1
-            )
+    with contextlib.closing(connect(kdb.context.database_path)) as conn, conn:
+        conn.execute(
+            "INSERT INTO trackmetadata (track_id, uuid_id, codec, has_album_art) "
+            "SELECT id, uuid_id, 'flac', 0 FROM tracks WHERE uuid_id = ?",
+            (converted,),
+        )
+        DatabaseCore._record_uploaded_file_in(
+            conn, owner_id=owner, sha256=SHA_A, byte_length=10, track_uuid=converted, now=1
+        )
+        DatabaseCore._record_uploaded_file_in(
+            conn, owner_id=owner, sha256=SHA_B, byte_length=20, track_uuid=other, now=1
+        )
     job_id = kdb.insert_conversion_job(converted, "opus", "ogg", 96, owner_id=owner)
     assert kdb.mark_conversion_job_running(job_id, owner_id=owner)
 

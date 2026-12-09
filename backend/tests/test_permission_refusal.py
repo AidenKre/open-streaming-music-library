@@ -360,9 +360,8 @@ def test_an_encode_of_a_file_the_server_may_not_open_starts_no_tool(tmp_path, mo
     coordinator, started = _recording_coordinator(tmp_path, monkeypatch)
     song = _song(tmp_path)
 
-    with _mode_000(song):
-        with pytest.raises(SourceRefused) as raised:
-            _encode(coordinator, song, hint=hint)
+    with _mode_000(song), pytest.raises(SourceRefused) as raised:
+        _encode(coordinator, song, hint=hint)
 
     assert started == []
     assert not isinstance(raised.value, SourceUnavailable)
@@ -459,7 +458,6 @@ def test_each_admitted_path_counts_once_toward_the_bound_whatever_its_display(
 
 def _owner_with_track(tmp_path, monkeypatch):
     import tests.conversion_fixtures as conv
-
     from app.library import Library
     from app.services.ffmpeg_runner import ToolLane  # noqa: F401
 
@@ -508,11 +506,10 @@ def test_an_open_that_fails_for_another_reason_keeps_its_own_warning(monkeypatch
 
     monkeypatch.setattr(track_source, "_open_source", failing)
 
-    with caplog.at_level(logging.WARNING):
-        with pytest.raises(track_source.TrackSourceError):
-            track_source.open_track_source(
-                library, track.uuid_id, "original", coordinator=coordinator
-            )
+    with caplog.at_level(logging.WARNING), pytest.raises(track_source.TrackSourceError):
+        track_source.open_track_source(
+            library, track.uuid_id, "original", coordinator=coordinator
+        )
 
     assert _warnings(caplog) == ["track file could not be opened: OSError"]
 

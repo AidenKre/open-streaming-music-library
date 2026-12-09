@@ -23,7 +23,6 @@ from app.database import Database, DatabaseContext
 from tests.owned_database import OwnedTestDatabase
 from tests.schema_fixtures import INIT_SQL
 
-
 _template_lock = threading.Lock()
 _template: tuple[bytes, int] | None = None  # the closed main-file image, its owner id
 

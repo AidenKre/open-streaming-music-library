@@ -248,7 +248,7 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         # When a claim or fail failure was last logged, by hook and kind of error.
         self._hook_failure_logged_at: dict[tuple[str, str], float] = {}
         self._own_refresh = None  # the thread running this worker's own refresh
-        self.waiting_work: "WaitingWork | None" = (
+        self.waiting_work: WaitingWork | None = (
             None  # None: a give-back that keeps failing is given up until the next start
         )
         # What the list handed back, by its key: run by the next step. Guarded:
@@ -451,7 +451,7 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
 
     def run_step(self):
         if self._run_handed_back():
-            return None
+            return
         level = self.level
         source_level = None if isinstance(level, WorkLevel) else level
         slot = acquire_for(
@@ -463,7 +463,7 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         if slot is None:
             if not self._stop.is_set():
                 self._wait(None)
-            return None
+            return
         # Handed back while this step waited for its slot: the owed work goes
         # before a new check. The slot goes back unused (no job done) and the
         # owed work runs holding none; the next step asks again.
@@ -472,14 +472,14 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         if owed:
             slot.release()
             self._run_handed_back()
-            return None
+            return
         self._claimed = False
         self._job_ended = False
         self._busy = False
         self._give_back_later = None
         try:
             if self._stop.is_set():
-                return None
+                return
             outcome = self.process_one(level=slot.level, slot=slot)
         finally:
             self.slot = None
@@ -492,14 +492,14 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         if self._busy:
             if not self._stop.is_set():
                 self._wait(BUSY_RETRY_S)
-            return None
+            return
         if outcome == StepOutcome.ERROR:
             # The claim failed, or a claimed item's result could not be written
             # (it was given back): the usual idle wait, so the same item is not
             # claimed and run again at once.
             if not self._stop.is_set():
                 self._wait(self._idle_poll_s)
-            return None
+            return
         if not self._claimed:
             if source_level is not None:
                 self._refresh_own(source_level)
@@ -510,7 +510,7 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
                     self._wait(self._idle_poll_s)
             else:
                 self._wait(None)
-        return None
+        return
 
 
 class PoolClock(WorkerThread):

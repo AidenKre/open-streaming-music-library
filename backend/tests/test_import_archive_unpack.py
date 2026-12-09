@@ -228,12 +228,11 @@ class Boom(Exception):
 def test_the_reservation_is_released_when_the_body_raises(db, tmp_path, owner):
     archive = _album_zip(tmp_path / "a.zip")
 
-    with pytest.raises(Boom):
-        with _unpacker(db, tmp_path, owner).unpack(
-            archive, tmp_path / "ws", should_stop=_never
-        ) as unpacked:
-            folder = unpacked.folder
-            raise Boom
+    with pytest.raises(Boom), _unpacker(db, tmp_path, owner).unpack(
+        archive, tmp_path / "ws", should_stop=_never
+    ) as unpacked:
+        folder = unpacked.folder
+        raise Boom
 
     assert not folder.exists()
     assert _rows(db) == []
@@ -247,11 +246,10 @@ def test_a_stop_request_while_copying_stops_and_releases(db, tmp_path, owner):
         calls.append(1)
         return len(calls) > 3
 
-    with pytest.raises(ArchiveStopped):
-        with _unpacker(db, tmp_path, owner).unpack(
-            archive, tmp_path / "ws", should_stop=stop_after_a_few
-        ):
-            pytest.fail("unpacked despite the stop")
+    with pytest.raises(ArchiveStopped), _unpacker(db, tmp_path, owner).unpack(
+        archive, tmp_path / "ws", should_stop=stop_after_a_few
+    ):
+        pytest.fail("unpacked despite the stop")
 
     assert _rows(db) == []
     assert list((tmp_path / "ws").iterdir()) == []
@@ -387,7 +385,7 @@ def test_two_entries_whose_archive_paths_clash_are_both_written(db, tmp_path, ow
 
 
 def test_the_refusal_codes_are_the_ten_upload_codes():
-    assert REFUSAL_CODES == frozenset(
+    assert frozenset(
         {
             "invalid",
             "corrupt",
@@ -400,7 +398,7 @@ def test_the_refusal_codes_are_the_ten_upload_codes():
             "too_many_members",
             "ratio_exceeded",
         }
-    )
+    ) == REFUSAL_CODES
 
 
 # --- the refusal memory ---------------------------------------------------------

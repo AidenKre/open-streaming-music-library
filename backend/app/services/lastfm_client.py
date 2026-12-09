@@ -3,15 +3,15 @@
 import hashlib
 import re
 import time
-from urllib.parse import urlencode
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from urllib.parse import urlencode
+from xml.etree.ElementTree import Element
 
 import httpx
 from defusedxml import DefusedXmlException
 from defusedxml import ElementTree as SafeET
-from xml.etree.ElementTree import Element  # noqa: S405 - type only; parsing is via defusedxml
 
 from app.models.lastfm import RESULT_NO_ANSWER
 from app.services.lastfm_config import LastfmConfig

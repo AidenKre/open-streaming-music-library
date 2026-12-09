@@ -15,10 +15,10 @@ import pytest
 
 from app.auth.sessions import (
     LiveSession,
-    new_session_tokens,
-    lookup_media_session,
     hash_token,
+    lookup_media_session,
     lookup_session,
+    new_session_tokens,
     revoke_session_hash,
 )
 from tests.auth_helpers import create_session, sha256_hex

@@ -17,9 +17,9 @@ from app.services import upload_commit as upload_commit_mod
 from app.services import upload_validation as upload_validation_mod
 from app.services.work_pool import WorkLevel
 from tests.test_identity_worker_app import FakeWorker
-from tests.worker_app_fixtures import _lock_is_held
 from tests.test_upload_commit_app import FakeCommit
 from tests.test_upload_validation_app import FakeValidation
+from tests.worker_app_fixtures import _lock_is_held
 
 ALL_ON = {
     "ENABLE_UPLOAD_COMMIT_WORKER": "true",

@@ -3,14 +3,15 @@ and the bounded validation worker (``UploadValidationWorker``)."""
 
 import functools
 import itertools
-import os
 import json
 import logging
+import os
 import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from enum import StrEnum
 from pathlib import Path
-from dataclasses import replace
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 
 from app.config import Settings
 from app.core.disk_full import is_disk_full
@@ -45,8 +46,6 @@ from app.services.duplicate_detection import (
     merge_duplicate_report,
     prepare_fingerprint,
 )
-from app.services.matching_helper import MatchingHelper, MatchingUnavailable
-from app.services.path_sanitize import assert_within
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions, run_capture
 from app.services.identity_reasons import (
     REASON_INTERNAL_ERROR,
@@ -56,6 +55,20 @@ from app.services.identity_reasons import (
     REASON_TOOL_MISSING,
     reason_for_capture_exception,
     reason_for_exit,
+)
+from app.services.matching_helper import MatchingHelper, MatchingUnavailable
+from app.services.media_input import UPLOAD_PROBE_ARGS, demuxer_for
+from app.services.metadata import METADATA_PROBE_MAX_STDOUT_BYTES, build_track_metadata
+from app.services.path_sanitize import assert_within
+from app.services.upload_journal import commit_journal_fields, validated_extension
+
+# Importing upload_receipt also registers the upload_items job table.
+from app.services.upload_receipt import (
+    ReceiptFiles,
+    discard_child_files,
+    owner_dir,
+    release_staged_source,
+    remove_verified,
 )
 from app.services.work_pool import (
     WIDE_DECODE_SLOTS,
@@ -67,18 +80,6 @@ from app.services.work_pool import (
     needs_wide_decode,
 )
 from app.services.worker_thread import PooledPollingWorker
-
-# Importing upload_receipt also registers the upload_items job table.
-from app.services.upload_receipt import (
-    ReceiptFiles,
-    discard_child_files,
-    owner_dir,
-    release_staged_source,
-    remove_verified,
-)
-from app.services.media_input import UPLOAD_PROBE_ARGS, demuxer_for
-from app.services.upload_journal import commit_journal_fields, validated_extension
-from app.services.metadata import METADATA_PROBE_MAX_STDOUT_BYTES, build_track_metadata
 
 log = logging.getLogger(__name__)
 

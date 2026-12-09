@@ -260,7 +260,7 @@ def _logging_left_as_found(monkeypatch):
 _IMPORT_CWD = tempfile.mkdtemp(prefix="osml-tests-import-")
 atexit.register(shutil.rmtree, _IMPORT_CWD, ignore_errors=True)
 with contextlib.chdir(_IMPORT_CWD):
-    import app.config  # noqa: E402,F401
+    import app.config  # noqa: F401
 
 import app.database.core as _database_core  # noqa: E402  (after the sqlite3 wrapper)
 import app.services as _services  # noqa: E402  (after the sqlite3 wrapper)
@@ -478,7 +478,7 @@ class _CountedLock:
     """A track lock as ``lock_for`` hands it out under the guard: the same lock,
     with each acquire and release counted on the thread that makes it."""
 
-    __slots__ = ("_lock", "_guard")
+    __slots__ = ("_guard", "_lock")
 
     def __init__(self, lock, guard):
         self._lock = lock

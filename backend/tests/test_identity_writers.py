@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from app.database.database import Database
+from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
@@ -26,7 +27,6 @@ from app.services.identity_wakeup import IdentityWakeup
 from tests.identity_rows import DIGEST, _identity
 from tests.sqlite_helpers import sql_dicts
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
-from app.database.tracks import SIZE_UNCHANGED
 
 
 def _bare_track(db, owner_id=None) -> str:

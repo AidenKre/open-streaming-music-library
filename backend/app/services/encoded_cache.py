@@ -13,7 +13,6 @@ from typing import Optional
 
 from app.services.transcoder import QUALITY_BITRATES_KBPS
 
-
 CACHE_FILE_SUFFIX = ".m4a"
 
 
@@ -50,7 +49,7 @@ class EncodedCache:
     def path_for(self, uuid_id: str, quality: str) -> Path:
         return self.ctx.cache_dir / self._key_filename(uuid_id, quality)
 
-    def get(self, uuid_id: str, quality: str) -> Optional[Path]:
+    def get(self, uuid_id: str, quality: str) -> Path | None:
         path = self.path_for(uuid_id, quality)
         if not path.exists():
             return None
@@ -73,8 +72,8 @@ class EncodedCache:
         uuid_id: str,
         quality: str,
         source_path: Path,
-        expected_generation: Optional[int] = None,
-    ) -> Optional[Path]:
+        expected_generation: int | None = None,
+    ) -> Path | None:
         """Move ``source_path`` into the cache and prune if over budget.
         Returns None (and deletes ``source_path``) when ``expected_generation``
         is given and the uuid has been evicted since it was captured."""
@@ -127,7 +126,7 @@ class EncodedCache:
                     continue
         return total
 
-    def _prune_locked(self, protect: Optional[Path] = None) -> None:
+    def _prune_locked(self, protect: Path | None = None) -> None:
         """Evict the oldest files until under budget. Runs under _prune_lock, not _lock."""
         if self.ctx.max_size_bytes <= 0:
             return
@@ -167,7 +166,7 @@ class EncodedCache:
 
 
 def evict_track_caches(
-    uuid_id: str, cache: EncodedCache, default_cache: Optional[EncodedCache]
+    uuid_id: str, cache: EncodedCache, default_cache: EncodedCache | None
 ) -> None:
     """Drop every encoded entry of a track whose master changed or is gone (conversion, settle refresh, deletion)."""
     cache.remove_all_for_uuid(uuid_id)

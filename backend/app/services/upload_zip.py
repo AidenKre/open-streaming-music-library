@@ -3,18 +3,18 @@ member reads, never ``extractall``/``extract``. ``inspect_archive`` vets every
 member before anything is extracted; ``copy_member`` streams one member with
 actual byte counters."""
 
+import errno
 import hashlib
+import logging
 import os
 import re
 import stat
 import struct
 import threading
+import time
 import unicodedata
 import zipfile
 import zlib
-import errno
-import logging
-import time
 from collections.abc import Callable
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -25,8 +25,8 @@ import app.database.core as database_core
 from app.config import Settings
 from app.core.disk_blocks import block_size, disk_cost
 from app.core.disk_full import is_disk_full
-from app.core.sqlite_busy import is_sqlite_busy
 from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS, OTHER_AUDIO_EXTENSIONS
+from app.core.sqlite_busy import is_sqlite_busy
 from app.services import upload_errors as errors
 from app.services.path_sanitize import assert_within
 from app.services.storage_ledger import (

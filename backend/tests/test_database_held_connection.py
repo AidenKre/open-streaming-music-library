@@ -41,7 +41,7 @@ from tests.database_file_probes import (
     setting_in_the_main_file_alone,
 )
 from tests.database_fixtures import make_db, plain_database
-from tests.owned_database import OwnedTestDatabase, TEST_OWNER_USERNAME
+from tests.owned_database import TEST_OWNER_USERNAME, OwnedTestDatabase
 
 DURABLE = {"journal_mode": "wal", "synchronous": 2, "fullfsync": 1}
 

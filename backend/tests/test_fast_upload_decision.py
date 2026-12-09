@@ -155,7 +155,10 @@ import sqlite3  # noqa: E402
 from app.database import core  # noqa: E402
 from app.services.audio_identity import AudioIdentity, ExactUnavailable  # noqa: E402
 from app.services.identity_reasons import REASON_INTERNAL_ERROR  # noqa: E402
-from app.services.upload_validation import duplicate_report_to_json, staged_identity_columns  # noqa: E402
+from app.services.upload_validation import (  # noqa: E402
+    duplicate_report_to_json,
+    staged_identity_columns,
+)
 from tests.identity_worker_fixtures import add_track, sql  # noqa: E402
 from tests.owned_database import add_test_user  # noqa: E402
 from tests.upload_validation_fixtures import (  # noqa: E402

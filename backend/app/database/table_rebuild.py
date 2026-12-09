@@ -3,8 +3,9 @@
 import os
 import re
 import sqlite3
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import app.database.core as database_core
 from app.core.durable_fs import fsync_dir
@@ -43,7 +44,7 @@ class RebuildBackupExists(FileExistsError):
         )
 
 
-def _table_snapshot(conn: sqlite3.Connection, table: str) -> Optional[Tuple[int, List[int]]]:
+def _table_snapshot(conn: sqlite3.Connection, table: str) -> tuple[int, list[int]] | None:
     """Row count and exact (ordered) id set of ``table``; None when the table
     does not exist (older partial databases may lack it)."""
     exists = conn.execute(
@@ -59,7 +60,7 @@ def _table_snapshot(conn: sqlite3.Connection, table: str) -> Optional[Tuple[int,
 _AUTOINCREMENT = re.compile(r"\bAUTOINCREMENT\b", re.IGNORECASE)
 
 
-def _sequences(conn: sqlite3.Connection) -> Dict[str, int]:
+def _sequences(conn: sqlite3.Connection) -> dict[str, int]:
     """``sqlite_sequence`` as it is: for each AUTOINCREMENT table that ever held
     a row, the highest id it has given out. Empty when the database has no
     AUTOINCREMENT table (SQLite makes ``sqlite_sequence`` with the first one)."""
@@ -71,7 +72,7 @@ def _sequences(conn: sqlite3.Connection) -> Dict[str, int]:
     return {name: seq or 0 for name, seq in conn.execute("SELECT name, seq FROM sqlite_sequence")}
 
 
-def _keep_sequences(conn: sqlite3.Connection, before: Dict[str, int]) -> None:
+def _keep_sequences(conn: sqlite3.Connection, before: dict[str, int]) -> None:
     """No AUTOINCREMENT table gives out an id it gave out before the rebuild.
 
     A create-copy-drop-rename leaves the new table's sequence at the highest id

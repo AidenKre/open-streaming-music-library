@@ -22,8 +22,8 @@ import pytest
 
 from app import config
 from app.models.history import HistoryEvent
-from app.services.audio_identity import FingerprintIdentity
 from app.services import upload_validation
+from app.services.audio_identity import FingerprintIdentity
 from app.services.duplicate_detection import MatcherParams
 from tests.fingerprint_fixtures import pin_matcher_settings, random_print
 from tests.generated_rows import fill_user

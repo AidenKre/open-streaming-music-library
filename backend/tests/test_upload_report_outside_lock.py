@@ -19,8 +19,8 @@ from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.sqlite_helpers import sql_rows
 from tests.upload_validation_fixtures import (
-    CheckPool,
     FINGERPRINTER,
+    CheckPool,
     FakeCompute,
     exact_for,
     identity_row,

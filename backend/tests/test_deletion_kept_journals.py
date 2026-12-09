@@ -20,9 +20,9 @@ import sqlite3
 
 import pytest
 
-from app.services.deletion_recovery import DeletionJanitor
+from app.services.deletion_recovery import DeletionJanitor, reclaim_deletion_items
 from app.services.deletion_worker import DeletionWorker
-from tests.deletion_recovery_helpers import NEW_BOOT, crashed_at, recover
+from tests.deletion_recovery_helpers import NEW_BOOT, crashed_at, recover, restarted_db
 from tests.deletion_world import (
     BOOT,
     accept_job,
@@ -38,8 +38,6 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
-from app.services.deletion_recovery import reclaim_deletion_items
-from tests.deletion_recovery_helpers import restarted_db
 from tests.manual_clock import ManualClock
 
 

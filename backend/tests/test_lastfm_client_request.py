@@ -143,5 +143,5 @@ def test_the_body_is_utf8():
     client.update_now_playing(planted.SESSION_KEY, {"artist": "Björk", "track": "Jóga"})
 
     body = fake.requests[0].content
-    assert "Bj%C3%B6rk".encode() in body
+    assert b"Bj%C3%B6rk" in body
     assert dict(fake.form())["artist"] == "Björk"

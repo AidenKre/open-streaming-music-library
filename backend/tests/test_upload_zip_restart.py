@@ -282,9 +282,8 @@ def test_a_crash_between_publication_chunks_is_finished_at_restart_with_nothing_
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))
     worker = many_worker(db, root, tmp_path, many, ledger=DeadLedger(make_ledger(db, tmp_path)))
-    with wrap(db, "finish_upload_expansion", before=crash_at(1)):
-        with pytest.raises(Crash):
-            worker.process_one()
+    with wrap(db, "finish_upload_expansion", before=crash_at(1)), pytest.raises(Crash):
+        worker.process_one()
     cost = expand_cost(root, staged)
     # The first chunk's children are published and counted by their own rows; the
     # dead run's reservation holds only what it had not published.

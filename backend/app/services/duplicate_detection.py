@@ -12,8 +12,9 @@ import math
 import sqlite3
 import struct
 import urllib.parse
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from typing import Literal, Sequence
+from typing import Literal
 
 from app.core.owner import _require_owner
 from app.core.upload_states import STAGED_MATCH_STATES
@@ -58,7 +59,7 @@ class MatcherParams:
     duration_tolerance_frac: float
 
     @classmethod
-    def from_settings(cls, settings) -> "MatcherParams":
+    def from_settings(cls, settings) -> MatcherParams:
         return cls(
             max_offset=settings.fp_max_offset,
             min_overlap=settings.fp_min_overlap,

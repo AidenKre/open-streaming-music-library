@@ -45,7 +45,7 @@ def test_the_groups_hold_the_states_of_the_table():
 
 
 def test_an_empty_count_gives_all_ten_keys_at_zero():
-    assert tally({}) == {key: 0 for key in KEYS}
+    assert tally({}) == dict.fromkeys(KEYS, 0)
 
 
 def test_a_state_count_is_added_to_its_group_only():

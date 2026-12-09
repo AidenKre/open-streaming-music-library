@@ -102,7 +102,7 @@ def _assert_401(response, code):
 
 
 def test_the_public_allow_list_is_exactly_the_four_spec_paths():
-    assert PUBLIC_PATHS == frozenset({"/", "/app/info", "/auth/login", "/auth/register"})
+    assert frozenset({"/", "/app/info", "/auth/login", "/auth/register"}) == PUBLIC_PATHS
 
 
 @pytest.mark.parametrize("path", ["/", "/app/info", "/auth/login", "/auth/register"])
@@ -307,11 +307,10 @@ def test_a_websocket_with_a_valid_token_gets_its_principal(db):
     user_id = add_test_user(db, "sam")
     tokens = create_session(db, user_id)
     reached = []
-    with TestClient(_ws_app(db, reached)) as client:
-        with client.websocket_connect(
-            "/ws", headers={"Authorization": f"Bearer {tokens.token}"}
-        ) as ws:
-            assert ws.receive_json() == {"user_id": user_id}
+    with TestClient(_ws_app(db, reached)) as client, client.websocket_connect(
+        "/ws", headers={"Authorization": f"Bearer {tokens.token}"}
+    ) as ws:
+        assert ws.receive_json() == {"user_id": user_id}
 
     assert reached == ["/ws"]
 
@@ -328,10 +327,9 @@ def test_a_websocket_never_accepts_the_media_token(db):
 
     tokens = create_session(db, add_test_user(db, "sam"))
     reached = []
-    with TestClient(_ws_app(db, reached)) as client:
-        with pytest.raises(WebSocketDisconnect):
-            with client.websocket_connect(f"/ws?access_token={tokens.media_token}"):
-                pass
+    with TestClient(_ws_app(db, reached)) as client, pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(f"/ws?access_token={tokens.media_token}"):
+            pass
     assert reached == []
 
 

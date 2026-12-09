@@ -13,7 +13,6 @@ from app.core.permission_refusal import (
     read_refusal,
     report_permission_refusal,
 )
-from app.library import Library
 from app.database import DatabaseError, DatabaseRefused
 from app.database.core import TrackNotFound
 from app.database.deletion import TrackPendingDeletion
@@ -23,17 +22,11 @@ from app.database.tracks import (
     RevisionConflict,
     normalize_edit_fields,
 )
+from app.library import Library
 from app.models.track import Track
 from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.conversion import TrackFileUnreadable, master_is_there
 from app.services.ffmpeg_runner import ToolOptions
-from app.services.metadata import TagWriteError, build_ffmpeg_tags, is_wav, write_metadata_tags
-from app.services.organizer import flush_move, sanitized_destination_path
-from app.services.path_sanitize import assert_within
-from app.services.storage_ledger import TAG_WRITE, StorageLedger
-from app.services.track_edit import WriteMode
-from app.services.track_edit_errors import TagEditDiskFull
-from app.services.work_pool import Slot
 
 # Journal recovery lives in ``journal_recovery`` (runtime) and ``journal_settle``
 # (start-up); these names stay importable from here.
@@ -53,6 +46,13 @@ from app.services.master_replace import (  # noqa: F401
     report_move_refusal,
     settle_old_master,
 )
+from app.services.metadata import TagWriteError, build_ffmpeg_tags, is_wav, write_metadata_tags
+from app.services.organizer import flush_move, sanitized_destination_path
+from app.services.path_sanitize import assert_within
+from app.services.storage_ledger import TAG_WRITE, StorageLedger
+from app.services.track_edit import WriteMode
+from app.services.track_edit_errors import TagEditDiskFull
+from app.services.work_pool import Slot
 
 
 class MasterWriteError(Exception):
@@ -117,7 +117,7 @@ class TrackEditor:
         library: Library,
         uuid_id: str,
         fields: dict,
-        base_revision: Optional[int],
+        base_revision: int | None,
         write_mode: WriteMode,
         *,
         slot: Slot | None = None,
@@ -178,7 +178,7 @@ class TrackEditor:
         library: Library,
         uuid_id: str,
         fields: dict,
-        base_revision: Optional[int],
+        base_revision: int | None,
         slot: Slot | None,
     ) -> tuple[int, bool]:
         """The DB-only edit of a master that cannot be written. No file is
@@ -205,7 +205,7 @@ class TrackEditor:
         library: Library,
         uuid_id: str,
         fields: dict,
-        base_revision: Optional[int],
+        base_revision: int | None,
         track: Track,
         source: Path,
         slot: Slot | None = None,
@@ -293,7 +293,7 @@ class TrackEditor:
             # releases the lease of this server run.
             logger.warning("tag edit storage release failed (%s)", type(e).__name__)
 
-    def _reserve(self, library: Library, uuid_id: str, source: Path) -> Optional[int]:
+    def _reserve(self, library: Library, uuid_id: str, source: Path) -> int | None:
         if self._ledger is None:
             return None
         return self._ledger.reserve(
@@ -308,7 +308,7 @@ class TrackEditor:
         library,
         uuid_id: str,
         fields: dict,
-        base_revision: Optional[int],
+        base_revision: int | None,
         source: Path,
         temp: Path,
     ) -> int:
@@ -391,7 +391,7 @@ class TrackEditor:
         library,
         uuid_id: str,
         fields: dict,
-        base_revision: Optional[int],
+        base_revision: int | None,
         source: Path,
         dest: Path,
         temp: Path,

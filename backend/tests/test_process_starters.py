@@ -63,13 +63,9 @@ def process_starts(source: "str | ast.Module") -> list[tuple[str, int]]:
                 found.append(("multiprocessing", node.lineno))
             elif parts[0] == "subprocess":
                 found.append(("subprocess", node.lineno))
-            elif module == "concurrent.futures.process":
-                found.append(("process executor", node.lineno))
-            elif module == "concurrent.futures" and (
+            elif module == "concurrent.futures.process" or (module == "concurrent.futures" and (
                 "ProcessPoolExecutor" in imported or "process" in imported or "*" in imported
-            ):
-                found.append(("process executor", node.lineno))
-            elif module == "concurrent" and ("futures" in imported or "*" in imported):
+            )) or (module == "concurrent" and ("futures" in imported or "*" in imported)):
                 found.append(("process executor", node.lineno))
             elif module == "os" and any(name == "*" or _is_os_starter(name) for name in imported):
                 found.append(("os process start", node.lineno))

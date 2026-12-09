@@ -82,7 +82,7 @@ def needs_rehash(settings, stored_hash: str) -> bool:
 _dummy_lock = threading.Lock()
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _dummy_hash(fast: bool) -> str:
     # One-time, per parameter set; made directly so it takes no hashing slot,
     # and under a lock so a cold cache never hashes more than one at a time.

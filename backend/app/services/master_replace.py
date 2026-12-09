@@ -38,8 +38,9 @@ each caller does its own.
 
 import logging
 import os
+from collections.abc import Callable
 from pathlib import Path, PurePath
-from typing import Callable, TypeVar
+from typing import TypeVar
 
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
@@ -48,12 +49,12 @@ from app.database import DatabaseError
 from app.database.core import TrackPathTaken
 from app.database.database import Database
 from app.library import Library
+from app.services.file_ops import flush_move, move_back, move_file, prune_empty_dirs
 from app.services.journal_recovery import (
     PendingOldMasters,
     is_current_master,
     reached_durable_point,
 )
-from app.services.file_ops import flush_move, move_back, move_file, prune_empty_dirs
 
 # These functions log under track_editor.py's logger name.
 logger = logging.getLogger("app.services.track_editor")

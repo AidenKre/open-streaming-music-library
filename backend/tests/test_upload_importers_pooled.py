@@ -1252,7 +1252,7 @@ def test_an_error_that_is_not_busy_still_fails_the_import(db, music, pools, poin
 
 def attempts_of(db, *names) -> dict:
     """Counts every call of the named database methods, then makes the call."""
-    counted = {name: 0 for name in names}
+    counted = dict.fromkeys(names, 0)
     for name in names:
 
         def count(*args, real=getattr(db, name), name=name, **kwargs):

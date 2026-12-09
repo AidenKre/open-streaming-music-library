@@ -26,13 +26,13 @@ from typing import Any
 
 from app.services import (
     audio_identity,
+    ffmpeg_runner,
     fingerprinter,
     ingestion,
     metadata,
     transcoder,
     upload_validation,
 )
-from app.services import ffmpeg_runner
 
 
 def option_fields(options) -> dict[str, Any]:

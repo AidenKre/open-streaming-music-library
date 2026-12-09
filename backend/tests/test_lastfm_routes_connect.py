@@ -23,10 +23,10 @@ from tests.lastfm_routes import (
     install,
     open_rig,
     rows,
-    seed_connection,
     second_user,
-    shared_rig,
+    seed_connection,
     seed_token,
+    shared_rig,
 )
 from tests.lastfm_secrets import assert_no_secret, assert_secret_equal, valid_env
 

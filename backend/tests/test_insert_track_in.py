@@ -82,7 +82,7 @@ def test_the_helper_stores_exactly_the_stat_it_is_given_not_the_files(db, tmp_pa
 
     assert _stat_of(db, track.uuid_id) == STAT
     real = os.stat(master)
-    assert STAT != (real.st_size, real.st_mtime_ns, real.st_ino)  # the file's own stat was not used
+    assert (real.st_size, real.st_mtime_ns, real.st_ino) != STAT  # the file's own stat was not used
 
 
 def test_the_helper_inserts_the_track_its_metadata_search_row_and_identity(db, tmp_path):
@@ -235,16 +235,15 @@ def test_the_helper_raises_where_add_track_answers_false(db, tmp_path):
         fingerprint=FingerprintIdentity("current", "fpcalc", "chromaprint-2", -1.0, (1, 2, 3)),
     )
     first = _track(_master(tmp_path, "a.flac"), identity=bad)
-    with pytest.raises(ValueError):
-        with db._connection(commit=True) as conn:
-            db._insert_track_in(
-                conn,
-                first,
-                owner_id=db.owner_id,
-                fingerprinter_present=True,
-                stat=STAT,
-                file_size=4321,
-            )
+    with pytest.raises(ValueError), db._connection(commit=True) as conn:
+        db._insert_track_in(
+            conn,
+            first,
+            owner_id=db.owner_id,
+            fingerprinter_present=True,
+            stat=STAT,
+            file_size=4321,
+        )
     assert sql(db, "SELECT uuid_id FROM tracks") == []
 
     second = _track(_master(tmp_path, "b.flac"), identity=bad)

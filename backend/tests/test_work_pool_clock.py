@@ -3,8 +3,7 @@ import time
 
 import pytest
 
-from app.services import work_pool
-from app.services import worker_thread
+from app.services import work_pool, worker_thread
 from app.services.work_pool import TICK_S, SourceLevel, WorkLevel, WorkPool
 from app.services.worker_thread import PoolClock, PooledWorker, WorkerThread
 from tests.manual_clock import ManualClock

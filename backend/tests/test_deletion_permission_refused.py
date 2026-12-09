@@ -61,9 +61,8 @@ def _delete_under(world, uuid_id, folder, caplog):
     rev = revision(world, uuid_id)
     op = accept_job(world, (uuid_id, rev))
     before = _disk(world)
-    with _mode_000(folder):
-        with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-            make_executor(world).run_one()
+    with _mode_000(folder), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        make_executor(world).run_one()
     return op, rev, before
 
 

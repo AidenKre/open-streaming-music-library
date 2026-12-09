@@ -28,7 +28,6 @@ from app.services.metadata import (
 from app.services.waiting_work import RoomNeeded, WaitingWork
 from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for, submit_for
 
-
 _FORMAT_TO_EXT = {
     "JPEG": ".jpg",
     "PNG": ".png",

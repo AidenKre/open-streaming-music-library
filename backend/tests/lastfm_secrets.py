@@ -5,9 +5,8 @@ No value here is a real Last.fm credential. A failing check reports only
 the secret (pytest's assertion diff would).
 """
 
-from collections.abc import Iterable
-
 import base64
+from collections.abc import Iterable
 
 # 32 characters, deliberately not hex.
 API_KEY = "plantedApiKey-ZZ-not-a-real-key!"

@@ -17,15 +17,14 @@ from pathlib import Path
 import pytest
 
 import tests.conversion_fixtures as conv
-from app.services.conversion import TRACK_CHANGED_ERROR
 from app.core.media_types import CODEC_TO_EXT
-from app.services import audio_identity, transcoder
-from app.services import conversion as conversion_module
-from app.services import metadata as metadata_module
 from app.core.owner import ANY_OWNER
 from app.database.database import Database
 from app.database.tracks import ConversionJobNotRunning
 from app.library import Library
+from app.services import audio_identity, transcoder
+from app.services import conversion as conversion_module
+from app.services import metadata as metadata_module
 from app.services.audio_identity import (
     KIND_PACKETS,
     KIND_PCM,
@@ -36,31 +35,32 @@ from app.services.audio_identity import (
     check_strict_decode,
     compute_identity,
 )
+from app.services.conversion import TRACK_CHANGED_ERROR
+from app.services.duplicate_detection import find_duplicates
 from app.services.metadata import build_track_metadata, write_metadata_tags
 from app.services.recovery_audio import PROBE_OK, AudioReading
+from app.services.track_editor import reconcile_journal
 from app.services.transcoder import SourceAudioParams, TranscodeResult, transcode
 from tests.audio_fixtures import Fixture
 from tests.crash import Crash
-from tests.tool_stand_ins import copying_tags
 from tests.identity_conversion_fixtures import (
     _ComputeSpy,
     _JobWakeup,
     _lossless_world,
     _settled,
 )
-from tests.tool_call_capture import bound_to, tool_call
-from app.services.duplicate_detection import find_duplicates
-from app.services.track_editor import reconcile_journal
+from tests.identity_rows import DIGEST, _identity
 from tests.owned_database import add_test_user
 from tests.rows import running_conversion_job
 from tests.sqlite_helpers import sql_dicts
-from tests.identity_rows import DIGEST, _identity
 from tests.test_identity_writers import (  # noqa: F401  (connection_depth is a fixture)
     _bare_track,
     _current,
     _new_track,
     connection_depth,
 )
+from tests.tool_call_capture import bound_to, tool_call
+from tests.tool_stand_ins import copying_tags
 
 NEW_DIGEST = "cd" * 32
 

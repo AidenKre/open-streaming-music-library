@@ -43,10 +43,10 @@ from app.services.upload_zip import (
 )
 from tests.archive_builders import write_rar, write_tar
 from tests.identity_worker_fixtures import sql
-from tests.owned_database import add_test_user
-from tests.upload_zip_fixtures import Entry, build_zip, patch_eocd_count, tiny_limits
 from tests.import_startup_fixtures import WATCH, _drain_imports
+from tests.owned_database import add_test_user
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
+from tests.upload_zip_fixtures import Entry, build_zip, patch_eocd_count, tiny_limits
 
 OPERATOR = "uvicorn.error"
 MiB, GiB = 1024**2, 1024**3
@@ -483,12 +483,11 @@ def test_r2_4_at_most_two_archives_are_inspected_and_copied_at_once(
 
     def while_the_first_copies():
         if not waited:
-            with pytest.raises(ArchiveStopped):
-                with (
-                    import_archive.unpack_slot(lambda: True),
-                    unpacker.unpack(second, tmp_path / "ws", should_stop=lambda: True),
-                ):
-                    pytest.fail("a second unpack ran while the only slot was taken")
+            with (
+                pytest.raises(ArchiveStopped), import_archive.unpack_slot(lambda: True),
+                unpacker.unpack(second, tmp_path / "ws", should_stop=lambda: True),
+            ):
+                pytest.fail("a second unpack ran while the only slot was taken")
             waited.append(True)
         return False
 

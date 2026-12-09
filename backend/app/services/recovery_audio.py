@@ -36,8 +36,8 @@ RECOVERY_PROBE_TIMEOUT_S = 30
 @dataclass(frozen=True)
 class AudioReading:
     probe: str
-    metadata: Optional[Any]
-    exact: Optional[Any]
+    metadata: Any | None
+    exact: Any | None
 
 
 def read_audio(path) -> AudioReading:

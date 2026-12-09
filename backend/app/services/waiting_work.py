@@ -23,9 +23,10 @@ import logging
 import shutil
 import threading
 import time
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Hashable, NamedTuple
+from typing import NamedTuple
 
 from app.core.disk_room import Room, room_for
 from app.core.operator_log import operator_logger

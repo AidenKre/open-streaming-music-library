@@ -13,8 +13,8 @@ from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed, probe_upload
 from tests.database_fixtures import plain_database
 from tests.identity_worker_fixtures import sql
-from tests.tool_call_capture import tool_call
 from tests.test_uploads_api import allocate, batch, uid
+from tests.tool_call_capture import tool_call
 from tests.upload_test_fixtures import second_user
 from tests.upload_validation_fixtures import (
     FakeProbe,

@@ -18,17 +18,17 @@ from pathlib import Path
 
 import tests.conversion_fixtures as conv
 from app import config
+from app.core.job_runtime import CancelTokens
 from app.services import audio_identity, metadata, transcoder, upload_recovery
 from app.services.audio_identity import KIND_PCM, ExactAudioHash
 from app.services.ffmpeg_runner import CaptureResult, FfmpegProcessRegistry, ToolOptions
 from app.services.fingerprinter import FpcalcFingerprinter
 from app.services.ingestion import does_music_pass_quick_check
-from app.core.job_runtime import CancelTokens
 from app.services.upload_validation import UploadValidationWorker, probe_upload
+from tests.identity_conversion_fixtures import _settled
 from tests.identity_worker_fakes import make_worker as make_identity_worker
 from tests.identity_worker_fixtures import add_track, make_db
 from tests.sqlite_helpers import sql_dicts
-from tests.identity_conversion_fixtures import _settled
 from tests.tool_call_capture import ToolCalls, choices
 
 PROBE_STREAM_FIELDS = "stream=sample_rate,channels,bits_per_raw_sample,bits_per_sample"

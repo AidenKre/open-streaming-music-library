@@ -17,12 +17,12 @@ from tests.cli_fixtures import (
     add_track,
     add_user,
     cli_settings,
+    cli_test_settings,  # noqa: F401
     database_file,
     open_server_database,
     run_cli,
     sql,
 )
-from tests.cli_fixtures import cli_test_settings  # noqa: F401
 from tests.generated_rows import fill_user
 from tests.schema_fixtures import REFUSED_VERSIONS, make_database_at
 

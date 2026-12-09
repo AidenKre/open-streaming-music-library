@@ -1,15 +1,6 @@
 """Registering creates the user's import folder, or adopts a pre-staged one,
 and scans it."""
 
-from tests.import_startup_fixtures import (
-    WATCH,
-    _drain_imports,
-    _tone,
-    requires_ffmpeg,
-)
-from tests.test_import_startup import _titles
-
-
 import contextlib
 import errno
 import logging
@@ -19,6 +10,13 @@ from types import SimpleNamespace
 import pytest
 
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
+from tests.import_startup_fixtures import (
+    WATCH,
+    _drain_imports,
+    _tone,
+    requires_ffmpeg,
+)
+from tests.test_import_startup import _titles
 
 pytestmark = pytest.mark.usefixtures("fast_stability_poll")
 
@@ -44,7 +42,7 @@ def _register_and_wait_for_the_scan(client, username, monkeypatch):
 
     monkeypatch.setattr(executor, "submit", submit)
     user_id = _register(client, username)
-    for future in list(handed):
+    for future in handed:
         future.result(timeout=10)
     return user_id
 

@@ -24,7 +24,6 @@ import pytest
 from app.services import audio_identity
 from app.services.fingerprinter import FingerprintFailure, RawFingerprint
 from app.services.identity_worker import TOOL_MISSING_RETRY_S
-from tests.tool_call_capture import bound_to
 from tests.identity_worker_fakes import (
     T0,
     VARIED_ITEMS,
@@ -35,6 +34,7 @@ from tests.identity_worker_fakes import (
     make_worker,
 )
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
+from tests.tool_call_capture import bound_to
 from tests.track_paths import set_track_path
 
 

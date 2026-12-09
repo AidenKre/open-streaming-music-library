@@ -23,12 +23,10 @@ import os
 
 import pytest
 
-from app.services import organizer
-
-from app.services import deletion_recovery
+from app.services import deletion_recovery, organizer
 from app.services.startup_recovery import run_startup_recovery
-from app.services.upload_publish import SimulatedCrash
 from app.services.track_locks import TrackLocks
+from app.services.upload_publish import SimulatedCrash
 from tests.deletion_recovery_helpers import NEW_BOOT, disk, restarted_db, run_until_crash
 from tests.deletion_world import (
     accept_job,

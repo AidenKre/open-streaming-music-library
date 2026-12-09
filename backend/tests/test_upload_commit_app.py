@@ -13,10 +13,10 @@ from fastapi.testclient import TestClient
 
 from app.services import identity_worker as identity_worker_mod
 from app.services.upload_commit import UploadCommitWorker
+from tests.upload_commit_fixtures import CommitPool, accept, journal, make_commit_worker, ready_item
 
 # Other test files import FakeCommit and fake_commit from here.
 from tests.worker_app_fixtures import FakeCommit, _lock_is_held, fake_commit  # noqa: F401
-from tests.upload_commit_fixtures import CommitPool, accept, journal, make_commit_worker, ready_item
 
 WAIT_S = 10  # an upper bound only; every wait ends on an event
 ON = {"ENABLE_UPLOAD_COMMIT_WORKER": "true"}
