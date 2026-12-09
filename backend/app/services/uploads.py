@@ -222,15 +222,15 @@ def _conflict_matches(lookups: _PageLookups, row: dict) -> list[DuplicateMatchOu
 def _build_check(lookups: _PageLookups, report) -> DuplicateCheckOut:
     matches = []
     for m in report.matches:
-        base = dict(
-            kind=m.kind,
-            band=m.band,
-            score=m.score,
-            track_uuid=None,
-            item_uuid=None,
-            track=None,
-            staged_item=None,
-        )
+        base = {
+            "kind": m.kind,
+            "band": m.band,
+            "score": m.score,
+            "track_uuid": None,
+            "item_uuid": None,
+            "track": None,
+            "staged_item": None,
+        }
         if isinstance(m.subject, TrackRef):
             matches.append(_library_track_match(lookups, m.subject.uuid_id, **base))
         else:

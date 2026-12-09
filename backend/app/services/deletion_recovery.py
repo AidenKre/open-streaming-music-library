@@ -1,5 +1,6 @@
 """Deletion startup recovery, job reclaim and quarantine janitor."""
 
+import contextlib
 import logging
 import os
 import stat
@@ -77,10 +78,7 @@ def quarantine_trusted(music_library_dir, row) -> bool:
     op_dir = owner_dir / str(row["operation_uuid"])
     if quarantine != op_dir / quarantine.name:
         return False
-    for folder in (base, owner_dir, op_dir):
-        if not _real_dir_or_absent(folder):
-            return False
-    return True
+    return all(_real_dir_or_absent(folder) for folder in (base, owner_dir, op_dir))
 
 
 _CLEAR, _KEEP = "clear", "keep"
@@ -121,10 +119,8 @@ def _verdict(database, row, user, music_library_dir) -> str:
                 return _KEEP
             os.unlink(quarantine)
             fsync_dir(quarantine.parent)
-            try:
+            with contextlib.suppress(OSError):
                 os.rmdir(quarantine.parent)
-            except OSError:
-                pass
             return _CLEAR
         return _KEEP
     if o_state == "free" and q_state == "ours":

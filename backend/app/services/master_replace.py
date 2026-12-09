@@ -108,7 +108,7 @@ def report_move_refusal(library: Library, root: Path, dest: Path, refusal: Permi
     )
 
 
-def move_to_new_path(
+def move_to_new_path[T](
     library: Library,
     uuid_id: str,
     *,

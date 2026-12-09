@@ -97,7 +97,7 @@ def claim(
     return _one_row(cursor)
 
 
-def claim_next(
+def claim_next[Answer](
     conn: sqlite3.Connection,
     *,
     find: Callable[[sqlite3.Connection], sqlite3.Row | None],

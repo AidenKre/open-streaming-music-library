@@ -3,6 +3,7 @@
 Runs inside the history write transaction, so it uses only the connection it is given.
 """
 
+import contextlib
 import math
 
 from app.core.operator_log import operator_logger
@@ -70,10 +71,8 @@ class ScrobbleOutbox:
 
 
 def uninstall_scrobble_outbox() -> None:
-    try:
+    with contextlib.suppress(KeyError):
         unregister_history_hook(HOOK_NAME)
-    except KeyError:
-        pass
 
 
 def install_scrobble_outbox(state, *, now_ms=wall_ms) -> None:

@@ -568,7 +568,7 @@ def fingerprint_matches(
     waiting = []
     for row in cursor.fetchall():
         try:
-            identity = identity_from_columns(dict(zip(names, row)))
+            identity = identity_from_columns(dict(zip(names, row, strict=False)))
         except ValueError as e:  # skipped and logged, as the in-process finder does
             log.warning("staged identity unreadable, skipped: %s", type(e).__name__)
             continue

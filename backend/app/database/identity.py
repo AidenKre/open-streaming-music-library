@@ -110,7 +110,7 @@ class IdentityPart(DatabaseCore):
             row = cursor.fetchone()
             if row is None:
                 return None
-            return dict(zip([d[0] for d in cursor.description], tuple(row)))
+            return dict(zip([d[0] for d in cursor.description], tuple(row), strict=False))
 
     # Columns the identity worker may write; never generation, priority or match_state.
     _IDENTITY_WORKER_COLUMNS = frozenset(

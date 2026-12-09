@@ -60,6 +60,8 @@ class PrefetchOutcome(enum.Enum):
     INVALID = "invalid"
 
 
+import contextlib
+
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import read_refusal
 from app.services.encoded_cache import CACHE_FILE_SUFFIX, EncodedCache
@@ -318,10 +320,8 @@ class EncoderCoordinator:
         """
         if self._scratch_dir.exists():
             for f in self._scratch_dir.iterdir():
-                try:
+                with contextlib.suppress(OSError):
                     f.unlink(missing_ok=True)
-                except OSError:
-                    pass
 
         default_quality, default_cache, gen = self._snapshot_default_state()
 

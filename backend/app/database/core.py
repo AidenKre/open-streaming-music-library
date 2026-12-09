@@ -26,6 +26,7 @@ importing its modules when it loads (it imports modules that import the
 database).
 """
 
+import itertools
 import sqlite3
 import unicodedata
 import uuid
@@ -512,7 +513,7 @@ class DatabaseCore:
         if names:
             terms = ["purpose < ?"]
             args = [names[0]]
-            for low, high in zip(names, names[1:]):
+            for low, high in itertools.pairwise(names):
                 terms.append("(purpose > ? AND purpose < ?)")
                 args += [low, high]
             terms.append("purpose > ?")
@@ -679,7 +680,7 @@ class DatabaseCore:
         identity value is written (exact state not 'pending'), else all NULL."""
         if stat is None or exact_state == "pending":
             stat = (None, None, None)
-        return dict(zip(("stat_size", "stat_mtime_ns", "stat_inode"), stat))
+        return dict(zip(("stat_size", "stat_mtime_ns", "stat_inode"), stat, strict=False))
 
     @staticmethod
     def _insert_audio_identity_in(

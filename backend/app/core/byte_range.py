@@ -47,10 +47,7 @@ def parse_byte_range(range_header: str, file_size: int) -> tuple[int, int]:
             suffix_len = int(end_s)
             if suffix_len <= 0:
                 raise ValueError("non-positive suffix length")
-            if suffix_len >= file_size:
-                start = 0
-            else:
-                start = file_size - suffix_len
+            start = 0 if suffix_len >= file_size else file_size - suffix_len
             end = file_size - 1
         else:
             start = int(start_s)

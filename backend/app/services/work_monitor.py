@@ -25,6 +25,7 @@ The 24-hour figures
   or the latest that old is older than ``START_MAX_AGE_S`` (the server was stopped between).
 """
 
+import itertools
 import json
 import time
 from collections.abc import Callable, Sequence
@@ -80,7 +81,7 @@ def counter_sum(points: list[dict], read: Callable[[dict], float]) -> int:
     """The growth of one counter over ``points``: the differences of consecutive points of
     the same boot, and the first point of each later boot as it stands. Never negative."""
     total = 0.0
-    for before, after in zip(points, points[1:]):
+    for before, after in itertools.pairwise(points):
         if before["boot_id"] == after["boot_id"]:
             total += max(0.0, read(after) - read(before))
         else:

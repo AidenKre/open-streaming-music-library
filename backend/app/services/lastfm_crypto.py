@@ -6,6 +6,8 @@ user. Never log the token, the plaintext or the key; the errors here carry
 fixed texts and no cause.
 """
 
+import contextlib
+
 from cryptography.fernet import Fernet
 
 
@@ -23,10 +25,8 @@ class CredentialKeyInvalid(Exception):
 
 def _fernet(key: str) -> Fernet:
     fernet = None
-    try:
+    with contextlib.suppress(Exception):
         fernet = Fernet(key)
-    except Exception:
-        pass
     if fernet is None:
         raise CredentialKeyInvalid("LASTFM_CREDENTIAL_KEY is not a valid Fernet key")
     return fernet
@@ -35,10 +35,8 @@ def _fernet(key: str) -> Fernet:
 def encrypt(key: str, plaintext: str) -> str:
     fernet = _fernet(key)
     data = None
-    try:
+    with contextlib.suppress(UnicodeError):
         data = plaintext.encode("utf-8")
-    except UnicodeError:
-        pass
     if data is None:
         raise ValueError("the Last.fm credential cannot be encrypted")
     return fernet.encrypt(data).decode("ascii")
@@ -47,10 +45,8 @@ def encrypt(key: str, plaintext: str) -> str:
 def decrypt(key: str, token: str) -> str:
     fernet = _fernet(key)
     plaintext = None
-    try:
+    with contextlib.suppress(Exception):
         plaintext = fernet.decrypt(token.encode("ascii")).decode("utf-8")
-    except Exception:
-        pass
     if plaintext is None:
         raise CredentialUndecryptable("the stored Last.fm credential cannot be decrypted")
     return plaintext

@@ -207,7 +207,7 @@ class TracksPart(DatabaseCore):
         uuid_id: str,
         fields: dict,
         new_file_path: str | None = None,
-        file_size: "int | None | _SizeUnchanged" = SIZE_UNCHANGED,
+        file_size: "int | _SizeUnchanged | None" = SIZE_UNCHANGED,
     ) -> int:
         """Pure-DB metadata edit — no file I/O. ``fields`` is the validated,
         present subset of ``EDITABLE_METADATA_COLUMNS`` (an explicit ``None``
@@ -353,7 +353,7 @@ class TracksPart(DatabaseCore):
         *,
         owner_id: int,
         master_rewritten: bool = False,
-        file_size: "int | None | _SizeUnchanged",
+        file_size: "int | _SizeUnchanged | None",
         journal: tuple[str, str] | None = None,
     ) -> EditApplied:
         """DB orchestration for a track metadata edit. Opens one write txn
@@ -956,7 +956,7 @@ class TracksPart(DatabaseCore):
         file_path: str | None = None,
         duration: float | None = None,
         *,
-        file_size: "int | None | _SizeUnchanged",
+        file_size: "int | _SizeUnchanged | None",
     ) -> int:
         """Pure-DB sibling of ``_update_track_metadata``: writes only the
         intrinsic audio fields a conversion (re)probed, plus ``file_path`` if
