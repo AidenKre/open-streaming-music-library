@@ -35,7 +35,7 @@ def small_chunks(monkeypatch) -> int:
 
 def tiny_limits(**overrides) -> ArchiveLimits:
     """ArchiveLimits with tiny caps (entries 8, ratio 10) for either kind of archive."""
-    values = dict(max_archive_entries=8, max_compression_ratio=10)
+    values = {"max_archive_entries": 8, "max_compression_ratio": 10}
     values.update(overrides)
     return ArchiveLimits(**values)
 
@@ -83,7 +83,7 @@ def build_zip(path, entries) -> Path:
         raw = bytearray(path.read_bytes())
         with zipfile.ZipFile(path) as zf:
             infos = zf.infolist()
-            for e, info, rec in zip(entries, infos, _central_records(bytes(raw), zf)):
+            for e, info, rec in zip(entries, infos, _central_records(bytes(raw), zf), strict=False):
                 if not e.flag_bits:
                     continue
                 for off in (info.header_offset + 6, rec + 8):
@@ -91,7 +91,7 @@ def build_zip(path, entries) -> Path:
                     struct.pack_into("<H", raw, off, cur | e.flag_bits)
         path.write_bytes(bytes(raw))
     with zipfile.ZipFile(path) as zf:
-        for e, info in zip(entries, zf.infolist()):
+        for e, info in zip(entries, zf.infolist(), strict=False):
             assert info.flag_bits & e.flag_bits == e.flag_bits, "flag_bits did not survive"
             assert info.compress_type == e.compress_type
             if e.external_attr is not None:

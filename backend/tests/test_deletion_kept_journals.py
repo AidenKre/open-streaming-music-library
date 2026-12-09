@@ -99,7 +99,7 @@ def test_a_terminal_item_keeps_its_outcome_and_the_track_comes_back(world):
 
 
 def test_without_the_owners_root_proven_present_the_journal_is_kept(world):
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     os.unlink(journal(world, uuid_id)["quarantine_path"])
     kept = journal(world, uuid_id)
     root = world.root(world.owner)
@@ -188,7 +188,7 @@ def test_the_periodic_pass_resolves_a_kept_journal_once_the_evidence_is_clear(wo
 def test_a_journal_the_periodic_pass_clears_requeues_an_item_left_by_an_old_boot(world):
     """The janitor pass runs after the startup reclaim: an item of an old boot
     whose journal it clears must not stay running for the rest of the boot."""
-    uuid_id, rev, op = crashed_at(world, "after_rename")  # leased by BOOT, now dead
+    uuid_id, _rev, op = crashed_at(world, "after_rename")  # leased by BOOT, now dead
     executor = make_executor(world, boot_id=NEW_BOOT)
 
     DeletionJanitor(world.db, executor=executor, music_library_dir=world.music).retry_cleanups()
@@ -203,7 +203,7 @@ def test_a_journal_the_periodic_pass_clears_requeues_an_item_left_by_an_old_boot
 def test_a_moved_journal_without_its_quarantine_folder_is_kept(world):
     """'Both gone' is proven only when the owner's quarantine folder is there:
     a missing ``.deleting/<owner>`` may be an unmounted quarantine."""
-    uuid_id, rev, op = crashed_at(world, "after_moved")
+    uuid_id, _rev, _op = crashed_at(world, "after_moved")
     kept = journal(world, uuid_id)
     shutil.rmtree(world.music / ".deleting" / str(world.owner))
 

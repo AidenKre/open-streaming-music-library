@@ -1206,7 +1206,7 @@ class TestAnOversizedImageIsRefusedLikeAnyInvalidImage:
 
         db = _create_database(tmp_path)
         manager = _create_manager(tmp_path, database=db)
-        meta = dict(artist="Artist", codec="mp3", duration=1.0, has_album_art=True)
+        meta = {"artist": "Artist", "codec": "mp3", "duration": 1.0, "has_album_art": True}
         bomb_track = Track(file_path=tmp_path / "a.mp3", metadata=TrackMetaData(title="A", **meta))
         good_track = Track(file_path=tmp_path / "b.mp3", metadata=TrackMetaData(title="B", **meta))
         for t in (bomb_track, good_track):
@@ -1265,7 +1265,7 @@ class TestTheBackfillReleasesArtItCreated:
         assert list((tmp_path / "cover_art").iterdir()) == []
 
     def test_existing_art_is_kept_when_the_track_update_is_refused(self, tmp_path, monkeypatch):
-        db, manager, image = self._setup(tmp_path, monkeypatch)
+        _db, manager, image = self._setup(tmp_path, monkeypatch)
         existing = manager.add_album_art(image, owner_id=manager.ctx.database.owner_id)
 
         manager.backfill_cover_art()

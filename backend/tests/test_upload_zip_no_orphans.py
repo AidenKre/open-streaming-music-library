@@ -526,7 +526,7 @@ def test_a_child_whose_two_removals_fail_goes_with_its_batch_folder(
 ):
     refused = []
     caplog.set_level("WARNING", logger="uvicorn.error")
-    staged, published = cut_then_failed(
+    staged, _published = cut_then_failed(
         db,
         root,
         tmp_path,

@@ -202,7 +202,7 @@ def test_audio_identity_compute_identity(tmp_path, monkeypatch):
         **choices(registry=registry, job_id="j1", low_priority=True, input_format="flac"),
     )
 
-    run = dict(registry="R", job_id="j1", low_priority=True)
+    run = {"registry": "R", "job_id": "j1", "low_priority": True}
     assert calls.records == [
         _probe("<tmp>/a.flac", forced=WHITELIST_FLAC, **run),
         _hash("<tmp>/a.flac", forced=WHITELIST_FLAC, **run),
@@ -452,7 +452,7 @@ def test_pipeline_ingest(tmp_path, monkeypatch, db):
 
     _pipeline((db, manager, tmp_path), identity_registry=registry).organize(source)
 
-    run = dict(registry="R", job_id="<object>")
+    run = {"registry": "R", "job_id": "<object>"}
     assert calls.records == [
         _metadata_probe("<tmp>/import/lucky.flac", **run),
         _probe("<tmp>/import/lucky.flac", **run),
@@ -650,7 +650,7 @@ def test_conversion_lossless_job(tmp_path, monkeypatch):
     src = "<tmp>/owner/song.flac"
     converted = f"<tmp>/.staging/{track.uuid_id}.{job_id}.convert.m4a"
     tagged = f"<tmp>/.staging/{track.uuid_id}.{job_id}.tagged.m4a"
-    run = dict(registry="orch", job_id=job_id)
+    run = {"registry": "orch", "job_id": job_id}
     threads = ["-threads", "1"]  # every ffmpeg of the job runs under its pool slot
     assert calls.records == [
         _metadata_probe(src, job_id="<object>"),

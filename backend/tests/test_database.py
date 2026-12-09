@@ -53,14 +53,13 @@ def set_up_database(database_path: Path):
 
 
 def seed_metadata():
-    metadata = TrackMetaData(
+    return TrackMetaData(
         codec="test",
         duration=2.0,
         bitrate_kbps=320.0,
         sample_rate_hz=44,
         channels=2,
     )
-    return metadata
 
 
 def create_track(path, title, artist, album_artist=None):
@@ -71,9 +70,8 @@ def create_track(path, title, artist, album_artist=None):
     if album_artist:
         metadata.album_artist = album_artist
 
-    track = Track(file_path=path, metadata=metadata)
+    return Track(file_path=path, metadata=metadata)
 
-    return track
 
 
 def get_artist_id(database, name):
@@ -380,18 +378,16 @@ class TestDatabaseAddTrack:
         query_result = execute_query("SELECT file_path FROM tracks;")
         assert len(query_result) == 4
 
-        assert set(query_result) == set(
-            [
+        assert set(query_result) == {
                 (str(track_1_path),),
                 (str(track_2_path),),
                 (str(track_3_path),),
                 (str(track_4_path),),
-            ]
-        )
+            }
 
         query_result = execute_query("SELECT title FROM trackmetadata;")
         assert len(query_result) == 4
-        assert set(query_result) == set([("title_1",), ("title_2",), ("title_3",), ("title_4",)])
+        assert set(query_result) == {("title_1",), ("title_2",), ("title_3",), ("title_4",)}
 
         query_result = execute_query("SELECT name FROM artists;")
         assert len(query_result) == 1
@@ -2242,7 +2238,7 @@ class TestGetAlbumsCount:
 
         # Add some albums to one of the empty artists, to ensure that counts
         # are correct
-        artist = list(empty_artists)[0]
+        artist = next(iter(empty_artists))
         expected_albums = set()
         for i in range(3):
             title = f"new_song_{i}"

@@ -370,7 +370,7 @@ def check(w, e: Expect, before_files, before_db_path, before_columns):
 
 def settle(tmp_path, kwargs, expect, caplog=None):
     w = world(tmp_path, **kwargs)
-    before_files = {k: v for k, v in _regular_files(w.tmp).items()}
+    before_files = dict(_regular_files(w.tmp).items())
     before_db_path = _db_path(w)
     before_columns = _columns(w) if before_db_path is not None else None
     run(w, caplog)
@@ -385,162 +385,162 @@ F_OLD, C_NEW, C_TEMP = b"F|old", b"C|new", b"C|temp"
 
 EDIT_ROWS = {
     "1": (
-        dict(db_at="O", o=1, n=1, t=1),
+        {"db_at": "O", "o": 1, "n": 1, "t": 1},
         Expect(db="O", present={"O": A_OLD}, deleted={A_NEW: "b", A_TEMP: "a"}),
     ),
     "2": (
-        dict(db_at="O", o=1, n=1, t=0),
+        {"db_at": "O", "o": 1, "n": 1, "t": 0},
         Expect(db="O", present={"O": A_OLD}, deleted={A_NEW: "a"}),
     ),
     "3": (
-        dict(db_at="O", o=1, n=0, t=1),
+        {"db_at": "O", "o": 1, "n": 0, "t": 1},
         Expect(db="O", present={"O": A_OLD}, deleted={A_TEMP: "a"}),
     ),
-    "4": (dict(db_at="O", o=1, n=0, t=0), Expect(db="O", present={"O": A_OLD})),
+    "4": ({"db_at": "O", "o": 1, "n": 0, "t": 0}, Expect(db="O", present={"O": A_OLD})),
     "5": (
-        dict(db_at="O", o=0, n=1, t=1),
+        {"db_at": "O", "o": 0, "n": 1, "t": 1},
         Expect(db="O", present={"O": A_TEMP}, deleted={A_NEW: "b"}, columns="A"),
     ),
-    "6": (dict(db_at="O", o=0, n=1, t=0), Expect(db="N", present={"N": A_NEW}, columns="A")),
-    "7": (dict(db_at="O", o=0, n=0, t=1), Expect(db="O", present={"O": A_TEMP}, columns="A")),
-    "8": (dict(db_at="O", o=0, n=0, t=0), Expect(db="O")),
+    "6": ({"db_at": "O", "o": 0, "n": 1, "t": 0}, Expect(db="N", present={"N": A_NEW}, columns="A")),
+    "7": ({"db_at": "O", "o": 0, "n": 0, "t": 1}, Expect(db="O", present={"O": A_TEMP}, columns="A")),
+    "8": ({"db_at": "O", "o": 0, "n": 0, "t": 0}, Expect(db="O")),
     "9": (
-        dict(db_at="N", o=1, n=1, t=1),
+        {"db_at": "N", "o": 1, "n": 1, "t": 1},
         Expect(db="N", present={"N": A_NEW}, deleted={A_OLD: "b", A_TEMP: "b"}),
     ),
     "10": (
-        dict(db_at="N", o=1, n=1, t=0),
+        {"db_at": "N", "o": 1, "n": 1, "t": 0},
         Expect(db="N", present={"N": A_NEW}, deleted={A_OLD: "a"}),
     ),
     "11": (
-        dict(db_at="N", o=1, n=0, t=1),
+        {"db_at": "N", "o": 1, "n": 0, "t": 1},
         Expect(db="N", present={"N": A_TEMP}, deleted={A_OLD: "a"}, columns="A"),
     ),
-    "12": (dict(db_at="N", o=1, n=0, t=0), Expect(db="O", present={"O": A_OLD}, columns="A")),
+    "12": ({"db_at": "N", "o": 1, "n": 0, "t": 0}, Expect(db="O", present={"O": A_OLD}, columns="A")),
     "13": (
-        dict(db_at="N", o=0, n=1, t=1),
+        {"db_at": "N", "o": 0, "n": 1, "t": 1},
         Expect(db="N", present={"N": A_NEW}, deleted={A_TEMP: "b"}),
     ),
-    "14": (dict(db_at="N", o=0, n=1, t=0), Expect(db="N", present={"N": A_NEW})),
-    "15": (dict(db_at="N", o=0, n=0, t=1), Expect(db="N", present={"N": A_TEMP}, columns="A")),
-    "16": (dict(db_at="N", o=0, n=0, t=0), Expect(db="N")),
+    "14": ({"db_at": "N", "o": 0, "n": 1, "t": 0}, Expect(db="N", present={"N": A_NEW})),
+    "15": ({"db_at": "N", "o": 0, "n": 0, "t": 1}, Expect(db="N", present={"N": A_TEMP}, columns="A")),
+    "16": ({"db_at": "N", "o": 0, "n": 0, "t": 0}, Expect(db="N")),
 }
 
 CONVERT_ROWS = {
     "1": (
-        dict(db_at="O", o=1, n=1, t=1),
+        {"db_at": "O", "o": 1, "n": 1, "t": 1},
         Expect(db="O", present={"O": F_OLD, "N": C_NEW}, tracks=("N",), deleted={C_TEMP: "a"}),
     ),
     "2": (
-        dict(db_at="O", o=1, n=1, t=0),
+        {"db_at": "O", "o": 1, "n": 1, "t": 0},
         Expect(db="O", present={"O": F_OLD}, deleted={C_NEW: "a"}),
     ),
     "3": (
-        dict(db_at="O", o=1, n=0, t=1),
+        {"db_at": "O", "o": 1, "n": 0, "t": 1},
         Expect(db="O", present={"O": F_OLD}, deleted={C_TEMP: "a"}),
     ),
-    "4": (dict(db_at="O", o=1, n=0, t=0), Expect(db="O", present={"O": F_OLD})),
+    "4": ({"db_at": "O", "o": 1, "n": 0, "t": 0}, Expect(db="O", present={"O": F_OLD})),
     # The staged copy's place (N) is taken: it goes to "song (recovered <id>).m4a"
     "5": (
-        dict(db_at="O", o=0, n=1, t=1),
+        {"db_at": "O", "o": 0, "n": 1, "t": 1},
         Expect(db="R", present={"R": C_TEMP}, deleted={C_NEW: "b"}, columns="C"),
     ),
-    "6": (dict(db_at="O", o=0, n=1, t=0), Expect(db="N", present={"N": C_NEW}, columns="C")),
-    "7": (dict(db_at="O", o=0, n=0, t=1), Expect(db="N", present={"N": C_TEMP}, columns="C")),
-    "8": (dict(db_at="O", o=0, n=0, t=0), Expect(db="O")),
+    "6": ({"db_at": "O", "o": 0, "n": 1, "t": 0}, Expect(db="N", present={"N": C_NEW}, columns="C")),
+    "7": ({"db_at": "O", "o": 0, "n": 0, "t": 1}, Expect(db="N", present={"N": C_TEMP}, columns="C")),
+    "8": ({"db_at": "O", "o": 0, "n": 0, "t": 0}, Expect(db="O")),
     # The lossless original never matches the lossy result: it becomes a track
     "9": (
-        dict(db_at="N", o=1, n=1, t=1),
+        {"db_at": "N", "o": 1, "n": 1, "t": 1},
         Expect(db="N", present={"N": C_NEW, "O": F_OLD}, tracks=("O",), deleted={C_TEMP: "b"}),
     ),
     "10": (
-        dict(db_at="N", o=1, n=1, t=0),
+        {"db_at": "N", "o": 1, "n": 1, "t": 0},
         Expect(db="N", present={"N": C_NEW}, deleted={F_OLD: "a"}),
     ),
     "11": (
-        dict(db_at="N", o=1, n=0, t=1),
+        {"db_at": "N", "o": 1, "n": 0, "t": 1},
         Expect(db="N", present={"N": C_TEMP}, deleted={F_OLD: "a"}, columns="C"),
     ),
-    "12": (dict(db_at="N", o=1, n=0, t=0), Expect(db="O", present={"O": F_OLD}, columns="F")),
+    "12": ({"db_at": "N", "o": 1, "n": 0, "t": 0}, Expect(db="O", present={"O": F_OLD}, columns="F")),
     "13": (
-        dict(db_at="N", o=0, n=1, t=1),
+        {"db_at": "N", "o": 0, "n": 1, "t": 1},
         Expect(db="N", present={"N": C_NEW}, deleted={C_TEMP: "b"}),
     ),
-    "14": (dict(db_at="N", o=0, n=1, t=0), Expect(db="N", present={"N": C_NEW})),
-    "15": (dict(db_at="N", o=0, n=0, t=1), Expect(db="N", present={"N": C_TEMP}, columns="C")),
-    "16": (dict(db_at="N", o=0, n=0, t=0), Expect(db="N")),
+    "14": ({"db_at": "N", "o": 0, "n": 1, "t": 0}, Expect(db="N", present={"N": C_NEW})),
+    "15": ({"db_at": "N", "o": 0, "n": 0, "t": 1}, Expect(db="N", present={"N": C_TEMP}, columns="C")),
+    "16": ({"db_at": "N", "o": 0, "n": 0, "t": 0}, Expect(db="N")),
 }
 
 MODIFIERS = {
     # M1: a path another track claims is never touched, adopted or hashed
     "M1-new-claimed-row2": (
         "relocate",
-        dict(db_at="O", o=1, n=1, t=0, claim=("N",)),
+        {"db_at": "O", "o": 1, "n": 1, "t": 0, "claim": ("N",)},
         Expect(db="O", present={"O": A_OLD, "N": A_NEW}),
     ),
     "M1-old-claimed-row10": (
         "relocate",
-        dict(db_at="N", o=1, n=1, t=0, claim=("O",)),
+        {"db_at": "N", "o": 1, "n": 1, "t": 0, "claim": ("O",)},
         Expect(db="N", present={"O": A_OLD, "N": A_NEW}),
     ),
     "M1-new-claimed-row6-no-copy": (
         "relocate",
-        dict(db_at="O", o=0, n=1, t=0, claim=("N",)),
+        {"db_at": "O", "o": 0, "n": 1, "t": 0, "claim": ("N",)},
         Expect(db="O", present={"N": A_NEW}),
     ),
     "M1-old-claimed-row12-no-copy": (
         "convert",
-        dict(db_at="N", o=1, n=0, t=0, claim=("O",)),
+        {"db_at": "N", "o": 1, "n": 0, "t": 0, "claim": ("O",)},
         Expect(db="N", present={"O": F_OLD}),
     ),
     # M2: something that is not a regular file is never deleted, adopted or hashed
     "M2-new-is-a-folder-row2": (
         "relocate",
-        dict(db_at="O", o=1, n="dir", t=0),
+        {"db_at": "O", "o": 1, "n": "dir", "t": 0},
         Expect(db="O", present={"O": A_OLD}, left=("N",)),
     ),
     "M2-db-at-a-folder-row12": (
         "convert",
-        dict(db_at="N", o=1, n="dir", t=0),
+        {"db_at": "N", "o": 1, "n": "dir", "t": 0},
         Expect(db="O", present={"O": F_OLD}, columns="F", left=("N",)),
     ),
     "M2-old-is-a-symlink-row10": (
         "relocate",
-        dict(db_at="N", o="link", n=1, t=0),
+        {"db_at": "N", "o": "link", "n": 1, "t": 0},
         Expect(db="N", present={"N": A_NEW}, left=("O",)),
     ),
     # M3: a staged copy that is not a regular file is never adopted
     "M3-temp-is-a-folder-row3": (
         "relocate",
-        dict(db_at="O", o=1, n=0, t="dir"),
+        {"db_at": "O", "o": 1, "n": 0, "t": "dir"},
         Expect(db="O", present={"O": A_OLD}, left=("T",)),
     ),
-    "M3-temp-is-a-symlink-row15": ("relocate", dict(db_at="N", o=0, n=0, t="link"), Expect(db="N")),
+    "M3-temp-is-a-symlink-row15": ("relocate", {"db_at": "N", "o": 0, "n": 0, "t": "link"}, Expect(db="N")),
     # M4: a row from an old version without a recorded staged copy
     "M4-no-temp-undo-same-audio": (
         "relocate",
-        dict(db_at="O", o=1, n=1, temp_recorded=False),
+        {"db_at": "O", "o": 1, "n": 1, "temp_recorded": False},
         Expect(db="O", present={"O": A_OLD}, deleted={A_NEW: "b"}),
     ),
     "M4-no-temp-undo-other-audio": (
         "convert",
-        dict(db_at="O", o=1, n=1, temp_recorded=False),
+        {"db_at": "O", "o": 1, "n": 1, "temp_recorded": False},
         Expect(db="O", present={"O": F_OLD, "N": C_NEW}, tracks=("N",)),
     ),
     "M4-no-temp-finish": (
         "relocate",
-        dict(db_at="N", o=1, n=1, temp_recorded=False),
+        {"db_at": "N", "o": 1, "n": 1, "temp_recorded": False},
         Expect(db="N", present={"N": A_NEW}, deleted={A_OLD: "a"}),
     ),
     # M5: the track moved on and its file is in place
     "M5-moved-on-in-place": (
         "relocate",
-        dict(db_at="X", o=1, n=1, t=0, x=1),
+        {"db_at": "X", "o": 1, "n": 1, "t": 0, "x": 1},
         Expect(db="X", present={"X": b"A|x"}, deleted={A_NEW: "a", A_OLD: "b"}),
     ),
     "M5-moved-on-in-place-convert": (
         "convert",
-        dict(db_at="X", o=1, n=1, t=1, x=1),
+        {"db_at": "X", "o": 1, "n": 1, "t": 1, "x": 1},
         Expect(
             db="X",
             present={"X": b"C|x", "O": F_OLD},
@@ -551,36 +551,36 @@ MODIFIERS = {
     # M6: the track moved on and its file is missing
     "M6-moved-on-missing": (
         "relocate",
-        dict(db_at="X", o=1, n=1, t=1, x=0),
+        {"db_at": "X", "o": 1, "n": 1, "t": 1, "x": 0},
         Expect(db="X", present={"X": A_TEMP}, deleted={A_NEW: "b", A_OLD: "b"}, columns="A"),
     ),
     "M6-moved-on-missing-convert": (
         "convert",
-        dict(db_at="X", o=1, n=1, t=0, x=0),
+        {"db_at": "X", "o": 1, "n": 1, "t": 0, "x": 0},
         Expect(db="N", present={"N": C_NEW, "O": F_OLD}, tracks=("O",), columns="C"),
     ),
     # M7: the track is gone (unreachable without a manual change): nothing to compare with
     "M7-track-gone": (
         "relocate",
-        dict(db_at="gone", o=1, n=1, t=1),
+        {"db_at": "gone", "o": 1, "n": 1, "t": 1},
         Expect(db=None, present={"O": A_OLD, "N": A_NEW}, tracks=("O", "N"), deleted={A_TEMP: "a"}),
     ),
     # M8: a symlinked master is in place; never delete through it
     "M8-symlinked-master": (
         "relocate",
-        dict(db_at="O", o="link", n=1, t=0),
+        {"db_at": "O", "o": "link", "n": 1, "t": 0},
         Expect(db="O", deleted={A_NEW: "a"}, left=("O",)),
     ),
     # A staged copy with other audio than the file at N becomes a track under
     # the recovered name (never a track inside .staging)
     "D8-temp-other-audio": (
         "convert",
-        dict(db_at="N", o=0, n=1, t=1, contents={"T": b"B|temp"}),
+        {"db_at": "N", "o": 0, "n": 1, "t": 1, "contents": {"T": b"B|temp"}},
         Expect(db="N", present={"N": C_NEW, "R": b"B|temp"}, tracks=("R",)),
     ),
     "M8-symlinked-master-to-new": (
         "relocate",
-        dict(db_at="O", o="N", n=1, t=0),
+        {"db_at": "O", "o": "N", "n": 1, "t": 0},
         Expect(db="O", present={"N": A_NEW}, left=("O",)),
     ),
 }
@@ -588,37 +588,37 @@ MODIFIERS = {
 IN_PLACE = {
     "I1-edit": (
         "inplace",
-        dict(db_at="O", o=1, t=1),
+        {"db_at": "O", "o": 1, "t": 1},
         Expect(db="O", present={"O": A_TEMP}, deleted={A_OLD: "a"}),
     ),
     "I1-convert": (
         "convert-inplace",
-        dict(db_at="O", o=1, t=1),
+        {"db_at": "O", "o": 1, "t": 1},
         Expect(db="O", present={"O": C_TEMP}, deleted={F_OLD: "a"}),
     ),
-    "I2-edit": ("inplace", dict(db_at="O", o=1, t=0), Expect(db="O", present={"O": A_OLD})),
-    "I3-edit": ("inplace", dict(db_at="O", o=0, t=1), Expect(db="O", present={"O": A_TEMP})),
-    "I4-edit": ("inplace", dict(db_at="O", o=0, t=0), Expect(db="O")),
+    "I2-edit": ("inplace", {"db_at": "O", "o": 1, "t": 0}, Expect(db="O", present={"O": A_OLD})),
+    "I3-edit": ("inplace", {"db_at": "O", "o": 0, "t": 1}, Expect(db="O", present={"O": A_TEMP})),
+    "I4-edit": ("inplace", {"db_at": "O", "o": 0, "t": 0}, Expect(db="O")),
     "I5-moved-on-in-place": (
         "inplace",
-        dict(db_at="X", o=0, t=1, x=1),
+        {"db_at": "X", "o": 0, "t": 1, "x": 1},
         Expect(db="X", present={"X": b"A|x"}, deleted={A_TEMP: "a"}),
     ),
     "I5-moved-on-missing": (
         "inplace",
-        dict(db_at="X", o=0, t=1, x=0),
+        {"db_at": "X", "o": 0, "t": 1, "x": 0},
         Expect(db="X", present={"X": A_TEMP}, columns="A"),
     ),
-    "I6-edit": ("inplace", dict(db_at="X", o=0, t=0, x=1), Expect(db="X", present={"X": b"A|x"})),
+    "I6-edit": ("inplace", {"db_at": "X", "o": 0, "t": 0, "x": 1}, Expect(db="X", present={"X": b"A|x"})),
     "I7-edit-temp-symlink": (
         "inplace",
-        dict(db_at="O", o=1, t="link"),
+        {"db_at": "O", "o": 1, "t": "link"},
         Expect(db="O", present={"O": A_OLD}),
     ),
     # The replace never happened, so the columns describe the original again
     "I7-convert-temp-symlink": (
         "convert-inplace",
-        dict(db_at="O", o=1, t="link"),
+        {"db_at": "O", "o": 1, "t": "link"},
         Expect(db="O", present={"O": F_OLD}, columns="F"),
     ),
 }
@@ -1157,7 +1157,7 @@ def test_r1_a_staged_copy_nothing_can_read_is_never_swept(tmp_path, row, o, capl
     """A staged copy nothing can read is not left in .staging (the sweep
     would delete it) but placed under the recovered name, untouched
     otherwise."""
-    w = settle(
+    settle(
         tmp_path,
         {"intent": "convert", "db_at": "N", "o": o, "n": 1, "t": 1, "contents": {"T": b"T|slow"}},
         Expect(
@@ -1204,7 +1204,7 @@ def test_r1_a_gone_tracks_only_copy_becomes_a_track(tmp_path, intent):
 
 def test_r1_a_database_path_outside_the_root_is_never_a_placement_target(tmp_path):
     """The track's own path is a target only inside the owner's root."""
-    w = settle(
+    settle(
         tmp_path,
         {"intent": "relocate", "db_at": "outside", "o": 0, "n": 0, "t": 1},
         Expect(db="N", present={"N": A_TEMP}, columns="A"),

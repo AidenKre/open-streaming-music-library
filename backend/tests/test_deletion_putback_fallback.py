@@ -60,7 +60,7 @@ def _assert_kept(world, uuid_id, op, before_journal):
 
 @pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EPERM, errno.EOPNOTSUPP, errno.EMLINK])
 def test_quarantined_and_original_free_is_put_back_by_rename(world, monkeypatch, err):
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, rev, _op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     q = _quarantine(world, uuid_id)
     ino, data = os.lstat(q).st_ino, q.read_bytes()
@@ -76,7 +76,7 @@ def test_quarantined_and_original_free_is_put_back_by_rename(world, monkeypatch,
 
 def test_a_crash_right_after_the_put_back_rename_is_cleared(world, monkeypatch):
     """The original is the journaled file again and the quarantine is free."""
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, _op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     data = _quarantine(world, uuid_id).read_bytes()
     os.rename(_quarantine(world, uuid_id), master)  # what a rename put-back leaves
@@ -91,7 +91,7 @@ def test_a_crash_right_after_the_put_back_rename_is_cleared(world, monkeypatch):
 def test_both_names_present_but_not_one_file_keeps_everything(world, monkeypatch):
     """A rename never leaves both names; a copy at the original (another inode)
     is not the journaled file, so nothing is removed or replaced."""
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     shutil.copyfile(_quarantine(world, uuid_id), master)
     _no_links(monkeypatch)
@@ -104,7 +104,7 @@ def test_both_names_present_but_not_one_file_keeps_everything(world, monkeypatch
 
 
 def test_a_refused_link_and_a_failing_rename_keep_the_journal_and_every_file(world, monkeypatch):
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     q = _quarantine(world, uuid_id)
     _no_links(monkeypatch)
 
@@ -123,7 +123,7 @@ def test_a_refused_link_and_a_failing_rename_keep_the_journal_and_every_file(wor
 
 
 def test_a_quarantine_on_another_filesystem_is_never_copied_back(world, monkeypatch):
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     _no_links(monkeypatch, errno.EXDEV)
     before, files = journal(world, uuid_id), disk(world)
 
@@ -136,7 +136,7 @@ def test_a_quarantine_on_another_filesystem_is_never_copied_back(world, monkeypa
 def test_a_name_that_appears_at_the_original_just_before_the_rename_is_never_replaced(
     world, monkeypatch
 ):
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     q = _quarantine(world, uuid_id)
     data = q.read_bytes()
@@ -162,7 +162,7 @@ def test_a_rename_whose_identity_changes_keeps_the_journal_and_removes_nothing(w
     other filesystems were not measured) cannot be proven. The put-back answers False: the file stays at its original path, the
     journal stays, the track stays hidden as recovery_required, and a later
     pass still keeps it (never a deletion on a failed proof)."""
-    uuid_id, rev, op = crashed_at(world, "after_rename", data=b"")
+    uuid_id, _rev, op = crashed_at(world, "after_rename", data=b"")
     master = path_of(world, uuid_id)
     q = _quarantine(world, uuid_id)
     _no_links(monkeypatch)
@@ -326,7 +326,7 @@ def test_a_put_back_whose_quarantine_vanishes_before_the_rename_keeps_everything
     """The hook's look at the quarantine raises (the file vanished just before
     the rename): nothing is renamed, the folder made for it goes again, the
     journal stays."""
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     q = _quarantine(world, uuid_id)
     elsewhere = tmp_path / "taken-away"

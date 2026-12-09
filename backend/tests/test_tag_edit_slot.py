@@ -256,7 +256,7 @@ def test_with_the_watcher_off_the_import_stop_flag_exists_and_ends_a_waiting_edi
         running = pool.acquire(
             WorkLevel.INTERACTIVE, source="upload_check", should_stop=lambda: False
         )
-        clock, spy, asked = _watch_the_pool_wait(monkeypatch, pool)
+        clock, spy, _asked = _watch_the_pool_wait(monkeypatch, pool)
         answers = []
         waiting = None
         with ThreadPoolExecutor(max_workers=1) as requests:

@@ -411,7 +411,7 @@ def _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse):
         return publisher(prepared)
 
     meta = {**detected(), "has_album_art": True}
-    outcome = make_commit_worker(
+    return make_commit_worker(
         db,
         music,
         cover_art=manager,
@@ -419,7 +419,6 @@ def _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse):
         probe=FakeProbe(meta),
         art=FakeArt(image),
     ).process_one()
-    return outcome
 
 
 def test_art_made_again_is_released_when_the_journal_refuses_to_name_it(

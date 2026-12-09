@@ -95,12 +95,12 @@ EXTRA = (
 @pytest.mark.parametrize("excluded", [False, True], ids=["all", "self-excluded"])
 def test_the_matches_only_path_gives_the_reports_matches(db, conn, subject, excluded):
     tracks = library(db)
-    kwargs = dict(
-        owner_id=db.owner_id,
-        extra_subjects=EXTRA,
-        params=EXPLICIT,
-        exclude=frozenset({tracks["self"]}) if excluded else frozenset(),
-    )
+    kwargs = {
+        "owner_id": db.owner_id,
+        "extra_subjects": EXTRA,
+        "params": EXPLICIT,
+        "exclude": frozenset({tracks["self"]}) if excluded else frozenset(),
+    }
 
     matches = find_matches(conn, subject, **kwargs)
 

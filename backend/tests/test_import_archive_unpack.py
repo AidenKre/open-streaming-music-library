@@ -567,7 +567,7 @@ def test_a_member_with_a_very_long_name_is_written_under_a_short_name(db, tmp_pa
     with _unpacker(db, tmp_path, owner).unpack(
         archive, tmp_path / "ws", should_stop=_never
     ) as unpacked:
-        assert [f.name for f in unpacked.files][0] == "a.flac"
+        assert next(f.name for f in unpacked.files) == "a.flac"
         assert len(unpacked.files) == 2
         second = unpacked.files[1]
         assert len(second.name.encode("utf-8")) <= 255 and second.name.endswith(".flac")
@@ -629,7 +629,7 @@ def test_r1_8_a_planned_entry_the_copy_never_reaches_is_a_refusal(db, tmp_path, 
         import_archive,
         "inspect",
         lambda path, limits, **kw: ArchivePlan(
-            real(path, limits, **kw).members + (Member(99, "ghost.mp3", 10, 10),), 0
+            (*real(path, limits, **kw).members, Member(99, "ghost.mp3", 10, 10)), 0
         ),
     )
 

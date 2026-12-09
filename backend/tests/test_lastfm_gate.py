@@ -105,7 +105,7 @@ def test_the_gap_is_the_configured_one():
 def test_a_slot_that_sent_nothing_does_not_delay_the_next_request():
     # The sender takes the gate, reads, and finds nothing to send.
     gate, clock, _ = _gate()
-    _, end = _request(gate, clock)
+    _, _end = _request(gate, clock)
     clock.advance(GAP)
     with gate.enter():
         clock.advance(1)
@@ -390,7 +390,7 @@ def test_wake_releases_a_waiter_blocked_behind_a_request_so_it_can_cancel():
 
 @pytest.mark.parametrize("refusal", ["busy", "cancelled"])
 def test_the_gate_is_usable_after_a_refusal(refusal):
-    gate, clock, state = _gate()
+    gate, clock, _state = _gate()
     _, end = _request(gate, clock)
     clock.advance(2)  # refused mid-gap, so a refusal that took a slot would move the next start
     if refusal == "busy":
@@ -442,7 +442,7 @@ def test_a_thread_waiting_behind_a_request_goes_next_once_it_ends():
 
 
 def test_the_gate_never_shows_a_secret():
-    gate, _, state = _gate()
+    gate, _, _state = _gate()
 
     planted.assert_no_secret(repr(gate) + str(gate), "the gate's repr")
 

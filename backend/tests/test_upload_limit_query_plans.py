@@ -101,7 +101,7 @@ def test_the_staged_ended_list_does_not_visit_rows_without_a_path(db):
     sam = add_test_user(db, "sam")
     fill_user(db, owner_id=sam, tracks=5, items=50, reservations=5)
 
-    ((read, plan),) = _janitor_read(db, db.list_staged_ended_upload_items)
+    ((_read, plan),) = _janitor_read(db, db.list_staged_ended_upload_items)
 
     # The partial index holds only the rows the list answers, so reading all of it is the list.
     assert plan == "SCAN upload_items USING INDEX idx_upload_items_ended_staged", plan
@@ -111,14 +111,14 @@ def test_the_ended_list_since_a_time_reads_the_ended_rows_by_their_update_time(d
     sam = add_test_user(db, "sam")
     fill_user(db, owner_id=sam, tracks=5, items=50, reservations=5)
 
-    ((read, plan),) = _janitor_read(db, lambda: db.list_ended_upload_items(updated_since=5))
+    ((_read, plan),) = _janitor_read(db, lambda: db.list_ended_upload_items(updated_since=5))
 
     assert "idx_upload_items_ended_updated (updated_at>?)" in plan, plan
     assert "SCAN upload_items" not in plan, plan
 
 
 def test_the_retention_list_reads_the_batches_by_their_update_time(db):
-    ((read, plan),) = _janitor_read(
+    ((_read, plan),) = _janitor_read(
         db, lambda: db.list_upload_batches_for_retention(updated_before=5)
     )
 

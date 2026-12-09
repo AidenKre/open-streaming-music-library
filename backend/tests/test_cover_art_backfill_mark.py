@@ -140,7 +140,7 @@ def _mark_answering(stored):
 def test_the_line_says_not_read_again_only_when_the_mark_was_stored(
     tmp_path, monkeypatch, caplog, answer, stored
 ):
-    db, manager, track = _setup(tmp_path)
+    db, manager, _track = _setup(tmp_path)
     _counting(monkeypatch, answer)
     monkeypatch.setattr(db, "mark_cover_art_unusable", _mark_answering(stored))
 
@@ -172,7 +172,7 @@ def test_a_failed_or_timed_out_extraction_marks_nothing_and_is_read_again(tmp_pa
 
 
 def test_an_oserror_for_one_track_does_not_stop_the_backfill(tmp_path, monkeypatch):
-    db, manager, first = _setup(tmp_path)
+    db, manager, _first = _setup(tmp_path)
     second = Track(
         file_path=tmp_path / "b.mp3",
         metadata=TrackMetaData(
@@ -203,7 +203,7 @@ def test_an_oserror_for_one_track_does_not_stop_the_backfill(tmp_path, monkeypat
 def test_the_first_unexpected_error_of_a_pass_logs_a_traceback_and_later_ones_a_line(
     tmp_path, monkeypatch, caplog
 ):
-    db, manager, first = _setup(tmp_path)
+    db, manager, _first = _setup(tmp_path)
     second = Track(
         file_path=tmp_path / "b.mp3",
         metadata=TrackMetaData(
@@ -240,7 +240,7 @@ def test_the_first_unexpected_error_of_a_pass_logs_a_traceback_and_later_ones_a_
 def test_a_failed_read_of_the_waiting_tracks_starts_with_nothing_and_says_so(
     tmp_path, monkeypatch, caplog
 ):
-    db, manager, track = _setup(tmp_path)
+    db, manager, _track = _setup(tmp_path)
     calls = _counting(monkeypatch, _png())
 
     def refused(*, owner_id):
@@ -275,7 +275,7 @@ def test_a_usable_picture_is_assigned_and_not_marked(tmp_path, monkeypatch):
     manager.backfill_cover_art()
 
     assert _unusable(db, track.uuid_id) == 0
-    assert [t.metadata.cover_art_id for t in db.get_tracks()][0] is not None
+    assert next(t.metadata.cover_art_id for t in db.get_tracks()) is not None
 
 
 def test_the_mark_changes_only_the_owners_track(tmp_path):
@@ -595,7 +595,7 @@ class TestAFailedWriteForLackOfRoom:
             monkeypatch,
             {
                 t.file_path: self._image(color)
-                for t, color in zip(tracks, [(10, 200, 10), (10, 10, 200), (200, 200, 10)])
+                for t, color in zip(tracks, [(10, 200, 10), (10, 10, 200), (200, 200, 10)], strict=False)
             },
         )
         creates = self._full_disk_on(monkeypatch, {2})
@@ -635,7 +635,7 @@ class TestAFailedWriteForLackOfRoom:
                 _track.file_path: _png(),
                 **{
                     t.file_path: self._image(color)
-                    for t, color in zip(tracks, [(10, 200, 10), (10, 10, 200), (200, 200, 10)])
+                    for t, color in zip(tracks, [(10, 200, 10), (10, 10, 200), (200, 200, 10)], strict=False)
                 },
             },
         )
@@ -1541,7 +1541,7 @@ def test_a_declined_assignment_keeps_an_image_an_upload_journal_names(
 ):
     from tests.owned_database import add_test_user
 
-    db, manager, track = _setup(tmp_path)
+    db, manager, _track = _setup(tmp_path)
     image = _png()
     _counting(monkeypatch, image)
     alex = add_test_user(db, "alex")
@@ -1588,7 +1588,7 @@ class TestTheStartUpPassGoesOnAfterAnUnexpectedError:
     def _three(tmp_path, monkeypatch, errors):
         db, manager, first = _setup(tmp_path)
         tracks = [first, *TestAFailedWriteForLackOfRoom._tracks(tmp_path, db, ("b", "c"))]
-        answers = {t.file_path: e for t, e in zip(tracks, errors)}
+        answers = {t.file_path: e for t, e in zip(tracks, errors, strict=False)}
         answers[tracks[2].file_path] = _png()
 
         def extract(path):
@@ -1624,7 +1624,7 @@ class TestTheStartUpPassGoesOnAfterAnUnexpectedError:
                 assert t.uuid_id not in record.getMessage()
 
     def test_the_singular_form_for_one_track(self, tmp_path, monkeypatch, caplog):
-        db, manager, tracks = self._three(tmp_path, monkeypatch, [RuntimeError("odd"), _png()])
+        _db, manager, _tracks = self._three(tmp_path, monkeypatch, [RuntimeError("odd"), _png()])
 
         with caplog.at_level("INFO", logger="uvicorn.error"):
             manager.backfill_cover_art()
@@ -1676,7 +1676,7 @@ def test_a_backfill_line_names_the_file_inside_the_music_folder_and_its_owner(
     ]
     assert len(lines) == 1
     owner = db.get_tracks()[0].owner_id
-    assert '"Artist/Album/01 Song.mp3" of user %s' % owner in lines[0]
+    assert f'"Artist/Album/01 Song.mp3" of user {owner}' in lines[0]
     assert "someone/" not in lines[0]
     assert str(tmp_path) not in lines[0]
     assert track.uuid_id not in lines[0]
@@ -1685,7 +1685,7 @@ def test_a_backfill_line_names_the_file_inside_the_music_folder_and_its_owner(
 def test_a_picture_over_the_pixel_limit_is_called_too_large_not_unreadable(
     tmp_path, monkeypatch, caplog
 ):
-    db, manager, track = _setup(tmp_path)
+    _db, manager, _track = _setup(tmp_path)
     monkeypatch.setattr("app.services.cover_art_manager.COVER_ART_MAX_PIXELS", 10_000)
     buffer = BytesIO()
     Image.new("RGB", (200, 200), (200, 10, 10)).save(buffer, format="PNG")
@@ -1726,12 +1726,12 @@ def test_the_name_in_a_line_is_made_even_when_a_path_cannot_be_resolved(
         manager.backfill_cover_art()
 
     messages = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-    assert '  [1/1] Skipping "a.mp3" of user %s (file not found)' % owner in messages
+    assert f'  [1/1] Skipping "a.mp3" of user {owner} (file not found)' in messages
     assert not any("met an unexpected error" in m for m in messages)
 
 
 def test_a_file_name_with_a_newline_cannot_forge_a_line(tmp_path, caplog):
-    db, manager, track = _setup(tmp_path, "a\nInjected line.mp3")
+    _db, manager, track = _setup(tmp_path, "a\nInjected line.mp3")
     track.file_path.unlink()
 
     with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -1744,7 +1744,7 @@ def test_a_file_name_with_a_newline_cannot_forge_a_line(tmp_path, caplog):
 
 
 def test_a_release_that_fails_names_the_track_and_no_image_id(tmp_path, monkeypatch, caplog):
-    db, manager, track = _setup(tmp_path)
+    db, manager, _track = _setup(tmp_path)
     owner = db.get_tracks()[0].owner_id
     _counting(monkeypatch, _png())
     monkeypatch.setattr(db, "update_track_cover_art_id", lambda *a, **k: False)
@@ -1763,8 +1763,8 @@ def test_a_release_that_fails_names_the_track_and_no_image_id(tmp_path, monkeypa
         if r.levelname == "WARNING" and "could not be removed" in r.getMessage()
     ]
     assert lines == [
-        '  [1/1] Cover art stored for "a.mp3" of user %s could not be removed after it was '
-        "not assigned (OperationalError)" % owner
+        f'  [1/1] Cover art stored for "a.mp3" of user {owner} could not be removed after it was '
+        "not assigned (OperationalError)"
     ]
     assert "cover_art_id" not in lines[0]
 
@@ -1781,7 +1781,7 @@ def test_a_release_that_fails_names_the_track_and_no_image_id(tmp_path, monkeypa
 def test_the_line_for_art_that_is_not_an_image_says_so_without_a_python_object(
     tmp_path, monkeypatch, caplog, stored, ending
 ):
-    db, manager, track = _setup(tmp_path)
+    db, manager, _track = _setup(tmp_path)
     _counting(monkeypatch, b"this is not an image")
     monkeypatch.setattr(db, "mark_cover_art_unusable", _mark_answering(stored))
 

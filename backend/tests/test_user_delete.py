@@ -407,7 +407,7 @@ def test_a_failure_inside_step_3_rolls_the_whole_transaction_back(
 
     def failing_order():
         order = list(real_order())
-        return order + ["__no_such_table__"]
+        return [*order, "__no_such_table__"]
 
     _crash_after(monkeypatch, 2)
     with pytest.raises(Crash):

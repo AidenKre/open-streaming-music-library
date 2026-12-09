@@ -486,7 +486,7 @@ def _planted_module(tmp_path, source: str) -> Path:
 
 def test_the_live_tree_and_planted_source_report_the_same_offenders_and_locations():
     # Every sixth module, and the two that may start a process: parsing the text again is the cost.
-    sample = sorted(APP.rglob("*.py"))[::6] + [HELPER, APP / "services" / "ffmpeg_runner.py"]
+    sample = [*sorted(APP.rglob("*.py"))[::6], HELPER, APP / "services" / "ffmpeg_runner.py"]
     for path in sample:
         source, tree = source_and_tree(path)
         assert process_starts(tree) == process_starts(source), path

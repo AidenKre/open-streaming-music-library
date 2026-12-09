@@ -26,7 +26,7 @@ DECOMPOSED = unicodedata.normalize("NFD", COMPOSED)  # e + U+0301
 
 
 def _settings(**overrides) -> Settings:
-    values = dict(osml_insecure_fast_password_hashing=True)
+    values = {"osml_insecure_fast_password_hashing": True}
     values.update(overrides)
     return Settings(_env_file=None, **values)
 

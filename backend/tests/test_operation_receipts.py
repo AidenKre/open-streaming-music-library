@@ -67,60 +67,60 @@ def test_the_canonical_json_of_a_commit_body():
     explicit null kept, absent fields (write_tags, order, staged_items)
     left out."""
     body = _commit(
-        '{"operation_uuid": "%s", "base_review_version": 3, '
-        '"acknowledged_duplicates": {"library_tracks": ["%s", "%s"]}, '
-        '"edits": {"title": null}}' % (U3, U2, U1)
+        f'{{"operation_uuid": "{U3}", "base_review_version": 3, '
+        f'"acknowledged_duplicates": {{"library_tracks": ["{U2}", "{U1}"]}}, '
+        '"edits": {"title": null}}'
     )
 
     assert (
         canonical_request_json(body)
         == (
-            '{"acknowledged_duplicates":{"library_tracks":["%s","%s"]},'
-            '"base_review_version":3,"edits":{"title":null},"operation_uuid":"%s"}' % (U1, U2, U3)
+            f'{{"acknowledged_duplicates":{{"library_tracks":["{U1}","{U2}"]}},'
+            f'"base_review_version":3,"edits":{{"title":null}},"operation_uuid":"{U3}"}}'
         ).encode()
     )
 
 
 def test_the_hash_is_the_sha256_of_the_canonical_json():
-    body = _commit('{"operation_uuid": "%s", "base_review_version": 0}' % U1)
+    body = _commit(f'{{"operation_uuid": "{U1}", "base_review_version": 0}}')
     expected = hashlib.sha256(
-        ('{"base_review_version":0,"operation_uuid":"%s"}' % U1).encode()
+        (f'{{"base_review_version":0,"operation_uuid":"{U1}"}}').encode()
     ).hexdigest()
     assert request_hash(body) == expected
 
 
 def test_set_order_and_duplicates_do_not_change_the_hash():
     a = _commit(
-        '{"operation_uuid": "%s", "base_review_version": 1, '
-        '"acknowledged_duplicates": {"library_tracks": ["%s", "%s"], '
-        '"staged_items": ["%s"]}}' % (U1, U2, U3, U1)
+        f'{{"operation_uuid": "{U1}", "base_review_version": 1, '
+        f'"acknowledged_duplicates": {{"library_tracks": ["{U2}", "{U3}"], '
+        f'"staged_items": ["{U1}"]}}}}'
     )
     b = _commit(
-        '{"operation_uuid": "%s", "base_review_version": 1, '
-        '"acknowledged_duplicates": {"staged_items": ["%s"], '
-        '"library_tracks": ["%s", "%s", "%s"]}}' % (U1, U1, U3, U2, U3)
+        f'{{"operation_uuid": "{U1}", "base_review_version": 1, '
+        f'"acknowledged_duplicates": {{"staged_items": ["{U1}"], '
+        f'"library_tracks": ["{U3}", "{U2}", "{U3}"]}}}}'
     )
     assert request_hash(a) == request_hash(b)
 
 
 def test_key_order_and_whitespace_do_not_change_the_hash():
-    a = _commit('{"operation_uuid":"%s","base_review_version":1,"write_tags":true}' % U1)
+    a = _commit(f'{{"operation_uuid":"{U1}","base_review_version":1,"write_tags":true}}')
     b = _commit(
-        '{\n  "write_tags" : true ,\n  "base_review_version": 1,\n  "operation_uuid": "%s"\n}' % U1
+        f'{{\n  "write_tags" : true ,\n  "base_review_version": 1,\n  "operation_uuid": "{U1}"\n}}'
     )
     assert request_hash(a) == request_hash(b)
 
 
 def test_uuid_spelling_does_not_change_the_hash():
     """A validated UUID is canonical (lowercase, hyphenated)."""
-    a = _commit('{"operation_uuid": "%s", "base_review_version": 1}' % U1)
-    b = _commit('{"operation_uuid": "%s", "base_review_version": 1}' % str(U1).upper())
+    a = _commit(f'{{"operation_uuid": "{U1}", "base_review_version": 1}}')
+    b = _commit(f'{{"operation_uuid": "{str(U1).upper()}", "base_review_version": 1}}')
     assert request_hash(a) == request_hash(b)
 
 
 def test_list_order_is_significant():
-    a = _commit('{"operation_uuid": "%s", "base_review_version": 1, "order": [1, 2]}' % U1)
-    b = _commit('{"operation_uuid": "%s", "base_review_version": 1, "order": [2, 1]}' % U1)
+    a = _commit(f'{{"operation_uuid": "{U1}", "base_review_version": 1, "order": [1, 2]}}')
+    b = _commit(f'{{"operation_uuid": "{U1}", "base_review_version": 1, "order": [2, 1]}}')
     assert request_hash(a) != request_hash(b)
 
 
@@ -135,9 +135,9 @@ def test_an_absent_field_an_explicit_null_and_a_value_hash_differently():
 
 
 def test_an_explicit_default_differs_from_an_absent_field():
-    absent = _commit('{"operation_uuid": "%s", "base_review_version": 1}' % U1)
+    absent = _commit(f'{{"operation_uuid": "{U1}", "base_review_version": 1}}')
     explicit = _commit(
-        '{"operation_uuid": "%s", "base_review_version": 1, "write_tags": false}' % U1
+        f'{{"operation_uuid": "{U1}", "base_review_version": 1, "write_tags": false}}'
     )
     assert request_hash(absent) != request_hash(explicit)
 
@@ -229,14 +229,14 @@ def _set(conn, owner, result_ref, *, operation_uuid=U1):
 
 
 BODY = _commit(
-    '{"operation_uuid": "%s", "base_review_version": 2, '
-    '"acknowledged_duplicates": {"library_tracks": ["%s", "%s"]}}' % (U1, U2, U3)
+    f'{{"operation_uuid": "{U1}", "base_review_version": 2, '
+    f'"acknowledged_duplicates": {{"library_tracks": ["{U2}", "{U3}"]}}}}'
 )
 SAME_BODY_OTHER_ORDER = _commit(
-    '{"acknowledged_duplicates": {"library_tracks": ["%s", "%s"]}, '
-    '"base_review_version": 2, "operation_uuid": "%s"}' % (U3, U2, U1)
+    f'{{"acknowledged_duplicates": {{"library_tracks": ["{U3}", "{U2}"]}}, '
+    f'"base_review_version": 2, "operation_uuid": "{U1}"}}'
 )
-OTHER_BODY = _commit('{"operation_uuid": "%s", "base_review_version": 3}' % U1)
+OTHER_BODY = _commit(f'{{"operation_uuid": "{U1}", "base_review_version": 3}}')
 
 
 def _rows(conn):
@@ -333,7 +333,7 @@ def test_set_elements_are_listed_in_sorted_order():
     body = Tags(tags=frozenset(reversed(names)))
     assert (
         canonical_request_json(body)
-        == ('{"tags":[%s]}' % ",".join(f'"{n}"' for n in names)).encode()
+        == ('{{"tags":[{}]}}'.format(",".join(f'"{n}"' for n in names))).encode()
     )
 
 

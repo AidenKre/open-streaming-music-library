@@ -515,7 +515,7 @@ def test_setting_aside_never_replaces_anything_in_imported_not_even_a_dangling_l
 def test_a_dangling_link_put_at_imported_right_after_the_look_is_a_failed_move(
     tmp_path, monkeypatch
 ):
-    sams, alices, archive = _set_aside_world(tmp_path, monkeypatch)
+    sams, _alices, archive = _set_aside_world(tmp_path, monkeypatch)
     real_is_symlink = pathlib.Path.is_symlink
 
     def is_symlink_then_the_link_appears(self):

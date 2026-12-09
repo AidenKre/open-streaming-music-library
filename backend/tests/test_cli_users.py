@@ -44,7 +44,7 @@ def _rows(out: str) -> dict[str, dict[str, str]]:
     lines = [line for line in out.splitlines() if line.strip()]
     header = lines[0].split("\t")
     assert "\t".join(header) == LIST_HEADER
-    rows = [dict(zip(header, line.split("\t"))) for line in lines[1:]]
+    rows = [dict(zip(header, line.split("\t"), strict=False)) for line in lines[1:]]
     return {row["username"]: row for row in rows}
 
 

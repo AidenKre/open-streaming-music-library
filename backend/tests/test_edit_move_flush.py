@@ -58,7 +58,7 @@ def _flushed_while(calls, condition):
 
 @pytest.mark.requires_ffmpeg
 def test_a_relocating_edit_flushes_its_folders_before_the_commit(tmp_path, monkeypatch):
-    library, audio, db, track, before = _world(tmp_path)
+    library, audio, db, track, _before = _world(tmp_path)
     dest = library / "owner" / "New" / audio.name  # a new folder move_file creates
     staging = library / ".staging"
     calls = _spy(
@@ -80,7 +80,7 @@ def test_a_relocating_edit_flushes_its_folders_before_the_commit(tmp_path, monke
 
 @pytest.mark.requires_ffmpeg
 def test_an_in_place_edit_flushes_its_folders_before_the_journal_row_goes(tmp_path, monkeypatch):
-    library, audio, db, track, before = _world(tmp_path)
+    library, audio, db, track, _before = _world(tmp_path)
     staging = library / ".staging"
     original = audio.read_bytes()
     calls = _spy(
@@ -103,7 +103,7 @@ def test_a_failed_flush_does_not_fail_the_edit(tmp_path, monkeypatch):
     """Best effort, like deletion and uploads: a folder that cannot be flushed
     leaves the edit to complete normally (startup recovery keeps a row whose move
     did not land, so nothing depends on the flush for safety)."""
-    library, audio, db, track, before = _world(tmp_path)
+    library, audio, db, track, _before = _world(tmp_path)
     dest = library / "owner" / "New" / audio.name
 
     real_fsync = os.fsync

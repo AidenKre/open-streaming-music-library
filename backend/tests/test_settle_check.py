@@ -329,7 +329,7 @@ def test_a_newer_import_of_the_track_before_the_retry_ends_the_old_wait(waiting)
 
 
 def test_entries_are_independent_and_rescheduling_replaces(setup):
-    check, refresh, clock, tmp = setup
+    check, _refresh, clock, tmp = setup
     a, b = _file(tmp), _file(tmp / "b")
     check.schedule("ua", 7, a, file_signature(a))
     clock.advance(SETTLE_WINDOW_S / 2)
@@ -482,7 +482,7 @@ def test_run_step_runs_the_due_entries_and_returns_the_wait(setup):
 
 
 def test_run_step_waits_only_until_the_soonest_entry_is_due(setup):
-    check, refresh, clock, tmp_path = setup
+    check, _refresh, clock, tmp_path = setup
     path = _file(tmp_path)
     check.schedule("u1", 7, path, file_signature(path))
     clock.advance(SETTLE_WINDOW_S - 0.25)
@@ -558,7 +558,7 @@ def test_an_organized_file_reports_its_track_owner_library_path_and_read_signatu
 
 
 def test_a_file_that_is_not_imported_reports_nothing(pipeline_env):
-    db, sam, organizer, on_imported, tmp = pipeline_env
+    db, _sam, organizer, on_imported, tmp = pipeline_env
     source = tmp / "import" / "lucky.flac"
     source.parent.mkdir(parents=True)
     source.write_bytes(b"x")

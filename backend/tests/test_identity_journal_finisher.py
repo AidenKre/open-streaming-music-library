@@ -39,7 +39,7 @@ def _edit_with_a_failing_mark(monkeypatch, library, db, track, wakeup):
 
 @pytest.mark.requires_ffmpeg
 def test_a_kept_row_is_finished_and_the_track_can_be_converted_again(tmp_path, monkeypatch):
-    library, audio, db, track, before = _world(tmp_path)
+    library, _audio, db, track, _before = _world(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
     _edit_with_a_failing_mark(monkeypatch, library, db, track, wakeup)
     assert _lib(db).has_journal_entry_for_uuid(track.uuid_id)
@@ -55,7 +55,7 @@ def test_a_kept_row_is_finished_and_the_track_can_be_converted_again(tmp_path, m
 
 @pytest.mark.requires_ffmpeg
 def test_a_row_whose_track_lock_is_held_is_left_for_later(tmp_path, monkeypatch):
-    library, audio, db, track, before = _world(tmp_path)
+    library, _audio, db, track, before = _world(tmp_path)
     _edit_with_a_failing_mark(monkeypatch, library, db, track, None)
     locks = TrackLocks()
 
@@ -70,7 +70,7 @@ def test_a_row_whose_track_lock_is_held_is_left_for_later(tmp_path, monkeypatch)
 
 @pytest.mark.requires_ffmpeg
 def test_an_in_place_row_whose_temp_still_exists_is_replayed_onto_the_master(tmp_path):
-    library, audio, db, track, before = _world(tmp_path)
+    library, audio, db, track, _before = _world(tmp_path)
     staging = library / ".staging"
     staging.mkdir(parents=True, exist_ok=True)
     temp = staging / f"{track.uuid_id}.m4a"

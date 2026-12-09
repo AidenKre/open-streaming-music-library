@@ -9,6 +9,8 @@ starts an app through the shared fixture: no value from that file may reach
 the app's settings.
 """
 
+import contextlib
+
 import pytest
 
 UPLOAD_JANITOR_INTERVAL_DEFAULT_S = 3600
@@ -197,10 +199,8 @@ def test_r1_loopback_requests_are_left_to_the_test(monkeypatch):
 
     opened = _no_socket_may_open(monkeypatch)
     with httpx.Client(transport=httpx.HTTPTransport()) as http:
-        try:
+        with contextlib.suppress(httpx.HTTPError):
             http.get("http://127.0.0.1:9/")
-        except httpx.HTTPError:
-            pass
 
     assert opened != []
     assert conftest.take_refused_hosts() == []

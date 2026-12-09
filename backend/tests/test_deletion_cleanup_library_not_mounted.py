@@ -11,7 +11,7 @@ from tests.deletion_world import item, journal
 
 
 def test_a_committed_cleanup_with_the_library_not_mounted_keeps_its_journal(world):
-    uuid_id, rev, op = crashed_at(world, "after_commit")
+    uuid_id, _rev, op = crashed_at(world, "after_commit")
     q = journal(world, uuid_id)["quarantine_path"]
     kept = journal(world, uuid_id)
     mounted = world.tmp / "volume"

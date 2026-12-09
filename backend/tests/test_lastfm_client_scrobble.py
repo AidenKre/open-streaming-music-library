@@ -166,5 +166,5 @@ def test_one_outcome_per_row_for_a_full_batch():
 
     assert len(outcomes) == 50
     assert outcomes[0] == NO_ANSWER
-    for t, outcome in zip(timestamps[1:], outcomes[1:]):
+    for t, outcome in zip(timestamps[1:], outcomes[1:], strict=False):
         assert outcome == (ignored(1) if t % 7 == 0 else SENT)

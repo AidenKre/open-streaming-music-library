@@ -12,6 +12,7 @@ its own SAVEPOINT; commit before ACK. ACK = unique UUIDs of every batch event
 now present (retries included). A database error is a retriable server error.
 """
 
+import contextlib
 import json
 import sqlite3
 import uuid
@@ -241,10 +242,8 @@ class TestHooks:
     def _cleanup(self):
         yield
         for name in ("recorder", "writer", "broken"):
-            try:
+            with contextlib.suppress(KeyError):
                 unregister_history_hook(name)
-            except KeyError:
-                pass
 
     def test_hooks_receive_only_newly_inserted_events(self, client):
         seen = []

@@ -384,7 +384,6 @@ class TestStreamCodecRevisionHeaders:
     def test_revision_header__follows_track_revision_after_edit(self, client, tmp_path):
         track = _add_track_with_file(client, tmp_path, name="t.mp3", codec="mp3")
         _install_fake_coordinator(client, payload_for_quality=lambda br: b"FAKE" * 20)
-        db = client.app.state.database
         before = client.app.state.admin_library.get_track_by_uuid(track.uuid_id).revision
         new_revision = client.app.state.admin_library.apply_track_metadata_edit(
             track.uuid_id, {"title": "New"}, before, file_size=SIZE_UNCHANGED

@@ -153,7 +153,7 @@ def test_children_page_in_deterministic_order_without_gaps(env):
         after = page["next_after"]
         if after is None:
             break
-    assert [i["item_uuid"] for i in seen][0] == zipped["item_uuid"]
+    assert next(i["item_uuid"] for i in seen) == zipped["item_uuid"]
     assert [i["filename"] for i in seen[1:]] == sorted(names)
     assert len({i["item_uuid"] for i in seen}) == len(seen) == 8
 
@@ -163,7 +163,7 @@ def test_children_page_in_deterministic_order_without_gaps(env):
 # code path as the default 100,000).
 
 LIMIT = 6
-AT_LIMIT = dict(max_archive_entries=LIMIT)
+AT_LIMIT = {"max_archive_entries": LIMIT}
 
 
 def _members(n):

@@ -50,15 +50,15 @@ def seed(db, a, b, *, kind="fingerprint", status="open", band_rank=1, score=0.95
 
 def store(db, uuid_id, matches=(), **override):
     row = identity(db, uuid_id)
-    kwargs = dict(
-        generation=row["generation"],
-        exact_state=row["exact_state"],
-        fp_state=row["fp_state"],
-        matches=tuple(matches),
-        matcher_version=V1,
-        now=NOW,
-        owner_id=db.owner_id,
-    )
+    kwargs = {
+        "generation": row["generation"],
+        "exact_state": row["exact_state"],
+        "fp_state": row["fp_state"],
+        "matches": tuple(matches),
+        "matcher_version": V1,
+        "now": NOW,
+        "owner_id": db.owner_id,
+    }
     kwargs.update(override)
     return db.store_duplicate_candidates(uuid_id, **kwargs)
 

@@ -42,7 +42,7 @@ def _set_states(db, owner_id, states):
                 )
             ]
             assert len(uuids) == len(states)
-            for item_uuid, state in zip(uuids, states):
+            for item_uuid, state in zip(uuids, states, strict=False):
                 conn.execute(
                     "UPDATE upload_items SET state = ? WHERE item_uuid = ?", (state, item_uuid)
                 )

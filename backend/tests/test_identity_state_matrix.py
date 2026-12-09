@@ -253,7 +253,7 @@ def _per_row(fn):
 
 def _restore_pairs(db, uuids):
     """Dismissed pairs, then restored: the restore re-queues both tracks' matching."""
-    for a, b in zip(uuids[::2], uuids[1::2]):
+    for a, b in zip(uuids[::2], uuids[1::2], strict=False):
         a, b = min(a, b), max(a, b)
         sql(
             db,

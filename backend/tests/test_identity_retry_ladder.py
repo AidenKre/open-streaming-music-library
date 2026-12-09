@@ -178,7 +178,7 @@ def _cleanup(pool, thread):
 
 
 def test_a_long_wait_for_a_slot_leaves_the_attempts_and_the_next_attempt_unchanged(db, music):
-    uuid_id, clock, compute, pool, spy, worker, thread, outcome = _step_waiting_for_a_slot(
+    uuid_id, clock, compute, pool, _spy, _worker, thread, outcome = _step_waiting_for_a_slot(
         db, music, []
     )
     try:
@@ -223,7 +223,7 @@ def test_a_stop_while_waiting_for_a_slot_writes_nothing(db, music):
 
 
 def test_an_attempt_that_fails_after_a_long_wait_counts_its_backoff_from_the_grant(db, music):
-    uuid_id, clock, compute, pool, spy, worker, thread, outcome = _step_waiting_for_a_slot(
+    uuid_id, clock, compute, pool, _spy, worker, thread, _outcome = _step_waiting_for_a_slot(
         db, music, [ExactUnavailable("failed", "timeout")]
     )
     try:

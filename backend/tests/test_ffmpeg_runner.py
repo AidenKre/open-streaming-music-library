@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -427,10 +428,8 @@ class _ToolWithChild:
     def cleanup(self, *, seen_gone: bool = False) -> None:
         # A pid already seen gone may belong to another process by now: never signal it.
         if self.pid_file.exists() and not seen_gone:
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.kill(self.child_pid(), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
 
 
 def _popen_failing_once_ready(tool: _ToolWithChild, error: BaseException, spawned: list):

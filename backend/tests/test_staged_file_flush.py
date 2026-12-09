@@ -110,7 +110,7 @@ def test_the_helper_reports_a_file_it_cannot_flush(tmp_path):
 def test_an_edit_flushes_its_staged_copy_before_the_journal_or_the_commit(
     tmp_path, monkeypatch, fields
 ):
-    library, audio, db, track, before = _world(tmp_path)
+    library, _audio, db, track, _before = _world(tmp_path)
     calls = _spy(
         monkeypatch,
         lambda: (len(db.list_journal_entries()), db.get_track_by_uuid(track.uuid_id).revision),
@@ -132,7 +132,7 @@ def test_an_edit_flushes_its_staged_copy_before_the_journal_or_the_commit(
 def test_an_edit_whose_staged_copy_cannot_be_flushed_fails_and_changes_nothing(
     tmp_path, monkeypatch, fields
 ):
-    library, audio, db, track, before = _world(tmp_path)
+    library, audio, db, track, _before = _world(tmp_path)
     original = audio.read_bytes()
     _spy(monkeypatch, lambda: None, fail=True)
 
@@ -168,7 +168,7 @@ CONVERSIONS = [("flac", "aac", 192), ("mp3", "mp3", 128)]
 def test_a_conversion_flushes_its_staged_copy_before_the_journal_or_the_commit(
     tmp_path, monkeypatch, codec, target, bitrate
 ):
-    db, coordinator, track, source, job_id = _conversion(tmp_path, codec, target, bitrate)
+    db, coordinator, track, _source, job_id = _conversion(tmp_path, codec, target, bitrate)
     calls = _spy(
         monkeypatch,
         lambda: (len(db.list_journal_entries()), db.get_track_by_uuid(track.uuid_id).revision),

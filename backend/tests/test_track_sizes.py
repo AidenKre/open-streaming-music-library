@@ -414,7 +414,7 @@ def _same_format_job(tmp_path, monkeypatch):
 
 
 def test_a_refused_same_format_swap_ends_with_the_size_of_the_original(tmp_path, monkeypatch):
-    db, coordinator, track, source, job_id = _same_format_job(tmp_path, monkeypatch)
+    db, coordinator, track, source, _job_id = _same_format_job(tmp_path, monkeypatch)
     original_size = os.stat(source).st_size
     seen = []
     _spy(db, "undo_inplace_conversion", seen)

@@ -339,7 +339,7 @@ def test_a_library_file_becomes_a_track_where_it_lies(tmp_path):
         title="Leftover",
         artist="Art",
     )
-    org, added = _organizer(db, root)
+    org, _added = _organizer(db, root)
 
     new_uuid = org.register_in_place(path, meta, identity=None)
 

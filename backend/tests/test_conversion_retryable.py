@@ -316,7 +316,7 @@ def test_a_request_the_server_cannot_meet_cannot_be_retried(tmp_path):
 
 
 def test_a_destination_outside_the_library_cannot_be_retried(tmp_path, monkeypatch):
-    db, orch, _, source, track = _seeded(tmp_path)
+    db, orch, _, _source, track = _seeded(tmp_path)
     job_id = _running_job(db, track.uuid_id)
     monkeypatch.setattr(
         "app.services.conversion._resolve_dest", lambda *a, **k: tmp_path.parent / "elsewhere.m4a"

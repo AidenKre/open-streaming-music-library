@@ -78,7 +78,7 @@ def test_six_identical_copies_give_fifteen_open_exact_pairs(db, music):
 
 
 def test_the_fifteen_pairs_are_stable_under_repeated_rematching(db, music):
-    copies = [copy(db, music, f"c{i}") for i in range(6)]
+    [copy(db, music, f"c{i}") for i in range(6)]
     worker = worker_for(db)
     drain(worker)
     before = pairs(db)
@@ -172,7 +172,7 @@ def test_a_pair_survives_a_partner_pending_without_a_digest(db, music):
 
 
 def test_a_partner_reencoded_to_other_audio_drops_the_pair_once_both_are_current(db, music):
-    x = copy(db, music, "x")
+    copy(db, music, "x")
     y = copy(db, music, "y")
     worker = worker_for(db)
     drain(worker)

@@ -6,6 +6,7 @@ is refused. The publisher never publishes it, and neither the publisher's
 failure path nor the start-up clean-up removes it or what it points to, even
 when it points to another file inside the owner's library."""
 
+import contextlib
 import os
 from pathlib import Path
 
@@ -140,7 +141,7 @@ def test_the_refusal_is_final_and_names_what_was_found_for_the_operator(
     to the music folder (the user's library folder first), never as an
     absolute path."""
     if state == "moved":
-        commit, final, _master = _commit_with_linked_final(db, music, state="moved", link=link)
+        commit, _final, _master = _commit_with_linked_final(db, music, state="moved", link=link)
     else:
         commit = prepared_commit(db, music)
         Path(commit["work"]).write_bytes(b"audio-A")
@@ -268,7 +269,7 @@ def test_a_library_folder_linked_to_another_users_folder_imports_and_leaves_thei
     root = library_root(db, music, staged["owner_id"])
     root.symlink_to(sams_root, target_is_directory=True)
 
-    commit, outcome = _import(db, music, staged)
+    _commit, outcome = _import(db, music, staged)
 
     assert outcome == "imported"
     assert (sams_root / "Artist" / "theirs.flac").read_bytes() == b"sam's master"
@@ -314,7 +315,7 @@ def test_a_folder_link_below_a_linked_library_folder_is_still_refused(db, music,
         [line] = lines
         assert f"{root.name}/Artist " in line
     else:
-        try:
+        with contextlib.suppress(ValueError):
             upload_recovery.clean_finished_journal(
                 db,
                 journal(db, commit),
@@ -322,8 +323,6 @@ def test_a_folder_link_below_a_linked_library_folder_is_still_refused(db, music,
                 music_library_dir=music,
                 cover_art=FakeCoverArt(),
             )
-        except ValueError:
-            pass
     assert master.read_bytes() == b"someone else's master"
     assert track_row(db, commit["track"]) is None
 

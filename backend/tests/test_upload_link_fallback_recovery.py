@@ -266,4 +266,4 @@ def test_a_crash_mid_copy_then_a_conflict_leaves_no_temp(world, db, music, monke
     assert not _record(commit).exists()
     assert sql(db, "SELECT count(*) AS n FROM upload_commit_journal")[0]["n"] == 0
     root = library_root(db, music, commit["owner_id"])
-    assert not [p for p in root.rglob("*")]  # the temp's empty folders are pruned too
+    assert not list(root.rglob("*"))  # the temp's empty folders are pruned too

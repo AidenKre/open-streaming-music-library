@@ -81,7 +81,7 @@ def test_a_file_under_a_users_folder_goes_to_that_users_pipeline(env):
 def test_a_handled_archive_is_set_aside_in_its_own_import_folder(env, ingestors):
     """The dispatcher hands the ingestor the
     ``.imported/`` of the folder the file was dropped in (its on-disk name)."""
-    db, root, dispatcher, seen, _ = env
+    db, root, dispatcher, _seen, _ = env
     add_test_user(db, "sam")
     drop = _drop(root, "Sam/Albums/album.zip")
 

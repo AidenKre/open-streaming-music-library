@@ -90,7 +90,7 @@ def _insert(conn, **overrides):
     }
     row.update(overrides)
     conn.execute(
-        "INSERT INTO history_events (%s) VALUES (%s)" % (",".join(row), ",".join("?" * len(row))),
+        "INSERT INTO history_events ({}) VALUES ({})".format(",".join(row), ",".join("?" * len(row))),
         tuple(row.values()),
     )
 

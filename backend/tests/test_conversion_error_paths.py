@@ -78,7 +78,7 @@ def _assert_log_pathless(caplog, tmp_path):
 
 
 def test_ffmpeg_stderr_naming_the_source_is_not_stored(tmp_path, monkeypatch, caplog):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
     stderr = f"{source}: Invalid data found when processing input"
     monkeypatch.setattr(
         conv_mod,
@@ -101,7 +101,7 @@ def test_ffmpeg_stderr_naming_the_source_is_not_stored(tmp_path, monkeypatch, ca
 
 
 def test_a_tag_write_failure_naming_a_path_is_not_stored(tmp_path, monkeypatch):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
 
     @bound_to(write_metadata_tags)
     def failing_writer(src, dest, *a, **k):
@@ -117,7 +117,7 @@ def test_a_tag_write_failure_naming_a_path_is_not_stored(tmp_path, monkeypatch):
 
 
 def test_a_failed_placement_does_not_store_the_destination(tmp_path, monkeypatch, caplog):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
     refused = []
 
     def refuse(*a, **k):
@@ -140,7 +140,7 @@ def test_a_failed_placement_does_not_store_the_destination(tmp_path, monkeypatch
 
 
 def test_a_failed_post_conversion_probe_does_not_store_the_temp_path(tmp_path, monkeypatch, caplog):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
     real_probe = conv_mod.ffprobe_for_metadata
 
     def probe(path, *a, **k):
@@ -158,7 +158,7 @@ def test_a_failed_post_conversion_probe_does_not_store_the_temp_path(tmp_path, m
 
 
 def test_an_unexpected_os_error_naming_a_path_is_not_stored(tmp_path, monkeypatch, caplog):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
 
     def boom(*a, **k):
         raise OSError(errno.EACCES, "Permission denied", str(source))
@@ -235,7 +235,7 @@ def test_a_file_placed_at_the_target_while_the_job_waits_says_a_file_exists(tmp_
 def test_a_move_refused_because_another_track_has_the_path_says_so_without_a_retry(
     tmp_path, monkeypatch
 ):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
 
     def refuse(*a, **k):
         raise master_replace.MoveRefused(master_replace.MoveRefused.PATH_RECORDED)
@@ -249,7 +249,7 @@ def test_a_move_refused_because_another_track_has_the_path_says_so_without_a_ret
 
 
 def test_a_move_refused_with_a_file_at_the_target_says_a_file_exists(tmp_path, monkeypatch):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
 
     def refuse(library, uuid_id, *, dest, **k):
         dest.write_bytes(b"someone else")
@@ -266,7 +266,7 @@ def test_a_move_refused_with_a_file_at_the_target_says_a_file_exists(tmp_path, m
 def test_a_move_refused_with_nothing_at_the_target_keeps_the_placement_sentence_and_a_retry(
     tmp_path, monkeypatch
 ):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
 
     def refuse(*a, **k):
         raise master_replace.MoveRefused(master_replace.MoveRefused.NOT_PLACED)
@@ -326,7 +326,7 @@ def test_a_converted_file_that_is_not_the_requested_codec_fails_with_the_plain_t
 def test_a_job_whose_converted_file_cannot_be_read_as_audio_says_the_plain_sentence(
     tmp_path, monkeypatch
 ):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
     original = source.read_bytes()
     monkeypatch.setattr(conv_mod, "build_track_metadata", lambda raw: None)
 
@@ -372,7 +372,7 @@ def _assert_stopped_for_a_full_disk(tmp_path, db, job_id, source, original, trac
 
 
 def _flac_job_with_original(tmp_path, monkeypatch):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
     return (
         db,
         coordinator,
@@ -500,7 +500,7 @@ def _reservation_count(db):
 def test_a_relocating_conversion_whose_journal_delete_meets_a_full_disk_still_succeeds(
     tmp_path, monkeypatch, caplog
 ):
-    db, coordinator, source, job_id, original, track = _flac_job_with_original(
+    db, coordinator, source, job_id, _original, track = _flac_job_with_original(
         tmp_path, monkeypatch
     )
     real_delete = db.delete_journal_entry
@@ -552,7 +552,7 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_full_disk_still_su
 def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_behaves_as_before(
     tmp_path, monkeypatch
 ):
-    db, coordinator, source, job_id, original, track = _flac_job_with_original(
+    db, coordinator, source, job_id, _original, track = _flac_job_with_original(
         tmp_path, monkeypatch
     )
 
@@ -741,7 +741,7 @@ def _stubbed_job(tmp_path, monkeypatch):
 
 
 def test_a_failed_probe_of_the_converted_file_is_stored_as_a_sentence(tmp_path, monkeypatch):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
     monkeypatch.setattr(
         conv_mod,
         "ffprobe_for_metadata",
@@ -755,7 +755,7 @@ def test_a_failed_probe_of_the_converted_file_is_stored_as_a_sentence(tmp_path, 
 
 
 def test_a_failed_tag_write_is_stored_as_a_sentence(tmp_path, monkeypatch):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
 
     @bound_to(write_metadata_tags)
     def failing_writer(src, dest, *a, **k):
@@ -773,7 +773,7 @@ def test_a_tag_write_whose_read_back_failed_is_stored_as_the_probe_sentence(tmp_
     """The tags were written; it is the read-back of the written copy that failed,
     so the sentence says the converted file could not be read, not that the tags
     could not be written."""
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
 
     @bound_to(write_metadata_tags)
     def unreadable_writer(src, dest, *a, **k):
@@ -807,7 +807,7 @@ def test_a_read_back_that_finds_nothing_raises_the_read_back_error(tmp_path, mon
 
 
 def test_a_flush_that_fails_for_another_reason_is_stored_as_a_sentence(tmp_path, monkeypatch):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
 
     def failing(path):
         raise OSError(errno.EIO, "Input/output error")
@@ -821,7 +821,7 @@ def test_a_flush_that_fails_for_another_reason_is_stored_as_a_sentence(tmp_path,
 
 
 def test_a_refused_placement_is_stored_as_a_sentence(tmp_path, monkeypatch):
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, _orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
     monkeypatch.setattr(
         master_replace, "move_file", lambda *a, **k: file_ops.MoveResult(moved=False)
     )
@@ -858,7 +858,7 @@ def _refused_failure(tmp_path, monkeypatch, refusals, waiting=None):
     Every write of the failure is counted: (job, text, bound to 'running')."""
     from types import SimpleNamespace
 
-    db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
+    db, orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
     transcodes = []
     real_transcode = conv_mod.transcode
     monkeypatch.setattr(

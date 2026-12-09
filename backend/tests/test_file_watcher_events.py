@@ -486,9 +486,9 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
 
         # The file is read last: the stand-in for the open stays until the test ends.
         for case in (
-            dict(last_write=59, then=vanish),
-            dict(last_write=59, then=stopped),
-            dict(unreadable=True),
+            {"last_write": 59, "then": vanish},
+            {"last_write": 59, "then": stopped},
+            {"unreadable": True},
         ):
             watcher, path, on_file, queued, _ = attempt(**case)
             assert queued == [], case

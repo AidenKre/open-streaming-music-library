@@ -66,7 +66,7 @@ def _delete_locked_once(monkeypatch, db):
 def _inplace_edit_whose_replace_failed(tmp_path, monkeypatch):
     """Edit 1 (title "New", in place): the DB commits, ``os.replace`` fails, the row
     and its temp are kept (the idle finisher skips a row whose temp is present)."""
-    library, audio, db, track, before = _world(tmp_path)
+    library, audio, db, track, _before = _world(tmp_path)
     _replace_fails_once(monkeypatch, audio)
     with pytest.raises(MasterSwapPending):
         _editor(library).apply_edit(
@@ -150,7 +150,7 @@ def test_a_retry_after_a_kept_committed_row_never_costs_a_master_at_another_spel
     """Edit 1 relocates A and commits, but its row's delete hits a locked database.
     The user edits A again before the finisher ran. Track B then lands at a path that
     is another spelling of edit 1's destination (the same file on APFS)."""
-    library, audio, db, track, before = _world(tmp_path)
+    library, audio, db, track, _before = _world(tmp_path)
     _delete_locked_once(monkeypatch, db)
     _editor(library).apply_edit(
         _lib(db), track.uuid_id, {"artist": edit_artist}, track.revision, WriteMode.db_and_master
@@ -189,7 +189,7 @@ def test_an_edit_is_refused_while_a_kept_row_cannot_be_finished(tmp_path):
     """A kept relocate row whose ``new_path`` is now another track's master cannot
     show the file is its own, so recovery keeps it. The edit fails as an ordinary
     master-write failure, before it stages or writes anything."""
-    library, audio, db, track, before = _world(tmp_path)
+    library, audio, db, track, _before = _world(tmp_path)
     other = library / "owner" / "Other" / audio.name
     other.parent.mkdir(parents=True)
     other.write_bytes(b"track B master")
@@ -247,7 +247,7 @@ def test_an_edit_waits_for_startup_while_a_converted_temp_is_not_in_place(tmp_pa
     from app.main import _interrupted_conversion_uuids
     from app.services.encoded_cache import EncodedCache, EncodedCacheContext, evict_track_caches
 
-    library, audio, db, track, before = _world(tmp_path)
+    library, audio, db, track, _before = _world(tmp_path)
     converted = library / ".staging" / f"{track.uuid_id}.7.tagged.m4a"
     _make_audio(converted, title="Old", artist="Art", comment="converted")
     db.insert_journal_entry("convert", track.uuid_id, str(audio), None, str(converted))
@@ -298,7 +298,7 @@ def test_recovery_while_running_never_deletes_a_master_another_track_is_moving_i
     commit, A's row is finished while the server runs (A's next edit, or the idle
     finisher under A's lock). B's row does not name that path yet, so only startup,
     when nothing else moves, may decide about a file there."""
-    library, audio, db, track, before = _world(tmp_path)
+    library, audio, db, track, _before = _world(tmp_path)
     _delete_locked_once(monkeypatch, db)
     _editor(library).apply_edit(
         _lib(db), track.uuid_id, {"artist": "Moved"}, track.revision, WriteMode.db_and_master

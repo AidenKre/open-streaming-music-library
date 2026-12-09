@@ -846,7 +846,7 @@ def _not_found(response, code):
 
 
 def test_an_unknown_and_a_foreign_batch_answer_the_same_404(client):
-    sam, sam_headers = _second_user_client(client)
+    _sam, sam_headers = _second_user_client(client)
     body = batch([item(1)])
     assert allocate(client, body, headers=sam_headers).status_code == 201
 
@@ -859,7 +859,7 @@ def test_an_unknown_and_a_foreign_batch_answer_the_same_404(client):
 
 
 def test_an_unknown_and_a_foreign_item_answer_the_same_404(client):
-    sam, sam_headers = _second_user_client(client)
+    _sam, sam_headers = _second_user_client(client)
     assert allocate(client, batch([item(1)]), headers=sam_headers).status_code == 201
 
     foreign = client.get(f"/tracks/uploads/items/{uid(1)}")
@@ -1018,7 +1018,7 @@ def test_a_malformed_cursor_is_a_422(module_app_client, after):
 
 
 def test_another_users_batches_are_never_listed(client):
-    sam, sam_headers = _second_user_client(client)
+    _sam, sam_headers = _second_user_client(client)
     assert (
         allocate(
             client, batch([item(1)], batch_uuid=uid(1, space=2)), headers=sam_headers
@@ -1216,7 +1216,7 @@ def test_a_malformed_items_cursor_is_a_422(client, after):
 
 
 def test_the_items_of_an_unknown_or_foreign_batch_answer_the_same_404(client):
-    sam, sam_headers = _second_user_client(client)
+    _sam, sam_headers = _second_user_client(client)
     body = batch([item(1)])
     assert allocate(client, body, headers=sam_headers).status_code == 201
 
@@ -1275,7 +1275,7 @@ def test_a_repeated_cancel_succeeds_and_changes_nothing(client):
 
 
 def test_an_unknown_and_a_foreign_item_cancel_answer_the_same_404(client):
-    sam, sam_headers = _second_user_client(client)
+    _sam, sam_headers = _second_user_client(client)
     assert allocate(client, batch([item(1)]), headers=sam_headers).status_code == 201
     stored = snapshot(client)
 
@@ -1337,7 +1337,7 @@ def test_a_non_uuid_cancel_answers_404(module_app_client):
 
 
 def test_two_users_sharing_batch_and_item_uuids_see_only_their_own_items_and_counts(client):
-    sam, sam_headers = _second_user_client(client)
+    _sam, sam_headers = _second_user_client(client)
     shared = batch([item(1), item(2), item(3)], label="Sam's")
     assert allocate(client, shared, headers=sam_headers).status_code == 201
     assert client.delete(f"/tracks/uploads/items/{uid(3)}", headers=sam_headers).status_code == 200

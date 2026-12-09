@@ -165,15 +165,15 @@ class RecordingSeam:
 
 
 def make_publisher(db, music, **overrides) -> UploadPublisher:
-    kwargs = dict(
-        uploads_root=music / ".uploads",
-        music_library_dir=music,
-        cover_art=FakeCoverArt(),
-        identity_signal=FakeSignal(),
-        fingerprinter_present=False,
-        clock=lambda: 1_700_000_100,
-        extract_art=FakeArt(None),
-    )
+    kwargs = {
+        "uploads_root": music / ".uploads",
+        "music_library_dir": music,
+        "cover_art": FakeCoverArt(),
+        "identity_signal": FakeSignal(),
+        "fingerprinter_present": False,
+        "clock": lambda: 1_700_000_100,
+        "extract_art": FakeArt(None),
+    }
     kwargs.update(overrides)
     return UploadPublisher(db, **kwargs)
 

@@ -51,11 +51,11 @@ def _refuse(monkeypatch, err, *, only_uploads=None):
 
 
 MODES = {
-    "rename-EPERM": dict(err=errno.EPERM, cross=False),
-    "rename-ENOTSUP": dict(err=errno.ENOTSUP, cross=False),
-    "rename-EMLINK": dict(err=errno.EMLINK, cross=False),
-    "copy-linked": dict(err=errno.EXDEV, cross=True),
-    "copy-renamed": dict(err=errno.EXDEV, cross=False),
+    "rename-EPERM": {"err": errno.EPERM, "cross": False},
+    "rename-ENOTSUP": {"err": errno.ENOTSUP, "cross": False},
+    "rename-EMLINK": {"err": errno.EMLINK, "cross": False},
+    "copy-linked": {"err": errno.EXDEV, "cross": True},
+    "copy-renamed": {"err": errno.EXDEV, "cross": False},
 }
 
 
@@ -512,7 +512,7 @@ def test_the_record_stays_while_the_temp_cannot_be_removed(db, music, monkeypatc
 def test_a_tampered_final_outside_the_owners_root_has_no_temp_removed(db, music, tmp_path):
     """The temp is found from the record (written before the temp existed),
     never from the row: a row naming an outside final touches nothing there."""
-    _commit, row, root, work, final = _placed_row(db, music)
+    _commit, row, root, _work, final = _placed_row(db, music)
     outside = tmp_path / "outside" / final.name
     outside.parent.mkdir()
     temp = organizer.temp_name_for(outside)

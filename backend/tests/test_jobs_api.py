@@ -609,7 +609,6 @@ class TestPostJobsConflicts:
         assert _post_job(client, track.uuid_id, "aac", track.revision, 192).status_code == 409
 
         client.held.run_last()
-        db = client.app.state.database
         assert client.app.state.admin_library.get_conversion_job(first_id)["status"] == "done"
         converted = client.app.state.admin_library.get_track_by_uuid(track.uuid_id)
         assert converted.revision > track.revision
@@ -647,7 +646,6 @@ class TestGetJobs:
         # the jobs up and change their status before the assertions run.
         track_a = _add_track_with_file(shared_held, app_root, filename="a.flac")
         track_b = _add_track_with_file(shared_held, app_root, filename="b.flac")
-        db = shared_held.app.state.database
         shared_held.app.state.admin_library.insert_conversion_job(
             track_a.uuid_id, "aac", "m4a", 192
         )
@@ -668,7 +666,6 @@ class TestGetJobs:
         assert len(r.json()["data"]) == 0
 
     def test_get_jobs__comma_separated_statuses__returns_each(self, shared_held, app_root):
-        db = shared_held.app.state.database
         tracks = [_add_track_with_file(shared_held, app_root, filename=f"{n}.flac") for n in "abc"]
         queued = shared_held.app.state.admin_library.insert_conversion_job(
             tracks[0].uuid_id, "aac", "m4a", 192
@@ -704,7 +701,6 @@ class TestGetJobs:
         assert r.status_code == 422, r.text
 
     def test_get_jobs__pagination__cursor_advances(self, shared_held, app_root):
-        db = shared_held.app.state.database
         job_ids = []
         for n in range(5):
             track = _add_track_with_file(shared_held, app_root, filename=f"{n}.flac")
@@ -724,7 +720,6 @@ class TestGetJobs:
         assert [j["job_id"] for j in body2["data"]] == job_ids[2:4]
 
     def test_get_jobs__full_cursor_traversal__every_job_exactly_once(self, shared_held, app_root):
-        db = shared_held.app.state.database
         track = _add_track_with_file(shared_held, app_root)
         job_ids = []
         for _ in range(7):
@@ -779,7 +774,6 @@ class TestDeleteJobs:
         assert r2.json()["data"][0]["status"] == "cancelled"
 
     def test_delete_jobs__running_job__cancelled_true(self, client, tmp_path):
-        db = client.app.state.database
         track = _add_track_with_file(client, tmp_path)
         job_id = client.app.state.admin_library.insert_conversion_job(
             track.uuid_id, "aac", "m4a", 192
@@ -862,7 +856,6 @@ class TestStartupRecovery:
             client = stack.enter_context(open_app_client())
             _hold_worker(client)  # nothing runs before the "crash"
             install_conversion_tools(monkeypatch, client.app.state.conversion_orchestrator)
-            db = client.app.state.database
             queued_track = _add_track_with_file(
                 client, tmp_path, codec="flac", filename="q.flac", master="flac"
             )
@@ -924,7 +917,6 @@ class TestStartupRecovery:
         with contextlib.ExitStack() as stack:
             client = stack.enter_context(open_app_client())
             stack.callback(checked.set)  # a failed check does not hold the pool's thread
-            db = client.app.state.database
 
             running = client.app.state.admin_library.get_conversion_job(running_id)
             assert running["status"] == "failed"

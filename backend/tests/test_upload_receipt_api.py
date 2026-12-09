@@ -66,7 +66,7 @@ def item(client, item_uuid):
         "error_code",
         "error_retryable",
     )
-    return dict(zip(keys, row))
+    return dict(zip(keys, row, strict=False))
 
 
 def reservations(client):
@@ -227,7 +227,7 @@ class _CountingSlots:
 def test_a_foreign_item_answers_exactly_like_an_unknown_one_before_reading_or_taking_anything(
     client,
 ):
-    sam, sam_headers = _second_user(client)
+    _sam, sam_headers = _second_user(client)
     _batch, [theirs] = allocate(client, DATA, headers=sam_headers)
     rt = runtime(client)
     rt.slots = counting = _CountingSlots(rt.slots)
@@ -245,7 +245,7 @@ def test_a_foreign_item_answers_exactly_like_an_unknown_one_before_reading_or_ta
 
 
 def test_the_owner_can_still_send_after_a_foreign_attempt(client):
-    sam, sam_headers = _second_user(client)
+    _sam, sam_headers = _second_user(client)
     _batch, [theirs] = allocate(client, DATA, headers=sam_headers)
 
     assert put(client, theirs, [DATA]).status == 404
@@ -300,7 +300,6 @@ class SpySlots:
             return None
         calls = []
         self.calls.append(calls)
-        spy = self
 
         class _Slot:
             session_hash = slot.session_hash
@@ -520,7 +519,7 @@ def test_a_limit_lowered_after_allocation_refuses_at_content_and_the_cancel_take
         None,
     )
     assert _receive_rows(client, it) == 0
-    assert [r for r in reservations(client)] == []
+    assert list(reservations(client)) == []
     assert files_under_uploads(client) == []
     # Still counted as queued: nothing but the cancel takes it out.
     assert _announced_bytes(client, owner) == len(DATA)
@@ -1127,7 +1126,7 @@ def _with_four_in_flight(client, in_flight, then):
     async def scenario():
         results = []
         async with anyio.create_task_group() as tg:
-            for it, gate in zip(in_flight, gates):
+            for it, gate in zip(in_flight, gates, strict=False):
                 await start_put(tg, client, it, [DATA[:5], gate, DATA[5:]], results)
             for gate in gates:
                 await gate.reached.wait()
@@ -1184,7 +1183,7 @@ def test_a_second_sign_in_of_the_same_user_has_its_own_four(client):
 
 def test_another_users_transfers_never_refuse_my_sign_in_and_mine_never_refuse_theirs(client):
     _batch, mine = allocate(client, *[DATA] * 5)
-    sam, sam_headers = _second_user(client)
+    _sam, sam_headers = _second_user(client)
     _b, theirs = allocate(client, *[DATA] * 5, headers=sam_headers, batch=uid(1, space=9), space=3)
     my_headers = dict(client.headers)
 
@@ -2254,7 +2253,7 @@ def test_a_closing_write_refused_for_another_database_error_is_done_later(
 
 def test_a_late_closing_write_handed_back_after_the_stop_writes_nothing(client, monkeypatch):
     _batch, [it] = allocate(client, DATA)
-    full, clock, waiting, calls = _closing_write_refused(client, monkeypatch)
+    full, _clock, waiting, calls = _closing_write_refused(client, monkeypatch)
     handed = []
     real_wait = waiting.wait
     monkeypatch.setattr(
@@ -2274,7 +2273,7 @@ def test_a_late_closing_write_handed_back_after_the_stop_writes_nothing(client, 
 
 def test_a_late_closing_write_carries_the_time_it_is_made(client, monkeypatch):
     _batch, [it] = allocate(client, DATA)
-    full, clock, waiting, calls = _closing_write_refused(client, monkeypatch)
+    full, clock, waiting, _calls = _closing_write_refused(client, monkeypatch)
     mono = [500.0]
     monkeypatch.setattr(runtime(client), "monotonic", lambda: mono[0])
     put(client, it, [DATA[:-1]], content_length=len(DATA))
@@ -2323,7 +2322,7 @@ def test_a_late_closing_write_refused_for_a_new_reason_writes_one_new_line(
     from app.services import upload_receipt
 
     _batch, [it] = allocate(client, DATA)
-    full, clock, waiting, calls = _closing_write_refused(client, monkeypatch)
+    full, clock, waiting, _calls = _closing_write_refused(client, monkeypatch)
     db = client.app.state.database
     refusing, reason = db.end_upload_receipt, [FULL_DB]
 

@@ -57,15 +57,15 @@ def _add_track(
     artist: str = "Art",
     **meta,
 ) -> Track:
-    fields = dict(
-        codec=codec,
-        duration=0.3,
-        bitrate_kbps=bitrate_kbps,
-        sample_rate_hz=44100,
-        channels=2,
-        title=title,
-        artist=artist,
-    )
+    fields = {
+        "codec": codec,
+        "duration": 0.3,
+        "bitrate_kbps": bitrate_kbps,
+        "sample_rate_hz": 44100,
+        "channels": 2,
+        "title": title,
+        "artist": artist,
+    }
     fields.update(meta)
     track = Track(file_path=file_path, metadata=TrackMetaData(**fields))
     assert db.add_track(track)

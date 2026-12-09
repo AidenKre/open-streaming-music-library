@@ -267,17 +267,17 @@ class DeletionRig:
             self._undo.append((logger, logger.level, handler))
             logger.setLevel(logging.DEBUG)
             logger.addHandler(handler)
-        kwargs = dict(
-            music_library_dir=self.world.music,
-            track_locks=self.locks,
-            cover_art=self.cover_art,
-            cache=self.cache,
-            default_cache=self.default_cache,
-            boot_id=BOOT,
-            lock_timeout_s=0,
-            clock=lambda: NOW + 5,
-            seam=self._seam,
-        )
+        kwargs = {
+            "music_library_dir": self.world.music,
+            "track_locks": self.locks,
+            "cover_art": self.cover_art,
+            "cache": self.cache,
+            "default_cache": self.default_cache,
+            "boot_id": BOOT,
+            "lock_timeout_s": 0,
+            "clock": lambda: NOW + 5,
+            "seam": self._seam,
+        }
         kwargs.update(executor_overrides)
         self.executor = DeletionExecutor(self.database, **kwargs)
         self.worker = DeletionWorker(self.executor, idle_poll_s=0)
