@@ -15,6 +15,9 @@ backs off and how it stops:
 import os
 import sqlite3
 import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 
@@ -26,19 +29,25 @@ from app.services.identity_worker import (
     MAX_ATTEMPTS,
     reconcile_audio_identity,
 )
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fakes import T0, TOOLS, FakeClock, FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity
 from tests.rows import must
 
+if TYPE_CHECKING:
+    from _typeshed import StrOrBytesPath
 
-def _file(music, name, content=b"audio"):
+
+def _file(music: Path, name: str, content: bytes = b"audio") -> Path:
     path = music / name
     path.write_bytes(content)
     return path
 
 
 @pytest.mark.parametrize("reason", ["decode_error", "master_missing"])
-def test_f1_a_row_the_worker_failed_stays_failed_with_the_same_tools(db, music, reason):
+def test_f1_a_row_the_worker_failed_stays_failed_with_the_same_tools(
+    db: OwnedTestDatabase, music: Path, reason: str
+) -> None:
     path = _file(music, "a.flac") if reason == "decode_error" else music / "gone.flac"
     uuid_id = add_track(db, path)
     clock = FakeClock()
@@ -58,12 +67,14 @@ def test_f1_a_row_the_worker_failed_stays_failed_with_the_same_tools(db, music, 
     assert must(identity(db, uuid_id))["exact_state"] == "pending"
 
 
-def test_f2_an_unreadable_master_backs_off_in_the_database(db, music, monkeypatch):
+def test_f2_an_unreadable_master_backs_off_in_the_database(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = _file(music, "a.flac")
     uuid_id = add_track(db, path)
-    real_stat = os.stat
+    real_stat: Callable[..., os.stat_result] = os.stat
 
-    def stat(p, *args, **kwargs):
+    def stat(p: "StrOrBytesPath | int", *args: object, **kwargs: object) -> os.stat_result:
         if str(p) == str(path):
             raise PermissionError(13, "denied")
         return real_stat(p, *args, **kwargs)
@@ -81,12 +92,14 @@ def test_f2_an_unreadable_master_backs_off_in_the_database(db, music, monkeypatc
     assert (row["exact_state"], row["attempts"], row["next_attempt_at"]) == ("pending", 1, T0 + 60)
 
 
-def test_f2_rows_set_aside_in_memory_never_make_the_loop_spin(db, music, monkeypatch):
+def test_f2_rows_set_aside_in_memory_never_make_the_loop_spin(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     for i in range(100):
         add_track(db, _file(music, f"{i}.flac"))
     worker = make_worker(db)
 
-    def broken(*args, **kwargs):
+    def broken(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("cannot write")
 
     monkeypatch.setattr(db, "update_identity_if_unchanged", broken)
@@ -95,14 +108,16 @@ def test_f2_rows_set_aside_in_memory_never_make_the_loop_spin(db, music, monkeyp
     assert all(r.delay_s > 0 for r in results)
 
 
-def test_f2_a_row_set_aside_in_memory_comes_back_after_one_minute(db, music, monkeypatch):
+def test_f2_a_row_set_aside_in_memory_comes_back_after_one_minute(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # The set-aside lasts the first backoff step (one minute),
     # no shorter (a spin) and no longer (a stuck row).
     uuid_id = add_track(db, _file(music, "a.flac"))
     clock = FakeClock()
     worker = make_worker(db, clock=clock)
 
-    def broken(*args, **kwargs):
+    def broken(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("cannot write")
 
     monkeypatch.setattr(db, "update_identity_if_unchanged", broken)
@@ -118,10 +133,12 @@ def test_f2_a_row_set_aside_in_memory_comes_back_after_one_minute(db, music, mon
     assert (again.outcome, again.uuid_id) == ("error", uuid_id)
 
 
-def test_f3_a_thread_that_could_not_start_can_still_be_stopped(db, monkeypatch):
+def test_f3_a_thread_that_could_not_start_can_still_be_stopped(
+    db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
     worker = make_worker(db)
 
-    def cannot_start(self):
+    def cannot_start(self: threading.Thread) -> NoReturn:
         raise RuntimeError("can't start new thread")
 
     monkeypatch.setattr(threading.Thread, "start", cannot_start)
@@ -133,7 +150,9 @@ def test_f3_a_thread_that_could_not_start_can_still_be_stopped(db, monkeypatch):
     assert not worker.is_alive() and worker.done.done()
 
 
-def test_f5_a_master_that_keeps_changing_is_not_redecoded_back_to_back(db, music):
+def test_f5_a_master_that_keeps_changing_is_not_redecoded_back_to_back(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     path = _file(music, "a.flac", b"v0")
     uuid_id = add_track(db, path)
     clock = FakeClock()
@@ -141,7 +160,7 @@ def test_f5_a_master_that_keeps_changing_is_not_redecoded_back_to_back(db, music
     worker = make_worker(db, clock=clock, compute=compute)
     counter = iter(range(1, 1000))
 
-    def churn():
+    def churn() -> None:
         path.write_bytes(b"v" + str(next(counter)).encode() * 3)
 
     for _ in range(5):
@@ -156,7 +175,9 @@ def test_f5_a_master_that_keeps_changing_is_not_redecoded_back_to_back(db, music
     assert must(identity(db, uuid_id))["exact_digest"] == bytes_digest(path)
 
 
-def test_f5_a_writer_bumping_the_generation_lifts_the_set_aside(db, music):
+def test_f5_a_writer_bumping_the_generation_lifts_the_set_aside(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     from app.database.database import Database
 
     path = _file(music, "a.flac", b"v0")
@@ -173,15 +194,17 @@ def test_f5_a_writer_bumping_the_generation_lifts_the_set_aside(db, music):
     assert must(identity(db, uuid_id))["exact_digest"] == bytes_digest(path)
 
 
-def test_f6_a_busy_database_while_recording_a_failure_is_the_busy_pause(db, music, monkeypatch):
+def test_f6_a_busy_database_while_recording_a_failure_is_the_busy_pause(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id = add_track(db, _file(music, "a.flac"))
     compute = FakeCompute()
     compute.raises.append(RuntimeError("boom"))
     worker = make_worker(db, compute=compute)
-    real_update = db.update_identity_if_unchanged
-    calls = []
+    real_update: Callable[..., bool] = db.update_identity_if_unchanged
+    calls: list[int] = []
 
-    def update(*args, **kwargs):
+    def update(*args: object, **kwargs: object) -> bool:
         calls.append(1)
         if len(calls) == 1:
             raise sqlite3.OperationalError("database is locked")
@@ -195,7 +218,9 @@ def test_f6_a_busy_database_while_recording_a_failure_is_the_busy_pause(db, musi
     assert must(identity(db, uuid_id))["exact_state"] == "current"
 
 
-def test_more_rows_set_aside_than_the_bound_drops_the_oldest_first(db, music, monkeypatch):
+def test_more_rows_set_aside_than_the_bound_drops_the_oldest_first(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # The set-aside is held in memory, so it is bounded; above the bound the
     # oldest entry is the one dropped (it is decoded again), never the newest
     # (that row would be taken again at once, every step). A small bound stands
@@ -205,7 +230,7 @@ def test_more_rows_set_aside_than_the_bound_drops_the_oldest_first(db, music, mo
     compute = FakeCompute()
     worker = make_worker(db, compute=compute)  # the fake clock never moves: within one minute
 
-    def broken(*args, **kwargs):
+    def broken(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("cannot write")
 
     monkeypatch.setattr(db, "update_identity_if_unchanged", broken)

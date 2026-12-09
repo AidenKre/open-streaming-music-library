@@ -741,7 +741,7 @@ def test_an_items_identity_row_is_read_for_its_owner_only(
 
 from app.services import duplicate_detection  # noqa: E402
 from app.services.duplicate_detection import DuplicateMatch, TrackRef  # noqa: E402
-from app.services.matching_helper import MatchingUnavailable  # noqa: E402
+from app.services.matching_helper import MatchingHelper, MatchingUnavailable  # noqa: E402
 from app.services.upload_validation import CheckOutcome, duplicate_report_from_json  # noqa: E402
 from app.services.work_pool import MatcherToken, WorkLevel, WorkPool  # noqa: E402
 
@@ -786,7 +786,7 @@ def _helper_world(
     db: OwnedTestDatabase,
     root: Path,
     setup: CheckPool,
-    helper: _FakeHelper,
+    helper: _FakeHelper | MatchingHelper,
 ) -> tuple[UploadValidationWorker, dict, str, str]:
     items = random_print(11)
     exact_copy = add_track(

@@ -17,7 +17,7 @@ import re
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, BinaryIO, Literal, NoReturn
 
 import pytest
 
@@ -33,7 +33,8 @@ from app.services.import_archive import (
 )
 from app.services.storage_ledger import IMPORT_UNPACK, StorageLedger
 from app.services.upload_zip import ArchiveLimits, ArchivePlan, Member
-from tests.archive_builders import rar4, rar5, write_rar, write_tar
+from tests.archive_builders import Members, rar4, rar5, write_rar, write_tar
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.rows import must
@@ -45,24 +46,27 @@ from tests.upload_zip_fixtures import (
     tiny_limits,
 )
 
+if TYPE_CHECKING:
+    from _typeshed import StrPath
+
 A, B = b"A" * 300, b"B" * 200
 UNPACK = re.compile(r"^unpack-[0-9a-f]{32}$")
 
 
 @pytest.fixture
-def owner(db):
+def owner(db: OwnedTestDatabase) -> int:
     return add_test_user(db, "sam")
 
 
 def _unpacker(
-    db,
-    tmp_path,
-    owner,
+    db: OwnedTestDatabase,
+    tmp_path: Path,
+    owner: int,
     *,
-    free=10**12,
+    free: int = 10**12,
     limits: ArchiveLimits | Callable[[], ArchiveLimits] | None = None,
     ledger: StorageLedger | Literal["real"] | None = "real",
-):
+) -> ArchiveUnpacker:
     lim = limits or tiny_limits()
     return ArchiveUnpacker(
         owner_id=owner,
@@ -72,21 +76,21 @@ def _unpacker(
     )
 
 
-def _rows(db):
+def _rows(db: OwnedTestDatabase) -> list[dict]:
     return sql(db, "SELECT owner_id, purpose, bytes FROM storage_reservations")
 
 
-def _album_zip(path, **extra):
+def _album_zip(path: Path, **extra: bytes) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     entries = [Entry("Album/a.flac", A), Entry("Album/cover.jpg", b"jpeg"), Entry("Album/b.mp3", B)]
     return build_zip(path, entries + [Entry(n, d) for n, d in extra.items()])
 
 
-def _never():
+def _never() -> bool:
     return False
 
 
-def _disk_cost(*sizes):
+def _disk_cost(*sizes: int) -> int:
     """What the reservation must cover for these written files: each file's
     bytes rounded up to a 4 KiB block, plus one block for its inode and one
     for the folder it is unpacked into (every member gets its own
@@ -97,21 +101,21 @@ def _disk_cost(*sizes):
 # --- what is written ---------------------------------------------------------
 
 
-def _zip(p):
+def _zip(p: Path) -> Path:
     return _album_zip(p)
 
 
-def _tar(p):
+def _tar(p: Path) -> Path:
     return write_tar(p, [("Album/a.flac", A), ("Album/cover.jpg", b"jpeg"), ("Album/b.mp3", B)])
 
 
-def _tgz(p):
+def _tgz(p: Path) -> Path:
     return write_tar(
         p, [("Album/a.flac", A), ("Album/cover.jpg", b"jpeg"), ("Album/b.mp3", B)], mode="w:gz"
     )
 
 
-def _rar(build):
+def _rar(build: Callable[[Members], tuple[bytes, list[int], int]]) -> Callable[[Path], Path]:
     return lambda p: write_rar(
         p, [("Album/a.flac", A), ("Album/cover.jpg", b"jpeg"), ("Album/b.mp3", B)], build=build
     )
@@ -128,8 +132,8 @@ def _rar(build):
     ],
 )
 def test_only_the_audio_entries_are_written_into_a_fresh_unpack_folder(
-    db, tmp_path, owner, name, make
-):
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, name: str, make: Callable[[Path], Path]
+) -> None:
     archive = make(tmp_path / "import" / name)
     workspace = tmp_path / "workspace" / f"u{owner}"
 
@@ -151,7 +155,9 @@ def test_only_the_audio_entries_are_written_into_a_fresh_unpack_folder(
     assert list(workspace.iterdir()) == []
 
 
-def test_two_unpacks_of_one_archive_use_different_folders(db, tmp_path, owner):
+def test_two_unpacks_of_one_archive_use_different_folders(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int
+) -> None:
     archive = _album_zip(tmp_path / "a.zip")
     unpacker = _unpacker(db, tmp_path, owner)
     workspace = tmp_path / "ws"
@@ -167,14 +173,16 @@ def test_two_unpacks_of_one_archive_use_different_folders(db, tmp_path, owner):
 # --- the reservation -----------------------------------------------------------
 
 
-def test_the_worst_case_is_reserved_while_copying_and_released_once_on_disk(db, tmp_path, owner):
+def test_the_worst_case_is_reserved_while_copying_and_released_once_on_disk(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int
+) -> None:
     """The reservation covers the copy only. Once the bytes
     are on disk the free space shows them, so holding it through the import
     would count them twice and refuse other users' work."""
     archive = _album_zip(tmp_path / "a.zip")
     during_copy = []
 
-    def look():
+    def look() -> bool:
         if not during_copy:
             during_copy.append(_rows(db))
         return False
@@ -193,7 +201,9 @@ def test_the_worst_case_is_reserved_while_copying_and_released_once_on_disk(db, 
     assert _rows(db) == []
 
 
-def test_the_ledger_is_the_one_the_unpacker_was_given(db, tmp_path, owner):
+def test_the_ledger_is_the_one_the_unpacker_was_given(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int
+) -> None:
     """The free space read is the workspace disk's: whatever ledger the
     pipeline built for it (here a fake disk one byte short)."""
     archive = _album_zip(tmp_path / "a.zip")
@@ -212,14 +222,14 @@ def test_the_ledger_is_the_one_the_unpacker_was_given(db, tmp_path, owner):
 
 
 def test_two_archives_whose_reservations_exceed_the_free_space_do_not_both_unpack(
-    db, tmp_path, owner
-):
+    db: OwnedTestDatabase, tmp_path: Path, owner: int
+) -> None:
     first = _album_zip(tmp_path / "first.zip")
     second = _album_zip(tmp_path / "second.zip")
     unpacker = _unpacker(db, tmp_path, owner, free=_disk_cost(len(A), len(B)) * 2 - 1)
     during_copy = []
 
-    def second_while_the_first_copies():
+    def second_while_the_first_copies() -> bool:
         if not during_copy:
             with (
                 pytest.raises(ArchiveNoSpace),
@@ -242,7 +252,9 @@ class Boom(Exception):
     pass
 
 
-def test_the_reservation_is_released_when_the_body_raises(db, tmp_path, owner):
+def test_the_reservation_is_released_when_the_body_raises(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int
+) -> None:
     archive = _album_zip(tmp_path / "a.zip")
 
     with (
@@ -258,11 +270,13 @@ def test_the_reservation_is_released_when_the_body_raises(db, tmp_path, owner):
     assert _rows(db) == []
 
 
-def test_a_stop_request_while_copying_stops_and_releases(db, tmp_path, owner):
+def test_a_stop_request_while_copying_stops_and_releases(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int
+) -> None:
     archive = _album_zip(tmp_path / "a.zip")
     calls = []
 
-    def stop_after_a_few():
+    def stop_after_a_few() -> bool:
         calls.append(1)
         return len(calls) > 3
 
@@ -278,7 +292,9 @@ def test_a_stop_request_while_copying_stops_and_releases(db, tmp_path, owner):
     assert list((tmp_path / "ws").iterdir()) == []
 
 
-def test_a_copy_never_writes_more_than_was_reserved(db, tmp_path, owner, monkeypatch):
+def test_a_copy_never_writes_more_than_was_reserved(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """An entry whose real size exceeds its declared size is stopped at its
     declared size (each member's cap is its own declared size, so a
     copy can never pass the reservation); the archive is refused as corrupt."""
@@ -302,7 +318,9 @@ def test_a_copy_never_writes_more_than_was_reserved(db, tmp_path, owner, monkeyp
 # --- refusals ------------------------------------------------------------------
 
 
-def test_an_inspection_refusal_creates_nothing_and_reserves_nothing(db, tmp_path, owner):
+def test_an_inspection_refusal_creates_nothing_and_reserves_nothing(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int
+) -> None:
     archive = tmp_path / "a.zip"
     archive.write_bytes(b"not a zip")
 
@@ -318,7 +336,13 @@ def test_an_inspection_refusal_creates_nothing_and_reserves_nothing(db, tmp_path
     assert not (tmp_path / "ws").exists() or list((tmp_path / "ws").iterdir()) == []
 
 
-def _ordered_unpacker(db, tmp_path, owner, monkeypatch, order):
+def _ordered_unpacker(
+    db: OwnedTestDatabase,
+    tmp_path: Path,
+    owner: int,
+    monkeypatch: pytest.MonkeyPatch,
+    order: list[object],
+) -> ArchiveUnpacker:
     """An unpacker whose inspection and reservation note themselves in ``order``."""
     ledger = make_ledger(db, tmp_path)
     real_inspect, real_reserve = import_archive.inspect, ledger.reserve
@@ -332,12 +356,12 @@ def _ordered_unpacker(db, tmp_path, owner, monkeypatch, order):
 
 
 def test_after_the_inspection_is_called_once_between_the_inspection_and_the_reservation(
-    db, tmp_path, owner, monkeypatch
-):
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = _album_zip(tmp_path / "a.zip")
     order = []
 
-    def after(plan):
+    def after(plan: ArchivePlan) -> None:
         order.append(("after", sorted(m.name for m in plan.members)))
 
     with _ordered_unpacker(db, tmp_path, owner, monkeypatch, order).unpack(
@@ -349,8 +373,8 @@ def test_after_the_inspection_is_called_once_between_the_inspection_and_the_rese
 
 
 def test_after_the_inspection_is_not_called_when_the_inspection_refuses(
-    db, tmp_path, owner, monkeypatch
-):
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = tmp_path / "a.zip"
     archive.write_bytes(b"not a zip")
     order = []
@@ -370,12 +394,12 @@ def test_after_the_inspection_is_not_called_when_the_inspection_refuses(
 
 
 def test_a_raise_after_the_inspection_reserves_nothing_and_unpacks_nothing(
-    db, tmp_path, owner, monkeypatch
-):
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = _album_zip(tmp_path / "a.zip")
     order = []
 
-    def after(plan):
+    def after(plan: ArchivePlan) -> NoReturn:
         raise ArchiveStopped()
 
     with (
@@ -391,7 +415,9 @@ def test_a_raise_after_the_inspection_reserves_nothing_and_unpacks_nothing(
     assert not (tmp_path / "ws").exists() or list((tmp_path / "ws").iterdir()) == []
 
 
-def test_a_copy_time_refusal_removes_the_folder_and_releases(db, tmp_path, owner):
+def test_a_copy_time_refusal_removes_the_folder_and_releases(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int
+) -> None:
     archive = build_zip(tmp_path / "a.zip", [Entry("a.flac", A), Entry("b.flac", B)])
     corrupt_member_data(archive, "b.flac")
 
@@ -406,7 +432,9 @@ def test_a_copy_time_refusal_removes_the_folder_and_releases(db, tmp_path, owner
     assert list((tmp_path / "ws").iterdir()) == []
 
 
-def test_two_entries_whose_archive_paths_clash_are_both_written(db, tmp_path, owner):
+def test_two_entries_whose_archive_paths_clash_are_both_written(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int
+) -> None:
     """Each member has its own folder, so ``a.flac`` and
     ``a.flac/b.mp3`` do not clash."""
     archive = build_zip(tmp_path / "a.zip", [Entry("a.flac", A), Entry("a.flac/b.mp3", B)])
@@ -417,7 +445,7 @@ def test_two_entries_whose_archive_paths_clash_are_both_written(db, tmp_path, ow
         assert [(f.name, f.read_bytes()) for f in unpacked.files] == [("a.flac", A), ("b.mp3", B)]
 
 
-def test_the_refusal_codes_are_the_ten_upload_codes():
+def test_the_refusal_codes_are_the_ten_upload_codes() -> None:
     assert (
         frozenset(
             {
@@ -440,7 +468,7 @@ def test_the_refusal_codes_are_the_ten_upload_codes():
 # --- the refusal memory ---------------------------------------------------------
 
 
-def _spy_inspect(monkeypatch):
+def _spy_inspect(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     calls = []
     real = import_archive.inspect
     # The unpack may hand the inspection its open file rather than the path.
@@ -455,7 +483,7 @@ def _spy_inspect(monkeypatch):
     return calls
 
 
-def _refused(unpacker, archive, tmp_path):
+def _refused(unpacker: ArchiveUnpacker, archive: Path, tmp_path: Path) -> ArchiveRefused:
     with (
         pytest.raises(ArchiveRefused) as ei,
         unpacker.unpack(archive, tmp_path / "ws", should_stop=_never),
@@ -465,8 +493,8 @@ def _refused(unpacker, archive, tmp_path):
 
 
 def test_a_refused_archive_is_not_inspected_again_while_it_is_unchanged(
-    db, tmp_path, owner, monkeypatch
-):
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = build_zip(
         tmp_path / "a.zip", [Entry(f"{i}.flac", b"x") for i in range(9)]
     )  # 9 > 8 entries
@@ -481,7 +509,9 @@ def test_a_refused_archive_is_not_inspected_again_while_it_is_unchanged(
     assert calls == [archive]
 
 
-def test_a_changed_archive_is_inspected_again(db, tmp_path, owner, monkeypatch):
+def test_a_changed_archive_is_inspected_again(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = build_zip(tmp_path / "a.zip", [Entry(f"{i}.flac", b"x") for i in range(9)])
     calls = _spy_inspect(monkeypatch)
     unpacker = _unpacker(db, tmp_path, owner)
@@ -494,7 +524,9 @@ def test_a_changed_archive_is_inspected_again(db, tmp_path, owner, monkeypatch):
     assert calls == [archive, archive]
 
 
-def test_a_raised_limit_applies_to_the_next_attempt(db, tmp_path, owner, monkeypatch):
+def test_a_raised_limit_applies_to_the_next_attempt(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The limits are read for each archive; the memory is keyed by them too,
     so raising a setting admits an archive refused before."""
     archive = build_zip(tmp_path / "a.zip", [Entry(f"{i}.flac", b"x") for i in range(9)])
@@ -507,7 +539,9 @@ def test_a_raised_limit_applies_to_the_next_attempt(db, tmp_path, owner, monkeyp
         assert len(unpacked.files) == 9
 
 
-def test_no_space_is_not_remembered(db, tmp_path, owner, monkeypatch):
+def test_no_space_is_not_remembered(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = _album_zip(tmp_path / "a.zip")
     calls = _spy_inspect(monkeypatch)
     unpacker = _unpacker(db, tmp_path, owner, free=10)
@@ -522,12 +556,12 @@ def test_no_space_is_not_remembered(db, tmp_path, owner, monkeypatch):
 
 
 def test_too_many_links_for_a_folder_is_a_remembered_refusal_and_removes_the_unpack(
-    db, tmp_path, owner, monkeypatch
-):
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = build_zip(tmp_path / "a.zip", [Entry(f"{i}.mp3", A) for i in range(3)])
-    real_mkdir = Path.mkdir
+    real_mkdir: Callable[..., None] = Path.mkdir
 
-    def mkdir(self, *args, **kwargs):
+    def mkdir(self: Path, *args: int, **kwargs: int) -> None:
         if self.name == "1" and UNPACK.match(self.parent.name):  # the second member's folder
             raise OSError(errno.EMLINK, "Too many links")
         return real_mkdir(self, *args, **kwargs)
@@ -549,7 +583,9 @@ def test_too_many_links_for_a_folder_is_a_remembered_refusal_and_removes_the_unp
 # --- the startup sweep ---------------------------------------------------------
 
 
-def test_the_sweep_removes_only_the_servers_own_unpack_folders(tmp_path, caplog):
+def test_the_sweep_removes_only_the_servers_own_unpack_folders(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     root = tmp_path / "data" / "workspace"
     outside = tmp_path / "outside"
     (outside / ("unpack-" + "c" * 32)).mkdir(parents=True)
@@ -578,7 +614,9 @@ def test_the_sweep_removes_only_the_servers_own_unpack_folders(tmp_path, caplog)
     assert str(tmp_path) not in lines[0] and "foreign" not in lines[0] and "stray" not in lines[0]
 
 
-def test_the_sweep_of_a_clean_or_missing_workspace_says_nothing(tmp_path, caplog):
+def test_the_sweep_of_a_clean_or_missing_workspace_says_nothing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (tmp_path / "workspace" / "u1").mkdir(parents=True)
     with caplog.at_level(logging.INFO):
         sweep_workspace(tmp_path / "workspace")
@@ -588,7 +626,9 @@ def test_the_sweep_of_a_clean_or_missing_workspace_says_nothing(tmp_path, caplog
     assert (tmp_path / "workspace" / "u1").is_dir()
 
 
-def test_a_member_with_a_very_long_name_is_written_under_a_short_name(db, tmp_path, owner):
+def test_a_member_with_a_very_long_name_is_written_under_a_short_name(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int
+) -> None:
     """One member whose base name the disk cannot hold does not decide the
     fate of the whole archive: it is written under a name that fits."""
     long_name = "t" * (300 - len(".flac")) + ".flac"
@@ -608,14 +648,19 @@ def test_a_member_with_a_very_long_name_is_written_under_a_short_name(db, tmp_pa
 # --- the copy and its refusals ----------------------------------------------------
 
 
-def test_r1_5_a_name_the_disk_cannot_hold_is_a_remembered_refusal(db, tmp_path, owner, monkeypatch):
+def test_r1_5_a_name_the_disk_cannot_hold_is_a_remembered_refusal(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = build_zip(tmp_path / "a.zip", [Entry("a.mp3", A)])
     real_open = builtins.open
 
-    def refusing_open(file, mode="r", *args, **kwargs):  # the disk itself refuses the name
+    def refusing_open(
+        file: "StrPath", mode: str = "r", *args: object, **kwargs: object
+    ) -> object:  # the disk itself refuses the name
         if mode == "xb" and UNPACK.match(Path(file).parent.parent.name):
             raise OSError(errno.ENAMETOOLONG, "File name too long")
-        return real_open(file, mode, *args, **kwargs)
+        # Reason: the stand-in forwards whatever arguments open was given.
+        return real_open(file, mode, *args, **kwargs)  # pyright: ignore[reportArgumentType, reportCallIssue]
 
     monkeypatch.setattr(builtins, "open", refusing_open)
     calls = _spy_inspect(monkeypatch)
@@ -631,14 +676,21 @@ def test_r1_5_a_name_the_disk_cannot_hold_is_a_remembered_refusal(db, tmp_path, 
 
 @pytest.mark.parametrize("name,make", [("a.zip", _zip), ("a.tar", _tar), ("a.tar.gz", _tgz)])
 def test_r1_7_the_copy_reads_the_file_that_was_inspected(
-    db, tmp_path, owner, monkeypatch, name, make
-):
+    db: OwnedTestDatabase,
+    tmp_path: Path,
+    owner: int,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    make: Callable[[Path], Path],
+) -> None:
     """The archive is opened once: a file swapped in at the path between the
     inspection and the copy is never read (the ingestor then sees the change)."""
     archive = make(tmp_path / "import" / name)
-    real = import_archive.inspect
+    real: Callable[..., ArchivePlan] = import_archive.inspect
 
-    def inspect_then_swap(source, limits, **kw):
+    def inspect_then_swap(
+        source: str | os.PathLike[str] | BinaryIO, limits: ArchiveLimits, **kw: object
+    ) -> ArchivePlan:
         plan = real(source, limits, **kw)
         swapped = archive.with_name("swap" + name)
         build_zip(swapped, [Entry("z.mp3", b"Z" * 50)])
@@ -653,7 +705,9 @@ def test_r1_7_the_copy_reads_the_file_that_was_inspected(
         assert [f.read_bytes() for f in unpacked.files] == [A, B]
 
 
-def test_r1_8_a_planned_entry_the_copy_never_reaches_is_a_refusal(db, tmp_path, owner, monkeypatch):
+def test_r1_8_a_planned_entry_the_copy_never_reaches_is_a_refusal(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = _tar(tmp_path / "a.tar")
     real = import_archive.inspect
     monkeypatch.setattr(
@@ -674,11 +728,13 @@ def test_r1_8_a_planned_entry_the_copy_never_reaches_is_a_refusal(db, tmp_path, 
     assert _rows(db) == []
 
 
-def test_r1_10_a_failed_release_does_not_replace_the_outcome(db, tmp_path, owner, caplog):
+def test_r1_10_a_failed_release_does_not_replace_the_outcome(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, caplog: pytest.LogCaptureFixture
+) -> None:
     archive = _album_zip(tmp_path / "a.zip")
     unpacker = _unpacker(db, tmp_path, owner)
 
-    def release(reservation_id):
+    def release(reservation_id: int) -> NoReturn:
         raise RuntimeError("database is locked")
 
     must(unpacker._ledger).release = release
@@ -697,11 +753,13 @@ def test_r1_10_a_failed_release_does_not_replace_the_outcome(db, tmp_path, owner
 # --- a read error that can pass is not a remembered refusal ------------
 
 
-def _fails_once(monkeypatch, owner_obj, name, err):
+def _fails_once(
+    monkeypatch: pytest.MonkeyPatch, owner_obj: object, name: str, err: int
+) -> list[bool]:
     real = getattr(owner_obj, name, None) or getattr(builtins, name)
-    failed = []
+    failed: list[bool] = []
 
-    def wrapper(*args, **kwargs):
+    def wrapper(*args: object, **kwargs: object) -> object:
         if not failed:
             failed.append(True)
             raise OSError(err, os.strerror(err))
@@ -713,8 +771,8 @@ def _fails_once(monkeypatch, owner_obj, name, err):
 
 @pytest.mark.parametrize("kind", ["zip", "tar"])
 def test_a_passing_read_error_while_inspecting_is_tried_again(
-    db, tmp_path, owner, monkeypatch, kind
-):
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
     if kind == "zip":
         archive = _album_zip(tmp_path / "a.zip")
         failed = _fails_once(monkeypatch, zipfile, "_EndRecData", errno.EIO)
@@ -737,7 +795,9 @@ def test_a_passing_read_error_while_inspecting_is_tried_again(
 
 
 @pytest.mark.parametrize("err", [errno.EMFILE, errno.EIO])
-def test_a_passing_error_opening_the_archive_is_tried_again(db, tmp_path, owner, monkeypatch, err):
+def test_a_passing_error_opening_the_archive_is_tried_again(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch, err: int
+) -> None:
     archive = _album_zip(tmp_path / "a.zip")
     failed = _fails_once(monkeypatch, import_archive, "open", err)
     unpacker = _unpacker(db, tmp_path, owner)
@@ -755,17 +815,17 @@ def test_a_passing_error_opening_the_archive_is_tried_again(db, tmp_path, owner,
 
 
 def test_a_passing_read_error_reported_by_libarchive_is_tried_again(
-    db, tmp_path, owner, monkeypatch
-):
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """libarchive reports a failed read as ArchiveError carrying the errno (a RAR,
     or a tar it lists): environmental, like the same OSError."""
     from libarchive.exception import ArchiveError
 
     archive = _tar(tmp_path / "a.tar")
-    real = import_archive._list
+    real: Callable[..., ArchivePlan] = import_archive._list
     failed = []
 
-    def fails_once(*args, **kwargs):
+    def fails_once(*args: object, **kwargs: object) -> ArchivePlan:
         if not failed:
             failed.append(True)
             raise ArchiveError("read failed", errno=errno.EIO)
@@ -792,23 +852,25 @@ def test_a_passing_read_error_reported_by_libarchive_is_tried_again(
 class _CountingFile(io.BytesIO):
     """A file object that counts the bytes read from it and the bytes skipped."""
 
-    def __init__(self, data):
+    def __init__(self, data: bytes) -> None:
         super().__init__(data)
         self.read_bytes = 0
         self.skipped = 0
 
-    def read(self, n=-1):
+    def read(self, n: int | None = -1) -> bytes:
         block = super().read(n)
         self.read_bytes += len(block)
         return block
 
-    def seek(self, offset, whence=io.SEEK_SET):
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
         if whence == io.SEEK_CUR:
             self.skipped += offset
         return super().seek(offset, whence)
 
 
-def test_a_plain_tars_member_data_is_skipped_by_the_completeness_check(tmp_path, monkeypatch):
+def test_a_plain_tars_member_data_is_skipped_by_the_completeness_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.services import ingestion
 
     archive = write_tar(
@@ -823,7 +885,9 @@ def test_a_plain_tars_member_data_is_skipped_by_the_completeness_check(tmp_path,
     assert counting.read_bytes <= 6 * 512  # two headers and the end marker
 
 
-def test_a_gzipped_tar_is_decompressed_once_by_the_completeness_check(tmp_path, monkeypatch):
+def test_a_gzipped_tar_is_decompressed_once_by_the_completeness_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import gzip
 
     from app.services import ingestion
@@ -834,7 +898,7 @@ def test_a_gzipped_tar_is_decompressed_once_by_the_completeness_check(tmp_path, 
     decompressed = []
 
     class CountingGzip(gzip.GzipFile):
-        def read(self, size=-1):
+        def read(self, size: int | None = -1) -> bytes:
             block = super().read(size)
             decompressed.append(len(block))
             return block
@@ -849,8 +913,8 @@ def test_a_gzipped_tar_is_decompressed_once_by_the_completeness_check(tmp_path, 
 
 
 def test_a_gzipped_tars_completeness_check_and_header_walk_share_one_gzip_pass(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Counts the reads of ``gzip.GzipFile`` in this process over a whole
     attempt: the completeness check and the walk share one pass over the gzip
     stream. It does not say the stream is decompressed once in all: the
@@ -868,7 +932,7 @@ def test_a_gzipped_tars_completeness_check_and_header_walk_share_one_gzip_pass(
     decompressed = []
 
     class CountingGzip(gzip.GzipFile):
-        def read(self, size=-1):
+        def read(self, size: int | None = -1) -> bytes:
             block = super().read(size)
             decompressed.append(len(block))
             return block
@@ -893,18 +957,18 @@ def test_a_gzipped_tars_completeness_check_and_header_walk_share_one_gzip_pass(
     assert sum(decompressed) <= whole
 
 
-def _noise(seed):
+def _noise(seed: int) -> bytes:
     """Bytes that do not compress, so two of them give archives of one size."""
     import random
 
     return random.Random(seed).randbytes(800)
 
 
-def _count_tar_walks(monkeypatch):
+def _count_tar_walks(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     walks = []
-    real = import_archive._walk_tar
+    real: Callable[..., bool] = import_archive._walk_tar
 
-    def counting(*args, **kwargs):
+    def counting(*args: object, **kwargs: object) -> bool:
         walks.append(1)
         return real(*args, **kwargs)
 
@@ -913,8 +977,8 @@ def _count_tar_walks(monkeypatch):
 
 
 def test_an_archive_rewritten_in_place_with_the_same_size_and_mtime_is_walked_again(
-    db, tmp_path, owner, monkeypatch
-):
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = write_tar(tmp_path / "import" / "a.tar.gz", [("a.flac", _noise(1))], mode="w:gz")
     original = archive.stat()
     for seed in range(2, 200):  # other content that packs to the very same size
@@ -945,7 +1009,9 @@ def test_an_archive_rewritten_in_place_with_the_same_size_and_mtime_is_walked_ag
     assert len(walks) == 2
 
 
-def test_an_archive_nobody_touched_is_walked_once(db, tmp_path, owner, monkeypatch):
+def test_an_archive_nobody_touched_is_walked_once(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     archive = write_tar(tmp_path / "import" / "a.tar.gz", [("a.flac", _noise(1))], mode="w:gz")
     walks = _count_tar_walks(monkeypatch)
     unpacker = _unpacker(db, tmp_path, owner)
@@ -957,7 +1023,9 @@ def test_an_archive_nobody_touched_is_walked_once(db, tmp_path, owner, monkeypat
     assert len(walks) == 1
 
 
-def test_a_walk_is_dropped_when_the_unpack_is_not_reached(db, tmp_path, owner):
+def test_a_walk_is_dropped_when_the_unpack_is_not_reached(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int
+) -> None:
     archive = write_tar(tmp_path / "import" / "a.tar.gz", [("a.flac", _noise(1))], mode="w:gz")
     unpacker = _unpacker(db, tmp_path, owner)
     assert unpacker.tar_gz_is_complete(archive) is True
@@ -969,7 +1037,9 @@ def test_a_walk_is_dropped_when_the_unpack_is_not_reached(db, tmp_path, owner):
     unpacker.discard_walk(archive)  # nothing kept: nothing to say
 
 
-def test_an_ingest_that_stops_before_its_unpack_keeps_no_walk(db, tmp_path, owner):
+def test_an_ingest_that_stops_before_its_unpack_keeps_no_walk(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int
+) -> None:
     from unittest.mock import MagicMock
 
     from app.services.import_outcome import ImportOutcome

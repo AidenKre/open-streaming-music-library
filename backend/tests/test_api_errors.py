@@ -54,7 +54,7 @@ def test_extra_fields_cannot_override_the_envelope_keys() -> None:
 def test_round_trips_through_fastapi_as_detail() -> None:
     app = FastAPI()
 
-    @app.get("/boom")
+    @app.get("/boom", response_model=None)
     def boom() -> NoReturn:
         raise api_error(409, "thing_conflict", "Conflict.", retryable=False, ids=[1])
 

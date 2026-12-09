@@ -18,12 +18,15 @@ next_attempt_at / failure_reason columns are the fingerprint's, so:
 
 import logging
 import sqlite3
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
 from app.services import audio_identity
 from app.services.fingerprinter import FingerprintFailure, RawFingerprint
 from app.services.identity_worker import TOOL_MISSING_RETRY_S
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fakes import (
     T0,
     VARIED_ITEMS,
@@ -39,13 +42,13 @@ from tests.tool_call_capture import bound_to
 from tests.track_paths import set_track_path
 
 
-def _file(music, name="a.flac", content=b"audio bytes"):
+def _file(music: Path, name: str = "a.flac", content: bytes = b"audio bytes") -> Path:
     path = music / name
     path.write_bytes(content)
     return path
 
 
-def _settled(db, path, **values):
+def _settled(db: OwnedTestDatabase, path: Path, **values: str | int) -> str:
     row = {
         "exact_state": "current",
         "exact_kind": "pcm_sha256",
@@ -61,23 +64,23 @@ def _settled(db, path, **values):
     return add_track(db, path, identity=row)
 
 
-def _failing(result, times=10):
+def _failing(result: RawFingerprint | FingerprintFailure, times: int = 10) -> FakeFingerprinter:
     fp = FakeFingerprinter()
     fp.results.extend([result] * times)
     return fp
 
 
-def _fp(db, uuid_id):
+def _fp(db: OwnedTestDatabase, uuid_id: str) -> tuple[str, int, int | None, str | None]:
     row = must(identity(db, uuid_id))
     return (row["fp_state"], row["attempts"], row["next_attempt_at"], row["failure_reason"])
 
 
-def _exact(db, uuid_id):
+def _exact(db: OwnedTestDatabase, uuid_id: str) -> tuple[str, str, str, int]:
     row = must(identity(db, uuid_id))
     return (row["exact_state"], row["exact_kind"], row["exact_digest"], row["generation"])
 
 
-def _fingerprint_row(db, uuid_id):
+def _fingerprint_row(db: OwnedTestDatabase, uuid_id: str) -> list[dict]:
     return sql(db, "SELECT * FROM track_audio_fingerprint WHERE uuid_id = ?", (uuid_id,))
 
 
@@ -93,7 +96,9 @@ FAILURES = {
 
 
 @pytest.mark.parametrize("reason", sorted(FAILURES))
-def test_a_failing_print_backs_off_then_fails_with_its_reason(db, music, reason, monkeypatch):
+def test_a_failing_print_backs_off_then_fails_with_its_reason(
+    db: OwnedTestDatabase, music: Path, reason: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # The decoded duration is unknown too (the file is not real audio).
     monkeypatch.setattr(
         audio_identity,
@@ -138,7 +143,7 @@ def test_a_failing_print_backs_off_then_fails_with_its_reason(db, music, reason,
     assert must(identity(db, uuid_id))["match_state"] == "current"
 
 
-def test_a_print_in_backoff_never_holds_back_matching(db, music):
+def test_a_print_in_backoff_never_holds_back_matching(db: OwnedTestDatabase, music: Path) -> None:
     uuid_id = _settled(db, _file(music))
     fp = _failing(FingerprintFailure("timeout"))
     worker = make_worker(db, fingerprinter=fp)
@@ -153,7 +158,9 @@ def test_a_print_in_backoff_never_holds_back_matching(db, music):
 # --- not attempts ---------------------------------------------------------------------------------
 
 
-def test_a_kill_while_the_worker_stops_is_not_an_attempt(db, music):
+def test_a_kill_while_the_worker_stops_is_not_an_attempt(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     uuid_id = _settled(db, _file(music))
     fp = _failing(FingerprintFailure("killed"), times=1)
     worker = make_worker(db, fingerprinter=fp)
@@ -163,7 +170,9 @@ def test_a_kill_while_the_worker_stops_is_not_an_attempt(db, music):
     assert _fp(db, uuid_id) == ("pending", 0, None, None)
 
 
-def test_a_kill_through_the_closed_registry_is_not_an_attempt(db, music):
+def test_a_kill_through_the_closed_registry_is_not_an_attempt(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     uuid_id = _settled(db, _file(music))
     fp = _failing(FingerprintFailure("killed"), times=1)
     worker = make_worker(db, fingerprinter=fp)
@@ -173,7 +182,7 @@ def test_a_kill_through_the_closed_registry_is_not_an_attempt(db, music):
     assert _fp(db, uuid_id) == ("pending", 0, None, None)
 
 
-def test_a_stop_before_the_print_starts_runs_nothing(db, music):
+def test_a_stop_before_the_print_starts_runs_nothing(db: OwnedTestDatabase, music: Path) -> None:
     uuid_id = _settled(db, _file(music))
     fp = FakeFingerprinter()
     worker = make_worker(db, fingerprinter=fp)
@@ -183,7 +192,9 @@ def test_a_stop_before_the_print_starts_runs_nothing(db, music):
     assert fp.calls == [] and _fp(db, uuid_id) == ("pending", 0, None, None)
 
 
-def test_a_missing_fpcalc_pauses_fingerprints_but_not_exact_work(db, music, caplog):
+def test_a_missing_fpcalc_pauses_fingerprints_but_not_exact_work(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     printed = _settled(db, _file(music, "a.flac"), priority=1)
     hashed_path = _file(music, "b.flac", b"other audio")
     hashed = add_track(db, hashed_path, identity={"priority": 1, "fp_state": "pending"})
@@ -222,7 +233,9 @@ def test_a_missing_fpcalc_pauses_fingerprints_but_not_exact_work(db, music, capl
     assert len(tool_logs) == 1
 
 
-def test_a_failure_that_raced_a_writer_is_not_an_attempt(db, music):
+def test_a_failure_that_raced_a_writer_is_not_an_attempt(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     uuid_id = _settled(db, _file(music))
     fp = _failing(FingerprintFailure("decode_error"), times=1)
     fp.mid = lambda: set_identity(db, uuid_id, generation=3)
@@ -230,7 +243,9 @@ def test_a_failure_that_raced_a_writer_is_not_an_attempt(db, music):
     assert _fp(db, uuid_id) == ("pending", 0, None, None)
 
 
-def test_a_missing_master_whose_path_changed_retries_at_once(db, music):
+def test_a_missing_master_whose_path_changed_retries_at_once(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     path = _file(music)
     uuid_id = _settled(db, path)
     moved = _file(music, "moved.flac")
@@ -245,7 +260,9 @@ def test_a_missing_master_whose_path_changed_retries_at_once(db, music):
     assert fp.paths() == [str(path), str(moved)]
 
 
-def test_a_locked_database_is_not_an_attempt(db, music, monkeypatch):
+def test_a_locked_database_is_not_an_attempt(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id = _settled(db, _file(music))
     worker = make_worker(db, fingerprinter=FakeFingerprinter())
     monkeypatch.setattr(
@@ -258,14 +275,14 @@ def test_a_locked_database_is_not_an_attempt(db, music, monkeypatch):
 
 
 def test_an_unexpected_exception_counts_against_the_print_not_the_exact_layer(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id = _settled(db, _file(music))
     exact_before = _exact(db, uuid_id)
-    real = db.update_identity_if_unchanged
+    real: Callable[..., bool] = db.update_identity_if_unchanged
     calls = []
 
-    def flaky(*args, **kwargs):
+    def flaky(*args: object, **kwargs: object) -> bool:
         calls.append(1)
         if len(calls) == 1:
             raise RuntimeError("boom")
@@ -281,7 +298,9 @@ def test_an_unexpected_exception_counts_against_the_print_not_the_exact_layer(
 # --- nothing spins --------------------------------------------------------------------------------
 
 
-def test_with_every_track_in_a_final_state_the_worker_idles(db, music):
+def test_with_every_track_in_a_final_state_the_worker_idles(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     for i, (exact, fp_state) in enumerate(
         [
             ("current", "too_short"),
@@ -312,16 +331,16 @@ def test_with_every_track_in_a_final_state_the_worker_idles(db, music):
 
 
 def test_an_exception_before_the_layer_is_known_never_resets_a_settled_exact_layer(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # The subject read fails for a row that only has fingerprint work: the
     # failure must not be booked against (and so re-pend) the current exact layer.
     uuid_id = _settled(db, _file(music))
     exact_before = _exact(db, uuid_id)
-    real = db.get_identity_subject
+    real: Callable[..., dict | None] = db.get_identity_subject
     calls = []
 
-    def flaky(*args, **kwargs):
+    def flaky(*args: object, **kwargs: object) -> dict | None:
         calls.append(1)
         if len(calls) == 1:
             raise RuntimeError("boom")

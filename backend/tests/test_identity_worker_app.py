@@ -14,13 +14,20 @@ so other app tests never race a background writer; these tests turn it on.
 import sqlite3
 import threading
 import uuid as uuid_mod
+from collections.abc import Callable
 from concurrent.futures import Future
-from typing import ClassVar
+from pathlib import Path
+from typing import Any, ClassVar, NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.database.database import Database
 from app.services import identity_worker as identity_worker_mod
+from app.services.ffmpeg_runner import FfmpegProcessRegistry
+from app.services.identity_wakeup import IdentityWakeup
+from app.services.identity_worker import AudioIdentityWorker
+from tests.conftest import ConfigureApp
 from tests.rows import must
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.worker_app_fixtures import _lock_is_held
@@ -29,7 +36,7 @@ ON = {"ENABLE_IDENTITY_WORKER": "true"}
 ON_WATCH = {**ON, "ENABLE_FILE_WATCHER": "true"}
 
 
-def _add_track_without_identity(db_path, file_path, owner_id) -> str:
+def _add_track_without_identity(db_path: Path, file_path: Path | str, owner_id: int) -> str:
     uuid_id = str(uuid_mod.uuid4())
     conn = sqlite3.connect(db_path)
     try:
@@ -48,7 +55,7 @@ def _add_track_without_identity(db_path, file_path, owner_id) -> str:
     return uuid_id
 
 
-def _identity(db_path, uuid_id):
+def _identity(db_path: Path, uuid_id: str) -> dict[Any, Any] | None:
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
@@ -61,7 +68,9 @@ def _identity(db_path, uuid_id):
 
 
 @pytest.mark.parametrize("env", [ON, ON_WATCH], ids=["watcher-off", "watcher-on"])
-def test_the_worker_runs_while_the_app_runs_and_stops_with_it(configure_app, tmp_path, env):
+def test_the_worker_runs_while_the_app_runs_and_stops_with_it(
+    configure_app: ConfigureApp, tmp_path: Path, env: dict[str, str]
+) -> None:
     with TestClient(configure_app(env=env).app) as c:
         worker = c.app.state.identity_worker[0]
         assert worker.is_alive()
@@ -72,7 +81,9 @@ def test_the_worker_runs_while_the_app_runs_and_stops_with_it(configure_app, tmp
     assert not _lock_is_held(tmp_path / "data")
 
 
-def test_the_app_starts_one_identity_worker_per_core_on_one_shared_state(configure_app):
+def test_the_app_starts_one_identity_worker_per_core_on_one_shared_state(
+    configure_app: ConfigureApp,
+) -> None:
     from app.services.duplicate_detection import MatcherParams
 
     with TestClient(configure_app(env={**ON, "FP_STRONG": "0.95"}).app) as c:
@@ -94,12 +105,14 @@ def test_the_app_starts_one_identity_worker_per_core_on_one_shared_state(configu
     assert versions == {identity_worker_mod.default_matcher_version()}
 
 
-def test_the_worker_is_off_when_disabled(configure_app):
+def test_the_worker_is_off_when_disabled(configure_app: ConfigureApp) -> None:
     with TestClient(configure_app().app) as c:
         assert getattr(c.app.state, "identity_worker", None) is None
 
 
-def test_startup_gives_a_track_without_an_identity_row_one(configure_app, tmp_path):
+def test_startup_gives_a_track_without_an_identity_row_one(
+    configure_app: ConfigureApp, tmp_path: Path
+) -> None:
     with TestClient(configure_app().app) as c:
         db_path = c.app.state.database.context.database_path
         owner = c.app.state.admin_user_id
@@ -113,32 +126,32 @@ def test_startup_gives_a_track_without_an_identity_row_one(configure_app, tmp_pa
 
 
 def test_the_reconcile_follows_the_conversion_reconcile_and_precedes_the_worker(
-    configure_app, monkeypatch
-):
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Journal recovery comes first, so the identity reconcile
     # sees the marks an interrupted edit or conversion leaves.
     calls = []
     import app.services.conversion as conversion_mod
     import app.services.track_editor as track_editor_mod
 
-    real_journal = track_editor_mod.reconcile_journal
-    real_conversion = conversion_mod.reconcile_conversion_jobs
-    real_identity = identity_worker_mod.reconcile_audio_identity
+    real_journal: Callable[..., None] = track_editor_mod.reconcile_journal
+    real_conversion: Callable[..., None] = conversion_mod.reconcile_conversion_jobs
+    real_identity: Callable[..., None] = identity_worker_mod.reconcile_audio_identity
     real_start = identity_worker_mod.AudioIdentityWorker.start
 
-    def journal(*args, **kwargs):
+    def journal(*args: object, **kwargs: object) -> None:
         calls.append("journal reconcile")
         return real_journal(*args, **kwargs)
 
-    def conversion(*args, **kwargs):
+    def conversion(*args: object, **kwargs: object) -> None:
         calls.append("conversion reconcile")
         return real_conversion(*args, **kwargs)
 
-    def identity(*args, **kwargs):
+    def identity(*args: object, **kwargs: object) -> None:
         calls.append("identity reconcile")
         return real_identity(*args, **kwargs)
 
-    def start(self):
+    def start(self: AudioIdentityWorker) -> None:
         calls.append("worker start")
         return real_start(self)
 
@@ -165,7 +178,14 @@ class FakeWorker:
 
     instances: ClassVar[list["FakeWorker"]] = []
 
-    def __init__(self, database, *, wakeup, registry, **kwargs):
+    def __init__(
+        self,
+        database: Database,
+        *,
+        wakeup: IdentityWakeup,
+        registry: FfmpegProcessRegistry,
+        **kwargs: object,
+    ) -> None:
         self.wakeup, self.registry = wakeup, registry
         self.events: list[str] = []
         self.done: Future = Future()
@@ -173,51 +193,53 @@ class FakeWorker:
         self.join_ends_thread = True
         FakeWorker.instances.append(self)
 
-    def start(self):
+    def start(self) -> None:
         self.events.append("start")
         self.alive = True
 
-    def request_stop(self):
+    def request_stop(self) -> None:
         self.events.append("request_stop")
 
-    def join(self, timeout=None):
+    def join(self, timeout: float | None = None) -> bool:
         self.events.append("join")
         if self.join_ends_thread:
             self.finish()
         return not self.alive
 
-    def finish(self):
+    def finish(self) -> None:
         self.alive = False
         if not self.done.done():
             self.done.set_result(None)
 
-    def stop(self, timeout=None):
+    def stop(self, timeout: float | None = None) -> bool:
         self.request_stop()
         return self.join(timeout)
 
-    def is_alive(self):
+    def is_alive(self) -> bool:
         return self.alive
 
 
 @pytest.fixture
-def fake_worker(monkeypatch):
+def fake_worker(monkeypatch: pytest.MonkeyPatch) -> type[FakeWorker]:
     FakeWorker.instances = []
     monkeypatch.setattr(identity_worker_mod, "AudioIdentityWorker", FakeWorker)
     return FakeWorker
 
 
-def test_shutdown_stops_the_worker_before_the_orchestrator(configure_app, fake_worker):
+def test_shutdown_stops_the_worker_before_the_orchestrator(
+    configure_app: ConfigureApp, fake_worker: type[FakeWorker]
+) -> None:
     with TestClient(configure_app(env=ON_WATCH).app) as c:
         worker = fake_worker.instances[0]
         orchestrator = c.app.state.conversion_orchestrator
         registry = c.app.state.identity_registry
         real_shutdown, real_close = orchestrator.shutdown, registry.close
 
-        def shutdown(*args, **kwargs):
+        def shutdown(*args: object, **kwargs: object) -> None:
             worker.events.append("orchestrator shutdown")
             return real_shutdown(*args, **kwargs)
 
-        def close():
+        def close() -> None:
             worker.events.append("registry close")
             return real_close()
 
@@ -229,7 +251,9 @@ def test_shutdown_stops_the_worker_before_the_orchestrator(configure_app, fake_w
     assert worker.events.index("join") < worker.events.index("orchestrator shutdown")
 
 
-def test_the_instance_lock_is_kept_until_a_slow_worker_ends(configure_app, fake_worker, tmp_path):
+def test_the_instance_lock_is_kept_until_a_slow_worker_ends(
+    configure_app: ConfigureApp, fake_worker: type[FakeWorker], tmp_path: Path
+) -> None:
     data_dir = tmp_path / "data"
     with TestClient(configure_app(env=ON).app):
         worker = fake_worker.instances[0]
@@ -243,15 +267,18 @@ def test_the_instance_lock_is_kept_until_a_slow_worker_ends(configure_app, fake_
 
 
 def test_a_shutdown_step_that_raises_before_the_join_still_keeps_the_lock_while_the_worker_lives(
-    configure_app, fake_worker, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp,
+    fake_worker: type[FakeWorker],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     # A step that raises before the join does not release the lock under a live
     # worker. The raise skips no later step, so the join still runs; the worker
     # outlives it, and only shutdown's final "is the worker still alive" check
     # can keep the lock.
     main = configure_app(env=ON)
 
-    def broken_stop_watchers(*args, **kwargs):
+    def broken_stop_watchers(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("a watcher would not stop")
 
     with pytest.raises(RuntimeError, match="would not stop"), TestClient(main.app):
@@ -272,12 +299,12 @@ def test_a_shutdown_step_that_raises_before_the_join_still_keeps_the_lock_while_
 
 
 def test_a_failed_worker_start_leaves_no_thread_and_frees_the_lock(
-    configure_app, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     started = []
     real_start = identity_worker_mod.AudioIdentityWorker.start
 
-    def failing_start(self):
+    def failing_start(self: AudioIdentityWorker) -> NoReturn:
         real_start(self)
         started.append(self)
         raise RuntimeError("could not start")

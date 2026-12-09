@@ -4,6 +4,9 @@ try-later answer (the gate's wait) have an effect. It shares the gate with
 scrobbles: the gap holds between the two kinds, and neither starves the other.
 Injected clocks only."""
 
+from collections.abc import Callable
+from pathlib import Path
+
 import httpx
 import pytest
 
@@ -12,6 +15,7 @@ from tests.lastfm_fake import failed, ok_now_playing, ok_scrobbles, scrobble_res
 from tests.lastfm_sender_rig import (
     GAP_S,
     NOW_S,
+    SenderRig,
     add_track,
     bind,
     connect_user,
@@ -25,19 +29,21 @@ from tests.lastfm_sender_rig import (
 from tests.rows import must
 
 
-def ok_one(timestamp):
+def ok_one(timestamp: int) -> httpx.Response:
     return ok_scrobbles(1, 0, [scrobble_result(timestamp)])
 
 
-def methods(rig) -> list[str]:
+def methods(rig: SenderRig) -> list[str]:
     return [method(rig, i) for i in range(len(rig.fake.requests))]
 
 
-def timed(rig, reply):
+def timed(
+    rig: SenderRig, reply: Callable[[], httpx.Response]
+) -> tuple[Callable[[httpx.Request], httpx.Response], list[float]]:
     """A reply that records the gate clock's time when the request went out."""
-    times = []
+    times: list[float] = []
 
-    def answer(request):
+    def answer(request: httpx.Request) -> httpx.Response:
         times.append(rig.gate_clock.now)
         return reply() if callable(reply) else reply
 
@@ -59,7 +65,9 @@ def timed(rig, reply):
     ],
     ids=["http-503", "network", "error-16", "rejected-6", "error-9", "ok"],
 )
-def test_a_notice_is_sent_once_whatever_the_answer(rig, tmp_path, reply):
+def test_a_notice_is_sent_once_whatever_the_answer(
+    rig: SenderRig, tmp_path: Path, reply: Callable[[], httpx.Response | BaseException]
+) -> None:
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
     rig.fake.queue(reply())
@@ -76,7 +84,9 @@ def test_a_notice_is_sent_once_whatever_the_answer(rig, tmp_path, reply):
 # --- the three effects ----------------------------------------------------------------------
 
 
-def test_error_9_sets_only_that_users_needs_reconnect_and_keeps_the_opt_in(rig, tmp_path):
+def test_error_9_sets_only_that_users_needs_reconnect_and_keeps_the_opt_in(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana")
     ben = connect_user(rig, "ben")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
@@ -91,11 +101,13 @@ def test_error_9_sets_only_that_users_needs_reconnect_and_keeps_the_opt_in(rig, 
     assert must(connection(rig, ben))["needs_reconnect"] == 0
 
 
-def test_error_9_does_not_touch_a_connection_bound_while_the_request_was_out(rig, tmp_path):
+def test_error_9_does_not_touch_a_connection_bound_while_the_request_was_out(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
 
-    def rebound_meanwhile(request):
+    def rebound_meanwhile(request: httpx.Request) -> httpx.Response:
         bind(rig, ana, session_key=session_key_for("ana-again"))
         return failed(9)
 
@@ -106,7 +118,9 @@ def test_error_9_does_not_touch_a_connection_bound_while_the_request_was_out(rig
     assert must(connection(rig, ana))["needs_reconnect"] == 0
 
 
-def test_a_key_that_will_not_decrypt_sets_needs_reconnect_and_sends_nothing(rig, tmp_path):
+def test_a_key_that_will_not_decrypt_sets_needs_reconnect_and_sends_nothing(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana", session_key_enc="not-a-fernet-token")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
 
@@ -120,7 +134,9 @@ def test_a_key_that_will_not_decrypt_sets_needs_reconnect_and_sends_nothing(rig,
 
 
 @pytest.mark.parametrize("code", [10, 26])
-def test_errors_10_and_26_stop_the_server_and_nothing_more_goes_out(rig, tmp_path, code):
+def test_errors_10_and_26_stop_the_server_and_nothing_more_goes_out(
+    rig: SenderRig, tmp_path: Path, code: int
+) -> None:
     ana = connect_user(rig, "ana")
     pending = queue_row(rig, ana, listened_at_s=NOW_S - 100)
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
@@ -133,7 +149,9 @@ def test_errors_10_and_26_stop_the_server_and_nothing_more_goes_out(rig, tmp_pat
     assert must(row(rig, pending))["status"] == "pending"
 
 
-def test_a_try_later_answer_makes_the_next_scrobble_wait_the_gates_hold(rig, tmp_path):
+def test_a_try_later_answer_makes_the_next_scrobble_wait_the_gates_hold(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana")
     queue_row(rig, ana, listened_at_s=NOW_S - 100)
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
@@ -148,7 +166,9 @@ def test_a_try_later_answer_makes_the_next_scrobble_wait_the_gates_hold(rig, tmp
 
 
 @pytest.mark.parametrize("reply", [lambda: failed(6), ok_now_playing], ids=["rejected", "ok"])
-def test_now_playing_answers_never_touch_the_ten_rejections_count(rig, tmp_path, reply):
+def test_now_playing_answers_never_touch_the_ten_rejections_count(
+    rig: SenderRig, tmp_path: Path, reply: Callable[[], httpx.Response]
+) -> None:
     ana = connect_user(rig, "ana")
     track = add_track(rig, tmp_path, ana)
     # Nine rejected track.scrobble requests in a row.
@@ -173,7 +193,9 @@ def test_now_playing_answers_never_touch_the_ten_rejections_count(rig, tmp_path,
     assert not rig.state.is_running
 
 
-def test_a_notice_is_not_a_serve_and_does_not_change_who_is_served_first(rig, tmp_path):
+def test_a_notice_is_not_a_serve_and_does_not_change_who_is_served_first(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana")
     ben = connect_user(rig, "ben")
     queue_row(rig, ana, listened_at_s=NOW_S - 300)
@@ -193,7 +215,9 @@ def test_a_notice_is_not_a_serve_and_does_not_change_who_is_served_first(rig, tm
 # --- sharing the gate with scrobbles ----------------------------------------------------------
 
 
-def test_a_notice_and_a_scrobble_batch_go_out_at_least_one_gap_apart(rig, tmp_path):
+def test_a_notice_and_a_scrobble_batch_go_out_at_least_one_gap_apart(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana")
     queue_row(rig, ana, listened_at_s=NOW_S - 100)
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
@@ -207,7 +231,9 @@ def test_a_notice_and_a_scrobble_batch_go_out_at_least_one_gap_apart(rig, tmp_pa
     assert scrobble_times[0] - notice_times[0] >= GAP_S
 
 
-def test_a_scrobble_and_a_later_notice_go_out_at_least_one_gap_apart(rig, tmp_path):
+def test_a_scrobble_and_a_later_notice_go_out_at_least_one_gap_apart(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana")
     queue_row(rig, ana, listened_at_s=NOW_S - 100)
     scrobble_reply, scrobble_times = timed(rig, lambda: ok_one(NOW_S - 100))
@@ -222,7 +248,7 @@ def test_a_scrobble_and_a_later_notice_go_out_at_least_one_gap_apart(rig, tmp_pa
     assert notice_times[0] - scrobble_times[0] >= GAP_S
 
 
-def _answer(request):
+def _answer(request: httpx.Request) -> httpx.Response:
     """ok for either kind: a scrobble's one row by its timestamp, or a Now Playing."""
     body = dict(httpx.QueryParams(request.content.decode()))
     if body["method"] == "track.scrobble":
@@ -230,7 +256,7 @@ def _answer(request):
     return ok_now_playing()
 
 
-def _three_due_users_and_a_listener(rig, tmp_path):
+def _three_due_users_and_a_listener(rig: SenderRig, tmp_path: Path) -> tuple[list[int], int, str]:
     users = [connect_user(rig, name) for name in ("ana", "ben", "cid")]
     for i, owner in enumerate(users):
         queue_row(rig, owner, listened_at_s=NOW_S - 300 + i)
@@ -238,11 +264,13 @@ def _three_due_users_and_a_listener(rig, tmp_path):
     return users, dee, add_track(rig, tmp_path, dee)
 
 
-def test_notices_arriving_while_users_are_served_go_out_between_scrobble_requests(rig, tmp_path):
+def test_notices_arriving_while_users_are_served_go_out_between_scrobble_requests(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     _users, dee, track = _three_due_users_and_a_listener(rig, tmp_path)
     rig.sender.notices.put(dee, track)
 
-    def new_notice_while_a_scrobble_waits(timeout):
+    def new_notice_while_a_scrobble_waits(timeout: float | None) -> None:
         if len(rig.sender.notices) == 0:
             rig.sender.notices.put(dee, track)
 
@@ -257,7 +285,9 @@ def test_notices_arriving_while_users_are_served_go_out_between_scrobble_request
     assert all(w is not None and w <= NOTICE_MAX_WAIT_S for w in rig.gate_clock.waits)
 
 
-def test_a_user_sending_notices_all_the_time_cannot_hold_back_scrobbles(rig, tmp_path):
+def test_a_user_sending_notices_all_the_time_cannot_hold_back_scrobbles(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     _users, dee, track = _three_due_users_and_a_listener(rig, tmp_path)
     rig.sender.notices.put(dee, track)
     rig.gate_clock.on_wait.append(lambda timeout: rig.sender.notices.put(dee, track))

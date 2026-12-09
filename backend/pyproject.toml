@@ -66,7 +66,6 @@ extend-immutable-calls = ["fastapi.Depends", "app.core.bounded_body.json_body"]
 "app/[!s]*/**" = ["ANN"]
 "app/{__init__,bootstrap,cli,config,library,library_folders,main,policy,version}.py" = ["ANN"]
 "scripts/**" = ["ANN"]
-"tests/test_[i-s]*.py" = ["ANN"]
 
 [tool.ruff.format]
 quote-style = "double"
