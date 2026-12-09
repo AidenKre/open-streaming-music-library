@@ -6,13 +6,15 @@ import logging
 import os
 import shutil
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol
 
 import app.database.core as database_core
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
-from app.database import DatabaseError
+from app.database import Database, DatabaseError
 from app.services import upload_recovery
 from app.services.path_sanitize import assert_within
 from app.services.upload_receipt import (
@@ -89,20 +91,20 @@ class _PassState:
 class UploadJanitor:
     def __init__(
         self,
-        database,
+        database: Database,
         *,
-        uploads_root,
-        music_library_dir,
-        cover_art,
-        clock=time.time,
-        expiry_s=7 * DAY,
-        retention_s=30 * DAY,
-        journal_grace_s=3600,
-        interval_s=3_600,
+        uploads_root: Path,
+        music_library_dir: Path,
+        cover_art: upload_recovery.CoverArt | None,
+        clock: Callable[[], float] = time.time,
+        expiry_s: int = 7 * DAY,
+        retention_s: int = 30 * DAY,
+        journal_grace_s: int = 3600,
+        interval_s: int = 3_600,
         continue_from: "UploadJanitor | None" = None,
         expire: bool = True,
         expiry_grace_s: int = 0,
-    ):
+    ) -> None:
         """``continue_from``: the start-up janitor, whose pass state this one takes over."""
         self._database = database
         self._uploads_root = uploads_root
@@ -153,7 +155,7 @@ class UploadJanitor:
                 "earlier are cleaned up now."
             )
 
-    def _each(self, rows, fn) -> None:
+    def _each[R](self, rows: Iterable[R], fn: Callable[[R], object]) -> None:
         """One row's failure is logged (type name only); the rest still run."""
         for row in rows:
             try:
@@ -215,7 +217,10 @@ class UploadJanitor:
         """The stored grace after a short stop; now (a new grace) after a stop of at
         least the grace, a clock that stepped back, or no row that can be read."""
         try:
-            stored = json.loads(self._database.read_setting(EXPIRY_GRACE_KEY))
+            raw = self._database.read_setting(EXPIRY_GRACE_KEY)
+            if raw is None:
+                return now
+            stored = json.loads(raw)
             seen_at, grace_from = stored["seen_at"], stored["grace_from"]
         except (TypeError, ValueError, KeyError, IndexError):
             return now
@@ -329,7 +334,7 @@ class UploadJanitor:
         self._pass.folders_to_retry = set()
         self._each(sorted(batches.items()), self._remove_folders)
 
-    def _remove_folders(self, entry) -> None:
+    def _remove_folders(self, entry: tuple[tuple[int, str], set[str]]) -> None:
         """One batch: its ended items' empty folders, then, when no item of it is
         live any more, its own folder. Live items are counted once per batch."""
         (owner, batch), items = entry
@@ -390,21 +395,25 @@ class UploadJanitor:
         self._database.prune_upload_batch(owner_id=owner, batch_uuid=batch, updated_before=cutoff)
 
 
+class _Janitor(Protocol):
+    def run_once(self) -> None: ...
+
+
 class UploadJanitorThread(WorkerThread):
     """Runs ``janitor.run_once()`` every ``interval_s`` until stopped. Startup
     already ran a pass, so the first periodic one waits one interval."""
 
     thread_name = "upload-janitor"
 
-    def __init__(self, janitor, *, interval_s):
+    def __init__(self, janitor: _Janitor, *, interval_s: int) -> None:
         super().__init__()
         self._janitor = janitor
         self._interval_s = interval_s
 
-    def _first_wait_s(self):
+    def _first_wait_s(self) -> int:
         return self._interval_s
 
-    def run_step(self):
+    def run_step(self) -> int:
         try:
             self._janitor.run_once()
         # Reason: A failed pass must not end the janitor thread; it runs again next interval.

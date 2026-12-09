@@ -38,7 +38,9 @@ from app.services.upload_commit import UploadCommitWorker  # noqa: E402
 
 # Reason: imported with the helpers below, which annotate with it
 from app.services.upload_publish import SimulatedCrash, UploadPublisher  # noqa: E402
-from app.services.upload_recovery import reconcile_upload_commits  # noqa: E402
+
+# Reason: imported with the helpers below, which call it
+from app.services.upload_recovery import _ComputeExact, reconcile_upload_commits  # noqa: E402
 
 # Reason: this import belongs to the helpers below
 from tests.upload_commit_fixtures import (  # noqa: E402
@@ -117,7 +119,7 @@ class World:
         assert seam.points[-1] == point
         return commit
 
-    def recover(self, compute_exact: Callable[..., object] | None = None) -> None:
+    def recover(self, compute_exact: _ComputeExact | None = None) -> None:
         """The startup journal step alone."""
         reconcile_upload_commits(
             self.db,

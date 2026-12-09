@@ -23,9 +23,10 @@ from app.services.audio_identity import (
     compute_exact,
 )
 from app.services.cover_art_manager import CoverArtAddResult
+from app.services.ffmpeg_runner import FfmpegProcessRegistry
 from app.services.metadata import write_metadata_tags
 from app.services.storage_ledger import StorageLedger
-from app.services.upload_commit import UploadCommitWorker
+from app.services.upload_commit import UploadCommitWorker, _ComputeExact, _CoverArt
 from app.services.upload_validation import staged_identity_columns
 from app.services.work_pool import SourceLevel, UserTurns, WorkLevel, WorkPool
 from tests.identity_worker_fixtures import sql
@@ -63,7 +64,7 @@ class FreeSpace:
 
 
 def make_ledger(
-    db: object, music: Path, *, free: int | BaseException = 10**12, boot_id: str = BOOT
+    db: Database, music: Path, *, free: int | BaseException = 10**12, boot_id: str = BOOT
 ) -> StorageLedger:
     return StorageLedger(
         db,
@@ -154,6 +155,9 @@ class FakeCoverArt:
     def release_for_commit(self, cover_art_id: int, *, owner_id: int, operation_uuid: str) -> bool:
         self.released.append(cover_art_id)
         return True
+
+    def get_album_art(self, cover_art_id: int) -> Path | None:
+        raise AssertionError("these tests never read a stored image")
 
     def add_album_art_with_status(self, image: bytes, *, owner_id: int) -> CoverArtAddResult:
         self.calls.append(image)
@@ -313,18 +317,18 @@ class CommitWorkerOptions(TypedDict, total=False):
 
 
 def make_commit_worker(
-    db: object,
+    db: Database,
     music: Path,
     *,
-    probe: object = None,
-    exact: object = None,
-    tag_writer: object = None,
-    art: object = None,
-    cover_art: object = None,
-    ledger: object = None,
+    probe: Callable[..., dict] | None = None,
+    exact: _ComputeExact | None = None,
+    tag_writer: Callable[..., None] | None = None,
+    art: Callable[..., bytes | None] | None = None,
+    cover_art: _CoverArt | None = None,
+    ledger: StorageLedger | None = None,
     boot_id: str = BOOT,
-    registry: object = None,
-    clock: object = None,
+    registry: FfmpegProcessRegistry | None = None,
+    clock: Callable[[], float] | None = None,
     # Reason: callers splat untyped option dicts that a typed signature rejects
     **kwargs,  # noqa: ANN003
 ) -> UploadCommitWorker:

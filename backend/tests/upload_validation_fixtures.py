@@ -26,7 +26,8 @@ from app.services.audio_identity import (
     compute_identity,
 )
 from app.services.duplicate_detection import MatcherParams
-from app.services.ffmpeg_runner import ToolOptions
+from app.services.ffmpeg_runner import NO_OPTIONS, FfmpegProcessRegistry, ToolOptions
+from app.services.fingerprinter import Fingerprinter, FingerprintFailure, RawFingerprint
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_validation import UploadValidationWorker, probe_upload, upload_check_level
 from app.services.work_pool import UserTurns, WorkLevel, WorkPool
@@ -220,14 +221,14 @@ class ProbeKwargs(TypedDict, total=False):
 class FakeProbe:
     """``probe_upload`` stand-in: returns ``result`` (a dict, or an exception to raise)."""
 
-    def __init__(self, result: object = None) -> None:
+    def __init__(self, result: dict | BaseException | None = None) -> None:
         self.result = detected() if result is None else result
         self.calls: list[dict] = []
         self.mid: Callable[[], object] | None = (
             None  # runs once inside the probe (a racing request)
         )
 
-    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> object:
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         options = tool_call(probe_upload, path, **kwargs)["options"]
         self.calls.append({"path": Path(path), **option_fields(options)})
         if self.mid is not None:
@@ -281,7 +282,7 @@ class FakeCompute:
         )
 
 
-class FakeRegistry:
+class FakeRegistry(FfmpegProcessRegistry):
     def __init__(self) -> None:
         self.killed: list[Any] = []
 
@@ -293,7 +294,20 @@ class FakeRegistry:
         pass
 
 
-FINGERPRINTER = object()  # a "tool present" marker; the fake compute never calls it
+class _PresentFingerprinter:
+    """A "tool present" marker; the fake compute never calls it."""
+
+    name = "present"
+    algorithm = "present"
+    tool_version = "0"
+
+    def fingerprint(
+        self, path: Path, *, max_seconds: int = 120, options: ToolOptions = NO_OPTIONS
+    ) -> RawFingerprint | FingerprintFailure:
+        raise AssertionError("the fake compute never fingerprints")
+
+
+FINGERPRINTER = _PresentFingerprinter()
 
 
 class CheckerOptions(TypedDict, total=False):
@@ -318,12 +332,12 @@ def make_worker(
     db: Database,
     uploads_root: Path,
     *,
-    probe: Callable[..., object] | None = None,
-    compute: Callable[..., object] | None = None,
-    fingerprinter: object = None,
+    probe: Callable[..., dict] | None = None,
+    compute: Callable[..., AudioIdentity] | None = None,
+    fingerprinter: Fingerprinter | None = None,
     boot_id: str = BOOT,
     tokens: CancelTokens | None = None,
-    registry: object = None,
+    registry: FfmpegProcessRegistry | None = None,
     # Reason: tests pass stand-in sources and helpers the worker's declared types reject
     **kwargs,  # noqa: ANN003
 ) -> UploadValidationWorker:

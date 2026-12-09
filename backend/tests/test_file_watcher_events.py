@@ -56,19 +56,21 @@ class _Recorder:
     optionally blocks on ``gate`` so a test can act while a file is in flight."""
 
     def __init__(
-        self, results: Iterable[bool] = (True,), gate: threading.Event | None = None
+        self,
+        results: Iterable[ImportOutcome] = (ImportOutcome.IMPORTED,),
+        gate: threading.Event | None = None,
     ) -> None:
         self.calls: list[Path] = []
         self.results = list(results)
         self.gate = gate
         self.started = threading.Event()
 
-    def __call__(self, path: Path) -> bool:
+    def __call__(self, path: Path) -> ImportOutcome:
         self.calls.append(path)
         self.started.set()
         if self.gate is not None:
             assert self.gate.wait(5)
-        return self.results.pop(0) if self.results else True
+        return self.results.pop(0) if self.results else ImportOutcome.IMPORTED
 
 
 class _DrivenExecutor:
@@ -233,7 +235,7 @@ def test_a_rename_to_a_path_in_flight_is_not_submitted_twice(
 def test_a_modify_after_a_failed_import_retries_it(
     make_watcher: Callable[..., FileWatcher],
 ) -> None:
-    on_file = _Recorder(results=(False, True))
+    on_file = _Recorder(results=(ImportOutcome.FAILS_CHECK, ImportOutcome.IMPORTED))
     watcher = make_watcher(on_file)
     slow = _file(watcher.import_dir / "slow.flac", b"part")
 
@@ -405,7 +407,7 @@ def test_a_modify_of_a_file_left_behind_unchanged_is_not_retried(
     """A refused duplicate (or a non-importable audio file) stays in the
     folder. A modify event that did not change its size or mtime (Finder,
     Spotlight, the organizer's own late event) is not a new attempt."""
-    on_file = _Recorder(results=(False, True))
+    on_file = _Recorder(results=(ImportOutcome.FAILS_CHECK, ImportOutcome.IMPORTED))
     watcher = make_watcher(on_file)
     dup = _file(watcher.import_dir / "dup.flac", b"same bytes")
 
@@ -425,7 +427,7 @@ def test_a_modify_of_a_file_left_behind_unchanged_is_not_retried(
 
 
 def test_a_scan_still_retries_a_file_left_behind(make_watcher: Callable[..., FileWatcher]) -> None:
-    on_file = _Recorder(results=(False, False))
+    on_file = _Recorder(results=(ImportOutcome.FAILS_CHECK, ImportOutcome.FAILS_CHECK))
     watcher = make_watcher(on_file)
     bad = _file(watcher.import_dir / "bad.flac", b"broken")
 

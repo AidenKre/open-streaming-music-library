@@ -20,6 +20,7 @@ import pytest
 
 import app.services.conversion as conv_mod
 import tests.conversion_fixtures as conv
+from app.database.database import Database
 from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track
 from app.services import file_ops, master_replace
@@ -60,8 +61,25 @@ class SpyLedger(StorageLedger):
     """The real ledger, recording each reserve and release and what staging
     held at release time."""
 
-    def __init__(self, *args: object, staging_dir: Path, **kwargs: object) -> None:
-        super().__init__(*args, **kwargs)
+    def __init__(
+        self,
+        database: Database,
+        *,
+        path: Path,
+        floor_bytes: int,
+        boot_id: str,
+        default_limit_bytes: int | None,
+        disk_usage: Callable[[Path], object],
+        staging_dir: Path,
+    ) -> None:
+        super().__init__(
+            database,
+            path=path,
+            floor_bytes=floor_bytes,
+            boot_id=boot_id,
+            default_limit_bytes=default_limit_bytes,
+            disk_usage=disk_usage,
+        )
         self.staging_dir = staging_dir
         self.reserved, self.released, self.temps_at_release = [], [], []
         self.release_error: Exception | None = None

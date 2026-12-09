@@ -318,7 +318,7 @@ class _ProbeByFolder(FakeProbe):
         super().__init__()
         self.titles = titles
 
-    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> object:
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         self.result = detected(title=self.titles[Path(path).parent])
         return super().__call__(path, **kwargs)
 

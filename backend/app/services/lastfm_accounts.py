@@ -4,9 +4,11 @@ import threading
 import unicodedata
 import urllib.parse
 import uuid
-from collections.abc import Callable
-from typing import TypeGuard, overload
+from collections.abc import Callable, Mapping
+from typing import Protocol, TypeGuard, overload
 
+from app.core.invariant import not_none
+from app.library import Library
 from app.models.lastfm import BindOutcome, EnableOutcome
 from app.services.lastfm_client import AnswerKind, LastfmClient, SessionAnswer, TokenAnswer
 from app.services.lastfm_crypto import CredentialUndecryptable, decrypt, encrypt
@@ -25,8 +27,8 @@ from app.services.lastfm_errors import (
 )
 from app.services.lastfm_gate import GateBusy, GateStopped, LastfmGate
 from app.services.lastfm_now_playing import NowPlayingNotices
-from app.services.lastfm_state import LastfmService, wall_ms
-from app.services.user_cooldown import UserCooldown
+from app.services.lastfm_state import LastfmService, LastfmState, wall_ms
+from app.services.user_cooldown import Undo, UserCooldown
 
 DAY_MS = 86_400_000
 KEPT_DAYS = 30
@@ -36,9 +38,10 @@ TOKEN_LIFETIME_MS = 600_000
 ACCOUNT_NAME_MAX = 64
 TOKEN_MAX = 256
 AUTHORIZATION_URL = "https://www.last.fm/api/auth/"
+CLIENT, GATE, CONFIG = "the Last.fm client", "the Last.fm gate", "the Last.fm configuration"
 
 
-def lastfm_available(state) -> bool:
+def lastfm_available(state: LastfmState) -> bool:
     """The capability block's ``available``: Last.fm is configured, i.e.
     ``LASTFM_ENABLED`` is true and the configuration is valid. Stays true through a
     run-time stop (opt-in still works, listens still queue); whether requests go out
@@ -53,7 +56,7 @@ def authorization_url(api_key: str, token: str) -> str:
     return f"{AUTHORIZATION_URL}?{query}"
 
 
-def _usable_account_name(name) -> bool:
+def _usable_account_name(name: object) -> TypeGuard[str]:
     return (
         isinstance(name, str)
         and 0 < len(name) <= ACCOUNT_NAME_MAX
@@ -61,11 +64,11 @@ def _usable_account_name(name) -> bool:
     )
 
 
-def _connected_state(row) -> str:
+def _connected_state(row: Mapping[str, object]) -> str:
     return "enabled" if row["opted_in"] else "connected_disabled"
 
 
-def _plausible_credential(value) -> TypeGuard[str]:
+def _plausible_credential(value: object) -> TypeGuard[str]:
     return (
         isinstance(value, str)
         and 0 < len(value) <= TOKEN_MAX
@@ -73,8 +76,24 @@ def _plausible_credential(value) -> TypeGuard[str]:
     )
 
 
+class Notices(Protocol):
+    @property
+    def attached(self) -> bool: ...
+    def put(self, owner_id: int, track_uuid: str) -> None: ...
+    def drop(self, owner_id: int) -> None: ...
+
+
 class LastfmAccounts:
-    def __init__(self, state, *, client, gate, cooldown, now_ms, notices):
+    def __init__(
+        self,
+        state: LastfmState,
+        *,
+        client: LastfmClient | None,
+        gate: LastfmGate | None,
+        cooldown: UserCooldown,
+        now_ms: Callable[[], int],
+        notices: Notices,
+    ) -> None:
         self.state = state
         self.client = client
         self.gate = gate
@@ -85,7 +104,7 @@ class LastfmAccounts:
         self._disconnects: dict = {}  # owner -> disconnects so far
         self._completing: set = set()  # owners with a complete in flight
 
-    def status(self, library) -> dict:
+    def status(self, library: Library) -> dict:
         now = self.now_ms()
         row = library.get_lastfm_connection()
         summary = library.get_lastfm_outbox_summary(now - KEPT_DAYS * DAY_MS)
@@ -99,7 +118,7 @@ class LastfmAccounts:
             and expires > now
         )
         if has_key:
-            state = _connected_state(row)
+            state = _connected_state(key_row)
         else:
             state = "awaiting_authorization" if live_token else "not_connected"
         return {
@@ -143,7 +162,7 @@ class LastfmAccounts:
         gate refused, so nothing was sent. When still_valid() is false once the gate
         is entered, nothing is sent and None is returned."""
         try:
-            with self.gate.enter(max_wait_s=GATE_WAIT_S) as slot:
+            with not_none(self.gate, GATE).enter(max_wait_s=GATE_WAIT_S) as slot:
                 if still_valid is not None and not still_valid():
                     return None
                 answer = call()
@@ -154,7 +173,7 @@ class LastfmAccounts:
             raise lastfm_unavailable() from None
         return answer
 
-    def connect(self, library) -> dict:
+    def connect(self, library: Library) -> dict:
         self._require_running()
         owner = library.owner_id
         retry_after_s, undo = self.cooldown.claim(owner, "connect", CONNECT_COOLDOWN_S)
@@ -163,7 +182,7 @@ class LastfmAccounts:
         with self._lock:
             disconnects = self._disconnects.get(owner, 0)
         try:
-            answer = self._send(self.client.get_token)
+            answer = self._send(not_none(self.client, CLIENT).get_token)
         except LastfmError:
             self.cooldown.release(owner, "connect", undo)
             raise
@@ -171,7 +190,7 @@ class LastfmAccounts:
             raise lastfm_stopped()
         if answer.answer.kind is not AnswerKind.OK or not _plausible_credential(answer.token):
             raise lastfm_unavailable()
-        config = self.state.config
+        config = not_none(self.state.config, CONFIG)
         now = self.now_ms()
         expires_at = now + TOKEN_LIFETIME_MS
         token_enc = encrypt(config.credential_key.get_secret_value(), answer.token)
@@ -184,10 +203,12 @@ class LastfmAccounts:
             "expires_at": expires_at,
         }
 
-    def complete(self, library) -> dict:
+    def complete(self, library: Library) -> dict:
         self._require_running()
         owner = library.owner_id
-        retry_after_s, undo = self.cooldown.claim(owner, "complete", self.gate.gap_s)
+        retry_after_s, undo = self.cooldown.claim(
+            owner, "complete", not_none(self.gate, GATE).gap_s
+        )
         if retry_after_s is not None:
             raise lastfm_too_soon(retry_after_s=retry_after_s)
         with self._lock:
@@ -201,7 +222,7 @@ class LastfmAccounts:
             with self._lock:
                 self._completing.discard(owner)
 
-    def _complete(self, library, undo) -> dict:
+    def _complete(self, library: Library, undo: Undo | None) -> dict:
         now = self.now_ms()
         row = library.get_lastfm_connection()
         if row is None or row["pending_token_enc"] is None:
@@ -210,7 +231,7 @@ class LastfmAccounts:
         if row["pending_token_expires_at"] <= now:
             library.clear_lastfm_pending_token(token_enc, now)
             raise lastfm_approval_expired()
-        key = self.state.config.credential_key.get_secret_value()
+        key = not_none(self.state.config, CONFIG).credential_key.get_secret_value()
         try:
             token = decrypt(key, token_enc)
         except CredentialUndecryptable:
@@ -222,7 +243,9 @@ class LastfmAccounts:
             return current is not None and current["pending_token_enc"] == token_enc
 
         try:
-            answer = self._send(lambda: self.client.get_session(token), pending_token_unchanged)
+            answer = self._send(
+                lambda: not_none(self.client, CLIENT).get_session(token), pending_token_unchanged
+            )
         except LastfmError:
             self.cooldown.release(library.owner_id, "complete", undo)
             raise
@@ -263,7 +286,7 @@ class LastfmAccounts:
             raise lastfm_approval_expired()
         return {"connection_id": result.connection_id, "account_name": name, "state": state}
 
-    def enable(self, library, connection_id) -> dict:
+    def enable(self, library: Library, connection_id: str) -> dict:
         if self.state.service is LastfmService.OFF:
             raise lastfm_disabled()
         outcome = library.enable_lastfm_scrobbling(connection_id, self.now_ms())
@@ -275,7 +298,7 @@ class LastfmAccounts:
             raise lastfm_reconnect_required()
         return {"connection_id": connection_id, "state": "enabled"}
 
-    def now_playing(self, library, track_uuid) -> None:
+    def now_playing(self, library: Library, track_uuid: str) -> None:
         if self.state.service is LastfmService.OFF:
             raise lastfm_disabled()
         if not self.state.is_running:
@@ -283,7 +306,7 @@ class LastfmAccounts:
         if self.notices.attached:
             self.notices.put(library.owner_id, track_uuid)
 
-    def disconnect(self, library) -> None:
+    def disconnect(self, library: Library) -> None:
         owner = library.owner_id
         with self._lock:
             library.disconnect_lastfm()
@@ -291,7 +314,7 @@ class LastfmAccounts:
         self.notices.drop(owner)
 
 
-def build_lastfm_accounts(state) -> LastfmAccounts:
+def build_lastfm_accounts(state: LastfmState) -> LastfmAccounts:
     config = state.config
     client = gate = None
     if config is not None:

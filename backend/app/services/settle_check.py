@@ -22,12 +22,16 @@ from typing import NamedTuple
 
 from app.core.disk_full import is_disk_full
 from app.core.invariant import not_none
+from app.database.database import Database
 from app.library import Library
 from app.services.audio_identity import snapshot_size, stat_snapshot
-from app.services.encoded_cache import evict_track_caches
+from app.services.encoded_cache import EncodedCache, evict_track_caches
+from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import ToolOptions
+from app.services.identity_wakeup import Notifier
 from app.services.import_outcome import file_signature
 from app.services.metadata import get_track_metadata, tool_options
+from app.services.track_locks import TrackLocks
 from app.services.waiting_work import WaitingWork
 from app.services.work_pool import WorkPool, WorkSource, acquire_for
 from app.services.worker_thread import WorkerThread
@@ -84,7 +88,7 @@ class SettleCheck(WorkerThread):
         stop_event: threading.Event | None = None,
         window: float = SETTLE_WINDOW_S,
         waiting_work: WaitingWork | None = None,
-    ):
+    ) -> None:
         super().__init__()
         self._refresh = refresh
         # The application's list of waiting work (None: a refresh the database
@@ -100,7 +104,9 @@ class SettleCheck(WorkerThread):
         self._entries: dict[str, _Entry] = {}
         self._schedule_ids = itertools.count()
 
-    def schedule(self, uuid_id: str, owner_id: int, path: Path, signature) -> None:
+    def schedule(
+        self, uuid_id: str, owner_id: int, path: Path, signature: tuple[int, int] | None
+    ) -> None:
         with self._lock:
             self._entries.pop(uuid_id, None)
             self._entries[uuid_id] = _Entry(
@@ -158,7 +164,9 @@ class SettleCheck(WorkerThread):
             else:
                 self._end_wait(uuid_id, signature)
 
-    def _after(self, result: Refresh, entry: _Entry, current) -> _Entry | None:
+    def _after(
+        self, result: Refresh, entry: _Entry, current: tuple[int, int] | None
+    ) -> _Entry | None:
         """``entry`` after a refresh that answered ``result``; None ends it."""
         if result is Refresh.FULL:
             # Nothing was refreshed: keep the scheduled signature so the
@@ -180,7 +188,7 @@ class SettleCheck(WorkerThread):
             )
         return None
 
-    def _hand_back(self, uuid_id: str, signature) -> None:
+    def _hand_back(self, uuid_id: str, signature: tuple[int, int] | None) -> None:
         """The list's hand-back (on the list's own thread): the entry still
         waiting with that signature is due at once; one rescheduled meanwhile
         no longer waits at this signature."""
@@ -193,7 +201,7 @@ class SettleCheck(WorkerThread):
                 return
         self._end_wait(uuid_id, signature)
 
-    def _end_wait(self, uuid_id: str, signature) -> None:
+    def _end_wait(self, uuid_id: str, signature: tuple[int, int] | None) -> None:
         if self._waiting_work is not None:
             self._waiting_work.forget((self.thread_name, uuid_id), signature)
 
@@ -211,18 +219,18 @@ class SettleCheck(WorkerThread):
             soonest = min(e.due for e in self._entries.values())
         return min(_POLL_S, max(0.0, soonest - self.clock()))
 
-    def run_step(self):
+    def run_step(self) -> float:
         self.run_due()
         return self._wait_s()
 
     def _first_wait_s(self) -> float | None:
         return self._wait_s()
 
-    def _wait(self, timeout):
+    def _wait(self, timeout: float | None) -> None:
         # The stop flag is the only thing that ends a wait early.
         self._stop.wait(timeout)
 
-    def _run_loop(self):
+    def _run_loop(self) -> None:
         try:
             super()._run_loop()
         finally:
@@ -240,12 +248,12 @@ class SettleCheck(WorkerThread):
 
 def make_settle_refresh(
     *,
-    database,
-    track_locks,
-    cache,
-    default_cache,
-    encoder_coordinator,
-    identity_signal=None,
+    database: Database,
+    track_locks: TrackLocks,
+    cache: EncodedCache,
+    default_cache: EncodedCache | None,
+    encoder_coordinator: EncoderCoordinator,
+    identity_signal: Notifier | None = None,
     pool: WorkPool | None = None,
     should_stop: Callable[[], bool] = lambda: False,
 ) -> Callable[[str, int, Path], Refresh]:

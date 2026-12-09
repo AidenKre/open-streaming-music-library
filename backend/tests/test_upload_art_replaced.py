@@ -10,6 +10,7 @@ from io import BytesIO
 
 import pytest
 
+from app.database.database import Database
 from app.services.upload_publish import SimulatedCrash
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
@@ -169,19 +170,17 @@ def test_a_shutdown_during_the_reruns_extraction_after_the_give_back_leaves_none
     assert art is not None and art_ids(db) == [art]
 
 
-class _ArtJournalFails:
+class _ArtJournalFails(Database):
     """The database, except that journaling a newly registered image fails
     (``raises``) or finds the lease gone (answers False)."""
 
     def __init__(self, db, how):
-        self._db, self._how = db, how
-
-    def __getattr__(self, name):
-        return getattr(self._db, name)
+        super().__init__(db.context)
+        self._how = how
 
     def record_upload_commit_art(self, **kwargs):
         if kwargs["cover_art_id"] is None:
-            return self._db.record_upload_commit_art(**kwargs)
+            return super().record_upload_commit_art(**kwargs)
         if self._how == "raises":
             raise sqlite3.OperationalError("database is locked")
         return False

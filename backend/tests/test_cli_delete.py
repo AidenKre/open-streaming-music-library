@@ -12,7 +12,9 @@ from typing import NoReturn
 import pytest
 
 from app.core.instance_lock import acquire_instance_lock
+from app.database.database import Database
 from app.services import user_delete
+from app.services.user_delete import DeletePaths
 from tests.cli_fixtures import CliResult, cli_settings, run_cli
 from tests.crash import Crash
 from tests.user_delete_world import World, dump, exists
@@ -186,8 +188,8 @@ def test_a_crash_after_a_step_then_the_cli_again_converges(
 ) -> None:
     original = list(user_delete.STEPS)
 
-    def crashing(*args: object, **kwargs: object) -> NoReturn:
-        original[step - 1](*args, **kwargs)
+    def crashing(db: Database, user: dict, paths: DeletePaths) -> NoReturn:
+        original[step - 1](db, user, paths)
         raise Crash()
 
     patched = list(original)
@@ -213,8 +215,8 @@ def test_after_a_crash_after_step_5_the_user_is_simply_gone(
 ) -> None:
     original = list(user_delete.STEPS)
 
-    def crashing(*args: object, **kwargs: object) -> NoReturn:
-        original[4](*args, **kwargs)
+    def crashing(db: Database, user: dict, paths: DeletePaths) -> NoReturn:
+        original[4](db, user, paths)
         raise Crash()
 
     monkeypatch.setattr(user_delete, "STEPS", [*original[:4], crashing])

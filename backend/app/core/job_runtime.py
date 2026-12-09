@@ -171,7 +171,7 @@ class CancelToken:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._event = threading.Event()
-        self._callbacks: list[Callable[[], None]] = []
+        self._callbacks: list[Callable[[], object]] = []
 
     @property
     def cancelled(self) -> bool:
@@ -194,7 +194,7 @@ class CancelToken:
                 logger.warning("cancel callback failed: %s", type(exc).__name__)
                 logger.debug("cancel callback failed", exc_info=True)
 
-    def on_cancel(self, callback: Callable[[], None]) -> None:
+    def on_cancel(self, callback: Callable[[], object]) -> None:
         with self._lock:
             if not self._event.is_set():
                 self._callbacks.append(callback)

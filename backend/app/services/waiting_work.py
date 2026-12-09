@@ -23,7 +23,7 @@ import logging
 import shutil
 import threading
 import time
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
@@ -51,7 +51,7 @@ class RoomNeeded(NamedTuple):
 @dataclass(eq=False)
 class _Entry:
     version: Hashable
-    hand_back: Callable[[], None]
+    hand_back: Callable[[], object]
     room: RoomNeeded | None
     since: float  # registration or last look
     in_flight: bool = field(default=False)
@@ -70,7 +70,12 @@ class WaitingWork(WorkerThread):
     thread_name = "waiting-work"
     join_timeout_s = STOP_JOIN_S
 
-    def __init__(self, *, clock: Callable[[], float] = time.monotonic, reader=shutil.disk_usage):
+    def __init__(
+        self,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        reader: Callable[[Path], object] = shutil.disk_usage,
+    ) -> None:
         super().__init__()
         self._clock = clock
         self._reader = reader
@@ -82,12 +87,12 @@ class WaitingWork(WorkerThread):
 
     def wait(
         self,
-        key,
-        version,
-        reason,
-        hand_back: Callable[[], None],
+        key: Hashable,
+        version: Hashable,
+        reason: str | Iterable[str] | None,
+        hand_back: Callable[[], object],
         room: RoomNeeded | None = None,
-        own=None,
+        own: str | tuple[str, ...] | None = None,
     ) -> None:
         """``reason`` is one sentence, or the lines of one attempt (none: the work had no line
         of its own). ``own``: the sentence (or the tuple of sentences) that names the reason,
@@ -151,7 +156,7 @@ class WaitingWork(WorkerThread):
                 with self._lock:
                     entry.in_flight = False
 
-    def again(self, key, version) -> None:
+    def again(self, key: Hashable, version: Hashable) -> None:
         """A handed-back work that could not be tried now waits again, as it was
         (its question, no new line); one for another version no longer waits."""
         with self._lock:
@@ -165,7 +170,7 @@ class WaitingWork(WorkerThread):
             entry.in_flight = False
             entry.since = self._clock()
 
-    def forget(self, key, version=_ANY) -> None:
+    def forget(self, key: Hashable, version: Hashable = _ANY) -> None:
         """Ends the wait of ``key``; with a version, only while that version waits
         (a late hand-back of an old version leaves a newer one alone)."""
         with self._lock:
@@ -192,7 +197,7 @@ class WaitingWork(WorkerThread):
     def _first_wait_s(self) -> float | None:
         return LOOK_INTERVAL_S
 
-    def run_step(self):
+    def run_step(self) -> float:
         self.pass_due(self._clock())
         return LOOK_INTERVAL_S
 
@@ -201,7 +206,7 @@ class WaitingWork(WorkerThread):
     def request_stop(self) -> None:
         self.close()
 
-    def join(self, timeout=None) -> bool:
+    def join(self, timeout: float | None = None) -> bool:
         """Waits for the list's thread, never longer than ``join_timeout_s``; a
         thread still in a look then is left behind (a daemon) with one line."""
         bound = self.join_timeout_s if timeout is None else min(timeout, self.join_timeout_s)

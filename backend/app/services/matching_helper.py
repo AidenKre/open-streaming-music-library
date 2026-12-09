@@ -16,6 +16,9 @@ import os
 import signal
 import threading
 import time
+from collections.abc import Callable, Iterable, Mapping
+from multiprocessing.context import SpawnContext
+from typing import Any, Protocol
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
@@ -77,16 +80,55 @@ class _ChildFailure(Exception):
     """An outcome of the child (an answer or an exception) that does not
     cross the pipe: only its type's name crosses."""
 
-    def __init__(self, name: str):
+    def __init__(self, name: str) -> None:
         super().__init__(name)
         self.name = name
+
+
+_Request = tuple[Callable[..., object], tuple[object, ...], dict[str, object]]
+
+
+class _ChildEnd(Protocol):
+    def recv(self) -> _Request: ...
+
+    def send(self, obj: object, /) -> None: ...
+
+
+class _ServerEnd(Protocol):
+    def recv(self) -> tuple[bool, object]: ...
+
+    def send(self, obj: object, /) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class _Process(Protocol):
+    @property
+    def pid(self) -> int | None: ...
+
+    @property
+    def exitcode(self) -> int | None: ...
+
+    def start(self) -> None: ...
+
+    def kill(self) -> None: ...
+
+    def join(self, timeout: float | None = None) -> None: ...
+
+
+class _Context(Protocol):
+    def Pipe(self, duplex: bool = True) -> tuple[_ServerEnd, _ServerEnd]: ...
+
+    def Process(
+        self, target: Callable[..., object], args: tuple[object, ...], name: str, daemon: bool
+    ) -> _Process: ...
 
 
 class _ChildLost(Exception):
     """The pipe to the child broke: the child is gone."""
 
 
-def _child_main(conn, initializer) -> None:
+def _child_main(conn: _ChildEnd, initializer: Callable[[], object]) -> None:
     # The server ends this child: a kill, or the end of its pipe. A Ctrl-C at
     # the operator's terminal reaches the whole process group; it must not end
     # the child first with a traceback. SIGTERM keeps its default: the
@@ -123,18 +165,18 @@ def _child_main(conn, initializer) -> None:
                 return
 
 
-class _Reply:
+class _Reply[T]:
     """The outcome of one request, set once by its exchange thread."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._done = threading.Event()
-        self._outcome = None
+        self._outcome: tuple[str, Any] | None = None
 
-    def _set(self, kind: str, value) -> None:
+    def _set(self, kind: str, value: object) -> None:
         self._outcome = (kind, value)
         self._done.set()
 
-    def get(self, timeout: float):
+    def get(self, timeout: float) -> T:
         """The answer; the exception the call raised; ``_ChildLost`` when the
         pipe broke; ``multiprocessing.TimeoutError`` when nothing came within
         ``timeout``."""
@@ -158,7 +200,7 @@ class _HelperChild:
     A SIGKILL of the child ends that thread with an end of file or a broken
     pipe. After ``kill()`` no request is sent: its reply is lost at once."""
 
-    def __init__(self, ctx, initializer):
+    def __init__(self, ctx: SpawnContext | _Context, initializer: Callable[[], object]) -> None:
         self.initializer = initializer
         here, there = ctx.Pipe(duplex=True)
         self._conn = here
@@ -179,11 +221,16 @@ class _HelperChild:
         self.pid = self._process.pid
 
     @property
-    def exitcode(self):
+    def exitcode(self) -> int | None:
         return self._process.exitcode
 
-    def apply_async(self, func, args=(), kwds=None) -> _Reply:
-        reply = _Reply()
+    def apply_async[T](
+        self,
+        func: Callable[..., T],
+        args: Iterable[object] = (),
+        kwds: Mapping[str, object] | None = None,
+    ) -> _Reply[T]:
+        reply: _Reply[T] = _Reply()
         with self._lock:
             if self._killed:
                 reply._set("lost", OSError("the child was killed"))
@@ -198,7 +245,7 @@ class _HelperChild:
             self._exchange = thread
         return reply
 
-    def _exchange_one(self, request, reply: _Reply) -> None:
+    def _exchange_one(self, request: _Request, reply: _Reply[object]) -> None:
         try:
             self._conn.send(request)
         except OSError as e:  # the child is gone
@@ -252,7 +299,7 @@ class MatchingHelper:
         database_path: str | os.PathLike,
         timeout_s: float = MATCH_REQUEST_TIMEOUT_S,
         token: MatcherToken,
-    ):
+    ) -> None:
         self._file = os.fspath(database_path)
         self.timeout_s = timeout_s
         self._token = token
@@ -269,10 +316,10 @@ class MatchingHelper:
         self._paused_until = None
         self._lock = threading.Lock()
 
-    def _build_child(self):
+    def _build_child(self) -> _HelperChild:
         return _HelperChild(multiprocessing.get_context("spawn"), _initialize_child)
 
-    def _wait_for(self, child, result, timeout_s: float):
+    def _wait_for[T](self, child: _HelperChild, result: _Reply[T], timeout_s: float) -> T:
         """The answer of ``result``, waited for in short slices: the wait ends
         with ``MatchingUnavailable`` within one slice of a ``close()``, of the
         death of the child it was sent to, or of its pipe breaking, and after
@@ -403,7 +450,7 @@ class MatchingHelper:
                 self._pause_s = min(self._pause_s * 2, MATCH_PAUSE_MAX_S)
             self._paused_until = time.monotonic() + self._pause_s
 
-    def _rebuild(self, child) -> None:
+    def _rebuild(self, child: _HelperChild) -> None:
         """Kills ``child`` and waits a bounded time for it to end, then builds a
         new child once: never two children comparing side by side."""
         self._abandon(child)
@@ -416,7 +463,7 @@ class MatchingHelper:
                 except Exception as e:  # noqa: BLE001
                     log.warning("matching helper rebuild failed: %s", type(e).__name__)
 
-    def _try_start(self, timeout_s: float):
+    def _try_start(self, timeout_s: float) -> _HelperChild | None:
         """Builds the child and waits for one ping: the child, or None (with no
         child left behind) when it cannot be built or does not answer within
         ``timeout_s``."""
@@ -453,7 +500,7 @@ class MatchingHelper:
             return False
         return True
 
-    def _abandon(self, child) -> None:
+    def _abandon(self, child: _HelperChild | None) -> None:
         """Ends ``child`` when this call is the one that takes it off the
         helper: a SIGKILL, then a wait of at most ``_REAP_WAIT_S``, never
         longer, whether the child is dead, killed or stopped. A child not
@@ -481,7 +528,7 @@ class MatchingHelper:
                 self._unreaped.extend(still)
 
     @staticmethod
-    def _reap(child, timeout_s: float) -> bool:
+    def _reap(child: _HelperChild, timeout_s: float) -> bool:
         try:
             return child.join(timeout_s)
         # Reason: A failed join for any reason counts as a child not yet ended.

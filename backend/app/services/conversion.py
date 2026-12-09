@@ -46,7 +46,7 @@ from app.database.tracks import (
 from app.library import Library, folder_entry_refusal, library_root
 from app.models.track import Track
 from app.services import audio_identity
-from app.services.audio_identity import AudioIdentity, ExactAudioHash
+from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
 from app.services.conversion_texts import TRACK_CHANGED_ERROR
 from app.services.encoded_cache import EncodedCache, evict_track_caches
 from app.services.encoder_coordinator import EncoderCoordinator
@@ -79,6 +79,7 @@ from app.services.transcoder import (
     SourceAudioParams,
     transcode,
 )
+from app.services.waiting_work import WaitingWork
 from app.services.work_pool import BUSY_RETRY_S, Slot, UserTurns
 
 LOSSY_BITRATE_PRESETS_KBPS: frozenset[int] = frozenset(QUALITY_BITRATES_KBPS.values())
@@ -190,7 +191,7 @@ class TrackFileUnreadable(Exception):
 
     refused: the look was refused by permission (EACCES/EPERM)."""
 
-    def __init__(self, *, refused: bool = False):
+    def __init__(self, *, refused: bool = False) -> None:
         super().__init__()
         self.refused = refused
 
@@ -232,7 +233,7 @@ class ConversionRequestInvalid(ValueError):
     ``job_text`` is the whole sentence a queued job stores when it meets the
     refusal only when it runs (None: the text itself is already one)."""
 
-    def __init__(self, message: str, *, job_text: str | None = None):
+    def __init__(self, message: str, *, job_text: str | None = None) -> None:
         super().__init__(message)
         self.job_text = job_text
 
@@ -258,7 +259,7 @@ class TargetPathTaken(Exception):
     ``taken_by`` is ``TAKEN_BY_FILE`` when a different file is at the path, and
     ``TAKEN_BY_TRACK`` when nothing is there and another track's row names it."""
 
-    def __init__(self, *, taken_by: str):
+    def __init__(self, *, taken_by: str) -> None:
         super().__init__(taken_by)
         self.taken_by = taken_by
 
@@ -271,7 +272,7 @@ class PendingRecovery(Exception):
     that waits for the next start: its job's own ``SWAP_PENDING_ERROR``), else
     None."""
 
-    def __init__(self, *args, message: str | None = None):
+    def __init__(self, *args: object, message: str | None = None) -> None:
         super().__init__(*args)
         self.message = message
 
@@ -280,28 +281,27 @@ class ConversionFailed(Exception):
     """The pipeline itself failed (transcode, tag-bake, verify, or a
     cancellation arriving mid-run) -- distinct from a rejected enqueue()."""
 
-    def __init__(self, *args, retryable: bool = True):
+    def __init__(self, *args: object, retryable: bool = True) -> None:
         super().__init__(*args)
         self.retryable = retryable
 
 
 class _KeptFailure:
-    """A job's failure whose two writes were refused, waiting in the list of
-    waiting work under one key per job (in memory only: a stop forgets it). The
-    list hands it back on its own thread, at its own pace: the same write, bound
-    to 'running' as the first, so a cancel or a stop that moved the row keeps its
-    state. Refused again, it waits again; landed or moved on, its wait ends. No
-    new run of the job."""
+    """A job's failure whose two writes were refused, waiting in the list of waiting work
+    under one key per job (in memory only: a stop forgets it). The list hands it back on its
+    own thread, at its own pace: the same write, bound to 'running' as the first, so a cancel
+    or a stop that moved the row keeps its state. Refused again, it waits again; landed or
+    moved on, its wait ends. No new run of the job."""
 
     def __init__(
         self,
         database: Database,
-        waiting_work: Any,
+        waiting_work: WaitingWork,
         job_id: int,
         owner_id: int,
         text: str,
         retryable: bool,
-    ):
+    ) -> None:
         self._database = database
         self._waiting = waiting_work
         self._job_id = job_id
@@ -1252,7 +1252,7 @@ class ConversionOrchestrator:
             run.committed = True
             self._evict(run.uuid_id)
 
-        def commit():
+        def commit() -> tuple[int, int | None]:
             stat = audio_identity.stat_snapshot(dest)
             return library.complete_conversion_job(
                 run.job_id,
@@ -1751,7 +1751,7 @@ class ConversionOrchestrator:
 
     @staticmethod
     def _check_unavailable(
-        uuid_id: str, exact, source_side: _SourceSide
+        uuid_id: str, exact: ExactUnavailable, source_side: _SourceSide
     ) -> tuple[bool, _SourceSide | None]:
         reason = "unsupported" if exact.state == "unsupported" else exact.reason
         logger.warning("conversion audio check unavailable for %s: %s", uuid_id, reason)

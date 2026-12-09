@@ -40,6 +40,7 @@ from typing import Self, TypedDict, Unpack
 
 import pytest
 
+from app.database.database import Database
 from app.services import deletion_recovery, deletion_worker
 from app.services.cover_art_manager import CoverArtManager
 from app.services.deletion_recovery import DeletionJanitor
@@ -164,13 +165,15 @@ class _RecordingCoverArt:
         return self._rig.end(line, self._real.release_if_unreferenced(cover_art_id))
 
 
-class _RecordingDatabase:
+class _RecordingDatabase(Database):
     """Every method call is written down; anything else is passed through."""
 
     def __init__(self, real: OwnedTestDatabase, rig: "DeletionRig") -> None:
         self._real, self._rig = real, rig
 
-    def __getattr__(self, name: str) -> object:
+    def __getattribute__(self, name: str) -> object:
+        if name.startswith("__") or name in ("_real", "_rig"):
+            return object.__getattribute__(self, name)
         target = getattr(self._real, name)
         if not callable(target):
             return target
@@ -326,7 +329,7 @@ class DeletionRig:
         """The worker's periodic pass over committed journals."""
         line = self.begin("janitor.retry_cleanups")
         janitor = DeletionJanitor(
-            self.database, executor=self.executor, music_library_dir=self.world.music
+            self.database, executor=must(self.executor), music_library_dir=self.world.music
         )
         self.end(line, janitor.retry_cleanups())
 
@@ -505,7 +508,7 @@ class DeletionRig:
     @staticmethod
     def _error_name(exc: BaseException) -> str:
         if isinstance(exc, OSError) and exc.errno in errno.errorcode:
-            return f"{type(exc).__name__}({errno.errorcode[exc.errno]})"
+            return f"{type(exc).__name__}({errno.errorcode[must(exc.errno)]})"
         return type(exc).__name__
 
     # ── the os module ─────────────────────────────────────────────────────

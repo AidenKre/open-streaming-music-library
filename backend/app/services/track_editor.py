@@ -24,9 +24,11 @@ from app.database.tracks import (
 )
 from app.library import Library
 from app.models.track import Track
+from app.models.track_meta_data import TrackMetaData
 from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.conversion import TrackFileUnreadable, master_is_there
 from app.services.ffmpeg_runner import ToolOptions
+from app.services.identity_wakeup import Notifier
 
 # Journal recovery lives in ``journal_recovery`` (runtime) and ``journal_settle``
 # (start-up); these names stay importable from here.
@@ -74,7 +76,9 @@ class MasterSwapPending(Exception):
     (the track's next edit, or startup). ``revision`` is the edit's committed
     revision: the edit is saved, so the route answers it as saved."""
 
-    def __init__(self, revision: int, message: str = "could not write the new master to disk"):
+    def __init__(
+        self, revision: int, message: str = "could not write the new master to disk"
+    ) -> None:
         super().__init__(message)
         self.revision = revision
 
@@ -96,11 +100,11 @@ class TrackEditor:
         self,
         music_library_dir: Path,
         staging_dir: Path,
-        identity_signal=None,
-        pending_old_masters=None,
+        identity_signal: Notifier | None = None,
+        pending_old_masters: PendingOldMasters | None = None,
         *,
         storage_ledger: StorageLedger | None = None,
-    ):
+    ) -> None:
         self._library = Path(music_library_dir)
         # Anything with notify() (the app passes the identity worker's wake-up); None = no wake-up.
         self._identity_signal = identity_signal
@@ -307,7 +311,7 @@ class TrackEditor:
 
     def _inplace(
         self,
-        library,
+        library: Library,
         uuid_id: str,
         fields: dict,
         base_revision: int | None,
@@ -392,7 +396,7 @@ class TrackEditor:
 
     def _relocate(
         self,
-        library,
+        library: Library,
         uuid_id: str,
         fields: dict,
         base_revision: int | None,
@@ -406,7 +410,7 @@ class TrackEditor:
         # at once, whenever the sequence releases it (no row names it then).
         commit_errors = []
 
-        def commit():
+        def commit() -> int:
             try:
                 return library.apply_track_metadata_edit(
                     uuid_id,
@@ -446,7 +450,7 @@ class TrackEditor:
 
     @staticmethod
     def _placement_error(
-        library, uuid_id: str, root: Path, dest: Path, refused: MoveRefused
+        library: Library, uuid_id: str, root: Path, dest: Path, refused: MoveRefused
     ) -> Exception:
         """The edit's error when the master could not be placed at ``dest``."""
         if refused.reason == MoveRefused.PATH_RECORDED:
@@ -458,7 +462,7 @@ class TrackEditor:
         return MasterWriteError("could not place the master at its new location")
 
 
-def _reconcile_fields(merged, fields: dict) -> dict:
+def _reconcile_fields(merged: TrackMetaData, fields: dict) -> dict:
     """What the file's tags are written from: every edited field (None clears
     it) and every field the database holds. An untouched empty column is left
     out: the database cannot tell "cleared" from "never read", so the file's
@@ -475,7 +479,7 @@ def _another_spelling_of(dest: Path, source: Path) -> bool:
     if str(dest) == str(source):
         return False
 
-    def fold(p):
+    def fold(p: Path) -> str:
         return unicodedata.normalize("NFC", str(p)).casefold()
 
     if fold(dest) != fold(source):

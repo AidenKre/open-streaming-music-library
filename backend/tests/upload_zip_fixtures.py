@@ -1,7 +1,6 @@
 """Shared helpers for the ZIP expansion tests."""
 
 import contextlib
-import io
 import itertools
 import stat
 import struct
@@ -11,13 +10,16 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from typing import NotRequired, TypedDict, Unpack
+from typing import BinaryIO, NotRequired, TypedDict, Unpack
 
 import pytest
 
 import app.database.core as database_core
 from app.core.job_runtime import CancelTokens
 from app.database.database import Database
+from app.services.audio_identity import AudioIdentity
+from app.services.ffmpeg_runner import FfmpegProcessRegistry
+from app.services.fingerprinter import Fingerprinter
 from app.services.storage_ledger import StorageLedger
 from app.services.upload_receipt import ReceiptFiles
 from app.services.upload_validation import UploadValidationWorker
@@ -182,16 +184,15 @@ class ReserveArgs(TypedDict):
     credit: NotRequired[int]
 
 
-class LedgerSpy:
+class LedgerSpy(StorageLedger):
     """Wraps a ledger: records every reserve(**kw) in ``reserves`` and delegates everything else."""
 
     def __init__(self, ledger: StorageLedger) -> None:
         self._ledger = ledger
         self.reserves: list[dict] = []
 
-    # Reason: tests do arithmetic on the recorded values, typed only as plain dicts
-    def reserve(self, **kw) -> int:  # noqa: ANN003
-        self.reserves.append(kw)
+    def reserve(self, **kw: Unpack[ReserveArgs]) -> int:
+        self.reserves.append(dict(kw))
         return self._ledger.reserve(**kw)
 
     def __getattr__(self, name: str) -> object:
@@ -204,7 +205,7 @@ def make_expander(
     tmp_path: Path,
     *,
     archive_limits: ArchiveLimits | None = None,
-    ledger: StorageLedger | LedgerSpy | None = None,
+    ledger: StorageLedger | None = None,
     files: ReceiptFiles | None = None,
     boot_id: str = BOOT,
     chunk_size: int = 7,
@@ -224,12 +225,12 @@ def make_expander(
 
 
 class ZipWorkerOptions(CheckerOptions, total=False):
-    probe: Callable[..., object] | None
-    compute: Callable[..., object] | None
-    fingerprinter: object
+    probe: Callable[..., dict] | None
+    compute: Callable[..., AudioIdentity] | None
+    fingerprinter: Fingerprinter | None
     boot_id: str
     tokens: CancelTokens | None
-    registry: object
+    registry: FfmpegProcessRegistry | None
 
 
 def zip_worker(
@@ -274,11 +275,11 @@ class FailingFiles(ReceiptFiles):
     def __init__(self, op: str, exc: BaseException, nth: int = 2) -> None:
         self.op, self.exc, self.nth, self.opened, self.renames = op, exc, nth, 0, 0
 
-    def open_part(self, path: Path) -> io.BufferedWriter:
+    def open_part(self, path: Path) -> BinaryIO:
         self.opened += 1
         return super().open_part(path)
 
-    def write_block(self, handle: io.BufferedWriter, block: bytes) -> None:
+    def write_block(self, handle: BinaryIO, block: bytes) -> None:
         if self.op == "write_block" and self.opened == self.nth:
             raise self.exc
         super().write_block(handle, block)
@@ -308,11 +309,11 @@ class CallbackFiles(ReceiptFiles):
     def __init__(self, callback: Callable[[], object] | None = None, nth: int = 2) -> None:
         self.callback, self.nth, self.opened, self.fired = callback, nth, 0, False
 
-    def open_part(self, path: Path) -> io.BufferedWriter:
+    def open_part(self, path: Path) -> BinaryIO:
         self.opened += 1
         return super().open_part(path)
 
-    def write_block(self, handle: io.BufferedWriter, block: bytes) -> None:
+    def write_block(self, handle: BinaryIO, block: bytes) -> None:
         if not self.fired and self.opened == self.nth and self.callback is not None:
             self.fired = True
             self.callback()
@@ -335,11 +336,11 @@ class HookFiles(ReceiptFiles):
             set(),
         )
 
-    def open_part(self, path: Path) -> io.BufferedWriter:
+    def open_part(self, path: Path) -> BinaryIO:
         self.opened += 1
         return super().open_part(path)
 
-    def write_block(self, handle: io.BufferedWriter, block: bytes) -> None:
+    def write_block(self, handle: BinaryIO, block: bytes) -> None:
         if self.write_hook is not None:
             first = self.opened not in self._seen
             self._seen.add(self.opened)
@@ -373,7 +374,7 @@ def many_worker(
     count: int,
     *,
     boot_id: str = BOOT,
-    ledger: StorageLedger | LedgerSpy | None = None,
+    ledger: StorageLedger | None = None,
     files: ReceiptFiles | None = None,
 ) -> UploadValidationWorker:
     """A checker that may expand an archive of ``count`` entries."""
@@ -434,8 +435,8 @@ def stop_at(worker: UploadValidationWorker, n: int) -> Callable[[int], None]:
 class DeadLedger(LedgerSpy):
     """A ledger whose process dies: what it reserved is never released by it."""
 
-    def release(self, reservation: object) -> None:
-        pass
+    def release(self, reservation_id: int) -> bool:
+        return False
 
 
 def crash_at(n: int) -> Callable[[int], None]:

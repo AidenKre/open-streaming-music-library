@@ -24,6 +24,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Hashable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -48,7 +49,7 @@ class FfmpegError(Exception):
 
     category: str | None = None
 
-    def __init__(self, message: str, stderr: str = "", *, category: str | None = None):
+    def __init__(self, message: str, stderr: str = "", *, category: str | None = None) -> None:
         self.stderr = stderr
         if category is not None:
             self.category = category
@@ -110,23 +111,23 @@ class FfmpegProcessRegistry:
     def closed(self) -> bool:
         return self._closed
 
-    def register(self, job_id: Any, proc: subprocess.Popen) -> None:
+    def register(self, job_id: Hashable, proc: subprocess.Popen) -> None:
         with self._guard:
             self._procs[job_id] = proc
             if self._closed or job_id in self._killed:
                 self._kill_locked(proc)
 
-    def discard(self, job_id: Any) -> None:
+    def discard(self, job_id: Hashable) -> None:
         with self._guard:
             self._procs.pop(job_id, None)
 
-    def forget(self, job_id: Any) -> None:
+    def forget(self, job_id: Hashable) -> None:
         """Drop all state for a finished job (its kill flag included)."""
         with self._guard:
             self._procs.pop(job_id, None)
             self._killed.discard(job_id)
 
-    def kill(self, job_id: Any) -> bool:
+    def kill(self, job_id: Hashable) -> bool:
         """Kill ``job_id``'s running ffmpeg process group, and any it starts
         later until ``forget(job_id)``. Returns whether a live process was
         killed right now."""

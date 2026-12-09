@@ -415,7 +415,7 @@ def test_a_step_that_released_its_item_answers_error_so_the_worker_waits(
             events.append(outcome)
             return outcome
 
-        def _wait(self, timeout: float) -> None:
+        def _wait(self, timeout: float | None) -> None:
             events.append(("wait", timeout))
             if events.count(("wait", timeout)) == 2:
                 self.request_stop()

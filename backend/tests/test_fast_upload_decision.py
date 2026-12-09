@@ -725,7 +725,7 @@ class _ProbeByContent(FakeProbe):
         super().__init__()
         self.untagged = untagged
 
-    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> object:
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         self.result = (
             detected(title=None) if Path(path).read_bytes() == self.untagged else detected()
         )

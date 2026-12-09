@@ -34,8 +34,9 @@ from dataclasses import dataclass
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.sqlite_busy import is_sqlite_busy
+from app.database.database import Database
 from app.services.file_watcher import FileWatcher
-from app.services.work_pool import WorkPool, failure_line_due
+from app.services.work_pool import PoolSnapshot, WorkPool, failure_line_due
 from app.services.worker_thread import WorkerThread
 
 MONITOR_INTERVAL_S = 60
@@ -131,7 +132,7 @@ class WorkMonitor(WorkerThread):
 
     def __init__(
         self,
-        database,
+        database: Database,
         *,
         pool: WorkPool,
         watchers: Callable[[], Sequence[FileWatcher]],
@@ -139,7 +140,7 @@ class WorkMonitor(WorkerThread):
         thresholds: BacklogThresholds,
         boot_id: str,
         clock: Callable[[], float] = time.time,
-    ):
+    ) -> None:
         super().__init__()
         self._database = database
         self._pool = pool
@@ -242,7 +243,7 @@ class WorkMonitor(WorkerThread):
         }
         return sources, waiting
 
-    def run_step(self):
+    def run_step(self) -> float:
         try:
             self.measure()
         # Reason: Busy or another error, the next interval measures again.
@@ -265,7 +266,7 @@ class WorkMonitor(WorkerThread):
         return MONITOR_INTERVAL_S
 
     @staticmethod
-    def _finished_count(snap, source: str, level: str) -> int:
+    def _finished_count(snap: PoolSnapshot, source: str, level: str) -> int:
         """The jobs finished at one line's level: by level where the source has several
         lines, else every finished job of the source (its waiting count covers every level)."""
         if sum(1 for s, _ in SOURCE_LEVELS if s == source) > 1:
@@ -339,7 +340,7 @@ class WorkMonitor(WorkerThread):
         return self._thresholds.bulk_age_s
 
     def _check_backlogs(
-        self, now: int, sources: dict, waiting: dict[str, int], figures: dict, snap
+        self, now: int, sources: dict, waiting: dict[str, int], figures: dict, snap: PoolSnapshot
     ) -> None:
         """Warn for each source and level whose backlog is too old or not shrinking (at most
         once in 24 hours), and say so once when a source that warned is empty again. A warning

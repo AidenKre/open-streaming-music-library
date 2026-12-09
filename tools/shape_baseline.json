@@ -261,7 +261,7 @@
  },
  "backend/app/services/identity_worker.py": {
   "<file>": {
-   "file-lines": 844
+   "file-lines": 858
   },
   "AudioIdentityWorker.__init__": {
    "PLR0913": 15
@@ -275,12 +275,12 @@
  },
  "backend/app/services/import_archive.py": {
   "<file>": {
-   "file-lines": 802
+   "file-lines": 876
   },
   "ArchiveUnpacker._unpack": {
    "C901": 21,
    "PLR0915": 63,
-   "function-lines": 92
+   "function-lines": 97
   },
   "ArchiveUnpacker._write_member": {
    "PLR0913": 8
@@ -288,7 +288,7 @@
   "_walk_tar": {
    "C901": 26,
    "PLR0915": 65,
-   "function-lines": 87
+   "function-lines": 94
   },
   "sweep_workspace": {
    "PLR1702": 6
@@ -301,7 +301,7 @@
  },
  "backend/app/services/ingestion.py": {
   "<file>": {
-   "file-lines": 1140
+   "file-lines": 1156
   }
  },
  "backend/app/services/journal_settle.py": {
@@ -361,7 +361,7 @@
  },
  "backend/app/services/upload_commit.py": {
   "<file>": {
-   "file-lines": 1185
+   "file-lines": 1224
   },
   "UploadCommitWorker.__init__": {
    "PLR0913": 21
@@ -387,7 +387,7 @@
  },
  "backend/app/services/upload_receipt.py": {
   "<file>": {
-   "file-lines": 1156
+   "file-lines": 1193
   },
   "_LateEnd.__init__": {
    "PLR0913": 9
@@ -413,18 +413,18 @@
  },
  "backend/app/services/upload_validation.py": {
   "<file>": {
-   "file-lines": 1116
+   "file-lines": 1176
   },
   "UploadValidationWorker.__init__": {
    "PLR0913": 20
   },
   "UploadValidationWorker._run": {
-   "function-lines": 91
+   "function-lines": 93
   }
  },
  "backend/app/services/upload_zip.py": {
   "<file>": {
-   "file-lines": 891
+   "file-lines": 945
   },
   "ZipExpander.__init__": {
    "PLR0913": 8
@@ -446,7 +446,7 @@
  },
  "backend/app/services/work_pool.py": {
   "<file>": {
-   "file-lines": 1061
+   "file-lines": 1085
   }
  },
  "backend/scripts/identity_benchmark.py": {

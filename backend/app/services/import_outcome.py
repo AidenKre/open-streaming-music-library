@@ -10,12 +10,14 @@ is not tried again while it and the limits are unchanged.
 """
 
 import contextvars
+import logging
 import os
 import stat
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from enum import Enum
+from io import BufferedReader
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -128,12 +130,12 @@ class EntryMemory:
     the latest ``SKIPPED_ENTRIES_REMEMBERED`` only, the oldest dropped first
     (one may then be named or tried again). Safe across worker threads."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._bound = SKIPPED_ENTRIES_REMEMBERED
-        self._keys: OrderedDict = OrderedDict()
+        self._keys: OrderedDict[Path, EntryKey] = OrderedDict()
         self._lock = threading.Lock()
 
-    def __contains__(self, path) -> bool:
+    def __contains__(self, path: object) -> bool:
         with self._lock:
             return path in self._keys
 
@@ -141,19 +143,19 @@ class EntryMemory:
         with self._lock:
             return len(self._keys)
 
-    def knows(self, path, key) -> bool:
+    def knows(self, path: Path, key: EntryKey | None) -> bool:
         """Whether ``path`` is remembered with this very ``key``."""
         with self._lock:
             return key is not None and self._keys.get(path) == key
 
-    def remember(self, path, key) -> None:
+    def remember(self, path: Path, key: EntryKey) -> None:
         with self._lock:
             self._keys[path] = key
             self._keys.move_to_end(path)
             while len(self._keys) > self._bound:
                 self._keys.popitem(last=False)
 
-    def forget(self, path) -> None:
+    def forget(self, path: Path) -> None:
         with self._lock:
             self._keys.pop(path, None)
 
@@ -203,7 +205,9 @@ importing_archive_members: contextvars.ContextVar = contextvars.ContextVar(
 )
 
 
-def tell_operator(fmt: str, *args, promise: bool = False, own_logger=None) -> None:
+def tell_operator(
+    fmt: str, *args: object, promise: bool = False, own_logger: logging.Logger | None = None
+) -> None:
     """An operator line of an outcome the same file may meet at its next attempt:
     kept in the attempt's note when the watcher set one, written now otherwise.
     ``promise``: the line says the file is tried again later. ``own_logger``: the
@@ -223,13 +227,13 @@ class NotARegularFile(OSError):
     """The path is not a regular file, or something else was at it once opened."""
 
 
-def open_no_follow(path, flags):
+def open_no_follow(path: str | os.PathLike[str], flags: int) -> int:
     """An ``opener`` for ``open()``: never through a link at the name, and
     never waiting (a FIFO opened for reading waits until a writer appears)."""
     return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
 
 
-def open_regular_file(path: Path):
+def open_regular_file(path: Path) -> BufferedReader:
     """``path`` opened for binary reading, only if it is a regular file both
     when looked at and once opened (something may be swapped in between).
     Nothing else is ever opened: a FIFO would block the caller until a writer
