@@ -15,7 +15,6 @@ from tests.test_upload_publish_app import tool_version_cache  # noqa: F401
 from tests.upload_commit_fixtures import journal
 from tests.upload_publish_fixtures import track_row
 from tests.upload_recovery_fixtures import art_ids
-from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 from tests.upload_validation_fixtures import item_row
 
 # Every boundary after which a prepared/moved journal exists and nothing is inserted.
@@ -27,6 +26,11 @@ RESUME_POINTS = [
     "after_work_unlink",
     "before_insert_commit",
 ]
+
+
+@pytest.fixture
+def world(recovery_world):
+    return recovery_world
 
 
 def tracks_named(db, track_uuid: str, path: str) -> list:

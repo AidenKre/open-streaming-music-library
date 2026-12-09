@@ -22,7 +22,6 @@ from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import FakeArt, accept, journal, make_commit_worker, ready_item
 from tests.upload_publish_fixtures import make_publisher, track_row
 from tests.upload_recovery_fixtures import art_ids, art_manager, png
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import FakeProbe, detected, item_row
 
 WAIT_S = 10  # an upper bound only; every wait ends on an event

@@ -36,7 +36,6 @@ from tests.identity_worker_fakes import (
 )
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
 from tests.track_paths import set_track_path
-from tests.upload_test_fixtures import music  # noqa: F401
 
 
 def _file(music, name="a.flac", content=b"audio bytes"):

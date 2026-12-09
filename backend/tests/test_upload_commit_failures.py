@@ -42,7 +42,6 @@ from tests.upload_commit_fixtures import (
     sha,
 )
 from tests.upload_recovery_fixtures import WITH_ART
-from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
 from tests.upload_validation_fixtures import BOOT, DEAD_BOOT, item_row
 
 

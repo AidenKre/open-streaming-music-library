@@ -34,7 +34,6 @@ from tests.owned_database import add_test_user
 from tests.sqlite_helpers import database_path
 from tests.upload_commit_fixtures import reservations
 from tests.upload_recovery_fixtures import World
-from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
 from tests.upload_validation_fixtures import BOOT, item_row, new_uuid, stage_item
 
 DAY = 86_400

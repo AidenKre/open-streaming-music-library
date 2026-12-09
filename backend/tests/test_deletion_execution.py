@@ -31,7 +31,6 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
-    world,  # noqa: F401  (the fixture)
 )
 from tests.pending_deletion import mark_pending_deletion
 from tests.track_paths import set_track_path

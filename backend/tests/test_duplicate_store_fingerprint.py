@@ -22,7 +22,6 @@ from tests.identity_matching_test_helpers import drain as _drain, mark_stale
 from tests.identity_worker_fakes import FakeFingerprinter, make_worker
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
 from tests.pending_deletion import mark_pending_deletion
-from tests.upload_test_fixtures import music  # noqa: F401
 
 NOW = 1_800_000_000
 V1 = "matcher-v1"

@@ -20,7 +20,6 @@ from app.services.duplicate_detection import (
 from app.services.audio_identity import FingerprintIdentity
 from app.services.fingerprinter import pack_fingerprint
 from tests.fingerprint_fixtures import ALGO, BASE, EXPLICIT, fp_track, noisy, random_print
-from tests.identity_read_fixtures import conn  # noqa: F401  (fixture)
 
 
 def test_a_lookup_works_out_the_diversity_of_no_candidate_that_cannot_reach_possible(

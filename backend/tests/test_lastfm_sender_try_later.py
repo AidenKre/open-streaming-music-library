@@ -11,9 +11,7 @@ from tests.lastfm_sender_rig import (
     GAP_S,
     NOW_S,
     WALL_MS,
-    ana,  # noqa: F401  (the fixture)
     queue_row,
-    rig,  # noqa: F401  (the fixture)
     row,
     rows,
 )

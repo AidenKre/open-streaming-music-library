@@ -22,8 +22,7 @@ from tests.cli_fixtures import (
     run_cli,
     sql,
 )
-from tests.cli_fixtures import cli_admin_db as db  # noqa: F401  (the fixtures)
-from tests.cli_fixtures import cli_test_settings, settings  # noqa: F401
+from tests.cli_fixtures import cli_test_settings  # noqa: F401
 from tests.generated_rows import fill_user
 from tests.schema_fixtures import REFUSED_VERSIONS, make_database_at
 
@@ -34,6 +33,11 @@ LIST_HEADER = (
     "\tlibrary_sizes_unknown\twaiting_bytes\tlimit_bytes\tlimit_source"
 )
 DEFAULT_LIMIT = 100 * 1024**3
+
+
+@pytest.fixture
+def db(cli_admin_db):
+    return cli_admin_db
 
 
 def _rows(out: str) -> dict[str, dict[str, str]]:

@@ -34,7 +34,6 @@ from tests.deletion_world import (
     path_of,
     revision,
     tombstone,
-    world,  # noqa: F401  (fixture)
 )
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
 

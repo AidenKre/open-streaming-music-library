@@ -17,7 +17,6 @@ from app.core.upload_states import CANCELLABLE
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.sqlite_helpers import sql_dicts, trace_connections
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import stage_item
 
 DAY = 86_400

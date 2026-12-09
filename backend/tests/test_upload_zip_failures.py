@@ -12,7 +12,6 @@ import zipfile
 import pytest
 
 from tests.identity_worker_fixtures import sql
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import item_row, source_rows
 from tests.upload_zip_fixtures import (
     Entry,
@@ -30,6 +29,11 @@ from tests.upload_zip_fixtures import (
 
 ONE, TWO = "one-secret.flac", "two-secret.flac"
 DATA = bytes(range(60))
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 def two(extra=()):

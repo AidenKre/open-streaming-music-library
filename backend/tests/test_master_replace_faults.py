@@ -31,7 +31,7 @@ from app.services.conversion import PendingRecovery
 from app.services.path_sanitize import PathEscapesRoot
 from app.services.track_editor import MasterSwapPending, MasterWriteError
 from tests.crash import Crash
-from tests.replace_matrix_rig import (  # noqa: F401  (replace_worlds is a fixture)
+from tests.replace_matrix_rig import (
     ANY_TEXT,
     AUDIO,
     DB_ONLY,
@@ -50,7 +50,6 @@ from tests.replace_matrix_rig import (  # noqa: F401  (replace_worlds is a fixtu
     each_killed_start,
     master,
     meet_at_runtime,
-    replace_worlds,
 )
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
 from tests.track_removal import delete_track

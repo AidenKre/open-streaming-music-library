@@ -27,7 +27,6 @@ from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import NOW, FakeArt, journal, make_commit_worker
 from tests.upload_recovery_fixtures import WITH_ART, World, art_ids
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import FakeProbe
 
 

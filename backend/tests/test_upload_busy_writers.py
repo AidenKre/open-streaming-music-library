@@ -27,7 +27,6 @@ from app.services import upload_validation
 from app.services.duplicate_detection import MatcherParams
 from tests.fingerprint_fixtures import pin_matcher_settings, random_print
 from tests.generated_rows import fill_user
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import (
     BOOT,
     FINGERPRINTER,
@@ -56,6 +55,11 @@ WIDEST = MatcherParams(
     duration_tolerance_s=7.0,
     duration_tolerance_frac=0.02,
 )
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 @pytest.fixture(autouse=True)

@@ -16,7 +16,7 @@ from app.services.upload_receipt import reconcile_upload_receipts
 from app.services.upload_validation import ValidationFailed, ValidationInterrupted, probe_upload
 from tests.identity_worker_fixtures import sql
 from tests.tool_call_capture import tool_call
-from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
+from tests.upload_test_fixtures import UploadApi
 from tests.upload_validation_fixtures import (
     BOOT,
     CheckPool,

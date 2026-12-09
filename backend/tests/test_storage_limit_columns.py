@@ -9,7 +9,6 @@ import pytest
 from app.core.storage_limit import StorageLimitKind, effective_limit_bytes
 from tests.app_source import clear_source_cache, source_and_tree
 from tests.schema_fixtures import INIT_SQL, schema_connection
-from tests.schema_fixtures import schema_template  # noqa: F401  (the fixture conn is built from)
 
 
 @pytest.fixture

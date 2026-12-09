@@ -11,7 +11,6 @@ from app.services import duplicate_detection
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import journal, library_root
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit, track_row
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
 
 

@@ -24,7 +24,6 @@ from tests.cli_fixtures import (
     sql,
 )
 from tests.user_delete_world import dump, exists
-from tests.user_delete_world import user_delete_world  # noqa: F401  (the fixture)
 
 GOOD_PASSWORD = "a-good-new-password"
 # The commands that ask for a confirmation, with the answer that confirms.

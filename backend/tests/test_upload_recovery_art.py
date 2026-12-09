@@ -11,12 +11,18 @@ art back and registers the image again as its own (a new id), so a crash at
 any point leaves no image named by nothing. Art a track already uses is never
 adopted, so it survives."""
 
+import pytest
+
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import journal
 from tests.upload_publish_fixtures import library_track
 from tests.upload_recovery_fixtures import art_ids
-from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 from tests.upload_validation_fixtures import item_row
+
+
+@pytest.fixture
+def world(recovery_world):
+    return recovery_world
 
 
 def test_unjournaled_art_is_adopted_by_its_committing_journal(world):

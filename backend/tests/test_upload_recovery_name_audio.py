@@ -28,9 +28,13 @@ from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import FakeExact, journal, library_root, make_commit_worker
 from tests.upload_publish_fixtures import make_publisher, prepared_commit, track_row
 from tests.upload_validation_fixtures import item_row
-from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 
 OPERATOR = "uvicorn.error"
+
+
+@pytest.fixture
+def world(recovery_world):
+    return recovery_world
 
 
 def _hp(db, music, *, final_bytes=b"audio-A", digest_check="verified", final=None):

@@ -29,13 +29,12 @@ import pytest
 
 from app.core.instance_lock import acquire_instance_lock
 from app.services.file_ops import temp_name_for
-from tests.cli_fixtures import (  # noqa: F401  (interpreter_noise is a fixture)
+from tests.cli_fixtures import (
     ADMIN,
     add_track,
     add_user,
     child_env,
     cli_settings,
-    interpreter_noise,
     open_server_database,
     run_cli,
     sql,

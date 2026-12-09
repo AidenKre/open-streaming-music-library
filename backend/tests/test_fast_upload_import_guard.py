@@ -23,7 +23,6 @@ from tests.upload_publish_fixtures import (
     prepared_commit,
     track_row,
 )
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
 
 FINAL = {"v": 1, "title": "Airbag", "artist": "Radiohead", "album": "OK Computer"}

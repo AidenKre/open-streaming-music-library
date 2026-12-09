@@ -13,6 +13,7 @@ import pytest
 
 from app.services.lastfm_crypto import decrypt
 from tests import lastfm_secrets as planted
+from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_fake import FakeLastfm, failed, ok_token, xml_reply
 from tests.lastfm_routes import (
     BASE,
@@ -27,7 +28,6 @@ from tests.lastfm_routes import (
     shared_rig,
     seed_token,
 )
-from tests.lastfm_routes import clean_lastfm_env, lastfm_apps  # noqa: F401
 from tests.lastfm_secrets import assert_no_secret, assert_secret_equal, valid_env
 
 CONNECT = f"{BASE}/connect"

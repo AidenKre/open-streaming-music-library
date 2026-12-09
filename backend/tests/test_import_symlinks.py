@@ -29,7 +29,7 @@ from app.services.import_folders import ImportDispatcher
 from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
 from app.services.pipeline import make_pipeline
-from tests.import_stand_ins import mp3_import_exact, mp3_import_probes, write_import_mp3  # noqa: F401  (fixtures)
+from tests.import_stand_ins import write_import_mp3
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.upload_zip_fixtures import tiny_limits
 

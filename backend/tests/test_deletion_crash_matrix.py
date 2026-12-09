@@ -43,7 +43,6 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
-    world,  # noqa: F401  (the fixture)
 )
 
 UNCOMMITTED = ["acceptance", "after_claim", "after_journal", "after_rename", "after_moved"]

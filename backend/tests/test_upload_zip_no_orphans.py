@@ -17,7 +17,6 @@ from app.services.upload_zip import reconcile_expanded_archives
 from app.services.uploads import cancel, retry as retry_item
 from tests.crash import Crash
 from tests.identity_worker_fixtures import sql
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import item_row, source_rows
 from tests.upload_zip_fixtures import (
     BOOT2,
@@ -31,7 +30,6 @@ from tests.upload_zip_fixtures import (
     make_ledger,
     many_entries,
     many_worker,
-    small_chunks,
     stage_zip,
     stop_at as stop_call,
     tiny_limits,
@@ -42,6 +40,11 @@ from tests.upload_zip_fixtures import (
 
 NOW = 1_700_000_000
 DATA = [bytes([i + 1]) * (40 + i) for i in range(3)]
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 @pytest.fixture

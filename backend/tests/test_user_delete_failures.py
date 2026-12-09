@@ -20,7 +20,6 @@ from app.services import user_delete
 from app.services.user_delete import DeletePaths, run_user_delete
 from tests.cli_fixtures import run_cli, sql
 from tests.crash import Crash
-from tests.user_delete_world import user_delete_world  # noqa: F401  (the fixture)
 
 
 def _paths(world):

@@ -27,8 +27,7 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
-    world,
-)  # noqa: F401  (``world`` is the fixture)
+)
 
 
 def job_status(world, op, owner=None):

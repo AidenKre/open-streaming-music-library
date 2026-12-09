@@ -13,13 +13,12 @@ from urllib.parse import parse_qsl
 
 from app.services.lastfm_now_playing import NowPlayingNotices
 from app.services.lastfm_sender import ScrobbleSender
+from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_fake import ok_now_playing, ok_scrobbles, scrobble_result
 from tests.lastfm_outbox_helpers import listen, outbox, outbox_rig, post
-from tests.lastfm_routes import (  # noqa: F401
+from tests.lastfm_routes import (
     BASE,
     admin_id,
-    clean_lastfm_env,
-    lastfm_app_client,
     second_user,
     seed_connection,
 )

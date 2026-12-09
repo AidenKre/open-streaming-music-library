@@ -13,7 +13,6 @@ from tests.lastfm_sender_rig import (
     connect_user,
     connection,
     queue_row,
-    rig,  # noqa: F401  (a fixture)
     row,
     sent,
     session_key_for,
