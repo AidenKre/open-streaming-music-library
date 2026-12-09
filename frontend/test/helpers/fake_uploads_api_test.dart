@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_uploads_api.dart';
@@ -9,13 +11,15 @@ void main() {
   setUp(() => api = FakeUploadsApi());
 
   void put(String itemUuid) {
-    api.putContent(
-      itemUuid,
-      MemoryUploadSource([
-        [1],
-      ]),
-      expectedLength: 1,
-      expectedSha256: 'ab' * 32,
+    unawaited(
+      api.putContent(
+        itemUuid,
+        MemoryUploadSource([
+          [1],
+        ]),
+        expectedLength: 1,
+        expectedSha256: 'ab' * 32,
+      ),
     );
   }
 
@@ -27,7 +31,8 @@ void main() {
 
   test('a wait for one item is not answered by a PUT of another', () async {
     var done = false;
-    final entered = api.putEntered(itemUuid: 'i-2')..then((_) => done = true);
+    final entered = api.putEntered(itemUuid: 'i-2');
+    unawaited(entered.then((_) => done = true));
     put('i-1');
     await pumpEventQueue();
     expect(done, isFalse);

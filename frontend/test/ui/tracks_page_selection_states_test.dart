@@ -51,6 +51,8 @@ class _DrivenBrowseRepo extends BrowseRepository {
   _DrivenBrowseRepo(super.db);
   final controller = StreamController<List<TrackUI>>.broadcast();
 
+  Future<void> close() => controller.close();
+
   @override
   Stream<List<TrackUI>> watchTracks({
     AlbumScope? album,
@@ -525,7 +527,7 @@ void main() {
       expect(find.text("Couldn't load your library."), findsNothing);
       expect(find.text('Song'), findsOneWidget);
       await teardownTree(tester);
-      await repo.controller.close();
+      await repo.close();
     });
 
     testWidgets('downloaded look-alike rows keep their download badges and '

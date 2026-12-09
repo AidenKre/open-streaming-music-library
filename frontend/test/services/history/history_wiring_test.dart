@@ -236,9 +236,11 @@ void main() {
         'http://test',
         MockClient((req) async {
           if (req.method == 'POST' && req.url.path == '/history') {
-            final events = (jsonDecode(req.body)['events'] as List)
-                .map((e) => (e as Map)['event_uuid'] as String)
-                .toList();
+            final events =
+                ((jsonDecode(req.body) as Map<String, Object?>)['events']
+                        as List)
+                    .map((e) => (e as Map)['event_uuid'] as String)
+                    .toList();
             posted.add(events);
             return http.Response(
               jsonEncode({'acknowledged': events}),
