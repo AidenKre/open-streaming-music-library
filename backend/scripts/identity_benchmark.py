@@ -52,7 +52,8 @@ def _build(db_path: Path, n: int, items: int, seed: int):
     Database(
         DatabaseContext(database_path=db_path, init_sql_path=BACKEND / "app/database/init.sql")
     ).initialize()
-    rng = random.Random(seed)
+    # Reason: seeded benchmark data must repeat; nothing here is a secret.
+    rng = random.Random(seed)  # noqa: S311
     uuids = [str(uuid.UUID(int=rng.getrandbits(128), version=4)) for _ in range(n)]
     durations = [min(1200.0, max(30.0, rng.gauss(240, 75))) for _ in range(n)]
     prints = [tuple(rng.getrandbits(32) for _ in range(items)) for _ in range(n)]
@@ -111,7 +112,8 @@ def _queries(db_path, owner, uuids, durations, prints, planted, n_queries, seed,
         find_matches,
     )
 
-    rng = random.Random(seed + 1)
+    # Reason: seeded benchmark data must repeat; nothing here is a secret.
+    rng = random.Random(seed + 1)  # noqa: S311
     copies = sorted(planted)
     chosen = rng.sample(copies, min(len(copies), max(1, n_queries // 4)))
     rest = [i for i in range(len(uuids)) if i not in planted]

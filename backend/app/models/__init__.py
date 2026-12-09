@@ -26,3 +26,32 @@ from .client_track import ClientTrack
 from .cover_art import CoverArt
 from .track import Track
 from .track_meta_data import TrackMetaData
+
+__all__ = [
+    "Album",
+    "AppInfoResponse",
+    "Artist",
+    "ChangeEntry",
+    "ClientTrack",
+    "ConversionCapabilities",
+    "ConversionTargetInfo",
+    "CoverArt",
+    "DeleteJobResponse",
+    "EntityInfo",
+    "FieldDescriptor",
+    "GetAlbumsResponse",
+    "GetArtistsResponse",
+    "GetChangesResponse",
+    "GetJobsResponse",
+    "GetSearchResponse",
+    "GetTracksResponse",
+    "JobResponse",
+    "PatchTrackResponse",
+    "QualitySettingResponse",
+    "SetQualityRequest",
+    "SetQualityResponse",
+    "Track",
+    "TrackMetaData",
+    "WarmRequest",
+    "WarmResponse",
+]

@@ -184,8 +184,8 @@ def main(argv=None, *, fingerprinter=None) -> int:
             + (f"  not scored: {extra}" if extra else "")
         )
 
-    positives = [s for l, s in results if l in POSITIVE]
-    negatives = [(l, s) for l, s in results if l in NEGATIVE and s is not None]
+    positives = [s for label, s in results if label in POSITIVE]
+    negatives = [(label, s) for label, s in results if label in NEGATIVE and s is not None]
     out(
         "\nthreshold  (matched = score >= threshold; the finder's duration window is applied; unscored positives are FN)"
     )
@@ -231,8 +231,8 @@ def main(argv=None, *, fingerprinter=None) -> int:
             )
         else:
             out(f"suggested FP_POSSIBLE: {possible:.2f}")
-        above = Counter(l for l, s in negatives if s >= possible)
-        listed = ", ".join(f"{l} {above[l]}" for l in NEGATIVE if l in above)
+        above = Counter(label for label, s in negatives if s >= possible)
+        listed = ", ".join(f"{label} {above[label]}" for label in NEGATIVE if label in above)
         out(f"negatives at or above FP_POSSIBLE {possible:.2f}: {listed or 'none'}")
     return 0
 

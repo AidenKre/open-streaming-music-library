@@ -1,5 +1,3 @@
-from typing import FrozenSet
-
 AUDIO_EXTENSIONS: frozenset[str] = frozenset(
     {
         ".mp3",

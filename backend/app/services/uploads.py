@@ -77,7 +77,8 @@ def _stored_report(stored: str) -> DuplicateReport | None:
     """The stored report; None when it is the failed report or corrupt."""
     try:
         return duplicate_report_from_json(stored)
-    except Exception as exc:  # a corrupted stored report reads as a failed check
+    # Reason: A corrupted stored report of any shape reads as a failed check.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("stored duplicate report unreadable: %s", type(exc).__name__)
         return None
 
@@ -93,7 +94,8 @@ def _stored_conflicts(row: dict) -> list[str] | None:
         if not isinstance(uuids, list) or not all(isinstance(u, str) for u in uuids):
             raise ValueError("not a list of uuids")
         return uuids
-    except Exception as exc:
+    # Reason: A corrupted stored list of any shape reads as no conflicts.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("stored conflict matches unreadable: %s", type(exc).__name__)
         return None
 
@@ -125,7 +127,8 @@ class _PageLookups:
                             tracks.add(m.subject.uuid_id)
                         else:
                             staged.add(_staged_key(m.subject.item_uuid))
-                except Exception as exc:  # a corrupted stored report reads as a failed check
+                # Reason: A corrupted stored report of any shape reads as a failed check.
+                except Exception as exc:  # noqa: BLE001
                     logger.warning("stored duplicate report unreadable: %s", type(exc).__name__)
                     self.reports[key] = None
                 else:
@@ -162,7 +165,8 @@ def _duplicate_check(lookups: _PageLookups, row: dict) -> DuplicateCheckOut | No
         return failed
     try:
         return _build_check(lookups, report)
-    except Exception as exc:  # a corrupted stored report reads as a failed check
+    # Reason: A corrupted stored report of any shape reads as a failed check.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("stored duplicate report unreadable: %s", type(exc).__name__)
         return failed
 
@@ -214,7 +218,8 @@ def _conflict_matches(lookups: _PageLookups, row: dict) -> list[DuplicateMatchOu
             )
             for u in uuids
         ]
-    except Exception as exc:
+    # Reason: A corrupted stored list of any shape reads as no conflicts.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("stored conflict matches unreadable: %s", type(exc).__name__)
         return None
 
@@ -283,7 +288,8 @@ def _item_out_from(row: dict, lookups: _PageLookups) -> UploadItemOut:
     if row["detected_metadata"] is not None:
         try:
             detected = json.loads(row["detected_metadata"])
-        except Exception as exc:
+        # Reason: Corrupt stored metadata of any shape is shown as none.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("stored detected metadata unreadable: %s", type(exc).__name__)
     return UploadItemOut(
         **{
@@ -494,7 +500,8 @@ def _release_cancelled_source(
             from_states=tuple(from_states),
             remove=remove_verified,
         )
-    except Exception as exc:
+    # Reason: The item is cancelled either way; a source not released is only logged.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("cancelled upload source not released: %s", type(exc).__name__)
 
 
@@ -614,13 +621,15 @@ def retry(library, item_uuid: str, expected_review_version: int, *, now: int, up
         # Gone only when verifiably so; anything else the worker will type.
         try:
             assert_within(Path(recorded), owner_dir(uploads_root, library.owner_id))
-        except Exception:
+        # Reason: A path not proven inside this owner's folder is not its source.
+        except Exception:  # noqa: BLE001
             return False  # not inside this owner's folder: not its source
         try:
             os.lstat(recorded)
         except FileNotFoundError:
             return False
-        except Exception:
+        # Reason: Gone only when verifiably so; any other failure counts as present.
+        except Exception:  # noqa: BLE001
             return True
         return True
 
@@ -679,7 +688,8 @@ def open_preview(library, item_uuid: str, uploads_root):
         path = Path(stored["source_path"])
         assert_within(path, owner_dir(uploads_root, library.owner_id))
         return open(path, "rb"), mime
-    except Exception as exc:
+    # Reason: Any failure to open the preview is answered as not found, with no detail.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("upload preview unavailable: %s", type(exc).__name__)
         raise upload_item_not_found() from None
 

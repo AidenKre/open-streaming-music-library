@@ -84,7 +84,7 @@ _LOOSE_SET_ASIDE = frozenset(
 TOOL_UNAVAILABLE_LINE = (
     "A file in an import folder was not imported now: a tool it needs could not run or did not finish in time, "
     "or the library file already under its name could not be read. "
-    "It is tried again every %d minutes while it stays unchanged." % (LOOK_INTERVAL_S // 60)
+    f"It is tried again every {LOOK_INTERVAL_S // 60} minutes while it stays unchanged."
 )
 
 # The one line that names a symbolic link to a folder (or any entry in an import folder
@@ -948,7 +948,8 @@ def archive_is_complete(
         if name.endswith(".rar"):
             with open_regular_file(path) as f:
                 return _rar_is_complete(f, should_stop=should_stop, max_headers=max_headers)
-    except Exception:
+    # Reason: Truncated, corrupt or crafted input: libarchive's own failure decides.
+    except Exception:  # noqa: BLE001
         # Truncated/corrupt/crafted input: libarchive's own failure decides.
         return True
     return True

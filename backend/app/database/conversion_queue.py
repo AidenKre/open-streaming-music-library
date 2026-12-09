@@ -9,7 +9,6 @@ It imports the shared core and nothing from ``app.services``.
 """
 
 from collections.abc import Callable
-from typing import Optional
 
 from app.core.owner import _and_owner, _require_owner
 from app.database.core import CONVERSION_JOB_COLUMNS, DatabaseCore

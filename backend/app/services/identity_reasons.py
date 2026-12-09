@@ -6,7 +6,6 @@ one of those reasons, so every layer reports the same failure the same way.
 """
 
 import signal
-from typing import Optional
 
 from app.services.ffmpeg_runner import (
     TOOL_CANNOT_RUN_EXITS,
