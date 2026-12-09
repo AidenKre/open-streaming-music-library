@@ -19,7 +19,6 @@ from app.services import file_ops, organizer
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from tests.app_source import source_and_tree
 from tests.cli_fixtures import add_user, cli_settings, open_server_database
-from tests.observer_stand_in import inert_observer  # noqa: F401
 
 APP_DIR = Path(__file__).resolve().parents[1] / "app"
 # The one module whose output is printed on purpose.

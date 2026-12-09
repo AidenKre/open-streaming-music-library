@@ -12,7 +12,6 @@ from tests.lastfm_sender_rig import (
     WALL_MS,
     connect_user,
     queue_row,
-    rig,  # noqa: F401  (a fixture)
     row,
     sent,
 )

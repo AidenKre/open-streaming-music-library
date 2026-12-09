@@ -10,10 +10,8 @@ from tests.lastfm_fake import ok_scrobbles, scrobble_result, xml_reply
 from tests.lastfm_sender_rig import (
     NOW_S,
     WALL_MS,
-    ana,  # noqa: F401  (the fixture)
     bind,
     queue_row,
-    rig,  # noqa: F401  (the fixture)
     row,
     rows,
     sent,

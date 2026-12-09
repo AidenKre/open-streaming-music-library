@@ -22,6 +22,7 @@ import time
 import pytest
 
 from app.services import history_hooks, lastfm_client
+from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_outbox_helpers import (
     add_catalog_track,
     direct_outbox_rig,
@@ -37,7 +38,6 @@ from tests.lastfm_routes import (
     BASE,
     admin_id,
     clean_env,
-    clean_lastfm_env,  # noqa: F401
     open_rig,
     seed_connection,
     seed_token,

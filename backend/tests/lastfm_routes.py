@@ -79,19 +79,13 @@ def clean_env(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-@pytest.fixture(autouse=True)
-def clean_lastfm_env(monkeypatch):
-    """Every test of a module that imports this starts with no Last.fm variable
-    in the process environment."""
-    clean_env(monkeypatch)
-
-
 @pytest.fixture
-def lastfm_app_client(open_app_client, clean_lastfm_env, monkeypatch):
+def lastfm_app_client(open_app_client, monkeypatch):
     """``open_app_client`` for a test of the Last.fm routes: no encoder is
     probed (nothing here converts) and the tool versions the identity code reads
     are fixed, so no start looks for ffmpeg. Same keyword overrides; each caller
     closes the context it opens."""
+    clean_env(monkeypatch)
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg test")
     return functools.partial(open_app_client, encoders=())
 

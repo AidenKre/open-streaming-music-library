@@ -12,11 +12,10 @@ import uuid
 import pytest
 
 from app.services import lastfm_sender
-from tests.lastfm_routes import (  # noqa: F401
+from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
+from tests.lastfm_routes import (
     BASE,
     admin_id,
-    clean_lastfm_env,
-    lastfm_app_client,
     open_rig,
     second_user,
     seed_connection,

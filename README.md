@@ -38,7 +38,7 @@ staged files, and scans them for secrets with gitleaks if it is installed.
 
 Each runs only the checks switched on in `tools/check.py` (files in `tools/` are
 always checked in full). CI runs the full set on every pull request. What is
-enforced, what is decided, and the counts: [`CONSTRAINTS.md`](CONSTRAINTS.md).
+enforced: [`CONSTRAINTS.md`](CONSTRAINTS.md).
 
 ## Status
 

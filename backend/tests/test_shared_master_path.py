@@ -19,7 +19,7 @@ import pytest
 
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from tests import deletion_world as deletion
-from tests.replace_matrix_rig import WRITERS, replace_worlds  # noqa: F401  (replace_worlds is a fixture)
+from tests.replace_matrix_rig import WRITERS
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
 
 

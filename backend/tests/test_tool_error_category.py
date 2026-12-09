@@ -28,7 +28,6 @@ from app.services.ffmpeg_runner import (
     run_capture,
     run_ffmpeg,
 )
-from tests.process_state import expired_capture  # noqa: F401 (a fixture)
 
 pytestmark = pytest.mark.integration
 

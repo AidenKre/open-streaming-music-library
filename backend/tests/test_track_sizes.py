@@ -35,7 +35,6 @@ from tests.upload_commit_fixtures import (
     ready_item,
 )
 from tests.upload_publish_fixtures import make_publisher, track_row
-from tests.upload_test_fixtures import music  # noqa: F401
 
 
 # The tiny stand-in of an AAC master, and what the tag writer stand-in adds to a copy.

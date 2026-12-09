@@ -13,7 +13,8 @@ import logging
 import pytest
 
 from tests import lastfm_secrets as planted
-from tests.lastfm_routes import admin_id, clean_lastfm_env, open_rig, seed_connection  # noqa: F401
+from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
+from tests.lastfm_routes import admin_id, open_rig, seed_connection
 
 
 @pytest.mark.parametrize(
