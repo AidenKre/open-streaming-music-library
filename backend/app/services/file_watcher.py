@@ -12,10 +12,24 @@ from typing import Callable, NamedTuple
 from app.core.operator_log import operator_logger
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.import_outcome import (
-    AttemptNote, EntryKey, EntryMemory, FileSignature, ImportOutcome, attempt_note, entry_key,
-    expected_special_entry, file_signature, open_regular_file,
+    AttemptNote,
+    EntryKey,
+    EntryMemory,
+    FileSignature,
+    ImportOutcome,
+    attempt_note,
+    entry_key,
+    expected_special_entry,
+    file_signature,
+    open_regular_file,
 )
-from app.services.ingestion import _in_folder, is_archive, is_macos_companion, is_music_file, name_unfollowed_link
+from app.services.ingestion import (
+    _in_folder,
+    is_archive,
+    is_macos_companion,
+    is_music_file,
+    name_unfollowed_link,
+)
 from app.services.metadata import tool_options
 from app.services.waiting_work import WaitingWork
 from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
@@ -28,10 +42,15 @@ logger = logging.getLogger(__name__)
 # The outcomes whose file, left behind unchanged, waits on the list to be fed again
 # (a lack of room only once the room is there; the others, a missing or failing tool
 # too, at the list's interval).
-_WAITS = frozenset({
-    ImportOutcome.NO_SPACE, ImportOutcome.UNPACK_FAILED, ImportOutcome.DATABASE_ERROR,
-    ImportOutcome.MOVE_FAILED, ImportOutcome.TOOL_UNAVAILABLE,
-})
+_WAITS = frozenset(
+    {
+        ImportOutcome.NO_SPACE,
+        ImportOutcome.UNPACK_FAILED,
+        ImportOutcome.DATABASE_ERROR,
+        ImportOutcome.MOVE_FAILED,
+        ImportOutcome.TOOL_UNAVAILABLE,
+    }
+)
 
 # The import-folder look walks each watcher's folder again this often: the system can deliver
 # no file event for minutes.
@@ -229,7 +248,9 @@ class FileWatcher(FileSystemEventHandler):
                 self._waiting[path] = _Wait(time.monotonic(), key)
         try:
             if found_by_scan:
-                future = self.executor.submit(self.process_file_after_stable, path, found_by_scan=True)
+                future = self.executor.submit(
+                    self.process_file_after_stable, path, found_by_scan=True
+                )
             else:
                 future = self.executor.submit(self.process_file_after_stable, path)
         except RuntimeError:
@@ -266,12 +287,18 @@ class FileWatcher(FileSystemEventHandler):
             for folder, folders, names in top.walk(on_error=self._folder_unreadable):
                 if self._stopping.is_set():
                     return []  # a walk ended by a stop is partial: it proves nothing
-                folders[:] = [name for name in folders
-                              if not under_dot_folder(folder / name / "file", self.import_dir)]
+                folders[:] = [
+                    name
+                    for name in folders
+                    if not under_dot_folder(folder / name / "file", self.import_dir)
+                ]
                 entries.extend(folder / name for name in names if folder / name not in linked)
                 # Path.walk does not enter a link to a folder and lists it among the names.
-                self._name_unfollowed_links(path for path in (folder / name for name in names + folders)
-                                            if path not in linked)
+                self._name_unfollowed_links(
+                    path
+                    for path in (folder / name for name in names + folders)
+                    if path not in linked
+                )
         found = []
         for path in sorted(entries):
             if self._stopping.is_set():
@@ -334,8 +361,10 @@ class FileWatcher(FileSystemEventHandler):
         kind = type(exc).__name__
         if f"folder {kind}" not in self._look_failures:
             self._look_failures.add(f"folder {kind}")
-            logger.warning("a folder in the import folder could not be read (%s); "
-                           "its files are not imported", kind)
+            logger.warning(
+                "a folder in the import folder could not be read (%s); its files are not imported",
+                kind,
+            )
 
     def look_again(self) -> int:
         """The regular look: walks the folder as the start-up scan does and offers each
@@ -369,11 +398,15 @@ class FileWatcher(FileSystemEventHandler):
             if path not in seen and _is_gone(path):
                 self._told_unreadable.pop(path, None)
         if found == 1:
-            operator_logger.warning("1 file in the import folder was taken up by the regular look, "
-                                    "not by a file event.")
+            operator_logger.warning(
+                "1 file in the import folder was taken up by the regular look, not by a file event."
+            )
         elif found:
-            operator_logger.warning("%d files in the import folder were taken up by the regular look, "
-                                    "not by a file event.", found)
+            operator_logger.warning(
+                "%d files in the import folder were taken up by the regular look, "
+                "not by a file event.",
+                found,
+            )
         return found
 
     def _look_once(self) -> int:
@@ -426,8 +459,10 @@ class FileWatcher(FileSystemEventHandler):
         if path in self._told_unreadable and self._told_unreadable[path] == version:
             return
         self._told_unreadable[path] = version
-        operator_logger.warning("A file in an import folder cannot be opened for reading by the "
-                                "server, so it was not imported; it is looked at again when it changes.")
+        operator_logger.warning(
+            "A file in an import folder cannot be opened for reading by the "
+            "server, so it was not imported; it is looked at again when it changes."
+        )
 
     def _end_wait(self, path: Path) -> None:
         with self._waiting_lock:
@@ -482,7 +517,10 @@ class FileWatcher(FileSystemEventHandler):
         while True:
             before = file_signature(path)
             quiet = wait_until_ready(
-                path, stop=self._stopping, quiet_window=self.quiet_window_s, interval=self.poll_s,
+                path,
+                stop=self._stopping,
+                quiet_window=self.quiet_window_s,
+                interval=self.poll_s,
                 trust_age=found_by_scan,
             )
             if not quiet:
@@ -497,7 +535,9 @@ class FileWatcher(FileSystemEventHandler):
                 return _Ready(True)
             # The import itself runs under one bulk slot. The re-check compares with what
             # the quiet window's last look saw.
-            slot = acquire_for(self.pool, WorkSource.IMPORT_FOLDER, should_stop=self._stopping.is_set)
+            slot = acquire_for(
+                self.pool, WorkSource.IMPORT_FOLDER, should_stop=self._stopping.is_set
+            )
             if slot is None:
                 # Stopped while waiting: forget it so the next start's scan feeds it again.
                 self._give_up(path)
@@ -535,7 +575,9 @@ class FileWatcher(FileSystemEventHandler):
                 self._waiting_work.again(path, now)
         self.processed.discard(path)
 
-    def _attempt(self, path: Path, slot: Slot | None) -> tuple[ImportOutcome | None, AttemptNote] | None:
+    def _attempt(
+        self, path: Path, slot: Slot | None
+    ) -> tuple[ImportOutcome | None, AttemptNote] | None:
         """One import of ``path``, with what it noted; None when it raised (the path is given up)."""
         outcome = None
         note = AttemptNote()
@@ -560,7 +602,11 @@ class FileWatcher(FileSystemEventHandler):
         return outcome, note
 
     def _after_changes(
-        self, path: Path, stable: FileSignature | None, outcome: ImportOutcome | None, note: AttemptNote,
+        self,
+        path: Path,
+        stable: FileSignature | None,
+        outcome: ImportOutcome | None,
+        note: AttemptNote,
     ) -> None:
         """Modify events during the attempt were dropped while the path was in
         ``processed``; a file still there but changed is tried again."""
@@ -594,9 +640,14 @@ class FileWatcher(FileSystemEventHandler):
         sentences that promise a later try."""
         if self._waiting_work is not None and left is not None and note.retry and outcome in _WAITS:
             room = note.room if outcome is ImportOutcome.NO_SPACE else None
-            self._waiting_work.wait(path, left, tuple(note.lines),
-                                    functools.partial(self._feed_waiting, path, left), room=room,
-                                    own=tuple(note.promises) or None)
+            self._waiting_work.wait(
+                path,
+                left,
+                tuple(note.lines),
+                functools.partial(self._feed_waiting, path, left),
+                room=room,
+                own=tuple(note.promises) or None,
+            )
             # The lines on their own logger: once per version while it waits, not at each try.
             if note.logged_lines and self._logged_version.get(path) != left:
                 self._logged_version[path] = left
@@ -752,7 +803,6 @@ def can_open_for_read(path: Path) -> bool:
         return False
 
 
-
 class ImportFolderLook(WorkerThread):
     """The regular look of the import folders, one worker for both watchers: every
     ``RESCAN_INTERVAL_S`` it runs each watcher's look in turn, the shared import folder
@@ -793,7 +843,9 @@ def stop_watchers(watchers, timeout: float = 30.0) -> set:
             watcher.observer.join(timeout=max(0.0, deadline - time.monotonic()))
             if watcher.observer.is_alive():
                 # It only feeds a stopped watcher and holds no lock: leave it.
-                logger.warning("File watcher observer did not end within %ss; left running", timeout)
+                logger.warning(
+                    "File watcher observer did not end within %ss; left running", timeout
+                )
             watcher.observer = None
             operator_logger.info("File watcher stopped")
         watcher.executor.shutdown(wait=False, cancel_futures=True)

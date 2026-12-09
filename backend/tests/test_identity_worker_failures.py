@@ -49,7 +49,9 @@ def test_the_backoff_and_attempt_limit_are_the_spec_values():
     assert BACKOFF_S == (60, 3600, 86400) and MAX_ATTEMPTS == 4
 
 
-@pytest.mark.parametrize("reason", ["decode_error", "timeout", "probe_error", "output_error", "internal_error"])
+@pytest.mark.parametrize(
+    "reason", ["decode_error", "timeout", "probe_error", "output_error", "internal_error"]
+)
 def test_a_failing_file_backs_off_then_fails_with_its_reason(db, music, reason):
     uuid_id = add_track(db, _file(music, "a.flac"), identity={"exact_digest": DIGEST_A})
     clock = FakeClock()
@@ -138,7 +140,8 @@ def test_a_failure_that_raced_a_writer_is_not_an_attempt(db, music):
     uuid_id = add_track(db, path, identity={"generation": 1})
     compute = _failing("decode_error", times=1)
     compute.mid = lambda: sql(
-        db, "UPDATE track_audio_identity SET generation = 2 WHERE uuid_id = ?", (uuid_id,))
+        db, "UPDATE track_audio_identity SET generation = 2 WHERE uuid_id = ?", (uuid_id,)
+    )
     worker = make_worker(db, compute=compute)
 
     worker.process_one()
@@ -223,8 +226,11 @@ def test_the_tool_coming_back_resumes_work(db, music):
 def test_a_locked_database_pauses_the_loop_without_an_attempt(db, music, monkeypatch):
     uuid_id = add_track(db, _file(music, "a.flac"))
     worker = make_worker(db)
-    monkeypatch.setattr(db, "update_identity_if_unchanged", lambda *a, **k: (_ for _ in ()).throw(
-        sqlite3.OperationalError("database is locked")))
+    monkeypatch.setattr(
+        db,
+        "update_identity_if_unchanged",
+        lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")),
+    )
 
     result = worker.process_one()
 
@@ -235,8 +241,11 @@ def test_a_locked_database_pauses_the_loop_without_an_attempt(db, music, monkeyp
 def test_a_locked_queue_read_pauses_the_loop(db, music, monkeypatch):
     add_track(db, _file(music, "a.flac"))
     worker = make_worker(db)
-    monkeypatch.setattr(db, "next_identity_work", lambda *a, **k: (_ for _ in ()).throw(
-        sqlite3.OperationalError("database is busy")))
+    monkeypatch.setattr(
+        db,
+        "next_identity_work",
+        lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("database is busy")),
+    )
 
     assert worker.process_one().delay_s >= BUSY_RETRY_S
 
@@ -283,7 +292,9 @@ def test_a_row_whose_failure_cannot_be_recorded_is_set_aside_not_spun_on(db, mus
 def test_a_step_never_raises(db, music, monkeypatch):
     add_track(db, _file(music, "a.flac"))
     worker = make_worker(db)
-    monkeypatch.setattr(db, "next_identity_work", lambda *a, **k: (_ for _ in ()).throw(ValueError("x")))
+    monkeypatch.setattr(
+        db, "next_identity_work", lambda *a, **k: (_ for _ in ()).throw(ValueError("x"))
+    )
     result = worker.process_one()
     assert result.delay_s > 0
 
@@ -296,8 +307,11 @@ def test_a_changed_digest_is_logged_even_without_a_fingerprinter(db, music, capl
     # state is 'unavailable', and the "a tag write did not change the audio"
     # check must still speak up. It never claims a fingerprinter exists.
     path = _file(music, "a.flac")
-    uuid_id = add_track(db, path, identity={
-        "exact_kind": "pcm_sha256", "exact_digest": DIGEST_A, "fp_state": "unavailable"})
+    uuid_id = add_track(
+        db,
+        path,
+        identity={"exact_kind": "pcm_sha256", "exact_digest": DIGEST_A, "fp_state": "unavailable"},
+    )
     with caplog.at_level(logging.WARNING):
         make_worker(db).process_one()
     assert identity(db, uuid_id)["fp_state"] == "unavailable"

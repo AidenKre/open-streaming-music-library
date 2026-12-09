@@ -68,8 +68,7 @@ def test_a_group_or_world_readable_file_warns_naming_what_it_holds(tmp_path, cap
 
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert warnings == [
-        f"{path} is readable by group or others and holds a Last.fm secret; "
-        f"run: chmod 600 {path}"
+        f"{path} is readable by group or others and holds a Last.fm secret; run: chmod 600 {path}"
     ]
 
 
@@ -95,8 +94,7 @@ def test_the_admin_password_warning_text_is_unchanged(tmp_path, caplog):
     warn_if_group_or_world_readable(path, "the admin password")
 
     assert [r.getMessage() for r in caplog.records] == [
-        f"{path} is readable by group or others and holds the admin password; "
-        f"run: chmod 600 {path}"
+        f"{path} is readable by group or others and holds the admin password; run: chmod 600 {path}"
     ]
 
 
@@ -113,4 +111,6 @@ def test_a_non_utf8_error_keeps_no_context(tmp_path):
     path = _write(tmp_path / "s", PLANTED.encode() + b"\xff")
     with pytest.raises(SecretFileUnreadable) as info:
         read_secret_file(path)
-    assert info.value.__context__ is None, "the UnicodeDecodeError (holding the bytes) stays reachable"
+    assert info.value.__context__ is None, (
+        "the UnicodeDecodeError (holding the bytes) stays reachable"
+    )

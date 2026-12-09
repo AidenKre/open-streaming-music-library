@@ -34,18 +34,36 @@ def printed(db, music, name, *, content=None, owner_id=None):
     """A settled track waiting only for matching, with a stored current print BASE."""
     path = music / f"{name}.flac"
     path.write_bytes(content if content is not None else name.encode())
-    uuid_id = add_track(db, path, owner_id=owner_id, identity={
-        "exact_state": "current", "exact_kind": KIND_PCM, "exact_digest": bytes_digest(path),
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-        "fp_state": "current", "fp_algorithm": ALGO})
-    sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-            "VALUES (?, 'fpcalc', ?, 200.0, ?, ?)", (uuid_id, ALGO, len(BASE), pack_fingerprint(BASE)))
+    uuid_id = add_track(
+        db,
+        path,
+        owner_id=owner_id,
+        identity={
+            "exact_state": "current",
+            "exact_kind": KIND_PCM,
+            "exact_digest": bytes_digest(path),
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "fp_state": "current",
+            "fp_algorithm": ALGO,
+        },
+    )
+    sql(
+        db,
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
+        "VALUES (?, 'fpcalc', ?, 200.0, ?, ?)",
+        (uuid_id, ALGO, len(BASE), pack_fingerprint(BASE)),
+    )
     return uuid_id
 
 
 def pair(db, a, b):
-    rows = sql(db, "SELECT * FROM track_duplicate_candidates WHERE uuid_a = ? AND uuid_b = ?",
-               (min(a, b), max(a, b)))
+    rows = sql(
+        db,
+        "SELECT * FROM track_duplicate_candidates WHERE uuid_a = ? AND uuid_b = ?",
+        (min(a, b), max(a, b)),
+    )
     return rows[0] if rows else None
 
 
@@ -106,8 +124,13 @@ def test_an_exact_pair_survives_a_print_that_settles_too_short(db, music):
     assert pair(db, x, y)["kind"] == "exact"
 
     refingerprint(db, y)
-    drain(make_worker(db, matcher_version=V1,
-                      fingerprinter=fingerprinter(NOT_COMPARABLE_PRINTS["too_short"][0])))
+    drain(
+        make_worker(
+            db,
+            matcher_version=V1,
+            fingerprinter=fingerprinter(NOT_COMPARABLE_PRINTS["too_short"][0]),
+        )
+    )
 
     assert identity(db, y)["fp_state"] == "too_short"
     assert pair(db, x, y)["kind"] == "exact"
@@ -118,8 +141,13 @@ def test_only_the_settled_tracks_pairs_go(db, music):
     drain(make_worker(db, matcher_version=V1))
 
     refingerprint(db, y)
-    drain(make_worker(db, matcher_version=V1,
-                      fingerprinter=fingerprinter(NOT_COMPARABLE_PRINTS["low_information"][0])))
+    drain(
+        make_worker(
+            db,
+            matcher_version=V1,
+            fingerprinter=fingerprinter(NOT_COMPARABLE_PRINTS["low_information"][0]),
+        )
+    )
 
     assert pair(db, x, y) is None and pair(db, y, z) is None
     assert pair(db, x, z)["status"] == "open"
@@ -135,8 +163,13 @@ def test_another_owners_pairs_that_do_not_involve_the_track_are_untouched(db, mu
     drain(make_worker(db, matcher_version=V1))
 
     refingerprint(db, y)
-    drain(make_worker(db, matcher_version=V1,
-                      fingerprinter=fingerprinter(NOT_COMPARABLE_PRINTS["too_short"][0])))
+    drain(
+        make_worker(
+            db,
+            matcher_version=V1,
+            fingerprinter=fingerprinter(NOT_COMPARABLE_PRINTS["too_short"][0]),
+        )
+    )
 
     assert pair(db, x, y) is None
     assert pair(db, ox, oy)["status"] == "open"
@@ -146,12 +179,21 @@ def test_the_pair_comes_back_when_the_print_is_current_again(db, music):
     x, y = printed(db, music, "x"), printed(db, music, "y")
     drain(make_worker(db, matcher_version=V1))
     refingerprint(db, y)
-    drain(make_worker(db, matcher_version=V1,
-                      fingerprinter=fingerprinter(NOT_COMPARABLE_PRINTS["too_short"][0])))
+    drain(
+        make_worker(
+            db,
+            matcher_version=V1,
+            fingerprinter=fingerprinter(NOT_COMPARABLE_PRINTS["too_short"][0]),
+        )
+    )
     assert pair(db, x, y) is None
 
     refingerprint(db, y)
-    drain(make_worker(db, matcher_version=V1, fingerprinter=fingerprinter(RawFingerprint(BASE, 200.0))))
+    drain(
+        make_worker(
+            db, matcher_version=V1, fingerprinter=fingerprinter(RawFingerprint(BASE, 200.0))
+        )
+    )
 
     assert identity(db, y)["fp_state"] == "current"
     assert pair(db, x, y)["status"] == "open"
@@ -238,7 +280,9 @@ def test_an_open_fingerprint_pair_survives_a_print_that_fails(db, music, both):
     result, extra = FAILED_PRINT
     for uuid_id in failing:
         refingerprint(db, uuid_id, **extra)
-    drain(make_worker(db, matcher_version=V1, fingerprinter=fingerprinter(*[result] * len(failing))))
+    drain(
+        make_worker(db, matcher_version=V1, fingerprinter=fingerprinter(*[result] * len(failing)))
+    )
 
     assert all(identity(db, u)["fp_state"] == "failed" for u in failing)
     row = pair(db, x, y)
@@ -272,7 +316,9 @@ def test_an_open_exact_pair_survives_an_exact_layer_that_fails(db, music, both):
 def _unsupported():
     from app.services.audio_identity import AudioIdentity
 
-    return AudioIdentity(exact=ExactUnavailable("unsupported", None), tool_versions=None, computed_at=0)
+    return AudioIdentity(
+        exact=ExactUnavailable("unsupported", None), tool_versions=None, computed_at=0
+    )
 
 
 def _write_unsupported_by_insert(conn, uuid_id):
@@ -284,7 +330,9 @@ def _write_unsupported_by_insert(conn, uuid_id):
 def _write_unsupported_by_conversion(conn, uuid_id):
     from app.database.database import Database
 
-    assert Database._write_conversion_identity_in(conn, uuid_id, _unsupported(), audio_unchanged=False)
+    assert Database._write_conversion_identity_in(
+        conn, uuid_id, _unsupported(), audio_unchanged=False
+    )
 
 
 WRITERS = {"insert": _write_unsupported_by_insert, "conversion": _write_unsupported_by_conversion}

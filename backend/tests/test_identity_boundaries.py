@@ -38,7 +38,11 @@ def _process_uses(source: str) -> list[str]:
     found = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
-            found += [a.name for a in node.names if a.name.split(".")[0] in ("subprocess", "multiprocessing")]
+            found += [
+                a.name
+                for a in node.names
+                if a.name.split(".")[0] in ("subprocess", "multiprocessing")
+            ]
         elif isinstance(node, ast.ImportFrom):
             if (node.module or "").split(".")[0] in ("subprocess", "multiprocessing"):
                 found.append(node.module)
@@ -48,7 +52,11 @@ def _process_uses(source: str) -> list[str]:
         elif isinstance(node, ast.Attribute):
             if node.attr in ("run_ffmpeg", "Popen"):
                 found.append(node.attr)
-            elif isinstance(node.value, ast.Name) and node.value.id == "os" and OS_PROCESS_CALLS.match(node.attr):
+            elif (
+                isinstance(node.value, ast.Name)
+                and node.value.id == "os"
+                and OS_PROCESS_CALLS.match(node.attr)
+            ):
                 found.append(f"os.{node.attr}")
     return found
 
@@ -61,9 +69,17 @@ def test_identity_code_starts_processes_only_through_run_capture(module):
 def test_the_guard_sees_the_process_calls_it_forbids():
     assert _process_uses("import subprocess\nsubprocess.run(['x'])") == ["subprocess"]
     assert _process_uses("from app.services.ffmpeg_runner import run_ffmpeg") == ["run_ffmpeg"]
-    assert _process_uses("from app.services import ffmpeg_runner\nffmpeg_runner.run_ffmpeg([])") == ["run_ffmpeg"]
-    assert _process_uses("import os\nos.system('x')\nos.posix_spawn('x', [], {})") == ["os.system", "os.posix_spawn"]
-    assert _process_uses("from app.services.ffmpeg_runner import run_capture\nrun_capture(['x'])") == []
+    assert _process_uses(
+        "from app.services import ffmpeg_runner\nffmpeg_runner.run_ffmpeg([])"
+    ) == ["run_ffmpeg"]
+    assert _process_uses("import os\nos.system('x')\nos.posix_spawn('x', [], {})") == [
+        "os.system",
+        "os.posix_spawn",
+    ]
+    assert (
+        _process_uses("from app.services.ffmpeg_runner import run_capture\nrun_capture(['x'])")
+        == []
+    )
 
 
 def test_the_tool_running_modules_use_run_capture():
@@ -143,6 +159,10 @@ def test_only_the_upload_item_exposes_duplicate_data(configure_app):
     for name, schema in schemas.items():
         if IDENTITY_WORDS.search(name):
             hits.add(name)
-        hits.update(f"{name}.{field}" for field in schema.get("properties", {}) if IDENTITY_WORDS.search(field))
+        hits.update(
+            f"{name}.{field}"
+            for field in schema.get("properties", {})
+            if IDENTITY_WORDS.search(field)
+        )
 
     assert hits == EXPOSED_DUPLICATE_SCHEMA

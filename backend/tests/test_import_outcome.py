@@ -24,8 +24,12 @@ from app.services.pipeline import make_pipeline
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.schema_fixtures import INIT_SQL
 
-FILES_OWN = {ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN, ImportOutcome.NOT_AUDIO,
-             ImportOutcome.FAILS_CHECK}
+FILES_OWN = {
+    ImportOutcome.DUPLICATE,
+    ImportOutcome.ALREADY_IN,
+    ImportOutcome.NOT_AUDIO,
+    ImportOutcome.FAILS_CHECK,
+}
 ENVIRONMENTAL = {
     ImportOutcome.TOOL_UNAVAILABLE,
     ImportOutcome.DATABASE_ERROR,

@@ -46,7 +46,10 @@ def test_the_per_sign_in_limit_must_be_at_least_one():
     with pytest.raises(ValidationError) as caught:
         _settings(upload_max_receives_per_device=0)
     [error] = caught.value.errors()
-    assert (error["loc"], error["type"]) == (("upload_max_receives_per_device",), "greater_than_equal")
+    assert (error["loc"], error["type"]) == (
+        ("upload_max_receives_per_device",),
+        "greater_than_equal",
+    )
 
 
 def test_the_receipt_runtime_counts_per_sign_in_with_the_setting(open_app_client):
@@ -80,7 +83,8 @@ def test_the_byte_caps_follow_their_own_settings_and_not_a_quota():
     # A batch is its own setting and a file limit is passed through.
     # What a user may store is the ledger's.
     assert {k: limits[k] for k in ("max_batch_bytes", "max_file_bytes")} == {
-        "max_batch_bytes": 800, "max_file_bytes": 900,
+        "max_batch_bytes": 800,
+        "max_file_bytes": 900,
     }
     assert not {"staged_quota_bytes", "user_staged_quota_bytes"} & set(limits)
 
@@ -95,6 +99,7 @@ def test_app_info_advertises_the_transfers_per_device(open_app_client):
 
 
 # ── 503 upload_slots_busy ───────────────────────────────────────────────────
+
 
 def test_slots_busy_is_a_retryable_503_with_retry_after():
     error = upload_slots_busy(retry_after_s=7)
@@ -130,4 +135,8 @@ def test_slots_busy_reaches_the_client_as_an_sc22_envelope_with_the_header():
     assert response.status_code == 503
     assert response.headers["Retry-After"] == "3"
     detail = response.json()["detail"]
-    assert (detail["error"], detail["retryable"], detail["retry_after_s"]) == ("upload_slots_busy", True, 3)
+    assert (detail["error"], detail["retryable"], detail["retry_after_s"]) == (
+        "upload_slots_busy",
+        True,
+        3,
+    )

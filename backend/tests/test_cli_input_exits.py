@@ -66,8 +66,10 @@ def _raising(exc_type, after=()):
 
 
 @pytest.mark.parametrize(
-    "argv,done", [(CONFIRMING[0][0], "deleted"), (CONFIRMING[1][0], "purged")],
-    ids=["users-delete", "lastfm-purge"])
+    "argv,done",
+    [(CONFIRMING[0][0], "deleted"), (CONFIRMING[1][0], "purged")],
+    ids=["users-delete", "lastfm-purge"],
+)
 def test_a_taken_lock_prints_one_line_and_exits_1(world, tmp_path, argv, done):
     before = dump(world.db)
     lock = acquire_instance_lock(world.settings.app_data_dir)
@@ -102,8 +104,12 @@ class _ClosedInput(io.StringIO):
         return super().readline(*args)
 
 
-@pytest.mark.parametrize("argv", [argv for argv, _ in CONFIRMING], ids=["users-delete", "lastfm-purge"])
-def test_a_closed_standard_input_at_the_confirmation_deletes_nothing(world, tmp_path, monkeypatch, argv):
+@pytest.mark.parametrize(
+    "argv", [argv for argv, _ in CONFIRMING], ids=["users-delete", "lastfm-purge"]
+)
+def test_a_closed_standard_input_at_the_confirmation_deletes_nothing(
+    world, tmp_path, monkeypatch, argv
+):
     before = dump(world.db)
     closed = _ClosedInput()
     monkeypatch.setattr(sys, "stdin", closed)
@@ -150,7 +156,11 @@ def test_no_answer_at_a_password_prompt_changes_nothing(sam, tmp_path, exc_type,
     before = sql(db, "SELECT password_hash FROM users WHERE id = ?", (uid,))
 
     result = _in_process(
-        settings, tmp_path, "users", "reset-password", "Sam",
+        settings,
+        tmp_path,
+        "users",
+        "reset-password",
+        "Sam",
         prompt=_raising(exc_type, after=[GOOD_PASSWORD] * answered),
     )
 
@@ -160,8 +170,11 @@ def test_no_answer_at_a_password_prompt_changes_nothing(sam, tmp_path, exc_type,
     assert sql(db, "SELECT password_hash FROM users WHERE id = ?", (uid,)) == before
 
 
-@pytest.mark.parametrize("argv", [("library", "check"), ("users", "list"), ("users", "delete", "Sam")],
-                         ids=["library-check", "users-list", "users-delete"])
+@pytest.mark.parametrize(
+    "argv",
+    [("library", "check"), ("users", "list"), ("users", "delete", "Sam")],
+    ids=["library-check", "users-list", "users-delete"],
+)
 def test_ctrl_c_during_the_schema_check_ends_in_one_line(world, tmp_path, monkeypatch, argv):
     # The check can copy the whole database when its -wal has no -shm: it can take a while.
     from app.database.database import Database

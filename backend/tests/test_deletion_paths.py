@@ -55,7 +55,8 @@ def _run_rejected(world, uuid_id, sentinel=None):
     make_executor(world).run_one()
 
     assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
-        "failed", "path_rejected",
+        "failed",
+        "path_rejected",
     )
     assert journal(world, uuid_id) is None
     assert revision(world, uuid_id) == rev and tombstone(world, uuid_id) is None

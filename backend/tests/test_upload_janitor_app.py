@@ -30,12 +30,17 @@ def _seed_idle_item(db_path, owner, item="7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01")
     conn = sqlite3.connect(db_path)
     try:
         with conn:
-            conn.execute("INSERT INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
-                         " VALUES (?, ?, 1, 1)", (owner, batch))
+            conn.execute(
+                "INSERT INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
+                " VALUES (?, ?, 1, 1)",
+                (owner, batch),
+            )
             conn.execute(
                 "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index,"
                 " expected_bytes, expected_sha256, state, created_at, updated_at, progress_at)"
-                " VALUES (?, ?, ?, 'a.flac', 0, 1, ?, 'allocated', 1, 1, 1)", (owner, item, batch, "0" * 64))
+                " VALUES (?, ?, ?, 'a.flac', 0, 1, ?, 'allocated', 1, 1, 1)",
+                (owner, item, batch, "0" * 64),
+            )
     finally:
         conn.close()
     return item
@@ -72,8 +77,11 @@ def test_startup_does_not_expire_an_item_idle_for_seven_days(configure_app, expi
 
 
 def test_the_expiry_window_and_its_grace_come_from_configuration(configure_app, expiry_clock):
-    env = {"ENABLE_UPLOAD_JANITOR": "true", "UPLOAD_STAGE_EXPIRY_S": "1234",
-           "UPLOAD_STAGE_EXPIRY_GRACE_S": "77"}
+    env = {
+        "ENABLE_UPLOAD_JANITOR": "true",
+        "UPLOAD_STAGE_EXPIRY_S": "1234",
+        "UPLOAD_STAGE_EXPIRY_GRACE_S": "77",
+    }
     with TestClient(configure_app(encoders=(), env=env).app) as client:
         janitor = client.app.state.upload_janitor_thread._janitor
         assert janitor._expiry_s == 1234
@@ -86,7 +94,9 @@ def test_the_periodic_janitor_is_off_unless_enabled(configure_app):
 
 
 def test_the_enabled_periodic_janitor_runs_while_the_app_runs_and_stops_with_it(configure_app):
-    with TestClient(configure_app(encoders=(), env={"ENABLE_UPLOAD_JANITOR": "true"}).app) as client:
+    with TestClient(
+        configure_app(encoders=(), env={"ENABLE_UPLOAD_JANITOR": "true"}).app
+    ) as client:
         thread = client.app.state.upload_janitor_thread
         assert isinstance(thread, UploadJanitorThread)
         assert thread.is_alive()
@@ -95,6 +105,7 @@ def test_the_enabled_periodic_janitor_runs_while_the_app_runs_and_stops_with_it(
 
 
 # ── the thread itself (no wall clock: interval 0, the fake stops it) ──────
+
 
 class FakeJanitor:
     def __init__(self, stop_after, raise_first=False):
@@ -143,6 +154,7 @@ def test_stop_ends_a_waiting_thread_at_once():
 
 
 # ── a wake runs one pass at once (no clock moves: the interval is never reached) ──
+
 
 class SignallingJanitor:
     """Counts its passes and signals each one's end; ``hold`` keeps the first
@@ -225,6 +237,7 @@ def test_a_thread_never_started_stops_cleanly():
 
 # ── shutdown never releases the instance lock while a pass may still write ──
 
+
 class BlockingJanitor:
     def __init__(self):
         self.entered = threading.Event()
@@ -256,12 +269,19 @@ def test_a_never_started_thread_is_done():
     assert thread.done.done()
 
 
-def test_shutdown_keeps_the_instance_lock_while_a_janitor_pass_runs(configure_app, tmp_path, monkeypatch):
-    main = configure_app(encoders=(), env={"ENABLE_UPLOAD_JANITOR": "true", "UPLOAD_JANITOR_INTERVAL_S": "1"})
+def test_shutdown_keeps_the_instance_lock_while_a_janitor_pass_runs(
+    configure_app, tmp_path, monkeypatch
+):
+    main = configure_app(
+        encoders=(), env={"ENABLE_UPLOAD_JANITOR": "true", "UPLOAD_JANITOR_INTERVAL_S": "1"}
+    )
     janitor = BlockingJanitor()
     real_thread = main.upload_janitor.UploadJanitorThread
-    monkeypatch.setattr(main.upload_janitor, "UploadJanitorThread",
-                        lambda _real, *, interval_s: real_thread(janitor, interval_s=0))
+    monkeypatch.setattr(
+        main.upload_janitor,
+        "UploadJanitorThread",
+        lambda _real, *, interval_s: real_thread(janitor, interval_s=0),
+    )
     monkeypatch.setattr(main, "IDENTITY_JOIN_TIMEOUT_S", 0.01)
 
     with TestClient(main.app) as client:
@@ -277,13 +297,21 @@ def test_shutdown_keeps_the_instance_lock_while_a_janitor_pass_runs(configure_ap
 
 # ── cancelling an expanded archive wakes the running janitor ──────────────
 
-def test_cancelling_an_expanded_archive_wakes_the_running_janitor(open_app_client, tmp_path, monkeypatch):
+
+def test_cancelling_an_expanded_archive_wakes_the_running_janitor(
+    open_app_client, tmp_path, monkeypatch
+):
     with open_app_client(encoders=(), env={"ENABLE_UPLOAD_JANITOR": "true"}) as client:
         state = client.app.state
         root = state.upload_receipt.uploads_root
         root.mkdir(parents=True, exist_ok=True)
-        staged = stage_zip(state.database, root, tmp_path, [Entry("a.flac", b"a"), Entry("b.flac", b"b")],
-                           owner_id=state.admin_user_id)
+        staged = stage_zip(
+            state.database,
+            root,
+            tmp_path,
+            [Entry("a.flac", b"a"), Entry("b.flac", b"b")],
+            owner_id=state.admin_user_id,
+        )
         assert zip_worker(state.database, root, tmp_path).process_one() == "expanded"
         wakes = []
         monkeypatch.setattr(state.upload_janitor_thread, "wake", lambda: wakes.append(1))
@@ -297,6 +325,7 @@ def test_cancelling_an_expanded_archive_wakes_the_running_janitor(open_app_clien
 
 # ── the hourly janitor carries on from the start-up pass ──────────────────
 
+
 def test_the_hourly_janitor_starts_from_the_start_up_pass(configure_app, tmp_path, monkeypatch):
     uploads_root = tmp_path / "music" / ".uploads"
     env = {"ENABLE_UPLOAD_JANITOR": "true"}
@@ -304,10 +333,15 @@ def test_the_hourly_janitor_starts_from_the_start_up_pass(configure_app, tmp_pat
         db = client.app.state.database
         owner = client.app.state.admin_user_id
     # An ended item whose source is gone: its folder is empty, its batch young enough to stay.
-    staged = stage_item(db, uploads_root, owner_id=owner, state="review_ready",
-                        batch_created_at=int(time.time()))
-    sql(db, "UPDATE upload_items SET state = 'imported', result_track_uuid = 't', result_revision = 1,"
-            " source_path = NULL WHERE owner_id = ? AND item_uuid = ?", (owner, staged["item_uuid"]))
+    staged = stage_item(
+        db, uploads_root, owner_id=owner, state="review_ready", batch_created_at=int(time.time())
+    )
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'imported', result_track_uuid = 't', result_revision = 1,"
+        " source_path = NULL WHERE owner_id = ? AND item_uuid = ?",
+        (owner, staged["item_uuid"]),
+    )
     staged["source"].unlink()
     folder = staged["source"].parent
     assert folder.is_dir()

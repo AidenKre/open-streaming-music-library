@@ -50,17 +50,36 @@ class Env(UploadApi):
         path = self.tmp_path / "music" / f"{title}-{owner}.flac"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"x")
-        track = Track(file_path=path, metadata=TrackMetaData(
-            title=title, artist="Radiohead", album="OK Computer", codec="flac", duration=287.5,
-            bitrate_kbps=920.0, sample_rate_hz=48000, channels=2,
-        ))
+        track = Track(
+            file_path=path,
+            metadata=TrackMetaData(
+                title=title,
+                artist="Radiohead",
+                album="OK Computer",
+                codec="flac",
+                duration=287.5,
+                bitrate_kbps=920.0,
+                sample_rate_hz=48000,
+                channels=2,
+            ),
+        )
         assert Library(self.db, owner).add_track(track)
         exact = exact_for(content)
         sql(self.db, "DELETE FROM track_audio_identity WHERE uuid_id = ?", (track.uuid_id,))
-        sql(self.db, "INSERT INTO track_audio_identity (uuid_id, generation, exact_state, exact_kind, "
-                     "exact_digest, sample_rate_hz, channels, bits_per_sample, fp_state, match_state, priority) "
-                     "VALUES (?, 1, 'current', ?, ?, ?, ?, ?, 'unavailable', 'current', 1)",
-            (track.uuid_id, exact.kind, exact.digest, exact.sample_rate_hz, exact.channels, exact.bits_per_sample))
+        sql(
+            self.db,
+            "INSERT INTO track_audio_identity (uuid_id, generation, exact_state, exact_kind, "
+            "exact_digest, sample_rate_hz, channels, bits_per_sample, fp_state, match_state, priority) "
+            "VALUES (?, 1, 'current', ?, ?, ?, ?, ?, 'unavailable', 'current', 1)",
+            (
+                track.uuid_id,
+                exact.kind,
+                exact.digest,
+                exact.sample_rate_hz,
+                exact.channels,
+                exact.bits_per_sample,
+            ),
+        )
         return track.uuid_id
 
 
@@ -99,13 +118,27 @@ def test_a_library_match_carries_the_tracks_summary(env):
         "exact": {"subject_state": "current", **EMPTY},
         # The track was never fingerprinted: unknown on that layer, counted.
         "fingerprint": {"subject_state": "unavailable", **EMPTY, "library_pending": 1},
-        "matches": [{
-            "subject_kind": "library_track", "track_uuid": track, "item_uuid": None,
-            "kind": "exact", "band": "exact", "score": None, "available": True,
-            "track": {"title": "Airbag", "artist": "Radiohead", "album": "OK Computer", "codec": "flac",
-                      "bitrate_kbps": 920.0, "sample_rate_hz": 48000, "duration_s": 287.5},
-            "staged_item": None,
-        }],
+        "matches": [
+            {
+                "subject_kind": "library_track",
+                "track_uuid": track,
+                "item_uuid": None,
+                "kind": "exact",
+                "band": "exact",
+                "score": None,
+                "available": True,
+                "track": {
+                    "title": "Airbag",
+                    "artist": "Radiohead",
+                    "album": "OK Computer",
+                    "codec": "flac",
+                    "bitrate_kbps": 920.0,
+                    "sample_rate_hz": 48000,
+                    "duration_s": 287.5,
+                },
+                "staged_item": None,
+            }
+        ],
     }
 
 
@@ -117,9 +150,19 @@ def test_a_staged_match_carries_the_other_items_name_and_batch(env):
     [match] = env.get(later)["duplicate_check"]["matches"]
 
     assert match == {
-        "subject_kind": "staged_item", "track_uuid": None, "item_uuid": first["item_uuid"],
-        "kind": "exact", "band": "exact", "score": None, "available": True, "track": None,
-        "staged_item": {"filename": "other.flac", "batch_uuid": first["batch_uuid"], "batch_created_at": 1234},
+        "subject_kind": "staged_item",
+        "track_uuid": None,
+        "item_uuid": first["item_uuid"],
+        "kind": "exact",
+        "band": "exact",
+        "score": None,
+        "available": True,
+        "track": None,
+        "staged_item": {
+            "filename": "other.flac",
+            "batch_uuid": first["batch_uuid"],
+            "batch_created_at": 1234,
+        },
     }
 
 
@@ -148,8 +191,12 @@ def test_without_the_fingerprint_layer_an_empty_list_is_not_a_claim(env):
 
 def test_partial_library_coverage_is_counted_and_never_worded_as_none_found(env):
     pending = env.track(b"unrelated", title="Pending")
-    sql(env.db, "UPDATE track_audio_identity SET exact_state = 'pending', exact_digest = NULL, "
-                "exact_kind = NULL, fp_state = 'pending' WHERE uuid_id = ?", (pending,))
+    sql(
+        env.db,
+        "UPDATE track_audio_identity SET exact_state = 'pending', exact_digest = NULL, "
+        "exact_kind = NULL, fp_state = 'pending' WHERE uuid_id = ?",
+        (pending,),
+    )
     staged = env.stage(content=b"a")
     env.compute.prints[b"a"] = print_of(random_print(3), 200.0)
     env.validate(fingerprinter=FINGERPRINTER)
@@ -194,7 +241,11 @@ def test_a_staged_item_gone_after_validation_reads_as_unavailable(env):
 
     [match] = env.get(later)["duplicate_check"]["matches"]
 
-    assert (match["item_uuid"], match["available"], match["staged_item"]) == (first["item_uuid"], False, None)
+    assert (match["item_uuid"], match["available"], match["staged_item"]) == (
+        first["item_uuid"],
+        False,
+        None,
+    )
 
 
 def test_a_staged_match_that_was_cancelled_reads_as_unavailable(env):
@@ -210,27 +261,47 @@ def test_a_staged_match_that_was_cancelled_reads_as_unavailable(env):
     assert cancelled.status_code == 200, cancelled.text
     [match] = env.get(later)["duplicate_check"]["matches"]
 
-    assert (match["item_uuid"], match["available"], match["staged_item"]) == (first["item_uuid"], False, None)
+    assert (match["item_uuid"], match["available"], match["staged_item"]) == (
+        first["item_uuid"],
+        False,
+        None,
+    )
 
 
-@pytest.mark.parametrize(("state", "fields"), [
-    ("expired", ""),
-    ("failed", ", error_code = 'upload_interrupted'"),
-], ids=["expired", "failed"])
+@pytest.mark.parametrize(
+    ("state", "fields"),
+    [
+        ("expired", ""),
+        ("failed", ", error_code = 'upload_interrupted'"),
+    ],
+    ids=["expired", "failed"],
+)
 def test_a_staged_match_that_ended_reads_as_unavailable(env, state, fields):
     first = env.stage(content=b"same", progress_at=1)
     later = env.stage(content=b"same", progress_at=2)
     env.validate(runs=2)
-    sql(env.db, f"UPDATE upload_items SET state = ?{fields} WHERE item_uuid = ?", (state, first["item_uuid"]))
+    sql(
+        env.db,
+        f"UPDATE upload_items SET state = ?{fields} WHERE item_uuid = ?",
+        (state, first["item_uuid"]),
+    )
 
     [match] = env.get(later)["duplicate_check"]["matches"]
 
-    assert (match["item_uuid"], match["available"], match["staged_item"]) == (first["item_uuid"], False, None)
+    assert (match["item_uuid"], match["available"], match["staged_item"]) == (
+        first["item_uuid"],
+        False,
+        None,
+    )
 
 
 def _imported_as(env, item, track):
-    sql(env.db, "UPDATE upload_items SET state = 'imported', result_track_uuid = ?, result_revision = 1"
-                " WHERE item_uuid = ?", (track, item["item_uuid"]))
+    sql(
+        env.db,
+        "UPDATE upload_items SET state = 'imported', result_track_uuid = ?, result_revision = 1"
+        " WHERE item_uuid = ?",
+        (track, item["item_uuid"]),
+    )
 
 
 def test_a_staged_match_since_imported_reads_as_a_library_match_of_its_track(env):
@@ -244,12 +315,18 @@ def test_a_staged_match_since_imported_reads_as_a_library_match_of_its_track(env
 
     [match] = env.get(later)["duplicate_check"]["matches"]
 
-    assert (match["subject_kind"], match["track_uuid"], match["available"]) == ("library_track", track, True)
+    assert (match["subject_kind"], match["track_uuid"], match["available"]) == (
+        "library_track",
+        track,
+        True,
+    )
     assert (match["item_uuid"], match["staged_item"]) == (None, None)
     assert (match["kind"], match["track"]["title"]) == ("exact", "Imported")
 
 
-def test_a_staged_match_imported_into_a_track_since_deleted_reads_as_an_unavailable_library_match(env):
+def test_a_staged_match_imported_into_a_track_since_deleted_reads_as_an_unavailable_library_match(
+    env,
+):
     first = env.stage(content=b"same", progress_at=1)
     later = env.stage(content=b"same", progress_at=2)
     env.validate(runs=2)
@@ -260,7 +337,11 @@ def test_a_staged_match_imported_into_a_track_since_deleted_reads_as_an_unavaila
     [match] = env.get(later)["duplicate_check"]["matches"]
 
     assert (match["subject_kind"], match["track_uuid"], match["available"], match["track"]) == (
-        "library_track", track, False, None)
+        "library_track",
+        track,
+        False,
+        None,
+    )
 
 
 @pytest.mark.parametrize("state", ["review_ready", "committing", "duplicate_conflict"])
@@ -268,7 +349,9 @@ def test_a_staged_match_still_staged_reads_as_available(env, state):
     first = env.stage(content=b"same", progress_at=1)
     later = env.stage(content=b"same", progress_at=2)
     env.validate(runs=2)
-    sql(env.db, "UPDATE upload_items SET state = ? WHERE item_uuid = ?", (state, first["item_uuid"]))
+    sql(
+        env.db, "UPDATE upload_items SET state = ? WHERE item_uuid = ?", (state, first["item_uuid"])
+    )
 
     [match] = env.get(later)["duplicate_check"]["matches"]
 
@@ -278,13 +361,27 @@ def test_a_staged_match_still_staged_reads_as_available(env, state):
 def test_a_failed_check_is_reported_failed_never_as_none_found(env):
     staged = env.stage()
     env.validate()
-    sql(env.db, "UPDATE upload_items SET duplicate_report = ? WHERE item_uuid = ?", (json.dumps(
-        {"v": 1, "status": "failed", "exact": None, "fingerprint": None, "matches": []}), staged["item_uuid"]))
+    sql(
+        env.db,
+        "UPDATE upload_items SET duplicate_report = ? WHERE item_uuid = ?",
+        (
+            json.dumps(
+                {"v": 1, "status": "failed", "exact": None, "fingerprint": None, "matches": []}
+            ),
+            staged["item_uuid"],
+        ),
+    )
 
     check = env.get(staged)["duplicate_check"]
 
-    assert check == {"version": 1, "status": "failed", "no_duplicates_found": False,
-                     "exact": None, "fingerprint": None, "matches": []}
+    assert check == {
+        "version": 1,
+        "status": "failed",
+        "no_duplicates_found": False,
+        "exact": None,
+        "fingerprint": None,
+        "matches": [],
+    }
 
 
 def test_a_report_naming_another_users_data_reveals_nothing(env):
@@ -295,19 +392,37 @@ def test_a_report_naming_another_users_data_reveals_nothing(env):
     their_item = stage_item(env.db, env.root, owner_id=sam, filename="theirs.flac")
     staged = env.stage()
     env.validate(runs=2)
-    report = {"v": 1, "status": "complete",
-              "exact": {"subject_state": "current", **EMPTY}, "fingerprint": {"subject_state": "unavailable", **EMPTY},
-              "matches": [{"ref": "library_track", "id": theirs, "kind": "exact", "band": "exact", "score": None},
-                          {"ref": "staged_item", "id": their_item["item_uuid"], "kind": "exact", "band": "exact",
-                           "score": None}]}
-    sql(env.db, "UPDATE upload_items SET duplicate_report = ? WHERE owner_id = ? AND item_uuid = ?",
-        (json.dumps(report), env.admin, staged["item_uuid"]))
+    report = {
+        "v": 1,
+        "status": "complete",
+        "exact": {"subject_state": "current", **EMPTY},
+        "fingerprint": {"subject_state": "unavailable", **EMPTY},
+        "matches": [
+            {"ref": "library_track", "id": theirs, "kind": "exact", "band": "exact", "score": None},
+            {
+                "ref": "staged_item",
+                "id": their_item["item_uuid"],
+                "kind": "exact",
+                "band": "exact",
+                "score": None,
+            },
+        ],
+    }
+    sql(
+        env.db,
+        "UPDATE upload_items SET duplicate_report = ? WHERE owner_id = ? AND item_uuid = ?",
+        (json.dumps(report), env.admin, staged["item_uuid"]),
+    )
 
     body = env.client.get(f"/tracks/uploads/items/{staged['item_uuid']}").text
 
-    assert "Theirs" not in body and "theirs.flac" not in body and their_item["batch_uuid"] not in body
+    assert (
+        "Theirs" not in body and "theirs.flac" not in body and their_item["batch_uuid"] not in body
+    )
     matches = json.loads(body)["duplicate_check"]["matches"]
-    assert [(m["available"], m["track"], m["staged_item"]) for m in matches] == [(False, None, None)] * 2
+    assert [(m["available"], m["track"], m["staged_item"]) for m in matches] == [
+        (False, None, None)
+    ] * 2
 
 
 def test_the_items_page_carries_the_same_fields(env):
@@ -323,10 +438,16 @@ def test_the_items_page_carries_the_same_fields(env):
 
 
 def _make_fast(env, staged):
-    sql(env.db, "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]))
-    sql(env.db, "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]))
+    sql(
+        env.db,
+        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
+        (staged["owner_id"], staged["batch_uuid"]),
+    )
+    sql(
+        env.db,
+        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
 
 
 UNKNOWN = {"library_pending": None, "library_failed": None, "library_not_comparable": None}
@@ -347,13 +468,18 @@ def test_a_held_fast_items_answer_has_unknown_counts_and_a_fingerprint_layer_tha
     assert check["no_duplicates_found"] is False
 
 
-def test_an_imported_fast_items_answer_has_unknown_counts_and_a_fingerprint_layer_that_did_not_run(env):
+def test_an_imported_fast_items_answer_has_unknown_counts_and_a_fingerprint_layer_that_did_not_run(
+    env,
+):
     staged = env.stage(content=b"a")
     _make_fast(env, staged)
     env.validate(fingerprinter=FINGERPRINTER)
     # The identity row goes when the item is imported: read before the import.
-    stored_identity = sql(env.db, "SELECT * FROM upload_item_audio_identity WHERE item_uuid = ?",
-                          (staged["item_uuid"],))
+    stored_identity = sql(
+        env.db,
+        "SELECT * FROM upload_item_audio_identity WHERE item_uuid = ?",
+        (staged["item_uuid"],),
+    )
     music = env.tmp_path / "music"
     (music / ".uploads").mkdir(parents=True, exist_ok=True)
     importer = make_commit_worker(env.db, music, after_prepared=make_publisher(env.db, music))
@@ -364,8 +490,15 @@ def test_an_imported_fast_items_answer_has_unknown_counts_and_a_fingerprint_laye
     item = env.get(staged)
 
     assert item["state"] == "imported"
-    [row] = sql(env.db, "SELECT result_track_uuid FROM upload_items WHERE item_uuid = ?", (staged["item_uuid"],))
-    assert sql(env.db, "SELECT uuid_id FROM tracks WHERE uuid_id = ?", (row["result_track_uuid"],)) != []
+    [row] = sql(
+        env.db,
+        "SELECT result_track_uuid FROM upload_items WHERE item_uuid = ?",
+        (staged["item_uuid"],),
+    )
+    assert (
+        sql(env.db, "SELECT uuid_id FROM tracks WHERE uuid_id = ?", (row["result_track_uuid"],))
+        != []
+    )
     assert stored_identity[0]["fp_state"] == "unavailable"
     check = item["duplicate_check"]
     assert check["exact"] == {"subject_state": "current", **UNKNOWN}

@@ -70,7 +70,8 @@ def resolve_default_quality(stored: Optional[str], configured: Optional[str]) ->
         except ValueError:
             operator_logger.warning(
                 "Invalid %s default_streaming_quality %r; falling back.",
-                source_label, candidate,
+                source_label,
+                candidate,
             )
     operator_logger.warning(
         "No valid default_streaming_quality configured; using %r.",
@@ -183,7 +184,16 @@ def transcode(
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = dest.with_suffix(dest.suffix + ".partial")
 
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *thread_args(options), "-i", str(source)]
+    cmd = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        *thread_args(options),
+        "-i",
+        str(source),
+    ]
     if strip_video:
         cmd.append("-vn")
     else:
@@ -199,16 +209,15 @@ def transcode(
     try:
         # Shared runner: size-scaled timeout + stderr diagnostics.
         run_ffmpeg(
-            cmd, tmp_path, timeout=scaled_timeout(source),
+            cmd,
+            tmp_path,
+            timeout=scaled_timeout(source),
             options=options,
         )
     except FfmpegError as e:
         # Ended by the server's stop (its registry closed): nothing failed, and
         # the conversion that put the job back says so.
-        stopped = (
-            options.registry is not None and options.registry.closed
-            and e.category == KILLED
-        )
+        stopped = options.registry is not None and options.registry.closed and e.category == KILLED
         if not stopped:
             _log_failure(target_codec, e)
         return TranscodeResult(ok=False, stderr=e.stderr)
@@ -240,7 +249,11 @@ def transcode_to_aac_m4a(
 ) -> bool:
     """Transcode source to AAC m4a at target bitrate. Returns True on success."""
     return transcode(
-        source_path, destination_path, "aac", bitrate_kbps, strip_video=True,
+        source_path,
+        destination_path,
+        "aac",
+        bitrate_kbps,
+        strip_video=True,
         options=options,
     ).ok
 

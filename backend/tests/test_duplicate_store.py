@@ -44,8 +44,13 @@ V2 = "matcher-v2"
 
 
 def hashed(digest=DIGEST_A, state="current", kind=KIND_PCM, rate=44100, channels=2, **extra):
-    values = {"exact_state": state, "exact_kind": kind, "exact_digest": digest,
-              "sample_rate_hz": rate, "channels": channels}
+    values = {
+        "exact_state": state,
+        "exact_kind": kind,
+        "exact_digest": digest,
+        "sample_rate_hz": rate,
+        "channels": channels,
+    }
     if digest is None:
         values.update(exact_kind=None, sample_rate_hz=None, channels=None)
     values.update(extra)
@@ -66,21 +71,42 @@ def pair(a, b):
 
 def candidates(db):
     return {
-        (r["uuid_a"], r["uuid_b"]): r
-        for r in sql(db, "SELECT * FROM track_duplicate_candidates")
+        (r["uuid_a"], r["uuid_b"]): r for r in sql(db, "SELECT * FROM track_duplicate_candidates")
     }
 
 
-def seed_pair(db, a, b, *, status="open", kind="exact", owner_id=None, band_rank=0, score=1.0,
-              version="old", detected_at=1, status_changed_at=None):
+def seed_pair(
+    db,
+    a,
+    b,
+    *,
+    status="open",
+    kind="exact",
+    owner_id=None,
+    band_rank=0,
+    score=1.0,
+    version="old",
+    detected_at=1,
+    status_changed_at=None,
+):
     ua, ub = pair(a, b)
     sql(
         db,
         "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
         "sort_score, matcher_version, detected_at, status, status_changed_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (owner_id or db.owner_id, ua, ub, kind, band_rank, score, version, detected_at, status,
-         status_changed_at),
+        (
+            owner_id or db.owner_id,
+            ua,
+            ub,
+            kind,
+            band_rank,
+            score,
+            version,
+            detected_at,
+            status,
+            status_changed_at,
+        ),
     )
 
 
@@ -100,13 +126,20 @@ def store(db, uuid_id, matches, *, owner_id=None, generation=None, exact_state=N
 
 def find(db, uuid_id, owner_id=None):
     row = identity(db, uuid_id)
-    subject = ExactAudioHash(row["exact_kind"], row["exact_digest"], row["sample_rate_hz"],
-                             row["channels"], row["bits_per_sample"])
+    subject = ExactAudioHash(
+        row["exact_kind"],
+        row["exact_digest"],
+        row["sample_rate_hz"],
+        row["channels"],
+        row["bits_per_sample"],
+    )
     conn = sqlite3.connect(db.context.database_path)
     try:
         return find_duplicates(
-            conn, AudioIdentity(exact=subject, tool_versions=None, computed_at=NOW),
-            owner_id=owner_id or db.owner_id, exclude=frozenset({uuid_id}),
+            conn,
+            AudioIdentity(exact=subject, tool_versions=None, computed_at=NOW),
+            owner_id=owner_id or db.owner_id,
+            exclude=frozenset({uuid_id}),
         ).matches
     finally:
         conn.close()
@@ -124,10 +157,25 @@ def test_a_match_is_stored_in_canonical_order_and_the_track_is_marked_matched(db
     assert set(candidates(db)) == {pair(x, y)}
     stored = candidates(db)[pair(x, y)]
     assert stored["uuid_a"] < stored["uuid_b"]
-    assert {k: stored[k] for k in ("owner_id", "kind", "band_rank", "sort_score",
-                                   "matcher_version", "detected_at", "status")} == {
-        "owner_id": db.owner_id, "kind": "exact", "band_rank": 0, "sort_score": 1.0,
-        "matcher_version": V1, "detected_at": NOW, "status": "open",
+    assert {
+        k: stored[k]
+        for k in (
+            "owner_id",
+            "kind",
+            "band_rank",
+            "sort_score",
+            "matcher_version",
+            "detected_at",
+            "status",
+        )
+    } == {
+        "owner_id": db.owner_id,
+        "kind": "exact",
+        "band_rank": 0,
+        "sort_score": 1.0,
+        "matcher_version": V1,
+        "detected_at": NOW,
+        "status": "open",
     }
     assert identity(db, x)["match_state"] == "current"
     assert identity(db, x)["matcher_version"] == V1
@@ -146,16 +194,33 @@ def test_either_side_finds_the_same_single_row(db):
 def test_an_existing_row_is_updated_but_its_status_never_changes(db):
     x = track(db, "x")
     y = track(db, "y")
-    seed_pair(db, x, y, status="dismissed", kind="fingerprint", band_rank=1, score=0.93,
-              version="old", detected_at=5, status_changed_at=7)
+    seed_pair(
+        db,
+        x,
+        y,
+        status="dismissed",
+        kind="fingerprint",
+        band_rank=1,
+        score=0.93,
+        version="old",
+        detected_at=5,
+        status_changed_at=7,
+    )
 
     store(db, x, [exact(y)])
 
     stored = candidates(db)[pair(x, y)]
     assert {k: stored[k] for k in ("kind", "band_rank", "sort_score", "matcher_version")} == {
-        "kind": "exact", "band_rank": 0, "sort_score": 1.0, "matcher_version": V1,
+        "kind": "exact",
+        "band_rank": 0,
+        "sort_score": 1.0,
+        "matcher_version": V1,
     }
-    assert (stored["status"], stored["status_changed_at"], stored["detected_at"]) == ("dismissed", 7, 5)
+    assert (stored["status"], stored["status_changed_at"], stored["detected_at"]) == (
+        "dismissed",
+        7,
+        5,
+    )
 
 
 def test_a_partner_deleted_between_find_and_upsert_is_skipped(db):
@@ -388,6 +453,12 @@ def test_the_store_requires_a_real_owner(db, owner):
     row = identity(db, x)
     with pytest.raises(TypeError):
         db.store_duplicate_candidates(
-            x, generation=row["generation"], exact_state="current", fp_state=row["fp_state"], matches=(),
-            matcher_version=V1, now=NOW, owner_id=owner,
+            x,
+            generation=row["generation"],
+            exact_state="current",
+            fp_state=row["fp_state"],
+            matches=(),
+            matcher_version=V1,
+            now=NOW,
+            owner_id=owner,
         )

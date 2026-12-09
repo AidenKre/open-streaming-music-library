@@ -20,8 +20,11 @@ from tests.upload_validation_fixtures import exact_for, item_row, new_uuid, prin
 
 
 def pairs(db) -> list[dict]:
-    return sql(db, "SELECT owner_id, uuid_a, uuid_b, kind, band_rank, sort_score, status"
-                   " FROM track_duplicate_candidates ORDER BY uuid_a, uuid_b")
+    return sql(
+        db,
+        "SELECT owner_id, uuid_a, uuid_b, kind, band_rank, sort_score, status"
+        " FROM track_duplicate_candidates ORDER BY uuid_a, uuid_b",
+    )
 
 
 def pair_key(x, y):
@@ -33,22 +36,38 @@ def pair_keys(db) -> list[tuple]:
 
 
 def ack_rows(db, commit) -> set:
-    return {(r["subject_kind"], r["subject_ref"]) for r in sql(
-        db, "SELECT subject_kind, subject_ref FROM upload_item_acknowledgements"
-            " WHERE owner_id = ? AND item_uuid = ?", (commit["owner_id"], commit["item_uuid"]))}
+    return {
+        (r["subject_kind"], r["subject_ref"])
+        for r in sql(
+            db,
+            "SELECT subject_kind, subject_ref FROM upload_item_acknowledgements"
+            " WHERE owner_id = ? AND item_uuid = ?",
+            (commit["owner_id"], commit["item_uuid"]),
+        )
+    }
 
 
 def run(db, music, **publisher_kwargs):
     return make_commit_worker(
-        db, music, after_prepared=make_publisher(db, music, **publisher_kwargs)).process_one()
+        db, music, after_prepared=make_publisher(db, music, **publisher_kwargs)
+    ).process_one()
 
 
 def add_print(db, track_uuid, identity):
     cols = identity_to_columns(identity)
-    sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-        (track_uuid, cols["fp_backend"], cols["fp_algorithm"], cols["fp_duration_s"], cols["fp_item_count"],
-         cols["fp_data"]))
+    sql(
+        db,
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            track_uuid,
+            cols["fp_backend"],
+            cols["fp_algorithm"],
+            cols["fp_duration_s"],
+            cols["fp_item_count"],
+            cols["fp_data"],
+        ),
+    )
 
 
 def test_one_acknowledged_exact_match_is_seeded_dismissed(db, music):
@@ -58,8 +77,17 @@ def test_one_acknowledged_exact_match_is_seeded_dismissed(db, music):
     assert run(db, music) == "imported"
 
     a, b = pair_key(commit["track"], lib)
-    assert pairs(db) == [{"owner_id": commit["owner_id"], "uuid_a": a, "uuid_b": b, "kind": "exact",
-                          "band_rank": 0, "sort_score": 1.0, "status": "dismissed"}]
+    assert pairs(db) == [
+        {
+            "owner_id": commit["owner_id"],
+            "uuid_a": a,
+            "uuid_b": b,
+            "kind": "exact",
+            "band_rank": 0,
+            "sort_score": 1.0,
+            "status": "dismissed",
+        }
+    ]
 
 
 def test_six_acknowledged_copies_import_in_one_pass_with_six_dismissed_pairs(db, music):
@@ -73,8 +101,12 @@ def test_six_acknowledged_copies_import_in_one_pass_with_six_dismissed_pairs(db,
 
 
 def _print_identity():
-    return AudioIdentity(exact=exact_for(b"audio-A"), fingerprint=print_of(),
-                         tool_versions="ffmpeg 8.1", computed_at=1700)
+    return AudioIdentity(
+        exact=exact_for(b"audio-A"),
+        fingerprint=print_of(),
+        tool_versions="ffmpeg 8.1",
+        computed_at=1700,
+    )
 
 
 def _fingerprint_only_library_track(db, music):
@@ -85,8 +117,11 @@ def _fingerprint_only_library_track(db, music):
 
 def test_an_acknowledged_fingerprint_only_match_is_not_seeded(db, music):
     lib = _fingerprint_only_library_track(db, music)
-    commit = accept(db, ready_item(db, music / ".uploads", identity=_print_identity()),
-                    acks=frozen_acks(library_tracks=[lib]))
+    commit = accept(
+        db,
+        ready_item(db, music / ".uploads", identity=_print_identity()),
+        acks=frozen_acks(library_tracks=[lib]),
+    )
 
     assert run(db, music) == "imported"
 
@@ -111,13 +146,18 @@ def test_only_acknowledgements_that_resolve_under_the_owner_are_stored(db, music
     foreign_track = library_track(db, music, owner_id=other)
     own_item = stage_item(db, music / ".uploads", state="review_ready")
     foreign_item = stage_item(db, music / ".uploads", owner_id=other, state="review_ready")
-    acks = frozen_acks(library_tracks=[own_track, foreign_track, new_uuid()],
-                       staged_items=[own_item["item_uuid"], foreign_item["item_uuid"], new_uuid()])
+    acks = frozen_acks(
+        library_tracks=[own_track, foreign_track, new_uuid()],
+        staged_items=[own_item["item_uuid"], foreign_item["item_uuid"], new_uuid()],
+    )
     commit = accept(db, ready_item(db, music / ".uploads"), acks=acks)
 
     assert run(db, music) == "imported"
 
-    assert ack_rows(db, commit) == {("library_track", own_track), ("staged_item", own_item["item_uuid"])}
+    assert ack_rows(db, commit) == {
+        ("library_track", own_track),
+        ("staged_item", own_item["item_uuid"]),
+    }
     assert pair_keys(db) == [pair_key(commit["track"], own_track)]
 
 
@@ -128,16 +168,26 @@ def _two_items(db, music, *, b_acks_a=True, zip_children=False):
     items = [ready_item(db, music / ".uploads", batch_uuid=batch) for _ in range(2)]
     if zip_children:
         parent = stage_item(db, music / ".uploads", batch_uuid=batch, state="review_ready")
-        sql(db, "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = ? AND item_uuid = ?",
-            (parent["owner_id"], parent["item_uuid"]))
+        sql(
+            db,
+            "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = ? AND item_uuid = ?",
+            (parent["owner_id"], parent["item_uuid"]),
+        )
         for n, item in enumerate(items):
-            sql(db, "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = ?, expected_bytes = NULL,"
-                    " expected_sha256 = NULL WHERE owner_id = ? AND item_uuid = ?",
-                (parent["item_uuid"], f"k{n}", item["owner_id"], item["item_uuid"]))
+            sql(
+                db,
+                "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = ?, expected_bytes = NULL,"
+                " expected_sha256 = NULL WHERE owner_id = ? AND item_uuid = ?",
+                (parent["item_uuid"], f"k{n}", item["owner_id"], item["item_uuid"]),
+            )
     a_item, b_item = items
     a = accept(db, a_item, created_at=NOW)
-    b = accept(db, b_item, created_at=NOW + 1,
-               acks=frozen_acks(staged_items=[a_item["item_uuid"]]) if b_acks_a else None)
+    b = accept(
+        db,
+        b_item,
+        created_at=NOW + 1,
+        acks=frozen_acks(staged_items=[a_item["item_uuid"]]) if b_acks_a else None,
+    )
     return a, b
 
 
@@ -148,10 +198,16 @@ def test_import_both_is_symmetric_whichever_commits_first(db, music, zip_childre
     older, newer = (a, b) if first == "A" else (b, a)
     if first == "B":  # B was accepted first: make its journal the older one
         for commit, created in ((b, NOW), (a, NOW + 1)):
-            sql(db, "UPDATE upload_commit_journal SET created_at = ? WHERE owner_id = ? AND operation_uuid = ?",
-                (created, commit["owner_id"], commit["op"]))
-            sql(db, "UPDATE operation_receipts SET created_at = ? WHERE owner_id = ? AND operation_uuid = ?",
-                (created, commit["owner_id"], commit["op"]))
+            sql(
+                db,
+                "UPDATE upload_commit_journal SET created_at = ? WHERE owner_id = ? AND operation_uuid = ?",
+                (created, commit["owner_id"], commit["op"]),
+            )
+            sql(
+                db,
+                "UPDATE operation_receipts SET created_at = ? WHERE owner_id = ? AND operation_uuid = ?",
+                (created, commit["owner_id"], commit["op"]),
+            )
 
     assert run(db, music) == "imported"
     assert item_row(db, older)["state"] == "imported"
@@ -165,7 +221,9 @@ def test_import_both_is_symmetric_whichever_commits_first(db, music, zip_childre
 
 def test_a_race_where_only_one_acknowledges_still_imports_both(db, music):
     a, b = _two_items(db, music)
-    other_db = OwnedTestDatabase(DatabaseContext(database_path=db.context.database_path, init_sql_path=INIT_SQL))
+    other_db = OwnedTestDatabase(
+        DatabaseContext(database_path=db.context.database_path, init_sql_path=INIT_SQL)
+    )
     assert other_db.initialize()
     assert other_db.owner_id == db.owner_id
     b_outcomes = []

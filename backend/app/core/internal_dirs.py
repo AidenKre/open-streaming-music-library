@@ -74,13 +74,10 @@ def ensure_internal_dirs(music_library_dir, *, import_trees) -> tuple[Path, ...]
             tree = Path(tree)
             if is_or_inside(path, tree) or is_or_inside(tree, path):
                 _refuse(
-                    f"{name} must not overlap an import tree"
-                    + (f" ({setting})" if setting else "")
+                    f"{name} must not overlap an import tree" + (f" ({setting})" if setting else "")
                 )
         for other_name, other in zip(INTERNAL_DIRS, dirs):
-            if other_name != name and (
-                is_or_inside(path, other) or is_or_inside(other, path)
-            ):
+            if other_name != name and (is_or_inside(path, other) or is_or_inside(other, path)):
                 _refuse(f"{name} must not overlap {other_name}")
         if filesystem_id(path) != filesystem_id(music_library_dir):
             _refuse(f"{name} must be on the same filesystem as music_library_dir")

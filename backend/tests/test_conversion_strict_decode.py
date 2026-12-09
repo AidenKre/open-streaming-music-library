@@ -71,9 +71,22 @@ ALAC = b"\x00\x00\x00\x20ftypM4A " + b"alac samples " * 8
 MP3 = b"ID3\x04" + b"lossy mp3 frames " * 8
 COMPLETE = b"out_time_us=1000000\nprogress=end\n"
 TRUNCATED = b"out_time_us=500000\nprogress=end\n"
-PROBE = CaptureResult(0, json.dumps({"streams": [{
-    "sample_rate": "44100", "channels": 2, "bits_per_raw_sample": "16", "bits_per_sample": 0,
-}]}).encode(), "")
+PROBE = CaptureResult(
+    0,
+    json.dumps(
+        {
+            "streams": [
+                {
+                    "sample_rate": "44100",
+                    "channels": 2,
+                    "bits_per_raw_sample": "16",
+                    "bits_per_sample": 0,
+                }
+            ]
+        }
+    ).encode(),
+    "",
+)
 GOOD_HASH = ExactAudioHash(KIND_PCM, DIGEST, 44100, 2, 16)
 
 
@@ -98,7 +111,7 @@ def _input_bytes(source: str) -> bytes:
     bounded = re.fullmatch(r"subfile,,start,0,end,(\d+),,:file:(.+)", source)
     if bounded is None:
         return Path(source).read_bytes()
-    return Path(bounded.group(2)).read_bytes()[:int(bounded.group(1))]
+    return Path(bounded.group(2)).read_bytes()[: int(bounded.group(1))]
 
 
 class _ScriptedTools:
@@ -121,7 +134,9 @@ class _ScriptedTools:
             report = _strict_report(data)
             if report is None:
                 return CaptureResult(returncode=69, stdout=b"", stderr="decode error")
-            return CaptureResult(returncode=0, stdout=report if "-progress" in cmd else b"", stderr="")
+            return CaptureResult(
+                returncode=0, stdout=report if "-progress" in cmd else b"", stderr=""
+            )
         if cmd[cmd.index("-f") + 1] == "hash":
             return CaptureResult(0, f"SHA256={DIGEST}\n".encode(), "")
         raise AssertionError(f"unexpected command {cmd!r}")
@@ -171,14 +186,17 @@ def test_a_healthy_flac_passes_the_default_and_the_strict_decode(audio, tools):
     assert check_strict_decode(audio["good"]) is None
 
 
-@pytest.mark.parametrize("name, codec", [("piped_wav", "pcm_s16le"), ("alac", "alac")],
-                         ids=["piped_wav", "alac"])
+@pytest.mark.parametrize(
+    "name, codec", [("piped_wav", "pcm_s16le"), ("alac", "alac")], ids=["piped_wav", "alac"]
+)
 def test_healthy_wav_and_alac_pass_the_strict_decode(audio, tools, name, codec):
     _lenient_hash(tools, audio[name], codec)
     assert check_strict_decode(audio[name]) is None
 
 
-def test_a_damaged_flac_passes_the_default_decode_and_the_hash_but_fails_the_strict_one(audio, tools):
+def test_a_damaged_flac_passes_the_default_decode_and_the_hash_but_fails_the_strict_one(
+    audio, tools
+):
     # The lenient decode (and so the exact hash) sees nothing wrong.
     _lenient_hash(tools, audio["damaged"], "flac")
     assert isinstance(compute_exact(audio["damaged"], "flac"), ExactAudioHash)
@@ -214,7 +232,12 @@ def test_the_strict_decode_runs_low_priority_on_the_shared_runner_with_strict_fl
     monkeypatch.setattr(audio_identity, "run_capture", fake)
     registry = object()
 
-    assert check_strict_decode(path, options=ToolOptions(registry=registry, job_id=7, low_priority=True)) is None
+    assert (
+        check_strict_decode(
+            path, options=ToolOptions(registry=registry, job_id=7, low_priority=True)
+        )
+        is None
+    )
 
     [(cmd, kwargs)] = fake.calls
     assert cmd[0] == "ffmpeg"
@@ -229,21 +252,29 @@ def test_the_strict_decode_runs_low_priority_on_the_shared_runner_with_strict_fl
     assert (kwargs["registry"], kwargs["job_id"], kwargs["low_priority"]) == (registry, 7, True)
 
 
-@pytest.mark.parametrize("fake, reason", [
-    (_FakeCapture(CaptureResult(returncode=69, stdout=b"", stderr="CRC error")), "decode_error"),
-    # Any other exit is no verdict on the audio: the input could not be opened (1),
-    # a SIGTERM (255), a crash, an -xerror style stop (183).
-    (_FakeCapture(CaptureResult(returncode=1, stdout=b"", stderr="")), "internal_error"),
-    (_FakeCapture(CaptureResult(returncode=255, stdout=b"", stderr="")), "internal_error"),
-    (_FakeCapture(CaptureResult(returncode=183, stdout=b"", stderr="")), "internal_error"),
-    (_FakeCapture(CaptureResult(returncode=-signal.SIGSEGV, stdout=b"", stderr="")),
-     "internal_error"),
-    (_FakeCapture(CaptureResult(returncode=-signal.SIGKILL, stdout=b"", stderr="")), "killed"),
-    (_FakeCapture(CaptureResult(returncode=127, stdout=b"", stderr="")), "tool_missing"),
-    (_FakeCapture(raises=FfmpegError("ffmpeg not found")), "tool_missing"),
-    (_FakeCapture(raises=CaptureTimeout("ffmpeg timed out after 30s")), "timeout"),
-    (_FakeCapture(raises=RuntimeError("boom")), "internal_error"),
-])
+@pytest.mark.parametrize(
+    "fake, reason",
+    [
+        (
+            _FakeCapture(CaptureResult(returncode=69, stdout=b"", stderr="CRC error")),
+            "decode_error",
+        ),
+        # Any other exit is no verdict on the audio: the input could not be opened (1),
+        # a SIGTERM (255), a crash, an -xerror style stop (183).
+        (_FakeCapture(CaptureResult(returncode=1, stdout=b"", stderr="")), "internal_error"),
+        (_FakeCapture(CaptureResult(returncode=255, stdout=b"", stderr="")), "internal_error"),
+        (_FakeCapture(CaptureResult(returncode=183, stdout=b"", stderr="")), "internal_error"),
+        (
+            _FakeCapture(CaptureResult(returncode=-signal.SIGSEGV, stdout=b"", stderr="")),
+            "internal_error",
+        ),
+        (_FakeCapture(CaptureResult(returncode=-signal.SIGKILL, stdout=b"", stderr="")), "killed"),
+        (_FakeCapture(CaptureResult(returncode=127, stdout=b"", stderr="")), "tool_missing"),
+        (_FakeCapture(raises=FfmpegError("ffmpeg not found")), "tool_missing"),
+        (_FakeCapture(raises=CaptureTimeout("ffmpeg timed out after 30s")), "timeout"),
+        (_FakeCapture(raises=RuntimeError("boom")), "internal_error"),
+    ],
+)
 def test_the_strict_decode_names_why_it_did_not_pass(tmp_path, monkeypatch, fake, reason):
     monkeypatch.setattr(audio_identity, "run_capture", fake)
     assert check_strict_decode(_file(tmp_path)) == reason
@@ -262,8 +293,18 @@ OUTPUT = b"converted to "  # the transcode's output marker: these bytes, then th
 
 
 def _probe_of(codec):
-    return {"streams": [{"codec_type": "audio", "codec_name": codec, "sample_rate": "44100",
-                         "channels": 2, "bits_per_raw_sample": "16"}], "format": {}}
+    return {
+        "streams": [
+            {
+                "codec_type": "audio",
+                "codec_name": codec,
+                "sample_rate": "44100",
+                "channels": 2,
+                "bits_per_raw_sample": "16",
+            }
+        ],
+        "format": {},
+    }
 
 
 def _strict_verdict(path, call):
@@ -271,7 +312,7 @@ def _strict_verdict(path, call):
     the whole original, or its first ``audio_end`` bytes."""
     data = Path(path).read_bytes()
     if call["audio_end"] is not None:
-        data = data[:call["audio_end"]]
+        data = data[: call["audio_end"]]
     return None if _strict_report(data) == COMPLETE else "decode_error"
 
 
@@ -282,7 +323,7 @@ def _tool_stand_ins(monkeypatch, orch, source_codec):
 
     def probe(file_path, input_format=None, timeout=None):
         data = Path(file_path).read_bytes()
-        return _probe_of(data[len(OUTPUT):].decode() if data.startswith(OUTPUT) else source_codec)
+        return _probe_of(data[len(OUTPUT) :].decode() if data.startswith(OUTPUT) else source_codec)
 
     @bound_to(transcode)
     def transcoded(source, dest, target_codec, *args, **kwargs):
@@ -291,14 +332,18 @@ def _tool_stand_ins(monkeypatch, orch, source_codec):
 
     def compute(path, codec_hint, **kwargs):
         tool_call(compute_identity, path, codec_hint, **kwargs)
-        exact = GOOD_HASH if is_lossless(codec_hint) \
+        exact = (
+            GOOD_HASH
+            if is_lossless(codec_hint)
             else ExactAudioHash(KIND_PACKETS, DIGEST, 44100, 2, None)
+        )
         return AudioIdentity(exact=exact, tool_versions=None, computed_at=1)
 
     monkeypatch.setattr(conversion_module, "ffprobe_for_metadata", probe)
     monkeypatch.setattr(conversion_module, "transcode", transcoded)
-    monkeypatch.setattr(conversion_module, "write_metadata_tags",
-                        bound_to(write_metadata_tags)(copying_tags))
+    monkeypatch.setattr(
+        conversion_module, "write_metadata_tags", bound_to(write_metadata_tags)(copying_tags)
+    )
     orch.compute_identity = compute
 
 
@@ -337,8 +382,11 @@ def _world(tmp_path, monkeypatch, fixture, codec, target, bitrate=None, *, stric
     track = conv._add_track(db, source, codec=codec)
     _settled(db, track.uuid_id)
     # The stored digest is stale, so the job hashes the source itself.
-    sql_exec(db, "UPDATE track_audio_identity SET exact_state = 'pending' WHERE uuid_id = ?",
-             (track.uuid_id,))
+    sql_exec(
+        db,
+        "UPDATE track_audio_identity SET exact_state = 'pending' WHERE uuid_id = ?",
+        (track.uuid_id,),
+    )
     before = _identity(db, track.uuid_id)
     _tool_stand_ins(monkeypatch, orch, codec)
     order = _Order(monkeypatch, orch, strict)
@@ -359,7 +407,8 @@ def test_a_damaged_original_refuses_a_lossless_conversion_before_any_work(
     tmp_path, monkeypatch, audio
 ):
     db, orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, audio["damaged"], "flac", "alac")
+        tmp_path, monkeypatch, audio["damaged"], "flac", "alac"
+    )
     original = source.read_bytes()
 
     conv._run_submitted(coordinator)
@@ -375,7 +424,8 @@ def test_a_healthy_original_is_decoded_strictly_once_before_the_hash_and_the_tra
     tmp_path, monkeypatch, audio
 ):
     db, orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, audio["good"], "flac", "alac")
+        tmp_path, monkeypatch, audio["good"], "flac", "alac"
+    )
 
     conv._run_submitted(coordinator)
 
@@ -384,21 +434,28 @@ def test_a_healthy_original_is_decoded_strictly_once_before_the_hash_and_the_tra
     assert order.events == ["strict decode", "source hash", "transcode"]
     [(path, kwargs)] = order.strict_calls
     assert path == source
-    assert (kwargs["registry"], kwargs["job_id"], kwargs["low_priority"]) \
-        == (orch._registry, job_id, True)
+    assert (kwargs["registry"], kwargs["job_id"], kwargs["low_priority"]) == (
+        orch._registry,
+        job_id,
+        True,
+    )
     # The audio check itself is unchanged: verified, so the fingerprint is kept.
     assert _identity(db, track.uuid_id)["fp_state"] == "current"
 
 
-@pytest.mark.parametrize("name, codec, target, bitrate", [
-    ("damaged", "flac", "aac", 256),   # lossy target: converts, damage and all
-    ("mp3", "mp3", "flac", None),      # lossy source
-])
+@pytest.mark.parametrize(
+    "name, codec, target, bitrate",
+    [
+        ("damaged", "flac", "aac", 256),  # lossy target: converts, damage and all
+        ("mp3", "mp3", "flac", None),  # lossy source
+    ],
+)
 def test_a_conversion_outside_the_lossless_check_never_decodes_strictly(
     tmp_path, monkeypatch, audio, name, codec, target, bitrate
 ):
     db, orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, audio[name], codec, target, bitrate)
+        tmp_path, monkeypatch, audio[name], codec, target, bitrate
+    )
 
     conv._run_submitted(coordinator)
 
@@ -412,14 +469,21 @@ def test_a_strict_decode_that_cannot_run_lets_the_checked_conversion_go_ahead(
 ):
     caplog.set_level("INFO", logger=LOGGER)
     db, orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=lambda p, k: reason)
+        tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=lambda p, k: reason
+    )
 
     conv._run_submitted(coordinator)
 
-    assert (db.get_conversion_job(job_id)["status"],
-            db.get_conversion_job(job_id)["error_text"]) == ("done", None)
-    assert any(r.name == LOGGER and "audio check unavailable" in r.getMessage()
-               and reason in r.getMessage() for r in caplog.records)
+    assert (
+        db.get_conversion_job(job_id)["status"],
+        db.get_conversion_job(job_id)["error_text"],
+    ) == ("done", None)
+    assert any(
+        r.name == LOGGER
+        and "audio check unavailable" in r.getMessage()
+        and reason in r.getMessage()
+        for r in caplog.records
+    )
     # The hash check still ran and passed (fingerprint kept as verified unchanged).
     assert order.events == ["strict decode", "source hash", "transcode"]
     assert _identity(db, track.uuid_id)["fp_state"] == "current"
@@ -427,7 +491,8 @@ def test_a_strict_decode_that_cannot_run_lets_the_checked_conversion_go_ahead(
 
 def test_a_killed_strict_decode_stops_the_job_and_keeps_the_original(tmp_path, monkeypatch, audio):
     db, orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=lambda p, k: "killed")
+        tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=lambda p, k: "killed"
+    )
     original = source.read_bytes()
 
     conv._run_submitted(coordinator)
@@ -448,7 +513,8 @@ def test_a_cancel_during_the_strict_decode_ends_cancelled_with_the_original_kept
         return "killed"
 
     db, orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=cancel_then_killed)
+        tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=cancel_then_killed
+    )
     holder["orch"] = orch
     original = source.read_bytes()
 
@@ -466,8 +532,15 @@ def test_a_cancel_during_the_strict_decode_ends_cancelled_with_the_original_kept
 # reader runs to the end of the file, so an ID3v1 tag, an APEv2 tag or zero
 # padding after the last frame is an "invalid sync code" (exit 69).
 
-ID3V1 = b"TAG" + b"Title".ljust(30, b"\0") + b"Artist".ljust(30, b"\0") \
-    + b"Album".ljust(30, b"\0") + b"2020" + b"comment".ljust(30, b"\0") + b"\x00"
+ID3V1 = (
+    b"TAG"
+    + b"Title".ljust(30, b"\0")
+    + b"Artist".ljust(30, b"\0")
+    + b"Album".ljust(30, b"\0")
+    + b"2020"
+    + b"comment".ljust(30, b"\0")
+    + b"\x00"
+)
 
 
 def _ape(header: bool) -> bytes:
@@ -475,10 +548,22 @@ def _ape(header: bool) -> bytes:
     item = (5).to_bytes(4, "little") + b"\0\0\0\0" + b"Title\0" + b"Hello"
     size = len(item) + 32  # items + footer, the header not counted
     flags = 0x80000000 if header else 0  # "this tag has a header"
-    footer = b"APETAGEX" + (2000).to_bytes(4, "little") + size.to_bytes(4, "little") \
-        + (1).to_bytes(4, "little") + flags.to_bytes(4, "little") + b"\0" * 8
-    head = b"APETAGEX" + (2000).to_bytes(4, "little") + size.to_bytes(4, "little") \
-        + (1).to_bytes(4, "little") + (flags | 0x20000000).to_bytes(4, "little") + b"\0" * 8
+    footer = (
+        b"APETAGEX"
+        + (2000).to_bytes(4, "little")
+        + size.to_bytes(4, "little")
+        + (1).to_bytes(4, "little")
+        + flags.to_bytes(4, "little")
+        + b"\0" * 8
+    )
+    head = (
+        b"APETAGEX"
+        + (2000).to_bytes(4, "little")
+        + size.to_bytes(4, "little")
+        + (1).to_bytes(4, "little")
+        + (flags | 0x20000000).to_bytes(4, "little")
+        + b"\0" * 8
+    )
     return (head if header else b"") + item + footer
 
 
@@ -506,14 +591,19 @@ def trailed(audio, tmp_path_factory):
 
 # The trailer reader (no process).
 
-@pytest.mark.parametrize("tail, stripped", [
-    (ID3V1, 128),
-    (b"\0" * 4096, 4096),
-    (_ape(header=False), len(_ape(header=False))),
-    (_ape(header=True), len(_ape(header=True))),
-    (_ape(header=True) + ID3V1, len(_ape(header=True)) + 128),
-    (b"\0" * 300 + ID3V1, 428),
-], ids=["id3v1", "zeros", "ape", "ape-with-header", "ape-then-id3v1", "zeros-then-id3v1"])
+
+@pytest.mark.parametrize(
+    "tail, stripped",
+    [
+        (ID3V1, 128),
+        (b"\0" * 4096, 4096),
+        (_ape(header=False), len(_ape(header=False))),
+        (_ape(header=True), len(_ape(header=True))),
+        (_ape(header=True) + ID3V1, len(_ape(header=True)) + 128),
+        (b"\0" * 300 + ID3V1, 428),
+    ],
+    ids=["id3v1", "zeros", "ape", "ape-with-header", "ape-then-id3v1", "zeros-then-id3v1"],
+)
 def test_a_recognised_trailer_is_found_and_measured(tmp_path, tail, stripped):
     path = tmp_path / "song.flac"
     audio_bytes = b"fLaC" + b"\x11" * 5000
@@ -522,13 +612,17 @@ def test_a_recognised_trailer_is_found_and_measured(tmp_path, tail, stripped):
     assert audio_identity.audio_end_without_trailer(path) == len(audio_bytes + tail) - stripped
 
 
-@pytest.mark.parametrize("tail", [
-    b"",                              # nothing after the audio
-    bytes(range(1, 129)),             # 128 bytes of something else
-    b"TAG"[:2] + b"\x11" * 126,       # not "TAG"
-    b"APETAGEX" + b"\xff" * 24,       # an APE footer whose size is nonsense
-    b"\0" * (1024 * 1024 + 1),        # a zero run longer than any padding (1 MiB)
-], ids=["none", "other-bytes", "not-tag", "bad-ape-size", "zeros-over-1mib"])
+@pytest.mark.parametrize(
+    "tail",
+    [
+        b"",  # nothing after the audio
+        bytes(range(1, 129)),  # 128 bytes of something else
+        b"TAG"[:2] + b"\x11" * 126,  # not "TAG"
+        b"APETAGEX" + b"\xff" * 24,  # an APE footer whose size is nonsense
+        b"\0" * (1024 * 1024 + 1),  # a zero run longer than any padding (1 MiB)
+    ],
+    ids=["none", "other-bytes", "not-tag", "bad-ape-size", "zeros-over-1mib"],
+)
 def test_anything_else_is_no_trailer(tmp_path, tail):
     path = tmp_path / "song.flac"
     path.write_bytes(b"fLaC" + b"\x11" * 5000 + tail)
@@ -543,14 +637,15 @@ def test_a_file_that_is_only_padding_has_no_audio_end(tmp_path):
     assert audio_identity.audio_end_without_trailer(tmp_path / "gone.flac") is None
 
 
-def test_the_retry_reads_the_original_up_to_the_audio_end_and_writes_nothing(
-    tmp_path, monkeypatch
-):
+def test_the_retry_reads_the_original_up_to_the_audio_end_and_writes_nothing(tmp_path, monkeypatch):
     path = _file(tmp_path)
     fake = _FakeCapture(CaptureResult(returncode=0, stdout=b"", stderr=""))
     monkeypatch.setattr(audio_identity, "run_capture", fake)
 
-    assert check_strict_decode(path, options=ToolOptions(job_id=7, low_priority=True), audio_end=2000) is None
+    assert (
+        check_strict_decode(path, options=ToolOptions(job_id=7, low_priority=True), audio_end=2000)
+        is None
+    )
 
     [(cmd, kwargs)] = fake.calls
     assert cmd[cmd.index("-i") + 1] == f"subfile,,start,0,end,2000,,:file:{path.resolve()}"
@@ -561,9 +656,15 @@ def test_the_retry_reads_the_original_up_to_the_audio_end_and_writes_nothing(
 
 # The strict decode of the stripped bytes (the scripted ffmpeg reads the bound it is given).
 
-@pytest.mark.parametrize("name, verdict", [
-    ("id3v1", None), ("zeros", None), ("damaged_id3v1", "decode_error"),
-])
+
+@pytest.mark.parametrize(
+    "name, verdict",
+    [
+        ("id3v1", None),
+        ("zeros", None),
+        ("damaged_id3v1", "decode_error"),
+    ],
+)
 def test_the_strict_decode_of_the_audio_before_the_trailer(trailed, tools, name, verdict):
     path = trailed[name]
     assert check_strict_decode(path) == "decode_error"  # the false "damaged", or real damage
@@ -574,12 +675,14 @@ def test_the_strict_decode_of_the_audio_before_the_trailer(trailed, tools, name,
 
 # The conversion.
 
+
 @pytest.mark.parametrize("name", ["id3v1", "zeros"])
 def test_a_healthy_flac_with_a_trailing_tag_or_padding_converts(
     tmp_path, monkeypatch, trailed, name
 ):
     db, orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, trailed[name], "flac", "alac")
+        tmp_path, monkeypatch, trailed[name], "flac", "alac"
+    )
     original = source.read_bytes()
 
     conv._run_submitted(coordinator)
@@ -597,15 +700,19 @@ def test_a_healthy_flac_with_a_trailing_tag_or_padding_converts(
     assert original == trailed[name].read_bytes()  # the job read it; nothing wrote to it
 
 
-@pytest.mark.parametrize("name, strict_runs", [
-    ("damaged_id3v1", 2),  # the retry runs and fails: damaged
-    ("garbage", 1),        # nothing recognised: no retry
-])
+@pytest.mark.parametrize(
+    "name, strict_runs",
+    [
+        ("damaged_id3v1", 2),  # the retry runs and fails: damaged
+        ("garbage", 1),  # nothing recognised: no retry
+    ],
+)
 def test_damaged_audio_or_an_unknown_trailer_is_still_refused(
     tmp_path, monkeypatch, trailed, name, strict_runs
 ):
     db, orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, trailed[name], "flac", "alac")
+        tmp_path, monkeypatch, trailed[name], "flac", "alac"
+    )
     original = source.read_bytes()
 
     conv._run_submitted(coordinator)
@@ -621,12 +728,16 @@ def test_a_wav_cut_mid_sample_is_refused_as_damaged(tmp_path, monkeypatch, trail
     stays refused. No retry runs for a WAV (its data chunk bounds the audio; a WAV
     with an ID3v1 after it already passes)."""
     db, orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, trailed["wav_cut_mid_sample"], "pcm_s16le", "flac")
+        tmp_path, monkeypatch, trailed["wav_cut_mid_sample"], "pcm_s16le", "flac"
+    )
     original = source.read_bytes()
     looked_for_trailers = []
     real_candidates = audio_identity.audio_end_candidates
-    monkeypatch.setattr(audio_identity, "audio_end_candidates",
-                        lambda path: looked_for_trailers.append(path) or real_candidates(path))
+    monkeypatch.setattr(
+        audio_identity,
+        "audio_end_candidates",
+        lambda path: looked_for_trailers.append(path) or real_candidates(path),
+    )
 
     conv._run_submitted(coordinator)
 
@@ -637,17 +748,20 @@ def test_a_wav_cut_mid_sample_is_refused_as_damaged(tmp_path, monkeypatch, trail
     _assert_nothing_changed(db, track, source, original, before, tmp_path)
 
 
-@pytest.mark.parametrize("second, outcome", [
-    # The first attempt already said damaged; a retry that cannot run gives no
-    # verdict, so the first one stands.
-    ("timeout", ("failed", DAMAGED_TEXT)),
-    ("internal_error", ("failed", DAMAGED_TEXT)),
-    ("tool_missing", ("failed", DAMAGED_TEXT)),
-    ("output_error", ("failed", DAMAGED_TEXT)),
-    ("master_missing", ("failed", DAMAGED_TEXT)),
-    ("killed", ("failed", AUDIO_CHECK_STOPPED_ERROR)),  # a stop is still a stop
-    (None, ("done", None)),
-])
+@pytest.mark.parametrize(
+    "second, outcome",
+    [
+        # The first attempt already said damaged; a retry that cannot run gives no
+        # verdict, so the first one stands.
+        ("timeout", ("failed", DAMAGED_TEXT)),
+        ("internal_error", ("failed", DAMAGED_TEXT)),
+        ("tool_missing", ("failed", DAMAGED_TEXT)),
+        ("output_error", ("failed", DAMAGED_TEXT)),
+        ("master_missing", ("failed", DAMAGED_TEXT)),
+        ("killed", ("failed", AUDIO_CHECK_STOPPED_ERROR)),  # a stop is still a stop
+        (None, ("done", None)),
+    ],
+)
 def test_a_retry_that_cannot_run_keeps_the_first_verdict(
     tmp_path, monkeypatch, trailed, second, outcome
 ):
@@ -656,7 +770,8 @@ def test_a_retry_that_cannot_run_keeps_the_first_verdict(
         return second if call["audio_end"] == trailed["good_size"] else "decode_error"
 
     db, orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, trailed["id3v1"], "flac", "alac", strict=verdict)
+        tmp_path, monkeypatch, trailed["id3v1"], "flac", "alac", strict=verdict
+    )
 
     conv._run_submitted(coordinator)
 
@@ -689,12 +804,18 @@ def test_a_flac_missing_its_last_frames_is_still_refused(tmp_path, tools, cut_on
 
 def test_a_forged_apev2_footer_cannot_hide_damage(tmp_path, tools, audio, cut_on_a_frame):
     """A footer whose size covers damaged frames is no well-formed tag."""
-    rest = bytearray(audio["good"].read_bytes()[len(cut_on_a_frame):])
+    rest = bytearray(audio["good"].read_bytes()[len(cut_on_a_frame) :])
     for i in range(0, len(rest), 7):
         rest[i] ^= 0xFF
     size = len(rest) + 32
-    footer = b"APETAGEX" + (2000).to_bytes(4, "little") + size.to_bytes(4, "little") \
-        + (0).to_bytes(4, "little") + (0).to_bytes(4, "little") + b"\0" * 8
+    footer = (
+        b"APETAGEX"
+        + (2000).to_bytes(4, "little")
+        + size.to_bytes(4, "little")
+        + (0).to_bytes(4, "little")
+        + (0).to_bytes(4, "little")
+        + b"\0" * 8
+    )
     path = tmp_path / "forged.flac"
     path.write_bytes(cut_on_a_frame + bytes(rest) + footer)
 
@@ -704,22 +825,41 @@ def test_a_forged_apev2_footer_cannot_hide_damage(tmp_path, tools, audio, cut_on
     assert end is None or end > len(path.read_bytes()) - 32
     assert end is None or check_strict_decode(path, audio_end=end) == "decode_error"
     # Whatever the retry would try still reads through the damaged frames.
-    assert all(candidate >= len(cut_on_a_frame) + len(rest)
-               for candidate in audio_identity.audio_end_candidates(path))
+    assert all(
+        candidate >= len(cut_on_a_frame) + len(rest)
+        for candidate in audio_identity.audio_end_candidates(path)
+    )
 
 
-@pytest.mark.parametrize("tail", [
-    # Item count says 1, the items area holds garbage.
-    b"\x99" * 40 + b"APETAGEX" + (2000).to_bytes(4, "little") + (72).to_bytes(4, "little")
-    + (1).to_bytes(4, "little") + (0).to_bytes(4, "little") + b"\0" * 8,
-    # The header flag is set but no header sits where it says.
-    _ape(header=False)[:-32] + b"APETAGEX" + (2000).to_bytes(4, "little")
-    + (len(_ape(header=False))).to_bytes(4, "little") + (1).to_bytes(4, "little")
-    + (0x80000000).to_bytes(4, "little") + b"\0" * 8,
-    # A size beyond any real tag (16 MiB + 1).
-    b"APETAGEX" + (2000).to_bytes(4, "little") + (16 * 1024 * 1024 + 1).to_bytes(4, "little")
-    + (1).to_bytes(4, "little") + (0).to_bytes(4, "little") + b"\0" * 8,
-], ids=["items-do-not-parse", "header-missing", "oversized"])
+@pytest.mark.parametrize(
+    "tail",
+    [
+        # Item count says 1, the items area holds garbage.
+        b"\x99" * 40
+        + b"APETAGEX"
+        + (2000).to_bytes(4, "little")
+        + (72).to_bytes(4, "little")
+        + (1).to_bytes(4, "little")
+        + (0).to_bytes(4, "little")
+        + b"\0" * 8,
+        # The header flag is set but no header sits where it says.
+        _ape(header=False)[:-32]
+        + b"APETAGEX"
+        + (2000).to_bytes(4, "little")
+        + (len(_ape(header=False))).to_bytes(4, "little")
+        + (1).to_bytes(4, "little")
+        + (0x80000000).to_bytes(4, "little")
+        + b"\0" * 8,
+        # A size beyond any real tag (16 MiB + 1).
+        b"APETAGEX"
+        + (2000).to_bytes(4, "little")
+        + (16 * 1024 * 1024 + 1).to_bytes(4, "little")
+        + (1).to_bytes(4, "little")
+        + (0).to_bytes(4, "little")
+        + b"\0" * 8,
+    ],
+    ids=["items-do-not-parse", "header-missing", "oversized"],
+)
 def test_a_malformed_apev2_tag_is_no_trailer(tmp_path, tail):
     path = tmp_path / "song.flac"
     path.write_bytes(b"fLaC" + b"\x11" * 5000 + tail)
@@ -737,12 +877,16 @@ def _flac_header(total_samples: int, rate: int = 44100) -> bytes:
     return b"fLaC" + bytes([0x80, 0, 0, 34]) + bytes(info)
 
 
-@pytest.mark.parametrize("out_us, total, verdict", [
-    (2_000_000, 88_200, None),             # the whole announced stream
-    (1_973_696, 88_200, "decode_error"),   # frames missing at the end
-    (None, 88_200, "output_error"),        # no progress report: no verdict
-    (1_973_696, 0, None),                  # the header does not say (unknown): no check
-], ids=["complete", "frames-missing", "no-report", "total-unknown"])
+@pytest.mark.parametrize(
+    "out_us, total, verdict",
+    [
+        (2_000_000, 88_200, None),  # the whole announced stream
+        (1_973_696, 88_200, "decode_error"),  # frames missing at the end
+        (None, 88_200, "output_error"),  # no progress report: no verdict
+        (1_973_696, 0, None),  # the header does not say (unknown): no check
+    ],
+    ids=["complete", "frames-missing", "no-report", "total-unknown"],
+)
 def test_the_retry_compares_the_decoded_length_with_the_header(
     tmp_path, monkeypatch, out_us, total, verdict
 ):
@@ -798,7 +942,8 @@ def test_a_healthy_flac_whose_last_crc_byte_is_zero_converts_with_a_trailer(
     tmp_path, monkeypatch, zero_crc, name
 ):
     db, orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, zero_crc[name], "flac", "alac")
+        tmp_path, monkeypatch, zero_crc[name], "flac", "alac"
+    )
 
     conv._run_submitted(coordinator)
 
@@ -808,9 +953,12 @@ def test_a_healthy_flac_whose_last_crc_byte_is_zero_converts_with_a_trailer(
     assert _identity(db, track.uuid_id)["fp_state"] == "current"  # the audio check passed
 
 
-def test_damaged_audio_whose_last_crc_byte_is_zero_is_still_refused(tmp_path, monkeypatch, zero_crc):
+def test_damaged_audio_whose_last_crc_byte_is_zero_is_still_refused(
+    tmp_path, monkeypatch, zero_crc
+):
     db, orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, zero_crc["damaged_id3v1"], "flac", "alac")
+        tmp_path, monkeypatch, zero_crc["damaged_id3v1"], "flac", "alac"
+    )
     original = source.read_bytes()
 
     conv._run_submitted(coordinator)

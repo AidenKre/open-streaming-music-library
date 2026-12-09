@@ -29,11 +29,17 @@ def _write(path: Path, data: bytes) -> Path:
     return path
 
 
-def test_the_startup_scan_skips_companions_and_leaves_them_untouched(tmp_path, caplog, recording_scan_watcher):
+def test_the_startup_scan_skips_companions_and_leaves_them_untouched(
+    tmp_path, caplog, recording_scan_watcher
+):
     root = tmp_path / "import"
     real = [_write(root / "a.flac", b"audio"), _write(root / "Album" / "b.mp3", b"audio")]
-    companions = [_write(root / "._a.flac", COMPANION), _write(root / "Album" / "._b.mp3", COMPANION),
-                  _write(root / "._album.zip", COMPANION), _write(root / "Album" / "._", COMPANION)]
+    companions = [
+        _write(root / "._a.flac", COMPANION),
+        _write(root / "Album" / "._b.mp3", COMPANION),
+        _write(root / "._album.zip", COMPANION),
+        _write(root / "Album" / "._", COMPANION),
+    ]
     watcher, seen = recording_scan_watcher(root)
 
     with caplog.at_level(logging.DEBUG):
@@ -73,8 +79,11 @@ def test_the_watcher_skips_companions(tmp_path, event_type, name, recording_scan
 def test_a_name_with_a_dot_underscore_inside_is_still_imported(tmp_path, recording_scan_watcher):
     """Only a name that starts with ``._`` is a companion."""
     root = tmp_path / "import"
-    kept = [_write(root / "a._b.flac", b"audio"), _write(root / "_a.flac", b"audio"),
-            _write(root / "x._" / "c.flac", b"audio")]
+    kept = [
+        _write(root / "a._b.flac", b"audio"),
+        _write(root / "_a.flac", b"audio"),
+        _write(root / "x._" / "c.flac", b"audio"),
+    ]
     watcher, seen = recording_scan_watcher(root)
 
     watcher.scan_existing()
@@ -107,8 +116,12 @@ def _tar(path: Path) -> Path:
     import tarfile
 
     with tarfile.open(path, "w") as t:
-        for name, data in [("Album/a.flac", b"audio-a"), ("__MACOSX/Album/stray.flac", b"junk"),
-                           ("Album/b.mp3", b"audio-b"), ("Album/._c.flac", b"junk")]:
+        for name, data in [
+            ("Album/a.flac", b"audio-a"),
+            ("__MACOSX/Album/stray.flac", b"junk"),
+            ("Album/b.mp3", b"audio-b"),
+            ("Album/._c.flac", b"junk"),
+        ]:
             info = tarfile.TarInfo(name)
             info.size = len(data)
             t.addfile(info, io.BytesIO(data))
@@ -119,11 +132,13 @@ def _ingestor(tmp_path, monkeypatch, organized: list) -> Ingestor:
     # The quick check is ffprobe; it accepts companions, so it says yes to all here.
     monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
     workspace = _mk(tmp_path / "workspace")
-    return Ingestor(IngestorContext(
-        workspace_dir=workspace,
-        # the file name (each member is unpacked into a folder of its own)
-        organize_function=lambda p: organized.append(p.name)
-        or ImportOutcome.IMPORTED))
+    return Ingestor(
+        IngestorContext(
+            workspace_dir=workspace,
+            # the file name (each member is unpacked into a folder of its own)
+            organize_function=lambda p: organized.append(p.name) or ImportOutcome.IMPORTED,
+        )
+    )
 
 
 @pytest.mark.parametrize("make", [_finder_zip, _tar], ids=["finder-zip", "tar"])

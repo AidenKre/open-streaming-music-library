@@ -94,6 +94,8 @@ def make_db(
 
 
 def plain_database(tmp_path: Path) -> Database:
-    database = Database(DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL))
+    database = Database(
+        DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL)
+    )
     assert database.initialize()
     return database

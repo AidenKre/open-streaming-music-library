@@ -29,7 +29,9 @@ from tests.track_editor_fixtures import _add_track, _db, _lib
 # The modules that flush a staged copy: the two writers, and the recovery that
 # replays one (``journal_recovery.replay_staged_copy``).
 _WRITERS = (
-    "app.services.track_editor", "app.services.conversion", "app.services.journal_recovery",
+    "app.services.track_editor",
+    "app.services.conversion",
+    "app.services.journal_recovery",
 )
 
 
@@ -67,8 +69,10 @@ def test_the_helper_issues_a_full_flush_on_macos_and_fsync_elsewhere(tmp_path, m
     if sys.platform == "darwin":
         real = fcntl.fcntl
         monkeypatch.setattr(
-            durable_fs.fcntl, "fcntl",
-            lambda fd, op, *a: seen.append("full") if op == fcntl.F_FULLFSYNC else real(fd, op, *a))
+            durable_fs.fcntl,
+            "fcntl",
+            lambda fd, op, *a: seen.append("full") if op == fcntl.F_FULLFSYNC else real(fd, op, *a),
+        )
         durable_fs.fsync_file(f)
         assert seen == ["full"]
     else:
@@ -100,13 +104,21 @@ def test_the_helper_reports_a_file_it_cannot_flush(tmp_path):
 
 
 @pytest.mark.requires_ffmpeg
-@pytest.mark.parametrize("fields", [{"artist": "New"}, {"title": "New"}], ids=["relocate", "in-place"])
-def test_an_edit_flushes_its_staged_copy_before_the_journal_or_the_commit(tmp_path, monkeypatch, fields):
+@pytest.mark.parametrize(
+    "fields", [{"artist": "New"}, {"title": "New"}], ids=["relocate", "in-place"]
+)
+def test_an_edit_flushes_its_staged_copy_before_the_journal_or_the_commit(
+    tmp_path, monkeypatch, fields
+):
     library, audio, db, track, before = _world(tmp_path)
-    calls = _spy(monkeypatch, lambda: (
-        len(db.list_journal_entries()), db.get_track_by_uuid(track.uuid_id).revision))
+    calls = _spy(
+        monkeypatch,
+        lambda: (len(db.list_journal_entries()), db.get_track_by_uuid(track.uuid_id).revision),
+    )
 
-    _editor(library).apply_edit(_lib(db), track.uuid_id, fields, track.revision, WriteMode.db_and_master)
+    _editor(library).apply_edit(
+        _lib(db), track.uuid_id, fields, track.revision, WriteMode.db_and_master
+    )
 
     [(path, state)] = calls
     assert path.parent == library / ".staging"
@@ -114,7 +126,9 @@ def test_an_edit_flushes_its_staged_copy_before_the_journal_or_the_commit(tmp_pa
 
 
 @pytest.mark.requires_ffmpeg
-@pytest.mark.parametrize("fields", [{"artist": "New"}, {"title": "New"}], ids=["relocate", "in-place"])
+@pytest.mark.parametrize(
+    "fields", [{"artist": "New"}, {"title": "New"}], ids=["relocate", "in-place"]
+)
 def test_an_edit_whose_staged_copy_cannot_be_flushed_fails_and_changes_nothing(
     tmp_path, monkeypatch, fields
 ):
@@ -123,7 +137,9 @@ def test_an_edit_whose_staged_copy_cannot_be_flushed_fails_and_changes_nothing(
     _spy(monkeypatch, lambda: None, fail=True)
 
     with pytest.raises(MasterWriteError):
-        _editor(library).apply_edit(_lib(db), track.uuid_id, fields, track.revision, WriteMode.db_and_master)
+        _editor(library).apply_edit(
+            _lib(db), track.uuid_id, fields, track.revision, WriteMode.db_and_master
+        )
 
     after = db.get_track_by_uuid(track.uuid_id)
     assert after.revision == track.revision and after.metadata.title == "Old"
@@ -137,7 +153,7 @@ def test_an_edit_whose_staged_copy_cannot_be_flushed_fails_and_changes_nothing(
 
 def _conversion(tmp_path, codec, target, bitrate):
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
-    source = conv._root(tmp_path) / f"song.{ 'flac' if codec == 'flac' else 'mp3'}"
+    source = conv._root(tmp_path) / f"song.{'flac' if codec == 'flac' else 'mp3'}"
     conv._make_audio(source, codec=codec)
     track = conv._add_track(db, source, codec=codec, bitrate_kbps=192.0)
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, target, bitrate, track.revision)
@@ -153,8 +169,10 @@ def test_a_conversion_flushes_its_staged_copy_before_the_journal_or_the_commit(
     tmp_path, monkeypatch, codec, target, bitrate
 ):
     db, coordinator, track, source, job_id = _conversion(tmp_path, codec, target, bitrate)
-    calls = _spy(monkeypatch, lambda: (
-        len(db.list_journal_entries()), db.get_track_by_uuid(track.uuid_id).revision))
+    calls = _spy(
+        monkeypatch,
+        lambda: (len(db.list_journal_entries()), db.get_track_by_uuid(track.uuid_id).revision),
+    )
 
     conv._run_submitted(coordinator)
 

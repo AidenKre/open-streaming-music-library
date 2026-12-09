@@ -70,7 +70,9 @@ class TestWriteRouting:
     def test_the_admins_track_at_the_admins_default_goes_to_default_cache(self, tmp_path):
         c, stream, default = _coordinator(tmp_path, owners={})
 
-        c.encode_for_stream("a", "192", owner_id=ADMIN, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        c.encode_for_stream(
+            "a", "192", owner_id=ADMIN, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+        )
 
         assert default.has("a", "192")
         assert not stream.has("a", "192")
@@ -78,7 +80,9 @@ class TestWriteRouting:
     def test_a_friends_track_at_the_admins_default_goes_to_the_stream_cache(self, tmp_path):
         c, stream, default = _coordinator(tmp_path, owners={})
 
-        c.encode_for_stream("s", "192", owner_id=SAM, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        c.encode_for_stream(
+            "s", "192", owner_id=SAM, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+        )
 
         assert stream.has("s", "192")
         assert not default.has("s", "192")
@@ -86,7 +90,9 @@ class TestWriteRouting:
     def test_the_admins_track_at_another_quality_goes_to_the_stream_cache(self, tmp_path):
         c, stream, default = _coordinator(tmp_path, owners={})
 
-        c.encode_for_stream("a", "256", owner_id=ADMIN, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        c.encode_for_stream(
+            "a", "256", owner_id=ADMIN, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+        )
 
         assert stream.has("a", "256")
         assert not default.has("a", "256")
@@ -97,7 +103,9 @@ class TestWriteRouting:
         c, stream, default = _coordinator(tmp_path, owners={}, admin_owner_id=None)
 
         for uuid_id, owner in (("a", ADMIN), ("s", SAM)):
-            c.encode_for_stream(uuid_id, "192", owner_id=owner, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+            c.encode_for_stream(
+                uuid_id, "192", owner_id=owner, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+            )
 
         assert stream.has("a", "192") and stream.has("s", "192")
         assert not default.has("a", "192") and not default.has("s", "192")
@@ -112,10 +120,14 @@ class TestWriteRouting:
         """A friend's request still finds an admin pre-warmed entry (the cache
         is shared, keyed by global UUID; ownership is checked by the route)."""
         c, stream, default = _coordinator(tmp_path, owners={})
-        c.encode_for_stream("a", "192", owner_id=ADMIN, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        c.encode_for_stream(
+            "a", "192", owner_id=ADMIN, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+        )
         cached = default.get("a", "192")
 
-        result = c.encode_for_stream("a", "192", owner_id=SAM, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        result = c.encode_for_stream(
+            "a", "192", owner_id=SAM, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+        )
 
         assert result.path == cached
         assert not stream.has("a", "192")
@@ -169,9 +181,7 @@ class TestWorkersPassTheOwner:
         assert not stream.has("gone", "192")
         assert not default.has("gone", "192")
 
-    def test_prefetch_resolves_the_owner_before_the_generation_capture(
-        self, tmp_path, monkeypatch
-    ):
+    def test_prefetch_resolves_the_owner_before_the_generation_capture(self, tmp_path, monkeypatch):
         """The generation is captured before the source is read; the
         owner (immutable) is resolved before both."""
         events = []
@@ -181,7 +191,9 @@ class TestWorkersPassTheOwner:
             monkeypatch.setattr(
                 cache,
                 "generation",
-                lambda uuid_id, _real=real: events.append(("generation", uuid_id)) or _real(uuid_id),
+                lambda uuid_id, _real=real: (
+                    events.append(("generation", uuid_id)) or _real(uuid_id)
+                ),
             )
 
         c.enqueue_prefetch("s", "192")

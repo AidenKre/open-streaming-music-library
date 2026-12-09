@@ -103,8 +103,11 @@ def test_an_own_tombstone_is_already_deleted_with_its_revision_and_no_bump(world
     make_executor(world).run_one()
 
     assert item(world, op, uuid_id) == {
-        "status": "already_deleted", "error": None, "tombstone_revision": tomb_rev,
-        "details": [], "lease": BOOT,
+        "status": "already_deleted",
+        "error": None,
+        "tombstone_revision": tomb_rev,
+        "details": [],
+        "lease": BOOT,
     }
     assert counter(world) == before_counter
     assert tombstone(world, uuid_id) == (tomb_rev, world.owner)
@@ -132,7 +135,8 @@ def test_another_users_live_track_is_not_found_and_untouched(world):
     make_executor(world).run_one()
 
     assert (item(world, op, theirs)["status"], item(world, op, theirs)["error"]) == (
-        "failed", "not_found",
+        "failed",
+        "not_found",
     )
     _untouched(world, before, theirs, rev)
 
@@ -146,8 +150,11 @@ def test_another_users_tombstone_is_not_found_like_an_unknown_uuid(world):
     make_executor(world).run_one()
 
     assert item(world, op, theirs) == {
-        "status": "failed", "error": "not_found", "tombstone_revision": None,
-        "details": [], "lease": BOOT,
+        "status": "failed",
+        "error": "not_found",
+        "tombstone_revision": None,
+        "details": [],
+        "lease": BOOT,
     }
     assert counter(world) == before_counter
 
@@ -161,7 +168,8 @@ def test_a_changed_revision_is_a_conflict_and_removes_nothing(world):
     make_executor(world).run_one()
 
     assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
-        "conflict", "conflict",
+        "conflict",
+        "conflict",
     )
     _untouched(world, before, uuid_id, rev)
 
@@ -197,8 +205,8 @@ def _other_deletion(world, uuid_id):
 
 
 @pytest.mark.parametrize(
-    "plant", [_queued_conversion, _running_conversion, _edit_journal, _upload_commit,
-              _other_deletion],
+    "plant",
+    [_queued_conversion, _running_conversion, _edit_journal, _upload_commit, _other_deletion],
 )
 def test_a_track_mid_operation_is_busy_and_untouched(world, plant):
     uuid_id = add_master(world, "Radiohead/OK Computer/01 Lucky.flac")
@@ -211,7 +219,8 @@ def test_a_track_mid_operation_is_busy_and_untouched(world, plant):
     make_executor(world).run_one()
 
     assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
-        "busy", "busy",
+        "busy",
+        "busy",
     )
     assert files_under(world.music) == before
     assert sql(world, "SELECT * FROM deletion_journal") == journals
@@ -223,8 +232,12 @@ def test_another_users_busy_rows_do_not_make_my_target_busy(world):
     # read owner-scoped); here the owner's target is a revision conflict.
     mine = add_master(world, "Radiohead/OK Computer/01 Lucky.flac")
     op = accept_job(world, (mine, revision(world, mine) + 5))
-    sql(world, "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, status,"
-               " owner_id) VALUES (?, 'aac', 'm4a', 'running', ?)", (mine, world.sam))
+    sql(
+        world,
+        "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, status,"
+        " owner_id) VALUES (?, 'aac', 'm4a', 'running', ?)",
+        (mine, world.sam),
+    )
 
     make_executor(world).run_one()
 
@@ -265,8 +278,11 @@ def test_a_foreign_track_whose_lock_is_held_reads_exactly_like_an_unknown_uuid(w
 
     assert _outcome_row(world, op_foreign, theirs) == _outcome_row(world, op_unknown, UNKNOWN)
     assert _outcome_row(world, op_foreign, theirs) == {
-        "status": "failed", "error": "not_found", "tombstone_revision": None,
-        "details": [], "lease": BOOT,
+        "status": "failed",
+        "error": "not_found",
+        "tombstone_revision": None,
+        "details": [],
+        "lease": BOOT,
     }
 
 
@@ -293,7 +309,8 @@ def test_a_non_canonical_stored_path_is_deleted_not_a_conflict(world):
     drain(make_executor(world))
 
     assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
-        "deleted", None,
+        "deleted",
+        None,
     )
     assert tombstone(world, uuid_id) is not None
     assert not (root / "Radiohead" / "OK Computer" / "01 Lucky.flac").exists()

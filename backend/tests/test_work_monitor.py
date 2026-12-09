@@ -522,7 +522,9 @@ def test_identity_is_too_old_at_the_maintenance_threshold(db, backlog_log):
     clock.now += 1
     monitor.run_step()
     [line] = backlog_log("WARNING")
-    assert line.startswith("work backlog: source=identity level=maintenance reason=too_old waiting=1")
+    assert line.startswith(
+        "work backlog: source=identity level=maintenance reason=too_old waiting=1"
+    )
     assert f"oldest_age_s={age} " in line
 
 
@@ -591,7 +593,9 @@ def run_hours(monitor, clock, start, hours, backlog, count_at, *, extra=None):
         monitor.run_step()
 
 
-def test_not_shrinking_fires_after_a_day_above_zero_with_no_smaller_count(db, backlog_log, monkeypatch):
+def test_not_shrinking_fires_after_a_day_above_zero_with_no_smaller_count(
+    db, backlog_log, monkeypatch
+):
     memory_status(db, monkeypatch)
     backlog = Backlog(db)
     clock = ManualClock(now=1_000_000)
@@ -620,7 +624,9 @@ def test_not_shrinking_does_not_fire_when_the_count_fell(db, backlog_log, monkey
     assert backlog_log("WARNING") == []
 
 
-def test_not_shrinking_does_not_fire_when_a_sample_inside_the_day_read_zero(db, backlog_log, monkeypatch):
+def test_not_shrinking_does_not_fire_when_a_sample_inside_the_day_read_zero(
+    db, backlog_log, monkeypatch
+):
     memory_status(db, monkeypatch)
     backlog = Backlog(db)
     clock = ManualClock(now=1_000_000)
@@ -631,7 +637,9 @@ def test_not_shrinking_does_not_fire_when_a_sample_inside_the_day_read_zero(db, 
     assert backlog_log("WARNING") == []
 
 
-def test_not_shrinking_does_not_fire_when_a_zero_fell_between_two_samples(db, backlog_log, monkeypatch):
+def test_not_shrinking_does_not_fire_when_a_zero_fell_between_two_samples(
+    db, backlog_log, monkeypatch
+):
     memory_status(db, monkeypatch)
     backlog = Backlog(db)
     clock = ManualClock(now=1_000_000)
@@ -794,7 +802,9 @@ def test_one_info_line_when_a_warned_source_is_empty_again(db, backlog_log):
     monitor.run_step()
     clock.now += MONITOR_INTERVAL_S
     monitor.run_step()
-    assert backlog_log("INFO") == ["work backlog: source=upload_check level=interactive reason=cleared"]
+    assert backlog_log("INFO") == [
+        "work backlog: source=upload_check level=interactive reason=cleared"
+    ]
     assert stored(db)["warned_at"] == {"upload_check/interactive": 1_000_000}
 
     # A new episode inside 24 hours does not warn again.
@@ -906,7 +916,11 @@ def test_no_log_line_holds_a_username_a_file_name_a_path_or_an_id(
         pool = client.app.state.work_pool
         owner = user(database, secrets[0])
         check_item(
-            database, owner, progress_at=10, auto_import=0, batch=secrets[3],
+            database,
+            owner,
+            progress_at=10,
+            auto_import=0,
+            batch=secrets[3],
             source=f"{secret_dir}/{secrets[1]}",
         )
         check_item(database, owner, progress_at=10, auto_import=1, batch=secrets[3] + "b")
@@ -980,8 +994,8 @@ def test_the_default_thresholds_are_the_documented_ones(open_app_client):
 
 
 @pytest.mark.parametrize(
-    "field", ["work_backlog_interactive_age_s", "work_backlog_bulk_age_s",
-              "work_backlog_maintenance_age_s"],
+    "field",
+    ["work_backlog_interactive_age_s", "work_backlog_bulk_age_s", "work_backlog_maintenance_age_s"],
 )
 def test_a_threshold_below_sixty_seconds_is_refused_and_sixty_is_allowed(field):
     with pytest.raises(ValidationError):
@@ -1014,7 +1028,9 @@ def test_a_slow_drain_past_24_hours_still_gets_one_cleared_line(db, backlog_log)
     monitor.run_step()
     clock.now += MONITOR_INTERVAL_S
     monitor.run_step()
-    assert backlog_log("INFO") == ["work backlog: source=upload_check level=interactive reason=cleared"]
+    assert backlog_log("INFO") == [
+        "work backlog: source=upload_check level=interactive reason=cleared"
+    ]
     assert len(backlog_log("WARNING")) == 1
 
 
@@ -1076,7 +1092,9 @@ def test_work_status_prints_the_figures_the_warning_printed(
     start = clock.now
     for hour, done, at_zero in ((1, 5, 100.0), (2, 8, 200.0)):
         clock.now = start + hour * HOUR
-        pool.finished = {s: done for s in ("upload_check", "upload_import", "identity", "import_folder")}
+        pool.finished = {
+            s: done for s in ("upload_check", "upload_import", "identity", "import_folder")
+        }
         pool.finished_by_level = {"upload_check/interactive": done, "upload_check/bulk": done}
         pool.seconds_at_zero = at_zero
         monitor.run_step()
@@ -1100,9 +1118,7 @@ def test_work_status_prints_the_figures_the_warning_printed(
 
     assert result.code == 0, result.err
     printed = dict(
-        _figures_of(line)
-        for line in result.out.splitlines()
-        if line.startswith("work backlog:")
+        _figures_of(line) for line in result.out.splitlines() if line.startswith("work backlog:")
     )
     assert printed == warned
 
@@ -1125,8 +1141,11 @@ def test_upload_check_backlog_ignores_leased_cancelled_and_deleting_rows(db):
     journal(db, owner, created_at=4000)
     leased_op = journal(db, owner, created_at=1000)
     journal(db, leaving, created_at=1000)
-    run(db, "UPDATE upload_commit_journal SET lease_boot_id = 'boot-1' WHERE operation_uuid = ?",
-        (leased_op,))
+    run(
+        db,
+        "UPDATE upload_commit_journal SET lease_boot_id = 'boot-1' WHERE operation_uuid = ?",
+        (leased_op,),
+    )
     assert db.upload_import_backlog(5000, "boot-1") == (1, 1000)
 
 

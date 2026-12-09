@@ -20,7 +20,9 @@ def _coordinator(tmp_path, *, default_quality="192"):
     stream = EncodedCache(
         ctx=EncodedCacheContext(cache_dir=tmp_path / "stream", max_size_bytes=10 * 1024 * 1024)
     )
-    default = EncodedCache(ctx=EncodedCacheContext(cache_dir=tmp_path / "default", max_size_bytes=0))
+    default = EncodedCache(
+        ctx=EncodedCacheContext(cache_dir=tmp_path / "default", max_size_bytes=0)
+    )
     transcodes = []
 
     def transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
@@ -46,7 +48,15 @@ def test_an_eviction_after_the_capture_drops_the_encode(tmp_path):
     token = c.capture_generation("s", "128", owner_id=SAM)
     stream.remove_all_for_uuid("s")  # a conversion replaced the master meanwhile
 
-    result = c.encode_for_stream("s", "128", source_path=source, owner_id=SAM, generation=token, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+    result = c.encode_for_stream(
+        "s",
+        "128",
+        source_path=source,
+        owner_id=SAM,
+        generation=token,
+        cause=EncodeCause.STREAM,
+        held=ToolLane.PLAYBACK,
+    )
 
     assert result is None
     assert not stream.has("s", "128")
@@ -57,7 +67,15 @@ def test_without_an_eviction_the_token_encode_is_cached(tmp_path):
     c, stream, default, source, transcodes = _coordinator(tmp_path)
     token = c.capture_generation("s", "128", owner_id=SAM)
 
-    result = c.encode_for_stream("s", "128", source_path=source, owner_id=SAM, generation=token, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+    result = c.encode_for_stream(
+        "s",
+        "128",
+        source_path=source,
+        owner_id=SAM,
+        generation=token,
+        cause=EncodeCause.STREAM,
+        held=ToolLane.PLAYBACK,
+    )
 
     assert result is not None and result.transcoded
     assert stream.has("s", "128")
@@ -72,7 +90,18 @@ def test_the_token_names_the_owners_write_tier(tmp_path):
 
     assert admin_token.moved() is True
     assert sam_token.moved() is False
-    assert c.encode_for_stream("a", "192", source_path=source, owner_id=ADMIN, generation=admin_token, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK) is None
+    assert (
+        c.encode_for_stream(
+            "a",
+            "192",
+            source_path=source,
+            owner_id=ADMIN,
+            generation=admin_token,
+            cause=EncodeCause.STREAM,
+            held=ToolLane.PLAYBACK,
+        )
+        is None
+    )
     assert not default.has("a", "192")
     c.shutdown()
 
@@ -92,7 +121,9 @@ def test_without_a_token_the_generation_is_still_captured_inside_the_lock(tmp_pa
     c, stream, default, source, transcodes = _coordinator(tmp_path)
     stream.remove_all_for_uuid("s")
 
-    result = c.encode_for_stream("s", "128", owner_id=SAM, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+    result = c.encode_for_stream(
+        "s", "128", owner_id=SAM, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+    )
 
     assert result is not None and stream.has("s", "128")
     c.shutdown()

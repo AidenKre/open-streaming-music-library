@@ -17,7 +17,9 @@ UNKNOWN = "00000000-0000-4000-8000-000000000000"
 
 def _add_track(client, title="Lucky"):
     library = client.app.state.admin_library
-    return library_track(library, library.root / "Radiohead" / f"{title}.flac", title=title, write=MARKER)
+    return library_track(
+        library, library.root / "Radiohead" / f"{title}.flac", title=title, write=MARKER
+    )
 
 
 @pytest.fixture(scope="module")
@@ -62,7 +64,8 @@ def _place_uploads_list(app, *, first: bool):
     the app's routes, so the test holds whatever the declaration order."""
     routes = app.router.routes
     [route] = [
-        r for r in routes
+        r
+        for r in routes
         if isinstance(r, APIRoute) and r.path == "/tracks/uploads" and "GET" in r.methods
     ]
     routes.remove(route)
@@ -73,6 +76,7 @@ def _place_uploads_list(app, *, first: bool):
 
 
 # ── literal children reach their own routes ────────────────────────────────
+
 
 @pytest.mark.parametrize("first", [True, False], ids=["declared-first", "declared-last"])
 def test_a_literal_child_reaches_its_route_in_either_order(routes_restored, first):
@@ -145,6 +149,7 @@ def test_the_warm_literal_is_never_read_as_a_track_id(module_app_client):
 
 # ── a UUID still reaches the track routes ──────────────────────────────────
 
+
 def test_a_uuid_reaches_the_track_routes(app_client):
     track = _add_track(app_client)
 
@@ -177,6 +182,7 @@ def test_the_handlers_receive_the_canonical_string(module_app_client, seeded):
 
 # ── non-UUID segments answer 404 ───────────────────────────────────────────
 
+
 # ``uploads`` and ``deletions`` are not in this list: they are real literal
 # children (tests/test_uploads_api.py), covered by the literal-child tests above.
 @pytest.mark.parametrize("segment", ["nope", "123", UNKNOWN + "x"])
@@ -199,6 +205,7 @@ def test_a_bad_quality_on_a_non_uuid_stream_answers_404(module_app_client):
 
 # ── a well-formed unknown UUID: behavior unchanged ─────────────────────────
 
+
 def test_an_unknown_uuid_answers_as_before(module_app_client):
     app_client = module_app_client
     assert app_client.get(f"/tracks/{UNKNOWN}").json() == {"detail": "Track not found"}
@@ -211,7 +218,8 @@ def test_an_unknown_uuid_answers_as_before(module_app_client):
 
     streamed = app_client.get(f"/tracks/{UNKNOWN}/stream")
     assert (streamed.status_code, streamed.json()) == (
-        404, {"detail": f"Could not find track with uuid: {UNKNOWN}"},
+        404,
+        {"detail": f"Could not find track with uuid: {UNKNOWN}"},
     )
 
     bad_quality = app_client.get(f"/tracks/{UNKNOWN}/stream", params={"quality": "bogus"})
@@ -238,6 +246,7 @@ def test_the_track_routes_declare_the_uuid_converter(module_app_client):
 
 # ── every accepted spelling is keyed by the canonical id ───────────────────
 
+
 def _spellings(canonical):
     value = uuid.UUID(canonical)
     return [canonical, str(value).upper(), value.hex, value.hex.upper()]
@@ -252,7 +261,9 @@ def test_every_spelling_reaches_downstream_as_the_canonical_id(app_client, monke
     locks = app_client.app.state.track_locks
     seen = {"encode": [], "edit": [], "lock": []}
     real_encode, real_edit, real_lock = (
-        coordinator.encode_for_stream, editor.apply_edit, locks.lock,
+        coordinator.encode_for_stream,
+        editor.apply_edit,
+        locks.lock,
     )
 
     def encode(uuid_id, *args, **kwargs):
@@ -296,9 +307,10 @@ def test_a_foreign_track_in_any_spelling_looks_absent(module_app_client, seeded)
 
     for spelling in _spellings(theirs.uuid_id):
         assert app_client.get(f"/tracks/{spelling}").status_code == 404
-        assert app_client.get(
-            f"/tracks/{spelling}/stream", params={"quality": "original"}
-        ).status_code == 404
+        assert (
+            app_client.get(f"/tracks/{spelling}/stream", params={"quality": "original"}).status_code
+            == 404
+        )
         r = app_client.patch(
             f"/tracks/{spelling}",
             json={"base_revision": 1, "title": "Stolen", "write_mode": "db_only"},

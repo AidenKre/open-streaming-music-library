@@ -173,9 +173,7 @@ def test_get_track_answers_an_error_not_404_when_the_database_is_locked(world, m
     assert response.status_code >= 500, response.text
 
 
-def test_a_stream_open_answers_an_error_not_404_when_the_database_is_locked(
-    world, monkeypatch
-):
+def test_a_stream_open_answers_an_error_not_404_when_the_database_is_locked(world, monkeypatch):
     client = _quiet_client(world["client"])
     _busy_track_reads(monkeypatch, world["database"])
 
@@ -288,7 +286,7 @@ def test_a_busy_read_at_the_commit_check_is_not_track_changed(tmp_path, monkeypa
 UNUSABLE_FOLDER = {
     "error": "library_folder_unusable",
     "message": "This account's music folder on the server is not usable. The server's admin"
-               " needs to fix it.",
+    " needs to fix it.",
     "retryable": False,
 }
 FILE_NOT_OPENED = "The track's file could not be opened right now"
@@ -296,9 +294,16 @@ FILE_NOT_OPENED = "The track's file could not be opened right now"
 PERMISSION_SENTENCE = (
     "The server doesn't have permission to read this music. The server's admin needs to fix it."
 )
-REFUSED_TRACK = {"error": "track_file_unreadable", "message": PERMISSION_SENTENCE, "retryable": False}
+REFUSED_TRACK = {
+    "error": "track_file_unreadable",
+    "message": PERMISSION_SENTENCE,
+    "retryable": False,
+}
 REFUSED_FOLDER = {
-    "error": "library_folder_unusable", "message": PERMISSION_SENTENCE, "retryable": False}
+    "error": "library_folder_unusable",
+    "message": PERMISSION_SENTENCE,
+    "retryable": False,
+}
 
 
 @pytest.fixture
@@ -333,8 +338,12 @@ def album_track(world, tmp_path):
 def _edit(client, track, **extra):
     return client.patch(
         f"/tracks/{track.uuid_id}",
-        json={"base_revision": track.revision, "write_mode": "db_and_master",
-              "title": "Renamed", **extra},
+        json={
+            "base_revision": track.revision,
+            "write_mode": "db_and_master",
+            "title": "Renamed",
+            **extra,
+        },
     )
 
 
@@ -359,8 +368,7 @@ def _refusing_looks_below(monkeypatch, root):
 
 
 @pytest.mark.parametrize("quality", ["original", "256"])
-def test_a_stream_of_a_file_under_a_folder_at_mode_000_answers_503(
-        world, album_track, quality):
+def test_a_stream_of_a_file_under_a_folder_at_mode_000_answers_503(world, album_track, quality):
     client = _quiet_client(world["client"])
 
     with _mode_000(album_track["folder"]):
@@ -371,7 +379,8 @@ def test_a_stream_of_a_file_under_a_folder_at_mode_000_answers_503(
 
 
 def test_a_master_edit_of_a_file_under_a_folder_at_mode_000_is_refused_and_writes_nothing(
-        world, album_track):
+    world, album_track
+):
     client = _quiet_client(world["client"])
     track = album_track["track"]
 
@@ -387,7 +396,8 @@ def test_a_master_edit_of_a_file_under_a_folder_at_mode_000_is_refused_and_write
 
 @pytest.mark.parametrize("quality", ["original", "256"])
 def test_a_stream_answers_the_folder_refusal_when_the_folder_cannot_be_entered(
-        world, album_track, monkeypatch, quality):
+    world, album_track, monkeypatch, quality
+):
     client = _quiet_client(world["client"])
     probed = []
 
@@ -407,7 +417,8 @@ def test_a_stream_answers_the_folder_refusal_when_the_folder_cannot_be_entered(
 
 
 def test_a_master_edit_answers_the_folder_refusal_when_the_folder_cannot_be_entered(
-        world, album_track, monkeypatch):
+    world, album_track, monkeypatch
+):
     client = _quiet_client(world["client"])
     track = album_track["track"]
     probed = []
@@ -427,8 +438,7 @@ def test_a_master_edit_answers_the_folder_refusal_when_the_folder_cannot_be_ente
     assert world["admin"].get_track_by_uuid(track.uuid_id).revision == track.revision
 
 
-def test_a_master_edit_of_a_missing_master_still_falls_back_to_a_database_edit(
-        world, album_track):
+def test_a_master_edit_of_a_missing_master_still_falls_back_to_a_database_edit(world, album_track):
     client = _quiet_client(world["client"])
     track = album_track["track"]
     track.file_path.unlink()
@@ -450,12 +460,16 @@ def test_a_stream_of_a_missing_master_still_answers_404(world, album_track):
 
 
 def _refusal_lines(caplog):
-    return [r.getMessage() for r in caplog.records
-            if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()]
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()
+    ]
 
 
 def test_a_stream_of_a_file_the_server_may_not_open_answers_503_before_any_tool(
-        world, album_track, monkeypatch, caplog, fresh_names):
+    world, album_track, monkeypatch, caplog, fresh_names
+):
     from app.services import encoder_coordinator as encoder_module
 
     client = _quiet_client(world["client"])
@@ -488,7 +502,8 @@ def test_a_stream_of_a_file_the_server_may_not_open_answers_503_before_any_tool(
 
 
 def test_a_master_edit_of_a_file_the_server_may_not_open_is_refused_before_any_tool(
-        world, album_track, monkeypatch, caplog, fresh_names):
+    world, album_track, monkeypatch, caplog, fresh_names
+):
     from app.services import track_editor as track_editor_module
 
     client = _quiet_client(world["client"])
@@ -534,7 +549,8 @@ def test_a_wav_master_edit_in_a_folder_at_mode_000_is_a_database_edit(world, tmp
 
 
 def test_a_failed_write_of_the_encode_is_not_answered_as_a_file_that_cannot_be_opened(
-        world, album_track, monkeypatch):
+    world, album_track, monkeypatch
+):
     client = _quiet_client(world["client"])
 
     def disk_full(*args, **kwargs):
@@ -549,8 +565,11 @@ def test_a_failed_write_of_the_encode_is_not_answered_as_a_file_that_cannot_be_o
 
 
 def _unreadable_file_lines(caplog):
-    return [r.getMessage() for r in caplog.records
-            if "track file" in r.getMessage() and "cannot be read" in r.getMessage()]
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if "track file" in r.getMessage() and "cannot be read" in r.getMessage()
+    ]
 
 
 def _refused_lines(caplog):
@@ -558,7 +577,8 @@ def _refused_lines(caplog):
 
 
 def test_refused_streams_of_one_file_write_one_line(
-        world, album_track, tmp_path, caplog, fresh_names):
+    world, album_track, tmp_path, caplog, fresh_names
+):
     client = _quiet_client(world["client"])
     url = f"/tracks/{album_track['track'].uuid_id}/stream?quality=original"
 
@@ -567,11 +587,12 @@ def test_refused_streams_of_one_file_write_one_line(
             answers = [client.get(url), client.get(url)]
 
     assert [a.status_code for a in answers] == [503, 503]
-    lines = [r.getMessage() for r in caplog.records
-             if "Permission refused for user" in r.getMessage()]
+    lines = [
+        r.getMessage() for r in caplog.records if "Permission refused for user" in r.getMessage()
+    ]
     assert lines == [
         f'Permission refused for user {world["admin"].owner_id} on "admin/Album/Song.flac" in the'
-        ' music folder: the server tried to read the file\'s details, and the system answered'
+        " music folder: the server tried to read the file's details, and the system answered"
         ' "Permission denied".'
     ]
     assert str(tmp_path) not in lines[0]
@@ -579,10 +600,13 @@ def test_refused_streams_of_one_file_write_one_line(
 
 
 def test_the_folder_refusal_writes_no_line_about_a_track_file(
-        world, album_track, monkeypatch, caplog, fresh_names):
+    world, album_track, monkeypatch, caplog, fresh_names
+):
     monkeypatch.setattr(
-        track_source_module, "folder_entry_refusal",
-        lambda root: PermissionError(errno.EACCES, "Permission denied"))
+        track_source_module,
+        "folder_entry_refusal",
+        lambda root: PermissionError(errno.EACCES, "Permission denied"),
+    )
     _refusing_looks_below(monkeypatch, album_track["folder"])
     client = _quiet_client(world["client"])
 
@@ -597,7 +621,8 @@ def test_the_folder_refusal_writes_no_line_about_a_track_file(
 
 
 def test_a_direct_stream_of_a_file_the_server_may_not_open_answers_the_permission_sentence(
-        world, album_track, monkeypatch, caplog, fresh_names):
+    world, album_track, monkeypatch, caplog, fresh_names
+):
     client = _quiet_client(world["client"])
 
     def refused(path):
@@ -617,11 +642,13 @@ def test_a_direct_stream_of_a_file_the_server_may_not_open_answers_the_permissio
 
 
 def test_a_refused_open_of_a_cached_encode_answers_as_before(
-        world, album_track, monkeypatch, tmp_path, caplog, fresh_names):
+    world, album_track, monkeypatch, tmp_path, caplog, fresh_names
+):
     client = _quiet_client(world["client"])
     encoded = EncodeResult(path=tmp_path / "cache" / "song.m4a", bitrate_kbps=256, transcoded=True)
     monkeypatch.setattr(
-        client.app.state.encoder_coordinator, "encode_for_stream", lambda *a, **k: encoded)
+        client.app.state.encoder_coordinator, "encode_for_stream", lambda *a, **k: encoded
+    )
 
     def refused(path):
         raise PermissionError(errno.EACCES, "Permission denied")
@@ -650,7 +677,8 @@ def _faulting_looks_below(monkeypatch, root, *, name):
 
 
 def test_a_stream_of_a_file_unexaminable_for_another_reason_answers_as_before(
-        world, album_track, monkeypatch, caplog, fresh_names):
+    world, album_track, monkeypatch, caplog, fresh_names
+):
     monkeypatch.setattr(track_source_module, "_reported_unreadable_files", set())
     _faulting_looks_below(monkeypatch, album_track["folder"], name="is_symlink")
     client = _quiet_client(world["client"])
@@ -667,7 +695,8 @@ def test_a_stream_of_a_file_unexaminable_for_another_reason_answers_as_before(
 
 
 def test_a_master_edit_of_a_file_unexaminable_for_another_reason_answers_as_before(
-        world, album_track, monkeypatch):
+    world, album_track, monkeypatch
+):
     client = _quiet_client(world["client"])
     track = album_track["track"]
     _faulting_looks_below(monkeypatch, album_track["folder"], name="exists")
@@ -676,14 +705,16 @@ def test_a_master_edit_of_a_file_unexaminable_for_another_reason_answers_as_befo
 
     assert response.status_code == 500, response.text
     assert response.json() == {
-        "detail": "Master file write failed: the server can't read this track's file"}
+        "detail": "Master file write failed: the server can't read this track's file"
+    }
     after = world["admin"].get_track_by_uuid(track.uuid_id)
     assert after.revision == track.revision
     assert after.metadata.title == "Song"
 
 
 def test_a_master_edit_whose_move_the_system_refuses_answers_the_permission_sentence(
-        world, album_track, tmp_path, monkeypatch, caplog, fresh_names):
+    world, album_track, tmp_path, monkeypatch, caplog, fresh_names
+):
     from app.services import metadata
     from app.services import track_editor as track_editor_module
     from tests.tool_call_capture import bound_to
@@ -721,7 +752,7 @@ def test_a_master_edit_whose_move_the_system_refuses_answers_the_permission_sent
     assert ".staging" not in shown
     assert lines == [
         f'Permission refused for user {world["admin"].owner_id} on "{shown}" in the'
-        ' music folder: the server tried to open the file for writing, and the system answered'
+        " music folder: the server tried to open the file for writing, and the system answered"
         ' "Permission denied".'
     ]
     assert str(tmp_path) not in lines[0]
@@ -741,8 +772,9 @@ def _swap_pending_answer(track, revision):
 def _placed_track(admin, tmp_path):
     """The admin's track, its file already where its tags place it, so a
     title-only edit is made in place."""
-    added = flac_track(tmp_path / "music" / "admin" / "Radiohead" / "OK Computer" / "Song.flac",
-                       "Song")
+    added = flac_track(
+        tmp_path / "music" / "admin" / "Radiohead" / "OK Computer" / "Song.flac", "Song"
+    )
     assert admin.add_track(added)
     return admin.get_track_by_uuid(added.uuid_id)
 
@@ -781,14 +813,19 @@ def _failing_swaps(monkeypatch, error):
 
 
 def test_an_in_place_edit_whose_swap_the_system_refuses_stays_saved_and_names_the_master_once(
-        world, tmp_path, monkeypatch, caplog, fresh_names):
+    world, tmp_path, monkeypatch, caplog, fresh_names
+):
     client = _quiet_client(world["client"])
     admin = world["admin"]
     track = _placed_track(admin, tmp_path)
     _copying_tags(monkeypatch)
     # As the system raises it: the refusal names the staged copy first.
-    swaps = _failing_swaps(monkeypatch, lambda src, dst: PermissionError(
-        errno.EACCES, "Permission denied", str(src), None, str(dst)))
+    swaps = _failing_swaps(
+        monkeypatch,
+        lambda src, dst: PermissionError(
+            errno.EACCES, "Permission denied", str(src), None, str(dst)
+        ),
+    )
 
     with caplog.at_level(logging.WARNING):
         first = _edit(client, track)
@@ -806,12 +843,13 @@ def test_an_in_place_edit_whose_swap_the_system_refuses_stays_saved_and_names_th
     assert staged_was_kept
     assert second.status_code == 200, second.text
     assert second.json() == _swap_pending_answer(
-        track, admin.get_track_by_uuid(track.uuid_id).revision)
+        track, admin.get_track_by_uuid(track.uuid_id).revision
+    )
     assert admin.get_track_by_uuid(track.uuid_id).metadata.title == "Renamed again"
     lines = _refused_lines(caplog)
     assert lines == [
         f'Permission refused for user {admin.owner_id} on "admin/Radiohead/OK Computer/Song.flac"'
-        ' in the music folder: the server tried to open the file for writing, and the system'
+        " in the music folder: the server tried to open the file for writing, and the system"
         ' answered "Permission denied".'
     ]
     assert str(tmp_path) not in lines[0]
@@ -819,7 +857,8 @@ def test_an_in_place_edit_whose_swap_the_system_refuses_stays_saved_and_names_th
 
 
 def test_an_in_place_edit_whose_swap_fails_for_another_reason_logs_as_before(
-        world, tmp_path, monkeypatch, caplog, fresh_names):
+    world, tmp_path, monkeypatch, caplog, fresh_names
+):
     client = _quiet_client(world["client"])
     admin = world["admin"]
     track = _placed_track(admin, tmp_path)
@@ -831,11 +870,14 @@ def test_an_in_place_edit_whose_swap_fails_for_another_reason_logs_as_before(
 
     assert response.status_code == 200, response.text
     assert response.json() == _swap_pending_answer(
-        track, admin.get_track_by_uuid(track.uuid_id).revision)
+        track, admin.get_track_by_uuid(track.uuid_id).revision
+    )
     assert admin.get_track_by_uuid(track.uuid_id).metadata.title == "Renamed"
     kept = world["database"].list_journal_entries(owner_id=admin.owner_id)
     assert [k["intent"] for k in kept] == ["inplace"]
     assert _refused_lines(caplog) == []
-    assert [r.getMessage() for r in caplog.records
-            if "could not swap in the new master" in r.getMessage()] == [
-        f"could not swap in the new master of {track.uuid_id}: OSError"]
+    assert [
+        r.getMessage()
+        for r in caplog.records
+        if "could not swap in the new master" in r.getMessage()
+    ] == [f"could not swap in the new master of {track.uuid_id}: OSError"]

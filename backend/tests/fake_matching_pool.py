@@ -213,13 +213,15 @@ class FakeHelperChild:
 
     def apply_async(self, func, args=(), kwds=None):
         factory, child = self._factory, self.child
-        call = FakeCall(child, func, tuple(args), dict(kwds or {}),
-                        factory.clock.now, child.outstanding)
+        call = FakeCall(
+            child, func, tuple(args), dict(kwds or {}), factory.clock.now, child.outstanding
+        )
         # The exchange thread pickles the call; a failure there is the
         # call's answer, as in the helper.
         try:
             call.func, call.args, call.kwds = pickle.loads(
-                pickle.dumps((func, call.args, call.kwds)))
+                pickle.dumps((func, call.args, call.kwds))
+            )
         except Exception as e:
             call.failure = e
         child.outstanding += 1

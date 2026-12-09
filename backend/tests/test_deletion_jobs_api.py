@@ -60,9 +60,17 @@ def _counts(client):
 
 
 def _pending(uuid_id, base_revision, title=None, artist=None, album=None):
-    return {"uuid_id": uuid_id, "base_revision": base_revision, "status": "pending",
-            "error": None, "tombstone_revision": None, "details": [],
-            "title": title, "artist": artist, "album": album}
+    return {
+        "uuid_id": uuid_id,
+        "base_revision": base_revision,
+        "status": "pending",
+        "error": None,
+        "tombstone_revision": None,
+        "details": [],
+        "title": title,
+        "artist": artist,
+        "album": album,
+    }
 
 
 class _StoppedWorker:
@@ -99,6 +107,7 @@ class _Worker(_StoppedWorker):
 
 # ── acceptance ──────────────────────────────────────────────────────────────
 
+
 def test_a_job_is_accepted_with_202_and_pending_items_in_request_order(client):
     response = client.post(PATH, json=_body((B, 2), (A, 1)))
 
@@ -110,8 +119,9 @@ def test_a_job_is_accepted_with_202_and_pending_items_in_request_order(client):
     assert job["items"] == [_pending(B, 2), _pending(A, 1)]
     assert isinstance(job["created_at"], int)
     assert sql_rows(client, "SELECT status FROM deletion_jobs") == [("accepted",)]
-    assert sql_rows(client, "SELECT uuid_id, position, status FROM deletion_job_items"
-                         " ORDER BY position") == [(B, 0, "pending"), (A, 1, "pending")]
+    assert sql_rows(
+        client, "SELECT uuid_id, position, status FROM deletion_job_items ORDER BY position"
+    ) == [(B, 0, "pending"), (A, 1, "pending")]
 
 
 def test_an_exact_replay_answers_the_same_job_without_a_second_row(client):
@@ -124,11 +134,15 @@ def test_an_exact_replay_answers_the_same_job_without_a_second_row(client):
     assert _counts(client) == counts == (1, 1, 2)
 
 
-@pytest.mark.parametrize("changed", [
-    _body((A, 1), (B, 3)),
-    _body((A, 1), (UNKNOWN, 2)),
-    _body((A, 1)),
-], ids=["revision", "target", "fewer-targets"])
+@pytest.mark.parametrize(
+    "changed",
+    [
+        _body((A, 1), (B, 3)),
+        _body((A, 1), (UNKNOWN, 2)),
+        _body((A, 1)),
+    ],
+    ids=["revision", "target", "fewer-targets"],
+)
 def test_a_changed_body_under_the_same_uuid_is_409_operation_conflict(client, changed):
     client.post(PATH, json=_body((A, 1), (B, 2)))
     counts = _counts(client)
@@ -155,7 +169,9 @@ def test_a_hundred_targets_are_accepted(client):
 def test_a_live_target_is_named_but_nothing_executes(client, me, tmp_path):
     path = tmp_path / "Airbag.flac"
     path.write_bytes(b"audio")
-    track = Track(file_path=path, metadata=TrackMetaData(title="Airbag", codec="flac", duration=1.0))
+    track = Track(
+        file_path=path, metadata=TrackMetaData(title="Airbag", codec="flac", duration=1.0)
+    )
     assert me.add_track(track=track)
     live = me.get_track_by_uuid(track.uuid_id)
 
@@ -171,8 +187,10 @@ def test_a_live_target_is_named_but_nothing_executes(client, me, tmp_path):
 def test_a_foreign_target_is_accepted_exactly_like_an_unknown_one(client):
     db = client.app.state.database
     sam = Library(db, add_test_user(db, "sam"))
-    track = Track(file_path="/music/sam/Lucky.flac",
-                  metadata=TrackMetaData(title="Lucky", codec="flac", duration=1.0))
+    track = Track(
+        file_path="/music/sam/Lucky.flac",
+        metadata=TrackMetaData(title="Lucky", codec="flac", duration=1.0),
+    )
     assert sam.add_track(track=track)
     theirs = sam.get_track_by_uuid(track.uuid_id)
     op_two = "22222222-2222-4222-8222-222222222222"
@@ -181,9 +199,11 @@ def test_a_foreign_target_is_accepted_exactly_like_an_unknown_one(client):
     unknown = client.post(PATH, json=_body((UNKNOWN, theirs.revision), op=op_two))
 
     assert (foreign.status_code, unknown.status_code) == (202, 202)
+
     def same(job, uuid_id, op):  # created_at is the request's own clock
         text = json.dumps({k: v for k, v in job.items() if k != "created_at"}, sort_keys=True)
         return text.replace(uuid_id, "<target>").replace(op, "<op>")
+
     assert same(foreign.json(), theirs.uuid_id, OP) == same(unknown.json(), UNKNOWN, op_two)
     assert foreign.json()["items"] == [_pending(theirs.uuid_id, theirs.revision)]
     assert sam.get_track_by_uuid(theirs.uuid_id).revision == theirs.revision
@@ -223,27 +243,59 @@ def test_without_a_worker_the_job_is_still_accepted(client):
 
 # ── validation before acceptance ────────────────────────────────────────────
 
-@pytest.mark.parametrize("body", [
-    _body(),
-    _body(*[(str(uuid.uuid4()), 1) for _ in range(101)]),
-    _body((A, 1), (A, 2)),
-    _body((A, 1), (A.upper(), 1)),
-    _body((A, 1), (B, 2), confirmed_count=1),
-    _body((A, 1), (B, 2), confirmed_count=3),
-    _body((A, 1), confirmed_count=0),
-    {**_body((A, 1)), "confirmed_count": "1"},
-    {**_body((A, 1)), "confirmed_count": None},
-    {k: v for k, v in _body((A, 1)).items() if k != "confirmed_count"},
-    {k: v for k, v in _body((A, 1)).items() if k != "operation_uuid"},
-    {**_body((A, 1)), "operation_uuid": "not-a-uuid"},
-    {**_body((A, 1)), "extra": True},
-    {"operation_uuid": OP, "targets": [{"uuid_id": A, "base_revision": "1"}], "confirmed_count": 1},
-    {"operation_uuid": OP, "targets": [{"uuid_id": A, "base_revision": -1}], "confirmed_count": 1},
-    # Beyond SQLite's 64-bit integer (must not be a 500 at insert).
-    {"operation_uuid": OP, "targets": [{"uuid_id": A, "base_revision": 2**63}], "confirmed_count": 1},
-], ids=["zero", "101", "duplicate", "duplicate-case", "count-low", "count-high", "count-zero",
-        "count-string", "count-null", "no-count", "no-operation", "bad-operation", "extra-field",
-        "string-revision", "negative-revision", "huge-revision"])
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _body(),
+        _body(*[(str(uuid.uuid4()), 1) for _ in range(101)]),
+        _body((A, 1), (A, 2)),
+        _body((A, 1), (A.upper(), 1)),
+        _body((A, 1), (B, 2), confirmed_count=1),
+        _body((A, 1), (B, 2), confirmed_count=3),
+        _body((A, 1), confirmed_count=0),
+        {**_body((A, 1)), "confirmed_count": "1"},
+        {**_body((A, 1)), "confirmed_count": None},
+        {k: v for k, v in _body((A, 1)).items() if k != "confirmed_count"},
+        {k: v for k, v in _body((A, 1)).items() if k != "operation_uuid"},
+        {**_body((A, 1)), "operation_uuid": "not-a-uuid"},
+        {**_body((A, 1)), "extra": True},
+        {
+            "operation_uuid": OP,
+            "targets": [{"uuid_id": A, "base_revision": "1"}],
+            "confirmed_count": 1,
+        },
+        {
+            "operation_uuid": OP,
+            "targets": [{"uuid_id": A, "base_revision": -1}],
+            "confirmed_count": 1,
+        },
+        # Beyond SQLite's 64-bit integer (must not be a 500 at insert).
+        {
+            "operation_uuid": OP,
+            "targets": [{"uuid_id": A, "base_revision": 2**63}],
+            "confirmed_count": 1,
+        },
+    ],
+    ids=[
+        "zero",
+        "101",
+        "duplicate",
+        "duplicate-case",
+        "count-low",
+        "count-high",
+        "count-zero",
+        "count-string",
+        "count-null",
+        "no-count",
+        "no-operation",
+        "bad-operation",
+        "extra-field",
+        "string-revision",
+        "negative-revision",
+        "huge-revision",
+    ],
+)
 def test_an_invalid_body_is_422_before_any_row_is_written(module_app_client, body):
     client = module_app_client
     response = client.post(PATH, json=body)
@@ -258,8 +310,9 @@ def test_a_body_over_64_kib_without_content_length_is_413_before_any_row(module_
     raw = json.dumps(_body((A, 1))).encode()
     raw = raw[:-1] + b" " * (64 * 1024 + 1 - len(raw)) + raw[-1:]
 
-    response = client.post(PATH, content=iter([raw[:500], raw[500:]]),
-                           headers={"Content-Type": "application/json"})
+    response = client.post(
+        PATH, content=iter([raw[:500], raw[500:]]), headers={"Content-Type": "application/json"}
+    )
 
     assert response.status_code == 413
     assert _counts(client) == (0, 0, 0)

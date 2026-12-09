@@ -25,7 +25,13 @@ from app.core.api_errors import database_busy_handler
 from app.library import Library, library_root
 from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
 from app.core.operator_log import operator_logger
-from app.core.internal_dirs import IMPORT_UNPACK_DIR, STAGING, UPLOADS, ensure_internal_dirs, is_or_inside as _is_or_inside
+from app.core.internal_dirs import (
+    IMPORT_UNPACK_DIR,
+    STAGING,
+    UPLOADS,
+    ensure_internal_dirs,
+    is_or_inside as _is_or_inside,
+)
 from app.services.user_delete import (
     RECORDED_ROOT_KEYS,
     DeletePaths,
@@ -96,7 +102,10 @@ from app.services import (
 from app.services import ffmpeg_runner
 from app.services.encoder_coordinator import SCRATCH_DIR_NAME
 from app.services.ffmpeg_runner import (
-    FfmpegProcessRegistry, ToolLane, ToolOptions, kill_orphaned_ffmpeg,
+    FfmpegProcessRegistry,
+    ToolLane,
+    ToolOptions,
+    kill_orphaned_ffmpeg,
 )
 from app.services.metadata import tool_options
 from app.services import audio_identity
@@ -110,7 +119,13 @@ from app.services import file_watcher as file_watcher_module
 from app.services.file_watcher import ImportFolderLook, stop_watchers
 from app.services.load_probe import LoadProbe, read_cpu_max
 from app.services.work_pool import (
-    SourceLevel, UserTurns, WorkLevel, WorkPool, WorkSource, base_budget, hard_maximum,
+    SourceLevel,
+    UserTurns,
+    WorkLevel,
+    WorkPool,
+    WorkSource,
+    base_budget,
+    hard_maximum,
 )
 from app.services.worker_thread import PoolClock
 from app.services.identity_worker import (
@@ -191,7 +206,9 @@ def _startup_recovery_steps(
     def edit_journal() -> None:
         # Finish/revert any edit interrupted by a crash before serving requests.
         reconcile_journal(
-            database, settings.music_library_dir, identity_signal=identity_signal,
+            database,
+            settings.music_library_dir,
+            identity_signal=identity_signal,
             cover_art=cover_art,
         )
 
@@ -213,12 +230,11 @@ def _startup_recovery_steps(
             database,
             matcher_version=matcher_version,
             tool_versions=audio_identity.tool_versions(
-                fingerprinter=fingerprinter, options=ToolOptions(held=ToolLane.STARTUP),
+                fingerprinter=fingerprinter,
+                options=ToolOptions(held=ToolLane.STARTUP),
             ),
             fingerprinter_present=fingerprinter is not None,
-            fingerprint_algorithm=(
-                fingerprinter.algorithm if fingerprinter is not None else None
-            ),
+            fingerprint_algorithm=(fingerprinter.algorithm if fingerprinter is not None else None),
             classifier_params=MatcherParams.from_settings(settings),
         )
 
@@ -322,7 +338,7 @@ def _assert_dirs_non_overlapping(
     pairs = [
         (name_a, a, name_b, b)
         for i, (name_a, a) in enumerate(trees)
-        for name_b, b in trees[i + 1:]
+        for name_b, b in trees[i + 1 :]
         if _is_or_inside(a, b) or _is_or_inside(b, a)
     ]
     pairs += [
@@ -508,9 +524,7 @@ def _open_database() -> Database:
     if database.initialize() is not True:
         raise RuntimeError("Database initialization failed")
     app.state.server_instance_id = database.get_server_instance_id()
-    app.state.admin_user_id = bootstrap_master_admin(
-        database, settings, env_file=Path(ENV_FILE)
-    )
+    app.state.admin_user_id = bootstrap_master_admin(database, settings, env_file=Path(ENV_FILE))
     for key in RECORDED_ROOT_KEYS:
         database.set_setting(key, str(Path(getattr(settings, key)).resolve()))
     resume_user_deletes(database, DeletePaths.from_settings(settings))
@@ -527,9 +541,7 @@ def _open_database() -> Database:
     app.state.admin_library = Library(
         database,
         app.state.admin_user_id,
-        root=library_root(
-            settings.music_library_dir, database.get_user(app.state.admin_user_id)
-        ),
+        root=library_root(settings.music_library_dir, database.get_user(app.state.admin_user_id)),
     )
     app.state.database = database
     # One idle connection for the life of the process, so no call's close is the
@@ -579,7 +591,8 @@ def _build_shared_services(database: Database, uploads_root: Path, staging_dir: 
     cover_art_dir = settings.app_data_dir / "cover_art"
     cover_art_dir.mkdir(parents=True, exist_ok=True)
     cover_art_context = CoverArtContext(
-        cover_art_dir=cover_art_dir, database=database,
+        cover_art_dir=cover_art_dir,
+        database=database,
         music_library_dir=settings.music_library_dir,
     )
     app.state.cover_art_manager = CoverArtManager(ctx=cover_art_context)
@@ -756,7 +769,8 @@ def _prepare_user_import_folders(database: Database) -> list[dict]:
     """Answers the users whose import folder could not be made for want of room."""
     settings.user_import_dir.mkdir(parents=True, exist_ok=True)
     folders_waiting_for_room = ensure_user_import_folders(
-        settings.user_import_dir, database.list_user_folders())
+        settings.user_import_dir, database.list_user_folders()
+    )
     # With the hard-link probe's startup checks: warn when a folder is on
     # another filesystem than the music library (never fatal).
     try:
@@ -827,7 +841,9 @@ def _start_settle_check(database: Database) -> None:
 
 
 def _start_import_watchers(
-    database: Database, workspace_root: Path, folders_waiting_for_room: list[dict],
+    database: Database,
+    workspace_root: Path,
+    folders_waiting_for_room: list[dict],
 ) -> None:
     import_stop = app.state.import_stop
     pipeline_factory = functools.partial(
@@ -854,9 +870,7 @@ def _start_import_watchers(
     )
     # The dispatcher is the single place per-owner pipelines are built
     # and cached; IMPORT_DIR feeds the master admin's.
-    organizer, ingestor = dispatcher.pipeline_for(
-        database.get_user(app.state.admin_user_id)
-    )
+    organizer, ingestor = dispatcher.pipeline_for(database.get_user(app.state.admin_user_id))
     app.state.organizer = organizer
     app.state.ingestor = ingestor
 
@@ -915,8 +929,11 @@ def _start_upload_checkers(database: Database) -> None:
     state, pool, boot_id = app.state, app.state.work_pool, app.state.boot_id
     check_level = SourceLevel(
         WorkSource.UPLOAD_CHECK,
-        lambda: WorkLevel(v) if (
-            v := upload_validation.upload_check_level(database, boot_id=boot_id)) else None,
+        lambda: (
+            WorkLevel(v)
+            if (v := upload_validation.upload_check_level(database, boot_id=boot_id))
+            else None
+        ),
         pool=pool,
         wake=lambda: [w.wake() for w in (state.upload_validation_worker or ())],
     )
@@ -924,9 +941,13 @@ def _start_upload_checkers(database: Database) -> None:
     pool.register_source_level(check_level)
     turns = UserTurns()
     _start_workers(
-        app.state, "upload_validation_worker",
-        functools.partial(_build_upload_checker, app.state, sources=app.state.upload_sources, turns=turns),
-        max(2, pool.hard_maximum))
+        app.state,
+        "upload_validation_worker",
+        functools.partial(
+            _build_upload_checker, app.state, sources=app.state.upload_sources, turns=turns
+        ),
+        max(2, pool.hard_maximum),
+    )
 
 
 def _start_upload_importers(database: Database) -> None:
@@ -937,10 +958,14 @@ def _start_upload_importers(database: Database) -> None:
         # The highest of the queue's level and the levels the importers hold.
         held = [database.import_queue_level(boot_id=boot_id)]
         held += [w.held_work_level() for w in (state.upload_commit_worker or ())]
-        return next((level for level in (WorkLevel.INTERACTIVE, WorkLevel.BULK) if level in held), None)
+        return next(
+            (level for level in (WorkLevel.INTERACTIVE, WorkLevel.BULK) if level in held), None
+        )
 
     import_level = SourceLevel(
-        WorkSource.UPLOAD_IMPORT, import_query, pool=pool,
+        WorkSource.UPLOAD_IMPORT,
+        import_query,
+        pool=pool,
         wake=lambda: [importer.wake() for importer in (state.upload_commit_worker or ())],
     )
     app.state.upload_sources["upload_import"] = import_level
@@ -948,10 +973,17 @@ def _start_upload_importers(database: Database) -> None:
     turns = UserTurns()
     unusable_named: set[int] = set()  # one operator line per owner per start, for all workers
     _start_workers(
-        app.state, "upload_commit_worker",
-        functools.partial(_build_upload_importer, app.state, sources=app.state.upload_sources, turns=turns,
-                          unusable_named=unusable_named),
-        max(2, pool.hard_maximum))
+        app.state,
+        "upload_commit_worker",
+        functools.partial(
+            _build_upload_importer,
+            app.state,
+            sources=app.state.upload_sources,
+            turns=turns,
+            unusable_named=unusable_named,
+        ),
+        max(2, pool.hard_maximum),
+    )
 
 
 def _start_upload_janitor(database: Database, uploads_root: Path, start_up_janitor) -> None:
@@ -1005,12 +1037,15 @@ def _start_identity_workers() -> None:
     if settings.enable_identity_worker:
         shared = IdentityWorkerShared()
         _start_workers(
-            app.state, "identity_worker",
+            app.state,
+            "identity_worker",
             functools.partial(_build_identity_worker, app.state, shared=shared),
-            app.state.work_pool.hard_maximum)
+            app.state.work_pool.hard_maximum,
+        )
     else:
         operator_logger.warning(
-            "The identity worker is off: copies of tracks that have no audio hash yet cannot be found.")
+            "The identity worker is off: copies of tracks that have no audio hash yet cannot be found."
+        )
 
 
 def _start_work_monitor(database: Database) -> None:
@@ -1054,9 +1089,7 @@ def _start_lastfm_sender(database: Database) -> None:
 
 
 def _build_matching_helper(database, pool) -> MatchingHelper:
-    return MatchingHelper(
-        database_path=database.context.database_path, token=pool.matcher_token
-    )
+    return MatchingHelper(database_path=database.context.database_path, token=pool.matcher_token)
 
 
 def _start_workers(state, name: str, build, count: int) -> list:
@@ -1119,14 +1152,18 @@ def _build_upload_importer(state, instance: int, *, sources, turns, unusable_nam
     )
 
 
-def _build_identity_worker(state, instance: int, *, shared: IdentityWorkerShared) -> AudioIdentityWorker:
+def _build_identity_worker(
+    state, instance: int, *, shared: IdentityWorkerShared
+) -> AudioIdentityWorker:
     database = state.database
     # The journal finisher runs on one instance only.
     journal_finisher = None
     if instance == 0:
         journal_finisher = functools.partial(
             finish_kept_journal_rows,
-            database, settings.music_library_dir, state.track_locks,
+            database,
+            settings.music_library_dir,
+            state.track_locks,
             identity_signal=state.identity_wakeup,
             reported=set(),  # each failing row is logged once per process
             pending_old_masters=state.pending_old_masters,
@@ -1206,7 +1243,7 @@ def _request_stop(workers) -> None:
             worker.request_stop()
         except Exception as e:
             logger.warning("background worker stop request failed: %s", type(e).__name__)
-        if registry is not None and not any(later is registry for _, later in workers[i + 1:]):
+        if registry is not None and not any(later is registry for _, later in workers[i + 1 :]):
             try:
                 registry.close()
             except Exception as e:

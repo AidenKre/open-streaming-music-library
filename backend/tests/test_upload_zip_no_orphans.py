@@ -20,9 +20,24 @@ from tests.identity_worker_fixtures import sql
 from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import item_row, source_rows
 from tests.upload_zip_fixtures import (
-    BOOT2, CallbackFiles, Entry, FailingFiles, HookFiles, children_of, files_under, make_expander, make_ledger,
-    many_entries, many_worker, small_chunks, stage_zip, stop_at as stop_call, tiny_limits, unrecorded_files,
-    wrap, zip_worker,
+    BOOT2,
+    CallbackFiles,
+    Entry,
+    FailingFiles,
+    HookFiles,
+    children_of,
+    files_under,
+    make_expander,
+    make_ledger,
+    many_entries,
+    many_worker,
+    small_chunks,
+    stage_zip,
+    stop_at as stop_call,
+    tiny_limits,
+    unrecorded_files,
+    wrap,
+    zip_worker,
 )
 
 NOW = 1_700_000_000
@@ -43,8 +58,15 @@ def first_worker(db, root, tmp_path, files):
 
 
 def boot2(db, root, tmp_path, *, free=10**12, limits=None, files=None):
-    expander = make_expander(db, root, tmp_path, ledger=make_ledger(db, tmp_path, free=free, boot_id=BOOT2),
-                             boot_id=BOOT2, archive_limits=limits, files=files)
+    expander = make_expander(
+        db,
+        root,
+        tmp_path,
+        ledger=make_ledger(db, tmp_path, free=free, boot_id=BOOT2),
+        boot_id=BOOT2,
+        archive_limits=limits,
+        files=files,
+    )
     return zip_worker(db, root, tmp_path, expander=expander, boot_id=BOOT2)
 
 
@@ -64,6 +86,7 @@ def cancel_child(db, staged, uid, root):
 
 
 # ── a child cancelled while the parent is expanding ────────────────────
+
 
 def test_f1a_child_cancelled_during_expansion(db, root, tmp_path, staged):
     def hook():
@@ -87,11 +110,16 @@ def test_f1b_child_cancelled_between_a_stop_and_the_restart(db, root, tmp_path, 
 
 # ── a re-run that fails before staging ─────────────────────────────────
 
+
 def test_f2a_storage_refusal_after_a_stop_leaves_nothing_staged(db, root, tmp_path, staged):
     stop_at(db, root, tmp_path, 3)
     boot2(db, root, tmp_path, free=10).process_one()
     row = item_row(db, staged)
-    assert (row["state"], row["error_code"], row["error_retryable"]) == ("failed", "insufficient_storage", 1)
+    assert (row["state"], row["error_code"], row["error_retryable"]) == (
+        "failed",
+        "insufficient_storage",
+        1,
+    )
     assert children_of(db, staged) == []
     assert unrecorded_files(db, root) == set()
     assert files_under(root) == {staged["source"]}
@@ -125,12 +153,15 @@ def test_f2c_a_failure_while_stopping_is_an_interruption(db, root, tmp_path, sta
 
 # ── archive not removed after the flip ─────────────────────────────────
 
+
 def _expanded_with_stuck_archive(db, root, tmp_path, staged):
     def refuse(path):
         if Path(path) == staged["source"]:
             raise PermissionError(errno.EACCES, "denied")
 
-    assert first_worker(db, root, tmp_path, HookFiles(remove_hook=refuse)).process_one() == "expanded"
+    assert (
+        first_worker(db, root, tmp_path, HookFiles(remove_hook=refuse)).process_one() == "expanded"
+    )
     row = item_row(db, staged)
     assert row["state"] == "expanded" and row["source_path"] == str(staged["source"])
 
@@ -164,7 +195,8 @@ def _stuck_archive_stays_recorded_and_counted(db, staged):
 
 
 def test_f3c_an_archive_that_cannot_be_removed_after_the_flip_keeps_its_path_and_quota_row(
-        db, root, tmp_path, staged):
+    db, root, tmp_path, staged
+):
     """The expansion's own release: while the archive is still on disk, the
     parent keeps its recorded path and its quota row."""
     _expanded_with_stuck_archive(db, root, tmp_path, staged)
@@ -172,7 +204,8 @@ def test_f3c_an_archive_that_cannot_be_removed_after_the_flip_keeps_its_path_and
 
 
 def test_f3d_startup_cleanup_keeps_an_archive_it_cannot_remove_recorded_and_counted(
-        db, root, tmp_path, staged, monkeypatch):
+    db, root, tmp_path, staged, monkeypatch
+):
     _expanded_with_stuck_archive(db, root, tmp_path, staged)
     real = ReceiptFiles.remove
 
@@ -191,11 +224,16 @@ def test_f3d_startup_cleanup_keeps_an_archive_it_cannot_remove_recorded_and_coun
 
 
 def test_f3e_startup_cleanup_never_removes_an_archive_recorded_outside_the_owners_stage(
-        db, root, tmp_path, staged):
+    db, root, tmp_path, staged
+):
     _expanded_with_stuck_archive(db, root, tmp_path, staged)
     foreign = tmp_path / "elsewhere.zip"
     foreign.write_bytes(b"not ours")
-    sql(db, "UPDATE upload_items SET source_path = ? WHERE item_uuid = ?", (str(foreign), staged["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET source_path = ? WHERE item_uuid = ?",
+        (str(foreign), staged["item_uuid"]),
+    )
 
     assert reconcile_expanded_archives(db, root) == 0
 
@@ -206,14 +244,20 @@ def test_f3e_startup_cleanup_never_removes_an_archive_recorded_outside_the_owner
 
 # ── crash between a cancel's transaction and its file removal ──────────
 
+
 def test_f4_startup_cleanup_removes_files_of_cancelled_children(db, root, tmp_path, staged):
     assert zip_worker(db, root, tmp_path).process_one() == "expanded"
     kids = by_name(db, staged)
     folders = {n: Path(c["source_path"]).parent for n, c in kids.items()}
     for name, state in (("m0.flac", "cancelled"), ("m1.flac", "cancelled")):
-        sql(db, "UPDATE upload_items SET state = ?, source_path = NULL WHERE item_uuid = ?",
-            (state, kids[name]["item_uuid"]))
-        sql(db, "DELETE FROM storage_reservations WHERE subject_ref = ?", (kids[name]["item_uuid"],))
+        sql(
+            db,
+            "UPDATE upload_items SET state = ?, source_path = NULL WHERE item_uuid = ?",
+            (state, kids[name]["item_uuid"]),
+        )
+        sql(
+            db, "DELETE FROM storage_reservations WHERE subject_ref = ?", (kids[name]["item_uuid"],)
+        )
     (folders["m1.flac"] / "source.part").write_bytes(b"part")
     assert len(unrecorded_files(db, root)) == 3
     keep = Path(kids["m2.flac"]["source_path"])
@@ -227,10 +271,15 @@ def test_f4_startup_cleanup_removes_files_of_cancelled_children(db, root, tmp_pa
 
 # ── cancelling the child being written ──────────────────────────────────────
 
+
 @pytest.mark.parametrize("n", [1, 2])
-def test_r1_cancelling_the_child_being_written_does_not_fail_the_archive(db, root, tmp_path, staged, n):
+def test_r1_cancelling_the_child_being_written_does_not_fail_the_archive(
+    db, root, tmp_path, staged, n
+):
     seam = CallbackFiles(nth=n)
-    seam.callback = lambda: cancel_child(db, staged, by_name(db, staged)[f"m{n - 1}.flac"]["item_uuid"], root)
+    seam.callback = lambda: cancel_child(
+        db, staged, by_name(db, staged)[f"m{n - 1}.flac"]["item_uuid"], root
+    )
     assert first_worker(db, root, tmp_path, seam).process_one() == "expanded"
     kids = by_name(db, staged)
     assert len(kids) == 3
@@ -256,7 +305,9 @@ def test_r2_lost_archive_after_a_stop_leaves_no_staged_files(db, root, tmp_path,
 def _app_with_spy(configure_app, monkeypatch, calls):
     from app.services import upload_zip
 
-    monkeypatch.setattr(upload_zip, "reconcile_expanded_archives", lambda *a, **k: calls.append((a, k)))
+    monkeypatch.setattr(
+        upload_zip, "reconcile_expanded_archives", lambda *a, **k: calls.append((a, k))
+    )
     return configure_app()
 
 
@@ -289,6 +340,7 @@ def test_r4_the_zip_cleanup_runs_even_if_the_validation_reclaim_raises(configure
 
 # ── A ZIP whose check fails after some of its children were published ──────
 
+
 def archive_size(rows: int) -> int:
     """Two full chunks and a tail of two entries."""
     return 2 * rows + 2
@@ -304,7 +356,9 @@ def cut_then_failed(db, root, tmp_path, rows, *, crash_after_fail=False, before_
     worker = many_worker(db, root, tmp_path, many)
     with wrap(db, "finish_upload_expansion", before=stop_call(worker, 1)):
         assert worker.process_one() == "interrupted"
-    published = {c["item_uuid"]: Path(c["source_path"]) for c in children_of(db, staged) if c["source_path"]}
+    published = {
+        c["item_uuid"]: Path(c["source_path"]) for c in children_of(db, staged) if c["source_path"]
+    }
     assert len(published) == rows
     if before_failure is not None:
         before_failure(published)
@@ -316,6 +370,7 @@ def cut_then_failed(db, root, tmp_path, rows, *, crash_after_fail=False, before_
         def crash(**kwargs):
             real(**kwargs)
             raise Crash()
+
         db.fail_upload_validation = crash
         try:
             with pytest.raises(Crash):
@@ -335,13 +390,19 @@ def refuse_once(monkeypatch, target):
             refused.append(path)
             return False  # the file is still there
         return real(files, path)
+
     monkeypatch.setattr(upload_validation, "remove_verified", remove)
     return refused
 
 
 def janitor(db, root, tmp_path, *, later=0):
-    return UploadJanitor(db, uploads_root=root, music_library_dir=tmp_path / "music", cover_art=None,
-                         clock=lambda: time.time() + later)
+    return UploadJanitor(
+        db,
+        uploads_root=root,
+        music_library_dir=tmp_path / "music",
+        cover_art=None,
+        clock=lambda: time.time() + later,
+    )
 
 
 WEEK_AND_A_DAY = 8 * 86_400
@@ -354,7 +415,8 @@ def child_quota(db, staged) -> list[str]:
 
 
 def test_a_child_whose_removal_fails_after_the_archive_failed_stays_recorded_until_the_janitor(
-        db, root, tmp_path, monkeypatch, small_chunks):
+    db, root, tmp_path, monkeypatch, small_chunks
+):
     rows = small_chunks
     target = {}
 
@@ -383,7 +445,8 @@ def test_a_child_whose_removal_fails_after_the_archive_failed_stays_recorded_unt
 
 
 def test_a_crash_right_after_the_archive_failed_leaves_every_published_child_recorded(
-        db, root, tmp_path, small_chunks):
+    db, root, tmp_path, small_chunks
+):
     staged, published = cut_then_failed(db, root, tmp_path, small_chunks, crash_after_fail=True)
 
     # The restart: the start-up steps, the janitor among them.
@@ -405,15 +468,25 @@ def test_a_crash_right_after_the_archive_failed_leaves_every_published_child_rec
     assert unrecorded_files(db, root) == set()
 
 
-def test_a_retried_archive_never_forgets_a_child_that_still_holds_its_file(db, root, tmp_path, small_chunks):
+def test_a_retried_archive_never_forgets_a_child_that_still_holds_its_file(
+    db, root, tmp_path, small_chunks
+):
     many = archive_size(small_chunks)
     staged, published = cut_then_failed(db, root, tmp_path, small_chunks, crash_after_fail=True)
     held = next(iter(published.values()))
 
     def retry():
         row = item_row(db, staged)
-        assert retry_item(Library(db, staged["owner_id"]), staged["item_uuid"], row["review_version"],
-                          now=int(time.time()), uploads_root=root).state == "validating"
+        assert (
+            retry_item(
+                Library(db, staged["owner_id"]),
+                staged["item_uuid"],
+                row["review_version"],
+                now=int(time.time()),
+                uploads_root=root,
+            ).state
+            == "validating"
+        )
 
     retry()
 
@@ -429,6 +502,7 @@ def test_a_retried_archive_never_forgets_a_child_that_still_holds_its_file(db, r
 def refuse_staged_parts(monkeypatch):
     """Every removal of a ``source.part`` that is still there fails, the file left."""
     from app.services import upload_receipt
+
     real, refused = upload_receipt.remove_verified, []
 
     def remove(files, path):
@@ -436,33 +510,52 @@ def refuse_staged_parts(monkeypatch):
             refused.append(Path(path))
             return False
         return real(files, path)
+
     monkeypatch.setattr(upload_receipt, "remove_verified", remove)
     return refused
 
 
 def test_a_child_whose_two_removals_fail_goes_with_its_batch_folder(
-        db, root, tmp_path, monkeypatch, caplog, small_chunks):
+    db, root, tmp_path, monkeypatch, caplog, small_chunks
+):
     refused = []
     caplog.set_level("WARNING", logger="uvicorn.error")
     staged, published = cut_then_failed(
-        db, root, tmp_path, small_chunks, before_failure=lambda _: refused.extend([refuse_staged_parts(monkeypatch)]))
+        db,
+        root,
+        tmp_path,
+        small_chunks,
+        before_failure=lambda _: refused.extend([refuse_staged_parts(monkeypatch)]),
+    )
 
     left = unrecorded_files(db, root)
     assert len(left) == 1 and next(iter(left)).name == "source.part"
     part = next(iter(left))
     assert refused[0] == [part, part]  # the step's failure handler, then the failed check
-    assert part.parent.name not in {c["item_uuid"] for c in children_of(db, staged)}  # its row is gone
+    assert part.parent.name not in {
+        c["item_uuid"] for c in children_of(db, staged)
+    }  # its row is gone
     assert [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"] == [
-        "a failed archive's unpacked file could not be removed; it is removed when its upload is pruned"]
+        "a failed archive's unpacked file could not be removed; it is removed when its upload is pruned"
+    ]
     assert child_quota(db, staged) == []  # on the disk, not counted for the owner
 
     batch = root / str(staged["owner_id"]) / staged["batch_uuid"]
-    janitor(db, root, tmp_path, later=WEEK_AND_A_DAY).run_once()  # the archive expires, its source goes
+    janitor(
+        db, root, tmp_path, later=WEEK_AND_A_DAY
+    ).run_once()  # the archive expires, its source goes
     assert part.exists()
     janitor(db, root, tmp_path, later=40 * 86_400).run_once()  # the batch is pruned
 
     assert not batch.exists()
-    assert sql(db, "SELECT batch_uuid FROM upload_batches WHERE batch_uuid = ?", (staged["batch_uuid"],)) == []
+    assert (
+        sql(
+            db,
+            "SELECT batch_uuid FROM upload_batches WHERE batch_uuid = ?",
+            (staged["batch_uuid"],),
+        )
+        == []
+    )
     assert files_under(root) == set()
 
 
@@ -480,8 +573,11 @@ def _cancelled_child_with_no_source(db, root, tmp_path, staged):
     assert zip_worker(db, root, tmp_path).process_one() == "expanded"
     child = by_name(db, staged)["m0.flac"]
     folder = Path(child["source_path"]).parent
-    sql(db, "UPDATE upload_items SET state = 'cancelled', source_path = NULL WHERE item_uuid = ?",
-        (child["item_uuid"],))
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'cancelled', source_path = NULL WHERE item_uuid = ?",
+        (child["item_uuid"],),
+    )
     sql(db, "DELETE FROM storage_reservations WHERE subject_ref = ?", (child["item_uuid"],))
     return folder
 
@@ -500,7 +596,8 @@ def _removals_in(folder, monkeypatch):
 
 
 def test_a_cancelled_child_whose_batch_folder_is_gone_costs_no_removal_at_start(
-        db, root, tmp_path, staged, monkeypatch):
+    db, root, tmp_path, staged, monkeypatch
+):
     folder = _cancelled_child_with_no_source(db, root, tmp_path, staged)
     shutil.rmtree(folder.parent)
     calls = _removals_in(folder, monkeypatch)
@@ -511,7 +608,8 @@ def test_a_cancelled_child_whose_batch_folder_is_gone_costs_no_removal_at_start(
 
 
 def test_a_cancelled_child_whose_batch_folder_exists_is_still_cleaned_at_start(
-        db, root, tmp_path, staged, monkeypatch):
+    db, root, tmp_path, staged, monkeypatch
+):
     folder = _cancelled_child_with_no_source(db, root, tmp_path, staged)
     (folder / "source.part").write_bytes(b"part")
     calls = _removals_in(folder, monkeypatch)
@@ -525,7 +623,9 @@ def test_a_cancelled_child_whose_batch_folder_exists_is_still_cleaned_at_start(
 def _receipt_reconcile_plan_and_rows(db, boot):
     statements: list[str] = []
     real = sqlite3.connect
-    with patch("app.database.core.sqlite3.connect", side_effect=trace_connections(real, statements)):
+    with patch(
+        "app.database.core.sqlite3.connect", side_effect=trace_connections(real, statements)
+    ):
         rows = db.list_upload_receipts_to_reconcile(boot_id=boot)
     reads = [s for s in statements if "part_path IS NOT NULL" in s]
     assert len(reads) == 1, statements
@@ -551,7 +651,12 @@ def test_the_start_up_read_of_receipts_to_reconcile_scans_no_table_and_answers_a
     assert mine["item_uuid"] not in wanted
     # No walk of the whole table: the receiving arm seeks idx_upload_items_state, the other
     # arm reads only the rows the partial index holds (those naming a part file).
-    assert any("SEARCH upload_items USING INDEX idx_upload_items_state" in step for step in plan), plan
-    assert all("USING INDEX idx_upload_items_part" in step
-               for step in plan if step.startswith("SCAN upload_items")), plan
+    assert any("SEARCH upload_items USING INDEX idx_upload_items_state" in step for step in plan), (
+        plan
+    )
+    assert all(
+        "USING INDEX idx_upload_items_part" in step
+        for step in plan
+        if step.startswith("SCAN upload_items")
+    ), plan
     assert any(step.startswith("SCAN upload_items") for step in plan), plan

@@ -28,22 +28,33 @@ from app.services.upload_receipt import ReceiptFiles, owner_dir
 from app.services.upload_validation import ValidationFailed
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
-from tests.upload_validation_fixtures import FakeProbe, item_row, make_worker, source_rows, stage_item
+from tests.upload_validation_fixtures import (
+    FakeProbe,
+    item_row,
+    make_worker,
+    source_rows,
+    stage_item,
+)
 from tests.upload_zip_fixtures import Entry, make_expander, stage_zip, zip_worker
 from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 
 NOW = 2_000_000_000
 
-_REQUIRED = {"failed": ", error_code = 'x', error_retryable = 0",
-             "imported": ", result_track_uuid = 't', result_revision = 1",
-             "expanded": ", kind = 'zip'"}
+_REQUIRED = {
+    "failed": ", error_code = 'x', error_retryable = 0",
+    "imported": ", result_track_uuid = 't', result_revision = 1",
+    "expanded": ", kind = 'zip'",
+}
 
 
 def staged_in(db, root, state, **kwargs):
     """A staged item put into ``state`` with the columns that state requires."""
     staged = stage_item(db, root, state="review_ready", **kwargs)
-    sql(db, f"UPDATE upload_items SET state = ?{_REQUIRED.get(state, '')} WHERE owner_id = ? AND item_uuid = ?",
-        (state, staged["owner_id"], staged["item_uuid"]))
+    sql(
+        db,
+        f"UPDATE upload_items SET state = ?{_REQUIRED.get(state, '')} WHERE owner_id = ? AND item_uuid = ?",
+        (state, staged["owner_id"], staged["item_uuid"]),
+    )
     return staged
 
 
@@ -57,8 +68,15 @@ def release(db, root, staged, *, path="recorded", from_states=("failed",), **kwa
     owner = staged["owner_id"]
     kwargs.setdefault("owner_id", owner)
     return release_staged_source(
-        db, item_uuid=staged["item_uuid"], path=staged["source"] if path == "recorded" else path,
-        files=ReceiptFiles(), within=owner_dir(root, owner), now=NOW, from_states=from_states, **kwargs)
+        db,
+        item_uuid=staged["item_uuid"],
+        path=staged["source"] if path == "recorded" else path,
+        files=ReceiptFiles(),
+        within=owner_dir(root, owner),
+        now=NOW,
+        from_states=from_states,
+        **kwargs,
+    )
 
 
 def assert_kept(db, staged, source_path):
@@ -68,6 +86,7 @@ def assert_kept(db, staged, source_path):
 
 
 # ── the function ──────────────────────────────────────────────────────────
+
 
 def test_a_source_inside_the_owners_folder_is_removed_and_released(db, root):
     staged = staged_in(db, root, "failed")
@@ -92,8 +111,11 @@ def test_a_path_outside_the_owners_folder_is_refused_with_nothing_removed(db, ro
     staged = staged_in(db, root, "failed")
     outside = tmp_path / "elsewhere.flac"
     outside.write_bytes(b"not ours")
-    sql(db, "UPDATE upload_items SET source_path = ? WHERE owner_id = ? AND item_uuid = ?",
-        (str(outside), staged["owner_id"], staged["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET source_path = ? WHERE owner_id = ? AND item_uuid = ?",
+        (str(outside), staged["owner_id"], staged["item_uuid"]),
+    )
 
     with pytest.raises(ValueError):
         release(db, root, staged, path=outside)
@@ -125,8 +147,14 @@ def test_an_owners_library_releases_that_owners_row_without_an_owner_id(db, root
     library = Library(db, other)
 
     released = release_staged_source(
-        library, item_uuid=staged["item_uuid"], path=staged["source"], files=ReceiptFiles(),
-        within=owner_dir(root, other), now=NOW, from_states=("cancelled",))
+        library,
+        item_uuid=staged["item_uuid"],
+        path=staged["source"],
+        files=ReceiptFiles(),
+        within=owner_dir(root, other),
+        now=NOW,
+        from_states=("cancelled",),
+    )
 
     assert released is True
     assert item_row(db, staged)["source_path"] is None
@@ -134,6 +162,7 @@ def test_an_owners_library_releases_that_owners_row_without_an_owner_id(db, root
 
 
 # ── the seven sites ───────────────────────────────────────────────────────
+
 
 class Recorder:
     def __init__(self, answer=True):
@@ -151,11 +180,14 @@ def recorder(monkeypatch):
         fake = Recorder()
         monkeypatch.setattr(module, "release_staged_source", fake, raising=False)
         return fake
+
     return install
 
 
 def assert_site_call(fake, staged, root, *, from_states, module, owner_id="given"):
-    assert len(fake.calls) == 1, "the site did not give its source back through release_staged_source"
+    assert len(fake.calls) == 1, (
+        "the site did not give its source back through release_staged_source"
+    )
     [call] = fake.calls
     owner = staged["owner_id"]
     assert call["item_uuid"] == staged["item_uuid"]
@@ -177,16 +209,18 @@ def test_the_cancel_gives_the_source_back_through_the_function(db, root, recorde
 
     uploads._release_cancelled_source(library, staged["item_uuid"], root, NOW)
 
-    call = assert_site_call(fake, staged, root, from_states=("cancelled", "expanded"), module=uploads,
-                            owner_id=None)
+    call = assert_site_call(
+        fake, staged, root, from_states=("cancelled", "expanded"), module=uploads, owner_id=None
+    )
     assert call["database"] is library
 
 
 def test_the_janitor_gives_the_source_back_through_the_function(db, root, recorder):
     fake = recorder(upload_janitor)
     staged = staged_in(db, root, "cancelled", progress_at=NOW)
-    janitor = upload_janitor.UploadJanitor(db, uploads_root=root, music_library_dir=root.parent,
-                                           cover_art=None, clock=lambda: NOW)
+    janitor = upload_janitor.UploadJanitor(
+        db, uploads_root=root, music_library_dir=root.parent, cover_art=None, clock=lambda: NOW
+    )
 
     janitor.run_once()
 
@@ -197,11 +231,18 @@ def test_the_publisher_gives_the_source_back_through_the_function(db, root, reco
     fake = recorder(upload_publish)
     staged = staged_in(db, root, "imported")
     seams = []
-    publisher = SimpleNamespace(_database=db, _clock=lambda: NOW, _uploads_root=root, _at=seams.append)
+    publisher = SimpleNamespace(
+        _database=db, _clock=lambda: NOW, _uploads_root=root, _at=seams.append
+    )
 
     upload_publish.UploadPublisher._remove_source(
-        publisher, {"owner_id": staged["owner_id"], "item_uuid": staged["item_uuid"],
-                    "source_path": str(staged["source"])})
+        publisher,
+        {
+            "owner_id": staged["owner_id"],
+            "item_uuid": staged["item_uuid"],
+            "source_path": str(staged["source"]),
+        },
+    )
 
     call = assert_site_call(fake, staged, root, from_states=("imported",), module=upload_publish)
     call["between"]()
@@ -212,9 +253,15 @@ def test_recovery_gives_the_source_back_through_the_function(db, root, recorder)
     fake = recorder(upload_recovery)
     staged = staged_in(db, root, "imported")
     owner = staged["owner_id"]
-    row = {"owner_id": owner, "item_uuid": staged["item_uuid"], "source_path": str(staged["source"])}
+    row = {
+        "owner_id": owner,
+        "item_uuid": staged["item_uuid"],
+        "source_path": str(staged["source"]),
+    }
 
-    assert upload_recovery._release_source(db, row, owner_dir(root, owner), ReceiptFiles(), lambda: NOW)
+    assert upload_recovery._release_source(
+        db, row, owner_dir(root, owner), ReceiptFiles(), lambda: NOW
+    )
 
     assert_site_call(fake, staged, root, from_states=("imported",), module=upload_recovery)
 
@@ -229,7 +276,9 @@ def test_a_failed_validation_gives_the_source_back_through_the_function(db, root
     assert_site_call(fake, staged, root, from_states=("failed",), module=upload_validation)
 
 
-def test_an_expanded_archive_gives_its_source_back_through_the_function(db, root, tmp_path, recorder):
+def test_an_expanded_archive_gives_its_source_back_through_the_function(
+    db, root, tmp_path, recorder
+):
     fake = recorder(upload_zip)
     staged = stage_zip(db, root, tmp_path, [Entry("01.flac", b"A" * 30)])
 

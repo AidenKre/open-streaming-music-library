@@ -63,8 +63,9 @@ class Importers:
         self.db = db
         self.cover_art = art_manager(db, music.parent / "art")
         self.image = png()
-        self.publisher = make_publisher(db, music, cover_art=self.cover_art, seam=seam,
-                                        extract_art=FakeArt(self.image))
+        self.publisher = make_publisher(
+            db, music, cover_art=self.cover_art, seam=seam, extract_art=FakeArt(self.image)
+        )
         self.outcomes: dict[int, str] = {}
         self.handed = {}  # instance -> operation handed to the publisher
         self.done = {}  # operation -> set when its publish returned
@@ -72,10 +73,16 @@ class Importers:
         results = results or [{**detected(), "has_album_art": True}] * 2
         self.workers = [
             make_commit_worker(
-                db, music, instance=n, probe=MeetInProbe(barrier, results[n]),
-                art=FakeArt(self.image), cover_art=self.cover_art,
-                after_prepared=self._hand(n))
-            for n in range(2)]
+                db,
+                music,
+                instance=n,
+                probe=MeetInProbe(barrier, results[n]),
+                art=FakeArt(self.image),
+                cover_art=self.cover_art,
+                after_prepared=self._hand(n),
+            )
+            for n in range(2)
+        ]
 
     def _hand(self, n):
         def hand(prepared):
@@ -84,6 +91,7 @@ class Importers:
                 return self.publisher(prepared)
             finally:
                 self.done.setdefault(prepared["operation_uuid"], threading.Event()).set()
+
         return hand
 
     def run(self):
@@ -127,13 +135,16 @@ def test_two_importers_sharing_art_and_an_album_folder_both_import(db, music, mo
     assert finals[0] != finals[1] and finals[0].parent == finals[1].parent
     assert sorted(p.name for p in finals[0].parent.iterdir()) == sorted(p.name for p in finals)
     [art] = art_ids(db)
-    assert [r["cover_art_id"] for r in sql(
-        db, "SELECT cover_art_id FROM trackmetadata ORDER BY uuid_id")] == [art, art]
+    assert [
+        r["cover_art_id"]
+        for r in sql(db, "SELECT cover_art_id FROM trackmetadata ORDER BY uuid_id")
+    ] == [art, art]
 
 
 @pytest.mark.parametrize("refused", LINK_CASES)
 def test_two_importers_whose_final_names_collide_never_replace_each_others_file(
-        db, music, monkeypatch, refused):
+    db, music, monkeypatch, refused
+):
     refuse_links(monkeypatch, refused)
     first = committed(db, music, b"audio-first")
     second = committed(db, music, b"audio-second-one", track=first["track"])  # the same final name
@@ -164,12 +175,16 @@ def test_two_importers_whose_final_names_collide_never_replace_each_others_file(
     winner, loser = (first, second) if winner_op == first["op"] else (second, first)
     final = Path(journal(db, winner)["final_path"])
     assert track_row(db, winner["track"])["file_path"] == str(final)
-    expected = hashlib.sha256(b"audio-first" if winner is first else b"audio-second-one").hexdigest()
+    expected = hashlib.sha256(
+        b"audio-first" if winner is first else b"audio-second-one"
+    ).hexdigest()
     assert final.is_file() and sha(final) == expected
     # The other ends as the collision it is today: failed, nothing of the first's removed.
     assert journal(db, loser)["state"] == "failed"
     assert (item_row(db, loser)["state"], item_row(db, loser)["error_message"]) == (
-        "review_ready", FAILED_MESSAGE)
+        "review_ready",
+        FAILED_MESSAGE,
+    )
     assert not loser["work"].exists() and loser["source"].is_file()
     assert [p.name for p in final.parent.iterdir() if not p.name.startswith(".")] == [final.name]
     assert len(art_ids(db)) == 1
@@ -236,22 +251,30 @@ class FallbackLockSpy:
         return False
 
 
-def test_two_importers_falling_back_at_once_write_the_operator_line_once(db, music, monkeypatch, caplog):
+def test_two_importers_falling_back_at_once_write_the_operator_line_once(
+    db, music, monkeypatch, caplog
+):
     refuse_links(monkeypatch, errno.ENOTSUP)
     caplog.set_level(logging.WARNING)
-    results = [{**detected(), "has_album_art": True,
-                "tags": {**detected()["tags"], "album": album}} for album in ("One", "Two")]
+    results = [
+        {**detected(), "has_album_art": True, "tags": {**detected()["tags"], "album": album}}
+        for album in ("One", "Two")
+    ]
     first = committed(db, music, b"audio-first")
     second = committed(db, music, b"audio-second-one")
     importers = Importers(db, music, results=results)
     schedule = FallbackSchedule()
     importers.publisher._fallback_logged = LoggedModesSpy(schedule)
-    importers.publisher._fallback_lock = FallbackLockSpy(importers.publisher._fallback_lock, schedule)
+    importers.publisher._fallback_lock = FallbackLockSpy(
+        importers.publisher._fallback_lock, schedule
+    )
     claims = threading.Lock()  # one claim at a time, so each importer claims its own journal
     for worker in importers.workers:
+
         def claim(level, real=worker.claim):
             with claims:
                 return real(level)
+
         worker.claim = claim
 
     def one(n):
@@ -270,8 +293,10 @@ def test_two_importers_falling_back_at_once_write_the_operator_line_once(db, mus
     assert not any(thread.is_alive() for thread in threads), importers.outcomes
 
     assert importers.outcomes == {0: "imported", 1: "imported"}
-    assert Path(track_row(db, first["track"])["file_path"]).parent != Path(
-        track_row(db, second["track"])["file_path"]).parent
+    assert (
+        Path(track_row(db, first["track"])["file_path"]).parent
+        != Path(track_row(db, second["track"])["file_path"]).parent
+    )
     lines = [r for r in caplog.records if r.getMessage() == _FALLBACK_LINES["rename"]]
     assert len(lines) == 1, schedule.events
     assert schedule.released is True
@@ -299,8 +324,9 @@ class ArtNamedElsewhere:
             if name == "before_link" and self.fail_publish:
                 raise Cut()
 
-        self.publisher = make_publisher(db, music, cover_art=self.cover_art,
-                                        extract_art=self.publish_reads, seam=publisher_seam)
+        self.publisher = make_publisher(
+            db, music, cover_art=self.cover_art, extract_art=self.publish_reads, seam=publisher_seam
+        )
         self.second_prepared = None
         self.other_journal = other_journal
         result = {**detected(), "has_album_art": True}
@@ -309,9 +335,15 @@ class ArtNamedElsewhere:
             self.second_prepared = prepared
             return "prepared"
 
-        self.second = make_commit_worker(db, music, instance=1, probe=FakeProbe(result),
-                                         art=FakeArt(image), cover_art=self.cover_art,
-                                         after_prepared=stash)
+        self.second = make_commit_worker(
+            db,
+            music,
+            instance=1,
+            probe=FakeProbe(result),
+            art=FakeArt(image),
+            cover_art=self.cover_art,
+            after_prepared=stash,
+        )
         self.unrecorded_op = None
         record = db.record_upload_commit_art
 
@@ -328,8 +360,11 @@ class ArtNamedElsewhere:
                 raise Cut()
             if site == "unrecorded" and name == "after_art_registered":
                 self._second_journals()
-                [row] = sql(db, "SELECT operation_uuid FROM upload_commit_journal"
-                                " WHERE state = 'committing' AND cover_art_id IS NULL")
+                [row] = sql(
+                    db,
+                    "SELECT operation_uuid FROM upload_commit_journal"
+                    " WHERE state = 'committing' AND cover_art_id IS NULL",
+                )
                 self.unrecorded_op = row["operation_uuid"]
 
         def publish_failing(prepared):
@@ -341,9 +376,15 @@ class ArtNamedElsewhere:
                 self.fail_publish = False
 
         self.first = make_commit_worker(
-            db, music, instance=0, probe=FakeProbe(result), art=FakeArt(image),
-            cover_art=self.cover_art, seam=seam,
-            after_prepared=publish_failing if site == "publish" else None)
+            db,
+            music,
+            instance=0,
+            probe=FakeProbe(result),
+            art=FakeArt(image),
+            cover_art=self.cover_art,
+            seam=seam,
+            after_prepared=publish_failing if site == "publish" else None,
+        )
 
     def _second_journals(self):
         if self.other_journal:
@@ -351,7 +392,9 @@ class ArtNamedElsewhere:
 
 
 @pytest.mark.parametrize("site", ["fail", "unrecorded", "publish"])
-def test_art_another_journal_names_survives_the_first_importer_failing(db, music, monkeypatch, site):
+def test_art_another_journal_names_survives_the_first_importer_failing(
+    db, music, monkeypatch, site
+):
     first = committed(db, music, b"audio-first")
     second = committed(db, music, b"audio-second-one")
     run = ArtNamedElsewhere(db, music, monkeypatch, site=site, other_journal=True)
@@ -370,7 +413,8 @@ def test_art_another_journal_names_survives_the_first_importer_failing(db, music
 
 @pytest.mark.parametrize("site", ["fail", "unrecorded", "publish"])
 def test_the_failing_imports_own_art_is_removed_when_no_other_journal_names_it(
-        db, music, monkeypatch, site):
+    db, music, monkeypatch, site
+):
     committed(db, music, b"audio-first")
     run = ArtNamedElsewhere(db, music, monkeypatch, site=site, other_journal=False)
     files = music.parent / "art"
@@ -381,7 +425,8 @@ def test_the_failing_imports_own_art_is_removed_when_no_other_journal_names_it(
 
 
 def test_a_prune_between_the_placement_check_and_its_folder_creation_does_not_fail_the_import(
-        tmp_path, monkeypatch):
+    tmp_path, monkeypatch
+):
     """Another importer's prune removes the artist folder the placement has just
     made, before the album folder below it is made."""
     root = tmp_path / "library"
@@ -396,7 +441,12 @@ def test_a_prune_between_the_placement_check_and_its_folder_creation_does_not_fa
     def mkdir(path, *args, **kwargs):
         # The album folder is about to be made and its artist folder is still
         # empty: the other importer's prune of that folder runs now.
-        if Path(path) == final.parent and not pruned and artist.is_dir() and not any(artist.iterdir()):
+        if (
+            Path(path) == final.parent
+            and not pruned
+            and artist.is_dir()
+            and not any(artist.iterdir())
+        ):
             organizer.prune_empty_dirs(artist, root)
             pruned.append(artist)
         return real_mkdir(path, *args, **kwargs)

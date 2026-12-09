@@ -245,9 +245,11 @@ def test_a_failure_after_the_catalog_delete_inside_the_commit_rolls_everything_b
     calls = []
 
     def failing(conn, owner, operation_uuid):
-        calls.append(conn.execute(
-            "SELECT count(*) FROM track_tombstones WHERE uuid_id = ?", (uuid_id,)
-        ).fetchone()[0])
+        calls.append(
+            conn.execute(
+                "SELECT count(*) FROM track_tombstones WHERE uuid_id = ?", (uuid_id,)
+            ).fetchone()[0]
+        )
         if len(calls) == 1:
             raise sqlite3.OperationalError("disk I/O error")
         return real(conn, owner, operation_uuid)

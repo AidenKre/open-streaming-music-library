@@ -143,7 +143,8 @@ class TestInternalDirNames:
         assert sanitize_file_name(name) == f"{name}_"
 
     @pytest.mark.parametrize(
-        "value", [".Uploads", ".STAGING", ".uploads2", "uploads", "x.uploads", ".hidden", ".staging_"]
+        "value",
+        [".Uploads", ".STAGING", ".uploads2", "uploads", "x.uploads", ".hidden", ".staging_"],
     )
     def test_every_other_name_is_unchanged(self, value):
         assert sanitize_path_component(value) == value
@@ -238,9 +239,7 @@ class TestAssertWithinALinkLoop:
         with pytest.raises(PathEscapesRoot):
             assert_within(root / "a" / "x", root)
 
-    def test_the_refusal_for_a_loop_says_so_and_the_one_for_a_path_outside_does_not(
-        self, tmp_path
-    ):
+    def test_the_refusal_for_a_loop_says_so_and_the_one_for_a_path_outside_does_not(self, tmp_path):
         root = tmp_path / "root"
         root.mkdir()
         (root / "a").symlink_to(root / "b", target_is_directory=True)
@@ -276,9 +275,7 @@ class TestAssertWithinALinkLoop:
         root.mkdir()
         (root / "a").symlink_to(root / "b", target_is_directory=True)
         (root / "b").symlink_to(root / "a", target_is_directory=True)
-        monkeypatch.setattr(
-            Path, "resolve", lambda self, strict=False: Path(os.path.abspath(self))
-        )
+        monkeypatch.setattr(Path, "resolve", lambda self, strict=False: Path(os.path.abspath(self)))
 
         with pytest.raises(PathIsLinkLoop):
             assert_within(root / "a" / "x", root)
@@ -291,9 +288,7 @@ class TestAssertWithinALinkLoop:
         loop.symlink_to(tmp_path / "other", target_is_directory=True)
         real = tmp_path / "real"
         real.mkdir()
-        monkeypatch.setattr(
-            Path, "resolve", lambda self, strict=False: Path(os.path.abspath(self))
-        )
+        monkeypatch.setattr(Path, "resolve", lambda self, strict=False: Path(os.path.abspath(self)))
 
         with pytest.raises(PathIsLinkLoop):
             assert_within(real / "x", loop)
@@ -316,9 +311,7 @@ class TestAssertWithinALinkLoop:
         with pytest.raises(PathIsLinkLoop):
             assert_within(tmp_path / "x", tmp_path)
 
-    def test_resolving_that_fails_for_another_reason_is_not_hidden(
-        self, tmp_path, monkeypatch
-    ):
+    def test_resolving_that_fails_for_another_reason_is_not_hidden(self, tmp_path, monkeypatch):
         def resolve(self, strict=False):
             raise OSError(errno.EACCES, "Permission denied")
 

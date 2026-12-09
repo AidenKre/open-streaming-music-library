@@ -132,15 +132,19 @@ def test_an_unexpected_error_before_the_commit_restores_the_master(world, monkey
     assert live(world, uuid_id) and revision(world, uuid_id) == rev
 
 
-@pytest.mark.parametrize("error, expected", [
-    (sqlite3.OperationalError("database is locked"), ("busy", "busy")),
-    (sqlite3.OperationalError("database table is locked"), ("busy", "busy")),
-    (sqlite3.OperationalError("database is busy"), ("busy", "busy")),
-    (sqlite3.OperationalError("disk I/O error"), ("failed", "internal_error")),
-    (sqlite3.OperationalError("database or disk is full"), ("failed", "internal_error")),
-    (sqlite3.DatabaseError("database disk image is malformed"), ("failed", "internal_error")),
-    (sqlite3.IntegrityError("CHECK constraint failed"), ("failed", "internal_error")),
-], ids=["locked", "table locked", "busy", "io", "full", "malformed", "integrity"])
+@pytest.mark.parametrize(
+    "error, expected",
+    [
+        (sqlite3.OperationalError("database is locked"), ("busy", "busy")),
+        (sqlite3.OperationalError("database table is locked"), ("busy", "busy")),
+        (sqlite3.OperationalError("database is busy"), ("busy", "busy")),
+        (sqlite3.OperationalError("disk I/O error"), ("failed", "internal_error")),
+        (sqlite3.OperationalError("database or disk is full"), ("failed", "internal_error")),
+        (sqlite3.DatabaseError("database disk image is malformed"), ("failed", "internal_error")),
+        (sqlite3.IntegrityError("CHECK constraint failed"), ("failed", "internal_error")),
+    ],
+    ids=["locked", "table locked", "busy", "io", "full", "malformed", "integrity"],
+)
 def test_a_database_error_in_the_last_step_is_busy_only_when_the_database_was_busy(
     world, monkeypatch, error, expected
 ):
@@ -162,7 +166,8 @@ def test_a_database_error_in_the_last_step_is_busy_only_when_the_database_was_bu
     assert journal(world, uuid_id) is None
     assert live(world, uuid_id) and revision(world, uuid_id) == rev
     assert files_under(world.music) == {
-        str(master.relative_to(world.music)): b"master A/Album/a.flac"}  # nothing left in holding
+        str(master.relative_to(world.music)): b"master A/Album/a.flac"
+    }  # nothing left in holding
 
 
 # ── #2 ─────────────────────────────────────────────────────────────────────

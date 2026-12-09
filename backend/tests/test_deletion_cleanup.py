@@ -65,7 +65,9 @@ def test_shared_cover_art_survives_while_another_track_uses_it(world):
 
     assert one(world, "SELECT count(*) FROM cover_arts WHERE id = ?", (art,))[0] == 1
     assert art_file.read_bytes() == b"art shared"
-    assert one(world, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (other,)) == (art,)
+    assert one(world, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (other,)) == (
+        art,
+    )
 
 
 def test_the_journaled_cover_art_is_released_even_though_the_metadata_is_gone(world):
@@ -77,8 +79,11 @@ def test_the_journaled_cover_art_is_released_even_though_the_metadata_is_gone(wo
     journaled = []
     make_executor(
         world,
-        seam=lambda n: journaled.append(journal(world, uuid_id)["cover_art_id"])
-        if n == "after_journal" else None,
+        seam=lambda n: (
+            journaled.append(journal(world, uuid_id)["cover_art_id"])
+            if n == "after_journal"
+            else None
+        ),
     ).run_one()
 
     assert journaled == [art]

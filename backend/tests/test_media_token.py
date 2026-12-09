@@ -98,15 +98,20 @@ def test_every_other_route_and_method_refuses_the_media_token(media):
         methods = OTHER_METHODS if route.name in MEDIA_ROUTES else sorted(route.methods)
         probes += [(method, path) for method in methods]
     assert len(probes) > 20
-    assert {p for _, p in probes} >= {f"/tracks/{track.uuid_id}/stream",
-                                       f"/tracks/uploads/items/{track.uuid_id}/preview"}
+    assert {p for _, p in probes} >= {
+        f"/tracks/{track.uuid_id}/stream",
+        f"/tracks/uploads/items/{track.uuid_id}/preview",
+    }
 
     accepted = {
         (method, path): status
         for method, path in probes
-        if (status := client.request(
-            method, path, params={"access_token": tokens["media_token"]}
-        ).status_code) != 401
+        if (
+            status := client.request(
+                method, path, params={"access_token": tokens["media_token"]}
+            ).status_code
+        )
+        != 401
     }
 
     assert accepted == {}

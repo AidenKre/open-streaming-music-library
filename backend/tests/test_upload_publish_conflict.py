@@ -31,7 +31,13 @@ from tests.upload_commit_fixtures import (
     ready_item,
 )
 from tests.upload_publish_fixtures import (
-    RecordingSeam, art_meta, frozen_acks, library_track, make_publisher, track_row, upload_rows,
+    RecordingSeam,
+    art_meta,
+    frozen_acks,
+    library_track,
+    make_publisher,
+    track_row,
+    upload_rows,
 )
 from tests.upload_recovery_fixtures import png
 from tests.upload_test_fixtures import music  # noqa: F401
@@ -41,7 +47,9 @@ KEPT_COLUMNS = ("review_version", "source_path", "detected_metadata", "duplicate
 
 
 def second_db(db):
-    other = OwnedTestDatabase(DatabaseContext(database_path=db.context.database_path, init_sql_path=INIT_SQL))
+    other = OwnedTestDatabase(
+        DatabaseContext(database_path=db.context.database_path, init_sql_path=INIT_SQL)
+    )
     assert other.initialize()
     return other
 
@@ -51,7 +59,9 @@ def worker(db, music, *, cover_art=None, art=None, publisher_cover_art=None, sea
     cover_art = cover_art or FakeCoverArt()
     extra = {"probe": FakeProbe(art_meta()), "art": FakeArt(art)} if art else {}
     publisher = make_publisher(db, music, cover_art=publisher_cover_art or cover_art, seam=seam)
-    return make_commit_worker(db, music, cover_art=cover_art, after_prepared=publisher, **extra, **kwargs)
+    return make_commit_worker(
+        db, music, cover_art=cover_art, after_prepared=publisher, **extra, **kwargs
+    )
 
 
 def kept(db, commit):
@@ -69,6 +79,7 @@ def never_duplicate(db):
 
 
 # ---- conflict found before the move ----
+
 
 def test_a_preflight_conflict_is_recorded_and_cleaned(db, music):
     commit = accept(db, ready_item(db, music / ".uploads"))
@@ -120,7 +131,9 @@ def test_a_stale_pending_digest_is_a_conflict_too(db, music):
 def test_every_unacknowledged_match_is_listed_but_not_the_acknowledged_one(db, music):
     libs = sorted(library_track(db, music) for _ in range(4))
     acked, open_ones = libs[0], libs[1:]
-    commit = accept(db, ready_item(db, music / ".uploads"), acks=frozen_acks(library_tracks=[acked]))
+    commit = accept(
+        db, ready_item(db, music / ".uploads"), acks=frozen_acks(library_tracks=[acked])
+    )
 
     assert worker(db, music).process_one() == "duplicate_conflict"
 
@@ -129,6 +142,7 @@ def test_every_unacknowledged_match_is_listed_but_not_the_acknowledged_one(db, m
 
 
 # ---- conflict found inside the insert transaction (the race guard) ----
+
 
 def _a_and_b(db, music):
     a = accept(db, ready_item(db, music / ".uploads"), created_at=NOW)
@@ -190,10 +204,13 @@ def test_a_preflight_conflict_after_the_other_item_fully_imported(db, music):
 
 # ---- shared art with a real CoverArtManager ----
 
+
 def _managers(db, other, tmp_path):
     art_dir = tmp_path / "art"
-    return (CoverArtManager(CoverArtContext(cover_art_dir=art_dir, database=db)),
-            CoverArtManager(CoverArtContext(cover_art_dir=art_dir, database=other)))
+    return (
+        CoverArtManager(CoverArtContext(cover_art_dir=art_dir, database=db)),
+        CoverArtManager(CoverArtContext(cover_art_dir=art_dir, database=other)),
+    )
 
 
 def test_the_loser_keeps_the_winners_shared_art(db, music, tmp_path):
@@ -219,7 +236,8 @@ def test_the_loser_keeps_the_winners_shared_art(db, music, tmp_path):
     [art_row] = sql(db, "SELECT id, file_path FROM cover_arts WHERE id = ?", (x,))
     assert os.path.isfile(art_row["file_path"])
     assert sql(db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (b["track"],)) == [
-        {"cover_art_id": x}]
+        {"cover_art_id": x}
+    ]
     never_duplicate(db)
 
 
@@ -237,6 +255,7 @@ def test_a_loser_that_created_unreferenced_art_releases_it(db, music, tmp_path):
 
 
 # ---- crash seams ----
+
 
 def test_a_crash_after_the_conflict_journal_from_preflight(db, music):
     commit = accept(db, ready_item(db, music / ".uploads"))
@@ -292,8 +311,11 @@ def test_a_final_file_that_a_track_now_names_is_never_removed(db, music):
 
     def claim(name):
         if name == "after_conflict_journal":
-            sql(db, f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
-                (new_uuid(), *path_values(journal(db, a)["final_path"]), other))
+            sql(
+                db,
+                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
+                (new_uuid(), *path_values(journal(db, a)["final_path"]), other),
+            )
 
     a_worker, _ = _race(db, music, a, b, also=claim)
 

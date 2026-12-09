@@ -43,9 +43,7 @@ class ScrobbleOutbox:
             return
         if not long_enough_to_scrobble(event["seconds_played"], event["track_length"]):
             return
-        fields = Database._lastfm_track_fields_in(
-            conn, event["entity_ref"], owner_id=owner
-        )
+        fields = Database._lastfm_track_fields_in(conn, event["entity_ref"], owner_id=owner)
         if fields is None:
             return
         sendable = lastfm_track_fields(fields)

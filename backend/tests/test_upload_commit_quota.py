@@ -10,12 +10,21 @@ import pytest
 
 from app.core.storage_limit import StorageLimitKind
 from app.services.storage_ledger import (
-    UPLOAD_RECEIVE, UPLOAD_SOURCE, UPLOAD_WORK_RESERVE, InsufficientStorage,
+    UPLOAD_RECEIVE,
+    UPLOAD_SOURCE,
+    UPLOAD_WORK_RESERVE,
+    InsufficientStorage,
 )
 from app.services.upload_commit import IMPORT_TAG_WRITE_HEADROOM_BYTES
 from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
 from tests.owned_database import add_test_user
-from tests.upload_commit_fixtures import accept, make_commit_worker, make_ledger, ready_item, reservations
+from tests.upload_commit_fixtures import (
+    accept,
+    make_commit_worker,
+    make_ledger,
+    ready_item,
+    reservations,
+)
 from tests.upload_publish_fixtures import make_publisher
 from tests.upload_validation_fixtures import item_row
 
@@ -29,8 +38,12 @@ def _limit(db, owner_id, nbytes) -> None:
 
 def _received(db, music, n, *, owner_id=None, first=0) -> list[dict]:
     """``n`` received files of SIZE bytes each (distinct content), counted as upload_source."""
-    return [ready_item(db, music / ".uploads", owner_id=owner_id, content=bytes([65 + first + i]) * SIZE)
-            for i in range(n)]
+    return [
+        ready_item(
+            db, music / ".uploads", owner_id=owner_id, content=bytes([65 + first + i]) * SIZE
+        )
+        for i in range(n)
+    ]
 
 
 def _next_receipt_refused(ledger, owner_id) -> str:
@@ -90,7 +103,10 @@ def test_the_disk_floor_still_refuses_a_commit_with_its_fixed_text(db, music):
 
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_retryable"]) == (
-        "review_ready", "insufficient_storage", 1)
+        "review_ready",
+        "insufficient_storage",
+        1,
+    )
     # The free room moves with other users' uploads; no figure is shown.
     assert item["error_message"] and not any(ch.isdigit() for ch in item["error_message"])
     assert not commit["work"].exists()
@@ -99,7 +115,9 @@ def test_the_disk_floor_still_refuses_a_commit_with_its_fixed_text(db, music):
 
 def test_the_disk_check_still_reserves_the_worst_case_tag_output(db, music):
     commit = accept(db, _received(db, music, 1)[0], edits={"title": "New"}, write_tags=True)
-    ledger = make_ledger(db, music, free=SIZE + IMPORT_TAG_WRITE_HEADROOM_BYTES)  # short of the edits' share
+    ledger = make_ledger(
+        db, music, free=SIZE + IMPORT_TAG_WRITE_HEADROOM_BYTES
+    )  # short of the edits' share
 
     _worker(db, music, ledger).process_one()
 
@@ -112,7 +130,9 @@ def test_the_work_copy_never_counts_against_new_receipts(db, music):
     commit = accept(db, _received(db, music, 1)[0])
     ledger.check(owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=SIZE)  # fits before
 
-    assert make_commit_worker(db, music, ledger=ledger).process_one() == "prepared"  # work copy made
+    assert (
+        make_commit_worker(db, music, ledger=ledger).process_one() == "prepared"
+    )  # work copy made
 
     assert commit["work"].exists()
     assert {r["purpose"] for r in reservations(db, db.owner_id)} >= {UPLOAD_SOURCE}
@@ -133,5 +153,4 @@ def test_only_the_commit_reservation_is_admitted_without_the_limit_check(db, mus
     with pytest.raises(InsufficientStorage):
         ledger.reserve(owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=1)
     with pytest.raises(ValueError):  # a work reservation cannot be made to count
-        ledger.reserve(owner_id=db.owner_id, purpose=UPLOAD_WORK_RESERVE, nbytes=SIZE,
-                       counts=SIZE)
+        ledger.reserve(owner_id=db.owner_id, purpose=UPLOAD_WORK_RESERVE, nbytes=SIZE, counts=SIZE)

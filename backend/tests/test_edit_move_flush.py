@@ -61,15 +61,20 @@ def test_a_relocating_edit_flushes_its_folders_before_the_commit(tmp_path, monke
     library, audio, db, track, before = _world(tmp_path)
     dest = library / "owner" / "New" / audio.name  # a new folder move_file creates
     staging = library / ".staging"
-    calls = _spy(monkeypatch, tmp_path, lambda: (
-        db.get_track_file_path(track.uuid_id), dest.exists(), audio.exists()))
+    calls = _spy(
+        monkeypatch,
+        tmp_path,
+        lambda: (db.get_track_file_path(track.uuid_id), dest.exists(), audio.exists()),
+    )
 
     _editor(library).apply_edit(
-        _lib(db), track.uuid_id, {"artist": "New"}, track.revision, WriteMode.db_and_master)
+        _lib(db), track.uuid_id, {"artist": "New"}, track.revision, WriteMode.db_and_master
+    )
 
     assert db.get_track_file_path(track.uuid_id) == str(dest)
     before_commit = _flushed_while(
-        calls, lambda s: s == (str(audio), True, True))  # moved, not yet committed
+        calls, lambda s: s == (str(audio), True, True)
+    )  # moved, not yet committed
     assert {dest.parent, library / "owner", staging} <= before_commit
 
 
@@ -78,11 +83,15 @@ def test_an_in_place_edit_flushes_its_folders_before_the_journal_row_goes(tmp_pa
     library, audio, db, track, before = _world(tmp_path)
     staging = library / ".staging"
     original = audio.read_bytes()
-    calls = _spy(monkeypatch, tmp_path, lambda: (
-        len(db.list_journal_entries()), audio.read_bytes() != original))
+    calls = _spy(
+        monkeypatch,
+        tmp_path,
+        lambda: (len(db.list_journal_entries()), audio.read_bytes() != original),
+    )
 
     _editor(library).apply_edit(
-        _lib(db), track.uuid_id, {"title": "New"}, track.revision, WriteMode.db_and_master)
+        _lib(db), track.uuid_id, {"title": "New"}, track.revision, WriteMode.db_and_master
+    )
 
     assert db.list_journal_entries() == []
     replaced_row_kept = _flushed_while(calls, lambda s: s == (1, True))
@@ -108,7 +117,8 @@ def test_a_failed_flush_does_not_fail_the_edit(tmp_path, monkeypatch):
 
     monkeypatch.setattr(os, "fsync", failing_fsync)
     _editor(library).apply_edit(
-        _lib(db), track.uuid_id, {"artist": "New"}, track.revision, WriteMode.db_and_master)
+        _lib(db), track.uuid_id, {"artist": "New"}, track.revision, WriteMode.db_and_master
+    )
     monkeypatch.undo()
 
     assert dest.exists() and not audio.exists()
@@ -127,8 +137,11 @@ def test_a_relocating_conversion_flushes_its_folders_before_the_commit(tmp_path,
     track = conv._add_track(db, source, codec="flac")
     dest = source.with_suffix(".m4a")
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
-    calls = _spy(monkeypatch, tmp_path, lambda: (
-        db.get_track_file_path(track.uuid_id), dest.exists(), source.exists()))
+    calls = _spy(
+        monkeypatch,
+        tmp_path,
+        lambda: (db.get_track_file_path(track.uuid_id), dest.exists(), source.exists()),
+    )
 
     conv._run_submitted(coordinator)
 
@@ -138,15 +151,20 @@ def test_a_relocating_conversion_flushes_its_folders_before_the_commit(tmp_path,
 
 
 @pytest.mark.requires_ffmpeg
-def test_an_in_place_conversion_flushes_its_folders_before_the_journal_row_goes(tmp_path, monkeypatch):
+def test_an_in_place_conversion_flushes_its_folders_before_the_journal_row_goes(
+    tmp_path, monkeypatch
+):
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     source = conv._root(tmp_path) / "song.mp3"
     conv._make_audio(source, codec="mp3")
     track = conv._add_track(db, source, codec="mp3", bitrate_kbps=192.0)
     original = source.read_bytes()
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "mp3", 128, track.revision)
-    calls = _spy(monkeypatch, tmp_path, lambda: (
-        len(db.list_journal_entries()), source.read_bytes() != original))
+    calls = _spy(
+        monkeypatch,
+        tmp_path,
+        lambda: (len(db.list_journal_entries()), source.read_bytes() != original),
+    )
 
     conv._run_submitted(coordinator)
 
@@ -159,7 +177,9 @@ def test_an_in_place_conversion_flushes_its_folders_before_the_journal_row_goes(
 
 
 @pytest.mark.parametrize("intent", ["inplace", "convert"])
-def test_recovery_flushes_a_redone_replace_before_the_journal_row_goes(tmp_path, monkeypatch, intent):
+def test_recovery_flushes_a_redone_replace_before_the_journal_row_goes(
+    tmp_path, monkeypatch, intent
+):
     db = _db(tmp_path)
     (tmp_path / "owner").mkdir()
     target = tmp_path / "owner" / "song.m4a"
@@ -169,8 +189,11 @@ def test_recovery_flushes_a_redone_replace_before_the_journal_row_goes(tmp_path,
     temp.write_bytes(b"fresh")
     track = _add_track(db, target, "T", "Art")
     db.insert_journal_entry(intent, track.uuid_id, str(target), None, str(temp))
-    calls = _spy(monkeypatch, tmp_path, lambda: (
-        len(db.list_journal_entries()), target.read_bytes() == b"fresh"))
+    calls = _spy(
+        monkeypatch,
+        tmp_path,
+        lambda: (len(db.list_journal_entries()), target.read_bytes() == b"fresh"),
+    )
 
     reconcile_journal(db, tmp_path)
 

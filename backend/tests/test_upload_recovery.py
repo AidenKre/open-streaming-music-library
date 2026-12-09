@@ -19,12 +19,20 @@ from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F
 from tests.upload_validation_fixtures import item_row
 
 # Every boundary after which a prepared/moved journal exists and nothing is inserted.
-RESUME_POINTS = ["after_prepared_journal", "before_link", "after_link", "after_moved_journal",
-                 "after_work_unlink", "before_insert_commit"]
+RESUME_POINTS = [
+    "after_prepared_journal",
+    "before_link",
+    "after_link",
+    "after_moved_journal",
+    "after_work_unlink",
+    "before_insert_commit",
+]
 
 
 def tracks_named(db, track_uuid: str, path: str) -> list:
-    return sql(db, "SELECT uuid_id FROM tracks WHERE uuid_id = ? OR file_path = ?", (track_uuid, path))
+    return sql(
+        db, "SELECT uuid_id FROM tracks WHERE uuid_id = ? OR file_path = ?", (track_uuid, path)
+    )
 
 
 def assert_imported_once(world, commit, final: str):
@@ -67,7 +75,9 @@ def test_a_committing_journal_is_left_to_the_worker(world):
     assert_imported_once(world, commit, final)
 
 
-@pytest.mark.parametrize("point", ["after_prepared_journal", "after_moved_journal", "before_insert_commit"])
+@pytest.mark.parametrize(
+    "point", ["after_prepared_journal", "after_moved_journal", "before_insert_commit"]
+)
 def test_art_released_meanwhile_is_resolved_again_from_the_file(world, point):
     commit = world.crash_at(point)
     old = journal(world.db, commit)["cover_art_id"]
@@ -77,7 +87,9 @@ def test_art_released_meanwhile_is_resolved_again_from_the_file(world, point):
 
     world.restart()
 
-    [meta] = sql(world.db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],))
+    [meta] = sql(
+        world.db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],)
+    )
     assert meta["cover_art_id"] is not None and meta["cover_art_id"] != old
     assert art_ids(world.db) == [meta["cover_art_id"]]
 
@@ -86,8 +98,12 @@ def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(world,
     """One unreadable row is logged and the rest still recover."""
     bad = world.crash_at("before_link")
     good = world.crash_at("before_link")
-    sql(world.db, "UPDATE upload_commit_journal SET final_metadata = 'not json'"
-                  " WHERE owner_id = ? AND operation_uuid = ?", (bad["owner_id"], bad["op"]))
+    sql(
+        world.db,
+        "UPDATE upload_commit_journal SET final_metadata = 'not json'"
+        " WHERE owner_id = ? AND operation_uuid = ?",
+        (bad["owner_id"], bad["op"]),
+    )
 
     world.recover()
 
@@ -97,6 +113,7 @@ def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(world,
 
 
 # ---- the registry step (app level) ----
+
 
 def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_app, tmp_path):
     """Wiring: a prepared journal left by a dead server is imported at the next
@@ -121,17 +138,31 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_ap
     conn = sqlite3.connect(db_path)
     try:
         with conn:
-            conn.execute("INSERT INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
-                         " VALUES (?, ?, 1, 1)", (owner, batch))
+            conn.execute(
+                "INSERT INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
+                " VALUES (?, ?, 1, 1)",
+                (owner, batch),
+            )
             conn.execute(
                 "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index,"
                 " expected_bytes, expected_sha256, received_bytes, source_path, state,"
                 " kind, created_at, updated_at, progress_at)"
                 " VALUES (?, ?, ?, 'a.flac', 0, ?, ?, ?, ?, 'committing', 'audio', 1, 1, 1)",
-                (owner, item, batch, len(content), "0" * 64, len(content), str(item_dir / "source")))
-            conn.execute("INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
-                         " created_at, result_ref) VALUES (?, ?, 'upload_commit', ?, 1, ?)",
-                         (owner, op, "1" * 64, item))
+                (
+                    owner,
+                    item,
+                    batch,
+                    len(content),
+                    "0" * 64,
+                    len(content),
+                    str(item_dir / "source"),
+                ),
+            )
+            conn.execute(
+                "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
+                " created_at, result_ref) VALUES (?, ?, 'upload_commit', ?, 1, ?)",
+                (owner, op, "1" * 64, item),
+            )
             conn.execute(
                 "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
                 " base_review_version, reserved_track_uuid, edits, write_tags, acknowledged_duplicates,"
@@ -139,15 +170,26 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_ap
                 " fp_state, digest_check, created_at, updated_at)"
                 " VALUES (?, ?, ?, 'prepared', 0, ?, '{}', 0, '{\"library_tracks\":[],\"staged_items\":[]}',"
                 " ?, ?, ?, ?, 'failed', 'decode_failed', 'unavailable', 'unverified', 1, 1)",
-                (owner, op, item, track, str(item_dir / "source"), str(work), str(final),
-                 '{"v":1,"title":"Airbag","artist":"Radiohead","album":"OK Computer","codec":"flac"}'))
+                (
+                    owner,
+                    op,
+                    item,
+                    track,
+                    str(item_dir / "source"),
+                    str(work),
+                    str(final),
+                    '{"v":1,"title":"Airbag","artist":"Radiohead","album":"OK Computer","codec":"flac"}',
+                ),
+            )
     finally:
         conn.close()
 
     with TestClient(configure_app(encoders=()).app) as client:
         database = client.app.state.database
         with database._connection() as c:
-            state = c.execute("SELECT state FROM upload_items WHERE item_uuid = ?", (item,)).fetchone()[0]
+            state = c.execute(
+                "SELECT state FROM upload_items WHERE item_uuid = ?", (item,)
+            ).fetchone()[0]
             path = c.execute("SELECT file_path FROM tracks WHERE uuid_id = ?", (track,)).fetchone()
 
     assert state == "imported"

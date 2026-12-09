@@ -39,16 +39,23 @@ def print_of(items=BASE, duration=200.0):
 
 def ident(*, exact=True, fingerprint=True) -> AudioIdentity:
     return AudioIdentity(
-        exact=ExactAudioHash(KIND_PCM, SUBJECT_DIGEST, 44100, 2, 16) if exact
+        exact=ExactAudioHash(KIND_PCM, SUBJECT_DIGEST, 44100, 2, 16)
+        if exact
         else ExactUnavailable("unsupported", None),
-        tool_versions="ffmpeg 9; fpcalc 1.6.2", computed_at=T,
-        fingerprint=print_of() if fingerprint else None)
+        tool_versions="ffmpeg 9; fpcalc 1.6.2",
+        computed_at=T,
+        fingerprint=print_of() if fingerprint else None,
+    )
 
 
 def staged(item_uuid, *, items=BASE, digest=None) -> StagedIdentity:
     exact = ExactAudioHash(KIND_PCM, digest or (item_uuid.encode().hex() * 64)[:64], 44100, 2, 16)
-    return StagedIdentity(StagedRef(item_uuid), AudioIdentity(
-        exact=exact, tool_versions="ffmpeg 9", computed_at=T, fingerprint=print_of(items)))
+    return StagedIdentity(
+        StagedRef(item_uuid),
+        AudioIdentity(
+            exact=exact, tool_versions="ffmpeg 9", computed_at=T, fingerprint=print_of(items)
+        ),
+    )
 
 
 def library(db) -> dict[str, str]:
@@ -57,10 +64,10 @@ def library(db) -> dict[str, str]:
     return {
         "self": fp_track(db, "self", digest=SUBJECT_DIGEST),
         "exact": fp_track(db, "exact", noisy(BASE, 8), digest=SUBJECT_DIGEST),
-        "strong": fp_track(db, "strong", noisy(BASE, 1)),       # 0.96875
-        "possible": fp_track(db, "possible", noisy(BASE, 5)),   # 0.84375
-        "below": fp_track(db, "below", noisy(BASE, 8)),         # 0.75: below possible 0.80
-        "far": fp_track(db, "far", duration=260.0),             # outside max(3 s, 2%)
+        "strong": fp_track(db, "strong", noisy(BASE, 1)),  # 0.96875
+        "possible": fp_track(db, "possible", noisy(BASE, 5)),  # 0.84375
+        "below": fp_track(db, "below", noisy(BASE, 8)),  # 0.75: below possible 0.80
+        "far": fp_track(db, "far", duration=260.0),  # outside max(3 s, 2%)
     }
 
 
@@ -71,14 +78,25 @@ EXTRA = (
 )
 
 
-@pytest.mark.parametrize("subject", [
-    ident(), ident(exact=False), ident(fingerprint=False), ident(exact=False, fingerprint=False),
-], ids=["both-layers", "fingerprint-only", "exact-only", "neither"])
+@pytest.mark.parametrize(
+    "subject",
+    [
+        ident(),
+        ident(exact=False),
+        ident(fingerprint=False),
+        ident(exact=False, fingerprint=False),
+    ],
+    ids=["both-layers", "fingerprint-only", "exact-only", "neither"],
+)
 @pytest.mark.parametrize("excluded", [False, True], ids=["all", "self-excluded"])
 def test_the_matches_only_path_gives_the_reports_matches(db, conn, subject, excluded):
     tracks = library(db)
-    kwargs = dict(owner_id=db.owner_id, extra_subjects=EXTRA, params=EXPLICIT,
-                  exclude=frozenset({tracks["self"]}) if excluded else frozenset())
+    kwargs = dict(
+        owner_id=db.owner_id,
+        extra_subjects=EXTRA,
+        params=EXPLICIT,
+        exclude=frozenset({tracks["self"]}) if excluded else frozenset(),
+    )
 
     matches = find_matches(conn, subject, **kwargs)
 

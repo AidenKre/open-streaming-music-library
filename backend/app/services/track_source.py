@@ -48,7 +48,8 @@ def _report_unreadable_file(owner_id: int, exc: OSError) -> None:
     operator_logger.warning(
         "A track file of user %s cannot be read by the server (%s). Streaming it is"
         " refused until its permissions are fixed.",
-        owner_id, type(exc).__name__,
+        owner_id,
+        type(exc).__name__,
     )
 
 
@@ -138,7 +139,11 @@ def _report_refusal(library, path, attempt: str, exc: PermissionError) -> None:
     """The operator's line for a refusal under the library root; none without a root."""
     if library.root is not None:
         report_permission_refusal(
-            user_id=library.owner_id, root=library.root, path=path, attempt=attempt, exc=exc,
+            user_id=library.owner_id,
+            root=library.root,
+            path=path,
+            attempt=attempt,
+            exc=exc,
         )
 
 
@@ -182,8 +187,7 @@ def _attempt(
     _after_row_read(track)
     # None = unknown; a real 0 is kept so the header can report it.
     source_bitrate = (
-        int(track.metadata.bitrate_kbps)
-        if track.metadata.bitrate_kbps is not None else None
+        int(track.metadata.bitrate_kbps) if track.metadata.bitrate_kbps is not None else None
     )
 
     def failed(error: TrackSourceError) -> Optional[OpenedTrackSource]:

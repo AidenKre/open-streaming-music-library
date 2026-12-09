@@ -72,10 +72,13 @@ def test_the_canonical_json_of_a_commit_body():
         '"edits": {"title": null}}' % (U3, U2, U1)
     )
 
-    assert canonical_request_json(body) == (
-        '{"acknowledged_duplicates":{"library_tracks":["%s","%s"]},'
-        '"base_review_version":3,"edits":{"title":null},"operation_uuid":"%s"}' % (U1, U2, U3)
-    ).encode()
+    assert (
+        canonical_request_json(body)
+        == (
+            '{"acknowledged_duplicates":{"library_tracks":["%s","%s"]},'
+            '"base_review_version":3,"edits":{"title":null},"operation_uuid":"%s"}' % (U1, U2, U3)
+        ).encode()
+    )
 
 
 def test_the_hash_is_the_sha256_of_the_canonical_json():
@@ -87,19 +90,24 @@ def test_the_hash_is_the_sha256_of_the_canonical_json():
 
 
 def test_set_order_and_duplicates_do_not_change_the_hash():
-    a = _commit('{"operation_uuid": "%s", "base_review_version": 1, '
-                '"acknowledged_duplicates": {"library_tracks": ["%s", "%s"], '
-                '"staged_items": ["%s"]}}' % (U1, U2, U3, U1))
-    b = _commit('{"operation_uuid": "%s", "base_review_version": 1, '
-                '"acknowledged_duplicates": {"staged_items": ["%s"], '
-                '"library_tracks": ["%s", "%s", "%s"]}}' % (U1, U1, U3, U2, U3))
+    a = _commit(
+        '{"operation_uuid": "%s", "base_review_version": 1, '
+        '"acknowledged_duplicates": {"library_tracks": ["%s", "%s"], '
+        '"staged_items": ["%s"]}}' % (U1, U2, U3, U1)
+    )
+    b = _commit(
+        '{"operation_uuid": "%s", "base_review_version": 1, '
+        '"acknowledged_duplicates": {"staged_items": ["%s"], '
+        '"library_tracks": ["%s", "%s", "%s"]}}' % (U1, U1, U3, U2, U3)
+    )
     assert request_hash(a) == request_hash(b)
 
 
 def test_key_order_and_whitespace_do_not_change_the_hash():
     a = _commit('{"operation_uuid":"%s","base_review_version":1,"write_tags":true}' % U1)
-    b = _commit('{\n  "write_tags" : true ,\n  "base_review_version": 1,\n'
-                '  "operation_uuid": "%s"\n}' % U1)
+    b = _commit(
+        '{\n  "write_tags" : true ,\n  "base_review_version": 1,\n  "operation_uuid": "%s"\n}' % U1
+    )
     assert request_hash(a) == request_hash(b)
 
 
@@ -128,8 +136,9 @@ def test_an_absent_field_an_explicit_null_and_a_value_hash_differently():
 
 def test_an_explicit_default_differs_from_an_absent_field():
     absent = _commit('{"operation_uuid": "%s", "base_review_version": 1}' % U1)
-    explicit = _commit('{"operation_uuid": "%s", "base_review_version": 1, '
-                       '"write_tags": false}' % U1)
+    explicit = _commit(
+        '{"operation_uuid": "%s", "base_review_version": 1, "write_tags": false}' % U1
+    )
     assert request_hash(absent) != request_hash(explicit)
 
 
@@ -197,21 +206,36 @@ def _in_transaction(conn, call):
 
 
 def _op(conn, owner, body, *, kind=KIND, operation_uuid=U1, now=100):
-    return _in_transaction(conn, lambda: Database._with_operation_in(
-        conn, owner_id=owner, operation_uuid=operation_uuid, kind=kind, request_model=body, now=now
-    ))
+    return _in_transaction(
+        conn,
+        lambda: Database._with_operation_in(
+            conn,
+            owner_id=owner,
+            operation_uuid=operation_uuid,
+            kind=kind,
+            request_model=body,
+            now=now,
+        ),
+    )
 
 
 def _set(conn, owner, result_ref, *, operation_uuid=U1):
-    _in_transaction(conn, lambda: Database._set_operation_result_in(
-        conn, owner_id=owner, operation_uuid=operation_uuid, result_ref=result_ref
-    ))
+    _in_transaction(
+        conn,
+        lambda: Database._set_operation_result_in(
+            conn, owner_id=owner, operation_uuid=operation_uuid, result_ref=result_ref
+        ),
+    )
 
 
-BODY = _commit('{"operation_uuid": "%s", "base_review_version": 2, '
-               '"acknowledged_duplicates": {"library_tracks": ["%s", "%s"]}}' % (U1, U2, U3))
-SAME_BODY_OTHER_ORDER = _commit('{"acknowledged_duplicates": {"library_tracks": ["%s", "%s"]}, '
-                                '"base_review_version": 2, "operation_uuid": "%s"}' % (U3, U2, U1))
+BODY = _commit(
+    '{"operation_uuid": "%s", "base_review_version": 2, '
+    '"acknowledged_duplicates": {"library_tracks": ["%s", "%s"]}}' % (U1, U2, U3)
+)
+SAME_BODY_OTHER_ORDER = _commit(
+    '{"acknowledged_duplicates": {"library_tracks": ["%s", "%s"]}, '
+    '"base_review_version": 2, "operation_uuid": "%s"}' % (U3, U2, U1)
+)
 OTHER_BODY = _commit('{"operation_uuid": "%s", "base_review_version": 3}' % U1)
 
 
@@ -280,9 +304,12 @@ def test_the_receipt_is_part_of_the_callers_transaction(conn):
     """A ``_..._in`` primitive never commits: rolling the caller back leaves
     no receipt behind."""
     conn.execute("BEGIN IMMEDIATE")
-    assert Database._with_operation_in(
-        conn, owner_id=SAM, operation_uuid=U1, kind=KIND, request_model=BODY, now=100
-    ) == New()
+    assert (
+        Database._with_operation_in(
+            conn, owner_id=SAM, operation_uuid=U1, kind=KIND, request_model=BODY, now=100
+        )
+        == New()
+    )
     conn.execute("ROLLBACK")
 
     assert _rows(conn) == []
@@ -304,7 +331,10 @@ def test_set_elements_are_listed_in_sorted_order():
     processes would hash the same request differently."""
     names = [f"name-{n:02d}" for n in range(20)]
     body = Tags(tags=frozenset(reversed(names)))
-    assert canonical_request_json(body) == ('{"tags":[%s]}' % ",".join(f'"{n}"' for n in names)).encode()
+    assert (
+        canonical_request_json(body)
+        == ('{"tags":[%s]}' % ",".join(f'"{n}"' for n in names)).encode()
+    )
 
 
 # --- the primitive's guards ------------------------------------------------------------

@@ -48,8 +48,13 @@ def mark_pending_deletion(database_path, uuid_id: str) -> None:
             "quarantine_path, base_revision, src_dev, src_ino, src_size, "
             "master_missing, stage, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?, 1, 1, 2, 3, 0, 'intent', 1, 1)",
-            (owner, operation, uuid_id, str(path),
-             f"/quarantine/.deleting/{owner}/{operation}/{uuid_id}"),
+            (
+                owner,
+                operation,
+                uuid_id,
+                str(path),
+                f"/quarantine/.deleting/{owner}/{operation}/{uuid_id}",
+            ),
         )
         conn.commit()
     finally:

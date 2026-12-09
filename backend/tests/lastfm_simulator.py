@@ -34,15 +34,26 @@ from xml.sax.saxutils import escape
 
 import httpx
 
-_ERRORS = {3: "Invalid method", 4: "Authentication failed", 6: "Invalid parameters", 9: "Invalid session key",
-           10: "Invalid API key", 13: "Invalid method signature", 14: "Unauthorized token", 15: "Token expired"}
+_ERRORS = {
+    3: "Invalid method",
+    4: "Authentication failed",
+    6: "Invalid parameters",
+    9: "Invalid session key",
+    10: "Invalid API key",
+    13: "Invalid method signature",
+    14: "Unauthorized token",
+    15: "Token expired",
+}
 _ROW_FIELDS = ("artist", "track", "timestamp", "album", "albumArtist", "duration")
 _INDEXED = re.compile(r"^([A-Za-z]+)\[(\d+)\]$")
 
 
 def _failed(code: int, status: int = 200, text: str | None = None) -> tuple[int, bytes]:
     text = text or _ERRORS.get(code, "Error")
-    return status, f'<lfm status="failed"><error code="{code}">{escape(text)}</error></lfm>'.encode()
+    return (
+        status,
+        f'<lfm status="failed"><error code="{code}">{escape(text)}</error></lfm>'.encode(),
+    )
 
 
 def _ok(inner: str) -> tuple[int, bytes]:
@@ -119,11 +130,18 @@ class Simulator:
                     return status, b"<html>simulated outage</html>"
                 return _failed(code or 11)
             method = params.get("method")
-            if method not in ("auth.getToken", "auth.getSession", "track.scrobble", "track.updateNowPlaying"):
+            if method not in (
+                "auth.getToken",
+                "auth.getSession",
+                "track.scrobble",
+                "track.updateNowPlaying",
+            ):
                 return _failed(3)
             if params.get("api_key") != self._key:
                 return _failed(10, 403)
-            if not secrets.compare_digest(params.get("api_sig", "").encode(), self._signature(params).encode()):
+            if not secrets.compare_digest(
+                params.get("api_sig", "").encode(), self._signature(params).encode()
+            ):
                 return _failed(13)
             if method == "auth.getToken":
                 token = secrets.token_hex(16)
@@ -147,17 +165,22 @@ class Simulator:
         del self._tokens[token]
         key = secrets.token_hex(16)
         self._sessions[key] = account
-        return _ok(f"<session><name>{escape(account)}</name><key>{key}</key><subscriber>0</subscriber></session>")
+        return _ok(
+            f"<session><name>{escape(account)}</name><key>{key}</key><subscriber>0</subscriber></session>"
+        )
 
     @staticmethod
     def _echo(source: dict[str, str]) -> str:
         return "".join(
-            f'<{t} corrected="0">{escape(source.get(t, ""))}</{t}>' for t in ("track", "artist", "album", "albumArtist")
+            f'<{t} corrected="0">{escape(source.get(t, ""))}</{t}>'
+            for t in ("track", "artist", "album", "albumArtist")
         )
 
     def _now_playing(self, params: dict[str, str]) -> tuple[int, bytes]:
         code = 1 if params.get("artist") == "Unknown Artist" else 0
-        return _ok(f'<nowplaying>{self._echo(params)}<ignoredMessage code="{code}"></ignoredMessage></nowplaying>')
+        return _ok(
+            f'<nowplaying>{self._echo(params)}<ignoredMessage code="{code}"></ignoredMessage></nowplaying>'
+        )
 
     def _scrobble(self, account: str, params: dict[str, str]) -> tuple[int, bytes]:
         indexed: dict[int, dict[str, str]] = {}
@@ -185,18 +208,24 @@ class Simulator:
                 code = 0
             if code == 0:
                 accepted += 1
-                self.scrobbles.setdefault(account, []).append({k: row[k] for k in _ROW_FIELDS if k in row})
+                self.scrobbles.setdefault(account, []).append(
+                    {k: row[k] for k in _ROW_FIELDS if k in row}
+                )
             results.append(
-                f'<scrobble>{self._echo(row)}<timestamp>{stamp}</timestamp>'
+                f"<scrobble>{self._echo(row)}<timestamp>{stamp}</timestamp>"
                 f'<ignoredMessage code="{code}"></ignoredMessage></scrobble>'
             )
-        return _ok(f'<scrobbles accepted="{accepted}" ignored="{len(rows) - accepted}">{"".join(results)}</scrobbles>')
+        return _ok(
+            f'<scrobbles accepted="{accepted}" ignored="{len(rows) - accepted}">{"".join(results)}</scrobbles>'
+        )
 
     def transport(self) -> httpx.MockTransport:
         def respond(request: httpx.Request) -> httpx.Response:
             form = parse_qsl(request.content.decode("utf-8"), keep_blank_values=True)
             status, body = self.handle(form)
-            return httpx.Response(status, content=body, headers={"Content-Type": "text/xml; charset=utf-8"})
+            return httpx.Response(
+                status, content=body, headers={"Content-Type": "text/xml; charset=utf-8"}
+            )
 
         return httpx.MockTransport(respond)
 
@@ -239,7 +268,9 @@ def make_server(simulator, host: str = "127.0.0.1", port: int = 0) -> ThreadingH
             if path.startswith("/control/"):
                 status, reply = simulator.handle_control(method, path, body)
             elif method == "POST":
-                status, reply = simulator.handle(parse_qsl(body.decode("utf-8", "replace"), keep_blank_values=True))
+                status, reply = simulator.handle(
+                    parse_qsl(body.decode("utf-8", "replace"), keep_blank_values=True)
+                )
             else:
                 status, reply = 404, b"not found"
             self.send_response(status)

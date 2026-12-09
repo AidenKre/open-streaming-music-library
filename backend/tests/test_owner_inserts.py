@@ -39,8 +39,14 @@ def _track(title="Airbag", artist="Radiohead", album="OK Computer"):
     return Track(
         file_path=f"/music/{title}.flac",
         metadata=TrackMetaData(
-            title=title, artist=artist, album=album, codec="flac", duration=1.0,
-            bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
+            title=title,
+            artist=artist,
+            album=album,
+            codec="flac",
+            duration=1.0,
+            bitrate_kbps=900.0,
+            sample_rate_hz=44100,
+            channels=2,
         ),
     )
 
@@ -56,7 +62,9 @@ def test_add_track_stores_the_owner_on_the_track_and_its_parents(db):
 
     assert db.add_track(track, owner_id=sam)
 
-    assert sql_rows(db, "SELECT owner_id FROM tracks WHERE uuid_id = ?", (track.uuid_id,)) == [(sam,)]
+    assert sql_rows(db, "SELECT owner_id FROM tracks WHERE uuid_id = ?", (track.uuid_id,)) == [
+        (sam,)
+    ]
     assert sql_rows(db, "SELECT name, owner_id FROM artists") == [("Radiohead", sam)]
     assert db.get_track_by_uuid(track.uuid_id, owner_id=sam).owner_id == sam
 
@@ -95,7 +103,9 @@ def test_an_edit_links_parents_of_the_tracks_own_owner(db):
     revision = db.get_track_by_uuid(alex_track.uuid_id, owner_id=alex).revision
 
     db.apply_track_metadata_edit(
-        alex_track.uuid_id, {"artist": "Radiohead", "album": "OK Computer"}, revision,
+        alex_track.uuid_id,
+        {"artist": "Radiohead", "album": "OK Computer"},
+        revision,
         owner_id=alex,
         file_size=SIZE_UNCHANGED,
     )
@@ -109,9 +119,9 @@ def test_an_edit_links_parents_of_the_tracks_own_owner(db):
         (alex_track.uuid_id,),
     )
     assert (artist_owner, album_artist_owner) == (alex, alex)
-    assert sorted(sql_rows(db, "SELECT owner_id FROM artists WHERE name_lower = 'radiohead'")) == sorted(
-        [(sam,), (alex,)]
-    )
+    assert sorted(
+        sql_rows(db, "SELECT owner_id FROM artists WHERE name_lower = 'radiohead'")
+    ) == sorted([(sam,), (alex,)])
 
 
 def test_a_tombstone_keeps_the_deleted_tracks_owner(db):
@@ -127,6 +137,7 @@ def test_a_tombstone_keeps_the_deleted_tracks_owner(db):
 
 
 # ── conversion jobs and the edit journal ────────────────────────────────────
+
 
 def _owned_track(db, owner):
     track = _track()
@@ -144,7 +155,9 @@ def test_conversion_jobs_require_and_store_an_owner(db):
 
     assert sql_rows(db, "SELECT owner_id FROM conversion_jobs WHERE id = ?", (job_id,)) == [(sam,)]
     assert db.get_conversion_job(job_id, owner_id=sam)["owner_id"] == sam
-    assert [j["owner_id"] for j in db.list_conversion_jobs_with_status("queued", owner_id=sam)] == [sam]
+    assert [j["owner_id"] for j in db.list_conversion_jobs_with_status("queued", owner_id=sam)] == [
+        sam
+    ]
 
 
 def test_journal_entries_require_and_store_an_owner(db):
@@ -168,8 +181,14 @@ def test_an_inplace_conversion_journal_row_takes_the_jobs_owner(db):
     assert db.mark_conversion_job_running(job_id, owner_id=sam)
 
     _, entry = db.complete_conversion_job(
-        job_id, track.uuid_id, "aac", 192.0, 44100, 2,
-        inplace_journal=(str(track.file_path), "/staging/t.m4a"), owner_id=sam,
+        job_id,
+        track.uuid_id,
+        "aac",
+        192.0,
+        44100,
+        2,
+        inplace_journal=(str(track.file_path), "/staging/t.m4a"),
+        owner_id=sam,
         file_size=None,
     )
 
@@ -178,14 +197,21 @@ def test_an_inplace_conversion_journal_row_takes_the_jobs_owner(db):
 
 # ── history ─────────────────────────────────────────────────────────────────
 
+
 def _history_event(event_uuid="00000000-0000-4000-8000-000000000001"):
     from app.models.history import HistoryEvent
 
-    return HistoryEvent.model_validate({
-        "event_uuid": event_uuid, "kind": "play", "entity_type": "track",
-        "entity_ref": "t-1", "occurred_at": 1_800_000_000_000,
-        "seconds_played": 12.5, "track_length": 200.0,
-    })
+    return HistoryEvent.model_validate(
+        {
+            "event_uuid": event_uuid,
+            "kind": "play",
+            "entity_type": "track",
+            "entity_ref": "t-1",
+            "occurred_at": 1_800_000_000_000,
+            "seconds_played": 12.5,
+            "track_length": 200.0,
+        }
+    )
 
 
 def test_history_inserts_require_and_store_an_owner(db):
@@ -195,7 +221,9 @@ def test_history_inserts_require_and_store_an_owner(db):
 
     db.insert_history_events([_history_event()], owner_id=sam)
 
-    assert sql_rows(db, "SELECT owner_id, typeof(owner_id) FROM history_events") == [(sam, "integer")]
+    assert sql_rows(db, "SELECT owner_id, typeof(owner_id) FROM history_events") == [
+        (sam, "integer")
+    ]
 
 
 def test_history_hooks_see_the_owner_of_each_new_event(db):

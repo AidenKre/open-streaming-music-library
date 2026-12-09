@@ -1,6 +1,7 @@
 """A track marked "cover art unusable" never also has cover art: the mark changes
 nothing for a track with art, the schema refuses the pair, and gaining art
 clears the mark."""
+
 from __future__ import annotations
 
 import sqlite3
@@ -15,13 +16,19 @@ from tests.owned_database import OwnedTestDatabase
 
 
 def _setup(tmp_path: Path):
-    db = OwnedTestDatabase(context=DatabaseContext(
-        database_path=tmp_path / "database.db",
-        init_sql_path=Path(__file__).parent.parent / "app" / "database" / "init.sql",
-    ))
+    db = OwnedTestDatabase(
+        context=DatabaseContext(
+            database_path=tmp_path / "database.db",
+            init_sql_path=Path(__file__).parent.parent / "app" / "database" / "init.sql",
+        )
+    )
     db.initialize()
-    track = Track(file_path=tmp_path / "a.mp3", metadata=TrackMetaData(
-        title="A", artist="Artist", codec="mp3", duration=1.0, has_album_art=True))
+    track = Track(
+        file_path=tmp_path / "a.mp3",
+        metadata=TrackMetaData(
+            title="A", artist="Artist", codec="mp3", duration=1.0, has_album_art=True
+        ),
+    )
     track.file_path.write_bytes(b"audio")
     assert db.add_track(track)
     return db, track
@@ -89,13 +96,15 @@ _ART_LOOKUP_STATEMENTS = {
         "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
         "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?) AND NOT EXISTS "
         "(SELECT 1 FROM upload_commit_journal WHERE cover_art_id = ?)",
-        (1, 1, 1)),
+        (1, 1, 1),
+    ),
     "the delete that refuses on another commit's journal row": (
         "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
         "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?) AND NOT EXISTS "
         "(SELECT 1 FROM upload_commit_journal o WHERE o.cover_art_id = ?"
         " AND NOT (o.owner_id = ? AND o.operation_uuid = ?))",
-        (1, 1, 1, 1, "00000000-0000-0000-0000-000000000000")),
+        (1, 1, 1, 1, "00000000-0000-0000-0000-000000000000"),
+    ),
 }
 
 
@@ -109,7 +118,10 @@ def test_an_art_lookup_in_the_commit_journal_uses_the_art_index(tmp_path, name):
     finally:
         conn.close()
     # The plan names the journal by the alias the statement gives it (j, o) or by its own name.
-    journal_scans = [line for line in plan
-                     if line.startswith("SCAN ") and line.split()[1] in ("upload_commit_journal", "j", "o")]
+    journal_scans = [
+        line
+        for line in plan
+        if line.startswith("SCAN ") and line.split()[1] in ("upload_commit_journal", "j", "o")
+    ]
     assert not journal_scans, plan
     assert any("idx_upload_journal_art" in line for line in plan), plan

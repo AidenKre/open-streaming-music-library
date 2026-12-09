@@ -90,11 +90,21 @@ def test_after_reclaim_the_cleared_item_is_deleted_by_the_next_worker_run(world)
 def test_recovering_twice_changes_nothing_more(world):
     uuid_id, rev, op = crashed_after_journal(world)
     recover(world)
-    first = (journal(world, uuid_id), item(world, op, uuid_id), revision(world, uuid_id), disk(world))
+    first = (
+        journal(world, uuid_id),
+        item(world, op, uuid_id),
+        revision(world, uuid_id),
+        disk(world),
+    )
 
     recover(world)
 
-    assert (journal(world, uuid_id), item(world, op, uuid_id), revision(world, uuid_id), disk(world)) == first
+    assert (
+        journal(world, uuid_id),
+        item(world, op, uuid_id),
+        revision(world, uuid_id),
+        disk(world),
+    ) == first
 
 
 def test_a_planned_catalog_only_deletion_is_cleared_for_revalidation(world):
@@ -192,7 +202,9 @@ def test_a_journal_of_a_user_being_deleted_is_left_for_users_delete(world):
     # Never left running (no stuck job); the journal stays.
     assert item_before["status"] == "running"
     assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
-        "failed", "recovery_required")
+        "failed",
+        "recovery_required",
+    )
 
 
 # ── what this step leaves alone ─────────────────────────────────────────────
@@ -248,7 +260,9 @@ def test_a_row_whose_check_raises_is_kept_and_the_others_are_still_resolved(worl
     assert bad_item["status"] == "running"
     assert journal(world, bad) == before_bad
     assert (item(world, bad_op, bad)["status"], item(world, bad_op, bad)["error"]) == (
-        "failed", "recovery_required")
+        "failed",
+        "recovery_required",
+    )
     assert path_of(world, bad).exists()
     assert journal(world, good) is None and revision(world, good) == good_rev
 

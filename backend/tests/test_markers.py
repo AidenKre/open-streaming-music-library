@@ -54,7 +54,11 @@ def _names(markers):
 
 def test_hook_skips_only_items_whose_tool_is_absent(monkeypatch):
     monkeypatch.setattr(conftest.shutil, "which", _which_only("ffmpeg", "ffprobe"))
-    plain, ffmpeg_test, fpcalc_test = _FakeItem(), _FakeItem("requires_ffmpeg"), _FakeItem("requires_fpcalc")
+    plain, ffmpeg_test, fpcalc_test = (
+        _FakeItem(),
+        _FakeItem("requires_ffmpeg"),
+        _FakeItem("requires_fpcalc"),
+    )
     conftest.pytest_collection_modifyitems(None, [plain, ffmpeg_test, fpcalc_test])
     assert "skip" not in _names(plain.added) and "skip" not in _names(ffmpeg_test.added)
     assert _names(fpcalc_test.added).count("skip") == 1
@@ -63,7 +67,9 @@ def test_hook_skips_only_items_whose_tool_is_absent(monkeypatch):
 
 
 @pytest.mark.parametrize("present", [("ffmpeg", "ffprobe", "fpcalc"), ()])
-def test_integration_is_added_to_tool_marked_items_whether_or_not_the_tool_is_present(monkeypatch, present):
+def test_integration_is_added_to_tool_marked_items_whether_or_not_the_tool_is_present(
+    monkeypatch, present
+):
     monkeypatch.setattr(conftest.shutil, "which", _which_only(*present))
     ffmpeg_test, fpcalc_test = _FakeItem("requires_ffmpeg"), _FakeItem("requires_fpcalc")
     conftest.pytest_collection_modifyitems(None, [ffmpeg_test, fpcalc_test])

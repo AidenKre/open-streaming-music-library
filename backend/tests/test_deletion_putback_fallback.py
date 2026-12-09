@@ -58,6 +58,7 @@ def _assert_kept(world, uuid_id, op, before_journal):
 
 # ── recovery: every state of a put-back by rename ───────────────────────────
 
+
 @pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EPERM, errno.EOPNOTSUPP, errno.EMLINK])
 def test_quarantined_and_original_free_is_put_back_by_rename(world, monkeypatch, err):
     uuid_id, rev, op = crashed_at(world, "after_rename")
@@ -134,7 +135,8 @@ def test_a_quarantine_on_another_filesystem_is_never_copied_back(world, monkeypa
 
 
 def test_a_name_that_appears_at_the_original_just_before_the_rename_is_never_replaced(
-        world, monkeypatch):
+    world, monkeypatch
+):
     uuid_id, rev, op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     q = _quarantine(world, uuid_id)
@@ -186,6 +188,7 @@ def test_a_rename_whose_identity_changes_keeps_the_journal_and_removes_nothing(w
 
 
 # ── the worker's own put-backs ──────────────────────────────────────────────
+
 
 def test_a_revision_changed_after_the_move_is_put_back_by_rename(world, monkeypatch):
     """After a failed commit the restore is proven by the journaled identity."""
@@ -241,17 +244,25 @@ def test_a_file_replaced_right_after_the_move_is_put_back_by_rename(world, monke
 
 # ── the startup put-back of a holding file no journal names ─────────────────
 
+
 def test_an_unrecorded_holding_file_is_put_back_by_rename(world, monkeypatch):
     uuid_id = add_master(world, "Portishead/Dummy/01 Mysterons.flac")
     master = path_of(world, uuid_id)
     data, ino = master.read_bytes(), os.lstat(master).st_ino
-    held = world.music / ".deleting" / str(world.owner) / "0b6c5d3e-2f43-4c8e-9a43-7e2f5c1d9a10" / (
-        f"{uuid_id}{master.suffix}")
+    held = (
+        world.music
+        / ".deleting"
+        / str(world.owner)
+        / "0b6c5d3e-2f43-4c8e-9a43-7e2f5c1d9a10"
+        / (f"{uuid_id}{master.suffix}")
+    )
     held.parent.mkdir(parents=True)
     os.rename(master, held)
     _no_links(monkeypatch)
 
-    janitor = DeletionJanitor(world.db, executor=make_executor(world), music_library_dir=world.music)
+    janitor = DeletionJanitor(
+        world.db, executor=make_executor(world), music_library_dir=world.music
+    )
     janitor.retry_cleanups()
 
     assert janitor.report_orphans() == 0
@@ -261,6 +272,7 @@ def test_an_unrecorded_holding_file_is_put_back_by_rename(world, monkeypatch):
 
 
 # ── the primitive is the only link mechanism ────────────────────────────────
+
 
 def test_the_put_back_uses_the_shared_primitive_without_copies(world, monkeypatch, tmp_path):
     calls = []
@@ -283,7 +295,8 @@ def test_the_put_back_uses_the_shared_primitive_without_copies(world, monkeypatc
 
 
 def test_without_a_journaled_identity_a_rename_is_proven_by_the_quarantines_own(
-        world, monkeypatch, tmp_path):
+    world, monkeypatch, tmp_path
+):
     """The worker's put-back right after its own move passes no journaled
     identity: the rename must still prove the restored file is the one it moved
     (same device and inode as the quarantine just before the rename)."""
@@ -309,7 +322,8 @@ def test_without_a_journaled_identity_a_rename_is_proven_by_the_quarantines_own(
 
 
 def test_a_put_back_whose_quarantine_vanishes_before_the_rename_keeps_everything(
-        world, monkeypatch, tmp_path):
+    world, monkeypatch, tmp_path
+):
     """The hook's look at the quarantine raises (the file vanished just before
     the rename): nothing is renamed, the folder made for it goes again, the
     journal stays."""

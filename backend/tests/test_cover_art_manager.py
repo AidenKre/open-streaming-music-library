@@ -42,11 +42,19 @@ def _use_art(database: Database, cover_art_id: int) -> None:
     from app.models.track import Track
     from app.models.track_meta_data import TrackMetaData
 
-    assert database.add_track(Track(
-        file_path=f"/music/using-{cover_art_id}.mp3",
-        metadata=TrackMetaData(title="T", artist="A", codec="mp3", duration=1.0,
-                               has_album_art=True, cover_art_id=cover_art_id),
-    ))
+    assert database.add_track(
+        Track(
+            file_path=f"/music/using-{cover_art_id}.mp3",
+            metadata=TrackMetaData(
+                title="T",
+                artist="A",
+                codec="mp3",
+                duration=1.0,
+                has_album_art=True,
+                cover_art_id=cover_art_id,
+            ),
+        )
+    )
 
 
 def _make_png_bytes(width: int = 100, height: int = 100, color: tuple = (255, 0, 0)) -> bytes:
@@ -198,9 +206,7 @@ class TestAddAlbumArt:
             manager.add_album_art(big, owner_id=owner_id)
 
         assert loads == []
-        assert manager.ctx.database.get_cover_art_by_sha256(
-            hashlib.sha256(big).hexdigest()
-        ) is None
+        assert manager.ctx.database.get_cover_art_by_sha256(hashlib.sha256(big).hexdigest()) is None
         cover_dir = manager.ctx.cover_art_dir
         assert not cover_dir.exists() or list(cover_dir.iterdir()) == []
         assert isinstance(manager.add_album_art(small, owner_id=owner_id), int)
@@ -258,8 +264,12 @@ class TestAddAlbumArt:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
 
-        created = manager.add_album_art_with_status(png_bytes, owner_id=manager.ctx.database.owner_id)
-        reused = manager.add_album_art_with_status(png_bytes, owner_id=manager.ctx.database.owner_id)
+        created = manager.add_album_art_with_status(
+            png_bytes, owner_id=manager.ctx.database.owner_id
+        )
+        reused = manager.add_album_art_with_status(
+            png_bytes, owner_id=manager.ctx.database.owner_id
+        )
 
         assert created.was_created is True
         assert reused.was_created is False
@@ -326,7 +336,9 @@ class TestAddAlbumArt:
         checker = Image.new("RGB", (200, 200))
         for x in range(200):
             for y in range(200):
-                checker.putpixel((x, y), (255, 255, 255) if (x // 25 + y // 25) % 2 == 0 else (0, 0, 0))
+                checker.putpixel(
+                    (x, y), (255, 255, 255) if (x // 25 + y // 25) % 2 == 0 else (0, 0, 0)
+                )
         buf2 = BytesIO()
         checker.save(buf2, format="PNG")
 
@@ -441,7 +453,10 @@ class TestAddAlbumArt:
             manager.add_album_art(png_bytes, owner_id=manager.ctx.database.owner_id)
 
         assert list(manager.ctx.cover_art_dir.iterdir()) == []
-        assert manager.ctx.database.get_cover_art_by_sha256(hashlib.sha256(png_bytes).hexdigest()) is None
+        assert (
+            manager.ctx.database.get_cover_art_by_sha256(hashlib.sha256(png_bytes).hexdigest())
+            is None
+        )
 
 
 class TestRestoringAMissingImageFile:
@@ -563,7 +578,9 @@ class TestReleaseIfUnreferenced:
 
     def test_unreferenced_art_is_removed_with_its_file(self, tmp_path: Path):
         manager = _create_manager(tmp_path)
-        cover_art_id = manager.add_album_art(_make_png_bytes(), owner_id=manager.ctx.database.owner_id)
+        cover_art_id = manager.add_album_art(
+            _make_png_bytes(), owner_id=manager.ctx.database.owner_id
+        )
         path = manager.get_album_art(cover_art_id)
         assert path is not None and path.exists()
 
@@ -589,8 +606,12 @@ class TestReleaseIfUnreferenced:
 
     def test_releasing_one_does_not_affect_another(self, tmp_path: Path):
         manager = _create_manager(tmp_path)
-        id_red = manager.add_album_art(_make_png_bytes(color=(255, 0, 0)), owner_id=manager.ctx.database.owner_id)
-        id_blue = manager.add_album_art(_make_png_bytes(color=(0, 0, 255)), owner_id=manager.ctx.database.owner_id)
+        id_red = manager.add_album_art(
+            _make_png_bytes(color=(255, 0, 0)), owner_id=manager.ctx.database.owner_id
+        )
+        id_blue = manager.add_album_art(
+            _make_png_bytes(color=(0, 0, 255)), owner_id=manager.ctx.database.owner_id
+        )
 
         manager.release_if_unreferenced(id_red)
 
@@ -604,14 +625,20 @@ class TestReleaseIfUnreferenced:
 
         db = _create_database(tmp_path)
         manager = _create_manager(tmp_path, database=db)
-        cover_art_id = manager.add_album_art(_make_png_bytes(), owner_id=manager.ctx.database.owner_id)
+        cover_art_id = manager.add_album_art(
+            _make_png_bytes(), owner_id=manager.ctx.database.owner_id
+        )
         path = manager.get_album_art(cover_art_id)
         alex = add_test_user(db, "alex")
         track = Track(
             file_path=tmp_path / "music" / "alex" / "song.mp3",
             metadata=TrackMetaData(
-                title="Song", artist="Artist", codec="mp3", duration=200.0,
-                has_album_art=True, cover_art_id=cover_art_id,
+                title="Song",
+                artist="Artist",
+                codec="mp3",
+                duration=200.0,
+                has_album_art=True,
+                cover_art_id=cover_art_id,
             ),
         )
         assert db.add_track(track, owner_id=alex)
@@ -629,7 +656,9 @@ class TestReleaseIfUnreferenced:
         # The row must not go first: a retry would find nothing to do and the
         # image would stay on disk for good.
         manager = _create_manager(tmp_path)
-        cover_art_id = manager.add_album_art(_make_png_bytes(), owner_id=manager.ctx.database.owner_id)
+        cover_art_id = manager.add_album_art(
+            _make_png_bytes(), owner_id=manager.ctx.database.owner_id
+        )
         path = manager.get_album_art(cover_art_id)
         real_unlink = Path.unlink
 
@@ -652,7 +681,9 @@ class TestReleaseIfUnreferenced:
     @pytest.mark.requires_chmod_denial
     def test_a_read_only_cover_folder_keeps_the_row_until_it_is_writable(self, tmp_path: Path):
         manager = _create_manager(tmp_path)
-        cover_art_id = manager.add_album_art(_make_png_bytes(), owner_id=manager.ctx.database.owner_id)
+        cover_art_id = manager.add_album_art(
+            _make_png_bytes(), owner_id=manager.ctx.database.owner_id
+        )
         path = manager.get_album_art(cover_art_id)
         folder = path.parent
         folder.chmod(0o555)
@@ -674,13 +705,19 @@ class TestReleaseIfUnreferenced:
 
         db = _create_database(tmp_path)
         manager = _create_manager(tmp_path, database=db)
-        cover_art_id = manager.add_album_art(_make_png_bytes(), owner_id=manager.ctx.database.owner_id)
+        cover_art_id = manager.add_album_art(
+            _make_png_bytes(), owner_id=manager.ctx.database.owner_id
+        )
         path = manager.get_album_art(cover_art_id)
         track = Track(
             file_path=tmp_path / "music" / "song.mp3",
             metadata=TrackMetaData(
-                title="Song", artist="Artist", codec="mp3", duration=200.0,
-                has_album_art=True, cover_art_id=cover_art_id,
+                title="Song",
+                artist="Artist",
+                codec="mp3",
+                duration=200.0,
+                has_album_art=True,
+                cover_art_id=cover_art_id,
             ),
         )
         assert db.add_track(track)
@@ -700,7 +737,9 @@ class TestReleaseIfUnreferenced:
 
     def test_a_missing_file_still_releases_the_row(self, tmp_path: Path):
         manager = _create_manager(tmp_path)
-        cover_art_id = manager.add_album_art(_make_png_bytes(), owner_id=manager.ctx.database.owner_id)
+        cover_art_id = manager.add_album_art(
+            _make_png_bytes(), owner_id=manager.ctx.database.owner_id
+        )
         manager.get_album_art(cover_art_id).unlink()
 
         assert manager.release_if_unreferenced(cover_art_id) is True
@@ -709,7 +748,9 @@ class TestReleaseIfUnreferenced:
     def test_the_reference_check_and_removal_run_under_the_manager_lock(self, tmp_path: Path):
         db = _create_database(tmp_path)
         manager = _create_manager(tmp_path, database=db)
-        cover_art_id = manager.add_album_art(_make_png_bytes(), owner_id=manager.ctx.database.owner_id)
+        cover_art_id = manager.add_album_art(
+            _make_png_bytes(), owner_id=manager.ctx.database.owner_id
+        )
         path = manager.get_album_art(cover_art_id)
 
         class _SpyLock:
@@ -737,8 +778,10 @@ class TestReleaseIfUnreferenced:
                 seen.append(("unlink", _SpyLock.held))
             return real_unlink(self, *args, **kwargs)
 
-        with patch.object(db, "delete_cover_art", spy_delete), \
-                patch.object(Path, "unlink", spy_unlink):
+        with (
+            patch.object(db, "delete_cover_art", spy_delete),
+            patch.object(Path, "unlink", spy_unlink),
+        ):
             assert manager.release_if_unreferenced(cover_art_id) is True
 
         assert seen == [("delete", True), ("unlink", True)]
@@ -951,13 +994,20 @@ class TestUpdateTrackCoverArtId:
 
         db = _create_database(tmp_path)
         cover_art_id = db.insert_cover_art(
-            sha256="art_sha", phash="abc123", phash_prefix="abc1",
+            sha256="art_sha",
+            phash="abc123",
+            phash_prefix="abc1",
             file_path=str(tmp_path / "art.jpg"),
         )
 
         metadata = TrackMetaData(
-            title="Song", artist="Artist", codec="mp3", duration=100.0,
-            bitrate_kbps=128.0, sample_rate_hz=44100, channels=2,
+            title="Song",
+            artist="Artist",
+            codec="mp3",
+            duration=100.0,
+            bitrate_kbps=128.0,
+            sample_rate_hz=44100,
+            channels=2,
             has_album_art=True,
         )
         track = Track(file_path=tmp_path / "song.mp3", metadata=metadata)
@@ -976,6 +1026,8 @@ class TestUpdateTrackCoverArtId:
 
         bumped = db.get_tracks()[0].last_updated
         assert bumped > original
+
+
 class TestDedupeReuseRace:
     """``add_album_art`` hands out an existing id without holding a reference,
     and the track insert commits later. A release in between (for example another
@@ -999,13 +1051,19 @@ class TestDedupeReuseRace:
 
         db = _create_database(tmp_path)
         manager = _create_manager(tmp_path, database=db)
-        cover_art_id = manager.add_album_art(_make_png_bytes(), owner_id=manager.ctx.database.owner_id)
+        cover_art_id = manager.add_album_art(
+            _make_png_bytes(), owner_id=manager.ctx.database.owner_id
+        )
         assert manager.release_if_unreferenced(cover_art_id)
         track = Track(
             file_path=tmp_path / "music" / "owner" / "a.mp3",
             metadata=TrackMetaData(
-                title="T", artist="Gone Artist", codec="mp3", duration=1.0,
-                has_album_art=True, cover_art_id=cover_art_id,
+                title="T",
+                artist="Gone Artist",
+                codec="mp3",
+                duration=1.0,
+                has_album_art=True,
+                cover_art_id=cover_art_id,
             ),
         )
 
@@ -1015,9 +1073,7 @@ class TestDedupeReuseRace:
         assert db.get_track_by_uuid(track.uuid_id) is None
         assert db.get_artists() == []
 
-    def test_a_release_between_dedupe_and_insert_is_healed_by_re_registering(
-        self, tmp_path: Path
-    ):
+    def test_a_release_between_dedupe_and_insert_is_healed_by_re_registering(self, tmp_path: Path):
         from app.models.track_meta_data import TrackMetaData
 
         db, manager, root, library, Organizer, OrganizerContext = self._ingest_setup(tmp_path)
@@ -1039,15 +1095,19 @@ class TestDedupeReuseRace:
                 return add_after_the_other_ingest_failed(track)
             return library.add_track(track)
 
-        organizer = Organizer(OrganizerContext(
-            music_library_dir=root,
-            should_organize_files=True,
-            should_copy_files=False,
-            add_to_database=add_to_database,
-            add_cover_art=lambda data, owner: manager.add_album_art_with_status(data, owner_id=owner),
-            release_cover_art=manager.release_if_unreferenced,
-            owner_id=db.owner_id,
-        ))
+        organizer = Organizer(
+            OrganizerContext(
+                music_library_dir=root,
+                should_organize_files=True,
+                should_copy_files=False,
+                add_to_database=add_to_database,
+                add_cover_art=lambda data, owner: manager.add_album_art_with_status(
+                    data, owner_id=owner
+                ),
+                release_cover_art=manager.release_if_unreferenced,
+                owner_id=db.owner_id,
+            )
+        )
         source = tmp_path / "import" / "song.mp3"
         source.parent.mkdir(parents=True)
         source.write_bytes(b"audio")
@@ -1057,7 +1117,10 @@ class TestDedupeReuseRace:
             patch("app.services.organizer.extract_cover_art_bytes", return_value=art),
         ):
             get_track_metadata.return_value = TrackMetaData(
-                title="T", artist="Artist", duration=1.0, has_album_art=True,
+                title="T",
+                artist="Artist",
+                duration=1.0,
+                has_album_art=True,
             )
             assert organizer.organize(file_path=source) is ImportOutcome.IMPORTED
 
@@ -1102,21 +1165,33 @@ class TestAnOversizedImageIsRefusedLikeAnyInvalidImage:
         manager = _create_manager(tmp_path, database=db)
         root = tmp_path / "music" / "owner"
         library = Library(db, db.owner_id, root=root)
-        organizer = Organizer(OrganizerContext(
-            music_library_dir=root, should_organize_files=True, should_copy_files=False,
-            add_to_database=library.add_track,
-            add_cover_art=lambda data, owner: manager.add_album_art_with_status(data, owner_id=owner),
-            release_cover_art=manager.release_if_unreferenced,
-        ))
+        organizer = Organizer(
+            OrganizerContext(
+                music_library_dir=root,
+                should_organize_files=True,
+                should_copy_files=False,
+                add_to_database=library.add_track,
+                add_cover_art=lambda data, owner: manager.add_album_art_with_status(
+                    data, owner_id=owner
+                ),
+                release_cover_art=manager.release_if_unreferenced,
+            )
+        )
         source = tmp_path / "import" / "song.mp3"
         source.parent.mkdir(parents=True)
         source.write_bytes(b"audio")
 
         with (
-            patch("app.services.organizer.get_track_metadata", return_value=TrackMetaData(
-                title="T", artist="Artist", duration=1.0, has_album_art=True)),
-            patch("app.services.organizer.extract_cover_art_bytes",
-                  return_value=_make_png_bytes(100, 100)),
+            patch(
+                "app.services.organizer.get_track_metadata",
+                return_value=TrackMetaData(
+                    title="T", artist="Artist", duration=1.0, has_album_art=True
+                ),
+            ),
+            patch(
+                "app.services.organizer.extract_cover_art_bytes",
+                return_value=_make_png_bytes(100, 100),
+            ),
         ):
             assert organizer.organize(source) is ImportOutcome.IMPORTED
 
@@ -1137,9 +1212,13 @@ class TestAnOversizedImageIsRefusedLikeAnyInvalidImage:
             t.file_path.write_bytes(b"audio")
             assert db.add_track(t)
         monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 3000)  # 100 x 100 over it, 30 x 30 under
-        art = {bomb_track.file_path: _make_png_bytes(100, 100), good_track.file_path: _make_png_bytes(30, 30)}
-        monkeypatch.setattr("app.services.cover_art_manager.extract_cover_art_bytes",
-                            lambda path: art[Path(path)])
+        art = {
+            bomb_track.file_path: _make_png_bytes(100, 100),
+            good_track.file_path: _make_png_bytes(30, 30),
+        }
+        monkeypatch.setattr(
+            "app.services.cover_art_manager.extract_cover_art_bytes", lambda path: art[Path(path)]
+        )
 
         manager.backfill_cover_art()
 
@@ -1159,15 +1238,21 @@ class TestTheBackfillReleasesArtItCreated:
 
         db = _create_database(tmp_path)
         manager = _create_manager(tmp_path, database=db)
-        track = Track(file_path=tmp_path / "a.mp3", metadata=TrackMetaData(
-            title="A", artist="Artist", codec="mp3", duration=1.0, has_album_art=True))
+        track = Track(
+            file_path=tmp_path / "a.mp3",
+            metadata=TrackMetaData(
+                title="A", artist="Artist", codec="mp3", duration=1.0, has_album_art=True
+            ),
+        )
         track.file_path.write_bytes(b"audio")
         assert db.add_track(track)
         image = _make_png_bytes(64, 64)
-        monkeypatch.setattr("app.services.cover_art_manager.extract_cover_art_bytes",
-                            lambda path: image)
-        monkeypatch.setattr(db, "update_track_cover_art_id",
-                            lambda uuid_id, cover_art_id, *, owner_id: False)
+        monkeypatch.setattr(
+            "app.services.cover_art_manager.extract_cover_art_bytes", lambda path: image
+        )
+        monkeypatch.setattr(
+            db, "update_track_cover_art_id", lambda uuid_id, cover_art_id, *, owner_id: False
+        )
         return db, manager, image
 
     def test_created_art_is_released_when_the_track_update_is_refused(self, tmp_path, monkeypatch):
@@ -1270,7 +1355,9 @@ class TestAWriteThatFailsLeavesNoPartialImage:
 
         assert len(created) == 1
         assert not created[0].exists()
-        assert manager.ctx.database.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest()) is None
+        assert (
+            manager.ctx.database.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest()) is None
+        )
 
         monkeypatch.undo()
         art_id = manager.add_album_art(image, owner_id=manager.ctx.database.owner_id)
@@ -1284,7 +1371,8 @@ class TestALookAlikeIsNotReused:
         path = tmp_path / "cover_art" / f"{name}.png"
         path.write_bytes(b"x")
         art_id = manager.ctx.database.insert_cover_art(
-            sha256=name * 8, phash=phash, phash_prefix=phash[:2], file_path=str(path))
+            sha256=name * 8, phash=phash, phash_prefix=phash[:2], file_path=str(path)
+        )
         _use_art(manager.ctx.database, art_id)
         return art_id
 
@@ -1301,8 +1389,7 @@ class TestALookAlikeIsNotReused:
         far = self._store(manager, tmp_path, "aaaa", base ^ 0xFF)
         near = self._store(manager, tmp_path, "bbbb", base ^ 0x07)
 
-        result = manager.add_album_art_with_status(
-            image, owner_id=manager.ctx.database.owner_id)
+        result = manager.add_album_art_with_status(image, owner_id=manager.ctx.database.owner_id)
 
         assert result.was_created is True
         assert result.cover_art_id not in (far, near)
@@ -1361,7 +1448,9 @@ class TestTheImageIsWrittenWhole:
         monkeypatch.undo()
 
         assert not self._own_name(manager, image).exists()
-        assert manager.ctx.database.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest()) is None
+        assert (
+            manager.ctx.database.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest()) is None
+        )
         assert list(manager.ctx.cover_art_dir.iterdir()) == []
 
     def test_a_temporary_file_a_killed_run_left_is_removed_at_the_start(self, tmp_path: Path):
@@ -1449,7 +1538,9 @@ class TestTheImageIsWrittenWhole:
             ("fsync_dir", manager.ctx.cover_art_dir),
         ]
 
-    def test_a_failed_file_sync_leaves_no_image_no_temporary_and_no_row(self, tmp_path: Path, monkeypatch):
+    def test_a_failed_file_sync_leaves_no_image_no_temporary_and_no_row(
+        self, tmp_path: Path, monkeypatch
+    ):
         manager = _create_manager(tmp_path)
         image = _make_png_bytes()
         events = self._record_the_syncs(monkeypatch, file_sync_fails=True)
@@ -1459,7 +1550,9 @@ class TestTheImageIsWrittenWhole:
 
         assert [e[0] for e in events] == ["fsync_file"]
         assert list(manager.ctx.cover_art_dir.iterdir()) == []
-        assert manager.ctx.database.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest()) is None
+        assert (
+            manager.ctx.database.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest()) is None
+        )
 
 
 class TestAFailedReadIsNotAnAbsentRow:
@@ -1473,12 +1566,16 @@ class TestAFailedReadIsNotAnAbsentRow:
 
     def _unreferenced(self, tmp_path: Path):
         manager = _create_manager(tmp_path)
-        cover_art_id = manager.add_album_art(_make_png_bytes(), owner_id=manager.ctx.database.owner_id)
+        cover_art_id = manager.add_album_art(
+            _make_png_bytes(), owner_id=manager.ctx.database.owner_id
+        )
         path = manager.get_album_art(cover_art_id)
         assert path is not None and path.exists()
         return manager, cover_art_id, path
 
-    def test_release_if_unreferenced_raises_and_keeps_the_row_and_the_file(self, tmp_path, monkeypatch):
+    def test_release_if_unreferenced_raises_and_keeps_the_row_and_the_file(
+        self, tmp_path, monkeypatch
+    ):
         manager, cover_art_id, path = self._unreferenced(tmp_path)
         monkeypatch.setattr(manager.ctx.database, "_connection", self._locked)
 

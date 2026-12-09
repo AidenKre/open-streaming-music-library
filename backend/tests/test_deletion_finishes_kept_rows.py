@@ -39,8 +39,13 @@ def _a_finished_move_whose_row_was_kept(world, *, old_file: bool):
         old.parent.mkdir(parents=True)
         old.write_bytes(b"the old master")
     world.db.insert_journal_entry(
-        "relocate", uuid_id, old_path=str(old), new_path=str(new),
-        temp_path=str(world.music / ".staging" / f"{uuid_id}.edit.flac"), owner_id=world.owner)
+        "relocate",
+        uuid_id,
+        old_path=str(old),
+        new_path=str(new),
+        temp_path=str(world.music / ".staging" / f"{uuid_id}.edit.flac"),
+        owner_id=world.owner,
+    )
     [row] = Library(world.db, world.owner).list_journal_entries()
     return uuid_id, old, row
 
@@ -60,7 +65,10 @@ def test_a_kept_row_whose_old_file_is_remembered_is_finished_and_the_track_delet
 
     make_executor(world, pending_old_masters=remembered).run_one()
 
-    assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == ("deleted", None)
+    assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
+        "deleted",
+        None,
+    )
     assert tombstone(world, uuid_id) is not None and journal(world, uuid_id) is None
     assert _edit_rows(world) == []
     assert files_under(world.music) == {}  # the old file, the new master and the holding copy
@@ -86,7 +94,10 @@ def test_a_row_that_cannot_be_finished_still_answers_busy_and_nothing_is_touched
 
     make_executor(world, pending_old_masters=PendingOldMasters()).run_one()
 
-    assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == ("busy", "busy")
+    assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
+        "busy",
+        "busy",
+    )
     assert live(world, uuid_id) and tombstone(world, uuid_id) is None
     assert len(_edit_rows(world)) == 1
     assert files_under(world.music) == before and old.read_bytes() == b"the old master"
@@ -103,7 +114,10 @@ def test_a_track_that_another_deletion_holds_pending_is_not_written_to(world):
 
     make_executor(world, pending_old_masters=PendingOldMasters()).run_one()
 
-    assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == ("busy", "busy")
+    assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
+        "busy",
+        "busy",
+    )
     assert len(_edit_rows(world)) == 1
     assert files_under(world.music) == before
 

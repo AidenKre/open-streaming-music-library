@@ -83,7 +83,7 @@ def test_a_notify_after_a_commit_wakes_the_idle_worker(db, music, stop_after):
     path = music / "a.flac"
     path.write_bytes(b"new track")
     uuid_id = add_track(db, path, identity={"priority": 0})  # the writer committed …
-    wakeup.notify()                                          # … then signalled
+    wakeup.notify()  # … then signalled
 
     assert computed.wait(WAIT)
     assert worker.stop(timeout=WAIT)

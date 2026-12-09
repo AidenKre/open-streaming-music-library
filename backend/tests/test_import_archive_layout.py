@@ -27,19 +27,27 @@ from tests.schema_fixtures import INIT_SQL
 
 # Tags per file name (an untagged member has none).
 TAGS = {
-    "01 Song.flac": TrackMetaData(title="Song", artist="Radiohead", album="OK Computer", duration=1.0),
+    "01 Song.flac": TrackMetaData(
+        title="Song", artist="Radiohead", album="OK Computer", duration=1.0
+    ),
 }
 
 
 def _env(root: Path):
     root.mkdir(parents=True, exist_ok=True)
-    db = OwnedTestDatabase(DatabaseContext(database_path=root / "db.sqlite", init_sql_path=INIT_SQL))
+    db = OwnedTestDatabase(
+        DatabaseContext(database_path=root / "db.sqlite", init_sql_path=INIT_SQL)
+    )
     assert db.initialize()
     manager = CoverArtManager(CoverArtContext(cover_art_dir=root / "art", database=db))
     sam = add_test_user(db, "Sam")
-    organizer, ingestor = make_pipeline(db.get_user(sam), database=db, cover_art_manager=manager,
-                                        music_library_dir=root / "music",
-                                        workspace_root=root / "data" / "workspace")
+    organizer, ingestor = make_pipeline(
+        db.get_user(sam),
+        database=db,
+        cover_art_manager=manager,
+        music_library_dir=root / "music",
+        workspace_root=root / "data" / "workspace",
+    )
     return db, sam, organizer, ingestor
 
 
@@ -58,15 +66,27 @@ def _tags_by_name(names_to_tags):
 
 def _library(root: Path):
     music = root / "music"
-    return sorted(str(p.relative_to(music)) for p in music.rglob("*") if p.is_file()) if music.exists() else []
+    return (
+        sorted(str(p.relative_to(music)) for p in music.rglob("*") if p.is_file())
+        if music.exists()
+        else []
+    )
 
 
-@pytest.mark.parametrize("old_layout,new_layout,expected", [
-    ("unpack-old/Album/Disc 1/01 Song.flac", "unpack-new/0/01 Song.flac",
-     (ImportOutcome.IMPORTED, ["sam/Radiohead/OK Computer/01 Song.flac"])),
-    ("unpack-old/untagged/x.mp3", "unpack-new/3/x.mp3", (ImportOutcome.FAILS_CHECK, [])),
-])
-def test_the_library_result_does_not_depend_on_the_unpack_folder(tmp_path, old_layout, new_layout, expected):
+@pytest.mark.parametrize(
+    "old_layout,new_layout,expected",
+    [
+        (
+            "unpack-old/Album/Disc 1/01 Song.flac",
+            "unpack-new/0/01 Song.flac",
+            (ImportOutcome.IMPORTED, ["sam/Radiohead/OK Computer/01 Song.flac"]),
+        ),
+        ("unpack-old/untagged/x.mp3", "unpack-new/3/x.mp3", (ImportOutcome.FAILS_CHECK, [])),
+    ],
+)
+def test_the_library_result_does_not_depend_on_the_unpack_folder(
+    tmp_path, old_layout, new_layout, expected
+):
     """The same member at its old place and at its new place: same outcome,
     same library path (tagged), same refusal (untagged)."""
     results = []

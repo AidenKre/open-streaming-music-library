@@ -118,8 +118,13 @@ class Fingerprinter(Protocol):
     algorithm: str
     tool_version: str
 
-    def fingerprint(self, path: Path, *, max_seconds: int = FINGERPRINT_SECONDS,
-                    options: ToolOptions = NO_OPTIONS) -> RawFingerprint | FingerprintFailure: ...
+    def fingerprint(
+        self,
+        path: Path,
+        *,
+        max_seconds: int = FINGERPRINT_SECONDS,
+        options: ToolOptions = NO_OPTIONS,
+    ) -> RawFingerprint | FingerprintFailure: ...
 
 
 # Widest JSON print: MAX_FINGERPRINT_ITEMS items of 10 digits plus ", ", and
@@ -208,8 +213,17 @@ class FpcalcFingerprinter:
                 reason = REASON_MASTER_MISSING
             else:
                 # Absolute so a file named "-length.flac" is never read as an option.
-                cmd = [self.executable, "-raw", "-json", "-algorithm", str(FPCALC_ALGORITHM), "-length", str(max_seconds),
-                       *fpcalc_input_args(options.input_format), str(Path(path).absolute())]
+                cmd = [
+                    self.executable,
+                    "-raw",
+                    "-json",
+                    "-algorithm",
+                    str(FPCALC_ALGORITHM),
+                    "-length",
+                    str(max_seconds),
+                    *fpcalc_input_args(options.input_format),
+                    str(Path(path).absolute()),
+                ]
                 result = run_capture(
                     cmd,
                     timeout_s=self.timeout_s,
@@ -226,7 +240,9 @@ class FpcalcFingerprinter:
         # Fixed reason and the exception TYPE only: never the path or tool output.
         logger.warning(
             "fingerprint failed: reason=%s backend=fpcalc returncode=%s error=%s",
-            reason, returncode, error_type,
+            reason,
+            returncode,
+            error_type,
         )
         return FingerprintFailure(reason)
 
@@ -283,7 +299,9 @@ def detect_fingerprinter(settings: Settings) -> Fingerprinter | None:
         logger.info("audio fingerprinting is off")
         return None
     if mode == "ffmpeg":
-        logger.warning("the ffmpeg fingerprint backend is not supported in this build; fingerprinting disabled")
+        logger.warning(
+            "the ffmpeg fingerprint backend is not supported in this build; fingerprinting disabled"
+        )
         return None
 
     configured = settings.fpcalc_path
@@ -293,7 +311,9 @@ def detect_fingerprinter(settings: Settings) -> Fingerprinter | None:
         except OSError:  # e.g. PermissionError under an unreadable directory
             executable = False
         if not executable:
-            logger.warning("FPCALC_PATH is set but is not an executable file; fingerprinting disabled")
+            logger.warning(
+                "FPCALC_PATH is set but is not an executable file; fingerprinting disabled"
+            )
             return None
         exe = str(configured.absolute())
     else:
@@ -313,7 +333,8 @@ def detect_fingerprinter(settings: Settings) -> Fingerprinter | None:
     if not fpcalc_version_supported(version):
         logger.warning(
             "fpcalc %s is older than the supported minimum %s; fingerprinting disabled",
-            version, ".".join(map(str, MIN_FPCALC_VERSION)),
+            version,
+            ".".join(map(str, MIN_FPCALC_VERSION)),
         )
         return None
     fingerprinter = FpcalcFingerprinter(exe, version, timeout_s=settings.fpcalc_timeout_s)

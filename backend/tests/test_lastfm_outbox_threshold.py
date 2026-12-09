@@ -20,12 +20,12 @@ from tests.lastfm_routes import clean_lastfm_env  # noqa: F401
 @pytest.mark.parametrize(
     ("track_length", "seconds_played", "duration"),
     [
-        (30.3, 15.15, 31),     # a 30.3-second track at exactly half
+        (30.3, 15.15, 31),  # a 30.3-second track at exactly half
         (30.3, 30.3, 31),
         (31.0, 15.5, 31),
-        (200.0, 100.0, 200),   # exactly half
-        (480.0, 240.0, 480),   # half and the cap meet
-        (600.0, 240.0, 600),   # the 240 s cap, not half
+        (200.0, 100.0, 200),  # exactly half
+        (480.0, 240.0, 480),  # half and the cap meet
+        (600.0, 240.0, 600),  # the 240 s cap, not half
         (600.0, 300.0, 600),
         (1200.0, 240.0, 1200),
         (284.01, 200.0, 285),  # duration rounds up
@@ -36,43 +36,65 @@ from tests.lastfm_routes import clean_lastfm_env  # noqa: F401
 def test_a_listen_over_the_threshold_is_queued_with_its_duration_rounded_up(
     direct_matrix, tmp_path, track_length, seconds_played, duration
 ):
-    payload = queue_direct(direct_matrix, tmp_path, track_length=track_length, seconds_played=seconds_played)
+    payload = queue_direct(
+        direct_matrix, tmp_path, track_length=track_length, seconds_played=seconds_played
+    )
 
     assert payload == {
-        "artist": "Radiohead", "track": "Airbag", "timestamp": TIMESTAMP,
-        "album": "OK Computer", "duration": duration,
+        "artist": "Radiohead",
+        "track": "Airbag",
+        "timestamp": TIMESTAMP,
+        "album": "OK Computer",
+        "duration": duration,
     }
 
 
 @pytest.mark.parametrize(
     ("track_length", "seconds_played"),
     [
-        (30.0, 30.0),       # 30 s is not longer than 30 s
+        (30.0, 30.0),  # 30 s is not longer than 30 s
         (30.0, 240.0),
         (29.0, 29.0),
-        (30.3, 15.14),      # just under half of 30.3
+        (30.3, 15.14),  # just under half of 30.3
         (31.0, 15.49),
         (200.0, 99.99),
         (480.0, 239.99),
-        (600.0, 239.9),     # under the cap although well into the track
+        (600.0, 239.9),  # under the cap although well into the track
         (1200.0, 239.0),
         (200.0, 0.0),
-        (200.0, None),      # unknown time played never qualifies
+        (200.0, None),  # unknown time played never qualifies
     ],
 )
-def test_a_listen_under_the_threshold_is_not_queued(direct_matrix, tmp_path, track_length, seconds_played):
-    assert queue_direct(direct_matrix, tmp_path, track_length=track_length, seconds_played=seconds_played) is None
+def test_a_listen_under_the_threshold_is_not_queued(
+    direct_matrix, tmp_path, track_length, seconds_played
+):
+    assert (
+        queue_direct(
+            direct_matrix, tmp_path, track_length=track_length, seconds_played=seconds_played
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize("seconds_played", [240.0, 240.5, 4000.0])
-def test_an_unknown_length_queues_from_240_seconds_without_a_duration(direct_matrix, tmp_path, seconds_played):
-    payload = queue_direct(direct_matrix, tmp_path, track_length=None, seconds_played=seconds_played)
+def test_an_unknown_length_queues_from_240_seconds_without_a_duration(
+    direct_matrix, tmp_path, seconds_played
+):
+    payload = queue_direct(
+        direct_matrix, tmp_path, track_length=None, seconds_played=seconds_played
+    )
 
-    assert payload == {"artist": "Radiohead", "track": "Airbag", "timestamp": TIMESTAMP, "album": "OK Computer"}
+    assert payload == {
+        "artist": "Radiohead",
+        "track": "Airbag",
+        "timestamp": TIMESTAMP,
+        "album": "OK Computer",
+    }
 
 
 @pytest.mark.parametrize("seconds_played", [239.99, 120.0, 0.0, None])
 def test_an_unknown_length_under_240_seconds_is_not_queued(direct_matrix, tmp_path, seconds_played):
-    assert queue_direct(direct_matrix, tmp_path, track_length=None, seconds_played=seconds_played) is None
-
-
+    assert (
+        queue_direct(direct_matrix, tmp_path, track_length=None, seconds_played=seconds_played)
+        is None
+    )

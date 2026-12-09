@@ -3,6 +3,7 @@ image, over the size cap, or a clean run that found no picture) and does not
 read it again. A tool that failed or timed out (an answer of None: nobody
 looked) marks nothing, and neither does a missing file: both may come right.
 One track's disk or database error does not stop the backfill for the others."""
+
 from __future__ import annotations
 
 import hashlib
@@ -20,7 +21,10 @@ from app.models.track_meta_data import TrackMetaData
 from app.services import metadata
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.ffmpeg_runner import (
-    CaptureOverflow, CaptureResult, CaptureTimeout, FfmpegError,
+    CaptureOverflow,
+    CaptureResult,
+    CaptureTimeout,
+    FfmpegError,
 )
 from tests.owned_database import OwnedTestDatabase
 
@@ -34,14 +38,22 @@ def _png() -> bytes:
 
 
 def _setup(tmp_path: Path, name: str = "a.mp3"):
-    db = OwnedTestDatabase(context=DatabaseContext(
-        database_path=tmp_path / "database.db",
-        init_sql_path=Path(__file__).parent.parent / "app" / "database" / "init.sql",
-    ))
+    db = OwnedTestDatabase(
+        context=DatabaseContext(
+            database_path=tmp_path / "database.db",
+            init_sql_path=Path(__file__).parent.parent / "app" / "database" / "init.sql",
+        )
+    )
     db.initialize()
-    manager = CoverArtManager(ctx=CoverArtContext(cover_art_dir=tmp_path / "cover_art", database=db))
-    track = Track(file_path=tmp_path / name, metadata=TrackMetaData(
-        title="A", artist="Artist", codec="mp3", duration=1.0, has_album_art=True))
+    manager = CoverArtManager(
+        ctx=CoverArtContext(cover_art_dir=tmp_path / "cover_art", database=db)
+    )
+    track = Track(
+        file_path=tmp_path / name,
+        metadata=TrackMetaData(
+            title="A", artist="Artist", codec="mp3", duration=1.0, has_album_art=True
+        ),
+    )
     track.file_path.write_bytes(b"audio")
     assert db.add_track(track)
     return db, manager, track
@@ -107,17 +119,23 @@ def test_a_clean_run_that_finds_no_picture_is_marked_and_not_read_again(tmp_path
 
 def _mark_answering(stored):
     """A ``mark_cover_art_unusable`` that answers ``stored``; None: the database refuses the write."""
+
     def mark(*args, **kwargs):
         if stored is None:
             raise sqlite3.OperationalError("database or disk is full")
         return stored
+
     return mark
 
 
-@pytest.mark.parametrize("answer", [
-    metadata.CoverArtTooLarge("too large"),
-    b"",
-], ids=["over the size cap", "no picture"])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        metadata.CoverArtTooLarge("too large"),
+        b"",
+    ],
+    ids=["over the size cap", "no picture"],
+)
 @pytest.mark.parametrize("stored", [True, None], ids=["mark stored", "mark refused"])
 def test_the_line_says_not_read_again_only_when_the_mark_was_stored(
     tmp_path, monkeypatch, caplog, answer, stored
@@ -130,7 +148,8 @@ def test_the_line_says_not_read_again_only_when_the_mark_was_stored(
         manager.backfill_cover_art()
 
     lines = [
-        r.getMessage() for r in caplog.records
+        r.getMessage()
+        for r in caplog.records
         if '"a.mp3" of user' in r.getMessage() and "[1/1]" in r.getMessage()
     ]
     assert len(lines) == 1
@@ -154,8 +173,12 @@ def test_a_failed_or_timed_out_extraction_marks_nothing_and_is_read_again(tmp_pa
 
 def test_an_oserror_for_one_track_does_not_stop_the_backfill(tmp_path, monkeypatch):
     db, manager, first = _setup(tmp_path)
-    second = Track(file_path=tmp_path / "b.mp3", metadata=TrackMetaData(
-        title="B", artist="Artist", codec="mp3", duration=1.0, has_album_art=True))
+    second = Track(
+        file_path=tmp_path / "b.mp3",
+        metadata=TrackMetaData(
+            title="B", artist="Artist", codec="mp3", duration=1.0, has_album_art=True
+        ),
+    )
     second.file_path.write_bytes(b"audio")
     assert db.add_track(second)
     _counting(monkeypatch, _png())
@@ -181,8 +204,12 @@ def test_the_first_unexpected_error_of_a_pass_logs_a_traceback_and_later_ones_a_
     tmp_path, monkeypatch, caplog
 ):
     db, manager, first = _setup(tmp_path)
-    second = Track(file_path=tmp_path / "b.mp3", metadata=TrackMetaData(
-        title="B", artist="Artist", codec="mp3", duration=1.0, has_album_art=True))
+    second = Track(
+        file_path=tmp_path / "b.mp3",
+        metadata=TrackMetaData(
+            title="B", artist="Artist", codec="mp3", duration=1.0, has_album_art=True
+        ),
+    )
     second.file_path.write_bytes(b"audio")
     assert db.add_track(second)
     _counting(monkeypatch, _png())
@@ -269,10 +296,19 @@ def test_a_refresh_for_a_changed_file_makes_its_unusable_art_readable_again(tmp_
     assert db.mark_cover_art_unusable(track.uuid_id, owner_id=owner) is True
     assert db.get_tracks_missing_cover_art(owner_id=owner) == []
 
-    assert db.refresh_track_audio_properties(
-        track.uuid_id, codec="mp3", bitrate_kbps=128.0, sample_rate_hz=44100, channels=2,
-        duration=1.0, owner_id=owner, file_size=5,
-    ) is not None
+    assert (
+        db.refresh_track_audio_properties(
+            track.uuid_id,
+            codec="mp3",
+            bitrate_kbps=128.0,
+            sample_rate_hz=44100,
+            channels=2,
+            duration=1.0,
+            owner_id=owner,
+            file_size=5,
+        )
+        is not None
+    )
 
     assert _unusable(db, track.uuid_id) == 0
     assert [t.uuid_id for t in db.get_tracks_missing_cover_art(owner_id=owner)] == [track.uuid_id]
@@ -285,6 +321,7 @@ class TestExtractionAnswers:
             if raises is not None:
                 raise raises
             return result
+
         monkeypatch.setattr(metadata, "run_capture", fake)
 
     def test_a_capture_overflow_raises_cover_art_too_large(self, monkeypatch):
@@ -342,16 +379,20 @@ class TestTheMarkIsClearedWithTheArt:
         assert _unusable(db, track.uuid_id) == 0
         assert self._cover_art_id(db, track.uuid_id) == art_id
 
-    def test_a_failure_after_the_update_rolls_the_art_and_the_clear_back(self, tmp_path, monkeypatch):
+    def test_a_failure_after_the_update_rolls_the_art_and_the_clear_back(
+        self, tmp_path, monkeypatch
+    ):
         db, manager, track = self._marked_track(tmp_path)
         art_id = manager.add_album_art(_png(), owner_id=db.owner_id)
 
         seen_inside = []
 
         def fail(conn, uuid_id, *args, **kwargs):
-            seen_inside.append(conn.execute(
-                "SELECT cover_art_unusable FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
-            ).fetchone()[0])
+            seen_inside.append(
+                conn.execute(
+                    "SELECT cover_art_unusable FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
+                ).fetchone()[0]
+            )
             raise RuntimeError("injected after the UPDATE")
 
         monkeypatch.setattr(db, "_bump_track_revision", fail)
@@ -366,8 +407,12 @@ class TestTheMarkIsClearedWithTheArt:
         db, _manager, track = self._marked_track(tmp_path)
 
         db.apply_track_metadata_edit(
-            track.uuid_id, {"title": "Another title"}, 1, owner_id=db.owner_id,
-            file_size=SIZE_UNCHANGED)
+            track.uuid_id,
+            {"title": "Another title"},
+            1,
+            owner_id=db.owner_id,
+            file_size=SIZE_UNCHANGED,
+        )
 
         assert [t.metadata.title for t in db.get_tracks()] == ["Another title"]
         assert _unusable(db, track.uuid_id) == 1
@@ -379,8 +424,10 @@ class TestAFailedWriteForLackOfRoom:
     left, the track is not marked and is read again at the next start, the
     pass goes on, and the operator reads one line for the whole pass."""
 
-    LINE = ("could not be stored (no room on the disk, or the database refused "
-            "the write); it is tried again by itself")
+    LINE = (
+        "could not be stored (no room on the disk, or the database refused "
+        "the write); it is tried again by itself"
+    )
 
     @staticmethod
     def _image(seed) -> bytes:
@@ -399,9 +446,16 @@ class TestAFailedWriteForLackOfRoom:
     def _tracks(tmp_path, db, names):
         tracks = []
         for name in names:
-            track = Track(file_path=tmp_path / f"{name}.mp3", metadata=TrackMetaData(
-                title=name.upper(), artist="Artist", codec="mp3", duration=1.0,
-                has_album_art=True))
+            track = Track(
+                file_path=tmp_path / f"{name}.mp3",
+                metadata=TrackMetaData(
+                    title=name.upper(),
+                    artist="Artist",
+                    codec="mp3",
+                    duration=1.0,
+                    has_album_art=True,
+                ),
+            )
             track.file_path.write_bytes(b"audio")
             assert db.add_track(track)
             tracks.append(track)
@@ -448,7 +502,7 @@ class TestAFailedWriteForLackOfRoom:
                 return f
             # The image is written under a temporary name beside its own
             # (".<name>.partial") and renamed: what is kept is its own name.
-            creates.append(self.with_name(self.name[1:-len(".partial")]))
+            creates.append(self.with_name(self.name[1 : -len(".partial")]))
             if len(creates) in failing_writes:
                 return _NoRoom(f)
             return f
@@ -463,7 +517,9 @@ class TestAFailedWriteForLackOfRoom:
     def _lines(self, caplog):
         return [r.getMessage() for r in caplog.records if self.LINE in r.getMessage()]
 
-    def test_a_write_without_room_leaves_no_image_and_marks_nothing(self, tmp_path, monkeypatch, caplog):
+    def test_a_write_without_room_leaves_no_image_and_marks_nothing(
+        self, tmp_path, monkeypatch, caplog
+    ):
         db, manager, track = _setup(tmp_path)
         calls = _counting(monkeypatch, _png())
         creates = self._full_disk_on(monkeypatch, {1})
@@ -530,13 +586,18 @@ class TestAFailedWriteForLackOfRoom:
         assert self._cover_art_ids(db) == {"A": None}
         assert _unusable(db, track.uuid_id) == 0
 
-    def test_the_second_of_three_fails_and_the_third_is_still_handled(self, tmp_path, monkeypatch, caplog):
+    def test_the_second_of_three_fails_and_the_third_is_still_handled(
+        self, tmp_path, monkeypatch, caplog
+    ):
         db, manager, first = _setup(tmp_path)
         tracks = [first, *self._tracks(tmp_path, db, ("b", "c"))]
-        calls = self._art_by_track(monkeypatch, {
-            t.file_path: self._image(color)
-            for t, color in zip(tracks, [(10, 200, 10), (10, 10, 200), (200, 200, 10)])
-        })
+        calls = self._art_by_track(
+            monkeypatch,
+            {
+                t.file_path: self._image(color)
+                for t, color in zip(tracks, [(10, 200, 10), (10, 10, 200), (200, 200, 10)])
+            },
+        )
         creates = self._full_disk_on(monkeypatch, {2})
 
         with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -568,13 +629,16 @@ class TestAFailedWriteForLackOfRoom:
     def test_one_line_for_the_pass_with_the_count(self, tmp_path, monkeypatch, caplog):
         db, manager, _track = _setup(tmp_path)
         tracks = self._tracks(tmp_path, db, ("b", "c", "d"))
-        self._art_by_track(monkeypatch, {
-            _track.file_path: _png(),
-            **{
-                t.file_path: self._image(color)
-                for t, color in zip(tracks, [(10, 200, 10), (10, 10, 200), (200, 200, 10)])
+        self._art_by_track(
+            monkeypatch,
+            {
+                _track.file_path: _png(),
+                **{
+                    t.file_path: self._image(color)
+                    for t, color in zip(tracks, [(10, 200, 10), (10, 10, 200), (200, 200, 10)])
+                },
             },
-        })
+        )
         self._full_disk_on(monkeypatch, {1, 3})
 
         with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -609,12 +673,18 @@ class TestTheBackfillWaitsAndIsRunAgain:
     each track's work, and the stop checked between tracks."""
 
     FLOOR = 1000
-    ROOM_LINE = (" could not be stored (no room on the disk, or the database refused "
-                 "the write); it is tried again by itself when there is room.")
-    REFUSED_LINE = (" could not be stored (no room on the disk, or the database refused "
-                    "the write); it is tried again by itself.")
-    PASS_FAILED_LINE = ("A pass of cover art for the tracks that were owed failed unexpectedly (RuntimeError); "
-                        "those still without art are read again at the next start.")
+    ROOM_LINE = (
+        " could not be stored (no room on the disk, or the database refused "
+        "the write); it is tried again by itself when there is room."
+    )
+    REFUSED_LINE = (
+        " could not be stored (no room on the disk, or the database refused "
+        "the write); it is tried again by itself."
+    )
+    PASS_FAILED_LINE = (
+        "A pass of cover art for the tracks that were owed failed unexpectedly (RuntimeError); "
+        "those still without art are read again at the next start."
+    )
 
     def _world(self, tmp_path, monkeypatch, *, attach=True):
         import errno
@@ -628,10 +698,21 @@ class TestTheBackfillWaitsAndIsRunAgain:
         tracks = [first, *TestAFailedWriteForLackOfRoom._tracks(tmp_path, db, ("b",))]
         art = {t.file_path: TestAFailedWriteForLackOfRoom._image(t.metadata.title) for t in tracks}
         w = SimpleNamespace(
-            db=db, manager=manager, tracks=tracks, art=art, now=[0.0], free=[0], full=[False],
-            extracted=[], asked=[], stop=threading.Event(), on_extract=lambda: None,
+            db=db,
+            manager=manager,
+            tracks=tracks,
+            art=art,
+            now=[0.0],
+            free=[0],
+            full=[False],
+            extracted=[],
+            asked=[],
+            stop=threading.Event(),
+            on_extract=lambda: None,
         )
-        w.waiting = WaitingWork(clock=lambda: w.now[0], reader=lambda d: SimpleNamespace(free=w.free[0]))
+        w.waiting = WaitingWork(
+            clock=lambda: w.now[0], reader=lambda d: SimpleNamespace(free=w.free[0])
+        )
         w.pool = WorkPool(hard_maximum=1, base_budget=1)
         real_acquire = w.pool.acquire
 
@@ -665,7 +746,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
 
         monkeypatch.setattr(Path, "open", fake_open)
         w.attach = lambda: manager.wait_when_owed(
-            waiting_work=w.waiting, pool=w.pool, should_stop=w.stop.is_set, floor=self.FLOOR)
+            waiting_work=w.waiting, pool=w.pool, should_stop=w.stop.is_set, floor=self.FLOOR
+        )
         if attach:
             w.attach()
         return w
@@ -703,8 +785,13 @@ class TestTheBackfillWaitsAndIsRunAgain:
         try:
             assert list(w.waiting._entries) == [BACKFILL_WAIT_KEY]
             assert w.waiting._entries[BACKFILL_WAIT_KEY].room == (
-                tmp_path / "cover_art", max(len(b) for b in w.art.values()), self.FLOOR)
-            assert self._lines(caplog, self.ROOM_LINE) == ["Cover art for 2 tracks" + self.ROOM_LINE]
+                tmp_path / "cover_art",
+                max(len(b) for b in w.art.values()),
+                self.FLOOR,
+            )
+            assert self._lines(caplog, self.ROOM_LINE) == [
+                "Cover art for 2 tracks" + self.ROOM_LINE
+            ]
             # The start-up pass took no slot and ran on the start-up lane.
             assert w.asked == []
             assert all(held is None for _, held, _ in w.extracted)
@@ -740,7 +827,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
         finally:
             self._close(w)
 
-    def test_tracks_still_failing_wait_again_with_no_second_line(self, tmp_path, monkeypatch, caplog):
+    def test_tracks_still_failing_wait_again_with_no_second_line(
+        self, tmp_path, monkeypatch, caplog
+    ):
         from app.services.cover_art_manager import BACKFILL_WAIT_KEY
 
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
@@ -809,6 +898,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
 
         w = self._world(tmp_path, monkeypatch)
         try:
+
             def refused(conn, uuid_id, *args, **kwargs):
                 raise sqlite3.OperationalError("database or disk is full")
 
@@ -817,7 +907,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
                 w.manager.backfill_cover_art()
 
             assert w.waiting._entries[BACKFILL_WAIT_KEY].room is None
-            assert self._lines(caplog, self.REFUSED_LINE) == ["Cover art for 2 tracks" + self.REFUSED_LINE]
+            assert self._lines(caplog, self.REFUSED_LINE) == [
+                "Cover art for 2 tracks" + self.REFUSED_LINE
+            ]
             assert self._lines(caplog, self.ROOM_LINE) == []
         finally:
             self._close(w)
@@ -831,7 +923,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
             with caplog.at_level("INFO", logger="uvicorn.error"):
                 w.manager.backfill_cover_art()
 
-            assert self._lines(caplog, "could not be stored") == ["Cover art for 2 tracks" + self.ROOM_LINE]
+            assert self._lines(caplog, "could not be stored") == [
+                "Cover art for 2 tracks" + self.ROOM_LINE
+            ]
         finally:
             self._close(w)
 
@@ -843,7 +937,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
         w.waiting.pass_due(w.now[0])
         wait(w.jobs, timeout=5)
 
-    def test_a_failed_read_of_the_owed_tracks_keeps_the_art_waiting(self, tmp_path, monkeypatch, caplog):
+    def test_a_failed_read_of_the_owed_tracks_keeps_the_art_waiting(
+        self, tmp_path, monkeypatch, caplog
+    ):
         import app.database.cover_art as cover_art_part
         from app.services.cover_art_manager import BACKFILL_WAIT_KEY
 
@@ -865,13 +961,17 @@ class TestTheBackfillWaitsAndIsRunAgain:
                 self._look(w)  # refused again: it waits on, with no second line
 
             assert list(w.waiting._entries) == [BACKFILL_WAIT_KEY]
-            assert self._lines(caplog, self.REFUSED_LINE) == ["Cover art for 2 tracks" + self.REFUSED_LINE]
+            assert self._lines(caplog, self.REFUSED_LINE) == [
+                "Cover art for 2 tracks" + self.REFUSED_LINE
+            ]
             assert self._lines(caplog, "Failed to get tracks missing cover art") == []
             assert w.extracted == []
         finally:
             self._close(w)
 
-    def test_an_unexpected_error_on_one_track_does_not_end_the_live_pass(self, tmp_path, monkeypatch, caplog):
+    def test_an_unexpected_error_on_one_track_does_not_end_the_live_pass(
+        self, tmp_path, monkeypatch, caplog
+    ):
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
         try:
             w.extracted.clear()
@@ -902,11 +1002,15 @@ class TestTheBackfillWaitsAndIsRunAgain:
         finally:
             self._close(w)
 
-    def test_a_live_pass_works_only_on_the_tracks_that_were_owed(self, tmp_path, monkeypatch, caplog):
+    def test_a_live_pass_works_only_on_the_tracks_that_were_owed(
+        self, tmp_path, monkeypatch, caplog
+    ):
         def no_picture_read_for_the_second(w):
             w.art[w.tracks[1].file_path] = None  # nobody could look: not owed
 
-        w = self._owed_at_start_up(tmp_path, monkeypatch, caplog, before=no_picture_read_for_the_second)
+        w = self._owed_at_start_up(
+            tmp_path, monkeypatch, caplog, before=no_picture_read_for_the_second
+        )
         try:
             w.extracted.clear()
             w.full[0] = False
@@ -920,7 +1024,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
         finally:
             self._close(w)
 
-    def test_a_stop_before_the_write_ends_the_live_pass_quietly(self, tmp_path, monkeypatch, caplog):
+    def test_a_stop_before_the_write_ends_the_live_pass_quietly(
+        self, tmp_path, monkeypatch, caplog
+    ):
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
         try:
             w.extracted.clear()
@@ -958,14 +1064,21 @@ class TestTheBackfillWaitsAndIsRunAgain:
                 self._look(w)
 
             assert w.waiting._entries[BACKFILL_WAIT_KEY].room is None
-            assert self._lines(caplog, self.ROOM_LINE) == ["Cover art for 2 tracks" + self.ROOM_LINE]
-            assert self._lines(caplog, self.REFUSED_LINE) == ["Cover art for 2 tracks" + self.REFUSED_LINE]
+            assert self._lines(caplog, self.ROOM_LINE) == [
+                "Cover art for 2 tracks" + self.ROOM_LINE
+            ]
+            assert self._lines(caplog, self.REFUSED_LINE) == [
+                "Cover art for 2 tracks" + self.REFUSED_LINE
+            ]
         finally:
             self._close(w)
 
-    def test_a_refused_write_is_handed_back_with_no_room_question(self, tmp_path, monkeypatch, caplog):
+    def test_a_refused_write_is_handed_back_with_no_room_question(
+        self, tmp_path, monkeypatch, caplog
+    ):
         w = self._world(tmp_path, monkeypatch)
         try:
+
             def refused(conn, uuid_id, *args, **kwargs):
                 raise sqlite3.OperationalError("database or disk is full")
 
@@ -1036,7 +1149,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
         finally:
             self._close(w)
 
-    def test_a_release_that_fails_after_the_stop_still_ends_quietly(self, tmp_path, monkeypatch, caplog):
+    def test_a_release_that_fails_after_the_stop_still_ends_quietly(
+        self, tmp_path, monkeypatch, caplog
+    ):
         import errno
 
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
@@ -1077,8 +1192,10 @@ class TestTheBackfillWaitsAndIsRunAgain:
                 self._look(w)
 
             progress = [
-                r.levelname for r in caplog.records
-                if "Backfilling cover art" in r.getMessage() or "backfill complete" in r.getMessage()
+                r.levelname
+                for r in caplog.records
+                if "Backfilling cover art" in r.getMessage()
+                or "backfill complete" in r.getMessage()
             ]
             assert progress == ["DEBUG", "DEBUG"]
             assert w.waiting._entries == {}
@@ -1124,7 +1241,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
                 # The first read showed the tracks owed; before this one, each got art.
                 for track in w.tracks:
                     art_id = w.manager.add_album_art(w.art[track.file_path], owner_id=w.db.owner_id)
-                    assert w.db.update_track_cover_art_id(track.uuid_id, art_id, owner_id=w.db.owner_id)
+                    assert w.db.update_track_cover_art_id(
+                        track.uuid_id, art_id, owner_id=w.db.owner_id
+                    )
                 raise RuntimeError("a broken read")
 
             monkeypatch.setattr(w.db, "get_deleting_user_ids", broken)
@@ -1138,7 +1257,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
         finally:
             self._close(w)
 
-    def test_a_pass_that_fails_after_some_tracks_were_done_gives_no_count(self, tmp_path, monkeypatch, caplog):
+    def test_a_pass_that_fails_after_some_tracks_were_done_gives_no_count(
+        self, tmp_path, monkeypatch, caplog
+    ):
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
         try:
             w.extracted.clear()
@@ -1163,7 +1284,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
         finally:
             self._close(w)
 
-    def test_a_closed_pool_leaves_the_art_waiting_and_writes_nothing(self, tmp_path, monkeypatch, caplog):
+    def test_a_closed_pool_leaves_the_art_waiting_and_writes_nothing(
+        self, tmp_path, monkeypatch, caplog
+    ):
         from app.services.cover_art_manager import BACKFILL_WAIT_KEY
 
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
@@ -1229,7 +1352,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
                 helper.join(timeout=5)
             self._close(w)
 
-    def test_a_job_the_closed_pool_cancelled_counts_as_done_at_once(self, tmp_path, monkeypatch, caplog):
+    def test_a_job_the_closed_pool_cancelled_counts_as_done_at_once(
+        self, tmp_path, monkeypatch, caplog
+    ):
         from concurrent.futures import Future, wait
 
         from app.services.cover_art_manager import BACKFILL_WAIT_KEY, _RunningPass
@@ -1277,7 +1402,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
 def test_the_assignment_leaves_a_track_that_got_art_meanwhile_alone(tmp_path):
     db, manager, track = _setup(tmp_path)
     first = manager.add_album_art(_png(), owner_id=db.owner_id)
-    other = manager.add_album_art(TestAFailedWriteForLackOfRoom._image("other"), owner_id=db.owner_id)
+    other = manager.add_album_art(
+        TestAFailedWriteForLackOfRoom._image("other"), owner_id=db.owner_id
+    )
     assert db.update_track_cover_art_id(track.uuid_id, first, owner_id=db.owner_id)
 
     assert db.update_track_cover_art_id(track.uuid_id, other, owner_id=db.owner_id) is False
@@ -1322,11 +1449,17 @@ def test_a_mark_the_database_could_not_store_raises(tmp_path, monkeypatch):
         db.mark_cover_art_unusable(track.uuid_id, owner_id=db.owner_id)
 
 
-@pytest.mark.parametrize("answer", [
-    metadata.CoverArtTooLarge("too large"),
-    b"",
-], ids=["over the size cap", "no picture"])
-def test_a_track_that_got_art_meanwhile_gets_no_line_about_a_later_read(tmp_path, monkeypatch, caplog, answer):
+@pytest.mark.parametrize(
+    "answer",
+    [
+        metadata.CoverArtTooLarge("too large"),
+        b"",
+    ],
+    ids=["over the size cap", "no picture"],
+)
+def test_a_track_that_got_art_meanwhile_gets_no_line_about_a_later_read(
+    tmp_path, monkeypatch, caplog, answer
+):
     db, manager, track = _setup(tmp_path)
     art = manager.add_album_art(TestAFailedWriteForLackOfRoom._image("other"), owner_id=db.owner_id)
 
@@ -1351,12 +1484,18 @@ def test_an_assignment_declined_by_its_guard_is_no_fault_and_leaves_no_image(
 ):
     db, manager, track = _setup(tmp_path)
     _counting(monkeypatch, _png())
-    other = manager.add_album_art(TestAFailedWriteForLackOfRoom._image("other"), owner_id=db.owner_id)
+    other = manager.add_album_art(
+        TestAFailedWriteForLackOfRoom._image("other"), owner_id=db.owner_id
+    )
     # The track that has art already keeps the other image referenced; the
     # second is the one the pass works on.
     assert db.update_track_cover_art_id(track.uuid_id, other, owner_id=db.owner_id)
-    second = Track(file_path=tmp_path / "b.mp3", metadata=TrackMetaData(
-        title="B", artist="Artist", codec="mp3", duration=1.0, has_album_art=True))
+    second = Track(
+        file_path=tmp_path / "b.mp3",
+        metadata=TrackMetaData(
+            title="B", artist="Artist", codec="mp3", duration=1.0, has_album_art=True
+        ),
+    )
     second.file_path.write_bytes(b"audio")
     assert db.add_track(second)
     real_update = db.update_track_cover_art_id
@@ -1389,12 +1528,17 @@ def _journal_naming(db, tmp_path: Path, owner_id: int, cover_art_id: int) -> Non
     uploads = tmp_path / f"uploads-{owner_id}" / ".uploads"
     uploads.mkdir(parents=True)
     commit = accept(db, ready_item(db, uploads, owner_id=owner_id))
-    sql(db, "UPDATE upload_commit_journal SET cover_art_id = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (cover_art_id, owner_id, commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET cover_art_id = ? WHERE owner_id = ? AND operation_uuid = ?",
+        (cover_art_id, owner_id, commit["op"]),
+    )
 
 
 @pytest.mark.parametrize("journaled", [True, False])
-def test_a_declined_assignment_keeps_an_image_an_upload_journal_names(tmp_path, monkeypatch, journaled):
+def test_a_declined_assignment_keeps_an_image_an_upload_journal_names(
+    tmp_path, monkeypatch, journaled
+):
     from tests.owned_database import add_test_user
 
     db, manager, track = _setup(tmp_path)
@@ -1459,14 +1603,18 @@ class TestTheStartUpPassGoesOnAfterAnUnexpectedError:
     def test_two_failures_are_counted_with_their_kinds_and_the_third_is_assigned(
         self, tmp_path, monkeypatch, caplog
     ):
-        db, manager, tracks = self._three(tmp_path, monkeypatch, [RuntimeError("odd"), KeyError("odd")])
+        db, manager, tracks = self._three(
+            tmp_path, monkeypatch, [RuntimeError("odd"), KeyError("odd")]
+        )
 
         with caplog.at_level("INFO", logger="uvicorn.error"):
             manager.backfill_cover_art()
 
         ids = {t.uuid_id: t.metadata.cover_art_id for t in db.get_tracks()}
         assert [ids[t.uuid_id] is None for t in tracks] == [True, True, False]
-        assert [r.getMessage() for r in caplog.records if "failed unexpectedly" in r.getMessage()] == [
+        assert [
+            r.getMessage() for r in caplog.records if "failed unexpectedly" in r.getMessage()
+        ] == [
             "Cover art for 2 tracks failed unexpectedly (KeyError, RuntimeError); "
             "they have no cover art and are read again at the next start."
         ]
@@ -1481,7 +1629,9 @@ class TestTheStartUpPassGoesOnAfterAnUnexpectedError:
         with caplog.at_level("INFO", logger="uvicorn.error"):
             manager.backfill_cover_art()
 
-        assert [r.getMessage() for r in caplog.records if "failed unexpectedly" in r.getMessage()] == [
+        assert [
+            r.getMessage() for r in caplog.records if "failed unexpectedly" in r.getMessage()
+        ] == [
             "Cover art for 1 track failed unexpectedly (RuntimeError); "
             "it has no cover art and is read again at the next start."
         ]
@@ -1492,16 +1642,26 @@ def test_a_backfill_line_names_the_file_inside_the_music_folder_and_its_owner(
 ):
     library = tmp_path / "music"
     (library / "someone" / "Artist" / "Album").mkdir(parents=True)
-    db = OwnedTestDatabase(context=DatabaseContext(
-        database_path=tmp_path / "database.db",
-        init_sql_path=Path(__file__).parent.parent / "app" / "database" / "init.sql",
-    ))
+    db = OwnedTestDatabase(
+        context=DatabaseContext(
+            database_path=tmp_path / "database.db",
+            init_sql_path=Path(__file__).parent.parent / "app" / "database" / "init.sql",
+        )
+    )
     db.initialize()
-    manager = CoverArtManager(ctx=CoverArtContext(
-        cover_art_dir=tmp_path / "cover_art", database=db, music_library_dir=library,
-    ))
-    track = Track(file_path=library / "someone" / "Artist" / "Album" / "01 Song.mp3", metadata=TrackMetaData(
-        title="A", artist="Artist", codec="mp3", duration=1.0, has_album_art=True))
+    manager = CoverArtManager(
+        ctx=CoverArtContext(
+            cover_art_dir=tmp_path / "cover_art",
+            database=db,
+            music_library_dir=library,
+        )
+    )
+    track = Track(
+        file_path=library / "someone" / "Artist" / "Album" / "01 Song.mp3",
+        metadata=TrackMetaData(
+            title="A", artist="Artist", codec="mp3", duration=1.0, has_album_art=True
+        ),
+    )
     track.file_path.write_bytes(b"audio")
     assert db.add_track(track)
     _counting(monkeypatch, metadata.CoverArtTooLarge("too large"))
@@ -1510,7 +1670,8 @@ def test_a_backfill_line_names_the_file_inside_the_music_folder_and_its_owner(
         manager.backfill_cover_art()
 
     lines = [
-        r.getMessage() for r in caplog.records
+        r.getMessage()
+        for r in caplog.records
         if r.levelname == "WARNING" and "too large" in r.getMessage()
     ]
     assert len(lines) == 1
@@ -1543,10 +1704,13 @@ def test_the_name_in_a_line_is_made_even_when_a_path_cannot_be_resolved(
 ):
     db, manager, track = _setup(tmp_path)
     owner = db.get_tracks()[0].owner_id
-    manager = CoverArtManager(ctx=CoverArtContext(
-        cover_art_dir=tmp_path / "cover_art", database=db,
-        music_library_dir=tmp_path / "elsewhere",
-    ))
+    manager = CoverArtManager(
+        ctx=CoverArtContext(
+            cover_art_dir=tmp_path / "cover_art",
+            database=db,
+            music_library_dir=tmp_path / "elsewhere",
+        )
+    )
     (tmp_path / "elsewhere").mkdir()
     track.file_path.unlink()
     real_resolve = type(track.file_path).resolve
@@ -1593,8 +1757,11 @@ def test_a_release_that_fails_names_the_track_and_no_image_id(tmp_path, monkeypa
     with caplog.at_level("INFO", logger="uvicorn.error"):
         manager.backfill_cover_art()
 
-    lines = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"
-             and "could not be removed" in r.getMessage()]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelname == "WARNING" and "could not be removed" in r.getMessage()
+    ]
     assert lines == [
         '  [1/1] Cover art stored for "a.mp3" of user %s could not be removed after it was '
         "not assigned (OperationalError)" % owner
@@ -1602,11 +1769,15 @@ def test_a_release_that_fails_names_the_track_and_no_image_id(tmp_path, monkeypa
     assert "cover_art_id" not in lines[0]
 
 
-@pytest.mark.parametrize("stored, ending", [
-    (True, "; not read again"),
-    (None, "; read again at the next start"),
-    (False, None),
-], ids=["mark stored", "mark refused", "track got art meanwhile"])
+@pytest.mark.parametrize(
+    "stored, ending",
+    [
+        (True, "; not read again"),
+        (None, "; read again at the next start"),
+        (False, None),
+    ],
+    ids=["mark stored", "mark refused", "track got art meanwhile"],
+)
 def test_the_line_for_art_that_is_not_an_image_says_so_without_a_python_object(
     tmp_path, monkeypatch, caplog, stored, ending
 ):
@@ -1618,7 +1789,8 @@ def test_the_line_for_art_that_is_not_an_image_says_so_without_a_python_object(
         manager.backfill_cover_art()
 
     lines = [
-        r.getMessage() for r in caplog.records
+        r.getMessage()
+        for r in caplog.records
         if '"a.mp3" of user' in r.getMessage() and "[1/1]" in r.getMessage()
     ]
     if ending is None:

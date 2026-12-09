@@ -1,0 +1,3 @@
+# Commits that only reformat code, for git blame to look past.
+# Python: ruff format
+a2e5580619f1c7542223c4a92a6489011d217483

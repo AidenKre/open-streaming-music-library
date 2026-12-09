@@ -46,7 +46,8 @@ def _status_of(conn, owner: int, sha: str, length: int) -> dict | None:
     # A finished conversion replaced the bytes: an item whose track was converted after it no longer names them.
     kept = next(
         (
-            i for i in items
+            i
+            for i in items
             if i["state"] in ("imported", "duplicate")
             and i["live_track_uuid"] is not None
             and not i["converted_since"]
@@ -64,13 +65,10 @@ def _status_of(conn, owner: int, sha: str, length: int) -> dict | None:
 def _failed_before(newest) -> dict | None:
     """``failed_before`` when the newest item was refused for its content."""
     if (
-        (
-            newest["state"] == "failed"
-            # An item that expired in review passed its check.
-            or (newest["state"] == "expired" and newest["detected_metadata"] is None)
-        )
-        and newest["error_code"] in CONTENT_FAILURE_CODES
-    ):
+        newest["state"] == "failed"
+        # An item that expired in review passed its check.
+        or (newest["state"] == "expired" and newest["detected_metadata"] is None)
+    ) and newest["error_code"] in CONTENT_FAILURE_CODES:
         return {"status": "failed_before", "error_code": newest["error_code"]}
     return None
 

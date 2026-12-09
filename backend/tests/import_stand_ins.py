@@ -43,7 +43,9 @@ BROKEN = b"not audio"
 _RECORDED_PROBE = (Path(__file__).parent / "fixtures" / "import_mp3_probe.json").read_bytes()
 # ffprobe's answers to the quick check, as recorded for the same tone and for a
 # file holding the bytes b"not audio".
-_QUICK_AUDIO = b'{\n    "streams": [\n        {\n            "codec_type": "audio"\n        }\n    ]\n}\n'
+_QUICK_AUDIO = (
+    b'{\n    "streams": [\n        {\n            "codec_type": "audio"\n        }\n    ]\n}\n'
+)
 _QUICK_REFUSED = CaptureResult(
     returncode=1,
     stdout=b"{\n\n}\n",
@@ -68,7 +70,7 @@ def _read(path) -> bytes | None:
 
 def _title(data: bytes | None) -> str | None:
     if data is not None and data.startswith(MARKER):
-        return data[len(MARKER):].decode("utf-8")
+        return data[len(MARKER) :].decode("utf-8")
     return None
 
 

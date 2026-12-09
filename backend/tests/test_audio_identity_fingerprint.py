@@ -24,7 +24,9 @@ from app.services.ffmpeg_runner import NO_OPTIONS, CaptureOverflow, CaptureTimeo
 from app.services.fingerprinter import FingerprintFailure, RawFingerprint
 from app.services.identity_reasons import CaptureFailed
 
-PARAMS = dataclasses.replace(MatcherParams.from_settings(settings), min_items=120, min_diversity=0.15)
+PARAMS = dataclasses.replace(
+    MatcherParams.from_settings(settings), min_items=120, min_diversity=0.15
+)
 
 # 200 items whose top 14 bits all differ: coarse diversity 1.0.
 VARIED = tuple(i << 18 for i in range(200))
@@ -43,9 +45,16 @@ class FakeFingerprinter:
         self.calls = []
 
     def fingerprint(self, path, *, max_seconds=120, options=NO_OPTIONS):
-        self.calls.append({"path": path, "max_seconds": max_seconds, "registry": options.registry,
-                           "job_id": options.job_id, "low_priority": options.low_priority,
-                           "input_format": options.input_format})
+        self.calls.append(
+            {
+                "path": path,
+                "max_seconds": max_seconds,
+                "registry": options.registry,
+                "job_id": options.job_id,
+                "low_priority": options.low_priority,
+                "input_format": options.input_format,
+            }
+        )
         if self.raises is not None:
             raise self.raises
         return self.result
@@ -61,21 +70,33 @@ def _compute(result, **kwargs):
 
 def test_a_varied_print_is_current_with_its_items_duration_backend_and_algorithm():
     assert _compute(RawFingerprint(VARIED, 30.0)) == FingerprintIdentity(
-        state="current", backend="fakeprint", algorithm="chromaprint-2", duration_s=30.0, items=VARIED,
+        state="current",
+        backend="fakeprint",
+        algorithm="chromaprint-2",
+        duration_s=30.0,
+        items=VARIED,
     )
 
 
 def test_a_flat_print_is_low_information_and_keeps_its_items():
     # "The fingerprint is stored but never used for matching."
     assert _compute(RawFingerprint(FLAT, 30.0)) == FingerprintIdentity(
-        state="low_information", backend="fakeprint", algorithm="chromaprint-2", duration_s=30.0, items=FLAT,
+        state="low_information",
+        backend="fakeprint",
+        algorithm="chromaprint-2",
+        duration_s=30.0,
+        items=FLAT,
     )
 
 
 def test_a_print_under_the_minimum_is_too_short_and_keeps_nothing():
     # "too_short: fewer than FP_MIN_ITEMS items. No fingerprint is stored."
     assert _compute(RawFingerprint(VARIED[:119], 16.0)) == FingerprintIdentity(
-        state="too_short", backend="fakeprint", algorithm="chromaprint-2", duration_s=None, items=(),
+        state="too_short",
+        backend="fakeprint",
+        algorithm="chromaprint-2",
+        duration_s=None,
+        items=(),
     )
 
 
@@ -83,13 +104,26 @@ def test_an_empty_fingerprint_failure_is_too_short_not_a_failure():
     # fpcalc exits 2 with "Empty fingerprint" on clips
     # under about 2.5 s; that is a final too_short, never retried.
     assert _compute(FingerprintFailure("empty_fingerprint")) == FingerprintIdentity(
-        state="too_short", backend="fakeprint", algorithm="chromaprint-2", duration_s=None, items=(),
+        state="too_short",
+        backend="fakeprint",
+        algorithm="chromaprint-2",
+        duration_s=None,
+        items=(),
     )
 
 
-@pytest.mark.parametrize("reason", [
-    "master_missing", "tool_missing", "timeout", "killed", "decode_error", "output_error", "internal_error",
-])
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "master_missing",
+        "tool_missing",
+        "timeout",
+        "killed",
+        "decode_error",
+        "output_error",
+        "internal_error",
+    ],
+)
 def test_any_other_failure_is_unavailable_with_its_reason(reason):
     assert _compute(FingerprintFailure(reason)) == FingerprintUnavailable(reason)
 
@@ -134,8 +168,15 @@ class FakeMeasure:
         self.calls = []
 
     def __call__(self, path, *, options=NO_OPTIONS):
-        self.calls.append({"path": path, "registry": options.registry, "job_id": options.job_id,
-                           "low_priority": options.low_priority, "input_format": options.input_format})
+        self.calls.append(
+            {
+                "path": path,
+                "registry": options.registry,
+                "job_id": options.job_id,
+                "low_priority": options.low_priority,
+                "input_format": options.input_format,
+            }
+        )
         if self.raises is not None:
             raise self.raises
         return self.value
@@ -150,15 +191,20 @@ def measured(monkeypatch):
 
 @pytest.mark.parametrize("state_items, state", [(VARIED, "current"), (FLAT, "low_information")])
 @pytest.mark.parametrize("known", [None, 0.0, float("nan")])
-def test_with_no_tool_or_track_duration_the_decoded_duration_is_stored(measured, state_items, state, known):
+def test_with_no_tool_or_track_duration_the_decoded_duration_is_stored(
+    measured, state_items, state, known
+):
     result = _compute(RawFingerprint(state_items, None), known_duration_s=known)
     assert result == FingerprintIdentity(state, "fakeprint", "chromaprint-2", 29.98, state_items)
 
 
 @pytest.mark.parametrize(
     "raw, known",
-    [(RawFingerprint(VARIED, 30.0), None), (RawFingerprint(VARIED, None), 31.5),
-     (RawFingerprint(VARIED[:10], None), None)],
+    [
+        (RawFingerprint(VARIED, 30.0), None),
+        (RawFingerprint(VARIED, None), 31.5),
+        (RawFingerprint(VARIED[:10], None), None),
+    ],
     ids=["tool duration", "track duration", "too_short"],
 )
 def test_the_file_is_not_decoded_again_when_a_duration_is_known_or_not_needed(measured, raw, known):
@@ -169,17 +215,32 @@ def test_the_file_is_not_decoded_again_when_a_duration_is_known_or_not_needed(me
 def test_the_decode_gets_the_file_and_the_callers_process_options(measured):
     registry, job_id = object(), object()
     fp = FakeFingerprinter(RawFingerprint(VARIED, None))
-    compute_fingerprint(Path("/m/a.flac"), fp, params=PARAMS,
-                        options=ToolOptions(registry=registry, job_id=job_id, low_priority=True))
-    assert measured.calls == [{"path": Path("/m/a.flac"), "registry": registry, "job_id": job_id,
-                               "low_priority": True, "input_format": None}]
+    compute_fingerprint(
+        Path("/m/a.flac"),
+        fp,
+        params=PARAMS,
+        options=ToolOptions(registry=registry, job_id=job_id, low_priority=True),
+    )
+    assert measured.calls == [
+        {
+            "path": Path("/m/a.flac"),
+            "registry": registry,
+            "job_id": job_id,
+            "low_priority": True,
+            "input_format": None,
+        }
+    ]
 
 
 @pytest.mark.parametrize(
     "error, reason",
-    [(CaptureFailed("decode_error", 1), "decode_error"), (CaptureFailed("killed", -9), "killed"),
-     (CaptureFailed("tool_missing", 127), "tool_missing"), (CaptureTimeout("slow"), "timeout"),
-     (CaptureOverflow("big"), "output_error")],
+    [
+        (CaptureFailed("decode_error", 1), "decode_error"),
+        (CaptureFailed("killed", -9), "killed"),
+        (CaptureFailed("tool_missing", 127), "tool_missing"),
+        (CaptureTimeout("slow"), "timeout"),
+        (CaptureOverflow("big"), "output_error"),
+    ],
 )
 def test_a_failed_decode_is_not_stored_and_keeps_its_reason(measured, error, reason):
     measured.raises = error
@@ -202,11 +263,21 @@ def test_the_duration_unknown_reason_is_in_the_shared_vocabulary():
 def test_registry_job_and_priority_reach_the_fingerprinter():
     fp = FakeFingerprinter(RawFingerprint(VARIED, 30.0))
     registry = object()
-    compute_fingerprint(Path("/m/a.flac"), fp, params=PARAMS,
-                        options=ToolOptions(registry=registry, job_id=("identity", 7), low_priority=True))
+    compute_fingerprint(
+        Path("/m/a.flac"),
+        fp,
+        params=PARAMS,
+        options=ToolOptions(registry=registry, job_id=("identity", 7), low_priority=True),
+    )
     [call] = fp.calls
-    assert call == {"path": Path("/m/a.flac"), "max_seconds": 120, "registry": registry,
-                    "job_id": ("identity", 7), "low_priority": True, "input_format": None}
+    assert call == {
+        "path": Path("/m/a.flac"),
+        "max_seconds": 120,
+        "registry": registry,
+        "job_id": ("identity", 7),
+        "low_priority": True,
+        "input_format": None,
+    }
 
 
 @pytest.mark.integration
@@ -218,8 +289,12 @@ def test_the_model_module_still_imports_without_the_fingerprinter_first():
     import sys
 
     code = "import app.services.audio_identity as a; assert a.compute_fingerprint"
-    done = subprocess.run([sys.executable, "-c", code], cwd=Path(audio_identity.__file__).parents[2],
-                          capture_output=True, text=True)
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=Path(audio_identity.__file__).parents[2],
+        capture_output=True,
+        text=True,
+    )
     assert done.returncode == 0, done.stderr
 
 
@@ -246,10 +321,16 @@ EXACT = ExactAudioHash(KIND_PCM, "ab" * 32, 44100, 2, 16)
 @pytest.fixture
 def exact_only(monkeypatch):
     real_exact, real_versions = audio_identity.compute_exact, audio_identity.tool_versions
-    monkeypatch.setattr(audio_identity, "compute_exact",
-                        lambda path, codec, **kw: tool_call(real_exact, path, codec, **kw) and EXACT)
-    monkeypatch.setattr(audio_identity, "tool_versions",
-                        lambda **kw: tool_call(real_versions, **kw) and "ffmpeg 9.0.2")
+    monkeypatch.setattr(
+        audio_identity,
+        "compute_exact",
+        lambda path, codec, **kw: tool_call(real_exact, path, codec, **kw) and EXACT,
+    )
+    monkeypatch.setattr(
+        audio_identity,
+        "tool_versions",
+        lambda **kw: tool_call(real_versions, **kw) and "ffmpeg 9.0.2",
+    )
 
 
 def test_compute_identity_without_a_fingerprinter_has_no_fingerprint(exact_only):
@@ -261,14 +342,20 @@ def test_compute_identity_with_a_fingerprinter_computes_both_layers(exact_only):
     fp = FakeFingerprinter(RawFingerprint(VARIED, None))
     identity = compute_identity(Path("/m/a.flac"), "flac", fingerprinter=fp, known_duration_s=42.0)
     assert identity.exact == EXACT
-    assert identity.fingerprint == FingerprintIdentity("current", "fakeprint", "chromaprint-2", 42.0, VARIED)
+    assert identity.fingerprint == FingerprintIdentity(
+        "current", "fakeprint", "chromaprint-2", 42.0, VARIED
+    )
 
 
 def test_compute_identity_forwards_process_options_to_the_fingerprinter(exact_only):
     fp = FakeFingerprinter(RawFingerprint(VARIED, 30.0))
     registry = object()
-    compute_identity(Path("/m/a.flac"), "flac", fingerprinter=fp,
-                     options=ToolOptions(registry=registry, job_id="w", low_priority=True))
+    compute_identity(
+        Path("/m/a.flac"),
+        "flac",
+        fingerprinter=fp,
+        options=ToolOptions(registry=registry, job_id="w", low_priority=True),
+    )
     [call] = fp.calls
     assert (call["registry"], call["job_id"], call["low_priority"]) == (registry, "w", True)
 
@@ -316,8 +403,12 @@ SC25_FINGERPRINT_TABLE = {"backend", "algorithm", "duration_s", "item_count", "d
 
 
 def _identity(fingerprint):
-    return AudioIdentity(exact=EXACT, tool_versions="ffmpeg 9.0.2; fpcalc 1.6.2", computed_at=7,
-                         fingerprint=fingerprint)
+    return AudioIdentity(
+        exact=EXACT,
+        tool_versions="ffmpeg 9.0.2; fpcalc 1.6.2",
+        computed_at=7,
+        fingerprint=fingerprint,
+    )
 
 
 def test_the_fingerprint_columns_cover_the_spec_columns():
@@ -332,8 +423,12 @@ def test_a_current_print_serializes_with_its_little_endian_blob():
     columns = identity_to_columns(_identity(fp))
     assert set(columns) == set(IDENTITY_COLUMNS) | set(FINGERPRINT_COLUMNS)
     assert {k: columns[k] for k in FINGERPRINT_COLUMNS} == {
-        "fp_state": "current", "fp_algorithm": "chromaprint-2", "fp_backend": "fpcalc",
-        "fp_duration_s": 30.0, "fp_item_count": 200, "fp_data": struct.pack("<200I", *VARIED),
+        "fp_state": "current",
+        "fp_algorithm": "chromaprint-2",
+        "fp_backend": "fpcalc",
+        "fp_duration_s": 30.0,
+        "fp_item_count": 200,
+        "fp_data": struct.pack("<200I", *VARIED),
     }
 
 
@@ -341,8 +436,12 @@ def test_a_too_short_print_serializes_with_no_blob():
     fp = FingerprintIdentity("too_short", "fpcalc", "chromaprint-2", None, ())
     columns = identity_to_columns(_identity(fp))
     assert {k: columns[k] for k in FINGERPRINT_COLUMNS} == {
-        "fp_state": "too_short", "fp_algorithm": "chromaprint-2", "fp_backend": "fpcalc",
-        "fp_duration_s": None, "fp_item_count": None, "fp_data": None,
+        "fp_state": "too_short",
+        "fp_algorithm": "chromaprint-2",
+        "fp_backend": "fpcalc",
+        "fp_duration_s": None,
+        "fp_item_count": None,
+        "fp_data": None,
     }
 
 
@@ -352,12 +451,16 @@ def test_no_computed_print_adds_no_fingerprint_columns(fingerprint):
     assert set(identity_to_columns(_identity(fingerprint))) == set(IDENTITY_COLUMNS)
 
 
-@pytest.mark.parametrize("fingerprint", [
-    FingerprintIdentity("current", "fpcalc", "chromaprint-2", 30.0, VARIED),
-    FingerprintIdentity("low_information", "fpcalc", "chromaprint-2", 12.5, FLAT),
-    FingerprintIdentity("too_short", "fpcalc", "chromaprint-2", None, ()),
-    None,
-], ids=["current", "low_information", "too_short", "none"])
+@pytest.mark.parametrize(
+    "fingerprint",
+    [
+        FingerprintIdentity("current", "fpcalc", "chromaprint-2", 30.0, VARIED),
+        FingerprintIdentity("low_information", "fpcalc", "chromaprint-2", 12.5, FLAT),
+        FingerprintIdentity("too_short", "fpcalc", "chromaprint-2", None, ()),
+        None,
+    ],
+    ids=["current", "low_information", "too_short", "none"],
+)
 def test_round_trip_with_the_fingerprint(fingerprint):
     identity = _identity(fingerprint)
     assert identity_from_columns(identity_to_columns(identity)) == identity
@@ -365,11 +468,17 @@ def test_round_trip_with_the_fingerprint(fingerprint):
 
 @pytest.mark.parametrize("fp_state", ["pending", "unavailable", "failed"])
 def test_a_stored_state_that_is_not_a_computed_print_reads_back_as_none(fp_state):
-    row = {**identity_to_columns(_identity(None)), "fp_state": fp_state, "fp_algorithm": "chromaprint-2"}
+    row = {
+        **identity_to_columns(_identity(None)),
+        "fp_state": fp_state,
+        "fp_algorithm": "chromaprint-2",
+    }
     assert identity_from_columns(row).fingerprint is None
 
 
 def test_a_current_print_without_its_blob_is_malformed():
-    columns = identity_to_columns(_identity(FingerprintIdentity("current", "fpcalc", "chromaprint-2", 30.0, VARIED)))
+    columns = identity_to_columns(
+        _identity(FingerprintIdentity("current", "fpcalc", "chromaprint-2", 30.0, VARIED))
+    )
     with pytest.raises(ValueError):
         identity_from_columns({**columns, "fp_data": None})

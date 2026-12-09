@@ -60,12 +60,14 @@ def _api_errors():
 async def _allocation_body(request: Request) -> AllocationRequest:
     """The allocation body, capped by what the configured file count could need."""
     cap = upload_rules.allocation_body_cap(
-        effective_upload_limits(request.app.state.settings).max_files_per_batch)
+        effective_upload_limits(request.app.state.settings).max_files_per_batch
+    )
     declared = request.headers.get("content-length", "")
     if declared.isascii() and declared.isdigit() and int(declared) > cap:
         # Refused on the declared length alone: not one byte of the body is read.
         raise api_error(
-            413, "request_too_large", "Request body exceeds the size limit.", retryable=False)
+            413, "request_too_large", "Request body exceeds the size limit.", retryable=False
+        )
     return await json_body(AllocationRequest, cap)(await bounded_body(cap)(request))
 
 
@@ -79,7 +81,10 @@ def post_allocation(
     limits = effective_upload_limits(request.app.state.settings)
     with _api_errors():
         created, response = upload_rules.allocate(
-            library, limits, body, now=now,
+            library,
+            limits,
+            body,
+            now=now,
             default_limit_bytes=request.app.state.settings.storage_limit_default_bytes,
         )
     return JSONResponse(response.model_dump(mode="json"), status_code=201 if created else 200)
@@ -91,8 +96,11 @@ def post_known_files(
     body: KnownFilesRequest = Depends(json_body(KnownFilesRequest, 256 * 1024)),
 ):
     """Which of the listed files the caller's library already has, or is waiting on."""
-    return KnownFilesOut(known=library.known_uploaded_files(
-        [(entry.sha256, entry.byte_length) for entry in body.files]))
+    return KnownFilesOut(
+        known=library.known_uploaded_files(
+            [(entry.sha256, entry.byte_length) for entry in body.files]
+        )
+    )
 
 
 @router.post("/items/{item_uuid:uuid}/retry", response_model=UploadItemOut)
@@ -105,7 +113,10 @@ def retry_upload_item(
 ):
     with _api_errors():
         item = upload_rules.retry(
-            library, str(item_uuid), body.expected_review_version, now=now,
+            library,
+            str(item_uuid),
+            body.expected_review_version,
+            now=now,
             uploads_root=request.app.state.upload_receipt.uploads_root,
         )
     if item.state == "validating":
@@ -123,7 +134,10 @@ def commit_upload_item(
 ):
     with _api_errors():
         status, item = upload_rules.commit(
-            library, body, str(item_uuid), now=now,
+            library,
+            body,
+            str(item_uuid),
+            now=now,
             uploads_root=request.app.state.upload_receipt.uploads_root,
         )
     if status == 202:
@@ -141,7 +155,10 @@ def resolve_upload_duplicate(
 ):
     with _api_errors():
         return upload_rules.resolve_duplicate(
-            library, body, str(item_uuid), now=now,
+            library,
+            body,
+            str(item_uuid),
+            now=now,
             uploads_root=request.app.state.upload_receipt.uploads_root,
         )
 
@@ -228,7 +245,9 @@ def cancel_upload_item(
     janitor = getattr(request.app.state, "upload_janitor_thread", None)
     with _api_errors():
         return upload_rules.cancel(
-            library, str(item_uuid), now=now,
+            library,
+            str(item_uuid),
+            now=now,
             tokens=request.app.state.upload_cancel_tokens,
             uploads_root=request.app.state.upload_receipt.uploads_root,
             wake_janitor=janitor.wake if janitor is not None else None,
@@ -255,10 +274,14 @@ async def put_upload_content(
     limits = effective_upload_limits(request.app.state.settings)
     with _api_errors():
         row = await receive_content(
-            request.app.state.upload_receipt, library, limits, str(item_uuid),
+            request.app.state.upload_receipt,
+            library,
+            limits,
+            str(item_uuid),
             _body(request),
             declared_length=request.headers.get("content-length"),
-            session_hash=current_principal(request).session_hash, now=now,
+            session_hash=current_principal(request).session_hash,
+            now=now,
         )
     if row["state"] == "validating":
         # A refresh queries the database and takes the pool's lock: never on the event loop.

@@ -82,20 +82,14 @@ def get_tracks(
         try:
             decoded = json.loads(cursor)
         except json.JSONDecodeError:
-            raise HTTPException(
-                status_code=400, detail="Cursor could not be decoded for json"
-            )
+            raise HTTPException(status_code=400, detail="Cursor could not be decoded for json")
         if not isinstance(decoded, dict):
-            raise HTTPException(
-                status_code=400, detail="Cursor did not decode to a dict"
-            )
+            raise HTTPException(status_code=400, detail="Cursor did not decode to a dict")
 
         cursor_dict: Dict[str, Any] = decoded
 
         if not cursor_dict:
-            raise HTTPException(
-                status_code=400, detail="Cursor could not be decoded for json"
-            )
+            raise HTTPException(status_code=400, detail="Cursor could not be decoded for json")
 
         valid_cursor_keys = sorted(
             [
@@ -111,12 +105,8 @@ def get_tracks(
                 status_code=400, detail="Invalid dictionary keys for the cursor_dict"
             )
 
-        order_parameters = [
-            OrderParameter(**item) for item in cursor_dict["order_parameters"]
-        ]
-        search_parameters = [
-            SearchParameter(**item) for item in cursor_dict["search_parameters"]
-        ]
+        order_parameters = [OrderParameter(**item) for item in cursor_dict["order_parameters"]]
+        search_parameters = [SearchParameter(**item) for item in cursor_dict["search_parameters"]]
         row_filter_parameters = [
             RowFilterParameter(**item) for item in cursor_dict["row_filter_parameters"]
         ]
@@ -159,16 +149,12 @@ def get_tracks(
             else:
                 raw_value = getattr(last_track.metadata, col)
             value = str(raw_value) if raw_value is not None else None
-            new_row_filter_parameters.append(
-                RowFilterParameter(column=col, value=value)
-            )
+            new_row_filter_parameters.append(RowFilterParameter(column=col, value=value))
 
         nextCursor = json.dumps(
             {
                 "order_parameters": [asdict(param) for param in order_parameters],
-                "row_filter_parameters": [
-                    asdict(param) for param in new_row_filter_parameters
-                ],
+                "row_filter_parameters": [asdict(param) for param in new_row_filter_parameters],
                 "search_parameters": [asdict(param) for param in search_parameters],
                 "artist_id": artist_id,
                 "album_id": album_id,
@@ -213,9 +199,7 @@ def get_changes(
             revision=change.revision,
             uuid_id=change.uuid_id,
             track=(
-                ClientTrack.from_track(track=change.track)
-                if change.track is not None
-                else None
+                ClientTrack.from_track(track=change.track) if change.track is not None else None
             ),
         )
         for change in changes
@@ -313,7 +297,8 @@ def stream_track(
     extra_headers = {
         **(
             {"X-Audio-Bitrate-Kbps": str(encode_result.bitrate_kbps)}
-            if encode_result.bitrate_kbps is not None else {}
+            if encode_result.bitrate_kbps is not None
+            else {}
         ),
         "X-Audio-Extension": extension,
         "X-Audio-Codec": "aac" if encode_result.transcoded else (track.metadata.codec or ""),
@@ -348,27 +333,20 @@ def get_artists(
         try:
             decoded = json.loads(cursor)
         except json.JSONDecodeError:
-            raise HTTPException(
-                status_code=400, detail="Cursor could not be decoded as JSON"
-            )
+            raise HTTPException(status_code=400, detail="Cursor could not be decoded as JSON")
         if not isinstance(decoded, dict):
-            raise HTTPException(
-                status_code=400, detail="Cursor did not decode to a dict"
-            )
+            raise HTTPException(status_code=400, detail="Cursor did not decode to a dict")
 
         cursor_dict: Dict[str, Any] = decoded
         valid_cursor_keys = sorted(["order_parameters", "row_filter_parameters"])
         if sorted(cursor_dict.keys()) != valid_cursor_keys:
-            raise HTTPException(
-                status_code=400, detail="Invalid dictionary keys for the cursor"
-            )
+            raise HTTPException(status_code=400, detail="Invalid dictionary keys for the cursor")
 
         order_parameters = [
             ArtistOrderParameter(**item) for item in cursor_dict["order_parameters"]
         ]
         row_filter_parameters = [
-            ArtistRowFilterParameter(**item)
-            for item in cursor_dict["row_filter_parameters"]
+            ArtistRowFilterParameter(**item) for item in cursor_dict["row_filter_parameters"]
         ]
 
     remaining_count = library.get_artists_count(
@@ -397,9 +375,7 @@ def get_artists(
         nextCursor = json.dumps(
             {
                 "order_parameters": [asdict(param) for param in order_parameters],
-                "row_filter_parameters": [
-                    asdict(param) for param in new_row_filter_parameters
-                ],
+                "row_filter_parameters": [asdict(param) for param in new_row_filter_parameters],
             }
         )
 
@@ -436,29 +412,18 @@ def get_albums(
         try:
             decoded = json.loads(cursor)
         except json.JSONDecodeError:
-            raise HTTPException(
-                status_code=400, detail="Cursor could not be decoded as JSON"
-            )
+            raise HTTPException(status_code=400, detail="Cursor could not be decoded as JSON")
         if not isinstance(decoded, dict):
-            raise HTTPException(
-                status_code=400, detail="Cursor did not decode to a dict"
-            )
+            raise HTTPException(status_code=400, detail="Cursor did not decode to a dict")
 
         cursor_dict: Dict[str, Any] = decoded
-        valid_cursor_keys = sorted(
-            ["order_parameters", "row_filter_parameters", "artist_id"]
-        )
+        valid_cursor_keys = sorted(["order_parameters", "row_filter_parameters", "artist_id"])
         if sorted(cursor_dict.keys()) != valid_cursor_keys:
-            raise HTTPException(
-                status_code=400, detail="Invalid dictionary keys for the cursor"
-            )
+            raise HTTPException(status_code=400, detail="Invalid dictionary keys for the cursor")
 
-        order_parameters = [
-            AlbumOrderParameter(**item) for item in cursor_dict["order_parameters"]
-        ]
+        order_parameters = [AlbumOrderParameter(**item) for item in cursor_dict["order_parameters"]]
         row_filter_parameters = [
-            AlbumRowFilterParameter(**item)
-            for item in cursor_dict["row_filter_parameters"]
+            AlbumRowFilterParameter(**item) for item in cursor_dict["row_filter_parameters"]
         ]
         artist_id = cursor_dict["artist_id"]
 
@@ -498,16 +463,12 @@ def get_albums(
             else:
                 raw_value = None
             value = str(raw_value) if raw_value is not None else None
-            new_row_filter_parameters.append(
-                AlbumRowFilterParameter(column=col, value=value)
-            )
+            new_row_filter_parameters.append(AlbumRowFilterParameter(column=col, value=value))
 
         nextCursor = json.dumps(
             {
                 "order_parameters": [asdict(param) for param in order_parameters],
-                "row_filter_parameters": [
-                    asdict(param) for param in new_row_filter_parameters
-                ],
+                "row_filter_parameters": [asdict(param) for param in new_row_filter_parameters],
                 "artist_id": artist_id,
             }
         )

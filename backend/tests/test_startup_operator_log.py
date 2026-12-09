@@ -25,7 +25,9 @@ OPERATOR = "uvicorn.error"
 
 
 def _operator_lines(caplog):
-    return [r.getMessage() for r in caplog.records if r.name == OPERATOR and r.levelno == logging.INFO]
+    return [
+        r.getMessage() for r in caplog.records if r.name == OPERATOR and r.levelno == logging.INFO
+    ]
 
 
 def _database(path: Path) -> Database:
@@ -90,6 +92,8 @@ def test_a_missing_fpcalc_is_logged_once_at_detection(no_fpcalc, caplog):
 
 def test_fingerprinting_turned_off_is_not_reported_as_a_missing_tool(no_fpcalc, caplog):
     with caplog.at_level(logging.INFO, logger=OPERATOR):
-        assert detect_fingerprinter(Settings(_env_file=None, audio_fingerprint_backend="off")) is None
+        assert (
+            detect_fingerprinter(Settings(_env_file=None, audio_fingerprint_backend="off")) is None
+        )
 
     assert not any("not found" in m for m in _operator_lines(caplog))

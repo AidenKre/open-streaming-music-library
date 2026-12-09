@@ -18,16 +18,25 @@ import pytest
 from app.services.upload_recovery import reconcile_upload_commits
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import (
-    FakeCoverArt, FakeExact, accept, journal, library_root, make_commit_worker, ready_item,
+    FakeCoverArt,
+    FakeExact,
+    accept,
+    journal,
+    library_root,
+    make_commit_worker,
+    ready_item,
 )
 from tests.upload_publish_fixtures import make_publisher, prepared_commit, track_row
 from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
 
-REFUSED = ("This file could not be imported: the server's library folder was changed outside the"
-           " server. After the server's admin fixes it, cancel this upload and add the file again.")
+REFUSED = (
+    "This file could not be imported: the server's library folder was changed outside the"
+    " server. After the server's admin fixes it, cancel this upload and add the file again."
+)
 PERMISSION_SENTENCE = (
-    "The server doesn't have permission to read this music. The server's admin needs to fix it.")
+    "The server doesn't have permission to read this music. The server's admin needs to fix it."
+)
 
 
 def _commit_and_run(db, music, content):
@@ -54,13 +63,17 @@ def _refusal(db, commit):
 
 
 def _operator_lines(caplog):
-    return [r.getMessage() for r in caplog.records
-            if r.name == "uvicorn.error" and "changed outside the server" in r.getMessage()]
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "changed outside the server" in r.getMessage()
+    ]
 
 
 @pytest.mark.parametrize("where", ["outside the music folder", "inside the library folder"])
 def test_an_artist_folder_replaced_by_a_link_is_refused_for_good_by_the_commit(
-        db, music, tmp_path, caplog, where):
+    db, music, tmp_path, caplog, where
+):
     root, artist = _artist_folder(db, music)
     target = tmp_path / "outside" if where == "outside the music folder" else root / "Elsewhere"
     (root / artist).rename(target)
@@ -87,13 +100,17 @@ def fresh_names(monkeypatch):
 
 
 def _permission_lines(caplog):
-    return [r.getMessage() for r in caplog.records
-            if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()]
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()
+    ]
 
 
 @pytest.mark.requires_chmod_denial
 def test_an_artist_folder_that_cannot_be_examined_says_the_permission_sentence(
-        db, music, caplog, fresh_names):
+    db, music, caplog, fresh_names
+):
     root, artist = _artist_folder(db, music)
     (root / artist).chmod(0)
     try:
@@ -106,22 +123,31 @@ def test_an_artist_folder_that_cannot_be_examined_says_the_permission_sentence(
     for refused, how in ((commit, outcome), (again, again_outcome)):
         assert how == "failed"
         # Final, with its own code and the one sentence; no path in it.
-        assert _refusal(db, refused) == ("review_ready", "permission_refused", PERMISSION_SENTENCE, 0)
+        assert _refusal(db, refused) == (
+            "review_ready",
+            "permission_refused",
+            PERMISSION_SENTENCE,
+            0,
+        )
         assert str(music) not in item_row(db, refused)["error_message"]
     # One line for the path, never absolute; the library-changed line is not written.
     [line] = _permission_lines(caplog)
     # The path below the closed folder that the look was refused at.
     assert f'on "{root.name}/{artist}/' in line
-    assert 'in the music folder: the server tried to read the file\'s details' in line
+    assert "in the music folder: the server tried to read the file's details" in line
     assert '"Permission denied"' in line
     assert str(music) not in caplog.text
     assert _operator_lines(caplog) == []
-    assert not [r for r in caplog.records
-                if "could not be placed in the music library folder" in r.getMessage()]
+    assert not [
+        r
+        for r in caplog.records
+        if "could not be placed in the music library folder" in r.getMessage()
+    ]
 
 
 def test_a_library_folder_linked_outside_the_music_folder_is_refused_for_good_by_the_commit(
-        db, music, tmp_path, caplog):
+    db, music, tmp_path, caplog
+):
     root, _artist = _artist_folder(db, music)
     outside = tmp_path / "outside"
     root.rename(outside)
@@ -139,7 +165,8 @@ def test_a_library_folder_linked_outside_the_music_folder_is_refused_for_good_by
 
 
 def test_the_start_up_step_refuses_a_placed_file_behind_a_folder_link_for_good(
-        db, music, tmp_path, caplog):
+    db, music, tmp_path, caplog
+):
     """A moved journal whose artist folder became a link to an empty folder:
     the start-up check finds no file there, and the failure it records says
     why, for good, instead of "Try again"."""
@@ -149,14 +176,22 @@ def test_the_start_up_step_refuses_a_placed_file_behind_a_folder_link_for_good(
     root.mkdir(parents=True)
     (tmp_path / "outside").mkdir()
     (root / "Artist").symlink_to(tmp_path / "outside", target_is_directory=True)
-    sql(db, "UPDATE upload_commit_journal SET state = 'moved', final_path = ?"
-            " WHERE owner_id = ? AND operation_uuid = ?",
-        (str(root / "Artist" / f"{commit['track']}.flac"), commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET state = 'moved', final_path = ?"
+        " WHERE owner_id = ? AND operation_uuid = ?",
+        (str(root / "Artist" / f"{commit['track']}.flac"), commit["owner_id"], commit["op"]),
+    )
 
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         reconcile_upload_commits(
-            db, publisher=make_publisher(db, music), uploads_root=music / ".uploads",
-            music_library_dir=music, cover_art=FakeCoverArt(), compute_exact=FakeExact())
+            db,
+            publisher=make_publisher(db, music),
+            uploads_root=music / ".uploads",
+            music_library_dir=music,
+            cover_art=FakeCoverArt(),
+            compute_exact=FakeExact(),
+        )
 
     assert journal(db, commit)["state"] == "failed"
     assert _refusal(db, commit) == ("review_ready", "upload_library_changed", REFUSED, 0)

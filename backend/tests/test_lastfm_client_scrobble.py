@@ -54,7 +54,12 @@ def test_a_reordered_reply_is_matched_by_timestamp():
     reply = ok_scrobbles(
         2,
         2,
-        [scrobble_result(400, 5), scrobble_result(100, 0), scrobble_result(300, 3), scrobble_result(200, 0)],
+        [
+            scrobble_result(400, 5),
+            scrobble_result(100, 0),
+            scrobble_result(300, 3),
+            scrobble_result(200, 0),
+        ],
     )
 
     assert _scrobble(rows, reply).rows == (SENT, SENT, ignored(3), ignored(5))
@@ -124,8 +129,8 @@ def test_names_and_counts_are_read_case_insensitively():
     rows = _rows(100, 200)
     reply = xml_reply(
         '<LFM STATUS="ok"><Scrobbles Accepted="1" Ignored="1">'
-        "<Scrobble><Timestamp> 200 </Timestamp><IgnoredMessage Code=\"2\"></IgnoredMessage></Scrobble>"
-        "<SCROBBLE><TIMESTAMP>100</TIMESTAMP><IGNOREDMESSAGE CODE=\"0\"></IGNOREDMESSAGE></SCROBBLE>"
+        '<Scrobble><Timestamp> 200 </Timestamp><IgnoredMessage Code="2"></IgnoredMessage></Scrobble>'
+        '<SCROBBLE><TIMESTAMP>100</TIMESTAMP><IGNOREDMESSAGE CODE="0"></IGNOREDMESSAGE></SCROBBLE>'
         "</Scrobbles></LFM>"
     )
 

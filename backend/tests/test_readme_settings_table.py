@@ -63,11 +63,16 @@ def test_every_setting_is_one_row_of_the_table():
 
 # The README describes the server as it is, so names it does not read must not come back into it.
 REMOVED = [
-    "UPLOAD_STAGED_QUOTA_BYTES", "UPLOAD_USER_STAGED_QUOTA_BYTES",
-    "UPLOAD_MAX_RECEIVES", "UPLOAD_MAX_RECEIVES_PER_USER",
-    "UPLOAD_MAX_EXPANDED_MEMBER_BYTES", "UPLOAD_MAX_EXPANDED_BYTES_PER_BATCH",
-    "UPLOAD_MAX_AUDIO_ITEMS_PER_BATCH", "UPLOAD_MAX_ARCHIVE_MEMBERS",
-    "IMPORT_ARCHIVE_MAX_ENTRIES", "UPLOAD_MAX_COMPRESSION_RATIO",
+    "UPLOAD_STAGED_QUOTA_BYTES",
+    "UPLOAD_USER_STAGED_QUOTA_BYTES",
+    "UPLOAD_MAX_RECEIVES",
+    "UPLOAD_MAX_RECEIVES_PER_USER",
+    "UPLOAD_MAX_EXPANDED_MEMBER_BYTES",
+    "UPLOAD_MAX_EXPANDED_BYTES_PER_BATCH",
+    "UPLOAD_MAX_AUDIO_ITEMS_PER_BATCH",
+    "UPLOAD_MAX_ARCHIVE_MEMBERS",
+    "IMPORT_ARCHIVE_MAX_ENTRIES",
+    "UPLOAD_MAX_COMPRESSION_RATIO",
 ]
 
 
@@ -85,7 +90,7 @@ def test_the_readme_has_the_retention_section_after_the_settings():
     heading = "\n## What the server keeps, and for how long\n"
     assert text.count(heading) == 1
     assert text.index(heading) > text.index("\n" + SECTION + "\n")
-    body = text[text.index(heading):]
+    body = text[text.index(heading) :]
     body = body[: body.find("\n## ", len(heading))]
     for fact in ("UPLOAD_RETENTION_S", "UPLOAD_STAGE_EXPIRY_S"):
         assert fact in body

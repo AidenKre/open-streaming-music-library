@@ -113,9 +113,19 @@ def upload_page_items(db, *, owner_id: int, batch_uuid: str, items: list[dict]) 
                 "VALUES (?, ?, ?, 'a.flac', ?, ?, ?, ?, ?, ?, ?, NULL, 100, ?, 100, ?, ?)",
                 [
                     (
-                        owner_id, item_uuid, batch_uuid, position, len(content), digest, len(content),
-                        digest, f"/generated/{owner_id}/{item_uuid}/source", entry["state"],
-                        1000 + position, entry["duplicate_report"], entry["conflict_track_uuids"],
+                        owner_id,
+                        item_uuid,
+                        batch_uuid,
+                        position,
+                        len(content),
+                        digest,
+                        len(content),
+                        digest,
+                        f"/generated/{owner_id}/{item_uuid}/source",
+                        entry["state"],
+                        1000 + position,
+                        entry["duplicate_report"],
+                        entry["conflict_track_uuids"],
                     )
                     for position, (item_uuid, entry) in enumerate(zip(item_uuids, items))
                 ],

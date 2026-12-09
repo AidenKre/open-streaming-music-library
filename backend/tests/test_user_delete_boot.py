@@ -84,7 +84,9 @@ def _crash_after(world, monkeypatch, step):
 
 
 @pytest.mark.parametrize("step", [1, 2, 3, 4])
-def test_a_boot_finishes_a_delete_interrupted_after_any_step(world, configure_app, monkeypatch, step):
+def test_a_boot_finishes_a_delete_interrupted_after_any_step(
+    world, configure_app, monkeypatch, step
+):
     _crash_after(world, monkeypatch, step)
     assert world.db.get_user(world.sam)["deleting_at"] is not None
 

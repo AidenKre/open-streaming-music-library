@@ -19,8 +19,12 @@ def _entry(sha=SHA_A, length=10):
 
 
 def _remember(db, owner_id, sha, length, track_uuid):
-    sql(db, "INSERT INTO uploaded_files (owner_id, sha256, byte_length, track_uuid, recorded_at)"
-            " VALUES (?, ?, ?, ?, 1)", (owner_id, sha, length, track_uuid))
+    sql(
+        db,
+        "INSERT INTO uploaded_files (owner_id, sha256, byte_length, track_uuid, recorded_at)"
+        " VALUES (?, ?, ?, ?, 1)",
+        (owner_id, sha, length, track_uuid),
+    )
 
 
 def _post(client, files):
@@ -42,9 +46,19 @@ def test_a_remembered_file_answers_in_library_with_its_track(app_client, tmp_pat
     response = _post(app_client, [_entry(SHA_A, 10), _entry(SHA_B, 20)])
 
     assert response.status_code == 200
-    assert response.json() == {"known": [{
-        "sha256": SHA_A, "byte_length": 10, "status": "in_library", "track_uuid": track,
-        "item_uuid": None, "state": None, "error_code": None}]}
+    assert response.json() == {
+        "known": [
+            {
+                "sha256": SHA_A,
+                "byte_length": 10,
+                "status": "in_library",
+                "track_uuid": track,
+                "item_uuid": None,
+                "state": None,
+                "error_code": None,
+            }
+        ]
+    }
 
 
 def test_another_users_file_answers_unknown(app_client, tmp_path):
@@ -75,17 +89,20 @@ def test_500_entries_answer_200_and_501_answer_422(app_client):
     assert _post(app_client, entries).status_code == 422
 
 
-@pytest.mark.parametrize("entry", [
-    {"sha256": "a" * 63, "byte_length": 10},
-    {"sha256": "a" * 65, "byte_length": 10},
-    {"sha256": "g" * 64, "byte_length": 10},
-    {"sha256": SHA_A, "byte_length": 0},
-    {"sha256": SHA_A, "byte_length": -1},
-    {"sha256": SHA_A, "byte_length": 2**63},
-    {"sha256": SHA_A, "byte_length": 2**70},
-    {"sha256": SHA_A, "byte_length": 10, "extra": 1},
-    {"sha256": SHA_A},
-])
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"sha256": "a" * 63, "byte_length": 10},
+        {"sha256": "a" * 65, "byte_length": 10},
+        {"sha256": "g" * 64, "byte_length": 10},
+        {"sha256": SHA_A, "byte_length": 0},
+        {"sha256": SHA_A, "byte_length": -1},
+        {"sha256": SHA_A, "byte_length": 2**63},
+        {"sha256": SHA_A, "byte_length": 2**70},
+        {"sha256": SHA_A, "byte_length": 10, "extra": 1},
+        {"sha256": SHA_A},
+    ],
+)
 def test_a_malformed_entry_answers_422(app_client, entry):
     response = _post(app_client, [entry])
 
@@ -101,9 +118,19 @@ def test_an_upper_case_digest_finds_the_file_the_lower_case_one_names(app_client
     response = _post(app_client, [_entry(SHA_A.upper(), 10)])
 
     assert response.status_code == 200
-    assert response.json() == {"known": [{
-        "sha256": SHA_A, "byte_length": 10, "status": "in_library", "track_uuid": track,
-        "item_uuid": None, "state": None, "error_code": None}]}
+    assert response.json() == {
+        "known": [
+            {
+                "sha256": SHA_A,
+                "byte_length": 10,
+                "status": "in_library",
+                "track_uuid": track,
+                "item_uuid": None,
+                "state": None,
+                "error_code": None,
+            }
+        ]
+    }
 
 
 def test_an_unknown_top_level_key_answers_422(app_client):
@@ -112,6 +139,7 @@ def test_an_unknown_top_level_key_answers_422(app_client):
 
 def test_a_body_over_256_kib_is_refused_by_the_body_bound(app_client):
     response = app_client.post(
-        URL, content=b" " * (256 * 1024 + 1), headers={"Content-Type": "application/json"})
+        URL, content=b" " * (256 * 1024 + 1), headers={"Content-Type": "application/json"}
+    )
 
     assert response.status_code == 413

@@ -43,17 +43,30 @@ def test_a_commit_accepted_through_the_api_ends_imported(open_app_client, fake_c
     with open_app_client(env=ON, encoders=()) as c:
         state = c.app.state
         fake = fake_commit.instances[0]
-        staged = ready_item(state.database, state.upload_receipt.uploads_root,
-                            owner_id=state.admin_user_id)
+        staged = ready_item(
+            state.database, state.upload_receipt.uploads_root, owner_id=state.admin_user_id
+        )
         op = str(uuid.uuid4())
-        r = c.post(f"/tracks/uploads/items/{staged['item_uuid']}/commit", json={
-            "operation_uuid": op, "base_review_version": 0, "edits": {"title": "Published"},
-            "write_tags": False, "acknowledged_duplicates": {"library_tracks": [], "staged_items": []}})
+        r = c.post(
+            f"/tracks/uploads/items/{staged['item_uuid']}/commit",
+            json={
+                "operation_uuid": op,
+                "base_review_version": 0,
+                "edits": {"title": "Published"},
+                "write_tags": False,
+                "acknowledged_duplicates": {"library_tracks": [], "staged_items": []},
+            },
+        )
         assert r.status_code == 202, r.text
 
-        kwargs = {**fake.kwargs, "probe": FakeProbe(), "compute_exact": FakeExact(),
-                  "write_tags": FakeTagWriter(), "extract_art": FakeArt(None),
-                  "registry": FakeRegistry()}
+        kwargs = {
+            **fake.kwargs,
+            "probe": FakeProbe(),
+            "compute_exact": FakeExact(),
+            "write_tags": FakeTagWriter(),
+            "extract_art": FakeArt(None),
+            "registry": FakeRegistry(),
+        }
         assert UploadCommitWorker(state.database, **kwargs).process_one() == "imported"
 
         item = c.get(f"/tracks/uploads/items/{staged['item_uuid']}").json()
@@ -61,7 +74,16 @@ def test_a_commit_accepted_through_the_api_ends_imported(open_app_client, fake_c
         track = c.get(f"/tracks/{item['result_track_uuid']}")
         assert track.status_code == 200, track.text
         assert track.json()["metadata"]["title"] == "Published"
-        assert c.post(f"/tracks/uploads/items/{staged['item_uuid']}/commit", json={
-            "operation_uuid": op, "base_review_version": 0, "edits": {"title": "Published"},
-            "write_tags": False,
-            "acknowledged_duplicates": {"library_tracks": [], "staged_items": []}}).status_code == 200
+        assert (
+            c.post(
+                f"/tracks/uploads/items/{staged['item_uuid']}/commit",
+                json={
+                    "operation_uuid": op,
+                    "base_review_version": 0,
+                    "edits": {"title": "Published"},
+                    "write_tags": False,
+                    "acknowledged_duplicates": {"library_tracks": [], "staged_items": []},
+                },
+            ).status_code
+            == 200
+        )

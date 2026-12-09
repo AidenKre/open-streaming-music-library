@@ -18,13 +18,16 @@ OFF = {"ENABLE_UPLOAD_COMMIT_WORKER": "false"}
 def recovery_calls(monkeypatch):
     calls = []
     monkeypatch.setattr(
-        upload_recovery, "reconcile_upload_commits",
+        upload_recovery,
+        "reconcile_upload_commits",
         lambda database, **kwargs: calls.append(kwargs),
     )
     return calls
 
 
-def test_recovery_and_the_importer_hold_the_one_publisher(configure_app, monkeypatch, recovery_calls):
+def test_recovery_and_the_importer_hold_the_one_publisher(
+    configure_app, monkeypatch, recovery_calls
+):
     FakeCommit.instances, FakeCommit.events = [], []
     monkeypatch.setattr(upload_commit_mod, "UploadCommitWorker", FakeCommit)
 
@@ -37,7 +40,9 @@ def test_recovery_and_the_importer_hold_the_one_publisher(configure_app, monkeyp
         assert worker.kwargs["after_prepared"] is publisher
 
 
-def test_recovery_runs_with_the_publisher_when_the_commit_worker_is_off(configure_app, recovery_calls):
+def test_recovery_runs_with_the_publisher_when_the_commit_worker_is_off(
+    configure_app, recovery_calls
+):
     with TestClient(configure_app(env=OFF).app) as c:
         publisher = c.app.state.upload_publisher
 

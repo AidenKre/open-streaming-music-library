@@ -61,24 +61,52 @@ def _revision(db, uuid_id):
 
 def test_a_pending_exact_layer_is_computed_and_written_current(db, music):
     path = _file(music, "a.flac")
-    uuid_id = add_track(db, path, codec="flac", identity={
-        "generation": 4, "attempts": 2, "next_attempt_at": T0 - 1, "failure_reason": "timeout",
-    })
+    uuid_id = add_track(
+        db,
+        path,
+        codec="flac",
+        identity={
+            "generation": 4,
+            "attempts": 2,
+            "next_attempt_at": T0 - 1,
+            "failure_reason": "timeout",
+        },
+    )
     compute = FakeCompute()
     worker = make_worker(db, compute=compute)
 
     worker.process_one()
 
     row = identity(db, uuid_id)
-    assert {k: row[k] for k in (
-        "exact_state", "exact_kind", "exact_digest", "sample_rate_hz", "channels",
-        "bits_per_sample", "attempts", "next_attempt_at", "failure_reason",
-        "computed_at", "tool_versions", "generation",
-    )} == {
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": bytes_digest(path),
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16, "attempts": 0,
-        "next_attempt_at": None, "failure_reason": None, "computed_at": T0,
-        "tool_versions": TOOLS, "generation": 4,
+    assert {
+        k: row[k]
+        for k in (
+            "exact_state",
+            "exact_kind",
+            "exact_digest",
+            "sample_rate_hz",
+            "channels",
+            "bits_per_sample",
+            "attempts",
+            "next_attempt_at",
+            "failure_reason",
+            "computed_at",
+            "tool_versions",
+            "generation",
+        )
+    } == {
+        "exact_state": "current",
+        "exact_kind": "pcm_sha256",
+        "exact_digest": bytes_digest(path),
+        "sample_rate_hz": 44100,
+        "channels": 2,
+        "bits_per_sample": 16,
+        "attempts": 0,
+        "next_attempt_at": None,
+        "failure_reason": None,
+        "computed_at": T0,
+        "tool_versions": TOOLS,
+        "generation": 4,
     }
     assert {k: row[k] for k in ("stat_size", "stat_mtime_ns", "stat_inode")} == _stat(path)
     # match_state stays pending until the matching step; the fingerprint is not
@@ -104,8 +132,11 @@ def test_new_and_changed_tracks_are_computed_before_the_backfill(db, music):
 
 
 def test_with_nothing_to_do_a_step_computes_nothing(db, music):
-    add_track(db, _file(music, "1.flac"), identity={
-        "exact_state": "current", "fp_state": "pending", "match_state": "current"})
+    add_track(
+        db,
+        _file(music, "1.flac"),
+        identity={"exact_state": "current", "fp_state": "pending", "match_state": "current"},
+    )
     compute = FakeCompute()
     worker = make_worker(db, compute=compute)
 
@@ -137,7 +168,11 @@ def test_a_lossy_hash_has_no_bit_depth(db, music):
     make_worker(db, compute=compute).process_one()
 
     row = identity(db, uuid_id)
-    assert (row["exact_kind"], row["exact_digest"], row["bits_per_sample"]) == (KIND_PACKETS, DIGEST_A, None)
+    assert (row["exact_kind"], row["exact_digest"], row["bits_per_sample"]) == (
+        KIND_PACKETS,
+        DIGEST_A,
+        None,
+    )
 
 
 # --- the fingerprint rule and the tag-write anomaly -------------------------------------------
@@ -145,28 +180,50 @@ def test_a_lossy_hash_has_no_bit_depth(db, music):
 
 def test_an_unchanged_digest_after_a_tag_write_keeps_the_fingerprint(db, music, caplog):
     path = _file(music, "a.flac")
-    uuid_id = add_track(db, path, identity={
-        "exact_kind": "pcm_sha256", "exact_digest": bytes_digest(path), "fp_state": "current",
-        "fp_algorithm": "chromaprint-2",
-    })
+    uuid_id = add_track(
+        db,
+        path,
+        identity={
+            "exact_kind": "pcm_sha256",
+            "exact_digest": bytes_digest(path),
+            "fp_state": "current",
+            "fp_algorithm": "chromaprint-2",
+        },
+    )
     with caplog.at_level(logging.WARNING):
         make_worker(db).process_one()
 
     row = identity(db, uuid_id)
-    assert (row["exact_state"], row["fp_state"], row["fp_algorithm"]) == ("current", "current", "chromaprint-2")
+    assert (row["exact_state"], row["fp_state"], row["fp_algorithm"]) == (
+        "current",
+        "current",
+        "chromaprint-2",
+    )
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
-def test_a_changed_digest_after_a_tag_write_is_an_anomaly_and_recomputes_the_fingerprint(db, music, caplog):
+def test_a_changed_digest_after_a_tag_write_is_an_anomaly_and_recomputes_the_fingerprint(
+    db, music, caplog
+):
     path = _file(music, "a.flac")
-    uuid_id = add_track(db, path, identity={
-        "exact_kind": "pcm_sha256", "exact_digest": DIGEST_A, "fp_state": "current",
-    })
+    uuid_id = add_track(
+        db,
+        path,
+        identity={
+            "exact_kind": "pcm_sha256",
+            "exact_digest": DIGEST_A,
+            "fp_state": "current",
+        },
+    )
     with caplog.at_level(logging.WARNING):
         make_worker(db).process_one()
 
     row = identity(db, uuid_id)
-    assert (row["exact_state"], row["exact_digest"], row["fp_state"]) == ("current", bytes_digest(path), "pending")
+    assert (row["exact_state"], row["exact_digest"], row["fp_state"]) == (
+        "current",
+        bytes_digest(path),
+        "pending",
+    )
     warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
     assert len(warnings) == 1 and uuid_id in warnings[0] and str(path) not in warnings[0]
 
@@ -179,9 +236,14 @@ def test_a_changed_digest_never_claims_a_fingerprinter_exists(db, music):
 
 
 def test_a_first_digest_leaves_a_pending_fingerprint_pending(db, music):
-    uuid_id = add_track(db, _file(music, "a.flac"), identity={"exact_digest": None, "fp_state": "pending"})
+    uuid_id = add_track(
+        db, _file(music, "a.flac"), identity={"exact_digest": None, "fp_state": "pending"}
+    )
     make_worker(db).process_one()
-    assert (identity(db, uuid_id)["exact_state"], identity(db, uuid_id)["fp_state"]) == ("current", "pending")
+    assert (identity(db, uuid_id)["exact_state"], identity(db, uuid_id)["fp_state"]) == (
+        "current",
+        "pending",
+    )
 
 
 @pytest.mark.parametrize("reason", ["tag_write", "conversion", "settle"])
@@ -189,10 +251,17 @@ def test_every_stale_mark_is_recomputed(db, music, reason):
     """Whatever made the layer stale (a tag write, a conversion, a recovery mark),
     the worker brings it back to current for the bytes now at the master path."""
     path = _file(music, "a.flac", b"old")
-    uuid_id = add_track(db, path, identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": bytes_digest(path),
-        "fp_state": "current", "generation": 2,
-    })
+    uuid_id = add_track(
+        db,
+        path,
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": bytes_digest(path),
+            "fp_state": "current",
+            "generation": 2,
+        },
+    )
     path.write_bytes(b"new bytes")
     with db._connection(commit=True) as conn:
         assert Database._mark_audio_identity_stale_in(conn, uuid_id, reason)
@@ -200,7 +269,11 @@ def test_every_stale_mark_is_recomputed(db, music, reason):
     make_worker(db).process_one()
 
     row = identity(db, uuid_id)
-    assert (row["exact_state"], row["exact_digest"], row["generation"]) == ("current", bytes_digest(path), 3)
+    assert (row["exact_state"], row["exact_digest"], row["generation"]) == (
+        "current",
+        bytes_digest(path),
+        3,
+    )
     assert row["fp_state"] == "pending"
 
 
@@ -216,8 +289,14 @@ def test_a_relocation_mid_compute_discards_the_result_and_recomputes(db, music):
     def relocate():  # TrackEditor._relocate: journal -> move -> commit (bump) -> unlink -> journal delete
         journal = db.insert_journal_entry("relocate", uuid_id, old_path=str(old), new_path=str(new))
         new.write_bytes(b"after the tag write")
-        db.apply_track_metadata_edit(uuid_id, {"title": "New"}, _revision(db, uuid_id),
-                                     new_file_path=str(new), master_rewritten=True, file_size=None)
+        db.apply_track_metadata_edit(
+            uuid_id,
+            {"title": "New"},
+            _revision(db, uuid_id),
+            new_file_path=str(new),
+            master_rewritten=True,
+            file_size=None,
+        )
         old.unlink()
         db.delete_journal_entry(journal)
 
@@ -240,7 +319,9 @@ def test_an_in_place_tag_write_mid_compute_discards_the_result_and_recomputes(db
     compute = FakeCompute()
 
     def inplace():  # TrackEditor._inplace: commit -> journal -> os.replace -> mark -> journal delete
-        db.apply_track_metadata_edit(uuid_id, {"title": "New"}, _revision(db, uuid_id), file_size=SIZE_UNCHANGED)
+        db.apply_track_metadata_edit(
+            uuid_id, {"title": "New"}, _revision(db, uuid_id), file_size=SIZE_UNCHANGED
+        )
         journal = db.insert_journal_entry("inplace", uuid_id, old_path=str(path))
         staged = music / "staged.tmp"
         staged.write_bytes(b"after the in-place tag write")
@@ -255,7 +336,9 @@ def test_an_in_place_tag_write_mid_compute_discards_the_result_and_recomputes(db
     assert identity(db, uuid_id)["exact_state"] == "pending"
     worker.process_one()
     assert (identity(db, uuid_id)["exact_state"], identity(db, uuid_id)["exact_digest"]) == (
-        "current", bytes_digest(path))
+        "current",
+        bytes_digest(path),
+    )
 
 
 def test_an_in_place_conversion_mid_compute_keeps_the_conversions_identity(db, music):
@@ -269,7 +352,8 @@ def test_an_in_place_conversion_mid_compute_keeps_the_conversions_identity(db, m
         staged.write_bytes(b"aac bytes")
         os.replace(staged, path)
         db.write_conversion_identity(
-            uuid_id, AudioIdentity(exact=hash_of(path), tool_versions=TOOLS, computed_at=T0 + 5))
+            uuid_id, AudioIdentity(exact=hash_of(path), tool_versions=TOOLS, computed_at=T0 + 5)
+        )
         db.delete_journal_entry(journal)
 
     compute.mid = convert
@@ -278,7 +362,10 @@ def test_an_in_place_conversion_mid_compute_keeps_the_conversions_identity(db, m
     worker.process_one()
     row = identity(db, uuid_id)
     assert (row["exact_state"], row["exact_digest"], row["computed_at"]) == (
-        "current", bytes_digest(path), T0 + 5)
+        "current",
+        bytes_digest(path),
+        T0 + 5,
+    )
     worker.process_one()
     assert len(compute.calls) == 1  # the conversion's identity is current: nothing to redo
 
@@ -291,8 +378,12 @@ def test_a_conversion_whose_hash_failed_is_recomputed_after_the_race(db, music):
     def convert():
         journal = db.insert_journal_entry("convert", uuid_id, old_path=str(path))
         path.write_bytes(b"aac bytes")
-        db.write_conversion_identity(uuid_id, AudioIdentity(
-            exact=ExactUnavailable("failed", "timeout"), tool_versions=TOOLS, computed_at=T0))
+        db.write_conversion_identity(
+            uuid_id,
+            AudioIdentity(
+                exact=ExactUnavailable("failed", "timeout"), tool_versions=TOOLS, computed_at=T0
+            ),
+        )
         db.delete_journal_entry(journal)
 
     compute.mid = convert
@@ -301,7 +392,9 @@ def test_a_conversion_whose_hash_failed_is_recomputed_after_the_race(db, music):
     worker.process_one()
 
     assert (identity(db, uuid_id)["exact_state"], identity(db, uuid_id)["exact_digest"]) == (
-        "current", bytes_digest(path))
+        "current",
+        bytes_digest(path),
+    )
 
 
 def test_a_journal_row_left_mid_compute_discards_the_result(db, music):
@@ -342,7 +435,9 @@ def test_bytes_replaced_before_any_db_change_discard_the_result(db, music):
     clock.advance(60)
     worker.process_one()
     assert (identity(db, uuid_id)["exact_state"], identity(db, uuid_id)["exact_digest"]) == (
-        "current", bytes_digest(path))
+        "current",
+        bytes_digest(path),
+    )
 
 
 def test_a_track_deleted_mid_compute_is_dropped_quietly(db, music):
@@ -378,10 +473,17 @@ def test_the_reconcile_line_says_failed_or_not_run_instead_of_zero(caplog):
 
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
         reconcile_audio_identity(
-            _ReconcileDatabase(), tool_versions=None, fingerprinter_present=False, matcher_version=None)
+            _ReconcileDatabase(),
+            tool_versions=None,
+            fingerprinter_present=False,
+            matcher_version=None,
+        )
 
-    [line] = [r.getMessage() for r in caplog.records
-              if r.name == "uvicorn.error" and r.getMessage().startswith("identity reconcile")]
+    [line] = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and r.getMessage().startswith("identity reconcile")
+    ]
     assert "rows inserted: failed" in line
     assert "rows re-queued for matching: not run" in line
     assert "0 rows inserted" not in line

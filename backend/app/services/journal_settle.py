@@ -80,8 +80,12 @@ class JournalRowKept(Exception):
 
 
 def reconcile_journal(
-    database: Database, music_library_dir: Path, identity_signal=None,
-    *, read_audio=None, cover_art=None,
+    database: Database,
+    music_library_dir: Path,
+    identity_signal=None,
+    *,
+    read_audio=None,
+    cover_art=None,
 ) -> None:
     """Idempotent startup pass that finishes or reverts every outstanding
     ``edit_journal`` row, closing the move↔commit window. Safe to run on every
@@ -102,13 +106,17 @@ def reconcile_journal(
     for entry in entries:
         try:
             settle_journal_row(
-                database, entry,
+                database,
+                entry,
                 row_root(database, entry, music_library_dir, check=assert_name_within),
-                identity_signal, read_audio or recovery_audio.read_audio, cover_art,
+                identity_signal,
+                read_audio or recovery_audio.read_audio,
+                cover_art,
             )
         except Exception as e:  # never let one bad row block startup
             reason = (
-                str(e) if isinstance(e, (JournalOwnershipUnproven, JournalRowKept))
+                str(e)
+                if isinstance(e, (JournalOwnershipUnproven, JournalRowKept))
                 else type(e).__name__
             )
             operator_logger.warning(
@@ -117,7 +125,11 @@ def reconcile_journal(
 
 
 def settle_journal_row(
-    database, entry: dict, root: Path, identity_signal, read_audio: Callable,
+    database,
+    entry: dict,
+    root: Path,
+    identity_signal,
+    read_audio: Callable,
     cover_art=None,
 ) -> None:
     """Settle one row at startup. ``root`` is the row owner's library root, every
@@ -164,9 +176,7 @@ class _Row:
             self.S = self.R
         # Anything at this row's recovered name was put there by an earlier run, which
         # consumed the staged copy: that is no proof the operation's move happened.
-        placed_before = self.R is not None and (
-            os.path.lexists(self.R) or self.D == str(self.R)
-        )
+        placed_before = self.R is not None and (os.path.lexists(self.R) or self.D == str(self.R))
         self.t_present = self.t_lex or placed_before
         # The plan.
         self.redo_in_place = False
@@ -196,7 +206,9 @@ class _Row:
 
     def usable(self, path: Optional[Path], current: Optional[str]) -> bool:
         return (
-            path is not None and is_regular_file(path) and not self.claimed(path)
+            path is not None
+            and is_regular_file(path)
+            and not self.claimed(path)
             and not is_current_master(str(path), current)
         )
 
@@ -242,7 +254,8 @@ class _Row:
             if self.S == self.T and self.S is not None:
                 logger.warning(
                     "journal entry %s: track no longer at its recorded path; "
-                    "discarding its staged temp", self.entry["id"],
+                    "discarding its staged temp",
+                    self.entry["id"],
                 )
             self._staged_by_proof()
             return
@@ -296,9 +309,7 @@ class _Row:
             self.swap_outcome = SWAP_LOST_TEXT  # the replace never happened
         elif self.adopt_src is not None:
             self.swap_outcome = SWAP_DONE if self.adopt_src in (self.T, self.R) else SWAP_LOST_TEXT
-        elif (
-            D == str(O) and self.S is None and not self.t_present and is_regular_file(O)
-        ):
+        elif D == str(O) and self.S is None and not self.t_present and is_regular_file(O):
             # The staged file is gone: prove the swap before the job may say done.
             matches = None if job_settled_lost(self.db, self.entry) else self._committed_columns(O)
             if matches is True:
@@ -335,9 +346,7 @@ class _Row:
 
     def plan_relocating(self) -> None:
         O, N, D = self.O, self.N, self.D
-        p_new_own = (
-            D != str(N) and self.T is not None and not self.t_present and self.usable(N, D)
-        )
+        p_new_own = D != str(N) and self.T is not None and not self.t_present and self.usable(N, D)
         if N is not None and D != str(N):
             # The unfinished move may have made this folder for a file that never
             # arrived (a kill between the two): it goes if it is empty when the
@@ -382,8 +391,11 @@ class _Row:
         if O is not None and str(O) != final and self.usable(O, final):
             # The staged copy now at N proves the row's own move finished; not
             # when the track had moved on (D elsewhere).
-            if (final == str(N) and self._regular_at_new(adopted_staged)
-                    and (D == str(N) or (adopted_staged and D == str(O)))):
+            if (
+                final == str(N)
+                and self._regular_at_new(adopted_staged)
+                and (D == str(N) or (adopted_staged and D == str(O)))
+            ):
                 self._old_by_proof(O)
                 self.old_by_adoption = O  # rests on the copy landing at N
             else:
@@ -461,8 +473,11 @@ class _Row:
             target = Path(target)
             if str(target) == self.D and not self._inside_root(target):
                 continue
-            if (target.suffix.lower() == suffix and not os.path.lexists(target)
-                    and not self.claimed(target)):
+            if (
+                target.suffix.lower() == suffix
+                and not os.path.lexists(target)
+                and not self.claimed(target)
+            ):
                 return target
         return self._free_recovered()
 
@@ -474,9 +489,7 @@ class _Row:
         link = Path(self.final)
         literal = link.parent / os.readlink(link)  # as a stored path would spell it
         resolved = Path(os.path.realpath(link))
-        return (
-            self.claimed(literal) or self.claimed(resolved) or not self._inside_root(resolved)
-        )
+        return self.claimed(literal) or self.claimed(resolved) or not self._inside_root(resolved)
 
     def _inside_root(self, path: Path) -> bool:
         try:
@@ -499,7 +512,9 @@ class _Row:
             self.read(self.O)
         reference = None
         if self.compare or self.old_by_adoption is not None:
-            reference = self.read(self.adopt_src if self.adopt_src is not None else Path(self.final))
+            reference = self.read(
+                self.adopt_src if self.adopt_src is not None else Path(self.final)
+            )
         for path in self.compare:
             self._apply_verdict(path, reference)
         for path in self.orphans:
@@ -526,10 +541,13 @@ class _Row:
         for _ in range(self._left):
             operator_logger.warning(
                 "journal entry %s for track %s: a file nothing could read was left in place",
-                self.entry["id"], self.uuid,
+                self.entry["id"],
+                self.uuid,
             )
         operator_logger.info(
-            "journal entry %s for track %s settled: %s", self.entry["id"], self.uuid,
+            "journal entry %s for track %s settled: %s",
+            self.entry["id"],
+            self.uuid,
             "; ".join(self.phrases) or "nothing was left to do",
         )
 
@@ -653,14 +671,16 @@ class _Row:
             except Exception as e:
                 logger.warning(
                     "journal entry %s: could not put a staged copy back: %s",
-                    self.entry["id"], type(e).__name__,
+                    self.entry["id"],
+                    type(e).__name__,
                 )
 
     def _unreadable_removed(self) -> None:
         self.phrases.append("an unreadable leftover file was removed")
         operator_logger.warning(
             "journal entry %s for track %s: an unreadable leftover file was removed",
-            self.entry["id"], self.uuid,
+            self.entry["id"],
+            self.uuid,
         )
 
     def _delete(self, path: Path, rule: str) -> None:
@@ -685,7 +705,13 @@ class _Row:
         reading = self.read(columns_from)
         if reading.probe == PROBE_OK:
             meta = reading.metadata
-            columns = (meta.codec, meta.bitrate_kbps, meta.sample_rate_hz, meta.channels, meta.duration)
+            columns = (
+                meta.codec,
+                meta.bitrate_kbps,
+                meta.sample_rate_hz,
+                meta.channels,
+                meta.duration,
+            )
         elif self.convert:
             columns = (None, None, None, None, None)
         else:
@@ -695,8 +721,14 @@ class _Row:
         stat = stat_snapshot(columns_from if file_path is None else file_path)
         try:
             self.db.refresh_track_audio_properties(
-                self.uuid, codec=codec, bitrate_kbps=bitrate, sample_rate_hz=rate,
-                channels=channels, duration=duration, file_path=file_path, owner_id=self.owner,
+                self.uuid,
+                codec=codec,
+                bitrate_kbps=bitrate,
+                sample_rate_hz=rate,
+                channels=channels,
+                duration=duration,
+                file_path=file_path,
+                owner_id=self.owner,
                 file_size=snapshot_size(stat),
             )
         except TrackPathTaken as e:
@@ -705,19 +737,24 @@ class _Row:
         self._durable = False
 
     def _organizer(self, cover_art) -> Organizer:
-        return Organizer(OrganizerContext(
-            music_library_dir=self.root,
-            should_organize_files=True,
-            should_copy_files=False,
-            add_to_database=lambda track: self.db.add_track(track, owner_id=self.owner),
-            add_cover_art=(
-                (lambda data, owner: cover_art.add_album_art_with_status(data, owner_id=owner))
-                if cover_art is not None else None
-            ),
-            release_cover_art=cover_art.release_if_unreferenced if cover_art is not None else None,
-            path_in_use=lambda path: self.db.track_path_in_use(str(path), owner_id=ANY_OWNER),
-            owner_id=self.owner,
-        ))
+        return Organizer(
+            OrganizerContext(
+                music_library_dir=self.root,
+                should_organize_files=True,
+                should_copy_files=False,
+                add_to_database=lambda track: self.db.add_track(track, owner_id=self.owner),
+                add_cover_art=(
+                    (lambda data, owner: cover_art.add_album_art_with_status(data, owner_id=owner))
+                    if cover_art is not None
+                    else None
+                ),
+                release_cover_art=cover_art.release_if_unreferenced
+                if cover_art is not None
+                else None,
+                path_in_use=lambda path: self.db.track_path_in_use(str(path), owner_id=ANY_OWNER),
+                owner_id=self.owner,
+            )
+        )
 
 
 def same_bitrate(a: Optional[float], b: Optional[float]) -> bool:
@@ -733,8 +770,10 @@ def job_settled_lost(database: Database, entry: dict) -> bool:
         return False
     job = database.get_conversion_job(job_id, owner_id=entry["owner_id"])
     return (
-        job is not None and job["uuid_id"] == entry["uuid_id"]
-        and job["status"] == "failed" and job["error_text"] == SWAP_LOST_TEXT
+        job is not None
+        and job["uuid_id"] == entry["uuid_id"]
+        and job["status"] == "failed"
+        and job["error_text"] == SWAP_LOST_TEXT
     )
 
 
@@ -748,7 +787,10 @@ def end_swap_job(database: Database, entry: dict, error_text: Optional[str]) -> 
     if job_id is None:
         return
     database.settle_swapped_conversion_job(
-        job_id, entry["uuid_id"], owner_id=entry["owner_id"], error_text=error_text,
+        job_id,
+        entry["uuid_id"],
+        owner_id=entry["owner_id"],
+        error_text=error_text,
         retryable=None if error_text is None else SWAP_TEXT_RETRYABLE[error_text],
     )
 

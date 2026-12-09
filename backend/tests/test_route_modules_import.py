@@ -40,7 +40,11 @@ def test_main_and_every_router_import_first_in_a_fresh_interpreter(tmp_path):
     # Launched from tmp_path, so no .env of a developer checkout is read.
     done = subprocess.run(
         [sys.executable, "-c", _CHILD, *modules],
-        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
 
     assert done.returncode == 0, done.stderr[-2000:]

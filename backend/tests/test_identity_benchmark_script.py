@@ -32,8 +32,22 @@ def _load():
 def small_run(tmp_path):
     work = tmp_path / "bench"
     out = tmp_path / "report.json"
-    code = _load().main(["--workdir", str(work), "--tracks", "300", "--queries", "6",
-                         "--items", "300", "--seed", "7", "--json", str(out)])
+    code = _load().main(
+        [
+            "--workdir",
+            str(work),
+            "--tracks",
+            "300",
+            "--queries",
+            "6",
+            "--items",
+            "300",
+            "--seed",
+            "7",
+            "--json",
+            str(out),
+        ]
+    )
     return code, json.loads(out.read_text()), work
 
 

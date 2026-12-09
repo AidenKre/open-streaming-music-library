@@ -45,8 +45,14 @@ from tests.identity_worker_fixtures import make_db
 pytestmark = [pytest.mark.requires_fpcalc, pytest.mark.requires_ffmpeg]
 
 PARAMS = MatcherParams(
-    max_offset=24, min_overlap=120, min_items=120, min_diversity=0.15,
-    strong=0.90, possible=0.70, duration_tolerance_s=7.0, duration_tolerance_frac=0.02,
+    max_offset=24,
+    min_overlap=120,
+    min_items=120,
+    min_diversity=0.15,
+    strong=0.90,
+    possible=0.70,
+    duration_tolerance_s=7.0,
+    duration_tolerance_frac=0.02,
 )
 LEAD_INS_MS = (3500, 4000, 5000, 6000, 7500)
 TONES = (
@@ -61,16 +67,30 @@ def prints(tmp_path_factory):
     root = tmp_path_factory.mktemp("lead-in")
     _ff("-f", "lavfi", "-i", TONES, "-c:a", "flac", str(root / "plain.flac"))
     for ms in LEAD_INS_MS:
-        _ff("-i", str(root / "plain.flac"), "-af", f"adelay={ms}", "-c:a", "flac", str(root / f"lead{ms}.flac"))
+        _ff(
+            "-i",
+            str(root / "plain.flac"),
+            "-af",
+            f"adelay={ms}",
+            "-c:a",
+            "flac",
+            str(root / f"lead{ms}.flac"),
+        )
     exe = shutil.which("fpcalc")
     fpcalc = FpcalcFingerprinter(exe, probe_fpcalc_version(exe), timeout_s=60)
-    return {name: compute_fingerprint(root / f"{name}.flac", fpcalc, params=PARAMS)
-            for name in ("plain", *(f"lead{ms}" for ms in LEAD_INS_MS))}
+    return {
+        name: compute_fingerprint(root / f"{name}.flac", fpcalc, params=PARAMS)
+        for name in ("plain", *(f"lead{ms}" for ms in LEAD_INS_MS))
+    }
 
 
 def _identity(fingerprint, digest):
-    return AudioIdentity(exact=ExactAudioHash(KIND_PCM, digest, 11025, 1, 16),
-                         tool_versions="test", computed_at=1, fingerprint=fingerprint)
+    return AudioIdentity(
+        exact=ExactAudioHash(KIND_PCM, digest, 11025, 1, 16),
+        tool_versions="test",
+        computed_at=1,
+        fingerprint=fingerprint,
+    )
 
 
 def test_the_prints_are_current_and_carry_the_measured_lengths(prints):
@@ -81,14 +101,21 @@ def test_the_prints_are_current_and_carry_the_measured_lengths(prints):
     assert prints["lead7500"].duration_s == pytest.approx(207.5, abs=0.05)
 
 
-def test_copies_with_3_5_to_6_s_more_lead_in_are_suggested_and_7_5_s_is_not_compared(prints, tmp_path):
+def test_copies_with_3_5_to_6_s_more_lead_in_are_suggested_and_7_5_s_is_not_compared(
+    prints, tmp_path
+):
     db = make_db(tmp_path)
     conn = sqlite3.connect(db.context.database_path)
     try:
         report = find_duplicates(
-            conn, _identity(prints["plain"], "aa" * 32), owner_id=db.owner_id, params=PARAMS,
+            conn,
+            _identity(prints["plain"], "aa" * 32),
+            owner_id=db.owner_id,
+            params=PARAMS,
             extra_subjects=tuple(
-                StagedIdentity(StagedRef(f"lead{ms}"), _identity(prints[f"lead{ms}"], f"{i:02x}" * 32))
+                StagedIdentity(
+                    StagedRef(f"lead{ms}"), _identity(prints[f"lead{ms}"], f"{i:02x}" * 32)
+                )
                 for i, ms in enumerate(LEAD_INS_MS, start=1)
             ),
         )
@@ -102,12 +129,15 @@ def test_copies_with_3_5_to_6_s_more_lead_in_are_suggested_and_7_5_s_is_not_comp
     assert all(m.kind == "fingerprint" and m.score >= 0.85 for m in report.matches)  # 0.930, 0.917
 
 
-@pytest.mark.parametrize("name, items", [("lead3500", 28), ("lead4000", 32), ("lead5000", 40), ("lead6000", 48)])
+@pytest.mark.parametrize(
+    "name, items", [("lead3500", 28), ("lead4000", 32), ("lead5000", 40), ("lead6000", 48)]
+)
 def test_the_best_alignment_is_where_the_lengths_point(prints, name, items):
     plain, copy = prints["plain"], prints[name]
 
-    result = compare_fingerprints(plain.items, copy.items, PARAMS,
-                                  duration_a_s=plain.duration_s, duration_b_s=copy.duration_s)
+    result = compare_fingerprints(
+        plain.items, copy.items, PARAMS, duration_a_s=plain.duration_s, duration_b_s=copy.duration_s
+    )
     without_lengths = compare_fingerprints(plain.items, copy.items, PARAMS)
 
     assert abs(result.offset - items) <= 1

@@ -17,8 +17,12 @@ def stage(world, uid, name) -> dict:
     root = world.settings.music_library_dir / ".uploads" / str(uid)
     item = root / "batch" / "item"
     item.mkdir(parents=True, exist_ok=True)
-    files = {"source": item / "source", "part": item / "x.part", "work": item / "work-op.flac",
-             "child": root / "batch" / "child" / "source"}
+    files = {
+        "source": item / "source",
+        "part": item / "x.part",
+        "work": item / "work-op.flac",
+        "child": root / "batch" / "child" / "source",
+    }
     files["child"].parent.mkdir(parents=True, exist_ok=True)
     for path in files.values():
         path.write_bytes(name.encode())
@@ -54,14 +58,22 @@ def test_the_stage_goes_in_the_file_step_before_the_rows(world, paths, monkeypat
         run_user_delete(world.db, world.sam, paths)
 
     assert not sam["root"].exists()
-    assert sql(world.db, "SELECT count(*) AS n FROM upload_items WHERE owner_id = ?",
-               (world.sam,))[0][0] > 0  # rows still there: step 3 not run yet
+    assert (
+        sql(world.db, "SELECT count(*) AS n FROM upload_items WHERE owner_id = ?", (world.sam,))[0][
+            0
+        ]
+        > 0
+    )  # rows still there: step 3 not run yet
 
     monkeypatch.setattr(user_delete, "STEPS", original)
     run_user_delete(world.db, world.sam, paths)  # the rerun finishes
 
-    assert sql(world.db, "SELECT count(*) AS n FROM upload_items WHERE owner_id = ?",
-               (world.sam,))[0][0] == 0
+    assert (
+        sql(world.db, "SELECT count(*) AS n FROM upload_items WHERE owner_id = ?", (world.sam,))[0][
+            0
+        ]
+        == 0
+    )
 
 
 def test_a_user_without_a_stage_is_deleted(world, paths):

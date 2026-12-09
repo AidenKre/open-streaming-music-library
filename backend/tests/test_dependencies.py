@@ -62,7 +62,6 @@ def test_no_private_third_party_module_is_imported():
     private = sorted(
         f"{module} ({path.relative_to(BACKEND)})"
         for path, module in _imported_modules()
-        if _third_party(module)
-        and any(part.startswith("_") for part in module.split(".")[1:])
+        if _third_party(module) and any(part.startswith("_") for part in module.split(".")[1:])
     )
     assert not private, f"private third-party modules imported: {private}"

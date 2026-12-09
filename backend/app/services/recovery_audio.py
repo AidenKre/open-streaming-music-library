@@ -79,7 +79,8 @@ def _hash_unknown(reading: AudioReading) -> bool:
     a kill, a missing tool): it says nothing about the file's content."""
     exact = reading.exact
     return (
-        isinstance(exact, ExactUnavailable) and exact.state != "unsupported"
+        isinstance(exact, ExactUnavailable)
+        and exact.state != "unsupported"
         and not is_content_failure(exact.reason)
     )
 
@@ -97,8 +98,10 @@ def leftover_verdict(leftover: AudioReading, track: AudioReading) -> str:
     if leftover.probe == PROBE_OK:
         if _hash_unknown(leftover):
             return LEAVE
-        if _hashed(leftover) and _hashed(track) and audio_identity.exact_match(
-            leftover.exact, track.exact
+        if (
+            _hashed(leftover)
+            and _hashed(track)
+            and audio_identity.exact_match(leftover.exact, track.exact)
         ):
             return REDUNDANT
         return MAKE_TRACK

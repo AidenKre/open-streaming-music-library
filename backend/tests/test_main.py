@@ -13,7 +13,10 @@ from app.library import Library
 from app.services.user_delete import DeletePaths
 from tests.owned_database import add_test_user
 from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
-    WATCH, _drain_imports, import_marker_media, zip_of_marker,
+    WATCH,
+    _drain_imports,
+    import_marker_media,
+    zip_of_marker,
 )
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 
@@ -31,7 +34,10 @@ def test_an_archive_imports_when_the_data_folder_is_on_another_disk(configure_ap
     def two_disks(self, target):
         source, destination = pathlib.Path(self).resolve(), pathlib.Path(target).resolve()
         sources.append(source)
-        if any(source.is_relative_to(disk) != destination.is_relative_to(disk) for disk in (data, music)):
+        if any(
+            source.is_relative_to(disk) != destination.is_relative_to(disk)
+            for disk in (data, music)
+        ):
             raise OSError(errno.EXDEV, "Invalid cross-device link")
         return real_replace(self, target)
 

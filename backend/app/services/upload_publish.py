@@ -16,7 +16,10 @@ from app.core.disk_full import is_disk_full
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
 from app.core.permission_refusal import (
-    MAKE_FOLDER_IN_IT, OPEN_FOR_WRITING, permission_refusal, report_permission_refusal,
+    MAKE_FOLDER_IN_IT,
+    OPEN_FOR_WRITING,
+    permission_refusal,
+    report_permission_refusal,
 )
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database.core import CoverArtGone
@@ -28,26 +31,46 @@ from app.services.audio_identity import identity_from_columns
 from app.services.media_input import item_demuxer
 from app.services.path_sanitize import assert_within
 from app.services.upload_errors import (
-    commit_disk_full, upload_commit_failed, upload_library_changed, upload_permission_refused,
+    commit_disk_full,
+    upload_commit_failed,
+    upload_library_changed,
+    upload_permission_refused,
 )
-from app.services.upload_receipt import ReceiptFiles, owner_dir, release_staged_source, remove_verified
+from app.services.upload_receipt import (
+    ReceiptFiles,
+    owner_dir,
+    release_staged_source,
+    remove_verified,
+)
 
 log = logging.getLogger(__name__)
 
 # One operator line per fallback mode and process (no path or user data).
 _FALLBACK_LINES = {
     "rename": "The music library cannot take hard links: uploaded files are moved into place"
-              " instead, with weaker protection against a crash.",
+    " instead, with weaker protection against a crash.",
     "copy": "The music library cannot take hard links from its uploads folder (another"
-            " filesystem): uploaded files are copied into place instead, with weaker protection"
-            " against a crash.",
+    " filesystem): uploaded files are copied into place instead, with weaker protection"
+    " against a crash.",
 }
 
-SEAM_POINTS = ("after_link", "after_moved_journal", "after_work_unlink", "after_insert_commit",
-               "after_conflict_journal", "after_conflict_cleanup", "after_failure_journal",
-               "after_source_removed", "before_link", "before_insert_commit",
-               # the link fallback's own boundaries (the last three reached through the organizer)
-               "after_place_record", "mid_copy", "after_copy", "after_temp_placed")
+SEAM_POINTS = (
+    "after_link",
+    "after_moved_journal",
+    "after_work_unlink",
+    "after_insert_commit",
+    "after_conflict_journal",
+    "after_conflict_cleanup",
+    "after_failure_journal",
+    "after_source_removed",
+    "before_link",
+    "before_insert_commit",
+    # the link fallback's own boundaries (the last three reached through the organizer)
+    "after_place_record",
+    "mid_copy",
+    "after_copy",
+    "after_temp_placed",
+)
 
 
 class SimulatedCrash(BaseException):
@@ -81,9 +104,20 @@ class _FinalGone(Exception):
 
 
 class UploadPublisher:
-    def __init__(self, database, *, uploads_root, music_library_dir, cover_art, identity_signal,
-                 fingerprinter_present: bool, clock=time.time,
-                 extract_art=metadata.extract_cover_art_bytes, seam=None, copy_floor_bytes=None):
+    def __init__(
+        self,
+        database,
+        *,
+        uploads_root,
+        music_library_dir,
+        cover_art,
+        identity_signal,
+        fingerprinter_present: bool,
+        clock=time.time,
+        extract_art=metadata.extract_cover_art_bytes,
+        seam=None,
+        copy_floor_bytes=None,
+    ):
         self._database = database
         self._uploads_root = uploads_root
         self._music_library_dir = music_library_dir
@@ -114,7 +148,8 @@ class UploadPublisher:
         try:
             if state == "prepared":
                 conflicts = self._database.upload_commit_preflight(
-                    owner_id=owner, operation_uuid=prepared["operation_uuid"])
+                    owner_id=owner, operation_uuid=prepared["operation_uuid"]
+                )
                 if conflicts is None:
                     return "error"
                 if conflicts:
@@ -207,10 +242,17 @@ class UploadPublisher:
         try:
             source = Path(prepared["source_path"])
             released = release_staged_source(
-                self._database, item_uuid=prepared["item_uuid"], path=source, files=ReceiptFiles(),
-                within=owner_dir(self._uploads_root, owner), now=int(self._clock()),
-                from_states=from_states, owner_id=owner, remove=remove_verified,
-                between=lambda: self._at("after_source_removed"))
+                self._database,
+                item_uuid=prepared["item_uuid"],
+                path=source,
+                files=ReceiptFiles(),
+                within=owner_dir(self._uploads_root, owner),
+                now=int(self._clock()),
+                from_states=from_states,
+                owner_id=owner,
+                remove=remove_verified,
+                between=lambda: self._at("after_source_removed"),
+            )
             if released is None:  # the file is still there
                 log.warning("imported source not removed")
         except Exception as e:
@@ -222,9 +264,13 @@ class UploadPublisher:
         if cover_art_id is not ...:
             meta["cover_art_id"] = cover_art_id
         return Track(
-            uuid_id=prepared["reserved_track_uuid"], file_path=final,
-            metadata=TrackMetaData(**meta), created_at=now, last_updated=now,
-            audio_identity=identity_from_columns(prepared))
+            uuid_id=prepared["reserved_track_uuid"],
+            file_path=final,
+            metadata=TrackMetaData(**meta),
+            created_at=now,
+            last_updated=now,
+            audio_identity=identity_from_columns(prepared),
+        )
 
     def _publish(self, prepared: dict, final: Path, work_removed: bool) -> str:
         """Step 5; a vanished cover art row is re-registered from the final file
@@ -245,9 +291,14 @@ class UploadPublisher:
             try:
                 self._at("before_insert_commit")
                 status, _ = self._database.publish_upload_commit(
-                    owner_id=prepared["owner_id"], operation_uuid=prepared["operation_uuid"],
-                    track=track, stat=stat, fingerprinter_present=self._fingerprinter_present,
-                    work_removed=work_removed, now=int(self._clock()))
+                    owner_id=prepared["owner_id"],
+                    operation_uuid=prepared["operation_uuid"],
+                    track=track,
+                    stat=stat,
+                    fingerprinter_present=self._fingerprinter_present,
+                    work_removed=work_removed,
+                    now=int(self._clock()),
+                )
                 return status
             except CoverArtGone:
                 if attempt == 2:
@@ -258,23 +309,27 @@ class UploadPublisher:
         """The new cover art id (journaled), or None when the file has no usable art."""
         demuxer = item_demuxer(self._database, prepared["owner_id"], prepared["item_uuid"])
         try:
-            data = self._extract_art(final, **({} if demuxer is None else {"input_format": demuxer}))
+            data = self._extract_art(
+                final, **({} if demuxer is None else {"input_format": demuxer})
+            )
         except metadata.CoverArtTooLarge:
             data = None
         if not data:
             return None
         try:
-            result = self._cover_art.add_album_art_with_status(
-                data, owner_id=prepared["owner_id"])
+            result = self._cover_art.add_album_art_with_status(data, owner_id=prepared["owner_id"])
         except ValueError as e:
             log.warning("embedded artwork not usable: %s", type(e).__name__)
             return None
         created = 1 if result.was_created else 0
         try:
             recorded = self._database.record_upload_publish_art(
-                owner_id=prepared["owner_id"], operation_uuid=prepared["operation_uuid"],
-                cover_art_id=result.cover_art_id, cover_art_created=result.was_created,
-                now=int(self._clock()))
+                owner_id=prepared["owner_id"],
+                operation_uuid=prepared["operation_uuid"],
+                cover_art_id=result.cover_art_id,
+                cover_art_created=result.was_created,
+                now=int(self._clock()),
+            )
         except Exception:
             self._give_back_unrecorded_art(result, prepared)
             raise
@@ -292,8 +347,10 @@ class UploadPublisher:
             return
         try:
             self._cover_art.release_for_commit(
-                result.cover_art_id, owner_id=prepared["owner_id"],
-                operation_uuid=prepared["operation_uuid"])
+                result.cover_art_id,
+                owner_id=prepared["owner_id"],
+                operation_uuid=prepared["operation_uuid"],
+            )
         except Exception as e:
             log.warning("unrecorded publish artwork not released: %s", type(e).__name__)
 
@@ -322,34 +379,57 @@ class UploadPublisher:
                 self._fallback_logged.add(mode)
             if first:
                 operator_logger.warning(_FALLBACK_LINES[mode])
-            upload_placement.write_record(prepared, uploads_root=self._uploads_root,
-                                          library_root=self._library_root(owner),
-                                          temp=mode == "copy", measured=measured.get("work"))
+            upload_placement.write_record(
+                prepared,
+                uploads_root=self._uploads_root,
+                library_root=self._library_root(owner),
+                temp=mode == "copy",
+                measured=measured.get("work"),
+            )
             self._at("after_place_record")
 
         self._at("before_link")
         # An earlier attempt's temp goes (durably) before a new record can replace its proof.
-        upload_placement.remove_earlier_temp(prepared, uploads_root=self._uploads_root,
-                                             library_root=self._library_root(owner))
+        upload_placement.remove_earlier_temp(
+            prepared, uploads_root=self._uploads_root, library_root=self._library_root(owner)
+        )
         made = []  # the folders the placement made, deepest first
         try:
             placed = organizer.place_no_replace(
-                work, final, in_use=lambda p: db.track_path_in_use(str(p), owner_id=ANY_OWNER),
-                before_fallback=before_fallback, copy_floor_bytes=self._copy_floor_bytes,
-                seam=self._at, before_temp=before_temp, made=made,
-                root=self._library_root(owner))
+                work,
+                final,
+                in_use=lambda p: db.track_path_in_use(str(p), owner_id=ANY_OWNER),
+                before_fallback=before_fallback,
+                copy_floor_bytes=self._copy_floor_bytes,
+                seam=self._at,
+                before_temp=before_temp,
+                made=made,
+                root=self._library_root(owner),
+            )
         except OSError as e:
             root = self._library_root(owner)
             refusal = _library_refusal(e, root)
-            made_folder = None if refusal is None else next(
-                (PurePath(name) for name in (refusal.error.filename, refusal.error.filename2)
-                 if name is not None and PurePath(name) != PurePath(root)
-                 and PurePath(name).is_relative_to(root) and PurePath(name) in final.parents), None)
+            made_folder = (
+                None
+                if refusal is None
+                else next(
+                    (
+                        PurePath(name)
+                        for name in (refusal.error.filename, refusal.error.filename2)
+                        if name is not None
+                        and PurePath(name) != PurePath(root)
+                        and PurePath(name).is_relative_to(root)
+                        and PurePath(name) in final.parents
+                    ),
+                    None,
+                )
+            )
             if made_folder is None:
                 raise _MoveFailed() from e
             # The folder-making step of the placement: the line names the folder it was made in.
             raise _MoveFailed() from upload_placement.DestinationRefused(
-                made_folder.parent, MAKE_FOLDER_IN_IT, refusal.error)
+                made_folder.parent, MAKE_FOLDER_IN_IT, refusal.error
+            )
         if placed is None:
             raise _MoveFailed()
         progress["final"] = final  # ours from here on
@@ -361,7 +441,8 @@ class UploadPublisher:
         if placed == "moved":  # the work name is gone: make its removal durable too
             ReceiptFiles().sync_dir(work.parent)
         if not db.mark_upload_commit_moved(
-                owner_id=owner, operation_uuid=prepared["operation_uuid"], now=int(self._clock())):
+            owner_id=owner, operation_uuid=prepared["operation_uuid"], now=int(self._clock())
+        ):
             raise RuntimeError("commit journal is no longer prepared")
         self._at("after_moved_journal")
         progress["work_removed"] = remove_verified(ReceiptFiles(), work)
@@ -379,8 +460,10 @@ class UploadPublisher:
         if final is None:
             try:
                 if upload_placement.record_proves_final(
-                        prepared, uploads_root=self._uploads_root,
-                        library_root=self._library_root(owner)):
+                    prepared,
+                    uploads_root=self._uploads_root,
+                    library_root=self._library_root(owner),
+                ):
                     final = Path(prepared["final_path"])
             except organizer.LinkUnknown as e:  # unknown, not "not ours": record nothing
                 log.warning("upload commit final name not examined: %s", type(e).__name__)
@@ -397,16 +480,26 @@ class UploadPublisher:
         else:
             error = commit_disk_full() if disk_full else upload_commit_failed()
         if not self._database.fail_upload_publish(
-                owner_id=owner, operation_uuid=op, error_code=error.code,
-                error_message=error.message, now=int(self._clock()), placed=final is not None,
-                retryable=error.retryable):
+            owner_id=owner,
+            operation_uuid=op,
+            error_code=error.code,
+            error_message=error.message,
+            now=int(self._clock()),
+            placed=final is not None,
+            retryable=error.retryable,
+        ):
             return "error"
         if library_changed:
             upload_placement.log_library_changed(owner, exc)
         if refused is not None:
             root, refusal = refused
-            report_permission_refusal(user_id=owner, root=root, path=refusal.path,
-                                      attempt=refusal.attempt, exc=refusal.error)
+            report_permission_refusal(
+                user_id=owner,
+                root=root,
+                path=refusal.path,
+                attempt=refusal.attempt,
+                exc=refusal.error,
+            )
         self._at("after_failure_journal")
         try:
             if final is not None:
@@ -427,7 +520,9 @@ class UploadPublisher:
         try:
             root = self._library_root(owner)
             if isinstance(exc, upload_placement.DestinationRefused):
-                refusal = None if exc.refusal is None else _Refusal(exc.refusal, exc.path, exc.attempt)
+                refusal = (
+                    None if exc.refusal is None else _Refusal(exc.refusal, exc.path, exc.attempt)
+                )
             else:
                 refusal = _library_refusal(exc, root)
         except Exception as e:
@@ -439,12 +534,15 @@ class UploadPublisher:
     def _final_is_placed(self, prepared: dict) -> bool:
         """The final name is this operation's file (raises ``LinkUnknown``)."""
         return upload_placement.final_is_placed(
-            prepared, uploads_root=self._uploads_root,
-            library_root=self._library_root(prepared["owner_id"]))
+            prepared,
+            uploads_root=self._uploads_root,
+            library_root=self._library_root(prepared["owner_id"]),
+        )
 
     def _library_root(self, owner: int) -> Path:
         return upload_placement.owner_library_root(
-            self._music_library_dir, self._database.get_user(owner))
+            self._music_library_dir, self._database.get_user(owner)
+        )
 
     def _conflict_before_move(self, prepared: dict, track_uuids) -> str:
         """Step 3: record the conflict, then remove this operation's work copy
@@ -458,8 +556,12 @@ class UploadPublisher:
         # A crash after the placement leaves the final name as this operation's file.
         placed = self._final_is_placed(prepared)
         status = self._database.record_upload_commit_conflict(
-            owner_id=owner, operation_uuid=op, track_uuids=track_uuids, now=int(self._clock()),
-            placed=placed)
+            owner_id=owner,
+            operation_uuid=op,
+            track_uuids=track_uuids,
+            now=int(self._clock()),
+            placed=placed,
+        )
         if status is None:
             return "error"
         self._at("after_conflict_journal")
@@ -503,8 +605,8 @@ class UploadPublisher:
         if prepared["cover_art_created"] == 1 and art_id is not None:
             try:
                 self._cover_art.release_for_commit(
-                    art_id, owner_id=prepared["owner_id"],
-                    operation_uuid=prepared["operation_uuid"])
+                    art_id, owner_id=prepared["owner_id"], operation_uuid=prepared["operation_uuid"]
+                )
             except Exception as e:
                 log.warning("conflict artwork not released: %s", type(e).__name__)
 
@@ -553,7 +655,11 @@ def _sweep_probe_leftovers(uploads_root, folders, complete) -> None:
     it could be in was looked at and proven free of it."""
     for scratch in Path(uploads_root).iterdir():
         try:
-            if not _PROBE_NAME.fullmatch(scratch.name) or scratch.is_symlink() or not scratch.is_file():
+            if (
+                not _PROBE_NAME.fullmatch(scratch.name)
+                or scratch.is_symlink()
+                or not scratch.is_file()
+            ):
                 continue
             for f in folders:
                 if organizer.is_own_hard_link(scratch, f / scratch.name):
@@ -610,11 +716,16 @@ def probe_library_links(database, *, uploads_root, music_library_dir) -> list[in
                     operator_logger.warning(
                         "The music library of user %s cannot take hard links (%s): uploads there"
                         " are moved or copied into place instead, with weaker protection against"
-                        " a crash.", user["id"], errno.errorcode.get(e.errno, e.errno))
+                        " a crash.",
+                        user["id"],
+                        errno.errorcode.get(e.errno, e.errno),
+                    )
                 else:
                     operator_logger.warning(
                         "The music library of user %s could not be checked for hard links (%s).",
-                        user["id"], errno.errorcode.get(e.errno, e.errno))
+                        user["id"],
+                        errno.errorcode.get(e.errno, e.errno),
+                    )
                 continue
             if organizer.is_own_hard_link(scratch, name):
                 name.unlink()

@@ -61,7 +61,9 @@ def test_run_ffmpeg_tool_that_cannot_start(tmp_path):
 
 def test_run_ffmpeg_non_zero_exit_names_its_code(tmp_path):
     with pytest.raises(FfmpegError) as caught:
-        run_ffmpeg(["sh", "-c", "echo 'secret /a/b.flac' >&2; exit 3"], tmp_path / "out", timeout=10)
+        run_ffmpeg(
+            ["sh", "-c", "echo 'secret /a/b.flac' >&2; exit 3"], tmp_path / "out", timeout=10
+        )
     assert _category(caught.value) == "exit 3"
     assert caught.value.stderr == "secret /a/b.flac"  # kept for the caller
 
@@ -91,8 +93,12 @@ def test_run_ffmpeg_killed_by_a_stop(tmp_path):
 
     def run():
         try:
-            run_ffmpeg(["sleep", "30"], tmp_path / "out", timeout=60,
-                options=ToolOptions(registry=registry, job_id="j"))
+            run_ffmpeg(
+                ["sleep", "30"],
+                tmp_path / "out",
+                timeout=60,
+                options=ToolOptions(registry=registry, job_id="j"),
+            )
         except FfmpegError as e:
             outcome["error"] = e
 
@@ -117,8 +123,12 @@ def test_run_capture_tool_not_found(tmp_path):
 
 def test_run_capture_tool_not_found_at_low_priority(tmp_path):
     with pytest.raises(FfmpegError) as caught:
-        run_capture([str(tmp_path / "missing-tool")], timeout_s=10, max_stdout_bytes=64,
-            options=ToolOptions(low_priority=True))
+        run_capture(
+            [str(tmp_path / "missing-tool")],
+            timeout_s=10,
+            max_stdout_bytes=64,
+            options=ToolOptions(low_priority=True),
+        )
     assert _category(caught.value) == "not found"
 
 
@@ -168,7 +178,9 @@ def failing_ffmpeg(tmp_path, monkeypatch):
     return types.SimpleNamespace(source=source, text=text, calls=calls)
 
 
-def test_a_failed_transcode_logs_the_category_not_the_path(tmp_path, monkeypatch, caplog, failing_ffmpeg):
+def test_a_failed_transcode_logs_the_category_not_the_path(
+    tmp_path, monkeypatch, caplog, failing_ffmpeg
+):
     monkeypatch.setattr(transcoder, "_failures_warned", set())
     source = failing_ffmpeg.source
 
@@ -177,7 +189,9 @@ def test_a_failed_transcode_logs_the_category_not_the_path(tmp_path, monkeypatch
 
     assert not result.ok and result.stderr  # the caller still has ffmpeg's text
     assert result.stderr == failing_ffmpeg.text
-    assert [cmd[0] for cmd in failing_ffmpeg.calls] == ["ffmpeg"] and str(source) in failing_ffmpeg.calls[0]
+    assert [cmd[0] for cmd in failing_ffmpeg.calls] == ["ffmpeg"] and str(
+        source
+    ) in failing_ffmpeg.calls[0]
     lines = [r.getMessage() for r in caplog.records if r.name == "app.services.transcoder"]
     assert len(lines) == 1 and lines[0].startswith("transcode to aac failed: FfmpegError (exit ")
     assert lines[0].endswith(")") and "Secret" not in lines[0] and str(tmp_path) not in lines[0]
@@ -197,7 +211,9 @@ def test_an_identity_tool_failure_logs_the_category(tmp_path, monkeypatch, caplo
     ]
 
 
-def test_a_failed_tag_write_logs_the_category_not_the_path_or_tags(tmp_path, caplog, failing_ffmpeg):
+def test_a_failed_tag_write_logs_the_category_not_the_path_or_tags(
+    tmp_path, caplog, failing_ffmpeg
+):
     from app.services.metadata import TagWriteError, write_metadata_tags
 
     source = failing_ffmpeg.source
@@ -205,7 +221,9 @@ def test_a_failed_tag_write_logs_the_category_not_the_path_or_tags(tmp_path, cap
     with caplog.at_level(logging.DEBUG, logger="app.services.metadata"):
         with pytest.raises(TagWriteError):
             write_metadata_tags(source, tmp_path / "out.flac", {"title": "Secret Title"})
-    assert [cmd[0] for cmd in failing_ffmpeg.calls] == ["ffmpeg"] and str(source) in failing_ffmpeg.calls[0]
+    assert [cmd[0] for cmd in failing_ffmpeg.calls] == ["ffmpeg"] and str(
+        source
+    ) in failing_ffmpeg.calls[0]
 
     lines = [r.getMessage() for r in caplog.records if r.name == "app.services.metadata"]
     assert len(lines) == 1 and lines[0].startswith("tag write failed: FfmpegError (exit "), lines

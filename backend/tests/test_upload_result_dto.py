@@ -25,16 +25,26 @@ class Env(UploadApi):
         staged = stage_item(self.db, self.root, owner_id=self.admin, state="review_ready")
         if state != "review_ready" or columns:
             names = ["state", *columns]
-            sql(self.db, "UPDATE upload_items SET " + ", ".join(f"{n} = ?" for n in names)
-                         + " WHERE owner_id = ? AND item_uuid = ?",
-                (state, *columns.values(), self.admin, staged["item_uuid"]))
+            sql(
+                self.db,
+                "UPDATE upload_items SET "
+                + ", ".join(f"{n} = ?" for n in names)
+                + " WHERE owner_id = ? AND item_uuid = ?",
+                (state, *columns.values(), self.admin, staged["item_uuid"]),
+            )
         return staged
 
     def track(self, title="Airbag", owner_id=None):
-        track = add_track(self.db, self.root.parent / f"{uuid.uuid4()}.flac", owner_id=owner_id or self.admin)
-        sql(self.db, "UPDATE trackmetadata SET title = ?, artist = 'Radiohead', album = 'OK Computer',"
-                     " codec = 'flac', bitrate_kbps = 900.0, sample_rate_hz = 44100, duration = 12.5"
-                     " WHERE uuid_id = ?", (title, track))
+        track = add_track(
+            self.db, self.root.parent / f"{uuid.uuid4()}.flac", owner_id=owner_id or self.admin
+        )
+        sql(
+            self.db,
+            "UPDATE trackmetadata SET title = ?, artist = 'Radiohead', album = 'OK Computer',"
+            " codec = 'flac', bitrate_kbps = 900.0, sample_rate_hz = 44100, duration = 12.5"
+            " WHERE uuid_id = ?",
+            (title, track),
+        )
         return track
 
 
@@ -44,8 +54,17 @@ def env(client):
 
 
 def entry(track_uuid, *, available, summary):
-    return {"subject_kind": "library_track", "track_uuid": track_uuid, "item_uuid": None, "kind": "exact",
-            "band": "exact", "score": None, "available": available, "track": summary, "staged_item": None}
+    return {
+        "subject_kind": "library_track",
+        "track_uuid": track_uuid,
+        "item_uuid": None,
+        "kind": "exact",
+        "band": "exact",
+        "score": None,
+        "available": available,
+        "track": summary,
+        "staged_item": None,
+    }
 
 
 def test_an_imported_item_carries_its_result_track_and_revision(env):
@@ -78,12 +97,26 @@ def test_a_duplicate_conflict_lists_its_retained_matches_in_stored_order(env):
     body = env.get(staged)
 
     assert body["conflict_matches"] == [
-        entry(own, available=True, summary={
-            "title": "Airbag", "artist": "Radiohead", "album": "OK Computer", "codec": "flac",
-            "bitrate_kbps": 900.0, "sample_rate_hz": 44100, "duration_s": 12.5}),
+        entry(
+            own,
+            available=True,
+            summary={
+                "title": "Airbag",
+                "artist": "Radiohead",
+                "album": "OK Computer",
+                "codec": "flac",
+                "bitrate_kbps": 900.0,
+                "sample_rate_hz": 44100,
+                "duration_s": 12.5,
+            },
+        ),
         entry(gone, available=False, summary=None),
     ]
-    assert (body["result_track_uuid"], body["result_revision"], body["duplicate_kind"]) == (None, None, None)
+    assert (body["result_track_uuid"], body["result_revision"], body["duplicate_kind"]) == (
+        None,
+        None,
+        None,
+    )
 
 
 def test_a_conflict_match_the_caller_cannot_see_reads_unavailable(env):

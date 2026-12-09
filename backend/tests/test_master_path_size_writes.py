@@ -17,39 +17,53 @@ CALLED = frozenset({"move_file", "place_no_replace", "replay_staged_copy", "move
 MASTER_PATH_CALLS: dict[tuple[str, str], str] = {
     ("conversion.py", "_place_at_new_path"): (
         "complete_conversion_job in the commit callable of move_to_new_path, with the size of "
-        "stat_snapshot(dest)"),
+        "stat_snapshot(dest)"
+    ),
     ("conversion.py", "_swap_in_place"): (
         "complete_conversion_job writes the staged copy's size before the swap, then "
-        "write_conversion_identity writes it again from the placed file"),
+        "write_conversion_identity writes it again from the placed file"
+    ),
     ("track_editor.py", "_relocate"): (
         "apply_track_metadata_edit in the commit callable of move_to_new_path, with the size of "
-        "stat_snapshot(dest)"),
+        "stat_snapshot(dest)"
+    ),
     ("track_editor.py", "_inplace"): (
-        "apply_track_metadata_edit with the staged copy's size, committed before the swap"),
+        "apply_track_metadata_edit with the staged copy's size, committed before the swap"
+    ),
     ("master_replace.py", "move_to_new_path"): (
-        "none here: the caller's commit callable writes the size"),
+        "none here: the caller's commit callable writes the size"
+    ),
     ("organizer.py", "_move_and_add"): "add_track (_insert_track_in) writes the stat's size",
-    ("upload_publish.py", "_move"): "publish_upload_commit (_insert_track_in) writes the stat's size",
+    (
+        "upload_publish.py",
+        "_move",
+    ): "publish_upload_commit (_insert_track_in) writes the stat's size",
     ("journal_settle.py", "_change"): (
         "start-up recovery's write through refresh_track_audio_properties or _set_track_path_in, "
-        "the size of the file read (NULL when it cannot be read)"),
+        "the size of the file read (NULL when it cannot be read)"
+    ),
     ("journal_settle.py", "_move"): (
         "start-up recovery's write through refresh_track_audio_properties or _set_track_path_in, "
-        "the size of the file read (NULL when it cannot be read)"),
+        "the size of the file read (NULL when it cannot be read)"
+    ),
     ("journal_recovery.py", "replay_staged_copy"): (
         "none: runtime recovery writes no track row; the in-place commit already wrote the "
-        "staged copy's size"),
+        "staged copy's size"
+    ),
     ("journal_recovery.py", "_reconcile_inplace"): (
         "none: runtime recovery writes no track row; the in-place commit already wrote the "
-        "staged copy's size"),
+        "staged copy's size"
+    ),
     ("master_paths.py", "put_back_file"): (
-        "none: a deletion's restore puts the same bytes back under an unchanged row"),
+        "none: a deletion's restore puts the same bytes back under an unchanged row"
+    ),
     ("deletion_worker.py", "_delete_live"): "none: the track's row goes with the file",
     ("encoded_cache.py", "insert"): "none: not a master path (the transcode cache)",
     ("upload_receipt.py", "rename"): "none: a staged upload part, not a master path",
     ("cover_art_manager.py", "_write_whole"): (
         "none: not a master path (a cover-art image, written under a temporary name and "
-        "renamed onto its own name; no track's size depends on it)"),
+        "renamed onto its own name; no track's size depends on it)"
+    ),
 }
 
 
@@ -100,7 +114,8 @@ def test_every_call_that_places_a_master_file_has_its_row():
     assert not missing, (
         f"a call that moves or replaces a file has no row in MASTER_PATH_CALLS (add the "
         f"transaction that writes the size, or the reason none is needed): "
-        f"{[(key, sorted(found[key])) for key in missing]}")
+        f"{[(key, sorted(found[key])) for key in missing]}"
+    )
     assert not gone, f"a row in MASTER_PATH_CALLS has no call any more: {gone}"
 
 
@@ -112,8 +127,11 @@ def test_every_row_says_what_writes_the_size_or_why_nothing_does():
 def test_the_scan_sees_each_shape_of_call():
     def calls(source):
         tree = ast.parse(source)
-        return {name for node in ast.walk(tree) if isinstance(node, ast.Call)
-                and (name := _called_name(node)) is not None}
+        return {
+            name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and (name := _called_name(node)) is not None
+        }
 
     assert calls("os.replace(a, b)") == {"os.replace"}
     assert calls("move_file(a, b)") == {"move_file"}
@@ -134,4 +152,6 @@ def test_the_comparison_reports_an_unlisted_call_and_an_orphan_row():
     assert missing == [("planted.py", "sneaky_writer")]
     assert gone == [("orphan.py", "gone_function")]
     assert _comparison(found, {**table, ("planted.py", "sneaky_writer"): "listed"}) == (
-        [], [("orphan.py", "gone_function")])
+        [],
+        [("orphan.py", "gone_function")],
+    )

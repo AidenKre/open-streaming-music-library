@@ -23,7 +23,11 @@ from tests.schema_fixtures import INIT_SQL
 
 def _ledger(db, tmp_path, boot_id, free=1000):
     return StorageLedger(
-        db, path=tmp_path, floor_bytes=0, boot_id=boot_id, default_limit_bytes=None,
+        db,
+        path=tmp_path,
+        floor_bytes=0,
+        boot_id=boot_id,
+        default_limit_bytes=None,
         disk_usage=lambda _p: SimpleNamespace(free=free),
     )
 
@@ -123,7 +127,9 @@ def test_the_reservation_reconcile_is_a_non_fatal_step_after_the_identity_reconc
     at = names.index(("storage reservations", False))
     assert names.index(("audio identity", True)) < at
     assert names[at - 1 : at + 2] == [
-        ("deletion jobs", False), ("storage reservations", False), ("upload janitor", False),
+        ("deletion jobs", False),
+        ("storage reservations", False),
+        ("upload janitor", False),
     ]
 
 
@@ -136,7 +142,10 @@ def test_startup_releases_a_dead_boots_reservation_and_a_second_run_changes_noth
         owner = main.app.state.admin_user_id
     database = Database(DatabaseContext(database_path=db_path, init_sql_path=INIT_SQL))
     StorageLedger(
-        database, path=db_path.parent, floor_bytes=0, boot_id="boot-of-a-killed-server",
+        database,
+        path=db_path.parent,
+        floor_bytes=0,
+        boot_id="boot-of-a-killed-server",
         default_limit_bytes=None,
         disk_usage=lambda _p: SimpleNamespace(free=10**12),
     ).reserve(owner_id=owner, purpose=CONVERSION, nbytes=10**9, subject_ref="1")

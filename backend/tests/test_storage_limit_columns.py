@@ -61,7 +61,8 @@ def _allowed_kinds() -> set[str]:
     check = re.search(
         r"^\s*\"?storage_limit_kind\"?\s+TEXT NOT NULL DEFAULT 'default' "
         r"CHECK \(storage_limit_kind IN \(([^)]*)\)\)",
-        table.group(1), re.M,
+        table.group(1),
+        re.M,
     )
     assert check is not None, "users.storage_limit_kind has no CHECK list"
     return set(re.findall(r"'([a-z_]+)'", check.group(1)))
@@ -97,9 +98,11 @@ def _second_user(db):
 
 def _stored(db, user_id):
     with db._connection() as c:
-        return tuple(c.execute(
-            "SELECT storage_limit_kind, storage_limit_bytes FROM users WHERE id = ?", (user_id,)
-        ).fetchone())
+        return tuple(
+            c.execute(
+                "SELECT storage_limit_kind, storage_limit_bytes FROM users WHERE id = ?", (user_id,)
+            ).fetchone()
+        )
 
 
 def test_set_storage_limit_stores_bytes(db):

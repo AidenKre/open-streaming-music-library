@@ -22,9 +22,16 @@ def _track(source):
     return Track(
         file_path=source,
         metadata=TrackMetaData(
-            title="Lucky", artist="Radiohead", album="OK Computer", codec="flac",
-            duration=1.0, bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
-            track_number=1, disc_number=1,
+            title="Lucky",
+            artist="Radiohead",
+            album="OK Computer",
+            codec="flac",
+            duration=1.0,
+            bitrate_kbps=900.0,
+            sample_rate_hz=44100,
+            channels=2,
+            track_number=1,
+            disc_number=1,
         ),
     )
 
@@ -41,8 +48,10 @@ def test_a_flagged_user_is_refused_on_the_next_request(app_client, tmp_path, col
     folder = db.get_user(sam["user"]["id"])["library_folder"]
     track = _track(tmp_path / "music" / folder / "Lucky.flac")
     assert Library(db, sam["user"]["id"]).add_track(track)
-    stream = (f"/tracks/{track.uuid_id}/stream",
-              {"quality": "original", "access_token": sam["media_token"]})
+    stream = (
+        f"/tracks/{track.uuid_id}/stream",
+        {"quality": "original", "access_token": sam["media_token"]},
+    )
     assert app_client.get("/tracks", headers=bearer(sam["token"])).status_code == 200
 
     sql_exec(app_client, f"UPDATE users SET {column} = 1 WHERE id = ?", (sam["user"]["id"],))

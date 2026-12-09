@@ -68,8 +68,11 @@ def test_an_operation_id_with_a_slash_never_walks_through_an_unchecked_folder(wo
     owner_q = world.music / ".deleting" / str(world.owner)
     os.symlink(outside, owner_q / "x")
     forged = owner_q / "x" / "y" / os.path.basename(q)
-    sql(world, "UPDATE deletion_journal SET operation_uuid = 'x/y', quarantine_path = ?"
-        " WHERE uuid_id = ?", (str(forged), uuid_id))
+    sql(
+        world,
+        "UPDATE deletion_journal SET operation_uuid = 'x/y', quarantine_path = ? WHERE uuid_id = ?",
+        (str(forged), uuid_id),
+    )
     before = (journal(world, uuid_id), disk(world))
 
     if step == "journal step":
@@ -109,5 +112,8 @@ def test_committed_journals_the_janitor_keeps_are_counted(world, caplog):
 
     assert journal(world, uuid_id) is not None
     warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
-    assert "1 committed deletion clean-up(s) could not be finished; their journals are kept." in warnings
+    assert (
+        "1 committed deletion clean-up(s) could not be finished; their journals are kept."
+        in warnings
+    )
     assert all(str(world.music) not in r.getMessage() for r in caplog.records)

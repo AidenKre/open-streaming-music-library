@@ -42,8 +42,12 @@ SPELLINGS = [NFC, NFD, UPPER, LOWER]
 
 
 def _stored(db, uuid_id) -> dict:
-    [row] = sql_dicts(db, "SELECT file_path, file_path_fold, file_folder_fold, revision FROM tracks"
-                          " WHERE uuid_id = ?", (uuid_id,))
+    [row] = sql_dicts(
+        db,
+        "SELECT file_path, file_path_fold, file_folder_fold, revision FROM tracks"
+        " WHERE uuid_id = ?",
+        (uuid_id,),
+    )
     return row
 
 
@@ -51,18 +55,39 @@ def _stored(db, uuid_id) -> dict:
 # ``test_every_statement_that_writes_a_tracks_path_writes_its_fold``).
 def _edit_moves_it(db, uuid_id, path):
     db.apply_track_metadata_edit(
-        uuid_id, {"artist": "Moved"}, _stored(db, uuid_id)["revision"], new_file_path=path, file_size=None)
+        uuid_id,
+        {"artist": "Moved"},
+        _stored(db, uuid_id)["revision"],
+        new_file_path=path,
+        file_size=None,
+    )
 
 
 def _conversion_moves_it(db, uuid_id, path):
     db.complete_conversion_job(
-        running_conversion_job(db, uuid_id), uuid_id, "aac", 256.0, 44100, 2, file_path=path, file_size=None)
+        running_conversion_job(db, uuid_id),
+        uuid_id,
+        "aac",
+        256.0,
+        44100,
+        2,
+        file_path=path,
+        file_size=None,
+    )
 
 
 def _recovery_adopts_it(db, uuid_id, path):
     db.refresh_track_audio_properties(
-        uuid_id, codec="aac", bitrate_kbps=128.0, sample_rate_hz=44100, channels=2,
-        duration=1.0, file_path=path, owner_id=db.owner_id, file_size=None)
+        uuid_id,
+        codec="aac",
+        bitrate_kbps=128.0,
+        sample_rate_hz=44100,
+        channels=2,
+        duration=1.0,
+        file_path=path,
+        owner_id=db.owner_id,
+        file_size=None,
+    )
 
 
 MOVES = {
@@ -134,37 +159,59 @@ def test_a_second_new_track_naming_the_same_file_is_not_added(db, taken):
     first = _add_track(db, taken, "First", "Élan")
     rows = sql_rows(db, "SELECT COUNT(*) FROM tracks")
 
-    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE constraint failed: tracks.file_path_fold"):
-        sql_exec(db, f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id)"
-                     f" VALUES ('second', {PATH_MARKS}, ?)", (*path_values(NFC), db.owner_id))
+    with pytest.raises(
+        sqlite3.IntegrityError, match="UNIQUE constraint failed: tracks.file_path_fold"
+    ):
+        sql_exec(
+            db,
+            f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id)"
+            f" VALUES ('second', {PATH_MARKS}, ?)",
+            (*path_values(NFC), db.owner_id),
+        )
 
     assert sql_rows(db, "SELECT COUNT(*) FROM tracks") == rows
     assert _stored(db, first.uuid_id)["file_path"] == taken
 
 
 def test_a_row_cannot_be_written_without_its_folded_path(db):
-    with pytest.raises(sqlite3.IntegrityError, match="NOT NULL constraint failed: tracks.file_path_fold"):
-        sql_exec(db, "INSERT INTO tracks (uuid_id, file_path, file_folder_fold, owner_id)"
-                     " VALUES ('u', ?, ?, ?)", (NFC, FOLDED_FOLDER, db.owner_id))
+    with pytest.raises(
+        sqlite3.IntegrityError, match="NOT NULL constraint failed: tracks.file_path_fold"
+    ):
+        sql_exec(
+            db,
+            "INSERT INTO tracks (uuid_id, file_path, file_folder_fold, owner_id)"
+            " VALUES ('u', ?, ?, ?)",
+            (NFC, FOLDED_FOLDER, db.owner_id),
+        )
 
 
 def test_a_row_cannot_be_written_without_its_folded_folder(db):
-    with pytest.raises(sqlite3.IntegrityError, match="NOT NULL constraint failed: tracks.file_folder_fold"):
-        sql_exec(db, "INSERT INTO tracks (uuid_id, file_path, file_path_fold, owner_id)"
-                     " VALUES ('u', ?, ?, ?)", (NFC, FOLDED, db.owner_id))
+    with pytest.raises(
+        sqlite3.IntegrityError, match="NOT NULL constraint failed: tracks.file_folder_fold"
+    ):
+        sql_exec(
+            db,
+            "INSERT INTO tracks (uuid_id, file_path, file_path_fold, owner_id)"
+            " VALUES ('u', ?, ?, ?)",
+            (NFC, FOLDED, db.owner_id),
+        )
 
 
 def test_another_constraint_is_not_reported_as_a_taken_path(db):
     """Only the unique index on the folded path becomes ``TrackPathTaken``."""
     track = _add_track(db, "/music/owner/Art/song.flac", "Song", "Art")
-    sql_exec(db, "CREATE TRIGGER no_moves BEFORE UPDATE OF file_path ON tracks"
-                 " BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: tracks.uuid_id'); END")
+    sql_exec(
+        db,
+        "CREATE TRIGGER no_moves BEFORE UPDATE OF file_path ON tracks"
+        " BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: tracks.uuid_id'); END",
+    )
 
     with pytest.raises(sqlite3.IntegrityError, match="tracks.uuid_id"):
         _edit_moves_it(db, track.uuid_id, NFC)
 
 
 # --- the two questions answer as the per-row comparison did -------------------------------------------
+
 
 def _per_row_fold(text: str) -> str:
     """The comparison both methods made on every row before the stored columns
@@ -179,10 +226,40 @@ def _per_row_fold(text: str) -> str:
 # another name plus one letter, Greek with two marks, Hangul in both forms,
 # marks in two orders, a full-width letter, spaces and dots at the edges.
 HOSTILE = [
-    "Art", "ART", "Art2", "Arte", "Arté", "Arté", "́rt", "é", "é", "E",
-    "Straße", "STRASSE", "strasse", "ŉ", "ʼN", "ǰ", "J̌", "ﬃ", "FFI",
-    "İ", "i̇", "I", "ΐ", "Ϊ́", "한글", "한",
-    "ậ", "ậ", "Ａ", "x y", " lead", "trail ", "a.b", "..x",
+    "Art",
+    "ART",
+    "Art2",
+    "Arte",
+    "Arté",
+    "Arté",
+    "́rt",
+    "é",
+    "é",
+    "E",
+    "Straße",
+    "STRASSE",
+    "strasse",
+    "ŉ",
+    "ʼN",
+    "ǰ",
+    "J̌",
+    "ﬃ",
+    "FFI",
+    "İ",
+    "i̇",
+    "I",
+    "ΐ",
+    "Ϊ́",
+    "한글",
+    "한",
+    "ậ",
+    "ậ",
+    "Ａ",
+    "x y",
+    " lead",
+    "trail ",
+    "a.b",
+    "..x",
 ]
 
 
@@ -192,8 +269,14 @@ def _hostile_library(seed: int, count: int) -> list[str]:
     paths, seen = [], set()
     while len(paths) < count:
         folders = [rng.choice(HOSTILE) for _ in range(rng.randint(1, 3))]
-        path = "/".join(["/music", rng.choice(["owner", "sam"]), *folders,
-                         rng.choice(HOSTILE) + rng.choice([".flac", ".MP3", ""])])
+        path = "/".join(
+            [
+                "/music",
+                rng.choice(["owner", "sam"]),
+                *folders,
+                rng.choice(HOSTILE) + rng.choice([".flac", ".MP3", ""]),
+            ]
+        )
         if _per_row_fold(path) not in seen:
             seen.add(_per_row_fold(path))
             paths.append(path)
@@ -202,8 +285,16 @@ def _hostile_library(seed: int, count: int) -> list[str]:
 
 def _respelled(rng, text: str) -> str:
     """Another spelling of ``text`` (it may or may not fold alike), or ``text`` itself."""
-    return rng.choice([text, text.upper(), text.lower(), text.casefold(),
-                       unicodedata.normalize("NFC", text), unicodedata.normalize("NFD", text)])
+    return rng.choice(
+        [
+            text,
+            text.upper(),
+            text.lower(),
+            text.casefold(),
+            unicodedata.normalize("NFC", text),
+            unicodedata.normalize("NFD", text),
+        ]
+    )
 
 
 def _covering(rng, items, wanted, covers, limit):
@@ -223,8 +314,12 @@ def _covering(rng, items, wanted, covers, limit):
 
 def _names_in(path: str) -> set[str]:
     """The hostile names a path or folder is made of."""
-    return {part.removesuffix(suffix) for part in path.split("/") for suffix in ("", ".flac", ".MP3")
-            if part.removesuffix(suffix) in HOSTILE}
+    return {
+        part.removesuffix(suffix)
+        for part in path.split("/")
+        for suffix in ("", ".flac", ".MP3")
+        if part.removesuffix(suffix) in HOSTILE
+    }
 
 
 def _sampled_questions(rng, paths, owner_of, owner, sam):
@@ -234,18 +329,30 @@ def _sampled_questions(rng, paths, owner_of, owner, sam):
     question that leaves one track out shows its own hit leaving) are."""
     direct = sorted({str(Path(p).parent) for p in paths})
     parents = sorted({str(Path(p).parent.parent) for p in paths})
-    of_owner = [f for f in direct if any(str(Path(p).parent) == f and owner_of[p] == owner for p in paths)]
-    of_sam = [f for f in direct if any(str(Path(p).parent) == f and owner_of[p] == sam for p in paths)]
+    of_owner = [
+        f for f in direct if any(str(Path(p).parent) == f and owner_of[p] == owner for p in paths)
+    ]
+    of_sam = [
+        f for f in direct if any(str(Path(p).parent) == f and owner_of[p] == sam for p in paths)
+    ]
     folders = _covering(rng, direct, HOSTILE, _names_in, 36)
     folders += [f for f in (of_owner[:2] + of_sam[:2]) if f not in folders]
     folders += rng.sample([f for f in parents if f not in folders], 16)
     asked_folders = [_respelled(rng, f) for f in folders[:56]] + ["/music", "/music/owner/Nobody"]
     only = [p for p in paths if p not in (paths[0], paths[7])]
     chosen = _covering(rng, only, HOSTILE, _names_in, 14)
-    asked_paths = [paths[0], paths[7], _respelled(rng, paths[0]), _respelled(rng, paths[7]),
-                   unicodedata.normalize("NFD", paths[0]).upper(), paths[0] + "x"]
+    asked_paths = [
+        paths[0],
+        paths[7],
+        _respelled(rng, paths[0]),
+        _respelled(rng, paths[7]),
+        unicodedata.normalize("NFD", paths[0]).upper(),
+        paths[0] + "x",
+    ]
     asked_paths += [_respelled(rng, p) for p in chosen]
-    asked_paths += [p for p in only if owner_of[p] == sam][:3] + [p for p in only if owner_of[p] == owner][:3]
+    asked_paths += [p for p in only if owner_of[p] == sam][:3] + [
+        p for p in only if owner_of[p] == owner
+    ][:3]
     asked_paths += [str(Path(p).parent) for p in chosen[:4]]
     return asked_folders, asked_paths[:30]
 
@@ -260,7 +367,8 @@ def test_both_questions_answer_as_the_per_row_comparison_did(db, seed):
     with conn:
         conn.executemany(
             f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
-            [(f"u{n}", *path_values(p), owner_of[p]) for n, p in enumerate(paths)])
+            [(f"u{n}", *path_values(p), owner_of[p]) for n, p in enumerate(paths)],
+        )
     conn.close()
     rng = random.Random(seed)
     asked_folders, asked_paths = _sampled_questions(rng, paths, owner_of, db.owner_id, sam)
@@ -268,9 +376,12 @@ def test_both_questions_answer_as_the_per_row_comparison_did(db, seed):
     for owner in (ANY_OWNER, db.owner_id, sam):
         mine = [p for p in paths if owner is ANY_OWNER or owner_of[p] == owner]
         for folder in asked_folders:
-            expected = sorted(p for p in mine
-                              if _per_row_fold(str(Path(p).parent)) == _per_row_fold(folder))
-            found = sorted(r["file_path"] for r in db.track_identities_in_folder(folder, owner_id=owner))
+            expected = sorted(
+                p for p in mine if _per_row_fold(str(Path(p).parent)) == _per_row_fold(folder)
+            )
+            found = sorted(
+                r["file_path"] for r in db.track_identities_in_folder(folder, owner_id=owner)
+            )
             assert found == expected, (folder, owner)
         for path in asked_paths:
             expected = any(_per_row_fold(p) == _per_row_fold(path) for p in mine)
@@ -290,21 +401,41 @@ def test_a_folders_tracks_come_with_their_stored_audio_hash(db):
     _add_track(db, "/music/owner/Art/Album/Bonus/three.flac", "Three", "Art", "Album")
     _add_track(db, "/music/owner/Art/Album (Deluxe)/four.flac", "Four", "Art", "Album (Deluxe)")
     _add_track(db, "/music/owner/Art/five.flac", "Five", "Art")
-    sql_exec(db, "UPDATE track_audio_identity SET exact_state = 'current', exact_kind = 'pcm_sha256',"
-                 " exact_digest = 'ab', sample_rate_hz = 44100, channels = 2, bits_per_sample = 16"
-                 " WHERE uuid_id = ?", (inside.uuid_id,))
+    sql_exec(
+        db,
+        "UPDATE track_audio_identity SET exact_state = 'current', exact_kind = 'pcm_sha256',"
+        " exact_digest = 'ab', sample_rate_hz = 44100, channels = 2, bits_per_sample = 16"
+        " WHERE uuid_id = ?",
+        (inside.uuid_id,),
+    )
     sql_exec(db, "DELETE FROM track_audio_identity WHERE uuid_id = ?", (bare.uuid_id,))
 
-    rows = sorted(db.track_identities_in_folder("/music/owner/Art/Album", owner_id=ANY_OWNER),
-                  key=lambda r: r["file_path"])
+    rows = sorted(
+        db.track_identities_in_folder("/music/owner/Art/Album", owner_id=ANY_OWNER),
+        key=lambda r: r["file_path"],
+    )
 
     assert rows == [
-        {"file_path": "/music/owner/ART/album/two.flac", "exact_state": None, "exact_kind": None,
-         "exact_digest": None, "sample_rate_hz": None, "channels": None, "bits_per_sample": None,
-         "live": 1},
-        {"file_path": "/music/owner/Art/Album/one.flac", "exact_state": "current",
-         "exact_kind": "pcm_sha256", "exact_digest": "ab", "sample_rate_hz": 44100, "channels": 2,
-         "bits_per_sample": 16, "live": 1},
+        {
+            "file_path": "/music/owner/ART/album/two.flac",
+            "exact_state": None,
+            "exact_kind": None,
+            "exact_digest": None,
+            "sample_rate_hz": None,
+            "channels": None,
+            "bits_per_sample": None,
+            "live": 1,
+        },
+        {
+            "file_path": "/music/owner/Art/Album/one.flac",
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": "ab",
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "live": 1,
+        },
     ]
 
 
@@ -343,7 +474,7 @@ def _writes_column(statement: str, column: str) -> bool:
     update = UPDATES.search(statement)
     if update:
         # Only the SET clause writes: a column compared in the WHERE clause is not written.
-        set_clause = re.split(r"\bwhere\b", statement[update.end():], maxsplit=1, flags=re.I)[0]
+        set_clause = re.split(r"\bwhere\b", statement[update.end() :], maxsplit=1, flags=re.I)[0]
         return re.search(SETS.format(column), set_clause) is not None
     columns = INSERT_COLUMNS.search(statement)
     # An INSERT with no column list writes every column.
@@ -408,9 +539,11 @@ def test_every_statement_that_writes_a_tracks_path_writes_its_fold():
     for rel, function, text in writers:
         for column in FOLDED_COLUMNS:
             assert _writes_column(text, column), (
-                f"{rel}: {function} writes tracks.file_path without {column}: {text}")
+                f"{rel}: {function} writes tracks.file_path without {column}: {text}"
+            )
         assert _writes_column(text, SIZE_COLUMN), (
-            f"{rel}: {function} writes tracks.file_path without {SIZE_COLUMN}: {text}")
+            f"{rel}: {function} writes tracks.file_path without {SIZE_COLUMN}: {text}"
+        )
     assert {(rel, function) for rel, function, _ in writers} == PATH_WRITERS
 
     sized = {(rel, function) for rel, function, text in every if _writes_column(text, SIZE_COLUMN)}
@@ -426,24 +559,34 @@ def test_no_trigger_or_view_in_the_schema_writes_a_tracks_path():
 
 def test_the_inventory_sees_a_statement_that_forgets_the_fold():
     assert _writes_path('"UPDATE tracks SET file_path = ? WHERE uuid_id = ?"')
-    assert not _writes_column('"UPDATE tracks SET file_path = ? WHERE uuid_id = ?"', "file_path_fold")
+    assert not _writes_column(
+        '"UPDATE tracks SET file_path = ? WHERE uuid_id = ?"', "file_path_fold"
+    )
     assert _writes_path('"INSERT INTO tracks (uuid_id, file_path, owner_id) VALUES (?, ?, ?)"')
     assert not _writes_column(
-        '"INSERT INTO tracks (uuid_id, file_path, owner_id) VALUES (?, ?, ?)"', "file_path_fold")
+        '"INSERT INTO tracks (uuid_id, file_path, owner_id) VALUES (?, ?, ?)"', "file_path_fold"
+    )
     assert _writes_path('"INSERT INTO tracks VALUES (?, ?, ?)"')
     assert not _writes_path('"INSERT INTO tracks (uuid_id, owner_id) VALUES (?, ?)"')
-    assert not _writes_path('"UPDATE tracks SET revision = ?, last_updated = unixepoch() WHERE uuid_id = ?"')
+    assert not _writes_path(
+        '"UPDATE tracks SET revision = ?, last_updated = unixepoch() WHERE uuid_id = ?"'
+    )
     assert _writes_column(
-        '"UPDATE tracks SET file_path = ?, file_path_fold = ? WHERE uuid_id = ?"', "file_path_fold")
+        '"UPDATE tracks SET file_path = ?, file_path_fold = ? WHERE uuid_id = ?"', "file_path_fold"
+    )
     # A statement that writes the path and the folds but not the size is reported.
-    forgetful = ('"UPDATE tracks SET file_path = ?, file_path_fold = ?, file_folder_fold = ? '
-                 'WHERE uuid_id = ?"')
+    forgetful = (
+        '"UPDATE tracks SET file_path = ?, file_path_fold = ?, file_folder_fold = ? '
+        'WHERE uuid_id = ?"'
+    )
     assert _writes_path(forgetful) and not _writes_column(forgetful, SIZE_COLUMN)
     assert not _writes_column(
         '"INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold) VALUES (?, ?, ?, ?)"',
-        SIZE_COLUMN)
+        SIZE_COLUMN,
+    )
     assert _writes_column(
-        '"UPDATE tracks SET file_path = ?, file_size = ? WHERE uuid_id = ?"', SIZE_COLUMN)
+        '"UPDATE tracks SET file_path = ?, file_size = ? WHERE uuid_id = ?"', SIZE_COLUMN
+    )
     # The shapes a statement can take: every one is seen as a write of tracks.
     for statement in (
         "UPDATE OR IGNORE tracks SET file_path = :path WHERE uuid_id = :uuid",
@@ -455,14 +598,20 @@ def test_the_inventory_sees_a_statement_that_forgets_the_fold():
         assert not _writes_column(statement, "file_path_fold"), statement
     joined = ast.parse('"UPDATE tracks " + "SET file_path = ? " + where').body[0].value
     assert _writes_tracks(_text(joined)) and _writes_path(_text(joined))
-    for other in ("INSERT INTO track_tombstones (uuid_id) VALUES (?)", "UPDATE tracks_old SET x = 1",
-                  "DELETE FROM tracks WHERE uuid_id = ?", "its ``tracks`` row is updated"):
+    for other in (
+        "INSERT INTO track_tombstones (uuid_id) VALUES (?)",
+        "UPDATE tracks_old SET x = 1",
+        "DELETE FROM tracks WHERE uuid_id = ?",
+        "its ``tracks`` row is updated",
+    ):
         assert not _writes_tracks(other), other
 
 
 def test_a_column_named_only_in_the_where_clause_is_not_written():
-    compared = ('"UPDATE tracks SET file_size = ? WHERE uuid_id = ? AND file_path = ? '
-                'AND file_size IS NULL"')
+    compared = (
+        '"UPDATE tracks SET file_size = ? WHERE uuid_id = ? AND file_path = ? '
+        'AND file_size IS NULL"'
+    )
     assert not _writes_path(compared)
     assert _writes_column(compared, SIZE_COLUMN)
 
@@ -495,8 +644,11 @@ def test_an_upload_commits_final_path_is_claimed(db, tmp_path):
 
     commit = accept(db, ready_item(db, tmp_path / "uploads"))
     assert db.library_path_claimed(LOWER, owner_id=ANY_OWNER) is False
-    sql(db, "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (NFC, commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
+        (NFC, commit["owner_id"], commit["op"]),
+    )
 
     assert db.library_path_claimed(LOWER, owner_id=ANY_OWNER) is True
     assert db.library_path_claimed(LOWER, owner_id=commit["owner_id"]) is True

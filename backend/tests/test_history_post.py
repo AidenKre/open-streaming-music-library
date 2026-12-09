@@ -62,7 +62,10 @@ def test_new_events_are_stored_with_revisions_and_acknowledged(client):
     ack = res.json()["acknowledged"]
     assert sorted(ack) == sorted(e["event_uuid"] for e in events)
     assert len(ack) == len(set(ack))
-    rows = sql_rows(client, "SELECT event_uuid, revision, received_at, owner_id FROM history_events ORDER BY revision")
+    rows = sql_rows(
+        client,
+        "SELECT event_uuid, revision, received_at, owner_id FROM history_events ORDER BY revision",
+    )
     assert [r[1] for r in rows] == [before + 1, before + 2]
     assert all(r[2] > 0 and r[3] == client.app.state.admin_user_id for r in rows)
     assert _counter(client) == before + 2
@@ -191,8 +194,13 @@ def test_unknown_top_level_fields_are_rejected(module_app_client):
 
 
 def test_open_values_pass_through(client):
-    e = _event(kind="future_kind", entity_type="playlist", entity_ref="x:1",
-               seconds_played=None, track_length=None)
+    e = _event(
+        kind="future_kind",
+        entity_type="playlist",
+        entity_ref="x:1",
+        seconds_played=None,
+        track_length=None,
+    )
     assert _post(client, [e]).status_code == 200
     row = sql_rows(client, "SELECT kind, entity_type, entity_ref FROM history_events")
     assert row == [("future_kind", "playlist", "x:1")]
@@ -240,8 +248,9 @@ class TestHooks:
 
     def test_hooks_receive_only_newly_inserted_events(self, client):
         seen = []
-        register_history_hook("recorder", lambda conn, new: seen.append(
-            sorted(e["event_uuid"] for e in new)))
+        register_history_hook(
+            "recorder", lambda conn, new: seen.append(sorted(e["event_uuid"] for e in new))
+        )
         a, b = _event(), _event()
         _post(client, [a])
         _post(client, [a, b])  # a is an exact duplicate now
@@ -262,9 +271,13 @@ class TestHooks:
         assert res.status_code == 200
         assert res.json()["acknowledged"] == [e["event_uuid"]]
         assert sql_rows(client, "SELECT event_uuid FROM history_events") == [(e["event_uuid"],)]
-        keys = {k for (k,) in sql_rows(client, "SELECT key FROM app_settings WHERE key LIKE 'hook.%'")}
+        keys = {
+            k for (k,) in sql_rows(client, "SELECT key FROM app_settings WHERE key LIKE 'hook.%'")
+        }
         assert keys == {"hook.writer"}, "the broken hook's own write rolled back"
-        failures = sql_rows(client, "SELECT subscriber, event_uuid, error FROM history_hook_failures")
+        failures = sql_rows(
+            client, "SELECT subscriber, event_uuid, error FROM history_hook_failures"
+        )
         assert len(failures) == 1
         assert failures[0][0] == "broken"
         assert failures[0][1] == e["event_uuid"]

@@ -16,12 +16,8 @@ def password_hasher(settings) -> PasswordHasher:
 
 def _hasher(fast: bool) -> PasswordHasher:
     if fast:  # tests only
-        return PasswordHasher(
-            time_cost=1, memory_cost=8, parallelism=1, type=Type.ID
-        )
-    return PasswordHasher(
-        time_cost=2, memory_cost=19 * 1024, parallelism=1, type=Type.ID
-    )
+        return PasswordHasher(time_cost=1, memory_cost=8, parallelism=1, type=Type.ID)
+    return PasswordHasher(time_cost=2, memory_cost=19 * 1024, parallelism=1, type=Type.ID)
 
 
 MIN_PASSWORD_LENGTH = 8

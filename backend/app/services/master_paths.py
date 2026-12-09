@@ -134,13 +134,11 @@ def is_journaled_file(path, identity) -> bool:
         st = os.lstat(path)
     except OSError:
         return False
-    return stat.S_ISREG(st.st_mode) and (
-        st.st_dev, st.st_ino, st.st_size
-    ) == tuple(identity[:3])
+    return stat.S_ISREG(st.st_mode) and (st.st_dev, st.st_ino, st.st_size) == tuple(identity[:3])
 
 
 def quarantine_state(quarantine, identity) -> str:
-    """"free", "ours", "other" (proven a different file) or "unknown"."""
+    """ "free", "ours", "other" (proven a different file) or "unknown"."""
     try:
         st = os.lstat(quarantine)
     except FileNotFoundError:
@@ -177,16 +175,22 @@ def put_back_file(original, quarantine, *, prove_identity, in_use=None) -> bool:
     # The original is our own track's master, so no other track check applies;
     # existence is refused by the primitive itself, under the directory lock.
     placed = file_ops.place_no_replace(
-        quarantine, original, in_use=in_use or (lambda _path: False), allow_copy=False,
-        before_fallback=remember_quarantine)
+        quarantine,
+        original,
+        in_use=in_use or (lambda _path: False),
+        allow_copy=False,
+        before_fallback=remember_quarantine,
+    )
     if placed == "moved":
         try:
             st = os.lstat(original)
         except OSError:
             return False  # unknown is never proof
         q = before_rename[0]
-        if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (q.st_dev, q.st_ino) or (
-            prove_identity is not None and not is_journaled_file(original, prove_identity)
+        if (
+            not stat.S_ISREG(st.st_mode)
+            or (st.st_dev, st.st_ino) != (q.st_dev, q.st_ino)
+            or (prove_identity is not None and not is_journaled_file(original, prove_identity))
         ):
             return False  # unproven: nothing removed, the journal stays
         fsync_dir(quarantine.parent)  # the primitive flushed the original's folder

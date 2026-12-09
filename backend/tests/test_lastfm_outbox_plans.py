@@ -80,11 +80,18 @@ def _seed(db):
                         ("sent", None, NOW_MS - 1_000 * n),
                         ("failed", "invalid_row", NOW_MS - 1_000 * n),
                     ][n % 3]
-                    rows.append((
-                        f"{owner:04d}0000-0000-4000-8000-{n:012d}", owner,
-                        '{"artist": "A", "track": "T", "timestamp": %d}' % (LISTENED_S + n),
-                        LISTENED_S + n, status, code, NOW_MS - 10_000 + n, done_at,
-                    ))
+                    rows.append(
+                        (
+                            f"{owner:04d}0000-0000-4000-8000-{n:012d}",
+                            owner,
+                            '{"artist": "A", "track": "T", "timestamp": %d}' % (LISTENED_S + n),
+                            LISTENED_S + n,
+                            status,
+                            code,
+                            NOW_MS - 10_000 + n,
+                            done_at,
+                        )
+                    )
                 conn.executemany(
                     "INSERT INTO scrobble_outbox (event_uuid, owner_id, payload, listened_at_s,"
                     " status, result_code, attempts, alone, created_at, done_at)"
@@ -103,8 +110,9 @@ def _plans_of_outbox_reads(db, call):
         result = call()
     plans = [_plan(db, sql, parameters) for sql, parameters in _outbox_statements(seen)]
     # Never the whole table: every outbox read goes through an index.
-    assert not [line for plan in plans for line in plan
-                if line.startswith("SCAN") and "INDEX" not in line], plans
+    assert not [
+        line for plan in plans for line in plan if line.startswith("SCAN") and "INDEX" not in line
+    ], plans
     return result, plans
 
 
@@ -113,15 +121,18 @@ def test_the_due_scan_walks_only_the_index_of_pending_rows(db):
     the partial index that holds only those, and never the table."""
     ana, bea = _seed(db)
 
-    due, plans = _plans_of_outbox_reads(db, lambda: db.list_due_lastfm_owners(
-        listened_by_s=LISTENED_S + 3_600, queued_by=NOW_MS))
+    due, plans = _plans_of_outbox_reads(
+        db, lambda: db.list_due_lastfm_owners(listened_by_s=LISTENED_S + 3_600, queued_by=NOW_MS)
+    )
 
     assert due == [ana, bea]
-    assert plans == [[
-        "SCAN o USING COVERING INDEX idx_scrobble_outbox_due",
-        "SEARCH c USING INDEX sqlite_autoindex_lastfm_connections_1 (owner_id=?)",
-        "SEARCH u USING INTEGER PRIMARY KEY (rowid=?)",
-    ]]
+    assert plans == [
+        [
+            "SCAN o USING COVERING INDEX idx_scrobble_outbox_due",
+            "SEARCH c USING INDEX sqlite_autoindex_lastfm_connections_1 (owner_id=?)",
+            "SEARCH u USING INTEGER PRIMARY KEY (rowid=?)",
+        ]
+    ]
 
 
 # The first read (``alone = 1 ... LIMIT 1``) usually finds nothing. The partial
@@ -146,9 +157,15 @@ _BATCH_PLAN = [
 def test_a_batch_is_read_from_the_owner_index_in_listen_order(db):
     ana, _bea = _seed(db)
 
-    batch, plans = _plans_of_outbox_reads(db, lambda: db.read_lastfm_batch(
-        owner_id=ana, listened_by_s=LISTENED_S + 3_600, listened_since_s=LISTENED_S - 100,
-        limit=50))
+    batch, plans = _plans_of_outbox_reads(
+        db,
+        lambda: db.read_lastfm_batch(
+            owner_id=ana,
+            listened_by_s=LISTENED_S + 3_600,
+            listened_since_s=LISTENED_S - 100,
+            limit=50,
+        ),
+    )
 
     assert len(batch["rows"]) == 20  # no row is sent alone, so both reads ran
     # First the one row to send alone, then the batch.
@@ -161,8 +178,12 @@ def test_the_prune_reads_only_the_rows_it_may_delete_or_drop(db):
     the too-old drop walks only the pending rows."""
     _ana, bea = _seed(db)
 
-    _result, plans = _plans_of_outbox_reads(db, lambda: db.prune_lastfm_outbox(
-        NOW_MS, keep_done_ms=30_000, max_age_s=3_600, skip_owners=(bea,)))
+    _result, plans = _plans_of_outbox_reads(
+        db,
+        lambda: db.prune_lastfm_outbox(
+            NOW_MS, keep_done_ms=30_000, max_age_s=3_600, skip_owners=(bea,)
+        ),
+    )
 
     assert plans == [
         ["SEARCH scrobble_outbox USING INDEX idx_scrobble_outbox_done (done_at<?)"],
@@ -173,18 +194,27 @@ def test_the_prune_reads_only_the_rows_it_may_delete_or_drop(db):
 def test_the_status_summary_reads_only_the_owners_rows_from_the_owner_index(db):
     ana, _bea = _seed(db)
 
-    summary, plans = _plans_of_outbox_reads(db, lambda: db.get_lastfm_outbox_summary(
-        NOW_MS - 100_000, owner_id=ana))
+    summary, plans = _plans_of_outbox_reads(
+        db, lambda: db.get_lastfm_outbox_summary(NOW_MS - 100_000, owner_id=ana)
+    )
 
-    assert summary["counts"] == {"pending": 20, "sent": 20, "ignored": 0, "failed": 20, "dropped": 0}
+    assert summary["counts"] == {
+        "pending": 20,
+        "sent": 20,
+        "ignored": 0,
+        "failed": 20,
+        "dropped": 0,
+    }
     assert len(summary["recent_problems"]) == 20
     assert plans == [
         # The counts: the index is in status order, so no sort for GROUP BY.
         ["SEARCH scrobble_outbox USING INDEX idx_scrobble_outbox_owner (owner_id=?)"],
         # The newest problems: the sort is over this user's problem rows done
         # since done_since, which retention keeps short.
-        ["SEARCH scrobble_outbox USING INDEX idx_scrobble_outbox_owner (owner_id=? AND status=?)",
-         "USE TEMP B-TREE FOR ORDER BY"],
+        [
+            "SEARCH scrobble_outbox USING INDEX idx_scrobble_outbox_owner (owner_id=? AND status=?)",
+            "USE TEMP B-TREE FOR ORDER BY",
+        ],
         # The newest sent time.
         ["SEARCH scrobble_outbox USING INDEX idx_scrobble_outbox_owner (owner_id=? AND status=?)"],
     ]

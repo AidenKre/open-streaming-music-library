@@ -54,13 +54,18 @@ class Env(UploadApi):
         raw = overrides.pop("raw", None)
         data.update(overrides)
         if raw is not None:
-            return self.client.post(f"/tracks/uploads/items/{item}/commit", content=raw,
-                                    headers={"Content-Type": "application/json"}), data
+            return self.client.post(
+                f"/tracks/uploads/items/{item}/commit",
+                content=raw,
+                headers={"Content-Type": "application/json"},
+            ), data
         return self.client.post(f"/tracks/uploads/items/{item}/commit", json=data), data
 
     def journals(self, owner=None):
         if owner is None:
-            return sql(self.db, "SELECT * FROM upload_commit_journal ORDER BY created_at, operation_uuid")
+            return sql(
+                self.db, "SELECT * FROM upload_commit_journal ORDER BY created_at, operation_uuid"
+            )
         return sql(self.db, "SELECT * FROM upload_commit_journal WHERE owner_id = ?", (owner,))
 
     def receipts(self, kind="upload_commit"):
@@ -79,15 +84,24 @@ def _error(response):
 
 # ── acceptance ──────────────────────────────────────────────────────────────
 
+
 def test_an_accepted_commit_answers_202_with_the_committing_item(env):
     staged = env.ready()
 
-    r, data = env.commit(staged, edits={"title": "New", "album": None}, write_tags=True,
-                         acknowledged_duplicates={"library_tracks": [T2, T1], "staged_items": [S1]})
+    r, data = env.commit(
+        staged,
+        edits={"title": "New", "album": None},
+        write_tags=True,
+        acknowledged_duplicates={"library_tracks": [T2, T1], "staged_items": [S1]},
+    )
 
     assert r.status_code == 202, r.text
     item = r.json()
-    assert (item["item_uuid"], item["state"], item["review_version"]) == (staged["item_uuid"], "committing", 0)
+    assert (item["item_uuid"], item["state"], item["review_version"]) == (
+        staged["item_uuid"],
+        "committing",
+        0,
+    )
     assert env.client.get(f"/tracks/uploads/items/{staged['item_uuid']}").json() == item
     assert env.wakes.count == 1
 
@@ -95,8 +109,12 @@ def test_an_accepted_commit_answers_202_with_the_committing_item(env):
 def test_acceptance_freezes_the_choice_in_a_committing_journal(env):
     staged = env.ready()
 
-    r, data = env.commit(staged, edits={"title": "New", "album": None}, write_tags=True,
-                         acknowledged_duplicates={"library_tracks": [T2, T1, T2], "staged_items": [S1]})
+    r, data = env.commit(
+        staged,
+        edits={"title": "New", "album": None},
+        write_tags=True,
+        acknowledged_duplicates={"library_tracks": [T2, T1, T2], "staged_items": [S1]},
+    )
 
     assert r.status_code == 202, r.text
     [journal] = env.journals()
@@ -108,15 +126,23 @@ def test_acceptance_freezes_the_choice_in_a_committing_journal(env):
     assert str(uuid.UUID(journal["reserved_track_uuid"])) == journal["reserved_track_uuid"]
     assert json.loads(journal["edits"]) == {"title": "New", "album": None}
     assert journal["write_tags"] == 1
-    assert json.loads(journal["acknowledged_duplicates"]) == {"library_tracks": [T1, T2], "staged_items": [S1]}
+    assert json.loads(journal["acknowledged_duplicates"]) == {
+        "library_tracks": [T1, T2],
+        "staged_items": [S1],
+    }
     assert journal["source_path"] == str(staged["source"])
-    assert journal["work_path"] == str(staged["source"].parent / f"work-{data['operation_uuid']}.flac")
+    assert journal["work_path"] == str(
+        staged["source"].parent / f"work-{data['operation_uuid']}.flac"
+    )
     assert journal["created_at"] == journal["updated_at"] == NOW
     for column in ("final_path", "final_metadata", "cover_art_id", "exact_state", "error_code"):
         assert journal[column] is None, column
     [receipt] = env.receipts()
     assert (receipt["owner_id"], receipt["operation_uuid"], receipt["result_ref"]) == (
-        env.admin, data["operation_uuid"], staged["item_uuid"])
+        env.admin,
+        data["operation_uuid"],
+        staged["item_uuid"],
+    )
 
 
 def test_a_skip_commit_freezes_empty_edits_and_no_tag_write(env):
@@ -127,7 +153,10 @@ def test_a_skip_commit_freezes_empty_edits_and_no_tag_write(env):
     assert r.status_code == 202, r.text
     [journal] = env.journals()
     assert (json.loads(journal["edits"]), journal["write_tags"]) == ({}, 0)
-    assert json.loads(journal["acknowledged_duplicates"]) == {"library_tracks": [], "staged_items": []}
+    assert json.loads(journal["acknowledged_duplicates"]) == {
+        "library_tracks": [],
+        "staged_items": [],
+    }
 
 
 def test_each_commit_reserves_its_own_track_uuid(env):
@@ -141,6 +170,7 @@ def test_each_commit_reserves_its_own_track_uuid(env):
 
 
 # ── replay and conflicts ────────────────────────────────────────────────────
+
 
 def test_an_exact_replay_answers_the_same_receipt_and_freezes_nothing_new(env):
     staged = env.ready()
@@ -179,11 +209,20 @@ def test_a_replay_after_the_operation_ended_answers_200(env):
     assert len(env.journals()) == 1
 
 
-@pytest.mark.parametrize("journal_state, status", [
-    ("imported", 200), ("duplicate_conflict", 200), ("failed", 200),
-    ("committing", 202), ("prepared", 202), ("moved", 202),
-])
-def test_a_replay_answers_200_for_every_ended_operation_and_202_while_it_runs(env, journal_state, status):
+@pytest.mark.parametrize(
+    "journal_state, status",
+    [
+        ("imported", 200),
+        ("duplicate_conflict", 200),
+        ("failed", 200),
+        ("committing", 202),
+        ("prepared", 202),
+        ("moved", 202),
+    ],
+)
+def test_a_replay_answers_200_for_every_ended_operation_and_202_while_it_runs(
+    env, journal_state, status
+):
     """Every state of the commit journal, not only failed."""
     staged = env.ready()
     first, data = env.commit(staged)
@@ -224,7 +263,9 @@ def test_the_same_operation_with_another_body_is_a_conflict(env, change):
     _, data = env.commit(staged)
     [journal] = env.journals()
 
-    r = env.client.post(f"/tracks/uploads/items/{staged['item_uuid']}/commit", json={**data, **change})
+    r = env.client.post(
+        f"/tracks/uploads/items/{staged['item_uuid']}/commit", json={**data, **change}
+    )
 
     assert (r.status_code, _error(r)) == (409, "operation_conflict"), r.text
     assert r.json()["detail"]["retryable"] is False
@@ -244,7 +285,11 @@ def test_the_same_operation_on_another_item_is_a_conflict(env):
 
 def test_a_stale_review_version_is_refused_and_stores_no_receipt(env):
     staged = env.ready()
-    sql(env.db, "UPDATE upload_items SET review_version = 2 WHERE item_uuid = ?", (staged["item_uuid"],))
+    sql(
+        env.db,
+        "UPDATE upload_items SET review_version = 2 WHERE item_uuid = ?",
+        (staged["item_uuid"],),
+    )
 
     r, data = env.commit(staged, base_review_version=1)
 
@@ -253,16 +298,23 @@ def test_a_stale_review_version_is_refused_and_stores_no_receipt(env):
     assert item_row(env.db, staged)["state"] == "review_ready"
     assert env.journals() == [] and env.receipts() == []
     # The refusal stored nothing, so the same operation with the current version is accepted.
-    ok = env.client.post(f"/tracks/uploads/items/{staged['item_uuid']}/commit",
-                         json={**data, "base_review_version": 2})
+    ok = env.client.post(
+        f"/tracks/uploads/items/{staged['item_uuid']}/commit",
+        json={**data, "base_review_version": 2},
+    )
     assert ok.status_code == 202, ok.text
 
 
-@pytest.mark.parametrize("state", ["validating", "failed", "duplicate_conflict", "cancelled", "allocated"])
+@pytest.mark.parametrize(
+    "state", ["validating", "failed", "duplicate_conflict", "cancelled", "allocated"]
+)
 def test_only_a_review_ready_item_can_be_committed(env, state):
     staged = env.ready()
-    sql(env.db, "UPDATE upload_items SET state = ?, error_code = 'x' WHERE item_uuid = ?",
-        (state, staged["item_uuid"]))
+    sql(
+        env.db,
+        "UPDATE upload_items SET state = ?, error_code = 'x' WHERE item_uuid = ?",
+        (state, staged["item_uuid"]),
+    )
 
     r, _ = env.commit(staged)
 
@@ -284,6 +336,7 @@ def test_a_second_operation_on_a_committing_item_is_refused(env):
 
 # ── tag-write support ───────────────────────────────────────────────────────
 
+
 def test_writing_tags_to_a_wav_is_refused_before_acceptance(env):
     staged = env.ready(WAV)
 
@@ -294,8 +347,9 @@ def test_writing_tags_to_a_wav_is_refused_before_acceptance(env):
     assert item_row(env.db, staged)["state"] == "review_ready"
     assert env.journals() == [] and env.receipts() == []
     # The change of choice: the same operation without the tag write is accepted.
-    ok = env.client.post(f"/tracks/uploads/items/{staged['item_uuid']}/commit",
-                         json={**data, "write_tags": False})
+    ok = env.client.post(
+        f"/tracks/uploads/items/{staged['item_uuid']}/commit", json={**data, "write_tags": False}
+    )
     assert ok.status_code == 202, ok.text
     assert env.journals()[0]["write_tags"] == 0
     assert env.journals()[0]["work_path"].endswith(".wav")
@@ -308,6 +362,7 @@ def test_a_wav_commit_without_tags_is_accepted(env):
 
 
 # ── unknown, foreign and malformed ──────────────────────────────────────────
+
 
 def test_a_foreign_item_answers_exactly_like_an_unknown_one(env):
     sam = add_test_user(env.db, "sam")
@@ -330,14 +385,29 @@ def test_a_foreign_track_in_the_acknowledgements_answers_like_an_unknown_one(env
     their_track = add_track(env.db, env.root.parent / "sam" / "x.flac", owner_id=sam)
     one, two = env.ready(content=b"one"), env.ready(content=b"two")
 
-    a, _ = env.commit(one, acknowledged_duplicates={"library_tracks": [their_track], "staged_items": []})
-    b, _ = env.commit(two, acknowledged_duplicates={"library_tracks": [UNKNOWN], "staged_items": []})
+    a, _ = env.commit(
+        one, acknowledged_duplicates={"library_tracks": [their_track], "staged_items": []}
+    )
+    b, _ = env.commit(
+        two, acknowledged_duplicates={"library_tracks": [UNKNOWN], "staged_items": []}
+    )
 
     assert (a.status_code, b.status_code) == (202, 202), a.text
-    strip = lambda item: {k: v for k, v in item.items() if k not in ("item_uuid", "batch_uuid", "filename",
-                                                                       "selection_index", "expected_sha256",
-                                                                       "expected_bytes", "received_bytes",
-                                                                       "duplicate_check")}
+    strip = lambda item: {
+        k: v
+        for k, v in item.items()
+        if k
+        not in (
+            "item_uuid",
+            "batch_uuid",
+            "filename",
+            "selection_index",
+            "expected_sha256",
+            "expected_bytes",
+            "received_bytes",
+            "duplicate_check",
+        )
+    }
     assert strip(a.json()) == strip(b.json())
 
 

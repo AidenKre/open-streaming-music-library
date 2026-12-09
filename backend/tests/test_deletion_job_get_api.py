@@ -38,11 +38,13 @@ def _me(client):
 
 
 def _create(library, targets=TARGETS, op=OP, now=700):
-    request = DeletionJobRequest.model_validate({
-        "operation_uuid": op,
-        "targets": [{"uuid_id": u, "base_revision": i + 1} for i, u in enumerate(targets)],
-        "confirmed_count": len(targets),
-    })
+    request = DeletionJobRequest.model_validate(
+        {
+            "operation_uuid": op,
+            "targets": [{"uuid_id": u, "base_revision": i + 1} for i, u in enumerate(targets)],
+            "confirmed_count": len(targets),
+        }
+    )
     assert library.create_deletion_job(request, now=now)
 
 
@@ -71,9 +73,17 @@ def test_a_new_job_answers_its_pending_items(client):
         "status": "pending",
         "item_count": 3,
         "items": [
-            {"uuid_id": u, "base_revision": i + 1, "status": "pending", "error": None,
-             "tombstone_revision": None, "details": [],
-             "title": None, "artist": None, "album": None}
+            {
+                "uuid_id": u,
+                "base_revision": i + 1,
+                "status": "pending",
+                "error": None,
+                "tombstone_revision": None,
+                "details": [],
+                "title": None,
+                "artist": None,
+                "album": None,
+            }
             for i, u in enumerate(TARGETS)
         ],
     }
@@ -82,8 +92,13 @@ def test_a_new_job_answers_its_pending_items(client):
 def test_each_target_outcome_is_answered(client):
     _create(_me(client))
     one, two, three = TARGETS
-    _set(client, one, "deleted", tombstone_revision=41,
-         detail_json='["master_missing", "storage_cleanup_pending"]')
+    _set(
+        client,
+        one,
+        "deleted",
+        tombstone_revision=41,
+        detail_json='["master_missing", "storage_cleanup_pending"]',
+    )
     _set(client, two, "already_deleted", tombstone_revision=7)
     _set(client, three, "failed", error_code="not_found")
 
@@ -96,21 +111,28 @@ def test_each_target_outcome_is_answered(client):
     ]
 
 
-@pytest.mark.parametrize("outcomes,aggregate", [
-    (["pending", "pending", "pending"], "pending"),
-    (["running", "pending", "pending"], "running"),
-    (["deleted", "pending", "pending"], "running"),
-    (["deleted", "already_deleted", "deleted"], "succeeded"),
-    (["failed", "conflict", "busy"], "failed"),
-    (["deleted", "conflict", "failed"], "partial"),
-    (["already_deleted", "busy", "busy"], "partial"),
-])
+@pytest.mark.parametrize(
+    "outcomes,aggregate",
+    [
+        (["pending", "pending", "pending"], "pending"),
+        (["running", "pending", "pending"], "running"),
+        (["deleted", "pending", "pending"], "running"),
+        (["deleted", "already_deleted", "deleted"], "succeeded"),
+        (["failed", "conflict", "busy"], "failed"),
+        (["deleted", "conflict", "failed"], "partial"),
+        (["already_deleted", "busy", "busy"], "partial"),
+    ],
+)
 def test_the_aggregate_is_derived_from_the_items(client, outcomes, aggregate):
     _create(_me(client))
     for uuid_id, status in zip(TARGETS, outcomes):
         _set(
-            client, uuid_id, status,
-            error_code={"failed": "path_rejected", "conflict": "conflict", "busy": "busy"}.get(status),
+            client,
+            uuid_id,
+            status,
+            error_code={"failed": "path_rejected", "conflict": "conflict", "busy": "busy"}.get(
+                status
+            ),
             tombstone_revision=9 if status in ("deleted", "already_deleted") else None,
         )
 
@@ -125,8 +147,13 @@ def test_a_stored_value_outside_the_closed_codes_never_reaches_the_response(clie
     _create(_me(client))
     one, two, _ = TARGETS
     _set(client, one, "failed", error_code="/music/alex/secret.flac")
-    _set(client, two, "deleted", tombstone_revision=3,
-         detail_json='["/music/alex/secret.flac", "master_missing"]')
+    _set(
+        client,
+        two,
+        "deleted",
+        tombstone_revision=3,
+        detail_json='["/music/alex/secret.flac", "master_missing"]',
+    )
 
     response = client.get(f"/tracks/deletions/{OP}")
 

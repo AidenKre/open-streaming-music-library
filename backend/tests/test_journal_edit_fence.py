@@ -70,7 +70,8 @@ def _inplace_edit_whose_replace_failed(tmp_path, monkeypatch):
     _replace_fails_once(monkeypatch, audio)
     with pytest.raises(MasterSwapPending):
         _editor(library).apply_edit(
-            _lib(db), track.uuid_id, {"title": "New"}, track.revision, WriteMode.db_and_master)
+            _lib(db), track.uuid_id, {"title": "New"}, track.revision, WriteMode.db_and_master
+        )
     monkeypatch.undo()
     rows = db.list_journal_entries()
     assert [e["intent"] for e in rows] == ["inplace"]
@@ -92,7 +93,8 @@ def test_a_retry_that_relocates_never_lets_the_old_row_overwrite_a_later_tracks_
     rev = db.get_track_by_uuid(track.uuid_id).revision
 
     _editor(library).apply_edit(
-        _lib(db), track.uuid_id, {"artist": "Other"}, rev, WriteMode.db_and_master)
+        _lib(db), track.uuid_id, {"artist": "Other"}, rev, WriteMode.db_and_master
+    )
     moved = library / "owner" / "Other" / audio.name
     assert db.get_track_file_path(track.uuid_id) == str(moved)
     assert not audio.exists()
@@ -118,7 +120,8 @@ def test_a_retry_in_place_is_never_undone_by_the_old_row_at_restart(tmp_path, mo
     rev = db.get_track_by_uuid(track.uuid_id).revision
 
     _editor(library).apply_edit(
-        _lib(db), track.uuid_id, {"title": "Newer"}, rev, WriteMode.db_and_master)
+        _lib(db), track.uuid_id, {"title": "Newer"}, rev, WriteMode.db_and_master
+    )
     after_edit_2 = audio.read_bytes()
     assert metadata_mod.get_track_metadata(audio).title == "Newer"
 
@@ -133,10 +136,13 @@ def test_a_retry_in_place_is_never_undone_by_the_old_row_at_restart(tmp_path, mo
 # --- a committed row kept by a locked delete, then a retry ------------------------------------
 
 
-@pytest.mark.parametrize("edit_artist,other_dir", [
-    ("Élan", "élan"),       # a non-ASCII case variant
-    ("Café", "Café"),      # NFC vs NFD
-])
+@pytest.mark.parametrize(
+    "edit_artist,other_dir",
+    [
+        ("Élan", "élan"),  # a non-ASCII case variant
+        ("Café", "Café"),  # NFC vs NFD
+    ],
+)
 @pytest.mark.parametrize("recovery", ["finisher", "startup"])
 def test_a_retry_after_a_kept_committed_row_never_costs_a_master_at_another_spelling(
     tmp_path, monkeypatch, edit_artist, other_dir, recovery
@@ -147,7 +153,8 @@ def test_a_retry_after_a_kept_committed_row_never_costs_a_master_at_another_spel
     library, audio, db, track, before = _world(tmp_path)
     _delete_locked_once(monkeypatch, db)
     _editor(library).apply_edit(
-        _lib(db), track.uuid_id, {"artist": edit_artist}, track.revision, WriteMode.db_and_master)
+        _lib(db), track.uuid_id, {"artist": edit_artist}, track.revision, WriteMode.db_and_master
+    )
     monkeypatch.undo()
     rows = db.list_journal_entries()
     assert [e["intent"] for e in rows] == ["relocate"]
@@ -156,7 +163,8 @@ def test_a_retry_after_a_kept_committed_row_never_costs_a_master_at_another_spel
     rev = db.get_track_by_uuid(track.uuid_id).revision
 
     _editor(library).apply_edit(
-        _lib(db), track.uuid_id, {"artist": "Other"}, rev, WriteMode.db_and_master)
+        _lib(db), track.uuid_id, {"artist": "Other"}, rev, WriteMode.db_and_master
+    )
     assert not first.exists()
     b = library / "owner" / other_dir / audio.name
     b.parent.mkdir(parents=True)
@@ -193,7 +201,8 @@ def test_an_edit_is_refused_while_a_kept_row_cannot_be_finished(tmp_path):
 
     with pytest.raises(MasterWriteError):
         _editor(library).apply_edit(
-            _lib(db), track.uuid_id, {"title": "X"}, track.revision, WriteMode.db_and_master)
+            _lib(db), track.uuid_id, {"title": "X"}, track.revision, WriteMode.db_and_master
+        )
 
     assert db.get_track_by_uuid(track.uuid_id).revision == track.revision
     assert db.get_track_by_uuid(track.uuid_id).metadata.title == "Old"
@@ -215,7 +224,8 @@ def test_an_edit_is_refused_while_the_kept_rows_replace_still_fails(tmp_path, mo
     monkeypatch.setattr(os, "replace", refused)
     with pytest.raises(MasterWriteError):
         _editor(library).apply_edit(
-            _lib(db), track.uuid_id, {"title": "Newer"}, rev, WriteMode.db_and_master)
+            _lib(db), track.uuid_id, {"title": "Newer"}, rev, WriteMode.db_and_master
+        )
     monkeypatch.undo()
 
     assert db.get_track_by_uuid(track.uuid_id).revision == rev
@@ -248,7 +258,8 @@ def test_an_edit_waits_for_startup_while_a_converted_temp_is_not_in_place(tmp_pa
 
     with pytest.raises(MasterWriteError):
         _editor(library).apply_edit(
-            _lib(db), track.uuid_id, {"title": "Edited"}, track.revision, WriteMode.db_and_master)
+            _lib(db), track.uuid_id, {"title": "Edited"}, track.revision, WriteMode.db_and_master
+        )
 
     assert audio.read_bytes() == original
     assert converted.exists()
@@ -267,7 +278,8 @@ def test_an_edit_waits_for_startup_while_a_converted_temp_is_not_in_place(tmp_pa
     assert restarted.revision > track.revision
 
     _editor(library).apply_edit(
-        _lib(db), track.uuid_id, {"title": "Edited"}, restarted.revision, WriteMode.db_and_master)
+        _lib(db), track.uuid_id, {"title": "Edited"}, restarted.revision, WriteMode.db_and_master
+    )
     probe = metadata_mod.ffprobe_for_metadata(audio)
     tags = {k.lower(): v for k, v in probe["format"]["tags"].items()}
     assert (tags["title"], tags["comment"]) == ("Edited", "converted")
@@ -290,7 +302,8 @@ def test_recovery_while_running_never_deletes_a_master_another_track_is_moving_i
     library, audio, db, track, before = _world(tmp_path)
     _delete_locked_once(monkeypatch, db)
     _editor(library).apply_edit(
-        _lib(db), track.uuid_id, {"artist": "Moved"}, track.revision, WriteMode.db_and_master)
+        _lib(db), track.uuid_id, {"artist": "Moved"}, track.revision, WriteMode.db_and_master
+    )
     monkeypatch.undo()
     assert not audio.exists()
     a_rev = db.get_track_by_uuid(track.uuid_id).revision
@@ -308,7 +321,8 @@ def test_recovery_while_running_never_deletes_a_master_another_track_is_moving_i
             if trigger == "fence":
                 try:
                     _editor(library).apply_edit(
-                        _lib(db), track.uuid_id, {"title": "X"}, a_rev, WriteMode.db_and_master)
+                        _lib(db), track.uuid_id, {"title": "X"}, a_rev, WriteMode.db_and_master
+                    )
                     outcome["a"] = "edited"
                 except MasterWriteError:
                     outcome["a"] = "refused"
@@ -319,7 +333,8 @@ def test_recovery_while_running_never_deletes_a_master_another_track_is_moving_i
     monkeypatch.setattr(db, "apply_track_metadata_edit", b_commits_late)
     with locks.lock(b.uuid_id):
         _editor(library).apply_edit(
-            _lib(db), b.uuid_id, {"artist": "Art"}, b.revision, WriteMode.db_and_master)
+            _lib(db), b.uuid_id, {"artist": "Art"}, b.revision, WriteMode.db_and_master
+        )
     monkeypatch.undo()
 
     assert outcome["a"] in ("refused", 0)  # the row waits for startup

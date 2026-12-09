@@ -1,6 +1,7 @@
 """A track's metadata row names ONE track: its track id and its uuid must be
 those of the same row of tracks, or reads by id and reads by uuid would
 disagree without any error."""
+
 from __future__ import annotations
 
 import sqlite3
@@ -16,23 +17,26 @@ from tests.owned_database import OwnedTestDatabase
 
 
 def _setup(tmp_path: Path):
-    db = OwnedTestDatabase(context=DatabaseContext(
-        database_path=tmp_path / "database.db",
-        init_sql_path=Path(__file__).parent.parent / "app" / "database" / "init.sql",
-    ))
+    db = OwnedTestDatabase(
+        context=DatabaseContext(
+            database_path=tmp_path / "database.db",
+            init_sql_path=Path(__file__).parent.parent / "app" / "database" / "init.sql",
+        )
+    )
     db.initialize()
     tracks = []
     for name in ("a", "b"):
-        track = Track(file_path=tmp_path / f"{name}.mp3", metadata=TrackMetaData(
-            title=name, artist="Artist", codec="mp3", duration=1.0, has_album_art=False))
+        track = Track(
+            file_path=tmp_path / f"{name}.mp3",
+            metadata=TrackMetaData(
+                title=name, artist="Artist", codec="mp3", duration=1.0, has_album_art=False
+            ),
+        )
         track.file_path.write_bytes(b"audio")
         assert db.add_track(track)
         tracks.append(track)
     conn = open_connection(db.context.database_path)
-    ids = {
-        row["uuid_id"]: row["id"]
-        for row in conn.execute("SELECT id, uuid_id FROM tracks")
-    }
+    ids = {row["uuid_id"]: row["id"] for row in conn.execute("SELECT id, uuid_id FROM tracks")}
     return conn, [(ids[t.uuid_id], t.uuid_id) for t in tracks]
 
 
@@ -70,9 +74,12 @@ def test_a_row_naming_one_track_twice_is_accepted(tmp_path):
         owner = conn.execute("SELECT owner_id FROM tracks LIMIT 1").fetchone()[0]
         c_id, c_uuid = _bare_track(conn, owner, "c")
         _insert_meta(conn, c_id, c_uuid)
-        assert conn.execute(
-            "SELECT uuid_id FROM trackmetadata WHERE track_id = ?", (c_id,)
-        ).fetchone()[0] == c_uuid
+        assert (
+            conn.execute(
+                "SELECT uuid_id FROM trackmetadata WHERE track_id = ?", (c_id,)
+            ).fetchone()[0]
+            == c_uuid
+        )
     finally:
         conn.close()
 
@@ -82,9 +89,7 @@ def test_moving_a_row_to_another_tracks_uuid_is_refused_on_update(tmp_path):
     try:
         conn.execute("DELETE FROM trackmetadata WHERE track_id <> ?", (a_id,))
         with pytest.raises(sqlite3.IntegrityError):
-            conn.execute(
-                "UPDATE trackmetadata SET uuid_id = ? WHERE track_id = ?", (b_uuid, a_id)
-            )
+            conn.execute("UPDATE trackmetadata SET uuid_id = ? WHERE track_id = ?", (b_uuid, a_id))
     finally:
         conn.close()
 

@@ -69,8 +69,10 @@ def test_six_identical_copies_give_fifteen_open_exact_pairs(db, music):
 
     stored = pairs(db)
     assert set(stored) == canonical(copies)
-    assert {(r["kind"], r["band_rank"], r["sort_score"], r["status"], r["matcher_version"])
-            for r in stored.values()} == {("exact", 0, 1.0, "open", V1)}
+    assert {
+        (r["kind"], r["band_rank"], r["sort_score"], r["status"], r["matcher_version"])
+        for r in stored.values()
+    } == {("exact", 0, 1.0, "open", V1)}
     for uuid_id in copies:
         assert identity(db, uuid_id)["match_state"] == "current"
         assert identity(db, uuid_id)["matcher_version"] == V1
@@ -160,8 +162,9 @@ def test_a_pair_survives_a_partner_pending_without_a_digest(db, music):
     y = copy(db, music, "y")
     worker = worker_for(db)
     drain(worker)
-    set_identity(db, y, exact_state="pending", exact_digest=None, exact_kind=None,
-                 next_attempt_at=T0 + 3600)
+    set_identity(
+        db, y, exact_state="pending", exact_digest=None, exact_kind=None, next_attempt_at=T0 + 3600
+    )
     set_identity(db, x, match_state="pending")
 
     drain(worker)
@@ -240,9 +243,8 @@ def test_the_queue_read_uses_the_work_index_without_a_sort(db):
     conn = sqlite3.connect(db.context.database_path)
     try:
         plan = " | ".join(
-            row[3] for row in conn.execute(
-                "EXPLAIN QUERY PLAN " + Database._IDENTITY_QUEUE_SQL, (T0,)
-            )
+            row[3]
+            for row in conn.execute("EXPLAIN QUERY PLAN " + Database._IDENTITY_QUEUE_SQL, (T0,))
         )
     finally:
         conn.close()
@@ -308,8 +310,9 @@ def test_a_match_step_does_not_count_the_librarys_coverage(db, music, monkeypatc
 
 def _converge_with_b_failed(db, music, reason, tools):
     a = copy(db, music, "a")
-    b = copy(db, music, "b", exact_state="failed", attempts=3, failure_reason=reason,
-             tool_versions=tools)
+    b = copy(
+        db, music, "b", exact_state="failed", attempts=3, failure_reason=reason, tool_versions=tools
+    )
     worker = worker_for(db)
     drain(worker)  # A is hashed; A and B are matched (B as unknown): no pair yet
     assert identity(db, b)["match_state"] == "current"
@@ -344,8 +347,16 @@ def test_a_missing_master_that_is_back_is_matched_again(db, music):
 
 
 def test_a_store_refused_at_an_unchanged_generation_is_set_aside(db, music, monkeypatch):
-    x = copy(db, music, "x", exact_state="current", exact_kind="pcm_sha256",
-             exact_digest="aa" * 32, sample_rate_hz=44100, channels=2)
+    x = copy(
+        db,
+        music,
+        "x",
+        exact_state="current",
+        exact_kind="pcm_sha256",
+        exact_digest="aa" * 32,
+        sample_rate_hz=44100,
+        channels=2,
+    )
     monkeypatch.setattr(db, "store_duplicate_candidates", lambda *a, **k: False)
     worker = worker_for(db)
 
@@ -355,8 +366,16 @@ def test_a_store_refused_at_an_unchanged_generation_is_set_aside(db, music, monk
 
 
 def test_an_error_in_a_match_step_leaves_the_exact_layer_alone_and_waits(db, music, monkeypatch):
-    x = copy(db, music, "x", exact_state="current", exact_kind="pcm_sha256",
-             exact_digest="aa" * 32, sample_rate_hz=44100, channels=2)
+    x = copy(
+        db,
+        music,
+        "x",
+        exact_state="current",
+        exact_kind="pcm_sha256",
+        exact_digest="aa" * 32,
+        sample_rate_hz=44100,
+        channels=2,
+    )
     before = identity(db, x)
 
     def boom(*args, **kwargs):
@@ -375,8 +394,12 @@ def test_an_error_in_a_match_step_leaves_the_exact_layer_alone_and_waits(db, mus
 def test_the_stores_partner_read_looks_up_this_tracks_pairs_only(db):
     conn = sqlite3.connect(db.context.database_path)
     try:
-        plan = [row[3] for row in conn.execute(
-            "EXPLAIN QUERY PLAN " + Database._CANDIDATE_PARTNERS_SQL, ("u", db.owner_id))]
+        plan = [
+            row[3]
+            for row in conn.execute(
+                "EXPLAIN QUERY PLAN " + Database._CANDIDATE_PARTNERS_SQL, ("u", db.owner_id)
+            )
+        ]
     finally:
         conn.close()
 

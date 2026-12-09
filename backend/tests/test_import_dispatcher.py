@@ -87,7 +87,9 @@ def test_a_handled_archive_is_set_aside_in_its_own_import_folder(env, ingestors)
 
     dispatcher.dispatch(drop)
 
-    assert [d for ingestor in ingestors for d in ingestor.imported_dirs] == [root / "Sam" / ".imported"]
+    assert [d for ingestor in ingestors for d in ingestor.imported_dirs] == [
+        root / "Sam" / ".imported"
+    ]
 
 
 def test_folders_match_by_casefold(env):
@@ -171,8 +173,10 @@ def test_a_user_created_after_the_dispatcher_is_mapped(env):
 
 # ── real pipeline: the owner is fixed before extraction ──────────────────────
 
+
 def test_a_zip_under_sams_folder_lands_only_in_sams_library(
-        tmp_path, db, mp3_import_probes, mp3_import_exact):
+    tmp_path, db, mp3_import_probes, mp3_import_exact
+):
     sam = add_test_user(db, "sam")
     alex = add_test_user(db, "alex")
     manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
@@ -263,17 +267,24 @@ def _dispatcher_with_failing_lookup(tmp_path, error):
 def test_owned_folders_are_the_case_folded_folders_of_the_users(tmp_path):
     class _Users:
         def list_user_folders(self):
-            return [{"library_folder": "Sam", "deleting_at": None},
-                    {"library_folder": "ALEX", "deleting_at": 5}]
+            return [
+                {"library_folder": "Sam", "deleting_at": None},
+                {"library_folder": "ALEX", "deleting_at": 5},
+            ]
 
-    dispatcher = ImportDispatcher(user_import_dir=tmp_path, database=_Users(),
-                                  make_pipeline=lambda user: pytest.fail("no pipeline"))
+    dispatcher = ImportDispatcher(
+        user_import_dir=tmp_path,
+        database=_Users(),
+        make_pipeline=lambda user: pytest.fail("no pipeline"),
+    )
 
     assert dispatcher.owned_folders() == {"sam", "alex"}
 
 
 def test_owned_folders_are_unknown_when_the_lookup_fails(tmp_path):
-    _, dispatcher = _dispatcher_with_failing_lookup(tmp_path, sqlite3.OperationalError("database is locked"))
+    _, dispatcher = _dispatcher_with_failing_lookup(
+        tmp_path, sqlite3.OperationalError("database is locked")
+    )
 
     assert dispatcher.owned_folders() is None
 

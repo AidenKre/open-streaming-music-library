@@ -33,8 +33,14 @@ def test_a_missing_master_is_a_catalog_only_deletion(world, folder_exists):
 
     assert list(seen) == ["after_claim", "after_journal", "after_commit", "after_evict"]
     j = seen["after_journal"]
-    assert (j["master_missing"], j["quarantine_path"], j["src_dev"], j["src_ino"],
-            j["src_size"], j["stage"]) == (1, None, None, None, None, "intent")
+    assert (
+        j["master_missing"],
+        j["quarantine_path"],
+        j["src_dev"],
+        j["src_ino"],
+        j["src_size"],
+        j["stage"],
+    ) == (1, None, None, None, None, "intent")
     tomb = tombstone(world, uuid_id)
     assert tomb is not None
     assert item(world, op, uuid_id)["status"] == "deleted"
@@ -53,6 +59,7 @@ def test_a_missing_master_outside_the_root_is_still_rejected(world, tmp_path):
     make_executor(world).run_one()
 
     assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
-        "failed", "path_rejected",
+        "failed",
+        "path_rejected",
     )
     assert tombstone(world, uuid_id) is None and journal(world, uuid_id) is None

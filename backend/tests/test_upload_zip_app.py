@@ -20,11 +20,22 @@ ON = {"ENABLE_UPLOAD_VALIDATION_WORKER": "true"}
 
 
 def test_a_received_zip_is_expanded_by_the_apps_worker(configure_app, tmp_path):
-    data = build_zip(tmp_path / "in.zip", [Entry("one.flac", b"A" * 20), Entry("two.flac", b"B" * 25),
-                                           Entry("cover.jpg", b"j")]).read_bytes()
+    data = build_zip(
+        tmp_path / "in.zip",
+        [Entry("one.flac", b"A" * 20), Entry("two.flac", b"B" * 25), Entry("cover.jpg", b"j")],
+    ).read_bytes()
     batch, parent = "d1000000-0000-4000-8000-000000000001", "d1000000-0000-4000-8000-000000000002"
-    body = {"batch_uuid": batch, "items": [{"item_uuid": parent, "filename": "album.zip",
-                                            "byte_length": len(data), "sha256": hashlib.sha256(data).hexdigest()}]}
+    body = {
+        "batch_uuid": batch,
+        "items": [
+            {
+                "item_uuid": parent,
+                "filename": "album.zip",
+                "byte_length": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+        ],
+    }
     with TestClient(configure_app(env=ON).app) as c:
         c.headers.update(bearer(log_in(c)["token"]))
         db, owner = c.app.state.database, c.app.state.admin_user_id
@@ -34,10 +45,16 @@ def test_a_received_zip_is_expanded_by_the_apps_worker(configure_app, tmp_path):
 
         def finish(**kwargs):
             result = real(**kwargs)
-            snapshot["rows"] = sql(db, "SELECT * FROM upload_items WHERE owner_id = ? ORDER BY member_order_key",
-                                   (owner,))
-            snapshot["files"] = {r["item_uuid"]: Path(r["source_path"]).read_bytes()
-                                 for r in snapshot["rows"] if r["source_path"] and r["parent_item_uuid"]}
+            snapshot["rows"] = sql(
+                db,
+                "SELECT * FROM upload_items WHERE owner_id = ? ORDER BY member_order_key",
+                (owner,),
+            )
+            snapshot["files"] = {
+                r["item_uuid"]: Path(r["source_path"]).read_bytes()
+                for r in snapshot["rows"]
+                if r["source_path"] and r["parent_item_uuid"]
+            }
             done.set()
             return result
 
@@ -50,7 +67,11 @@ def test_a_received_zip_is_expanded_by_the_apps_worker(configure_app, tmp_path):
             c.app.state.upload_validation_worker[0].stop(timeout=WAIT_S)
 
     rows = {r["item_uuid"]: r for r in snapshot["rows"]}
-    assert (rows[parent]["state"], rows[parent]["kind"], rows[parent]["skipped_members"]) == ("expanded", "zip", 1)
+    assert (rows[parent]["state"], rows[parent]["kind"], rows[parent]["skipped_members"]) == (
+        "expanded",
+        "zip",
+        1,
+    )
     kids = [r for r in snapshot["rows"] if r["parent_item_uuid"] == parent]
     assert [k["member_order_key"] for k in kids] == ["one.flac", "two.flac"]
     for k in kids:

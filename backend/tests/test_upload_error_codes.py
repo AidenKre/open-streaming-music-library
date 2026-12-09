@@ -25,10 +25,7 @@ def _codes_the_module_produces() -> set[str]:
             and isinstance(node.args[1].value, str)
         ):
             codes.add(node.args[1].value)
-        if (
-            isinstance(node, ast.Compare)
-            and ast.unparse(node.left) == "exc.code"
-        ):
+        if isinstance(node, ast.Compare) and ast.unparse(node.left) == "exc.code":
             for comparator in node.comparators:
                 for part in ast.walk(comparator):
                     if isinstance(part, ast.Constant) and isinstance(part.value, str):
@@ -37,8 +34,13 @@ def _codes_the_module_produces() -> set[str]:
 
 
 def test_the_module_gives_codes_to_find():
-    assert {"upload_limit_exceeded", "storage_limit_exceeded", "insufficient_storage",
-            "free_space_unknown", "operation_conflict"} <= _codes_the_module_produces()
+    assert {
+        "upload_limit_exceeded",
+        "storage_limit_exceeded",
+        "insufficient_storage",
+        "free_space_unknown",
+        "operation_conflict",
+    } <= _codes_the_module_produces()
 
 
 def test_the_checked_in_list_holds_exactly_the_codes_the_module_produces():

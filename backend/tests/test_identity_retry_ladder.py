@@ -103,16 +103,31 @@ def test_an_unchanged_missing_master_walks_the_whole_ladder(db, music):
         (RawFingerprint(VARIED_ITEMS, None), "duration_unknown"),  # trackmetadata.duration is NULL
     ],
 )
-def test_the_fingerprint_layer_waits_a_minute_an_hour_and_a_day_then_fails(db, music, result, reason, monkeypatch):
+def test_the_fingerprint_layer_waits_a_minute_an_hour_and_a_day_then_fails(
+    db, music, result, reason, monkeypatch
+):
     # The decoded duration is unknown too (the file is not real audio).
-    monkeypatch.setattr(audio_identity, "measure_decoded_duration",
-                        bound_to(audio_identity.measure_decoded_duration)(lambda *a, **k: None))
+    monkeypatch.setattr(
+        audio_identity,
+        "measure_decoded_duration",
+        bound_to(audio_identity.measure_decoded_duration)(lambda *a, **k: None),
+    )
     path = _file(music)
-    uuid_id = add_track(db, path, identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": bytes_digest(path),
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-        "fp_state": "pending", "match_state": "current", "generation": 2,
-    })
+    uuid_id = add_track(
+        db,
+        path,
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": bytes_digest(path),
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "fp_state": "pending",
+            "match_state": "current",
+            "generation": 2,
+        },
+    )
     clock = FakeClock()
     fp = FakeFingerprinter()
     fp.results.extend([result] * 10)
@@ -164,7 +179,9 @@ def _cleanup(pool, thread):
 
 
 def test_a_long_wait_for_a_slot_leaves_the_attempts_and_the_next_attempt_unchanged(db, music):
-    uuid_id, clock, compute, pool, spy, worker, thread, outcome = _step_waiting_for_a_slot(db, music, [])
+    uuid_id, clock, compute, pool, spy, worker, thread, outcome = _step_waiting_for_a_slot(
+        db, music, []
+    )
     try:
         before = identity(db, uuid_id)
         clock.advance(2 * 86400)
@@ -177,13 +194,18 @@ def test_a_long_wait_for_a_slot_leaves_the_attempts_and_the_next_attempt_unchang
 
         assert outcome[0].outcome == "written"
         row = identity(db, uuid_id)
-        assert (row["attempts"], row["next_attempt_at"]) == (before["attempts"], before["next_attempt_at"])
+        assert (row["attempts"], row["next_attempt_at"]) == (
+            before["attempts"],
+            before["next_attempt_at"],
+        )
     finally:
         _cleanup(pool, thread)
 
 
 def test_a_stop_while_waiting_for_a_slot_writes_nothing(db, music):
-    uuid_id, clock, compute, pool, spy, worker, thread, outcome = _step_waiting_for_a_slot(db, music, [])
+    uuid_id, clock, compute, pool, spy, worker, thread, outcome = _step_waiting_for_a_slot(
+        db, music, []
+    )
     try:
         before = dict(identity(db, uuid_id))
         clock.advance(2 * 86400)
@@ -203,7 +225,8 @@ def test_a_stop_while_waiting_for_a_slot_writes_nothing(db, music):
 
 def test_an_attempt_that_fails_after_a_long_wait_counts_its_backoff_from_the_grant(db, music):
     uuid_id, clock, compute, pool, spy, worker, thread, outcome = _step_waiting_for_a_slot(
-        db, music, [ExactUnavailable("failed", "timeout")])
+        db, music, [ExactUnavailable("failed", "timeout")]
+    )
     try:
         clock.advance(WAITS[0] + 600)  # the wait outlasts the first backoff
         granted_at = clock()

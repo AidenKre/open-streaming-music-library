@@ -21,11 +21,23 @@ from app.services.audio_identity import AudioIdentity, ExactUnavailable
 from app.services.ffmpeg_runner import FfmpegProcessRegistry
 from app.services.upload_commit import UploadCommitWorker, _KeptImport
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
-from app.services.work_pool import BUSY_RETRY_S, WIDE_DECODE_SLOTS, SourceLevel, UserTurns, WorkLevel
+from app.services.work_pool import (
+    BUSY_RETRY_S,
+    WIDE_DECODE_SLOTS,
+    SourceLevel,
+    UserTurns,
+    WorkLevel,
+)
 from tests.identity_worker_fixtures import sql
 from tests.pool_rig import spy_pool_condition
 from tests.upload_commit_fixtures import (
-    NOW, CommitPool, accept, journal, make_commit_worker, ready_item, reservations,
+    NOW,
+    CommitPool,
+    accept,
+    journal,
+    make_commit_worker,
+    ready_item,
+    reservations,
 )
 from tests.upload_publish_fixtures import make_publisher
 from tests.upload_test_fixtures import music  # noqa: F401
@@ -51,13 +63,22 @@ def pools():
 LOSSY = detected("mp3", mime="audio/mpeg", container="mp3")
 
 
-def commit_of(db, music, *, bulk=False, content=b"audio-A", meta=None, identity=None, **accepted) -> dict:
+def commit_of(
+    db, music, *, bulk=False, content=b"audio-A", meta=None, identity=None, **accepted
+) -> dict:
     """An accepted commit: a user's (interactive) or a server-made (bulk) one."""
-    commit = accept(db, ready_item(db, music / ".uploads", content=content, meta=meta, identity=identity),
-                    **accepted)
+    commit = accept(
+        db,
+        ready_item(db, music / ".uploads", content=content, meta=meta, identity=identity),
+        **accepted,
+    )
     if bulk:
-        sql(db, "UPDATE upload_commit_journal SET decided_by = 'server'"
-                " WHERE owner_id = ? AND operation_uuid = ?", (commit["owner_id"], commit["op"]))
+        sql(
+            db,
+            "UPDATE upload_commit_journal SET decided_by = 'server'"
+            " WHERE owner_id = ? AND operation_uuid = ?",
+            (commit["owner_id"], commit["op"]),
+        )
     return commit
 
 
@@ -109,6 +130,7 @@ def claims_of(db) -> list:
 
 # ── the constructor ──────────────────────────────────────────────────────
 
+
 def test_a_pooled_importer_needs_the_shared_sources_and_turns(db, music, pools):
     setup = pools(db)
 
@@ -136,6 +158,7 @@ def test_two_instances_sharing_one_kill_registry_never_share_a_job_id(db, music,
 
 
 # ── one step ─────────────────────────────────────────────────────────────
+
 
 def test_a_stopping_importer_releases_its_slot_without_claiming(db, music, pools):
     setup = pools(db)
@@ -181,7 +204,9 @@ def test_a_stop_while_an_importer_waits_for_a_slot_ends_it_with_nothing_claimed(
     assert setup.pool.running == 0
 
 
-def test_an_interactive_slot_whose_claim_finds_nothing_is_never_used_for_a_bulk_journal(db, music, pools):
+def test_an_interactive_slot_whose_claim_finds_nothing_is_never_used_for_a_bulk_journal(
+    db, music, pools
+):
     answers = iter([WorkLevel.INTERACTIVE])
     setup = pools(db, query=lambda: next(answers, None) or setup.database_level())
     commit = commit_of(db, music, bulk=True)
@@ -194,7 +219,10 @@ def test_an_interactive_slot_whose_claim_finds_nothing_is_never_used_for_a_bulk_
 
     assert levels == ["interactive"]
     assert setup.pool.running == 0
-    assert (journal(db, commit)["state"], journal(db, commit)["lease_boot_id"]) == ("committing", None)
+    assert (journal(db, commit)["state"], journal(db, commit)["lease_boot_id"]) == (
+        "committing",
+        None,
+    )
     assert setup.level.current() is WorkLevel.BULK  # the level was read again
 
     worker.run_step()
@@ -204,17 +232,24 @@ def test_an_interactive_slot_whose_claim_finds_nothing_is_never_used_for_a_bulk_
 
 
 def test_a_bare_process_one_imports_the_oldest_journal_of_any_owner_and_leaves_the_turns_alone(
-        db, music, pools):
+    db, music, pools
+):
     setup = pools(db)
-    sql(db, "INSERT INTO users (username, username_key, password_hash, library_folder, created_at)"
-            " VALUES ('kim', 'kim', 'unused', 'kim', 0)")
+    sql(
+        db,
+        "INSERT INTO users (username, username_key, password_hash, library_folder, created_at)"
+        " VALUES ('kim', 'kim', 'unused', 'kim', 0)",
+    )
     [kim] = [r["id"] for r in sql(db, "SELECT id FROM users WHERE username = 'kim'")]
     setup.turns.served(kim)  # the turns would pick the first user next
     owners = [db.owner_id, kim]
     before = setup.turns.order(owners)
     assert before[0] == db.owner_id
-    theirs = accept(db, ready_item(db, music / ".uploads", owner_id=kim, content=b"older", meta=LOSSY),
-                    created_at=NOW - 100)
+    theirs = accept(
+        db,
+        ready_item(db, music / ".uploads", owner_id=kim, content=b"older", meta=LOSSY),
+        created_at=NOW - 100,
+    )
     mine = accept(db, ready_item(db, music / ".uploads", content=b"newer", meta=LOSSY))
     worker = setup.worker(db, music, after_prepared=make_publisher(db, music))
 
@@ -225,7 +260,9 @@ def test_a_bare_process_one_imports_the_oldest_journal_of_any_owner_and_leaves_t
     assert setup.turns.order(owners) == before
 
 
-def test_a_finished_import_releases_the_slot_as_finished_then_refreshes_the_source(db, music, pools):
+def test_a_finished_import_releases_the_slot_as_finished_then_refreshes_the_source(
+    db, music, pools
+):
     setup = pools(db)
     seen: list[int] = []
 
@@ -234,8 +271,12 @@ def test_a_finished_import_releases_the_slot_as_finished_then_refreshes_the_sour
             seen.append(setup.pool.running)
             super().refresh()
 
-    level = Recording("upload_import", setup.database_level, pool=setup.pool,
-                      wake=lambda: [w.wake() for w in setup.workers])
+    level = Recording(
+        "upload_import",
+        setup.database_level,
+        pool=setup.pool,
+        wake=lambda: [w.wake() for w in setup.workers],
+    )
     setup.sources["upload_import"] = level
     commit = commit_of(db, music)
     level.refresh()
@@ -269,6 +310,7 @@ def test_every_tool_step_of_a_claim_holds_the_importers_slot(db, music, pools):
 
 # ── the re-weigh for a wide codec ────────────────────────────────────────
 
+
 class SeePool(FakeProbe):
     """Records the slots the pool holds while the import's probe runs."""
 
@@ -283,13 +325,15 @@ class SeePool(FakeProbe):
 
 
 # A staged identity without a current exact hash: the import decodes its copy.
-NOT_CURRENT = AudioIdentity(exact=ExactUnavailable("failed", "timeout"), tool_versions="ffmpeg 8.1",
-                            computed_at=1700)
+NOT_CURRENT = AudioIdentity(
+    exact=ExactUnavailable("failed", "timeout"), tool_versions="ffmpeg 8.1", computed_at=1700
+)
 
 
 @pytest.mark.parametrize("meta, slots", [(None, WIDE_DECODE_SLOTS), (LOSSY, 1)])
 def test_a_flac_import_asks_for_three_slots_after_its_claim_and_an_mp3_import_for_one(
-        db, music, pools, meta, slots):
+    db, music, pools, meta, slots
+):
     setup = pools(db, hard_maximum=4)
     probe = SeePool(setup.pool)
     commit = commit_of(db, music, bulk=True, meta=meta, identity=NOT_CURRENT)
@@ -303,16 +347,21 @@ def test_a_flac_import_asks_for_three_slots_after_its_claim_and_an_mp3_import_fo
     assert setup.pool.running == 0
 
 
-@pytest.mark.parametrize("case, slots", [
-    ("a byte copy", 1),
-    ("tags written", WIDE_DECODE_SLOTS),
-    ("a staged hash not current", WIDE_DECODE_SLOTS),
-])
+@pytest.mark.parametrize(
+    "case, slots",
+    [
+        ("a byte copy", 1),
+        ("tags written", WIDE_DECODE_SLOTS),
+        ("a staged hash not current", WIDE_DECODE_SLOTS),
+    ],
+)
 def test_a_flac_import_asks_for_three_slots_only_when_it_decodes(db, music, pools, case, slots):
     setup = pools(db, hard_maximum=4)
     probe = SeePool(setup.pool)
-    kwargs = {"tags written": {"write_tags": True, "edits": {"title": "T"}},
-              "a staged hash not current": {"identity": NOT_CURRENT}}.get(case, {})
+    kwargs = {
+        "tags written": {"write_tags": True, "edits": {"title": "T"}},
+        "a staged hash not current": {"identity": NOT_CURRENT},
+    }.get(case, {})
     commit = commit_of(db, music, bulk=True, **kwargs)
     setup.level.refresh()
     worker = setup.worker(db, music, probe=probe)
@@ -343,7 +392,9 @@ def hold_one_slot_and_start(db, music, setup, commit, arrived):
         held.release()
 
 
-def test_a_wide_import_waiting_for_its_three_slots_holds_no_slot_and_keeps_its_claim(db, music, pools):
+def test_a_wide_import_waiting_for_its_three_slots_holds_no_slot_and_keeps_its_claim(
+    db, music, pools
+):
     setup = pools(db, hard_maximum=4)
     assert setup.pool.budget == 3
     waits = spy_pool_condition(setup.pool)
@@ -387,8 +438,9 @@ FAILED_MESSAGE = "The import could not be prepared. Try again."
 def short_busy_wait(monkeypatch):
     """A locked database answers at once instead of after five seconds."""
     real = core.open_connection
-    monkeypatch.setattr(core, "open_connection",
-                        lambda path, **kwargs: real(path, **{**kwargs, "timeout": 0}))
+    monkeypatch.setattr(
+        core, "open_connection", lambda path, **kwargs: real(path, **{**kwargs, "timeout": 0})
+    )
 
 
 class HeldLock:
@@ -439,14 +491,18 @@ def waits_of(worker) -> list:
     return waited
 
 
-@pytest.mark.parametrize("point, journal_state", [
-    ("prepare_upload_commit", "committing"),
-    ("upload_commit_preflight", "prepared"),
-    ("mark_upload_commit_moved", "prepared"),
-    ("publish_upload_commit", "moved"),
-])
+@pytest.mark.parametrize(
+    "point, journal_state",
+    [
+        ("prepare_upload_commit", "committing"),
+        ("upload_commit_preflight", "prepared"),
+        ("mark_upload_commit_moved", "prepared"),
+        ("publish_upload_commit", "moved"),
+    ],
+)
 def test_a_busy_database_in_the_prepare_or_the_publish_gives_the_claim_back_and_imports_later(
-        db, music, pools, short_busy_wait, point, journal_state):
+    db, music, pools, short_busy_wait, point, journal_state
+):
     setup = pools(db)
     commit = commit_of(db, music, meta=LOSSY)
     setup.level.refresh()
@@ -472,7 +528,9 @@ def test_a_busy_database_in_the_prepare_or_the_publish_gives_the_claim_back_and_
         assert Path(row["final_path"]).exists() and commit["work"].exists()
     if point == "publish_upload_commit":
         assert Path(row["final_path"]).exists()
-    if journal_state != "committing":  # kept by this instance: never continued before its retry time
+    if (
+        journal_state != "committing"
+    ):  # kept by this instance: never continued before its retry time
         now[0] += BUSY_RETRY_S - 1
         assert worker.process_one() == "idle"
         assert held.calls == 1
@@ -624,7 +682,9 @@ def test_a_second_importers_empty_steps_do_not_add_tries_of_an_unrecorded_outcom
     assert setup.pool.running == 0
 
 
-def test_the_first_try_of_an_unrecorded_outcome_waits_its_interval_like_the_others(db, music, pools):
+def test_the_first_try_of_an_unrecorded_outcome_waits_its_interval_like_the_others(
+    db, music, pools
+):
     setup = with_unrecorded(pools, db)
     commit = commit_of(db, music, meta=LOSSY)
     setup.level.refresh()
@@ -742,7 +802,9 @@ def test_the_import_source_answers_the_level_of_a_kept_server_made_import(config
         level.refresh()
         assert level.current() is None
 
-        workers[1]._resume_at[(state.admin_user_id, "an operation")] = _KeptImport(WorkLevel.BULK, 0.0)
+        workers[1]._resume_at[(state.admin_user_id, "an operation")] = _KeptImport(
+            WorkLevel.BULK, 0.0
+        )
         level.refresh()
         assert level.current() is WorkLevel.BULK
 
@@ -753,16 +815,22 @@ def test_the_import_source_answers_the_level_of_a_kept_server_made_import(config
 
 def held_level(pools, db, **kwargs):
     """The app's import source: the highest of the database's level and the levels the importers hold."""
+
     def query():
         levels = [setup.database_level()] + [w.held_work_level() for w in setup.workers]
-        return next((level for level in (WorkLevel.INTERACTIVE, WorkLevel.BULK) if level in levels), None)
+        return next(
+            (level for level in (WorkLevel.INTERACTIVE, WorkLevel.BULK) if level in levels), None
+        )
 
     setup = pools(db, query=query, **kwargs)
     return setup
 
 
 def server_queue(db, music, count: int) -> list:
-    return [commit_of(db, music, bulk=True, content=f"queued-{n}".encode(), meta=LOSSY) for n in range(count)]
+    return [
+        commit_of(db, music, bulk=True, content=f"queued-{n}".encode(), meta=LOSSY)
+        for n in range(count)
+    ]
 
 
 def still_waiting(db, commits) -> int:
@@ -785,13 +853,18 @@ def continuations_of(worker) -> list:
 
 
 def failed_messages(db) -> list:
-    return [r for r in sql(db, "SELECT error_message FROM upload_items") if r["error_message"] == FAILED_MESSAGE]
+    return [
+        r
+        for r in sql(db, "SELECT error_message FROM upload_items")
+        if r["error_message"] == FAILED_MESSAGE
+    ]
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 @pytest.mark.parametrize("point", ["publish_upload_commit", "mark_upload_commit_moved"])
 def test_a_confirmed_import_that_met_a_busy_publish_is_imported_after_the_retry_time_ahead_of_a_long_queue(
-        db, music, pools, short_busy_wait, point, hard_maximum):
+    db, music, pools, short_busy_wait, point, hard_maximum
+):
     setup = held_level(pools, db, hard_maximum=hard_maximum)
     queued = server_queue(db, music, 12)
     mine = commit_of(db, music, content=b"confirmed", meta=LOSSY)
@@ -832,7 +905,8 @@ def test_a_confirmed_import_that_met_a_busy_publish_is_imported_after_the_retry_
 
 
 def test_a_server_made_import_given_back_by_a_busy_publish_is_continued_under_a_bulk_slot(
-        db, music, pools, short_busy_wait):
+    db, music, pools, short_busy_wait
+):
     setup = held_level(pools, db)
     theirs = commit_of(db, music, bulk=True, content=b"server-made", meta=LOSSY)
     now = [float(NOW + 5)]
@@ -864,7 +938,8 @@ def test_a_server_made_import_given_back_by_a_busy_publish_is_continued_under_a_
 
 
 def test_a_persons_unrecorded_import_is_retried_at_interactive_level_ahead_of_server_made_imports(
-        db, music, pools):
+    db, music, pools
+):
     setup = held_level(pools, db)
     queued = server_queue(db, music, 12)
     mine = commit_of(db, music, content=b"confirmed", meta=LOSSY)
@@ -913,7 +988,9 @@ def test_a_handed_back_import_raises_the_import_source_to_its_level(db, music, p
 
     waiting = WaitingWork(clock=lambda: 0.0, reader=_no_room_question)
     now = [float(NOW + 5)]
-    worker = setup.worker(db, music, clock=lambda: now[0], after_prepared=publisher, waiting_work=waiting)
+    worker = setup.worker(
+        db, music, clock=lambda: now[0], after_prepared=publisher, waiting_work=waiting
+    )
     waits_of(worker)
     setup.level.refresh()
 
@@ -947,7 +1024,9 @@ def failing_lookups(db) -> list:
 def test_a_kept_import_whose_lookup_fails_waits_before_its_next_try(db, music):
     mine = commit_of(db, music, meta=LOSSY)
     now = [float(NOW + 5)]
-    worker = make_commit_worker(db, music, clock=lambda: now[0], after_prepared=lambda prepared: "error")
+    worker = make_commit_worker(
+        db, music, clock=lambda: now[0], after_prepared=lambda prepared: "error"
+    )
     key = (mine["owner_id"], mine["op"])
     assert worker.process_one() == "error"  # its outcome could not be recorded: kept
     now[0] += worker._idle_poll_s  # its try is due
@@ -967,11 +1046,18 @@ def test_a_kept_import_whose_lookup_fails_waits_before_its_next_try(db, music):
 def test_a_kept_import_whose_lookup_fails_waits_on_the_list_again_untold(db, music, caplog):
     mine = commit_of(db, music, meta=LOSSY)
     waiting = WaitingWork(clock=lambda: 0.0, reader=_no_room_question)
-    worker = make_commit_worker(db, music, clock=lambda: float(NOW + 5),
-                                after_prepared=lambda prepared: "error", waiting_work=waiting)
+    worker = make_commit_worker(
+        db,
+        music,
+        clock=lambda: float(NOW + 5),
+        after_prepared=lambda prepared: "error",
+        waiting_work=waiting,
+    )
     key = (mine["owner_id"], mine["op"])
-    line = (f"An upload's import of user {mine['owner_id']} could not be finished now;"
-            " it is tried again later.")
+    line = (
+        f"An upload's import of user {mine['owner_id']} could not be finished now;"
+        " it is tried again later."
+    )
 
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
         assert worker.process_one() == "error"
@@ -981,7 +1067,9 @@ def test_a_kept_import_whose_lookup_fails_waits_on_the_list_again_untold(db, mus
 
         first = worker.process_one()
         assert len(lookups) == 1
-        assert worker._resume_at[key] == _KeptImport(WorkLevel.INTERACTIVE, None)  # no time of its own
+        assert worker._resume_at[key] == _KeptImport(
+            WorkLevel.INTERACTIVE, None
+        )  # no time of its own
         assert worker.held_work_level() is None
         second = worker.process_one()
 
@@ -1003,6 +1091,7 @@ class LastingLock:
         self._other.execute("BEGIN IMMEDIATE")
         self.held = True
         for name in reads:
+
             def read(*args, real=getattr(db, name), **kwargs):
                 if self.held:
                     raise sqlite3.OperationalError("database is locked")
@@ -1039,7 +1128,9 @@ def generic_retries_of(worker) -> list:
 
     def retry(**kwargs):
         if kwargs.get("only") is None:
-            slots.append((worker.slot.level, worker.slot.count) if worker.slot is not None else None)
+            slots.append(
+                (worker.slot.level, worker.slot.count) if worker.slot is not None else None
+            )
         return real(**kwargs)
 
     worker._retry_unrecorded = retry
@@ -1049,7 +1140,8 @@ def generic_retries_of(worker) -> list:
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 @pytest.mark.parametrize("busy", ["lookup", "write"])
 def test_a_kept_import_under_a_lasting_lock_is_tried_once_per_retry_time(
-        db, music, pools, short_busy_wait, busy, hard_maximum):
+    db, music, pools, short_busy_wait, busy, hard_maximum
+):
     setup = held_level(pools, db, hard_maximum=hard_maximum)
     mine = commit_of(db, music, content=b"confirmed", meta=LOSSY)
     now = [float(NOW + 5)]
@@ -1064,7 +1156,9 @@ def test_a_kept_import_under_a_lasting_lock_is_tried_once_per_retry_time(
     granted = grants_of(setup.pool)
     continuation = ((mine["owner_id"], mine["op"]), (WorkLevel.INTERACTIVE, 1))
 
-    lock = LastingLock(db, reads=("list_upload_commit_journals_to_resume",) if busy == "lookup" else ())
+    lock = LastingLock(
+        db, reads=("list_upload_commit_journals_to_resume",) if busy == "lookup" else ()
+    )
     try:
         for window in range(1, 4):
             now[0] += BUSY_RETRY_S
@@ -1088,7 +1182,9 @@ def test_a_kept_import_under_a_lasting_lock_is_tried_once_per_retry_time(
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_before_its_retry_time_no_other_path_continues_a_kept_import(db, music, pools, short_busy_wait, hard_maximum):
+def test_before_its_retry_time_no_other_path_continues_a_kept_import(
+    db, music, pools, short_busy_wait, hard_maximum
+):
     setup = held_level(pools, db, hard_maximum=hard_maximum)
     theirs = commit_of(db, music, bulk=True, content=b"server-made", meta=LOSSY)
     now = [float(NOW + 5)]
@@ -1159,6 +1255,7 @@ def attempts_of(db, *names) -> dict:
     """Counts every call of the named database methods, then makes the call."""
     counted = {name: 0 for name in names}
     for name in names:
+
         def count(*args, real=getattr(db, name), name=name, **kwargs):
             counted[name] += 1
             return real(*args, **kwargs)
@@ -1168,7 +1265,8 @@ def attempts_of(db, *names) -> dict:
 
 
 def test_a_failed_prepare_with_a_busy_failure_write_and_a_busy_release_frees_the_lease_after_the_retry_time(
-        db, music, pools, short_busy_wait):
+    db, music, pools, short_busy_wait
+):
     setup = pools(db)
     commit = commit_of(db, music, meta=LOSSY)
     setup.level.refresh()
@@ -1205,7 +1303,10 @@ def test_a_failed_prepare_with_a_busy_failure_write_and_a_busy_release_frees_the
     assert counted["release_upload_commit_lease"] == 4
     assert waited == [BUSY_RETRY_S] * 3
     assert written == ["fail_upload_commit"]  # tried under the lock, not written
-    assert (journal(db, commit)["state"], journal(db, commit)["lease_boot_id"]) == ("committing", None)
+    assert (journal(db, commit)["state"], journal(db, commit)["lease_boot_id"]) == (
+        "committing",
+        None,
+    )
     assert item_row(db, commit)["lease_boot_id"] is None  # no restart needed
     assert setup.pool.running == 0
 
@@ -1220,6 +1321,7 @@ def test_a_failed_prepare_with_a_busy_failure_write_and_a_busy_release_frees_the
 
 # ── several threads ──────────────────────────────────────────────────────
 
+
 class GatedProbe(FakeProbe):
     """Counts the probes running at once; the first ``parties`` of them wait for each other."""
 
@@ -1229,7 +1331,9 @@ class GatedProbe(FakeProbe):
         self.active = 0
         self.most = 0
         self.opened = False
-        self.barrier = threading.Barrier(parties, timeout=WAIT_S, action=lambda: setattr(self, "opened", True))
+        self.barrier = threading.Barrier(
+            parties, timeout=WAIT_S, action=lambda: setattr(self, "opened", True)
+        )
 
     def __call__(self, path, **kwargs):
         with self._lock:
@@ -1249,11 +1353,15 @@ def test_never_more_slots_held_than_the_budget_across_instances(db, music, pools
     setup = pools(db, hard_maximum=hard_maximum)
     budget = setup.pool.budget
     count = budget + 3
-    commits = [commit_of(db, music, bulk=True, content=f"audio-{n}".encode(), meta=LOSSY)
-               for n in range(count)]
+    commits = [
+        commit_of(db, music, bulk=True, content=f"audio-{n}".encode(), meta=LOSSY)
+        for n in range(count)
+    ]
     prepared = Prepared(db, count)
     probe = GatedProbe(parties=budget)
-    workers = [setup.worker(db, music, probe=probe, idle_poll_s=60) for _ in range(max(2, hard_maximum))]
+    workers = [
+        setup.worker(db, music, probe=probe, idle_poll_s=60) for _ in range(max(2, hard_maximum))
+    ]
     setup.level.refresh()
 
     for worker in workers:
@@ -1301,7 +1409,9 @@ def test_at_one_core_a_confirmed_import_runs_beside_a_lone_bulk_job(db, music, p
     bulk = commit_of(db, music, bulk=True, content=b"bulk-1", meta=LOSSY)
     second = commit_of(db, music, bulk=True, content=b"bulk-2", meta=LOSSY)
     prepared = Prepared(db, 3)
-    probe = OneCoreProbe(setup.pool, {bulk["source"].parent, second["source"].parent}, bulk["source"].parent)
+    probe = OneCoreProbe(
+        setup.pool, {bulk["source"].parent, second["source"].parent}, bulk["source"].parent
+    )
     try:
         workers = [setup.worker(db, music, probe=probe, idle_poll_s=60) for _ in range(2)]
         setup.level.refresh()
@@ -1326,6 +1436,7 @@ def test_at_one_core_a_confirmed_import_runs_beside_a_lone_bulk_job(db, music, p
 
 # ── the app ──────────────────────────────────────────────────────────────
 
+
 def test_the_app_runs_its_importers_on_one_shared_source_and_turns(configure_app):
     env = {"ENABLE_UPLOAD_COMMIT_WORKER": "true", "WORK_POOL_MAX_SLOTS": "1"}
     with TestClient(configure_app(env=env).app) as c:
@@ -1337,7 +1448,9 @@ def test_the_app_runs_its_importers_on_one_shared_source_and_turns(configure_app
         level = sources["upload_import"]
         assert isinstance(level, SourceLevel) and level in state.work_pool._source_levels
         assert all(w._sources is sources for w in workers)
-        assert len({id(w._turns) for w in workers}) == 1 and isinstance(workers[0]._turns, UserTurns)
+        assert len({id(w._turns) for w in workers}) == 1 and isinstance(
+            workers[0]._turns, UserTurns
+        )
         assert workers[0].job_id(1) != workers[1].job_id(1)
         assert [w.level for w in workers] == [level] * 2
         assert len({id(w._unusable_named) for w in workers}) == 1
@@ -1347,12 +1460,18 @@ def test_the_app_runs_its_importers_on_one_shared_source_and_turns(configure_app
         for worker in workers:  # nothing claims what the level is asked about
             assert worker.stop(timeout=WAIT_S)
         database = state.database
-        mine = accept(database, ready_item(
-            database, state.upload_receipt.uploads_root, owner_id=state.admin_user_id))
+        mine = accept(
+            database,
+            ready_item(database, state.upload_receipt.uploads_root, owner_id=state.admin_user_id),
+        )
         level.refresh()
         assert level.current() is WorkLevel.INTERACTIVE
-        sql(database, "UPDATE upload_commit_journal SET decided_by = 'server'"
-                      " WHERE owner_id = ? AND operation_uuid = ?", (mine["owner_id"], mine["op"]))
+        sql(
+            database,
+            "UPDATE upload_commit_journal SET decided_by = 'server'"
+            " WHERE owner_id = ? AND operation_uuid = ?",
+            (mine["owner_id"], mine["op"]),
+        )
         level.refresh()
         assert level.current() is WorkLevel.BULK
 
@@ -1369,10 +1488,16 @@ def test_a_commit_routes_refresh_wakes_an_importer(open_app_client):
         for worker in state.upload_commit_worker:
             assert worker.stop(timeout=WAIT_S)
         importer = make_commit_worker(
-            database, state.settings.music_library_dir.resolve(),
-            boot_id=state.boot_id, ledger=state.storage_ledger,
-            pool=state.work_pool, sources=state.upload_sources, turns=UserTurns(),
-            instance=0, idle_poll_s=60)
+            database,
+            state.settings.music_library_dir.resolve(),
+            boot_id=state.boot_id,
+            ledger=state.storage_ledger,
+            pool=state.work_pool,
+            sources=state.upload_sources,
+            turns=UserTurns(),
+            instance=0,
+            idle_poll_s=60,
+        )
         state.upload_commit_worker = [importer]
         level = state.upload_sources["upload_import"]
         level.refresh()
@@ -1380,12 +1505,19 @@ def test_a_commit_routes_refresh_wakes_an_importer(open_app_client):
         prepared = Prepared(database, 1)
         importer.start()
 
-        staged = ready_item(database, state.upload_receipt.uploads_root,
-                            owner_id=state.admin_user_id)
-        response = c.post(f"/tracks/uploads/items/{staged['item_uuid']}/commit", json={
-            "operation_uuid": str(uuid.uuid4()), "base_review_version": 0, "edits": {},
-            "write_tags": False,
-            "acknowledged_duplicates": {"library_tracks": [], "staged_items": []}})
+        staged = ready_item(
+            database, state.upload_receipt.uploads_root, owner_id=state.admin_user_id
+        )
+        response = c.post(
+            f"/tracks/uploads/items/{staged['item_uuid']}/commit",
+            json={
+                "operation_uuid": str(uuid.uuid4()),
+                "base_review_version": 0,
+                "edits": {},
+                "write_tags": False,
+                "acknowledged_duplicates": {"library_tracks": [], "staged_items": []},
+            },
+        )
         assert response.status_code == 202, response.text
 
         assert prepared.all_done.wait(WAIT_S)

@@ -60,14 +60,25 @@ class World:
         self.image = image if image is not None else png()
 
     def publisher(self, seam=None):
-        return make_publisher(self.db, self.music, cover_art=self.cover_art, seam=seam,
-                              extract_art=FakeArt(self.image))
+        return make_publisher(
+            self.db,
+            self.music,
+            cover_art=self.cover_art,
+            seam=seam,
+            extract_art=FakeArt(self.image),
+        )
 
     def worker(self, *, seam=None, boot_id=None, after_prepared=None):
         return make_commit_worker(
-            self.db, self.music, seam=seam, boot_id=boot_id or f"boot-{next(_boots)}",
-            probe=FakeProbe(WITH_ART), art=FakeArt(self.image), cover_art=self.cover_art,
-            after_prepared=after_prepared or self.publisher(seam))
+            self.db,
+            self.music,
+            seam=seam,
+            boot_id=boot_id or f"boot-{next(_boots)}",
+            probe=FakeProbe(WITH_ART),
+            art=FakeArt(self.image),
+            cover_art=self.cover_art,
+            after_prepared=after_prepared or self.publisher(seam),
+        )
 
     def commit(self, staged=None, **accept_kwargs) -> dict:
         staged = staged or ready_item(self.db, self.music / ".uploads")
@@ -85,9 +96,14 @@ class World:
     def recover(self, compute_exact=None) -> None:
         """The startup journal step alone."""
         reconcile_upload_commits(
-            self.db, publisher=self.publisher(), uploads_root=self.music / ".uploads",
-            music_library_dir=self.music, cover_art=self.cover_art,
-            compute_exact=compute_exact or FakeExact(), extract_art=FakeArt(self.image))
+            self.db,
+            publisher=self.publisher(),
+            uploads_root=self.music / ".uploads",
+            music_library_dir=self.music,
+            cover_art=self.cover_art,
+            compute_exact=compute_exact or FakeExact(),
+            extract_art=FakeArt(self.image),
+        )
 
     def restart(self) -> None:
         """A new boot: the journal step, the storage-reservation reconcile (it

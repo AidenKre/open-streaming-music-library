@@ -33,10 +33,28 @@ from tests.owned_database import add_test_user
 
 def test_both_watchers_stop_accepting_work_before_either_is_drained(tmp_path, monkeypatch):
     clock = ManualClock(now=1000.0)
-    monkeypatch.setattr(file_watcher, "time", SimpleNamespace(monotonic=clock.monotonic, sleep=time.sleep))
+    monkeypatch.setattr(
+        file_watcher, "time", SimpleNamespace(monotonic=clock.monotonic, sleep=time.sleep)
+    )
     stop = threading.Event()
-    admin = FileWatcher(tmp_path / "import", MagicMock(), stop_event=stop, pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
-    users = FileWatcher(tmp_path / "import-users", MagicMock(), stop_event=stop, pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
+    admin = FileWatcher(
+        tmp_path / "import",
+        MagicMock(),
+        stop_event=stop,
+        pool=None,
+        threads=8,
+        quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
+        poll_s=0.2,
+    )
+    users = FileWatcher(
+        tmp_path / "import-users",
+        MagicMock(),
+        stop_event=stop,
+        pool=None,
+        threads=8,
+        quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
+        poll_s=0.2,
+    )
     running = [MagicMock(done=MagicMock(return_value=False)) for _ in range(2)]
     admin._futures.add(running[0])
     users._futures.add(running[1])
@@ -64,8 +82,22 @@ def test_both_watchers_stop_accepting_work_before_either_is_drained(tmp_path, mo
 
 
 def test_a_watcher_built_without_a_shared_flag_has_its_own(tmp_path):
-    a = FileWatcher(tmp_path / "a", MagicMock(), pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
-    b = FileWatcher(tmp_path / "b", MagicMock(), pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
+    a = FileWatcher(
+        tmp_path / "a",
+        MagicMock(),
+        pool=None,
+        threads=8,
+        quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
+        poll_s=0.2,
+    )
+    b = FileWatcher(
+        tmp_path / "b",
+        MagicMock(),
+        pool=None,
+        threads=8,
+        quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
+        poll_s=0.2,
+    )
     assert a._stopping is not b._stopping
 
 
@@ -102,8 +134,11 @@ def test_an_archive_ingest_stops_at_the_next_member_and_leaves_no_file_without_a
 
     assert outcome is ImportOutcome.STOPPED
     # The next member is not even looked at once the stop is set.
-    assert [cmd[-1].rsplit("/", 1)[-1] for site, cmd, _ in mp3_import_probes.calls
-            if site == "ingestion"] == ["Airbag.mp3"]
+    assert [
+        cmd[-1].rsplit("/", 1)[-1]
+        for site, cmd, _ in mp3_import_probes.calls
+        if site == "ingestion"
+    ] == ["Airbag.mp3"]
     tracks = db.get_tracks(owner_id=sam)
     assert len(tracks) == 1
     library_files = sorted(p for p in (tmp / "music").rglob("*") if p.is_file())
@@ -143,11 +178,15 @@ def test_a_loose_file_is_not_organized_once_stopping(tmp_path):
     song.write_bytes(b"audio")
     organize = MagicMock(return_value=ImportOutcome.IMPORTED)
     ingestor = Ingestor(
-        IngestorContext(workspace_dir=tmp_path / "ws", organize_function=organize, should_stop=lambda: True)
+        IngestorContext(
+            workspace_dir=tmp_path / "ws", organize_function=organize, should_stop=lambda: True
+        )
     )
 
     with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-        assert ingestor.ingest(song, imported_dir=song.parent / ".imported") is ImportOutcome.STOPPED
+        assert (
+            ingestor.ingest(song, imported_dir=song.parent / ".imported") is ImportOutcome.STOPPED
+        )
 
     organize.assert_not_called()
     assert song.read_bytes() == b"audio"
@@ -180,8 +219,10 @@ def test_the_lock_is_kept_until_an_ingest_that_outlives_the_bound_ends(
             song = tmp_path / "import-users" / "x" / "a.mp3"
             song.parent.mkdir(parents=True, exist_ok=True)
             song.write_bytes(b"audio")
-            with patch("app.services.file_watcher.wait_until_ready",
-                       side_effect=lambda path, **kw: file_watcher.file_signature(path)):
+            with patch(
+                "app.services.file_watcher.wait_until_ready",
+                side_effect=lambda path, **kw: file_watcher.file_signature(path),
+            ):
                 watcher._submit_new(song)
                 assert started.wait(10)
                 (future,) = list(watcher._futures)
@@ -192,7 +233,8 @@ def test_the_lock_is_kept_until_an_ingest_that_outlives_the_bound_ends(
         with pytest.raises(InstanceLockHeld):
             acquire_instance_lock(tmp_path / "data").release()
         told = [
-            r.getMessage() for r in caplog.records
+            r.getMessage()
+            for r in caplog.records
             if r.name == "uvicorn.error" and "lock" in r.getMessage()
         ]
         assert told == [
@@ -206,7 +248,8 @@ def test_the_lock_is_kept_until_an_ingest_that_outlives_the_bound_ends(
     lock = acquire_instance_lock(tmp_path / "data")  # released once it ended
     lock.release()
     told = [
-        r.getMessage() for r in caplog.records
+        r.getMessage()
+        for r in caplog.records
         if r.name == "uvicorn.error" and "lock" in r.getMessage()
     ]
     assert told[-1] == "The data folder's lock is released."

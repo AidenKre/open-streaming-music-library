@@ -114,7 +114,15 @@ def make_watcher(tmp_path):
     watchers = []
 
     def make(on_file, **kwargs) -> FileWatcher:
-        watcher = FileWatcher(tmp_path / "import", on_file, pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2, **kwargs)
+        watcher = FileWatcher(
+            tmp_path / "import",
+            on_file,
+            pool=None,
+            threads=8,
+            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
+            poll_s=0.2,
+            **kwargs,
+        )
         watcher.import_dir.mkdir(exist_ok=True)
         watchers.append(watcher)
         return watcher
@@ -132,9 +140,7 @@ def test_a_rename_inside_the_folder_is_imported_like_a_create(make_watcher):
     watcher = make_watcher(on_file)
     final = _file(watcher.import_dir / "Album" / "a4.flac")
 
-    watcher.dispatch(
-        FileMovedEvent(str(watcher.import_dir / "Album" / ".a4.tmp"), str(final))
-    )
+    watcher.dispatch(FileMovedEvent(str(watcher.import_dir / "Album" / ".a4.tmp"), str(final)))
     _settle(watcher)
 
     assert on_file.calls == [final]
@@ -400,7 +406,9 @@ class _ClockedStop(threading.Event):
         return self.is_set()
 
 
-def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(tmp_path, monkeypatch, virtual_stability):
+def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
+    tmp_path, monkeypatch, virtual_stability
+):
     """A copy whose last write comes at 59 s of the 60 s wait never gets its quiet
     window inside that wait, and its write events were dropped while the path was
     in flight: the task queues the path again, and the file is imported once quiet.
@@ -411,8 +419,15 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(tmp_path, mon
         clock = _FakeClock()
         stop = _ClockedStop(clock)
         on_file = _Recorder()
-        watcher = FileWatcher(tmp_path / "import", on_file, stop_event=stop, pool=None, threads=1,
-                              quiet_window_s=2.0, poll_s=0.2)
+        watcher = FileWatcher(
+            tmp_path / "import",
+            on_file,
+            stop_event=stop,
+            pool=None,
+            threads=1,
+            quiet_window_s=2.0,
+            poll_s=0.2,
+        )
         watcher.import_dir.mkdir(exist_ok=True)
         path = _file(watcher.import_dir / f"copy{len(attempts)}.flac")
         attempts.append(watcher)
@@ -436,7 +451,9 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(tmp_path, mon
             return done
 
         monkeypatch.setattr(watcher.executor, "submit", submit)
-        clocked.setattr(file_watcher, "wait_until_stable", functools.partial(original_wait, clock=clock))
+        clocked.setattr(
+            file_watcher, "wait_until_stable", functools.partial(original_wait, clock=clock)
+        )
         if unreadable:
             monkeypatch.setattr(file_watcher, "can_open_for_read", lambda p: False)
         watcher.processed.add(path)  # as ``_submit_new`` does before the task runs
@@ -468,7 +485,11 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(tmp_path, mon
             return stop.set
 
         # The file is read last: the stand-in for the open stays until the test ends.
-        for case in (dict(last_write=59, then=vanish), dict(last_write=59, then=stopped), dict(unreadable=True)):
+        for case in (
+            dict(last_write=59, then=vanish),
+            dict(last_write=59, then=stopped),
+            dict(unreadable=True),
+        ):
             watcher, path, on_file, queued, _ = attempt(**case)
             assert queued == [], case
             assert on_file.calls == [], case
@@ -574,9 +595,12 @@ def _wait_lines(caplog):
 
 
 def test_a_file_left_behind_for_lack_of_room_is_fed_again_only_when_the_room_is_there(
-        waiting_rig, caplog):
+    waiting_rig, caplog
+):
     make, disk, workspace = waiting_rig
-    on_file = _Outcomes(ImportOutcome.NO_SPACE, ImportOutcome.IMPORTED, room=RoomNeeded(workspace, 100, 10))
+    on_file = _Outcomes(
+        ImportOutcome.NO_SPACE, ImportOutcome.IMPORTED, room=RoomNeeded(workspace, 100, 10)
+    )
     watcher, at = make(on_file)
     disk.free[workspace] = 109  # one byte short of the floor once the estimate is written
     with caplog.at_level(logging.INFO):
@@ -604,10 +628,13 @@ def test_a_file_left_behind_for_lack_of_room_is_fed_again_only_when_the_room_is_
     assert len(_wait_lines(caplog)) == 1
 
 
-@pytest.mark.parametrize("outcome", [
-    ImportOutcome.DATABASE_ERROR, ImportOutcome.UNPACK_FAILED, ImportOutcome.MOVE_FAILED])
+@pytest.mark.parametrize(
+    "outcome",
+    [ImportOutcome.DATABASE_ERROR, ImportOutcome.UNPACK_FAILED, ImportOutcome.MOVE_FAILED],
+)
 def test_a_file_left_behind_by_a_busy_database_a_failed_write_or_move_is_fed_at_the_interval(
-        waiting_rig, outcome):
+    waiting_rig, outcome
+):
     make, disk, _ = waiting_rig
     on_file = _Outcomes(outcome, ImportOutcome.IMPORTED)
     watcher, at = make(on_file)
@@ -635,11 +662,26 @@ def test_a_file_left_behind_because_a_tool_could_not_run_is_fed_at_the_interval(
     assert on_file.calls == [path, path]
 
 
-@pytest.mark.parametrize(("outcome", "retry"), [
-    (ImportOutcome.DUPLICATE, True), (ImportOutcome.NOT_AUDIO, True), (ImportOutcome.FAILS_CHECK, True),
-    (ImportOutcome.REFUSED, True), (ImportOutcome.MOVE_FAILED, False)],
-    ids=["duplicate", "not audio", "fails check", "refused archive", "set-aside the operator must clear"])
-def test_a_file_left_behind_for_a_reason_of_its_own_is_never_fed(waiting_rig, caplog, outcome, retry):
+@pytest.mark.parametrize(
+    ("outcome", "retry"),
+    [
+        (ImportOutcome.DUPLICATE, True),
+        (ImportOutcome.NOT_AUDIO, True),
+        (ImportOutcome.FAILS_CHECK, True),
+        (ImportOutcome.REFUSED, True),
+        (ImportOutcome.MOVE_FAILED, False),
+    ],
+    ids=[
+        "duplicate",
+        "not audio",
+        "fails check",
+        "refused archive",
+        "set-aside the operator must clear",
+    ],
+)
+def test_a_file_left_behind_for_a_reason_of_its_own_is_never_fed(
+    waiting_rig, caplog, outcome, retry
+):
     make, _, _ = waiting_rig
     on_file = _Outcomes(outcome, retry=retry)
     watcher, at = make(on_file)
@@ -685,10 +727,13 @@ def test_one_operator_line_across_three_failed_attempts_of_one_file(waiting_rig,
     assert len(_wait_lines(caplog)) == 1
 
 
-@pytest.mark.parametrize("outcome", [
-    ImportOutcome.DATABASE_ERROR, ImportOutcome.UNPACK_FAILED, ImportOutcome.MOVE_FAILED])
+@pytest.mark.parametrize(
+    "outcome",
+    [ImportOutcome.DATABASE_ERROR, ImportOutcome.UNPACK_FAILED, ImportOutcome.MOVE_FAILED],
+)
 def test_only_a_lack_of_room_asks_the_room_question_even_when_the_note_has_one(
-        waiting_rig, outcome):
+    waiting_rig, outcome
+):
     make, disk, workspace = waiting_rig
     disk.free[workspace] = 0  # no room at all: a wait that asked would never be fed
 
@@ -723,7 +768,9 @@ def test_a_hand_back_that_cannot_open_the_file_keeps_it_waiting(waiting_rig, mon
     assert on_file.calls == [path, path]
 
 
-def test_a_hand_back_whose_file_is_gone_before_it_opens_leaves_nothing_behind(waiting_rig, monkeypatch):
+def test_a_hand_back_whose_file_is_gone_before_it_opens_leaves_nothing_behind(
+    waiting_rig, monkeypatch
+):
     make, _, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.DATABASE_ERROR, ImportOutcome.IMPORTED)
     watcher, at = make(on_file)
@@ -773,12 +820,15 @@ def test_a_hand_back_whose_look_at_the_file_fails_keeps_it_waiting(waiting_rig, 
     assert on_file.calls == [path, path]
 
 
-UNREADABLE_LINE = ("A file in an import folder cannot be opened for reading by the server, so it was "
-                   "not imported; it is looked at again when it changes.")
+UNREADABLE_LINE = (
+    "A file in an import folder cannot be opened for reading by the server, so it was "
+    "not imported; it is looked at again when it changes."
+)
 
 
 def test_a_file_the_server_cannot_open_gets_one_line_however_often_it_is_handed_back(
-        waiting_rig, monkeypatch, caplog):
+    waiting_rig, monkeypatch, caplog
+):
     make, _, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.DATABASE_ERROR)
     watcher, at = make(on_file)
@@ -791,8 +841,11 @@ def test_a_file_the_server_cannot_open_gets_one_line_however_often_it_is_handed_
 
     assert on_file.calls == [path]
     assert path in watcher._waiting_work._entries
-    assert [r.getMessage() for r in caplog.records
-            if r.name == "uvicorn.error" and r.getMessage() == UNREADABLE_LINE] == [UNREADABLE_LINE]
+    assert [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and r.getMessage() == UNREADABLE_LINE
+    ] == [UNREADABLE_LINE]
 
 
 def test_a_late_hand_back_of_an_old_version_leaves_the_newer_wait(waiting_rig):
@@ -877,7 +930,8 @@ def test_a_delete_event_of_a_gone_file_ends_its_left_behind_record_and_its_wait(
 
 
 def test_a_delete_event_of_a_replaced_file_keeps_its_left_behind_record_and_the_newer_wait(
-        waiting_rig):
+    waiting_rig,
+):
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
     waiting = watcher._waiting_work
@@ -897,10 +951,14 @@ def test_a_delete_event_of_a_replaced_file_keeps_its_left_behind_record_and_the_
 # The promise of a later try is written only where a wait was registered -----
 
 _DIAGNOSTIC = "Failed to add track to database after move: Artist/Album/song.flac"
-_PROMISE = ("A file in an import folder of user 7 was not imported now (database_error);"
-            " it is tried again later.")
-_SET_ASIDE_PROMISE = ("An archive in an import folder of user 7 could not be set aside in .imported (EACCES);"
-                      " moving it aside is tried again later.")
+_PROMISE = (
+    "A file in an import folder of user 7 was not imported now (database_error);"
+    " it is tried again later."
+)
+_SET_ASIDE_PROMISE = (
+    "An archive in an import folder of user 7 could not be set aside in .imported (EACCES);"
+    " moving it aside is tried again later."
+)
 
 
 def _operator_messages(caplog):
@@ -919,7 +977,9 @@ def _note(*lines, promises=()):
 def test_no_promise_is_written_where_no_wait_was_registered(waiting_rig, caplog):
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
-    path = _file(watcher.import_dir / "song.flac")  # the file was removed, or changed, since the attempt
+    path = _file(
+        watcher.import_dir / "song.flac"
+    )  # the file was removed, or changed, since the attempt
     note = _note(_DIAGNOSTIC, promises=[_PROMISE])
 
     with caplog.at_level(logging.INFO):
@@ -946,7 +1006,9 @@ def test_the_promise_is_written_once_where_the_wait_was_registered(waiting_rig, 
 def test_the_set_aside_promise_is_not_written_when_the_archive_is_gone(waiting_rig, caplog):
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.MOVE_FAILED))
-    path = watcher.import_dir / "album.zip"  # removed after the refusal: nothing is left to try again
+    path = (
+        watcher.import_dir / "album.zip"
+    )  # removed after the refusal: nothing is left to try again
     note = _note(promises=[_SET_ASIDE_PROMISE])
 
     with caplog.at_level(logging.INFO):
@@ -958,9 +1020,14 @@ def test_the_set_aside_promise_is_not_written_when_the_archive_is_gone(waiting_r
 
 def test_a_file_waiting_for_its_tool_is_logged_once_per_version(waiting_rig, caplog, monkeypatch):
     make, _, workspace = waiting_rig
-    monkeypatch.setattr(ingestion, "does_music_pass_quick_check",
-                        MagicMock(side_effect=ingestion.ProbeUnavailable("ffprobe timed out")))
-    ingestor = ingestion.Ingestor(ingestion.IngestorContext(workspace_dir=workspace, organize_function=MagicMock()))
+    monkeypatch.setattr(
+        ingestion,
+        "does_music_pass_quick_check",
+        MagicMock(side_effect=ingestion.ProbeUnavailable("ffprobe timed out")),
+    )
+    ingestor = ingestion.Ingestor(
+        ingestion.IngestorContext(workspace_dir=workspace, organize_function=MagicMock())
+    )
     calls = []
 
     def on_file(path):
@@ -970,8 +1037,11 @@ def test_a_file_waiting_for_its_tool_is_logged_once_per_version(waiting_rig, cap
     watcher, at = make(on_file)
 
     def import_failed():
-        return [r for r in caplog.records
-                if r.name == "app.services.ingestion" and r.getMessage().startswith("import failed")]
+        return [
+            r
+            for r in caplog.records
+            if r.name == "app.services.ingestion" and r.getMessage().startswith("import failed")
+        ]
 
     def tool_lines():
         return [r for r in caplog.records if r.getMessage() == ingestion.TOOL_UNAVAILABLE_LINE]
@@ -981,7 +1051,10 @@ def test_a_file_waiting_for_its_tool_is_logged_once_per_version(waiting_rig, cap
         at(LOOK_INTERVAL_S)
         assert calls == [path, path]
         assert len(import_failed()) == 1
-        assert import_failed()[0].getMessage() == "import failed: song.flac of user None (tool_unavailable)"
+        assert (
+            import_failed()[0].getMessage()
+            == "import failed: song.flac of user None (tool_unavailable)"
+        )
         assert len(tool_lines()) == 1
 
         path.write_bytes(b"other audio")  # a new version of the file: its lines once more
@@ -1022,7 +1095,9 @@ def test_the_look_leaves_an_archive_being_unpacked(waiting_rig):
     assert watcher.executor.pending == []
 
 
-def test_the_look_leaves_an_archive_being_unpacked_by_its_being_in_flight_alone(waiting_rig, monkeypatch):
+def test_the_look_leaves_an_archive_being_unpacked_by_its_being_in_flight_alone(
+    waiting_rig, monkeypatch
+):
     make, _, _ = waiting_rig
     found_during_the_unpack = []
     real_signature = file_watcher.look_signature
@@ -1030,7 +1105,11 @@ def test_the_look_leaves_an_archive_being_unpacked_by_its_being_in_flight_alone(
 
     def look_signature(path):  # the change time as the test moves it
         signature = real_signature(path)
-        return None if signature is None else signature._replace(ctime_ns=signature.ctime_ns + moved[0])
+        return (
+            None
+            if signature is None
+            else signature._replace(ctime_ns=signature.ctime_ns + moved[0])
+        )
 
     monkeypatch.setattr(file_watcher, "look_signature", look_signature)
 

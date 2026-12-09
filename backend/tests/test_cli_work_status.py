@@ -10,9 +10,7 @@ from app.services.work_monitor import MONITOR_INTERVAL_S, WORK_STATUS_KEY
 from tests.cli_fixtures import cli_settings, open_server_database, run_cli
 from tests.manual_clock import ManualClock
 
-NO_FIGURES = (
-    "No figures yet: the server has not measured its work since this database was created."
-)
+NO_FIGURES = "No figures yet: the server has not measured its work since this database was created."
 NOW = 1_700_000_000
 
 
@@ -84,7 +82,11 @@ def test_it_prints_one_line_per_source_and_level_then_the_budget_line(db, settin
         "work backlog: source=import_folder",
     ]
     assert [line.split()[3] for line in lines[:5]] == [
-        "level=interactive", "level=bulk", "level=bulk", "level=maintenance", "level=bulk",
+        "level=interactive",
+        "level=bulk",
+        "level=bulk",
+        "level=maintenance",
+        "level=bulk",
     ]
     assert lines[0].startswith(
         "work backlog: source=upload_check level=interactive waiting=3 oldest_age_s=40"
@@ -96,8 +98,13 @@ def test_it_prints_one_line_per_source_and_level_then_the_budget_line(db, settin
     )
     assert not any("reason=" in line for line in lines)
     assert not any("exact=" in line for line in lines[:3] + lines[4:5])
-    assert lines[5].startswith("budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago=")
-    assert lines[5] == "budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago=5"
+    assert lines[5].startswith(
+        "budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago="
+    )
+    assert (
+        lines[5]
+        == "budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago=5"
+    )
     assert len(lines) == 6  # fresh figures: no stale line
 
 
@@ -118,8 +125,13 @@ def test_a_snapshot_without_identity_prints_the_other_sources(db, settings, tmp_
         "work backlog: source=import_folder",
     ]
     assert not any("source=identity" in line for line in lines)
-    assert lines[-1].startswith("budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago=")
-    assert lines[-1] == "budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago=5"
+    assert lines[-1].startswith(
+        "budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago="
+    )
+    assert (
+        lines[-1]
+        == "budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago=5"
+    )
 
 
 def test_the_budget_line_shows_the_base_the_playback_and_the_other_load(db, settings, tmp_path):
@@ -152,12 +164,18 @@ def test_the_figures_of_a_day_are_the_ones_the_monitor_stored(db, settings, tmp_
     day = 24 * 3600
     samples = [
         {
-            "at": now - day - 100, "boot_id": "b", "finished": {"upload_check/interactive": 100},
-            "budget_zero_s": 0, "waiting": {"upload_check/interactive": 1},
+            "at": now - day - 100,
+            "boot_id": "b",
+            "finished": {"upload_check/interactive": 100},
+            "budget_zero_s": 0,
+            "waiting": {"upload_check/interactive": 1},
         },
         {
-            "at": now - 10, "boot_id": "b", "finished": {"upload_check/interactive": 130},
-            "budget_zero_s": 0, "waiting": {"upload_check/interactive": 3},
+            "at": now - 10,
+            "boot_id": "b",
+            "finished": {"upload_check/interactive": 130},
+            "budget_zero_s": 0,
+            "waiting": {"upload_check/interactive": 3},
         },
     ]
     value = _status(now - 5, samples=samples)
@@ -197,7 +215,10 @@ def test_figures_older_than_three_intervals_add_the_stale_line(db, settings, tmp
         f"The figures are {age} s old: the server may not be running, or its work monitor "
         "could not measure (see the server's log)."
     )
-    assert result.out.splitlines()[-2] == f"budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago={age}"
+    assert (
+        result.out.splitlines()[-2]
+        == f"budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago={age}"
+    )
 
 
 def test_figures_of_exactly_three_intervals_or_less_add_no_stale_line(db, settings, tmp_path):
@@ -206,7 +227,10 @@ def test_figures_of_exactly_three_intervals_or_less_add_no_stale_line(db, settin
     result = run_cli(settings, tmp_path, "work", "status")
 
     assert "may not be running" not in result.out
-    assert result.out.splitlines()[-1] == f"budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago={3 * MONITOR_INTERVAL_S}"
+    assert (
+        result.out.splitlines()[-1]
+        == f"budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago={3 * MONITOR_INTERVAL_S}"
+    )
 
 
 def test_with_no_snapshot_it_prints_the_no_figures_line_and_exits_0(db, settings, tmp_path):

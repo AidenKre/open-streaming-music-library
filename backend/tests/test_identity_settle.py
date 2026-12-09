@@ -23,16 +23,29 @@ from tests.tool_stand_ins import CaptureRunner
 from tests.identity_editor_fixtures import SpyWakeup, _identity, _settle
 from tests.track_editor_fixtures import _add_track, _db
 
-WHOLE = TrackMetaData(title="Lucky", artist="Radiohead", codec="flac", duration=4.0,
-                      bitrate_kbps=900.0, sample_rate_hz=44100, channels=2)
+WHOLE = TrackMetaData(
+    title="Lucky",
+    artist="Radiohead",
+    codec="flac",
+    duration=4.0,
+    bitrate_kbps=900.0,
+    sample_rate_hz=44100,
+    channels=2,
+)
 
 
 def _settle_marked(row, fp_state="pending"):
     # The file changed, so the old digest is cleared (unknown until the worker
     # hashes it again), never left to match as an exact copy.
-    return (row["generation"], row["exact_state"], row["exact_kind"], row["exact_digest"],
-            row["fp_state"], row["match_state"], row["priority"]) \
-        == (4, "pending", None, None, fp_state, "pending", 0)
+    return (
+        row["generation"],
+        row["exact_state"],
+        row["exact_kind"],
+        row["exact_digest"],
+        row["fp_state"],
+        row["match_state"],
+        row["priority"],
+    ) == (4, "pending", None, None, fp_state, "pending", 0)
 
 
 def _world(tmp_path):
@@ -46,8 +59,14 @@ def _world(tmp_path):
 
 def _refresh(db, path, track, owner_id=None):
     return db.refresh_track_audio_properties(
-        track.uuid_id, codec="flac", bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
-        duration=4.0, owner_id=owner_id or db.owner_id, file_size=None,
+        track.uuid_id,
+        codec="flac",
+        bitrate_kbps=900.0,
+        sample_rate_hz=44100,
+        channels=2,
+        duration=4.0,
+        owner_id=owner_id or db.owner_id,
+        file_size=None,
     )
 
 
@@ -69,8 +88,10 @@ def test_a_settle_refresh_marks_every_identity_layer_stale(tmp_path):
 def test_a_settle_refresh_never_claims_a_fingerprinter_exists(tmp_path):
     db, path, track, _ = _world(tmp_path)
     conn = sqlite3.connect(db.context.database_path)
-    conn.execute("UPDATE track_audio_identity SET fp_state = 'unavailable' WHERE uuid_id = ?",
-                 (track.uuid_id,))
+    conn.execute(
+        "UPDATE track_audio_identity SET fp_state = 'unavailable' WHERE uuid_id = ?",
+        (track.uuid_id,),
+    )
     conn.commit()
     conn.close()
 
@@ -107,8 +128,12 @@ def test_the_mark_and_the_refresh_commit_together(tmp_path, monkeypatch):
 
 def _settle_refresh(db, wakeup):
     return make_settle_refresh(
-        database=db, track_locks=TrackLocks(), cache=Mock(), default_cache=Mock(),
-        encoder_coordinator=Mock(), identity_signal=wakeup,
+        database=db,
+        track_locks=TrackLocks(),
+        cache=Mock(),
+        default_cache=Mock(),
+        encoder_coordinator=Mock(),
+        identity_signal=wakeup,
     )
 
 
@@ -117,7 +142,9 @@ def test_the_settle_refresh_signals_after_its_commit(tmp_path):
     wakeup = SpyWakeup(db, track.uuid_id)
 
     with patch("app.services.settle_check.get_track_metadata", return_value=WHOLE):
-        assert _settle_refresh(db, wakeup)(track.uuid_id, db.owner_id, path) is Refresh.KEEP_CHECKING
+        assert (
+            _settle_refresh(db, wakeup)(track.uuid_id, db.owner_id, path) is Refresh.KEEP_CHECKING
+        )
 
     assert wakeup.seen == [4]
 
@@ -142,7 +169,9 @@ def test_a_changed_file_that_cannot_be_read_yet_is_still_marked_stale(tmp_path):
     wakeup = SpyWakeup(db, track.uuid_id)
 
     with patch("app.services.settle_check.get_track_metadata", return_value=None):
-        assert _settle_refresh(db, wakeup)(track.uuid_id, db.owner_id, path) is Refresh.KEEP_CHECKING
+        assert (
+            _settle_refresh(db, wakeup)(track.uuid_id, db.owner_id, path) is Refresh.KEEP_CHECKING
+        )
 
     assert _settle_marked(_identity(db, track.uuid_id))
     assert wakeup.seen == [4]
@@ -163,9 +192,10 @@ def test_a_hung_probe_in_the_settle_refresh_ends_within_the_bound(tmp_path, monk
 
     kept_checking = _settle_refresh(db, wakeup)(track.uuid_id, db.owner_id, path)
 
-    assert [(cmd[0], cmd[-1], bound["timeout_s"], bound["max_stdout_bytes"])
-            for cmd, bound in runner.calls] \
-        == [("ffprobe", str(path), 0.3, metadata.METADATA_PROBE_MAX_STDOUT_BYTES)]
+    assert [
+        (cmd[0], cmd[-1], bound["timeout_s"], bound["max_stdout_bytes"])
+        for cmd, bound in runner.calls
+    ] == [("ffprobe", str(path), 0.3, metadata.METADATA_PROBE_MAX_STDOUT_BYTES)]
     assert kept_checking is Refresh.KEEP_CHECKING
     assert _settle_marked(_identity(db, track.uuid_id))
     assert wakeup.seen == [4]

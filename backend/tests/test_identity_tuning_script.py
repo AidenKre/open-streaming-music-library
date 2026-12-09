@@ -61,11 +61,11 @@ class ScriptedFingerprinter:
 BASE = random_print(11, 900)
 PRINTS = {
     "zq_a.flac": BASE,
-    "zq_a_320.mp3": noisy(BASE, 1),        # 0.96875
-    "zq_a_128.mp3": noisy(BASE, 3),        # 0.90625
-    "zq_remaster.flac": noisy(BASE, 5),    # 0.84375
+    "zq_a_320.mp3": noisy(BASE, 1),  # 0.96875
+    "zq_a_128.mp3": noisy(BASE, 3),  # 0.90625
+    "zq_remaster.flac": noisy(BASE, 5),  # 0.84375
     "zq_radio_edit.flac": noisy(BASE, 4),  # 0.875 (negative, edit family)
-    "zq_live.flac": noisy(BASE, 7),        # 0.78125 (negative)
+    "zq_live.flac": noisy(BASE, 7),  # 0.78125 (negative)
     "zq_other.flac": random_print(12, 900),
     "zq_drone_1.flac": (0x12345678,) * 900,  # low_information
     "zq_drone_2.flac": (0x12345678,) * 900,
@@ -95,8 +95,9 @@ def corpus(tmp_path):
 def run(capsys, corpus, *extra, prints=PRINTS, durations=None):
     module = _load()
     root, labels = corpus
-    code = module.main([str(root), str(labels), *extra],
-                       fingerprinter=ScriptedFingerprinter(prints, durations))
+    code = module.main(
+        [str(root), str(labels), *extra], fingerprinter=ScriptedFingerprinter(prints, durations)
+    )
     return code, capsys.readouterr().out
 
 
@@ -104,11 +105,17 @@ def test_it_prints_the_composition_and_per_label_distributions(capsys, corpus):
     code, out = run(capsys, corpus)
 
     assert code == 0
-    for label, count in [("same_master", 2), ("remaster", 1), ("edit", 1), ("live_vs_studio", 1),
-                         ("unrelated", 1), ("drone", 1)]:
+    for label, count in [
+        ("same_master", 2),
+        ("remaster", 1),
+        ("edit", 1),
+        ("live_vs_studio", 1),
+        ("unrelated", 1),
+        ("drone", 1),
+    ]:
         assert f"{label}: {count}" in out
     assert "0.969" in out and "0.906" in out  # the same_master scores
-    assert "low_information" in out           # the drone pair is not comparable by design
+    assert "low_information" in out  # the drone pair is not comparable by design
 
 
 def test_it_suggests_thresholds_by_the_selection_rule(capsys, corpus):
@@ -147,16 +154,21 @@ def _corpus_of(tmp_path, prints, rows):
     for name in prints:
         (root / name).write_bytes(b"x")
     labels = tmp_path / "labels.csv"
-    labels.write_text("file_a,file_b,label\n" + "".join(f"{a},{b},{label}\n" for a, b, label in rows))
+    labels.write_text(
+        "file_a,file_b,label\n" + "".join(f"{a},{b},{label}\n" for a, b, label in rows)
+    )
     return root, labels
 
 
-@pytest.mark.parametrize("low, suggested", [
-    # 0.96 keeps 99%, but without a scored negative there is no FP_STRONG suggestion, so
-    # it is capped at the configured FP_STRONG (0.90): the server refuses possible > strong.
-    (1, "0.90 (capped at FP_STRONG; 99% of positives kept up to 0.96)"),
-    (2, "0.84"),
-])
+@pytest.mark.parametrize(
+    "low, suggested",
+    [
+        # 0.96 keeps 99%, but without a scored negative there is no FP_STRONG suggestion, so
+        # it is capped at the configured FP_STRONG (0.90): the server refuses possible > strong.
+        (1, "0.90 (capped at FP_STRONG; 99% of positives kept up to 0.96)"),
+        (2, "0.84"),
+    ],
+)
 def test_fp_possible_keeps_at_least_99_percent_of_the_positives(capsys, tmp_path, low, suggested):
     # 100 positive pairs: 100 - low score 0.969 and low score 0.844. One miss in 100
     # still keeps 99%; two do not. No negative pair at all: FP_POSSIBLE is still suggested.
@@ -185,12 +197,17 @@ def test_fp_possible_is_never_suggested_above_fp_strong(capsys, tmp_path):
     # Positives all at 0.969, the only negative at 0.781: strong 0.79, and the recall
     # rule's 0.96 is capped to it (FP_POSSIBLE must not exceed FP_STRONG).
     prints = {"zq_a.flac": BASE, "zq_b.flac": noisy(BASE, 1), "zq_live.flac": noisy(BASE, 7)}
-    rows = [("zq_a.flac", "zq_b.flac", "same_master"), ("zq_a.flac", "zq_live.flac", "live_vs_studio")]
+    rows = [
+        ("zq_a.flac", "zq_b.flac", "same_master"),
+        ("zq_a.flac", "zq_live.flac", "live_vs_studio"),
+    ]
 
     _, out = run(capsys, _corpus_of(tmp_path, prints, rows), prints=prints)
 
     assert "suggested FP_STRONG: 0.79" in out
-    assert "suggested FP_POSSIBLE: 0.79 (capped at FP_STRONG; 99% of positives kept up to 0.96)" in out
+    assert (
+        "suggested FP_POSSIBLE: 0.79 (capped at FP_STRONG; 99% of positives kept up to 0.96)" in out
+    )
 
 
 def test_a_positive_with_a_longer_lead_in_is_scored_with_the_finders_search(capsys, tmp_path):
@@ -199,12 +216,18 @@ def test_a_positive_with_a_longer_lead_in_is_scored_with_the_finders_search(caps
     prints = {"zq_a.flac": BASE, "zq_lead.flac": random_print(13, 30) + BASE}
     rows = [("zq_a.flac", "zq_lead.flac", "compilation")]
 
-    _, out = run(capsys, _corpus_of(tmp_path, prints, rows), prints=prints,
-                 durations={"zq_a.flac": 200.0, "zq_lead.flac": 200.0 + 30 * 1365 / 11025})
+    _, out = run(
+        capsys,
+        _corpus_of(tmp_path, prints, rows),
+        prints=prints,
+        durations={"zq_a.flac": 200.0, "zq_lead.flac": 200.0 + 30 * 1365 / 11025},
+    )
 
     line = next(l for l in out.splitlines() if l.strip().startswith("compilation:") and "n " in l)
     assert "n 1" in line and "min 1.000" in line
-    assert "suggested FP_POSSIBLE: 0.90 (capped at FP_STRONG; 99% of positives kept up to 1.00)" in out
+    assert (
+        "suggested FP_POSSIBLE: 0.90 (capped at FP_STRONG; 99% of positives kept up to 1.00)" in out
+    )
 
 
 def test_it_prints_precision_and_recall_per_threshold(capsys, corpus):
@@ -258,7 +281,15 @@ def test_it_runs_on_a_generated_synthetic_corpus_with_real_fpcalc(capsys, tmp_pa
     root.mkdir()
     _ff("-f", "lavfi", "-i", _melody(30), "-c:a", "flac", str(root / "m.flac"))
     _ff("-i", str(root / "m.flac"), "-c:a", "libmp3lame", "-b:a", "128k", str(root / "m.mp3"))
-    _ff("-f", "lavfi", "-i", f"anullsrc=r={RATE}:cl=stereo:d=30", "-c:a", "flac", str(root / "s.flac"))
+    _ff(
+        "-f",
+        "lavfi",
+        "-i",
+        f"anullsrc=r={RATE}:cl=stereo:d=30",
+        "-c:a",
+        "flac",
+        str(root / "s.flac"),
+    )
     labels = tmp_path / "labels.csv"
     labels.write_text("file_a,file_b,label\nm.flac,m.mp3,same_master\nm.flac,s.flac,unrelated\n")
 
@@ -273,6 +304,10 @@ def test_it_runs_on_a_generated_synthetic_corpus_with_real_fpcalc(capsys, tmp_pa
 def test_without_positives_fp_possible_says_why(capsys, tmp_path):
     prints = {"zq_a.flac": BASE, "zq_o.flac": random_print(12, 900)}
 
-    _, out = run(capsys, _corpus_of(tmp_path, prints, [("zq_a.flac", "zq_o.flac", "unrelated")]), prints=prints)
+    _, out = run(
+        capsys,
+        _corpus_of(tmp_path, prints, [("zq_a.flac", "zq_o.flac", "unrelated")]),
+        prints=prints,
+    )
 
     assert "suggested FP_POSSIBLE: none on the grid (no positive pair)" in out

@@ -109,9 +109,7 @@ def count_change(samples: list[dict], key: str, waiting_now: int, now: int) -> i
     return waiting_now - earlier["waiting"][key]
 
 
-def above_zero_for_a_day(
-    samples: list[dict], key: str, now: int, last_zero_at: int | None
-) -> bool:
+def above_zero_for_a_day(samples: list[dict], key: str, now: int, last_zero_at: int | None) -> bool:
     """True when the count of ``key`` was above zero without a break for the last 24 hours:
     the latest sample at least 24 hours old exists and reads above zero, no sample since
     reads zero (or lacks the key), and ``last_zero_at`` (the last measurement that read zero,
@@ -256,7 +254,9 @@ class WorkMonitor(WorkerThread):
             if failure_line_due(self._failure_logged_at.get(kind), now):
                 self._failure_logged_at[kind] = now
                 if busy:
-                    operator_logger.warning("work monitor measurement failed: the database was busy")
+                    operator_logger.warning(
+                        "work monitor measurement failed: the database was busy"
+                    )
                 else:
                     operator_logger.error("work monitor measurement failed: %s", type(e).__name__)
         else:
@@ -337,7 +337,9 @@ class WorkMonitor(WorkerThread):
             return self._thresholds.maintenance_age_s
         return self._thresholds.bulk_age_s
 
-    def _check_backlogs(self, now: int, sources: dict, waiting: dict[str, int], figures: dict, snap) -> None:
+    def _check_backlogs(
+        self, now: int, sources: dict, waiting: dict[str, int], figures: dict, snap
+    ) -> None:
         """Warn for each source and level whose backlog is too old or not shrinking (at most
         once in 24 hours), and say so once when a source that warned is empty again. A warning
         time is dropped only by its age."""

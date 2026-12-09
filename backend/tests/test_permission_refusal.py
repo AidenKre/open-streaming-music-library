@@ -33,14 +33,18 @@ def _lines(caplog):
     return [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
 
 
-@pytest.mark.parametrize("attempt, phrase", [
-    (ENTER_FOLDER, "enter the folder"),
-    (READ_DETAILS, "read the file's details"),
-    (OPEN_FOR_READING, "open the file for reading"),
-    (OPEN_FOR_WRITING, "open the file for writing"),
-])
+@pytest.mark.parametrize(
+    "attempt, phrase",
+    [
+        (ENTER_FOLDER, "enter the folder"),
+        (READ_DETAILS, "read the file's details"),
+        (OPEN_FOR_READING, "open the file for reading"),
+        (OPEN_FOR_WRITING, "open the file for writing"),
+    ],
+)
 def test_the_line_names_the_user_the_path_inside_the_music_folder_what_was_tried_and_the_error(
-        monkeypatch, caplog, tmp_path, attempt, phrase):
+    monkeypatch, caplog, tmp_path, attempt, phrase
+):
     _fresh(monkeypatch)
     root = tmp_path / "music" / "u7"
     path = root / "Album" / "01 Song.flac"
@@ -50,7 +54,8 @@ def test_the_line_names_the_user_the_path_inside_the_music_folder_what_was_tried
 
     assert _lines(caplog) == [
         f'Permission refused for user 7 on "u7/Album/01 Song.flac" in the music folder: the server'
-        f' tried to {phrase}, and the system answered "Permission denied".']
+        f' tried to {phrase}, and the system answered "Permission denied".'
+    ]
     assert str(tmp_path) not in _lines(caplog)[0]
 
 
@@ -72,15 +77,18 @@ def test_a_path_is_named_once_per_start_whatever_was_tried(monkeypatch, caplog, 
 
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         for attempt in (READ_DETAILS, READ_DETAILS, OPEN_FOR_READING):
-            report_permission_refusal(user_id=7, root=root, path=root / "a.flac",
-                                      attempt=attempt, exc=DENIED)
+            report_permission_refusal(
+                user_id=7, root=root, path=root / "a.flac", attempt=attempt, exc=DENIED
+            )
         assert len(_lines(caplog)) == 1
-        report_permission_refusal(user_id=7, root=root, path=root / "b.flac",
-                                  attempt=READ_DETAILS, exc=DENIED)
+        report_permission_refusal(
+            user_id=7, root=root, path=root / "b.flac", attempt=READ_DETAILS, exc=DENIED
+        )
         assert len(_lines(caplog)) == 2
         # The same name inside the music folder, met for another user, is its own path.
-        report_permission_refusal(user_id=8, root=other_root, path=root / "a.flac",
-                                  attempt=READ_DETAILS, exc=DENIED)
+        report_permission_refusal(
+            user_id=8, root=other_root, path=root / "a.flac", attempt=READ_DETAILS, exc=DENIED
+        )
 
     lines = _lines(caplog)
     assert len(lines) == 3
@@ -93,17 +101,21 @@ def test_the_record_is_bounded_and_says_so_once(monkeypatch, caplog, tmp_path):
 
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         for name in ("a", "b", "c", "d"):
-            report_permission_refusal(user_id=7, root=root, path=root / name,
-                                      attempt=READ_DETAILS, exc=DENIED)
+            report_permission_refusal(
+                user_id=7, root=root, path=root / name, attempt=READ_DETAILS, exc=DENIED
+            )
         lines = _lines(caplog)
         assert len(lines) == 3
         assert lines[0].startswith('Permission refused for user 7 on "u7/a"')
         assert lines[1].startswith('Permission refused for user 7 on "u7/b"')
-        assert lines[2] == ("The server was refused permission on 2 paths since it started;"
-                            " further refused paths are not named until the next start.")
+        assert lines[2] == (
+            "The server was refused permission on 2 paths since it started;"
+            " further refused paths are not named until the next start."
+        )
         caplog.clear()
-        report_permission_refusal(user_id=7, root=root, path=root / "e",
-                                  attempt=READ_DETAILS, exc=DENIED)
+        report_permission_refusal(
+            user_id=7, root=root, path=root / "e", attempt=READ_DETAILS, exc=DENIED
+        )
 
     assert _lines(caplog) == []
 
@@ -113,8 +125,9 @@ def test_a_control_character_in_a_name_cannot_break_the_line(monkeypatch, caplog
     root = tmp_path / "music" / "u7"
 
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-        report_permission_refusal(user_id=7, root=root, path=root / "a\nb\x7f.flac",
-                                  attempt=OPEN_FOR_READING, exc=DENIED)
+        report_permission_refusal(
+            user_id=7, root=root, path=root / "a\nb\x7f.flac", attempt=OPEN_FOR_READING, exc=DENIED
+        )
 
     [line] = _lines(caplog)
     assert 'on "u7/a?b?.flac" in the music folder' in line
@@ -126,8 +139,13 @@ def test_a_path_outside_the_music_folder_is_never_shown(monkeypatch, caplog, tmp
     root = tmp_path / "music" / "u7"
 
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-        report_permission_refusal(user_id=7, root=root, path=tmp_path / "elsewhere" / "x.flac",
-                                  attempt=OPEN_FOR_READING, exc=DENIED)
+        report_permission_refusal(
+            user_id=7,
+            root=root,
+            path=tmp_path / "elsewhere" / "x.flac",
+            attempt=OPEN_FOR_READING,
+            exc=DENIED,
+        )
 
     [line] = _lines(caplog)
     assert 'on "(a path outside the music folder)" in the music folder' in line
@@ -139,10 +157,16 @@ def test_the_error_text_falls_back_to_the_errno_text_then_the_type(monkeypatch, 
     root = tmp_path / "music" / "u7"
 
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-        report_permission_refusal(user_id=7, root=root, path=root / "a", attempt=READ_DETAILS,
-                                  exc=PermissionError(errno.EPERM, None))
-        report_permission_refusal(user_id=7, root=root, path=root / "b", attempt=READ_DETAILS,
-                                  exc=PermissionError())
+        report_permission_refusal(
+            user_id=7,
+            root=root,
+            path=root / "a",
+            attempt=READ_DETAILS,
+            exc=PermissionError(errno.EPERM, None),
+        )
+        report_permission_refusal(
+            user_id=7, root=root, path=root / "b", attempt=READ_DETAILS, exc=PermissionError()
+        )
 
     first, second = _lines(caplog)
     assert first.endswith(f'and the system answered "{os.strerror(errno.EPERM)}".')
@@ -177,8 +201,9 @@ def test_the_answer_is_the_sentence_and_final():
     assert error.detail == {
         "error": "track_file_unreadable",
         "message": "The server doesn't have permission to read this music. The server's admin"
-                   " needs to fix it.",
-        "retryable": False}
+        " needs to fix it.",
+        "retryable": False,
+    }
 
 
 def test_folder_entry_refusal_is_the_refusal_or_none(monkeypatch, tmp_path):
@@ -201,9 +226,11 @@ def test_folder_entry_refusal_is_the_refusal_or_none(monkeypatch, tmp_path):
     refused = PermissionError(errno.EACCES, "Permission denied")
     fault["error"] = refused
     assert folder_entry_refusal(root) is refused
-    for other in (NotADirectoryError(errno.ENOTDIR, "Not a directory"),
-                  OSError(errno.EIO, "Input/output error"),
-                  FileNotFoundError(errno.ENOENT, "No such file or directory")):
+    for other in (
+        NotADirectoryError(errno.ENOTDIR, "Not a directory"),
+        OSError(errno.EIO, "Input/output error"),
+        FileNotFoundError(errno.ENOENT, "No such file or directory"),
+    ):
         fault["error"] = other
         assert folder_entry_refusal(root) is None, other
 
@@ -303,9 +330,11 @@ def _recording_coordinator(tmp_path, monkeypatch):
 
     monkeypatch.setattr(encoder_module, "get_audio_bitrate_kbps", probe)
     cache = EncodedCache(
-        ctx=EncodedCacheContext(cache_dir=tmp_path / "cache", max_size_bytes=10 * 1024 * 1024))
+        ctx=EncodedCacheContext(cache_dir=tmp_path / "cache", max_size_bytes=10 * 1024 * 1024)
+    )
     coordinator = EncoderCoordinator(
-        cache=cache, source_lookup=lambda uuid_id: None, workers=1, transcode_fn=transcode)
+        cache=cache, source_lookup=lambda uuid_id: None, workers=1, transcode_fn=transcode
+    )
     return coordinator, started
 
 
@@ -314,13 +343,18 @@ def _encode(coordinator, song, quality="192", hint=None):
     from app.services.ffmpeg_runner import ToolLane
 
     return coordinator.encode_for_stream(
-        "a", quality, source_bitrate_kbps=hint, source_path=song, owner_id=1,
-        cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        "a",
+        quality,
+        source_bitrate_kbps=hint,
+        source_path=song,
+        owner_id=1,
+        cause=EncodeCause.STREAM,
+        held=ToolLane.PLAYBACK,
+    )
 
 
 @pytest.mark.parametrize("hint", [None, 900])
-def test_an_encode_of_a_file_the_server_may_not_open_starts_no_tool(
-        tmp_path, monkeypatch, hint):
+def test_an_encode_of_a_file_the_server_may_not_open_starts_no_tool(tmp_path, monkeypatch, hint):
     from app.services.encoder_coordinator import SourceRefused, SourceUnavailable
 
     coordinator, started = _recording_coordinator(tmp_path, monkeypatch)
@@ -337,7 +371,8 @@ def test_an_encode_of_a_file_the_server_may_not_open_starts_no_tool(
 
 
 def test_a_cache_hit_and_direct_play_of_a_file_the_server_may_not_open_make_no_new_look(
-        tmp_path, monkeypatch):
+    tmp_path, monkeypatch
+):
     coordinator, started = _recording_coordinator(tmp_path, monkeypatch)
     song = _song(tmp_path)
     first = _encode(coordinator, song, hint=900)
@@ -346,7 +381,8 @@ def test_a_cache_hit_and_direct_play_of_a_file_the_server_may_not_open_make_no_n
 
     looks = []
     monkeypatch.setattr(
-        encoder_module, "read_refusal", lambda path: looks.append(path), raising=False)
+        encoder_module, "read_refusal", lambda path: looks.append(path), raising=False
+    )
 
     with _mode_000(song):
         cached = _encode(coordinator, song, hint=900)
@@ -368,14 +404,16 @@ def _warnings(caplog):
 
 
 def test_two_paths_that_differ_only_by_a_control_character_are_two_entries(
-        monkeypatch, caplog, tmp_path):
+    monkeypatch, caplog, tmp_path
+):
     _fresh(monkeypatch)
     root = tmp_path / "music" / "u7"
 
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         for name in ("a\nb", "a?b", "a\nb", "a?b"):
-            report_permission_refusal(user_id=7, root=root, path=root / name,
-                                      attempt=READ_DETAILS, exc=DENIED)
+            report_permission_refusal(
+                user_id=7, root=root, path=root / name, attempt=READ_DETAILS, exc=DENIED
+            )
 
     lines = _lines(caplog)
     assert len(lines) == 2
@@ -384,7 +422,8 @@ def test_two_paths_that_differ_only_by_a_control_character_are_two_entries(
 
 
 def test_each_admitted_path_counts_once_toward_the_bound_whatever_its_display(
-        monkeypatch, caplog, tmp_path):
+    monkeypatch, caplog, tmp_path
+):
     import threading
 
     _fresh(monkeypatch, limit=3)
@@ -394,8 +433,9 @@ def test_each_admitted_path_counts_once_toward_the_bound_whatever_its_display(
 
     def report(name):
         barrier.wait(timeout=10)
-        report_permission_refusal(user_id=7, root=root, path=root / name,
-                                  attempt=READ_DETAILS, exc=DENIED)
+        report_permission_refusal(
+            user_id=7, root=root, path=root / name, attempt=READ_DETAILS, exc=DENIED
+        )
 
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         for name in names:
@@ -409,8 +449,10 @@ def test_each_admitted_path_counts_once_toward_the_bound_whatever_its_display(
     lines = _lines(caplog)
     assert len(lines) == 4
     assert [line for line in lines if line.startswith("Permission refused")] == lines[:3]
-    assert lines[3] == ("The server was refused permission on 3 paths since it started;"
-                        " further refused paths are not named until the next start.")
+    assert lines[3] == (
+        "The server was refused permission on 3 paths since it started;"
+        " further refused paths are not named until the next start."
+    )
     assert [line.split('"')[1] for line in lines[:3]] == ["u7/a?b", "u7/a?b", "u7/c"]
     assert str(tmp_path) not in "".join(lines)
 
@@ -432,8 +474,7 @@ def _owner_with_track(tmp_path, monkeypatch):
     return library, track, coordinator
 
 
-def test_the_same_refused_open_twice_writes_one_warning_in_all(
-        monkeypatch, caplog, tmp_path):
+def test_the_same_refused_open_twice_writes_one_warning_in_all(monkeypatch, caplog, tmp_path):
     from app.services import track_source
 
     _fresh(monkeypatch)
@@ -448,15 +489,15 @@ def test_the_same_refused_open_twice_writes_one_warning_in_all(
         for _ in range(2):
             with pytest.raises(track_source.StreamFileRefused):
                 track_source.open_track_source(
-                    library, track.uuid_id, "original", coordinator=coordinator)
+                    library, track.uuid_id, "original", coordinator=coordinator
+                )
 
     [line] = _warnings(caplog)
     assert line.startswith("Permission refused for user")
     assert '"u1/Album/song.flac"' in line
 
 
-def test_an_open_that_fails_for_another_reason_keeps_its_own_warning(
-        monkeypatch, caplog, tmp_path):
+def test_an_open_that_fails_for_another_reason_keeps_its_own_warning(monkeypatch, caplog, tmp_path):
     from app.services import track_source
 
     _fresh(monkeypatch)
@@ -470,7 +511,8 @@ def test_an_open_that_fails_for_another_reason_keeps_its_own_warning(
     with caplog.at_level(logging.WARNING):
         with pytest.raises(track_source.TrackSourceError):
             track_source.open_track_source(
-                library, track.uuid_id, "original", coordinator=coordinator)
+                library, track.uuid_id, "original", coordinator=coordinator
+            )
 
     assert _warnings(caplog) == ["track file could not be opened: OSError"]
 
@@ -510,8 +552,7 @@ def test_the_same_refused_swap_twice_writes_one_warning_in_all(monkeypatch, capl
     assert '"owner/song.mp3"' in line
 
 
-def test_a_swap_that_fails_for_another_reason_keeps_its_own_warning(
-        monkeypatch, caplog, tmp_path):
+def test_a_swap_that_fails_for_another_reason_keeps_its_own_warning(monkeypatch, caplog, tmp_path):
     from app.services import conversion as conversion_module
     from tests.conversion_fixtures import _add_track, _lib, _make_orchestrator, _run_submitted
     from tests.conversion_stand_ins import install_conversion_tools, write_master
@@ -537,4 +578,5 @@ def test_a_swap_that_fails_for_another_reason_keeps_its_own_warning(
 
     assert [m for m in _warnings(caplog) if "could not replace" in m] == [
         f"conversion of {track.uuid_id}: the converted file could not replace the original"
-        " (OSError)"]
+        " (OSError)"
+    ]

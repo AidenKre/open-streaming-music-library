@@ -23,9 +23,7 @@ _DEFAULT = object()
 
 
 def _ffmpeg(*args: str) -> None:
-    subprocess.run(
-        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args], check=True
-    )
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args], check=True)
 
 
 def _make_audio(path: Path, codec: str = "flac", **tags) -> None:
@@ -43,19 +41,30 @@ def _make_audio(path: Path, codec: str = "flac", **tags) -> None:
 
 
 def _db(tmp_path: Path) -> Database:
-    db = OwnedTestDatabase(context=DatabaseContext(
-        database_path=tmp_path / "database.db", init_sql_path=_INIT_SQL))
+    db = OwnedTestDatabase(
+        context=DatabaseContext(database_path=tmp_path / "database.db", init_sql_path=_INIT_SQL)
+    )
     assert db.initialize()
     return db
 
 
 def _add_track(
-    db: Database, file_path: Path, codec: str = "flac", bitrate_kbps: float = 1000.0,
-    title: str = "T", artist: str = "Art", **meta,
+    db: Database,
+    file_path: Path,
+    codec: str = "flac",
+    bitrate_kbps: float = 1000.0,
+    title: str = "T",
+    artist: str = "Art",
+    **meta,
 ) -> Track:
     fields = dict(
-        codec=codec, duration=0.3, bitrate_kbps=bitrate_kbps, sample_rate_hz=44100,
-        channels=2, title=title, artist=artist,
+        codec=codec,
+        duration=0.3,
+        bitrate_kbps=bitrate_kbps,
+        sample_rate_hz=44100,
+        channels=2,
+        title=title,
+        artist=artist,
     )
     fields.update(meta)
     track = Track(file_path=file_path, metadata=TrackMetaData(**fields))
@@ -112,8 +121,9 @@ def _make_orchestrator(tmp_path: Path, available_encoders=None, default_cache=_D
         available_encoders=available_encoders or _ALL_CODECS,
         # Check seam: the shared storage ledger does the
         # free-space check (real disk, no floor, a fixed boot id).
-        storage_ledger=StorageLedger(db, path=tmp_path, floor_bytes=0, boot_id="test-boot",
-                                     default_limit_bytes=None),
+        storage_ledger=StorageLedger(
+            db, path=tmp_path, floor_bytes=0, boot_id="test-boot", default_limit_bytes=None
+        ),
     )
     return db, orchestrator, coordinator
 

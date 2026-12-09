@@ -53,16 +53,18 @@ def conn():
 def _info(conn, table):
     """name -> (notnull, default, pk position) from PRAGMA table_info."""
     return {
-        row[1]: (row[3], row[4], row[5])
-        for row in conn.execute(f"PRAGMA table_info('{table}')")
+        row[1]: (row[3], row[4], row[5]) for row in conn.execute(f"PRAGMA table_info('{table}')")
     }
 
 
 def _primary_key(conn, table):
     info = _info(conn, table)
-    return [name for name, _ in sorted(
-        ((n, pk) for n, (_, _, pk) in info.items() if pk), key=lambda item: item[1]
-    )]
+    return [
+        name
+        for name, _ in sorted(
+            ((n, pk) for n, (_, _, pk) in info.items() if pk), key=lambda item: item[1]
+        )
+    ]
 
 
 def _index_columns(conn, index):
@@ -87,7 +89,9 @@ def _plan(conn, sql, args):
 def test_a_new_table_has_a_required_owner_without_default(conn, table):
     notnull, default, _ = _info(conn, table)["owner_id"]
     assert (notnull, default) == (1, None)
-    targets = {(row[3], row[2], row[4]) for row in conn.execute(f"PRAGMA foreign_key_list('{table}')")}
+    targets = {
+        (row[3], row[2], row[4]) for row in conn.execute(f"PRAGMA foreign_key_list('{table}')")
+    }
     assert ("owner_id", "users", "id") in targets
 
 
@@ -155,7 +159,9 @@ def test_a_batch_label_is_optional(conn):
 
 def test_the_batch_keyset_index_is_owner_created_at_uuid(conn):
     assert _indexes(conn, "upload_batches")["idx_upload_batches_list"] == [
-        "owner_id", "created_at", "batch_uuid",
+        "owner_id",
+        "created_at",
+        "batch_uuid",
     ]
 
 
@@ -192,36 +198,91 @@ def test_the_batch_keyset_walks_one_users_batches_once_in_order_with_ties(conn):
 
 # Every state an item can be in.
 ITEM_STATES = (
-    "allocated", "receiving", "validating", "review_ready", "committing", "imported",
-    "duplicate", "expanded", "failed", "duplicate_conflict", "expired", "cancelled",
+    "allocated",
+    "receiving",
+    "validating",
+    "review_ready",
+    "committing",
+    "imported",
+    "duplicate",
+    "expanded",
+    "failed",
+    "duplicate_conflict",
+    "expired",
+    "cancelled",
 )
 DIGEST = "0123456789abcdef" * 4
 
 ITEM_COLUMNS = (
-    "owner_id", "item_uuid", "batch_uuid", "parent_item_uuid", "kind", "filename",
-    "selection_index", "member_order_key", "expected_bytes", "expected_sha256",
-    "received_bytes", "received_sha256", "part_path", "source_path", "detected_metadata",
-    "review_version", "state", "error_code", "error_message", "error_retryable",
-    "cancel_requested", "lease_boot_id", "duplicate_report", "conflict_track_uuids",
-    "skipped_members", "result_track_uuid",
-    "result_revision", "duplicate_kind", "created_at", "updated_at", "progress_at",
-    "auto_import", "hold_reason",
+    "owner_id",
+    "item_uuid",
+    "batch_uuid",
+    "parent_item_uuid",
+    "kind",
+    "filename",
+    "selection_index",
+    "member_order_key",
+    "expected_bytes",
+    "expected_sha256",
+    "received_bytes",
+    "received_sha256",
+    "part_path",
+    "source_path",
+    "detected_metadata",
+    "review_version",
+    "state",
+    "error_code",
+    "error_message",
+    "error_retryable",
+    "cancel_requested",
+    "lease_boot_id",
+    "duplicate_report",
+    "conflict_track_uuids",
+    "skipped_members",
+    "result_track_uuid",
+    "result_revision",
+    "duplicate_kind",
+    "created_at",
+    "updated_at",
+    "progress_at",
+    "auto_import",
+    "hold_reason",
 )
 REQUIRED_ITEM_COLUMNS = {
-    "owner_id", "item_uuid", "batch_uuid", "filename", "selection_index",
-    "member_order_key", "received_bytes", "review_version", "state", "cancel_requested",
-    "created_at", "updated_at", "progress_at", "auto_import",
+    "owner_id",
+    "item_uuid",
+    "batch_uuid",
+    "filename",
+    "selection_index",
+    "member_order_key",
+    "received_bytes",
+    "review_version",
+    "state",
+    "cancel_requested",
+    "created_at",
+    "updated_at",
+    "progress_at",
+    "auto_import",
 }
 
 
 def _item(conn, owner, item_uuid, batch_uuid="b-1", **overrides):
     """A direct audio item, valid as ``allocated`` unless overridden."""
     values = {
-        "owner_id": owner, "item_uuid": item_uuid, "batch_uuid": batch_uuid,
-        "parent_item_uuid": None, "kind": None, "filename": "song.flac",
-        "selection_index": 0, "member_order_key": "", "expected_bytes": 10,
-        "expected_sha256": DIGEST, "state": "allocated", "created_at": 100,
-        "updated_at": 100, "progress_at": 100,
+        "owner_id": owner,
+        "item_uuid": item_uuid,
+        "batch_uuid": batch_uuid,
+        "parent_item_uuid": None,
+        "kind": None,
+        "filename": "song.flac",
+        "selection_index": 0,
+        "member_order_key": "",
+        "expected_bytes": 10,
+        "expected_sha256": DIGEST,
+        "state": "allocated",
+        "created_at": 100,
+        "updated_at": 100,
+        "progress_at": 100,
     }
     values.update(overrides)
     columns = ", ".join(values)
@@ -282,14 +343,29 @@ def test_an_item_cannot_join_another_users_batch(conn):
 def test_a_zip_child_cannot_hang_under_another_users_archive(batches):
     _item(batches, SAM, "zip-1", kind="zip")
     with pytest.raises(sqlite3.IntegrityError):
-        _item(batches, ALEX, "child-1", parent_item_uuid="zip-1", member_order_key="a.flac",
-              expected_bytes=None, expected_sha256=None)
+        _item(
+            batches,
+            ALEX,
+            "child-1",
+            parent_item_uuid="zip-1",
+            member_order_key="a.flac",
+            expected_bytes=None,
+            expected_sha256=None,
+        )
 
 
 def test_a_zip_child_of_the_same_user_is_stored(batches):
     _item(batches, SAM, "zip-1", kind="zip")
-    _item(batches, SAM, "child-1", parent_item_uuid="zip-1", member_order_key="a/b.flac",
-          expected_bytes=None, expected_sha256=None, state="validating")
+    _item(
+        batches,
+        SAM,
+        "child-1",
+        parent_item_uuid="zip-1",
+        member_order_key="a/b.flac",
+        expected_bytes=None,
+        expected_sha256=None,
+        state="validating",
+    )
     assert batches.execute("SELECT count(*) FROM upload_items").fetchone() == (2,)
 
 
@@ -345,8 +421,12 @@ def test_item_constraints_reject_an_impossible_row(batches, overrides):
 )
 def test_zip_child_constraints(batches, overrides):
     _item(batches, SAM, "zip-1", kind="zip")
-    child = {"parent_item_uuid": "zip-1", "member_order_key": "a.flac",
-             "expected_bytes": None, "expected_sha256": None}
+    child = {
+        "parent_item_uuid": "zip-1",
+        "member_order_key": "a.flac",
+        "expected_bytes": None,
+        "expected_sha256": None,
+    }
     child.update(overrides)
     with pytest.raises(sqlite3.IntegrityError):
         _item(batches, SAM, "child-1", **child)
@@ -359,8 +439,15 @@ def test_an_item_cannot_be_its_own_archive(batches):
 
 def test_items_go_with_their_batch_and_children_with_their_archive(batches):
     _item(batches, SAM, "zip-1", kind="zip")
-    _item(batches, SAM, "child-1", parent_item_uuid="zip-1", member_order_key="a.flac",
-          expected_bytes=None, expected_sha256=None)
+    _item(
+        batches,
+        SAM,
+        "child-1",
+        parent_item_uuid="zip-1",
+        member_order_key="a.flac",
+        expected_bytes=None,
+        expected_sha256=None,
+    )
     _item(batches, SAM, "i-2", selection_index=1)
     _item(batches, ALEX, "zip-1", kind="zip")
 
@@ -378,9 +465,18 @@ def test_items_go_with_their_batch_and_children_with_their_archive(batches):
 def test_the_item_indexes(conn):
     indexes = _indexes(conn, "upload_items")
     assert indexes["idx_upload_items_list"] == [
-        "owner_id", "batch_uuid", "selection_index", "member_order_key", "item_uuid",
+        "owner_id",
+        "batch_uuid",
+        "selection_index",
+        "member_order_key",
+        "item_uuid",
     ]
-    assert indexes["idx_upload_items_parent"] == ["owner_id", "batch_uuid", "parent_item_uuid", "state"]
+    assert indexes["idx_upload_items_parent"] == [
+        "owner_id",
+        "batch_uuid",
+        "parent_item_uuid",
+        "state",
+    ]
     assert indexes["idx_upload_items_state"] == ["state", "progress_at"]
     assert indexes["idx_upload_items_result"] == ["owner_id", "result_track_uuid"]
 
@@ -402,8 +498,16 @@ def test_the_item_keyset_page_uses_the_index_without_a_temp_b_tree(conn):
 def test_the_item_keyset_walks_one_batch_once_in_display_order(batches):
     _item(batches, SAM, "zip-z", kind="zip", selection_index=0)
     for uuid, key in (("c-2", "b.flac"), ("c-1", "a.flac"), ("c-3", "a.flac")):
-        _item(batches, SAM, uuid, parent_item_uuid="zip-z", member_order_key=key,
-              selection_index=0, expected_bytes=None, expected_sha256=None)
+        _item(
+            batches,
+            SAM,
+            uuid,
+            parent_item_uuid="zip-z",
+            member_order_key=key,
+            selection_index=0,
+            expected_bytes=None,
+            expected_sha256=None,
+        )
     _item(batches, SAM, "d-1", selection_index=1)
     _item(batches, ALEX, "x-1", selection_index=0)
     seen, cursor = [], (-1, "", "")
@@ -512,9 +616,7 @@ def test_a_staged_identity_goes_with_its_item(items):
 
     items.execute("DELETE FROM upload_items WHERE owner_id = ? AND item_uuid = 'i-1'", (SAM,))
 
-    assert items.execute(
-        "SELECT owner_id FROM upload_item_audio_identity"
-    ).fetchall() == [(ALEX,)]
+    assert items.execute("SELECT owner_id FROM upload_item_audio_identity").fetchall() == [(ALEX,)]
 
 
 @pytest.mark.parametrize(
@@ -540,8 +642,9 @@ def test_staged_identity_constraints_reject_an_impossible_row(items, overrides):
 HASH = "f" * 64
 
 
-def _receipt(conn, owner, operation_uuid, *, kind="upload_commit", request_hash=HASH,
-             result_ref=None):
+def _receipt(
+    conn, owner, operation_uuid, *, kind="upload_commit", request_hash=HASH, result_ref=None
+):
     conn.execute(
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, "
         "created_at, result_ref) VALUES (?, ?, ?, ?, 100, ?)",
@@ -552,10 +655,19 @@ def _receipt(conn, owner, operation_uuid, *, kind="upload_commit", request_hash=
 def test_the_receipt_columns(conn):
     info = _info(conn, "operation_receipts")
     assert set(info) == {
-        "owner_id", "operation_uuid", "kind", "request_hash", "created_at", "result_ref",
+        "owner_id",
+        "operation_uuid",
+        "kind",
+        "request_hash",
+        "created_at",
+        "result_ref",
     }
     assert {n for n, (notnull, _, _) in info.items() if notnull} == {
-        "owner_id", "operation_uuid", "kind", "request_hash", "created_at",
+        "owner_id",
+        "operation_uuid",
+        "kind",
+        "request_hash",
+        "created_at",
     }
     assert _primary_key(conn, "operation_receipts") == ["owner_id", "operation_uuid"]
 
@@ -609,10 +721,19 @@ def _reservation(conn, owner, *, purpose="upload_receive", subject_ref="i-1", by
 def test_the_reservation_columns(conn):
     info = _info(conn, "storage_reservations")
     assert set(info) == {
-        "id", "owner_id", "purpose", "subject_ref", "bytes", "lease_boot_id", "created_at",
+        "id",
+        "owner_id",
+        "purpose",
+        "subject_ref",
+        "bytes",
+        "lease_boot_id",
+        "created_at",
     }
     assert {n for n, (notnull, _, _) in info.items() if notnull} == {
-        "owner_id", "purpose", "bytes", "created_at",
+        "owner_id",
+        "purpose",
+        "bytes",
+        "created_at",
     }
 
 
@@ -658,7 +779,10 @@ def _ack(conn, owner, item_uuid, subject_kind, subject_ref):
 
 def test_an_acknowledgement_is_keyed_by_owner_item_and_subject(conn):
     assert _primary_key(conn, "upload_item_acknowledgements") == [
-        "owner_id", "item_uuid", "subject_kind", "subject_ref",
+        "owner_id",
+        "item_uuid",
+        "subject_kind",
+        "subject_ref",
     ]
 
 
@@ -692,7 +816,9 @@ def test_the_symmetric_rule_looks_acknowledgements_up_by_subject(conn):
     """An item published by an upload item whose persisted acknowledgements
     list *this* item is a lookup by (owner, subject)."""
     assert _indexes(conn, "upload_item_acknowledgements")["idx_upload_acks_subject"] == [
-        "owner_id", "subject_kind", "subject_ref",
+        "owner_id",
+        "subject_kind",
+        "subject_ref",
     ]
 
 
@@ -700,29 +826,61 @@ def test_the_symmetric_rule_looks_acknowledgements_up_by_subject(conn):
 
 JOURNAL_STATES = ("committing", "prepared", "moved", "imported", "duplicate_conflict", "failed")
 JOURNAL_OWN_COLUMNS = {
-    "owner_id", "operation_uuid", "item_uuid", "state", "base_review_version",
-    "reserved_track_uuid", "edits", "write_tags", "acknowledged_duplicates", "source_path",
-    "work_path", "final_path", "final_metadata", "cover_art_id", "cover_art_created",
-    "error_code", "lease_boot_id", "created_at", "updated_at",
+    "owner_id",
+    "operation_uuid",
+    "item_uuid",
+    "state",
+    "base_review_version",
+    "reserved_track_uuid",
+    "edits",
+    "write_tags",
+    "acknowledged_duplicates",
+    "source_path",
+    "work_path",
+    "final_path",
+    "final_metadata",
+    "cover_art_id",
+    "cover_art_created",
+    "error_code",
+    "lease_boot_id",
+    "created_at",
+    "updated_at",
     # The outcome of the exact-digest re-verification of the work file.
     "digest_check",
     # Who made the commit.
     "decided_by",
 }
 REQUIRED_JOURNAL_COLUMNS = {
-    "owner_id", "operation_uuid", "item_uuid", "state", "base_review_version",
-    "reserved_track_uuid", "edits", "write_tags", "acknowledged_duplicates", "source_path",
-    "created_at", "updated_at", "decided_by",
+    "owner_id",
+    "operation_uuid",
+    "item_uuid",
+    "state",
+    "base_review_version",
+    "reserved_track_uuid",
+    "edits",
+    "write_tags",
+    "acknowledged_duplicates",
+    "source_path",
+    "created_at",
+    "updated_at",
+    "decided_by",
 }
 
 
 def _journal(conn, owner, operation_uuid, item_uuid="i-1", **overrides):
     values = {
-        "owner_id": owner, "operation_uuid": operation_uuid, "item_uuid": item_uuid,
-        "state": "committing", "base_review_version": 3, "reserved_track_uuid": "t-new",
-        "edits": "{}", "write_tags": 0,
+        "owner_id": owner,
+        "operation_uuid": operation_uuid,
+        "item_uuid": item_uuid,
+        "state": "committing",
+        "base_review_version": 3,
+        "reserved_track_uuid": "t-new",
+        "edits": "{}",
+        "write_tags": 0,
         "acknowledged_duplicates": '{"library_tracks":[],"staged_items":[]}',
-        "source_path": "/music/.uploads/b/i/source", "created_at": 100, "updated_at": 100,
+        "source_path": "/music/.uploads/b/i/source",
+        "created_at": 100,
+        "updated_at": 100,
     }
     values.update(overrides)
     conn.execute(
@@ -788,7 +946,9 @@ def test_an_item_with_a_journal_cannot_vanish_under_it(receipts):
     cascading the recovery record away."""
     _journal(receipts, SAM, "op-1")
     with pytest.raises(sqlite3.IntegrityError):
-        receipts.execute("DELETE FROM upload_items WHERE owner_id = ? AND item_uuid = 'i-1'", (SAM,))
+        receipts.execute(
+            "DELETE FROM upload_items WHERE owner_id = ? AND item_uuid = 'i-1'", (SAM,)
+        )
 
 
 @pytest.mark.parametrize(
@@ -813,7 +973,8 @@ def test_journal_constraints_reject_an_impossible_row(receipts, overrides):
 
 def test_a_journal_row_is_found_by_its_item(conn):
     assert _indexes(conn, "upload_commit_journal")["idx_upload_journal_item"] == [
-        "owner_id", "item_uuid",
+        "owner_id",
+        "item_uuid",
     ]
 
 
@@ -824,5 +985,13 @@ def test_a_zip_child_stays_in_its_archives_batch(conn):
     _batch(conn, SAM, "b-2")
     _item(conn, SAM, "zip-1", kind="zip")
     with pytest.raises(sqlite3.IntegrityError):
-        _item(conn, SAM, "child-1", batch_uuid="b-2", parent_item_uuid="zip-1",
-              member_order_key="a.flac", expected_bytes=None, expected_sha256=None)
+        _item(
+            conn,
+            SAM,
+            "child-1",
+            batch_uuid="b-2",
+            parent_item_uuid="zip-1",
+            member_order_key="a.flac",
+            expected_bytes=None,
+            expected_sha256=None,
+        )

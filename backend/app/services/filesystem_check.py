@@ -39,7 +39,8 @@ def _warn(database, music_library_dir, import_dir, user_import_dir) -> None:
         library_device = device_of(music_library_dir)
     except Exception as e:
         operator_logger.warning(
-            "The music library directory could not be checked for its filesystem (%s).", _reason(e))
+            "The music library directory could not be checked for its filesystem (%s).", _reason(e)
+        )
         return
 
     def elsewhere(folder_of, unknown: str, *args) -> bool:
@@ -60,7 +61,8 @@ def _warn(database, music_library_dir, import_dir, user_import_dir) -> None:
         users = database.list_users()
     except Exception as e:
         operator_logger.warning(
-            "The folders could not be checked for their filesystem (%s).", _reason(e))
+            "The folders could not be checked for their filesystem (%s).", _reason(e)
+        )
         return
 
     unknown_root = "The music library of user %s could not be checked for its filesystem (%s)."
@@ -70,7 +72,9 @@ def _warn(database, music_library_dir, import_dir, user_import_dir) -> None:
             operator_logger.warning(
                 "The music library of user %s is on another filesystem than the music library"
                 " directory: only uploads work there; edits, conversions, deletions and"
-                " import-folder imports fail. This setup is not supported.", user["id"])
+                " import-folder imports fail. This setup is not supported.",
+                user["id"],
+            )
         try:
             folders = matching_import_dirs(user_import_dir, user["library_folder"])
         except Exception as e:
@@ -81,10 +85,14 @@ def _warn(database, music_library_dir, import_dir, user_import_dir) -> None:
                 operator_logger.warning(
                     "The import folder of user %s is on another filesystem than the music library"
                     " directory: files dropped there are not imported. This setup is not"
-                    " supported.", user["id"])
+                    " supported.",
+                    user["id"],
+                )
 
-    if elsewhere(lambda: import_dir,
-                 "The shared import folder could not be checked for its filesystem (%s)."):
+    if elsewhere(
+        lambda: import_dir, "The shared import folder could not be checked for its filesystem (%s)."
+    ):
         operator_logger.warning(
             "The shared import folder is on another filesystem than the music library directory:"
-            " files dropped there are not imported. This setup is not supported.")
+            " files dropped there are not imported. This setup is not supported."
+        )

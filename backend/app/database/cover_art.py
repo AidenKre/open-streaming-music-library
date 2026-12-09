@@ -29,8 +29,11 @@ class CoverArtPart(DatabaseCore):
     @staticmethod
     def _cover_art_from_row(row: sqlite3.Row) -> CoverArt:
         return CoverArt(
-            id=row["id"], sha256=row["sha256"], phash=row["phash"],
-            phash_prefix=row["phash_prefix"], file_path=Path(row["file_path"]),
+            id=row["id"],
+            sha256=row["sha256"],
+            phash=row["phash"],
+            phash_prefix=row["phash_prefix"],
+            file_path=Path(row["file_path"]),
         )
 
     def get_cover_art_by_id(self, cover_art_id: int) -> CoverArt | None:
@@ -59,7 +62,7 @@ class CoverArtPart(DatabaseCore):
         try:
             with self._connection(commit=True) as conn:
                 cursor = conn.execute(
-                    'INSERT INTO cover_arts (sha256, phash, phash_prefix, file_path) VALUES (?, ?, ?, ?)',
+                    "INSERT INTO cover_arts (sha256, phash, phash_prefix, file_path) VALUES (?, ?, ?, ?)",
                     (sha256, phash, phash_prefix, file_path),
                 )
                 return cursor.lastrowid  # type: ignore[return-value]
@@ -68,7 +71,10 @@ class CoverArtPart(DatabaseCore):
             raise
 
     def delete_cover_art(
-        self, cover_art_id: int, *, owner_id: Owner,
+        self,
+        cover_art_id: int,
+        *,
+        owner_id: Owner,
         remove_file: Optional[Callable[[], None]] = None,
         keep_if_journaled: Literal["any"] | tuple[int, str] | None = None,
     ) -> bool:
@@ -86,7 +92,9 @@ class CoverArtPart(DatabaseCore):
         if keep_if_journaled is None:
             journaled, args = "", ()
         elif keep_if_journaled == "any":
-            journaled = " AND NOT EXISTS (SELECT 1 FROM upload_commit_journal WHERE cover_art_id = ?)"
+            journaled = (
+                " AND NOT EXISTS (SELECT 1 FROM upload_commit_journal WHERE cover_art_id = ?)"
+            )
             args = (cover_art_id,)
         else:
             journal_owner, operation_uuid = keep_if_journaled
@@ -94,13 +102,20 @@ class CoverArtPart(DatabaseCore):
                 " AND NOT EXISTS (SELECT 1 FROM upload_commit_journal o WHERE o.cover_art_id = ?"
                 " AND NOT (o.owner_id = ? AND o.operation_uuid = ?))"
             )
-            args = (cover_art_id, _require_owner(journal_owner), str(uuid.UUID(str(operation_uuid))))
+            args = (
+                cover_art_id,
+                _require_owner(journal_owner),
+                str(uuid.UUID(str(operation_uuid))),
+            )
         with self._connection(commit=True, immediate=True) as conn:
-            deleted = conn.execute(
-                "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
-                "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?)" + journaled,
-                (cover_art_id, cover_art_id, *args),
-            ).rowcount > 0
+            deleted = (
+                conn.execute(
+                    "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
+                    "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?)" + journaled,
+                    (cover_art_id, cover_art_id, *args),
+                ).rowcount
+                > 0
+            )
             if deleted and remove_file is not None:
                 remove_file()
             return deleted
@@ -149,16 +164,12 @@ class CoverArtPart(DatabaseCore):
             cursor = conn.execute(
                 "UPDATE trackmetadata SET cover_art_unusable = 1 WHERE uuid_id = ? "
                 "AND cover_art_id IS NULL "
-                "AND uuid_id IN (SELECT uuid_id FROM live_tracks WHERE uuid_id = ?"
-                + suffix
-                + ")",
+                "AND uuid_id IN (SELECT uuid_id FROM live_tracks WHERE uuid_id = ?" + suffix + ")",
                 (uuid_id, uuid_id, *params),
             )
             return cursor.rowcount > 0
 
-    def update_track_cover_art_id(
-        self, uuid_id: str, cover_art_id: int, *, owner_id: int
-    ) -> bool:
+    def update_track_cover_art_id(self, uuid_id: str, cover_art_id: int, *, owner_id: int) -> bool:
         """Set cover_art_id for a specific track identified by uuid_id, only while
         it has none and the image row still exists, in the one statement: another
         path may release a still unreferenced image between its store and this

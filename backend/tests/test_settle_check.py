@@ -31,7 +31,11 @@ from app.services.import_outcome import ImportOutcome, file_signature
 from app.services.metadata import probe_registration
 from app.services.pipeline import make_pipeline
 from app.services.settle_check import (
-    SETTLE_WINDOW_S, Refresh, SettleCheck, _POLL_S, make_settle_refresh,
+    SETTLE_WINDOW_S,
+    Refresh,
+    SettleCheck,
+    _POLL_S,
+    make_settle_refresh,
 )
 from app.services.track_locks import TrackLocks
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
@@ -173,7 +177,6 @@ def test_a_refresh_that_raises_is_logged_and_the_check_goes_on(setup, caplog):
     assert "ua" in caplog.text
 
 
-
 def test_refresh_exception_keeps_the_entry_and_retries(setup):
     """A refresh that raised (a busy database, a probe failure) refreshed
     nothing: the entry stays with its scheduled signature and is tried again
@@ -204,7 +207,7 @@ def test_a_refresh_that_always_raises_is_dropped_after_a_bounded_number_of_tries
     for _ in range(100):
         if not check.pending():
             break
-        clock.advance(SETTLE_WINDOW_S * 2 ** 10)
+        clock.advance(SETTLE_WINDOW_S * 2**10)
         check.run_due()
 
     assert check.pending() == []
@@ -224,7 +227,9 @@ def waiting(tmp_path):
     clock = ManualClock()
     refresh = MagicMock(return_value=Refresh.KEEP_CHECKING)
     work = WaitingWork(clock=clock)
-    check = SettleCheck(refresh=refresh, clock=clock, stop_event=threading.Event(), waiting_work=work)
+    check = SettleCheck(
+        refresh=refresh, clock=clock, stop_event=threading.Event(), waiting_work=work
+    )
     return check, work, refresh, clock, tmp_path
 
 
@@ -348,8 +353,12 @@ def _moved_while_refreshing(check, uuid_id, moved_to, result):
     return refresh
 
 
-@pytest.mark.parametrize("result", [Refresh.KEEP_CHECKING, Refresh.DONE, Refresh.DEFER, Refresh.FAILED])
-def test_a_track_rescheduled_with_the_same_signature_during_its_refresh_keeps_the_new_entry(setup, result):
+@pytest.mark.parametrize(
+    "result", [Refresh.KEEP_CHECKING, Refresh.DONE, Refresh.DEFER, Refresh.FAILED]
+)
+def test_a_track_rescheduled_with_the_same_signature_during_its_refresh_keeps_the_new_entry(
+    setup, result
+):
     check, refresh, clock, tmp = setup
     old, new = _file(tmp), _file(tmp / "moved")
     refresh.side_effect = _moved_while_refreshing(check, "u1", new, result)
@@ -431,7 +440,9 @@ def test_the_stop_flag_ends_the_background_check(tmp_path):
 
 def test_the_settle_check_is_a_worker_thread_on_the_shared_stop_flag():
     stop = threading.Event()
-    check = SettleCheck(refresh=MagicMock(return_value=Refresh.KEEP_CHECKING), clock=ManualClock(), stop_event=stop)
+    check = SettleCheck(
+        refresh=MagicMock(return_value=Refresh.KEEP_CHECKING), clock=ManualClock(), stop_event=stop
+    )
 
     assert isinstance(check, WorkerThread)
     assert check.thread_name == "settle-check"
@@ -440,7 +451,9 @@ def test_the_settle_check_is_a_worker_thread_on_the_shared_stop_flag():
 
 def test_a_set_stop_flag_ends_the_wait_of_the_worker_at_once(tmp_path):
     stop = threading.Event()
-    check = SettleCheck(refresh=MagicMock(return_value=Refresh.KEEP_CHECKING), clock=ManualClock(), stop_event=stop)
+    check = SettleCheck(
+        refresh=MagicMock(return_value=Refresh.KEEP_CHECKING), clock=ManualClock(), stop_event=stop
+    )
     check.start()
     assert check.is_running()
 
@@ -463,7 +476,9 @@ def test_run_step_runs_the_due_entries_and_returns_the_wait(setup):
     wait = check.run_step()
 
     refresh.assert_called_once_with("u1", 7, path)
-    assert wait == check._wait_s() == _POLL_S  # the kept entry is due a window later: capped by the poll
+    assert (
+        wait == check._wait_s() == _POLL_S
+    )  # the kept entry is due a window later: capped by the poll
 
 
 def test_run_step_waits_only_until_the_soonest_entry_is_due(setup):
@@ -477,7 +492,9 @@ def test_run_step_waits_only_until_the_soonest_entry_is_due(setup):
 
 def test_the_entries_are_cleared_after_a_stop(tmp_path):
     stop = threading.Event()
-    check = SettleCheck(refresh=MagicMock(return_value=Refresh.KEEP_CHECKING), clock=ManualClock(), stop_event=stop)
+    check = SettleCheck(
+        refresh=MagicMock(return_value=Refresh.KEEP_CHECKING), clock=ManualClock(), stop_event=stop
+    )
     path = _file(tmp_path)
     check.schedule("u1", 7, path, file_signature(path))
     check.start()
@@ -497,8 +514,11 @@ _EXACT = ExactAudioHash(KIND_PCM, "ab" * 32, 44100, 2, 16)
 
 @pytest.fixture
 def pipeline_env(tmp_path, db, monkeypatch):
-    monkeypatch.setattr(audio_identity, "compute_exact",
-                        bound_to(audio_identity.compute_exact)(lambda path, codec_hint, **kw: _EXACT))
+    monkeypatch.setattr(
+        audio_identity,
+        "compute_exact",
+        bound_to(audio_identity.compute_exact)(lambda path, codec_hint, **kw: _EXACT),
+    )
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg test")
     manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
     sam = add_test_user(db, "Sam")
@@ -514,7 +534,9 @@ def pipeline_env(tmp_path, db, monkeypatch):
     return db, sam, organizer, on_imported, tmp_path
 
 
-_META = TrackMetaData(title="Lucky", artist="Radiohead", album="OK Computer", codec="flac", duration=30.0)
+_META = TrackMetaData(
+    title="Lucky", artist="Radiohead", album="OK Computer", codec="flac", duration=30.0
+)
 
 
 def test_an_organized_file_reports_its_track_owner_library_path_and_read_signature(pipeline_env):
@@ -580,7 +602,11 @@ class _RecordingPool:
 
 
 _REREAD = TrackMetaData(
-    codec="aac", duration=2.0, bitrate_kbps=256.0, sample_rate_hz=48000, channels=2,
+    codec="aac",
+    duration=2.0,
+    bitrate_kbps=256.0,
+    sample_rate_hz=48000,
+    channels=2,
 )
 
 
@@ -596,12 +622,25 @@ def refresh_env(tmp_path):
     stop = threading.Event()
     encoder = MagicMock()
     refresh = make_settle_refresh(
-        database=db, track_locks=locks, cache=MagicMock(), default_cache=MagicMock(),
-        encoder_coordinator=encoder, pool=pool, should_stop=stop.is_set,
+        database=db,
+        track_locks=locks,
+        cache=MagicMock(),
+        default_cache=MagicMock(),
+        encoder_coordinator=encoder,
+        pool=pool,
+        should_stop=stop.is_set,
     )
     env = SimpleNamespace(
-        db=db, path=path, uuid=track.uuid_id, owner=db.owner_id, events=events,
-        work_pool=work_pool, pool=pool, locks=locks, stop=stop, encoder=encoder,
+        db=db,
+        path=path,
+        uuid=track.uuid_id,
+        owner=db.owner_id,
+        events=events,
+        work_pool=work_pool,
+        pool=pool,
+        locks=locks,
+        stop=stop,
+        encoder=encoder,
         refresh=refresh,
     )
     yield env
@@ -638,7 +677,8 @@ def test_at_budget_zero_the_refresh_waits_holding_no_lock_and_a_stop_defers_it(r
     answers = []
     spy = spy_pool_condition(env.work_pool)
     waiting = threading.Thread(
-        target=lambda: answers.append(env.refresh(env.uuid, env.owner, env.path)))
+        target=lambda: answers.append(env.refresh(env.uuid, env.owner, env.path))
+    )
     # An edit of the same track takes its lock while the refresh waits.
     edited = threading.Event()
 
@@ -649,9 +689,11 @@ def test_at_budget_zero_the_refresh_waits_holding_no_lock_and_a_stop_defers_it(r
     edit = threading.Thread(target=edit_track)
 
     try:
-        with patch("app.services.settle_check.get_track_metadata", probe), \
-                patch.object(env.db, "refresh_track_audio_properties") as refresh_row, \
-                patch.object(env.db, "mark_audio_identity_stale") as mark_stale:
+        with (
+            patch("app.services.settle_check.get_track_metadata", probe),
+            patch.object(env.db, "refresh_track_audio_properties") as refresh_row,
+            patch.object(env.db, "mark_audio_identity_stale") as mark_stale,
+        ):
             waiting.start()
             assert spy.entered.wait(timeout=5)
             assert env.work_pool.snapshot().waiting.get((WorkLevel.BULK, "settle_check")) == 1
@@ -683,8 +725,9 @@ def test_at_budget_zero_the_refresh_waits_holding_no_lock_and_a_stop_defers_it(r
 def test_the_slot_is_released_when_the_probe_raises(refresh_env):
     env = refresh_env
 
-    with patch("app.services.settle_check.get_track_metadata",
-               side_effect=RuntimeError("probe failed")):
+    with patch(
+        "app.services.settle_check.get_track_metadata", side_effect=RuntimeError("probe failed")
+    ):
         with pytest.raises(RuntimeError):
             env.refresh(env.uuid, env.owner, env.path)
 

@@ -24,10 +24,21 @@ from tests.upload_recovery_fixtures import art_ids, art_manager, png
 from tests.upload_validation_fixtures import FakeProbe, detected, item_row
 from tests.upload_test_fixtures import music  # noqa: F401
 
-WORKER_POINTS = ["after_work_fsync", "after_art_registered", "before_prepared_journal",
-                 "after_prepared_journal"]
-PUBLISHER_IMPORT_POINTS = ["before_link", "after_link", "after_moved_journal", "after_work_unlink",
-                           "before_insert_commit", "after_insert_commit", "after_source_removed"]
+WORKER_POINTS = [
+    "after_work_fsync",
+    "after_art_registered",
+    "before_prepared_journal",
+    "after_prepared_journal",
+]
+PUBLISHER_IMPORT_POINTS = [
+    "before_link",
+    "after_link",
+    "after_moved_journal",
+    "after_work_unlink",
+    "before_insert_commit",
+    "after_insert_commit",
+    "after_source_removed",
+]
 
 
 def _run(db, music, seam):
@@ -38,10 +49,16 @@ def _run(db, music, seam):
     commit = accept(db, ready_item(db, music / ".uploads"))
     art_meta = {**detected(), "has_album_art": True}
     worker = make_commit_worker(
-        db, music, seam=seam, probe=FakeProbe(art_meta), art=FakeArt(image),
+        db,
+        music,
+        seam=seam,
+        probe=FakeProbe(art_meta),
+        art=FakeArt(image),
         cover_art=cover_art,
-        after_prepared=make_publisher(db, music, seam=seam, cover_art=cover_art,
-                                      extract_art=FakeArt(image)))
+        after_prepared=make_publisher(
+            db, music, seam=seam, cover_art=cover_art, extract_art=FakeArt(image)
+        ),
+    )
     return commit, worker
 
 
@@ -131,11 +148,17 @@ def test_a_crash_before_the_insert_commit_leaves_a_moved_journal_and_no_track(db
 
 # ── link fallback: the fallback's own boundaries ───────────────────────────
 
-@pytest.mark.parametrize("err, fallback", [
-    (errno.ENOTSUP, ["after_place_record"]),
-    (errno.EXDEV, ["after_place_record", "mid_copy", "after_copy", "after_temp_placed"]),
-])
-def test_every_boundary_is_reached_in_order_on_a_fallback_import(db, music, monkeypatch, err, fallback):
+
+@pytest.mark.parametrize(
+    "err, fallback",
+    [
+        (errno.ENOTSUP, ["after_place_record"]),
+        (errno.EXDEV, ["after_place_record", "mid_copy", "after_copy", "after_temp_placed"]),
+    ],
+)
+def test_every_boundary_is_reached_in_order_on_a_fallback_import(
+    db, music, monkeypatch, err, fallback
+):
     def refuse(src, dst, *args, **kwargs):
         raise OSError(err, os.strerror(err))
 

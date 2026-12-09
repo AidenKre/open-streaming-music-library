@@ -187,15 +187,23 @@ def test_the_backup_is_one_file(tmp_path):
     assert conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
     conn.close()
 
-    assert rebuild_tables(
-        db, target_version=2, rebuild=_rebuild_parent_autoincrement, backup_path=backup
-    ) is True
+    assert (
+        rebuild_tables(
+            db, target_version=2, rebuild=_rebuild_parent_autoincrement, backup_path=backup
+        )
+        is True
+    )
 
     assert sorted(p.name for p in backup.parent.iterdir()) == ["backup.sqlite"]
     conn = sqlite3.connect(f"file:{backup}?mode=ro&immutable=1", uri=True)
     try:
-        assert conn.execute("SELECT id, name FROM parent ORDER BY id").fetchall() == [(3, "a"), (7, "b")]
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1  # the state before the rebuild
+        assert conn.execute("SELECT id, name FROM parent ORDER BY id").fetchall() == [
+            (3, "a"),
+            (7, "b"),
+        ]
+        assert (
+            conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        )  # the state before the rebuild
     finally:
         conn.close()
     assert sorted(p.name for p in backup.parent.iterdir()) == ["backup.sqlite"]
@@ -462,15 +470,22 @@ def _next_id(path, table="entry"):
 @pytest.mark.parametrize(
     "delete, next_id",
     [((5,), 6), ((1, 2, 3, 4, 5), 6), ((), 6), ((2,), 6)],
-    ids=["the highest id was deleted", "every row was deleted", "control: nothing was deleted",
-         "control: a lower id was deleted"],
+    ids=[
+        "the highest id was deleted",
+        "every row was deleted",
+        "control: nothing was deleted",
+        "control: a lower id was deleted",
+    ],
 )
 def test_a_rebuilt_autoincrement_table_never_gives_out_an_id_again(tmp_path, delete, next_id):
     db = tmp_path / "db.sqlite"
     _make_numbered_db(db, delete=delete)
 
     assert rebuild_tables(
-        db, target_version=2, rebuild=_rebuild_entry, backup_path=tmp_path / "backup.sqlite",
+        db,
+        target_version=2,
+        rebuild=_rebuild_entry,
+        backup_path=tmp_path / "backup.sqlite",
         verify_tables=("entry",),
     )
 
@@ -527,7 +542,9 @@ def test_a_failed_rebuild_leaves_the_sequence_as_it_was(tmp_path):
         raise RuntimeError("boom after the DDL")
 
     with pytest.raises(RuntimeError, match="boom"):
-        rebuild_tables(db, target_version=2, rebuild=failing, backup_path=tmp_path / "backup.sqlite")
+        rebuild_tables(
+            db, target_version=2, rebuild=failing, backup_path=tmp_path / "backup.sqlite"
+        )
 
     assert _next_id(db) == 6
 
@@ -573,7 +590,9 @@ def test_the_backup_of_an_earlier_rebuild_is_refused_too(tmp_path):
 
     with pytest.raises(RebuildBackupExists):
         rebuild_tables(
-            db, target_version=3, rebuild=lambda conn: conn.execute("CREATE TABLE more (id INTEGER)"),
+            db,
+            target_version=3,
+            rebuild=lambda conn: conn.execute("CREATE TABLE more (id INTEGER)"),
             backup_path=backup,
         )
 
@@ -587,11 +606,15 @@ def test_two_rebuilds_with_backups_of_their_own_both_run(tmp_path):
     _make_db(db)
 
     assert rebuild_tables(
-        db, target_version=2, rebuild=_rebuild_parent_autoincrement,
+        db,
+        target_version=2,
+        rebuild=_rebuild_parent_autoincrement,
         backup_path=tmp_path / "before-2.sqlite",
     )
     assert rebuild_tables(
-        db, target_version=3, rebuild=lambda conn: conn.execute("CREATE TABLE more (id INTEGER)"),
+        db,
+        target_version=3,
+        rebuild=lambda conn: conn.execute("CREATE TABLE more (id INTEGER)"),
         backup_path=tmp_path / "before-3.sqlite",
     )
 
@@ -676,7 +699,10 @@ def test_a_backup_that_was_cut_short_is_never_taken_for_a_backup(tmp_path):
 
     with pytest.raises(OSError, match="cut short"):
         rebuild_tables(
-            db, target_version=2, rebuild=calls.append, backup_path=backup,
+            db,
+            target_version=2,
+            rebuild=calls.append,
+            backup_path=backup,
             connect=functools.partial(sqlite3.connect, factory=_BackupCutShort),
         )
 
@@ -688,5 +714,7 @@ def test_a_backup_that_was_cut_short_is_never_taken_for_a_backup(tmp_path):
         db, target_version=2, rebuild=_rebuild_parent_autoincrement, backup_path=backup
     )
     # One file, under the backup's own name (looked at before it is opened here).
-    assert [p.name for p in tmp_path.iterdir() if p.name.startswith("before-2")] == ["before-2.sqlite"]
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith("before-2")] == [
+        "before-2.sqlite"
+    ]
     assert _user_version(backup) == 1

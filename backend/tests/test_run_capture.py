@@ -297,7 +297,10 @@ class TestRegistry:
 
         registry.register = register
         result = run_capture(
-            py("print('ok')"), timeout_s=10, options=ToolOptions(registry=registry, job_id="job-1"), max_stdout_bytes=64
+            py("print('ok')"),
+            timeout_s=10,
+            options=ToolOptions(registry=registry, job_id="job-1"),
+            max_stdout_bytes=64,
         )
         assert result.returncode == 0
         assert seen["job_id"] == "job-1"
@@ -319,8 +322,12 @@ class TestRegistry:
             capture = request.getfixturevalue("expired_capture")
             registry = capture.registry
         with pytest.raises(error):
-            run_capture(py(code), timeout_s=0.5,
-                options=ToolOptions(registry=registry, job_id="job-x"), max_stdout_bytes=100)
+            run_capture(
+                py(code),
+                timeout_s=0.5,
+                options=ToolOptions(registry=registry, job_id="job-x"),
+                max_stdout_bytes=100,
+            )
         assert "job-x" not in registry._procs
         if error is CaptureTimeout:
             (child,) = capture.children
@@ -359,8 +366,12 @@ class TestRegistry:
 
         thread = threading.Thread(target=killer)
         thread.start()
-        result = run_capture(py(code), timeout_s=30,
-            options=ToolOptions(registry=registry, job_id="job-2"), max_stdout_bytes=64)
+        result = run_capture(
+            py(code),
+            timeout_s=30,
+            options=ToolOptions(registry=registry, job_id="job-2"),
+            max_stdout_bytes=64,
+        )
         thread.join(10)
         assert result.returncode == -signal.SIGKILL
         assert popen_spy[0]["proc"].returncode == -signal.SIGKILL
@@ -391,8 +402,12 @@ class TestRegistry:
         thread.start()
         started = time.monotonic()
         try:
-            result = run_capture(py(code), timeout_s=30,
-                options=ToolOptions(registry=registry, job_id="job-4"), max_stdout_bytes=64)
+            result = run_capture(
+                py(code),
+                timeout_s=30,
+                options=ToolOptions(registry=registry, job_id="job-4"),
+                max_stdout_bytes=64,
+            )
         except CaptureTimeout:
             result = None
         thread.join(10)
@@ -418,8 +433,12 @@ class TestRegistry:
     def test_registry_without_job_id_is_not_used(self):
         registry = FfmpegProcessRegistry()
         registry.register = lambda job_id, proc: pytest.fail("registered without a job id")
-        result = run_capture(py("print('ok')"), timeout_s=10,
-            options=ToolOptions(registry=registry), max_stdout_bytes=64)
+        result = run_capture(
+            py("print('ok')"),
+            timeout_s=10,
+            options=ToolOptions(registry=registry),
+            max_stdout_bytes=64,
+        )
         assert result.returncode == 0
 
 
@@ -432,7 +451,7 @@ def ionice_home(tmp_path_factory):
     ionice = home / "ionice"
     ionice.write_text(
         "#!/bin/sh\n"
-        'home=${0%/*}\n'
+        "home=${0%/*}\n"
         'echo "$*" >> "$home/calls"\n'
         'read mode < "$home/mode"\n'
         'if [ "$mode" = refuse ]; then\n'
@@ -464,6 +483,7 @@ class TestLowPriority:
         # These tests build the prefix only: an ionice that is present can set
         # the priority here (whether it can is checked once, tested below).
         monkeypatch.setattr(ffmpeg_runner, "_ionice_usable", lambda path: True, raising=False)
+
         # The spy starts the real process, so the fake /usr/bin/ionice path
         # must not be executed: stop at the Popen call.
         def refuse(cmd, **kwargs):
@@ -472,9 +492,16 @@ class TestLowPriority:
 
         monkeypatch.setattr(ffmpeg_runner.subprocess, "Popen", refuse)
         with pytest.raises(FfmpegError):
-            run_capture(["ffmpeg", "-version"], timeout_s=5, max_stdout_bytes=64,
-                options=ToolOptions(low_priority=True))
-        assert "preexec_fn" not in popen_spy[-1]["kwargs"] or popen_spy[-1]["kwargs"]["preexec_fn"] is None
+            run_capture(
+                ["ffmpeg", "-version"],
+                timeout_s=5,
+                max_stdout_bytes=64,
+                options=ToolOptions(low_priority=True),
+            )
+        assert (
+            "preexec_fn" not in popen_spy[-1]["kwargs"]
+            or popen_spy[-1]["kwargs"]["preexec_fn"] is None
+        )
         return popen_spy[-1]["cmd"]
 
     def test_macos_prefixes_nice_only(self, monkeypatch, popen_spy):
@@ -500,16 +527,24 @@ class TestLowPriority:
         # must still be reported as missing, before anything is started.
         monkeypatch.setattr(ffmpeg_runner.shutil, "which", self._which("nice"))
         with pytest.raises(FfmpegError) as exc_info:
-            run_capture(["/nonexistent/ffmpeg-xyz"], timeout_s=5, max_stdout_bytes=16,
-                options=ToolOptions(low_priority=True))
+            run_capture(
+                ["/nonexistent/ffmpeg-xyz"],
+                timeout_s=5,
+                max_stdout_bytes=16,
+                options=ToolOptions(low_priority=True),
+            )
         assert "ffmpeg-xyz" in str(exc_info.value) and "not found" in str(exc_info.value)
         assert popen_spy == []
 
-    def test_run_ffmpeg_low_priority_prefixes_nice_and_ionice_where_usable(self, monkeypatch, popen_spy, tmp_path):
+    def test_run_ffmpeg_low_priority_prefixes_nice_and_ionice_where_usable(
+        self, monkeypatch, popen_spy, tmp_path
+    ):
         monkeypatch.setattr(ffmpeg_runner.sys, "platform", "linux")
         monkeypatch.setattr(ffmpeg_runner.shutil, "which", self._which("ffmpeg", "nice", "ionice"))
         usable = {"answer": True}
-        monkeypatch.setattr(ffmpeg_runner, "_ionice_usable", lambda path: usable["answer"], raising=False)
+        monkeypatch.setattr(
+            ffmpeg_runner, "_ionice_usable", lambda path: usable["answer"], raising=False
+        )
 
         def refuse(cmd, **kwargs):
             popen_spy.append({"cmd": list(cmd), "kwargs": kwargs})
@@ -519,7 +554,16 @@ class TestLowPriority:
         options = ToolOptions(low_priority=True)
         with pytest.raises(FfmpegError):
             run_ffmpeg(["ffmpeg", "-i", "a"], tmp_path / "out.mp3", 5, options=options)
-        assert popen_spy[-1]["cmd"] == ["/usr/bin/nice", "-n", "10", "/usr/bin/ionice", "-c3", "ffmpeg", "-i", "a"]
+        assert popen_spy[-1]["cmd"] == [
+            "/usr/bin/nice",
+            "-n",
+            "10",
+            "/usr/bin/ionice",
+            "-c3",
+            "ffmpeg",
+            "-i",
+            "a",
+        ]
         usable["answer"] = False
         with pytest.raises(FfmpegError):
             run_ffmpeg(["ffmpeg", "-i", "a"], tmp_path / "out.mp3", 5, options=options)
@@ -533,8 +577,12 @@ class TestLowPriority:
     ):
         monkeypatch.setattr(ffmpeg_runner.shutil, "which", self._which("nice"))
         with pytest.raises(FfmpegError) as exc_info:
-            run_ffmpeg(["/nonexistent/ffmpeg-xyz"], tmp_path / "out.mp3", 5,
-                       options=ToolOptions(low_priority=True))
+            run_ffmpeg(
+                ["/nonexistent/ffmpeg-xyz"],
+                tmp_path / "out.mp3",
+                5,
+                options=ToolOptions(low_priority=True),
+            )
         assert exc_info.value.category == ffmpeg_runner.NOT_FOUND
         assert "ffmpeg-xyz" in str(exc_info.value) and "not found" in str(exc_info.value)
         assert popen_spy == []
@@ -558,8 +606,11 @@ class TestLowPriority:
     def _on_linux_with(monkeypatch, ionice):
         real_which = shutil.which
         monkeypatch.setattr(ffmpeg_runner.sys, "platform", "linux")
-        monkeypatch.setattr(ffmpeg_runner.shutil, "which",
-                            lambda name: str(ionice) if name == "ionice" else real_which(name))
+        monkeypatch.setattr(
+            ffmpeg_runner.shutil,
+            "which",
+            lambda name: str(ionice) if name == "ionice" else real_which(name),
+        )
         monkeypatch.setattr(ffmpeg_runner, "_IONICE_USABLE", {}, raising=False)  # nothing known yet
         # Nor a wait left by another test's unanswered check (the path is shared).
         monkeypatch.setattr(ffmpeg_runner, "_IONICE_RECHECK_AT", {}, raising=False)
@@ -570,14 +621,20 @@ class TestLowPriority:
 
     @classmethod
     def _low_priority_run(cls):
-        return run_capture(list(cls._TOOL), timeout_s=10, max_stdout_bytes=64,
-                           options=ToolOptions(low_priority=True))
+        return run_capture(
+            list(cls._TOOL),
+            timeout_s=10,
+            max_stdout_bytes=64,
+            options=ToolOptions(low_priority=True),
+        )
 
     @classmethod
     def _ran_the_tool(cls, line):
         return line.endswith(" ".join(cls._TOOL))
 
-    def test_where_the_priority_is_refused_the_tool_runs_without_ionice(self, monkeypatch, ionice_home, caplog):
+    def test_where_the_priority_is_refused_the_tool_runs_without_ionice(
+        self, monkeypatch, ionice_home, caplog
+    ):
         ionice, calls = self._fake_ionice(ionice_home, refuse=True)
         self._on_linux_with(monkeypatch, ionice)
         caplog.set_level("INFO", logger=ffmpeg_runner.__name__)
@@ -590,7 +647,9 @@ class TestLowPriority:
         [record] = [r for r in caplog.records if r.name == ffmpeg_runner.__name__]
         assert "ionice" in record.getMessage() and str(ionice_home) not in record.getMessage()
 
-    def test_where_ionice_works_every_low_priority_tool_runs_through_it(self, monkeypatch, ionice_home):
+    def test_where_ionice_works_every_low_priority_tool_runs_through_it(
+        self, monkeypatch, ionice_home
+    ):
         ionice, calls = self._fake_ionice(ionice_home, refuse=False)
         self._on_linux_with(monkeypatch, ionice)
 
@@ -636,18 +695,24 @@ class TestLowPriority:
         for t in at:
             now[0] = t
             results.append(self._low_priority_run())
-        through_ionice = [line for line in calls.read_text().splitlines() if self._ran_the_tool(line)] \
-            if calls.exists() else []
+        through_ionice = (
+            [line for line in calls.read_text().splitlines() if self._ran_the_tool(line)]
+            if calls.exists()
+            else []
+        )
         warnings = [r for r in caplog.records if r.name == ffmpeg_runner.__name__]
         return results, checks, len(through_ionice), warnings
 
     @pytest.mark.parametrize("case", ["timed-out", "EAGAIN", "EMFILE"])
-    def test_a_check_that_gave_no_answer_waits_a_minute_before_the_next(self, monkeypatch, ionice_home, caplog, case):
+    def test_a_check_that_gave_no_answer_waits_a_minute_before_the_next(
+        self, monkeypatch, ionice_home, caplog, case
+    ):
         # 0 s: the check gives no answer, the tool runs without ionice. 30 s and
         # 59.9 s: inside the minute, no check, no ionice. 60 s: checked again, it
         # works. 61 s and an hour later: that definite answer is remembered.
         results, checks, through_ionice, warnings = self._runs_after_a_first_check(
-            monkeypatch, ionice_home, caplog, case, at=[0.0, 30.0, 59.9, 60.0, 61.0, 3600.0])
+            monkeypatch, ionice_home, caplog, case, at=[0.0, 30.0, 59.9, 60.0, 61.0, 3600.0]
+        )
 
         assert [(r.returncode, r.stdout) for r in results] == [(0, b"ran\n")] * 6
         assert checks == [0.0, 60.0]
@@ -655,9 +720,12 @@ class TestLowPriority:
         assert warnings == []
 
     @pytest.mark.parametrize("case", ["ENOENT", "EACCES"])
-    def test_an_ionice_that_cannot_be_executed_is_remembered(self, monkeypatch, ionice_home, caplog, case):
+    def test_an_ionice_that_cannot_be_executed_is_remembered(
+        self, monkeypatch, ionice_home, caplog, case
+    ):
         results, checks, through_ionice, warnings = self._runs_after_a_first_check(
-            monkeypatch, ionice_home, caplog, case, at=[0.0, 30.0, 61.0, 3600.0])
+            monkeypatch, ionice_home, caplog, case, at=[0.0, 30.0, 61.0, 3600.0]
+        )
 
         assert [(r.returncode, r.stdout) for r in results] == [(0, b"ran\n")] * 4
         assert (checks, through_ionice) == ([0.0], 0)
@@ -682,7 +750,9 @@ class TestReviewFindings:
     """A grandchild holding stdout, and a zombie group, in the registry kill."""
 
     @pytest.mark.integration
-    def test_r1_grandchild_holding_stdout_is_killed_after_the_child_exits(self, tmp_path, monkeypatch):
+    def test_r1_grandchild_holding_stdout_is_killed_after_the_child_exits(
+        self, tmp_path, monkeypatch
+    ):
         # The child exits at once, but a grandchild inherits its stdout and
         # keeps it open: no EOF, so the run times out, and the whole group
         # (the grandchild) must still be killed although the child is reaped.
@@ -752,7 +822,9 @@ class _ChildStandIn:
 
 
 class TestSelectorCannotBeMade:
-    def test_the_child_is_killed_and_waited_once_when_the_selector_cannot_be_made(self, monkeypatch):
+    def test_the_child_is_killed_and_waited_once_when_the_selector_cannot_be_made(
+        self, monkeypatch
+    ):
         # At descriptor exhaustion the selector's epoll creation fails after
         # the child has started: the child must not be left running unreaped.
         killed: list[tuple[int, int]] = []

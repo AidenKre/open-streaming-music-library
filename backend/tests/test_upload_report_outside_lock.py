@@ -62,10 +62,20 @@ def _world(db, root):
     """A library copy (exact), a library print match, an earlier staged print
     match, and the item to check."""
     items = random_print(5)
-    exact_copy = add_track(db, "/m/copy.flac", identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": exact_for(b"later").digest,
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-        "fp_state": "unavailable", "match_state": "current"})
+    exact_copy = add_track(
+        db,
+        "/m/copy.flac",
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": exact_for(b"later").digest,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "fp_state": "unavailable",
+            "match_state": "current",
+        },
+    )
     print_copy = fp_track(db, "song", items=noisy(items, 1), duration=200.0)
     compute = FakeCompute()
     compute.prints[b"earlier"] = print_of(noisy(items, 2), 201.0)
@@ -80,14 +90,15 @@ def _world(db, root):
 def _finish_transaction(statements):
     """The statements between BEGIN IMMEDIATE and COMMIT on the connection that
     wrote the item's review_ready state."""
-    [writer] = [s for s in statements
-                if any("SET state = 'review_ready'" in line for line in s)]
+    [writer] = [s for s in statements if any("SET state = 'review_ready'" in line for line in s)]
     start = writer.index("BEGIN IMMEDIATE")
     end = writer.index("COMMIT", start)
-    return writer[start:end + 1]
+    return writer[start : end + 1]
 
 
-def test_no_fingerprint_comparison_and_no_coverage_runs_inside_the_write_transaction(db, root, traced):
+def test_no_fingerprint_comparison_and_no_coverage_runs_inside_the_write_transaction(
+    db, root, traced
+):
     worker, earlier, later, _, _ = _world(db, root)
     traced.clear()
 
@@ -108,10 +119,23 @@ def test_a_single_check_stores_the_report_the_finder_gives(db, root):
 
     stored = report_of(db, later)
     own = staged_identity_from_row(identity_row(db, later))
-    extra = [StagedIdentity(StagedRef(earlier["item_uuid"]), staged_identity_from_row(identity_row(db, earlier)))]
+    extra = [
+        StagedIdentity(
+            StagedRef(earlier["item_uuid"]), staged_identity_from_row(identity_row(db, earlier))
+        )
+    ]
     with db._connection() as conn:
-        expected = json.loads(duplicate_report_to_json(find_duplicates(
-            conn, own, owner_id=later["owner_id"], extra_subjects=extra, params=worker._params)))
+        expected = json.loads(
+            duplicate_report_to_json(
+                find_duplicates(
+                    conn,
+                    own,
+                    owner_id=later["owner_id"],
+                    extra_subjects=extra,
+                    params=worker._params,
+                )
+            )
+        )
     assert item_row(db, later)["state"] == "review_ready"
     assert stored == expected
     assert [(m["ref"], m["id"], m["kind"]) for m in stored["matches"]] == [
@@ -122,6 +146,7 @@ def test_a_single_check_stores_the_report_the_finder_gives(db, root):
 
 
 # ── the exact matches found under the lock win over the outside report ─────
+
 
 def _between_report_and_finish(db, monkeypatch, change):
     """Run ``change`` after the report is computed outside and before the
@@ -136,10 +161,20 @@ def _between_report_and_finish(db, monkeypatch, change):
 
 
 def _library_copy(db, content):
-    return add_track(db, f"/m/{content.decode()}-copy.flac", identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": exact_for(content).digest,
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-        "fp_state": "unavailable", "match_state": "current"})
+    return add_track(
+        db,
+        f"/m/{content.decode()}-copy.flac",
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": exact_for(content).digest,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "fp_state": "unavailable",
+            "match_state": "current",
+        },
+    )
 
 
 def _matches(db, staged):
@@ -156,37 +191,63 @@ def test_a_library_copy_imported_between_the_report_and_the_finish_is_listed(db,
     assert _matches(db, staged) == [("library_track", imported[0], "exact")]
 
 
-def test_a_library_copy_deleted_between_the_report_and_the_finish_is_not_listed(db, root, monkeypatch):
+def test_a_library_copy_deleted_between_the_report_and_the_finish_is_not_listed(
+    db, root, monkeypatch
+):
     copy = _library_copy(db, b"same")
     staged = stage_item(db, root, content=b"same")
-    _between_report_and_finish(db, monkeypatch, lambda: sql(db, "DELETE FROM tracks WHERE uuid_id = ?", (copy,)))
+    _between_report_and_finish(
+        db, monkeypatch, lambda: sql(db, "DELETE FROM tracks WHERE uuid_id = ?", (copy,))
+    )
 
     assert make_worker(db, root).process_one() == "review_ready"
 
     assert _matches(db, staged) == []
 
 
-def test_a_waiting_item_that_arrived_between_the_report_and_the_finish_is_listed(db, root, monkeypatch):
+def test_a_waiting_item_that_arrived_between_the_report_and_the_finish_is_listed(
+    db, root, monkeypatch
+):
     earlier = stage_item(db, root, content=b"same", progress_at=1000)
     later = stage_item(db, root, content=b"same", progress_at=2000)
     worker = make_worker(db, root)
     worker.process_one()
-    sql(db, "UPDATE upload_items SET state = 'receiving' WHERE item_uuid = ?", (earlier["item_uuid"],))
-    _between_report_and_finish(db, monkeypatch, lambda: sql(
-        db, "UPDATE upload_items SET state = 'review_ready' WHERE item_uuid = ?", (earlier["item_uuid"],)))
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'receiving' WHERE item_uuid = ?",
+        (earlier["item_uuid"],),
+    )
+    _between_report_and_finish(
+        db,
+        monkeypatch,
+        lambda: sql(
+            db,
+            "UPDATE upload_items SET state = 'review_ready' WHERE item_uuid = ?",
+            (earlier["item_uuid"],),
+        ),
+    )
 
     assert worker.process_one() == "review_ready"
 
     assert _matches(db, later) == [("staged_item", earlier["item_uuid"], "exact")]
 
 
-def test_a_waiting_item_that_left_between_the_report_and_the_finish_is_not_listed(db, root, monkeypatch):
+def test_a_waiting_item_that_left_between_the_report_and_the_finish_is_not_listed(
+    db, root, monkeypatch
+):
     earlier = stage_item(db, root, content=b"same", progress_at=1000)
     later = stage_item(db, root, content=b"same", progress_at=2000)
     worker = make_worker(db, root)
     worker.process_one()
-    _between_report_and_finish(db, monkeypatch, lambda: sql(
-        db, "UPDATE upload_items SET state = 'cancelled' WHERE item_uuid = ?", (earlier["item_uuid"],)))
+    _between_report_and_finish(
+        db,
+        monkeypatch,
+        lambda: sql(
+            db,
+            "UPDATE upload_items SET state = 'cancelled' WHERE item_uuid = ?",
+            (earlier["item_uuid"],),
+        ),
+    )
 
     assert worker.process_one() == "review_ready"
 
@@ -194,6 +255,7 @@ def test_a_waiting_item_that_left_between_the_report_and_the_finish_is_not_liste
 
 
 # ── the second look: items that finished while this check ran ──────────────
+
 
 def _while_a_finishes(db, monkeypatch, other_worker):
     """Let ``other_worker`` finish its item once, after the first check has read
@@ -229,7 +291,9 @@ def test_a_check_lists_a_waiting_item_that_finished_while_it_ran(db, root, monke
     assert _matches(db, a) == [("staged_item", b["item_uuid"], "fingerprint")]
 
 
-def test_the_second_look_compares_only_the_items_that_finished_after_the_watermark(db, root, monkeypatch):
+def test_the_second_look_compares_only_the_items_that_finished_after_the_watermark(
+    db, root, monkeypatch
+):
     from app.services import upload_validation
 
     items = random_print(8)
@@ -261,27 +325,39 @@ def test_the_second_look_compares_only_the_items_that_finished_after_the_waterma
 
 # ── matches from the report and the second look merge by subject ───────────
 
-@pytest.mark.parametrize("outside_band, second_band", [("possible", "strong"), ("strong", "possible")])
+
+@pytest.mark.parametrize(
+    "outside_band, second_band", [("possible", "strong"), ("strong", "possible")]
+)
 def test_an_item_seen_by_the_report_and_the_second_look_appears_once_with_the_stronger_band(
-        db, root, monkeypatch, outside_band, second_band):
+    db, root, monkeypatch, outside_band, second_band
+):
     from app.services import upload_validation
     from app.services.duplicate_detection import DuplicateMatch
 
     score = {"strong": 0.95, "possible": 0.7}
     a, b, worker_a, worker_b = _two_checkers(db, root, random_print(9))
     ref = StagedRef(b["item_uuid"])
-    monkeypatch.setattr(upload_validation, "_fingerprint_matches", lambda *args: [
-        DuplicateMatch(ref, "fingerprint", outside_band, score[outside_band])])
-    monkeypatch.setattr(upload_validation, "_fingerprint_second_look", lambda *args: [
-        DuplicateMatch(ref, "fingerprint", second_band, score[second_band])])
+    monkeypatch.setattr(
+        upload_validation,
+        "_fingerprint_matches",
+        lambda *args: [DuplicateMatch(ref, "fingerprint", outside_band, score[outside_band])],
+    )
+    monkeypatch.setattr(
+        upload_validation,
+        "_fingerprint_second_look",
+        lambda *args: [DuplicateMatch(ref, "fingerprint", second_band, score[second_band])],
+    )
 
     assert worker_a.process_one() == "review_ready"
 
     assert [(m["ref"], m["id"], m["band"], m["score"]) for m in report_of(db, a)["matches"]] == [
-        ("staged_item", b["item_uuid"], "strong", 0.95)]
+        ("staged_item", b["item_uuid"], "strong", 0.95)
+    ]
 
 
 # ── what finishing a check does inside the write lock does not grow with the library ──
+
 
 def _waiting_items(db, owner, tracks, waiting):
     """``tracks`` library tracks with prints and ``waiting`` items in review_ready
@@ -289,21 +365,39 @@ def _waiting_items(db, owner, tracks, waiting):
     library copy of b"same"."""
     fill_user(db, owner_id=owner, tracks=tracks, items=waiting, prints=True)
     sql(db, "UPDATE upload_items SET state = 'review_ready' WHERE owner_id = ?", (owner,))
-    sql(db, "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, exact_kind,"
-            " exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, fp_state)"
-            " SELECT owner_id, item_uuid, 'current', 'pcm_sha256', 'e' || substr(expected_sha256, 2),"
-            " 44100, 2, 16, 0, 'unavailable' FROM upload_items WHERE owner_id = ?", (owner,))
-    sql(db, "UPDATE upload_item_audio_identity SET exact_digest = ? WHERE owner_id = ? AND item_uuid ="
-            " (SELECT MIN(item_uuid) FROM upload_items WHERE owner_id = ?)",
-        (exact_for(b"same").digest, owner, owner))
+    sql(
+        db,
+        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, exact_kind,"
+        " exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, fp_state)"
+        " SELECT owner_id, item_uuid, 'current', 'pcm_sha256', 'e' || substr(expected_sha256, 2),"
+        " 44100, 2, 16, 0, 'unavailable' FROM upload_items WHERE owner_id = ?",
+        (owner,),
+    )
+    sql(
+        db,
+        "UPDATE upload_item_audio_identity SET exact_digest = ? WHERE owner_id = ? AND item_uuid ="
+        " (SELECT MIN(item_uuid) FROM upload_items WHERE owner_id = ?)",
+        (exact_for(b"same").digest, owner, owner),
+    )
     _library_copy_of(db, owner, b"same")
 
 
 def _library_copy_of(db, owner, content):
-    return add_track(db, f"/m/{owner}/{content.decode()}-copy.flac", owner_id=owner, identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": exact_for(content).digest,
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-        "fp_state": "unavailable", "match_state": "current"})
+    return add_track(
+        db,
+        f"/m/{owner}/{content.decode()}-copy.flac",
+        owner_id=owner,
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": exact_for(content).digest,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "fp_state": "unavailable",
+            "match_state": "current",
+        },
+    )
 
 
 def _finish_work(db, root, traced, owner):
@@ -320,7 +414,9 @@ def _finish_work(db, root, traced, owner):
     return shapes, plans, [(m["ref"], m["kind"]) for m in report_of(db, staged)["matches"]]
 
 
-def test_finishing_a_check_runs_the_same_indexed_statements_for_a_small_and_a_large_library(db, root, traced):
+def test_finishing_a_check_runs_the_same_indexed_statements_for_a_small_and_a_large_library(
+    db, root, traced
+):
     small, large = add_test_user(db, "small"), add_test_user(db, "large")
     _waiting_items(db, small, tracks=30, waiting=10)
     _waiting_items(db, large, tracks=1_000, waiting=200)
@@ -335,33 +431,52 @@ def test_finishing_a_check_runs_the_same_indexed_statements_for_a_small_and_a_la
     for statement, plan in zip(large_shapes, large_plans):
         assert not any(line.startswith("SCAN") for line in plan), (statement, plan)
         assert FINGERPRINT_LAYER not in statement and COVERAGE not in statement, statement
-    [library_lookup] = [plan for statement, plan in zip(large_shapes, large_plans)
-                        if statement.startswith("SELECT") and "FROM track_audio_identity" in statement]
-    [staged_lookup] = [plan for statement, plan in zip(large_shapes, large_plans)
-                       if statement.startswith("SELECT") and "exact_digest" in statement
-                       and "FROM upload_item_audio_identity" in statement]
+    [library_lookup] = [
+        plan
+        for statement, plan in zip(large_shapes, large_plans)
+        if statement.startswith("SELECT") and "FROM track_audio_identity" in statement
+    ]
+    [staged_lookup] = [
+        plan
+        for statement, plan in zip(large_shapes, large_plans)
+        if statement.startswith("SELECT")
+        and "exact_digest" in statement
+        and "FROM upload_item_audio_identity" in statement
+    ]
     assert any("idx_tai_exact" in line for line in library_lookup), library_lookup
     assert any("idx_upload_identity_exact" in line for line in staged_lookup), staged_lookup
 
 
 # ── a re-check that finishes beside a fresh check is seen by it ────────────
 
+
 def _rowid(db, staged):
-    [row] = sql(db, "SELECT rowid FROM upload_item_audio_identity WHERE owner_id = ? AND item_uuid = ?",
-                (staged["owner_id"], staged["item_uuid"]))
+    [row] = sql(
+        db,
+        "SELECT rowid FROM upload_item_audio_identity WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
     return row["rowid"]
 
 
 def _retried_conflict(db, staged, now):
     """Put a checked item into duplicate_conflict and retry it: it goes back to
     validating with its identity row kept, so its next check writes none."""
-    sql(db, "UPDATE upload_items SET state = 'duplicate_conflict' WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'duplicate_conflict' WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
     outcome, _ = db.retry_upload_item(
-        staged["item_uuid"], owner_id=staged["owner_id"],
+        staged["item_uuid"],
+        owner_id=staged["owner_id"],
         expected_review_version=item_row(db, staged)["review_version"],
-        source_checked=(db.get_upload_item_source_path(staged["item_uuid"], owner_id=staged["owner_id"]), True),
-        now=now)
+        source_checked=(
+            db.get_upload_item_source_path(staged["item_uuid"], owner_id=staged["owner_id"]),
+            True,
+        ),
+        now=now,
+    )
     assert outcome == "validating"
 
 
@@ -425,21 +540,29 @@ def test_a_recheck_keeps_its_identity_values_and_only_its_rowid_moves(db, root):
 
 # ── an item that ends never lowers the watermark a running check read ──────
 
+
 def _cancel(db, staged):
-    changed, _, _ = db.cancel_upload_item(staged["item_uuid"], owner_id=staged["owner_id"],
-                                          from_states=["review_ready"], now=9000)
+    changed, _, _ = db.cancel_upload_item(
+        staged["item_uuid"], owner_id=staged["owner_id"], from_states=["review_ready"], now=9000
+    )
     assert changed
 
 
 def _identity_items(db):
-    return [row["item_uuid"] for row in sql(db, "SELECT item_uuid FROM upload_item_audio_identity ORDER BY rowid")]
+    return [
+        row["item_uuid"]
+        for row in sql(db, "SELECT item_uuid FROM upload_item_audio_identity ORDER BY rowid")
+    ]
 
 
 def test_a_row_deleted_at_the_top_does_not_hide_the_item_that_finishes_next(db, root, monkeypatch):
     compute = FakeCompute()
     compute.prints[b"ended"] = print_of(random_print(15), 260.0)
     y = stage_item(db, root, content=b"ended", progress_at=100)
-    assert make_worker(db, root, compute=compute, fingerprinter=FINGERPRINTER).process_one() == "review_ready"
+    assert (
+        make_worker(db, root, compute=compute, fingerprinter=FINGERPRINTER).process_one()
+        == "review_ready"
+    )
     (top,) = sql(db, "SELECT MAX(rowid) AS top FROM upload_item_audio_identity")
     assert top["top"] == _rowid(db, y)
     a, b, worker_a, worker_b = _two_checkers(db, root, random_print(16), compute=compute)
@@ -457,7 +580,9 @@ def test_a_row_deleted_at_the_top_does_not_hide_the_item_that_finishes_next(db, 
     assert _matches(db, a) == [("staged_item", b["item_uuid"], "fingerprint")]
 
 
-def test_an_ended_items_kept_row_is_never_a_match_and_goes_once_a_newer_row_is_written(db, root, monkeypatch):
+def test_an_ended_items_kept_row_is_never_a_match_and_goes_once_a_newer_row_is_written(
+    db, root, monkeypatch
+):
     compute = FakeCompute()
     compute.prints[b"same"] = print_of(random_print(17), 200.0)
     worker = make_worker(db, root, compute=compute, fingerprinter=FINGERPRINTER)
@@ -490,24 +615,37 @@ def test_the_second_look_is_driven_by_the_rowid_range(db, root, traced, monkeypa
     owner = add_test_user(db, "waiting")
     fill_user(db, owner_id=owner, items=200)
     sql(db, "UPDATE upload_items SET state = 'review_ready' WHERE owner_id = ?", (owner,))
-    sql(db, "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, exact_kind,"
-            " exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, fp_state)"
-            " SELECT owner_id, item_uuid, 'current', 'pcm_sha256', 'e' || substr(expected_sha256, 2),"
-            " 44100, 2, 16, 0, 'unavailable' FROM upload_items WHERE owner_id = ?", (owner,))
+    sql(
+        db,
+        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, exact_kind,"
+        " exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, fp_state)"
+        " SELECT owner_id, item_uuid, 'current', 'pcm_sha256', 'e' || substr(expected_sha256, 2),"
+        " 44100, 2, 16, 0, 'unavailable' FROM upload_items WHERE owner_id = ?",
+        (owner,),
+    )
     staged = stage_item(db, root, owner_id=owner, content=b"same", progress_at=10)
 
     def two_finish():
         for n in range(2):
-            later = stage_item(db, root, owner_id=owner, content=f"later-{n}".encode(), state="review_ready")
-            sql(db, "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, exact_kind,"
-                    " exact_digest, computed_at, fp_state) VALUES (?, ?, 'current', 'pcm_sha256', ?, 0,"
-                    " 'unavailable')", (owner, later["item_uuid"], exact_for(later["source"].read_bytes()).digest))
+            later = stage_item(
+                db, root, owner_id=owner, content=f"later-{n}".encode(), state="review_ready"
+            )
+            sql(
+                db,
+                "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, exact_kind,"
+                " exact_digest, computed_at, fp_state) VALUES (?, ?, 'current', 'pcm_sha256', ?, 0,"
+                " 'unavailable')",
+                (owner, later["item_uuid"], exact_for(later["source"].read_bytes()).digest),
+            )
 
     _between_report_and_finish(db, monkeypatch, two_finish)
     traced.clear()
     assert make_worker(db, root).process_one() == "review_ready"
-    [newer] = [line for line in _finish_transaction(traced)
-               if line.startswith("SELECT") and "rowid >" in line]
+    [newer] = [
+        line
+        for line in _finish_transaction(traced)
+        if line.startswith("SELECT") and "rowid >" in line
+    ]
     conn = sqlite3.connect(db.context.database_path)
     try:
         plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + newer)]
@@ -526,7 +664,9 @@ def test_an_items_identity_row_is_read_for_its_owner_only(db, root):
     make_worker(db, root, compute=FakeCompute(), fingerprinter=FINGERPRINTER).process_one()
     stored = identity_row(db, staged)
     assert stored is not None
-    assert db.upload_item_identity_row(owner_id=db.owner_id, item_uuid=staged["item_uuid"]) == stored
+    assert (
+        db.upload_item_identity_row(owner_id=db.owner_id, item_uuid=staged["item_uuid"]) == stored
+    )
     other = add_test_user(db, "other")
     assert db.upload_item_identity_row(owner_id=other, item_uuid=staged["item_uuid"]) is None
 
@@ -570,20 +710,33 @@ def _checked_in_a_slot(worker, pool, level=WorkLevel.INTERACTIVE):
 
 def _helper_world(db, root, setup, helper):
     items = random_print(11)
-    exact_copy = add_track(db, "/m/copy.flac", identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": exact_for(b"checked").digest,
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-        "fp_state": "unavailable", "match_state": "current"})
+    exact_copy = add_track(
+        db,
+        "/m/copy.flac",
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": exact_for(b"checked").digest,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "fp_state": "unavailable",
+            "match_state": "current",
+        },
+    )
     print_copy = fp_track(db, "song", items=noisy(items, 1), duration=200.0)
     compute = FakeCompute()
     compute.prints[b"checked"] = print_of(items, 200.0)
     staged = stage_item(db, root, content=b"checked", progress_at=2000)
-    worker = setup.worker(db, root, compute=compute, fingerprinter=FINGERPRINTER, matching_helper=helper)
+    worker = setup.worker(
+        db, root, compute=compute, fingerprinter=FINGERPRINTER, matching_helper=helper
+    )
     return worker, staged, exact_copy, print_copy
 
 
 def test_an_upload_whose_print_matches_a_library_track_is_matched_in_the_helper_not_in_the_server(
-        db, root, monkeypatch):
+    db, root, monkeypatch
+):
     setup = CheckPool(db, hard_maximum=2)
     helper = _FakeHelper(setup.pool.matcher_token)
 
@@ -603,7 +756,9 @@ def test_an_upload_whose_print_matches_a_library_track_is_matched_in_the_helper_
     assert helper.token_held == [True]
     assert request["owner_id"] == staged["owner_id"]
     assert request["staged"] == staged["item_uuid"]
-    assert request["subject_print"] == print_of(random_print(11), 200.0)  # b"checked" in _helper_world
+    assert request["subject_print"] == print_of(
+        random_print(11), 200.0
+    )  # b"checked" in _helper_world
     assert request["params"] == EXPLICIT
     assert request["exclude"] == frozenset()
     assert request.get("include_waiting", True) is True
@@ -614,7 +769,9 @@ def test_an_upload_whose_print_matches_a_library_track_is_matched_in_the_helper_
     assert report_of(db, staged)["fingerprint"]["subject_state"] == "current"
 
 
-def test_the_second_look_still_compares_in_the_server_when_a_waiting_item_is_newer(db, root, monkeypatch):
+def test_the_second_look_still_compares_in_the_server_when_a_waiting_item_is_newer(
+    db, root, monkeypatch
+):
     setup = CheckPool(db, hard_maximum=2)
     helper = _FakeHelper(setup.pool.matcher_token)
     items = random_print(12)
@@ -623,7 +780,9 @@ def test_the_second_look_still_compares_in_the_server_when_a_waiting_item_is_new
     compute.prints[b"second"] = print_of(noisy(items, 2), 201.0)
     a = stage_item(db, root, content=b"first", progress_at=5000)
     b = stage_item(db, root, content=b"second", progress_at=6000)
-    worker_a = setup.worker(db, root, compute=compute, fingerprinter=FINGERPRINTER, matching_helper=helper)
+    worker_a = setup.worker(
+        db, root, compute=compute, fingerprinter=FINGERPRINTER, matching_helper=helper
+    )
     worker_b = make_worker(db, root, compute=compute, fingerprinter=FINGERPRINTER)
     compared = []
     real_compare = duplicate_detection.compare_fingerprints
@@ -644,9 +803,12 @@ def test_the_second_look_still_compares_in_the_server_when_a_waiting_item_is_new
 
 
 def test_a_request_the_helper_cannot_serve_stores_the_fingerprint_layer_as_failed_and_keeps_the_exact_matches(
-        db, root):
+    db, root
+):
     setup = CheckPool(db, hard_maximum=2)
-    helper = _FakeHelper(setup.pool.matcher_token, raises=MatchingUnavailable("the helper is not running"))
+    helper = _FakeHelper(
+        setup.pool.matcher_token, raises=MatchingUnavailable("the helper is not running")
+    )
     worker, staged, exact_copy, print_copy = _helper_world(db, root, setup, helper)
     try:
         assert _checked_in_a_slot(worker, setup.pool) == "review_ready"
@@ -657,7 +819,9 @@ def test_a_request_the_helper_cannot_serve_stores_the_fingerprint_layer_as_faile
     assert helper.requests[0]["staged"] == staged["item_uuid"]
     stored = report_of(db, staged)
     assert stored["fingerprint"]["subject_state"] == "failed"
-    assert [(m["ref"], m["id"], m["kind"]) for m in stored["matches"]] == [("library_track", exact_copy, "exact")]
+    assert [(m["ref"], m["id"], m["kind"]) for m in stored["matches"]] == [
+        ("library_track", exact_copy, "exact")
+    ]
     report = duplicate_report_from_json(item_row(db, staged)["duplicate_report"])
     assert report.no_duplicates_found(layers=("exact", "fingerprint")) is False
     assert setup.pool.matcher_token.try_take()  # the token was given back
@@ -690,7 +854,11 @@ def test_a_comparison_cut_by_a_stop_writes_nothing_and_the_item_is_checked_again
     assert len(helper.requests) == 1
     assert outcome == CheckOutcome.INTERRUPTED
     row = item_row(db, staged)
-    assert (row["state"], row["lease_boot_id"], row["duplicate_report"]) == ("validating", None, None)
+    assert (row["state"], row["lease_boot_id"], row["duplicate_report"]) == (
+        "validating",
+        None,
+        None,
+    )
 
 
 def test_at_one_core_and_budget_zero_an_interactive_check_is_served_by_the_helper(db, root):
@@ -720,9 +888,13 @@ def test_every_upload_checker_the_app_builds_holds_the_matching_helper(open_app_
 
 def _reads_of_waiting_identity_rows(statements):
     """The statements that select the owner's other items' identity rows in the waiting states."""
-    return [line for s in statements for line in s
-            if "FROM upload_item_audio_identity i JOIN upload_items u" in line
-            and "i.item_uuid <> " in line]
+    return [
+        line
+        for s in statements
+        for line in s
+        if "FROM upload_item_audio_identity i JOIN upload_items u" in line
+        and "i.item_uuid <> " in line
+    ]
 
 
 def _review_ready_beside(db, root, count):
@@ -736,15 +908,26 @@ def test_a_check_with_the_matching_helper_reads_no_waiting_identity_rows(db, roo
     _review_ready_beside(db, root, 5)
     helper = _FakeHelper(WorkPool(hard_maximum=1, base_budget=1).matcher_token)
     items = random_print(13)
-    exact_copy = add_track(db, "/m/copy.flac", identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": exact_for(b"checked").digest,
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-        "fp_state": "unavailable", "match_state": "current"})
+    exact_copy = add_track(
+        db,
+        "/m/copy.flac",
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": exact_for(b"checked").digest,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "fp_state": "unavailable",
+            "match_state": "current",
+        },
+    )
     compute = FakeCompute()
     compute.prints[b"checked"] = print_of(items, 200.0)
     staged = stage_item(db, root, content=b"checked", progress_at=2000)
     worker = make_worker(
-        db, root, compute=compute, fingerprinter=FINGERPRINTER, matching_helper=helper)
+        db, root, compute=compute, fingerprinter=FINGERPRINTER, matching_helper=helper
+    )
     traced.clear()
 
     assert worker.process_one() == "review_ready"
@@ -753,17 +936,24 @@ def test_a_check_with_the_matching_helper_reads_no_waiting_identity_rows(db, roo
     assert len(helper.requests) == 1
     report = report_of(db, staged)
     assert [(m["ref"], m["id"], m["kind"]) for m in report["matches"]] == [
-        ("library_track", exact_copy, "exact")]
+        ("library_track", exact_copy, "exact")
+    ]
     assert report["fingerprint"]["subject_state"] == "current"
 
 
 def test_a_fast_item_reads_no_waiting_identity_rows(db, root, traced):
     _review_ready_beside(db, root, 5)
     staged = stage_item(db, root, content=b"fast", progress_at=2000)
-    sql(db, "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]))
-    sql(db, "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
+        (staged["owner_id"], staged["batch_uuid"]),
+    )
+    sql(
+        db,
+        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
     worker = make_worker(db, root, fingerprinter=FINGERPRINTER)
     traced.clear()
 
@@ -773,7 +963,9 @@ def test_a_fast_item_reads_no_waiting_identity_rows(db, root, traced):
     assert report_of(db, staged)["fingerprint"]["subject_state"] == "not_run"
 
 
-def test_a_check_without_the_matching_helper_still_reads_the_waiting_identity_rows(db, root, traced):
+def test_a_check_without_the_matching_helper_still_reads_the_waiting_identity_rows(
+    db, root, traced
+):
     _review_ready_beside(db, root, 2)
     items = random_print(14)
     compute = FakeCompute()
@@ -789,7 +981,8 @@ def test_a_check_without_the_matching_helper_still_reads_the_waiting_identity_ro
 
     assert len(_reads_of_waiting_identity_rows(traced)) == 1
     assert [(m["ref"], m["id"]) for m in report_of(db, staged)["matches"]] == [
-        ("staged_item", earlier["item_uuid"])]
+        ("staged_item", earlier["item_uuid"])
+    ]
 
 
 # The two cases below run in this order. Building an app imports a fresh
@@ -804,7 +997,9 @@ def test_an_app_built_by_a_test_reads_its_own_matcher_settings(configure_app):
     assert app_main.settings.fp_possible == 0.6
 
 
-def test_a_check_after_an_app_was_built_reads_the_matcher_settings_this_test_pinned(db, root, monkeypatch):
+def test_a_check_after_an_app_was_built_reads_the_matcher_settings_this_test_pinned(
+    db, root, monkeypatch
+):
     params = pin_matcher_settings(monkeypatch, replace(EXPLICIT, possible=0.75))
 
     assert make_worker(db, root)._params == params

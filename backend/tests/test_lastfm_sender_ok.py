@@ -32,7 +32,9 @@ def _outcomes(rig, uuids):
 
 def test_ignored_rows_keep_lastfms_code_and_the_others_are_sent(rig, ana):
     uuids = _three(rig, ana)
-    rig.fake.queue(ok_scrobbles(2, 1, [scrobble_result(T1), scrobble_result(T2, 1), scrobble_result(T3)]))
+    rig.fake.queue(
+        ok_scrobbles(2, 1, [scrobble_result(T1), scrobble_result(T2, 1), scrobble_result(T3)])
+    )
 
     rig.sender.run_pass()
 
@@ -42,7 +44,9 @@ def test_ignored_rows_keep_lastfms_code_and_the_others_are_sent(rig, ana):
 
 def test_a_reordered_reply_is_matched_by_timestamp(rig, ana):
     uuids = _three(rig, ana)
-    rig.fake.queue(ok_scrobbles(2, 1, [scrobble_result(T3, 5), scrobble_result(T1), scrobble_result(T2)]))
+    rig.fake.queue(
+        ok_scrobbles(2, 1, [scrobble_result(T3, 5), scrobble_result(T1), scrobble_result(T2)])
+    )
 
     rig.sender.run_pass()
 
@@ -58,7 +62,10 @@ def test_rows_with_the_same_timestamp_are_matched_in_the_order_sent(rig, ana):
 
     order = [f["track"] for f in sent(rig)[0].fields]
     by_track = {"First": first, "Second": second}
-    assert _outcomes(rig, [by_track[order[0]], by_track[order[1]]]) == [("sent", None), ("ignored", "3")]
+    assert _outcomes(rig, [by_track[order[0]], by_track[order[1]]]) == [
+        ("sent", None),
+        ("ignored", "3"),
+    ]
 
 
 def test_a_row_the_reply_does_not_mention_is_dropped_and_never_resent(rig, ana):
@@ -138,7 +145,9 @@ def test_a_late_answer_after_a_disconnect_and_reconnect_leaves_the_new_rows_pend
 
     rig.sender.run_pass()
 
-    assert [(r["event_uuid"], r["status"], r["done_at"]) for r in rows(rig, ana)] == [(fresh[0], "pending", None)]
+    assert [(r["event_uuid"], r["status"], r["done_at"]) for r in rows(rig, ana)] == [
+        (fresh[0], "pending", None)
+    ]
 
 
 def test_an_answer_only_settles_rows_still_pending(rig, ana):
@@ -153,7 +162,9 @@ def test_an_answer_only_settles_rows_still_pending(rig, ana):
             " WHERE event_uuid = ?",
             (uuids[0],),
         )
-        return ok_scrobbles(2, 1, [scrobble_result(T1, 1), scrobble_result(T2), scrobble_result(T3)])
+        return ok_scrobbles(
+            2, 1, [scrobble_result(T1, 1), scrobble_result(T2), scrobble_result(T3)]
+        )
 
     rig.fake.queue(settle_one_meanwhile)
 

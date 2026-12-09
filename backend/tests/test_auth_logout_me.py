@@ -30,6 +30,7 @@ def _error(response):
 
 # ── logout ──────────────────────────────────────────────────────────────────
 
+
 def test_logout_answers_204_with_no_body(app_client):
     sam = _register(app_client, "Sam")
 
@@ -118,6 +119,7 @@ def test_after_logout_the_user_can_log_in_again(app_client):
 
 # ── me ──────────────────────────────────────────────────────────────────────
 
+
 def test_me_describes_the_master_admin(app_client):
     info = app_client.get("/app/info").json()
 
@@ -154,7 +156,10 @@ def test_me_after_logout_is_refused(app_client):
     sam = _register(app_client, "Sam")
     app_client.post("/auth/logout", headers=bearer(sam["token"]))
 
-    assert _error(app_client.get("/auth/me", headers=bearer(sam["token"]))) == (401, "invalid_token")
+    assert _error(app_client.get("/auth/me", headers=bearer(sam["token"]))) == (
+        401,
+        "invalid_token",
+    )
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])

@@ -24,22 +24,33 @@ C = "cccccccc-0000-4000-8000-000000000003"
 
 
 def _request(*targets, op=OP):
-    return DeletionJobRequest.model_validate({
-        "operation_uuid": op,
-        "targets": [{"uuid_id": u, "base_revision": r} for u, r in targets],
-        "confirmed_count": len(targets),
-    })
+    return DeletionJobRequest.model_validate(
+        {
+            "operation_uuid": op,
+            "targets": [{"uuid_id": u, "base_revision": r} for u, r in targets],
+            "confirmed_count": len(targets),
+        }
+    )
 
 
 def _job_rows(db):
     return (
-        sql_rows(db, "SELECT owner_id, operation_uuid, created_at, status FROM deletion_jobs"
-                  " ORDER BY owner_id"),
-        sql_rows(db, "SELECT owner_id, operation_uuid, uuid_id, position, base_revision, status,"
-                  " error_code, tombstone_revision, detail_json, lease_boot_id, cancel_requested"
-                  " FROM deletion_job_items ORDER BY owner_id, position"),
-        sql_rows(db, "SELECT owner_id, operation_uuid, kind, created_at, result_ref"
-                  " FROM operation_receipts ORDER BY owner_id"),
+        sql_rows(
+            db,
+            "SELECT owner_id, operation_uuid, created_at, status FROM deletion_jobs"
+            " ORDER BY owner_id",
+        ),
+        sql_rows(
+            db,
+            "SELECT owner_id, operation_uuid, uuid_id, position, base_revision, status,"
+            " error_code, tombstone_revision, detail_json, lease_boot_id, cancel_requested"
+            " FROM deletion_job_items ORDER BY owner_id, position",
+        ),
+        sql_rows(
+            db,
+            "SELECT owner_id, operation_uuid, kind, created_at, result_ref"
+            " FROM operation_receipts ORDER BY owner_id",
+        ),
     )
 
 
@@ -77,12 +88,16 @@ def test_a_replay_with_the_targets_reordered_is_the_same_request(db, me):
     assert _job_rows(db) == before
 
 
-@pytest.mark.parametrize("changed", [
-    [(A, 1), (B, 3)],          # a revision changed
-    [(A, 1), (C, 2)],          # a target changed
-    [(A, 1)],                  # a target dropped
-    [(A, 1), (B, 2), (C, 3)],  # a target added
-], ids=["revision", "target", "dropped", "added"])
+@pytest.mark.parametrize(
+    "changed",
+    [
+        [(A, 1), (B, 3)],  # a revision changed
+        [(A, 1), (C, 2)],  # a target changed
+        [(A, 1)],  # a target dropped
+        [(A, 1), (B, 2), (C, 3)],  # a target added
+    ],
+    ids=["revision", "target", "dropped", "added"],
+)
 def test_the_same_uuid_with_a_different_body_conflicts_and_writes_nothing(db, me, changed):
     assert me.create_deletion_job(_request((A, 1), (B, 2)), now=500)
     before = _job_rows(db)
@@ -97,7 +112,9 @@ def test_an_operation_uuid_used_for_another_kind_conflicts(db, me):
     conn = sqlite3.connect(db.context.database_path)
     conn.execute(
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at)"
-        " VALUES (?, ?, 'upload_commit', ?, 1)", (me.owner_id, OP, "0" * 64))
+        " VALUES (?, ?, 'upload_commit', ?, 1)",
+        (me.owner_id, OP, "0" * 64),
+    )
     conn.commit()
     conn.close()
 
@@ -115,7 +132,9 @@ def test_another_users_operation_uuid_is_no_handle_on_my_job(db, me, sam):
 
     jobs, items, _ = _job_rows(db)
     assert jobs == sorted([(me.owner_id, OP, 500, "accepted"), (sam.owner_id, OP, 600, "accepted")])
-    assert [(i[0], i[2], i[4]) for i in items] == sorted([(me.owner_id, A, 1), (sam.owner_id, B, 7)])
+    assert [(i[0], i[2], i[4]) for i in items] == sorted(
+        [(me.owner_id, A, 1), (sam.owner_id, B, 7)]
+    )
 
 
 def test_a_failure_inside_the_transaction_leaves_no_receipt_job_or_item(db, me, monkeypatch):
@@ -135,12 +154,14 @@ def test_a_hundred_targets_are_stored(db, me):
 
     assert me.create_deletion_job(_request(*targets), now=1)
 
-    items = sql_rows(db, "SELECT uuid_id, position, base_revision FROM deletion_job_items"
-                      " ORDER BY position")
+    items = sql_rows(
+        db, "SELECT uuid_id, position, base_revision FROM deletion_job_items ORDER BY position"
+    )
     assert items == [(u, i, r) for i, (u, r) in enumerate(targets)]
 
 
 # ── get_deletion_job ────────────────────────────────────────────────────────
+
 
 def test_get_reads_the_job_and_its_items_in_position_order(db, me):
     assert me.create_deletion_job(_request((C, 3), (A, 1)), now=500)
@@ -151,12 +172,30 @@ def test_get_reads_the_job_and_its_items_in_position_order(db, me):
         "operation_uuid": OP,
         "created_at": 500,
         "items": [
-            {"uuid_id": C, "position": 0, "base_revision": 3, "status": "pending",
-             "error_code": None, "tombstone_revision": None, "detail_json": None,
-             "title": None, "artist": None, "album": None},
-            {"uuid_id": A, "position": 1, "base_revision": 1, "status": "pending",
-             "error_code": None, "tombstone_revision": None, "detail_json": None,
-             "title": None, "artist": None, "album": None},
+            {
+                "uuid_id": C,
+                "position": 0,
+                "base_revision": 3,
+                "status": "pending",
+                "error_code": None,
+                "tombstone_revision": None,
+                "detail_json": None,
+                "title": None,
+                "artist": None,
+                "album": None,
+            },
+            {
+                "uuid_id": A,
+                "position": 1,
+                "base_revision": 1,
+                "status": "pending",
+                "error_code": None,
+                "tombstone_revision": None,
+                "detail_json": None,
+                "title": None,
+                "artist": None,
+                "album": None,
+            },
         ],
     }
 

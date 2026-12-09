@@ -96,8 +96,9 @@ def _commit_run(db, music, *, shutdown):
             registry.close()
         return _extract(path, **kwargs)
 
-    worker = make_commit_worker(db, music, registry=registry, probe=_with_art(), art=extract,
-                                cover_art=covers)
+    worker = make_commit_worker(
+        db, music, registry=registry, probe=_with_art(), art=extract, cover_art=covers
+    )
     return worker.process_one(), covers, registry
 
 
@@ -140,12 +141,21 @@ def _publish_run(db, music, tmp_path, *, shutdown):
             registry.close()
         return publisher(prepared)
 
-    worker = make_commit_worker(db, music, registry=registry, probe=_with_art(),
-                                art=FakeArt(png(color="red")), cover_art=manager,
-                                after_prepared=after_prepared)
+    worker = make_commit_worker(
+        db,
+        music,
+        registry=registry,
+        probe=_with_art(),
+        art=FakeArt(png(color="red")),
+        cover_art=manager,
+        after_prepared=after_prepared,
+    )
     outcome = worker.process_one()
-    [row] = sql(db, "SELECT has_album_art, cover_art_id FROM trackmetadata WHERE uuid_id = ?",
-                (commit["track"],))
+    [row] = sql(
+        db,
+        "SELECT has_album_art, cover_art_id FROM trackmetadata WHERE uuid_id = ?",
+        (commit["track"],),
+    )
     return outcome, commit, row, registry
 
 

@@ -191,7 +191,9 @@ def test_a_master_moved_to_quarantine_is_never_opened(client, tmp_path, monkeypa
 # ── Encoder path: failures re-read and map, never 500 for a gone track ──────
 
 
-def test_a_late_encode_for_a_pending_track_answers_410_not_500(client, tmp_path, monkeypatch, opened):
+def test_a_late_encode_for_a_pending_track_answers_410_not_500(
+    client, tmp_path, monkeypatch, opened
+):
     calls: list[Path] = []
     _install_coordinator(client, _fake_transcode(calls))
     uuid_id, _ = _add(client, tmp_path)
@@ -210,7 +212,9 @@ def test_a_late_encode_for_a_pending_track_answers_410_not_500(client, tmp_path,
     assert not client.app.state.encoded_cache.has(uuid_id, "128")  # ... and was dropped
 
 
-def test_a_late_encode_for_a_deleted_track_answers_404_not_500(client, tmp_path, monkeypatch, opened):
+def test_a_late_encode_for_a_deleted_track_answers_404_not_500(
+    client, tmp_path, monkeypatch, opened
+):
     calls: list[Path] = []
     _install_coordinator(client, _fake_transcode(calls))
     uuid_id, _ = _add(client, tmp_path)
@@ -263,7 +267,9 @@ def test_a_cached_encode_of_a_pending_track_is_not_served(client, tmp_path):
 # ── Ordinary streaming through the helper ────────────────────────────────────
 
 
-def test_an_ordinary_stream_reads_one_row_and_serves_the_master(client, tmp_path, monkeypatch, opened):
+def test_an_ordinary_stream_reads_one_row_and_serves_the_master(
+    client, tmp_path, monkeypatch, opened
+):
     uuid_id, master = _add(client, tmp_path)
     calls = _on_row_read(monkeypatch, lambda t: None)
 
@@ -490,8 +496,12 @@ def test_a_database_error_in_the_post_open_re_read_closes_the_file(
 
 @pytest.mark.parametrize(
     "error",
-    [PermissionError(13, "Permission denied"), IsADirectoryError(21, "Is a directory"),
-     OSError(24, "Too many open files"), OSError(5, "Input/output error")],
+    [
+        PermissionError(13, "Permission denied"),
+        IsADirectoryError(21, "Is a directory"),
+        OSError(24, "Too many open files"),
+        OSError(5, "Input/output error"),
+    ],
     ids=["EACCES", "EISDIR", "EMFILE", "EIO"],
 )
 def test_an_open_error_on_a_track_marked_meanwhile_answers_410(
@@ -581,16 +591,19 @@ def test_a_refused_open_on_a_live_track_says_the_permission_sentence(
         assert answer.json()["detail"] == {
             "error": "track_file_unreadable",
             "message": "The server doesn't have permission to read this music."
-                       " The server's admin needs to fix it.",
+            " The server's admin needs to fix it.",
             "retryable": False,
         }
         assert str(tmp_path) not in answer.text
-    lines = [rec.getMessage() for rec in caplog.records
-             if rec.name == "uvicorn.error" and "Permission refused for user" in rec.getMessage()]
+    lines = [
+        rec.getMessage()
+        for rec in caplog.records
+        if rec.name == "uvicorn.error" and "Permission refused for user" in rec.getMessage()
+    ]
     assert len(lines) == 1  # one line per path per start, however often it is met
     assert "the server tried to open the file for reading" in lines[0]
     assert f'the system answered "{error.strerror}"' in lines[0]
-    assert "on \"(a path outside the music folder)\"" in lines[0]  # never an absolute path
+    assert 'on "(a path outside the music folder)"' in lines[0]  # never an absolute path
     assert str(tmp_path) not in caplog.text
     assert "track file could not be opened" not in caplog.text  # the generic warning
     # The client classifies through the track check: the track is still there.
@@ -627,13 +640,16 @@ def test_a_refusal_met_under_the_encoders_lock_says_the_permission_sentence(
     assert r.json()["detail"] == {
         "error": "track_file_unreadable",
         "message": "The server doesn't have permission to read this music."
-                   " The server's admin needs to fix it.",
+        " The server's admin needs to fix it.",
         "retryable": False,
     }
     assert str(tmp_path) not in r.text
     assert calls == []
-    lines = [rec.getMessage() for rec in caplog.records
-             if rec.name == "uvicorn.error" and "Permission refused for user" in rec.getMessage()]
+    lines = [
+        rec.getMessage()
+        for rec in caplog.records
+        if rec.name == "uvicorn.error" and "Permission refused for user" in rec.getMessage()
+    ]
     assert len(lines) == 1
 
 
@@ -772,9 +788,7 @@ def test_a_master_that_is_a_symbolic_link_answers_404_and_serves_nothing(
 
 
 @pytest.mark.parametrize("quality", [None, "128"], ids=["original", "transcoded"])
-def test_a_master_under_a_linked_library_folder_still_streams(
-    client, tmp_path, opened, quality
-):
+def test_a_master_under_a_linked_library_folder_still_streams(client, tmp_path, opened, quality):
     """Only the last component is checked: a library folder that is itself a
     link (or a mounted disk) keeps working."""
     calls: list[Path] = []

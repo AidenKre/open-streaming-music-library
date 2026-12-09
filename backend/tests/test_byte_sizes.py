@@ -33,7 +33,24 @@ def test_sizes_are_read_as_the_contract_says(text, expected):
 
 @pytest.mark.parametrize(
     "text",
-    ["0", "-1", "abc", "10GB", "10GiB", "10B", "0.4", "0G", "", "  ", "1.G", ".5G", "1 0G", "G", "-5G", "1e3"],
+    [
+        "0",
+        "-1",
+        "abc",
+        "10GB",
+        "10GiB",
+        "10B",
+        "0.4",
+        "0G",
+        "",
+        "  ",
+        "1.G",
+        ".5G",
+        "1 0G",
+        "G",
+        "-5G",
+        "1e3",
+    ],
 )
 def test_other_text_is_refused(text):
     with pytest.raises(ValueError):

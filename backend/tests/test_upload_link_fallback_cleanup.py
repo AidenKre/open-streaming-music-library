@@ -35,8 +35,12 @@ def _record(commit) -> Path:
 
 def _clean(db, music, commit) -> bool:
     return upload_recovery.clean_finished_journal(
-        db, journal(db, commit), uploads_root=music / ".uploads", music_library_dir=music,
-        cover_art=FakeCoverArt())
+        db,
+        journal(db, commit),
+        uploads_root=music / ".uploads",
+        music_library_dir=music,
+        cover_art=FakeCoverArt(),
+    )
 
 
 def _journals(db) -> int:
@@ -49,16 +53,22 @@ def _prepared_in_library(db, music):
     work.write_bytes(b"audio-A")
     root = library_root(db, music, commit["owner_id"])
     final = root / "Artist" / f"{commit['track']}.flac"
-    sql(db, "UPDATE upload_commit_journal SET final_path = ?,"
-            " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
-            " WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET final_path = ?,"
+        " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
+        " WHERE owner_id = ? AND operation_uuid = ?",
+        (str(final), commit["owner_id"], commit["op"]),
+    )
     return commit, work, root, final
 
 
 # ── a file already at the temp name is never ours ───────────────────────────
 
-def test_a_foreign_file_at_the_temp_name_survives_the_failure_and_the_clean_up(db, music, monkeypatch):
+
+def test_a_foreign_file_at_the_temp_name_survives_the_failure_and_the_clean_up(
+    db, music, monkeypatch
+):
     commit, _work, _root, final = _prepared_in_library(db, music)
     temp = organizer.temp_name_for(final)
     temp.parent.mkdir(parents=True)
@@ -91,7 +101,9 @@ def test_a_rename_records_no_temp_and_its_clean_up_removes_none(db, music, monke
     assert temp.read_bytes() == b"someone else's"
 
 
-def test_a_retry_removes_the_earlier_temp_durably_before_its_new_record(world, db, music, monkeypatch):
+def test_a_retry_removes_the_earlier_temp_durably_before_its_new_record(
+    world, db, music, monkeypatch
+):
     """The earlier attempt's temp goes, and its folder is flushed, before
     the new record is written, so a power cut cannot bring that temp back
     behind a record that no longer names it."""
@@ -108,24 +120,35 @@ def test_a_retry_removes_the_earlier_temp_durably_before_its_new_record(world, d
         return _real_unlink(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "unlink", unlink)
-    monkeypatch.setattr(upload_placement, "fsync_dir", lambda p: events.append(("fsync_dir", Path(p))))
-    monkeypatch.setattr(upload_placement, "fsync_file", lambda p: events.append(("fsync_file", Path(p))))
+    monkeypatch.setattr(
+        upload_placement, "fsync_dir", lambda p: events.append(("fsync_dir", Path(p)))
+    )
+    monkeypatch.setattr(
+        upload_placement, "fsync_file", lambda p: events.append(("fsync_file", Path(p)))
+    )
 
     assert make_publisher(db, music)(row) == "imported"
 
     removed = events.index(("unlink", temp))
     flushed = events.index(("fsync_dir", temp.parent), removed)
-    rewritten = [i for i, e in enumerate(events) if e[0] == "fsync_file" and e[1].name.startswith(record.name)]
+    rewritten = [
+        i
+        for i, e in enumerate(events)
+        if e[0] == "fsync_file" and e[1].name.startswith(record.name)
+    ]
     assert rewritten and flushed < rewritten[0]
 
 
 # ── the temp's folder must really be inside the owner's root ────────────────
 
+
 def test_a_record_whose_final_is_a_symlink_from_outside_removes_nothing_outside(
-        db, music, tmp_path):
+    db, music, tmp_path
+):
     commit, work, root, final = _prepared_in_library(db, music)
-    upload_placement.write_record(journal(db, commit), uploads_root=music / ".uploads",
-                                  library_root=root, temp=True)
+    upload_placement.write_record(
+        journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=True
+    )
     final.parent.mkdir(parents=True, exist_ok=True)
     final.write_bytes(b"audio-A")
     outside = tmp_path / "outside"
@@ -137,34 +160,39 @@ def test_a_record_whose_final_is_a_symlink_from_outside_removes_nothing_outside(
     record = _record(commit)
     record.write_text(json.dumps({**json.loads(record.read_text()), "final": str(link)}))
 
-    upload_placement.clear_leftovers(journal(db, commit), uploads_root=music / ".uploads",
-                                     library_root=root)
+    upload_placement.clear_leftovers(
+        journal(db, commit), uploads_root=music / ".uploads", library_root=root
+    )
 
     assert foreign.read_bytes() == b"someone else's"
 
 
 def test_a_symlink_at_the_temp_name_is_never_removed(db, music, tmp_path):
     commit, _work, root, final = _prepared_in_library(db, music)
-    upload_placement.write_record(journal(db, commit), uploads_root=music / ".uploads",
-                                  library_root=root, temp=True)
+    upload_placement.write_record(
+        journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=True
+    )
     target = tmp_path / "theirs.bin"
     target.write_bytes(b"someone else's")
     temp = organizer.temp_name_for(final)
     temp.parent.mkdir(parents=True)
     temp.symlink_to(target)
 
-    upload_placement.clear_leftovers(journal(db, commit), uploads_root=music / ".uploads",
-                                     library_root=root)
+    upload_placement.clear_leftovers(
+        journal(db, commit), uploads_root=music / ".uploads", library_root=root
+    )
 
     assert temp.is_symlink() and target.read_bytes() == b"someone else's"
 
 
 # ── never block on a FIFO swapped in ────────────────────────────────────────
 
+
 def test_the_record_and_the_final_are_opened_without_blocking(db, music, monkeypatch):
     commit, work, root, final = _prepared_in_library(db, music)
-    upload_placement.write_record(journal(db, commit), uploads_root=music / ".uploads",
-                                  library_root=root, temp=False)
+    upload_placement.write_record(
+        journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=False
+    )
     final.parent.mkdir(parents=True, exist_ok=True)
     os.rename(work, final)
     flags = {}
@@ -176,8 +204,12 @@ def test_the_record_and_the_final_are_opened_without_blocking(db, music, monkeyp
 
     monkeypatch.setattr(os, "open", spy)
 
-    assert upload_placement.final_is_placed(journal(db, commit), uploads_root=music / ".uploads",
-                                            library_root=root) is True
+    assert (
+        upload_placement.final_is_placed(
+            journal(db, commit), uploads_root=music / ".uploads", library_root=root
+        )
+        is True
+    )
 
     for path in (final, _record(commit)):
         assert flags[path] & os.O_NONBLOCK and flags[path] & os.O_NOFOLLOW
@@ -185,10 +217,12 @@ def test_the_record_and_the_final_are_opened_without_blocking(db, music, monkeyp
 
 # ── a name the filesystem cannot hold is gone, never "not removed" ──────────
 
+
 def test_a_temp_name_too_long_to_exist_does_not_keep_the_row(db, music, monkeypatch):
     commit, _work, root, final = _prepared_in_library(db, music)
-    upload_placement.write_record(journal(db, commit), uploads_root=music / ".uploads",
-                                  library_root=root, temp=True)
+    upload_placement.write_record(
+        journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=True
+    )
     temp = organizer.temp_name_for(final)
     real_lstat = os.lstat
 
@@ -199,15 +233,21 @@ def test_a_temp_name_too_long_to_exist_does_not_keep_the_row(db, music, monkeypa
 
     monkeypatch.setattr(os, "lstat", too_long)
 
-    assert upload_placement.clear_leftovers(journal(db, commit), uploads_root=music / ".uploads",
-                                            library_root=root) is True
+    assert (
+        upload_placement.clear_leftovers(
+            journal(db, commit), uploads_root=music / ".uploads", library_root=root
+        )
+        is True
+    )
     assert not _record(commit).exists()
 
 
 # ── a placement that took effect but reported an error ──────────────────────
 
+
 def test_a_rename_that_happened_but_reported_an_error_is_removed_with_the_failure(
-        db, music, monkeypatch):
+    db, music, monkeypatch
+):
     commit, work, _root, final = _prepared_in_library(db, music)
     _refuse(monkeypatch, errno.ENOTSUP)
 
@@ -227,7 +267,9 @@ def test_a_rename_that_happened_but_reported_an_error_is_removed_with_the_failur
 
 
 @pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EXDEV])
-def test_a_fallback_failure_after_placement_removes_the_placed_file(world, db, music, monkeypatch, err):
+def test_a_fallback_failure_after_placement_removes_the_placed_file(
+    world, db, music, monkeypatch, err
+):
     commit = world.commit()
     _refuse(monkeypatch, err)
 
@@ -250,10 +292,12 @@ def test_a_fallback_failure_after_placement_removes_the_placed_file(world, db, m
 
 # ── the record's removal ────────────────────────────────────────────────────
 
+
 def test_the_records_removal_is_flushed(db, music, monkeypatch):
     commit, _work, root, _final = _prepared_in_library(db, music)
-    upload_placement.write_record(journal(db, commit), uploads_root=music / ".uploads",
-                                  library_root=root, temp=False)
+    upload_placement.write_record(
+        journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=False
+    )
     events = []
 
     def unlink(path, *args, **kwargs):
@@ -261,10 +305,16 @@ def test_the_records_removal_is_flushed(db, music, monkeypatch):
         return _real_unlink(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "unlink", unlink)
-    monkeypatch.setattr(upload_placement, "fsync_dir", lambda p: events.append(("fsync_dir", Path(p))))
+    monkeypatch.setattr(
+        upload_placement, "fsync_dir", lambda p: events.append(("fsync_dir", Path(p)))
+    )
 
-    assert upload_placement.clear_leftovers(journal(db, commit), uploads_root=music / ".uploads",
-                                            library_root=root) is True
+    assert (
+        upload_placement.clear_leftovers(
+            journal(db, commit), uploads_root=music / ".uploads", library_root=root
+        )
+        is True
+    )
 
     removed = events.index(("unlink", _record(commit)))
     assert ("fsync_dir", _record(commit).parent) in events[removed:]
@@ -273,11 +323,18 @@ def test_the_records_removal_is_flushed(db, music, monkeypatch):
 def test_a_journal_without_a_work_path_has_no_leftovers(db, music):
     commit, _work, root, _final = _prepared_in_library(db, music)
 
-    assert upload_placement.clear_leftovers({**journal(db, commit), "work_path": None},
-                                            uploads_root=music / ".uploads", library_root=root) is True
+    assert (
+        upload_placement.clear_leftovers(
+            {**journal(db, commit), "work_path": None},
+            uploads_root=music / ".uploads",
+            library_root=root,
+        )
+        is True
+    )
 
 
 # ── the copy's work-file hash happens before its temp exists ────────────────
+
 
 def test_a_copy_reads_the_work_file_before_it_creates_its_temp(db, music, monkeypatch):
     """The window between the temp's O_EXCL create and the flushed record
@@ -297,7 +354,9 @@ def test_a_copy_reads_the_work_file_before_it_creates_its_temp(db, music, monkey
 
     assert make_publisher(db, music)(journal(db, commit)) == "imported"
 
-    hashed = [i for i, (p, f) in enumerate(opened) if p == work and not f & (os.O_WRONLY | os.O_RDWR)]
+    hashed = [
+        i for i, (p, f) in enumerate(opened) if p == work and not f & (os.O_WRONLY | os.O_RDWR)
+    ]
     created = [i for i, (p, f) in enumerate(opened) if p == temp and f & os.O_EXCL]
     assert hashed and created and hashed[0] < created[0]
     assert json.loads(_record(commit).read_text())["temp"] is True

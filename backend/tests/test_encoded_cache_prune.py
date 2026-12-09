@@ -144,7 +144,9 @@ def test_a_file_removed_beside_a_prune_counts_as_freed(tmp_path):
                 entered.set()
                 assert release.wait(GATE_TIMEOUT_S), "the test never released the scan"
 
-    cache = EncodedCache(EncodedCacheContext(cache_dir=ListedDir(tmp_path / "cache"), max_size_bytes=250))
+    cache = EncodedCache(
+        EncodedCacheContext(cache_dir=ListedDir(tmp_path / "cache"), max_size_bytes=250)
+    )
     oldest = write(cache.path_for("old", "128"), 100, mtime=1_000)
     kept = write(cache.path_for("mid", "128"), 100, mtime=2_000)
     source = write(tmp_path / "encoded.m4a", 100)

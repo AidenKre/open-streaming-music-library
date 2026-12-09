@@ -87,7 +87,10 @@ def module_app_seed(refused_item):
     def seed(client):
         env = Env(client)
         refused_item.update(env=env, staged=_failed(env, probe_timeout()))
-        client.app.state.upload_validation_worker = None  # as the env fixture does, so the app shuts down
+        client.app.state.upload_validation_worker = (
+            None  # as the env fixture does, so the app shuts down
+        )
+
     return seed
 
 
@@ -110,9 +113,17 @@ def test_a_retryable_failure_with_its_source_goes_back_to_validation(env):
 def test_a_retry_revalidates_from_scratch(env):
     staged = _failed(env, probe_timeout())
     # A stale identity row from an earlier attempt must not short-cut the probe.
-    sql(env.db, "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at, fp_state) "
-                "VALUES (?, ?, 'failed', 1, 'unavailable')", (env.admin, staged["item_uuid"]))
-    sql(env.db, "UPDATE upload_items SET detected_metadata = '{}' WHERE item_uuid = ?", (staged["item_uuid"],))
+    sql(
+        env.db,
+        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at, fp_state) "
+        "VALUES (?, ?, 'failed', 1, 'unavailable')",
+        (env.admin, staged["item_uuid"]),
+    )
+    sql(
+        env.db,
+        "UPDATE upload_items SET detected_metadata = '{}' WHERE item_uuid = ?",
+        (staged["item_uuid"],),
+    )
 
     assert env.retry(staged, 0).status_code == 200
 
@@ -122,15 +133,27 @@ def test_a_retry_revalidates_from_scratch(env):
     assert len(probe.calls) == 1
     # The kept row (the newest in the table) is replaced by the one this check computed.
     fresh = identity_row(env.db, staged)
-    assert (fresh["exact_state"], fresh["computed_at"], fresh["fp_state"]) == ("current", 1700, "current")
+    assert (fresh["exact_state"], fresh["computed_at"], fresh["fp_state"]) == (
+        "current",
+        1700,
+        "current",
+    )
     assert fresh["exact_digest"] == exact_for(b"audio-A").digest
 
 
 def test_a_retry_deletes_a_stale_identity_row_at_once_when_a_newer_row_exists(env):
     staged = _failed(env, probe_timeout())
-    sql(env.db, "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at, fp_state) "
-                "VALUES (?, ?, 'failed', 1, 'unavailable')", (env.admin, staged["item_uuid"]))
-    sql(env.db, "UPDATE upload_items SET detected_metadata = '{}' WHERE item_uuid = ?", (staged["item_uuid"],))
+    sql(
+        env.db,
+        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at, fp_state) "
+        "VALUES (?, ?, 'failed', 1, 'unavailable')",
+        (env.admin, staged["item_uuid"]),
+    )
+    sql(
+        env.db,
+        "UPDATE upload_items SET detected_metadata = '{}' WHERE item_uuid = ?",
+        (staged["item_uuid"],),
+    )
     _plant_identity(env.db, env.stage(state="review_ready"), 100)
     assert env.db.upload_identity_watermark() == 100
 
@@ -148,7 +171,12 @@ def test_a_retryable_failure_whose_source_is_gone_returns_to_allocated(env):
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert (body["state"], body["review_version"], body["received_bytes"], body["error"]) == ("allocated", 1, 0, None)
+    assert (body["state"], body["review_version"], body["received_bytes"], body["error"]) == (
+        "allocated",
+        1,
+        0,
+        None,
+    )
     row = item_row(env.db, staged)
     assert (row["source_path"], row["received_sha256"]) == (None, None)
     assert source_rows(env.db, staged) == []
@@ -160,11 +188,26 @@ def test_a_duplicate_conflict_is_rechecked_from_the_stored_identity_without_reha
     env.validate()
     stored = identity_row(env.db, staged)
     metadata = item_row(env.db, staged)["detected_metadata"]
-    track = add_track(env.db, "/m/arrived.flac", owner_id=env.admin, identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": exact_for(b"audio-A").digest,
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16, "match_state": "current"})
-    sql(env.db, "UPDATE upload_items SET state = 'duplicate_conflict', conflict_track_uuids = ? "
-                "WHERE item_uuid = ?", (json.dumps([track]), staged["item_uuid"]))
+    track = add_track(
+        env.db,
+        "/m/arrived.flac",
+        owner_id=env.admin,
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": exact_for(b"audio-A").digest,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "match_state": "current",
+        },
+    )
+    sql(
+        env.db,
+        "UPDATE upload_items SET state = 'duplicate_conflict', conflict_track_uuids = ? "
+        "WHERE item_uuid = ?",
+        (json.dumps([track]), staged["item_uuid"]),
+    )
 
     response = env.retry(staged, 0)
 
@@ -190,7 +233,10 @@ def test_a_stale_review_version_is_a_conflict_and_changes_nothing(env):
     assert response.status_code == 409
     detail = response.json()["detail"]
     assert (detail["error"], detail["review_version"], detail["retryable"]) == (
-        "upload_review_version_conflict", 0, False)
+        "upload_review_version_conflict",
+        0,
+        False,
+    )
     assert item_row(env.db, staged) == before
 
 
@@ -233,8 +279,10 @@ def test_a_source_path_changed_after_the_look_is_a_conflict(env, monkeypatch):
     staged = _failed(env, probe_timeout(), content=b"abc")
 
     def move(conn):
-        conn.execute("UPDATE upload_items SET source_path = ? WHERE item_uuid = ?",
-                     (str(staged["source"]) + ".moved", staged["item_uuid"]))
+        conn.execute(
+            "UPDATE upload_items SET source_path = ? WHERE item_uuid = ?",
+            (str(staged["source"]) + ".moved", staged["item_uuid"]),
+        )
 
     SourceLook(env, staged["source"], monkeypatch, during=move)
     before = item_row(env.db, staged)
@@ -265,11 +313,26 @@ class LstatCalls:
 def test_a_duplicate_conflict_retry_does_not_look_at_the_file(env, monkeypatch):
     staged = env.stage(content=b"audio-A")
     env.validate()
-    track = add_track(env.db, "/m/arrived.flac", owner_id=env.admin, identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": exact_for(b"audio-A").digest,
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16, "match_state": "current"})
-    sql(env.db, "UPDATE upload_items SET state = 'duplicate_conflict', conflict_track_uuids = ? "
-                "WHERE item_uuid = ?", (json.dumps([track]), staged["item_uuid"]))
+    track = add_track(
+        env.db,
+        "/m/arrived.flac",
+        owner_id=env.admin,
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": exact_for(b"audio-A").digest,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "match_state": "current",
+        },
+    )
+    sql(
+        env.db,
+        "UPDATE upload_items SET state = 'duplicate_conflict', conflict_track_uuids = ? "
+        "WHERE item_uuid = ?",
+        (json.dumps([track]), staged["item_uuid"]),
+    )
     lstat = LstatCalls(monkeypatch, staged["source"])
 
     response = env.retry(staged, 0)
@@ -295,7 +358,10 @@ def test_a_repeated_retry_with_the_old_version_is_a_conflict(env):
 
     response = env.retry(staged, 0)
 
-    assert (response.status_code, response.json()["detail"]["error"]) == (409, "upload_review_version_conflict")
+    assert (response.status_code, response.json()["detail"]["error"]) == (
+        409,
+        "upload_review_version_conflict",
+    )
     assert response.json()["detail"]["review_version"] == 1
 
 
@@ -307,28 +373,50 @@ def test_a_failure_that_is_not_retryable_is_refused(env):
 
     assert response.status_code == 409
     assert (response.json()["detail"]["error"], response.json()["detail"]["state"]) == (
-        "upload_item_not_retryable", "failed")
+        "upload_item_not_retryable",
+        "failed",
+    )
     assert item_row(env.db, staged) == before
 
 
-EXTRA = {"imported": ", result_track_uuid = 'x', result_revision = 1",
-         "duplicate": ", result_track_uuid = 'x', duplicate_kind = 'exact'",
-         "expanded": ", kind = 'zip'"}
+EXTRA = {
+    "imported": ", result_track_uuid = 'x', result_revision = 1",
+    "duplicate": ", result_track_uuid = 'x', duplicate_kind = 'exact'",
+    "expanded": ", kind = 'zip'",
+}
 
 
-@pytest.mark.parametrize("state", ["allocated", "receiving", "validating", "review_ready", "committing",
-                                   "imported", "duplicate", "cancelled", "expired", "expanded"])
+@pytest.mark.parametrize(
+    "state",
+    [
+        "allocated",
+        "receiving",
+        "validating",
+        "review_ready",
+        "committing",
+        "imported",
+        "duplicate",
+        "cancelled",
+        "expired",
+        "expanded",
+    ],
+)
 def test_no_other_state_is_ever_revived(env, state):
     staged = env.stage()
-    sql(env.db, f"UPDATE upload_items SET state = ?{EXTRA.get(state, '')} WHERE item_uuid = ?",
-        (state, staged["item_uuid"]))
+    sql(
+        env.db,
+        f"UPDATE upload_items SET state = ?{EXTRA.get(state, '')} WHERE item_uuid = ?",
+        (state, staged["item_uuid"]),
+    )
     before = item_row(env.db, staged)
 
     response = env.retry(staged, 0)
 
     assert response.status_code == 409
     assert (response.json()["detail"]["error"], response.json()["detail"]["state"]) == (
-        "upload_item_not_retryable", state)
+        "upload_item_not_retryable",
+        state,
+    )
     assert item_row(env.db, staged) == before
     assert env.wakes.count == 0
 
@@ -349,10 +437,18 @@ def test_a_foreign_item_answers_exactly_like_an_unknown_one(env):
     assert item_row(env.db, theirs) == before
 
 
-@pytest.mark.parametrize("body", [
-    {}, {"expected_review_version": -1}, {"expected_review_version": "0"},
-    {"expected_review_version": 0, "extra": 1}, [], None,
-], ids=["missing", "negative", "string", "extra-field", "list", "null"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"expected_review_version": -1},
+        {"expected_review_version": "0"},
+        {"expected_review_version": 0, "extra": 1},
+        [],
+        None,
+    ],
+    ids=["missing", "negative", "string", "extra-field", "list", "null"],
+)
 def test_an_invalid_body_is_a_422_without_echoing_it(module_app_client, refused_item, body):
     env, staged = refused_item["env"], refused_item["staged"]
 
@@ -365,8 +461,12 @@ def test_an_invalid_body_is_a_422_without_echoing_it(module_app_client, refused_
 def test_an_oversized_body_is_refused_before_it_is_read(module_app_client, refused_item):
     env, staged = refused_item["env"], refused_item["staged"]
 
-    response = env.retry(staged, content=b"{" + b" " * (256 * 1024 + 1) + b"}",
-                         headers={"Content-Type": "application/json"}, json=None)
+    response = env.retry(
+        staged,
+        content=b"{" + b" " * (256 * 1024 + 1) + b"}",
+        headers={"Content-Type": "application/json"},
+        json=None,
+    )
 
     assert response.status_code == 413
     assert item_row(env.db, staged)["state"] == "failed"

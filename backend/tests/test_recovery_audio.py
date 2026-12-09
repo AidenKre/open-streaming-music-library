@@ -56,8 +56,9 @@ from tests.track_editor_fixtures import _add_track, _db
 from tests.tool_call_capture import tool_call
 from tests.tool_stand_ins import CaptureRunner
 
-META = TrackMetaData(codec="aac", duration=1.0, bitrate_kbps=192.0, sample_rate_hz=44100,
-                     channels=2, title="T")
+META = TrackMetaData(
+    codec="aac", duration=1.0, bitrate_kbps=192.0, sample_rate_hz=44100, channels=2, title="T"
+)
 
 
 def _hash(digest, kind="packets_sha256"):
@@ -109,7 +110,9 @@ def test_the_content_rule_decides_from_both_readings(leftover, track, verdict):
 
 # One real ffprobe answer (-show_streams -show_format -of json) for a tagged FLAC,
 # recorded once; the tests feed it to our code in place of the tool.
-_TAGGED_FLAC = json.loads((Path(__file__).parent / "fixtures" / "ffprobe_flac_tagged.json").read_text())
+_TAGGED_FLAC = json.loads(
+    (Path(__file__).parent / "fixtures" / "ffprobe_flac_tagged.json").read_text()
+)
 _DIGEST = "ab" * 32
 _OTHER_DIGEST = "cd" * 32
 
@@ -122,9 +125,17 @@ def _probe_answer(title="Song", artist="Art") -> CaptureResult:
 
 def _stream_answer() -> CaptureResult:
     stream = _TAGGED_FLAC["streams"][0]
-    return CaptureResult(0, json.dumps({"streams": [{
-        key: stream[key] for key in ("sample_rate", "channels", "bits_per_raw_sample")
-    }]}).encode(), "")
+    return CaptureResult(
+        0,
+        json.dumps(
+            {
+                "streams": [
+                    {key: stream[key] for key in ("sample_rate", "channels", "bits_per_raw_sample")}
+                ]
+            }
+        ).encode(),
+        "",
+    )
 
 
 def _hash_answer(digest) -> CaptureResult:
@@ -164,29 +175,43 @@ def test_a_decodable_file_reads_with_its_metadata_and_exact_hash(tmp_path, monke
     assert isinstance(reading.exact, ExactAudioHash)
     assert reading.exact.kind == "pcm_sha256" and reading.exact.digest == _DIGEST
     assert probes.calls[0][1]["timeout_s"] == RECOVERY_PROBE_TIMEOUT_S
-    (hash_cmd, hash_call), = [call for call in identity.calls if call[0][0] == "ffmpeg"]
+    ((hash_cmd, hash_call),) = [call for call in identity.calls if call[0][0] == "ffmpeg"]
     assert hash_call["held"] == ToolLane.STARTUP
     assert "-map" in hash_cmd and hash_cmd[hash_cmd.index("-map") + 1] == "0:a:0"
     assert hash_cmd[hash_cmd.index("-c:a") + 1] == "pcm_s32le"
     assert hash_cmd[hash_cmd.index("-f") + 1] == "hash"
 
 
-def test_two_tag_versions_of_the_same_audio_hash_equal_and_other_audio_does_not(tmp_path, monkeypatch):
+def test_two_tag_versions_of_the_same_audio_hash_equal_and_other_audio_does_not(
+    tmp_path, monkeypatch
+):
     a = _marker(tmp_path / "a.flac")
     b = _marker(tmp_path / "b.flac")
     c = _marker(tmp_path / "c.flac")
     # The same audio with other tags (b), other audio with the same tags (c).
-    monkeypatch.setattr(metadata_mod, "run_capture", _ByInputPath({
-        ("ffprobe", "a.flac"): _probe_answer("One", "Art"),
-        ("ffprobe", "b.flac"): _probe_answer("Two", "Other"),
-        ("ffprobe", "c.flac"): _probe_answer("One", "Art"),
-    }))
-    monkeypatch.setattr(audio_identity, "run_capture", _ByInputPath({
-        **{("ffprobe", name): _stream_answer() for name in ("a.flac", "b.flac", "c.flac")},
-        ("ffmpeg", "a.flac"): _hash_answer(_DIGEST),
-        ("ffmpeg", "b.flac"): _hash_answer(_DIGEST),
-        ("ffmpeg", "c.flac"): _hash_answer(_OTHER_DIGEST),
-    }))
+    monkeypatch.setattr(
+        metadata_mod,
+        "run_capture",
+        _ByInputPath(
+            {
+                ("ffprobe", "a.flac"): _probe_answer("One", "Art"),
+                ("ffprobe", "b.flac"): _probe_answer("Two", "Other"),
+                ("ffprobe", "c.flac"): _probe_answer("One", "Art"),
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        audio_identity,
+        "run_capture",
+        _ByInputPath(
+            {
+                **{("ffprobe", name): _stream_answer() for name in ("a.flac", "b.flac", "c.flac")},
+                ("ffmpeg", "a.flac"): _hash_answer(_DIGEST),
+                ("ffmpeg", "b.flac"): _hash_answer(_DIGEST),
+                ("ffmpeg", "c.flac"): _hash_answer(_OTHER_DIGEST),
+            }
+        ),
+    )
 
     assert read_audio(a).metadata.title == "One" and read_audio(b).metadata.title == "Two"
     assert leftover_verdict(read_audio(b), read_audio(a)) == REDUNDANT
@@ -195,7 +220,9 @@ def test_two_tag_versions_of_the_same_audio_hash_equal_and_other_audio_does_not(
 
 def test_a_file_ffprobe_refuses_reads_as_refused(tmp_path, monkeypatch):
     path = _marker(tmp_path / "junk.m4a")  # readable, so the refusal is the file's own answer
-    probes = CaptureRunner({"ffprobe": CaptureResult(1, b"", "Invalid data found when processing input")})
+    probes = CaptureRunner(
+        {"ffprobe": CaptureResult(1, b"", "Invalid data found when processing input")}
+    )
     identity = CaptureRunner({})
     monkeypatch.setattr(metadata_mod, "run_capture", probes)
     monkeypatch.setattr(audio_identity, "run_capture", identity)
@@ -288,7 +315,9 @@ def _organizer(db, root):
 
     org = organizer.Organizer(
         organizer.OrganizerContext(
-            music_library_dir=root, should_organize_files=True, should_copy_files=False,
+            music_library_dir=root,
+            should_organize_files=True,
+            should_copy_files=False,
             add_to_database=add,
             path_in_use=lambda path: db.track_path_in_use(str(path), owner_id=ANY_OWNER),
         )
@@ -302,8 +331,15 @@ def test_a_library_file_becomes_a_track_where_it_lies(tmp_path):
     path = root / "Old" / "song.flac"
     path.parent.mkdir(parents=True)
     path.write_bytes(b"leftover")
-    meta = TrackMetaData(codec="flac", duration=2.0, bitrate_kbps=900.0, sample_rate_hz=44100,
-                         channels=2, title="Leftover", artist="Art")
+    meta = TrackMetaData(
+        codec="flac",
+        duration=2.0,
+        bitrate_kbps=900.0,
+        sample_rate_hz=44100,
+        channels=2,
+        title="Leftover",
+        artist="Art",
+    )
     org, added = _organizer(db, root)
 
     new_uuid = org.register_in_place(path, meta, identity=None)
@@ -353,15 +389,26 @@ def test_refreshing_the_columns_can_point_the_track_at_another_file(tmp_path):
     before = db.get_track_by_uuid(track.uuid_id).revision
 
     revision = db.refresh_track_audio_properties(
-        track.uuid_id, codec="flac", bitrate_kbps=900.0, sample_rate_hz=48000, channels=1,
-        duration=None, file_path=str(new), owner_id=db.owner_id, file_size=None,
+        track.uuid_id,
+        codec="flac",
+        bitrate_kbps=900.0,
+        sample_rate_hz=48000,
+        channels=1,
+        duration=None,
+        file_path=str(new),
+        owner_id=db.owner_id,
+        file_size=None,
     )
 
     after = db.get_track_by_uuid(track.uuid_id)
     assert revision > before
     assert str(after.file_path) == str(new)
-    assert (after.metadata.codec, after.metadata.bitrate_kbps, after.metadata.sample_rate_hz,
-            after.metadata.channels) == ("flac", 900.0, 48000, 1)
+    assert (
+        after.metadata.codec,
+        after.metadata.bitrate_kbps,
+        after.metadata.sample_rate_hz,
+        after.metadata.channels,
+    ) == ("flac", 900.0, 48000, 1)
     assert after.metadata.duration == 1.0  # unknown (None) never overwrites a known value
 
 
@@ -370,20 +417,33 @@ def test_unknown_columns_are_stored_as_unknown(tmp_path):
     track = _add_track(db, tmp_path / "owner" / "song.m4a", "T", "Art")
 
     db.refresh_track_audio_properties(
-        track.uuid_id, codec=None, bitrate_kbps=None, sample_rate_hz=None, channels=None,
-        duration=None, owner_id=db.owner_id, file_size=None,
+        track.uuid_id,
+        codec=None,
+        bitrate_kbps=None,
+        sample_rate_hz=None,
+        channels=None,
+        duration=None,
+        owner_id=db.owner_id,
+        file_size=None,
     )
 
     after = db.get_track_by_uuid(track.uuid_id)
-    assert (after.metadata.codec, after.metadata.bitrate_kbps, after.metadata.sample_rate_hz,
-            after.metadata.channels) == (None, None, None, None)
+    assert (
+        after.metadata.codec,
+        after.metadata.bitrate_kbps,
+        after.metadata.sample_rate_hz,
+        after.metadata.channels,
+    ) == (None, None, None, None)
 
 
 @pytest.mark.parametrize(
-    "returncode,stdout", [(-9, "{}"), (-11, ""), (0, "not json")],
+    "returncode,stdout",
+    [(-9, "{}"), (-11, ""), (0, "not json")],
     ids=["killed", "crashed", "garbled"],
 )
-def test_a_killed_or_garbled_probe_reads_as_unknown_never_refused(tmp_path, monkeypatch, returncode, stdout):
+def test_a_killed_or_garbled_probe_reads_as_unknown_never_refused(
+    tmp_path, monkeypatch, returncode, stdout
+):
     """Only a file ffprobe itself refuses is deleted; a probe killed by a signal
     or answering garbage says nothing about the file."""
     path = tmp_path / "a.m4a"
@@ -401,7 +461,9 @@ def test_a_killed_or_garbled_probe_reads_as_unknown_never_refused(tmp_path, monk
     assert leftover_verdict(reading, OK_A) == LEAVE
 
 
-def test_a_probe_whose_answer_overflows_its_bound_reads_as_unknown_never_refused(tmp_path, monkeypatch):
+def test_a_probe_whose_answer_overflows_its_bound_reads_as_unknown_never_refused(
+    tmp_path, monkeypatch
+):
     """The probes' stdout is bounded: an answer past the bound says nothing
     ffprobe refused, so nothing may be deleted on it."""
     path = tmp_path / "a.m4a"
@@ -432,9 +494,11 @@ def test_leftover_with_transient_hash_failure_is_left(reason):
     assert leftover_verdict(leftover, OK_A) == LEAVE
 
 
-@pytest.mark.parametrize("exact", [ExactUnavailable("unsupported", None),
-                                   ExactUnavailable("failed", "decode_error")],
-                         ids=["unsupported", "decode-error"])
+@pytest.mark.parametrize(
+    "exact",
+    [ExactUnavailable("unsupported", None), ExactUnavailable("failed", "decode_error")],
+    ids=["unsupported", "decode-error"],
+)
 def test_a_leftover_whose_own_content_cannot_be_hashed_still_becomes_a_track(exact):
     assert leftover_verdict(_reading(exact=exact), OK_A) == MAKE_TRACK
 

@@ -25,11 +25,21 @@ def two_users(app_client, tmp_path):
     db = app_client.app.state.database
     sam = Library(db, add_test_user(db, "sam"))
     mine = library_track(
-        app_client.app.state.admin_library, tmp_path / "music" / "admin" / "Airbag.flac",
-        title="Airbag", artist="Radiohead", album="OK Computer", write=MARKER)
+        app_client.app.state.admin_library,
+        tmp_path / "music" / "admin" / "Airbag.flac",
+        title="Airbag",
+        artist="Radiohead",
+        album="OK Computer",
+        write=MARKER,
+    )
     theirs = library_track(
-        sam, tmp_path / "music" / "sam" / "Lucky.flac",
-        title="Lucky", artist="Radiohead", album="OK Computer", write=MARKER)
+        sam,
+        tmp_path / "music" / "sam" / "Lucky.flac",
+        title="Lucky",
+        artist="Radiohead",
+        album="OK Computer",
+        write=MARKER,
+    )
     return app_client, mine, theirs
 
 
@@ -44,6 +54,7 @@ def _sam_parent_ids(client, uuid_id):
 
 
 # ── single-resource routes: 404 ──────────────────────────────────────────────
+
 
 def test_get_track_of_another_user_is_404(two_users):
     client, _, theirs = two_users
@@ -62,12 +73,15 @@ def test_stream_of_another_user_is_404(two_users):
 def test_post_job_for_another_users_track_is_404_and_queues_nothing(two_users):
     client, _, theirs = two_users
 
-    r = client.post("/jobs", json={
-        "type": "conversion",
-        "uuid_id": theirs.uuid_id,
-        "params": {"target_codec": "aac", "target_bitrate_kbps": 192},
-        "base_revision": theirs.revision,
-    })
+    r = client.post(
+        "/jobs",
+        json={
+            "type": "conversion",
+            "uuid_id": theirs.uuid_id,
+            "params": {"target_codec": "aac", "target_bitrate_kbps": 192},
+            "base_revision": theirs.revision,
+        },
+    )
 
     assert r.status_code == 404, r.text
     assert sql_rows(client, "SELECT id FROM conversion_jobs") == []
@@ -76,9 +90,14 @@ def test_post_job_for_another_users_track_is_404_and_queues_nothing(two_users):
 def test_master_patch_of_another_users_track_is_404_and_changes_nothing(two_users):
     client, _, theirs = two_users
 
-    r = client.patch(f"/tracks/{theirs.uuid_id}", json={
-        "base_revision": theirs.revision, "title": "Stolen", "write_mode": "db_and_master",
-    })
+    r = client.patch(
+        f"/tracks/{theirs.uuid_id}",
+        json={
+            "base_revision": theirs.revision,
+            "title": "Stolen",
+            "write_mode": "db_and_master",
+        },
+    )
 
     assert r.status_code == 404, r.text
     assert sql_rows(
@@ -87,6 +106,7 @@ def test_master_patch_of_another_users_track_is_404_and_changes_nothing(two_user
 
 
 # ── browse and filters: only the caller's rows, empty 200 for foreign IDs ───
+
 
 def test_browse_lists_only_the_callers_tracks(two_users):
     client, mine, _ = two_users
@@ -110,13 +130,15 @@ def test_browse_filtered_by_another_users_artist_or_album_is_empty(two_users):
 
 def test_a_cursor_carrying_another_users_search_parameters_is_empty(two_users):
     client, _, theirs = two_users
-    cursor = json.dumps({
-        "order_parameters": [{"column": "uuid_id", "isAscending": True}],
-        "row_filter_parameters": [],
-        "search_parameters": [{"column": "uuid_id", "operator": "=", "value": theirs.uuid_id}],
-        "artist_id": None,
-        "album_id": None,
-    })
+    cursor = json.dumps(
+        {
+            "order_parameters": [{"column": "uuid_id", "isAscending": True}],
+            "row_filter_parameters": [],
+            "search_parameters": [{"column": "uuid_id", "operator": "=", "value": theirs.uuid_id}],
+            "artist_id": None,
+            "album_id": None,
+        }
+    )
 
     r = client.get("/tracks", params={"cursor": cursor})
 
@@ -126,9 +148,13 @@ def test_a_cursor_carrying_another_users_search_parameters_is_empty(two_users):
 def test_db_only_patch_of_another_users_track_is_404_and_changes_nothing(two_users):
     client, _, theirs = two_users
 
-    r = client.patch(f"/tracks/{theirs.uuid_id}", json={
-        "base_revision": theirs.revision, "title": "Stolen",
-    })
+    r = client.patch(
+        f"/tracks/{theirs.uuid_id}",
+        json={
+            "base_revision": theirs.revision,
+            "title": "Stolen",
+        },
+    )
 
     assert r.status_code == 404, r.text
     assert sql_rows(
@@ -183,10 +209,16 @@ def test_search_returns_only_the_callers_rows(two_users):
 
 # ── history ──────────────────────────────────────────────────────────────────
 
+
 def _history_event():
     return {
-        "event_uuid": str(uuid.uuid4()), "kind": "listen", "entity_type": "track",
-        "entity_ref": "t", "occurred_at": 1, "seconds_played": 1.0, "track_length": 2.0,
+        "event_uuid": str(uuid.uuid4()),
+        "kind": "listen",
+        "entity_type": "track",
+        "entity_ref": "t",
+        "occurred_at": 1,
+        "seconds_played": 1.0,
+        "track_length": 2.0,
     }
 
 
@@ -223,6 +255,7 @@ def test_history_changes_list_only_the_callers_events(two_users):
 
 # ── jobs ─────────────────────────────────────────────────────────────────────
 
+
 def _sam_job(client, theirs):
     return _sam_library(client).insert_conversion_job(theirs.uuid_id, "aac", "m4a", 192)
 
@@ -253,6 +286,7 @@ def test_cancelling_another_users_job_answers_cancelled_false_and_leaves_it(two_
 
 # ── warm ─────────────────────────────────────────────────────────────────────
 
+
 class _RecordingCoordinator:
     """Stands in for the encoder: records what warm enqueues."""
 
@@ -269,9 +303,15 @@ class _RecordingCoordinator:
 
 
 def _warm(client, uuids, **body):
-    return client.post("/tracks/warm", json={
-        "current_index": 0, "quality": "128", "track_uuids": uuids, **body,
-    })
+    return client.post(
+        "/tracks/warm",
+        json={
+            "current_index": 0,
+            "quality": "128",
+            "track_uuids": uuids,
+            **body,
+        },
+    )
 
 
 @pytest.mark.parametrize("outcome", [PrefetchOutcome.QUEUED, PrefetchOutcome.ALREADY_CACHED])

@@ -61,18 +61,22 @@ IMPORTERS_OF_THE_DATABASE = [
     "app.models.deletions",
 ]
 
-MODULES = list(dict.fromkeys([
-    # The entry points.
-    "app.main",
-    "app.cli",
-    # The two packages whose modules import each other.
-    "app.services",
-    "app.database",
-    *_modules_of("database"),
-    *_modules_of("core"),
-    *_services_the_database_imports(),
-    *IMPORTERS_OF_THE_DATABASE,
-]))
+MODULES = list(
+    dict.fromkeys(
+        [
+            # The entry points.
+            "app.main",
+            "app.cli",
+            # The two packages whose modules import each other.
+            "app.services",
+            "app.database",
+            *_modules_of("database"),
+            *_modules_of("core"),
+            *_services_the_database_imports(),
+            *IMPORTERS_OF_THE_DATABASE,
+        ]
+    )
+)
 
 # Interpreters started at once (the test's wall time is that of the slowest group).
 _AT_ONCE = 8
@@ -104,8 +108,11 @@ def import_failures(modules, folder: Path) -> dict[str, str]:
                 module,
                 subprocess.Popen(
                     [sys.executable, "-c", f"import {module}"],
-                    cwd=folder, env=env, text=True,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    cwd=folder,
+                    env=env,
+                    text=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
                 ),
             )
             for module in modules[start : start + _AT_ONCE]
@@ -128,8 +135,12 @@ def import_failures(modules, folder: Path) -> dict[str, str]:
 def test_each_module_imports_first_in_a_new_interpreter(tmp_path):
     # The derived parts of the list found what they are for.
     assert {
-        "app.database.core", "app.database.uploads", "app.database.operation_receipts",
-        "app.core.owner", "app.core.job_runtime", "app.services.audio_identity",
+        "app.database.core",
+        "app.database.uploads",
+        "app.database.operation_receipts",
+        "app.core.owner",
+        "app.core.job_runtime",
+        "app.services.audio_identity",
     } <= set(MODULES)
     assert import_failures(MODULES, tmp_path) == {}
     # Importing reads settings and creates nothing.
@@ -196,7 +207,11 @@ def test_both_job_tables_can_be_claimed_with_only_the_runtime_imported(tmp_path)
     a service module's import or by the first call of one database method."""
     done = subprocess.run(
         [sys.executable, "-c", _CLAIM_BOTH_TABLES],
-        cwd=tmp_path, env=_environment(tmp_path), capture_output=True, text=True, timeout=120,
+        cwd=tmp_path,
+        env=_environment(tmp_path),
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
 
     assert done.returncode == 0, done.stderr[-1500:]

@@ -20,7 +20,9 @@ def test_the_dummy_hash_is_ready_before_the_first_unknown_login(open_app_client,
 
         monkeypatch.setattr(PasswordHasher, "hash", counting_hash)
 
-        response = client.post("/auth/login", json={"username": "nobody", "password": "a long enough password"})
+        response = client.post(
+            "/auth/login", json={"username": "nobody", "password": "a long enough password"}
+        )
         assert response.status_code == 401
 
         assert hashes == []  # no extra hash makes this login slower

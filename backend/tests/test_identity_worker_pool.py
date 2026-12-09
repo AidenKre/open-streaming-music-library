@@ -15,7 +15,11 @@ from app.services.audio_identity import ExactUnavailable
 from app.services.ffmpeg_runner import FfmpegProcessRegistry
 from app.services.fingerprinter import FingerprintFailure
 from app.services.identity_wakeup import IdentityWakeup
-from app.services.identity_worker import TOOL_MISSING_RETRY_S, AudioIdentityWorker, IdentityWorkerShared
+from app.services.identity_worker import (
+    TOOL_MISSING_RETRY_S,
+    AudioIdentityWorker,
+    IdentityWorkerShared,
+)
 from app.services.work_pool import WIDE_DECODE_SLOTS, WorkLevel, WorkPool
 from tests.identity_worker_fakes import (
     FakeClock,
@@ -144,7 +148,9 @@ def test_instances_sharing_one_kill_registry_never_share_a_job_id(db, tmp_path):
 
 
 def _tool_logs(caplog, word):
-    return [r for r in caplog.records if r.levelno == logging.WARNING and word in r.getMessage().lower()]
+    return [
+        r for r in caplog.records if r.levelno == logging.WARNING and word in r.getMessage().lower()
+    ]
 
 
 def _missing_exact(times):
@@ -180,17 +186,30 @@ def test_a_missing_ffmpeg_pauses_every_instance_and_warns_once(db, tmp_path, cap
 
 def test_a_missing_fpcalc_pauses_prints_on_every_instance_and_warns_once(db, tmp_path, caplog):
     path = _file(tmp_path, "a.flac")
-    add_track(db, path, identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": bytes_digest(path),
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-        "fp_state": "pending", "match_state": "current", "generation": 2})
+    add_track(
+        db,
+        path,
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": bytes_digest(path),
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "fp_state": "pending",
+            "match_state": "current",
+            "generation": 2,
+        },
+    )
     fp = FakeFingerprinter()
     fp.results.append(FingerprintFailure("tool_missing"))
     clock = FakeClock()
     wakeup = IdentityWakeup()
     shared = IdentityWorkerShared()
     first = make_worker(db, clock=clock, wakeup=wakeup, shared=shared, instance=0, fingerprinter=fp)
-    second = make_worker(db, clock=clock, wakeup=wakeup, shared=shared, instance=1, fingerprinter=fp)
+    second = make_worker(
+        db, clock=clock, wakeup=wakeup, shared=shared, instance=1, fingerprinter=fp
+    )
 
     with caplog.at_level(logging.WARNING):
         assert first.process_one().outcome == "tool_missing"
@@ -213,8 +232,11 @@ def test_a_tool_that_goes_missing_again_after_a_success_warns_again(db, tmp_path
     compute = FakeCompute()
     missing = ExactUnavailable("failed", "tool_missing")
     clock = FakeClock()
-    first, second = (make_worker(db, compute=compute, clock=clock, shared=shared, instance=i)
-                     for shared in [IdentityWorkerShared()] for i in (0, 1))
+    first, second = (
+        make_worker(db, compute=compute, clock=clock, shared=shared, instance=i)
+        for shared in [IdentityWorkerShared()]
+        for i in (0, 1)
+    )
 
     with caplog.at_level(logging.WARNING):
         compute.results.append(missing)
@@ -242,7 +264,9 @@ class _RecordingPool(WorkPool):
     def acquire(self, level, *, source, should_stop, slots=1, timeout_s=None):
         self.locked_on_entry.append(self.shared.lock.locked())
         self.asked.append((level, source, slots))
-        slot = super().acquire(level, source=source, should_stop=should_stop, slots=slots, timeout_s=timeout_s)
+        slot = super().acquire(
+            level, source=source, should_stop=should_stop, slots=slots, timeout_s=timeout_s
+        )
         self.granted.append(slot)
         return slot
 
@@ -273,10 +297,21 @@ def test_an_exact_step_holds_a_slot_as_wide_as_its_codec_needs(db, tmp_path, cod
 
 def test_a_fingerprint_step_holds_one_slot(db, tmp_path):
     path = _file(tmp_path, "a.flac")
-    add_track(db, path, identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": bytes_digest(path),
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-        "fp_state": "pending", "match_state": "current", "generation": 2})
+    add_track(
+        db,
+        path,
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": bytes_digest(path),
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "fp_state": "pending",
+            "match_state": "current",
+            "generation": 2,
+        },
+    )
     fp = FakeFingerprinter()
     pool, worker = _pooled_worker(db, fingerprinter=fp)
     running = []
@@ -322,8 +357,13 @@ def _versioned_worker(db, compute):
     pool = _RecordingPool(shared, hard_maximum=4, base_budget=4)
     lookup = _VersionLookup()
     worker = AudioIdentityWorker(
-        db, wakeup=IdentityWakeup(), registry=FfmpegProcessRegistry(), clock=FakeClock(),
-        compute_exact=compute, tool_versions=lookup, **worker_args(shared=shared, pool=pool),
+        db,
+        wakeup=IdentityWakeup(),
+        registry=FfmpegProcessRegistry(),
+        clock=FakeClock(),
+        compute_exact=compute,
+        tool_versions=lookup,
+        **worker_args(shared=shared, pool=pool),
     )
     return pool, lookup, worker
 
@@ -339,13 +379,17 @@ def test_inside_a_step_the_version_lookup_gets_the_steps_slot(db, tmp_path):
 
 
 @pytest.mark.parametrize("cached", [None, "ffmpeg 9.9"])
-def test_a_write_outside_a_slot_reads_the_cache_and_starts_no_process(db, tmp_path, monkeypatch, cached):
+def test_a_write_outside_a_slot_reads_the_cache_and_starts_no_process(
+    db, tmp_path, monkeypatch, cached
+):
     uuid_id = add_track(db, _file(tmp_path, "a.flac"))
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", cached)
     started = []
     monkeypatch.setattr(audio_identity, "run_capture", lambda *a, **k: started.append(a))
     compute = FakeCompute()
-    compute.raises.append(RuntimeError("boom"))  # the attempt is recorded after the slot is released
+    compute.raises.append(
+        RuntimeError("boom")
+    )  # the attempt is recorded after the slot is released
     pool, lookup, worker = _versioned_worker(db, compute)
 
     worker.process_one()
@@ -418,15 +462,28 @@ class _TokenPool(_RecordingPool):
         if self.on_acquire is not None:
             hook, self.on_acquire = self.on_acquire, None
             hook()
-        return super().acquire(level, source=source, should_stop=should_stop, slots=slots, timeout_s=timeout_s)
+        return super().acquire(
+            level, source=source, should_stop=should_stop, slots=slots, timeout_s=timeout_s
+        )
 
 
 def _match_only(db, tmp_path, name="m.flac"):
     path = _file(tmp_path, name, name.encode())
-    return add_track(db, path, identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": bytes_digest(path),
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-        "fp_state": "unavailable", "match_state": "pending", "generation": 2})
+    return add_track(
+        db,
+        path,
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": bytes_digest(path),
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "fp_state": "unavailable",
+            "match_state": "pending",
+            "generation": 2,
+        },
+    )
 
 
 def _token_worker(db, *, budget=4, hard_maximum=4, **kwargs):
@@ -484,8 +541,10 @@ def test_with_the_token_taken_a_match_step_gives_back_its_slot_and_hashes_instea
     assert result.outcome == "written" and result.uuid_id == hashed[0]
     assert identity(db, hashed[0])["exact_state"] == "current"
     assert identity(db, match_id)["match_state"] == "pending"
-    assert pool.asked == [(WorkLevel.MAINTENANCE, "identity", 1),
-                          (WorkLevel.MAINTENANCE, "identity", WIDE_DECODE_SLOTS)]
+    assert pool.asked == [
+        (WorkLevel.MAINTENANCE, "identity", 1),
+        (WorkLevel.MAINTENANCE, "identity", WIDE_DECODE_SLOTS),
+    ]
     assert all(slot.released for slot in pool.granted) and pool.running == 0
     assert pool.matcher_token.tried == [True, False]
     assert picks[1] == ("exact", "fingerprint")
@@ -631,7 +690,10 @@ def _bulk_holding(bulk):
 
 
 def test_at_one_slot_there_is_one_identity_instance_and_its_step_hands_the_slot_on(
-    configure_app, db, tmp_path, monkeypatch,
+    configure_app,
+    db,
+    tmp_path,
+    monkeypatch,
 ):
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg test")
     env = {"ENABLE_IDENTITY_WORKER": "true", "WORK_POOL_MAX_SLOTS": "1"}
@@ -665,7 +727,8 @@ def test_at_one_slot_there_is_one_identity_instance_and_its_step_hands_the_slot_
         order.append("identity")
         thread.start()
         during["waiting"] = spy.entered.wait(10) and (
-            pool.snapshot().waiting.get((WorkLevel.BULK, "upload_check"), 0) == 1)
+            pool.snapshot().waiting.get((WorkLevel.BULK, "upload_check"), 0) == 1
+        )
         during["running"] = pool.running
         during["bulk"] = bulk.get("slot")
 
@@ -679,15 +742,19 @@ def test_at_one_slot_there_is_one_identity_instance_and_its_step_hands_the_slot_
         thread.join(10)
 
     assert during == {"waiting": True, "running": 1, "bulk": None}
-    assert pool.asked == [(WorkLevel.MAINTENANCE, "identity", 1),
-                          (WorkLevel.BULK, "upload_check", 1)]
+    assert pool.asked == [
+        (WorkLevel.MAINTENANCE, "identity", 1),
+        (WorkLevel.BULK, "upload_check", 1),
+    ]
     assert order == ["identity", "bulk"]
     assert pool.granted[0].released
     assert pool.running == 1 and not bulk["slot"].released
     bulk["slot"].release()
 
 
-def test_on_one_core_a_wide_hash_runs_alone_through_the_ageing_turn_under_endless_bulk_work(db, tmp_path):
+def test_on_one_core_a_wide_hash_runs_alone_through_the_ageing_turn_under_endless_bulk_work(
+    db, tmp_path
+):
     uuid_id = add_track(db, _file(tmp_path, "a.flac"), codec="flac")
     compute = FakeCompute()
     shared = IdentityWorkerShared()
@@ -754,7 +821,9 @@ def test_on_one_core_a_wide_hash_runs_alone_through_the_ageing_turn_under_endles
         thread.join(10)
 
 
-def test_a_track_edited_while_its_step_waits_for_a_slot_is_not_hashed_and_the_next_one_is(db, tmp_path):
+def test_a_track_edited_while_its_step_waits_for_a_slot_is_not_hashed_and_the_next_one_is(
+    db, tmp_path
+):
     from tests.identity_worker_fixtures import add_journal
 
     edited = add_track(db, _file(tmp_path, "a.flac"), identity={"attempts": 1})
@@ -812,10 +881,15 @@ def _still_due_raises_once(db):
     return calls
 
 
-@pytest.mark.parametrize("kind, codec, hard_maximum", [
-    ("exact", "mp3", 1), ("exact", "flac", 4), ("match", "flac", 1)])
+@pytest.mark.parametrize(
+    "kind, codec, hard_maximum", [("exact", "mp3", 1), ("exact", "flac", 4), ("match", "flac", 1)]
+)
 def test_a_still_due_read_that_raises_leaves_no_slot_and_no_token_taken(
-    db, tmp_path, kind, codec, hard_maximum,
+    db,
+    tmp_path,
+    kind,
+    codec,
+    hard_maximum,
 ):
     if kind == "match":
         uuid_id = _match_only(db, tmp_path)
@@ -924,7 +998,9 @@ def test_a_match_step_with_a_helper_compares_the_prints_in_the_helper_not_in_the
     assert identity(db, x)["match_state"] == identity(db, y)["match_state"] == "current"
 
 
-def test_a_request_the_helper_cannot_serve_sets_the_row_aside_and_records_no_attempt(db, tmp_path, monkeypatch):
+def test_a_request_the_helper_cannot_serve_sets_the_row_aside_and_records_no_attempt(
+    db, tmp_path, monkeypatch
+):
     pin_matcher_settings(monkeypatch)
     x, y = _print_pair(db, tmp_path)
     helper = _FakeHelper(raises=MatchingUnavailable("the matching helper is not running"))
@@ -953,7 +1029,9 @@ def test_a_match_that_raised_releases_its_slot_unfinished_and_one_that_returned_
     pin_matcher_settings(monkeypatch)
     _print_pair(db, tmp_path)
     pool = WorkPool(hard_maximum=1, base_budget=1)
-    worker = make_worker(db, pool=pool, matching_helper=_FakeHelper(raises=MatchingUnavailable("down")))
+    worker = make_worker(
+        db, pool=pool, matching_helper=_FakeHelper(raises=MatchingUnavailable("down"))
+    )
 
     assert worker.process_one().outcome == "error"
     assert pool.snapshot().finished.get("identity", 0) == 0
@@ -1017,7 +1095,9 @@ def test_at_budget_zero_the_helper_is_never_asked(db, tmp_path, monkeypatch):
     assert helper.requests == [] and pool.matcher_token.tried == []
 
 
-def test_every_identity_worker_the_app_builds_holds_the_matching_helper(open_app_client, monkeypatch):
+def test_every_identity_worker_the_app_builds_holds_the_matching_helper(
+    open_app_client, monkeypatch
+):
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg test")
     with open_app_client(env={"ENABLE_IDENTITY_WORKER": "true"}, encoders=()) as client:
         helper = client.app.state.matching_helper

@@ -48,61 +48,125 @@ def run(db, statement, args=(), *, conn=None):
 
 
 def user(db, name: str, *, deleting_at: int | None = None, conn=None) -> int:
-    run(db, "INSERT INTO users (username, username_key, password_hash, library_folder, created_at,"
-            " deleting_at) VALUES (?, ?, 'unused', ?, 0, ?)", (name, name, name, deleting_at),
-        conn=conn)
+    run(
+        db,
+        "INSERT INTO users (username, username_key, password_hash, library_folder, created_at,"
+        " deleting_at) VALUES (?, ?, 'unused', ?, 0, ?)",
+        (name, name, name, deleting_at),
+        conn=conn,
+    )
     return run(db, "SELECT id FROM users WHERE username = ?", (name,), conn=conn)[0]["id"]
 
 
-def check_item(db, owner: int, *, progress_at: int = 1000, auto_import: int = 0,
-               state: str = "validating", source: str | None = "/staged/source",
-               batch: str = "b", parent: str | None = None, key: str = "",
-               kind: str = "audio") -> str:
+def check_item(
+    db,
+    owner: int,
+    *,
+    progress_at: int = 1000,
+    auto_import: int = 0,
+    state: str = "validating",
+    source: str | None = "/staged/source",
+    batch: str = "b",
+    parent: str | None = None,
+    key: str = "",
+    kind: str = "audio",
+) -> str:
     n = next(_n)
     item = f"item-{n:07d}"
-    run(db, "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at,"
-            " auto_import) VALUES (?, ?, 0, 0, ?)", (owner, batch, auto_import))
-    run(db, "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, parent_item_uuid, kind,"
-            " filename, selection_index, member_order_key, expected_bytes, expected_sha256,"
-            " source_path, state, created_at, updated_at, progress_at, auto_import)"
-            " VALUES (?, ?, ?, ?, ?, 'f', ?, ?, 1, ?, ?, ?, 0, 0, ?, ?)",
-        (owner, item, batch, parent, kind, n, key, f"{n:064x}", source, state, progress_at,
-         auto_import))
+    run(
+        db,
+        "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at,"
+        " auto_import) VALUES (?, ?, 0, 0, ?)",
+        (owner, batch, auto_import),
+    )
+    run(
+        db,
+        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, parent_item_uuid, kind,"
+        " filename, selection_index, member_order_key, expected_bytes, expected_sha256,"
+        " source_path, state, created_at, updated_at, progress_at, auto_import)"
+        " VALUES (?, ?, ?, ?, ?, 'f', ?, ?, 1, ?, ?, ?, 0, 0, ?, ?)",
+        (
+            owner,
+            item,
+            batch,
+            parent,
+            kind,
+            n,
+            key,
+            f"{n:064x}",
+            source,
+            state,
+            progress_at,
+            auto_import,
+        ),
+    )
     return item
 
 
-def journal(db, owner: int, *, created_at: int = 1000, state: str = "committing",
-            decided_by: str = "user") -> str:
+def journal(
+    db, owner: int, *, created_at: int = 1000, state: str = "committing", decided_by: str = "user"
+) -> str:
     n = next(_n)
     op, item = f"op-{n:07d}", f"item-{n:07d}"
-    run(db, "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
-            " VALUES (?, 'b', 0, 0)", (owner,))
-    run(db, "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename,"
-            " selection_index, expected_bytes, expected_sha256, received_sha256, source_path,"
-            " detected_metadata, state, created_at, updated_at, progress_at)"
-            " VALUES (?, ?, 'b', 'audio', 'f.flac', ?, 1, ?, ?, '/staged/source', '{}',"
-            " 'committing', 0, 0, 0)", (owner, item, n, f"{n:064x}", SHA))
-    run(db, "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
-            " created_at) VALUES (?, ?, 'upload_commit', ?, 0)", (owner, op, SHA))
-    run(db, "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
-            " base_review_version, reserved_track_uuid, edits, write_tags,"
-            " acknowledged_duplicates, source_path, created_at, updated_at, decided_by)"
-            " VALUES (?, ?, ?, ?, 0, ?, '{}', 0, '[]', '/staged/source', ?, ?, ?)",
-        (owner, op, item, state, f"track-{n}", created_at, created_at, decided_by))
+    run(
+        db,
+        "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
+        " VALUES (?, 'b', 0, 0)",
+        (owner,),
+    )
+    run(
+        db,
+        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename,"
+        " selection_index, expected_bytes, expected_sha256, received_sha256, source_path,"
+        " detected_metadata, state, created_at, updated_at, progress_at)"
+        " VALUES (?, ?, 'b', 'audio', 'f.flac', ?, 1, ?, ?, '/staged/source', '{}',"
+        " 'committing', 0, 0, 0)",
+        (owner, item, n, f"{n:064x}", SHA),
+    )
+    run(
+        db,
+        "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
+        " created_at) VALUES (?, ?, 'upload_commit', ?, 0)",
+        (owner, op, SHA),
+    )
+    run(
+        db,
+        "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
+        " base_review_version, reserved_track_uuid, edits, write_tags,"
+        " acknowledged_duplicates, source_path, created_at, updated_at, decided_by)"
+        " VALUES (?, ?, ?, ?, 0, ?, '{}', 0, '[]', '/staged/source', ?, ?, ?)",
+        (owner, op, item, state, f"track-{n}", created_at, created_at, decided_by),
+    )
     return op
 
 
-def track(db, owner: int, *, exact: str = "current", fp: str = "current",
-          match: str = "current", next_attempt_at: int | None = None, conn=None) -> str:
+def track(
+    db,
+    owner: int,
+    *,
+    exact: str = "current",
+    fp: str = "current",
+    match: str = "current",
+    next_attempt_at: int | None = None,
+    conn=None,
+) -> str:
     """A track with an identity row whose three layers are in the given states."""
     n = next(_n)
     uuid_id = f"track-{n:07d}"
-    run(db, "INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold, file_size,"
-            " owner_id) VALUES (?, ?, ?, '/lib', 1, ?)",
-        (uuid_id, f"/lib/{uuid_id}.flac", f"/lib/{uuid_id}.flac", owner), conn=conn)
-    run(db, "INSERT INTO track_audio_identity (uuid_id, exact_state, fp_state, match_state,"
-            " next_attempt_at) VALUES (?, ?, ?, ?, ?)", (uuid_id, exact, fp, match, next_attempt_at),
-        conn=conn)
+    run(
+        db,
+        "INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold, file_size,"
+        " owner_id) VALUES (?, ?, ?, '/lib', 1, ?)",
+        (uuid_id, f"/lib/{uuid_id}.flac", f"/lib/{uuid_id}.flac", owner),
+        conn=conn,
+    )
+    run(
+        db,
+        "INSERT INTO track_audio_identity (uuid_id, exact_state, fp_state, match_state,"
+        " next_attempt_at) VALUES (?, ?, ?, ?, ?)",
+        (uuid_id, exact, fp, match, next_attempt_at),
+        conn=conn,
+    )
     return uuid_id
 
 
@@ -167,8 +231,9 @@ def test_the_monitors_ready_limit_count_reads_the_owner_state_index(db):
 def test_check_backlog_counts_a_zip_child_with_its_parents_batch(db):
     owner = user(db, "a")
     # published child of a bulk batch's ZIP
-    zip_item = check_item(db, owner, progress_at=2000, auto_import=1, batch="z", kind="zip",
-                          state="expanded")
+    zip_item = check_item(
+        db, owner, progress_at=2000, auto_import=1, batch="z", kind="zip", state="expanded"
+    )
     check_item(db, owner, progress_at=3000, auto_import=1, batch="z", parent=zip_item, key="0001")
     assert db.upload_check_backlog(5000, "boot") == {"interactive": (0, None), "bulk": (1, 2000)}
 
@@ -179,8 +244,11 @@ def test_check_backlog_leaves_out_a_zip_child_until_its_parent_is_expanded(db):
     run(db, "UPDATE upload_items SET lease_boot_id = 'boot' WHERE item_uuid = ?", (parent,))
     check_item(db, owner, progress_at=1000, auto_import=0, batch="z", parent=parent, key="0001")
     assert db.upload_check_backlog(5000, "boot") == {"interactive": (0, None), "bulk": (0, None)}
-    run(db, "UPDATE upload_items SET state = 'expanded', lease_boot_id = NULL WHERE item_uuid = ?",
-        (parent,))
+    run(
+        db,
+        "UPDATE upload_items SET state = 'expanded', lease_boot_id = NULL WHERE item_uuid = ?",
+        (parent,),
+    )
     assert db.upload_check_backlog(5000, "boot") == {"interactive": (1, 4000), "bulk": (0, None)}
 
 
@@ -248,8 +316,12 @@ def test_import_backlog_counts_committing_journals_of_both_levels_and_ages_the_o
 def test_import_backlog_leaves_out_a_journal_whose_item_is_no_longer_committing(db):
     owner = user(db, "a")
     op = journal(db, owner, created_at=1000)
-    run(db, "UPDATE upload_items SET state = 'failed', error_code = 'x' WHERE item_uuid ="
-            " (SELECT item_uuid FROM upload_commit_journal WHERE operation_uuid = ?)", (op,))
+    run(
+        db,
+        "UPDATE upload_items SET state = 'failed', error_code = 'x' WHERE item_uuid ="
+        " (SELECT item_uuid FROM upload_commit_journal WHERE operation_uuid = ?)",
+        (op,),
+    )
     assert db.upload_import_backlog(5000, "boot") == (0, None)
     assert db.claim_upload_commit(boot_id="boot") is None
 
@@ -261,18 +333,27 @@ def test_import_backlog_equals_the_number_of_successive_claims_over_every_row_ki
     journal(db, a, created_at=1100, decided_by="server")
     journal(db, b, created_at=1200, decided_by="user")
     other_boot = journal(db, b, created_at=1300, decided_by="server")
-    run(db, "UPDATE upload_commit_journal SET lease_boot_id = 'other' WHERE operation_uuid = ?",
-        (other_boot,))
+    run(
+        db,
+        "UPDATE upload_commit_journal SET lease_boot_id = 'other' WHERE operation_uuid = ?",
+        (other_boot,),
+    )
     # rows no importer takes
     this_boot = journal(db, a, created_at=1400)
-    run(db, "UPDATE upload_commit_journal SET lease_boot_id = 'boot' WHERE operation_uuid = ?",
-        (this_boot,))
+    run(
+        db,
+        "UPDATE upload_commit_journal SET lease_boot_id = 'boot' WHERE operation_uuid = ?",
+        (this_boot,),
+    )
     journal(db, a, created_at=1500, state="imported")
     journal(db, gone, created_at=1600)
     not_committing = journal(db, b, created_at=1700)
-    run(db, "UPDATE upload_items SET state = 'failed', error_code = 'x' WHERE item_uuid ="
-            " (SELECT item_uuid FROM upload_commit_journal WHERE operation_uuid = ?)",
-        (not_committing,))
+    run(
+        db,
+        "UPDATE upload_items SET state = 'failed', error_code = 'x' WHERE item_uuid ="
+        " (SELECT item_uuid FROM upload_commit_journal WHERE operation_uuid = ?)",
+        (not_committing,),
+    )
     waiting, _ = db.upload_import_backlog(5000, "boot")
     claims = 0
     while db.claim_upload_commit(boot_id="boot") is not None:
@@ -281,7 +362,9 @@ def test_import_backlog_equals_the_number_of_successive_claims_over_every_row_ki
 
 
 def test_import_backlog_reads_the_import_queue_index(db):
-    assert "idx_upload_journal_queue" in plan(db, ImportQueuePart._UPLOAD_IMPORT_BACKLOG_SQL, ("boot",))
+    assert "idx_upload_journal_queue" in plan(
+        db, ImportQueuePart._UPLOAD_IMPORT_BACKLOG_SQL, ("boot",)
+    )
 
 
 # ---- the identity queue ----------------------------------------------------------------
@@ -309,8 +392,11 @@ def test_identity_backlog_counts_every_pending_layer_of_a_first_scan(db):
     track(db, owner, exact="failed", fp="pending", match="current")
     assert db.identity_backlog() == {"pending": 10, "exact": 10, "fingerprint": 10, "match": 10}
     for uuid_id in tracks:
-        run(db, "UPDATE track_audio_identity SET exact_state = 'current' WHERE uuid_id = ?",
-            (uuid_id,))
+        run(
+            db,
+            "UPDATE track_audio_identity SET exact_state = 'current' WHERE uuid_id = ?",
+            (uuid_id,),
+        )
     assert db.identity_backlog() == {"pending": 10, "exact": 0, "fingerprint": 10, "match": 10}
 
 
@@ -325,8 +411,12 @@ def test_identity_backlog_skips_what_the_identity_queue_skips(db):
     leaving = user(db, "gone", deleting_at=10)
     counted = track(db, owner, exact="pending")
     journalled = track(db, owner, exact="pending")
-    run(db, "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id)"
-            " VALUES ('inplace', ?, 0, ?)", (journalled, owner))
+    run(
+        db,
+        "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id)"
+        " VALUES ('inplace', ?, 0, ?)",
+        (journalled, owner),
+    )
     deleted = track(db, owner, exact="pending", fp="pending")
     mark_pending_deletion(db.context.database_path, deleted)
     track(db, leaving, exact="pending", fp="pending", match="pending")
@@ -388,8 +478,13 @@ def test_identity_backlog_counts_what_the_identity_queue_takes_over_every_row_ki
         for kind in _ROW_KINDS:
             track(db, owner, **kind, conn=setup)
             journalled = track(db, owner, **kind, conn=setup)
-            run(db, "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id)"
-                    " VALUES ('inplace', ?, 0, ?)", (journalled, owner), conn=setup)
+            run(
+                db,
+                "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id)"
+                " VALUES ('inplace', ?, 0, ?)",
+                (journalled, owner),
+                conn=setup,
+            )
             pending = track(db, owner, **kind, conn=setup)
             setup.commit()  # the marker is written by a separate writer
             mark_pending_deletion(db.context.database_path, pending)
@@ -402,12 +497,20 @@ def test_identity_backlog_counts_what_the_identity_queue_takes_over_every_row_ki
     taken = 0
     updates = connect(db.context.database_path)
     try:
-        while (uuid_id := db.next_identity_work(
-                8_000_000_000, skip={}, owner_id=ANY_OWNER, fingerprint=True)) is not None:
+        while (
+            uuid_id := db.next_identity_work(
+                8_000_000_000, skip={}, owner_id=ANY_OWNER, fingerprint=True
+            )
+        ) is not None:
             taken += 1
             assert taken <= len(_ROW_KINDS) * 4
-            run(db, "UPDATE track_audio_identity SET exact_state = 'current', fp_state = 'current',"
-                    " match_state = 'current' WHERE uuid_id = ?", (uuid_id,), conn=updates)
+            run(
+                db,
+                "UPDATE track_audio_identity SET exact_state = 'current', fp_state = 'current',"
+                " match_state = 'current' WHERE uuid_id = ?",
+                (uuid_id,),
+                conn=updates,
+            )
             updates.commit()  # before the next read of the queue
     finally:
         updates.close()

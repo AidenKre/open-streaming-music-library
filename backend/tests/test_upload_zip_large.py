@@ -35,8 +35,20 @@ from tests.identity_worker_fixtures import sql
 from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import BOOT, item_row, stage_item
 from tests.upload_zip_fixtures import (
-    BOOT2, DeadLedger, Entry, FailingFiles, children_of, files_under, make_expander, make_ledger, many_worker,
-    small_chunks, stage_zip, stop_at, wrap, zip_worker,
+    BOOT2,
+    DeadLedger,
+    Entry,
+    FailingFiles,
+    children_of,
+    files_under,
+    make_expander,
+    make_ledger,
+    many_worker,
+    small_chunks,
+    stage_zip,
+    stop_at,
+    wrap,
+    zip_worker,
 )
 
 ENTRIES = 100_000
@@ -62,7 +74,9 @@ def _skips(item) -> list[str]:
     return [m.kwargs["reason"] for m in item.added if m.name == "skip"]
 
 
-def test_the_large_archive_marker_is_registered_and_skips_unless_the_variable_asks(request, monkeypatch):
+def test_the_large_archive_marker_is_registered_and_skips_unless_the_variable_asks(
+    request, monkeypatch
+):
     assert any(line.startswith("large_archive:") for line in request.config.getini("markers"))
     large, ordinary = _Item("large_archive"), _Item("integration")
 
@@ -93,14 +107,21 @@ def chunks_of(count: int, rows: int) -> list[int]:
 
 def child_rows(db, staged) -> int:
     """The archive's child rows (the parent's own row is not one of them)."""
-    return sql(db, "SELECT count(*) AS n FROM upload_items WHERE owner_id = ? AND parent_item_uuid = ?",
-               (staged["owner_id"], staged["item_uuid"]))[0]["n"]
+    return sql(
+        db,
+        "SELECT count(*) AS n FROM upload_items WHERE owner_id = ? AND parent_item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )[0]["n"]
 
 
 def child_sources(db, staged) -> int:
     """The archive's children that record a published source."""
-    return sql(db, "SELECT count(*) AS n FROM upload_items WHERE owner_id = ? AND parent_item_uuid = ?"
-                   " AND source_path IS NOT NULL", (staged["owner_id"], staged["item_uuid"]))[0]["n"]
+    return sql(
+        db,
+        "SELECT count(*) AS n FROM upload_items WHERE owner_id = ? AND parent_item_uuid = ?"
+        " AND source_path IS NOT NULL",
+        (staged["owner_id"], staged["item_uuid"]),
+    )[0]["n"]
 
 
 @dataclass
@@ -165,8 +186,13 @@ def transactions(db, name, staged, measure, *, crash_at=None):
                 yield conn
         finally:
             parent = item_row(db, staged)
-            seen.append(Transaction(measure(db, staged) - before, (parent["kind"], parent["state"]),
-                                    lock_is_free(db)))
+            seen.append(
+                Transaction(
+                    measure(db, staged) - before,
+                    (parent["kind"], parent["state"]),
+                    lock_is_free(db),
+                )
+            )
 
     def call(*args, **kwargs):
         inside.append(True)
@@ -210,11 +236,15 @@ def unpack_and_publish(db, root, tmp_path, count):
 
 
 @large_archive
-def test_a_zip_of_100000_tiny_entries_is_unpacked_and_published_one_folder_per_child(db, root, tmp_path):
+def test_a_zip_of_100000_tiny_entries_is_unpacked_and_published_one_folder_per_child(
+    db, root, tmp_path
+):
     unpack_and_publish(db, root, tmp_path, ENTRIES)
 
 
-def test_a_zip_of_five_chunks_is_unpacked_and_published_one_folder_per_child(db, root, tmp_path, small_chunks):
+def test_a_zip_of_five_chunks_is_unpacked_and_published_one_folder_per_child(
+    db, root, tmp_path, small_chunks
+):
     unpack_and_publish(db, root, tmp_path, five_chunks(small_chunks))
 
 
@@ -240,25 +270,30 @@ def assert_written_in_chunks(db, staged, manifest, published, count: int, rows: 
 
 def expand_in_chunks(db, root, tmp_path, count: int, rows: int) -> None:
     staged = stage_zip(db, root, tmp_path, tiny_entries(count))
-    with transactions(db, "ensure_upload_manifest", staged, child_rows) as manifest, \
-            transactions(db, "finish_upload_expansion", staged, child_sources) as published:
+    with (
+        transactions(db, "ensure_upload_manifest", staged, child_rows) as manifest,
+        transactions(db, "finish_upload_expansion", staged, child_sources) as published,
+    ):
         expand(db, root, tmp_path, count, staged=staged)
     assert_written_in_chunks(db, staged, manifest, published, count, rows)
 
 
 @large_archive
 def test_the_manifest_and_the_publication_of_100000_entries_each_hold_the_lock_for_one_chunk_at_a_time(
-        db, root, tmp_path):
+    db, root, tmp_path
+):
     expand_in_chunks(db, root, tmp_path, ENTRIES, core.ROWS_PER_TRANSACTION)
 
 
 def test_the_manifest_and_the_publication_of_five_chunks_are_written_one_chunk_per_transaction(
-        db, root, tmp_path, small_chunks):
+    db, root, tmp_path, small_chunks
+):
     expand_in_chunks(db, root, tmp_path, five_chunks(small_chunks), small_chunks)
 
 
 # The clean-up of a large ZIP: a failed check's deletion of its children, and a
 # manifest written again from the start, delete in chunks of the same size too.
+
 
 def limits(count: int) -> ArchiveLimits:
     return ArchiveLimits(max_archive_entries=count, max_compression_ratio=100)
@@ -273,8 +308,9 @@ def assert_cleaned_up(db, root, staged) -> None:
     no file but the ZIP."""
     assert item_row(db, staged)["state"] == "failed"
     assert children_of(db, staged) == []
-    assert [(r["purpose"], r["subject_ref"]) for r in sql(db, "SELECT * FROM storage_reservations")] == [
-        ("upload_source", staged["item_uuid"])]
+    assert [
+        (r["purpose"], r["subject_ref"]) for r in sql(db, "SELECT * FROM storage_reservations")
+    ] == [("upload_source", staged["item_uuid"])]
     assert files_under(root) == {staged["source"]}
 
 
@@ -284,7 +320,9 @@ def fail_cleanup(db, root, tmp_path, count: int, rows: int) -> None:
     and the parent's manifest is marked incomplete from the first."""
     staged = stage_zip(db, root, tmp_path, tiny_entries(count))
     with transactions(db, "fail_upload_validation", staged, child_rows) as spent:
-        assert many_worker(db, root, tmp_path, count, files=broken_files()).process_one() == "failed"
+        assert (
+            many_worker(db, root, tmp_path, count, files=broken_files()).process_one() == "failed"
+        )
     assert_cleaned_up(db, root, staged)
     chunks = chunks_of(count, rows)
     assert [-t.children for t in spent] == chunks
@@ -294,13 +332,15 @@ def fail_cleanup(db, root, tmp_path, count: int, rows: int) -> None:
 
 
 def test_a_failed_check_of_a_zip_of_five_chunks_deletes_its_children_one_chunk_per_transaction(
-        db, root, tmp_path, small_chunks):
+    db, root, tmp_path, small_chunks
+):
     fail_cleanup(db, root, tmp_path, five_chunks(small_chunks), small_chunks)
 
 
 @large_archive
 def test_each_transaction_of_a_failed_check_s_clean_up_of_100000_entries_deletes_one_chunk(
-        db, root, tmp_path):
+    db, root, tmp_path
+):
     fail_cleanup(db, root, tmp_path, ENTRIES, core.ROWS_PER_TRANSACTION)
 
 
@@ -321,26 +361,39 @@ def rewrite_manifest(db, root, tmp_path, count: int, rows: int) -> None:
     # One transaction per chunk of the old rows, then one per chunk of the new.
     chunks = count // rows
     assert [t.children for t in spent] == [-rows] * (chunks - 1) + [rows] * chunks
-    assert [t.parent for t in spent] == [(None, "validating")] * (2 * chunks - 2) + [("zip", "validating")]
+    assert [t.parent for t in spent] == [(None, "validating")] * (2 * chunks - 2) + [
+        ("zip", "validating")
+    ]
     assert all(t.lock_free for t in spent), spent
 
 
 def test_a_manifest_written_again_deletes_the_part_written_rows_one_chunk_per_transaction(
-        db, root, tmp_path, small_chunks):
+    db, root, tmp_path, small_chunks
+):
     rewrite_manifest(db, root, tmp_path, five_chunks(small_chunks), small_chunks)
 
 
 @large_archive
-def test_each_transaction_of_a_manifest_of_100000_entries_written_again_changes_one_chunk(db, root, tmp_path):
+def test_each_transaction_of_a_manifest_of_100000_entries_written_again_changes_one_chunk(
+    db, root, tmp_path
+):
     rewrite_manifest(db, root, tmp_path, ENTRIES, core.ROWS_PER_TRANSACTION)
 
 
-def test_a_crash_between_two_delete_chunks_is_finished_by_the_next_attempt(db, root, tmp_path, small_chunks):
+def test_a_crash_between_two_delete_chunks_is_finished_by_the_next_attempt(
+    db, root, tmp_path, small_chunks
+):
     rows, count = small_chunks, five_chunks(small_chunks)
     staged = stage_zip(db, root, tmp_path, tiny_entries(count))
     with transactions(db, "fail_upload_validation", staged, child_rows, crash_at=2):
-        dead = many_worker(db, root, tmp_path, count, files=broken_files(),
-                           ledger=DeadLedger(make_ledger(db, tmp_path)))
+        dead = many_worker(
+            db,
+            root,
+            tmp_path,
+            count,
+            files=broken_files(),
+            ledger=DeadLedger(make_ledger(db, tmp_path)),
+        )
         with pytest.raises(Crash):
             dead.process_one()
     # Two chunks are gone; the parent says its manifest is no longer complete.
@@ -352,7 +405,10 @@ def test_a_crash_between_two_delete_chunks_is_finished_by_the_next_attempt(db, r
     reconcile_upload_validation(db, boot_id=BOOT2)
     make_ledger(db, tmp_path, boot_id=BOOT2).reconcile()
     reconcile_expanded_archives(db, root)
-    assert many_worker(db, root, tmp_path, count, boot_id=BOOT2, files=broken_files()).process_one() == "failed"
+    assert (
+        many_worker(db, root, tmp_path, count, boot_id=BOOT2, files=broken_files()).process_one()
+        == "failed"
+    )
 
     assert_cleaned_up(db, root, staged)
 
@@ -366,17 +422,23 @@ NOW = 1_700_000_000
 def traced(monkeypatch) -> list[str]:
     """Every statement run on a connection opened from here on, in order."""
     statements: list[str] = []
-    monkeypatch.setattr(core, "open_connection", trace_connections(core.open_connection, statements))
+    monkeypatch.setattr(
+        core, "open_connection", trace_connections(core.open_connection, statements)
+    )
     return statements
 
 
 def set_children(db, uuids, assignments: str, values=()) -> None:
-    sql(db, f"UPDATE upload_items SET {assignments} WHERE item_uuid IN (SELECT value FROM json_each(?))",
-        (*values, json.dumps(uuids)))
+    sql(
+        db,
+        f"UPDATE upload_items SET {assignments} WHERE item_uuid IN (SELECT value FROM json_each(?))",
+        (*values, json.dumps(uuids)),
+    )
 
 
 def test_cancelling_an_archive_of_five_chunks_runs_a_bounded_number_of_statements(
-        db, root, tmp_path, monkeypatch, small_chunks):
+    db, root, tmp_path, monkeypatch, small_chunks
+):
     rows = small_chunks
     staged = expand(db, root, tmp_path, five_chunks(rows))
     # In the order the cancel chunks them, so that every chunk, the last too,
@@ -385,25 +447,34 @@ def test_cancelling_an_archive_of_five_chunks_runs_a_bounded_number_of_statement
     leased, ready, imported, failed = (kids[n::4] for n in range(4))
     set_children(db, leased, "lease_boot_id = ?", (BOOT,))
     set_children(db, ready, "state = 'review_ready', kind = 'audio', hold_reason = 'needs_tags'")
-    set_children(db, imported, "state = 'imported', kind = 'audio', result_track_uuid = item_uuid,"
-                               " result_revision = 1")
+    set_children(
+        db,
+        imported,
+        "state = 'imported', kind = 'audio', result_track_uuid = item_uuid, result_revision = 1",
+    )
     set_children(db, failed, "state = 'failed', error_code = 'upload_invalid_audio'")
     before = {k["item_uuid"]: k for k in children_of(db, staged)}
     statements = traced(monkeypatch)
 
     changed, row, cancelled = db.cancel_upload_item(
-        staged["item_uuid"], owner_id=staged["owner_id"], from_states=sorted(CANCELLABLE), now=NOW)
+        staged["item_uuid"], owner_id=staged["owner_id"], from_states=sorted(CANCELLABLE), now=NOW
+    )
 
     monkeypatch.undo()
     assert len(statements) <= 40, len(statements)
     assert statements.count("BEGIN IMMEDIATE") == 5  # a chunk of four rows per transaction
     assert (changed, row["state"]) == (False, "expanded")
     assert cancelled == sorted(leased + ready + failed)
-    assert set(kids[-rows:]) & set(cancelled) and set(kids[-rows:]) & set(imported)  # the last chunk too
+    assert set(kids[-rows:]) & set(cancelled) and set(kids[-rows:]) & set(
+        imported
+    )  # the last chunk too
     after = {k["item_uuid"]: k for k in children_of(db, staged)}
     for uid in cancelled:
         assert (after[uid]["state"], after[uid]["updated_at"], after[uid]["hold_reason"]) == (
-            "cancelled", NOW, None)
+            "cancelled",
+            NOW,
+            None,
+        )
         assert after[uid]["cancel_requested"] == (1 if uid in leased else 0)
     for uid in imported:
         assert after[uid] == before[uid]
@@ -420,37 +491,65 @@ def test_cancelling_an_archive_leaves_its_childrens_files_to_the_janitor(db, roo
         def cancel(self, key):
             cancelled_keys.append(key)
 
-    out = cancel(Library(db, staged["owner_id"]), staged["item_uuid"], now=NOW, tokens=Tokens(),
-                 uploads_root=root)
+    out = cancel(
+        Library(db, staged["owner_id"]),
+        staged["item_uuid"],
+        now=NOW,
+        tokens=Tokens(),
+        uploads_root=root,
+    )
 
     assert (out.item_uuid, out.state) == (staged["item_uuid"], "expanded")
     owner = staged["owner_id"]
-    assert set(cancelled_keys) >= {key for uid in uuids
-                                   for key in ((owner, uid), validation_token_key(owner, uid))}
+    assert set(cancelled_keys) >= {
+        key for uid in uuids for key in ((owner, uid), validation_token_key(owner, uid))
+    }
     after = children_of(db, staged)
     assert [k["state"] for k in after] == ["cancelled"] * 5
     assert [k["source_path"] for k in after] == [k["source_path"] for k in kids]
     assert files_under(root) == sources
-    assert len(sql(db, "SELECT * FROM storage_reservations WHERE subject_ref IN"
-                       " (SELECT value FROM json_each(?))", (json.dumps(uuids),))) == 5
+    assert (
+        len(
+            sql(
+                db,
+                "SELECT * FROM storage_reservations WHERE subject_ref IN"
+                " (SELECT value FROM json_each(?))",
+                (json.dumps(uuids),),
+            )
+        )
+        == 5
+    )
 
     _janitor_pass(db, root)
 
     assert files_under(root) == set()
     assert [k["source_path"] for k in children_of(db, staged)] == [None] * 5
-    assert sql(db, "SELECT * FROM storage_reservations WHERE subject_ref IN"
-                   " (SELECT value FROM json_each(?))", (json.dumps(uuids),)) == []
+    assert (
+        sql(
+            db,
+            "SELECT * FROM storage_reservations WHERE subject_ref IN"
+            " (SELECT value FROM json_each(?))",
+            (json.dumps(uuids),),
+        )
+        == []
+    )
 
 
 # The children's bytes still count against the owner's limit until the janitor
 # gives them back: a cancel that cancelled children wakes it, so a pass runs now.
 
+
 def test_cancelling_an_expanded_archive_wakes_the_janitor_once(db, root, tmp_path):
     staged = expand(db, root, tmp_path, 5)
     wakes = []
 
-    out = cancel(Library(db, staged["owner_id"]), staged["item_uuid"], now=NOW, uploads_root=root,
-                 wake_janitor=lambda: wakes.append(1))
+    out = cancel(
+        Library(db, staged["owner_id"]),
+        staged["item_uuid"],
+        now=NOW,
+        uploads_root=root,
+        wake_janitor=lambda: wakes.append(1),
+    )
 
     assert out.state == "expanded"
     assert [k["state"] for k in children_of(db, staged)] == ["cancelled"] * 5
@@ -461,8 +560,13 @@ def test_cancelling_a_single_file_does_not_wake_the_janitor(db, root):
     staged = stage_item(db, root)
     wakes = []
 
-    out = cancel(Library(db, staged["owner_id"]), staged["item_uuid"], now=NOW, uploads_root=root,
-                 wake_janitor=lambda: wakes.append(1))
+    out = cancel(
+        Library(db, staged["owner_id"]),
+        staged["item_uuid"],
+        now=NOW,
+        uploads_root=root,
+        wake_janitor=lambda: wakes.append(1),
+    )
 
     assert out.state == "cancelled"
     assert not staged["source"].exists()  # its own source goes in the request
@@ -473,22 +577,37 @@ def test_cancelling_an_archive_with_no_children_yet_does_not_wake_the_janitor(db
     staged = stage_zip(db, root, tmp_path, tiny_entries(5))
     wakes = []
 
-    out = cancel(Library(db, staged["owner_id"]), staged["item_uuid"], now=NOW, uploads_root=root,
-                 wake_janitor=lambda: wakes.append(1))
+    out = cancel(
+        Library(db, staged["owner_id"]),
+        staged["item_uuid"],
+        now=NOW,
+        uploads_root=root,
+        wake_janitor=lambda: wakes.append(1),
+    )
 
     assert out.state == "cancelled"
     assert children_of(db, staged) == []
     assert wakes == []
 
 
-def test_cancelling_an_archive_whose_children_all_moved_on_does_not_wake_the_janitor(db, root, tmp_path):
+def test_cancelling_an_archive_whose_children_all_moved_on_does_not_wake_the_janitor(
+    db, root, tmp_path
+):
     staged = expand(db, root, tmp_path, 3)
-    set_children(db, [k["item_uuid"] for k in children_of(db, staged)],
-                 "state = 'imported', kind = 'audio', result_track_uuid = item_uuid, result_revision = 1")
+    set_children(
+        db,
+        [k["item_uuid"] for k in children_of(db, staged)],
+        "state = 'imported', kind = 'audio', result_track_uuid = item_uuid, result_revision = 1",
+    )
     wakes = []
 
-    cancel(Library(db, staged["owner_id"]), staged["item_uuid"], now=NOW, uploads_root=root,
-           wake_janitor=lambda: wakes.append(1))
+    cancel(
+        Library(db, staged["owner_id"]),
+        staged["item_uuid"],
+        now=NOW,
+        uploads_root=root,
+        wake_janitor=lambda: wakes.append(1),
+    )
 
     assert wakes == []
 
@@ -514,8 +633,10 @@ def test_an_items_page_of_an_unknown_or_foreign_batch_is_not_found(db, root):
     staged = stage_item(db, root, state="review_ready", progress_at=0)
     other = add_test_user(db, "other")
 
-    for library, batch in ((Library(db, other), staged["batch_uuid"]),
-                           (Library(db, staged["owner_id"]), "00000000-0000-4000-8000-000000000000")):
+    for library, batch in (
+        (Library(db, other), staged["batch_uuid"]),
+        (Library(db, staged["owner_id"]), "00000000-0000-4000-8000-000000000000"),
+    ):
         with pytest.raises(Exception) as refused:
             list_items(library, batch, None, 10)
         assert getattr(refused.value, "status", None) == 404, refused.value

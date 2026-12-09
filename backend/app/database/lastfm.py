@@ -104,8 +104,9 @@ class LastfmPart(DatabaseCore):
             )
             return cursor.rowcount > 0
 
-    def bind_lastfm_session(self, token_enc, *, account_name, session_key_enc,
-                            new_connection_id, now, owner_id) -> BindResult:
+    def bind_lastfm_session(
+        self, token_enc, *, account_name, session_key_enc, new_connection_id, now, owner_id
+    ) -> BindResult:
         """Applies a completed authorisation in one transaction, only if the caller's
         row still holds the token that was sent; otherwise binds nothing."""
         owner = _require_owner(owner_id)
@@ -320,9 +321,7 @@ class LastfmPart(DatabaseCore):
         more than keep_done_ms ago and drops pending rows whose listen time is more than
         max_age_s ago (too_old), except those of skip_owners. One write transaction."""
         owners = tuple(skip_owners)
-        skip = (
-            " AND owner_id NOT IN (" + ", ".join("?" * len(owners)) + ")" if owners else ""
-        )
+        skip = " AND owner_id NOT IN (" + ", ".join("?" * len(owners)) + ")" if owners else ""
         with self._connection(commit=True, immediate=True) as conn:
             conn.execute(
                 "DELETE FROM scrobble_outbox WHERE status <> 'pending' AND done_at < ?",
@@ -433,13 +432,15 @@ class LastfmPart(DatabaseCore):
                 (owner, done_since, problem_limit),
             ):
                 artist, track = _problem_fields(row["payload"])
-                problems.append({
-                    "artist": artist,
-                    "track": track,
-                    "listened_at_s": row["listened_at_s"],
-                    "status": row["status"],
-                    "code": row["result_code"],
-                })
+                problems.append(
+                    {
+                        "artist": artist,
+                        "track": track,
+                        "listened_at_s": row["listened_at_s"],
+                        "status": row["status"],
+                        "code": row["result_code"],
+                    }
+                )
             last_success = conn.execute(
                 "SELECT MAX(done_at) FROM scrobble_outbox WHERE owner_id = ? AND status = 'sent'",
                 (owner,),

@@ -29,7 +29,8 @@ pytestmark = pytest.mark.usefixtures("virtual_stability", "inert_observer")
 WATCHING = {**WATCH, "WORK_POOL_ADAPTIVE": "false"}
 # The identity probe's answer: the audio stream's sample rate and channels.
 IDENTITY_PROBE = CaptureResult(
-    returncode=0, stdout=b'{"streams": [{"sample_rate": "44100", "channels": 1}]}', stderr="")
+    returncode=0, stdout=b'{"streams": [{"sample_rate": "44100", "channels": 1}]}', stderr=""
+)
 HASHED = CaptureResult(returncode=0, stdout=b"SHA256=" + b"ab" * 32 + b"\n", stderr="")
 
 
@@ -64,7 +65,8 @@ def _zip_of_tone(path, title, tmp_path):
 
 
 def test_an_ingest_through_the_app_hashes_and_wakes_the_worker(
-        configure_app, tmp_path, monkeypatch, mp3_import_probes):
+    configure_app, tmp_path, monkeypatch, mp3_import_probes
+):
     source = write_import_mp3(tmp_path / "import" / "airbag.mp3", "Airbag")
     tools = _identity_tools(monkeypatch, HASHED)
 
@@ -83,13 +85,14 @@ def test_an_ingest_through_the_app_hashes_and_wakes_the_worker(
     [(hash_cmd, hash_call)] = [(cmd, call) for cmd, call in tools.calls if cmd[0] == "ffmpeg"]
     assert hash_cmd[hash_cmd.index("-i") + 1] == str(source)
     for part in (["-map", "0:a:0"], ["-c:a", "copy"], ["-f", "hash"], ["-hash", "sha256"]):
-        assert any(hash_cmd[i:i + 2] == part for i in range(len(hash_cmd))), (part, hash_cmd)
+        assert any(hash_cmd[i : i + 2] == part for i in range(len(hash_cmd))), (part, hash_cmd)
     assert hash_call["registry"] is identity_registry
 
 
 @pytest.mark.parametrize("failure", [FfmpegError("ffmpeg not found"), CaptureTimeout("slow")])
 def test_an_archive_that_cannot_be_hashed_is_imported_and_set_aside(
-        configure_app, tmp_path, monkeypatch, mp3_import_probes, failure):
+    configure_app, tmp_path, monkeypatch, mp3_import_probes, failure
+):
     """ffmpeg missing or timing out at hash time keeps the import IMPORTED with
     the exact layer pending, and the archive is still handled (deleted, its
     only track imported)."""

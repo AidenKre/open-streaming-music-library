@@ -71,9 +71,7 @@ def _rows():
 def test_a_batch_of_twelve_tricky_rows_is_signed_over_the_decoded_body():
     rows = _rows()
     assert len(rows) > 10
-    fake = FakeLastfm(
-        ok_scrobbles(len(rows), 0, [scrobble_result(r["timestamp"]) for r in rows])
-    )
+    fake = FakeLastfm(ok_scrobbles(len(rows), 0, [scrobble_result(r["timestamp"]) for r in rows]))
 
     _client(fake).scrobble(planted.SESSION_KEY, rows)
 
@@ -87,9 +85,7 @@ def test_a_batch_of_twelve_tricky_rows_is_signed_over_the_decoded_body():
 
 def test_rows_are_indexed_from_zero_with_every_index_written():
     rows = _rows()
-    fake = FakeLastfm(
-        ok_scrobbles(len(rows), 0, [scrobble_result(r["timestamp"]) for r in rows])
-    )
+    fake = FakeLastfm(ok_scrobbles(len(rows), 0, [scrobble_result(r["timestamp"]) for r in rows]))
 
     _client(fake).scrobble(planted.SESSION_KEY, rows)
 
@@ -111,13 +107,12 @@ def test_byte_order_puts_index_ten_before_index_one_and_album_artist_before_albu
     # A signer that sorts naturally ("artist[1]" < "artist[10]" numerically) or
     # case-insensitively ("album[0]" < "albumArtist[0]") computes a different value.
     rows = _rows()
-    fake = FakeLastfm(
-        ok_scrobbles(len(rows), 0, [scrobble_result(r["timestamp"]) for r in rows])
-    )
+    fake = FakeLastfm(ok_scrobbles(len(rows), 0, [scrobble_result(r["timestamp"]) for r in rows]))
 
     _client(fake).scrobble(planted.SESSION_KEY, rows)
 
     pairs = fake.form()
+
     def natural_key(pair):
         base, _, index = pair[0].partition("[")
         return (base.lower(), int(index.rstrip("]")) if index else -1)
@@ -239,12 +234,29 @@ def test_now_playing_refuses_fields_it_does_not_send(track):
 @pytest.mark.parametrize(
     "call, expected",
     [
-        (lambda c: c.scrobble(planted.SESSION_KEY, [{"artist": "A\ud800", "track": "T", "timestamp": 1}]),
-         RowRefused),
-        (lambda c: c.scrobble(planted.SESSION_KEY, [{"artist": "A", "track": "T", "album": "\udcff", "timestamp": 1}]),
-         RowRefused),
-        (lambda c: c.update_now_playing(planted.SESSION_KEY, {"artist": "A", "track": "T\ud83d"}), ValueError),
-        (lambda c: c.scrobble("sk\ud800", [{"artist": "A", "track": "T", "timestamp": 1}]), ValueError),
+        (
+            lambda c: c.scrobble(
+                planted.SESSION_KEY, [{"artist": "A\ud800", "track": "T", "timestamp": 1}]
+            ),
+            RowRefused,
+        ),
+        (
+            lambda c: c.scrobble(
+                planted.SESSION_KEY,
+                [{"artist": "A", "track": "T", "album": "\udcff", "timestamp": 1}],
+            ),
+            RowRefused,
+        ),
+        (
+            lambda c: c.update_now_playing(
+                planted.SESSION_KEY, {"artist": "A", "track": "T\ud83d"}
+            ),
+            ValueError,
+        ),
+        (
+            lambda c: c.scrobble("sk\ud800", [{"artist": "A", "track": "T", "timestamp": 1}]),
+            ValueError,
+        ),
         (lambda c: c.get_session("tok\udcff"), ValueError),
     ],
     ids=["artist", "album", "now playing", "session key", "token"],

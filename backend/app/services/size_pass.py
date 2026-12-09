@@ -41,8 +41,12 @@ HANDED_LINE = (
     "Size check after start: %d files are no longer the size recorded for them; each is read again "
     "(size, duration, bitrate and codec) and its audio identity is checked again."
 )
-UNREADABLE_ONE_LINE = "Size check after start: 1 file could not be read and keeps the size recorded for it."
-UNREADABLE_LINE = "Size check after start: %d files could not be read and keep the size recorded for them."
+UNREADABLE_ONE_LINE = (
+    "Size check after start: 1 file could not be read and keeps the size recorded for it."
+)
+UNREADABLE_LINE = (
+    "Size check after start: %d files could not be read and keep the size recorded for them."
+)
 
 
 class SizePass(WorkerThread):
@@ -105,7 +109,11 @@ class SizePass(WorkerThread):
             found.append(FoundSize(uuid_id, path, revision, size))
         recorded = self._database.fill_track_sizes(found)
         if recorded:
-            operator_logger.info("Size pass: %d file sizes recorded, %d files could not be read.", recorded, unreadable)
+            operator_logger.info(
+                "Size pass: %d file sizes recorded, %d files could not be read.",
+                recorded,
+                unreadable,
+            )
 
     def _check(self) -> bool:
         """One batch of the check after start; True while batches are left."""

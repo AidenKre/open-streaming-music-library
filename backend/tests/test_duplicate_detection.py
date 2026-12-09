@@ -38,9 +38,7 @@ def test_a_lookup_works_out_the_diversity_of_no_candidate_that_cannot_reach_poss
     monkeypatch.setattr(duplicate_detection, "_penalty_diversity", counting)
     subject = FingerprintIdentity("current", "fpcalc", ALGO, 200.0, tuple(BASE))
 
-    found = _fingerprint_matches(
-        conn, subject, db.owner_id, frozenset(), (), EXPLICIT
-    )
+    found = _fingerprint_matches(conn, subject, db.owner_id, frozenset(), (), EXPLICIT)
 
     assert found == []
     assert len(worked_out) == 1  # the subject's own, once
@@ -105,7 +103,11 @@ def test_one_unreadable_stored_print_is_skipped_and_logged_and_the_good_match_is
 
     damaged = fp_track(db, "damaged", BASE)
     good = fp_track(db, "good", BASE)
-    sql(db, "UPDATE track_audio_fingerprint SET data = ? WHERE uuid_id = ?", (b"\x00\x01\x02", damaged))
+    sql(
+        db,
+        "UPDATE track_audio_fingerprint SET data = ? WHERE uuid_id = ?",
+        (b"\x00\x01\x02", damaged),
+    )
     subject = FingerprintIdentity("current", "fpcalc", ALGO, 200.0, tuple(BASE))
 
     with caplog.at_level(logging.WARNING):

@@ -57,7 +57,7 @@ def _central_records(raw: bytes, zf: zipfile.ZipFile):
     """Yield the byte offset of each central-directory record, in infolist order."""
     pos = zf.start_dir
     for _ in zf.infolist():
-        assert raw[pos:pos + 4] == b"PK\x01\x02"
+        assert raw[pos : pos + 4] == b"PK\x01\x02"
         yield pos
         n, m, k = struct.unpack_from("<HHH", raw, pos + 28)
         pos += 46 + n + m + k
@@ -132,9 +132,14 @@ def stage_zip(db, root, tmp_path, entries, **kw) -> dict:
 def make_ledger(db, tmp_path, *, free=10**12, boot_id=BOOT) -> StorageLedger:
     """A real StorageLedger with no floor and a fake disk reporting ``free`` bytes
     (or ``free()`` when it is a function, read at each admission)."""
-    return StorageLedger(db, path=tmp_path, floor_bytes=0, boot_id=boot_id,
-                         default_limit_bytes=None,
-                         disk_usage=lambda p: SimpleNamespace(free=free() if callable(free) else free))
+    return StorageLedger(
+        db,
+        path=tmp_path,
+        floor_bytes=0,
+        boot_id=boot_id,
+        default_limit_bytes=None,
+        disk_usage=lambda p: SimpleNamespace(free=free() if callable(free) else free),
+    )
 
 
 class LedgerSpy:
@@ -152,17 +157,27 @@ class LedgerSpy:
         return getattr(self._ledger, name)
 
 
-def make_expander(db, root, tmp_path, *, archive_limits=None, ledger=None, files=None, boot_id=BOOT, chunk_size=7) -> ZipExpander:
+def make_expander(
+    db, root, tmp_path, *, archive_limits=None, ledger=None, files=None, boot_id=BOOT, chunk_size=7
+) -> ZipExpander:
     """A ZipExpander with tiny archive limits, a free-disk ledger and a small chunk size by default."""
     lim = archive_limits or tiny_limits()
-    return ZipExpander(db, uploads_root=root, boot_id=boot_id,
-                       ledger=ledger or make_ledger(db, tmp_path, boot_id=boot_id),
-                       archive_limits=lambda: lim, files=files, chunk_size=chunk_size)
+    return ZipExpander(
+        db,
+        uploads_root=root,
+        boot_id=boot_id,
+        ledger=ledger or make_ledger(db, tmp_path, boot_id=boot_id),
+        archive_limits=lambda: lim,
+        files=files,
+        chunk_size=chunk_size,
+    )
 
 
 def zip_worker(db, root, tmp_path, *, expander=None, **worker_kw):
     """An UploadValidationWorker whose zip_handler is ``expander`` (default: make_expander)."""
-    return make_worker(db, root, zip_handler=expander or make_expander(db, root, tmp_path), **worker_kw)
+    return make_worker(
+        db, root, zip_handler=expander or make_expander(db, root, tmp_path), **worker_kw
+    )
 
 
 def files_under(root) -> set[Path]:
@@ -178,8 +193,11 @@ def files_under(root) -> set[Path]:
 
 def children_of(db, staged) -> list[dict]:
     """The child upload_items rows of ``staged`` ordered by member_order_key (plain SQL)."""
-    return sql(db, "SELECT * FROM upload_items WHERE owner_id=? AND parent_item_uuid=? ORDER BY member_order_key",
-               (staged["owner_id"], staged["item_uuid"]))
+    return sql(
+        db,
+        "SELECT * FROM upload_items WHERE owner_id=? AND parent_item_uuid=? ORDER BY member_order_key",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
 
 
 class FailingFiles(ReceiptFiles):
@@ -235,7 +253,12 @@ class HookFiles(ReceiptFiles):
     """ReceiptFiles with hooks: ``write_hook(member_no, first_write)`` runs before each write_block (may raise), ``remove_hook(path)`` before each remove (may raise)."""
 
     def __init__(self, write_hook=None, remove_hook=None):
-        self.write_hook, self.remove_hook, self.opened, self._seen = write_hook, remove_hook, 0, set()
+        self.write_hook, self.remove_hook, self.opened, self._seen = (
+            write_hook,
+            remove_hook,
+            0,
+            set(),
+        )
 
     def open_part(self, path):
         self.opened += 1
@@ -256,7 +279,11 @@ class HookFiles(ReceiptFiles):
 
 def unrecorded_files(db, root) -> set[Path]:
     """Files under ``root`` that no upload_items row records as its source_path."""
-    recorded = {Path(r["source_path"]) for r in sql(db, "SELECT source_path FROM upload_items") if r["source_path"]}
+    recorded = {
+        Path(r["source_path"])
+        for r in sql(db, "SELECT source_path FROM upload_items")
+        if r["source_path"]
+    }
     return files_under(root) - recorded
 
 
@@ -267,9 +294,16 @@ def many_entries(count: int) -> list[Entry]:
 def many_worker(db, root, tmp_path, count, *, boot_id=BOOT, ledger=None, files=None):
     """A checker that may expand an archive of ``count`` entries."""
     limits = ArchiveLimits(max_archive_entries=count, max_compression_ratio=100)
-    expander = make_expander(db, root, tmp_path, archive_limits=limits, boot_id=boot_id, files=files,
-                             ledger=ledger or make_ledger(db, tmp_path, boot_id=boot_id),
-                             chunk_size=1024 * 1024)
+    expander = make_expander(
+        db,
+        root,
+        tmp_path,
+        archive_limits=limits,
+        boot_id=boot_id,
+        files=files,
+        ledger=ledger or make_ledger(db, tmp_path, boot_id=boot_id),
+        chunk_size=1024 * 1024,
+    )
     return zip_worker(db, root, tmp_path, expander=expander, boot_id=boot_id)
 
 
@@ -298,10 +332,12 @@ def wrap(db, name, *, before=None, after=None):
 
 def stop_at(worker, n):
     """A ``before`` that stops the server and breaks off the ``n``-th call (0-based)."""
+
     def before(calls):
         if calls == n:
             worker.request_stop()
             raise RuntimeError("the server stopped")
+
     return before
 
 
@@ -316,4 +352,5 @@ def crash_at(n):
     def before(calls):
         if calls == n:
             raise Crash()
+
     return before

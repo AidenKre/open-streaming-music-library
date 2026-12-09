@@ -102,8 +102,12 @@ def test_a_filesystem_that_takes_links_links_and_never_calls_the_hook(paths, mon
     modes = []
     monkeypatch.setattr(shutil, "disk_usage", lambda p: pytest.fail("floor consulted"))
 
-    assert organizer.place_no_replace(
-        source, final, in_use=_never, before_fallback=modes.append, copy_floor_bytes=10**15) == "linked"
+    assert (
+        organizer.place_no_replace(
+            source, final, in_use=_never, before_fallback=modes.append, copy_floor_bytes=10**15
+        )
+        == "linked"
+    )
 
     assert os.path.samefile(source, final)
     assert modes == []
@@ -117,15 +121,19 @@ def test_a_refused_link_on_one_filesystem_renames_after_the_hook(paths, monkeypa
     _refuse(monkeypatch, err)  # replaces the recording link: links refuse
     monkeypatch.setattr(shutil, "disk_usage", lambda p: pytest.fail("floor consulted"))
 
-    assert organizer.place_no_replace(
-        source, final, in_use=_never, before_fallback=rec.hook, copy_floor_bytes=10**15) == "moved"
+    assert (
+        organizer.place_no_replace(
+            source, final, in_use=_never, before_fallback=rec.hook, copy_floor_bytes=10**15
+        )
+        == "moved"
+    )
 
     assert final.read_bytes() == content
     assert not source.exists()
     assert rec.modes == ["rename"]
     names = [e[0] for e in rec.events]
     assert names.index("hook") < names.index("rename")
-    assert ("fsync_dir", "Album") in rec.events[names.index("rename"):]
+    assert ("fsync_dir", "Album") in rec.events[names.index("rename") :]
 
 
 def _copy_events(rec):
@@ -146,13 +154,19 @@ def test_a_link_across_filesystems_copies_through_the_temp_and_links_it(paths, m
     monkeypatch.setattr(organizer.os, "link", link)
     temp = organizer.temp_name_for(final)
 
-    assert organizer.place_no_replace(source, final, in_use=_never, before_fallback=rec.hook) == "copied"
+    assert (
+        organizer.place_no_replace(source, final, in_use=_never, before_fallback=rec.hook)
+        == "copied"
+    )
 
     assert final.read_bytes() == content
     assert source.read_bytes() == content  # the caller removes the source after its journal
     assert not os.path.lexists(temp)
-    assert _copy_events(rec) == [("hook", "copy"), ("fsync_file", temp.name),
-                                 ("link", temp.name, final.name)]
+    assert _copy_events(rec) == [
+        ("hook", "copy"),
+        ("fsync_file", temp.name),
+        ("link", temp.name, final.name),
+    ]
     placed = rec.events.index(("link", temp.name, final.name))
     assert ("fsync_dir", "Album") in rec.events[placed:]
 
@@ -164,13 +178,19 @@ def test_a_copy_onto_a_filesystem_without_links_renames_the_temp(paths, monkeypa
     _refuse(monkeypatch, errno.EXDEV)  # every link refused
     temp = organizer.temp_name_for(final)
 
-    assert organizer.place_no_replace(source, final, in_use=_never, before_fallback=rec.hook) == "copied"
+    assert (
+        organizer.place_no_replace(source, final, in_use=_never, before_fallback=rec.hook)
+        == "copied"
+    )
 
     assert final.read_bytes() == content
     assert source.read_bytes() == content
     assert not os.path.lexists(temp)
     assert [e for e in _copy_events(rec) if e[0] != "link"] == [
-        ("hook", "copy"), ("fsync_file", temp.name), ("rename", temp.name, final.name)]
+        ("hook", "copy"),
+        ("fsync_file", temp.name),
+        ("rename", temp.name, final.name),
+    ]
 
 
 @pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EXDEV])
@@ -222,8 +242,12 @@ def test_a_name_a_track_uses_is_refused_before_the_hook(paths, monkeypatch, err)
     _refuse(monkeypatch, err)
     modes = []
 
-    assert organizer.place_no_replace(source, final, in_use=lambda p: p == final,
-                                      before_fallback=modes.append) is None
+    assert (
+        organizer.place_no_replace(
+            source, final, in_use=lambda p: p == final, before_fallback=modes.append
+        )
+        is None
+    )
 
     assert modes == []
     assert _tree(library) == set()
@@ -346,6 +370,7 @@ def test_a_temp_that_cannot_be_removed_after_its_link_still_counts_as_placed(pat
 
 # ── the free-space floor before a copy ─────────────────────────────────────
 
+
 def test_a_copy_that_would_go_below_the_floor_is_refused_with_nothing_made(paths, monkeypatch):
     source, library, final = paths
     _refuse(monkeypatch, errno.EXDEV)
@@ -354,8 +379,9 @@ def test_a_copy_that_would_go_below_the_floor_is_refused_with_nothing_made(paths
     modes = []
 
     with pytest.raises(OSError) as e:
-        organizer.place_no_replace(source, final, in_use=_never, before_fallback=modes.append,
-                                   copy_floor_bytes=1000)
+        organizer.place_no_replace(
+            source, final, in_use=_never, before_fallback=modes.append, copy_floor_bytes=1000
+        )
 
     assert e.value.errno == errno.ENOSPC
     assert not isinstance(e.value, organizer.HardLinkError)
@@ -363,7 +389,9 @@ def test_a_copy_that_would_go_below_the_floor_is_refused_with_nothing_made(paths
     assert source.exists()
 
 
-def test_the_free_space_is_read_before_the_source_so_its_error_wins_when_both_fail(paths, monkeypatch):
+def test_the_free_space_is_read_before_the_source_so_its_error_wins_when_both_fail(
+    paths, monkeypatch
+):
     source, library, final = paths
     _refuse(monkeypatch, errno.EXDEV)
     source.unlink()  # the source is gone, and the free space cannot be read either
@@ -392,12 +420,16 @@ def test_a_copy_that_stays_above_the_floor_goes_ahead(paths, monkeypatch):
 
     monkeypatch.setattr(shutil, "disk_usage", usage)
 
-    assert organizer.place_no_replace(source, final, in_use=_never, copy_floor_bytes=1000) == "copied"
+    assert (
+        organizer.place_no_replace(source, final, in_use=_never, copy_floor_bytes=1000) == "copied"
+    )
 
     assert seen and all(p.is_relative_to(final.parent.parent.parent) for p in seen)
 
 
-def test_without_copies_allowed_a_link_across_filesystems_fails_with_nothing_placed(paths, monkeypatch):
+def test_without_copies_allowed_a_link_across_filesystems_fails_with_nothing_placed(
+    paths, monkeypatch
+):
     source, library, final = paths
     _refuse(monkeypatch, errno.EXDEV)
 
@@ -410,6 +442,7 @@ def test_without_copies_allowed_a_link_across_filesystems_fails_with_nothing_pla
 
 
 # ── without copies (the deletion put-back) ─────────────────────────────────
+
 
 @pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EPERM])
 def test_without_copies_a_refused_link_on_one_filesystem_still_renames(paths, monkeypatch, err):
@@ -425,6 +458,7 @@ def test_without_copies_a_refused_link_on_one_filesystem_still_renames(paths, mo
 
 # ── the record hook of the copy fallback ────────────────────────────────────
 
+
 def test_in_copy_mode_the_hook_runs_only_once_the_temp_is_this_calls(paths, monkeypatch):
     """The record (written by the hook) proves the temp ours only when the
     temp was created first, with O_EXCL."""
@@ -436,7 +470,9 @@ def test_in_copy_mode_the_hook_runs_only_once_the_temp_is_this_calls(paths, monk
     def hook(mode):
         seen.append((mode, os.path.lexists(temp)))
 
-    assert organizer.place_no_replace(source, final, in_use=_never, before_fallback=hook) == "copied"
+    assert (
+        organizer.place_no_replace(source, final, in_use=_never, before_fallback=hook) == "copied"
+    )
 
     assert seen == [("copy", True)]
 
@@ -480,8 +516,9 @@ def test_unreadable_free_space_raises_the_readers_error_out_of_the_copy(paths, m
     modes = []
 
     with pytest.raises(OSError) as e:
-        organizer.place_no_replace(source, final, in_use=_never, before_fallback=modes.append,
-                                   copy_floor_bytes=1000)
+        organizer.place_no_replace(
+            source, final, in_use=_never, before_fallback=modes.append, copy_floor_bytes=1000
+        )
 
     assert e.value is failure
     assert modes == []
@@ -520,5 +557,9 @@ def test_a_copy_whose_destination_folder_is_missing_raises_what_the_free_space_r
         file_ops._copy_through_temp(source, destination, None, 1000, None)
 
     assert (type(e.value), e.value.errno, e.value.strerror, e.value.filename) == (
-        type(before.value), before.value.errno, before.value.strerror, before.value.filename)
+        type(before.value),
+        before.value.errno,
+        before.value.strerror,
+        before.value.filename,
+    )
     assert source.exists()

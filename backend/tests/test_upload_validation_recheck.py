@@ -52,18 +52,26 @@ def test_a_dead_receipt_of_one_user_never_touches_the_others_file_at_startup(db_
     mine = stage_item(db, root, owner_id=alice, batch_uuid=BATCH, item_uuid=ITEM, content=b"alice")
     make_worker(db, root).process_one()
     # Sam's dead transfer of the same ids, with other expected bytes and no file of its own.
-    sql(db, "INSERT INTO upload_batches (owner_id, batch_uuid, created_at, updated_at) VALUES (?, ?, 1, 1)",
-        (sam, BATCH))
-    sql(db, "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index, "
-            "expected_bytes, expected_sha256, state, lease_boot_id, created_at, updated_at, progress_at) "
-            "VALUES (?, ?, ?, 'x.flac', 0, 5, ?, 'receiving', ?, 1, 1, 1)",
-        (sam, ITEM, BATCH, "ee" * 32, DEAD_BOOT))
+    sql(
+        db,
+        "INSERT INTO upload_batches (owner_id, batch_uuid, created_at, updated_at) VALUES (?, ?, 1, 1)",
+        (sam, BATCH),
+    )
+    sql(
+        db,
+        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index, "
+        "expected_bytes, expected_sha256, state, lease_boot_id, created_at, updated_at, progress_at) "
+        "VALUES (?, ?, ?, 'x.flac', 0, 5, ?, 'receiving', ?, 1, 1, 1)",
+        (sam, ITEM, BATCH, "ee" * 32, DEAD_BOOT),
+    )
 
     reconcile_upload_receipts(db, root, boot_id=BOOT)
 
     assert mine["source"].read_bytes() == b"alice"
     assert item_row(db, mine)["state"] == "review_ready"
-    assert sql(db, "SELECT state FROM upload_items WHERE owner_id = ?", (sam,)) == [{"state": "allocated"}]
+    assert sql(db, "SELECT state FROM upload_items WHERE owner_id = ?", (sam,)) == [
+        {"state": "allocated"}
+    ]
 
 
 # A step that keeps failing backs off instead of spinning.
@@ -110,7 +118,9 @@ def test_an_item_whose_failure_could_not_be_recorded_is_requeued(db_env, monkeyp
         raise OSError("disk I/O error")
 
     monkeypatch.setattr(db, "fail_upload_validation", broken)
-    outcome = make_worker(db, root, probe=FakeProbe(ValidationFailed(probe_timeout()))).process_one()
+    outcome = make_worker(
+        db, root, probe=FakeProbe(ValidationFailed(probe_timeout()))
+    ).process_one()
 
     row = item_row(db, staged)
     assert (outcome, row["state"], row["lease_boot_id"]) == ("error", "validating", None)
@@ -120,7 +130,11 @@ def test_a_cancelled_items_file_that_cannot_be_inspected_keeps_its_quota_row(db_
     db, root, alice = db_env
     staged = stage_item(db, root, owner_id=alice)
     make_worker(db, root).process_one()
-    sql(db, "UPDATE upload_items SET state = 'cancelled' WHERE item_uuid = ?", (staged["item_uuid"],))
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'cancelled' WHERE item_uuid = ?",
+        (staged["item_uuid"],),
+    )
     real = os.lstat
     target = str(staged["source"])
 
@@ -149,8 +163,11 @@ def test_a_row_pointing_into_another_owners_folder_is_never_served(env):
     _, theirs, mine = _point_at_other_owners_file(db, root, alice)
     make_worker(db, root).process_one()
     make_worker(db, root).process_one()
-    sql(db, "UPDATE upload_items SET source_path = ? WHERE owner_id = ? AND item_uuid = ?",
-        (str(theirs["source"]), alice, mine["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET source_path = ? WHERE owner_id = ? AND item_uuid = ?",
+        (str(theirs["source"]), alice, mine["item_uuid"]),
+    )
 
     response = client.get(f"/tracks/uploads/items/{mine['item_uuid']}/preview")
 
@@ -163,8 +180,11 @@ def test_a_cancel_never_removes_a_file_in_another_owners_folder(env):
     _, theirs, mine = _point_at_other_owners_file(db, root, alice)
     make_worker(db, root).process_one()
     make_worker(db, root).process_one()
-    sql(db, "UPDATE upload_items SET source_path = ? WHERE owner_id = ? AND item_uuid = ?",
-        (str(theirs["source"]), alice, mine["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET source_path = ? WHERE owner_id = ? AND item_uuid = ?",
+        (str(theirs["source"]), alice, mine["item_uuid"]),
+    )
 
     assert client.delete(f"/tracks/uploads/items/{mine['item_uuid']}").status_code == 200
 
@@ -174,8 +194,11 @@ def test_a_cancel_never_removes_a_file_in_another_owners_folder(env):
 def test_the_worker_never_reads_a_file_in_another_owners_folder(db_env):
     db, root, alice = db_env
     _, theirs, mine = _point_at_other_owners_file(db, root, alice)
-    sql(db, "UPDATE upload_items SET source_path = ?, progress_at = 0 WHERE owner_id = ? AND item_uuid = ?",
-        (str(theirs["source"]), alice, mine["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET source_path = ?, progress_at = 0 WHERE owner_id = ? AND item_uuid = ?",
+        (str(theirs["source"]), alice, mine["item_uuid"]),
+    )
     probe = FakeProbe()
 
     make_worker(db, root, probe=probe).process_one()
@@ -191,10 +214,15 @@ def test_a_retry_never_treats_a_path_outside_its_folder_as_its_source(env, tmp_p
     make_worker(db, root, probe=FakeProbe(ValidationFailed(probe_timeout()))).process_one()
     outside = tmp_path / "elsewhere.flac"
     outside.write_bytes(b"not ours")
-    sql(db, "UPDATE upload_items SET source_path = ? WHERE item_uuid = ?", (str(outside), staged["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET source_path = ? WHERE item_uuid = ?",
+        (str(outside), staged["item_uuid"]),
+    )
 
-    response = client.post(f"/tracks/uploads/items/{staged['item_uuid']}/retry",
-                           json={"expected_review_version": 0})
+    response = client.post(
+        f"/tracks/uploads/items/{staged['item_uuid']}/retry", json={"expected_review_version": 0}
+    )
 
     assert response.json()["state"] == "allocated"
     assert outside.read_bytes() == b"not ours"
@@ -205,7 +233,8 @@ def test_a_cancelled_source_release_needs_the_item_to_be_cancelled(db_env):
     staged = stage_item(db, root, owner_id=alice)
 
     released = db.release_removed_upload_source(
-        staged["item_uuid"], owner_id=alice, source_path=str(staged["source"]), now=1)
+        staged["item_uuid"], owner_id=alice, source_path=str(staged["source"]), now=1
+    )
 
     assert released is False
     assert item_row(db, staged)["source_path"] == str(staged["source"])

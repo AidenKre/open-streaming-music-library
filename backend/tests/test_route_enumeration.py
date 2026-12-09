@@ -39,10 +39,19 @@ def _probes(app):
 def test_the_enumeration_sees_every_route(module_app_client):
     paths = {template for _, template, _ in _probes(module_app_client.app)}
 
-    assert {"/tracks", "/tracks/{uuid_id:uuid}/stream", "/history", "/auth/logout", "/docs"} <= paths
+    assert {
+        "/tracks",
+        "/tracks/{uuid_id:uuid}/stream",
+        "/history",
+        "/auth/logout",
+        "/docs",
+    } <= paths
     assert len(paths) >= 20
-    assert {"/settings/integrations/lastfm", "/settings/integrations/lastfm/connect",
-            "/settings/integrations/lastfm/complete"} <= paths
+    assert {
+        "/settings/integrations/lastfm",
+        "/settings/integrations/lastfm/connect",
+        "/settings/integrations/lastfm/complete",
+    } <= paths
     assert "/settings/integrations/lastfm/enable" in paths
     assert "/settings/integrations/lastfm/now-playing" in paths
     assert "/tracks/uploads/usage" in paths
@@ -78,7 +87,8 @@ def test_every_non_public_route_refuses_a_bad_token(module_app_client):
 def test_only_the_four_spec_paths_are_public(module_app_client):
     module_app_client.headers.pop("Authorization")
     public = {
-        template for method, template, path in _probes(module_app_client.app)
+        template
+        for method, template, path in _probes(module_app_client.app)
         if module_app_client.request(method, path).status_code != 401
     }
 
@@ -127,6 +137,7 @@ def _code(response):
 
 # ── an oversized body is refused before it is read ──────────────────────────
 
+
 def _call(app, method, path, headers):
     receives, sent = [], []
     body = b"x" * (8 << 20)  # far beyond every bounded_body cap
@@ -139,11 +150,19 @@ def _call(app, method, path, headers):
         sent.append(message)
 
     scope = {
-        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
-        "method": method, "scheme": "http", "path": path, "raw_path": path.encode(),
-        "root_path": "", "query_string": b"",
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "root_path": "",
+        "query_string": b"",
         "headers": [(b"content-length", str(len(body)).encode()), *headers],
-        "client": ("127.0.0.1", 5000), "server": ("testserver", 80), "state": {},
+        "client": ("127.0.0.1", 5000),
+        "server": ("testserver", 80),
+        "state": {},
     }
     asyncio.run(app(scope, receive, send))
     return receives, sent
@@ -184,15 +203,23 @@ def _chunked_call(app, method, path, headers):
         sent.append(message)
 
     scope = {
-        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
-        "method": method, "scheme": "http", "path": path, "raw_path": path.encode(),
-        "root_path": "", "query_string": b"",
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "root_path": "",
+        "query_string": b"",
         "headers": [
             (b"content-length", str(len(_CHUNK) * _CHUNKS).encode()),
             (b"content-type", b"application/json"),
             *headers,
         ],
-        "client": ("127.0.0.1", 5000), "server": ("testserver", 80), "state": {},
+        "client": ("127.0.0.1", 5000),
+        "server": ("testserver", 80),
+        "state": {},
     }
     asyncio.run(app(scope, receive, send))
     return len(receives) * len(_CHUNK), sent[0]["status"]
@@ -233,8 +260,7 @@ def _json_body_routes(app):
 
     def takes_json_body(dependant):
         return any(
-            getattr(d.call, "__qualname__", "").startswith("json_body.")
-            or takes_json_body(d)
+            getattr(d.call, "__qualname__", "").startswith("json_body.") or takes_json_body(d)
             for d in dependant.dependencies
         )
 
@@ -260,8 +286,12 @@ _SECRET = "SECRET-INPUT-NOT-ECHOED"
         (
             "POST",
             "/jobs",
-            {"type": "conversion", "uuid_id": SAMPLE_ID,
-             "params": {"target_codec": {_SECRET: 1}}, "base_revision": _SECRET},
+            {
+                "type": "conversion",
+                "uuid_id": SAMPLE_ID,
+                "params": {"target_codec": {_SECRET: 1}},
+                "base_revision": _SECRET,
+            },
         ),
     ],
     ids=["warm", "quality", "patch-track", "jobs"],

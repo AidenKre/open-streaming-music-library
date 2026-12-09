@@ -26,8 +26,10 @@ from tests.replace_matrix_rig import fake_read, fake_write_metadata_tags, master
 
 
 ENV = {
-    "MUSIC_LIBRARY_DIR": "music", "APP_DATA_DIR": "data",
-    "IMPORT_DIR": "import", "USER_IMPORT_DIR": "import-users",
+    "MUSIC_LIBRARY_DIR": "music",
+    "APP_DATA_DIR": "data",
+    "IMPORT_DIR": "import",
+    "USER_IMPORT_DIR": "import-users",
 }
 
 
@@ -69,9 +71,18 @@ def test_committed_relocate_survives_a_kill_before_the_journal_delete(
         new = tmp_path / "music" / folder / "New" / "song.m4a"
         old.parent.mkdir(parents=True)
         old.write_bytes(master("A", "T", "Old"))
-        track = Track(file_path=old, metadata=TrackMetaData(
-            codec="aac", duration=0.3, bitrate_kbps=128.0, sample_rate_hz=44100,
-            channels=2, title="T", artist="Old"))
+        track = Track(
+            file_path=old,
+            metadata=TrackMetaData(
+                codec="aac",
+                duration=0.3,
+                bitrate_kbps=128.0,
+                sample_rate_hz=44100,
+                channels=2,
+                title="T",
+                artist="Old",
+            ),
+        )
         assert library.add_track(track)
         revision = library.get_track_by_uuid(track.uuid_id).revision
 
@@ -85,11 +96,16 @@ def test_committed_relocate_survives_a_kill_before_the_journal_delete(
             # TestClient's event-loop portal, which would hide the restart.
             # With the slot that route takes for a file write, before any lock.
             slot = client.app.state.work_pool.acquire(
-                WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
+                WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False
+            )
             with slot, pytest.raises(Crash):
                 client.app.state.track_editor.apply_edit(
-                    library, track.uuid_id, {"artist": "New"}, revision,
-                    WriteMode.db_and_master, slot=slot,
+                    library,
+                    track.uuid_id,
+                    {"artist": "New"},
+                    revision,
+                    WriteMode.db_and_master,
+                    slot=slot,
                 )
 
         # The relocate committed; only the journal delete never happened.
@@ -121,16 +137,26 @@ def test_a_second_users_committed_conversion_survives_a_kill_before_the_journal_
         dest = source.with_suffix(".m4a")
         source.parent.mkdir(parents=True)
         source.write_bytes(master("F", "T", "Art"))
-        track = Track(file_path=source, metadata=TrackMetaData(
-            codec="flac", duration=0.3, bitrate_kbps=900.0, sample_rate_hz=44100,
-            channels=2, title="T", artist="Art"))
+        track = Track(
+            file_path=source,
+            metadata=TrackMetaData(
+                codec="flac",
+                duration=0.3,
+                bitrate_kbps=900.0,
+                sample_rate_hz=44100,
+                channels=2,
+                title="T",
+                artist="Art",
+            ),
+        )
         assert library.add_track(track)
         revision = library.get_track_by_uuid(track.uuid_id).revision
         orchestrator = client.app.state.conversion_orchestrator
         install_lossy_conversion_tools(monkeypatch, orchestrator)
         submitted = []
         monkeypatch.setattr(
-            orchestrator.encoder_coordinator, "submit_conversion",
+            orchestrator.encoder_coordinator,
+            "submit_conversion",
             lambda fn: submitted.append(fn),
         )
         job_id = orchestrator.enqueue(library, track.uuid_id, "aac", 192, revision)

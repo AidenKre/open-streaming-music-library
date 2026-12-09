@@ -15,9 +15,7 @@ class TagEditDiskFull(Exception):
 
 
 def tag_edit_storage_refused(exc: InsufficientStorage) -> TrackEditError:
-    return TrackEditError(
-        507, exc.code, exc.message, retryable=True, needed=exc.needed
-    )
+    return TrackEditError(507, exc.code, exc.message, retryable=True, needed=exc.needed)
 
 
 def tag_edit_disk_full() -> TrackEditError:

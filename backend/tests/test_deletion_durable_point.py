@@ -211,7 +211,8 @@ class _SettingsAtClose(sqlite3.Connection):
 
 @pytest.mark.real_sqlite_durability
 def test_an_already_checkpointed_database_was_flushed_by_the_checkpoint_that_emptied_its_log(
-        world, monkeypatch, tmp_path):
+    world, monkeypatch, tmp_path
+):
     """A database with nothing left to checkpoint: the durable point finds no
     work and SQLite issues no flush. What makes its True true is what happened
     before: the commit was flushed when it returned, and the checkpoint that
@@ -333,7 +334,9 @@ def test_a_failed_durable_point_removes_nothing_and_keeps_the_journal(world, mon
 
     # The next clean-up pass, with a working durable point, finishes it.
     monkeypatch.setattr(world.db, "make_durable", DurablePointSpy(world), raising=False)
-    DeletionJanitor(world.db, executor=make_executor(world), music_library_dir=world.music).retry_cleanups()
+    DeletionJanitor(
+        world.db, executor=make_executor(world), music_library_dir=world.music
+    ).retry_cleanups()
 
     assert holding(world) == {} and journal(world, uuid_id) is None
     assert item(world, op, uuid_id)["details"] == []
@@ -359,7 +362,9 @@ def test_a_janitor_pass_has_one_durable_point_before_any_removal(world, monkeypa
     spy = DurablePointSpy(world)
     monkeypatch.setattr(world.db, "make_durable", spy, raising=False)
 
-    DeletionJanitor(world.db, executor=make_executor(world), music_library_dir=world.music).retry_cleanups()
+    DeletionJanitor(
+        world.db, executor=make_executor(world), music_library_dir=world.music
+    ).retry_cleanups()
 
     assert len(spy.calls) == 1 and len(spy.calls[0]["holding"]) == 2
     assert spy.calls[0]["tombstones"] == 2
@@ -371,7 +376,9 @@ def test_a_janitor_pass_whose_durable_point_fails_keeps_every_journal(world, mon
     uuids = _two_committed_cleanups(world)
     monkeypatch.setattr(world.db, "make_durable", DurablePointSpy(world, False), raising=False)
 
-    DeletionJanitor(world.db, executor=make_executor(world), music_library_dir=world.music).retry_cleanups()
+    DeletionJanitor(
+        world.db, executor=make_executor(world), music_library_dir=world.music
+    ).retry_cleanups()
 
     assert len(holding(world)) == 2
     assert all(journal(world, u)["stage"] == "committed" for u in uuids)
@@ -381,6 +388,8 @@ def test_a_janitor_pass_with_nothing_to_clean_needs_no_durable_point(world, monk
     spy = DurablePointSpy(world)
     monkeypatch.setattr(world.db, "make_durable", spy, raising=False)
 
-    DeletionJanitor(world.db, executor=make_executor(world), music_library_dir=world.music).retry_cleanups()
+    DeletionJanitor(
+        world.db, executor=make_executor(world), music_library_dir=world.music
+    ).retry_cleanups()
 
     assert spy.calls == []

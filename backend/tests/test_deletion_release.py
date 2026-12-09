@@ -124,9 +124,7 @@ def test_a_failing_journal_write_is_released_with_nothing_moved(world, monkeypat
 
 
 @pytest.mark.parametrize("delta", [7], ids=["conflict"])
-def test_a_failing_outcome_write_of_a_conflict_is_released_then_finished(
-    world, monkeypatch, delta
-):
+def test_a_failing_outcome_write_of_a_conflict_is_released_then_finished(world, monkeypatch, delta):
     uuid_id, op = _job(world, delta=delta)
     _fail_once(monkeypatch, world.db, "finish_deletion_item")
     executor = make_executor(world)
@@ -143,7 +141,9 @@ def test_a_failing_outcome_after_a_cleared_rename_journal_is_released(world, mon
     master = path_of(world, uuid_id)
     monkeypatch.setattr(file_ops, "move_file", lambda *a, **k: file_ops.MoveResult(moved=False))
     _fail_once(
-        monkeypatch, world.db, "finish_deletion_item",
+        monkeypatch,
+        world.db,
+        "finish_deletion_item",
         when=lambda **k: k.get("status") == "failed",
     )
     executor = make_executor(world)
@@ -161,7 +161,9 @@ def test_a_failing_outcome_after_a_restored_commit_failure_is_released(world, mo
     master = path_of(world, uuid_id)
     _fail_once(monkeypatch, world.db, "_delete_track_in")
     _fail_once(
-        monkeypatch, world.db, "finish_deletion_item",
+        monkeypatch,
+        world.db,
+        "finish_deletion_item",
         when=lambda **k: k.get("status") == "busy",
     )
     executor = make_executor(world)
@@ -185,11 +187,12 @@ def test_a_failing_recovery_required_outcome_still_ends_the_item(world, monkeypa
     def seam(name):
         if name == "after_moved":  # a new import takes the path: no restore possible
             master.write_bytes(b"a new import took the path")
-            sql(world, "UPDATE tracks SET revision = revision + 1000 WHERE uuid_id = ?",
-                (uuid_id,))
+            sql(world, "UPDATE tracks SET revision = revision + 1000 WHERE uuid_id = ?", (uuid_id,))
 
     _fail_once(
-        monkeypatch, world.db, "finish_deletion_item",
+        monkeypatch,
+        world.db,
+        "finish_deletion_item",
         when=lambda **k: k.get("error_code") == "recovery_required",
     )
 
@@ -291,7 +294,9 @@ def test_an_exception_right_after_the_journal_write_is_released(world, caplog, c
     assert tombstone(world, uuid_id) is not None and not master.exists()
 
 
-def test_an_exception_from_the_directory_sync_after_the_move_is_released(world, monkeypatch, caplog, capsys):
+def test_an_exception_from_the_directory_sync_after_the_move_is_released(
+    world, monkeypatch, caplog, capsys
+):
     from app.services import deletion_worker
 
     uuid_id, op = _job(world)
@@ -309,7 +314,9 @@ def test_an_exception_from_the_directory_sync_after_the_move_is_released(world, 
     _assert_path_never_logged(caplog, capsys)
 
 
-def test_an_exception_in_the_target_read_under_the_lock_is_released(world, monkeypatch, caplog, capsys):
+def test_an_exception_in_the_target_read_under_the_lock_is_released(
+    world, monkeypatch, caplog, capsys
+):
     uuid_id, op = _job(world)
     _raise_once(monkeypatch, world.db, "read_deletion_target", on_call=2)  # 1 = the lock-free read
     before = files_under(world.music)
@@ -400,11 +407,12 @@ def test_a_step_that_ended_its_item_as_recovery_required_is_done(world, monkeypa
     def seam(name):
         if name == "after_moved":
             master.write_bytes(b"a new import took the path")
-            sql(world, "UPDATE tracks SET revision = revision + 1000 WHERE uuid_id = ?",
-                (uuid_id,))
+            sql(world, "UPDATE tracks SET revision = revision + 1000 WHERE uuid_id = ?", (uuid_id,))
 
     _fail_once(
-        monkeypatch, world.db, "finish_deletion_item",
+        monkeypatch,
+        world.db,
+        "finish_deletion_item",
         when=lambda **k: k.get("error_code") == "recovery_required",
     )
     worker = DeletionWorker(make_executor(world, seam=seam), idle_poll_s=5)
@@ -435,12 +443,16 @@ def test_a_permanent_database_fault_ends_the_item_failed_after_a_few_releases(wo
     assert live(world, uuid_id) and journal(world, uuid_id) is None
 
 
-@pytest.mark.parametrize("error, expected", [
-    (sqlite3.OperationalError("database is locked"), ("busy", "busy")),
-    (sqlite3.OperationalError("database is busy"), ("busy", "busy")),
-    (sqlite3.OperationalError("disk I/O error"), ("failed", "internal_error")),
-    (OSError(5, "I/O error"), ("failed", "internal_error")),
-], ids=["locked", "busy", "io", "oserror"])
+@pytest.mark.parametrize(
+    "error, expected",
+    [
+        (sqlite3.OperationalError("database is locked"), ("busy", "busy")),
+        (sqlite3.OperationalError("database is busy"), ("busy", "busy")),
+        (sqlite3.OperationalError("disk I/O error"), ("failed", "internal_error")),
+        (OSError(5, "I/O error"), ("failed", "internal_error")),
+    ],
+    ids=["locked", "busy", "io", "oserror"],
+)
 def test_a_fault_that_never_clears_ends_busy_only_when_the_database_was_busy(
     world, monkeypatch, error, expected
 ):
@@ -488,7 +500,9 @@ def test_a_busy_fault_stays_busy_when_the_final_outcome_write_was_retried(world,
 
     monkeypatch.setattr(world.db, "read_deletion_target", locked)
     _fail_once(
-        monkeypatch, world.db, "finish_deletion_item",
+        monkeypatch,
+        world.db,
+        "finish_deletion_item",
         when=lambda **k: k.get("status") == "busy",
     )
     executor = make_executor(world)

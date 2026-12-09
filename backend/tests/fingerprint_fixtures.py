@@ -23,8 +23,14 @@ ITEMS = 300
 # not the shipped defaults; the defaults themselves
 # are pinned in test_matcher_params.py and exercised by the "at the defaults" tests.
 EXPLICIT = MatcherParams(
-    max_offset=24, min_overlap=120, min_items=120, min_diversity=0.15,
-    strong=0.90, possible=0.80, duration_tolerance_s=3.0, duration_tolerance_frac=0.02,
+    max_offset=24,
+    min_overlap=120,
+    min_items=120,
+    min_diversity=0.15,
+    strong=0.90,
+    possible=0.80,
+    duration_tolerance_s=3.0,
+    duration_tolerance_frac=0.02,
 )
 
 
@@ -52,23 +58,42 @@ def noisy(items, bits: int) -> tuple[int, ...]:
 BASE = random_print(1)
 
 
-def fp_track(db, name, items=BASE, *, duration=200.0, state="current", algorithm=ALGO,
-             owner_id=None, digest=None, metadata_duration=None):
+def fp_track(
+    db,
+    name,
+    items=BASE,
+    *,
+    duration=200.0,
+    state="current",
+    algorithm=ALGO,
+    owner_id=None,
+    digest=None,
+    metadata_duration=None,
+):
     """A library track whose identity row has ``fp_state=state`` and (unless
     ``items`` is None) a stored print. Each track gets its own exact digest
     unless one is given, so only the fingerprint layer can pair them."""
     uuid_id = add_track(
-        db, f"/m/{name}.flac", owner_id=owner_id,
+        db,
+        f"/m/{name}.flac",
+        owner_id=owner_id,
         identity={
-            "exact_state": "current", "exact_kind": KIND_PCM,
+            "exact_state": "current",
+            "exact_kind": KIND_PCM,
             "exact_digest": digest or (name.encode().hex() * 64)[:64],
-            "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-            "fp_state": state, "fp_algorithm": algorithm,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "fp_state": state,
+            "fp_algorithm": algorithm,
         },
     )
     if items is not None:
-        sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-                "VALUES (?, 'fpcalc', ?, ?, ?, ?)",
-            (uuid_id, algorithm, duration, len(items), pack_fingerprint(items)))
+        sql(
+            db,
+            "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
+            "VALUES (?, 'fpcalc', ?, ?, ?, ?)",
+            (uuid_id, algorithm, duration, len(items), pack_fingerprint(items)),
+        )
     sql(db, "UPDATE trackmetadata SET duration = ? WHERE uuid_id = ?", (metadata_duration, uuid_id))
     return uuid_id

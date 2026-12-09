@@ -459,9 +459,22 @@ def _public_methods() -> set[str]:
 
 
 def test_every_public_database_method_is_classified():
-    groups = [OWNED, SERVER_WIDE, COVER_ART_RELEASE, USER_ADMIN, IDENTITY_WORKER, IDENTITY_RECONCILE,
-              STORAGE_LEDGER, UPLOAD_RECEIPT_RECONCILE, UPLOAD_VALIDATION_WORKER, UPLOAD_COMMIT_WORKER,
-              LASTFM_PURGE, LASTFM_SENDER, DELETION_WORKER, DELETION_RECOVERY]
+    groups = [
+        OWNED,
+        SERVER_WIDE,
+        COVER_ART_RELEASE,
+        USER_ADMIN,
+        IDENTITY_WORKER,
+        IDENTITY_RECONCILE,
+        STORAGE_LEDGER,
+        UPLOAD_RECEIPT_RECONCILE,
+        UPLOAD_VALIDATION_WORKER,
+        UPLOAD_COMMIT_WORKER,
+        LASTFM_PURGE,
+        LASTFM_SENDER,
+        DELETION_WORKER,
+        DELETION_RECOVERY,
+    ]
     assert sum(len(g) for g in groups) == len(set().union(*groups)), "overlapping groups"
     assert _public_methods() == set().union(*groups)
 
@@ -489,7 +502,8 @@ def test_an_owned_method_takes_a_required_keyword_only_owner(name):
 def test_calling_an_owned_method_without_an_owner_is_a_type_error(owner_db, name):
     method = getattr(Database, name)
     required = [
-        p for p in inspect.signature(method).parameters.values()
+        p
+        for p in inspect.signature(method).parameters.values()
         if p.name != "self"
         and p.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
         and p.default is inspect.Parameter.empty
@@ -520,8 +534,15 @@ def test_the_librarys_allow_list_names_only_methods_the_database_has():
 
 def _track():
     return track_of(
-        Path("/music/a.flac"), "a", artist="b", album="c",
-        bitrate_kbps=None, sample_rate_hz=None, channels=None, track_number=None, disc_number=None,
+        Path("/music/a.flac"),
+        "a",
+        artist="b",
+        album="c",
+        bitrate_kbps=None,
+        sample_rate_hz=None,
+        channels=None,
+        track_number=None,
+        disc_number=None,
     )
 
 
@@ -548,8 +569,13 @@ def _event():
         lambda db, owner: Database.insert_history_events(db, [_event()], owner_id=owner),
         lambda db, owner: Database.seed_user_setting(db, owner_id=owner, key="k", value="v"),
     ],
-    ids=["add_track", "insert_conversion_job", "insert_journal_entry",
-         "insert_history_events", "seed_user_setting"],
+    ids=[
+        "add_track",
+        "insert_conversion_job",
+        "insert_journal_entry",
+        "insert_history_events",
+        "seed_user_setting",
+    ],
 )
 @pytest.mark.parametrize("owner", [ANY_OWNER, None, True, "1"])
 def test_an_owned_insert_needs_a_real_owner(owner_db, call, owner):
@@ -567,25 +593,56 @@ def test_an_owned_insert_needs_a_real_owner(owner_db, call, owner):
             db, 1, "u", "aac", 1.0, 1, 1, owner_id=ANY_OWNER, file_size=None
         ),
         lambda db: Database.undo_inplace_conversion(
-            db, 1, "u", 1, "x", codec="aac", bitrate_kbps=1.0, sample_rate_hz=1, channels=1,
-            owner_id=ANY_OWNER, file_size=None,
+            db,
+            1,
+            "u",
+            1,
+            "x",
+            codec="aac",
+            bitrate_kbps=1.0,
+            sample_rate_hz=1,
+            channels=1,
+            owner_id=ANY_OWNER,
+            file_size=None,
         ),
         lambda db: Database.settle_swapped_conversion_job(db, 1, "u", owner_id=ANY_OWNER),
         lambda db: Database.bump_track_revision(db, "u", owner_id=ANY_OWNER),
-        lambda db: Database.apply_track_metadata_edit(db, "u", {}, 1, owner_id=ANY_OWNER, file_size=SIZE_UNCHANGED),
+        lambda db: Database.apply_track_metadata_edit(
+            db, "u", {}, 1, owner_id=ANY_OWNER, file_size=SIZE_UNCHANGED
+        ),
         lambda db: Database.update_track_cover_art_id(db, "u", 1, owner_id=ANY_OWNER),
         lambda db: Database.mark_cover_art_unusable(db, "u", owner_id=ANY_OWNER),
         lambda db: Database.delete_journal_entry(db, 1, owner_id=ANY_OWNER),
         lambda db: Database.set_user_setting(db, "k", "v", owner_id=ANY_OWNER),
         lambda db: Database.set_storage_limit(db, StorageLimitKind.NONE, owner_id=ANY_OWNER),
         lambda db: Database.refresh_track_audio_properties(
-            db, "u", codec="flac", bitrate_kbps=1.0, sample_rate_hz=1, channels=1,
-            duration=1.0, owner_id=ANY_OWNER, file_size=None,
+            db,
+            "u",
+            codec="flac",
+            bitrate_kbps=1.0,
+            sample_rate_hz=1,
+            channels=1,
+            duration=1.0,
+            owner_id=ANY_OWNER,
+            file_size=None,
         ),
     ],
-    ids=["mark_running", "mark_failed", "mark_cancelled", "complete_job", "undo_swap", "settle_swap", "bump_revision", "edit",
-         "update_cover_art", "mark_cover_art_unusable", "delete_journal_entry", "set_user_setting",
-         "set_storage_limit", "refresh_audio"],
+    ids=[
+        "mark_running",
+        "mark_failed",
+        "mark_cancelled",
+        "complete_job",
+        "undo_swap",
+        "settle_swap",
+        "bump_revision",
+        "edit",
+        "update_cover_art",
+        "mark_cover_art_unusable",
+        "delete_journal_entry",
+        "set_user_setting",
+        "set_storage_limit",
+        "refresh_audio",
+    ],
 )
 def test_an_owned_write_never_accepts_any_owner(owner_db, call):
     """ANY_OWNER is for by-id reads in workers only; every write names its owner."""
@@ -625,9 +682,8 @@ def _any_owner_sites() -> set[tuple[str, str]]:
             for child in ast.iter_child_nodes(node):
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     visit(child, f"{scope}.{child.name}" if scope else child.name)
-                elif (
-                    (isinstance(child, ast.Name) and child.id == "ANY_OWNER")
-                    or (isinstance(child, ast.Attribute) and child.attr == "ANY_OWNER")
+                elif (isinstance(child, ast.Name) and child.id == "ANY_OWNER") or (
+                    isinstance(child, ast.Attribute) and child.attr == "ANY_OWNER"
                 ):
                     sites.add((relative, scope or "<module>"))
                 elif isinstance(child, ast.alias) and child.name == "ANY_OWNER":
@@ -719,7 +775,8 @@ def test_no_route_reaches_the_database_directly(configure_app):
     assert {"get_tracks", "post_history", "get_jobs"} <= set(endpoints)
 
     reaching = {
-        name for name, endpoint in endpoints.items()
+        name
+        for name, endpoint in endpoints.items()
         if "state.database" in inspect.getsource(endpoint)
     }
 

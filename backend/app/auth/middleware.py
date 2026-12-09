@@ -139,9 +139,9 @@ class AuthMiddleware:
             if not is_sqlite_busy(exc):
                 raise
             busy = database_busy_error()
-            await JSONResponse(
-                {"detail": busy.detail}, status_code=503, headers=busy.headers
-            )(scope, receive, send)
+            await JSONResponse({"detail": busy.detail}, status_code=503, headers=busy.headers)(
+                scope, receive, send
+            )
             return
         if error is not None:
             await _reject(error, scope, receive, send)

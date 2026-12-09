@@ -14,7 +14,9 @@ def _identity(db, uuid_id):
     conn = sqlite3.connect(db.context.database_path)
     conn.row_factory = sqlite3.Row
     try:
-        row = conn.execute("SELECT * FROM track_audio_identity WHERE uuid_id = ?", (uuid_id,)).fetchone()
+        row = conn.execute(
+            "SELECT * FROM track_audio_identity WHERE uuid_id = ?", (uuid_id,)
+        ).fetchone()
         return dict(row) if row else None
     finally:
         conn.close()
@@ -28,7 +30,9 @@ def _settle(db, uuid_id):
             "UPDATE track_audio_identity SET exact_state = 'current', exact_kind = 'packets_sha256', "
             "exact_digest = ?, fp_state = 'current', fp_algorithm = 'chromaprint-2', "
             "match_state = 'current', matcher_version = 'm1', priority = 1, generation = 3 "
-            "WHERE uuid_id = ?", (DIGEST, uuid_id))
+            "WHERE uuid_id = ?",
+            (DIGEST, uuid_id),
+        )
         conn.commit()
     finally:
         conn.close()

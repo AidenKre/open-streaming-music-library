@@ -26,34 +26,67 @@ ATTEMPT_RESET = {"attempts": 0, "next_attempt_at": None, "failure_reason": None}
 def _fp(state="current", *, duration=30.0, data=BLOB, items=200, algorithm="chromaprint-2"):
     if state in ("too_short", "failed"):
         duration = data = items = None
-    return {"fp_state": state, "fp_algorithm": algorithm, "fp_backend": "fpcalc",
-            "fp_duration_s": duration, "fp_item_count": items, "fp_data": data}
+    return {
+        "fp_state": state,
+        "fp_algorithm": algorithm,
+        "fp_backend": "fpcalc",
+        "fp_duration_s": duration,
+        "fp_item_count": items,
+        "fp_data": data,
+    }
 
 
 def _track(db, *, owner_id=None, **identity_values):
-    values = {"generation": 3, "exact_state": "current", "exact_digest": "aa" * 32,
-              "exact_kind": "pcm_sha256", "fp_state": "pending", "match_state": "current"}
+    values = {
+        "generation": 3,
+        "exact_state": "current",
+        "exact_digest": "aa" * 32,
+        "exact_kind": "pcm_sha256",
+        "fp_state": "pending",
+        "match_state": "current",
+    }
     values.update(identity_values)
     return add_track(db, "/m/1.flac", owner_id=owner_id, identity=values)
 
 
 def _put_fingerprint(db, uuid_id, data=OLD_BLOB):
-    sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-            "VALUES (?, 'fpcalc', 'chromaprint-1', 12.0, 3, ?)", (uuid_id, data))
+    sql(
+        db,
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
+        "VALUES (?, 'fpcalc', 'chromaprint-1', 12.0, 3, ?)",
+        (uuid_id, data),
+    )
 
 
 def _fingerprint_row(db, uuid_id):
-    rows = sql(db, "SELECT backend, algorithm, duration_s, item_count, data FROM track_audio_fingerprint "
-                   "WHERE uuid_id = ?", (uuid_id,))
+    rows = sql(
+        db,
+        "SELECT backend, algorithm, duration_s, item_count, data FROM track_audio_fingerprint "
+        "WHERE uuid_id = ?",
+        (uuid_id,),
+    )
     return rows[0] if rows else None
 
 
-def _cas(db, uuid_id, fingerprint, *, generation=3, file_path="/m/1.flac", verify=None, owner_id=None,
-         values=None):
+def _cas(
+    db,
+    uuid_id,
+    fingerprint,
+    *,
+    generation=3,
+    file_path="/m/1.flac",
+    verify=None,
+    owner_id=None,
+    values=None,
+):
     return db.update_identity_if_unchanged(
-        uuid_id, generation=generation, file_path=file_path,
-        values=ATTEMPT_RESET if values is None else values, verify=verify,
-        owner_id=db.owner_id if owner_id is None else owner_id, fingerprint=fingerprint,
+        uuid_id,
+        generation=generation,
+        file_path=file_path,
+        values=ATTEMPT_RESET if values is None else values,
+        verify=verify,
+        owner_id=db.owner_id if owner_id is None else owner_id,
+        fingerprint=fingerprint,
     )
 
 
@@ -65,10 +98,18 @@ def test_a_current_print_writes_both_rows_and_re_queues_matching(db):
     assert _cas(db, uuid_id, _fp("current")) is True
 
     row = identity(db, uuid_id)
-    assert (row["fp_state"], row["fp_algorithm"], row["match_state"]) == ("current", "chromaprint-2", "pending")
+    assert (row["fp_state"], row["fp_algorithm"], row["match_state"]) == (
+        "current",
+        "chromaprint-2",
+        "pending",
+    )
     assert (row["attempts"], row["failure_reason"], row["generation"]) == (0, None, 3)
     assert _fingerprint_row(db, uuid_id) == {
-        "backend": "fpcalc", "algorithm": "chromaprint-2", "duration_s": 30.0, "item_count": 200, "data": BLOB,
+        "backend": "fpcalc",
+        "algorithm": "chromaprint-2",
+        "duration_s": 30.0,
+        "item_count": 200,
+        "data": BLOB,
     }
 
 
@@ -94,7 +135,11 @@ def test_a_print_with_no_blob_stores_none_and_removes_an_old_one(db, state):
     _put_fingerprint(db, uuid_id)
     assert _cas(db, uuid_id, _fp(state)) is True
     row = identity(db, uuid_id)
-    assert (row["fp_state"], row["fp_algorithm"], row["match_state"]) == (state, "chromaprint-2", "current")
+    assert (row["fp_state"], row["fp_algorithm"], row["match_state"]) == (
+        state,
+        "chromaprint-2",
+        "current",
+    )
     assert _fingerprint_row(db, uuid_id) is None
 
 
@@ -107,9 +152,16 @@ def test_only_a_final_fingerprint_state_can_be_written(db, state):
     assert identity(db, uuid_id) == before
 
 
-@pytest.mark.parametrize("change", [
-    {"fp_data": None}, {"fp_duration_s": None}, {"fp_duration_s": 0.0}, {"fp_algorithm": None},
-], ids=["no-blob", "no-duration", "zero-duration", "no-algorithm"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"fp_data": None},
+        {"fp_duration_s": None},
+        {"fp_duration_s": 0.0},
+        {"fp_algorithm": None},
+    ],
+    ids=["no-blob", "no-duration", "zero-duration", "no-algorithm"],
+)
 def test_a_malformed_print_changes_neither_row(db, change):
     uuid_id = _track(db)
     _put_fingerprint(db, uuid_id)
@@ -125,8 +177,11 @@ def test_the_fingerprint_row_fails_the_whole_write(db, monkeypatch):
     # row keeps its old state too. A trigger stands in for any failure there.
     uuid_id = _track(db)
     before = identity(db, uuid_id)
-    sql(db, "CREATE TRIGGER no_fp BEFORE INSERT ON track_audio_fingerprint "
-            "BEGIN SELECT RAISE(ABORT, 'nope'); END")
+    sql(
+        db,
+        "CREATE TRIGGER no_fp BEFORE INSERT ON track_audio_fingerprint "
+        "BEGIN SELECT RAISE(ABORT, 'nope'); END",
+    )
     with pytest.raises(sqlite3.DatabaseError):
         _cas(db, uuid_id, _fp("current"))
     assert identity(db, uuid_id) == before
@@ -161,9 +216,16 @@ def test_a_refused_write_changes_neither_row(db, refusal):
 def test_without_a_fingerprint_argument_the_fingerprint_row_is_untouched(db):
     uuid_id = _track(db)
     _put_fingerprint(db, uuid_id)
-    assert db.update_identity_if_unchanged(
-        uuid_id, generation=3, file_path="/m/1.flac", values=ATTEMPT_RESET, owner_id=db.owner_id,
-    ) is True
+    assert (
+        db.update_identity_if_unchanged(
+            uuid_id,
+            generation=3,
+            file_path="/m/1.flac",
+            values=ATTEMPT_RESET,
+            owner_id=db.owner_id,
+        )
+        is True
+    )
     assert _fingerprint_row(db, uuid_id)["data"] == OLD_BLOB
     assert identity(db, uuid_id)["fp_state"] == "pending"
 
@@ -181,40 +243,68 @@ from app.services.audio_identity import (  # noqa: E402
 
 
 def _staged(fingerprint):
-    return AudioIdentity(exact=ExactAudioHash(KIND_PCM, "cc" * 32, 44100, 2, 16),
-                         tool_versions="ffmpeg 9.0.2; fpcalc 1.6.2", computed_at=NOW, fingerprint=fingerprint)
+    return AudioIdentity(
+        exact=ExactAudioHash(KIND_PCM, "cc" * 32, 44100, 2, 16),
+        tool_versions="ffmpeg 9.0.2; fpcalc 1.6.2",
+        computed_at=NOW,
+        fingerprint=fingerprint,
+    )
 
 
 def _insert(db, uuid_id, identity_value, *, present):
     with db._connection(commit=True) as conn:
-        Database._insert_audio_identity_in(conn, uuid_id, identity_value, fingerprinter_present=present)
+        Database._insert_audio_identity_in(
+            conn, uuid_id, identity_value, fingerprinter_present=present
+        )
 
 
 @pytest.mark.parametrize("present", [True, False])
 def test_an_insert_with_a_computed_print_stores_it_as_is(db, present):
     uuid_id = add_track(db, "/m/1.flac", identity={"_none": True})
-    _insert(db, uuid_id, _staged(FingerprintIdentity("current", "fpcalc", "chromaprint-2", 30.0, ITEMS)),
-            present=present)
+    _insert(
+        db,
+        uuid_id,
+        _staged(FingerprintIdentity("current", "fpcalc", "chromaprint-2", 30.0, ITEMS)),
+        present=present,
+    )
     row = identity(db, uuid_id)
     assert (row["exact_state"], row["fp_state"], row["fp_algorithm"], row["match_state"]) == (
-        "current", "current", "chromaprint-2", "pending")
+        "current",
+        "current",
+        "chromaprint-2",
+        "pending",
+    )
     assert _fingerprint_row(db, uuid_id) == {
-        "backend": "fpcalc", "algorithm": "chromaprint-2", "duration_s": 30.0, "item_count": 200, "data": BLOB}
+        "backend": "fpcalc",
+        "algorithm": "chromaprint-2",
+        "duration_s": 30.0,
+        "item_count": 200,
+        "data": BLOB,
+    }
 
 
 def test_an_insert_with_a_too_short_print_stores_no_blob(db):
     uuid_id = add_track(db, "/m/1.flac", identity={"_none": True})
-    _insert(db, uuid_id, _staged(FingerprintIdentity("too_short", "fpcalc", "chromaprint-2", None, ())),
-            present=True)
+    _insert(
+        db,
+        uuid_id,
+        _staged(FingerprintIdentity("too_short", "fpcalc", "chromaprint-2", None, ())),
+        present=True,
+    )
     assert (identity(db, uuid_id)["fp_state"], _fingerprint_row(db, uuid_id)) == ("too_short", None)
 
 
 @pytest.mark.parametrize("fingerprint", [None, FingerprintUnavailable("timeout")])
 @pytest.mark.parametrize("present, expected", [(True, "pending"), (False, "unavailable")])
-def test_an_insert_without_a_computed_print_follows_the_fingerprinter_flag(db, fingerprint, present, expected):
+def test_an_insert_without_a_computed_print_follows_the_fingerprinter_flag(
+    db, fingerprint, present, expected
+):
     uuid_id = add_track(db, "/m/1.flac", identity={"_none": True})
     _insert(db, uuid_id, _staged(fingerprint), present=present)
-    assert (identity(db, uuid_id)["fp_state"], identity(db, uuid_id)["fp_algorithm"]) == (expected, None)
+    assert (identity(db, uuid_id)["fp_state"], identity(db, uuid_id)["fp_algorithm"]) == (
+        expected,
+        None,
+    )
     assert _fingerprint_row(db, uuid_id) is None
 
 
@@ -225,6 +315,12 @@ def test_the_conversion_writer_ignores_a_carried_print_and_keeps_its_rule(db):
     _put_fingerprint(db, uuid_id)
     with db._connection(commit=True) as conn:
         assert Database._write_conversion_identity_in(
-            conn, uuid_id, _staged(FingerprintIdentity("low_information", "fpcalc", "chromaprint-2", 3.0, ITEMS)),
-            audio_unchanged=True)
-    assert (identity(db, uuid_id)["fp_state"], _fingerprint_row(db, uuid_id)["data"]) == ("current", OLD_BLOB)
+            conn,
+            uuid_id,
+            _staged(FingerprintIdentity("low_information", "fpcalc", "chromaprint-2", 3.0, ITEMS)),
+            audio_unchanged=True,
+        )
+    assert (identity(db, uuid_id)["fp_state"], _fingerprint_row(db, uuid_id)["data"]) == (
+        "current",
+        OLD_BLOB,
+    )

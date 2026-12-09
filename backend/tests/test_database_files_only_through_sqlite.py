@@ -55,8 +55,14 @@ APP = Path(__file__).resolve().parents[1] / "app"
 NAMES_THE_DATABASE_PATH = {
     ("database/core.py", "_connection"): "hands it to open_connection",
     ("database/core.py", "hold_open"): "hands it to open_connection",
-    ("database/schema.py", "_existing_schema_version"): "the read-only schema check (the exception below)",
-    ("database/schema.py", "require_current_schema"): "puts it into the 'No database at …' sentence",
+    (
+        "database/schema.py",
+        "_existing_schema_version",
+    ): "the read-only schema check (the exception below)",
+    (
+        "database/schema.py",
+        "require_current_schema",
+    ): "puts it into the 'No database at …' sentence",
     ("database/lastfm.py", "purge_lastfm_data"): "hands it to a SQLite connection for VACUUM",
     ("main.py", "_open_database"): "creates the database's folder before the first start",
     ("main.py", "_build_matching_helper"): "hands it to the helper, whose child opens it read-only",
@@ -72,11 +78,40 @@ ONLY_THE_NAMING_STATEMENT = {("main.py", "_open_database")}
 # name of the call: ``os.open`` and ``path.open`` are both ``open``). They are
 # the ways to open, copy, move, remove or flush a file beside SQLite.
 RAW_FILE_CALLS = {
-    "open", "fdopen", "copy", "copyfile", "copy2", "copyfileobj", "copytree", "move",
-    "read_bytes", "read_text", "write_bytes", "write_text", "unlink", "remove", "rmtree",
-    "rename", "replace", "touch", "truncate", "fsync", "fdatasync", "fcntl", "lockf", "flock",
-    "mmap", "sendfile", "fsync_file", "fsync_dir", "link", "symlink", "hardlink_to",
-    "symlink_to", "chmod", "NamedTemporaryFile",
+    "open",
+    "fdopen",
+    "copy",
+    "copyfile",
+    "copy2",
+    "copyfileobj",
+    "copytree",
+    "move",
+    "read_bytes",
+    "read_text",
+    "write_bytes",
+    "write_text",
+    "unlink",
+    "remove",
+    "rmtree",
+    "rename",
+    "replace",
+    "touch",
+    "truncate",
+    "fsync",
+    "fdatasync",
+    "fcntl",
+    "lockf",
+    "flock",
+    "mmap",
+    "sendfile",
+    "fsync_file",
+    "fsync_dir",
+    "link",
+    "symlink",
+    "hardlink_to",
+    "symlink_to",
+    "chmod",
+    "NamedTemporaryFile",
 }
 # The one exception. ``_existing_schema_version`` copies the database file and
 # its log to a temporary folder when a log exists and its index file does not
@@ -105,14 +140,20 @@ SIDE_FILE_SUFFIXES = {"-wal", "-shm"}
 # would miss the durable settings (and one to another file must say so here).
 CALLS_SQLITE3_CONNECT = {
     ("database/core.py", "open_connection"): "the opener itself",
-    ("database/schema.py", "_existing_schema_version"):
-        "read-only, and must not switch a refused file to WAL (the opener would)",
-    ("database/table_rebuild.py", "rebuild_tables"):
-        "the backup copy: another file, not database.db; the opener would write it "
-        "through a log of its own and leave side files beside it",
-    ("services/duplicate_detection.py", "_helper_connection_to"):
-        "the matching helper's read-only connection, opened in the child process, "
-        "never in the server's (it must not switch the file's mode or write)",
+    (
+        "database/schema.py",
+        "_existing_schema_version",
+    ): "read-only, and must not switch a refused file to WAL (the opener would)",
+    (
+        "database/table_rebuild.py",
+        "rebuild_tables",
+    ): "the backup copy: another file, not database.db; the opener would write it "
+    "through a log of its own and leave side files beside it",
+    (
+        "services/duplicate_detection.py",
+        "_helper_connection_to",
+    ): "the matching helper's read-only connection, opened in the child process, "
+    "never in the server's (it must not switch the file's mode or write)",
 }
 
 # Rule 5. The database file's name is spelled once, where the server's
@@ -148,7 +189,8 @@ def _naming_statements(statements):
     """The innermost statements that name the database path."""
     naming = [s for s in statements if any(_is_the_database_path(n) for n in ast.walk(s))]
     return [
-        s for s in naming
+        s
+        for s in naming
         if not any(o is not s and o in naming for o in ast.walk(s) if isinstance(o, ast.stmt))
     ]
 
@@ -164,8 +206,10 @@ def _call_name(call: ast.Call) -> str | None:
 def _is_sqlite3_connect(call: ast.Call) -> bool:
     func = call.func
     return (
-        isinstance(func, ast.Attribute) and func.attr == "connect"
-        and isinstance(func.value, ast.Name) and func.value.id == "sqlite3"
+        isinstance(func, ast.Attribute)
+        and func.attr == "connect"
+        and isinstance(func.value, ast.Name)
+        and func.value.id == "sqlite3"
     )
 
 
@@ -177,7 +221,9 @@ def _scan_source(module: str, tree: ast.Module, found: dict) -> None:
     for function, nodes, statements in _functions(tree):
         key = (module, function)
         mentions = any(_is_the_database_path(n) for n in nodes)
-        constants = {n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        constants = {
+            n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str)
+        }
         suffix = bool(constants & SIDE_FILE_SUFFIXES)
         if mentions:
             found["names_path"].add(key)
@@ -193,10 +239,12 @@ def _scan_source(module: str, tree: ast.Module, found: dict) -> None:
             if key in ONLY_THE_NAMING_STATEMENT:
                 naming = _naming_statements(statements)
                 looked_at = [n for s in naming for n in ast.walk(s) if isinstance(n, ast.Call)]
-                if any(isinstance(s, (ast.Assign, ast.AnnAssign, ast.AugAssign)) for s in naming) or any(
-                    isinstance(n, ast.NamedExpr) for s in naming for n in ast.walk(s)
-                ):
-                    found["raw_calls"].setdefault(key, set()).add("<the path is put into a variable>")
+                if any(
+                    isinstance(s, (ast.Assign, ast.AnnAssign, ast.AugAssign)) for s in naming
+                ) or any(isinstance(n, ast.NamedExpr) for s in naming for n in ast.walk(s)):
+                    found["raw_calls"].setdefault(key, set()).add(
+                        "<the path is put into a variable>"
+                    )
             raw = {_call_name(c) for c in looked_at} & RAW_FILE_CALLS
             if raw:
                 found["raw_calls"].setdefault(key, set()).update(raw)
@@ -207,8 +255,14 @@ def _scan_source(module: str, tree: ast.Module, found: dict) -> None:
 
 
 def _empty_scan() -> dict:
-    return {"names_path": set(), "raw_calls": {}, "given_to": {}, "spells_suffix": set(),
-            "spells_file_name": set(), "sqlite3_connect": set()}
+    return {
+        "names_path": set(),
+        "raw_calls": {},
+        "given_to": {},
+        "spells_suffix": set(),
+        "spells_file_name": set(),
+        "sqlite3_connect": set(),
+    }
 
 
 _SCAN_OF_THE_APP: list[dict] = []
@@ -308,20 +362,19 @@ def test_in_the_startup_function_the_guard_looks_at_the_statement_that_names_the
         "    with open(other_file) as f:\n"
         "        f.read()\n"
     )
-    direct = (
-        "def _open_database():\n"
-        "    size = len(database.context.database_path.read_bytes())\n"
-    )
+    direct = "def _open_database():\n    size = len(database.context.database_path.read_bytes())\n"
     through_a_variable = (
-        "def _open_database():\n"
-        "    path = database.context.database_path\n"
-        "    open(path).close()\n"
+        "def _open_database():\n    path = database.context.database_path\n    open(path).close()\n"
     )
     key = ("main.py", "_open_database")
 
     assert _scan_text("main.py", harmless)["raw_calls"] == {}
-    assert _scan_text("main.py", direct)["raw_calls"] == {key: {"read_bytes", "<the path is put into a variable>"}}
-    assert _scan_text("main.py", through_a_variable)["raw_calls"] == {key: {"<the path is put into a variable>"}}
+    assert _scan_text("main.py", direct)["raw_calls"] == {
+        key: {"read_bytes", "<the path is put into a variable>"}
+    }
+    assert _scan_text("main.py", through_a_variable)["raw_calls"] == {
+        key: {"<the path is put into a variable>"}
+    }
 
 
 # ── the exception's reason: when the schema check copies ────────────────────
@@ -372,7 +425,8 @@ def _database_at(tmp_path, state: str) -> Database:
     ],
 )
 def test_the_schema_check_copies_the_files_only_for_a_log_without_its_index(
-        tmp_path, copies, state, copied):
+    tmp_path, copies, state, copied
+):
     database = _database_at(tmp_path, state)
     del copies[:]  # the set-up's own copies
 
@@ -382,7 +436,9 @@ def test_the_schema_check_copies_the_files_only_for_a_log_without_its_index(
 
 
 @pytest.mark.parametrize("check", ["require_current_schema", "initialize"])
-def test_the_schema_check_makes_no_copy_while_this_process_holds_a_connection(tmp_path, copies, check):
+def test_the_schema_check_makes_no_copy_while_this_process_holds_a_connection(
+    tmp_path, copies, check
+):
     """The held connection has made the index file, so the check reads through
     SQLite (which never closes a descriptor under its own locks)."""
     database = plain_database(tmp_path)
@@ -539,7 +595,6 @@ def test_a_held_database_file_reached_through_another_spelling_of_its_folder_is_
 def test_the_run_time_guard_is_on_for_every_test(request):
     """The check runs at the end of each test without being asked for."""
     assert "_no_raw_open_of_a_held_database" in request.fixturenames
-
 
 
 def test_a_raw_open_planted_in_an_ordinary_module_is_seen_from_its_tree(tmp_path):

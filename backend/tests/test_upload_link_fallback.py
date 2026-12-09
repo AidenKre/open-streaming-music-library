@@ -19,7 +19,14 @@ import pytest
 from app.services import organizer, upload_placement
 from tests.crash import Crash
 from tests.identity_worker_fixtures import sql
-from tests.upload_commit_fixtures import FakeExact, accept, journal, library_root, make_commit_worker, ready_item
+from tests.upload_commit_fixtures import (
+    FakeExact,
+    accept,
+    journal,
+    library_root,
+    make_commit_worker,
+    ready_item,
+)
 from tests.upload_publish_fixtures import make_publisher, prepared_commit
 from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
@@ -72,6 +79,7 @@ def _final(db, commit) -> Path:
 
 # ── the import goes through on a library without hard links ─────────────────
 
+
 @pytest.mark.parametrize("mode", list(MODES))
 def test_a_library_without_hard_links_still_imports(db, music, monkeypatch, caplog, mode):
     commit = _accepted(db, music)
@@ -90,9 +98,13 @@ def test_a_library_without_hard_links_still_imports(db, music, monkeypatch, capl
     assert not commit["work"].exists()
     assert not os.path.lexists(organizer.temp_name_for(Path(track["file_path"])))
     record = json.loads(_record(commit).read_text())  # kept until the journal clean-up
-    assert record == {"v": 1, "sha256": hashlib.sha256(commit["content"]).hexdigest(),
-                      "size": len(commit["content"]), "final": track["file_path"],
-                      "temp": mode.startswith("copy")}
+    assert record == {
+        "v": 1,
+        "sha256": hashlib.sha256(commit["content"]).hexdigest(),
+        "size": len(commit["content"]),
+        "final": track["file_path"],
+        "temp": mode.startswith("copy"),
+    }
     operator = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
     assert len(operator) == 1 and "hard links" in operator[0] and "/" not in operator[0]
 
@@ -120,8 +132,13 @@ def test_a_byte_copy_import_measures_its_record_from_the_work_file(db, music, mo
     assert measured == [commit["work"]]
     [track] = sql(db, "SELECT file_path FROM tracks WHERE uuid_id = ?", (commit["track"],))
     record = json.loads(_record(commit).read_text())
-    assert record == {"v": 1, "sha256": hashlib.sha256(b"audio-record").hexdigest(),
-                      "size": len(b"audio-record"), "final": track["file_path"], "temp": False}
+    assert record == {
+        "v": 1,
+        "sha256": hashlib.sha256(b"audio-record").hexdigest(),
+        "size": len(b"audio-record"),
+        "final": track["file_path"],
+        "temp": False,
+    }
 
 
 def test_the_operator_line_is_written_once_per_process(db, music, monkeypatch, caplog):
@@ -152,10 +169,12 @@ def test_the_record_is_on_disk_before_the_file_moves(db, music, monkeypatch):
     commit = _accepted(db, music)
     events = []
     real_rename = os.rename
-    monkeypatch.setattr(upload_placement, "fsync_file",
-                        lambda p: events.append(("fsync_file", Path(p).name)))
-    monkeypatch.setattr(upload_placement, "fsync_dir",
-                        lambda p: events.append(("fsync_dir", Path(p))))
+    monkeypatch.setattr(
+        upload_placement, "fsync_file", lambda p: events.append(("fsync_file", Path(p).name))
+    )
+    monkeypatch.setattr(
+        upload_placement, "fsync_dir", lambda p: events.append(("fsync_dir", Path(p)))
+    )
 
     def rename(src, dst, *args, **kwargs):
         events.append(("rename", Path(src).name))
@@ -174,6 +193,7 @@ def test_the_record_is_on_disk_before_the_file_moves(db, music, monkeypatch):
 
 # ── failures stay ordinary and retryable ────────────────────────────────────
 
+
 def test_a_real_permission_refusal_behind_eperm_places_nothing(db, music, monkeypatch):
     commit = _accepted(db, music)
     library = library_root(db, music, commit["owner_id"])
@@ -191,7 +211,10 @@ def test_a_real_permission_refusal_behind_eperm_places_nothing(db, music, monkey
 
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_retryable"]) == (
-        "review_ready", "upload_commit_failed", 1)
+        "review_ready",
+        "upload_commit_failed",
+        1,
+    )
     assert _tree(library) == before  # nothing placed, no folder left
     assert not commit["work"].exists()
     assert commit["source"].exists()
@@ -226,7 +249,10 @@ def test_a_full_disk_while_placing_answers_insufficient_storage(db, music, monke
 
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_retryable"]) == (
-        "review_ready", "insufficient_storage", 1)
+        "review_ready",
+        "insufficient_storage",
+        1,
+    )
     assert _tree(library) == set()  # no temp, no folder
     assert commit["source"].exists()
 
@@ -254,6 +280,7 @@ def test_another_failure_while_placing_stays_upload_commit_failed(db, music, mon
 
 # ── the free-space floor before a copy ──────────────────────────────────────
 
+
 def test_a_copy_below_the_floor_is_refused_as_a_full_disk(db, music, monkeypatch):
     commit = _accepted(db, music)
     library = library_root(db, music, commit["owner_id"])
@@ -261,13 +288,17 @@ def test_a_copy_below_the_floor_is_refused_as_a_full_disk(db, music, monkeypatch
     _refuse(monkeypatch, errno.EXDEV)
     monkeypatch.setattr(shutil, "disk_usage", lambda p: _Usage(10**9, 0, 10**6))
     worker = make_commit_worker(
-        db, music, after_prepared=make_publisher(db, music, copy_floor_bytes=10**6))
+        db, music, after_prepared=make_publisher(db, music, copy_floor_bytes=10**6)
+    )
 
     assert worker.process_one() == "failed"
 
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_retryable"]) == (
-        "review_ready", "insufficient_storage", 1)
+        "review_ready",
+        "insufficient_storage",
+        1,
+    )
     assert _tree(library) == set()
     assert commit["source"].exists()
 
@@ -287,7 +318,8 @@ def test_the_floor_is_not_consulted_when_nothing_is_copied(db, music, monkeypatc
 
     monkeypatch.setattr(shutil, "disk_usage", usage)
     worker = make_commit_worker(
-        db, music, after_prepared=make_publisher(db, music, copy_floor_bytes=10**18))
+        db, music, after_prepared=make_publisher(db, music, copy_floor_bytes=10**18)
+    )
 
     assert worker.process_one() == "imported"
 
@@ -295,6 +327,7 @@ def test_the_floor_is_not_consulted_when_nothing_is_copied(db, music, monkeypatc
 
 
 # ── the proof: size + sha256 of the final against the record ────────────────
+
 
 def _placed_row(db, music, *, content=b"audio-A", final_bytes=None):
     """A prepared journal in the owner's library whose record was written and
@@ -304,11 +337,16 @@ def _placed_row(db, music, *, content=b"audio-A", final_bytes=None):
     work.write_bytes(content)
     root = library_root(db, music, commit["owner_id"])
     final = root / "Artist" / f"{commit['track']}.flac"
-    sql(db, "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
+        (str(final), commit["owner_id"], commit["op"]),
+    )
     row = journal(db, commit)
     # as a copy writes it: the temp (made first, with O_EXCL) is this call's
-    upload_placement.write_record(row, uploads_root=music / ".uploads", library_root=root, temp=True)
+    upload_placement.write_record(
+        row, uploads_root=music / ".uploads", library_root=root, temp=True
+    )
     final.parent.mkdir(parents=True, exist_ok=True)
     if final_bytes is None:
         os.rename(work, final)
@@ -407,7 +445,9 @@ def test_a_tampered_final_outside_the_owners_root_is_never_hashed(db, music, tmp
     outside.parent.mkdir()
     os.rename(final, outside)
     row = {**row, "final_path": str(outside)}
-    record = Path(row["work_path"] + ".place")  # the record names it too: only the root guard is left
+    record = Path(
+        row["work_path"] + ".place"
+    )  # the record names it too: only the root guard is left
     record.write_text(json.dumps({**json.loads(record.read_text()), "final": str(outside)}))
     opened = []
     real_open = os.open
@@ -423,6 +463,7 @@ def test_a_tampered_final_outside_the_owners_root_is_never_hashed(db, music, tmp
 
 
 # ── leftovers: the temp and the record ─────────────────────────────────────
+
 
 def _leftovers(music, row, root):
     return upload_placement.clear_leftovers(row, uploads_root=music / ".uploads", library_root=root)
@@ -503,8 +544,9 @@ def test_a_record_naming_a_final_outside_the_owners_root_removes_nothing(db, mus
 def test_a_record_for_another_final_name_is_no_proof(db, music):
     _commit, row, root, work, final = _placed_row(db, music)
     record = Path(str(work) + ".place")
-    record.write_text(json.dumps({**json.loads(record.read_text()),
-                                  "final": str(final.with_name("other.flac"))}))
+    record.write_text(
+        json.dumps({**json.loads(record.read_text()), "final": str(final.with_name("other.flac"))})
+    )
 
     assert _placed(music, row, root) is False
 
@@ -537,6 +579,7 @@ def test_a_tampered_work_path_outside_the_owners_stage_is_never_trusted(db, musi
 
 # ── a retry after a crash in the middle of a copy ───────────────────────────
 
+
 def test_a_retry_removes_its_own_half_copy_and_imports(db, music, monkeypatch):
     commit = _accepted(db, music)
     _refuse(monkeypatch, errno.EXDEV)
@@ -564,8 +607,11 @@ def test_a_file_at_the_temp_name_without_a_record_fails_the_copy_and_stays(db, m
     work.write_bytes(b"audio-A")
     root = library_root(db, music, commit["owner_id"])
     final = root / "Artist" / f"{commit['track']}.flac"
-    sql(db, "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
+        (str(final), commit["owner_id"], commit["op"]),
+    )
     temp = organizer.temp_name_for(final)
     temp.parent.mkdir(parents=True)
     temp.write_bytes(b"someone else's")

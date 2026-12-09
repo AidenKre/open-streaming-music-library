@@ -53,7 +53,9 @@ def create_job_table(path: Path, table: str) -> None:
         conn.close()
 
 
-def insert_job(path: Path, table: str, owner: int, job: str, state: str = "pending", lease=None) -> None:
+def insert_job(
+    path: Path, table: str, owner: int, job: str, state: str = "pending", lease=None
+) -> None:
     table = _scratch(table)
     conn = connect_job_table(path)
     try:

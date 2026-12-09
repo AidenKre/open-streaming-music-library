@@ -337,12 +337,16 @@ def _note_raw_database_open(event, args):
             if os.path.realpath(path) != os.path.join(os.path.dirname(main), name):
                 continue
             frame = sys._getframe(1)
-            while frame is not None and not frame.f_code.co_filename.startswith((_APP_DIR, _TESTS_DIR)):
+            while frame is not None and not frame.f_code.co_filename.startswith(
+                (_APP_DIR, _TESTS_DIR)
+            ):
                 frame = frame.f_back
             if frame is not None and frame.f_code.co_filename.startswith(_APP_DIR):
                 _RAW_DATABASE_OPENS.append(os.path.join(os.path.dirname(main), name))
     except Exception as error:  # a hook that raises would fail the open it was told of
-        _RAW_DATABASE_OPENS.append(f"(nothing known: the guard itself failed with {type(error).__name__})")
+        _RAW_DATABASE_OPENS.append(
+            f"(nothing known: the guard itself failed with {type(error).__name__})"
+        )
 
 
 sys.addaudithook(_note_raw_database_open)
@@ -364,6 +368,7 @@ def check_no_raw_database_open() -> None:
 def _no_raw_open_of_a_held_database():
     yield
     check_no_raw_database_open()
+
 
 @pytest.fixture(autouse=True)
 def _tool_rule_off():
@@ -634,7 +639,9 @@ TEST_ADMIN_USERNAME = "admin"
 TEST_ADMIN_PASSWORD = "test-admin-password"
 
 
-def log_in(client, username: str = TEST_ADMIN_USERNAME, password: str = TEST_ADMIN_PASSWORD) -> dict:
+def log_in(
+    client, username: str = TEST_ADMIN_USERNAME, password: str = TEST_ADMIN_PASSWORD
+) -> dict:
     """``POST /auth/login`` and return the 200 body (tokens, user, instance id)."""
     response = client.post("/auth/login", json={"username": username, "password": password})
     assert response.status_code == 200, response.text
@@ -964,7 +971,9 @@ def module_app_client(_module_app):
     client.app.dependency_overrides.clear()
     client.app.dependency_overrides.update(overrides)
     if _data_version(observer) != before:
-        pytest.fail("a test on the module's shared app committed a write to its database", pytrace=False)
+        pytest.fail(
+            "a test on the module's shared app committed a write to its database", pytrace=False
+        )
 
 
 @pytest.fixture
@@ -1070,8 +1079,14 @@ def recording_scan_watcher():
             seen.append(path)
             return True
 
-        watcher = FileWatcher(import_dir=root, on_file=on_file, pool=None, threads=8,
-                              quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
+        watcher = FileWatcher(
+            import_dir=root,
+            on_file=on_file,
+            pool=None,
+            threads=8,
+            quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
+            poll_s=0.2,
+        )
         made.append((watcher.executor, hold))
         return watcher, seen
 
@@ -1169,6 +1184,8 @@ def pytest_collection_modifyitems(config, items):
         if reason is not None:
             item.add_marker(pytest.mark.skip(reason=reason))
         if "large_archive" in names and os.environ.get("OSML_LARGE_ARCHIVE") != "1":
-            item.add_marker(pytest.mark.skip(reason="large archive: set OSML_LARGE_ARCHIVE=1 to run"))
+            item.add_marker(
+                pytest.mark.skip(reason="large archive: set OSML_LARGE_ARCHIVE=1 to run")
+            )
         if "requires_chmod_denial" in names and not chmod_denies():
             item.add_marker(pytest.mark.skip(reason=CHMOD_SKIP_REASON))

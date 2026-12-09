@@ -167,8 +167,7 @@ def patch_track(
         except EmptyTrackEdit:
             raise HTTPException(
                 status_code=422,
-                detail="Edit would leave the track with no title, artist, "
-                "album, or album artist",
+                detail="Edit would leave the track with no title, artist, album, or album artist",
             )
         except NameInUse:
             raise name_in_use().to_http()
@@ -186,6 +185,4 @@ def patch_track(
         except (TagWriteError, MasterWriteError) as e:
             raise HTTPException(status_code=500, detail=f"Master file write failed: {e}")
 
-    return PatchTrackResponse(
-        uuid_id=uuid_id, revision=new_revision, master_written=master_written
-    )
+    return PatchTrackResponse(uuid_id=uuid_id, revision=new_revision, master_written=master_written)

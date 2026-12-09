@@ -27,9 +27,7 @@ class SessionTokens:
 
 
 def new_session_tokens() -> SessionTokens:
-    return SessionTokens(
-        token=secrets.token_urlsafe(32), media_token=secrets.token_urlsafe(32)
-    )
+    return SessionTokens(token=secrets.token_urlsafe(32), media_token=secrets.token_urlsafe(32))
 
 
 @dataclass(frozen=True)
@@ -54,9 +52,7 @@ def _live_session_from_row(row: dict | None) -> LiveSession | None:
 
 
 async def lookup_session(database, token: str) -> LiveSession | None:
-    row = await anyio.to_thread.run_sync(
-        database.get_live_session, hash_token(token)
-    )
+    row = await anyio.to_thread.run_sync(database.get_live_session, hash_token(token))
     return _live_session_from_row(row)
 
 

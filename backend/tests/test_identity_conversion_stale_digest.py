@@ -35,7 +35,8 @@ STALE = "f" * 64
 def test_a_correct_conversion_passes_over_a_stale_stored_digest(tmp_path, tools):
     expected = EXACT["flac24.flac"].digest
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE
+    )
 
     conv._run_submitted(coordinator)
 
@@ -50,7 +51,8 @@ def test_a_correct_conversion_passes_over_a_stale_stored_digest(tmp_path, tools)
 
 def test_a_real_mismatch_over_a_stale_digest_still_fails_and_marks_the_row_stale(tmp_path, tools):
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE
+    )
     spy.rewrite_temp = _mismatched
     original = source.read_bytes()
 
@@ -63,14 +65,19 @@ def test_a_real_mismatch_over_a_stale_digest_still_fails_and_marks_the_row_stale
     assert len(spy.computed_source()) == 1
     row = _identity(db, track.uuid_id)
     # The stored digest was wrong: the worker must recompute every layer.
-    assert (row["generation"], row["exact_state"], row["fp_state"], row["match_state"]) \
-        == (before["generation"] + 1, "pending", "pending", "pending")
+    assert (row["generation"], row["exact_state"], row["fp_state"], row["match_state"]) == (
+        before["generation"] + 1,
+        "pending",
+        "pending",
+        "pending",
+    )
     assert wakeup.seen == [(before["generation"] + 1, 0)]  # woken after the mark committed
 
 
 def test_a_mismatch_over_a_correct_stored_digest_fails_and_leaves_the_row(tmp_path, tools):
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest)
+        tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest
+    )
     spy.rewrite_temp = _mismatched
 
     conv._run_submitted(coordinator)
@@ -86,15 +93,19 @@ def test_a_track_change_during_the_re_hash_is_a_track_change_not_absorbed(tmp_pa
     """Another writer bumps the generation while the source is hashed again: the
     job must not adopt that generation as its own."""
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE
+    )
     real = spy.__call__
 
     class BumpingSpy(type(spy)):
         def __call__(self, path, codec_hint, **kwargs):
             identity = real(path, codec_hint, **kwargs)
             if ".tagged." not in Path(path).name:
-                sql_dicts(db, "UPDATE track_audio_identity SET generation = generation + 1 "
-                         "WHERE uuid_id = ?", (track.uuid_id,))
+                sql_dicts(
+                    db,
+                    "UPDATE track_audio_identity SET generation = generation + 1 WHERE uuid_id = ?",
+                    (track.uuid_id,),
+                )
             return identity
 
     orch.compute_identity = BumpingSpy()
@@ -108,8 +119,10 @@ def test_a_track_change_during_the_re_hash_is_a_track_change_not_absorbed(tmp_pa
     assert db.list_journal_entries() == []
 
 
-UNVERIFIED = ("Conversion stopped: the converted audio could not be verified against the "
-              "original, so the original was kept.")
+UNVERIFIED = (
+    "Conversion stopped: the converted audio could not be verified against the "
+    "original, so the original was kept."
+)
 
 
 def _failing_source_rehash(spy, reason):
@@ -122,21 +135,27 @@ def _failing_source_rehash(spy, reason):
         if ".tagged." in Path(path).name:
             return real(path, codec_hint, **kwargs)
         # The call is recorded on the spy; nothing hashes the file.
-        spy.calls.append((Path(path).name, codec_hint, tool_call(compute_identity, path, codec_hint, **kwargs)))
-        return AudioIdentity(exact=ExactUnavailable("failed", reason),
-                             tool_versions=None, computed_at=1)
+        spy.calls.append(
+            (Path(path).name, codec_hint, tool_call(compute_identity, path, codec_hint, **kwargs))
+        )
+        return AudioIdentity(
+            exact=ExactUnavailable("failed", reason), tool_versions=None, computed_at=1
+        )
 
     return failing_source
 
 
 @pytest.mark.parametrize("reason", ["timeout", "decode_error", "tool_missing"])
-def test_a_re_hash_that_cannot_run_after_a_mismatch_fails_the_job_unverified(tmp_path, tools, reason):
+def test_a_re_hash_that_cannot_run_after_a_mismatch_fails_the_job_unverified(
+    tmp_path, tools, reason
+):
     """The converted audio did not match the stored digest, and nothing clears
     that evidence: the job fails, the original stays, the message says the
     conversion could not be verified (not that it did not match), and the row
     is marked stale so the worker recomputes it and a retry can pass."""
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE
+    )
     orch.compute_identity = _failing_source_rehash(spy, reason)
     original = source.read_bytes()
 
@@ -148,8 +167,12 @@ def test_a_re_hash_that_cannot_run_after_a_mismatch_fails_the_job_unverified(tmp
     assert db.list_journal_entries() == []
     assert not list(source.parent.glob("*.m4a"))  # no converted copy left beside the original
     row = _identity(db, track.uuid_id)
-    assert (row["generation"], row["exact_state"], row["fp_state"], row["match_state"]) \
-        == (before["generation"] + 1, "pending", "pending", "pending")
+    assert (row["generation"], row["exact_state"], row["fp_state"], row["match_state"]) == (
+        before["generation"] + 1,
+        "pending",
+        "pending",
+        "pending",
+    )
     assert wakeup.seen == [(before["generation"] + 1, 0)]  # woken after the mark committed
 
 
@@ -157,7 +180,8 @@ def test_a_killed_re_hash_stops_the_job_and_keeps_the_original(tmp_path, tools):
     """A re-hash killed (shutdown or cancel) after a stored-digest mismatch stops
     the job with the "check stopped" text; the master is untouched."""
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE
+    )
     orch.compute_identity = _failing_source_rehash(spy, "killed")
     original = source.read_bytes()
 
@@ -174,16 +198,22 @@ def test_a_killed_re_hash_stops_the_job_and_keeps_the_original(tmp_path, tools):
 
 
 def _stale_parameters(db, uuid_id):
-    sql_dicts(db, "UPDATE track_audio_identity SET exact_digest = ?, sample_rate_hz = 8000 WHERE uuid_id = ?",
-         (STALE, uuid_id))
+    sql_dicts(
+        db,
+        "UPDATE track_audio_identity SET exact_digest = ?, sample_rate_hz = 8000 WHERE uuid_id = ?",
+        (STALE, uuid_id),
+    )
 
 
-def test_stored_parameters_that_differ_from_the_output_are_checked_against_a_fresh_hash(tmp_path, tools):
+def test_stored_parameters_that_differ_from_the_output_are_checked_against_a_fresh_hash(
+    tmp_path, tools
+):
     """The stored row is not trusted for its parameters either: the source is hashed
     again, the conversion is verified against that, and the row is marked stale."""
     expected = EXACT["flac24.flac"].digest
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE
+    )
     _stale_parameters(db, track.uuid_id)
 
     conv._run_submitted(coordinator)
@@ -198,7 +228,8 @@ def test_stored_parameters_that_differ_from_the_output_are_checked_against_a_fre
 
 def test_a_real_mismatch_behind_stale_stored_parameters_still_fails(tmp_path, tools):
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE
+    )
     _stale_parameters(db, track.uuid_id)
     spy.rewrite_temp = _mismatched
     original = source.read_bytes()
@@ -212,7 +243,8 @@ def test_a_real_mismatch_behind_stale_stored_parameters_still_fails(tmp_path, to
 
 def test_stale_stored_parameters_with_a_re_hash_that_cannot_run_fail_unverified(tmp_path, tools):
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE
+    )
     _stale_parameters(db, track.uuid_id)
     orch.compute_identity = _failing_source_rehash(spy, "timeout")
     original = source.read_bytes()
@@ -227,12 +259,19 @@ def test_stale_stored_parameters_with_a_re_hash_that_cannot_run_fail_unverified(
 # --- each clause of the fresh-hash decision on its own -------------------
 
 
-def test_a_correct_stored_digest_with_wrong_stored_parameters_is_still_marked_stale(tmp_path, tools):
+def test_a_correct_stored_digest_with_wrong_stored_parameters_is_still_marked_stale(
+    tmp_path, tools
+):
     """The stored digest is right but its sample rate is not: the row did not describe
     the file, so it is marked stale even though the fresh digest equals the stored one."""
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest)
-    sql_dicts(db, "UPDATE track_audio_identity SET sample_rate_hz = 8000 WHERE uuid_id = ?", (track.uuid_id,))
+        tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest
+    )
+    sql_dicts(
+        db,
+        "UPDATE track_audio_identity SET sample_rate_hz = 8000 WHERE uuid_id = ?",
+        (track.uuid_id,),
+    )
 
     conv._run_submitted(coordinator)
 
@@ -243,7 +282,9 @@ def test_a_correct_stored_digest_with_wrong_stored_parameters_is_still_marked_st
     assert wakeup.seen == [(g + 1, 0), (g + 2, 0)]  # the stale mark, then the commit
 
 
-def test_a_real_parameter_change_behind_a_stale_stored_digest_skips_the_check(tmp_path, tools, caplog):
+def test_a_real_parameter_change_behind_a_stale_stored_digest_skips_the_check(
+    tmp_path, tools, caplog
+):
     """The stored digest is stale and the conversion really changes the sample rate:
     the fresh hash shows a parameter change, so the check is skipped, not failed."""
     from app.services.audio_identity import AudioIdentity, ExactAudioHash
@@ -254,11 +295,13 @@ def test_a_real_parameter_change_behind_a_stale_stored_digest_skips_the_check(tm
         exact = identity.exact
         return AudioIdentity(
             exact=ExactAudioHash(exact.kind, "0" * 64, 8000, exact.channels, exact.bits_per_sample),
-            tool_versions=identity.tool_versions, computed_at=identity.computed_at,
+            tool_versions=identity.tool_versions,
+            computed_at=identity.computed_at,
         )
 
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE
+    )
     spy.rewrite_temp = other_rate
 
     conv._run_submitted(coordinator)
@@ -272,11 +315,16 @@ def test_a_real_parameter_change_behind_a_stale_stored_digest_skips_the_check(tm
 def test_the_fresh_re_hash_runs_under_the_jobs_registry_and_job_id(tmp_path, tools):
     """A cancel during the re-hash must reach its ffmpeg."""
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE
+    )
 
     conv._run_submitted(coordinator)
 
     assert db.get_conversion_job(job_id)["status"] == "done"
     [(name, _, call)] = spy.computed_source()  # the stored digest disagreed: one fresh hash
     assert name == "song.flac"
-    assert (call["registry"], call["job_id"], call["low_priority"]) == (orch._registry, job_id, False)
+    assert (call["registry"], call["job_id"], call["low_priority"]) == (
+        orch._registry,
+        job_id,
+        False,
+    )

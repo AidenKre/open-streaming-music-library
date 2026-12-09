@@ -36,15 +36,20 @@ def _names(plan: ArchivePlan):
 
 # --- the plan --------------------------------------------------------------
 
+
 @pytest.mark.parametrize("name,mode", [("a.tar", "w"), ("a.tar.gz", "w:gz")])
 def test_a_tar_lists_its_audio_entries_and_counts_the_rest(tmp_path, name, mode):
-    path = write_tar(tmp_path / name, [
-        tar_info("Album", kind=tarfile.DIRTYPE),
-        ("Album/a.flac", AUDIO),
-        ("Album/cover.jpg", b"jpeg"),
-        ("Album/b.mp3", b"B" * 200),
-        ("__MACOSX/Album/x.flac", b"junk"),
-    ], mode=mode)
+    path = write_tar(
+        tmp_path / name,
+        [
+            tar_info("Album", kind=tarfile.DIRTYPE),
+            ("Album/a.flac", AUDIO),
+            ("Album/cover.jpg", b"jpeg"),
+            ("Album/b.mp3", b"B" * 200),
+            ("__MACOSX/Album/x.flac", b"junk"),
+        ],
+        mode=mode,
+    )
 
     plan = import_archive.inspect(path, tiny_limits())
 
@@ -55,8 +60,9 @@ def test_a_tar_lists_its_audio_entries_and_counts_the_rest(tmp_path, name, mode)
 
 @pytest.mark.parametrize("build", [rar5, rar4], ids=["rar5", "rar4"])
 def test_a_rar_lists_its_audio_entries(tmp_path, build):
-    path = write_rar(tmp_path / "a.rar", [("a.mp3", AUDIO), ("notes.txt", b"x"), ("b.flac", AUDIO)],
-                     build=build)
+    path = write_rar(
+        tmp_path / "a.rar", [("a.mp3", AUDIO), ("notes.txt", b"x"), ("b.flac", AUDIO)], build=build
+    )
 
     plan = import_archive.inspect(path, tiny_limits())
 
@@ -67,8 +73,11 @@ def test_a_rar_lists_its_audio_entries(tmp_path, build):
 def test_a_zip_goes_through_the_shared_zip_inspection(tmp_path, monkeypatch):
     calls = []
     sentinel = ArchivePlan((), 0)
-    monkeypatch.setattr(import_archive, "inspect_archive",
-                        lambda path, limits: calls.append((path, limits)) or sentinel)
+    monkeypatch.setattr(
+        import_archive,
+        "inspect_archive",
+        lambda path, limits: calls.append((path, limits)) or sentinel,
+    )
     path = tmp_path / "a.zip"
     limits = tiny_limits()
 
@@ -77,6 +86,7 @@ def test_a_zip_goes_through_the_shared_zip_inspection(tmp_path, monkeypatch):
 
 
 # --- the extension decides the format ---------------------------------------
+
 
 def _zip_bytes():
     buf = io.BytesIO()
@@ -93,19 +103,24 @@ def _tar_bytes(mode="w"):
     return buf.getvalue()
 
 
-@pytest.mark.parametrize("name,content", [
-    ("zip-in.tar", _zip_bytes),
-    ("xz-in.tar", lambda: _tar_bytes("w:xz")),
-    ("gz-in.tar", lambda: _tar_bytes("w:gz")),
-    ("plain-in.tar.gz", lambda: _tar_bytes("w")),
-    ("bz2-in.tar.gz", lambda: _tar_bytes("w:bz2")),
-    ("zip-in.rar", _zip_bytes),
-    ("tar-in.rar", lambda: _tar_bytes("w")),
-    ("xz-in.zip", lambda: _tar_bytes("w:xz")),
-    ("garbage.tar", lambda: b"not a tar at all" * 40),
-    ("garbage.rar", lambda: b"not a rar at all" * 40),
-])
-def test_an_archive_whose_real_format_differs_from_its_extension_is_invalid(tmp_path, name, content):
+@pytest.mark.parametrize(
+    "name,content",
+    [
+        ("zip-in.tar", _zip_bytes),
+        ("xz-in.tar", lambda: _tar_bytes("w:xz")),
+        ("gz-in.tar", lambda: _tar_bytes("w:gz")),
+        ("plain-in.tar.gz", lambda: _tar_bytes("w")),
+        ("bz2-in.tar.gz", lambda: _tar_bytes("w:bz2")),
+        ("zip-in.rar", _zip_bytes),
+        ("tar-in.rar", lambda: _tar_bytes("w")),
+        ("xz-in.zip", lambda: _tar_bytes("w:xz")),
+        ("garbage.tar", lambda: b"not a tar at all" * 40),
+        ("garbage.rar", lambda: b"not a rar at all" * 40),
+    ],
+)
+def test_an_archive_whose_real_format_differs_from_its_extension_is_invalid(
+    tmp_path, name, content
+):
     path = tmp_path / name.replace("-in", "")
     path.write_bytes(content())
 
@@ -114,13 +129,17 @@ def test_an_archive_whose_real_format_differs_from_its_extension_is_invalid(tmp_
 
 # --- the shared per-member rules reach the tar / RAR lister ------------------
 
-@pytest.mark.parametrize("entries,code", [
-    ([("../evil.flac", AUDIO)], "upload_archive_unsafe_path"),
-    ([("/abs/evil.flac", AUDIO)], "upload_archive_unsafe_path"),
-    ([("A.flac", AUDIO), ("a.FLAC", AUDIO)], "upload_archive_duplicate_names"),
-    ([("a.flac", AUDIO), ("inner.zip", b"PK")], "upload_archive_nested"),
-    ([(f"{i}.txt", b"x") for i in range(9)], "upload_archive_too_many_members"),
-])
+
+@pytest.mark.parametrize(
+    "entries,code",
+    [
+        ([("../evil.flac", AUDIO)], "upload_archive_unsafe_path"),
+        ([("/abs/evil.flac", AUDIO)], "upload_archive_unsafe_path"),
+        ([("A.flac", AUDIO), ("a.FLAC", AUDIO)], "upload_archive_duplicate_names"),
+        ([("a.flac", AUDIO), ("inner.zip", b"PK")], "upload_archive_nested"),
+        ([(f"{i}.txt", b"x") for i in range(9)], "upload_archive_too_many_members"),
+    ],
+)
 def test_the_shared_member_rules_apply_to_a_tar(tmp_path, entries, code):
     _fail(write_tar(tmp_path / "a.tar", entries), code)
 
@@ -128,7 +147,10 @@ def test_the_shared_member_rules_apply_to_a_tar(tmp_path, entries, code):
 def test_a_tar_member_and_the_unpacked_total_are_not_capped_by_size(tmp_path):
     path = write_tar(tmp_path / "a.tar", [("a.flac", b"A" * 1500), ("b.flac", b"B" * 1500)])
 
-    assert [m.declared_bytes for m in import_archive.inspect(path, tiny_limits()).members] == [1500, 1500]
+    assert [m.declared_bytes for m in import_archive.inspect(path, tiny_limits()).members] == [
+        1500,
+        1500,
+    ]
 
 
 def test_more_audio_entries_than_the_old_cap_are_listed_from_a_tar(tmp_path):
@@ -139,16 +161,21 @@ def test_more_audio_entries_than_the_old_cap_are_listed_from_a_tar(tmp_path):
 
 @pytest.mark.parametrize("build", [rar5, rar4], ids=["rar5", "rar4"])
 def test_the_shared_member_rules_apply_to_a_rar(tmp_path, build):
-    _fail(write_rar(tmp_path / "a.rar", [("../evil.mp3", AUDIO)], build=build),
-          "upload_archive_unsafe_path")
+    _fail(
+        write_rar(tmp_path / "a.rar", [("../evil.mp3", AUDIO)], build=build),
+        "upload_archive_unsafe_path",
+    )
 
 
-@pytest.mark.parametrize("entry", [
-    tar_info("link.flac", kind=tarfile.SYMTYPE, linkname="/etc/passwd"),
-    tar_info("hard.flac", kind=tarfile.LNKTYPE, linkname="a.flac"),
-    tar_info("fifo", kind=tarfile.FIFOTYPE),
-    tar_info("dev", kind=tarfile.CHRTYPE),
-])
+@pytest.mark.parametrize(
+    "entry",
+    [
+        tar_info("link.flac", kind=tarfile.SYMTYPE, linkname="/etc/passwd"),
+        tar_info("hard.flac", kind=tarfile.LNKTYPE, linkname="a.flac"),
+        tar_info("fifo", kind=tarfile.FIFOTYPE),
+        tar_info("dev", kind=tarfile.CHRTYPE),
+    ],
+)
 def test_link_and_device_entries_are_refused(tmp_path, entry):
     path = write_tar(tmp_path / "a.tar", [("a.flac", AUDIO), entry])
 
@@ -157,17 +184,21 @@ def test_link_and_device_entries_are_refused(tmp_path, entry):
 
 # --- the archive-wide compression ratio ------------------------------------
 
+
 def test_a_tar_gz_expanding_beyond_the_ratio_is_refused(tmp_path):
     # Every entry counts (the lister has to decompress non-audio data too).
-    path = write_tar(tmp_path / "a.tar.gz", [("a.flac", AUDIO), ("zeros.txt", bytes(100_000))],
-                     mode="w:gz")
+    path = write_tar(
+        tmp_path / "a.tar.gz", [("a.flac", AUDIO), ("zeros.txt", bytes(100_000))], mode="w:gz"
+    )
     assert 300 + 100_000 > 10 * path.stat().st_size
 
     _fail(path, "upload_archive_ratio_exceeded")
 
 
 def test_the_ratio_boundary(tmp_path):
-    path = write_tar(tmp_path / "a.tar.gz", [("a.flac", AUDIO), ("b.txt", bytes(20_000))], mode="w:gz")
+    path = write_tar(
+        tmp_path / "a.tar.gz", [("a.flac", AUDIO), ("b.txt", bytes(20_000))], mode="w:gz"
+    )
     declared, size = 300 + 20_000, path.stat().st_size
     at = -(-declared // size)  # the smallest ratio that admits it
     assert at > 1
@@ -204,6 +235,7 @@ def test_an_empty_tar_has_no_members(tmp_path):
 
 def _no_libarchive(monkeypatch):
     """libarchive must not even open the file: the Python pre-checks refuse it."""
+
     def refuse(*args, **kwargs):
         raise AssertionError("libarchive opened an archive the pre-check should refuse")
 
@@ -211,10 +243,13 @@ def _no_libarchive(monkeypatch):
     monkeypatch.setattr(import_archive.libarchive, "fd_reader", refuse)
 
 
-@pytest.mark.parametrize("fmt", [tarfile.GNU_FORMAT, tarfile.PAX_FORMAT], ids=["gnu-longname", "pax"])
+@pytest.mark.parametrize(
+    "fmt", [tarfile.GNU_FORMAT, tarfile.PAX_FORMAT], ids=["gnu-longname", "pax"]
+)
 @pytest.mark.parametrize("name,mode", [("a.tar", "w"), ("a.tar.gz", "w:gz")])
 def test_r1_1_an_oversized_special_header_is_refused_before_libarchive_reads_it(
-        tmp_path, monkeypatch, fmt, name, mode):
+    tmp_path, monkeypatch, fmt, name, mode
+):
     """libarchive reads a long-name header's body into memory (1000 MiB from a
     1 MB tar.gz); a special header over 64 KiB is refused first."""
     path = tmp_path / name
@@ -226,7 +261,9 @@ def test_r1_1_an_oversized_special_header_is_refused_before_libarchive_reads_it(
     _fail(path, "upload_archive_invalid", max_compression_ratio=10**6)
 
 
-@pytest.mark.parametrize("fmt", [tarfile.GNU_FORMAT, tarfile.PAX_FORMAT], ids=["gnu-longname", "pax"])
+@pytest.mark.parametrize(
+    "fmt", [tarfile.GNU_FORMAT, tarfile.PAX_FORMAT], ids=["gnu-longname", "pax"]
+)
 def test_r1_1_a_long_name_under_the_cap_is_listed(tmp_path, fmt):
     path = tmp_path / "a.tar"
     with tarfile.open(path, "w", format=fmt) as t:
@@ -251,7 +288,12 @@ def test_r1_6_a_directory_entry_with_data_is_refused(tmp_path, monkeypatch):
     hidden = _tar_raw([tar_info("hidden.mp3", AUDIO)])
     folder, _ = tar_info("dir", kind=tarfile.DIRTYPE)
     folder.size = len(hidden)
-    raw = folder.tobuf(format=tarfile.USTAR_FORMAT) + hidden + _tar_raw([tar_info("a.mp3", AUDIO)]) + bytes(1024)
+    raw = (
+        folder.tobuf(format=tarfile.USTAR_FORMAT)
+        + hidden
+        + _tar_raw([tar_info("a.mp3", AUDIO)])
+        + bytes(1024)
+    )
     path = tmp_path / "a.tar"
     path.write_bytes(raw)
 
@@ -287,9 +329,12 @@ def test_r1_6_zero_padding_after_the_end_marker_is_fine(tmp_path):
     assert _names(import_archive.inspect(path, tiny_limits())) == ["a.mp3"]
 
 
-@pytest.mark.parametrize("content", [_zip_bytes, lambda: b"7z\xbc\xaf\x27\x1c" + bytes(200)],
-                         ids=["zip", "7z"])
-def test_r1_4_a_rar_without_a_rar_signature_is_refused_before_libarchive(tmp_path, monkeypatch, content):
+@pytest.mark.parametrize(
+    "content", [_zip_bytes, lambda: b"7z\xbc\xaf\x27\x1c" + bytes(200)], ids=["zip", "7z"]
+)
+def test_r1_4_a_rar_without_a_rar_signature_is_refused_before_libarchive(
+    tmp_path, monkeypatch, content
+):
     path = tmp_path / "a.rar"
     path.write_bytes(content())
     _no_libarchive(monkeypatch)
@@ -298,7 +343,9 @@ def test_r1_4_a_rar_without_a_rar_signature_is_refused_before_libarchive(tmp_pat
 
 
 @pytest.mark.parametrize("build,fmt", [(rar5, "rar5"), (rar4, "rar")], ids=["rar5", "rar4"])
-def test_r2_1_a_rar_is_read_with_the_rar_reader_its_signature_names(tmp_path, monkeypatch, build, fmt):
+def test_r2_1_a_rar_is_read_with_the_rar_reader_its_signature_names(
+    tmp_path, monkeypatch, build, fmt
+):
     """With every format enabled, a file starting with a RAR signature and
     ending with a huge ZIP was parsed by the ZIP reader (it outbids RAR)."""
     path = write_rar(tmp_path / "a.rar", [("a.mp3", AUDIO)], build=build)
@@ -360,7 +407,21 @@ def test_r2_2_the_header_walk_stops_when_the_server_stops(tmp_path, monkeypatch)
 def test_r2_nit_more_audio_formats_count_as_audio_the_server_cannot_import():
     from app.services.upload_zip import is_other_audio
 
-    for name in ("02.mp4", "r.m4r", "w.webm", "a.ac3", "d.dts", "s.spx", "m.mid", "m.midi", "s.shn",
-                 "b.aax", "t.mod", "t.xm", "t.it", "t.s3m"):
+    for name in (
+        "02.mp4",
+        "r.m4r",
+        "w.webm",
+        "a.ac3",
+        "d.dts",
+        "s.spx",
+        "m.mid",
+        "m.midi",
+        "s.shn",
+        "b.aax",
+        "t.mod",
+        "t.xm",
+        "t.it",
+        "t.s3m",
+    ):
         assert is_other_audio(name), name
     assert not is_other_audio("cover.jpg") and not is_other_audio("._x.mp4")

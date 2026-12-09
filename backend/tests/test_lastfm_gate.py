@@ -146,9 +146,7 @@ def test_try_later_answers_hold_every_request_on_the_ladder():
     assert TRY_LATER_WAITS_S == (60, 300, 1800, 3600)
 
 
-@pytest.mark.parametrize(
-    "kind", [AnswerKind.OK, AnswerKind.REJECTED, AnswerKind.RECONNECT]
-)
+@pytest.mark.parametrize("kind", [AnswerKind.OK, AnswerKind.REJECTED, AnswerKind.RECONNECT])
 def test_any_answer_that_is_not_try_later_resets_the_ladder(kind):
     gate, clock, _ = _gate()
     _request(gate, clock, answer=LATER)

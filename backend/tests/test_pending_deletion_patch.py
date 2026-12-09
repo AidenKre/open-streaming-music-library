@@ -50,8 +50,13 @@ def _add(client, tmp_path, *, real_audio=False, owner_id=None, name="song.flac")
     else:
         path.write_bytes(b"fake-audio-bytes")
     metadata = TrackMetaData(
-        codec="flac", duration=1.0, bitrate_kbps=1000.0, sample_rate_hz=44100,
-        channels=2, title="T", artist="Art",
+        codec="flac",
+        duration=1.0,
+        bitrate_kbps=1000.0,
+        sample_rate_hz=44100,
+        channels=2,
+        title="T",
+        artist="Art",
     )
     track = Track(file_path=path, metadata=metadata)
     owner = owner_id if owner_id is not None else _owner(client)

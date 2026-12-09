@@ -78,8 +78,7 @@ class RevisionConflict(Exception):
         self.base_revision = base_revision
         self.current_revision = current_revision
         super().__init__(
-            f"revision conflict on {uuid_id}: base={base_revision} "
-            f"current={current_revision}"
+            f"revision conflict on {uuid_id}: base={base_revision} current={current_revision}"
         )
 
 
@@ -131,8 +130,7 @@ def normalize_edit_fields(fields: dict) -> dict:
     today; conversion and bulk edit later) gets the invariants without knowing
     about them."""
     out = {
-        k: unicodedata.normalize("NFC", v) if isinstance(v, str) else v
-        for k, v in fields.items()
+        k: unicodedata.normalize("NFC", v) if isinstance(v, str) else v for k, v in fields.items()
     }
     if "date" in out:
         out["year"] = year_from_date(out["date"])
@@ -156,7 +154,11 @@ class TracksPart(DatabaseCore):
     count, change-stream and search reads are in ``browse.py``."""
 
     def add_track(
-        self, track: Track, timeout: float = 5, *, owner_id: int,
+        self,
+        track: Track,
+        timeout: float = 5,
+        *,
+        owner_id: int,
         fingerprinter_present: bool = False,
     ) -> bool:
         _require_owner(owner_id)
@@ -175,8 +177,11 @@ class TracksPart(DatabaseCore):
             stat = stat_snapshot(track.file_path)
             with self._connection(commit=True, timeout=timeout) as conn:
                 self._insert_track_in(
-                    conn, track, owner_id=owner_id,
-                    fingerprinter_present=fingerprinter_present, stat=stat,
+                    conn,
+                    track,
+                    owner_id=owner_id,
+                    fingerprinter_present=fingerprinter_present,
+                    stat=stat,
                     file_size=None if stat is None else stat[0],
                 )
 
@@ -190,13 +195,18 @@ class TracksPart(DatabaseCore):
                 "Failed to add track %s: %s",
                 track.uuid_id,
                 # A database error's own text names no path and holds no values.
-                str(e) if isinstance(e, sqlite3.Error)
+                str(e)
+                if isinstance(e, sqlite3.Error)
                 else (getattr(e, "strerror", None) or type(e).__name__),
             )
             return False
 
     def _update_track_metadata(
-        self, conn, uuid_id: str, fields: dict, new_file_path: Optional[str] = None,
+        self,
+        conn,
+        uuid_id: str,
+        fields: dict,
+        new_file_path: Optional[str] = None,
         file_size: "int | None | _SizeUnchanged" = SIZE_UNCHANGED,
     ) -> int:
         """Pure-DB metadata edit — no file I/O. ``fields`` is the validated,
@@ -253,7 +263,12 @@ class TracksPart(DatabaseCore):
         # No effective artist ⇒ artist cleared; both ids are None (an album row
         # requires a non-null artist).
         new_artist_id, new_album_id = self._upsert_identity(
-            conn, owner_id, new["artist"], new["album"], new["album_artist"], new["year"],
+            conn,
+            owner_id,
+            new["artist"],
+            new["album"],
+            new["album_artist"],
+            new["year"],
         )
         self._assert_parents_owned(conn, owner_id, new_artist_id, new_album_id)
 
@@ -263,9 +278,18 @@ class TracksPart(DatabaseCore):
             "track_number = ?, disc_number = ?, artist_id = ?, album_id = ? "
             "WHERE uuid_id = ?",
             (
-                new["title"], new["artist"], new["album"], new["album_artist"],
-                new["year"], new["date"], new["genre"], new["track_number"],
-                new["disc_number"], new_artist_id, new_album_id, uuid_id,
+                new["title"],
+                new["artist"],
+                new["album"],
+                new["album_artist"],
+                new["year"],
+                new["date"],
+                new["genre"],
+                new["track_number"],
+                new["disc_number"],
+                new_artist_id,
+                new_album_id,
+                uuid_id,
             ),
         )
 
@@ -279,8 +303,7 @@ class TracksPart(DatabaseCore):
         # Only recompute the old album's year when this edit could actually
         # move it: membership changed, or year/date was itself touched.
         if old_album_id is not None and (
-            old_album_id != new_album_id
-            or not fields.keys().isdisjoint(("year", "date"))
+            old_album_id != new_album_id or not fields.keys().isdisjoint(("year", "date"))
         ):
             self._recompute_named_album_year(conn, old_album_id)
         if new_album_id != old_album_id:
@@ -288,21 +311,23 @@ class TracksPart(DatabaseCore):
 
         self._fts_delete_track_in(conn, cur)
         self._fts_add_track_in(
-            conn, track_db_id, new["title"], new["artist"], new["album"], new["album_artist"],
+            conn,
+            track_db_id,
+            new["title"],
+            new["artist"],
+            new["album"],
+            new["album_artist"],
         )
 
         if new_file_path is not None:
             self._set_track_path_in(conn, uuid_id, new_file_path, file_size=file_size)
         elif file_size is not SIZE_UNCHANGED:
-            conn.execute(
-                "UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
+            conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
 
         return self._bump_track_revision(conn, uuid_id)
 
     @staticmethod
-    def _set_track_path_in(
-        conn, uuid_id: str, path: str, *, file_size: Optional[int]
-    ) -> None:
+    def _set_track_path_in(conn, uuid_id: str, path: str, *, file_size: Optional[int]) -> None:
         """The one statement that changes a track's path, its folded forms and its
         file's size (None: unknown) with it. Raises ``TrackPathTaken`` when another
         track's row names the path (any spelling of it); a new spelling of the
@@ -363,15 +388,15 @@ class TracksPart(DatabaseCore):
             if base_revision is None or base_revision != current_revision:
                 raise RevisionConflict(uuid_id, base_revision, current_revision)
 
-            revision = self._update_track_metadata(
-                conn, uuid_id, fields, new_file_path, file_size)
+            revision = self._update_track_metadata(conn, uuid_id, fields, new_file_path, file_size)
             if master_rewritten:
                 self._mark_audio_identity_stale_in(conn, uuid_id, "tag_write")
             if journal is None:
                 return EditApplied(revision, None)
             old_path, temp_path = journal
             entry = self._insert_journal_row_in(
-                conn, "inplace", uuid_id, old_path, None, temp_path, owner_id=owner_id)
+                conn, "inplace", uuid_id, old_path, None, temp_path, owner_id=owner_id
+            )
             return EditApplied(revision, entry)
 
     # ── Edit journal (crash-safety for master-file writes) ──────────────────
@@ -392,12 +417,19 @@ class TracksPart(DatabaseCore):
         _require_owner(owner_id)
         with self._connection(commit=True) as conn:
             return self._insert_journal_row_in(
-                conn, intent, uuid_id, old_path, new_path, temp_path, owner_id=owner_id)
+                conn, intent, uuid_id, old_path, new_path, temp_path, owner_id=owner_id
+            )
 
     @staticmethod
     def _insert_journal_row_in(
-        conn, intent: str, uuid_id: str, old_path: Optional[str],
-        new_path: Optional[str], temp_path: Optional[str], *, owner_id: int,
+        conn,
+        intent: str,
+        uuid_id: str,
+        old_path: Optional[str],
+        new_path: Optional[str],
+        temp_path: Optional[str],
+        *,
+        owner_id: int,
     ) -> int:
         """The ``edit_journal`` row's insert, inside the caller's transaction."""
         cursor = conn.execute(
@@ -427,10 +459,13 @@ class TracksPart(DatabaseCore):
         reconcile (e.g. a same-path replace that failed in-process)."""
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection() as conn:
-            return conn.execute(
-                "SELECT 1 FROM edit_journal WHERE uuid_id = ?" + suffix + " LIMIT 1",
-                (uuid_id, *params),
-            ).fetchone() is not None
+            return (
+                conn.execute(
+                    "SELECT 1 FROM edit_journal WHERE uuid_id = ?" + suffix + " LIMIT 1",
+                    (uuid_id, *params),
+                ).fetchone()
+                is not None
+            )
 
     def delete_journal_entry(self, entry_id: int, *, owner_id: int) -> None:
         _require_owner(owner_id)
@@ -486,10 +521,13 @@ class TracksPart(DatabaseCore):
             suffix += " AND uuid_id != ?"
             params = (*params, exclude_uuid)
         with self._connection() as conn:
-            return conn.execute(
-                "SELECT 1 FROM tracks WHERE file_path_fold = ?" + suffix + " LIMIT 1",
-                (_fold_path(path), *params),
-            ).fetchone() is not None
+            return (
+                conn.execute(
+                    "SELECT 1 FROM tracks WHERE file_path_fold = ?" + suffix + " LIMIT 1",
+                    (_fold_path(path), *params),
+                ).fetchone()
+                is not None
+            )
 
     def library_path_claimed(self, path: str, *, owner_id: Owner) -> bool:
         """True when a journal of ``owner_id`` (of any owner with ``ANY_OWNER``)
@@ -503,10 +541,14 @@ class TracksPart(DatabaseCore):
         wanted = _fold_path(path)
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT final_path FROM upload_commit_journal WHERE final_path IS NOT NULL" + suffix
-                + " UNION ALL SELECT old_path FROM edit_journal WHERE old_path IS NOT NULL" + suffix
-                + " UNION ALL SELECT new_path FROM edit_journal WHERE new_path IS NOT NULL" + suffix
-                + " UNION ALL SELECT temp_path FROM edit_journal WHERE temp_path IS NOT NULL" + suffix,
+                "SELECT final_path FROM upload_commit_journal WHERE final_path IS NOT NULL"
+                + suffix
+                + " UNION ALL SELECT old_path FROM edit_journal WHERE old_path IS NOT NULL"
+                + suffix
+                + " UNION ALL SELECT new_path FROM edit_journal WHERE new_path IS NOT NULL"
+                + suffix
+                + " UNION ALL SELECT temp_path FROM edit_journal WHERE temp_path IS NOT NULL"
+                + suffix,
                 (*params, *params, *params, *params),
             ).fetchall()
         return any(_fold_path(row[0]) == wanted for row in rows)
@@ -546,8 +588,7 @@ class TracksPart(DatabaseCore):
             with self._connection() as conn:
                 rows = conn.execute(
                     "SELECT id, file_path FROM live_tracks"
-                    " WHERE file_path IS NOT NULL AND id > ?" + suffix
-                    + " ORDER BY id LIMIT ?",
+                    " WHERE file_path IS NOT NULL AND id > ?" + suffix + " ORDER BY id LIMIT ?",
                     (after, *params, TRACK_PATH_PAGE),
                 ).fetchall()
             if not rows:
@@ -589,8 +630,12 @@ class TracksPart(DatabaseCore):
                 "base_revision, status, created_at, updated_at, owner_id) "
                 "VALUES (?, ?, ?, ?, ?, 'queued', unixepoch(), unixepoch(), ?)",
                 (
-                    uuid_id, target_codec, target_container, target_bitrate,
-                    base_revision, owner_id,
+                    uuid_id,
+                    target_codec,
+                    target_container,
+                    target_bitrate,
+                    base_revision,
+                    owner_id,
                 ),
             )
             return cursor.lastrowid  # type: ignore[return-value]
@@ -599,15 +644,12 @@ class TracksPart(DatabaseCore):
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection() as conn:
             row = conn.execute(
-                f"SELECT {CONVERSION_JOB_COLUMNS} FROM conversion_jobs "
-                "WHERE id = ?" + suffix,
+                f"SELECT {CONVERSION_JOB_COLUMNS} FROM conversion_jobs WHERE id = ?" + suffix,
                 (job_id, *params),
             ).fetchone()
             return dict(row) if row is not None else None
 
-    def list_conversion_jobs_with_status(
-        self, status: str, *, owner_id: Owner
-    ) -> List[dict]:
+    def list_conversion_jobs_with_status(self, status: str, *, owner_id: Owner) -> List[dict]:
         """Every job in ``status``, oldest first -- read once at startup to
         fail orphaned ``running`` rows and resubmit ``queued`` ones (no
         worker thread or in-memory queue survives a restart)."""
@@ -674,7 +716,11 @@ class TracksPart(DatabaseCore):
             return cursor.rowcount > 0
 
     def mark_conversion_job_failed(
-        self, job_id: int, error_text: str, *, owner_id: int,
+        self,
+        job_id: int,
+        error_text: str,
+        *,
+        owner_id: int,
         expect: Literal["unfinished", "running", "done"] = "unfinished",
         retryable: Optional[bool] = None,
     ) -> bool:
@@ -744,7 +790,12 @@ class TracksPart(DatabaseCore):
             if pending is None:
                 return None
             revision = self._apply_conversion_result(
-                conn, uuid_id, codec, bitrate_kbps, sample_rate_hz, channels,
+                conn,
+                uuid_id,
+                codec,
+                bitrate_kbps,
+                sample_rate_hz,
+                channels,
                 file_size=file_size,
             )
             conn.execute("DELETE FROM edit_journal WHERE id = ?", (journal_id,))
@@ -756,7 +807,12 @@ class TracksPart(DatabaseCore):
             return revision
 
     def settle_swapped_conversion_job(
-        self, job_id: int, uuid_id: str, *, owner_id: int, error_text: Optional[str] = None,
+        self,
+        job_id: int,
+        uuid_id: str,
+        *,
+        owner_id: int,
+        error_text: Optional[str] = None,
         retryable: Optional[bool] = None,
     ) -> bool:
         """Settle a same-file conversion job whose swap startup recovery finished:
@@ -771,8 +827,14 @@ class TracksPart(DatabaseCore):
                 "UPDATE conversion_jobs SET status = ?, error_text = ?, retryable = ?, "
                 "updated_at = unixepoch() "
                 "WHERE id = ? AND uuid_id = ? AND status IN ('failed', 'done')" + suffix,
-                (status, error_text, None if error_text is None else retryable,
-                 job_id, uuid_id, *params),
+                (
+                    status,
+                    error_text,
+                    None if error_text is None else retryable,
+                    job_id,
+                    uuid_id,
+                    *params,
+                ),
             )
             return cursor.rowcount > 0
 
@@ -851,7 +913,13 @@ class TracksPart(DatabaseCore):
             if cursor.rowcount == 0:
                 raise ConversionJobNotRunning(job_id)
             revision = self._apply_conversion_result(
-                conn, uuid_id, codec, bitrate_kbps, sample_rate_hz, channels, file_path,
+                conn,
+                uuid_id,
+                codec,
+                bitrate_kbps,
+                sample_rate_hz,
+                channels,
+                file_path,
                 file_size=file_size,
             )
             # The original's bytes are no longer stored: adding that file again uploads it.
@@ -916,8 +984,7 @@ class TracksPart(DatabaseCore):
         if file_path is not None:
             self._set_track_path_in(conn, uuid_id, file_path, file_size=file_size)
         elif file_size is not SIZE_UNCHANGED:
-            conn.execute(
-                "UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
+            conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
         return self._bump_track_revision(conn, uuid_id)
 
     def refresh_track_audio_properties(
@@ -947,8 +1014,15 @@ class TracksPart(DatabaseCore):
             if owned is None:
                 return None
             revision = self._apply_conversion_result(
-                conn, uuid_id, codec, bitrate_kbps, sample_rate_hz, channels,
-                file_path=file_path, duration=duration, file_size=file_size,
+                conn,
+                uuid_id,
+                codec,
+                bitrate_kbps,
+                sample_rate_hz,
+                channels,
+                file_path=file_path,
+                duration=duration,
+                file_size=file_size,
             )
             # The file changed after import: every identity layer is stale.
             self._mark_audio_identity_stale_in(conn, uuid_id, "settle")
@@ -960,9 +1034,7 @@ class TracksPart(DatabaseCore):
             )
             return revision
 
-    def filter_owned_track_uuids(
-        self, uuid_ids: list[str], *, owner_id: int
-    ) -> list[str]:
+    def filter_owned_track_uuids(self, uuid_ids: list[str], *, owner_id: int) -> list[str]:
         """The given uuids that are the owner's tracks, in input order
         (duplicates kept); unknown and foreign uuids are dropped."""
         _require_owner(owner_id)
@@ -971,8 +1043,7 @@ class TracksPart(DatabaseCore):
         placeholders = ",".join("?" * len(uuid_ids))
         with self._connection() as conn:
             rows = conn.execute(
-                f"SELECT uuid_id FROM tracks WHERE owner_id = ? "
-                f"AND uuid_id IN ({placeholders})",
+                f"SELECT uuid_id FROM tracks WHERE owner_id = ? AND uuid_id IN ({placeholders})",
                 [owner_id, *uuid_ids],
             ).fetchall()
         owned = {row[0] for row in rows}

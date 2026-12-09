@@ -41,26 +41,41 @@ ANSWERS = json.loads((Path(__file__).parent / "fixtures" / "startup_lane_answers
 SEED_VERSIONS = "ffmpeg 9.1"
 
 ENV = {
-    "MUSIC_LIBRARY_DIR": "music", "APP_DATA_DIR": "data",
-    "IMPORT_DIR": "import", "USER_IMPORT_DIR": "import-users",
+    "MUSIC_LIBRARY_DIR": "music",
+    "APP_DATA_DIR": "data",
+    "IMPORT_DIR": "import",
+    "USER_IMPORT_DIR": "import-users",
 }
 
 
 def _track(path, content, *, art=False):
     """A track at ``path`` whose file holds only ``content``."""
     return track_of(
-        path, "T", artist="Art", album=None, write=content, codec="aac", duration=0.3,
-        bitrate_kbps=128.0, sample_rate_hz=44100, channels=2,
-        track_number=None, disc_number=None, has_album_art=art)
+        path,
+        "T",
+        artist="Art",
+        album=None,
+        write=content,
+        codec="aac",
+        duration=0.3,
+        bitrate_kbps=128.0,
+        sample_rate_hz=44100,
+        channels=2,
+        track_number=None,
+        disc_number=None,
+        has_album_art=art,
+    )
 
 
 def _answers(files, *, fpcalc=None):
     """The recorded answer to a tool start. ``files`` maps each file's path to
     its answers by kind (``metadata``, ``streams``, ``hash``, ``picture``); a
     start without a recorded answer fails the test instead of running a tool."""
+
     def ok(stdout):
         return CaptureResult(
-            returncode=0, stdout=stdout.encode() if isinstance(stdout, str) else stdout, stderr="")
+            returncode=0, stdout=stdout.encode() if isinstance(stdout, str) else stdout, stderr=""
+        )
 
     def answer(cmd):
         if cmd == ["ffmpeg", "-version"]:
@@ -100,6 +115,7 @@ def _record_tool_starts(monkeypatch, answer):
             cmd = [str(arg) for arg in call["cmd"]]
             starts.append((cmd, call["held"]))
             return answer(cmd)
+
         return run
 
     originals = {name: getattr(ffmpeg_runner, name) for name in ("run_capture", "run_ffmpeg")}
@@ -110,13 +126,15 @@ def _record_tool_starts(monkeypatch, answer):
             if getattr(module, name, None) is original:
                 monkeypatch.setattr(module, name, recording(original))
     monkeypatch.setitem(
-        upload_validation.probe_upload.__kwdefaults__, "run", recording(originals["run_capture"]))
+        upload_validation.probe_upload.__kwdefaults__, "run", recording(originals["run_capture"])
+    )
     return starts
 
 
 def _starts_on(starts, path, *, tool=None, flag=None):
     return [
-        held for cmd, held in starts
+        held
+        for cmd, held in starts
         if str(path) in cmd and (tool is None or cmd[0] == tool) and (flag is None or flag in cmd)
     ]
 
@@ -138,13 +156,20 @@ def test_every_start_up_tool_call_names_the_startup_lane(
     final = None
 
     def answer(cmd):
-        return _answers({
-            str(edited): {"metadata": "plain", "streams": "aac", "hash": "edited"},
-            str(leftover): {"metadata": "with_art", "streams": "aac", "hash": "leftover",
-                            "picture": True},
-            str(uncovered): {"picture": True},
-            str(final): {"streams": "invalid_flac"},
-        }, fpcalc=fpcalc)(cmd)
+        return _answers(
+            {
+                str(edited): {"metadata": "plain", "streams": "aac", "hash": "edited"},
+                str(leftover): {
+                    "metadata": "with_art",
+                    "streams": "aac",
+                    "hash": "leftover",
+                    "picture": True,
+                },
+                str(uncovered): {"picture": True},
+                str(final): {"streams": "invalid_flac"},
+            },
+            fpcalc=fpcalc,
+        )(cmd)
 
     starts = _record_tool_starts(monkeypatch, answer)
 
@@ -160,18 +185,21 @@ def test_every_start_up_tool_call_names_the_startup_lane(
         # An interrupted edit: the track's file is in place and another file of
         # other audio lies at the path the edit was moving it to.
         database.insert_journal_entry(
-            "relocate", track.uuid_id, str(edited), str(leftover), None,
-            owner_id=library.owner_id)
+            "relocate", track.uuid_id, str(edited), str(leftover), None, owner_id=library.owner_id
+        )
         # An interrupted import: its final file is in the library, its staged
         # work file is gone, and its digest is to be checked.
         commit = prepared_commit(database, music, owner_id=library.owner_id)
         final = library_root(database, music, commit["owner_id"]) / "Final" / "final.flac"
         final.parent.mkdir(parents=True, exist_ok=True)
         final.write_bytes(b"audio-A")
-        sql(database, "UPDATE upload_commit_journal SET final_path = ?, digest_check = 'verified',"
-                      " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
-                      " WHERE owner_id = ? AND operation_uuid = ?",
-            (str(final), commit["owner_id"], commit["op"]))
+        sql(
+            database,
+            "UPDATE upload_commit_journal SET final_path = ?, digest_check = 'verified',"
+            " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
+            " WHERE owner_id = ? AND operation_uuid = ?",
+            (str(final), commit["owner_id"], commit["op"]),
+        )
 
     # The second start runs under the rule, with the real probes and the real
     # process listing (the ``ps`` branch: no process tree to read).
@@ -202,7 +230,6 @@ def test_every_start_up_tool_call_names_the_startup_lane(
     assert _starts_on(starts, uncovered, tool="ffmpeg", flag="-an")
 
 
-
 def test_a_settle_refresh_in_a_started_server_probes_under_its_bulk_slot(
     tmp_path, monkeypatch, open_app_client
 ):
@@ -223,8 +250,10 @@ def test_a_settle_refresh_in_a_started_server_probes_under_its_bulk_slot(
         assert starts == [], "the start ran a tool"
         ffmpeg_runner.require_held(True)
 
-        assert client.app.state.settle_check._refresh(
-            track.uuid_id, library.owner_id, song) is Refresh.KEEP_CHECKING
+        assert (
+            client.app.state.settle_check._refresh(track.uuid_id, library.owner_id, song)
+            is Refresh.KEEP_CHECKING
+        )
 
     held = _starts_on(starts, song, tool="ffprobe")
     assert held, "the refresh did not probe"
@@ -263,17 +292,23 @@ class _ExitedChild:
 def _start(held, children):
     """One tool start under ``held`` through the real runner; the child it
     makes is an ``_ExitedChild``, noted in ``children``, on a clock that stands still."""
+
     def popen(argv, **kwargs):
         child = _ExitedChild()
         children.append(argv)
         return child
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(ffmpeg_runner, "subprocess", SimpleNamespace(**{**vars(subprocess), "Popen": popen}))
+        patch.setattr(
+            ffmpeg_runner, "subprocess", SimpleNamespace(**{**vars(subprocess), "Popen": popen})
+        )
         patch.setattr(ffmpeg_runner, "time", SimpleNamespace(monotonic=lambda: 0.0))
         return ffmpeg_runner.run_capture(
-            [sys.executable, "-c", "pass"], timeout_s=30, max_stdout_bytes=1024,
-            options=ToolOptions(held=held))
+            [sys.executable, "-c", "pass"],
+            timeout_s=30,
+            max_stdout_bytes=1024,
+            options=ToolOptions(held=held),
+        )
 
 
 def _rule_off_and_lane_open():
@@ -302,7 +337,9 @@ def test_a_server_started_has_the_switch_on_and_the_startup_lane_closed(configur
         assert len(children) == 1
 
 
-def test_a_server_started_and_stopped_leaves_the_switch_off_and_the_lane_open(configure_app, monkeypatch):
+def test_a_server_started_and_stopped_leaves_the_switch_off_and_the_lane_open(
+    configure_app, monkeypatch
+):
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", SEED_VERSIONS)
     main = configure_app(encoders=())
 

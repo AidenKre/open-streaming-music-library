@@ -18,7 +18,13 @@ import pytest
 
 from app.services import audio_identity
 from app.services.audio_identity import measure_decoded_duration
-from app.services.ffmpeg_runner import NO_OPTIONS, CaptureResult, CaptureTimeout, FfmpegProcessRegistry, ToolOptions
+from app.services.ffmpeg_runner import (
+    NO_OPTIONS,
+    CaptureResult,
+    CaptureTimeout,
+    FfmpegProcessRegistry,
+    ToolOptions,
+)
 from app.services.identity_reasons import CaptureFailed
 from tests.tool_stand_ins import CaptureRunner
 
@@ -40,8 +46,16 @@ def audio_file(tmp_path) -> Path:
 
 @pytest.fixture
 def runner(monkeypatch):
-    def install(stdout: str = "", returncode: int = 0, error: BaseException | None = None) -> CaptureRunner:
-        fake = CaptureRunner({"ffmpeg": error if error is not None else CaptureResult(returncode, stdout.encode(), "")})
+    def install(
+        stdout: str = "", returncode: int = 0, error: BaseException | None = None
+    ) -> CaptureRunner:
+        fake = CaptureRunner(
+            {
+                "ffmpeg": error
+                if error is not None
+                else CaptureResult(returncode, stdout.encode(), "")
+            }
+        )
         monkeypatch.setattr(audio_identity, "run_capture", fake)
         return fake
 
@@ -57,7 +71,9 @@ def test_the_final_out_time_is_the_duration_in_seconds(runner, audio_file):
 
 
 def test_with_several_progress_blocks_the_last_one_wins(runner, audio_file):
-    runner(_block("1500000", "continue") + _block("12000000", "continue") + _block("187654321", "end"))
+    runner(
+        _block("1500000", "continue") + _block("12000000", "continue") + _block("187654321", "end")
+    )
     assert measure_decoded_duration(audio_file) == pytest.approx(187.654321)
 
 
@@ -106,12 +122,16 @@ def test_a_runner_error_propagates(runner, audio_file):
 # --- the process ----------------------------------------------------------------------------------
 
 
-def test_one_bounded_decode_of_the_first_audio_stream_with_the_callers_process_options(runner, audio_file):
+def test_one_bounded_decode_of_the_first_audio_stream_with_the_callers_process_options(
+    runner, audio_file
+):
     fake = runner(_block("30000000", "end"))
     registry = FfmpegProcessRegistry()
     job_id = object()
 
-    measure_decoded_duration(audio_file, options=ToolOptions(registry=registry, job_id=job_id, low_priority=True))
+    measure_decoded_duration(
+        audio_file, options=ToolOptions(registry=registry, job_id=job_id, low_priority=True)
+    )
 
     [(cmd, kwargs)] = fake.calls
     assert cmd[0] == "ffmpeg"
@@ -120,7 +140,11 @@ def test_one_bounded_decode_of_the_first_audio_stream_with_the_callers_process_o
     assert cmd[cmd.index("-f") + 1] == "null"
     assert cmd[cmd.index("-progress") + 1] == "pipe:1"
     assert cmd.index("-progress") < cmd.index("-i")  # a global option
-    assert (kwargs["registry"], kwargs["job_id"], kwargs["low_priority"]) == (registry, job_id, True)
+    assert (kwargs["registry"], kwargs["job_id"], kwargs["low_priority"]) == (
+        registry,
+        job_id,
+        True,
+    )
     assert kwargs["timeout_s"] == 33  # the shared scaled timeout for a 3 MB file
     assert 0 < kwargs["max_stdout_bytes"] <= 4 * 1024 * 1024
 
@@ -172,17 +196,22 @@ class _NoDurationFingerprinter:
         from app.services.fingerprinter import RawFingerprint
 
         self.calls.append({"max_seconds": max_seconds, "input_format": options.input_format})
-        return RawFingerprint(tuple(i << 18 for i in range(200)), None)  # 200 distinct keys: current
+        return RawFingerprint(
+            tuple(i << 18 for i in range(200)), None
+        )  # 200 distinct keys: current
 
 
-def test_compute_fingerprint_forwards_the_format_to_the_tool_and_to_the_duration_decode(runner, audio_file):
+def test_compute_fingerprint_forwards_the_format_to_the_tool_and_to_the_duration_decode(
+    runner, audio_file
+):
     from tests.fingerprint_fixtures import EXPLICIT
 
     fake = runner(_block("187000000", "end"))
     tool = _NoDurationFingerprinter()
 
     fp = audio_identity.compute_fingerprint(
-        audio_file, tool, params=EXPLICIT, options=ToolOptions(input_format="flac"))
+        audio_file, tool, params=EXPLICIT, options=ToolOptions(input_format="flac")
+    )
 
     assert (fp.state, fp.duration_s) == ("current", 187.0)
     assert [c["input_format"] for c in tool.calls] == ["flac"]
@@ -199,17 +228,42 @@ def test_a_flac_written_to_a_pipe_is_measured_by_decoding(tmp_path):
     normal = tmp_path / "tone.flac"
     headerless = tmp_path / "tone_streamed.flac"
     subprocess.run(
-        ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
-         "sine=frequency=330:sample_rate=44100:duration=30", "-c:a", "flac", str(normal)],
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=330:sample_rate=44100:duration=30",
+            "-c:a",
+            "flac",
+            str(normal),
+        ],
         check=True,
     )
     with headerless.open("wb") as fh:
-        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(normal), "-f", "flac", "pipe:1"],
-                       check=True, stdout=fh)
+        subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-i", str(normal), "-f", "flac", "pipe:1"],
+            check=True,
+            stdout=fh,
+        )
     # Precondition: the header really carries no duration.
     probed = subprocess.run(
-        [shutil.which("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
-         str(headerless)], check=True, capture_output=True, text=True,
+        [
+            shutil.which("ffprobe"),
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+            str(headerless),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.strip()
     assert probed in ("", "N/A")
 

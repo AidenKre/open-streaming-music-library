@@ -38,31 +38,70 @@ def _expect(artist="Radiohead", track="Airbag", **optional):
     ("tags", "expected"),
     [
         pytest.param({}, _expect(album="OK Computer"), id="every-tag"),
-        pytest.param({"title": " Airbag ", "artist": "\tRadiohead  ", "album": "  OK Computer\n"},
-                     _expect(album="OK Computer"), id="trimmed"),
-        pytest.param({"artist": " Radiohead　"}, _expect(album="OK Computer"), id="unicode-space-trimmed"),
+        pytest.param(
+            {"title": " Airbag ", "artist": "\tRadiohead  ", "album": "  OK Computer\n"},
+            _expect(album="OK Computer"),
+            id="trimmed",
+        ),
+        pytest.param(
+            {"artist": " Radiohead　"}, _expect(album="OK Computer"), id="unicode-space-trimmed"
+        ),
         # The album artist stands in for an empty artist ...
-        pytest.param({"artist": "", "album_artist": "Radiohead"}, _expect(album="OK Computer"), id="aa-for-empty"),
-        pytest.param({"artist": None, "album_artist": "Radiohead"}, _expect(album="OK Computer"), id="aa-for-null"),
-        pytest.param({"artist": "   ", "album_artist": " Radiohead "}, _expect(album="OK Computer"),
-                     id="aa-for-blank"),
+        pytest.param(
+            {"artist": "", "album_artist": "Radiohead"},
+            _expect(album="OK Computer"),
+            id="aa-for-empty",
+        ),
+        pytest.param(
+            {"artist": None, "album_artist": "Radiohead"},
+            _expect(album="OK Computer"),
+            id="aa-for-null",
+        ),
+        pytest.param(
+            {"artist": "   ", "album_artist": " Radiohead "},
+            _expect(album="OK Computer"),
+            id="aa-for-blank",
+        ),
         # ... and is sent only when it differs from the artist.
-        pytest.param({"album_artist": "Radiohead"}, _expect(album="OK Computer"), id="aa-same-omitted"),
-        pytest.param({"album_artist": " Radiohead\t"}, _expect(album="OK Computer"), id="aa-same-after-trim"),
-        pytest.param({"album_artist": "Thom Yorke"}, _expect(album="OK Computer", albumArtist="Thom Yorke"),
-                     id="aa-different"),
-        pytest.param({"album_artist": "radiohead"}, _expect(album="OK Computer", albumArtist="radiohead"),
-                     id="aa-differs-in-case-only"),
+        pytest.param(
+            {"album_artist": "Radiohead"}, _expect(album="OK Computer"), id="aa-same-omitted"
+        ),
+        pytest.param(
+            {"album_artist": " Radiohead\t"}, _expect(album="OK Computer"), id="aa-same-after-trim"
+        ),
+        pytest.param(
+            {"album_artist": "Thom Yorke"},
+            _expect(album="OK Computer", albumArtist="Thom Yorke"),
+            id="aa-different",
+        ),
+        pytest.param(
+            {"album_artist": "radiohead"},
+            _expect(album="OK Computer", albumArtist="radiohead"),
+            id="aa-differs-in-case-only",
+        ),
         # Various-artists markers.
         pytest.param({"album_artist": "VA"}, _expect(album="OK Computer"), id="aa-VA-omitted"),
         pytest.param({"album_artist": " va "}, _expect(album="OK Computer"), id="aa-va-omitted"),
-        pytest.param({"album_artist": "Various Artists"},
-                     _expect(album="OK Computer", albumArtist="Various Artists"), id="aa-various"),
-        pytest.param({"album_artist": "  VARIOUS ARTISTS "},
-                     _expect(album="OK Computer", albumArtist="Various Artists"), id="aa-various-upper"),
-        pytest.param({"album_artist": "Various Artists of the 90s"},
-                     _expect(album="OK Computer", albumArtist="Various Artists"), id="aa-contains-various"),
-        pytest.param({"album_artist": "Vast"}, _expect(album="OK Computer", albumArtist="Vast"), id="aa-not-va"),
+        pytest.param(
+            {"album_artist": "Various Artists"},
+            _expect(album="OK Computer", albumArtist="Various Artists"),
+            id="aa-various",
+        ),
+        pytest.param(
+            {"album_artist": "  VARIOUS ARTISTS "},
+            _expect(album="OK Computer", albumArtist="Various Artists"),
+            id="aa-various-upper",
+        ),
+        pytest.param(
+            {"album_artist": "Various Artists of the 90s"},
+            _expect(album="OK Computer", albumArtist="Various Artists"),
+            id="aa-contains-various",
+        ),
+        pytest.param(
+            {"album_artist": "Vast"},
+            _expect(album="OK Computer", albumArtist="Vast"),
+            id="aa-not-va",
+        ),
         # Empty optional fields are left out.
         pytest.param({"album": ""}, _expect(), id="album-empty"),
         pytest.param({"album": None}, _expect(), id="album-null"),
@@ -70,21 +109,44 @@ def _expect(artist="Radiohead", track="Airbag", **optional):
         pytest.param({"album_artist": ""}, _expect(album="OK Computer"), id="aa-empty"),
         pytest.param({"album_artist": "  "}, _expect(album="OK Computer"), id="aa-blank"),
         # Real names with the characters other scrobblers got wrong are kept exactly.
-        pytest.param({"artist": "Simon & Garfunkel", "title": "Mrs. Robinson", "album": "Bookends"},
-                     _expect("Simon & Garfunkel", "Mrs. Robinson", album="Bookends"), id="ampersand"),
-        pytest.param({"artist": "Guns N’ Roses", "title": "Don’t Cry", "album": "Use Your Illusion I"},
-                     _expect("Guns N’ Roses", "Don’t Cry", album="Use Your Illusion I"), id="curly-apostrophe"),
-        pytest.param({"artist": "AC/DC", "title": "T.N.T.", "album": "High Voltage"},
-                     _expect("AC/DC", "T.N.T.", album="High Voltage"), id="slash"),
-        pytest.param({"artist": "Sigur Rós", "title": "Hoppípolla", "album": "Takk..."},
-                     _expect("Sigur Rós", "Hoppípolla", album="Takk..."), id="accented"),
-        pytest.param({"artist": "坂本龍一", "title": "戦場のメリークリスマス", "album": "音楽図鑑"},
-                     _expect("坂本龍一", "戦場のメリークリスマス", album="音楽図鑑"), id="non-latin"),
-        pytest.param({"artist": "Unknown Artist", "title": "Track 01"},
-                     _expect("Unknown Artist", "Track 01", album="OK Computer"), id="bad-entry-sent-as-tagged"),
-        pytest.param({"title": "x" * 1024}, _expect(track="x" * 1024, album="OK Computer"), id="title-1024"),
-        pytest.param({"title": "x" * 1024 + "  "}, _expect(track="x" * 1024, album="OK Computer"),
-                     id="title-1024-after-trim"),
+        pytest.param(
+            {"artist": "Simon & Garfunkel", "title": "Mrs. Robinson", "album": "Bookends"},
+            _expect("Simon & Garfunkel", "Mrs. Robinson", album="Bookends"),
+            id="ampersand",
+        ),
+        pytest.param(
+            {"artist": "Guns N’ Roses", "title": "Don’t Cry", "album": "Use Your Illusion I"},
+            _expect("Guns N’ Roses", "Don’t Cry", album="Use Your Illusion I"),
+            id="curly-apostrophe",
+        ),
+        pytest.param(
+            {"artist": "AC/DC", "title": "T.N.T.", "album": "High Voltage"},
+            _expect("AC/DC", "T.N.T.", album="High Voltage"),
+            id="slash",
+        ),
+        pytest.param(
+            {"artist": "Sigur Rós", "title": "Hoppípolla", "album": "Takk..."},
+            _expect("Sigur Rós", "Hoppípolla", album="Takk..."),
+            id="accented",
+        ),
+        pytest.param(
+            {"artist": "坂本龍一", "title": "戦場のメリークリスマス", "album": "音楽図鑑"},
+            _expect("坂本龍一", "戦場のメリークリスマス", album="音楽図鑑"),
+            id="non-latin",
+        ),
+        pytest.param(
+            {"artist": "Unknown Artist", "title": "Track 01"},
+            _expect("Unknown Artist", "Track 01", album="OK Computer"),
+            id="bad-entry-sent-as-tagged",
+        ),
+        pytest.param(
+            {"title": "x" * 1024}, _expect(track="x" * 1024, album="OK Computer"), id="title-1024"
+        ),
+        pytest.param(
+            {"title": "x" * 1024 + "  "},
+            _expect(track="x" * 1024, album="OK Computer"),
+            id="title-1024-after-trim",
+        ),
     ],
 )
 def test_the_payload_holds_the_trimmed_tags_by_the_rules(direct_matrix, tmp_path, tags, expected):
@@ -99,8 +161,12 @@ def test_the_payload_holds_the_trimmed_tags_by_the_rules(direct_matrix, tmp_path
         pytest.param({"artist": " \t "}, id="blank-artist"),
         pytest.param({"artist": "", "album_artist": "VA"}, id="artist-empty-aa-VA"),
         pytest.param({"artist": "", "album_artist": " va "}, id="artist-empty-aa-va"),
-        pytest.param({"artist": "", "album_artist": "Various Artists"}, id="artist-empty-aa-various"),
-        pytest.param({"artist": None, "album_artist": "various artists vol. 2"}, id="artist-null-aa-contains"),
+        pytest.param(
+            {"artist": "", "album_artist": "Various Artists"}, id="artist-empty-aa-various"
+        ),
+        pytest.param(
+            {"artist": None, "album_artist": "various artists vol. 2"}, id="artist-null-aa-contains"
+        ),
         pytest.param({"artist": "", "album_artist": ""}, id="artist-and-aa-empty"),
         pytest.param({"title": ""}, id="no-title"),
         pytest.param({"title": None}, id="null-title"),
@@ -130,9 +196,9 @@ WALL_MS = 1_800_000_000_000
 @pytest.mark.parametrize(
     ("occurred_at", "timestamp"),
     [
-        (WALL_MS + DAY_MS, 1_800_086_400),         # exactly 24 hours ahead
+        (WALL_MS + DAY_MS, 1_800_086_400),  # exactly 24 hours ahead
         (WALL_MS, 1_800_000_000),
-        (WALL_MS - 20 * DAY_MS, 1_798_272_000),    # old listens are the sender's to drop
+        (WALL_MS - 20 * DAY_MS, 1_798_272_000),  # old listens are the sender's to drop
     ],
 )
 def test_a_listen_up_to_24_hours_ahead_is_queued(direct_matrix, tmp_path, occurred_at, timestamp):
@@ -141,7 +207,9 @@ def test_a_listen_up_to_24_hours_ahead_is_queued(direct_matrix, tmp_path, occurr
     assert payload is not None and payload["timestamp"] == timestamp
 
 
-@pytest.mark.parametrize("occurred_at", [WALL_MS + DAY_MS + 1, WALL_MS + 2 * DAY_MS, 253402300799999])
+@pytest.mark.parametrize(
+    "occurred_at", [WALL_MS + DAY_MS + 1, WALL_MS + 2 * DAY_MS, 253402300799999]
+)
 def test_a_listen_more_than_24_hours_ahead_is_not_queued(direct_matrix, tmp_path, occurred_at):
     assert _queue(direct_matrix, tmp_path, occurred_at=occurred_at) is None
 

@@ -107,7 +107,14 @@ def test_a_file_that_was_not_handled_is_fed_again_by_a_later_scan(tmp_path):
             return True
         return False
 
-    watcher = FileWatcher(import_dir=root, on_file=on_file, pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
+    watcher = FileWatcher(
+        import_dir=root,
+        on_file=on_file,
+        pool=None,
+        threads=8,
+        quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
+        poll_s=0.2,
+    )
 
     watcher.scan_existing()
     watcher.executor.shutdown(wait=True)
@@ -124,9 +131,7 @@ def test_files_under_a_dot_folder_are_never_scanned_or_watched(tmp_path, recordi
     neither the scan nor ``on_created`` feeds them."""
     root = tmp_path / "import-users"
     kept = _tree(root, "sam/a.mp3", "sam/.hidden.mp3")
-    skipped = _tree(
-        root, "sam/.imported/album.zip", "sam/x/.cache/b.mp3", ".imported/c.zip"
-    )
+    skipped = _tree(root, "sam/.imported/album.zip", "sam/x/.cache/b.mp3", ".imported/c.zip")
     watcher, seen = recording_scan_watcher(root)
 
     watcher.scan_existing()
@@ -137,7 +142,9 @@ def test_files_under_a_dot_folder_are_never_scanned_or_watched(tmp_path, recordi
     assert sorted(seen) == sorted(kept)
 
 
-def test_a_name_dropped_again_after_its_file_was_handled_is_handled_again(tmp_path, recording_scan_watcher):
+def test_a_name_dropped_again_after_its_file_was_handled_is_handled_again(
+    tmp_path, recording_scan_watcher
+):
     """A handled path is forgotten, so a second
     ``01 - Intro.flac`` dropped at the same path later is imported too."""
     from concurrent.futures import ThreadPoolExecutor
@@ -154,4 +161,3 @@ def test_a_name_dropped_again_after_its_file_was_handled_is_handled_again(tmp_pa
 
     assert seen == [song, song]
     assert watcher.processed == set()
-

@@ -7,7 +7,13 @@ import logging
 import pytest
 
 from tests.test_upload_receipt_api import (  # noqa: F401
-    DATA, FaultyFiles, allocate, assert_error, client, item_error, runtime,
+    DATA,
+    FaultyFiles,
+    allocate,
+    assert_error,
+    client,
+    item_error,
+    runtime,
 )
 from tests.upload_stream import put
 
@@ -15,9 +21,13 @@ OPERATOR = "uvicorn.error"
 
 
 def _lines(caplog):
-    return [r.getMessage() for r in caplog.records
-            if r.name == OPERATOR and r.levelno == logging.WARNING
-            and "could not be written to the uploads folder" in r.getMessage()]
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == OPERATOR
+        and r.levelno == logging.WARNING
+        and "could not be written to the uploads folder" in r.getMessage()
+    ]
 
 
 def test_a_failed_write_step_logs_one_line_per_step_and_error_until_restart(client, caplog):
@@ -70,7 +80,8 @@ def test_a_permission_error_logs_no_line(client, caplog):
 def test_a_permission_error_is_a_final_refusal_with_one_operator_line_naming_it(client, caplog):
     _batch, [it] = allocate(client, DATA)
     runtime(client).files = FaultyFiles(
-        "open_part", PermissionError(errno.EACCES, "Permission denied"))
+        "open_part", PermissionError(errno.EACCES, "Permission denied")
+    )
 
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
         sent = put(client, it, [DATA])
@@ -80,15 +91,21 @@ def test_a_permission_error_is_a_final_refusal_with_one_operator_line_naming_it(
         "The server doesn't have permission to read this music. The server's admin needs to fix it."
     )
     assert item_error(client, it) == ("allocated", "permission_refused", 0)
-    lines = [r.getMessage() for r in caplog.records
-             if r.name == OPERATOR and r.getMessage().startswith("Permission refused")]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == OPERATOR and r.getMessage().startswith("Permission refused")
+    ]
     assert len(lines) == 1
     assert "open the file for writing" in lines[0] and "Permission denied" in lines[0]
 
 
 def _permission_lines(caplog):
-    return [r.getMessage() for r in caplog.records
-            if r.name == OPERATOR and r.getMessage().startswith("Permission refused")]
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == OPERATOR and r.getMessage().startswith("Permission refused")
+    ]
 
 
 class _UserFolderRefusesFolders(FaultyFiles):
@@ -119,7 +136,7 @@ def test_a_user_folder_that_refuses_folders_is_named_once_for_every_file_sent(cl
     user_folder = files.made[0].parent.parent.relative_to(root.parent).as_posix()
     assert _permission_lines(caplog) == [
         f'Permission refused for user {files.made[0].parent.parent.name} on "{user_folder}"'
-        ' in the music folder: the server tried to make a folder in it,'
+        " in the music folder: the server tried to make a folder in it,"
         ' and the system answered "Permission denied".'
     ]
 
@@ -127,7 +144,8 @@ def test_a_user_folder_that_refuses_folders_is_named_once_for_every_file_sent(cl
 def test_a_refused_rename_names_the_item_folder_and_the_rename(client, caplog):
     _batch, [it] = allocate(client, DATA)
     runtime(client).files = FaultyFiles(
-        "rename", PermissionError(errno.EACCES, "Permission denied"))
+        "rename", PermissionError(errno.EACCES, "Permission denied")
+    )
 
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
         sent = put(client, it, [DATA])
@@ -141,13 +159,20 @@ def test_a_refused_rename_names_the_item_folder_and_the_rename(client, caplog):
 
 # ── a closing write refused by a database error that is neither full nor busy ──
 
+
 def test_a_closing_write_refused_by_a_database_error_is_done_later(client, monkeypatch, caplog):
     from tests.test_upload_receipt_api import (
-        _closing_write_refused, _next_look, _operator_warnings, item, reservations,
+        _closing_write_refused,
+        _next_look,
+        _operator_warnings,
+        item,
+        reservations,
     )
 
     _batch, [it] = allocate(client, DATA)
-    full, clock, waiting, calls = _closing_write_refused(client, monkeypatch, error="disk I/O error")
+    full, clock, waiting, calls = _closing_write_refused(
+        client, monkeypatch, error="disk I/O error"
+    )
     with caplog.at_level("WARNING", logger="uvicorn.error"):
         sent = put(client, it, [DATA[:-1]], content_length=len(DATA))
         assert_error(sent, 422, "upload_incomplete", True)
@@ -168,7 +193,10 @@ def test_a_release_refused_by_a_database_error_is_done_later(client, monkeypatch
     import sqlite3
 
     from tests.test_upload_receipt_api import (
-        _closing_write_refused, _next_look, _operator_warnings, reservations,
+        _closing_write_refused,
+        _next_look,
+        _operator_warnings,
+        reservations,
     )
 
     _batch, [it] = allocate(client, DATA)
@@ -200,7 +228,10 @@ def test_a_release_refused_by_a_database_error_is_done_later(client, monkeypatch
 
 # ── the database's own disk is full during the transfer ──
 
-def test_a_full_database_disk_during_progress_is_a_retryable_507_that_waits_for_space(client, monkeypatch):
+
+def test_a_full_database_disk_during_progress_is_a_retryable_507_that_waits_for_space(
+    client, monkeypatch
+):
     import sqlite3
 
     from tests.test_upload_receipt_api import assert_ended_once, spy_slots

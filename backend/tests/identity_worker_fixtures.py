@@ -52,8 +52,11 @@ def _insert_track(
         (track_id,),
     )
     values = {
-        "generation": 1, "exact_state": "pending", "fp_state": "unavailable",
-        "match_state": "pending", "priority": 1,
+        "generation": 1,
+        "exact_state": "pending",
+        "fp_state": "unavailable",
+        "match_state": "pending",
+        "priority": 1,
     }
     values.update(identity or {})
     if not values.pop("_none", False):
@@ -93,7 +96,9 @@ def identity(db, uuid_id: str) -> Optional[dict]:
 
 def set_identity(db, uuid_id: str, **values) -> None:
     sets = ", ".join(f"{k} = ?" for k in values)
-    sql(db, f"UPDATE track_audio_identity SET {sets} WHERE uuid_id = ?", (*values.values(), uuid_id))
+    sql(
+        db, f"UPDATE track_audio_identity SET {sets} WHERE uuid_id = ?", (*values.values(), uuid_id)
+    )
 
 
 def add_journal(db, uuid_id: str, intent: str = "inplace", owner_id: Optional[int] = None) -> int:

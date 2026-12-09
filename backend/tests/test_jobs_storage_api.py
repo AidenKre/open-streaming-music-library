@@ -32,7 +32,8 @@ def test_a_conversion_without_room_answers_507_with_the_typed_envelope(held_clie
     detail = r.json()["detail"]
     floor = client.app.state.settings.storage_free_space_floor_bytes
     assert {k: detail[k] for k in ("error", "retryable")} == {
-        "error": "insufficient_storage", "retryable": True,
+        "error": "insufficient_storage",
+        "retryable": True,
     }
     assert "available" not in detail  # no server-wide figure
     # 1.0 s of 192 kbps AAC = 24000 bytes; x2.2 + 16 MiB headroom.

@@ -151,9 +151,7 @@ def assert_within(path, root) -> None:
         for candidate in (resolved_path, resolved_root, Path(path), Path(root))
     ):
         raise PathIsLinkLoop(loop)
-    if resolved_path == resolved_root or not resolved_path.is_relative_to(
-        resolved_root
-    ):
+    if resolved_path == resolved_root or not resolved_path.is_relative_to(resolved_root):
         raise PathEscapesRoot(f"{path} is not strictly inside {root}")
 
 

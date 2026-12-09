@@ -19,8 +19,9 @@ from app.services.filesystem_check import warn_other_filesystems
 from tests.owned_database import add_test_user
 
 OPERATOR = "uvicorn.error"
-LIBRARY_LINE = ("only uploads work there; edits, conversions, deletions and import-folder imports"
-                " fail")
+LIBRARY_LINE = (
+    "only uploads work there; edits, conversions, deletions and import-folder imports fail"
+)
 IMPORT_LINE = "files dropped there are not imported"
 
 
@@ -51,8 +52,12 @@ def _devices(monkeypatch, other=(), unreadable=None):
 
 def _check(db, dirs, caplog) -> list[str]:
     with caplog.at_level(logging.DEBUG, logger=OPERATOR):
-        warn_other_filesystems(db, music_library_dir=dirs["music"], import_dir=dirs["import"],
-                               user_import_dir=dirs["users"])
+        warn_other_filesystems(
+            db,
+            music_library_dir=dirs["music"],
+            import_dir=dirs["import"],
+            user_import_dir=dirs["users"],
+        )
     lines = [r for r in caplog.records if r.name == OPERATOR]
     assert all(r.levelno == logging.WARNING for r in lines)
     return [r.getMessage() for r in lines]
@@ -94,7 +99,9 @@ def test_a_users_library_folder_on_another_filesystem_is_warned_once(db, dirs, m
     _no_path([line], dirs)
 
 
-def test_the_shared_import_folder_on_another_filesystem_is_warned_once(db, dirs, monkeypatch, caplog):
+def test_the_shared_import_folder_on_another_filesystem_is_warned_once(
+    db, dirs, monkeypatch, caplog
+):
     dirs["import"].mkdir()
     _devices(monkeypatch, other=[dirs["import"]])
 
@@ -110,7 +117,9 @@ def test_a_users_import_folder_on_another_filesystem_is_warned_once(db, dirs, mo
 
     [line] = _check(db, dirs, caplog)
 
-    assert f"import folder of user {sam}" in line and IMPORT_LINE in line and "not supported" in line
+    assert (
+        f"import folder of user {sam}" in line and IMPORT_LINE in line and "not supported" in line
+    )
     _no_path([line], dirs)
 
 
@@ -118,8 +127,15 @@ def test_one_line_per_mismatch(db, dirs, monkeypatch, caplog):
     sam = add_test_user(db, "sam")
     kim = add_test_user(db, "kim")
     dirs["import"].mkdir()
-    _devices(monkeypatch, other=[_root(db, dirs, sam), _root(db, dirs, kim),
-                                 _import_folder(db, dirs, kim), dirs["import"]])
+    _devices(
+        monkeypatch,
+        other=[
+            _root(db, dirs, sam),
+            _root(db, dirs, kim),
+            _import_folder(db, dirs, kim),
+            dirs["import"],
+        ],
+    )
 
     lines = _check(db, dirs, caplog)
 
@@ -138,11 +154,16 @@ def test_folders_that_do_not_exist_are_not_checked(db, dirs, monkeypatch, caplog
 
 
 @pytest.mark.parametrize("which", ["root", "user-import", "shared-import"])
-def test_a_folder_that_cannot_be_examined_is_never_called_unsupported(db, dirs, monkeypatch, caplog, which):
+def test_a_folder_that_cannot_be_examined_is_never_called_unsupported(
+    db, dirs, monkeypatch, caplog, which
+):
     sam = add_test_user(db, "sam")
     dirs["import"].mkdir()
-    folder = {"root": lambda: _root(db, dirs, sam), "user-import": lambda: _import_folder(db, dirs, sam),
-              "shared-import": lambda: dirs["import"]}[which]()
+    folder = {
+        "root": lambda: _root(db, dirs, sam),
+        "user-import": lambda: _import_folder(db, dirs, sam),
+        "shared-import": lambda: dirs["import"],
+    }[which]()
     kim = add_test_user(db, "kim")
     _devices(monkeypatch, other=[_root(db, dirs, kim)], unreadable={folder: errno.EACCES})
 
@@ -155,7 +176,8 @@ def test_a_folder_that_cannot_be_examined_is_never_called_unsupported(db, dirs, 
         assert f"user {sam}" in unknown
     # The others are still checked.
     assert [line for line in lines if "not supported" in line] == [
-        line for line in lines if f"user {kim}" in line]
+        line for line in lines if f"user {kim}" in line
+    ]
     assert len(lines) == 2
     _no_path(lines, dirs)
 
@@ -183,7 +205,8 @@ def test_a_library_folder_name_that_is_not_usable_is_not_checked_and_never_raise
 
 
 def test_the_server_starts_and_warns_when_a_folder_is_on_another_filesystem(
-        open_app_client, monkeypatch, caplog):
+    open_app_client, monkeypatch, caplog
+):
     def device_of(path):
         # The music library directory alone is on "another" filesystem.
         return -1 if Path(path).resolve().name == "music" else os.stat(path).st_dev
@@ -192,5 +215,9 @@ def test_the_server_starts_and_warns_when_a_folder_is_on_another_filesystem(
     with caplog.at_level("WARNING", logger=OPERATOR):
         with open_app_client() as client:
             assert client.get("/app/info").status_code == 200
-    lines = [r.getMessage() for r in caplog.records if r.name == OPERATOR and "not supported" in r.getMessage()]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == OPERATOR and "not supported" in r.getMessage()
+    ]
     assert lines and all("/" not in line for line in lines)

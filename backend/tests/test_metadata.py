@@ -29,9 +29,7 @@ def _completed(args, returncode, stdout, stderr):
 
 
 class TestGetTrackMetadata:
-    def test_get_track_metadata__ffprobe_returns_none__returns_none(
-        self, tmp_path: Path
-    ):
+    def test_get_track_metadata__ffprobe_returns_none__returns_none(self, tmp_path: Path):
         with patch("app.services.metadata.ffprobe_for_metadata", return_value=None):
             assert metadata.get_track_metadata(tmp_path / "song.mp3") is None
 
@@ -115,18 +113,14 @@ class TestGetTrackMetadata:
 
 class TestFfprobeForMetadata:
     def test_ffprobe_for_metadata__ffprobe_missing__returns_none(self):
-        with patch(
-            "app.services.ffmpeg_runner.subprocess.Popen", side_effect=FileNotFoundError
-        ):
+        with patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=FileNotFoundError):
             assert metadata.ffprobe_for_metadata(Path("song.mp3")) is None
 
     def test_ffprobe_for_metadata__oserror__returns_none(self):
         with patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=OSError):
             assert metadata.ffprobe_for_metadata(Path("song.mp3")) is None
 
-    def test_ffprobe_for_metadata__nonzero_exit_code__returns_none(
-        self, tmp_path: Path
-    ):
+    def test_ffprobe_for_metadata__nonzero_exit_code__returns_none(self, tmp_path: Path):
         with patch("app.services.metadata.run_capture", autospec=True) as subprocess_run:
             subprocess_run.return_value = _completed(
                 args=["ffprobe"],
@@ -189,8 +183,11 @@ class TestTheMetadataProbesReadExitsLikeTheSharedRule:
     def test_a_sigkill_is_unavailable_for_now_when_asked(self):
         import signal
 
-        with patch("app.services.metadata.run_capture", autospec=True,
-                   return_value=_completed([], -signal.SIGKILL, "", "")):
+        with patch(
+            "app.services.metadata.run_capture",
+            autospec=True,
+            return_value=_completed([], -signal.SIGKILL, "", ""),
+        ):
             assert metadata.ffprobe_for_metadata(Path("a.flac")) is None
             with metadata.probe_unavailable_raises(), pytest.raises(metadata.ProbeUnavailable):
                 metadata.ffprobe_for_metadata(Path("a.flac"))
@@ -202,8 +199,11 @@ class TestTheMetadataProbesReadExitsLikeTheSharedRule:
         unknown here (test_recovery_audio "crashed"); outside the block None."""
         import signal
 
-        with patch("app.services.metadata.run_capture", autospec=True,
-                   return_value=_completed([], -getattr(signal, sig), "", "")):
+        with patch(
+            "app.services.metadata.run_capture",
+            autospec=True,
+            return_value=_completed([], -getattr(signal, sig), "", ""),
+        ):
             assert metadata.ffprobe_for_metadata(Path("a.flac")) is None
             with metadata.probe_unavailable_raises(), pytest.raises(metadata.ProbeUnavailable):
                 metadata.ffprobe_for_metadata(Path("a.flac"))
@@ -522,6 +522,7 @@ class TestExtractCoverArtBytes:
             if raises is not None:
                 raise raises
             return result
+
         monkeypatch.setattr(metadata, "run_capture", fake)
 
     def test_returns_none_on_timeout(self, monkeypatch):
@@ -538,14 +539,18 @@ class TestExtractCoverArtBytes:
 
     def test_returns_bytes_on_success(self, monkeypatch):
         self._runner(monkeypatch, result=CaptureResult(0, b"\x89PNG fake image data", ""))
-        assert metadata.extract_cover_art_bytes(Path("/fake/file.mp3")) == b"\x89PNG fake image data"
+        assert (
+            metadata.extract_cover_art_bytes(Path("/fake/file.mp3")) == b"\x89PNG fake image data"
+        )
 
     def test_a_cover_over_the_output_bound_is_too_large(self, monkeypatch):
         self._runner(monkeypatch, raises=CaptureOverflow("ffmpeg stdout exceeded 16777216 bytes"))
         with pytest.raises(metadata.CoverArtTooLarge):
             metadata.extract_cover_art_bytes(Path("/fake/file.mp3"))
 
-    def test_a_cover_over_the_output_bound_is_logged_once_without_its_path(self, monkeypatch, caplog):
+    def test_a_cover_over_the_output_bound_is_logged_once_without_its_path(
+        self, monkeypatch, caplog
+    ):
         # A dropped cover must not be silent; the log line names no folder or file.
         self._runner(monkeypatch, raises=CaptureOverflow("ffmpeg stdout exceeded 16777216 bytes"))
         caplog.set_level("INFO", logger=metadata.__name__)
@@ -560,7 +565,8 @@ class TestExtractCoverArtBytes:
         assert "Private Artist" not in message and "Secret Song" not in message
 
     def test_a_cover_that_cannot_be_read_for_another_reason_is_not_logged_as_too_large(
-            self, monkeypatch, caplog):
+        self, monkeypatch, caplog
+    ):
         self._runner(monkeypatch, result=CaptureResult(1, b"", ""))
         caplog.set_level("INFO", logger=metadata.__name__)
 
@@ -580,12 +586,14 @@ def _killed_when_registered(registry, calls):
     comes registered in it (with a job id of its own) is killed, as the closed
     registry kills it; any other run answers a picture. Each call is recorded as
     the real runner binds it."""
+
     def run(cmd, **kwargs):
         call = tool_call(run_capture, cmd, **kwargs)
         calls.append(call)
         if call["registry"] is registry and call["job_id"] is not None:
             return CaptureResult(-signal.SIGKILL, b"", "")
         return CaptureResult(0, ATTACHED_PICTURE, "")
+
     return run
 
 
@@ -599,9 +607,9 @@ class TestCoverArtExtractionIsBounded:
     @staticmethod
     def _one_frame_of(runner, source):
         [(cmd, call)] = runner.calls
-        assert cmd[cmd.index("-i") - 2:cmd.index("-i")] == ["-f", "mov"]
+        assert cmd[cmd.index("-i") - 2 : cmd.index("-i")] == ["-f", "mov"]
         assert cmd[cmd.index("-i") + 1] == str(source)
-        after_input = cmd[cmd.index("-i") + 2:]
+        after_input = cmd[cmd.index("-i") + 2 :]
         assert after_input[:5] == ["-an", "-vcodec", "copy", "-frames:v", "1"]
         assert cmd[-3:] == ["-f", "image2pipe", "-"]
         return call
@@ -633,7 +641,9 @@ class TestCoverArtExtractionIsBounded:
         calls = []
         monkeypatch.setattr(metadata, "run_capture", _killed_when_registered(registry, calls))
         with metadata.tool_options(ToolOptions(registry=registry)):
-            assert metadata.extract_cover_art_bytes(tmp_path / "cover.m4a", input_format="mov") is None
+            assert (
+                metadata.extract_cover_art_bytes(tmp_path / "cover.m4a", input_format="mov") is None
+            )
         [call] = calls
         assert call["registry"] is registry and call["job_id"] is not None
 
@@ -667,7 +677,10 @@ class TestProbesAreBounded:
         self._assert_bounded()
 
     def test_a_hung_metadata_probe_is_unavailable_for_now_when_asked(self):
-        with metadata.probe_unavailable_raises(), pytest.raises(metadata.ProbeUnavailable) as raised:
+        with (
+            metadata.probe_unavailable_raises(),
+            pytest.raises(metadata.ProbeUnavailable) as raised,
+        ):
             metadata.get_track_metadata(self.audio)
 
         assert "not found" not in str(raised.value)

@@ -42,21 +42,39 @@ _NUMBERS = count()  # one path per track
 
 
 def printed(db, items, state, *, algorithm=ALGO, match_state="current", owner_id=None):
-    uuid_id = add_track(db, f"/m/{next(_NUMBERS)}.flac", owner_id=owner_id, identity={
-        "exact_state": "current", "exact_kind": KIND_PCM, "exact_digest": "ab" * 32,
-        "sample_rate_hz": 44100, "channels": 2, "fp_state": state, "fp_algorithm": algorithm,
-        "match_state": match_state})
+    uuid_id = add_track(
+        db,
+        f"/m/{next(_NUMBERS)}.flac",
+        owner_id=owner_id,
+        identity={
+            "exact_state": "current",
+            "exact_kind": KIND_PCM,
+            "exact_digest": "ab" * 32,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "fp_state": state,
+            "fp_algorithm": algorithm,
+            "match_state": match_state,
+        },
+    )
     if items is not None:
-        sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-                "VALUES (?, 'fpcalc', ?, 30.0, ?, ?)", (uuid_id, algorithm, len(items), pack_fingerprint(items)))
+        sql(
+            db,
+            "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
+            "VALUES (?, 'fpcalc', ?, 30.0, ?, ?)",
+            (uuid_id, algorithm, len(items), pack_fingerprint(items)),
+        )
     return uuid_id
 
 
 def reconcile(db, params, *, fingerprinter_present=True):
     reconcile_audio_identity(
-        db, tool_versions=None, fingerprinter_present=fingerprinter_present,
+        db,
+        tool_versions=None,
+        fingerprinter_present=fingerprinter_present,
         fingerprint_algorithm=ALGO if fingerprinter_present else None,
-        matcher_version=matcher_version(params), classifier_params=params,
+        matcher_version=matcher_version(params),
+        classifier_params=params,
     )
 
 
@@ -155,8 +173,12 @@ def test_an_open_pair_goes_when_its_print_becomes_low_information(db):
     x, mid = printed(db, MID, "current"), printed(db, MID, "current")
     settled_at(db, BASE)
     a, b = min(x, mid), max(x, mid)
-    sql(db, "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, sort_score, "
-            "matcher_version, detected_at) VALUES (?, ?, ?, 'fingerprint', 1, 0.99, 'v', 0)", (db.owner_id, a, b))
+    sql(
+        db,
+        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, sort_score, "
+        "matcher_version, detected_at) VALUES (?, ?, ?, 'fingerprint', 1, 0.99, 'v', 0)",
+        (db.owner_id, a, b),
+    )
 
     reconcile(db, replace(BASE, min_diversity=0.25))
 
@@ -171,7 +193,9 @@ def test_an_unchanged_classifier_version_changes_nothing(db):
     reconcile(db, BASE)
 
     assert sql(db, "SELECT * FROM track_audio_identity ORDER BY uuid_id") == before
-    assert state(db, mid) == ("current", "current") and identity(db, clip)["fp_state"] == "too_short"
+    assert (
+        state(db, mid) == ("current", "current") and identity(db, clip)["fp_state"] == "too_short"
+    )
 
 
 def test_a_print_of_another_algorithm_is_not_reclassified_here(db):
@@ -211,8 +235,12 @@ def test_a_too_short_print_whose_exact_layer_is_pending_is_also_computed_again(d
     # minimum must still reach it.
     clip = printed(db, None, "too_short")
     settled_at(db, replace(BASE, min_items=150))
-    sql(db, "UPDATE track_audio_identity SET exact_state = 'pending', attempts = 1, "
-            "next_attempt_at = 5, failure_reason = 'timeout' WHERE uuid_id = ?", (clip,))
+    sql(
+        db,
+        "UPDATE track_audio_identity SET exact_state = 'pending', attempts = 1, "
+        "next_attempt_at = 5, failure_reason = 'timeout' WHERE uuid_id = ?",
+        (clip,),
+    )
 
     reconcile(db, BASE)
 
@@ -227,8 +255,12 @@ def test_a_too_short_print_whose_exact_layer_failed_becomes_failed_not_pending(d
     print there would never be computed and would keep coverage "still checking"."""
     clip = printed(db, None, "too_short")
     settled_at(db, replace(BASE, min_items=150))
-    sql(db, "UPDATE track_audio_identity SET exact_state = 'failed', attempts = 4, "
-            "failure_reason = 'timeout' WHERE uuid_id = ?", (clip,))
+    sql(
+        db,
+        "UPDATE track_audio_identity SET exact_state = 'failed', attempts = 4, "
+        "failure_reason = 'timeout' WHERE uuid_id = ?",
+        (clip,),
+    )
 
     reconcile(db, BASE)
 
@@ -253,8 +285,12 @@ def test_without_a_fingerprinter_a_too_short_print_behind_a_failed_exact_layer_i
 def _bad_print(db, *, match_state="current"):
     """A stored print whose blob cannot be decoded (length not a multiple of 4)."""
     uuid_id = printed(db, None, "current", match_state=match_state)
-    sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-            "VALUES (?, 'fpcalc', ?, 30.0, 1, ?)", (uuid_id, ALGO, b"\x01\x02\x03"))
+    sql(
+        db,
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
+        "VALUES (?, 'fpcalc', ?, 30.0, 1, ?)",
+        (uuid_id, ALGO, b"\x01\x02\x03"),
+    )
     return uuid_id
 
 
@@ -285,14 +321,22 @@ def test_reclassification_works_in_batches_and_resumes_after_a_failure_part_way(
     old_version = stored_version(db)
 
     with pytest.raises(RuntimeError):
-        db.reclassify_fingerprints(classifier_version(raised), ALGO, _classify(raised, fail_on_call=4),
-                                   owner_id=ANY_OWNER)
+        db.reclassify_fingerprints(
+            classifier_version(raised), ALGO, _classify(raised, fail_on_call=4), owner_id=ANY_OWNER
+        )
 
-    assert [state(db, u)[0] for u in rows] == \
-        ["low_information", "low_information", "current", "current", "current"]
+    assert [state(db, u)[0] for u in rows] == [
+        "low_information",
+        "low_information",
+        "current",
+        "current",
+        "current",
+    ]
     assert stored_version(db) == old_version  # not done: due again at the next start
 
-    db.reclassify_fingerprints(classifier_version(raised), ALGO, _classify(raised), owner_id=ANY_OWNER)
+    db.reclassify_fingerprints(
+        classifier_version(raised), ALGO, _classify(raised), owner_id=ANY_OWNER
+    )
 
     assert [state(db, u)[0] for u in rows] == ["low_information"] * 5
     assert stored_version(db) == classifier_version(raised)
@@ -343,11 +387,14 @@ def fake_detect(monkeypatch):
     return found
 
 
-def test_a_restart_with_a_new_diversity_minimum_reclassifies_stored_prints(configure_app, fake_detect):
+def test_a_restart_with_a_new_diversity_minimum_reclassifies_stored_prints(
+    configure_app, fake_detect
+):
     with TestClient(configure_app().app) as c:
         database = c.app.state.database
         assert database.read_setting(SETTING) == classifier_version(
-            MatcherParams.from_settings(c.app.state.settings))
+            MatcherParams.from_settings(c.app.state.settings)
+        )
         owner = c.app.state.admin_user_id
         mid = printed(database, MID, "current", owner_id=owner)
         varied = printed(database, VARIED, "current", owner_id=owner)
@@ -355,7 +402,8 @@ def test_a_restart_with_a_new_diversity_minimum_reclassifies_stored_prints(confi
     with TestClient(configure_app(env={"FP_MIN_DIVERSITY": "0.25"}).app) as c:
         database = c.app.state.database
         assert database.read_setting(SETTING) == classifier_version(
-            MatcherParams.from_settings(c.app.state.settings))
+            MatcherParams.from_settings(c.app.state.settings)
+        )
 
     assert state(database, mid) == ("low_information", "pending")
     assert state(database, varied) == ("current", "current")

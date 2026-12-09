@@ -58,11 +58,23 @@ from app.services.identity_reasons import (
     reason_for_exit,
 )
 from app.services.work_pool import (
-    WIDE_DECODE_SLOTS, SourceLevel, UserTurns, WorkLevel, WorkPool, WorkSource, needs_wide_decode)
+    WIDE_DECODE_SLOTS,
+    SourceLevel,
+    UserTurns,
+    WorkLevel,
+    WorkPool,
+    WorkSource,
+    needs_wide_decode,
+)
 from app.services.worker_thread import PooledPollingWorker
+
 # Importing upload_receipt also registers the upload_items job table.
 from app.services.upload_receipt import (
-    ReceiptFiles, discard_child_files, owner_dir, release_staged_source, remove_verified,
+    ReceiptFiles,
+    discard_child_files,
+    owner_dir,
+    release_staged_source,
+    remove_verified,
 )
 from app.services.media_input import UPLOAD_PROBE_ARGS, demuxer_for
 from app.services.upload_journal import commit_journal_fields, validated_extension
@@ -73,10 +85,10 @@ log = logging.getLogger(__name__)
 _ZIP_MAGIC = (b"PK\x03\x04", b"PK\x05\x06")
 # The operator's one line when a file check's failure waits for the full database.
 _UNRECORDED_CHECK_LINE = (
-    "An upload's file check could not be recorded now (the disk is full); it is tried again later.")
+    "An upload's file check could not be recorded now (the disk is full); it is tried again later."
+)
 # The same when a later try met a database still busy.
-_UNRECORDED_CHECK_BUSY_LINE = (
-    "An upload's file check could not be recorded now (the database was busy); it is tried again later.")
+_UNRECORDED_CHECK_BUSY_LINE = "An upload's file check could not be recorded now (the database was busy); it is tried again later."
 
 PROBE_TIMEOUT_S = 30
 # The library probe's bound for the same file: a large tag block is no reason to refuse it.
@@ -125,9 +137,16 @@ class CheckOutcome(StrEnum):
 
 
 # Outcomes of a step that wrote no finish and no failure.
-_NOT_WORK_DONE = frozenset({
-    CheckOutcome.IDLE, CheckOutcome.BUSY, CheckOutcome.STALE, CheckOutcome.CANCELLED,
-    CheckOutcome.INTERRUPTED, CheckOutcome.ERROR})
+_NOT_WORK_DONE = frozenset(
+    {
+        CheckOutcome.IDLE,
+        CheckOutcome.BUSY,
+        CheckOutcome.STALE,
+        CheckOutcome.CANCELLED,
+        CheckOutcome.INTERRUPTED,
+        CheckOutcome.ERROR,
+    }
+)
 
 
 def validation_token_key(owner_id, item_uuid):
@@ -155,10 +174,22 @@ def probe_upload(path, *, timeout_s=PROBE_TIMEOUT_S, options=NO_OPTIONS, run=run
     say. The command restricts its own input (``UPLOAD_PROBE_ARGS``): it never
     reads ``options.input_format``."""
     options = replace(options, low_priority=True)
-    cmd = ["ffprobe", "-v", "error", "-hide_banner", "-show_streams",
-           "-show_format", "-of", "json", *UPLOAD_PROBE_ARGS, str(path)]
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-hide_banner",
+        "-show_streams",
+        "-show_format",
+        "-of",
+        "json",
+        *UPLOAD_PROBE_ARGS,
+        str(path),
+    ]
     try:
-        result = run(cmd, timeout_s=timeout_s, max_stdout_bytes=PROBE_MAX_STDOUT_BYTES, options=options)
+        result = run(
+            cmd, timeout_s=timeout_s, max_stdout_bytes=PROBE_MAX_STDOUT_BYTES, options=options
+        )
     except Exception as e:
         _fail_for_reason(reason_for_capture_exception(e)[0])
     if result.returncode != 0:
@@ -217,9 +248,7 @@ def staged_identity_columns(identity) -> dict:
     print that was not computed is stored ``unavailable`` (or ``failed`` with
     its reason); every column is present, unknown is None."""
     stored = identity_to_columns(identity)
-    columns = dict.fromkeys(
-        (*IDENTITY_COLUMNS, *FINGERPRINT_COLUMNS, "fp_failure_reason")
-    )
+    columns = dict.fromkeys((*IDENTITY_COLUMNS, *FINGERPRINT_COLUMNS, "fp_failure_reason"))
     columns.update(stored)
     if "fp_state" not in stored:
         if isinstance(identity.fingerprint, FingerprintUnavailable):
@@ -276,8 +305,13 @@ def duplicate_report_to_json(report) -> str:
     """Refs only. ``None`` (a finder error) is stored as the failed report."""
     if report is None:
         return json.dumps(
-            {"v": _REPORT_VERSION, "status": "failed", "exact": None,
-             "fingerprint": None, "matches": []}
+            {
+                "v": _REPORT_VERSION,
+                "status": "failed",
+                "exact": None,
+                "fingerprint": None,
+                "matches": [],
+            }
         )
     matches = []
     for m in report.matches:
@@ -287,10 +321,13 @@ def duplicate_report_to_json(report) -> str:
             ref, ref_id = "staged_item", m.subject.item_uuid
         matches.append({"ref": ref, "id": ref_id, "kind": m.kind, "band": m.band, "score": m.score})
     return json.dumps(
-        {"v": _REPORT_VERSION, "status": "complete",
-         "exact": _layer_to_json(report.exact),
-         "fingerprint": _layer_to_json(report.fingerprint),
-         "matches": matches}
+        {
+            "v": _REPORT_VERSION,
+            "status": "complete",
+            "exact": _layer_to_json(report.exact),
+            "fingerprint": _layer_to_json(report.fingerprint),
+            "matches": matches,
+        }
     )
 
 
@@ -336,14 +373,17 @@ def _staged_subjects(rows) -> list[StagedIdentity]:
     subjects = []
     for row in rows:
         try:
-            subjects.append(StagedIdentity(
-                StagedRef(row["item_uuid"]), staged_identity_from_row(dict(row))))
+            subjects.append(
+                StagedIdentity(StagedRef(row["item_uuid"]), staged_identity_from_row(dict(row)))
+            )
         except ValueError as e:
             log.warning("staged identity unreadable, skipped: %s", type(e).__name__)
     return subjects
 
 
-def _fingerprint_second_look(identity, newer: Sequence[StagedIdentity], params) -> list[DuplicateMatch]:
+def _fingerprint_second_look(
+    identity, newer: Sequence[StagedIdentity], params
+) -> list[DuplicateMatch]:
     """The item's own print compared with the waiting items that finished while
     its report was computed, by the finder's one rule."""
     subject = identity.fingerprint
@@ -355,7 +395,9 @@ def _fingerprint_second_look(identity, newer: Sequence[StagedIdentity], params) 
         other = staged.identity.fingerprint
         if not isinstance(other, FingerprintIdentity) or other.state != "current":
             continue
-        hit = _compare_prints(subject, prepared, other.algorithm, other.duration_s, other.items, params)
+        hit = _compare_prints(
+            subject, prepared, other.algorithm, other.duration_s, other.items, params
+        )
         if hit is not None:
             found.append(DuplicateMatch(staged.ref, "fingerprint", hit[0], hit[1]))
     return found
@@ -376,11 +418,16 @@ def decide_fast_upload(
     tags = detected_tags or {}
     file_key = tuple(tag_match_key(tags.get(name)) for name in ("title", "artist", "album"))
     for match in exact_matches:
-        if tuple(tag_match_key(value) for value in (match.title, match.artist, match.album)) == file_key:
+        if (
+            tuple(tag_match_key(value) for value in (match.title, match.artist, match.album))
+            == file_key
+        ):
             return FastDecision("skip", track_uuid=match.track_uuid)
     if exact_matches:
         return FastDecision("hold", hold_reason=HoldReason.SAME_AUDIO_OTHER_TAGS)
-    if file_key[0] is None or (file_key[1] is None and tag_match_key(tags.get("album_artist")) is None):
+    if file_key[0] is None or (
+        file_key[1] is None and tag_match_key(tags.get("album_artist")) is None
+    ):
         return FastDecision("hold", hold_reason=HoldReason.NEEDS_TAGS)
     if exact_state != "current" or not report_ok or extension is None:
         return FastDecision("hold", hold_reason=HoldReason.CHECK_INCOMPLETE)
@@ -391,6 +438,7 @@ def upload_check_level(database, *, boot_id: str) -> str | None:
     """The check queue's level as the checkers' claim sees it: the ZIPs waiting
     for an unpack slot are passed over."""
     from app.services import upload_zip  # upload_zip imports this module
+
     return database.check_queue_level(boot_id=boot_id, exclude=upload_zip.unpack_slots.waiting())
 
 
@@ -406,21 +454,40 @@ class UploadValidationWorker(PooledPollingWorker):
     thread_name = "upload-validation-worker"
     job_kind = "upload-validation"
 
-    def __init__(self, database, *, uploads_root, boot_id, tokens, registry, fingerprinter,
-                 params=None, clock=time.time, probe=probe_upload,
-                 compute_identity=audio_identity.compute_identity,
-                 zip_handler=None, idle_poll_s=5.0, settings: Settings,
-                 pool: WorkPool | None = None, instance: int = 0,
-                 sources: Mapping[str, SourceLevel] | None = None,
-                 turns: UserTurns | None = None,
-                 matching_helper: MatchingHelper | None = None,
-                 identity_worker_enabled: bool = True, waiting_work=None):
+    def __init__(
+        self,
+        database,
+        *,
+        uploads_root,
+        boot_id,
+        tokens,
+        registry,
+        fingerprinter,
+        params=None,
+        clock=time.time,
+        probe=probe_upload,
+        compute_identity=audio_identity.compute_identity,
+        zip_handler=None,
+        idle_poll_s=5.0,
+        settings: Settings,
+        pool: WorkPool | None = None,
+        instance: int = 0,
+        sources: Mapping[str, SourceLevel] | None = None,
+        turns: UserTurns | None = None,
+        matching_helper: MatchingHelper | None = None,
+        identity_worker_enabled: bool = True,
+        waiting_work=None,
+    ):
         if pool is not None and (sources is None or turns is None):
             raise ValueError("a pooled upload checker needs the shared sources and turns")
         super().__init__(
-            pool=pool, source=WorkSource.UPLOAD_CHECK, instance=instance,
+            pool=pool,
+            source=WorkSource.UPLOAD_CHECK,
+            instance=instance,
             level=sources["upload_check"] if pool is not None else WorkLevel.BULK,
-            idle_poll_s=idle_poll_s, kill_registry=registry)
+            idle_poll_s=idle_poll_s,
+            kill_registry=registry,
+        )
         # The application's list of waiting work (None: an outcome the database
         # refused to record is given back, and the item is checked again).
         self.waiting_work = waiting_work
@@ -467,12 +534,15 @@ class UploadValidationWorker(PooledPollingWorker):
                 newer = []
                 if report.fingerprint.subject_state != "failed":
                     # A layer that could not be compared holds no fingerprint match.
-                    newer = _fingerprint_second_look(identity, _staged_subjects(newer_rows), self._params)
+                    newer = _fingerprint_second_look(
+                        identity, _staged_subjects(newer_rows), self._params
+                    )
                 merged = merge_duplicate_report(report, exact, newer)
             except Exception as e:  # advisory: the item stays reviewable
                 log.warning("duplicate finder failed: %s", type(e).__name__)
                 merged = None
             return duplicate_report_to_json(merged)
+
         return check
 
     def _fast_upload(self, claimed, detected_json: str, stored: Mapping[str, Any]):
@@ -486,21 +556,35 @@ class UploadValidationWorker(PooledPollingWorker):
 
         def decide(exact_matches, report_json):
             return decide_fast_upload(
-                exact_matches=exact_matches, detected_tags=detected.get("tags"),
+                exact_matches=exact_matches,
+                detected_tags=detected.get("tags"),
                 exact_state=stored["exact_state"],
                 report_ok=json.loads(report_json)["status"] == "complete",
-                extension=validated_extension(detected))
+                extension=validated_extension(detected),
+            )
 
         def commit_fields(row, operation_uuid, new_uuid):
             return commit_journal_fields(
-                row, owner_id=claimed["owner_id"], uploads_root=self._uploads_root,
-                operation_uuid=operation_uuid, edits={}, write_tags=False, acknowledged={},
-                new_uuid=new_uuid)
+                row,
+                owner_id=claimed["owner_id"],
+                uploads_root=self._uploads_root,
+                operation_uuid=operation_uuid,
+                edits={},
+                write_tags=False,
+                acknowledged={},
+                new_uuid=new_uuid,
+            )
 
         return decide, commit_fields
 
-    def _outside_report(self, conn, claimed: dict, identity: AudioIdentity, *,
-                        extra_subjects: Callable[[], Sequence[StagedIdentity]]) -> DuplicateReport:
+    def _outside_report(
+        self,
+        conn,
+        claimed: dict,
+        identity: AudioIdentity,
+        *,
+        extra_subjects: Callable[[], Sequence[StagedIdentity]],
+    ) -> DuplicateReport:
         """The duplicate report computed before ``finish_upload_validation``, on
         a read connection: both exact lookups, the fingerprint layer and the
         coverage counts. ``extra_subjects`` reads the waiting items' identities
@@ -516,7 +600,8 @@ class UploadValidationWorker(PooledPollingWorker):
             return DuplicateReport(
                 exact=LayerCoverage(exact_state, None, None, None),
                 fingerprint=LayerCoverage("not_run", None, None, None),
-                matches=tuple(sorted(exact_matches, key=_rank_key)))
+                matches=tuple(sorted(exact_matches, key=_rank_key)),
+            )
         # One comparison loop at a time: the matcher token, taken under the slot.
         token = self.pool.matcher_token if self.slot is not None else None
         if token is not None and not token.take(self._token_wait_stops):
@@ -525,7 +610,8 @@ class UploadValidationWorker(PooledPollingWorker):
         try:
             if self._matching_helper is None:
                 found = _fingerprint_matches(
-                    conn, identity.fingerprint, owner, frozenset(), extra_subjects(), self._params)
+                    conn, identity.fingerprint, owner, frozenset(), extra_subjects(), self._params
+                )
             else:
                 found, unavailable = self._matches_from_helper(owner, item, identity)
             fp_matches = [m for m in found if m.subject not in seen]
@@ -537,8 +623,10 @@ class UploadValidationWorker(PooledPollingWorker):
             # The layer could not be compared: never "no duplicates found".
             fp_cov = replace(fp_cov, subject_state="failed")
         return DuplicateReport(
-            exact=exact_cov, fingerprint=fp_cov,
-            matches=tuple(sorted(exact_matches + fp_matches, key=_rank_key)))
+            exact=exact_cov,
+            fingerprint=fp_cov,
+            matches=tuple(sorted(exact_matches + fp_matches, key=_rank_key)),
+        )
 
     def _matches_from_helper(self, owner: int, item: str, identity: AudioIdentity):
         """The fingerprint matches from the helper, and whether the request
@@ -549,8 +637,12 @@ class UploadValidationWorker(PooledPollingWorker):
             return [], False
         try:
             return self._matching_helper.match(
-                owner_id=owner, subject_print=subject, params=self._params,
-                exclude=frozenset(), staged=item), False
+                owner_id=owner,
+                subject_print=subject,
+                params=self._params,
+                exclude=frozenset(),
+                staged=item,
+            ), False
         except MatchingUnavailable:
             # A stop closes the helper: the item is checked again, nothing written.
             if self._stop.is_set() or self._stop_hit_step:
@@ -568,27 +660,45 @@ class UploadValidationWorker(PooledPollingWorker):
         return staged_identity_columns(staged_identity_from_row(columns))
 
     def _probe_step(self, path, *, job_id, slot=None):
-        return self._probe(path, options=ToolOptions(
-            registry=self._registry, job_id=job_id, low_priority=True, held=slot))
+        return self._probe(
+            path,
+            options=ToolOptions(
+                registry=self._registry, job_id=job_id, low_priority=True, held=slot
+            ),
+        )
 
     def _compute(self, path, detected, job_id, *, fast=False, slot=None):
         # A fast item's print is computed later, by the identity worker.
         fingerprinter = None if fast else self._fingerprinter
         try:
             return self._compute_identity(
-                path, detected["codec"], fingerprinter=fingerprinter,
-                known_duration_s=detected["duration_s"], params=self._params,
-                options=ToolOptions(registry=self._registry, job_id=job_id, low_priority=True,
-                                    input_format=demuxer_for(detected["container"]), held=slot))
+                path,
+                detected["codec"],
+                fingerprinter=fingerprinter,
+                known_duration_s=detected["duration_s"],
+                params=self._params,
+                options=ToolOptions(
+                    registry=self._registry,
+                    job_id=job_id,
+                    low_priority=True,
+                    input_format=demuxer_for(detected["container"]),
+                    held=slot,
+                ),
+            )
         except ValidationInterrupted:
             raise
         except Exception as e:  # advisory: the item stays reviewable
             log.warning("identity computation failed: %s", type(e).__name__)
             return AudioIdentity(
                 exact=ExactUnavailable("failed", REASON_INTERNAL_ERROR),
-                tool_versions=None, computed_at=int(self._clock()),
-                fingerprint=(FingerprintUnavailable(REASON_INTERNAL_ERROR)
-                             if fingerprinter is not None else None))
+                tool_versions=None,
+                computed_at=int(self._clock()),
+                fingerprint=(
+                    FingerprintUnavailable(REASON_INTERNAL_ERROR)
+                    if fingerprinter is not None
+                    else None
+                ),
+            )
 
     def _fail(self, claimed, error, *, path=None):
         """End the item as failed (guarded, source and quota row kept). A
@@ -597,10 +707,15 @@ class UploadValidationWorker(PooledPollingWorker):
         row. A stale step (guard failed) never touches the file."""
         owner, item = claimed["owner_id"], claimed["item_uuid"]
         dropped = self._database.fail_upload_validation(
-            owner_id=owner, item_uuid=item, boot_id=self._boot_id,
-            review_version=claimed["review_version"], error_code=error.code,
-            error_message=error.message, error_retryable=error.retryable,
-            now=int(self._clock()))
+            owner_id=owner,
+            item_uuid=item,
+            boot_id=self._boot_id,
+            review_version=claimed["review_version"],
+            error_code=error.code,
+            error_message=error.message,
+            error_retryable=error.retryable,
+            now=int(self._clock()),
+        )
         if dropped is None:
             return CheckOutcome.STALE
         for child in dropped:  # the failed archive's staged children are not published
@@ -610,21 +725,35 @@ class UploadValidationWorker(PooledPollingWorker):
                     if not discard_child_files(ReceiptFiles(), self._uploads_root, owner, child):
                         operator_logger.warning(
                             "a failed archive's unpacked file could not be removed; "
-                            "it is removed when its upload is pruned")
+                            "it is removed when its upload is pruned"
+                        )
                 else:  # published: its path and quota row go only once the file is gone
                     release_staged_source(
-                        self._database, item_uuid=child["item_uuid"], path=Path(child["source_path"]),
-                        files=ReceiptFiles(), within=owner_dir(self._uploads_root, owner),
-                        now=int(self._clock()), from_states=("failed", "cancelled"), owner_id=owner,
-                        remove=remove_verified)
+                        self._database,
+                        item_uuid=child["item_uuid"],
+                        path=Path(child["source_path"]),
+                        files=ReceiptFiles(),
+                        within=owner_dir(self._uploads_root, owner),
+                        now=int(self._clock()),
+                        from_states=("failed", "cancelled"),
+                        owner_id=owner,
+                        remove=remove_verified,
+                    )
             except Exception as e:
                 log.warning("failed archive child files not removed: %s", type(e).__name__)
         if not error.retryable and path is not None:
             try:  # the path was checked inside the owner's stage when the step read it
                 release_staged_source(
-                    self._database, item_uuid=item, path=path, files=ReceiptFiles(),
-                    within=owner_dir(self._uploads_root, owner), now=int(self._clock()),
-                    from_states=("failed",), owner_id=owner, remove=remove_verified)
+                    self._database,
+                    item_uuid=item,
+                    path=path,
+                    files=ReceiptFiles(),
+                    within=owner_dir(self._uploads_root, owner),
+                    now=int(self._clock()),
+                    from_states=("failed",),
+                    owner_id=owner,
+                    remove=remove_verified,
+                )
             except Exception as e:
                 log.warning("failed upload source not released: %s", type(e).__name__)
         return CheckOutcome.FAILED
@@ -632,16 +761,20 @@ class UploadValidationWorker(PooledPollingWorker):
     def claim(self, level: WorkLevel | None):
         """The next item at ``level`` (None: any level), users in turn."""
         from app.services import upload_zip  # upload_zip imports this module
+
         turns = self._turns
         return self._database.claim_upload_validation(
-            boot_id=self._boot_id, level=None if level is None else WorkLevel(level).value,
+            boot_id=self._boot_id,
+            level=None if level is None else WorkLevel(level).value,
             turns=None if turns is None else turns.order,
             served=None if turns is None else turns.served,
-            exclude=upload_zip.unpack_slots.waiting())
+            exclude=upload_zip.unpack_slots.waiting(),
+        )
 
     def give_back(self, claimed) -> None:
         self._database.release_upload_validation_lease(
-            owner_id=claimed["owner_id"], item_uuid=claimed["item_uuid"], boot_id=self._boot_id)
+            owner_id=claimed["owner_id"], item_uuid=claimed["item_uuid"], boot_id=self._boot_id
+        )
 
     def fail(self, claimed, error: BaseException):
         return self._safe_fail(claimed, upload_errors.upload_validation_failed(), None)
@@ -687,8 +820,13 @@ class UploadValidationWorker(PooledPollingWorker):
             self._tokens.discard(key)
         if self._outcome_waits:
             return outcome  # its failure waits on the list: the lease is kept
-        if outcome in (CheckOutcome.STALE, CheckOutcome.CANCELLED, CheckOutcome.INTERRUPTED, CheckOutcome.ERROR,
-                       CheckOutcome.BUSY):
+        if outcome in (
+            CheckOutcome.STALE,
+            CheckOutcome.CANCELLED,
+            CheckOutcome.INTERRUPTED,
+            CheckOutcome.ERROR,
+            CheckOutcome.BUSY,
+        ):
             # No result was written: give the lease back (a still-validating item
             # is queued again; a cancelled one carries no stale lease) through the
             # base's give-back, tried again while the database is busy; with a
@@ -725,8 +863,13 @@ class UploadValidationWorker(PooledPollingWorker):
             assert_within(source, owner_dir(self._uploads_root, claimed["owner_id"]))
             path = source
             if not os.path.isfile(path):
-                return self._safe_fail(claimed, upload_errors.upload_source_missing(
-                    from_archive=claimed["parent_item_uuid"] is not None), path=path)
+                return self._safe_fail(
+                    claimed,
+                    upload_errors.upload_source_missing(
+                        from_archive=claimed["parent_item_uuid"] is not None
+                    ),
+                    path=path,
+                )
             now = int(self._clock())
             if claimed["detected_metadata"] is not None and claimed["has_identity"]:
                 detected_json, columns = claimed["detected_metadata"], None
@@ -738,8 +881,13 @@ class UploadValidationWorker(PooledPollingWorker):
             if (why := self._unfinished(token)) is not None:
                 return why
             watermark = self._database.upload_identity_watermark()
-            stored = columns if columns is not None else self._database.upload_item_identity_row(
-                owner_id=claimed["owner_id"], item_uuid=claimed["item_uuid"])
+            stored = (
+                columns
+                if columns is not None
+                else self._database.upload_item_identity_row(
+                    owner_id=claimed["owner_id"], item_uuid=claimed["item_uuid"]
+                )
+            )
             if stored is None:
                 raise ValueError("stored upload identity missing")
             # An identity that does not read back raises.
@@ -749,26 +897,41 @@ class UploadValidationWorker(PooledPollingWorker):
                 # (identity, report), or None when the finder failed (advisory).
                 try:
                     return identity, self._outside_report(
-                        conn, claimed, identity,
-                        extra_subjects=lambda: _staged_subjects(read_rows()))
+                        conn,
+                        claimed,
+                        identity,
+                        extra_subjects=lambda: _staged_subjects(read_rows()),
+                    )
                 except ValidationInterrupted:
                     raise  # a stop: write nothing
                 except Exception as e:  # advisory: the item stays reviewable
                     log.warning("duplicate finder failed: %s", type(e).__name__)
                     return None
+
             outside = self._database.upload_report_read(
-                owner_id=claimed["owner_id"], item_uuid=claimed["item_uuid"], report=report)
+                owner_id=claimed["owner_id"], item_uuid=claimed["item_uuid"], report=report
+            )
             if (why := self._unfinished(token)) is not None:
                 return why
             check = self._check_under_lock(claimed, outside)
             decide, commit_fields = (
-                self._fast_upload(claimed, detected_json, stored) if claimed["auto_import"] else (None, None))
+                self._fast_upload(claimed, detected_json, stored)
+                if claimed["auto_import"]
+                else (None, None)
+            )
             done = self._database.finish_upload_validation(
-                owner_id=claimed["owner_id"], item_uuid=claimed["item_uuid"],
-                boot_id=self._boot_id, review_version=claimed["review_version"],
-                detected_metadata=detected_json, identity_columns=columns,
-                check=check, watermark=watermark, now=now,
-                decide=decide, commit_fields=commit_fields)
+                owner_id=claimed["owner_id"],
+                item_uuid=claimed["item_uuid"],
+                boot_id=self._boot_id,
+                review_version=claimed["review_version"],
+                detected_metadata=detected_json,
+                identity_columns=columns,
+                check=check,
+                watermark=watermark,
+                now=now,
+                decide=decide,
+                commit_fields=commit_fields,
+            )
             return self._after_finish(claimed, path, decide, done)
         except ValidationInterrupted:
             # A stop or a cancel killed the process; anything else killed it from
@@ -797,12 +960,16 @@ class UploadValidationWorker(PooledPollingWorker):
         if (why := self._unfinished(token)) is not None:
             return why
         # A wide decode is ahead: ask again for more slots, keeping the claim.
-        if slot is not None and needs_wide_decode(detected.get("codec")) and not slot.reweigh(
-                WIDE_DECODE_SLOTS, should_stop=lambda: self._reweigh_stops(token)):
+        if (
+            slot is not None
+            and needs_wide_decode(detected.get("codec"))
+            and not slot.reweigh(WIDE_DECODE_SLOTS, should_stop=lambda: self._reweigh_stops(token))
+        ):
             return self._unfinished(token) or CheckOutcome.INTERRUPTED
         fast = self._exact_layer_only(claimed)
         columns = self._identity_columns(
-            self._process_step(self._compute, path, detected, job_id=job_id, fast=fast, slot=slot))
+            self._process_step(self._compute, path, detected, job_id=job_id, fast=fast, slot=slot)
+        )
         return json.dumps(detected), columns
 
     def _after_finish(self, claimed, path, decide, done):
@@ -825,14 +992,18 @@ class UploadValidationWorker(PooledPollingWorker):
         the check queue passes it over until a slot is released. With one, unpack at bulk
         level under one pool slot. The unpack slot is released on every path."""
         from app.services import upload_zip  # upload_zip imports this module
+
         taken, refused = None, False
         source = self._sources.get("upload_check") if self._sources is not None else None
 
         def between(should_stop):
             nonlocal taken, refused
             slots = upload_zip.unpack_slots
-            if slots.take(claimed["owner_id"], claimed["item_uuid"],
-                          on_free=None if source is None else source.refresh):
+            if slots.take(
+                claimed["owner_id"],
+                claimed["item_uuid"],
+                on_free=None if source is None else source.refresh,
+            ):
                 taken = slots
                 return True
             refused = True
@@ -865,9 +1036,16 @@ class UploadValidationWorker(PooledPollingWorker):
         owner = claimed["owner_id"]
         try:  # the path was checked inside the owner's stage when the step read it
             release_staged_source(
-                self._database, item_uuid=claimed["item_uuid"], path=path, files=ReceiptFiles(),
-                within=owner_dir(self._uploads_root, owner), now=int(self._clock()),
-                from_states=("duplicate",), owner_id=owner, remove=remove_verified)
+                self._database,
+                item_uuid=claimed["item_uuid"],
+                path=path,
+                files=ReceiptFiles(),
+                within=owner_dir(self._uploads_root, owner),
+                now=int(self._clock()),
+                from_states=("duplicate",),
+                owner_id=owner,
+                remove=remove_verified,
+            )
         except Exception as e:
             log.warning("skipped upload source not released: %s", type(e).__name__)
 
@@ -904,8 +1082,10 @@ class UploadValidationWorker(PooledPollingWorker):
             return
         claimed, error, path = entry
         self._outcome_waits = False
-        if self._safe_fail(claimed, error, path) in (CheckOutcome.STALE, CheckOutcome.ERROR) \
-                and not self._outcome_waits:
+        if (
+            self._safe_fail(claimed, error, path) in (CheckOutcome.STALE, CheckOutcome.ERROR)
+            and not self._outcome_waits
+        ):
             self._give_back_until_done(claimed)
 
 

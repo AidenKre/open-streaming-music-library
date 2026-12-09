@@ -26,9 +26,7 @@ PASSWORD = "correct horse battery"
 
 
 def _register(client, username):
-    response = client.post(
-        "/auth/register", json={"username": username, "password": PASSWORD}
-    )
+    response = client.post("/auth/register", json={"username": username, "password": PASSWORD})
     assert response.status_code == 201, response.text
     return response.json()["user"]["id"]
 
@@ -71,7 +69,9 @@ def test_signup_adopts_a_prestaged_folder_and_imports_it(open_app_client, tmp_pa
 
         assert _titles(Library(client.app.state.database, sam_id)) == ["Airbag"]
     # Adopted, not duplicated: no second "sam" folder beside "Sam".
-    assert [p.name for p in (tmp_path / "import-users").iterdir() if p.name.lower() == "sam"] == ["Sam"]
+    assert [p.name for p in (tmp_path / "import-users").iterdir() if p.name.lower() == "sam"] == [
+        "Sam"
+    ]
 
 
 class _InlineExecutor:
@@ -178,8 +178,7 @@ def test_signup_folder_full_disk_retries_setup_for_the_same_live_owner(
     # The room asked is the user import tree's, never the music library's.
     assert set(probe.asked) == {user_import_dir}
     assert _waiting_lines(caplog) == [
-        "The import folder alex could not be made now (the disk is full);"
-        " it is tried again later."
+        "The import folder alex could not be made now (the disk is full); it is tried again later."
     ]
 
 
@@ -264,7 +263,9 @@ def test_signup_folder_made_for_an_owner_deleted_meanwhile_is_removed_again(
 
         def ensure_then_deleted(user_import_dir, folder):
             made = made_by_ensure(user_import_dir, folder)
-            database.mark_user_deleting(sam_id, 1)  # the deletion starts right after the folder is made
+            database.mark_user_deleting(
+                sam_id, 1
+            )  # the deletion starts right after the folder is made
             return made
 
         monkeypatch.setattr(import_folders, "ensure_user_import_folder", ensure_then_deleted)

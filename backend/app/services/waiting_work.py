@@ -68,8 +68,7 @@ class WaitingWork(WorkerThread):
     thread_name = "waiting-work"
     join_timeout_s = STOP_JOIN_S
 
-    def __init__(self, *, clock: Callable[[], float] = time.monotonic,
-                 reader=shutil.disk_usage):
+    def __init__(self, *, clock: Callable[[], float] = time.monotonic, reader=shutil.disk_usage):
         super().__init__()
         self._clock = clock
         self._reader = reader
@@ -79,8 +78,15 @@ class WaitingWork(WorkerThread):
         self._closed = False
         self._left_behind_told = False
 
-    def wait(self, key, version, reason, hand_back: Callable[[], None],
-             room: RoomNeeded | None = None, own=None) -> None:
+    def wait(
+        self,
+        key,
+        version,
+        reason,
+        hand_back: Callable[[], None],
+        room: RoomNeeded | None = None,
+        own=None,
+    ) -> None:
         """``reason`` is one sentence, or the lines of one attempt (none: the work had no line
         of its own). ``own``: the sentence (or the tuple of sentences) that names the reason,
         when the lines carry others beside it (a diagnostic that differs between attempts);
@@ -106,8 +112,11 @@ class WaitingWork(WorkerThread):
             if self._closed:
                 return
             started = self._clock()
-            due = [(key, entry) for key, entry in self._entries.items()
-                   if not entry.in_flight and now - entry.since >= LOOK_INTERVAL_S]
+            due = [
+                (key, entry)
+                for key, entry in self._entries.items()
+                if not entry.in_flight and now - entry.since >= LOOK_INTERVAL_S
+            ]
         for key, entry in due:
             with self._lock:
                 if self._closed:  # a stop during the pass asks no further question
@@ -117,9 +126,13 @@ class WaitingWork(WorkerThread):
             room = entry.room
             if room is not None:
                 try:
-                    answer = room_for(room.directory, room.nbytes, room.floor, reader=self._reader).answer
+                    answer = room_for(
+                        room.directory, room.nbytes, room.floor, reader=self._reader
+                    ).answer
                 except Exception as exc:  # this entry waits on; the pass goes on
-                    logger.warning("the room for waiting work could not be asked (%s)", type(exc).__name__)
+                    logger.warning(
+                        "the room for waiting work could not be asked (%s)", type(exc).__name__
+                    )
                     continue
                 if answer is not Room.ENOUGH:
                     continue

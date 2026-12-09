@@ -48,9 +48,7 @@ class LastfmConfig:
     app_name_ignored: bool = False
 
 
-def _whole_seconds(
-    settings, name: str, default: int, low: int, high: int
-) -> int | LastfmInvalid:
+def _whole_seconds(settings, name: str, default: int, low: int, high: int) -> int | LastfmInvalid:
     text = (getattr(settings, name.lower()) or "").strip()
     if not text:
         return default

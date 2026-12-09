@@ -42,15 +42,20 @@ _CLAIMED = """
 """
 
 # ... then the master is judged present and the journal row is written.
-_JOURNALED = _CLAIMED + """
+_JOURNALED = (
+    _CLAIMED
+    + """
     worker.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (ok, <stat>)
     db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=ANY_OWNER) -> False
     db.begin_track_deletion(<key>, base_revision=1, boot_id=boot-test, cover_art_id=None, identity=<identity>, master_missing=False, now=1700000005, original_path=owner/A/Album/a.flac, quarantine_path=.deleting/1/<op>/<uuid>.flac) -> ok
     seam after_journal
 """
+)
 
 # ... then the file is moved into quarantine, proven, flushed, and the stage noted.
-_MOVED = _JOURNALED + """
+_MOVED = (
+    _JOURNALED
+    + """
     os.mkdir .deleting/1
     os.mkdir .deleting/1/<op>
     os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac
@@ -61,6 +66,7 @@ _MOVED = _JOURNALED + """
     db.mark_deletion_moved(<key>, now=1700000005) -> None
     seam after_moved
 """
+)
 
 
 @pytest.fixture
@@ -102,7 +108,10 @@ def _taken_back_and_replaced(rig):
 def test_a_deletion_that_succeeds(rig):
     rig.job(cover_art_id=add_art(rig.world, "cover"))
     rig.start().step()
-    rig.expect("step -> done", _CLAIMED, """
+    rig.expect(
+        "step -> done",
+        _CLAIMED,
+        """
         worker.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (ok, <stat>)
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=ANY_OWNER) -> False
         db.begin_track_deletion(<key>, base_revision=1, boot_id=boot-test, cover_art_id=1, identity=<identity>, master_missing=False, now=1700000005, original_path=owner/A/Album/a.flac, quarantine_path=.deleting/1/<op>/<uuid>.flac) -> ok
@@ -134,13 +143,17 @@ def test_a_deletion_that_succeeds(rig):
         db.finish_deletion_cleanup(<key>, details=[]) -> None
         end <uuid>: item=deleted/None lease=boot-test details=[] journal=None
         end files: []
-    """)
+    """,
+    )
 
 
 def test_a_deletion_whose_master_is_already_gone(rig):
     rig.job(create_file=False)
     rig.start().step()
-    rig.expect("step -> done", _CLAIMED, """
+    rig.expect(
+        "step -> done",
+        _CLAIMED,
+        """
         worker.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (missing, None)
         db.begin_track_deletion(<key>, base_revision=1, boot_id=boot-test, cover_art_id=None, identity=None, master_missing=True, now=1700000005, original_path=owner/A/Album/a.flac, quarantine_path=None) -> ok
         seam after_journal
@@ -156,13 +169,17 @@ def test_a_deletion_whose_master_is_already_gone(rig):
         db.finish_deletion_cleanup(<key>, details=[master_missing]) -> None
         end <uuid>: item=deleted/None lease=boot-test details=[master_missing] journal=None
         end files: []
-    """)
+    """,
+    )
 
 
 def test_two_targets_of_one_job_are_cleaned_up_after_the_second(rig):
     rig.job("A/Album/a.flac", "A/Album/b.flac")
     rig.start().step(3)
-    rig.expect("step -> done", _MOVED, """
+    rig.expect(
+        "step -> done",
+        _MOVED,
+        """
         db.commit_track_deletion(<key>, base_revision=1, boot_id=boot-test, details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a.flac) -> 3
         seam after_commit
         lock(<uuid>).release()
@@ -212,7 +229,8 @@ def test_two_targets_of_one_job_are_cleaned_up_after_the_second(rig):
         end <uuid>: item=deleted/None lease=boot-test details=[] journal=None
         end <uuid2>: item=deleted/None lease=boot-test details=[] journal=None
         end files: []
-    """)
+    """,
+    )
 
 
 def test_a_step_with_nothing_to_do(rig):
@@ -228,7 +246,10 @@ def test_a_failed_stage_update_does_not_stop_the_deletion(rig):
     rig.job()
     rig.db_fault("mark_deletion_moved", RuntimeError("database is locked"))
     rig.start().step()
-    rig.expect("step -> done", _JOURNALED, """
+    rig.expect(
+        "step -> done",
+        _JOURNALED,
+        """
         os.mkdir .deleting/1
         os.mkdir .deleting/1/<op>
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac
@@ -255,7 +276,8 @@ def test_a_failed_stage_update_does_not_stop_the_deletion(rig):
         db.finish_deletion_cleanup(<key>, details=[]) -> None
         end <uuid>: item=deleted/None lease=boot-test details=[] journal=None
         end files: []
-    """)
+    """,
+    )
 
 
 # ── refused before anything moves ──────────────────────────────────────────
@@ -287,13 +309,17 @@ def test_a_master_path_that_is_a_symbolic_link_is_rejected(rig):
     os.rename(rig.master, elsewhere)
     os.symlink(elsewhere, rig.master)
     rig.start().step()
-    rig.expect("step -> done", _CLAIMED, """
+    rig.expect(
+        "step -> done",
+        _CLAIMED,
+        """
         worker.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (rejected, None)
         db.finish_deletion_item(<key>, boot_id=boot-test, details=(), error_code=path_rejected, status=failed, tombstone_revision=None) -> True
         lock(<uuid>).release()
         end <uuid>: item=failed/path_rejected lease=boot-test details=[] journal=None
         end files: []
-    """)
+    """,
+    )
 
 
 def test_a_quarantine_path_outside_the_owners_quarantine_is_rejected(rig, monkeypatch):
@@ -309,28 +335,36 @@ def test_a_quarantine_path_outside_the_owners_quarantine_is_rejected(rig, monkey
 
     monkeypatch.setattr(deletion_worker, "assert_within", escapes)
     rig.start().step()
-    rig.expect("step -> done", _CLAIMED, """
+    rig.expect(
+        "step -> done",
+        _CLAIMED,
+        """
         worker.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (ok, <stat>)
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=ANY_OWNER) -> False
         db.finish_deletion_item(<key>, boot_id=boot-test, details=(), error_code=path_rejected, status=failed, tombstone_revision=None) -> True
         lock(<uuid>).release()
         end <uuid>: item=failed/path_rejected lease=boot-test details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_a_journal_write_that_finds_the_item_gone(rig):
     rig.job()
     rig.db_fault("begin_track_deletion", answer="gone")
     rig.start().step()
-    rig.expect("step -> done", _CLAIMED, """
+    rig.expect(
+        "step -> done",
+        _CLAIMED,
+        """
         worker.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (ok, <stat>)
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=ANY_OWNER) -> False
         db.begin_track_deletion(<key>, base_revision=1, boot_id=boot-test, cover_art_id=None, identity=<identity>, master_missing=False, now=1700000005, original_path=owner/A/Album/a.flac, quarantine_path=.deleting/1/<op>/<uuid>.flac) -> gone
         lock(<uuid>).release()
         end <uuid>: item=running/None lease=boot-test details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 @pytest.mark.parametrize("answer", ["conflict", "busy"])
@@ -338,7 +372,10 @@ def test_a_journal_write_refused_by_the_database_ends_the_target(rig, answer):
     rig.job()
     rig.db_fault("begin_track_deletion", answer=answer)
     rig.start().step()
-    rig.expect("step -> done", _CLAIMED, """
+    rig.expect(
+        "step -> done",
+        _CLAIMED,
+        """
         worker.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (ok, <stat>)
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=ANY_OWNER) -> False
         db.begin_track_deletion(<key>, base_revision=1, boot_id=boot-test, cover_art_id=None, identity=<identity>, master_missing=False, now=1700000005, original_path=owner/A/Album/a.flac, quarantine_path=.deleting/1/<op>/<uuid>.flac) -> ANSWER
@@ -346,7 +383,8 @@ def test_a_journal_write_refused_by_the_database_ends_the_target(rig, answer):
         lock(<uuid>).release()
         end <uuid>: item=ANSWER/ANSWER lease=boot-test details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """.replace("ANSWER", answer))
+    """.replace("ANSWER", answer),
+    )
 
 
 # ── the move into quarantine fails ─────────────────────────────────────────
@@ -356,7 +394,10 @@ def test_a_refused_move_clears_the_journal_and_fails_the_target(rig):
     rig.job()
     rig.os_fault("replace", _denied(), path=rig.master)
     rig.start().step()
-    rig.expect("step -> done", _JOURNALED, """
+    rig.expect(
+        "step -> done",
+        _JOURNALED,
+        """
         os.mkdir .deleting/1
         os.mkdir .deleting/1/<op>
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac raises PermissionError(EACCES)
@@ -370,7 +411,8 @@ def test_a_refused_move_clears_the_journal_and_fails_the_target(rig):
         lock(<uuid>).release()
         end <uuid>: item=failed/permission_refused lease=boot-test details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_a_move_that_raises_is_a_refused_move(rig):
@@ -378,7 +420,10 @@ def test_a_move_that_raises_is_a_refused_move(rig):
     # Not an OSError: move_file answers False for those; this one escapes it.
     rig.os_fault("replace", RuntimeError("/music/secret"), path=rig.master)
     rig.start().step()
-    rig.expect("step -> done", _JOURNALED, """
+    rig.expect(
+        "step -> done",
+        _JOURNALED,
+        """
         os.mkdir .deleting/1
         os.mkdir .deleting/1/<op>
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac raises RuntimeError
@@ -392,15 +437,23 @@ def test_a_move_that_raises_is_a_refused_move(rig):
         lock(<uuid>).release()
         end <uuid>: item=failed/rename lease=boot-test details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_a_refused_move_with_an_unreadable_quarantine_keeps_the_journal(rig):
     rig.job()
-    rig.os_fault("replace", _denied(), path=rig.master, then=lambda: rig.os_fault(
-        "lstat", _denied(), path=rig.quarantine, times=99))
+    rig.os_fault(
+        "replace",
+        _denied(),
+        path=rig.master,
+        then=lambda: rig.os_fault("lstat", _denied(), path=rig.quarantine, times=99),
+    )
     rig.start().step()
-    rig.expect("step -> done", _JOURNALED, """
+    rig.expect(
+        "step -> done",
+        _JOURNALED,
+        """
         os.mkdir .deleting/1
         os.mkdir .deleting/1/<op>
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac raises PermissionError(EACCES)
@@ -417,7 +470,8 @@ def test_a_refused_move_with_an_unreadable_quarantine_keeps_the_journal(rig):
         lock(<uuid>).release()
         end <uuid>: item=failed/recovery_required lease=boot-test details=[] journal=intent
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_a_refused_move_whose_journal_clear_fails_is_released(rig):
@@ -425,7 +479,10 @@ def test_a_refused_move_whose_journal_clear_fails_is_released(rig):
     rig.os_fault("replace", _denied(), path=rig.master)
     rig.db_fault("clear_deletion_journal", _locked())
     rig.start().step()
-    rig.expect("step -> error", _JOURNALED, """
+    rig.expect(
+        "step -> error",
+        _JOURNALED,
+        """
         os.mkdir .deleting/1
         os.mkdir .deleting/1/<op>
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac raises PermissionError(EACCES)
@@ -446,15 +503,23 @@ def test_a_refused_move_whose_journal_clear_fails_is_released(rig):
         lock(<uuid>).release()
         end <uuid>: item=pending/None lease=None details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_an_error_while_judging_a_refused_move_is_released(rig):
     rig.job()
-    rig.os_fault("replace", _denied(), path=rig.master, then=lambda: rig.os_fault(
-        "lstat", RuntimeError("/music/secret"), path=rig.quarantine))
+    rig.os_fault(
+        "replace",
+        _denied(),
+        path=rig.master,
+        then=lambda: rig.os_fault("lstat", RuntimeError("/music/secret"), path=rig.quarantine),
+    )
     rig.start().step()
-    rig.expect("step -> error", _JOURNALED, """
+    rig.expect(
+        "step -> error",
+        _JOURNALED,
+        """
         os.mkdir .deleting/1
         os.mkdir .deleting/1/<op>
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac raises PermissionError(EACCES)
@@ -473,7 +538,8 @@ def test_an_error_while_judging_a_refused_move_is_released(rig):
         lock(<uuid>).release()
         end <uuid>: item=pending/None lease=None details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 # ── after the move, before the commit ──────────────────────────────────────
@@ -483,7 +549,10 @@ def test_a_file_replaced_in_quarantine_right_after_the_move_is_put_back(rig):
     rig.job()
     rig.os_fault("replace", path=rig.master, then=lambda: _another_file_in_quarantine(rig))
     rig.start().step()
-    rig.expect("step -> done", _JOURNALED, """
+    rig.expect(
+        "step -> done",
+        _JOURNALED,
+        """
         os.mkdir .deleting/1
         os.mkdir .deleting/1/<op>
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac
@@ -500,7 +569,8 @@ def test_a_file_replaced_in_quarantine_right_after_the_move_is_put_back(rig):
         lock(<uuid>).release()
         end <uuid>: item=conflict/conflict lease=boot-test details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_an_error_right_after_the_journal_write_is_released(rig):
@@ -514,7 +584,10 @@ def test_an_error_right_after_the_journal_write_is_released(rig):
 
     rig.at("after_journal", once)
     rig.start().step()
-    rig.expect("step -> error", _JOURNALED, """
+    rig.expect(
+        "step -> error",
+        _JOURNALED,
+        """
         lock(<uuid>).release()
         log WARNING deletion_worker: deletion step failed: RuntimeError
         db.get_deletion_journal(<key>) -> <journal intent>
@@ -530,14 +603,18 @@ def test_an_error_right_after_the_journal_write_is_released(rig):
         db.release_deletion_item(<key>, boot_id=boot-test) -> True
         end <uuid>: item=pending/None lease=None details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_an_error_from_the_folder_flush_after_the_move_is_released(rig):
     rig.job()
     rig.os_fault("fsync", RuntimeError("/music/secret"), path=rig.quarantine.parent)
     rig.start().step()
-    rig.expect("step -> error", _JOURNALED, """
+    rig.expect(
+        "step -> error",
+        _JOURNALED,
+        """
         os.mkdir .deleting/1
         os.mkdir .deleting/1/<op>
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac
@@ -564,14 +641,18 @@ def test_an_error_from_the_folder_flush_after_the_move_is_released(rig):
         lock(<uuid>).release()
         end <uuid>: item=pending/None lease=None details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_a_put_back_refused_right_after_the_move_is_released(rig):
     rig.job()
     rig.os_fault("replace", path=rig.master, then=lambda: _taken_back_and_replaced(rig))
     rig.start().step()
-    rig.expect("step -> error", _JOURNALED, """
+    rig.expect(
+        "step -> error",
+        _JOURNALED,
+        """
         os.mkdir .deleting/1
         os.mkdir .deleting/1/<op>
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac
@@ -589,7 +670,8 @@ def test_a_put_back_refused_right_after_the_move_is_released(rig):
         lock(<uuid>).release()
         end <uuid>: item=pending/None lease=None details=[] journal=None
         end files: [.deleting/1/<op>/<uuid>.flac, owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 # ── the commit fails ───────────────────────────────────────────────────────
@@ -599,7 +681,10 @@ def test_a_commit_refused_because_the_track_changed_puts_the_file_back(rig):
     rig.job()
     rig.at("after_moved", lambda: _bump_revision(rig))
     rig.start().step()
-    rig.expect("step -> done", _MOVED, """
+    rig.expect(
+        "step -> done",
+        _MOVED,
+        """
         db.commit_track_deletion(<key>, base_revision=1, boot_id=boot-test, details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a.flac) raises DeletionRecheckFailed
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
         worker.put_back_file(owner/A/Album/a.flac, .deleting/1/<op>/<uuid>.flac, prove_identity=<identity>) -> True
@@ -614,14 +699,18 @@ def test_a_commit_refused_because_the_track_changed_puts_the_file_back(rig):
         lock(<uuid>).release()
         end <uuid>: item=conflict/conflict lease=boot-test details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_a_commit_that_meets_a_busy_database_puts_the_file_back(rig):
     rig.job()
     rig.db_fault("commit_track_deletion", _locked())
     rig.start().step()
-    rig.expect("step -> done", _MOVED, """
+    rig.expect(
+        "step -> done",
+        _MOVED,
+        """
         db.commit_track_deletion(<key>, base_revision=1, boot_id=boot-test, details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a.flac) raises OperationalError
         log WARNING deletion_worker: deletion commit failed: OperationalError
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
@@ -637,14 +726,18 @@ def test_a_commit_that_meets_a_busy_database_puts_the_file_back(rig):
         lock(<uuid>).release()
         end <uuid>: item=busy/busy lease=boot-test details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_a_commit_that_fails_otherwise_puts_the_file_back_and_fails_the_target(rig):
     rig.job()
     rig.db_fault("commit_track_deletion", OSError(errno.EIO, "I/O error"))
     rig.start().step()
-    rig.expect("step -> done", _MOVED, """
+    rig.expect(
+        "step -> done",
+        _MOVED,
+        """
         db.commit_track_deletion(<key>, base_revision=1, boot_id=boot-test, details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a.flac) raises OSError(EIO)
         log WARNING deletion_worker: deletion commit failed: OSError
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
@@ -660,21 +753,26 @@ def test_a_commit_that_fails_otherwise_puts_the_file_back_and_fails_the_target(r
         lock(<uuid>).release()
         end <uuid>: item=failed/internal_error lease=boot-test details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_a_commit_that_landed_but_reported_an_error_is_never_rolled_back(rig):
     rig.job()
     rig.db_fault("commit_track_deletion", sqlite3.OperationalError("disk I/O error"), after=True)
     rig.start().step()
-    rig.expect("step -> done", _MOVED, """
+    rig.expect(
+        "step -> done",
+        _MOVED,
+        """
         db.commit_track_deletion(<key>, base_revision=1, boot_id=boot-test, details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a.flac) raises OperationalError
         log WARNING deletion_worker: deletion commit failed: OperationalError
         db.read_deletion_target(<uuid>, owner_id=1) -> <tombstone>
         lock(<uuid>).release()
         end <uuid>: item=deleted/None lease=boot-test details=[storage_cleanup_pending] journal=committed
         end files: [.deleting/1/<op>/<uuid>.flac]
-    """)
+    """,
+    )
 
 
 def test_a_failed_commit_whose_re_read_fails_is_released(rig):
@@ -683,7 +781,10 @@ def test_a_failed_commit_whose_re_read_fails_is_released(rig):
     # 1 = the read without the lock, 2 = the read under it, 3 = the re-read.
     rig.db_fault("read_deletion_target", sqlite3.OperationalError("disk I/O error"), on_call=3)
     rig.start().step()
-    rig.expect("step -> error", _MOVED, """
+    rig.expect(
+        "step -> error",
+        _MOVED,
+        """
         db.commit_track_deletion(<key>, base_revision=1, boot_id=boot-test, details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a.flac) raises OperationalError
         log WARNING deletion_worker: deletion commit failed: OperationalError
         db.read_deletion_target(<uuid>, owner_id=1) raises OperationalError
@@ -708,7 +809,8 @@ def test_a_failed_commit_whose_re_read_fails_is_released(rig):
         lock(<uuid>).release()
         end <uuid>: item=pending/None lease=None details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_a_failed_commit_whose_track_is_no_longer_there_is_released(rig):
@@ -716,7 +818,10 @@ def test_a_failed_commit_whose_track_is_no_longer_there_is_released(rig):
     rig.db_fault("commit_track_deletion", _locked())
     rig.db_fault("read_deletion_target", answer={"state": "absent"}, on_call=3)
     rig.start().step()
-    rig.expect("step -> error", _MOVED, """
+    rig.expect(
+        "step -> error",
+        _MOVED,
+        """
         db.commit_track_deletion(<key>, base_revision=1, boot_id=boot-test, details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a.flac) raises OperationalError
         log WARNING deletion_worker: deletion commit failed: OperationalError
         db.read_deletion_target(<uuid>, owner_id=1) -> <absent>
@@ -740,14 +845,18 @@ def test_a_failed_commit_whose_track_is_no_longer_there_is_released(rig):
         lock(<uuid>).release()
         end <uuid>: item=pending/None lease=None details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_a_failed_commit_of_a_missing_master_clears_the_journal(rig):
     rig.job(create_file=False)
     rig.db_fault("commit_track_deletion", _locked())
     rig.start().step()
-    rig.expect("step -> done", _CLAIMED, """
+    rig.expect(
+        "step -> done",
+        _CLAIMED,
+        """
         worker.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (missing, None)
         db.begin_track_deletion(<key>, base_revision=1, boot_id=boot-test, cover_art_id=None, identity=None, master_missing=True, now=1700000005, original_path=owner/A/Album/a.flac, quarantine_path=None) -> ok
         seam after_journal
@@ -760,7 +869,8 @@ def test_a_failed_commit_of_a_missing_master_clears_the_journal(rig):
         lock(<uuid>).release()
         end <uuid>: item=busy/busy lease=boot-test details=[] journal=None
         end files: []
-    """)
+    """,
+    )
 
 
 def test_a_failed_commit_of_a_missing_master_whose_journal_clear_fails_is_released(rig):
@@ -768,7 +878,10 @@ def test_a_failed_commit_of_a_missing_master_whose_journal_clear_fails_is_releas
     rig.db_fault("commit_track_deletion", _locked())
     rig.db_fault("clear_deletion_journal", _locked())
     rig.start().step()
-    rig.expect("step -> error", _CLAIMED, """
+    rig.expect(
+        "step -> error",
+        _CLAIMED,
+        """
         worker.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (missing, None)
         db.begin_track_deletion(<key>, base_revision=1, boot_id=boot-test, cover_art_id=None, identity=None, master_missing=True, now=1700000005, original_path=owner/A/Album/a.flac, quarantine_path=None) -> ok
         seam after_journal
@@ -785,7 +898,8 @@ def test_a_failed_commit_of_a_missing_master_whose_journal_clear_fails_is_releas
         lock(<uuid>).release()
         end <uuid>: item=pending/None lease=None details=[] journal=None
         end files: []
-    """)
+    """,
+    )
 
 
 def test_a_failed_commit_whose_original_path_is_taken_keeps_the_journal(rig):
@@ -793,7 +907,10 @@ def test_a_failed_commit_whose_original_path_is_taken_keeps_the_journal(rig):
     rig.at("after_moved", lambda: rig.master.write_bytes(b"a new import took the path"))
     rig.db_fault("commit_track_deletion", _locked())
     rig.start().step()
-    rig.expect("step -> done", _MOVED, """
+    rig.expect(
+        "step -> done",
+        _MOVED,
+        """
         db.commit_track_deletion(<key>, base_revision=1, boot_id=boot-test, details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a.flac) raises OperationalError
         log WARNING deletion_worker: deletion commit failed: OperationalError
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
@@ -810,7 +927,8 @@ def test_a_failed_commit_whose_original_path_is_taken_keeps_the_journal(rig):
         lock(<uuid>).release()
         end <uuid>: item=failed/recovery_required lease=boot-test details=[] journal=moved
         end files: [.deleting/1/<op>/<uuid>.flac, owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_a_put_back_whose_journal_clear_fails_is_released(rig):
@@ -818,7 +936,10 @@ def test_a_put_back_whose_journal_clear_fails_is_released(rig):
     rig.db_fault("commit_track_deletion", _locked())
     rig.db_fault("clear_deletion_journal", _locked())
     rig.start().step()
-    rig.expect("step -> error", _MOVED, """
+    rig.expect(
+        "step -> error",
+        _MOVED,
+        """
         db.commit_track_deletion(<key>, base_revision=1, boot_id=boot-test, details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a.flac) raises OperationalError
         log WARNING deletion_worker: deletion commit failed: OperationalError
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
@@ -842,7 +963,8 @@ def test_a_put_back_whose_journal_clear_fails_is_released(rig):
         lock(<uuid>).release()
         end <uuid>: item=pending/None lease=None details=[] journal=None
         end files: [owner/A/Album/a.flac]
-    """)
+    """,
+    )
 
 
 def test_a_put_back_that_raises_keeps_the_journal(rig):
@@ -850,7 +972,10 @@ def test_a_put_back_that_raises_keeps_the_journal(rig):
     rig.db_fault("commit_track_deletion", _locked())
     rig.os_fault("link", _denied(), times=99)
     rig.start().step()
-    rig.expect("step -> done", _MOVED, """
+    rig.expect(
+        "step -> done",
+        _MOVED,
+        """
         db.commit_track_deletion(<key>, base_revision=1, boot_id=boot-test, details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a.flac) raises OperationalError
         log WARNING deletion_worker: deletion commit failed: OperationalError
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
@@ -873,7 +998,8 @@ def test_a_put_back_that_raises_keeps_the_journal(rig):
         lock(<uuid>).release()
         end <uuid>: item=failed/recovery_required lease=boot-test details=[] journal=moved
         end files: [.deleting/1/<op>/<uuid>.flac]
-    """)
+    """,
+    )
 
 
 # ── releases ───────────────────────────────────────────────────────────────
@@ -1060,8 +1186,7 @@ def test_at_the_cap_a_refused_move_that_was_released_ends_the_target_failed(rig)
 
 def test_at_the_cap_a_put_back_refused_after_our_own_move_ends_the_target_failed(rig):
     rig.job()
-    rig.os_fault("replace", path=rig.master, times=99,
-                 then=lambda: _taken_back_and_replaced(rig))
+    rig.os_fault("replace", path=rig.master, times=99, then=lambda: _taken_back_and_replaced(rig))
     # The stray file of the step before is taken away, so the next move goes through.
     rig.at("after_claim", lambda: os.path.lexists(rig.quarantine) and _REAL_UNLINK(rig.quarantine))
     assert _run_to_the_end(rig) == ("failed", "internal_error")
@@ -1074,7 +1199,10 @@ def test_a_quarantined_file_replaced_before_the_cleanup_is_never_removed(rig):
     rig.job()
     rig.at("after_commit", lambda: _another_file_in_quarantine(rig))
     rig.start().step()
-    rig.expect("step -> done", _MOVED, """
+    rig.expect(
+        "step -> done",
+        _MOVED,
+        """
         db.commit_track_deletion(<key>, base_revision=1, boot_id=boot-test, details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a.flac) -> 2
         seam after_commit
         lock(<uuid>).release()
@@ -1085,7 +1213,8 @@ def test_a_quarantined_file_replaced_before_the_cleanup_is_never_removed(rig):
         seam after_evict
         end <uuid>: item=deleted/None lease=boot-test details=[storage_cleanup_pending] journal=committed
         end files: [.deleting/1/<op>/<uuid>.flac]
-    """)
+    """,
+    )
 
 
 def test_a_failed_cleanup_is_finished_by_the_janitor_pass(rig):
@@ -1095,7 +1224,10 @@ def test_a_failed_cleanup_is_finished_by_the_janitor_pass(rig):
     rig.step()
     rig.cache.fail = False
     rig.janitor_pass()
-    rig.expect("step -> done", _CLAIMED, """
+    rig.expect(
+        "step -> done",
+        _CLAIMED,
+        """
         worker.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (ok, <stat>)
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=ANY_OWNER) -> False
         db.begin_track_deletion(<key>, base_revision=1, boot_id=boot-test, cover_art_id=1, identity=<identity>, master_missing=False, now=1700000005, original_path=owner/A/Album/a.flac, quarantine_path=.deleting/1/<op>/<uuid>.flac) -> ok
@@ -1140,7 +1272,8 @@ def test_a_failed_cleanup_is_finished_by_the_janitor_pass(rig):
         log INFO uvicorn.error: 1 committed deletion cleanup(s) were retried.
         end <uuid>: item=deleted/None lease=boot-test details=[] journal=None
         end files: []
-    """)
+    """,
+    )
 
 
 def test_a_failed_cleanup_of_a_missing_master_is_finished_by_the_janitor_pass(rig):
@@ -1150,7 +1283,10 @@ def test_a_failed_cleanup_of_a_missing_master_is_finished_by_the_janitor_pass(ri
     rig.step()
     rig.cache.fail = False
     rig.janitor_pass()
-    rig.expect("step -> done", _CLAIMED, """
+    rig.expect(
+        "step -> done",
+        _CLAIMED,
+        """
         worker.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (missing, None)
         db.begin_track_deletion(<key>, base_revision=1, boot_id=boot-test, cover_art_id=None, identity=None, master_missing=True, now=1700000005, original_path=owner/A/Album/a.flac, quarantine_path=None) -> ok
         seam after_journal
@@ -1176,4 +1312,5 @@ def test_a_failed_cleanup_of_a_missing_master_is_finished_by_the_janitor_pass(ri
         log INFO uvicorn.error: 1 committed deletion cleanup(s) were retried.
         end <uuid>: item=deleted/None lease=boot-test details=[master_missing] journal=None
         end files: []
-    """)
+    """,
+    )

@@ -95,8 +95,15 @@ def test_no_limit_is_a_present_key_with_null_and_not_zero(db):
 def test_waiting_to_check_is_the_validating_count_of_the_tally(db):
     sam = add_test_user(db, "sam")
     fill_user(db, owner_id=sam, items=7)
-    states = ["validating", "validating", "validating", "allocated", "receiving",
-              "cancelled", "expired"]
+    states = [
+        "validating",
+        "validating",
+        "validating",
+        "allocated",
+        "receiving",
+        "cancelled",
+        "expired",
+    ]
     _set_states(db, sam, states)
 
     answer = upload_usage(Library(db, sam), default_limit_bytes=None)
@@ -120,9 +127,10 @@ def test_background_paused_is_false_unless_given(db):
 
     library = Library(db, sam)
     assert upload_usage(library, default_limit_bytes=None).background_paused is False
-    assert upload_usage(
-        library, default_limit_bytes=None, background_paused=True
-    ).background_paused is True
+    assert (
+        upload_usage(library, default_limit_bytes=None, background_paused=True).background_paused
+        is True
+    )
 
 
 def test_another_users_rows_never_count(db):
@@ -143,16 +151,30 @@ def test_the_answer_reads_the_database_once():
 
         def upload_usage_figures(self, *, default_limit_bytes):
             self.calls += 1
-            return OwnerUsage(library_known=1, sizes_unknown=0, counted=2, limit_bytes=3,
-                              limit_kind=StorageLimitKind.BYTES), 4, 5
+            return (
+                OwnerUsage(
+                    library_known=1,
+                    sizes_unknown=0,
+                    counted=2,
+                    limit_bytes=3,
+                    limit_kind=StorageLimitKind.BYTES,
+                ),
+                4,
+                5,
+            )
 
     library = OneLibrary()
     answer = upload_usage(library, default_limit_bytes=3)
 
     assert library.calls == 1
     assert answer.model_dump() == {
-        "library_bytes": 1, "library_sizes_unknown": 0, "waiting_bytes": 2,
-        "queued_bytes": 5, "limit_bytes": 3, "waiting_to_check": 4, "background_paused": False,
+        "library_bytes": 1,
+        "library_sizes_unknown": 0,
+        "waiting_bytes": 2,
+        "queued_bytes": 5,
+        "limit_bytes": 3,
+        "waiting_to_check": 4,
+        "background_paused": False,
     }
 
 
@@ -204,6 +226,7 @@ def test_a_large_user_is_read_through_the_same_plans_as_a_small_one(db):
 
 
 # ── the route ──────────────────────────────────────────────────────────────
+
 
 def test_the_route_answers_the_callers_seven_fields_with_the_default_limit(open_app_client):
     with open_app_client() as client:
@@ -260,7 +283,9 @@ def _usage_with_budgets(open_app_client, budgets, **overrides):
 def test_the_route_says_paused_exactly_when_the_budget_is_zero_and_the_pool_adapts(
     open_app_client,
 ):
-    paused, running = _usage_with_budgets(open_app_client, (0, 1), env={"WORK_POOL_ADAPTIVE": "true"})
+    paused, running = _usage_with_budgets(
+        open_app_client, (0, 1), env={"WORK_POOL_ADAPTIVE": "true"}
+    )
     [fixed] = _usage_with_budgets(open_app_client, (0,), env={"WORK_POOL_ADAPTIVE": "false"})
 
     assert paused["background_paused"] is True

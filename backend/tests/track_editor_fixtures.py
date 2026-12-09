@@ -15,9 +15,17 @@ def _make_audio(path: Path, **tags) -> None:
     """Generate a tiny real AAC/m4a file with the given tags via ffmpeg."""
     path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-        "-f", "lavfi", "-i", "sine=frequency=440:duration=0.3",
-        "-c:a", "aac",
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:duration=0.3",
+        "-c:a",
+        "aac",
     ]
     for k, v in tags.items():
         cmd += ["-metadata", f"{k}={v}"]
@@ -37,9 +45,17 @@ def _db(tmp_path: Path) -> Database:
 
 def _add_track(db: Database, file_path: Path, title, artist, album=None) -> Track:
     track = track_of(
-        file_path, title, artist=artist, album=album, codec="aac", duration=1.0,
-        bitrate_kbps=128.0, sample_rate_hz=44100, channels=2,
-        track_number=None, disc_number=None,
+        file_path,
+        title,
+        artist=artist,
+        album=album,
+        codec="aac",
+        duration=1.0,
+        bitrate_kbps=128.0,
+        sample_rate_hz=44100,
+        channels=2,
+        track_number=None,
+        disc_number=None,
     )
     assert db.add_track(track)
     return track

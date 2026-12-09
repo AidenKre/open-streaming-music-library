@@ -11,20 +11,30 @@ import os
 import pytest
 
 from app.services.upload_publish import SimulatedCrash
-from tests.upload_commit_fixtures import accept, journal, make_commit_worker, ready_item, reservations
+from tests.upload_commit_fixtures import (
+    accept,
+    journal,
+    make_commit_worker,
+    ready_item,
+    reservations,
+)
 from tests.upload_publish_fixtures import RecordingSeam, make_publisher
 from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
 
 
 def _source_rows(db, commit):
-    return [r for r in reservations(db, commit["owner_id"])
-            if r["purpose"] == "upload_source" and r["subject_ref"] == commit["item_uuid"]]
+    return [
+        r
+        for r in reservations(db, commit["owner_id"])
+        if r["purpose"] == "upload_source" and r["subject_ref"] == commit["item_uuid"]
+    ]
 
 
 def _run(db, music, **kwargs):
     return make_commit_worker(
-        db, music, after_prepared=make_publisher(db, music, **kwargs)).process_one()
+        db, music, after_prepared=make_publisher(db, music, **kwargs)
+    ).process_one()
 
 
 def test_an_import_gives_the_staged_source_back(db, music):

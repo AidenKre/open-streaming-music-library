@@ -52,8 +52,14 @@ def _ready(db, music, **kwargs):
 
 def _decoding(**kwargs):
     """A staged identity without a current exact hash, so the import decodes its copy."""
-    return {"identity": AudioIdentity(exact=ExactUnavailable("failed", "timeout"),
-                                      tool_versions="ffmpeg 8.1", computed_at=1700), **kwargs}
+    return {
+        "identity": AudioIdentity(
+            exact=ExactUnavailable("failed", "timeout"),
+            tool_versions="ffmpeg 8.1",
+            computed_at=1700,
+        ),
+        **kwargs,
+    }
 
 
 def _assert_back_to_review(db, commit, code):
@@ -101,7 +107,9 @@ def test_a_full_disk_while_copying_returns_the_item_to_review(db, music):
 def test_a_failed_reprobe_returns_the_item_to_review(db, music):
     commit = accept(db, _ready(db, music))
 
-    outcome = make_commit_worker(db, music, probe=FakeProbe(ValidationFailed(probe_timeout()))).process_one()
+    outcome = make_commit_worker(
+        db, music, probe=FakeProbe(ValidationFailed(probe_timeout()))
+    ).process_one()
 
     assert outcome == "failed"
     _assert_back_to_review(db, commit, "probe_timeout")
@@ -110,14 +118,17 @@ def test_a_failed_reprobe_returns_the_item_to_review(db, music):
 PREPARED_UNREADABLE = "The server couldn't read the file after preparing it."
 
 
-def test_a_prepared_copy_that_cannot_be_read_returns_the_item_to_review_with_its_own_error(db, music):
+def test_a_prepared_copy_that_cannot_be_read_returns_the_item_to_review_with_its_own_error(
+    db, music
+):
     # The upload already passed its check, so the checker's "not a readable
     # audio file" is not passed through; the import step has its own retryable
     # code and message.
     commit = accept(db, _ready(db, music), write_tags=True, edits={"title": "T"})
 
     outcome = make_commit_worker(
-        db, music, probe=FakeProbe(ValidationFailed(upload_invalid_audio()))).process_one()
+        db, music, probe=FakeProbe(ValidationFailed(upload_invalid_audio()))
+    ).process_one()
 
     assert outcome == "failed"
     _assert_back_to_review(db, commit, "upload_prepared_unreadable")
@@ -127,15 +138,21 @@ def test_a_prepared_copy_that_cannot_be_read_returns_the_item_to_review_with_its
 
 def test_the_prepared_copy_error_is_retryable_with_the_owners_wording():
     error = upload_errors.upload_prepared_unreadable()
-    assert (error.code, error.message, error.retryable) \
-        == ("upload_prepared_unreadable", PREPARED_UNREADABLE, True)
+    assert (error.code, error.message, error.retryable) == (
+        "upload_prepared_unreadable",
+        PREPARED_UNREADABLE,
+        True,
+    )
 
 
 def test_output_larger_than_its_reservation_is_refused(db, music):
-    commit = accept(db, _ready(db, music, content=b"x" * 100), write_tags=True, edits={"title": "T"})
+    commit = accept(
+        db, _ready(db, music, content=b"x" * 100), write_tags=True, edits={"title": "T"}
+    )
 
-    outcome = make_commit_worker(db, music, tag_writer=FakeTagWriter(extra=b"y" * (4 * 1024 * 1024))
-                                 ).process_one()
+    outcome = make_commit_worker(
+        db, music, tag_writer=FakeTagWriter(extra=b"y" * (4 * 1024 * 1024))
+    ).process_one()
 
     assert outcome == "failed"
     _assert_back_to_review(db, commit, "tag_write_failed")
@@ -158,8 +175,15 @@ def test_a_missing_staged_source_fails_the_item_for_a_new_transfer(db, music):
     assert make_commit_worker(db, music).process_one() == "failed"
 
     item = item_row(db, commit)
-    assert (item["state"], item["error_code"], item["error_retryable"]) == ("failed", "upload_source_missing", 1)
-    assert (journal(db, commit)["state"], journal(db, commit)["error_code"]) == ("failed", "upload_source_missing")
+    assert (item["state"], item["error_code"], item["error_retryable"]) == (
+        "failed",
+        "upload_source_missing",
+        1,
+    )
+    assert (journal(db, commit)["state"], journal(db, commit)["error_code"]) == (
+        "failed",
+        "upload_source_missing",
+    )
     assert not commit["work"].exists()
 
 
@@ -189,7 +213,9 @@ def test_a_staged_source_outside_the_owners_stage_is_never_read(db, music, tmp_p
 
 
 def test_a_failure_before_prepared_never_removes_the_staged_source(db, music):
-    commit = accept(db, _ready(db, music, content=b"keep me"), write_tags=True, edits={"title": "T"})
+    commit = accept(
+        db, _ready(db, music, content=b"keep me"), write_tags=True, edits={"title": "T"}
+    )
     before = sha(commit["source"])
     writer = FakeTagWriter()
     writer.raises = TagWriteError("x")
@@ -205,8 +231,14 @@ def test_a_failure_releases_artwork_this_operation_created(db, music):
     covers, exact = FakeCoverArt(first_id=500), FakeExact()
     exact.result = RuntimeError("boom")
 
-    outcome = make_commit_worker(db, music, probe=FakeProbe(copy.deepcopy(WITH_ART)), art=FakeArt(b"img"),
-                                 cover_art=covers, exact=exact).process_one()
+    outcome = make_commit_worker(
+        db,
+        music,
+        probe=FakeProbe(copy.deepcopy(WITH_ART)),
+        art=FakeArt(b"img"),
+        cover_art=covers,
+        exact=exact,
+    ).process_one()
 
     assert outcome == "failed"
     assert covers.released == [500]
@@ -227,8 +259,16 @@ def test_a_rerun_whose_release_of_earlier_art_fails_keeps_that_art_named(db, mus
 
     covers.release_for_commit = refuse
 
-    assert make_commit_worker(db, music, probe=FakeProbe(copy.deepcopy(WITH_ART)), art=FakeArt(b"img"),
-                              cover_art=covers).process_one() == "failed"
+    assert (
+        make_commit_worker(
+            db,
+            music,
+            probe=FakeProbe(copy.deepcopy(WITH_ART)),
+            art=FakeArt(b"img"),
+            cover_art=covers,
+        ).process_one()
+        == "failed"
+    )
 
     assert covers.calls == []  # nothing registered
     row = journal(db, commit)
@@ -242,14 +282,21 @@ def test_a_failure_never_releases_shared_artwork(db, music):
     covers.add_album_art_with_status(b"img", owner_id=db.owner_id)  # another track's cover
     exact.result = RuntimeError("boom")
 
-    make_commit_worker(db, music, probe=FakeProbe(copy.deepcopy(WITH_ART)), art=FakeArt(b"img"),
-                       cover_art=covers, exact=exact).process_one()
+    make_commit_worker(
+        db,
+        music,
+        probe=FakeProbe(copy.deepcopy(WITH_ART)),
+        art=FakeArt(b"img"),
+        cover_art=covers,
+        exact=exact,
+    ).process_one()
 
     assert covers.released == []
     assert journal(db, commit)["state"] == "failed"
 
 
 # ── crash and re-claim ──────────────────────────────────────────────────────
+
 
 def test_a_commit_leased_by_a_dead_boot_is_claimed_and_rerun(db, music):
     commit = accept(db, _ready(db, music, content=b"audio-A"), lease=DEAD_BOOT)
@@ -308,16 +355,30 @@ def test_a_new_attempt_clears_the_previous_attempts_error(db, music):
     make_commit_worker(db, music, ledger=make_ledger(db, music, free=0)).process_one()
     assert item_row(db, commit)["error_code"] == "insufficient_storage"
 
-    request = CommitRequest.model_validate({
-        "operation_uuid": "44444444-4444-4444-8444-444444444444", "base_review_version": 1,
-        "edits": {}, "write_tags": False,
-        "acknowledged_duplicates": {"library_tracks": [], "staged_items": []}})
-    status, row = accept_commit(Library(db, commit["owner_id"]), request, commit["item_uuid"],
-                                uploads_root=music / ".uploads", now=2_000_000_000)
+    request = CommitRequest.model_validate(
+        {
+            "operation_uuid": "44444444-4444-4444-8444-444444444444",
+            "base_review_version": 1,
+            "edits": {},
+            "write_tags": False,
+            "acknowledged_duplicates": {"library_tracks": [], "staged_items": []},
+        }
+    )
+    status, row = accept_commit(
+        Library(db, commit["owner_id"]),
+        request,
+        commit["item_uuid"],
+        uploads_root=music / ".uploads",
+        now=2_000_000_000,
+    )
 
     assert (status, row["state"]) == (202, "committing")
     item = item_row(db, commit)
-    assert (item["error_code"], item["error_message"], item["error_retryable"]) == (None, None, None)
+    assert (item["error_code"], item["error_message"], item["error_retryable"]) == (
+        None,
+        None,
+        None,
+    )
 
 
 def test_a_work_copy_that_cannot_be_removed_keeps_its_quota(db, music, monkeypatch):
@@ -334,7 +395,12 @@ def test_a_work_copy_that_cannot_be_removed_keeps_its_quota(db, music, monkeypat
     assert commit["work"].exists()
     assert journal(db, commit)["state"] == "failed"
     rows = reservations(db, commit["owner_id"])
-    assert {"purpose": "upload_work", "subject_ref": commit["op"], "bytes": 100, "lease_boot_id": None} in rows
+    assert {
+        "purpose": "upload_work",
+        "subject_ref": commit["op"],
+        "bytes": 100,
+        "lease_boot_id": None,
+    } in rows
 
 
 def test_a_full_storage_limit_neither_refuses_a_commit_nor_reveals_other_users_totals(db, music):
@@ -352,8 +418,12 @@ def test_a_full_storage_limit_neither_refuses_a_commit_nor_reveals_other_users_t
     # Leaves 50 bytes of the limit: too few for the work copy.
     db.set_storage_limit(StorageLimitKind.BYTES, used + 50, owner_id=commit["owner_id"])
     others_bytes = 10**10
-    sql(db, "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, created_at)"
-            " VALUES (?, 'upload_source', 'theirs', ?, 1)", (other, others_bytes))
+    sql(
+        db,
+        "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, created_at)"
+        " VALUES (?, 'upload_source', 'theirs', ?, 1)",
+        (other, others_bytes),
+    )
 
     assert make_commit_worker(db, music).process_one() == "prepared"
 
@@ -387,18 +457,25 @@ def test_a_step_killed_by_a_shutdown_says_so_and_not_that_it_failed(db, music, c
 
 
 def test_a_staged_file_that_changed_after_it_was_received_names_the_user_to_the_operator(
-        db, music, caplog):
+    db, music, caplog
+):
     commit = accept(db, _ready(db, music))
-    sql(db, "UPDATE upload_items SET received_sha256 = ? WHERE owner_id = ? AND item_uuid = ?",
-        ("0" * 64, commit["owner_id"], commit["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET received_sha256 = ? WHERE owner_id = ? AND item_uuid = ?",
+        ("0" * 64, commit["owner_id"], commit["item_uuid"]),
+    )
 
     with caplog.at_level("INFO", logger="uvicorn.error"):
         assert make_commit_worker(db, music).process_one() == "failed"
 
     item = item_row(db, commit)
     assert (item["state"], item["error_code"]) == ("failed", "upload_digest_mismatch")
-    lines = [r.getMessage() for r in caplog.records
-             if r.name == "uvicorn.error" and "changed on the server's disk" in r.getMessage()]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "changed on the server's disk" in r.getMessage()
+    ]
     assert lines == [
         "A staged upload file of user %s changed on the server's disk after it was received, so"
         " it was not imported. Check the disk and anything else that writes to the uploads"
@@ -416,13 +493,18 @@ from app.core.upload_states import HoldReason  # noqa: E402
 
 
 def _decided_by(db, commit, who):
-    sql(db, "UPDATE upload_commit_journal SET decided_by = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (who, commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET decided_by = ? WHERE owner_id = ? AND operation_uuid = ?",
+        (who, commit["owner_id"], commit["op"]),
+    )
     return commit
 
 
 @pytest.mark.parametrize("who", ["server", "user"])
-def test_a_failed_import_of_an_import_without_review_upload_is_held_as_import_failed(db, music, who):
+def test_a_failed_import_of_an_import_without_review_upload_is_held_as_import_failed(
+    db, music, who
+):
     # "user" is a person's Try again of an item held after a failed import: it
     # keeps its place under "Try again (N)" when it fails once more.
     commit = _decided_by(db, accept(db, import_without_review(db, _ready(db, music))), who)
@@ -437,7 +519,10 @@ def test_a_failed_import_of_an_import_without_review_upload_is_held_as_import_fa
 def test_a_failed_import_of_a_reviewed_upload_has_no_hold_reason(db, music):
     commit = accept(db, _ready(db, music))
 
-    assert make_commit_worker(db, music, ledger=make_ledger(db, music, free=0)).process_one() == "failed"
+    assert (
+        make_commit_worker(db, music, ledger=make_ledger(db, music, free=0)).process_one()
+        == "failed"
+    )
 
     _assert_back_to_review(db, commit, "insufficient_storage")
     assert item_row(db, commit)["hold_reason"] is None
@@ -450,7 +535,11 @@ def test_a_failed_automatic_import_that_ends_failed_has_no_hold_reason(db, music
     assert make_commit_worker(db, music).process_one() == "failed"
 
     item = item_row(db, commit)
-    assert (item["state"], item["error_code"], item["hold_reason"]) == ("failed", "upload_source_missing", None)
+    assert (item["state"], item["error_code"], item["hold_reason"]) == (
+        "failed",
+        "upload_source_missing",
+        None,
+    )
 
 
 _WIRE_NAME = re.compile(r"\b(?:%s)\b" % "|".join(reason.value for reason in HoldReason))
@@ -466,7 +555,10 @@ def test_no_hold_reason_is_written_out_in_the_server_outside_its_two_homes():
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if _WIRE_NAME.search(line):
                 written_out.append(f"{path.relative_to(_APP)}:{number}")
-    assert any(_WIRE_NAME.search(line) for line in (_APP / "core" / "upload_states.py").read_text().splitlines())
+    assert any(
+        _WIRE_NAME.search(line)
+        for line in (_APP / "core" / "upload_states.py").read_text().splitlines()
+    )
     assert written_out == []
 
 
@@ -497,7 +589,9 @@ def _no_room_question(path):
     raise AssertionError("a refused bookkeeping write asks no room question")
 
 
-def test_full_database_defers_prepare_failure_without_rebuilding_work(db, music, monkeypatch, caplog):
+def test_full_database_defers_prepare_failure_without_rebuilding_work(
+    db, music, monkeypatch, caplog
+):
     commit = accept(db, _ready(db, music), write_tags=True, edits={"title": "T"})
     writer = FakeTagWriter()
     writer.raises = OSError(errno.ENOSPC, "No space left on device")
@@ -513,9 +607,14 @@ def test_full_database_defers_prepare_failure_without_rebuilding_work(db, music,
         # Nothing was recorded, and the claim stays this boot's: no claim takes it to prepare it again.
         item = item_row(db, commit)
         assert (item["state"], item["lease_boot_id"]) == ("committing", BOOT)
-        assert (journal(db, commit)["state"], journal(db, commit)["lease_boot_id"]) == ("committing", BOOT)
+        assert (journal(db, commit)["state"], journal(db, commit)["lease_boot_id"]) == (
+            "committing",
+            BOOT,
+        )
         assert sorted(r["purpose"] for r in reservations(db, commit["owner_id"])) == [
-            "upload_source", "upload_work_reserve"]
+            "upload_source",
+            "upload_work_reserve",
+        ]
         assert worker.process_one() == "idle"
 
         now[0] = LOOK_INTERVAL_S - 1
@@ -588,13 +687,16 @@ def _leases(db, commit):
 def test_a_busy_late_record_records_again_without_preparing_again(db, music, monkeypatch, caplog):
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
         commit, writer, waiting, worker, look = _waiting_failure(
-            db, music, monkeypatch, fail_upload_commit=["busy"])
+            db, music, monkeypatch, fail_upload_commit=["busy"]
+        )
 
         look()
         assert worker.process_one() == "error"  # busy: the record waits on, the claim is kept
         assert _leases(db, commit) == (BOOT, BOOT)
         assert sorted(r["purpose"] for r in reservations(db, commit["owner_id"])) == [
-            "upload_source", "upload_work_reserve"]
+            "upload_source",
+            "upload_work_reserve",
+        ]
         assert worker.process_one() == "idle"
 
         look()
@@ -607,9 +709,12 @@ def test_a_busy_late_record_records_again_without_preparing_again(db, music, mon
     assert waiting._entries == {}  # recorded: the wait has ended
 
 
-def test_a_late_record_no_longer_ours_keeps_its_release_retry_when_the_release_is_busy(db, music, monkeypatch):
+def test_a_late_record_no_longer_ours_keeps_its_release_retry_when_the_release_is_busy(
+    db, music, monkeypatch
+):
     commit, _, waiting, worker, look = _waiting_failure(
-        db, music, monkeypatch, fail_upload_commit=[False], release_upload_commit_lease=["busy"])
+        db, music, monkeypatch, fail_upload_commit=[False], release_upload_commit_lease=["busy"]
+    )
 
     look()
     assert worker.process_one() == "busy"  # the release was busy once, then landed
@@ -621,7 +726,12 @@ def test_a_late_record_no_longer_ours_keeps_its_release_retry_when_the_release_i
 
 def test_a_release_the_full_database_refused_waits_until_it_lands(db, music, monkeypatch):
     commit, writer, waiting, worker, look = _waiting_failure(
-        db, music, monkeypatch, fail_upload_commit=[False], release_upload_commit_lease=["full", "full"])
+        db,
+        music,
+        monkeypatch,
+        fail_upload_commit=[False],
+        release_upload_commit_lease=["full", "full"],
+    )
 
     look()
     assert worker.process_one() == "error"  # not recorded, and the release refused: it waits
@@ -649,8 +759,10 @@ def test_a_late_record_of_a_work_copy_not_removed_keeps_its_quota(db, music, mon
     assert worker.process_one() == "failed"
 
     assert journal(db, commit)["state"] == "failed"
-    assert any(r["purpose"] == "upload_work" and r["subject_ref"] == commit["op"]
-               for r in reservations(db, commit["owner_id"]))
+    assert any(
+        r["purpose"] == "upload_work" and r["subject_ref"] == commit["op"]
+        for r in reservations(db, commit["owner_id"])
+    )
 
 
 def test_a_stopped_worker_takes_no_waiting_record_back(db, music, monkeypatch):
@@ -668,8 +780,10 @@ from tests.upload_publish_fixtures import make_publisher  # noqa: E402
 
 
 def _unfinished_line(commit) -> str:
-    return (f"An upload's import of user {commit['owner_id']} could not be finished now;"
-            " it is tried again later.")
+    return (
+        f"An upload's import of user {commit['owner_id']} could not be finished now;"
+        " it is tried again later."
+    )
 
 
 def _unfinished_import(db, music, calls):
@@ -689,7 +803,8 @@ def _unfinished_import(db, music, calls):
 
 
 def test_an_import_whose_outcome_could_not_be_recorded_waits_on_the_list_and_is_told_once(
-        db, music, caplog):
+    db, music, caplog
+):
     calls: list = []
     commit, waiting, worker = _unfinished_import(db, music, calls)
 
@@ -741,11 +856,16 @@ def _dangling_library(db, music, tmp_path):
 
 
 def _unusable_library_lines(caplog):
-    return [r.getMessage() for r in caplog.records
-            if r.name == "uvicorn.error" and "library" in r.getMessage()]
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "library" in r.getMessage()
+    ]
 
 
-REFUSED = "The server doesn't have permission to read this music. The server's admin needs to fix it."
+REFUSED = (
+    "The server doesn't have permission to read this music. The server's admin needs to fix it."
+)
 
 
 @pytest.fixture
@@ -757,24 +877,35 @@ def fresh_names(monkeypatch):
 
 
 def _permission_lines(caplog):
-    return [r.getMessage() for r in caplog.records
-            if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()]
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()
+    ]
 
 
 def _assert_the_permission_sentence(db, commit, root, caplog, tmp_path):
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_message"], item["error_retryable"]) == (
-        "review_ready", "permission_refused", REFUSED, 0)
+        "review_ready",
+        "permission_refused",
+        REFUSED,
+        0,
+    )
     [line] = _permission_lines(caplog)
     assert f'on "{root.name}" in the music folder: the server tried to enter the folder' in line
     assert '"Permission denied"' in line
-    assert not [line for line in _unusable_library_lines(caplog)
-                if "could not be placed in the music library folder" in line]
+    assert not [
+        line
+        for line in _unusable_library_lines(caplog)
+        if "could not be placed in the music library folder" in line
+    ]
     assert str(tmp_path) not in caplog.text
 
 
 def test_a_dangling_library_folder_is_named_once_per_owner_for_the_operator(
-        db, music, tmp_path, caplog):
+    db, music, tmp_path, caplog
+):
     root = _dangling_library(db, music, tmp_path)
     first = accept(db, _ready(db, music))
     second = accept(db, _ready(db, music))
@@ -791,7 +922,8 @@ def test_a_dangling_library_folder_is_named_once_per_owner_for_the_operator(
         assert (item["state"], item["error_retryable"]) == ("review_ready", 0)
         assert item["error_message"] == (
             "This account's music folder on the server is not usable. "
-            "The server's admin needs to fix it.")
+            "The server's admin needs to fix it."
+        )
         assert "Try again" not in item["error_message"]
     assert _unusable_library_lines(caplog) == [
         f"An upload of user {db.owner_id} could not be placed in the music library folder "
@@ -829,7 +961,8 @@ def _refuse_the_library_folder(root, monkeypatch):
 
 
 def test_an_unreadable_library_folder_gives_the_permission_sentence_and_one_line(
-        db, music, tmp_path, caplog, monkeypatch, fresh_names):
+    db, music, tmp_path, caplog, monkeypatch, fresh_names
+):
     from tests.upload_commit_fixtures import library_root
 
     root = library_root(db, music, db.owner_id)
@@ -844,7 +977,8 @@ def test_an_unreadable_library_folder_gives_the_permission_sentence_and_one_line
 
 
 def test_two_refused_commits_of_one_folder_write_one_line(
-        db, music, tmp_path, caplog, monkeypatch, fresh_names):
+    db, music, tmp_path, caplog, monkeypatch, fresh_names
+):
     from tests.upload_commit_fixtures import library_root
 
     root = library_root(db, music, db.owner_id)
@@ -878,7 +1012,8 @@ def test_another_refused_path_does_not_blame_the_library_folder(db, music, tmp_p
 
 
 def test_a_final_name_outside_the_library_does_not_blame_the_library_folder(
-        db, music, caplog, monkeypatch):
+    db, music, caplog, monkeypatch
+):
     accept(db, _ready(db, music))
     from app.services import upload_placement
 
@@ -894,7 +1029,8 @@ def test_a_final_name_outside_the_library_does_not_blame_the_library_folder(
 
 
 def test_a_library_folder_the_server_cannot_enter_gives_the_permission_sentence(
-        db, music, tmp_path, caplog, monkeypatch, fresh_names):
+    db, music, tmp_path, caplog, monkeypatch, fresh_names
+):
     """The folder's own entry reads fine and resolves, but its search right is
     denied: placing a file inside fails with the plain refusal, the person
     reads the permission sentence and the operator gets one line naming the folder."""
@@ -967,7 +1103,8 @@ def closed_album_folder(monkeypatch):
 
 
 def test_an_album_folder_the_server_cannot_enter_gives_the_permission_sentence(
-        db, music, caplog, fresh_names, closed_album_folder):
+    db, music, caplog, fresh_names, closed_album_folder
+):
     commit = accept(db, _ready(db, music))
 
     with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -975,7 +1112,11 @@ def test_an_album_folder_the_server_cannot_enter_gives_the_permission_sentence(
 
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_message"], item["error_retryable"]) == (
-        "review_ready", "permission_refused", REFUSED, 0)
+        "review_ready",
+        "permission_refused",
+        REFUSED,
+        0,
+    )
     assert commit["source"].read_bytes() == commit["content"]
     [line] = _permission_lines(caplog)
     assert f'"{os.path.relpath(closed_album_folder["final"], music)}"' in line
@@ -993,12 +1134,18 @@ _FAIL_NOW = 1_800_000_000
 
 def _an_old_acceptance(db, commit):
     """The item was accepted 8 days before the failure."""
-    sql(db, "UPDATE upload_items SET progress_at = ? WHERE owner_id = ? AND item_uuid = ?",
-        (_FAIL_NOW - 8 * _DAY, commit["owner_id"], commit["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET progress_at = ? WHERE owner_id = ? AND item_uuid = ?",
+        (_FAIL_NOW - 8 * _DAY, commit["owner_id"], commit["item_uuid"]),
+    )
 
 
 def _expirable(db):
-    return [row["item_uuid"] for row in db.list_expirable_upload_items(progress_before=_FAIL_NOW - 7 * _DAY)]
+    return [
+        row["item_uuid"]
+        for row in db.list_expirable_upload_items(progress_before=_FAIL_NOW - 7 * _DAY)
+    ]
 
 
 def test_a_commit_failing_after_a_long_wait_gets_the_full_retry_window(db, music):
@@ -1006,9 +1153,15 @@ def test_a_commit_failing_after_a_long_wait_gets_the_full_retry_window(db, music
     _an_old_acceptance(db, commit)
 
     assert db.fail_upload_commit(
-        owner_id=commit["owner_id"], operation_uuid=commit["op"], boot_id=BOOT,
-        error_code="upload_commit_failed", error_message="x", item_state="review_ready",
-        reservation_id=None, now=_FAIL_NOW)
+        owner_id=commit["owner_id"],
+        operation_uuid=commit["op"],
+        boot_id=BOOT,
+        error_code="upload_commit_failed",
+        error_message="x",
+        item_state="review_ready",
+        reservation_id=None,
+        now=_FAIL_NOW,
+    )
 
     assert item_row(db, commit)["progress_at"] == _FAIL_NOW
     assert _expirable(db) == []
@@ -1019,8 +1172,12 @@ def test_a_publish_failing_after_a_long_wait_gets_the_full_retry_window(db, musi
     _an_old_acceptance(db, commit)
 
     assert db.fail_upload_publish(
-        owner_id=commit["owner_id"], operation_uuid=commit["op"],
-        error_code="upload_commit_failed", error_message="x", now=_FAIL_NOW)
+        owner_id=commit["owner_id"],
+        operation_uuid=commit["op"],
+        error_code="upload_commit_failed",
+        error_message="x",
+        now=_FAIL_NOW,
+    )
 
     assert item_row(db, commit)["progress_at"] == _FAIL_NOW
     assert _expirable(db) == []
@@ -1029,7 +1186,9 @@ def test_a_publish_failing_after_a_long_wait_gets_the_full_retry_window(db, musi
 def test_a_full_database_disk_reads_as_the_disk_full_error_like_a_full_file_disk():
     from app.services.upload_commit import _failure_for
 
-    for exc in (sqlite3.OperationalError("database or disk is full"),
-                OSError(errno.ENOSPC, "No space left on device")):
+    for exc in (
+        sqlite3.OperationalError("database or disk is full"),
+        OSError(errno.ENOSPC, "No space left on device"),
+    ):
         error, item_state = _failure_for(exc)
         assert (error.code, item_state) == ("insufficient_storage", "review_ready")

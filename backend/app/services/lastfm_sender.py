@@ -79,7 +79,8 @@ class ScrobbleSender(WorkerThread):
                     writes[0]()
                 except Exception as exc:
                     operator_logger.warning(
-                        "Last.fm sender could not record an answer, will retry: %s", type(exc).__name__
+                        "Last.fm sender could not record an answer, will retry: %s",
+                        type(exc).__name__,
                     )
                     break
                 writes.pop(0)
@@ -122,7 +123,9 @@ class ScrobbleSender(WorkerThread):
         last_prune = self._last_prune_ms
         if last_prune is None or not 0 <= now_ms - last_prune < PRUNE_EVERY_MS:
             self._database.prune_lastfm_outbox(
-                now_ms, keep_done_ms=RETAIN_DONE_S * 1000, max_age_s=MAX_AGE_S,
+                now_ms,
+                keep_done_ms=RETAIN_DONE_S * 1000,
+                max_age_s=MAX_AGE_S,
                 skip_owners=tuple(self._unrecorded),
             )
             self._last_prune_ms = now_ms
@@ -145,7 +148,9 @@ class ScrobbleSender(WorkerThread):
             except (GateStopped, GateCancelled):
                 break
             except Exception as exc:  # one user's failure never ends the pass or starves the rest
-                operator_logger.error("Last.fm sender could not serve a user: %s", type(exc).__name__)
+                operator_logger.error(
+                    "Last.fm sender could not serve a user: %s", type(exc).__name__
+                )
             # a notice that arrived while this user was served goes out before the next scrobble
             round_sent, ended = self._now_playing_round()
             sent_any = sent_any or round_sent
@@ -192,7 +197,9 @@ class ScrobbleSender(WorkerThread):
             answer = self._client.update_now_playing(key, track)
             slot.record(answer)
             if answer.kind is AnswerKind.RECONNECT:
-                self._needs_reconnect_answered(target["connection_id"], target["session_key_enc"], owner)
+                self._needs_reconnect_answered(
+                    target["connection_id"], target["session_key_enc"], owner
+                )
             return True
 
     def _serve(self, owner: int) -> bool:
@@ -232,11 +239,15 @@ class ScrobbleSender(WorkerThread):
                 self._rejected_in_a_row = 0
                 self._settle_ok(owner, uuids, result.rows)
             elif result.answer.kind is AnswerKind.RECONNECT:
-                self._needs_reconnect_answered(batch["connection_id"], batch["session_key_enc"], owner)
+                self._needs_reconnect_answered(
+                    batch["connection_id"], batch["session_key_enc"], owner
+                )
             elif result.answer.kind is AnswerKind.REJECTED:
                 self._settle_rejected(owner, uuids, result.answer.error_code)
             elif result.answer.kind is AnswerKind.TRY_LATER and not result.answer.connect_failed:
-                self._database.count_lastfm_try(uuids, self._now_ms(), max_tries=MAX_TRIES, owner_id=owner)
+                self._database.count_lastfm_try(
+                    uuids, self._now_ms(), max_tries=MAX_TRIES, owner_id=owner
+                )
             return True
 
     def _settle_write(self, owner: int, results):
@@ -258,9 +269,7 @@ class ScrobbleSender(WorkerThread):
     def _settle_rejected(self, owner: int, uuids, error_code) -> None:
         self._rejected_in_a_row += 1  # once per rejected request, whether or not the write lands
         if len(uuids) > 1:
-            self._record(
-                owner, lambda: self._database.mark_lastfm_alone(uuids, owner_id=owner)
-            )
+            self._record(owner, lambda: self._database.mark_lastfm_alone(uuids, owner_id=owner))
         else:
             self._record(
                 owner, self._settle_write(owner, [(uuids[0], "failed", _code_text(error_code))])

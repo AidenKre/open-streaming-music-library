@@ -20,6 +20,7 @@ def _never_in_use(_path):
 
 # ── organizer.place_no_replace (the hard link it tries first) ──────────────────────────────────────────────
 
+
 def test_an_existing_hard_link_of_the_source_counts_as_linked(tmp_path):
     work = tmp_path / "work.flac"
     work.write_bytes(b"audio")
@@ -55,6 +56,7 @@ def test_a_symlinked_source_is_not_proof_either(tmp_path):
 
 # ── startup recovery ───────────────────────────────────────────────────────
 
+
 def _symlink_final_to_work(world, commit):
     final = journal(world.db, commit)["final_path"]
     os.makedirs(os.path.dirname(final), exist_ok=True)
@@ -78,8 +80,11 @@ def test_recovery_never_publishes_a_track_at_a_symlink_to_the_work_file(world):
 def test_a_recovered_failure_never_removes_a_symlink_to_the_work_file(world):
     commit = world.crash_at("before_link")
     final = _symlink_final_to_work(world, commit)
-    row = next(r for r in world.db.list_upload_commit_journals_to_resume()
-               if r["operation_uuid"] == journal(world.db, commit)["operation_uuid"])
+    row = next(
+        r
+        for r in world.db.list_upload_commit_journals_to_resume()
+        if r["operation_uuid"] == journal(world.db, commit)["operation_uuid"]
+    )
     assert row["state"] == "prepared"
 
     assert world.publisher().fail_recovered(row) == "failed"

@@ -33,7 +33,12 @@ def allocate(client, *contents, headers=None, batch=None, space=7):
     ``space`` when a test reads rows of both by item id."""
     batch = batch or uid(0, space=8)
     items = [
-        {"item_uuid": uid(i + 1, space=space), "filename": f"../../etc/{i}.flac", "byte_length": len(c), "sha256": sha(c)}
+        {
+            "item_uuid": uid(i + 1, space=space),
+            "filename": f"../../etc/{i}.flac",
+            "byte_length": len(c),
+            "sha256": sha(c),
+        }
         for i, c in enumerate(contents)
     ]
     response = client.post(
@@ -50,8 +55,17 @@ def item(client, item_uuid):
         "cancel_requested, error_code, error_retryable FROM upload_items WHERE item_uuid = ?",
         (item_uuid,),
     )
-    keys = ("state", "received_bytes", "received_sha256", "part_path", "source_path",
-            "lease_boot_id", "cancel_requested", "error_code", "error_retryable")
+    keys = (
+        "state",
+        "received_bytes",
+        "received_sha256",
+        "part_path",
+        "source_path",
+        "lease_boot_id",
+        "cancel_requested",
+        "error_code",
+        "error_retryable",
+    )
     return dict(zip(keys, row))
 
 
@@ -117,6 +131,7 @@ def assert_error(sent, status, code, retryable):
 
 # ── the happy path ─────────────────────────────────────────────────────
 
+
 def test_a_complete_body_is_stored_as_the_items_source_and_the_item_moves_to_validating(client):
     batch, [it] = allocate(client, DATA)
 
@@ -125,7 +140,10 @@ def test_a_complete_body_is_stored_as_the_items_source_and_the_item_moves_to_val
     assert sent.status == 200, sent.body
     body = sent.json()
     assert (body["item_uuid"], body["state"], body["received_bytes"], body["error"]) == (
-        it, "validating", len(DATA), None,
+        it,
+        "validating",
+        len(DATA),
+        None,
     )
     # The owned source sits under .uploads/<owner>/<batch>/<item>/ (per owner,
     # since ids are per owner), named by the server.
@@ -176,11 +194,14 @@ def test_two_items_of_one_batch_get_their_own_sources(client):
     assert put(client, a, [DATA]).status == 200
 
     owner = client.app.state.admin_user_id
-    assert files_under_uploads(client) == sorted([f"{owner}/{batch}/{a}/source", f"{owner}/{batch}/{b}/source"])
+    assert files_under_uploads(client) == sorted(
+        [f"{owner}/{batch}/{a}/source", f"{owner}/{batch}/{b}/source"]
+    )
     assert (uploads_root(client) / str(owner) / batch / b / "source").read_bytes() == other
 
 
 # ── who may send, and when ─────────────────────────────────────────────
+
 
 def _second_user(client):
     from tests.auth_helpers import create_session
@@ -203,7 +224,9 @@ class _CountingSlots:
         return self.inner.try_acquire(session_hash)
 
 
-def test_a_foreign_item_answers_exactly_like_an_unknown_one_before_reading_or_taking_anything(client):
+def test_a_foreign_item_answers_exactly_like_an_unknown_one_before_reading_or_taking_anything(
+    client,
+):
     sam, sam_headers = _second_user(client)
     _batch, [theirs] = allocate(client, DATA, headers=sam_headers)
     rt = runtime(client)
@@ -263,6 +286,7 @@ def test_an_item_that_can_take_no_bytes_answers_409_without_reading(client, stat
 
 # ── refusals before a byte is read ─────────────────────────────────────
 
+
 class SpySlots:
     """Wraps the real slots; records every release call of every slot handed out."""
 
@@ -300,7 +324,10 @@ def assert_untouched(client, item_uuid, sent):
     assert sent.reads == 0
     row = item(client, item_uuid)
     assert (row["state"], row["received_bytes"], row["part_path"], row["lease_boot_id"]) == (
-        "allocated", 0, None, None,
+        "allocated",
+        0,
+        None,
+        None,
     )
     assert reservations(client) == []
     assert files_under_uploads(client) == []
@@ -316,7 +343,9 @@ def assert_untouched(client, item_uuid, sent):
         (0, 422, "upload_length_mismatch"),
     ],
 )
-def test_a_declared_length_other_than_the_allocated_one_is_refused_unread(client, declared, status, code):
+def test_a_declared_length_other_than_the_allocated_one_is_refused_unread(
+    client, declared, status, code
+):
     _batch, [it] = allocate(client, DATA)
     slots = spy_slots(client)
 
@@ -346,7 +375,8 @@ def _ledger_with_disk(client, *, free=None, error=None):
         state.database,
         path=state.settings.music_library_dir,
         floor_bytes=0,
-        boot_id=state.boot_id, default_limit_bytes=None,
+        boot_id=state.boot_id,
+        default_limit_bytes=None,
         disk_usage=disk_usage,
     )
 
@@ -378,9 +408,11 @@ def test_another_users_reservation_never_changes_a_disk_refusal(client):
     conn = sqlite3.connect(client.app.state.database.context.database_path)
     try:
         with conn:  # A's transfer holds room for bytes still to come
-            conn.execute("INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes,"
-                         " lease_boot_id, created_at) VALUES (?, 'upload_receive', 'theirs', 3, ?, 1)",
-                         (sam, client.app.state.boot_id))
+            conn.execute(
+                "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes,"
+                " lease_boot_id, created_at) VALUES (?, 'upload_receive', 'theirs', 3, ?, 1)",
+                (sam, client.app.state.boot_id),
+            )
     finally:
         conn.close()
 
@@ -446,7 +478,10 @@ def test_content_past_the_users_own_limit_is_a_final_413_before_reading(client):
     detail = sent.json()["detail"]
     assert detail["message"] == "This upload would take your library past its storage limit."
     assert (
-        detail["used_bytes"], detail["sizes_unknown"], detail["limit_bytes"], detail["needed_bytes"]
+        detail["used_bytes"],
+        detail["sizes_unknown"],
+        detail["limit_bytes"],
+        detail["needed_bytes"],
     ) == (1000 - len(DATA) + 1, 1, 1000, len(DATA))
     assert sent.reads == 0
     assert item(client, it)["state"] == "allocated"
@@ -465,7 +500,9 @@ def _announced_bytes(client, owner_id):
     return total
 
 
-def test_a_limit_lowered_after_allocation_refuses_at_content_and_the_cancel_takes_the_bytes_out_of_announced(client):
+def test_a_limit_lowered_after_allocation_refuses_at_content_and_the_cancel_takes_the_bytes_out_of_announced(
+    client,
+):
     _batch, [it] = allocate(client, DATA)
     owner = client.app.state.admin_user_id
     assert _announced_bytes(client, owner) == len(DATA)
@@ -477,7 +514,10 @@ def test_a_limit_lowered_after_allocation_refuses_at_content_and_the_cancel_take
     assert sent.reads == 0
     row = item(client, it)
     assert (row["state"], row["received_bytes"], row["part_path"], row["lease_boot_id"]) == (
-        "allocated", 0, None, None,
+        "allocated",
+        0,
+        None,
+        None,
     )
     assert _receive_rows(client, it) == 0
     assert [r for r in reservations(client)] == []
@@ -658,8 +698,13 @@ def test_a_request_cancelled_by_the_server_mid_body_still_ends_cleanly(client):
     async def run():
         async with anyio.create_task_group() as tg:
             tg.start_soon(
-                lambda: request(client, "PUT", content_path(it), [DATA[:5], gate, DATA[5:]],
-                                content_length=len(DATA))
+                lambda: request(
+                    client,
+                    "PUT",
+                    content_path(it),
+                    [DATA[:5], gate, DATA[5:]],
+                    content_length=len(DATA),
+                )
             )
             await gate.reached.wait()
             tg.cancel_scope.cancel()
@@ -818,7 +863,9 @@ async def start_put(tg, client, item_uuid, steps, results, *, content_length="au
 
     async def go():
         results.append(
-            await request(client, "PUT", content_path(item_uuid), steps, content_length=content_length)
+            await request(
+                client, "PUT", content_path(item_uuid), steps, content_length=content_length
+            )
         )
 
     tg.start_soon(go)
@@ -834,6 +881,7 @@ async def thread_delete(client, path):
 
 # ── throttled progress ─────────────────────────────────────────────────
 
+
 def test_progress_is_persisted_at_most_once_per_interval_and_shows_in_the_status(client):
     _batch, [it] = allocate(client, DATA)
     rt = runtime(client)
@@ -847,7 +895,9 @@ def test_progress_is_persisted_at_most_once_per_interval_and_shows_in_the_status
     async def scenario():
         results, seen = [], []
         async with anyio.create_task_group() as tg:
-            await start_put(tg, client, it, [DATA[:8], first, DATA[8:16], second, DATA[16:]], results)
+            await start_put(
+                tg, client, it, [DATA[:8], first, DATA[8:16], second, DATA[16:]], results
+            )
             await first.reached.wait()
             # 8 bytes written, but no time has passed: nothing persisted yet.
             seen.append((await thread_get(client, item_path)).json())
@@ -864,12 +914,15 @@ def test_progress_is_persisted_at_most_once_per_interval_and_shows_in_the_status
     assert seen[1]["state"] == "receiving"
     assert 8 < seen[1]["received_bytes"] <= 16
     assert results[0].status == 200
-    [(progress_at,)] = sql_rows(client, "SELECT progress_at FROM upload_items WHERE item_uuid = ?", (it,))
+    [(progress_at,)] = sql_rows(
+        client, "SELECT progress_at FROM upload_items WHERE item_uuid = ?", (it,)
+    )
     # Row time = the request's wall clock plus the monotonic time elapsed.
     assert progress_at == NOW + 1
 
 
 # ── DELETE while receiving ──────────────────────────────────────────────
+
 
 def _assert_cancelled_put(client, it, sent, slots):
     assert_error(sent, 409, "upload_item_cancelled", False)
@@ -955,7 +1008,8 @@ def test_a_repeated_delete_of_a_cancelled_transfer_still_succeeds(client):
     first, second = run_concurrently(scenario)
 
     assert [(r.status_code, r.json()["state"]) for r in (first, second)] == [
-        (200, "cancelled"), (200, "cancelled"),
+        (200, "cancelled"),
+        (200, "cancelled"),
     ]
 
 
@@ -997,6 +1051,7 @@ def test_a_cancelled_transfer_is_seen_by_its_own_progress_write_too(client):
 
 
 # ── the idle timeout ──────────────────────────────────────────────────
+
 
 class FakeIdle:
     """Stands in for the idle sleep: records each requested bound and returns
@@ -1054,6 +1109,7 @@ def test_a_client_that_keeps_sending_is_never_cut_off(client):
 
 
 # ── four receiving transfers per sign-in ──────────────────────────────
+
 
 def _assert_slots_busy(sent):
     assert_error(sent, 503, "upload_slots_busy", True)
@@ -1268,6 +1324,7 @@ def test_a_complete_body_is_flushed_to_disk_before_it_is_kept(tmp_path, monkeypa
 
 # ── a completed receipt, and a second PUT while one runs ─────────────
 
+
 def _received(client, contents=DATA):
     _batch, [it] = allocate(client, contents)
     assert put(client, it, [contents]).status == 200
@@ -1294,7 +1351,9 @@ def test_sending_the_same_content_again_answers_the_current_status_and_changes_n
     assert (sent.json()["item_uuid"], sent.json()["state"]) == (it, "validating")
     _unchanged(client, it, snap)
     assert slots.calls == [[True]]
-    assert files_under_uploads(client) == [str(Path(item(client, it)["source_path"]).relative_to(uploads_root(client)))]
+    assert files_under_uploads(client) == [
+        str(Path(item(client, it)["source_path"]).relative_to(uploads_root(client)))
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1371,7 +1430,9 @@ def test_a_second_put_while_one_is_running_is_a_retryable_409_and_the_first_comp
         async with anyio.create_task_group() as tg:
             await start_put(tg, client, it, [DATA[:5], gate, DATA[5:]], results)
             await gate.reached.wait()
-            second = await request(client, "PUT", content_path(it), [DATA], content_length=len(DATA))
+            second = await request(
+                client, "PUT", content_path(it), [DATA], content_length=len(DATA)
+            )
             gate.open()
         return results, second
 
@@ -1385,6 +1446,7 @@ def test_a_second_put_while_one_is_running_is_a_retryable_409_and_the_first_comp
 
 
 # ── a claim lost to a racing request answers like that request's state ──
+
 
 class _RacingLedger:
     """Takes the reservation, then lets another request win the item before
@@ -1407,7 +1469,12 @@ class _RacingLedger:
 @pytest.mark.parametrize(
     "winner, status, code, retryable",
     [
-        ({"state": "receiving", "lease_boot_id": "another-transfer"}, 409, "upload_transfer_in_progress", True),
+        (
+            {"state": "receiving", "lease_boot_id": "another-transfer"},
+            409,
+            "upload_transfer_in_progress",
+            True,
+        ),
         ({"state": "cancelled", "cancel_requested": 1}, 409, "upload_item_not_receivable", False),
     ],
     ids=["another-put", "a-delete"],
@@ -1435,6 +1502,7 @@ def test_a_claim_lost_to_a_racing_request_answers_its_state_and_gives_everything
 
 # ── removal, tokens and event-loop use ──────────────────────────────────────
 
+
 class _RemoveFails(ReceiptFiles):
     def remove(self, path):
         raise PermissionError(errno.EACCES, "Permission denied")
@@ -1451,7 +1519,11 @@ def test_r1_1_a_partial_that_cannot_be_removed_stays_recorded_and_counted(client
     put(client, it, [DATA[:-1]], content_length=len(DATA))
 
     row = item(client, it)
-    assert (row["state"], row["error_code"], row["error_retryable"]) == ("failed", "upload_cleanup_failed", 0)
+    assert (row["state"], row["error_code"], row["error_retryable"]) == (
+        "failed",
+        "upload_cleanup_failed",
+        0,
+    )
     assert row["part_path"] is not None and Path(row["part_path"]).is_file()
     owner = client.app.state.admin_user_id
     # Unleased, so a restart's reconcile of other boots' leases keeps it counted.
@@ -1574,6 +1646,7 @@ def test_r1_7_a_refusal_for_the_limit_tells_nobody_the_other_users_totals(client
 
 # ── the final write after the part became `source` ──────────────────────────
 
+
 def _completion_fails_after_the_rename(client, monkeypatch, on_complete):
     """Replaces the database's ``complete_upload_receipt`` with ``on_complete``,
     called once the part was renamed to the staged source (checked on disk).
@@ -1582,7 +1655,9 @@ def _completion_fails_after_the_rename(client, monkeypatch, on_complete):
     seen = []
 
     def complete(item_uuid, **kwargs):
-        seen.append(Path(kwargs["source_path"]).is_file() and not Path(kwargs["part_path"]).exists())
+        seen.append(
+            Path(kwargs["source_path"]).is_file() and not Path(kwargs["part_path"]).exists()
+        )
         return on_complete(item_uuid)
 
     monkeypatch.setattr(db, "complete_upload_receipt", complete)
@@ -1608,11 +1683,16 @@ def test_a_failed_completion_write_removes_the_source_and_returns_the_item(clien
     assert sent.status == 503
     assert sent.headers["retry-after"] == "1"
     assert sent.json() == {"detail": database_busy_error().detail}
-    assert seen == [True] * 4, "the write failed after the rename, with the source on disk, on each of its four tries"
+    assert seen == [True] * 4, (
+        "the write failed after the rename, with the source on disk, on each of its four tries"
+    )
     assert item_error(client, it) == ("allocated", "upload_interrupted", 1)
     row = item(client, it)
     assert (row["received_bytes"], row["source_path"], row["part_path"], row["lease_boot_id"]) == (
-        0, None, None, None,
+        0,
+        None,
+        None,
+        None,
     )
     assert files_under_uploads(client) == []
     assert [r for r in reservations(client) if r[1] in ("upload_receive", "upload_source")] == []
@@ -1622,14 +1702,18 @@ def test_a_failed_completion_write_removes_the_source_and_returns_the_item(clien
     assert_released(client, it)
 
 
-def test_a_completion_refused_because_the_item_was_cancelled_removes_the_source(client, monkeypatch):
+def test_a_completion_refused_because_the_item_was_cancelled_removes_the_source(
+    client, monkeypatch
+):
     _batch, [it] = allocate(client, DATA)
 
     def cancelled_meanwhile(item_uuid):
         _force_state(client, item_uuid, "cancelled", cancel_requested=1)
         return False
 
-    slots, ledger, seen = _completion_fails_after_the_rename(client, monkeypatch, cancelled_meanwhile)
+    slots, ledger, seen = _completion_fails_after_the_rename(
+        client, monkeypatch, cancelled_meanwhile
+    )
 
     sent = put(client, it, [DATA])
 
@@ -1639,6 +1723,7 @@ def test_a_completion_refused_because_the_item_was_cancelled_removes_the_source(
 
 
 # ── a busy database at a progress write ─────────────────────────────────────
+
 
 def _progress_writes_fail_with(client, monkeypatch, error):
     db = client.app.state.database
@@ -1658,7 +1743,9 @@ def _progress_writes_fail_with(client, monkeypatch, error):
 def test_a_busy_database_at_a_progress_write_does_not_end_the_transfer(client, monkeypatch):
     _batch, [it] = allocate(client, DATA)
     slots = spy_slots(client)
-    calls = _progress_writes_fail_with(client, monkeypatch, sqlite3.OperationalError("database is locked"))
+    calls = _progress_writes_fail_with(
+        client, monkeypatch, sqlite3.OperationalError("database is locked")
+    )
 
     sent = put(client, it, [DATA])
 
@@ -1682,6 +1769,7 @@ def test_a_progress_write_failing_for_another_reason_still_ends_the_transfer(cli
 
 # ── a busy database at the final write ──────────────────────────────────────
 
+
 def _busy(_item_uuid):
     raise sqlite3.OperationalError("database is locked")
 
@@ -1701,7 +1789,9 @@ def test_a_final_write_busy_twice_is_tried_again_and_the_item_is_received(client
         calls.append(item_uuid)
         if len(calls) <= 2:
             return busy_write(item_uuid, **kwargs)
-        seen.append(Path(kwargs["source_path"]).is_file() and not Path(kwargs["part_path"]).exists())
+        seen.append(
+            Path(kwargs["source_path"]).is_file() and not Path(kwargs["part_path"]).exists()
+        )
         return real(item_uuid, **kwargs)
 
     monkeypatch.setattr(db, "complete_upload_receipt", busy_twice_then_real)
@@ -1714,7 +1804,9 @@ def test_a_final_write_busy_twice_is_tried_again_and_the_item_is_received(client
     assert slots.calls == [[True]]
 
 
-def test_a_final_write_busy_on_every_try_keeps_the_file_until_the_fourth_has_failed(client, monkeypatch):
+def test_a_final_write_busy_on_every_try_keeps_the_file_until_the_fourth_has_failed(
+    client, monkeypatch
+):
     from app.services import upload_receipt
 
     monkeypatch.setattr(upload_receipt, "COMPLETE_RECEIPT_RETRY_S", 0)
@@ -1758,6 +1850,7 @@ def test_a_final_write_failing_for_another_reason_is_not_tried_again(client, mon
 
 
 # ── a busy database at the closing write of a transfer that did not complete ──
+
 
 def _end_writes_busy(client, monkeypatch, busy_tries):
     """The database's ``end_upload_receipt`` is busy for its first
@@ -1812,10 +1905,14 @@ def test_an_end_write_busy_on_every_try_keeps_the_reservation_recorded(client, m
     assert files_under_uploads(client) == []
     assert slots.calls == [[True]]
     warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-    assert warnings == ["upload receipt cleanup step end failed (OperationalError)", upload_receipt.END_BUSY_LINE]
+    assert warnings == [
+        "upload receipt cleanup step end failed (OperationalError)",
+        upload_receipt.END_BUSY_LINE,
+    ]
 
 
 # ── a second request near the limit, and a cancel just after the rename ──
+
 
 class _ClaimedFirst:
     """Lets another request of the same user claim the item, holding its own
@@ -1938,8 +2035,11 @@ def _closing_write_refused(client, monkeypatch, error=FULL_DB, reader=None):
 
     monkeypatch.setattr(db, "end_upload_receipt", end)
     monkeypatch.setattr(db, "release_storage", release)
-    waiting = (WaitingWork(clock=lambda: clock[0]) if reader is None
-               else WaitingWork(clock=lambda: clock[0], reader=reader))
+    waiting = (
+        WaitingWork(clock=lambda: clock[0])
+        if reader is None
+        else WaitingWork(clock=lambda: clock[0], reader=reader)
+    )
     monkeypatch.setattr(runtime(client), "waiting_work", waiting, raising=False)
     return full, clock, waiting, calls
 
@@ -1952,8 +2052,11 @@ def _next_look(clock, waiting):
 
 
 def _operator_warnings(caplog):
-    return [r.getMessage() for r in caplog.records
-            if r.name == "uvicorn.error" and r.levelname == "WARNING"]
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and r.levelname == "WARNING"
+    ]
 
 
 def test_full_database_at_receipt_end_defers_only_the_fenced_end_write(client, monkeypatch, caplog):
@@ -2036,8 +2139,12 @@ def test_a_late_closing_write_leaves_a_later_claim_of_the_item_alone(client, mon
     put(client, it, [DATA[:-1]], content_length=len(DATA))
     # A later receive of this server holds the item now, with a part and a reservation of its own.
     _force_state(client, it, "receiving", part_path="later.part")
-    later_id = runtime(client).ledger.reserve(owner_id=client.app.state.admin_user_id,
-                                              purpose="upload_receive", nbytes=len(DATA), subject_ref=it)
+    later_id = runtime(client).ledger.reserve(
+        owner_id=client.app.state.admin_user_id,
+        purpose="upload_receive",
+        nbytes=len(DATA),
+        subject_ref=it,
+    )
     before = item(client, it)
     [_first, later] = reservations(client)
     full[0] = False
@@ -2055,7 +2162,8 @@ BUSY_DB = "database is locked"
 
 
 def test_a_release_refused_after_the_late_closing_write_landed_is_retried_without_ending_again(
-        client, monkeypatch, caplog):
+    client, monkeypatch, caplog
+):
     from app.services import upload_receipt
 
     _batch, [it] = allocate(client, DATA)
@@ -2084,21 +2192,27 @@ def test_a_release_refused_after_the_late_closing_write_landed_is_retried_withou
     # Only the release is tried again; the end is not written a second time.
     assert calls == ["end", "end", "release", "release"]
     assert reservations(client) == []
-    assert _operator_warnings(caplog) == [upload_receipt.END_REFUSED_LINE, upload_receipt.RELEASE_REFUSED_LINE]
+    assert _operator_warnings(caplog) == [
+        upload_receipt.END_REFUSED_LINE,
+        upload_receipt.RELEASE_REFUSED_LINE,
+    ]
     _next_look(clock, waiting)
     assert calls == ["end", "end", "release", "release"]
 
 
-@pytest.mark.parametrize("error, line", [(FULL_DB, "END_REFUSED_LINE"), (BUSY_DB, "END_BUSY_LINE")],
-                         ids=["full", "busy"])
+@pytest.mark.parametrize(
+    "error, line", [(FULL_DB, "END_REFUSED_LINE"), (BUSY_DB, "END_BUSY_LINE")], ids=["full", "busy"]
+)
 def test_a_closing_write_refused_full_or_busy_is_done_later_with_its_own_line(
-        client, monkeypatch, caplog, error, line):
+    client, monkeypatch, caplog, error, line
+):
     from app.services import upload_receipt
 
     asked = []
     _batch, [it] = allocate(client, DATA)
     full, clock, waiting, calls = _closing_write_refused(
-        client, monkeypatch, error=error, reader=lambda path: asked.append(path))
+        client, monkeypatch, error=error, reader=lambda path: asked.append(path)
+    )
     with caplog.at_level("WARNING", logger="uvicorn.error"):
         sent = put(client, it, [DATA[:-1]], content_length=len(DATA))
         assert_error(sent, 422, "upload_incomplete", True)
@@ -2117,11 +2231,15 @@ def test_a_closing_write_refused_full_or_busy_is_done_later_with_its_own_line(
         assert tries == upload_receipt.COMPLETE_RECEIPT_TRIES
 
 
-def test_a_closing_write_refused_for_another_database_error_is_done_later(client, monkeypatch, caplog):
+def test_a_closing_write_refused_for_another_database_error_is_done_later(
+    client, monkeypatch, caplog
+):
     from app.services import upload_receipt
 
     _batch, [it] = allocate(client, DATA)
-    full, clock, waiting, calls = _closing_write_refused(client, monkeypatch, error="disk I/O error")
+    full, clock, waiting, calls = _closing_write_refused(
+        client, monkeypatch, error="disk I/O error"
+    )
     with caplog.at_level("WARNING", logger="uvicorn.error"):
         sent = put(client, it, [DATA[:-1]], content_length=len(DATA))
         assert_error(sent, 422, "upload_incomplete", True)
@@ -2139,7 +2257,9 @@ def test_a_late_closing_write_handed_back_after_the_stop_writes_nothing(client, 
     full, clock, waiting, calls = _closing_write_refused(client, monkeypatch)
     handed = []
     real_wait = waiting.wait
-    monkeypatch.setattr(waiting, "wait", lambda *a, **kw: (handed.append(a[3]), real_wait(*a, **kw)))
+    monkeypatch.setattr(
+        waiting, "wait", lambda *a, **kw: (handed.append(a[3]), real_wait(*a, **kw))
+    )
     put(client, it, [DATA[:-1]], content_length=len(DATA))
     before = (item(client, it), reservations(client))
     waiting.close()
@@ -2163,11 +2283,15 @@ def test_a_late_closing_write_carries_the_time_it_is_made(client, monkeypatch):
     _next_look(clock, waiting)
 
     assert item(client, it)["state"] == "allocated"
-    [(updated_at,)] = sql_rows(client, "SELECT updated_at FROM upload_items WHERE item_uuid = ?", (it,))
+    [(updated_at,)] = sql_rows(
+        client, "SELECT updated_at FROM upload_items WHERE item_uuid = ?", (it,)
+    )
     assert updated_at == NOW + 3600
 
 
-def test_two_refused_closing_writes_of_one_item_each_release_their_own_hold(client, monkeypatch, caplog):
+def test_two_refused_closing_writes_of_one_item_each_release_their_own_hold(
+    client, monkeypatch, caplog
+):
     from app.services import upload_receipt
 
     _batch, [it] = allocate(client, DATA)
@@ -2176,7 +2300,9 @@ def test_two_refused_closing_writes_of_one_item_each_release_their_own_hold(clie
         put(client, it, [DATA[:-1]], content_length=len(DATA))
         # The person cancels the stuck item and sends it again; that closing write is refused too.
         assert client.delete(f"/tracks/uploads/items/{it}").json()["state"] == "cancelled"
-        _force_state(client, it, "allocated", lease_boot_id=None, part_path=None, cancel_requested=0)
+        _force_state(
+            client, it, "allocated", lease_boot_id=None, part_path=None, cancel_requested=0
+        )
         put(client, it, [DATA[:-1]], content_length=len(DATA))
         assert item(client, it)["state"] == "receiving"
         assert len(reservations(client)) == 2
@@ -2191,7 +2317,9 @@ def test_two_refused_closing_writes_of_one_item_each_release_their_own_hold(clie
     assert _operator_warnings(caplog) == [upload_receipt.END_REFUSED_LINE]
 
 
-def test_a_late_closing_write_refused_for_a_new_reason_writes_one_new_line(client, monkeypatch, caplog):
+def test_a_late_closing_write_refused_for_a_new_reason_writes_one_new_line(
+    client, monkeypatch, caplog
+):
     from app.services import upload_receipt
 
     _batch, [it] = allocate(client, DATA)
@@ -2216,10 +2344,15 @@ def test_a_late_closing_write_refused_for_a_new_reason_writes_one_new_line(clien
     assert item_error(client, it) == ("allocated", "upload_incomplete", 1)
     assert reservations(client) == []
     # Full, then busy: one line each; a repeat of either writes nothing.
-    assert _operator_warnings(caplog) == [upload_receipt.END_REFUSED_LINE, upload_receipt.END_BUSY_LINE]
+    assert _operator_warnings(caplog) == [
+        upload_receipt.END_REFUSED_LINE,
+        upload_receipt.END_BUSY_LINE,
+    ]
 
 
-def test_a_release_refused_after_the_closing_write_landed_is_done_later(client, monkeypatch, caplog):
+def test_a_release_refused_after_the_closing_write_landed_is_done_later(
+    client, monkeypatch, caplog
+):
     from app.services import upload_receipt
 
     _batch, [it] = allocate(client, DATA)
@@ -2270,11 +2403,17 @@ def _releases_refused(client, monkeypatch, calls, error):
     return refuse, released
 
 
-@pytest.mark.parametrize("end_error, lines", [(FULL_DB, ["END_REFUSED_LINE", "RELEASE_BUSY_LINE"]),
-                                              (BUSY_DB, ["END_BUSY_LINE", "RELEASE_BUSY_LINE"])],
-                         ids=["end-full", "end-busy"])
+@pytest.mark.parametrize(
+    "end_error, lines",
+    [
+        (FULL_DB, ["END_REFUSED_LINE", "RELEASE_BUSY_LINE"]),
+        (BUSY_DB, ["END_BUSY_LINE", "RELEASE_BUSY_LINE"]),
+    ],
+    ids=["end-full", "end-busy"],
+)
 def test_a_release_refused_busy_after_the_late_closing_write_landed_writes_the_release_line(
-        client, monkeypatch, caplog, end_error, lines):
+    client, monkeypatch, caplog, end_error, lines
+):
     from app.services import upload_receipt
 
     _batch, [it] = allocate(client, DATA)
@@ -2298,7 +2437,8 @@ def test_a_release_refused_busy_after_the_late_closing_write_landed_writes_the_r
 
 
 def test_overlapping_attempts_of_one_item_write_each_reason_once_until_the_last_ends(
-        client, monkeypatch, caplog):
+    client, monkeypatch, caplog
+):
     from app.services import upload_receipt
 
     _batch, [it] = allocate(client, DATA)
@@ -2321,7 +2461,9 @@ def test_overlapping_attempts_of_one_item_write_each_reason_once_until_the_last_
         [one] = refusal
         # The person cancels the stuck item and sends it again; that end is refused busy.
         assert client.delete(f"/tracks/uploads/items/{it}").json()["state"] == "cancelled"
-        _force_state(client, it, "allocated", lease_boot_id=None, part_path=None, cancel_requested=0)
+        _force_state(
+            client, it, "allocated", lease_boot_id=None, part_path=None, cancel_requested=0
+        )
         first[0] = BUSY_DB
         put(client, it, [DATA[:-1]], content_length=len(DATA))
         [two] = [part for part in refusal if part != one]
@@ -2333,7 +2475,10 @@ def test_overlapping_attempts_of_one_item_write_each_reason_once_until_the_last_
         _next_look(clock, waiting)
 
     assert reservations(client) == []
-    assert _operator_warnings(caplog) == [upload_receipt.END_REFUSED_LINE, upload_receipt.END_BUSY_LINE]
+    assert _operator_warnings(caplog) == [
+        upload_receipt.END_REFUSED_LINE,
+        upload_receipt.END_BUSY_LINE,
+    ]
     assert runtime(client).late_lines == {}
     # After the stop nothing is recorded for a refused closing write.
     waiting.close()
@@ -2344,7 +2489,8 @@ def test_overlapping_attempts_of_one_item_write_each_reason_once_until_the_last_
 
 @pytest.mark.parametrize("claim", ["busy", "lost"])
 def test_a_hold_whose_claim_was_refused_and_whose_release_was_refused_is_released_later(
-        client, monkeypatch, claim):
+    client, monkeypatch, claim
+):
     _batch, [it] = allocate(client, DATA)
     _full, clock, waiting, calls = _closing_write_refused(client, monkeypatch)
     db = client.app.state.database

@@ -170,7 +170,9 @@ def fake_sender(monkeypatch):
     return FakeSender
 
 
-def test_startup_hands_the_route_and_disconnect_to_the_senders_notices(lastfm_app_client, fake_sender):
+def test_startup_hands_the_route_and_disconnect_to_the_senders_notices(
+    lastfm_app_client, fake_sender
+):
     with lastfm_app_client(env=valid_env(**SENDER_ON)) as client:
         [sender] = fake_sender.instances
         track = str(uuid.uuid4())
@@ -184,7 +186,9 @@ def test_startup_hands_the_route_and_disconnect_to_the_senders_notices(lastfm_ap
         assert len(sender.notices) == 0  # disconnect dropped it
 
 
-def test_without_a_sender_the_route_still_answers_202_and_keeps_nothing(lastfm_app_client, fake_sender):
+def test_without_a_sender_the_route_still_answers_202_and_keeps_nothing(
+    lastfm_app_client, fake_sender
+):
     with lastfm_app_client(env=valid_env()) as client:  # the sender is switched off
         assert client.post(PATH, json={"track_uuid": str(uuid.uuid4())}).status_code == 202
         assert fake_sender.instances == []

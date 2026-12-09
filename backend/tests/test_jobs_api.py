@@ -89,8 +89,14 @@ def app_root(jobs_app):
 
 
 def _add_track_with_file(
-    client, tmp_path: Path, codec: str = "flac", bitrate_kbps: float = 1000.0,
-    filename: str = "song.flac", real_audio: bool = False, *, master: str | None = None,
+    client,
+    tmp_path: Path,
+    codec: str = "flac",
+    bitrate_kbps: float = 1000.0,
+    filename: str = "song.flac",
+    real_audio: bool = False,
+    *,
+    master: str | None = None,
 ) -> Track:
     music_dir = tmp_path / "music" / "admin"
     music_dir.mkdir(parents=True, exist_ok=True)
@@ -102,8 +108,13 @@ def _add_track_with_file(
     else:
         file_path.write_bytes(b"fake-audio-bytes")
     metadata = TrackMetaData(
-        codec=codec, duration=1.0, bitrate_kbps=bitrate_kbps, sample_rate_hz=44100,
-        channels=2, title="T", artist="Art",
+        codec=codec,
+        duration=1.0,
+        bitrate_kbps=bitrate_kbps,
+        sample_rate_hz=44100,
+        channels=2,
+        title="T",
+        artist="Art",
     )
     track = Track(file_path=file_path, metadata=metadata)
     assert client.app.state.admin_library.add_track(track)
@@ -115,8 +126,13 @@ def _add_track_without_file(client, tmp_path: Path, codec: str = "flac") -> Trac
     music_dir.mkdir(parents=True, exist_ok=True)
     file_path = music_dir / "missing.flac"  # never written
     metadata = TrackMetaData(
-        codec=codec, duration=1.0, bitrate_kbps=1000.0, sample_rate_hz=44100,
-        channels=2, title="T", artist="Art",
+        codec=codec,
+        duration=1.0,
+        bitrate_kbps=1000.0,
+        sample_rate_hz=44100,
+        channels=2,
+        title="T",
+        artist="Art",
     )
     track = Track(file_path=file_path, metadata=metadata)
     assert client.app.state.admin_library.add_track(track)
@@ -131,9 +147,17 @@ def _make_audio(path: Path, codec: str = "flac") -> None:
         "aac": ["-c:a", "aac", "-b:a", "192k"],
     }[codec]
     cmd = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-        "-f", "lavfi", "-i", "sine=frequency=440:duration=0.3",
-        *codec_flags, str(path),
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:duration=0.3",
+        *codec_flags,
+        str(path),
     ]
     subprocess.run(cmd, check=True)
 
@@ -173,7 +197,8 @@ class TestPostJobs:
     def test_post_jobs__missing_base_revision_field__422(self, shared_held, app_root):
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         body = {
-            "type": "conversion", "uuid_id": track.uuid_id,
+            "type": "conversion",
+            "uuid_id": track.uuid_id,
             "params": {"target_codec": "aac", "target_bitrate_kbps": 192},
         }
         r = shared_held.post("/jobs", json=body)
@@ -207,7 +232,8 @@ class TestPostJobs:
     def test_post_jobs__unknown_extra_field__422(self, shared_held, app_root):
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         body = {
-            "type": "conversion", "uuid_id": track.uuid_id,
+            "type": "conversion",
+            "uuid_id": track.uuid_id,
             "params": {"target_codec": "aac", "target_bitrate_kbps": 192},
             "base_revision": track.revision,
             "surprise_field": "x",
@@ -256,38 +282,96 @@ class TestPostJobsRefusalAnswers:
     @pytest.mark.parametrize(
         "source_codec, source_bitrate, filename, target, bitrate, detail",
         [
-            ("flac", 1000.0, "song.flac", "wav", None,
-             "unsupported or unavailable target codec: wav"),
-            ("flac", 1000.0, "song.flac", "aac", None,
-             "aac requires a target bitrate of 320, 256, 192 or 128 kbps"),
-            ("flac", 1000.0, "song.flac", "mp3", 999,
-             "mp3 requires a target bitrate of 320, 256, 192 or 128 kbps"),
-            ("mp3", 320.0, "song.mp3", "flac", 320,
-             "flac is lossless and takes no target bitrate"),
+            (
+                "flac",
+                1000.0,
+                "song.flac",
+                "wav",
+                None,
+                "unsupported or unavailable target codec: wav",
+            ),
+            (
+                "flac",
+                1000.0,
+                "song.flac",
+                "aac",
+                None,
+                "aac requires a target bitrate of 320, 256, 192 or 128 kbps",
+            ),
+            (
+                "flac",
+                1000.0,
+                "song.flac",
+                "mp3",
+                999,
+                "mp3 requires a target bitrate of 320, 256, 192 or 128 kbps",
+            ),
+            ("mp3", 320.0, "song.mp3", "flac", 320, "flac is lossless and takes no target bitrate"),
             # A same-codec lossy request at the same or a higher bitrate.
-            ("mp3", 320.0, "song.mp3", "mp3", 320,
-             "The track is already in this format. "
-             "Converting it again at this bitrate cannot improve it."),
-            ("aac", 190.0, "song.m4a", "aac", 192,
-             "The track is already in this format. "
-             "Converting it again at this bitrate cannot improve it."),
+            (
+                "mp3",
+                320.0,
+                "song.mp3",
+                "mp3",
+                320,
+                "The track is already in this format. "
+                "Converting it again at this bitrate cannot improve it.",
+            ),
+            (
+                "aac",
+                190.0,
+                "song.m4a",
+                "aac",
+                192,
+                "The track is already in this format. "
+                "Converting it again at this bitrate cannot improve it.",
+            ),
             # Upward, far above the stored bitrate (32 -> 256).
-            ("mp3", 32.0, "song.mp3", "mp3", 256,
-             "The track is already in this format. "
-             "Converting it again at this bitrate cannot improve it."),
-            ("flac", 1000.0, "song.flac", "flac", None,
-             "Target codec is the same lossless codec as the source"),
+            (
+                "mp3",
+                32.0,
+                "song.mp3",
+                "mp3",
+                256,
+                "The track is already in this format. "
+                "Converting it again at this bitrate cannot improve it.",
+            ),
+            (
+                "flac",
+                1000.0,
+                "song.flac",
+                "flac",
+                None,
+                "Target codec is the same lossless codec as the source",
+            ),
         ],
-        ids=["unsupported", "lossy-no-bitrate", "lossy-non-preset", "lossless-with-bitrate",
-             "same-lossy-same-bitrate", "same-lossy-higher-bitrate", "same-lossy-upward",
-             "same-lossless"],
+        ids=[
+            "unsupported",
+            "lossy-no-bitrate",
+            "lossy-non-preset",
+            "lossless-with-bitrate",
+            "same-lossy-same-bitrate",
+            "same-lossy-higher-bitrate",
+            "same-lossy-upward",
+            "same-lossless",
+        ],
     )
     def test_a_refused_request_answers_422_with_its_text(
-        self, shared_held, app_root, source_codec, source_bitrate, filename, target, bitrate,
+        self,
+        shared_held,
+        app_root,
+        source_codec,
+        source_bitrate,
+        filename,
+        target,
+        bitrate,
         detail,
     ):
         track = _add_track_with_file(
-            shared_held, app_root, codec=source_codec, bitrate_kbps=source_bitrate,
+            shared_held,
+            app_root,
+            codec=source_codec,
+            bitrate_kbps=source_bitrate,
             filename=filename,
         )
 
@@ -296,14 +380,17 @@ class TestPostJobsRefusalAnswers:
         assert (r.status_code, r.json()) == (422, {"detail": detail})
         assert shared_held.held.submitted == []
 
-    def test_an_encoder_missing_on_this_server_answers_422_with_its_text(self, shared_held, app_root):
+    def test_an_encoder_missing_on_this_server_answers_422_with_its_text(
+        self, shared_held, app_root
+    ):
         shared_held.app.state.conversion_orchestrator.available_encoders = frozenset({"aac"})
         track = _add_track_with_file(shared_held, app_root, codec="flac")
 
         r = _post_job(shared_held, track.uuid_id, "mp3", track.revision, 320)
 
         assert (r.status_code, r.json()) == (
-            422, {"detail": "unsupported or unavailable target codec: mp3"}
+            422,
+            {"detail": "unsupported or unavailable target codec: mp3"},
         )
 
     def test_a_file_at_the_target_path_answers_409_target_exists_taken_by_a_file(
@@ -315,7 +402,8 @@ class TestPostJobsRefusalAnswers:
         r = _post_job(shared_held, track.uuid_id, "mp3", track.revision, 320)
 
         assert (r.status_code, r.json()) == (
-            409, {"detail": {"error": "target_exists", "taken_by": "file"}}
+            409,
+            {"detail": {"error": "target_exists", "taken_by": "file"}},
         )
 
     def test_a_target_path_only_another_tracks_row_names_answers_taken_by_a_track(
@@ -330,7 +418,8 @@ class TestPostJobsRefusalAnswers:
         r = _post_job(shared_held, track.uuid_id, "mp3", track.revision, 320)
 
         assert (r.status_code, r.json()) == (
-            409, {"detail": {"error": "target_exists", "taken_by": "track"}}
+            409,
+            {"detail": {"error": "target_exists", "taken_by": "track"}},
         )
         assert shared_held.held.submitted == []
 
@@ -343,7 +432,8 @@ class TestPostJobsRefusalAnswers:
         r = _post_job(shared_held, track.uuid_id, "mp3", track.revision, 320)
 
         assert (r.status_code, r.json()) == (
-            409, {"detail": {"error": "target_exists", "taken_by": "file"}}
+            409,
+            {"detail": {"error": "target_exists", "taken_by": "file"}},
         )
 
     def test_a_kept_journal_row_answers_409_pending_recovery_before_the_request_checks(
@@ -353,7 +443,9 @@ class TestPostJobsRefusalAnswers:
         # request (same lossless codec) is answered pending_recovery.
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         shared_held.app.state.admin_library.insert_journal_entry(
-            "convert", track.uuid_id, old_path=str(track.file_path),
+            "convert",
+            track.uuid_id,
+            old_path=str(track.file_path),
             temp_path=str(app_root / "pending.tagged.flac"),
         )
 
@@ -412,7 +504,9 @@ class TestPostJobsConflicts:
         client = held_client
         track = _add_track_with_file(client, tmp_path, codec="flac")
         client.app.state.admin_library.insert_journal_entry(
-            "convert", track.uuid_id, old_path=str(track.file_path),
+            "convert",
+            track.uuid_id,
+            old_path=str(track.file_path),
             temp_path=str(tmp_path / "pending.tagged.flac"),
         )
 
@@ -443,13 +537,17 @@ class TestPostJobsConflicts:
         staged = staging / f"{track.uuid_id}.{job_id}.tagged.flac"
         staged.write_bytes(b"converted-bytes")
         library.insert_journal_entry(
-            "convert", track.uuid_id, old_path=str(track.file_path), temp_path=str(staged),
+            "convert",
+            track.uuid_id,
+            old_path=str(track.file_path),
+            temp_path=str(staged),
         )
 
         r = _post_job(client, track.uuid_id, "aac", track.revision, 192)
 
         assert (r.status_code, r.json()) == (
-            409, {"detail": {"error": "pending_recovery", "message": SWAP_PENDING_ERROR}}
+            409,
+            {"detail": {"error": "pending_recovery", "message": SWAP_PENDING_ERROR}},
         )
         assert client.held.submitted == []
         assert [e["uuid_id"] for e in library.list_journal_entries()] == [track.uuid_id]
@@ -474,11 +572,16 @@ class TestPostJobsConflicts:
         staged = staging / f"{waiting.uuid_id}.{job_id}.tagged.flac"
         staged.write_bytes(b"converted-bytes")
         library.insert_journal_entry(
-            "convert", waiting.uuid_id, old_path=str(waiting.file_path), temp_path=str(staged),
+            "convert",
+            waiting.uuid_id,
+            old_path=str(waiting.file_path),
+            temp_path=str(staged),
         )
         track = _add_track_with_file(client, tmp_path, codec="flac")
         library.insert_journal_entry(
-            "convert", track.uuid_id, old_path=str(track.file_path),
+            "convert",
+            track.uuid_id,
+            old_path=str(track.file_path),
             temp_path=str(tmp_path / "pending.tagged.flac"),
         )
 
@@ -514,7 +617,8 @@ class TestPostJobsConflicts:
         stale = _post_job(client, track.uuid_id, "mp3", track.revision, 320)
         assert stale.status_code == 409, stale.text
         assert stale.json()["detail"] == {
-            "error": "revision_conflict", "current_revision": converted.revision,
+            "error": "revision_conflict",
+            "current_revision": converted.revision,
         }
 
         r = _post_job(client, track.uuid_id, "mp3", converted.revision, 320)
@@ -544,8 +648,12 @@ class TestGetJobs:
         track_a = _add_track_with_file(shared_held, app_root, filename="a.flac")
         track_b = _add_track_with_file(shared_held, app_root, filename="b.flac")
         db = shared_held.app.state.database
-        shared_held.app.state.admin_library.insert_conversion_job(track_a.uuid_id, "aac", "m4a", 192)
-        shared_held.app.state.admin_library.insert_conversion_job(track_b.uuid_id, "mp3", "mp3", 320)
+        shared_held.app.state.admin_library.insert_conversion_job(
+            track_a.uuid_id, "aac", "m4a", 192
+        )
+        shared_held.app.state.admin_library.insert_conversion_job(
+            track_b.uuid_id, "mp3", "mp3", 320
+        )
 
         r = shared_held.get("/jobs", params={"uuid_id": track_a.uuid_id})
         assert r.status_code == 200, r.text
@@ -562,9 +670,15 @@ class TestGetJobs:
     def test_get_jobs__comma_separated_statuses__returns_each(self, shared_held, app_root):
         db = shared_held.app.state.database
         tracks = [_add_track_with_file(shared_held, app_root, filename=f"{n}.flac") for n in "abc"]
-        queued = shared_held.app.state.admin_library.insert_conversion_job(tracks[0].uuid_id, "aac", "m4a", 192)
-        running = shared_held.app.state.admin_library.insert_conversion_job(tracks[1].uuid_id, "aac", "m4a", 192)
-        cancelled = shared_held.app.state.admin_library.insert_conversion_job(tracks[2].uuid_id, "aac", "m4a", 192)
+        queued = shared_held.app.state.admin_library.insert_conversion_job(
+            tracks[0].uuid_id, "aac", "m4a", 192
+        )
+        running = shared_held.app.state.admin_library.insert_conversion_job(
+            tracks[1].uuid_id, "aac", "m4a", 192
+        )
+        cancelled = shared_held.app.state.admin_library.insert_conversion_job(
+            tracks[2].uuid_id, "aac", "m4a", 192
+        )
         shared_held.app.state.admin_library.mark_conversion_job_running(running)
         shared_held.app.state.admin_library.mark_conversion_job_cancelled(cancelled)
 
@@ -594,7 +708,11 @@ class TestGetJobs:
         job_ids = []
         for n in range(5):
             track = _add_track_with_file(shared_held, app_root, filename=f"{n}.flac")
-            job_ids.append(shared_held.app.state.admin_library.insert_conversion_job(track.uuid_id, "aac", "m4a", 192))
+            job_ids.append(
+                shared_held.app.state.admin_library.insert_conversion_job(
+                    track.uuid_id, "aac", "m4a", 192
+                )
+            )
 
         r = shared_held.get("/jobs", params={"limit": 2})
         body = r.json()
@@ -610,8 +728,12 @@ class TestGetJobs:
         track = _add_track_with_file(shared_held, app_root)
         job_ids = []
         for _ in range(7):
-            job_id = shared_held.app.state.admin_library.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
-            shared_held.app.state.admin_library.mark_conversion_job_cancelled(job_id)  # frees the uuid for the next one
+            job_id = shared_held.app.state.admin_library.insert_conversion_job(
+                track.uuid_id, "aac", "m4a", 192
+            )
+            shared_held.app.state.admin_library.mark_conversion_job_cancelled(
+                job_id
+            )  # frees the uuid for the next one
             job_ids.append(job_id)
 
         seen, cursor, pages = [], 0, 0
@@ -642,7 +764,11 @@ class TestDeleteJobs:
     def test_delete_jobs__queued_job__cancelled_true(self, client, tmp_path):
         track = _add_track_with_file(client, tmp_path)
         job_id = client.app.state.admin_library.insert_conversion_job(
-            track.uuid_id, "aac", "m4a", 192, base_revision=track.revision,
+            track.uuid_id,
+            "aac",
+            "m4a",
+            192,
+            base_revision=track.revision,
         )
 
         r = client.delete(f"/jobs/{job_id}")
@@ -655,7 +781,9 @@ class TestDeleteJobs:
     def test_delete_jobs__running_job__cancelled_true(self, client, tmp_path):
         db = client.app.state.database
         track = _add_track_with_file(client, tmp_path)
-        job_id = client.app.state.admin_library.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
+        job_id = client.app.state.admin_library.insert_conversion_job(
+            track.uuid_id, "aac", "m4a", 192
+        )
         client.app.state.admin_library.mark_conversion_job_running(job_id)
 
         r = client.delete(f"/jobs/{job_id}")
@@ -665,7 +793,11 @@ class TestDeleteJobs:
     def test_delete_jobs__already_cancelled__idempotent_false(self, client, tmp_path):
         track = _add_track_with_file(client, tmp_path)
         job_id = client.app.state.admin_library.insert_conversion_job(
-            track.uuid_id, "aac", "m4a", 192, base_revision=track.revision,
+            track.uuid_id,
+            "aac",
+            "m4a",
+            192,
+            base_revision=track.revision,
         )
         client.delete(f"/jobs/{job_id}")
 
@@ -698,9 +830,7 @@ class TestAppInfoConversionBlock:
         body = r.json()
         assert "convert" in body["entities"]["track"]["actions"]
 
-    def test_app_info__only_aac_available__advertised_equals_accepted(
-        self, make_client, tmp_path
-    ):
+    def test_app_info__only_aac_available__advertised_equals_accepted(self, make_client, tmp_path):
         client = make_client(encoders={"aac"})
         body = client.get("/app/info").json()
         assert [t["codec"] for t in body["conversion"]["targets"]] == ["aac"]
@@ -739,23 +869,29 @@ class TestStartupRecovery:
             running_track = _add_track_with_file(client, tmp_path, filename="r.flac")
             queued = _post_job(client, queued_track.uuid_id, "aac", queued_track.revision, 192)
             queued_id = queued.json()["job_id"]
-            running_id = client.app.state.admin_library.insert_conversion_job(running_track.uuid_id, "aac", "m4a", 192)
+            running_id = client.app.state.admin_library.insert_conversion_job(
+                running_track.uuid_id, "aac", "m4a", 192
+            )
             client.app.state.admin_library.mark_conversion_job_running(running_id)
             staging = tmp_path / "music" / ".staging"
             orphan = staging / f"{running_track.uuid_id}.tagged.m4a"
             orphan.write_bytes(b"left by the crash")
             # An unfinished same-path convert whose temp is already gone.
             client.app.state.admin_library.insert_journal_entry(
-                "convert", running_track.uuid_id,
+                "convert",
+                running_track.uuid_id,
                 old_path=str(running_track.file_path),
                 temp_path=str(staging / f"{running_track.uuid_id}.tagged.flac"),
             )
             # Shutting the TestClient down here stands in for the crash: a crash
             # puts no running job back to queued.
-            monkeypatch.setattr(client.app.state.conversion_orchestrator, "requeue_running", lambda: None)
+            monkeypatch.setattr(
+                client.app.state.conversion_orchestrator, "requeue_running", lambda: None
+            )
 
         # main imports the helper from encoded_cache when the app (re)loads.
         import app.services.encoded_cache as encoded_cache_module
+
         real_evict = encoded_cache_module.evict_track_caches
 
         def recording_evict(uuid_id, cache, default_cache):
@@ -801,7 +937,12 @@ class TestStartupRecovery:
             assert done.wait(10), "the resumed conversion never ended"  # on the real pool
             job = client.app.state.admin_library.get_conversion_job(queued_id)
             assert job["status"] == "done", job
-            assert client.app.state.admin_library.get_track_by_uuid(queued_track.uuid_id).metadata.codec == "aac"
+            assert (
+                client.app.state.admin_library.get_track_by_uuid(
+                    queued_track.uuid_id
+                ).metadata.codec
+                == "aac"
+            )
 
 
 class TestJobsEndToEnd:

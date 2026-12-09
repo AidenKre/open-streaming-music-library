@@ -34,18 +34,25 @@ TRY_LATER = {
 
 @pytest.mark.parametrize("answer", TRY_LATER.values(), ids=TRY_LATER.keys())
 def test_a_try_later_answer_keeps_the_rows_pending_with_one_more_attempt(rig, ana, answer):
-    uuids = [queue_row(rig, ana, listened_at_s=T1), queue_row(rig, ana, listened_at_s=T2, attempts=3)]
+    uuids = [
+        queue_row(rig, ana, listened_at_s=T1),
+        queue_row(rig, ana, listened_at_s=T2, attempts=3),
+    ]
     rig.fake.queue(answer())
 
     assert rig.sender.run_pass() is True
 
-    assert [(row(rig, u)["status"], row(rig, u)["attempts"], row(rig, u)["done_at"]) for u in uuids] == [
+    assert [
+        (row(rig, u)["status"], row(rig, u)["attempts"], row(rig, u)["done_at"]) for u in uuids
+    ] == [
         ("pending", 1, None),
         ("pending", 4, None),
     ]
 
 
-@pytest.mark.parametrize("error", [httpx.ConnectError("refused"), httpx.ConnectTimeout("no route")], ids=str)
+@pytest.mark.parametrize(
+    "error", [httpx.ConnectError("refused"), httpx.ConnectTimeout("no route")], ids=str
+)
 def test_a_failure_to_connect_at_all_costs_no_attempt(rig, ana, error):
     pending = queue_row(rig, ana, attempts=9)
     rig.fake.queue(error)
@@ -65,7 +72,10 @@ def test_the_tenth_try_drops_the_row_as_too_many_tries(rig, ana):
     assert (row(rig, ninth)["status"], row(rig, ninth)["attempts"]) == ("pending", 9)
     dropped = row(rig, tenth)
     assert (dropped["status"], dropped["result_code"], dropped["attempts"], dropped["done_at"]) == (
-        "dropped", "too_many_tries", 10, WALL_MS,
+        "dropped",
+        "too_many_tries",
+        10,
+        WALL_MS,
     )
 
 
@@ -76,7 +86,10 @@ def test_ten_try_later_answers_in_a_row_drop_a_row_and_nothing_more_is_sent_for_
         rig.sender.run_pass()
 
     assert len(rig.fake.requests) == 10
-    assert (row(rig, pending)["status"], row(rig, pending)["result_code"]) == ("dropped", "too_many_tries")
+    assert (row(rig, pending)["status"], row(rig, pending)["result_code"]) == (
+        "dropped",
+        "too_many_tries",
+    )
     assert rig.sender.run_pass() is False
     assert len(rig.fake.requests) == 10
 

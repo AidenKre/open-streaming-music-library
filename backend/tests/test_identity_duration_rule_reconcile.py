@@ -17,17 +17,35 @@ from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 
 TOOLS = "ffmpeg 9.0.2; fpcalc 1.6.2"
 ALG = "chromaprint-2"
-EXACT_CURRENT = {"exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": DIGEST_A,
-                 "match_state": "current", "tool_versions": TOOLS}
-GAVE_UP = {**EXACT_CURRENT, "fp_state": "failed", "fp_algorithm": ALG, "attempts": 4,
-           "failure_reason": "duration_unknown"}
-MID_LADDER = {**EXACT_CURRENT, "fp_state": "pending", "fp_algorithm": ALG, "attempts": 2,
-              "next_attempt_at": 9_999_999_999, "failure_reason": "duration_unknown"}
+EXACT_CURRENT = {
+    "exact_state": "current",
+    "exact_kind": "pcm_sha256",
+    "exact_digest": DIGEST_A,
+    "match_state": "current",
+    "tool_versions": TOOLS,
+}
+GAVE_UP = {
+    **EXACT_CURRENT,
+    "fp_state": "failed",
+    "fp_algorithm": ALG,
+    "attempts": 4,
+    "failure_reason": "duration_unknown",
+}
+MID_LADDER = {
+    **EXACT_CURRENT,
+    "fp_state": "pending",
+    "fp_algorithm": ALG,
+    "attempts": 2,
+    "next_attempt_at": 9_999_999_999,
+    "failure_reason": "duration_unknown",
+}
 
 
 def _reconcile(db, *, present=True):
     reconcile_audio_identity(
-        db, tool_versions=TOOLS if present else "ffmpeg 9.0.2", fingerprinter_present=present,
+        db,
+        tool_versions=TOOLS if present else "ffmpeg 9.0.2",
+        fingerprinter_present=present,
         fingerprint_algorithm=ALG if present else None,
     )
 
@@ -49,15 +67,29 @@ def test_a_print_that_gave_up_for_an_unknown_duration_is_retried_without_a_tool_
 
     assert _fp(db, uuid_id) == ("pending", 0, None, None)
     row = identity(db, uuid_id)
-    assert (row["exact_state"], row["exact_digest"], row["match_state"]) == ("current", DIGEST_A, "current")
+    assert (row["exact_state"], row["exact_digest"], row["match_state"]) == (
+        "current",
+        DIGEST_A,
+        "current",
+    )
 
 
 def test_other_failures_are_left_alone(db):
     decode = add_track(db, "/m/a.flac", identity={**GAVE_UP, "failure_reason": "decode_error"})
     # The exact layer owns attempts/failure_reason while it is failed: never touched here.
-    exact_failed = add_track(db, "/m/b.flac", identity={
-        "exact_state": "failed", "fp_state": "failed", "fp_algorithm": ALG, "attempts": 3,
-        "failure_reason": "duration_unknown", "match_state": "current", "tool_versions": TOOLS})
+    exact_failed = add_track(
+        db,
+        "/m/b.flac",
+        identity={
+            "exact_state": "failed",
+            "fp_state": "failed",
+            "fp_algorithm": ALG,
+            "attempts": 3,
+            "failure_reason": "duration_unknown",
+            "match_state": "current",
+            "tool_versions": TOOLS,
+        },
+    )
 
     _reconcile(db)
 
@@ -71,8 +103,12 @@ def test_the_retry_happens_once_per_duration_rule(db):
     _reconcile(db)
     assert _stamp(db) != []
     # The duration stayed unknown under the new rule too: it gives up again ...
-    sql(db, "UPDATE track_audio_identity SET fp_state = 'failed', attempts = 4, "
-            "failure_reason = 'duration_unknown' WHERE uuid_id = ?", (uuid_id,))
+    sql(
+        db,
+        "UPDATE track_audio_identity SET fp_state = 'failed', attempts = 4, "
+        "failure_reason = 'duration_unknown' WHERE uuid_id = ?",
+        (uuid_id,),
+    )
 
     _reconcile(db)  # ... and the next start does not re-queue it.
 
@@ -94,15 +130,20 @@ def test_without_a_fingerprinter_nothing_is_retried_and_the_retry_waits_for_one(
 
 
 def _reconcile_tools(db, tools):
-    reconcile_audio_identity(db, tool_versions=tools, fingerprinter_present=True, fingerprint_algorithm=ALG)
+    reconcile_audio_identity(
+        db, tool_versions=tools, fingerprinter_present=True, fingerprint_algorithm=ALG
+    )
 
 
 def test_after_the_rule_stamp_an_ffmpeg_change_retries_a_print_with_an_unknown_duration(db):
     # A failed print is otherwise retried only when fpcalc changes (per layer),
     # but its duration now also comes from an ffmpeg decode.
     _reconcile_tools(db, TOOLS)  # the stamp is stored: the once-per-rule retry is spent
-    uuid_id = add_track(db, "/m/headerless.flac", identity={
-        **GAVE_UP, "tool_versions": "ffmpeg 9.0.1; fpcalc 1.6.2"})
+    uuid_id = add_track(
+        db,
+        "/m/headerless.flac",
+        identity={**GAVE_UP, "tool_versions": "ffmpeg 9.0.1; fpcalc 1.6.2"},
+    )
 
     _reconcile_tools(db, TOOLS)  # ffmpeg 9.0.1 -> 9.0.2, fpcalc unchanged
 
@@ -111,7 +152,9 @@ def test_after_the_rule_stamp_an_ffmpeg_change_retries_a_print_with_an_unknown_d
 
 def test_with_the_same_ffmpeg_a_print_with_an_unknown_duration_stays_failed(db):
     _reconcile_tools(db, TOOLS)
-    uuid_id = add_track(db, "/m/headerless.flac", identity=GAVE_UP)  # recorded with the current tools
+    uuid_id = add_track(
+        db, "/m/headerless.flac", identity=GAVE_UP
+    )  # recorded with the current tools
 
     _reconcile_tools(db, TOOLS)
 
@@ -120,8 +163,15 @@ def test_with_the_same_ffmpeg_a_print_with_an_unknown_duration_stays_failed(db):
 
 def test_an_ffmpeg_change_alone_still_keeps_other_failed_prints(db):
     _reconcile_tools(db, TOOLS)
-    uuid_id = add_track(db, "/m/a.flac", identity={
-        **GAVE_UP, "failure_reason": "decode_error", "tool_versions": "ffmpeg 9.0.1; fpcalc 1.6.2"})
+    uuid_id = add_track(
+        db,
+        "/m/a.flac",
+        identity={
+            **GAVE_UP,
+            "failure_reason": "decode_error",
+            "tool_versions": "ffmpeg 9.0.1; fpcalc 1.6.2",
+        },
+    )
 
     _reconcile_tools(db, TOOLS)
 

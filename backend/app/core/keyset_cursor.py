@@ -18,9 +18,7 @@ from app.core.sqlite_limits import SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN
 
 
 def invalid_cursor() -> HTTPException:
-    return api_error(
-        422, "invalid_cursor", "The page cursor is not valid.", retryable=False
-    )
+    return api_error(422, "invalid_cursor", "The page cursor is not valid.", retryable=False)
 
 
 # Real cursors are well under 200 characters.
@@ -40,9 +38,7 @@ def decode_cursor(text: str, kinds: tuple[str, ...]) -> tuple:
     if len(text) > MAX_CURSOR_CHARS:
         raise invalid_cursor()
     try:
-        raw = base64.b64decode(
-            text + "=" * (-len(text) % 4), altchars=b"-_", validate=True
-        )
+        raw = base64.b64decode(text + "=" * (-len(text) % 4), altchars=b"-_", validate=True)
         key = json.loads(raw)
     except (binascii.Error, ValueError, UnicodeError, RecursionError):
         raise invalid_cursor() from None
@@ -50,7 +46,11 @@ def decode_cursor(text: str, kinds: tuple[str, ...]) -> tuple:
         raise invalid_cursor()
     out = []
     for value, kind in zip(key, kinds):
-        if kind == "int" and type(value) is int and SQLITE_INTEGER_MIN <= value <= SQLITE_INTEGER_MAX:
+        if (
+            kind == "int"
+            and type(value) is int
+            and SQLITE_INTEGER_MIN <= value <= SQLITE_INTEGER_MAX
+        ):
             out.append(value)
         elif kind == "float" and type(value) is float and math.isfinite(value):
             out.append(value)

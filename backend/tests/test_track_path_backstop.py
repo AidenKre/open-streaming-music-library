@@ -78,8 +78,10 @@ def test_an_import_whose_row_the_database_refuses_gets_a_numbered_name(rig, monk
     assert (rig.folder / "song (2).flac").read_bytes() == b"two|t"
     assert not source.exists()
     assert [t.uuid_id for t in planted] == [
-        t.uuid_id for t in rig.db.get_tracks(owner_id=rig.db.owner_id)
-        if Path(t.file_path).name == name]
+        t.uuid_id
+        for t in rig.db.get_tracks(owner_id=rig.db.owner_id)
+        if Path(t.file_path).name == name
+    ]
     assert stale_path_rows(rig.db) == []
 
 
@@ -124,16 +126,22 @@ def test_a_leftover_file_whose_row_the_database_refuses_does_not_become_a_track(
     leftover.write_bytes(b"two|t")
     assert rig.db.add_track(Track(file_path=rig.folder / "SONG.flac", metadata=META))
     released = []
-    organizer = Organizer(OrganizerContext(
-        music_library_dir=rig.root, should_organize_files=True, should_copy_files=False,
-        add_to_database=lambda track: rig.db.add_track(track),
-        add_cover_art=lambda image, owner: CoverArtAddResult(cover_art_id=7, was_created=True),
-        release_cover_art=lambda art_id: released.append(art_id) or True,
-        path_in_use=lambda path: False,  # asked before the other row was committed
-    ))
+    organizer = Organizer(
+        OrganizerContext(
+            music_library_dir=rig.root,
+            should_organize_files=True,
+            should_copy_files=False,
+            add_to_database=lambda track: rig.db.add_track(track),
+            add_cover_art=lambda image, owner: CoverArtAddResult(cover_art_id=7, was_created=True),
+            release_cover_art=lambda art_id: released.append(art_id) or True,
+            path_in_use=lambda path: False,  # asked before the other row was committed
+        )
+    )
 
     with patch("app.services.organizer.extract_cover_art_bytes", return_value=b"img"):
-        made = organizer.register_in_place(leftover, META.model_copy(update={"has_album_art": True}))
+        made = organizer.register_in_place(
+            leftover, META.model_copy(update={"has_album_art": True})
+        )
 
     assert made is None
     assert leftover.read_bytes() == b"two|t"

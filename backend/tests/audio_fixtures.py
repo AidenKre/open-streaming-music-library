@@ -29,7 +29,7 @@ class Fixture:
     path: Path
     codec_hint: str
     group: str | None  # None: no digest expected (unsupported / failed)
-    kind: str | None   # expected exact kind, or None
+    kind: str | None  # expected exact kind, or None
 
 
 def _source(seed: int, f1: int, f2: int) -> str:
@@ -56,8 +56,15 @@ def _append_ape_and_id3v1(path: Path) -> None:
         return b"APETAGEX" + struct.pack("<IIII", 2000, size, 1, flags) + b"\0" * 8
 
     ape = header(0xA0000000) + item + header(0x80000000)
-    id3v1 = (b"TAG" + b"Retagged".ljust(30, b"\0") + b"Artist".ljust(30, b"\0")
-             + b"Album".ljust(30, b"\0") + b"2020" + b"\0" * 30 + b"\xff")
+    id3v1 = (
+        b"TAG"
+        + b"Retagged".ljust(30, b"\0")
+        + b"Artist".ljust(30, b"\0")
+        + b"Album".ljust(30, b"\0")
+        + b"2020"
+        + b"\0" * 30
+        + b"\xff"
+    )
     with path.open("ab") as fh:
         fh.write(ape + id3v1)
 
@@ -76,8 +83,25 @@ def build_identity_fixtures(root: Path) -> dict[str, Fixture]:
     _ff("-i", str(p("master.wav")), "-c:a", "flac", *s24, str(p("flac24.flac")))
     _ff("-i", str(p("flac24.flac")), "-c:a", "alac", str(p("alac24.m4a")))
     _ff("-i", str(p("flac24.flac")), "-c:a", "pcm_s24le", str(p("wav24.wav")))
-    _ff("-i", str(p("flac24.flac")), "-metadata", "title=Retagged", "-c", "copy", str(p("flac24_retag.flac")))
-    _ff("-i", str(p("flac24.flac")), "-c:a", "flac", "-compression_level", "0", *s24, str(p("flac24_level0.flac")))
+    _ff(
+        "-i",
+        str(p("flac24.flac")),
+        "-metadata",
+        "title=Retagged",
+        "-c",
+        "copy",
+        str(p("flac24_retag.flac")),
+    )
+    _ff(
+        "-i",
+        str(p("flac24.flac")),
+        "-c:a",
+        "flac",
+        "-compression_level",
+        "0",
+        *s24,
+        str(p("flac24_level0.flac")),
+    )
     _ff("-i", str(p("flac24.flac")), "-c", "copy", str(p("flac24_remux.mka")))
     # 16-bit family (group G16), and the 16-bit audio zero-padded into 24 bits.
     _ff("-i", str(p("master.wav")), "-c:a", "flac", "-sample_fmt", "s16", str(p("flac16.flac")))
@@ -85,17 +109,53 @@ def build_identity_fixtures(root: Path) -> dict[str, Fixture]:
     _ff("-i", str(p("flac16.flac")), "-c:a", "pcm_s16le", str(p("wav16.wav")))
     _ff("-i", str(p("flac16.flac")), "-c:a", "flac", *s24, str(p("flac16_padded24.flac")))
     # 500 ms of leading digital silence before the 24-bit audio (its own group).
-    _ff("-f", "lavfi", "-i", f"anullsrc=r={RATE}:cl=stereo:d=0.5", "-i", str(p("flac24.flac")),
-        "-filter_complex", "[0][1]concat=n=2:v=0:a=1", "-c:a", "flac", *s24, str(p("flac24_silence.flac")))
+    _ff(
+        "-f",
+        "lavfi",
+        "-i",
+        f"anullsrc=r={RATE}:cl=stereo:d=0.5",
+        "-i",
+        str(p("flac24.flac")),
+        "-filter_complex",
+        "[0][1]concat=n=2:v=0:a=1",
+        "-c:a",
+        "flac",
+        *s24,
+        str(p("flac24_silence.flac")),
+    )
     # Float WAV (float kind).
     _ff("-i", str(p("master.wav")), "-c:a", "pcm_f32le", str(p("wav_f32.wav")))
     # Lossy: MP3 320/128 and AAC 256, each with a retagged copy.
     _ff("-i", str(p("master.wav")), "-c:a", "libmp3lame", "-b:a", "320k", str(p("mp3_320.mp3")))
-    _ff("-i", str(p("mp3_320.mp3")), "-metadata", "title=Retagged", "-c", "copy", str(p("mp3_320_retag.mp3")))
+    _ff(
+        "-i",
+        str(p("mp3_320.mp3")),
+        "-metadata",
+        "title=Retagged",
+        "-c",
+        "copy",
+        str(p("mp3_320_retag.mp3")),
+    )
     _ff("-i", str(p("master.wav")), "-c:a", "libmp3lame", "-b:a", "128k", str(p("mp3_128.mp3")))
-    _ff("-i", str(p("mp3_128.mp3")), "-metadata", "title=Retagged", "-c", "copy", str(p("mp3_128_retag.mp3")))
+    _ff(
+        "-i",
+        str(p("mp3_128.mp3")),
+        "-metadata",
+        "title=Retagged",
+        "-c",
+        "copy",
+        str(p("mp3_128_retag.mp3")),
+    )
     _ff("-i", str(p("master.wav")), "-c:a", "aac", "-b:a", "256k", str(p("aac256.m4a")))
-    _ff("-i", str(p("aac256.m4a")), "-metadata", "title=Retagged", "-c", "copy", str(p("aac256_retag.m4a")))
+    _ff(
+        "-i",
+        str(p("aac256.m4a")),
+        "-metadata",
+        "title=Retagged",
+        "-c",
+        "copy",
+        str(p("aac256_retag.m4a")),
+    )
     # Seekable MP3 with APEv2 + ID3v1 tails appended on disk.
     p("mp3_320_ape_id3v1.mp3").write_bytes(p("mp3_320.mp3").read_bytes())
     _append_ape_and_id3v1(p("mp3_320_ape_id3v1.mp3"))
@@ -132,7 +192,9 @@ def build_identity_fixtures(root: Path) -> dict[str, Fixture]:
         "corrupt.flac": ("flac", None, None),
         "clip.opus": ("opus", None, None),
     }
-    return {name: Fixture(p(name), hint, group, kind) for name, (hint, group, kind) in table.items()}
+    return {
+        name: Fixture(p(name), hint, group, kind) for name, (hint, group, kind) in table.items()
+    }
 
 
 # --- Fingerprint fixtures --------------------------------------------------------
@@ -168,16 +230,43 @@ def build_fingerprint_fixtures(root: Path) -> dict[str, FingerprintFixture]:
 
     _ff("-f", "lavfi", "-i", _melody(FP_SECONDS), "-c:a", "flac", str(p("melody30.flac")))
     _ff("-f", "lavfi", "-i", _melody(10), "-c:a", "flac", str(p("melody10.flac")))
-    _ff("-f", "lavfi", "-i", f"sine=frequency=440:sample_rate={RATE}:duration={FP_SECONDS}",
-        "-c:a", "flac", str(p("tone30.flac")))
-    _ff("-f", "lavfi", "-i", f"anullsrc=r={RATE}:cl=stereo:d={FP_SECONDS}", "-c:a", "flac",
-        str(p("silence30.flac")))
+    _ff(
+        "-f",
+        "lavfi",
+        "-i",
+        f"sine=frequency=440:sample_rate={RATE}:duration={FP_SECONDS}",
+        "-c:a",
+        "flac",
+        str(p("tone30.flac")),
+    )
+    _ff(
+        "-f",
+        "lavfi",
+        "-i",
+        f"anullsrc=r={RATE}:cl=stereo:d={FP_SECONDS}",
+        "-c:a",
+        "flac",
+        str(p("silence30.flac")),
+    )
     _ff("-f", "lavfi", "-i", _melody(2), "-c:a", "flac", str(p("clip2.flac")))
     # The melody written to a pipe: a FLAC with no duration in its header
     # (fpcalc prints "duration": 0.00 next to a full print).
     with p("melody30_streamed.flac").open("wb") as fh:
-        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(p("melody30.flac")),
-                        "-f", "flac", "pipe:1"], check=True, stdout=fh)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-v",
+                "error",
+                "-i",
+                str(p("melody30.flac")),
+                "-f",
+                "flac",
+                "pipe:1",
+            ],
+            check=True,
+            stdout=fh,
+        )
     # First 20000 bytes of the melody: a truncated FLAC fpcalc cannot read.
     p("truncated.flac").write_bytes(p("melody30.flac").read_bytes()[:20000])
     p("notaudio.flac").write_bytes(b"this is a text file, not audio\n" * 64)

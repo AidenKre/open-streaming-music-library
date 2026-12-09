@@ -16,7 +16,13 @@ from app.services import upload_placement
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import FakeCoverArt, journal, reservations
-from tests.upload_publish_fixtures import library_track, make_publisher, meta_row, prepared_commit, track_row
+from tests.upload_publish_fixtures import (
+    library_track,
+    make_publisher,
+    meta_row,
+    prepared_commit,
+    track_row,
+)
 from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
 
@@ -28,29 +34,48 @@ def _commit(db, music, *, decided_by):
     copy and work reservation on disk and art it created journaled."""
     commit = prepared_commit(db, music)
     owner = commit["owner_id"]
-    sql(db, "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (owner, commit["batch_uuid"]))
-    sql(db, "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (owner, commit["item_uuid"]))
-    sql(db, "UPDATE upload_commit_journal SET decided_by = ?, final_metadata = ?, cover_art_id = 500,"
-            " cover_art_created = 1 WHERE owner_id = ? AND operation_uuid = ?",
-        (decided_by, json.dumps(FINAL), owner, commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
+        (owner, commit["batch_uuid"]),
+    )
+    sql(
+        db,
+        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
+        (owner, commit["item_uuid"]),
+    )
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET decided_by = ?, final_metadata = ?, cover_art_id = 500,"
+        " cover_art_created = 1 WHERE owner_id = ? AND operation_uuid = ?",
+        (decided_by, json.dumps(FINAL), owner, commit["op"]),
+    )
     commit["work"].write_bytes(commit["content"])
-    sql(db, "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, created_at)"
-            " VALUES (?, 'upload_work', ?, ?, NULL, 0)", (owner, commit["op"], len(commit["content"])))
+    sql(
+        db,
+        "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, created_at)"
+        " VALUES (?, 'upload_work', ?, ?, NULL, 0)",
+        (owner, commit["op"], len(commit["content"])),
+    )
     return commit
 
 
 def _library_copy(db, music, *, title="Airbag", artist="Radiohead", album="OK Computer"):
     track = library_track(db, music)
-    sql(db, "UPDATE trackmetadata SET title = ?, artist = ?, album = ? WHERE uuid_id = ?",
-        (title, artist, album, track))
+    sql(
+        db,
+        "UPDATE trackmetadata SET title = ?, artist = ?, album = ? WHERE uuid_id = ?",
+        (title, artist, album, track),
+    )
     return track
 
 
 def _rows(db, commit, purpose):
-    return [r for r in reservations(db, commit["owner_id"])
-            if r["purpose"] == purpose and r["subject_ref"] in (commit["op"], commit["item_uuid"])]
+    return [
+        r
+        for r in reservations(db, commit["owner_id"])
+        if r["purpose"] == purpose and r["subject_ref"] in (commit["op"], commit["item_uuid"])
+    ]
 
 
 def _publish(db, music, commit, seam=None):
@@ -64,14 +89,18 @@ def _after_the_move(db, music, commit, effect):
     a seam that runs ``effect`` once the file is placed there, just before the
     insert's transaction (the copy is found by the guard in that transaction)."""
     root = upload_placement.owner_library_root(music, db.get_user(commit["owner_id"]))
-    sql(db, "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(root / "Radiohead" / "OK Computer" / "Airbag.flac"), commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
+        (str(root / "Radiohead" / "OK Computer" / "Airbag.flac"), commit["owner_id"], commit["op"]),
+    )
     seen = {}
 
     def seam(name):
         if name == "before_insert_commit" and not seen:
             seen["final"] = Path(journal(db, commit)["final_path"])
             seen["track"] = effect(seen["final"])
+
     return seam, seen
 
 
@@ -93,7 +122,11 @@ def test_a_server_made_import_whose_copy_has_the_same_tags_is_skipped(db, music)
     assert outcome == "duplicate"
     assert journal(db, commit)["state"] == "duplicate_conflict"
     item = item_row(db, commit)
-    assert (item["state"], item["duplicate_kind"], item["result_track_uuid"]) == ("duplicate", "exact", track)
+    assert (item["state"], item["duplicate_kind"], item["result_track_uuid"]) == (
+        "duplicate",
+        "exact",
+        track,
+    )
     assert (item["hold_reason"], item["conflict_track_uuids"]) == (None, None)
     assert track_row(db, commit["track"]) is None
     assert not commit["work"].exists()
@@ -141,17 +174,31 @@ def test_the_conflict_record_answers_the_skip_and_the_hold(db, music):
     same = _library_copy(db, music)
     held = _commit(db, music, decided_by="user")
 
-    assert db.record_upload_commit_conflict(
-        owner_id=skipped["owner_id"], operation_uuid=skipped["op"], track_uuids=[same], now=2000) == "duplicate"
-    assert db.record_upload_commit_conflict(
-        owner_id=held["owner_id"], operation_uuid=held["op"], track_uuids=[same], now=2000) == "duplicate_conflict"
-    assert db.record_upload_commit_conflict(
-        owner_id=held["owner_id"], operation_uuid=held["op"], track_uuids=[same], now=2001) is None
+    assert (
+        db.record_upload_commit_conflict(
+            owner_id=skipped["owner_id"], operation_uuid=skipped["op"], track_uuids=[same], now=2000
+        )
+        == "duplicate"
+    )
+    assert (
+        db.record_upload_commit_conflict(
+            owner_id=held["owner_id"], operation_uuid=held["op"], track_uuids=[same], now=2000
+        )
+        == "duplicate_conflict"
+    )
+    assert (
+        db.record_upload_commit_conflict(
+            owner_id=held["owner_id"], operation_uuid=held["op"], track_uuids=[same], now=2001
+        )
+        is None
+    )
 
 
 def test_a_copy_found_after_the_move_with_the_same_tags_is_skipped(db, music):
     commit = _commit(db, music, decided_by="server")
-    seam, seen = _after_the_move(db, music, commit, lambda final: _library_copy(db, music, album="OK COMPUTER"))
+    seam, seen = _after_the_move(
+        db, music, commit, lambda final: _library_copy(db, music, album="OK COMPUTER")
+    )
 
     outcome, covers = _publish(db, music, commit, seam)
 
@@ -159,7 +206,10 @@ def test_a_copy_found_after_the_move_with_the_same_tags_is_skipped(db, music):
     assert journal(db, commit)["state"] == "duplicate_conflict"
     item = item_row(db, commit)
     assert (item["state"], item["duplicate_kind"], item["result_track_uuid"]) == (
-        "duplicate", "exact", seen["track"])
+        "duplicate",
+        "exact",
+        seen["track"],
+    )
     assert (item["hold_reason"], item["conflict_track_uuids"]) == (None, None)
     assert track_row(db, commit["track"]) is None
     assert not os.path.lexists(seen["final"])
@@ -189,7 +239,9 @@ def test_a_placed_file_whose_path_a_track_now_names_is_never_removed(db, music):
 
 def test_a_copy_found_after_the_move_with_other_tags_is_held_with_its_source(db, music):
     commit = _commit(db, music, decided_by="server")
-    seam, seen = _after_the_move(db, music, commit, lambda final: _library_copy(db, music, artist="Muse"))
+    seam, seen = _after_the_move(
+        db, music, commit, lambda final: _library_copy(db, music, artist="Muse")
+    )
 
     outcome, covers = _publish(db, music, commit, seam)
 
@@ -208,12 +260,19 @@ from tests.upload_validation_fixtures import FakeProbe, detected, make_worker, s
 def _two_identical_files(db, music):
     """Two files with the same audio, staged in one Import without review upload."""
     first = stage_item(db, music / ".uploads", content=b"twice")
-    second = stage_item(db, music / ".uploads", content=b"twice", batch_uuid=first["batch_uuid"],
-                        filename="b.flac")
-    sql(db, "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (first["owner_id"], first["batch_uuid"]))
-    sql(db, "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (first["owner_id"], first["batch_uuid"]))
+    second = stage_item(
+        db, music / ".uploads", content=b"twice", batch_uuid=first["batch_uuid"], filename="b.flac"
+    )
+    sql(
+        db,
+        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
+        (first["owner_id"], first["batch_uuid"]),
+    )
+    sql(
+        db,
+        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
+        (first["owner_id"], first["batch_uuid"]),
+    )
     return [first, second]
 
 
@@ -230,13 +289,21 @@ class _ProbeByFolder(FakeProbe):
         return super().__call__(path, **kwargs)
 
 
-@pytest.mark.parametrize("second_title, ends", [("Airbag", "duplicate"), ("Lucky", "duplicate_conflict")])
+@pytest.mark.parametrize(
+    "second_title, ends", [("Airbag", "duplicate"), ("Lucky", "duplicate_conflict")]
+)
 def test_two_identical_files_of_one_upload_both_import_and_the_second_meets_the_first(
-        db, music, second_title, ends):
+    db, music, second_title, ends
+):
     items = _two_identical_files(db, music)
-    probe = _ProbeByFolder({items[0]["source"].parent: "Airbag", items[1]["source"].parent: second_title})
+    probe = _ProbeByFolder(
+        {items[0]["source"].parent: "Airbag", items[1]["source"].parent: second_title}
+    )
     checker = make_worker(db, music / ".uploads", probe=probe)
-    assert [checker.process_one(), checker.process_one()] == ["committing", "committing"]  # rule 4 for both
+    assert [checker.process_one(), checker.process_one()] == [
+        "committing",
+        "committing",
+    ]  # rule 4 for both
     importer = make_commit_worker(db, music, probe=probe, after_prepared=make_publisher(db, music))
 
     assert importer.process_one() == "imported"
@@ -253,7 +320,11 @@ def test_two_identical_files_of_one_upload_both_import_and_the_second_meets_the_
     row = item_row(db, second)
     assert row["hold_reason"] is None
     if ends == "duplicate":
-        assert (row["state"], row["duplicate_kind"], row["result_track_uuid"]) == ("duplicate", "exact", track)
+        assert (row["state"], row["duplicate_kind"], row["result_track_uuid"]) == (
+            "duplicate",
+            "exact",
+            track,
+        )
         assert not second["source"].exists()
     else:
         assert row["state"] == "duplicate_conflict"
@@ -263,6 +334,9 @@ def test_two_identical_files_of_one_upload_both_import_and_the_second_meets_the_
 
 
 def journal_of(db, staged):
-    [row] = sql(db, "SELECT * FROM upload_commit_journal WHERE owner_id = ? AND item_uuid = ?",
-                (staged["owner_id"], staged["item_uuid"]))
+    [row] = sql(
+        db,
+        "SELECT * FROM upload_commit_journal WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
     return row

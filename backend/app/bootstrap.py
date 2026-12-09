@@ -30,16 +30,12 @@ def _admin_password(settings) -> str:
     password = secret.get_secret_value() if secret is not None else ""
     password_file = settings.osml_admin_password_file
     if password and password_file is not None:
-        raise BootstrapError(
-            "Set only one of OSML_ADMIN_PASSWORD and OSML_ADMIN_PASSWORD_FILE"
-        )
+        raise BootstrapError("Set only one of OSML_ADMIN_PASSWORD and OSML_ADMIN_PASSWORD_FILE")
     if password_file is not None:
         try:
             text = read_secret_file(password_file)
         except SecretFileUnreadable as e:
-            raise BootstrapError(
-                f"OSML_ADMIN_PASSWORD_FILE {password_file} {e}"
-            ) from None
+            raise BootstrapError(f"OSML_ADMIN_PASSWORD_FILE {password_file} {e}") from None
         warn_if_group_or_world_readable(password_file, holds="the admin password")
         return text
     return password
@@ -57,9 +53,7 @@ def bootstrap_master_admin(database, settings, *, env_file: Path | None = None) 
         warn_if_group_or_world_readable(env_file, holds="the admin password")
     password = _admin_password(settings)
     if not password:
-        raise BootstrapError(
-            "OSML_ADMIN_PASSWORD (or OSML_ADMIN_PASSWORD_FILE) is not set"
-        )
+        raise BootstrapError("OSML_ADMIN_PASSWORD (or OSML_ADMIN_PASSWORD_FILE) is not set")
     try:
         validate_password(password)
     except WeakPassword:

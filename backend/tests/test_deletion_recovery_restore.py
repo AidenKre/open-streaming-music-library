@@ -78,11 +78,21 @@ def test_a_quarantined_master_is_put_back_with_its_revision_unchanged(world, poi
 def test_putting_back_twice_changes_nothing_more(world):
     uuid_id, rev, op = crashed_at(world, "after_moved")
     recover(world)
-    first = (disk(world), journal(world, uuid_id), item(world, op, uuid_id), revision(world, uuid_id))
+    first = (
+        disk(world),
+        journal(world, uuid_id),
+        item(world, op, uuid_id),
+        revision(world, uuid_id),
+    )
 
     recover(world)
 
-    assert (disk(world), journal(world, uuid_id), item(world, op, uuid_id), revision(world, uuid_id)) == first
+    assert (
+        disk(world),
+        journal(world, uuid_id),
+        item(world, op, uuid_id),
+        revision(world, uuid_id),
+    ) == first
 
 
 def test_both_names_on_one_inode_unlink_only_the_quarantine_name(world):
@@ -222,11 +232,23 @@ def test_an_identity_that_cannot_be_read_keeps_the_journal(world, where):
 def _forge(world, uuid_id, new_q):
     os.makedirs(os.path.dirname(new_q), exist_ok=True)
     os.rename(quarantine_of(world, uuid_id), new_q)
-    sql(world, "UPDATE deletion_journal SET quarantine_path = ? WHERE uuid_id = ?", (str(new_q), uuid_id))
+    sql(
+        world,
+        "UPDATE deletion_journal SET quarantine_path = ? WHERE uuid_id = ?",
+        (str(new_q), uuid_id),
+    )
 
 
-@pytest.mark.parametrize("place", ["outside the library", "another owner's quarantine",
-                                   "another operation's folder", "a dot-dot path", "another name"])
+@pytest.mark.parametrize(
+    "place",
+    [
+        "outside the library",
+        "another owner's quarantine",
+        "another operation's folder",
+        "a dot-dot path",
+        "another name",
+    ],
+)
 def test_a_forged_quarantine_path_restores_and_deletes_nothing(world, place):
     uuid_id, rev, op = crashed_at(world, "after_rename")
     real_q = quarantine_of(world, uuid_id)
@@ -239,8 +261,11 @@ def test_a_forged_quarantine_path_restores_and_deletes_nothing(world, place):
         "another name": deleting / str(world.owner) / op / "renamed.flac",
     }[place]
     if place == "a dot-dot path":
-        sql(world, "UPDATE deletion_journal SET quarantine_path = ? WHERE uuid_id = ?",
-            (str(new_q), uuid_id))
+        sql(
+            world,
+            "UPDATE deletion_journal SET quarantine_path = ? WHERE uuid_id = ?",
+            (str(new_q), uuid_id),
+        )
         assert os.path.exists(new_q) and os.path.samefile(new_q, real_q)
     else:
         _forge(world, uuid_id, new_q)
@@ -257,7 +282,11 @@ def test_a_forged_quarantine_path_that_is_a_second_name_of_the_master_deletes_no
     outside = world.tmp / "outside" / f"{uuid_id}.flac"
     outside.parent.mkdir()
     os.link(master, outside)
-    sql(world, "UPDATE deletion_journal SET quarantine_path = ? WHERE uuid_id = ?", (str(outside), uuid_id))
+    sql(
+        world,
+        "UPDATE deletion_journal SET quarantine_path = ? WHERE uuid_id = ?",
+        (str(outside), uuid_id),
+    )
     before = snapshot(world, uuid_id)
 
     recover(world)
@@ -316,7 +345,11 @@ def test_a_journal_whose_track_points_into_another_owners_root_touches_nothing(w
     theirs, rev, op = crashed_at(world, "after_rename", owner=world.sam)
     planted = world.root(world.owner) / "Portishead" / "Dummy" / "01 Mysterons.flac"
     set_track_path(world.db, theirs, planted)
-    sql(world, "UPDATE deletion_journal SET original_path = ? WHERE uuid_id = ?", (str(planted), theirs))
+    sql(
+        world,
+        "UPDATE deletion_journal SET original_path = ? WHERE uuid_id = ?",
+        (str(planted), theirs),
+    )
     before = snapshot(world, theirs)
 
     recover(world)

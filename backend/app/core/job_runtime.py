@@ -90,8 +90,7 @@ def claim(
     if from_state in terminal:
         raise ValueError("a claim never reopens a terminal state")
     cursor = conn.execute(
-        f"UPDATE {table} SET {state_column}=?, lease_boot_id=? "
-        f"WHERE {where} AND {state_column}=?",
+        f"UPDATE {table} SET {state_column}=?, lease_boot_id=? WHERE {where} AND {state_column}=?",
         (to_state, boot_id, *values, from_state),
     )
     return _one_row(cursor)

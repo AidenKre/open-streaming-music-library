@@ -86,7 +86,12 @@ def _legal_reference(match: re.Match[str]) -> str:
         code = int(digits[1:], 16) if digits[:1] in ("x", "X") else int(digits, 10)
     except ValueError:
         return ""
-    legal = code in (0x9, 0xA, 0xD) or 0x20 <= code <= 0xD7FF or 0xE000 <= code <= 0xFFFD or 0x10000 <= code <= 0x10FFFF
+    legal = (
+        code in (0x9, 0xA, 0xD)
+        or 0x20 <= code <= 0xD7FF
+        or 0xE000 <= code <= 0xFFFD
+        or 0x10000 <= code <= 0x10FFFF
+    )
     return match.group(0) if legal and digits.isascii() else ""
 
 
@@ -187,7 +192,9 @@ def _int_attr(element: Element, name: str) -> int | None:
     return None
 
 
-def _row_outcomes(root: Element, rows: Sequence[Mapping[str, str | int]]) -> tuple[RowOutcome, ...] | None:
+def _row_outcomes(
+    root: Element, rows: Sequence[Mapping[str, str | int]]
+) -> tuple[RowOutcome, ...] | None:
     """Per-row outcomes of an ok scrobble reply; None when the totals cannot be read."""
     scrobbles = _child(root, "scrobbles")
     if scrobbles is None:
@@ -205,19 +212,30 @@ def _row_outcomes(root: Element, rows: Sequence[Mapping[str, str | int]]) -> tup
             continue
         text = _child_text(result, "timestamp")
         timestamp = _as_int(text)
-        index = next((i for i, t in enumerate(sent_timestamps) if t == timestamp and outcomes[i] is None), None)
+        index = next(
+            (i for i, t in enumerate(sent_timestamps) if t == timestamp and outcomes[i] is None),
+            None,
+        )
         if timestamp is None or index is None:
             continue
         message = _child(result, "ignoredmessage")
         code = _int_attr(message, "code") if message is not None else 0
-        outcomes[index] = RowOutcome(RowStatus.SENT) if code == 0 else RowOutcome(RowStatus.IGNORED, code)
-    return tuple(o if o is not None else RowOutcome(RowStatus.DROPPED, RESULT_NO_ANSWER) for o in outcomes)
+        outcomes[index] = (
+            RowOutcome(RowStatus.SENT) if code == 0 else RowOutcome(RowStatus.IGNORED, code)
+        )
+    return tuple(
+        o if o is not None else RowOutcome(RowStatus.DROPPED, RESULT_NO_ANSWER) for o in outcomes
+    )
 
 
 def sign(params: Mapping[str, str], secret: str) -> str:
     """MD5 over name+value pairs sorted by UTF-8 byte order, then the secret."""
     pairs = sorted(
-        ((name.encode("utf-8"), str(value).encode("utf-8")) for name, value in params.items() if name != "api_sig"),
+        (
+            (name.encode("utf-8"), str(value).encode("utf-8"))
+            for name, value in params.items()
+            if name != "api_sig"
+        ),
         key=lambda pair: pair[0],
     )
     data = b"".join(name + value for name, value in pairs) + secret.encode("utf-8")
@@ -238,13 +256,17 @@ class LastfmClient:
         self._secret = config.api_secret.get_secret_value()
         self._clock = clock
         self._client = httpx.Client(
-            transport=transport if transport is not None else httpx.HTTPTransport(verify=True, retries=0),
+            transport=transport
+            if transport is not None
+            else httpx.HTTPTransport(verify=True, retries=0),
             follow_redirects=False,
             trust_env=False,
             timeout=_TIMEOUT_S,
         )
 
-    def _call[T](self, params: dict[str, str], read: Callable[[Element], T | None]) -> tuple[Answer, T | None]:
+    def _call[T](
+        self, params: dict[str, str], read: Callable[[Element], T | None]
+    ) -> tuple[Answer, T | None]:
         """Send one request and classify the answer.
 
         ``read`` extracts the call's content from an ok reply; the value is None for any non-ok answer.
@@ -260,7 +282,10 @@ class LastfmClient:
             status, reply = self._post(body)
         except httpx.HTTPError as exc:
             log_exception(method, exc)
-            return Answer(AnswerKind.TRY_LATER, connect_failed=isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))), None
+            return Answer(
+                AnswerKind.TRY_LATER,
+                connect_failed=isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)),
+            ), None
 
         def fail(answer: Answer) -> tuple[Answer, None]:
             log_request_failure(
@@ -299,12 +324,18 @@ class LastfmClient:
             "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
         }
         with self._client.stream(
-            "POST", self._url, content=urlencode(body, encoding="utf-8").encode("ascii"), headers=headers
+            "POST",
+            self._url,
+            content=urlencode(body, encoding="utf-8").encode("ascii"),
+            headers=headers,
         ) as response:
             status = response.status_code
             if self._clock() - start > _DEADLINE_S:
                 return status, None
-            if response.headers.get("content-encoding", "identity").strip().lower() not in ("", "identity"):
+            if response.headers.get("content-encoding", "identity").strip().lower() not in (
+                "",
+                "identity",
+            ):
                 return status, None
             declared = response.headers.get("content-length", "").strip()
             if re.fullmatch(r"[0-9]{1,12}", declared) and int(declared) > _MAX_REPLY_BYTES:
@@ -312,7 +343,9 @@ class LastfmClient:
             chunks: list[bytes] = []
             total = 0
             try:
-                chunk_source: Iterable[bytes] = (response.content,)  # already in memory (in-process transports)
+                chunk_source: Iterable[bytes] = (
+                    response.content,
+                )  # already in memory (in-process transports)
             except httpx.ResponseNotRead:
                 chunk_source = response.iter_raw()  # never iter_bytes: it would decompress
             for chunk in chunk_source:
@@ -325,7 +358,9 @@ class LastfmClient:
             return status, b"".join(chunks)
 
     def get_token(self) -> TokenAnswer:
-        answer, token = self._call({"method": "auth.getToken"}, lambda root: _child_text(root, "token"))
+        answer, token = self._call(
+            {"method": "auth.getToken"}, lambda root: _child_text(root, "token")
+        )
         return TokenAnswer(answer, token)
 
     def get_session(self, token: str) -> SessionAnswer:

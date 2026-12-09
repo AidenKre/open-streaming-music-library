@@ -17,7 +17,9 @@ from app.database import Database
 from app.library import Library
 from app.models import Track, TrackMetaData
 from app.services.cover_art_manager import (
-    CoverArtAddResult, CoverArtContext, CoverArtManager,
+    CoverArtAddResult,
+    CoverArtContext,
+    CoverArtManager,
 )
 from app.services.import_outcome import ImportOutcome
 from app.services.organizer import Organizer, OrganizerContext
@@ -48,13 +50,20 @@ class _World:
         self.sam = Library(self.db, self.sam_id)
         self.alex = Library(self.db, self.alex_id)
         self.manager = CoverArtManager(
-            ctx=CoverArtContext(cover_art_dir=tmp_path / "art", database=self.db))
+            ctx=CoverArtContext(cover_art_dir=tmp_path / "art", database=self.db)
+        )
 
     def give_track(self, library, title, cover_art_id) -> Track:
         track = Track(
             file_path=f"/music/{title}.flac",
-            metadata=TrackMetaData(title=title, artist="A", album="B", codec="flac",
-                                   duration=1.0, cover_art_id=cover_art_id),
+            metadata=TrackMetaData(
+                title=title,
+                artist="A",
+                album="B",
+                codec="flac",
+                duration=1.0,
+                cover_art_id=cover_art_id,
+            ),
         )
         assert library.add_track(track)
         return track
@@ -106,17 +115,24 @@ def test_the_organizer_registers_art_for_its_contexts_owner(tmp_path):
         calls.append((data, owner))
         return CoverArtAddResult(cover_art_id=7, was_created=True)
 
-    organizer = Organizer(OrganizerContext(
-        music_library_dir=tmp_path / "music", should_organize_files=True,
-        should_copy_files=False, add_to_database=lambda track: True,
-        add_cover_art=fake_add, owner_id=42,
-    ))
+    organizer = Organizer(
+        OrganizerContext(
+            music_library_dir=tmp_path / "music",
+            should_organize_files=True,
+            should_copy_files=False,
+            add_to_database=lambda track: True,
+            add_cover_art=fake_add,
+            owner_id=42,
+        )
+    )
     source = tmp_path / "song.mp3"
     source.write_bytes(b"audio")
 
     with (
-        patch("app.services.organizer.get_track_metadata",
-              return_value=TrackMetaData(duration=1.0, artist="a", has_album_art=True)),
+        patch(
+            "app.services.organizer.get_track_metadata",
+            return_value=TrackMetaData(duration=1.0, artist="a", has_album_art=True),
+        ),
         patch("app.services.organizer.extract_cover_art_bytes", return_value=b"art"),
     ):
         assert organizer.organize(file_path=source) is ImportOutcome.IMPORTED
@@ -132,9 +148,12 @@ def _journal_holding(world, owner_id, cover_art_id, tmp_path, name, op=None):
     uploads = tmp_path / name / ".uploads"
     uploads.mkdir(parents=True)
     commit = accept(world.db, ready_item(world.db, uploads, owner_id=owner_id), op=op)
-    sql(world.db, "UPDATE upload_commit_journal SET cover_art_id = ?, cover_art_created = 1"
-                  " WHERE owner_id = ? AND operation_uuid = ?",
-        (cover_art_id, owner_id, commit["op"]))
+    sql(
+        world.db,
+        "UPDATE upload_commit_journal SET cover_art_id = ?, cover_art_created = 1"
+        " WHERE owner_id = ? AND operation_uuid = ?",
+        (cover_art_id, owner_id, commit["op"]),
+    )
     return commit
 
 
@@ -163,17 +182,22 @@ def test_art_only_another_owners_journal_holds_is_not_reused(tmp_path, db):
 # ---- the commit's art release: the check that another journal names the art
 # is made inside the delete's own transaction ----
 
+
 def _earlier_art_of_a_crashed_commit(db, music):
     """A commit whose first run registered and journaled art A, then crashed."""
     world = World(db, music, image=_png(200))
     commit = world.crash_at("before_prepared_journal")
     [earlier] = art_ids(db)
-    assert (journal(db, commit)["cover_art_id"], journal(db, commit)["cover_art_created"]) == (earlier, 1)
+    assert (journal(db, commit)["cover_art_id"], journal(db, commit)["cover_art_created"]) == (
+        earlier,
+        1,
+    )
     return world, commit, earlier, world.cover_art.get_album_art(earlier)
 
 
 def test_a_journal_naming_the_earlier_art_while_the_rerun_releases_it_keeps_it(
-        db, music, monkeypatch):
+    db, music, monkeypatch
+):
     """No other journal names A when the art step starts; one does by the time
     the delete runs. The check inside the delete's transaction sees it."""
     world, commit, earlier, path = _earlier_art_of_a_crashed_commit(db, music)
@@ -182,14 +206,23 @@ def test_a_journal_naming_the_earlier_art_while_the_rerun_releases_it_keeps_it(
 
     def journal_first(self, cover_art_id, **kwargs):
         if cover_art_id == earlier:
-            sql(db, "UPDATE upload_commit_journal SET cover_art_id = ?, cover_art_created = 0"
-                    " WHERE owner_id = ? AND operation_uuid = ?",
-                (earlier, other["owner_id"], other["op"]))
+            sql(
+                db,
+                "UPDATE upload_commit_journal SET cover_art_id = ?, cover_art_created = 0"
+                " WHERE owner_id = ? AND operation_uuid = ?",
+                (earlier, other["owner_id"], other["op"]),
+            )
         return real(self, cover_art_id, **kwargs)
 
     monkeypatch.setattr(Database, "delete_cover_art", journal_first)
-    worker = make_commit_worker(db, music, boot_id="boot-racing-art", probe=FakeProbe(WITH_ART),
-                                art=FakeArt(_png(200)), cover_art=world.cover_art)
+    worker = make_commit_worker(
+        db,
+        music,
+        boot_id="boot-racing-art",
+        probe=FakeProbe(WITH_ART),
+        art=FakeArt(_png(200)),
+        cover_art=world.cover_art,
+    )
     assert worker.process_one() == "prepared"
 
     assert earlier in art_ids(db)
@@ -204,8 +237,12 @@ def test_another_owners_journal_with_the_same_operation_uuid_refuses_the_release
     mine = _journal_holding(world, world.sam_id, art.cover_art_id, tmp_path, "sam")
     _journal_holding(world, world.alex_id, art.cover_art_id, tmp_path, "alex", op=mine["op"])
 
-    assert world.manager.release_for_commit(
-        art.cover_art_id, owner_id=world.sam_id, operation_uuid=mine["op"]) is False
+    assert (
+        world.manager.release_for_commit(
+            art.cover_art_id, owner_id=world.sam_id, operation_uuid=mine["op"]
+        )
+        is False
+    )
 
     assert art_ids(world.db) == [art.cover_art_id]
     assert path.exists()
@@ -214,8 +251,14 @@ def test_another_owners_journal_with_the_same_operation_uuid_refuses_the_release
 def test_with_no_other_journal_the_rerun_gives_back_the_earlier_art(db, music):
     world, commit, earlier, path = _earlier_art_of_a_crashed_commit(db, music)
 
-    worker = make_commit_worker(db, music, boot_id="boot-alone", probe=FakeProbe(WITH_ART),
-                                art=FakeArt(None), cover_art=world.cover_art)
+    worker = make_commit_worker(
+        db,
+        music,
+        boot_id="boot-alone",
+        probe=FakeProbe(WITH_ART),
+        art=FakeArt(None),
+        cover_art=world.cover_art,
+    )
     worker.process_one()
 
     assert earlier not in art_ids(db)
@@ -228,8 +271,12 @@ def test_releasing_art_already_gone_removes_nothing(tmp_path, db):
     kept = world.manager.add_album_art_with_status(_png(200), owner_id=world.sam_id)
     commit = _journal_holding(world, world.sam_id, kept.cover_art_id, tmp_path, "sam")
 
-    assert world.manager.release_for_commit(
-        kept.cover_art_id + 1, owner_id=world.sam_id, operation_uuid=commit["op"]) is False
+    assert (
+        world.manager.release_for_commit(
+            kept.cover_art_id + 1, owner_id=world.sam_id, operation_uuid=commit["op"]
+        )
+        is False
+    )
 
     assert art_ids(world.db) == [kept.cover_art_id]
     assert world.manager.get_album_art(kept.cover_art_id).exists()

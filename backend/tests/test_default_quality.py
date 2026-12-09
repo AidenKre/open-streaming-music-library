@@ -24,8 +24,8 @@ from tests.quality_fixtures import _store_quality
 ADMIN_OWNER = 1
 
 
-
 # ── Fixtures ──────────────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def client(app_client):
@@ -85,10 +85,17 @@ def _install_fake_coordinator(client, payload=b"encoded" * 10):
 
 # ── Unit tests: two-tier cache ────────────────────────────────────────────────
 
+
 class TestTwoTierCache:
     def _make_coordinator(
-        self, tmp_path: Path, source: Path, default_quality: str = "192", *,
-        workers: int = 2, all_uuids: list[str] | None = None, transcode_fn=None,
+        self,
+        tmp_path: Path,
+        source: Path,
+        default_quality: str = "192",
+        *,
+        workers: int = 2,
+        all_uuids: list[str] | None = None,
+        transcode_fn=None,
     ) -> tuple[EncoderCoordinator, list[int]]:
         """A coordinator with a stream cache and an unlimited default cache. Its
         transcode records each bitrate in the returned list and writes a small
@@ -131,7 +138,14 @@ class TestTwoTierCache:
         source.write_bytes(b"audio" * 100)
         c, calls = self._make_coordinator(tmp_path, source, default_quality="192")
 
-        result = c.encode_for_stream("uuid-a", "192", source_bitrate_kbps=320, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        result = c.encode_for_stream(
+            "uuid-a",
+            "192",
+            source_bitrate_kbps=320,
+            owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM,
+            held=ToolLane.PLAYBACK,
+        )
 
         assert result is not None
         assert result.transcoded is True
@@ -143,7 +157,14 @@ class TestTwoTierCache:
         source.write_bytes(b"audio" * 100)
         c, _ = self._make_coordinator(tmp_path, source, default_quality="192")
 
-        result = c.encode_for_stream("uuid-a", "320", source_bitrate_kbps=500, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        result = c.encode_for_stream(
+            "uuid-a",
+            "320",
+            source_bitrate_kbps=500,
+            owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM,
+            held=ToolLane.PLAYBACK,
+        )
 
         assert result is not None
         assert c.cache.has("uuid-a", "320")
@@ -156,11 +177,25 @@ class TestTwoTierCache:
         c, calls = self._make_coordinator(tmp_path, source, default_quality="192")
 
         # Prime default cache.
-        c.encode_for_stream("uuid-a", "192", source_bitrate_kbps=320, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        c.encode_for_stream(
+            "uuid-a",
+            "192",
+            source_bitrate_kbps=320,
+            owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM,
+            held=ToolLane.PLAYBACK,
+        )
         assert calls == [192]
 
         # Second call should be a cache hit — no additional transcode.
-        c.encode_for_stream("uuid-a", "192", source_bitrate_kbps=320, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        c.encode_for_stream(
+            "uuid-a",
+            "192",
+            source_bitrate_kbps=320,
+            owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM,
+            held=ToolLane.PLAYBACK,
+        )
         assert calls == [192]
 
     def test_stream_cache_fallback_for_default_quality(self, tmp_path):
@@ -175,7 +210,14 @@ class TestTwoTierCache:
         c.cache.insert("uuid-a", "192", scratch)
 
         # Should find it in stream_cache without transcoding.
-        result = c.encode_for_stream("uuid-a", "192", source_bitrate_kbps=320, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        result = c.encode_for_stream(
+            "uuid-a",
+            "192",
+            source_bitrate_kbps=320,
+            owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM,
+            held=ToolLane.PLAYBACK,
+        )
         assert result is not None
         assert calls == []
 
@@ -185,7 +227,14 @@ class TestTwoTierCache:
         c, _ = self._make_coordinator(tmp_path, source, default_quality="192")
 
         # Encode at the old default quality (goes to default_cache).
-        c.encode_for_stream("uuid-a", "192", source_bitrate_kbps=320, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        c.encode_for_stream(
+            "uuid-a",
+            "192",
+            source_bitrate_kbps=320,
+            owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM,
+            held=ToolLane.PLAYBACK,
+        )
         assert c.default_cache.has("uuid-a", "192")
         assert not c.cache.has("uuid-a", "192")
 
@@ -203,7 +252,10 @@ class TestTwoTierCache:
         source = tmp_path / "t.mp3"
         source.write_bytes(b"audio" * 100)
         c, encode_calls = self._make_coordinator(
-            tmp_path, source, default_quality="192", all_uuids=[]  # empty library
+            tmp_path,
+            source,
+            default_quality="192",
+            all_uuids=[],  # empty library
         )
 
         c._submit_warm_tasks("256", c.warm_generation)
@@ -222,7 +274,14 @@ class TestTwoTierCache:
         c, _ = self._make_coordinator(tmp_path, source, default_quality="192")
 
         # Encode at the current default quality (goes to default_cache).
-        c.encode_for_stream("uuid-a", "192", source_bitrate_kbps=320, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        c.encode_for_stream(
+            "uuid-a",
+            "192",
+            source_bitrate_kbps=320,
+            owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM,
+            held=ToolLane.PLAYBACK,
+        )
         assert c.default_cache.has("uuid-a", "192")
         cache_dir = c.default_cache.ctx.cache_dir
         stranded = cache_dir / "uuid-b__q256.m4a"  # an earlier default's encode
@@ -246,21 +305,28 @@ class TestTwoTierCache:
         source.write_bytes(b"audio" * 100)
         c, calls = self._make_coordinator(tmp_path, source, default_quality="192")
         c.all_uuids_fn = lambda: ["uuid-a"]
-        c.encode_for_stream("uuid-a", "192", source_bitrate_kbps=320, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        c.encode_for_stream(
+            "uuid-a",
+            "192",
+            source_bitrate_kbps=320,
+            owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM,
+            held=ToolLane.PLAYBACK,
+        )
         assert calls == [192]
 
         # Hold both workers and both pool slots so the two changes land before
         # any queued task runs.
         slots = [
-            acquire_on_own_thread(c.pool, WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
+            acquire_on_own_thread(
+                c.pool, WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False
+            )
             for _ in range(2)
         ]
         release = threading.Event()
         started = [threading.Event(), threading.Event()]
         for event in started:
-            c._executor.submit(
-                lambda e=event: (e.set(), release.wait(timeout=10)), priority=0
-            )
+            c._executor.submit(lambda e=event: (e.set(), release.wait(timeout=10)), priority=0)
         for event in started:
             assert event.wait(timeout=10)
 
@@ -324,6 +390,7 @@ class TestTwoTierCache:
 
     def test_generation_counter__stale_warm_tasks_skipped(self, tmp_path):
         import threading as _threading
+
         source = tmp_path / "t.mp3"
         source.write_bytes(b"audio" * 100)
         uuids = [f"uuid-{i}" for i in range(3)]
@@ -336,21 +403,26 @@ class TestTwoTierCache:
             return True
 
         c, _ = self._make_coordinator(
-            tmp_path, source, default_quality="original", all_uuids=uuids,
+            tmp_path,
+            source,
+            default_quality="original",
+            all_uuids=uuids,
             transcode_fn=fake_transcode,
         )
         default_cache = c.default_cache
 
         # Both pool slots are held, so no task starts between the two changes.
         slots = [
-            acquire_on_own_thread(c.pool, WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
+            acquire_on_own_thread(
+                c.pool, WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False
+            )
             for _ in range(2)
         ]
-        c.set_default_quality("128")   # generation=1, queues 3 tasks
-        c.set_default_quality("256")   # generation=2, queues 3 more tasks
+        c.set_default_quality("128")  # generation=1, queues 3 tasks
+        c.set_default_quality("256")  # generation=2, queues 3 more tasks
         for slot in slots:
             slot.release()
-        gate.set()                     # let all tasks proceed
+        gate.set()  # let all tasks proceed
         assert c.pool.wait_idle(10)
         c.drain()
 
@@ -362,9 +434,7 @@ class TestTwoTierCache:
     def test_startup__cleans_orphaned_scratch_files(self, tmp_path):
         source = tmp_path / "t.mp3"
         source.write_bytes(b"audio" * 100)
-        c, _ = self._make_coordinator(
-            tmp_path, source, default_quality=ORIGINAL_QUALITY, workers=1
-        )
+        c, _ = self._make_coordinator(tmp_path, source, default_quality=ORIGINAL_QUALITY, workers=1)
 
         c._scratch_dir.mkdir(parents=True, exist_ok=True)
         (c._scratch_dir / "orphan1.m4a").write_bytes(b"partial")
@@ -385,7 +455,14 @@ class TestTwoTierCache:
         default_cache = c.default_cache
 
         # Pre-warm uuid-0 so it's already in default_cache
-        c.encode_for_stream("uuid-0", "192", source_bitrate_kbps=320, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        c.encode_for_stream(
+            "uuid-0",
+            "192",
+            source_bitrate_kbps=320,
+            owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM,
+            held=ToolLane.PLAYBACK,
+        )
         assert default_cache.has("uuid-0", "192")
 
         # Track encodes via side-channel: count cache insertions after startup
@@ -411,7 +488,14 @@ class TestTwoTierCache:
 
         # Pre-warm all tracks
         for uid in uuids:
-            c.encode_for_stream(uid, "192", source_bitrate_kbps=320, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+            c.encode_for_stream(
+                uid,
+                "192",
+                source_bitrate_kbps=320,
+                owner_id=ADMIN_OWNER,
+                cause=EncodeCause.STREAM,
+                held=ToolLane.PLAYBACK,
+            )
         encode_calls.clear()
 
         c.startup()
@@ -441,7 +525,14 @@ class TestTwoTierCache:
         source.write_bytes(b"audio" * 100)
         c, calls = self._make_coordinator(tmp_path, source, default_quality="192")
         c.all_uuids_fn = lambda: ["uuid-a"]
-        c.encode_for_stream("uuid-a", "192", source_bitrate_kbps=320, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+        c.encode_for_stream(
+            "uuid-a",
+            "192",
+            source_bitrate_kbps=320,
+            owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM,
+            held=ToolLane.PLAYBACK,
+        )
         stranded = c.default_cache.ctx.cache_dir / "uuid-a__q256.m4a"
         stranded.write_bytes(b"encoded" * 10)
 
@@ -470,6 +561,7 @@ class TestTwoTierCache:
 
 # ── API-level tests ───────────────────────────────────────────────────────────
 
+
 class TestQualitySettingsAPI:
     def test_get_quality__returns_default(self, module_app_client):
         client = module_app_client
@@ -481,7 +573,9 @@ class TestQualitySettingsAPI:
         coordinator = _install_fake_coordinator(client)
         coordinator.all_uuids_fn = lambda: ["uuid-a"]
         submitted = []
-        coordinator._submit_warm = lambda uuid_id, quality, generation: submitted.append((uuid_id, quality))
+        coordinator._submit_warm = lambda uuid_id, quality, generation: submitted.append(
+            (uuid_id, quality)
+        )
 
         r = client.put("/settings/quality", json={"quality": "256"})
         assert r.status_code == 200
@@ -658,7 +752,8 @@ class TestStartupQualityValidation:
         # The fallback is logged for the operator.
         assert any(
             "lossless-MQA" in r.getMessage() and r.levelno == logging.WARNING
-            for r in caplog.records if r.name == "uvicorn.error"
+            for r in caplog.records
+            if r.name == "uvicorn.error"
         )
 
     def test_startup__invalid_persisted_and_env_falls_back_to_original(self, configure_app):

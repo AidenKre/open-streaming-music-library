@@ -49,21 +49,27 @@ def _build(db_path: Path, n: int, items: int, seed: int):
     from app.database.database import Database, DatabaseContext
     from app.services.fingerprinter import pack_fingerprint
 
-    Database(DatabaseContext(database_path=db_path, init_sql_path=BACKEND / "app/database/init.sql")).initialize()
+    Database(
+        DatabaseContext(database_path=db_path, init_sql_path=BACKEND / "app/database/init.sql")
+    ).initialize()
     rng = random.Random(seed)
     uuids = [str(uuid.UUID(int=rng.getrandbits(128), version=4)) for _ in range(n)]
     durations = [min(1200.0, max(30.0, rng.gauss(240, 75))) for _ in range(n)]
     prints = [tuple(rng.getrandbits(32) for _ in range(items)) for _ in range(n)]
     planted: dict[int, int] = {}
-    for i in (range(PLANT_EVERY - 1, n, PLANT_EVERY) if n >= PLANT_EVERY else [n - 1] if n > 1 else []):
+    for i in (
+        range(PLANT_EVERY - 1, n, PLANT_EVERY) if n >= PLANT_EVERY else [n - 1] if n > 1 else []
+    ):
         src = rng.randrange(i)
         prints[i] = tuple(x ^ 3 for x in prints[src])  # 2 low bits flipped: score 0.9375
         durations[i] = max(1.0, durations[src] + rng.uniform(-1, 1))
         planted[i] = src
     conn = sqlite3.connect(db_path)
     try:
-        conn.execute("INSERT INTO users (username, username_key, password_hash, library_folder, created_at) "
-                     "VALUES ('bench', 'bench', 'unused', 'bench', 0)")
+        conn.execute(
+            "INSERT INTO users (username, username_key, password_hash, library_folder, created_at) "
+            "VALUES ('bench', 'bench', 'unused', 'bench', 0)"
+        )
         owner = conn.execute("SELECT id FROM users WHERE username_key = 'bench'").fetchone()[0]
         step = 5000
         for lo in range(0, n, step):
@@ -71,17 +77,25 @@ def _build(db_path: Path, n: int, items: int, seed: int):
             conn.executemany(
                 "INSERT INTO tracks (id, uuid_id, file_path, file_path_fold, file_folder_fold, owner_id, file_size)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [(i + 1, uuids[i], *track_path_values(f"/bench/{i}.flac"), owner, None) for i in rows])
-            conn.executemany("INSERT INTO trackmetadata (track_id, uuid_id, has_album_art) VALUES (?, ?, 0)",
-                             [(i + 1, uuids[i]) for i in rows])
+                [
+                    (i + 1, uuids[i], *track_path_values(f"/bench/{i}.flac"), owner, None)
+                    for i in rows
+                ],
+            )
+            conn.executemany(
+                "INSERT INTO trackmetadata (track_id, uuid_id, has_album_art) VALUES (?, ?, 0)",
+                [(i + 1, uuids[i]) for i in rows],
+            )
             conn.executemany(
                 "INSERT INTO track_audio_identity (uuid_id, generation, exact_state, exact_kind, exact_digest, "
                 "fp_state, fp_algorithm, match_state) VALUES (?, 1, 'current', 'pcm_sha256', ?, 'current', ?, 'current')",
-                [(uuids[i], f"{rng.getrandbits(256):064x}", ALGO) for i in rows])
+                [(uuids[i], f"{rng.getrandbits(256):064x}", ALGO) for i in rows],
+            )
             conn.executemany(
                 "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
                 "VALUES (?, 'bench', ?, ?, ?, ?)",
-                [(uuids[i], ALGO, durations[i], items, pack_fingerprint(prints[i])) for i in rows])
+                [(uuids[i], ALGO, durations[i], items, pack_fingerprint(prints[i])) for i in rows],
+            )
             conn.commit()
     finally:
         conn.close()
@@ -90,7 +104,12 @@ def _build(db_path: Path, n: int, items: int, seed: int):
 
 def _queries(db_path, owner, uuids, durations, prints, planted, n_queries, seed, params):
     from app.services.audio_identity import AudioIdentity, ExactUnavailable, FingerprintIdentity
-    from app.services.duplicate_detection import TrackRef, duration_window, find_duplicates, find_matches
+    from app.services.duplicate_detection import (
+        TrackRef,
+        duration_window,
+        find_duplicates,
+        find_matches,
+    )
 
     rng = random.Random(seed + 1)
     copies = sorted(planted)
@@ -102,8 +121,12 @@ def _queries(db_path, owner, uuids, durations, prints, planted, n_queries, seed,
     try:
         for i in chosen:
             fp = FingerprintIdentity("current", "bench", ALGO, durations[i], prints[i])
-            identity = AudioIdentity(exact=ExactUnavailable("pending", None), tool_versions=None,
-                                     computed_at=0, fingerprint=fp)
+            identity = AudioIdentity(
+                exact=ExactUnavailable("pending", None),
+                tool_versions=None,
+                computed_at=0,
+                fingerprint=fp,
+            )
             exclude = frozenset({uuids[i]})
             t = time.perf_counter()
             matches = find_matches(conn, identity, owner_id=owner, exclude=exclude, params=params)
@@ -112,28 +135,41 @@ def _queries(db_path, owner, uuids, durations, prints, planted, n_queries, seed,
             find_duplicates(conn, identity, owner_id=owner, exclude=exclude, params=params)
             report_times.append(time.perf_counter() - t)
             lo, hi = duration_window(durations[i], params)
-            cands.append(conn.execute("SELECT COUNT(*) FROM track_audio_fingerprint WHERE duration_s BETWEEN ? AND ?",
-                                      (lo, hi)).fetchone()[0])
+            cands.append(
+                conn.execute(
+                    "SELECT COUNT(*) FROM track_audio_fingerprint WHERE duration_s BETWEEN ? AND ?",
+                    (lo, hi),
+                ).fetchone()[0]
+            )
             if i in planted:
                 planted_queries += 1
                 planted_found += TrackRef(uuids[planted[i]]) in {m.subject for m in matches}
     finally:
         conn.close()
     return {
-        "queries": len(chosen), "p50_s": _pct(times, 0.5), "p95_s": _pct(times, 0.95), "max_s": max(times),
+        "queries": len(chosen),
+        "p50_s": _pct(times, 0.5),
+        "p95_s": _pct(times, 0.95),
+        "max_s": max(times),
         "mean_s": sum(times) / len(times),
-        "report_p50_s": _pct(report_times, 0.5), "report_p95_s": _pct(report_times, 0.95),
-        "report_max_s": max(report_times), "report_mean_s": sum(report_times) / len(report_times),
+        "report_p50_s": _pct(report_times, 0.5),
+        "report_p95_s": _pct(report_times, 0.95),
+        "report_max_s": max(report_times),
+        "report_mean_s": sum(report_times) / len(report_times),
         "candidates_p50": _pct(cands, 0.5),
-        "candidates_p95": _pct(cands, 0.95), "candidates_max": max(cands),
-        "planted_queries": planted_queries, "planted_found": planted_found,
+        "candidates_p95": _pct(cands, 0.95),
+        "candidates_max": max(cands),
+        "planted_queries": planted_queries,
+        "planted_found": planted_found,
     }
 
 
 def _storage(db_path: Path, work: Path) -> dict:
     conn = sqlite3.connect(db_path)
     try:
-        rows, blob = conn.execute("SELECT COUNT(*), COALESCE(SUM(length(data)), 0) FROM track_audio_fingerprint").fetchone()
+        rows, blob = conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(length(data)), 0) FROM track_audio_fingerprint"
+        ).fetchone()
         checkpoint = _timed(lambda: conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall())
         db_bytes = os.path.getsize(db_path)
         dest = sqlite3.connect(work / "backup.sqlite")
@@ -151,8 +187,12 @@ def _storage(db_path: Path, work: Path) -> dict:
     finally:
         c2.close()
     return {
-        "fingerprint_rows": rows, "fingerprint_blob_bytes": blob, "db_bytes": db_bytes,
-        "wal_checkpoint_s": checkpoint, "backup_s": backup, "vacuum_s": vacuum,
+        "fingerprint_rows": rows,
+        "fingerprint_blob_bytes": blob,
+        "db_bytes": db_bytes,
+        "wal_checkpoint_s": checkpoint,
+        "backup_s": backup,
+        "vacuum_s": vacuum,
         "db_bytes_without_fingerprints": os.path.getsize(work / "without_fingerprints.sqlite"),
         "vacuum_without_fingerprints_s": vacuum_without,
     }
@@ -182,12 +222,19 @@ def main(argv=None) -> int:
     t0 = time.perf_counter()
     owner, uuids, durations, prints, planted = _build(db_path, args.tracks, args.items, args.seed)
     build_s = time.perf_counter() - t0
-    query = _queries(db_path, owner, uuids, durations, prints, planted, args.queries, args.seed, params)
+    query = _queries(
+        db_path, owner, uuids, durations, prints, planted, args.queries, args.seed, params
+    )
     query.update(tracks=args.tracks, items=args.items, params=asdict(params))
     report = {
-        "machine": {"platform": platform.platform(), "processor": platform.processor() or platform.machine(),
-                    "cpu_count": os.cpu_count(), "python": platform.python_version()},
-        "build_s": build_s, "query": query,
+        "machine": {
+            "platform": platform.platform(),
+            "processor": platform.processor() or platform.machine(),
+            "cpu_count": os.cpu_count(),
+            "python": platform.python_version(),
+        },
+        "build_s": build_s,
+        "query": query,
     }
     if not args.skip_storage:
         report["storage"] = _storage(db_path, work)

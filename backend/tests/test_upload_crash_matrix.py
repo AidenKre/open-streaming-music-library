@@ -38,8 +38,15 @@ from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F
 from tests.upload_validation_fixtures import item_row, stage_item
 
 WORKER = list(upload_commit.SEAM_POINTS)
-IMPORT_POINTS = WORKER + ["before_link", "after_link", "after_moved_journal", "after_work_unlink",
-                          "before_insert_commit", "after_insert_commit", "after_source_removed"]
+IMPORT_POINTS = WORKER + [
+    "before_link",
+    "after_link",
+    "after_moved_journal",
+    "after_work_unlink",
+    "before_insert_commit",
+    "after_insert_commit",
+    "after_source_removed",
+]
 # after_art_registered: the art adopted at restart (test_upload_recovery_art.py).
 PREFLIGHT_CONFLICT_POINTS = WORKER + ["after_conflict_journal", "after_conflict_cleanup"]
 TXN_CONFLICT_POINTS = ["after_conflict_journal", "after_conflict_cleanup"]
@@ -90,7 +97,9 @@ def mode(request, monkeypatch, music):
 @pytest.fixture
 def bystanders(db, music):
     other = add_test_user(db, "bystander")
-    staged = stage_item(db, music / ".uploads", owner_id=other, state="review_ready", content=b"theirs")
+    staged = stage_item(
+        db, music / ".uploads", owner_id=other, state="review_ready", content=b"theirs"
+    )
     loose = music / "loose.txt"
     loose.write_bytes(b"not ours")
     master = music / "other-master.flac"
@@ -116,8 +125,11 @@ def converge(world, commit, bystanders):
     db = world.db
     # No dangling or duplicate rows, no journal left, receipts kept.
     assert sql(db, "SELECT count(*) AS n FROM upload_commit_journal")[0]["n"] == 0
-    assert sql(db, "SELECT kind FROM operation_receipts WHERE owner_id = ? AND operation_uuid = ?",
-               (commit["owner_id"], commit["op"])) == [{"kind": "upload_commit"}]
+    assert sql(
+        db,
+        "SELECT kind FROM operation_receipts WHERE owner_id = ? AND operation_uuid = ?",
+        (commit["owner_id"], commit["op"]),
+    ) == [{"kind": "upload_commit"}]
     # Nothing unrelated touched.
     assert bystanders["staged"]["source"].read_bytes() == b"theirs"
     assert bystanders["loose"].read_bytes() == b"not ours"
@@ -135,7 +147,12 @@ def assert_imported(world, commit):
     assert len(tracks) == 1
     with open(tracks[0]["file_path"], "rb") as f:
         assert f.read() == commit["content"]
-    assert sql(db, "SELECT count(*) AS n FROM tracks WHERE file_path = ?", (tracks[0]["file_path"],))[0]["n"] == 1
+    assert (
+        sql(db, "SELECT count(*) AS n FROM tracks WHERE file_path = ?", (tracks[0]["file_path"],))[
+            0
+        ]["n"]
+        == 1
+    )
     assert staged_files(world, commit) == []  # no stage (or placement record) left behind
     assert [r["purpose"] for r in reservations(db, commit["owner_id"])] == []
     [meta] = sql(db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],))
@@ -149,14 +166,20 @@ def assert_retained_review(world, commit, state):
     assert item["state"] == state
     assert track_row(db, commit["track"]) is None  # never inserted
     assert commit["source"].read_bytes() == commit["content"]  # no lost stage
-    assert staged_files(world, commit) == [str(commit["source"].relative_to(
-        world.music / ".uploads" / str(commit["owner_id"])))]
+    assert staged_files(world, commit) == [
+        str(commit["source"].relative_to(world.music / ".uploads" / str(commit["owner_id"])))
+    ]
     assert [r["purpose"] for r in reservations(db, commit["owner_id"])] == ["upload_source"]
 
 
 def _import_cases():
-    return [(m, p) for m in MODES for p in IMPORT_POINTS[:len(WORKER) + 1] + FALLBACK_POINTS[m]
-            + IMPORT_POINTS[len(WORKER) + 1:]]
+    return [
+        (m, p)
+        for m in MODES
+        for p in IMPORT_POINTS[: len(WORKER) + 1]
+        + FALLBACK_POINTS[m]
+        + IMPORT_POINTS[len(WORKER) + 1 :]
+    ]
 
 
 @pytest.mark.parametrize("mode, point", _import_cases(), indirect=["mode"])
@@ -165,8 +188,12 @@ def test_import_path(world, bystanders, mode, point):
     crash(world, commit, Seam(point))
     expected_final = None
     if mode == "link" and point in {
-        "after_prepared_journal", "before_link", "after_link",
-        "after_moved_journal", "after_work_unlink", "before_insert_commit",
+        "after_prepared_journal",
+        "before_link",
+        "after_link",
+        "after_moved_journal",
+        "after_work_unlink",
+        "before_insert_commit",
     }:
         expected_final = journal(world.db, commit)["final_path"]
 
@@ -200,7 +227,11 @@ def test_transaction_conflict_path(world, bystanders, mode, point, shared_art):
         holder["winner"] = library_track(world.db, world.music, b"audio-A")
         if shared_art:
             art = journal(world.db, commit)["cover_art_id"]
-            sql(world.db, "UPDATE trackmetadata SET cover_art_id = ? WHERE uuid_id = ?", (art, holder["winner"]))
+            sql(
+                world.db,
+                "UPDATE trackmetadata SET cover_art_id = ? WHERE uuid_id = ?",
+                (art, holder["winner"]),
+            )
             holder["art"] = art
 
     crash(world, commit, Seam(point, effect_at="before_insert_commit", effect=race))
@@ -246,9 +277,12 @@ def test_a_lost_moved_commit_path(world, bystanders, mode, point):
     import finishes."""
     commit = world.commit()
     crash(world, commit, Seam(point))
-    sql(world.db, "UPDATE upload_commit_journal SET state = 'prepared'"
-                  " WHERE owner_id = ? AND operation_uuid = ? AND state = 'moved'",
-        (commit["owner_id"], commit["op"]))
+    sql(
+        world.db,
+        "UPDATE upload_commit_journal SET state = 'prepared'"
+        " WHERE owner_id = ? AND operation_uuid = ? AND state = 'moved'",
+        (commit["owner_id"], commit["op"]),
+    )
     assert not os.path.lexists(commit["work"])
 
     converge(world, commit, bystanders)
@@ -257,6 +291,11 @@ def test_a_lost_moved_commit_path(world, bystanders, mode, point):
 
 
 def test_the_matrix_covers_every_seam():
-    covered = (set(IMPORT_POINTS) | set(PREFLIGHT_CONFLICT_POINTS) | set(TXN_CONFLICT_POINTS)
-               | set(COLLISION_POINTS) | {p for points in FALLBACK_POINTS.values() for p in points})
+    covered = (
+        set(IMPORT_POINTS)
+        | set(PREFLIGHT_CONFLICT_POINTS)
+        | set(TXN_CONFLICT_POINTS)
+        | set(COLLISION_POINTS)
+        | {p for points in FALLBACK_POINTS.values() for p in points}
+    )
     assert covered == set(upload_commit.SEAM_POINTS) | set(upload_publish.SEAM_POINTS)

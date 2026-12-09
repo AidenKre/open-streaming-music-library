@@ -70,8 +70,12 @@ def interpreter_noise(tmp_path_factory) -> str:
     home = tmp_path_factory.mktemp("cli-noise")
     return subprocess.run(
         [sys.executable, "-c", "import app.cli"],
-        cwd=home, env=child_env(cli_settings(home)), stdin=subprocess.DEVNULL,
-        capture_output=True, text=True, timeout=60,
+        cwd=home,
+        env=child_env(cli_settings(home)),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
     ).stderr
 
 
@@ -144,16 +148,31 @@ def add_track(
     album_artist: str | None = None,
 ) -> Track:
     user = db.get_user(owner_id)
-    source = settings.music_library_dir / user["library_folder"] / artist / album / f"{track_number:02d} {title}.flac"
+    source = (
+        settings.music_library_dir
+        / user["library_folder"]
+        / artist
+        / album
+        / f"{track_number:02d} {title}.flac"
+    )
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(b"not really flac " + title.encode())
     track = Track(
         file_path=source,
         metadata=TrackMetaData(
-            title=title, artist=artist, album=album, codec="flac",
-            duration=1.0, bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
-            track_number=track_number, disc_number=1, album_artist=album_artist,
-            has_album_art=cover_art_id is not None, cover_art_id=cover_art_id,
+            title=title,
+            artist=artist,
+            album=album,
+            codec="flac",
+            duration=1.0,
+            bitrate_kbps=900.0,
+            sample_rate_hz=44100,
+            channels=2,
+            track_number=track_number,
+            disc_number=1,
+            album_artist=album_artist,
+            has_album_art=cover_art_id is not None,
+            cover_art_id=cover_art_id,
         ),
     )
     assert Library(db, owner_id).add_track(track)

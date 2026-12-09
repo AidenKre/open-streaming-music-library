@@ -62,9 +62,7 @@ def start_lastfm(settings) -> LastfmState:
     result = resolve_lastfm_config(settings)
     if isinstance(result, LastfmOff):
         if result.switch_unparseable:
-            operator_logger.error(
-                "LASTFM_ENABLED is not true or false; Last.fm scrobbling is off"
-            )
+            operator_logger.error("LASTFM_ENABLED is not true or false; Last.fm scrobbling is off")
         return LastfmState(LastfmService.OFF, None)
     if isinstance(result, LastfmInvalid):
         operator_logger.error(

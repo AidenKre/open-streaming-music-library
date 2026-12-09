@@ -19,7 +19,12 @@ import pytest
 
 from app.services.audio_identity import ExactUnavailable
 from app.services import identity_worker as identity_worker_mod
-from app.services.identity_worker import BACKOFF_S, BUSY_RETRY_S, MAX_ATTEMPTS, reconcile_audio_identity
+from app.services.identity_worker import (
+    BACKOFF_S,
+    BUSY_RETRY_S,
+    MAX_ATTEMPTS,
+    reconcile_audio_identity,
+)
 from tests.identity_worker_fakes import T0, TOOLS, FakeClock, FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity
 from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)

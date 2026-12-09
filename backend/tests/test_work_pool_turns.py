@@ -538,9 +538,7 @@ def test_a_gap_with_no_maintenance_waiter_restarts_the_ageing_clock(hard_max):
     holder = pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=_never)
     groups = {"B": list(_enqueue(pool, WorkLevel.BULK, "upload_check", 10))}
     order = []
-    leaver = _Waiter(
-        pool, "L", order, source="identity", level=WorkLevel.MAINTENANCE
-    ).start()
+    leaver = _Waiter(pool, "L", order, source="identity", level=WorkLevel.MAINTENANCE).start()
     try:
         _wait_until(lambda: _waiting(pool) == 11)
         clock.now += work_pool.AGEING_S - 1
@@ -762,7 +760,10 @@ def test_a_raising_submitted_function_frees_its_slot_and_its_future_holds_the_er
     assert pool.running == 0
     assert pool._finished["conversion"] == 1
     # The freed slot is granted again.
-    assert pool.submit(WorkLevel.BULK, lambda slot: "next", source="warmup").result(timeout=5) == "next"
+    assert (
+        pool.submit(WorkLevel.BULK, lambda slot: "next", source="warmup").result(timeout=5)
+        == "next"
+    )
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
@@ -818,7 +819,10 @@ def test_a_job_whose_thread_cannot_start_fails_its_future_and_frees_its_slot(
     assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [
         "work pool: a warmup job could not be started (RuntimeError)"
     ]
-    assert pool.submit(WorkLevel.BULK, lambda slot: "next", source="warmup").result(timeout=5) == "next"
+    assert (
+        pool.submit(WorkLevel.BULK, lambda slot: "next", source="warmup").result(timeout=5)
+        == "next"
+    )
     assert pool.running == before
 
 
@@ -839,7 +843,10 @@ def test_a_job_raising_system_exit_resolves_its_future_and_frees_its_slot(hard_m
     assert not job_thread[0].is_alive()
     _wait_until(lambda: pool.running == 0)
     assert pool._finished["warmup"] == 1
-    assert pool.submit(WorkLevel.BULK, lambda slot: "next", source="warmup").result(timeout=5) == "next"
+    assert (
+        pool.submit(WorkLevel.BULK, lambda slot: "next", source="warmup").result(timeout=5)
+        == "next"
+    )
 
 
 def test_close_cancels_the_queued_submitted_jobs_and_not_the_running_one():
@@ -936,9 +943,7 @@ def test_the_snapshot_counts_running_and_waiting_by_level_and_source_and_is_a_co
     wide = pool.acquire(
         WorkLevel.BULK, source="upload_import", should_stop=_never, slots=WIDE_DECODE_SLOTS
     )
-    tag = acquire_on_own_thread(
-        pool, WorkLevel.INTERACTIVE, source="tag_edit", should_stop=_never
-    )
+    tag = acquire_on_own_thread(pool, WorkLevel.INTERACTIVE, source="tag_edit", should_stop=_never)
     _enqueue(pool, WorkLevel.BULK, "upload_check", 2)
     _enqueue(pool, WorkLevel.MAINTENANCE, "identity", 1)
     snap = pool.snapshot()

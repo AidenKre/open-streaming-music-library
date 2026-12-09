@@ -105,7 +105,9 @@ def test_enabling_twice_is_harmless(lastfm_app_client):
 
 def test_enable_with_no_connection_is_409_not_connected(lastfm_app_client):
     with open_rig(lastfm_app_client) as rig:
-        response = rig.client.post(ENABLE, json={"connection_id": "a1000000-0000-4000-8000-000000000001"})
+        response = rig.client.post(
+            ENABLE, json={"connection_id": "a1000000-0000-4000-8000-000000000001"}
+        )
 
         assert _error(response) == (409, "lastfm_not_connected")
         assert response.json()["detail"]["retryable"] is False
@@ -117,7 +119,9 @@ def test_enable_while_only_awaiting_authorization_is_409_not_connected(lastfm_ap
         owner = admin_id(rig)
         token_enc = seed_token(rig, owner)
 
-        response = rig.client.post(ENABLE, json={"connection_id": "a1000000-0000-4000-8000-000000000001"})
+        response = rig.client.post(
+            ENABLE, json={"connection_id": "a1000000-0000-4000-8000-000000000001"}
+        )
 
         assert _error(response) == (409, "lastfm_not_connected")
         row = connection_row(rig, owner)
@@ -151,7 +155,9 @@ def test_an_unknown_and_another_users_connection_id_answer_alike(lastfm_app_clie
         beas_before = connection_row(rig, bea)
 
         foreign = rig.client.post(ENABLE, json={"connection_id": beas_id})
-        unknown = rig.client.post(ENABLE, json={"connection_id": "a1000000-0000-4000-8000-0000000000ff"})
+        unknown = rig.client.post(
+            ENABLE, json={"connection_id": "a1000000-0000-4000-8000-0000000000ff"}
+        )
         not_a_uuid = rig.client.post(ENABLE, json={"connection_id": "anything"})
 
         assert _error(foreign) == (409, "lastfm_connection_changed")
@@ -189,8 +195,16 @@ def test_another_users_enable_never_touches_my_row(lastfm_app_client):
         bea, bea_headers = second_user(rig)
         beas_id = seed_connection(rig, bea, account="beta")
 
-        assert rig.client.post(ENABLE, json={"connection_id": my_id}, headers=bea_headers).status_code == 409
-        assert rig.client.post(ENABLE, json={"connection_id": beas_id}, headers=bea_headers).status_code == 200
+        assert (
+            rig.client.post(ENABLE, json={"connection_id": my_id}, headers=bea_headers).status_code
+            == 409
+        )
+        assert (
+            rig.client.post(
+                ENABLE, json={"connection_id": beas_id}, headers=bea_headers
+            ).status_code
+            == 200
+        )
         assert connection_row(rig, owner)["opted_in"] is False
         assert connection_row(rig, bea)["opted_in"] is True
 
@@ -200,15 +214,24 @@ def test_another_users_enable_never_touches_my_row(lastfm_app_client):
 
 @pytest.mark.parametrize(
     "raw",
-    [b"not json", b"[]", b'"x"', b"{}", b'{"connection_id": null}', b'{"connection_id": 7}',
-     b'{"connection_id": ["a"]}'],
+    [
+        b"not json",
+        b"[]",
+        b'"x"',
+        b"{}",
+        b'{"connection_id": null}',
+        b'{"connection_id": 7}',
+        b'{"connection_id": ["a"]}',
+    ],
 )
 def test_a_body_without_a_connection_id_string_is_422_and_changes_nothing(lastfm_app_client, raw):
     with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner)
 
-        response = rig.client.post(ENABLE, content=raw, headers={"Content-Type": "application/json"})
+        response = rig.client.post(
+            ENABLE, content=raw, headers={"Content-Type": "application/json"}
+        )
 
         assert response.status_code == 422
         assert connection_row(rig, owner)["opted_in"] is False
@@ -229,7 +252,9 @@ def test_an_oversized_body_is_413(lastfm_app_client):
         connection_id = seed_connection(rig, owner)
         raw = b'{"connection_id": "' + connection_id.encode() + b'", "x": "' + b"a" * 65_536 + b'"}'
 
-        response = rig.client.post(ENABLE, content=raw, headers={"Content-Type": "application/json"})
+        response = rig.client.post(
+            ENABLE, content=raw, headers={"Content-Type": "application/json"}
+        )
 
         assert _error(response) == (413, "request_too_large")
         assert connection_row(rig, owner)["opted_in"] is False
@@ -269,5 +294,7 @@ def test_no_enable_answer_or_log_carries_a_secret_or_ciphertext(lastfm_app_clien
         assert [r.status_code for r in answers] == [409, 200, 422]
         for index, response in enumerate(answers):
             text = response.text + str(dict(response.headers))
-            planted.assert_no_secret(text, f"enable answer {index}", (*planted.ALL, session_key_enc))
+            planted.assert_no_secret(
+                text, f"enable answer {index}", (*planted.ALL, session_key_enc)
+            )
         planted.assert_no_secret(caplog.text, "the captured log", (*planted.ALL, session_key_enc))

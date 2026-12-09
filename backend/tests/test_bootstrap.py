@@ -43,7 +43,6 @@ def _no_admin_env(monkeypatch):
 def _settings(**overrides) -> Settings:
     values = dict(
         osml_admin_username="Admin",
-
         osml_admin_password=PASSWORD,
         osml_insecure_fast_password_hashing=True,
     )
@@ -72,6 +71,7 @@ def _boot(db, settings, tmp_path):
 
 
 # ── first boot ──────────────────────────────────────────────────────────────
+
 
 def test_first_boot_creates_the_master_admin(db, tmp_path):
     settings = _settings()
@@ -180,6 +180,7 @@ def test_the_password_never_reaches_logs_stdout_or_settings_repr(db, tmp_path, c
 
 # ── hashing parameters ──────────────────────────────────────────────────────
 
+
 def test_production_hashing_uses_the_specified_argon2id_parameters():
     hasher = password_hasher(_settings(osml_insecure_fast_password_hashing=False))
     assert hasher.type is Type.ID
@@ -193,6 +194,7 @@ def test_the_test_only_setting_makes_hashing_cheap():
 
 
 # ── startup wiring ──────────────────────────────────────────────────────────
+
 
 def test_startup_bootstraps_the_admin_after_initialize(configure_app):
     main = configure_app()
@@ -211,6 +213,7 @@ def test_startup_without_admin_variables_fails(configure_app):
 
 
 # ── password file and permission warning ────────────────────────────────────
+
 
 def test_the_password_can_come_from_a_file(db, tmp_path):
     secret = tmp_path / "admin-password"
@@ -288,6 +291,7 @@ def test_a_group_readable_password_file_warns(db, tmp_path, caplog):
 
 # ── later boots: rename ─────────────────────────────────────────────────────
 
+
 def _add_user(db, username):
     conn = sqlite3.connect(db.context.database_path)
     try:
@@ -347,6 +351,7 @@ def test_a_rename_onto_a_user_being_deleted_says_to_finish_the_delete(db, tmp_pa
 
 
 # ── later boots: password change ────────────────────────────────────────────
+
 
 def _add_session(db, token, user_id, revoked_at=None):
     conn = sqlite3.connect(db.context.database_path)
@@ -417,6 +422,7 @@ def test_a_weak_parameter_hash_is_rehashed_without_revoking_sessions(db, tmp_pat
 
 # ── quality seed ────────────────────────────────────────────────────────────
 
+
 def _admin_quality(db, admin_id):
     conn = sqlite3.connect(db.context.database_path)
     try:
@@ -477,4 +483,3 @@ def test_a_password_file_that_is_not_utf8_is_fatal_without_leaking_bytes(db, tmp
     for text in (str(failed.value), repr(failed.value)):
         assert "secret-tail" not in text and "0xff" not in text
     assert _users(db) == []
-

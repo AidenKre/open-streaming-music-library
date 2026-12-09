@@ -29,10 +29,13 @@ def _request_as(client, user_id):
         user_id=user_id, is_admin=False, is_master_admin=False, session_hash="00" * 32
     )
     folder = client.app.state.database.get_user(user_id)["library_folder"]
-    return Request({
-        "type": "http", "app": client.app,
-        "state": {"principal": principal, "library_folder": folder},
-    })
+    return Request(
+        {
+            "type": "http",
+            "app": client.app,
+            "state": {"principal": principal, "library_folder": folder},
+        }
+    )
 
 
 def test_the_library_is_the_principals_with_the_principals_root(app_client, tmp_path):
@@ -163,15 +166,20 @@ def test_a_user_whose_folder_name_is_invalid_is_still_refused(app_client, folder
 
     assert response.status_code == 503
     assert response.json()["detail"]["error"] == "library_folder_unusable"
-    [line] = [r.getMessage() for r in caplog.records
-              if r.name == "uvicorn.error" and "library folder" in r.getMessage()]
+    [line] = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "library folder" in r.getMessage()
+    ]
     assert f"({folder} in the music folder)" not in line
 
 
 def test_a_principal_without_a_session_folder_is_refused(app_client):
     principal = Principal(
-        user_id=app_client.app.state.admin_user_id, is_admin=True,
-        is_master_admin=True, session_hash="00" * 32,
+        user_id=app_client.app.state.admin_user_id,
+        is_admin=True,
+        is_master_admin=True,
+        session_hash="00" * 32,
     )
     request = Request({"type": "http", "app": app_client.app, "state": {"principal": principal}})
 

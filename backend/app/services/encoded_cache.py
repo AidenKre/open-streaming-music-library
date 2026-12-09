@@ -69,7 +69,10 @@ class EncodedCache:
             return self._uuid_generations.get(uuid_id, 0)
 
     def insert(
-        self, uuid_id: str, quality: str, source_path: Path,
+        self,
+        uuid_id: str,
+        quality: str,
+        source_path: Path,
         expected_generation: Optional[int] = None,
     ) -> Optional[Path]:
         """Move ``source_path`` into the cache and prune if over budget.

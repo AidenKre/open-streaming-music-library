@@ -18,8 +18,9 @@ from tests.owned_database import add_test_user
 
 
 def _reconcile(db, version):
-    reconcile_audio_identity(db, tool_versions=TOOLS, fingerprinter_present=False,
-                             matcher_version=version)
+    reconcile_audio_identity(
+        db, tool_versions=TOOLS, fingerprinter_present=False, matcher_version=version
+    )
 
 
 def _stored(db):
@@ -27,9 +28,15 @@ def _stored(db):
     return rows[0]["value"] if rows else None
 
 
-MATCHED = {"exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": DIGEST_A,
-           "sample_rate_hz": 44100, "channels": 2, "match_state": "current",
-           "matcher_version": "v1"}
+MATCHED = {
+    "exact_state": "current",
+    "exact_kind": "pcm_sha256",
+    "exact_digest": DIGEST_A,
+    "sample_rate_hz": 44100,
+    "channels": 2,
+    "match_state": "current",
+    "matcher_version": "v1",
+}
 
 
 def test_a_new_matcher_version_requeues_every_row_and_is_stored(db):
@@ -54,7 +61,8 @@ def test_the_requeue_touches_nothing_but_the_match_state(db):
     after = identity(db, uuid_id)
     assert after["match_state"] == "pending"
     assert {k: v for k, v in after.items() if k != "match_state"} == {
-        k: v for k, v in before.items() if k != "match_state"}
+        k: v for k, v in before.items() if k != "match_state"
+    }
 
 
 def test_an_unchanged_matcher_version_requeues_nothing(db):
@@ -127,7 +135,11 @@ def test_a_dismissed_pair_survives_the_rematch(db, tmp_path):
         worker.process_one()
 
     [row] = sql(db, "SELECT * FROM track_duplicate_candidates")
-    assert (row["status"], row["status_changed_at"], row["matcher_version"]) == ("dismissed", 9, "v2")
+    assert (row["status"], row["status_changed_at"], row["matcher_version"]) == (
+        "dismissed",
+        9,
+        "v2",
+    )
     assert {identity(db, u)["matcher_version"] for u in uuids} == {"v2"}
 
 
@@ -136,7 +148,8 @@ def test_the_app_version_is_derived_from_the_matcher_settings():
     from app.services import identity_worker
 
     assert identity_worker.default_matcher_version() == matcher_version(
-        MatcherParams.from_settings(settings))
+        MatcherParams.from_settings(settings)
+    )
 
 
 def test_startup_stores_the_active_matcher_version(configure_app):

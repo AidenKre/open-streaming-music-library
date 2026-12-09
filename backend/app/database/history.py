@@ -37,16 +37,13 @@ class HistoryPart(DatabaseCore):
                 (owner_id, after, limit + 1),
             ).fetchall()
             latest_revision = conn.execute(
-                "SELECT COALESCE(MAX(revision), 0) FROM history_events "
-                "WHERE owner_id = ?",
+                "SELECT COALESCE(MAX(revision), 0) FROM history_events WHERE owner_id = ?",
                 (owner_id,),
             ).fetchone()[0]
         next_cursor = rows[limit - 1]["revision"] if len(rows) > limit else None
         return [dict(row) for row in rows[:limit]], latest_revision, next_cursor
 
-    def insert_history_events(
-        self, events: list[HistoryEvent], *, owner_id: int
-    ) -> list[str]:
+    def insert_history_events(self, events: list[HistoryEvent], *, owner_id: int) -> list[str]:
         _require_owner(owner_id)
         # Import here because the services package itself depends on Database.
         from app.services.history_hooks import on_history_events_inserted
@@ -74,9 +71,9 @@ class HistoryPart(DatabaseCore):
                 existing[row["event_uuid"]] = {c: row[c] for c in columns}
                 existing_owner[row["event_uuid"]] = row["owner_id"]
             conflicts = {
-                uid for uid, payload in payloads.items()
-                if uid in existing
-                and (existing_owner[uid] != owner_id or existing[uid] != payload)
+                uid
+                for uid, payload in payloads.items()
+                if uid in existing and (existing_owner[uid] != owner_id or existing[uid] != payload)
             }
             if conflicts:
                 raise HistoryEventConflict(sorted(conflicts))

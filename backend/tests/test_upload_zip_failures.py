@@ -15,8 +15,17 @@ from tests.identity_worker_fixtures import sql
 from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import item_row, source_rows
 from tests.upload_zip_fixtures import (
-    Entry, FailingFiles, children_of, corrupt_local_name, corrupt_member_data, files_under,
-    make_expander, make_ledger, stage_zip, tiny_limits, zip_worker,
+    Entry,
+    FailingFiles,
+    children_of,
+    corrupt_local_name,
+    corrupt_member_data,
+    files_under,
+    make_expander,
+    make_ledger,
+    stage_zip,
+    tiny_limits,
+    zip_worker,
 )
 
 ONE, TWO = "one-secret.flac", "two-secret.flac"
@@ -29,7 +38,11 @@ def two(extra=()):
 
 def expect_failed(db, root, tmp_path, staged, code, retryable):
     row = item_row(db, staged)
-    assert (row["state"], row["error_code"], row["error_retryable"]) == ("failed", code, int(retryable))
+    assert (row["state"], row["error_code"], row["error_retryable"]) == (
+        "failed",
+        code,
+        int(retryable),
+    )
     assert row["skipped_members"] is None and row["lease_boot_id"] is None
     assert children_of(db, staged) == []
     assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
@@ -45,21 +58,30 @@ def expect_failed(db, root, tmp_path, staged, code, retryable):
         assert row["source_path"] is None and sources == []
 
 
-def run(db, root, tmp_path, staged_entries=None, *, limits=None, ledger=None, files=None, staged=None):
+def run(
+    db, root, tmp_path, staged_entries=None, *, limits=None, ledger=None, files=None, staged=None
+):
     staged = staged or stage_zip(db, root, tmp_path, staged_entries)
     expander = make_expander(db, root, tmp_path, archive_limits=limits, ledger=ledger, files=files)
     zip_worker(db, root, tmp_path, expander=expander).process_one()
     return staged
 
 
-@pytest.mark.parametrize("entries,code", [
-    ([Entry("../" + ONE, DATA)], "upload_archive_unsafe_path"),
-    ([Entry(ONE, DATA), Entry("in-secret.zip", b"x")], "upload_archive_nested"),
-    ([Entry(ONE, DATA, external_attr=(stat.S_IFLNK | 0o777) << 16)], "upload_archive_unsafe_member"),
-    ([Entry(ONE, DATA, flag_bits=1)], "upload_archive_encrypted"),
-    ([Entry(ONE, DATA), Entry(ONE.upper(), DATA)], "upload_archive_duplicate_names"),
-    ([Entry(f"{i}-secret.flac", DATA) for i in range(9)], "upload_archive_too_many_members"),
-], ids=["traversal", "nested", "symlink", "encrypted", "duplicate", "too-many-entries"])
+@pytest.mark.parametrize(
+    "entries,code",
+    [
+        ([Entry("../" + ONE, DATA)], "upload_archive_unsafe_path"),
+        ([Entry(ONE, DATA), Entry("in-secret.zip", b"x")], "upload_archive_nested"),
+        (
+            [Entry(ONE, DATA, external_attr=(stat.S_IFLNK | 0o777) << 16)],
+            "upload_archive_unsafe_member",
+        ),
+        ([Entry(ONE, DATA, flag_bits=1)], "upload_archive_encrypted"),
+        ([Entry(ONE, DATA), Entry(ONE.upper(), DATA)], "upload_archive_duplicate_names"),
+        ([Entry(f"{i}-secret.flac", DATA) for i in range(9)], "upload_archive_too_many_members"),
+    ],
+    ids=["traversal", "nested", "symlink", "encrypted", "duplicate", "too-many-entries"],
+)
 def test_inspection_rejections_end_to_end(db, root, tmp_path, entries, code):
     staged = run(db, root, tmp_path, entries)
     expect_failed(db, root, tmp_path, staged, code, False)
@@ -97,12 +119,16 @@ def test_storage_limit(db, root, tmp_path):
     expect_failed(db, root, tmp_path, staged, "storage_limit_exceeded", False)
 
 
-@pytest.mark.parametrize("op,exc,code", [
-    ("write_block", OSError(errno.ENOSPC, "No space"), "insufficient_storage"),
-    ("write_block", OSError(errno.EDQUOT, "Quota"), "insufficient_storage"),
-    ("rename", OSError(errno.EIO, "io"), "upload_write_failed"),
-    ("write_block", RuntimeError("boom"), "upload_validation_failed"),
-], ids=["enospc", "edquot", "eio-rename", "runtime"])
+@pytest.mark.parametrize(
+    "op,exc,code",
+    [
+        ("write_block", OSError(errno.ENOSPC, "No space"), "insufficient_storage"),
+        ("write_block", OSError(errno.EDQUOT, "Quota"), "insufficient_storage"),
+        ("rename", OSError(errno.EIO, "io"), "upload_write_failed"),
+        ("write_block", RuntimeError("boom"), "upload_validation_failed"),
+    ],
+    ids=["enospc", "edquot", "eio-rename", "runtime"],
+)
 def test_write_failures(db, root, tmp_path, op, exc, code):
     staged = run(db, root, tmp_path, two(), files=FailingFiles(op, exc))
     expect_failed(db, root, tmp_path, staged, code, True)
@@ -110,10 +136,17 @@ def test_write_failures(db, root, tmp_path, op, exc, code):
 
 def _two_archives(db, root, tmp_path, second):
     batch = "c3000000-0000-4000-8000-000000000001"
-    first = stage_zip(db, root, tmp_path, [Entry(f"a{i}-secret.flac", bytes([i]) * 100) for i in range(3)],
-                      batch_uuid=batch)
+    first = stage_zip(
+        db,
+        root,
+        tmp_path,
+        [Entry(f"a{i}-secret.flac", bytes([i]) * 100) for i in range(3)],
+        batch_uuid=batch,
+    )
     second = stage_zip(db, root, tmp_path, second, batch_uuid=batch)
-    worker = zip_worker(db, root, tmp_path, expander=make_expander(db, root, tmp_path, archive_limits=tiny_limits()))
+    worker = zip_worker(
+        db, root, tmp_path, expander=make_expander(db, root, tmp_path, archive_limits=tiny_limits())
+    )
     assert worker.process_one() == "expanded"
     kids = children_of(db, first)
     files = files_under(root)
@@ -121,10 +154,17 @@ def _two_archives(db, root, tmp_path, second):
     return first, second, kids, files
 
 
-@pytest.mark.parametrize("second,code", [
-    ([Entry(f"b{i}-secret.flac", bytes([9 - i]) * 100) for i in range(9)], "upload_archive_too_many_members"),
-    ([Entry("../b0-secret.flac", b"x" * 100)], "upload_archive_unsafe_path"),
-], ids=["too-many-entries", "unsafe-path"])
+@pytest.mark.parametrize(
+    "second,code",
+    [
+        (
+            [Entry(f"b{i}-secret.flac", bytes([9 - i]) * 100) for i in range(9)],
+            "upload_archive_too_many_members",
+        ),
+        ([Entry("../b0-secret.flac", b"x" * 100)], "upload_archive_unsafe_path"),
+    ],
+    ids=["too-many-entries", "unsafe-path"],
+)
 def test_second_archive_fails_first_untouched(db, root, tmp_path, second, code):
     first, second, kids, files_before = _two_archives(db, root, tmp_path, second)
     row = item_row(db, second)
@@ -138,7 +178,9 @@ def test_second_archive_fails_first_untouched(db, root, tmp_path, second, code):
 
 
 @pytest.mark.parametrize("outcome", ["stale", "raises"])
-def test_a_flip_that_does_not_land_leaves_no_staged_child_file(db, root, tmp_path, monkeypatch, outcome):
+def test_a_flip_that_does_not_land_leaves_no_staged_child_file(
+    db, root, tmp_path, monkeypatch, outcome
+):
     """The children's files are only trusted while their rows say so: if the
     publishing transaction does not commit (guard lost, or the database
     fails), the staged files are removed before the step ends."""
@@ -155,7 +197,9 @@ def test_a_flip_that_does_not_land_leaves_no_staged_child_file(db, root, tmp_pat
     assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
 
 
-def test_a_passing_read_error_while_inspecting_keeps_the_upload_for_a_retry(db, root, tmp_path, monkeypatch):
+def test_a_passing_read_error_while_inspecting_keeps_the_upload_for_a_retry(
+    db, root, tmp_path, monkeypatch
+):
     """An I/O error while reading the archive's directory is not a
     refusal of the archive: the item fails retryable and keeps its staged copy."""
     staged = stage_zip(db, root, tmp_path, two())

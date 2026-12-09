@@ -67,15 +67,9 @@ def get_app_info(request: Request):
         integrations=IntegrationsCapabilities(
             lastfm=LastfmCapability(available=lastfm_available(request.app.state.lastfm))
         ),
-        entities={
-            "track": EntityInfo(
-                fields=track_fields, actions=["convert"] if targets else []
-            )
-        },
+        entities={"track": EntityInfo(fields=track_fields, actions=["convert"] if targets else [])},
         conversion=ConversionCapabilities(
             targets=targets,
-            bitrate_presets=sorted(
-                (int(b) for b in QUALITY_BITRATES_KBPS.values()), reverse=True
-            ),
+            bitrate_presets=sorted((int(b) for b in QUALITY_BITRATES_KBPS.values()), reverse=True),
         ),
     )

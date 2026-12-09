@@ -22,7 +22,12 @@ from app.database.database import Database
 from app.models.track_meta_data import TrackMetaData
 from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash, ExactUnavailable
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
-from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout, FfmpegError, FfmpegProcessRegistry
+from app.services.ffmpeg_runner import (
+    CaptureResult,
+    CaptureTimeout,
+    FfmpegError,
+    FfmpegProcessRegistry,
+)
 from app.services.import_outcome import ImportOutcome
 from app.services.pipeline import make_pipeline
 from tests.schema_fixtures import INIT_SQL  # noqa: F401  (test_tool_call_capture imports it from here)
@@ -30,7 +35,8 @@ from tests.tool_stand_ins import CaptureRunner
 
 IDENTITY = AudioIdentity(
     exact=ExactAudioHash(KIND_PCM, "cd" * 32, 44100, 2, 16),
-    tool_versions="ffmpeg 9.0.2", computed_at=1,
+    tool_versions="ffmpeg 9.0.2",
+    computed_at=1,
 )
 
 
@@ -39,7 +45,9 @@ class Recorder:
         self.result, self.error, self.calls = result, error, []
 
     def __call__(self, path, codec_hint):
-        self.calls.append({"path": Path(path), "codec": codec_hint, "at_source": Path(path).is_file()})
+        self.calls.append(
+            {"path": Path(path), "codec": codec_hint, "at_source": Path(path).is_file()}
+        )
         if self.error is not None:
             raise self.error
         return self.result
@@ -115,7 +123,9 @@ def test_a_compute_exception_still_imports_with_no_identity(tmp_path, error):
 
 @pytest.mark.parametrize("reason", ["tool_missing", "timeout", "killed", "decode_error"])
 def test_a_failed_hash_still_imports(tmp_path, reason):
-    failed = AudioIdentity(exact=ExactUnavailable("failed", reason), tool_versions=None, computed_at=1)
+    failed = AudioIdentity(
+        exact=ExactUnavailable("failed", reason), tool_versions=None, computed_at=1
+    )
     org, added = _organizer(tmp_path, compute=Recorder(result=failed))
 
     assert _organize(org, _source(tmp_path)) is ImportOutcome.IMPORTED
@@ -145,7 +155,6 @@ def test_without_a_compute_function_nothing_is_hashed(tmp_path):
 # --- make_pipeline: the real hash, the fingerprinter flag, the post-commit signal ---
 
 
-
 class SpyWakeup:
     """Records, at each notify, whether the identity row is visible to a
     fresh connection (i.e. committed)."""
@@ -156,7 +165,9 @@ class SpyWakeup:
     def notify(self):
         conn = sqlite3.connect(self.db_path)
         try:
-            self.seen.append(conn.execute("SELECT count(*) FROM track_audio_identity").fetchone()[0])
+            self.seen.append(
+                conn.execute("SELECT count(*) FROM track_audio_identity").fetchone()[0]
+            )
         finally:
             conn.close()
 
@@ -170,8 +181,12 @@ def env(db, tmp_path):
 def _pipeline(env, **kwargs):
     db, manager, tmp = env
     organizer_, _ = make_pipeline(
-        db.get_user(db.owner_id), database=db, cover_art_manager=manager,
-        music_library_dir=tmp / "music", workspace_root=tmp / "data" / "workspace", **kwargs,
+        db.get_user(db.owner_id),
+        database=db,
+        cover_art_manager=manager,
+        music_library_dir=tmp / "music",
+        workspace_root=tmp / "data" / "workspace",
+        **kwargs,
     )
     return organizer_
 
@@ -180,7 +195,9 @@ def _pipeline(env, **kwargs):
 # by Radiohead: its metadata (``{path}`` is the probed file), its stream
 # fields, its exact hash and the version; ``digest`` is the hash written out
 # separately, the value the stored row must hold.
-ANSWERS = json.loads((Path(__file__).parent / "fixtures" / "identity_ingest_answers.json").read_text())
+ANSWERS = json.loads(
+    (Path(__file__).parent / "fixtures" / "identity_ingest_answers.json").read_text()
+)
 
 
 def _flac(path):
@@ -207,10 +224,12 @@ def _identity_tools(monkeypatch, failure=None):
     ``failure`` every call raises it. The cached version is emptied, so the
     version is asked. Returns both runners, their calls recorded."""
     version = CaptureRunner({"ffmpeg": failure or _ok(ANSWERS["ffmpeg_version"])})
-    audio = CaptureRunner({
-        "ffprobe": failure or _ok(ANSWERS["streams"]),
-        "ffmpeg": failure or _ok(ANSWERS["hash"]),
-    })
+    audio = CaptureRunner(
+        {
+            "ffprobe": failure or _ok(ANSWERS["streams"]),
+            "ffmpeg": failure or _ok(ANSWERS["hash"]),
+        }
+    )
 
     def run(cmd, **kwargs):
         return (version if list(cmd) == ["ffmpeg", "-version"] else audio)(cmd, **kwargs)
@@ -240,8 +259,11 @@ def test_an_ingest_writes_the_exact_layer_current_with_the_track(env, monkeypatc
     [track] = db.get_tracks()
     [row] = _row(db)
     assert row["uuid_id"] == track.uuid_id
-    assert (row["exact_state"], row["exact_kind"], row["exact_digest"]) \
-        == ("current", "pcm_sha256", ANSWERS["digest"])
+    assert (row["exact_state"], row["exact_kind"], row["exact_digest"]) == (
+        "current",
+        "pcm_sha256",
+        ANSWERS["digest"],
+    )
     assert (row["fp_state"], row["match_state"], row["priority"]) == ("unavailable", "pending", 0)
 
 
@@ -258,7 +280,9 @@ def test_a_present_fingerprinter_leaves_the_fingerprint_pending(env, monkeypatch
 
 
 @pytest.mark.parametrize("failure", [FfmpegError("ffmpeg not found"), CaptureTimeout("slow")])
-def test_ffmpeg_missing_or_timing_out_still_imports_with_the_exact_layer_pending(env, failure, monkeypatch):
+def test_ffmpeg_missing_or_timing_out_still_imports_with_the_exact_layer_pending(
+    env, failure, monkeypatch
+):
     """Never TOOL_UNAVAILABLE for an identity failure."""
     db, _, tmp = env
     source = _flac(tmp / "import" / "lucky.flac")
@@ -270,7 +294,11 @@ def test_ffmpeg_missing_or_timing_out_still_imports_with_the_exact_layer_pending
     [track] = db.get_tracks()
     assert track.file_path.is_file()
     [row] = _row(db)
-    assert (row["exact_state"], row["exact_digest"], row["failure_reason"]) == ("pending", None, None)
+    assert (row["exact_state"], row["exact_digest"], row["failure_reason"]) == (
+        "pending",
+        None,
+        None,
+    )
 
 
 def test_the_ingest_hash_runs_under_the_pipelines_registry(env, monkeypatch):

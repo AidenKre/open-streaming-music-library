@@ -62,11 +62,11 @@ def test_every_case_variant_the_listing_shows_is_removed(setup, monkeypatch):
     for variant in variants:
         variant.mkdir(parents=True, exist_ok=True)
     (root / "alex").mkdir()
-    monkeypatch.setattr(
-        user_delete, "matching_import_dirs", lambda base, folder: list(variants)
-    )
+    monkeypatch.setattr(user_delete, "matching_import_dirs", lambda base, folder: list(variants))
     # Record only: on a case-insensitive volume both names are one directory.
-    monkeypatch.setattr(user_delete.shutil, "rmtree", lambda path, *a, **k: removed.append(str(path)))
+    monkeypatch.setattr(
+        user_delete.shutil, "rmtree", lambda path, *a, **k: removed.append(str(path))
+    )
 
     run_user_delete(db, sam, DeletePaths.from_settings(settings))
 

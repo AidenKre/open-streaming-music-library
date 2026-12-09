@@ -43,11 +43,17 @@ def _reads_of_the_library(statements):
     return [s for s in statements if _TRACK_READ.search(s) or _ANNOUNCED_READ.search(s)]
 
 
-def test_a_receive_for_a_user_without_a_limit_reads_no_track_sizes(db, library, tmp_path, statements):
+def test_a_receive_for_a_user_without_a_limit_reads_no_track_sizes(
+    db, library, tmp_path, statements
+):
     set_storage_limit(db, library.owner_id, "none")
     fill_user(db, owner_id=library.owner_id, tracks=10, size=1000)
     ledger = StorageLedger(
-        db, path=tmp_path, floor_bytes=0, boot_id="boot", default_limit_bytes=LIMIT,
+        db,
+        path=tmp_path,
+        floor_bytes=0,
+        boot_id="boot",
+        default_limit_bytes=LIMIT,
         disk_usage=lambda path: type("Usage", (), {"total": 10**12, "used": 0, "free": 10**12})(),
     )
     statements.clear()

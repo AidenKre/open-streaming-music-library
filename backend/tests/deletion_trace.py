@@ -74,8 +74,18 @@ class _Fault:
     operations only) runs when the fault fires: before its error, or after
     the real call when it has none."""
 
-    def __init__(self, *, error=None, answer=None, has_answer=False, when=None, on_call=1,
-                 times=1, after=False, then=None):
+    def __init__(
+        self,
+        *,
+        error=None,
+        answer=None,
+        has_answer=False,
+        when=None,
+        on_call=1,
+        times=1,
+        after=False,
+        then=None,
+    ):
         self.error, self.answer, self.has_answer = error, answer, has_answer
         self.when, self.on_call, self.times = when, on_call, times
         self.after, self.then = after, then
@@ -93,7 +103,9 @@ class _RecordingLock:
         self._real, self._rig, self._uuid = real, rig, uuid_id
 
     def acquire(self, *args, **kwargs):
-        line = self._rig.begin(f"lock({self._rig.show(self._uuid)}).acquire({self._rig.args(args, kwargs)})")
+        line = self._rig.begin(
+            f"lock({self._rig.show(self._uuid)}).acquire({self._rig.args(args, kwargs)})"
+        )
         return self._rig.end(line, self._real.acquire(*args, **kwargs))
 
     def release(self):
@@ -236,9 +248,14 @@ class DeletionRig:
         patch = self._monkeypatch
         for module, label in ((deletion_worker, "worker"), (deletion_recovery, "recovery")):
             for name in _JUDGEMENTS:
-                patch.setattr(module, name, self._judgement(f"{label}.{name}", getattr(module, name)))
-        patch.setattr(deletion_recovery, "quarantine_trusted", self.recorded(
-            "recovery.quarantine_trusted", deletion_recovery.quarantine_trusted))
+                patch.setattr(
+                    module, name, self._judgement(f"{label}.{name}", getattr(module, name))
+                )
+        patch.setattr(
+            deletion_recovery,
+            "quarantine_trusted",
+            self.recorded("recovery.quarantine_trusted", deletion_recovery.quarantine_trusted),
+        )
         for name in _RECORDED_OS:
             patch.setattr(os, name, self._os_call(name, getattr(os, name)))
         for name in ("stat", "lstat"):
@@ -283,7 +300,8 @@ class DeletionRig:
         """The worker's periodic pass over committed journals."""
         line = self.begin("janitor.retry_cleanups")
         janitor = DeletionJanitor(
-            self.database, executor=self.executor, music_library_dir=self.world.music)
+            self.database, executor=self.executor, music_library_dir=self.world.music
+        )
         self.end(line, janitor.retry_cleanups())
 
     def begin(self, text: str) -> int:
@@ -475,7 +493,9 @@ class DeletionRig:
                 return real(*args, **kwargs)
             shown = " -> ".join(self.show(p) for p in paths) if two_paths else self.show(paths[0])
             line = self.begin(f"os.{name} {shown}")
-            fault = next((f for f in self.faults.get(("os", name), ()) if f.hits(args, kwargs)), None)
+            fault = next(
+                (f for f in self.faults.get(("os", name), ()) if f.hits(args, kwargs)), None
+            )
             try:
                 if fault is not None and fault.error is not None and not fault.after:
                     if fault.then is not None:
@@ -526,7 +546,9 @@ class DeletionRig:
             if path is None or not self._ours(path):
                 return real_fsync(fd)
             line = self.begin(f"os.fsync {self.show(path)}")
-            fault = next((f for f in self.faults.get(("os", "fsync"), ()) if f.hits((path,), {})), None)
+            fault = next(
+                (f for f in self.faults.get(("os", "fsync"), ()) if f.hits((path,), {})), None
+            )
             try:
                 if fault is not None:
                     raise fault.error

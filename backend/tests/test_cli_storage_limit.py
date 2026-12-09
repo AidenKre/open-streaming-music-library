@@ -185,9 +185,7 @@ def test_none_stores_the_kind_none_with_no_bytes(db, settings, tmp_path):
     )
 
 
-def test_default_after_a_size_stores_the_kind_default_and_names_the_default(
-    db, settings, tmp_path
-):
+def test_default_after_a_size_stores_the_kind_default_and_names_the_default(db, settings, tmp_path):
     alice = add_user(db, "alice")
     run_cli(settings, tmp_path, "users", "set-storage-limit", "alice", "200G")
 
@@ -276,6 +274,7 @@ def test_several_unknown_sizes_are_counted_in_the_plural(db, settings, tmp_path)
 def _raise(error):
     def fail(self, *args, **kwargs):
         raise error
+
     return fail
 
 
@@ -294,9 +293,7 @@ def test_a_busy_database_says_nothing_was_changed(db, settings, tmp_path, monkey
     assert result.out == ""
 
 
-def test_a_write_that_fails_otherwise_says_nothing_was_changed(
-    db, settings, tmp_path, monkeypatch
-):
+def test_a_write_that_fails_otherwise_says_nothing_was_changed(db, settings, tmp_path, monkeypatch):
     add_user(db, "alice")
     monkeypatch.setattr(
         type(db), "set_storage_limit", _raise(sqlite3.OperationalError("disk I/O error"))

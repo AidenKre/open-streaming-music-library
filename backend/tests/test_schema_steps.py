@@ -81,7 +81,8 @@ def _rows(path: Path, tables=None) -> dict:
     try:
         if tables is None:
             tables = [
-                r[0] for r in conn.execute(
+                r[0]
+                for r in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type = 'table' "
                     "AND sql NOT LIKE 'CREATE VIRTUAL TABLE%'"
                 )
@@ -105,8 +106,7 @@ def _schema_lines(caplog) -> list:
     (each test clears at the start of the block it checks, so a line an earlier
     open logged never counts, at whatever level the logger was then)."""
     return [
-        r.getMessage() for r in caplog.records
-        if r.name == OPERATOR and "schema" in r.getMessage()
+        r.getMessage() for r in caplog.records if r.name == OPERATOR and "schema" in r.getMessage()
     ]
 
 
@@ -151,10 +151,14 @@ def test_a_step_upgrades_a_file_in_one_open_and_keeps_what_it_held(path, monkeyp
 
 def test_several_steps_run_in_one_open_and_are_logged_as_one_upgrade(path, monkeypatch, caplog):
     calls = []
-    _use_steps(monkeypatch, BASE + 2, {
-        BASE: _adds_table("step_one", BASE + 1, calls),
-        BASE + 1: _adds_table("step_two", BASE + 2, calls),
-    })
+    _use_steps(
+        monkeypatch,
+        BASE + 2,
+        {
+            BASE: _adds_table("step_one", BASE + 1, calls),
+            BASE + 1: _adds_table("step_two", BASE + 2, calls),
+        },
+    )
 
     with caplog.at_level(logging.INFO, logger=OPERATOR):
         caplog.clear()  # only this block's lines, whatever was logged before it
@@ -190,7 +194,11 @@ def test_the_admin_tool_check_never_runs_a_step(path, monkeypatch):
     for suffix in ("-wal", "-shm"):
         Path(f"{path}{suffix}").unlink(missing_ok=True)
     os.utime(path, ns=(_PAST_NS, _PAST_NS))
-    data, mtime, listing = path.read_bytes(), path.stat().st_mtime_ns, sorted(os.listdir(path.parent))
+    data, mtime, listing = (
+        path.read_bytes(),
+        path.stat().st_mtime_ns,
+        sorted(os.listdir(path.parent)),
+    )
     _use_steps(monkeypatch, BASE + 1, {BASE: _adds_table("step_one", BASE + 1, calls)})
 
     with pytest.raises(SchemaVersionRefused) as refused:
@@ -263,10 +271,14 @@ def test_a_step_that_fails_half_way_rolls_back_every_step_of_the_run(path, monke
         conn.execute("DELETE FROM trackmetadata")
         raise _StepFailed("half-way")
 
-    _use_steps(monkeypatch, BASE + 2, {
-        BASE: _adds_table("step_one", BASE + 1),
-        BASE + 1: fails_half_way,
-    })
+    _use_steps(
+        monkeypatch,
+        BASE + 2,
+        {
+            BASE: _adds_table("step_one", BASE + 1),
+            BASE + 1: fails_half_way,
+        },
+    )
 
     with caplog.at_level(logging.INFO, logger=OPERATOR):
         caplog.clear()  # only this block's lines, whatever was logged before it
@@ -279,10 +291,14 @@ def test_a_step_that_fails_half_way_rolls_back_every_step_of_the_run(path, monke
     assert _schema_lines(caplog) == []
 
     # The next start, with a working second step, upgrades the file.
-    _use_steps(monkeypatch, BASE + 2, {
-        BASE: _adds_table("step_one", BASE + 1),
-        BASE + 1: _adds_table("step_two", BASE + 2),
-    })
+    _use_steps(
+        monkeypatch,
+        BASE + 2,
+        {
+            BASE: _adds_table("step_one", BASE + 1),
+            BASE + 1: _adds_table("step_two", BASE + 2),
+        },
+    )
     assert _database(path).initialize() is True
     assert user_version(path) == BASE + 2
 

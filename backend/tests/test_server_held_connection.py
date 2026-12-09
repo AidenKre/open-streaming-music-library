@@ -29,7 +29,9 @@ def database_path(tmp_path):
     return tmp_path / "data" / "database" / "database.db"
 
 
-def test_the_running_server_keeps_the_log_between_requests(open_app_client, database_path, tmp_path):
+def test_the_running_server_keeps_the_log_between_requests(
+    open_app_client, database_path, tmp_path
+):
     with open_app_client() as client:  # signing in wrote a session row
         assert client.get("/").status_code == 200
 
@@ -38,7 +40,8 @@ def test_the_running_server_keeps_the_log_between_requests(open_app_client, data
 
 
 def test_a_row_written_while_serving_is_not_checkpointed_by_its_calls_close(
-        configure_app, database_path, tmp_path):
+    configure_app, database_path, tmp_path
+):
     main = configure_app()
 
     with TestClient(main.app):
@@ -48,7 +51,9 @@ def test_a_row_written_while_serving_is_not_checkpointed_by_its_calls_close(
         assert main.app.state.database.read_setting("probe") == "written while serving"
 
 
-def test_the_shutdown_closes_it_and_that_last_close_checkpoints(configure_app, database_path, tmp_path):
+def test_the_shutdown_closes_it_and_that_last_close_checkpoints(
+    configure_app, database_path, tmp_path
+):
     main = configure_app()
 
     with TestClient(main.app):
@@ -88,7 +93,8 @@ def test_a_failed_startup_closes_it(configure_app, monkeypatch, database_path):
 
 
 def test_a_second_start_of_the_same_app_holds_a_connection_of_its_own(
-        configure_app, database_path, tmp_path):
+    configure_app, database_path, tmp_path
+):
     main = configure_app()
     with TestClient(main.app):
         first = main.app.state.database
@@ -108,7 +114,8 @@ def test_a_second_start_of_the_same_app_holds_a_connection_of_its_own(
 
 
 def test_a_second_server_started_in_the_same_process_works_on_the_same_data(
-        open_app_client, database_path, tmp_path):
+    open_app_client, database_path, tmp_path
+):
     """Each ``open_app_client`` loads the server module afresh, as a restart does."""
     with open_app_client() as client:
         assert client.get("/").status_code == 200

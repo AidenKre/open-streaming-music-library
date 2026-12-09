@@ -6,6 +6,7 @@ spelling that is on disk, and the next edit of the track works too. On a
 case-sensitive disk the two spellings are different folders and the master
 moves, as before. Each test detects the kind of disk of its own temp directory
 at run time and is skipped on the other kind."""
+
 from pathlib import Path
 
 import pytest
@@ -54,7 +55,8 @@ def _world(tmp_path, artist, album, parts):
 def _edit(db, library, track_uuid, fields, mode=WriteMode.db_and_master):
     rev = db.get_track_by_uuid(track_uuid).revision
     return TrackEditor(library, library / ".staging").apply_edit(
-        _lib(db), track_uuid, fields, rev, mode)
+        _lib(db), track_uuid, fields, rev, mode
+    )
 
 
 def _names(directory: Path) -> list[str]:
@@ -71,11 +73,15 @@ def _assert_clean(db, library):
 
 
 @requires_ffmpeg
-@pytest.mark.parametrize("fields,parts,expect_artist,expect_album", [
-    ({"artist": "Metallica"}, ("metallica", "Album"), "Metallica", "Album"),
-    ({"album": "Album"}, ("Art", "album"), "Art", "Album"),
-    ({"artist": "Metallica", "album": "Album"}, ("metallica", "album"), "Metallica", "Album"),
-], ids=["artist-only", "album-only", "both"])
+@pytest.mark.parametrize(
+    "fields,parts,expect_artist,expect_album",
+    [
+        ({"artist": "Metallica"}, ("metallica", "Album"), "Metallica", "Album"),
+        ({"album": "Album"}, ("Art", "album"), "Art", "Album"),
+        ({"artist": "Metallica", "album": "Album"}, ("metallica", "album"), "Metallica", "Album"),
+    ],
+    ids=["artist-only", "album-only", "both"],
+)
 def test_a_case_only_edit_is_written_in_place(ci_tmp, fields, parts, expect_artist, expect_album):
     old_artist, old_album = parts
     library, audio, db, track = _world(ci_tmp, old_artist, old_album, parts)

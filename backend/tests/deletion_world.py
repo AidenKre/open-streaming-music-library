@@ -105,9 +105,13 @@ def dump(db) -> dict[str, list[tuple]]:
     included), read through a fresh connection that is closed again."""
     conn = sqlite3.connect(db.context.database_path)
     try:
-        tables = [r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
-            " ORDER BY name")]
+        tables = [
+            r[0]
+            for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+                " ORDER BY name"
+            )
+        ]
         return {t: conn.execute(f"SELECT * FROM {t}").fetchall() for t in tables}
     finally:
         conn.close()
@@ -163,8 +167,13 @@ def add_master(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data if data is not None else f"master {rel}".encode())
     metadata = TrackMetaData(
-        title=title, artist=artist, album=album, codec="flac", duration=1.0,
-        has_album_art=cover_art_id is not None, cover_art_id=cover_art_id,
+        title=title,
+        artist=artist,
+        album=album,
+        codec="flac",
+        duration=1.0,
+        has_album_art=cover_art_id is not None,
+        cover_art_id=cover_art_id,
     )
     track = Track(file_path=path, metadata=metadata)
     assert Library(world.db, owner).add_track(track=track)
@@ -184,16 +193,19 @@ def counter(world: World) -> int:
     return one(world, "SELECT value FROM revision_counter WHERE id = 0")[0]
 
 
-def accept_job(world: World, *targets, owner: int | None = None, op: str | None = None,
-               now: int = NOW) -> str:
+def accept_job(
+    world: World, *targets, owner: int | None = None, op: str | None = None, now: int = NOW
+) -> str:
     """Accept a job of (uuid, base_revision) targets, in this order."""
     owner = world.owner if owner is None else owner
     op = op or str(uuidlib.uuid4())
-    request = DeletionJobRequest.model_validate({
-        "operation_uuid": op,
-        "targets": [{"uuid_id": u, "base_revision": r} for u, r in targets],
-        "confirmed_count": len(targets),
-    })
+    request = DeletionJobRequest.model_validate(
+        {
+            "operation_uuid": op,
+            "targets": [{"uuid_id": u, "base_revision": r} for u, r in targets],
+            "confirmed_count": len(targets),
+        }
+    )
     assert Library(world.db, owner).create_deletion_job(request, now=now)
     return op
 
@@ -220,14 +232,18 @@ def journal(world: World, uuid_id: str) -> dict | None:
     conn = sqlite3.connect(world.db.context.database_path)
     conn.row_factory = sqlite3.Row
     try:
-        row = conn.execute("SELECT * FROM deletion_journal WHERE uuid_id = ?", (uuid_id,)).fetchone()
+        row = conn.execute(
+            "SELECT * FROM deletion_journal WHERE uuid_id = ?", (uuid_id,)
+        ).fetchone()
         return dict(row) if row else None
     finally:
         conn.close()
 
 
 def tombstone(world: World, uuid_id: str):
-    return one(world, "SELECT revision, owner_id FROM track_tombstones WHERE uuid_id = ?", (uuid_id,))
+    return one(
+        world, "SELECT revision, owner_id FROM track_tombstones WHERE uuid_id = ?", (uuid_id,)
+    )
 
 
 def live(world: World, uuid_id: str) -> bool:

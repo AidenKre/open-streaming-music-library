@@ -24,9 +24,7 @@ def unregister_history_hook(name: str) -> None:
     del _hooks[name]
 
 
-def on_history_events_inserted(
-    conn: sqlite3.Connection, new_events: list[dict[str, Any]]
-) -> None:
+def on_history_events_inserted(conn: sqlite3.Connection, new_events: list[dict[str, Any]]) -> None:
     if not new_events:
         return
     for index, (name, hook) in enumerate(tuple(_hooks.items())):

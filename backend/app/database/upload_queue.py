@@ -24,8 +24,14 @@ _READY_LIMIT_COUNT_SQL = (
 )
 
 _CLAIM_COLUMNS = (
-    "owner_id", "item_uuid", "batch_uuid", "parent_item_uuid", "source_path", "review_version",
-    "detected_metadata", "auto_import",
+    "owner_id",
+    "item_uuid",
+    "batch_uuid",
+    "parent_item_uuid",
+    "source_path",
+    "review_version",
+    "detected_metadata",
+    "auto_import",
 )
 
 
@@ -77,16 +83,20 @@ def _owners_with_work(conn, *, boot_id: str, auto_import: int | None) -> list[in
     """The users with check work (with this ``auto_import``; None: either), in ID order:
     one statement whatever the number of users, each user one index search."""
     only = "" if auto_import is None else " AND i.auto_import = ?"
-    return [r[0] for r in conn.execute(
-        "SELECT id FROM users WHERE deleting_at IS NULL AND EXISTS (SELECT 1 FROM upload_items i"
-        " INDEXED BY idx_upload_items_check_queue"
-        f" WHERE i.owner_id = users.id{only} AND {_check_queue_predicate('i')}) ORDER BY id",
-        (() if auto_import is None else (auto_import,)) + (boot_id,),
-    )]
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT id FROM users WHERE deleting_at IS NULL AND EXISTS (SELECT 1 FROM upload_items i"
+            " INDEXED BY idx_upload_items_check_queue"
+            f" WHERE i.owner_id = users.id{only} AND {_check_queue_predicate('i')}) ORDER BY id",
+            (() if auto_import is None else (auto_import,)) + (boot_id,),
+        )
+    ]
 
 
-def _next_row(conn, *, boot_id: str, level: str | None, turns,
-              exclude: Collection[tuple[int, str]] = ()):
+def _next_row(
+    conn, *, boot_id: str, level: str | None, turns, exclude: Collection[tuple[int, str]] = ()
+):
     """The row a claim at ``level`` (None: any) takes now, or None, passing over the items
     in ``exclude`` ((owner ID, item UUID) pairs). Only users with work are probed, so the
     cost does not grow with the users who have none."""
@@ -95,8 +105,10 @@ def _next_row(conn, *, boot_id: str, level: str | None, turns,
     passed_over: dict[int, list[str]] = {}
     for owner_id, item_uuid in exclude:
         passed_over.setdefault(owner_id, []).append(item_uuid)
-    ids = _owners_with_work(conn, boot_id=boot_id, auto_import=0 if level == "interactive" else None)
-    for owner in (turns(ids) if turns is not None else ids):
+    ids = _owners_with_work(
+        conn, boot_id=boot_id, auto_import=0 if level == "interactive" else None
+    )
+    for owner in turns(ids) if turns is not None else ids:
         skip = passed_over.get(owner, ())
         if level == "interactive":
             if _at_ready_limit(conn, owner):
@@ -105,10 +117,14 @@ def _next_row(conn, *, boot_id: str, level: str | None, turns,
         elif level == "bulk":
             rows = [_probe(conn, boot_id=boot_id, owner_id=owner, auto_import=1, exclude=skip)]
             if _at_ready_limit(conn, owner):
-                rows.append(_probe(conn, boot_id=boot_id, owner_id=owner, auto_import=0, exclude=skip))
+                rows.append(
+                    _probe(conn, boot_id=boot_id, owner_id=owner, auto_import=0, exclude=skip)
+                )
         else:
-            rows = [_probe(conn, boot_id=boot_id, owner_id=owner, auto_import=n, exclude=skip)
-                    for n in (0, 1)]
+            rows = [
+                _probe(conn, boot_id=boot_id, owner_id=owner, auto_import=n, exclude=skip)
+                for n in (0, 1)
+            ]
         found = [row for row in rows if row is not None]
         if found:
             return min(found, key=_order_key)
@@ -144,22 +160,33 @@ def _claim_upload_validation_in(
     def take(conn, row):
         item_key = {"owner_id": row["owner_id"], "item_uuid": row["item_uuid"]}
         if not job_runtime.claim(
-            conn, "upload_items", item_key,
-            boot_id=boot_id, from_state="validating", to_state="validating",
+            conn,
+            "upload_items",
+            item_key,
+            boot_id=boot_id,
+            from_state="validating",
+            to_state="validating",
         ):
             return None  # taken meanwhile
         if job_runtime.cancel_requested(conn, "upload_items", item_key):
             return None  # cancelled meanwhile
-        has_identity = conn.execute(
-            "SELECT 1 FROM upload_item_audio_identity WHERE owner_id = ? AND item_uuid = ?",
-            (row["owner_id"], row["item_uuid"]),
-        ).fetchone() is not None
+        has_identity = (
+            conn.execute(
+                "SELECT 1 FROM upload_item_audio_identity WHERE owner_id = ? AND item_uuid = ?",
+                (row["owner_id"], row["item_uuid"]),
+            ).fetchone()
+            is not None
+        )
         return {**{c: row[c] for c in _CLAIM_COLUMNS}, "has_identity": has_identity}
 
     return job_runtime.claim_next(
         conn,
-        find=lambda conn: _next_row(conn, boot_id=boot_id, level=level, turns=turns, exclude=exclude),
-        reselect=reselect, take=take, served=served,
+        find=lambda conn: _next_row(
+            conn, boot_id=boot_id, level=level, turns=turns, exclude=exclude
+        ),
+        reselect=reselect,
+        take=take,
+        served=served,
     )
 
 
@@ -188,17 +215,22 @@ class UploadQueuePart(DatabaseCore):
         work."""
         with self._connection() as conn:
             return _claim_upload_validation_in(
-                conn, boot_id=boot_id, level=level, turns=turns, served=served, exclude=exclude)
+                conn, boot_id=boot_id, level=level, turns=turns, served=served, exclude=exclude
+            )
 
-    def check_queue_level(self, *, boot_id: str,
-                          exclude: Collection[tuple[int, str]] = ()) -> str | None:
+    def check_queue_level(
+        self, *, boot_id: str, exclude: Collection[tuple[int, str]] = ()
+    ) -> str | None:
         """``"interactive"`` when a claim at interactive level would find an item now, else
         ``"bulk"`` when one at bulk level would, else None: the claim's own predicate and
         order, read in one snapshot, passing over the items in ``exclude`` like the claim."""
         with self._connection() as conn:
             conn.execute("BEGIN")
             for level in ("interactive", "bulk"):
-                if _next_row(conn, boot_id=boot_id, level=level, turns=None, exclude=exclude) is not None:
+                if (
+                    _next_row(conn, boot_id=boot_id, level=level, turns=None, exclude=exclude)
+                    is not None
+                ):
                     return level
             return None
 

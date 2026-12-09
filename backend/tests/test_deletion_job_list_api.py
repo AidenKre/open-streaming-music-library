@@ -33,11 +33,13 @@ def _me(client):
 
 def _create(library, *, now, op=None, targets=1):
     op = op or str(uuid.uuid4())
-    request = DeletionJobRequest.model_validate({
-        "operation_uuid": op,
-        "targets": [{"uuid_id": str(uuid.uuid4()), "base_revision": 1} for _ in range(targets)],
-        "confirmed_count": targets,
-    })
+    request = DeletionJobRequest.model_validate(
+        {
+            "operation_uuid": op,
+            "targets": [{"uuid_id": str(uuid.uuid4()), "base_revision": 1} for _ in range(targets)],
+            "confirmed_count": targets,
+        }
+    )
     assert library.create_deletion_job(request, now=now)
     return op
 
@@ -69,16 +71,23 @@ def test_an_empty_list(module_app_client):
 def test_a_receipt_summarises_its_job(client):
     op = _create(_me(client), now=500, targets=3)
     conn = sqlite3.connect(client.app.state.database.context.database_path)
-    conn.execute("UPDATE deletion_job_items SET status = 'deleted', tombstone_revision = 4"
-                 " WHERE position = 0")
+    conn.execute(
+        "UPDATE deletion_job_items SET status = 'deleted', tombstone_revision = 4"
+        " WHERE position = 0"
+    )
     conn.commit()
     conn.close()
 
     assert client.get(PATH).json() == {
-        "jobs": [{
-            "operation_uuid": op, "created_at": 500, "status": "running", "item_count": 3,
-            "state_counts": {"deleted": 1, "pending": 2},
-        }],
+        "jobs": [
+            {
+                "operation_uuid": op,
+                "created_at": 500,
+                "status": "running",
+                "item_count": 3,
+                "state_counts": {"deleted": 1, "pending": 2},
+            }
+        ],
         "next_after": None,
     }
 
@@ -101,7 +110,9 @@ def test_more_than_25_jobs_with_tied_created_at_page_with_no_duplicate_or_skip(c
 
     ops, pages = _all_pages(client)
 
-    assert ops == sorted(made, reverse=True)  # independent expectation: (created_at, uuid) descending
+    assert ops == sorted(
+        made, reverse=True
+    )  # independent expectation: (created_at, uuid) descending
     assert len(set(ops)) == len(made) == 66
     assert pages == 3  # 25 + 25 + 16
 
@@ -127,15 +138,19 @@ def _cursor(key) -> str:
     return base64.urlsafe_b64encode(json.dumps(key).encode()).rstrip(b"=").decode()
 
 
-@pytest.mark.parametrize("after", [
-    "not base64!",
-    _cursor([1]),
-    _cursor([1, "not-a-uuid"]),
-    _cursor(["1", str(uuid.uuid4())]),
-    _cursor([1, str(uuid.uuid4()), "extra"]),
-    _cursor({"created_at": 1}),
-    "A" * 600,
-], ids=["garbage", "short", "bad-uuid", "string-time", "long", "object", "oversized"])
+@pytest.mark.parametrize(
+    "after",
+    [
+        "not base64!",
+        _cursor([1]),
+        _cursor([1, "not-a-uuid"]),
+        _cursor(["1", str(uuid.uuid4())]),
+        _cursor([1, str(uuid.uuid4()), "extra"]),
+        _cursor({"created_at": 1}),
+        "A" * 600,
+    ],
+    ids=["garbage", "short", "bad-uuid", "string-time", "long", "object", "oversized"],
+)
 def test_an_invalid_cursor_is_422_invalid_cursor(module_app_client, after):
     client = module_app_client
     response = client.get(PATH, params={"after": after})
@@ -170,11 +185,17 @@ def test_another_users_jobs_are_never_listed(client):
 
 # ── ?unfinished=true ────────────────────────────────────────────────────────
 
+
 def _finish(client, op):
-    sql_exec(client, "UPDATE deletion_job_items SET status = 'deleted', tombstone_revision = 1"
-             " WHERE operation_uuid = ?", (op,))
-    sql_exec(client, "UPDATE deletion_jobs SET status = 'completed' WHERE operation_uuid = ?",
-             (op,))
+    sql_exec(
+        client,
+        "UPDATE deletion_job_items SET status = 'deleted', tombstone_revision = 1"
+        " WHERE operation_uuid = ?",
+        (op,),
+    )
+    sql_exec(
+        client, "UPDATE deletion_jobs SET status = 'completed' WHERE operation_uuid = ?", (op,)
+    )
 
 
 def _mixed_jobs(client):

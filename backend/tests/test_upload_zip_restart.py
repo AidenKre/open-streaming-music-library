@@ -18,8 +18,24 @@ from tests.identity_worker_fixtures import sql
 from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import BOOT, FakeProbe, item_row
 from tests.upload_zip_fixtures import (
-    BOOT2, CallbackFiles, DeadLedger, Entry, FailingFiles, LedgerSpy, children_of, crash_at, files_under,
-    make_expander, make_ledger, many_entries, many_worker, small_chunks, stage_zip, stop_at, wrap, zip_worker,
+    BOOT2,
+    CallbackFiles,
+    DeadLedger,
+    Entry,
+    FailingFiles,
+    LedgerSpy,
+    children_of,
+    crash_at,
+    files_under,
+    make_expander,
+    make_ledger,
+    many_entries,
+    many_worker,
+    small_chunks,
+    stage_zip,
+    stop_at,
+    wrap,
+    zip_worker,
 )
 
 ONE, TWO = "disc1/one.flac", "disc1/two.flac"
@@ -38,7 +54,9 @@ def stopped(db, root, tmp_path):
 
 
 def second_worker(db, root, tmp_path, probe=None):
-    expander = make_expander(db, root, tmp_path, ledger=make_ledger(db, tmp_path, boot_id=BOOT2), boot_id=BOOT2)
+    expander = make_expander(
+        db, root, tmp_path, ledger=make_ledger(db, tmp_path, boot_id=BOOT2), boot_id=BOOT2
+    )
     return zip_worker(db, root, tmp_path, expander=expander, boot_id=BOOT2, probe=probe)
 
 
@@ -56,7 +74,9 @@ def test_restart_reuses_child_uuids(db, root, tmp_path, stopped):
     staged, kids = stopped
     assert second_worker(db, root, tmp_path).process_one() == "expanded"
     after = children_of(db, staged)
-    assert {c["member_order_key"]: c["item_uuid"] for c in after} == {k: v["item_uuid"] for k, v in kids.items()}
+    assert {c["member_order_key"]: c["item_uuid"] for c in after} == {
+        k: v["item_uuid"] for k, v in kids.items()
+    }
     assert item_row(db, staged)["state"] == "expanded"
     sources = {Path(c["source_path"]) for c in after}
     assert files_under(root) == sources
@@ -66,7 +86,10 @@ def test_restart_reuses_child_uuids(db, root, tmp_path, stopped):
 
 def test_leftover_parts_and_stale_source_are_overwritten(db, root, tmp_path, stopped):
     staged, kids = stopped
-    folders = {n: root / str(staged["owner_id"]) / staged["batch_uuid"] / c["item_uuid"] for n, c in kids.items()}
+    folders = {
+        n: root / str(staged["owner_id"]) / staged["batch_uuid"] / c["item_uuid"]
+        for n, c in kids.items()
+    }
     for folder in folders.values():
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "source.part").write_bytes(b"junk")
@@ -80,7 +103,11 @@ def test_leftover_parts_and_stale_source_are_overwritten(db, root, tmp_path, sto
 
 def test_children_are_never_claimed_before_the_parent_expands(db, root, tmp_path, stopped):
     staged, kids = stopped
-    sql(db, "UPDATE upload_items SET progress_at = 0 WHERE parent_item_uuid = ?", (staged["item_uuid"],))
+    sql(
+        db,
+        "UPDATE upload_items SET progress_at = 0 WHERE parent_item_uuid = ?",
+        (staged["item_uuid"],),
+    )
     probe = FakeProbe()
     worker = second_worker(db, root, tmp_path, probe=probe)
     assert worker.process_one() == "expanded"
@@ -90,7 +117,11 @@ def test_children_are_never_claimed_before_the_parent_expands(db, root, tmp_path
 
 def test_dead_lease_is_reconciled_then_expanded_with_same_ids(db, root, tmp_path, stopped):
     staged, kids = stopped
-    sql(db, "UPDATE upload_items SET lease_boot_id = 'boot-dead' WHERE item_uuid = ?", (staged["item_uuid"],))
+    sql(
+        db,
+        "UPDATE upload_items SET lease_boot_id = 'boot-dead' WHERE item_uuid = ?",
+        (staged["item_uuid"],),
+    )
     reconcile_upload_validation(db, boot_id=BOOT2)
     assert item_row(db, staged)["lease_boot_id"] is None
     assert second_worker(db, root, tmp_path).process_one() == "expanded"
@@ -101,24 +132,33 @@ def test_dead_lease_is_reconciled_then_expanded_with_same_ids(db, root, tmp_path
 # A ZIP larger than one transaction's rows: two full chunks and a tail of two
 # entries, in the chunks the ``small_chunks`` fixture sets.
 
+
 def expand_cost(root, staged) -> int:
     return disk_cost(1, block_size(owner_dir(root, staged["owner_id"])))
 
 
 def test_a_large_manifest_is_written_in_three_chunks_and_complete_only_with_the_last(
-        db, root, tmp_path, small_chunks):
+    db, root, tmp_path, small_chunks
+):
     rows = small_chunks
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))
     seen = []
-    with wrap(db, "ensure_upload_manifest", after=lambda n, result: seen.append(
-            (item_row(db, staged)["kind"], len(children_of(db, staged)), len(result)))):
+    with wrap(
+        db,
+        "ensure_upload_manifest",
+        after=lambda n, result: seen.append(
+            (item_row(db, staged)["kind"], len(children_of(db, staged)), len(result))
+        ),
+    ):
         assert many_worker(db, root, tmp_path, many).process_one() == "expanded"
 
     assert seen == [(None, rows, 0), (None, 2 * rows, 0), ("zip", many, many)]
 
 
-def test_a_manifest_cut_between_its_chunks_is_written_again_at_restart(db, root, tmp_path, small_chunks):
+def test_a_manifest_cut_between_its_chunks_is_written_again_at_restart(
+    db, root, tmp_path, small_chunks
+):
     rows = small_chunks
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))
@@ -139,7 +179,9 @@ def test_a_manifest_cut_between_its_chunks_is_written_again_at_restart(db, root,
         assert Path(c["source_path"]).read_bytes() == bytes([n % 251])
 
 
-def test_a_publication_cut_between_its_chunks_continues_at_restart(db, root, tmp_path, small_chunks):
+def test_a_publication_cut_between_its_chunks_continues_at_restart(
+    db, root, tmp_path, small_chunks
+):
     rows = small_chunks
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))
@@ -147,18 +189,25 @@ def test_a_publication_cut_between_its_chunks_continues_at_restart(db, root, tmp
     with wrap(db, "finish_upload_expansion", before=stop_at(worker, 1)):
         assert worker.process_one() == "interrupted"
     assert item_row(db, staged)["state"] == "validating"
-    first = {c["item_uuid"]: os.stat(c["source_path"]).st_ino
-             for c in children_of(db, staged) if c["source_path"] is not None}
+    first = {
+        c["item_uuid"]: os.stat(c["source_path"]).st_ino
+        for c in children_of(db, staged)
+        if c["source_path"] is not None
+    }
     assert len(first) == rows
     spy = LedgerSpy(make_ledger(db, tmp_path, boot_id=BOOT2))
 
-    assert many_worker(db, root, tmp_path, many, boot_id=BOOT2, ledger=spy).process_one() == "expanded"
+    assert (
+        many_worker(db, root, tmp_path, many, boot_id=BOOT2, ledger=spy).process_one() == "expanded"
+    )
 
     # Only what the first run did not publish is reserved again.
     assert sum(r["nbytes"] for r in spy.reserves) == (many - rows) * expand_cost(root, staged)
     after = children_of(db, staged)
     assert all(c["source_path"] is not None for c in after)
-    assert {c["item_uuid"]: os.stat(c["source_path"]).st_ino for c in after if c["item_uuid"] in first} == first
+    assert {
+        c["item_uuid"]: os.stat(c["source_path"]).st_ino for c in after if c["item_uuid"] in first
+    } == first
     quota = sql(db, "SELECT subject_ref FROM storage_reservations WHERE purpose = 'upload_source'")
     assert sorted(r["subject_ref"] for r in quota) == sorted(c["item_uuid"] for c in after)
     assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
@@ -168,28 +217,40 @@ def test_a_publication_cut_between_its_chunks_continues_at_restart(db, root, tmp
 
 
 def test_each_published_chunk_lowers_the_reservation_and_only_the_last_expands(
-        db, root, tmp_path, small_chunks):
+    db, root, tmp_path, small_chunks
+):
     rows = small_chunks
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))
-    expand_rows = ("SELECT SUM(bytes) AS bytes FROM storage_reservations"
-                   " WHERE purpose IN ('upload_expand', 'import_unpack') HAVING COUNT(*) > 0")
+    expand_rows = (
+        "SELECT SUM(bytes) AS bytes FROM storage_reservations"
+        " WHERE purpose IN ('upload_expand', 'import_unpack') HAVING COUNT(*) > 0"
+    )
     reserved, seen = [], []
-    with wrap(db, "finish_upload_expansion",
-              before=lambda n: reserved.extend(r["bytes"] for r in sql(db, expand_rows)) if n == 0 else None,
-              after=lambda n, result: seen.append(
-                  ([r["bytes"] for r in sql(db, expand_rows)], item_row(db, staged)["state"], len(result)))):
+    with wrap(
+        db,
+        "finish_upload_expansion",
+        before=lambda n: (
+            reserved.extend(r["bytes"] for r in sql(db, expand_rows)) if n == 0 else None
+        ),
+        after=lambda n, result: seen.append(
+            ([r["bytes"] for r in sql(db, expand_rows)], item_row(db, staged)["state"], len(result))
+        ),
+    ):
         assert many_worker(db, root, tmp_path, many).process_one() == "expanded"
 
     cost = expand_cost(root, staged)
     assert reserved == [many * cost]
-    assert seen == [([(many - rows) * cost], "validating", rows),
-                    ([(many - 2 * rows) * cost], "validating", rows),
-                    ([], "expanded", many - 2 * rows)]
+    assert seen == [
+        ([(many - rows) * cost], "validating", rows),
+        ([(many - 2 * rows) * cost], "validating", rows),
+        ([], "expanded", many - 2 * rows),
+    ]
 
 
 def test_a_failure_after_a_cut_publication_leaves_no_child_quota_row_or_file(
-        db, root, tmp_path, small_chunks):
+    db, root, tmp_path, small_chunks
+):
     rows = small_chunks
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))
@@ -198,17 +259,22 @@ def test_a_failure_after_a_cut_publication_leaves_no_child_quota_row_or_file(
         assert worker.process_one() == "interrupted"
     broken = FailingFiles("write_block", OSError(errno.EIO, "I/O error"), nth=1)
 
-    assert many_worker(db, root, tmp_path, many, boot_id=BOOT2, files=broken).process_one() == "failed"
+    assert (
+        many_worker(db, root, tmp_path, many, boot_id=BOOT2, files=broken).process_one() == "failed"
+    )
 
     kids = children_of(db, staged)
-    assert len(kids) == rows and all(c["state"] == "failed" and c["source_path"] is None for c in kids)
+    assert len(kids) == rows and all(
+        c["state"] == "failed" and c["source_path"] is None for c in kids
+    )
     quota = sql(db, "SELECT subject_ref FROM storage_reservations WHERE purpose = 'upload_source'")
     assert [r["subject_ref"] for r in quota] == [staged["item_uuid"]]
     assert files_under(root) == {staged["source"]}
 
 
 def test_a_crash_between_publication_chunks_is_finished_at_restart_with_nothing_counted_twice(
-        db, root, tmp_path, small_chunks):
+    db, root, tmp_path, small_chunks
+):
     rows = small_chunks
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))
@@ -219,25 +285,47 @@ def test_a_crash_between_publication_chunks_is_finished_at_restart_with_nothing_
     cost = expand_cost(root, staged)
     # The first chunk's children are published and counted by their own rows; the
     # dead run's reservation holds only what it had not published.
-    first = {c["item_uuid"]: os.stat(c["source_path"]).st_ino
-             for c in children_of(db, staged) if c["source_path"] is not None}
+    first = {
+        c["item_uuid"]: os.stat(c["source_path"]).st_ino
+        for c in children_of(db, staged)
+        if c["source_path"] is not None
+    }
     assert len(first) == rows and item_row(db, staged)["lease_boot_id"] == BOOT
-    held = sql(db, "SELECT SUM(bytes) AS bytes, MIN(lease_boot_id) AS boot FROM storage_reservations"
-                   " WHERE purpose IN ('upload_expand', 'import_unpack')")
+    held = sql(
+        db,
+        "SELECT SUM(bytes) AS bytes, MIN(lease_boot_id) AS boot FROM storage_reservations"
+        " WHERE purpose IN ('upload_expand', 'import_unpack')",
+    )
     assert held == [{"bytes": (many - rows) * cost, "boot": BOOT}]
 
     # The restart: the start-up steps, then the next checker.
     reconcile_upload_validation(db, boot_id=BOOT2)
     make_ledger(db, tmp_path, boot_id=BOOT2).reconcile()
     reconcile_expanded_archives(db, root)
-    assert sql(db, "SELECT * FROM storage_reservations WHERE purpose IN ('upload_expand', 'import_unpack')") == []
+    assert (
+        sql(
+            db,
+            "SELECT * FROM storage_reservations WHERE purpose IN ('upload_expand', 'import_unpack')",
+        )
+        == []
+    )
     spy = LedgerSpy(make_ledger(db, tmp_path, boot_id=BOOT2))
-    assert many_worker(db, root, tmp_path, many, boot_id=BOOT2, ledger=spy).process_one() == "expanded"
+    assert (
+        many_worker(db, root, tmp_path, many, boot_id=BOOT2, ledger=spy).process_one() == "expanded"
+    )
 
     assert sum(r["nbytes"] for r in spy.reserves) == (many - rows) * cost
     after = children_of(db, staged)
-    assert {c["item_uuid"]: os.stat(c["source_path"]).st_ino for c in after if c["item_uuid"] in first} == first
+    assert {
+        c["item_uuid"]: os.stat(c["source_path"]).st_ino for c in after if c["item_uuid"] in first
+    } == first
     quota = sql(db, "SELECT subject_ref FROM storage_reservations WHERE purpose = 'upload_source'")
     assert sorted(r["subject_ref"] for r in quota) == sorted(c["item_uuid"] for c in after)
-    assert sql(db, "SELECT * FROM storage_reservations WHERE purpose IN ('upload_expand', 'import_unpack')") == []
+    assert (
+        sql(
+            db,
+            "SELECT * FROM storage_reservations WHERE purpose IN ('upload_expand', 'import_unpack')",
+        )
+        == []
+    )
     assert files_under(root) == {Path(c["source_path"]) for c in after}

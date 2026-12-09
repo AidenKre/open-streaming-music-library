@@ -81,7 +81,8 @@ def _write(db, uuid_id, identity, *, audio_unchanged, commit=True):
 def _aac(computed_at=1_800_000_000):
     return AudioIdentity(
         exact=ExactAudioHash(KIND_PACKETS, NEW_DIGEST, 44100, 2, None),
-        tool_versions="ffmpeg 9.0.2", computed_at=computed_at,
+        tool_versions="ffmpeg 9.0.2",
+        computed_at=computed_at,
     )
 
 
@@ -98,14 +99,33 @@ def test_a_converted_file_gets_its_job_identity_and_a_new_generation(db):
     assert _write(db, uuid_id, _aac(), audio_unchanged=False) is True
 
     row = _identity(db, uuid_id)
-    assert {k: row[k] for k in (
-        "generation", "exact_state", "exact_kind", "exact_digest", "sample_rate_hz", "channels",
-        "bits_per_sample", "failure_reason", "computed_at", "tool_versions", *LIFECYCLE,
-    )} == {
-        "generation": 4, "exact_state": "current", "exact_kind": "packets_sha256",
-        "exact_digest": NEW_DIGEST, "sample_rate_hz": 44100, "channels": 2,
-        "bits_per_sample": None, "failure_reason": None, "computed_at": 1_800_000_000,
-        "tool_versions": "ffmpeg 9.0.2", **LIFECYCLE,
+    assert {
+        k: row[k]
+        for k in (
+            "generation",
+            "exact_state",
+            "exact_kind",
+            "exact_digest",
+            "sample_rate_hz",
+            "channels",
+            "bits_per_sample",
+            "failure_reason",
+            "computed_at",
+            "tool_versions",
+            *LIFECYCLE,
+        )
+    } == {
+        "generation": 4,
+        "exact_state": "current",
+        "exact_kind": "packets_sha256",
+        "exact_digest": NEW_DIGEST,
+        "sample_rate_hz": 44100,
+        "channels": 2,
+        "bits_per_sample": None,
+        "failure_reason": None,
+        "computed_at": 1_800_000_000,
+        "tool_versions": "ffmpeg 9.0.2",
+        **LIFECYCLE,
     }
 
 
@@ -145,12 +165,15 @@ def test_no_fingerprinter_stays_unavailable_after_a_conversion(db):
 def _unreadable(db, uuid_id, *, exact_state="failed", fp_state="failed"):
     """What the worker leaves after the exact hash failed for good: exact 'failed'
     with nothing known, and the fingerprint marked failed with it (no fpcalc run)."""
-    sql_dicts(db, "UPDATE track_audio_identity SET generation = 3, exact_state = ?, "
-             "exact_kind = NULL, exact_digest = NULL, sample_rate_hz = NULL, channels = NULL, "
-             "bits_per_sample = NULL, fp_state = ?, fp_algorithm = 'chromaprint-2', "
-             "match_state = 'current', attempts = 4, next_attempt_at = NULL, "
-             "failure_reason = 'decode_error' WHERE uuid_id = ?",
-         (exact_state, fp_state, uuid_id))
+    sql_dicts(
+        db,
+        "UPDATE track_audio_identity SET generation = 3, exact_state = ?, "
+        "exact_kind = NULL, exact_digest = NULL, sample_rate_hz = NULL, channels = NULL, "
+        "bits_per_sample = NULL, fp_state = ?, fp_algorithm = 'chromaprint-2', "
+        "match_state = 'current', attempts = 4, next_attempt_at = NULL, "
+        "failure_reason = 'decode_error' WHERE uuid_id = ?",
+        (exact_state, fp_state, uuid_id),
+    )
 
 
 @pytest.mark.parametrize("exact_state", ["failed", "pending"])
@@ -168,19 +191,23 @@ def test_an_unchanged_conversion_retries_a_print_the_failed_exact_hash_failed(db
     assert (row["exact_state"], row["fp_state"]) == ("current", "pending")
     assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
     # ...and the fingerprinting worker sees it as due work.
-    assert db.next_identity_work(
-        2_000_000_000, skip={}, owner_id=ANY_OWNER, fingerprint=True
-    ) == uuid_id
+    assert (
+        db.next_identity_work(2_000_000_000, skip={}, owner_id=ANY_OWNER, fingerprint=True)
+        == uuid_id
+    )
 
 
-@pytest.mark.parametrize("exact_state, fp_state", [
-    ("current", "failed"),       # the print failed for its own reason; the audio did not change
-    ("current", "current"),      # a stored print of unchanged audio is kept
-    ("current", "too_short"),
-    ("current", "low_information"),
-    ("failed", "unavailable"),   # no fingerprinter: never claims one exists
-    ("failed", "pending"),       # already waiting
-])
+@pytest.mark.parametrize(
+    "exact_state, fp_state",
+    [
+        ("current", "failed"),  # the print failed for its own reason; the audio did not change
+        ("current", "current"),  # a stored print of unchanged audio is kept
+        ("current", "too_short"),
+        ("current", "low_information"),
+        ("failed", "unavailable"),  # no fingerprinter: never claims one exists
+        ("failed", "pending"),  # already waiting
+    ],
+)
 def test_an_unchanged_conversion_keeps_every_other_print_state(db, exact_state, fp_state):
     uuid_id = _track(db)
     if exact_state == "current":
@@ -191,8 +218,11 @@ def test_an_unchanged_conversion_keeps_every_other_print_state(db, exact_state, 
     _write(db, uuid_id, _current(computed_at=1_900_000_000), audio_unchanged=True)
 
     row = _identity(db, uuid_id)
-    assert (row["exact_state"], row["fp_state"], row["fp_algorithm"]) \
-        == ("current", fp_state, "chromaprint-2")
+    assert (row["exact_state"], row["fp_state"], row["fp_algorithm"]) == (
+        "current",
+        fp_state,
+        "chromaprint-2",
+    )
 
 
 def test_a_changed_conversion_still_re_pends_a_print_that_failed_on_its_own(db):
@@ -208,14 +238,27 @@ def test_a_failed_job_hash_is_stored_pending_with_nothing_known(db):
     uuid_id = _track(db)
     _settled(db, uuid_id)
 
-    _write(db, uuid_id, AudioIdentity(
-        exact=ExactUnavailable("failed", "tool_missing"), tool_versions=None, computed_at=7,
-    ), audio_unchanged=False)
+    _write(
+        db,
+        uuid_id,
+        AudioIdentity(
+            exact=ExactUnavailable("failed", "tool_missing"),
+            tool_versions=None,
+            computed_at=7,
+        ),
+        audio_unchanged=False,
+    )
 
     row = _identity(db, uuid_id)
-    assert (row["generation"], row["exact_state"], row["exact_kind"], row["exact_digest"],
-            row["sample_rate_hz"], row["channels"], row["failure_reason"]) \
-        == (4, "pending", None, None, None, None, None)
+    assert (
+        row["generation"],
+        row["exact_state"],
+        row["exact_kind"],
+        row["exact_digest"],
+        row["sample_rate_hz"],
+        row["channels"],
+        row["failure_reason"],
+    ) == (4, "pending", None, None, None, None, None)
     assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
 
 
@@ -258,10 +301,27 @@ def test_the_owned_read_returns_the_row_for_the_owner_only(db):
 
     assert Library(db, other).get_audio_identity(uuid_id) is None
     row = Library(db, db.owner_id).get_audio_identity(uuid_id)
-    assert {k: row[k] for k in ("generation", "exact_state", "exact_kind", "exact_digest",
-                                "sample_rate_hz", "channels")} \
-        == {k: before[k] for k in ("generation", "exact_state", "exact_kind", "exact_digest",
-                                   "sample_rate_hz", "channels")}
+    assert {
+        k: row[k]
+        for k in (
+            "generation",
+            "exact_state",
+            "exact_kind",
+            "exact_digest",
+            "sample_rate_hz",
+            "channels",
+        )
+    } == {
+        k: before[k]
+        for k in (
+            "generation",
+            "exact_state",
+            "exact_kind",
+            "exact_digest",
+            "sample_rate_hz",
+            "channels",
+        )
+    }
     assert Library(db, db.owner_id).get_audio_identity("no-such-uuid") is None
 
 
@@ -274,14 +334,25 @@ def test_the_relocating_commit_writes_the_job_identity_in_its_transaction(db):
     job_id = running_conversion_job(db, uuid_id)
 
     db.complete_conversion_job(
-        job_id, uuid_id, "aac", 256.0, 44100, 2, file_path="/m/Lucky.m4a",
-        identity=_aac(), audio_unchanged=False,
+        job_id,
+        uuid_id,
+        "aac",
+        256.0,
+        44100,
+        2,
+        file_path="/m/Lucky.m4a",
+        identity=_aac(),
+        audio_unchanged=False,
         file_size=None,
     )
 
     row = _identity(db, uuid_id)
-    assert (row["generation"], row["exact_kind"], row["exact_digest"], row["fp_state"]) \
-        == (4, "packets_sha256", NEW_DIGEST, "pending")
+    assert (row["generation"], row["exact_kind"], row["exact_digest"], row["fp_state"]) == (
+        4,
+        "packets_sha256",
+        NEW_DIGEST,
+        "pending",
+    )
     assert db.get_conversion_job(job_id)["status"] == "done"
 
 
@@ -291,8 +362,15 @@ def test_the_relocating_commit_passes_audio_unchanged_through(db):
     job_id = running_conversion_job(db, uuid_id)
 
     db.complete_conversion_job(
-        job_id, uuid_id, "alac", None, 44100, 2, file_path="/m/Lucky.m4a",
-        identity=_current(), audio_unchanged=True,
+        job_id,
+        uuid_id,
+        "alac",
+        None,
+        44100,
+        2,
+        file_path="/m/Lucky.m4a",
+        identity=_current(),
+        audio_unchanged=True,
         file_size=None,
     )
 
@@ -307,8 +385,15 @@ def test_a_refused_commit_leaves_the_identity_untouched(db):
 
     with pytest.raises(ConversionJobNotRunning):
         db.complete_conversion_job(
-            job_id, uuid_id, "aac", 256.0, 44100, 2, file_path="/m/Lucky.m4a",
-            identity=_aac(), audio_unchanged=False,
+            job_id,
+            uuid_id,
+            "aac",
+            256.0,
+            44100,
+            2,
+            file_path="/m/Lucky.m4a",
+            identity=_aac(),
+            audio_unchanged=False,
             file_size=None,
         )
 
@@ -324,15 +409,26 @@ def test_an_in_place_commit_marks_the_identity_stale_before_the_replace(db):
     job_id = running_conversion_job(db, uuid_id)
 
     db.complete_conversion_job(
-        job_id, uuid_id, "aac", 256.0, 44100, 2, file_path=None,
+        job_id,
+        uuid_id,
+        "aac",
+        256.0,
+        44100,
+        2,
+        file_path=None,
         inplace_journal=("/m/Lucky.flac", "/s/t.m4a"),
         file_size=None,
     )
 
     row = _identity(db, uuid_id)
-    assert (row["generation"], row["exact_state"], row["exact_kind"], row["exact_digest"],
-            row["fp_state"], row["match_state"]) \
-        == (before["generation"] + 1, "pending", None, None, "pending", "pending")
+    assert (
+        row["generation"],
+        row["exact_state"],
+        row["exact_kind"],
+        row["exact_digest"],
+        row["fp_state"],
+        row["match_state"],
+    ) == (before["generation"] + 1, "pending", None, None, "pending", "pending")
 
 
 # --- the conversion writers open no second connection ------------------------
@@ -346,8 +442,15 @@ def test_no_conversion_identity_writer_opens_a_connection_inside_its_transaction
     connection_depth["max"] = 0
 
     db.complete_conversion_job(
-        job_id, uuid_id, "aac", 256.0, 44100, 2, file_path="/m/Lucky.m4a",
-        identity=_aac(), audio_unchanged=False,
+        job_id,
+        uuid_id,
+        "aac",
+        256.0,
+        44100,
+        2,
+        file_path="/m/Lucky.m4a",
+        identity=_aac(),
+        audio_unchanged=False,
         file_size=None,
     )
     db.write_conversion_identity(uuid_id, _aac())
@@ -404,22 +507,37 @@ def _packets(digest, channels=2):
 # A lossless copy keeps its source's group; a lossy input and each converted packet
 # stream have their own digest. Parameters as the real computer reported them.
 EXACT = {
-    "flac24.flac": _pcm(G24, 24), "flac24.flac>alac": _pcm(G24, 24),
-    "alac24.m4a": _pcm(G24, 24), "alac24.m4a>flac": _pcm(G24, 24),
-    "wav24.wav": _pcm(G24, 24), "wav24.wav>flac": _pcm(G24, 24), "wav24.wav>alac": _pcm(G24, 24),
-    "flac24_level0.flac": _pcm(G24, 24), "flac24_level0.flac>alac": _pcm(G24, 24),
-    "flac24_retag.flac": _pcm(G24, 24), "flac24_retag.flac>alac": _pcm(G24, 24),
-    "flac16.flac": _pcm(G16, 16), "flac16.flac>alac": _pcm(G16, 16),
-    "alac16.m4a": _pcm(G16, 16), "alac16.m4a>flac": _pcm(G16, 16),
-    "wav16.wav": _pcm(G16, 16), "wav16.wav>flac": _pcm(G16, 16), "wav16.wav>alac": _pcm(G16, 16),
+    "flac24.flac": _pcm(G24, 24),
+    "flac24.flac>alac": _pcm(G24, 24),
+    "alac24.m4a": _pcm(G24, 24),
+    "alac24.m4a>flac": _pcm(G24, 24),
+    "wav24.wav": _pcm(G24, 24),
+    "wav24.wav>flac": _pcm(G24, 24),
+    "wav24.wav>alac": _pcm(G24, 24),
+    "flac24_level0.flac": _pcm(G24, 24),
+    "flac24_level0.flac>alac": _pcm(G24, 24),
+    "flac24_retag.flac": _pcm(G24, 24),
+    "flac24_retag.flac>alac": _pcm(G24, 24),
+    "flac16.flac": _pcm(G16, 16),
+    "flac16.flac>alac": _pcm(G16, 16),
+    "alac16.m4a": _pcm(G16, 16),
+    "alac16.m4a>flac": _pcm(G16, 16),
+    "wav16.wav": _pcm(G16, 16),
+    "wav16.wav>flac": _pcm(G16, 16),
+    "wav16.wav>alac": _pcm(G16, 16),
     # 16-bit audio padded into 24 bits: advertised 24, still the 16-bit audio.
-    "flac16_padded24.flac": _pcm(G16, 24), "flac16_padded24.flac>alac": _pcm(G16, 24),
-    "flac24_silence.flac": _pcm(G24_SILENCE, 24), "flac24_silence.flac>alac": _pcm(G24_SILENCE, 24),
-    "unrelated24.flac": _pcm(GUNRELATED, 24), "unrelated24.flac>alac": _pcm(GUNRELATED, 24),
+    "flac16_padded24.flac": _pcm(G16, 24),
+    "flac16_padded24.flac>alac": _pcm(G16, 24),
+    "flac24_silence.flac": _pcm(G24_SILENCE, 24),
+    "flac24_silence.flac>alac": _pcm(G24_SILENCE, 24),
+    "unrelated24.flac": _pcm(GUNRELATED, 24),
+    "unrelated24.flac>alac": _pcm(GUNRELATED, 24),
     "wav_f32.wav": ExactAudioHash(KIND_PCM_FLOAT, "f3" * 32, 44100, 2, 32),
     "wav_f32.wav>flac": _pcm("f2" * 32, 24),
-    "mp3_320.mp3": _packets("a3" * 32), "mp3_320.mp3>flac": _pcm("a4" * 32, 16),
-    "aac256.m4a": _packets("ac" * 32), "aac256.m4a>alac": _pcm("ad" * 32, 16),
+    "mp3_320.mp3": _packets("a3" * 32),
+    "mp3_320.mp3>flac": _pcm("a4" * 32, 16),
+    "aac256.m4a": _packets("ac" * 32),
+    "aac256.m4a>alac": _pcm("ad" * 32, 16),
     "flac24.flac>aac@256": _packets("b1" * 32),
     "alac16.m4a>mp3@320": _packets("b2" * 32),
     "two.m4a>flac": _pcm("b3" * 32, 16),
@@ -437,7 +555,7 @@ def _plant(path, label):
 def _label_of(path):
     data = Path(path).read_bytes()
     assert data.startswith(_LABEL), f"{Path(path).name} is no labelled test file"
-    return data[len(_LABEL):].split(b"\n", 1)[0].decode()
+    return data[len(_LABEL) :].split(b"\n", 1)[0].decode()
 
 
 def _hint_of(label):
@@ -456,8 +574,9 @@ def _target_key(target, bitrate):
     return target if bitrate is None else f"{target}@{bitrate}"
 
 
-def _fake_compute(path, codec_hint, *, fingerprinter=None, known_duration_s=None, params=None,
-                  options=None):
+def _fake_compute(
+    path, codec_hint, *, fingerprinter=None, known_duration_s=None, params=None, options=None
+):
     """The identity computer: the exact hash of the bytes it is given, by their label."""
     label = _label_of(path)
     assert codec_hint == _hint_of(label), (label, codec_hint)
@@ -474,8 +593,9 @@ class _RecordedTools:
         self.compute = bound_to(compute_identity)(_fake_compute)
         monkeypatch.setattr(conversion_module, "ffprobe_for_metadata", self._probe)
         monkeypatch.setattr(conversion_module, "transcode", bound_to(transcode)(self._transcode))
-        monkeypatch.setattr(conversion_module, "write_metadata_tags",
-                            bound_to(write_metadata_tags)(copying_tags))
+        monkeypatch.setattr(
+            conversion_module, "write_metadata_tags", bound_to(write_metadata_tags)(copying_tags)
+        )
         for module in (metadata_module, audio_identity, transcoder):
             monkeypatch.setattr(module, "run_capture", _no_real_tool)
         for module in (metadata_module, transcoder):
@@ -499,7 +619,8 @@ class _RecordedTools:
         for part in ("convert", "tagged"):
             self._answers[Path(f"{stem}.{part}.{ext}")] = (f"{name}>{key}", case["targets"][key])
         orch.check_strict_decode = bound_to(check_strict_decode)(
-            lambda path, *, options=None, audio_end=None: None)
+            lambda path, *, options=None, audio_end=None: None
+        )
 
     def _probe(self, file_path, input_format=None, timeout=None):
         path = Path(file_path)
@@ -508,8 +629,17 @@ class _RecordedTools:
         assert _label_of(path) == label
         return json.loads(json.dumps(answer))
 
-    def _transcode(self, source, dest, target_codec, bitrate_kbps=None, source_params=None,
-                   strip_video=False, *, options=None):
+    def _transcode(
+        self,
+        source,
+        dest,
+        target_codec,
+        bitrate_kbps=None,
+        source_params=None,
+        strip_video=False,
+        *,
+        options=None,
+    ):
         self.source_params.append(source_params)
         _plant(dest, f"{_label_of(source)}>{_target_key(target_codec, bitrate_kbps)}")
         return TranscodeResult(ok=True, stderr="")
@@ -546,8 +676,9 @@ def _conversion_world(tmp_path, codec, target, bitrate, *, make_audio=conv._make
     ext = {"flac": "flac", "mp3": "mp3"}[codec]
     source = conv._root(tmp_path) / f"song.{ext}"
     make_audio(source, codec=codec)
-    track = conv._add_track(db, source, codec=codec,
-                            bitrate_kbps=192.0 if codec == "mp3" else 1000.0)
+    track = conv._add_track(
+        db, source, codec=codec, bitrate_kbps=192.0 if codec == "mp3" else 1000.0
+    )
     before = _settled(db, track.uuid_id)
     wakeup = _JobWakeup(db, track.uuid_id)
     orch.identity_signal = wakeup
@@ -557,8 +688,13 @@ def _conversion_world(tmp_path, codec, target, bitrate, *, make_audio=conv._make
 
 def _writer_world(tmp_path, tools, codec, target, bitrate):
     """``_conversion_world`` on a planted master, with the recorded tools attached."""
-    world = _conversion_world(tmp_path, codec, target, bitrate,
-                              make_audio=lambda path, codec: _plant(path, f"sine.{codec}"))
+    world = _conversion_world(
+        tmp_path,
+        codec,
+        target,
+        bitrate,
+        make_audio=lambda path, codec: _plant(path, f"sine.{codec}"),
+    )
     db, orch, coordinator, track, source, before, wakeup, job_id = world
     orch.compute_identity = tools.compute
     tools.attach(orch, track, job_id, f"sine.{codec}", target, bitrate)
@@ -567,16 +703,22 @@ def _writer_world(tmp_path, tools, codec, target, bitrate):
 
 def test_a_relocating_conversion_stores_the_new_files_identity_and_signals_after(tmp_path, tools):
     db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
-        tmp_path, tools, "flac", "aac", 256)
+        tmp_path, tools, "flac", "aac", 256
+    )
 
     conv._run_submitted(coordinator)
 
     assert db.get_conversion_job(job_id)["status"] == "done"
     master = Path(db.get_track_by_uuid(track.uuid_id).file_path)
     row = _identity(db, track.uuid_id)
-    assert (row["generation"], row["exact_state"], row["exact_kind"]) \
-        == (before["generation"] + 1, "current", "packets_sha256")
-    assert row["exact_digest"] == EXACT[_label_of(master)].digest == EXACT["sine.flac>aac@256"].digest
+    assert (row["generation"], row["exact_state"], row["exact_kind"]) == (
+        before["generation"] + 1,
+        "current",
+        "packets_sha256",
+    )
+    assert (
+        row["exact_digest"] == EXACT[_label_of(master)].digest == EXACT["sine.flac>aac@256"].digest
+    )
     assert (row["fp_state"], row["match_state"], row["priority"]) == ("pending", "pending", 0)
     assert wakeup.seen == [(before["generation"] + 1, 0)]
 
@@ -585,7 +727,8 @@ def test_an_in_place_conversion_stores_the_identity_after_the_replace_and_signal
     tmp_path, monkeypatch, tools
 ):
     db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
-        tmp_path, tools, "mp3", "mp3", 128)
+        tmp_path, tools, "mp3", "mp3", 128
+    )
     original = source.read_bytes()
     real_write = db.write_conversion_identity
     at_write = []
@@ -602,9 +745,14 @@ def test_an_in_place_conversion_stores_the_identity_after_the_replace_and_signal
     assert at_write == [(True, 1)]  # new bytes in place, journal row not yet deleted
     row = _identity(db, track.uuid_id)
     # Two bumps: the commit's 'conversion' mark, then the write.
-    assert (row["generation"], row["exact_state"], row["exact_kind"]) \
-        == (before["generation"] + 2, "current", "packets_sha256")
-    assert row["exact_digest"] == EXACT[_label_of(source)].digest == EXACT["sine.mp3>mp3@128"].digest
+    assert (row["generation"], row["exact_state"], row["exact_kind"]) == (
+        before["generation"] + 2,
+        "current",
+        "packets_sha256",
+    )
+    assert (
+        row["exact_digest"] == EXACT[_label_of(source)].digest == EXACT["sine.mp3>mp3@128"].digest
+    )
     assert row["fp_state"] == "pending"
     assert db.list_journal_entries() == []
     assert wakeup.seen == [(before["generation"] + 2, 0)]
@@ -614,7 +762,8 @@ def test_an_in_place_identity_write_that_fails_keeps_the_job_done_and_recovery_m
     tmp_path, monkeypatch, tools
 ):
     db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
-        tmp_path, tools, "mp3", "mp3", 128)
+        tmp_path, tools, "mp3", "mp3", 128
+    )
     original = source.read_bytes()
 
     def boom(*args, **kwargs):
@@ -633,15 +782,24 @@ def test_an_in_place_identity_write_that_fails_keeps_the_job_done_and_recovery_m
     # The commit already marked the identity stale ('conversion'),
     # so the old digest of the replaced audio is not left 'current'.
     row = _identity(db, track.uuid_id)
-    assert (row["generation"], row["exact_state"], row["exact_kind"], row["exact_digest"],
-            row["fp_state"], row["match_state"]) \
-        == (before["generation"] + 1, "pending", None, None, "pending", "pending")
+    assert (
+        row["generation"],
+        row["exact_state"],
+        row["exact_kind"],
+        row["exact_digest"],
+        row["fp_state"],
+        row["match_state"],
+    ) == (before["generation"] + 1, "pending", None, None, "pending", "pending")
 
     reconcile_journal(db, tmp_path, read_audio=tools.read_audio)
 
     row = _identity(db, track.uuid_id)
-    assert (row["generation"], row["exact_state"], row["exact_digest"], row["fp_state"]) \
-        == (before["generation"] + 2, "pending", None, "pending")
+    assert (row["generation"], row["exact_state"], row["exact_digest"], row["fp_state"]) == (
+        before["generation"] + 2,
+        "pending",
+        None,
+        "pending",
+    )
     assert db.list_journal_entries() == []
 
 
@@ -651,17 +809,26 @@ def test_an_in_place_conversion_whose_identity_write_fails_is_no_exact_copy_of_t
     # The file now holds other audio; an upload of the original
     # must not be refused against it, nor the finder call it an exact copy.
     db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
-        tmp_path, tools, "mp3", "mp3", 128)
+        tmp_path, tools, "mp3", "mp3", 128
+    )
     original = AudioIdentity(
-        exact=ExactAudioHash(before["exact_kind"], before["exact_digest"], before["sample_rate_hz"],
-                             before["channels"], before["bits_per_sample"]),
-        tool_versions=None, computed_at=0)
+        exact=ExactAudioHash(
+            before["exact_kind"],
+            before["exact_digest"],
+            before["sample_rate_hz"],
+            before["channels"],
+            before["bits_per_sample"],
+        ),
+        tool_versions=None,
+        computed_at=0,
+    )
 
     def exact_copies():
         with db._connection() as conn:
             report = find_duplicates(conn, original, owner_id=db.owner_id)
             _, refused = Database._exact_library_matches_in(
-                conn, owner_id=db.owner_id, item_uuid="item-1", identity=original, acknowledged={})
+                conn, owner_id=db.owner_id, item_uuid="item-1", identity=original, acknowledged={}
+            )
         return [m.subject.uuid_id for m in report.matches if m.kind == "exact"], refused
 
     assert exact_copies() == ([track.uuid_id], [track.uuid_id])
@@ -680,15 +847,19 @@ def test_a_crash_between_the_replace_and_the_identity_write_converges_through_re
     tmp_path, monkeypatch, tools
 ):
     db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
-        tmp_path, tools, "mp3", "mp3", 128)
+        tmp_path, tools, "mp3", "mp3", 128
+    )
     original = source.read_bytes()
     snap = {}
 
     def crash(*args, **kwargs):
         # The process dies here; the next startup runs journal recovery.
         reconcile_journal(db, tmp_path, read_audio=tools.read_audio)
-        snap.update(row=_identity(db, track.uuid_id), journal=db.list_journal_entries(),
-                    replaced=source.read_bytes() != original)
+        snap.update(
+            row=_identity(db, track.uuid_id),
+            journal=db.list_journal_entries(),
+            replaced=source.read_bytes() != original,
+        )
         raise Crash()
 
     monkeypatch.setattr(db, "write_conversion_identity", crash)
@@ -699,16 +870,22 @@ def test_a_crash_between_the_replace_and_the_identity_write_converges_through_re
     assert snap["replaced"] is True
     assert snap["journal"] == []
     row = snap["row"]
-    assert (row["generation"], row["exact_state"], row["exact_digest"], row["fp_state"],
-            row["match_state"], row["priority"]) \
-        == (before["generation"] + 2, "pending", None, "pending", "pending", 0)
+    assert (
+        row["generation"],
+        row["exact_state"],
+        row["exact_digest"],
+        row["fp_state"],
+        row["match_state"],
+        row["priority"],
+    ) == (before["generation"] + 2, "pending", None, "pending", "pending", 0)
 
 
 def test_a_crash_after_the_relocating_commit_converges_through_recovery(
     tmp_path, monkeypatch, tools
 ):
     db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
-        tmp_path, tools, "flac", "aac", 256)
+        tmp_path, tools, "flac", "aac", 256
+    )
     real_complete = db.complete_conversion_job
     snap = {}
 
@@ -725,12 +902,17 @@ def test_a_crash_after_the_relocating_commit_converges_through_recovery(
         conv._run_submitted(coordinator)
 
     committed, recovered = snap["committed"], snap["recovered"]
-    assert (committed["generation"], committed["exact_state"]) \
-        == (before["generation"] + 1, "current")
+    assert (committed["generation"], committed["exact_state"]) == (
+        before["generation"] + 1,
+        "current",
+    )
     # Recovery's 'conversion' mark clears the digest (unknown until
     # the worker hashes the master again), never a digest it cannot vouch for.
-    assert (recovered["generation"], recovered["exact_state"], recovered["exact_digest"]) \
-        == (before["generation"] + 2, "pending", None)
+    assert (recovered["generation"], recovered["exact_state"], recovered["exact_digest"]) == (
+        before["generation"] + 2,
+        "pending",
+        None,
+    )
     assert wakeup.seen == []
 
 
@@ -740,19 +922,37 @@ def test_a_crash_after_the_relocating_commit_converges_through_recovery(
 # stored one when the row is `current` for the source generation, else computed in the
 # job. A mismatch fails the job with the exact message and leaves everything as it was.
 
-MISMATCH = ("Conversion stopped: the converted audio did not match the original, so the "
-            "original was kept.")
+MISMATCH = (
+    "Conversion stopped: the converted audio did not match the original, so the original was kept."
+)
 
 
 def _pcm_digest(path):
     """Independent expectation: ffmpeg's s32 PCM hash of the file's first audio stream."""
     out = subprocess.run(
-        ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a:0",
-         "-c:a", "pcm_s32le", "-f", "hash", "-hash", "sha256", "-"],
-        capture_output=True, text=True, check=True,
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-map",
+            "0:a:0",
+            "-c:a",
+            "pcm_s32le",
+            "-f",
+            "hash",
+            "-hash",
+            "sha256",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.strip()
     assert out.startswith("SHA256=")
-    return out[len("SHA256="):].lower()
+    return out[len("SHA256=") :].lower()
 
 
 # Each cell with the source parameters the transcoder must be given (bits, rate, channels):
@@ -776,15 +976,19 @@ LOSSLESS_CASES = [
 
 def _recorded_world(tmp_path, tools, name, target, *, stored=None):
     """``_lossless_world`` on a planted ``name``, with the recorded tools attached."""
-    world = _lossless_world(tmp_path, tools.fixture(name), target, stored=stored,
-                            compute=tools.compute)
+    world = _lossless_world(
+        tmp_path, tools.fixture(name), target, stored=stored, compute=tools.compute
+    )
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = world
     tools.attach(orch, track, job_id, name, target)
     return world
 
 
-@pytest.mark.parametrize("name,target,params", LOSSLESS_CASES,
-                         ids=[f"{name}-{target}" for name, target, _ in LOSSLESS_CASES])
+@pytest.mark.parametrize(
+    "name,target,params",
+    LOSSLESS_CASES,
+    ids=[f"{name}-{target}" for name, target, _ in LOSSLESS_CASES],
+)
 def test_a_lossless_conversion_passes_and_keeps_the_digest_and_fingerprint(
     tmp_path, tools, name, target, params
 ):
@@ -792,7 +996,8 @@ def test_a_lossless_conversion_passes_and_keeps_the_digest_and_fingerprint(
     stream selection, padding/priming or bit depth (16-bit into a 24-bit container)."""
     expected = EXACT[name].digest
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, name, target)
+        tmp_path, tools, name, target
+    )
 
     conv._run_submitted(coordinator)
 
@@ -801,8 +1006,12 @@ def test_a_lossless_conversion_passes_and_keeps_the_digest_and_fingerprint(
     master = Path(db.get_track_by_uuid(track.uuid_id).file_path)
     assert master.suffix == f".{CODEC_TO_EXT[target]}"
     row = _identity(db, track.uuid_id)
-    assert (row["generation"], row["exact_state"], row["exact_kind"], row["exact_digest"]) \
-        == (before["generation"] + 1, "current", "pcm_sha256", expected)
+    assert (row["generation"], row["exact_state"], row["exact_kind"], row["exact_digest"]) == (
+        before["generation"] + 1,
+        "current",
+        "pcm_sha256",
+        expected,
+    )
     assert EXACT[_label_of(master)].digest == expected
     assert tools.source_params == [params]
     # Verified unchanged: the fingerprint is kept.
@@ -813,7 +1022,8 @@ def test_a_lossless_conversion_passes_and_keeps_the_digest_and_fingerprint(
 
 def test_the_stored_digest_is_used_when_current_for_the_source_generation(tmp_path, tools):
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest)
+        tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest
+    )
 
     conv._run_submitted(coordinator)
 
@@ -827,7 +1037,8 @@ def test_the_stored_digest_is_used_when_current_for_the_source_generation(tmp_pa
 
 def test_the_source_digest_is_computed_when_the_stored_one_is_not_current(tmp_path, tools):
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac")  # stored digest pending (stale)
+        tmp_path, tools, "flac24.flac", "alac"
+    )  # stored digest pending (stale)
 
     conv._run_submitted(coordinator)
 
@@ -840,9 +1051,11 @@ def _mismatched(identity):
     exact = identity.exact
     assert isinstance(exact, ExactAudioHash)
     return AudioIdentity(
-        exact=ExactAudioHash(exact.kind, "0" * 64, exact.sample_rate_hz, exact.channels,
-                             exact.bits_per_sample),
-        tool_versions=identity.tool_versions, computed_at=identity.computed_at,
+        exact=ExactAudioHash(
+            exact.kind, "0" * 64, exact.sample_rate_hz, exact.channels, exact.bits_per_sample
+        ),
+        tool_versions=identity.tool_versions,
+        computed_at=identity.computed_at,
     )
 
 
@@ -850,7 +1063,8 @@ def test_a_mismatch_fails_the_job_and_leaves_everything_as_it_was(tmp_path, tool
     """Master bytes, track row, revision, journal and identity untouched;
     ``error_text`` carries the human message with the stable code verbatim."""
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac")
+        tmp_path, tools, "flac24.flac", "alac"
+    )
     spy.rewrite_temp = _mismatched
     original = source.read_bytes()
 
@@ -875,14 +1089,18 @@ def test_a_source_change_during_the_job_is_a_track_change_not_a_mismatch(
     """A writer bumped the identity generation while the job transcoded: the source
     digest no longer describes the master the job read, so it is never compared."""
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest)
+        tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest
+    )
     spy.rewrite_temp = _mismatched
     real_transcode = conversion_module.transcode  # the recorded tools' stand-in
 
     def transcode_then_rewrite(*args, **kwargs):
         result = real_transcode(*args, **kwargs)
-        sql_dicts(db, "UPDATE track_audio_identity SET generation = generation + 1 WHERE uuid_id = ?",
-             (track.uuid_id,))
+        sql_dicts(
+            db,
+            "UPDATE track_audio_identity SET generation = generation + 1 WHERE uuid_id = ?",
+            (track.uuid_id,),
+        )
         return result
 
     monkeypatch.setattr(conversion_module, "transcode", transcode_then_rewrite)
@@ -907,8 +1125,10 @@ LOGGER = "app.services.conversion"
 
 
 def _skip_logged(caplog, reason):
-    return any(r.name == LOGGER and "audio check skipped" in r.getMessage()
-               and reason in r.getMessage() for r in caplog.records)
+    return any(
+        r.name == LOGGER and "audio check skipped" in r.getMessage() and reason in r.getMessage()
+        for r in caplog.records
+    )
 
 
 def _run_case(tmp_path, tools, name, target, bitrate=None, spy=None):
@@ -918,8 +1138,11 @@ def _run_case(tmp_path, tools, name, target, bitrate=None, spy=None):
     shutil.copyfile(fixture.path, source)
     track = conv._add_track(db, source, codec=fixture.codec_hint)
     _settled(db, track.uuid_id)
-    sql_dicts(db, "UPDATE track_audio_identity SET exact_state = 'pending' WHERE uuid_id = ?",
-         (track.uuid_id,))  # the source digest is computed, never the stale stored one
+    sql_dicts(
+        db,
+        "UPDATE track_audio_identity SET exact_state = 'pending' WHERE uuid_id = ?",
+        (track.uuid_id,),
+    )  # the source digest is computed, never the stale stored one
     before = _identity(db, track.uuid_id)
     spy = spy or _ComputeSpy(compute=tools.compute)
     orch.compute_identity = spy
@@ -931,15 +1154,23 @@ def _run_case(tmp_path, tools, name, target, bitrate=None, spy=None):
 
 # The last field: the source parameters given to the transcoder (none for a lossy
 # target, 16 bits for a lossy source, no bit depth for float).
-@pytest.mark.parametrize("name,target,bitrate,reason,params", [
-    ("flac24.flac", "aac", 256, "lossy target", None),
-    ("alac16.m4a", "mp3", 320, "lossy target", None),
-    ("mp3_320.mp3", "flac", None, "lossy source", SourceAudioParams(16, 44100, 2)),
-    ("aac256.m4a", "alac", None, "lossy source", SourceAudioParams(16, 44100, 2)),
-    ("wav_f32.wav", "flac", None, "float source", SourceAudioParams(None, 44100, 2)),
-], ids=["flac24.flac-aac-256-lossy target", "alac16.m4a-mp3-320-lossy target",
-        "mp3_320.mp3-flac-None-lossy source", "aac256.m4a-alac-None-lossy source",
-        "wav_f32.wav-flac-None-float source"])
+@pytest.mark.parametrize(
+    "name,target,bitrate,reason,params",
+    [
+        ("flac24.flac", "aac", 256, "lossy target", None),
+        ("alac16.m4a", "mp3", 320, "lossy target", None),
+        ("mp3_320.mp3", "flac", None, "lossy source", SourceAudioParams(16, 44100, 2)),
+        ("aac256.m4a", "alac", None, "lossy source", SourceAudioParams(16, 44100, 2)),
+        ("wav_f32.wav", "flac", None, "float source", SourceAudioParams(None, 44100, 2)),
+    ],
+    ids=[
+        "flac24.flac-aac-256-lossy target",
+        "alac16.m4a-mp3-320-lossy target",
+        "mp3_320.mp3-flac-None-lossy source",
+        "aac256.m4a-alac-None-lossy source",
+        "wav_f32.wav-flac-None-float source",
+    ],
+)
 def test_a_conversion_the_check_does_not_apply_to_skips_with_a_log(
     tmp_path, tools, caplog, name, target, bitrate, reason, params
 ):
@@ -953,8 +1184,11 @@ def test_a_conversion_the_check_does_not_apply_to_skips_with_a_log(
     # AAC -> ALAC stays an .m4a: an in-place conversion, whose commit also marks the
     # identity stale before the write, so two bumps.
     bumps = 2 if name == "aac256.m4a" else 1
-    assert (row["generation"], row["exact_state"], row["fp_state"]) \
-        == (before["generation"] + bumps, "current", "pending")
+    assert (row["generation"], row["exact_state"], row["fp_state"]) == (
+        before["generation"] + bumps,
+        "current",
+        "pending",
+    )
     assert tools.source_params == [params]
 
 
@@ -964,14 +1198,20 @@ def test_a_parameter_change_skips_with_a_log(tmp_path, tools, caplog):
     def other_rate(identity):
         exact = identity.exact
         return AudioIdentity(
-            exact=ExactAudioHash(exact.kind, "0" * 64, 48000, exact.channels,
-                                 exact.bits_per_sample),
-            tool_versions=identity.tool_versions, computed_at=identity.computed_at,
+            exact=ExactAudioHash(
+                exact.kind, "0" * 64, 48000, exact.channels, exact.bits_per_sample
+            ),
+            tool_versions=identity.tool_versions,
+            computed_at=identity.computed_at,
         )
 
     db, track, source, before, spy, job = _run_case(
-        tmp_path, tools, "flac24.flac", "alac",
-        spy=_ComputeSpy(rewrite_temp=other_rate, compute=tools.compute))
+        tmp_path,
+        tools,
+        "flac24.flac",
+        "alac",
+        spy=_ComputeSpy(rewrite_temp=other_rate, compute=tools.compute),
+    )
 
     assert (job["status"], job["error_text"]) == ("done", None)
     assert _skip_logged(caplog, "parameter change")
@@ -993,9 +1233,12 @@ def test_a_multi_stream_source_skips_rather_than_failing_falsely(tmp_path, tools
 
 def _failed(reason):
     def rewrite(identity):
-        return AudioIdentity(exact=ExactUnavailable("failed", reason),
-                             tool_versions=identity.tool_versions,
-                             computed_at=identity.computed_at)
+        return AudioIdentity(
+            exact=ExactUnavailable("failed", reason),
+            tool_versions=identity.tool_versions,
+            computed_at=identity.computed_at,
+        )
+
     return rewrite
 
 
@@ -1005,16 +1248,28 @@ def test_a_hash_that_cannot_run_is_not_a_mismatch_and_the_job_proceeds(
 ):
     caplog.set_level("INFO", logger=LOGGER)
     db, track, source, before, spy, job = _run_case(
-        tmp_path, tools, "flac24.flac", "alac",
-        spy=_ComputeSpy(rewrite_temp=_failed(reason), compute=tools.compute))
+        tmp_path,
+        tools,
+        "flac24.flac",
+        "alac",
+        spy=_ComputeSpy(rewrite_temp=_failed(reason), compute=tools.compute),
+    )
 
     assert (job["status"], job["error_text"]) == ("done", None)
-    assert any(r.name == LOGGER and "audio check unavailable" in r.getMessage()
-               and reason in r.getMessage() for r in caplog.records)
+    assert any(
+        r.name == LOGGER
+        and "audio check unavailable" in r.getMessage()
+        and reason in r.getMessage()
+        for r in caplog.records
+    )
     row = _identity(db, track.uuid_id)
     # The new file's identity is unknown: pending for the worker, never `failed`.
-    assert (row["generation"], row["exact_state"], row["exact_digest"], row["fp_state"]) \
-        == (before["generation"] + 1, "pending", None, "pending")
+    assert (row["generation"], row["exact_state"], row["exact_digest"], row["fp_state"]) == (
+        before["generation"] + 1,
+        "pending",
+        None,
+        "pending",
+    )
 
 
 def test_a_source_hash_that_cannot_run_lets_the_job_proceed(tmp_path, tools, caplog):
@@ -1023,17 +1278,28 @@ def test_a_source_hash_that_cannot_run_lets_the_job_proceed(tmp_path, tools, cap
     class SourceFails(_ComputeSpy):
         def __call__(self, path, codec_hint, **kwargs):
             if ".tagged." not in Path(path).name:
-                self.calls.append((Path(path).name, codec_hint, tool_call(compute_identity, path, codec_hint, **kwargs)))
-                return AudioIdentity(exact=ExactUnavailable("failed", "timeout"),
-                                     tool_versions=None, computed_at=1)
+                self.calls.append(
+                    (
+                        Path(path).name,
+                        codec_hint,
+                        tool_call(compute_identity, path, codec_hint, **kwargs),
+                    )
+                )
+                return AudioIdentity(
+                    exact=ExactUnavailable("failed", "timeout"), tool_versions=None, computed_at=1
+                )
             return super().__call__(path, codec_hint, **kwargs)
 
     db, track, source, before, spy, job = _run_case(
-        tmp_path, tools, "flac24.flac", "alac", spy=SourceFails(compute=tools.compute))
+        tmp_path, tools, "flac24.flac", "alac", spy=SourceFails(compute=tools.compute)
+    )
 
     assert (job["status"], job["error_text"]) == ("done", None)
-    assert any("audio check unavailable" in r.getMessage() and "timeout" in r.getMessage()
-               for r in caplog.records if r.name == LOGGER)
+    assert any(
+        "audio check unavailable" in r.getMessage() and "timeout" in r.getMessage()
+        for r in caplog.records
+        if r.name == LOGGER
+    )
     assert _identity(db, track.uuid_id)["exact_state"] == "current"
 
 
@@ -1097,14 +1363,18 @@ def test_a_source_change_after_the_check_and_before_the_commit_is_a_track_change
     """A writer that bumps the identity generation without a revision (the
     settle check's unreadable branch) between the check and the lock."""
     db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
-        tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest)
+        tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest
+    )
     original = source.read_bytes()
     real_lock = orch.track_locks.lock
 
     @contextlib.contextmanager
     def bump_then_lock(key):
-        sql_dicts(db, "UPDATE track_audio_identity SET generation = generation + 1 WHERE uuid_id = ?",
-             (track.uuid_id,))
+        sql_dicts(
+            db,
+            "UPDATE track_audio_identity SET generation = generation + 1 WHERE uuid_id = ?",
+            (track.uuid_id,),
+        )
         with real_lock(key):
             yield
 
@@ -1122,8 +1392,12 @@ def test_a_conversion_write_forgets_the_old_files_stat_snapshot(db):
     """The stat snapshot described the old master; unknown is NULL."""
     uuid_id = _track(db)
     _settled(db, uuid_id)
-    sql_dicts(db, "UPDATE track_audio_identity SET stat_size = 10, stat_mtime_ns = 20, "
-             "stat_inode = 30 WHERE uuid_id = ?", (uuid_id,))
+    sql_dicts(
+        db,
+        "UPDATE track_audio_identity SET stat_size = 10, stat_mtime_ns = 20, "
+        "stat_inode = 30 WHERE uuid_id = ?",
+        (uuid_id,),
+    )
 
     _write(db, uuid_id, _aac(), audio_unchanged=False)
 

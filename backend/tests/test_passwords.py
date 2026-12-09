@@ -33,6 +33,7 @@ def _settings(**overrides) -> Settings:
 
 # ── length after NFC ────────────────────────────────────────────────────────
 
+
 @pytest.mark.parametrize("length", [8, 1024])
 def test_the_length_bounds_are_accepted(length):
     assert validate_password("p" * length) == "p" * length
@@ -72,6 +73,7 @@ def test_the_refusal_never_echoes_the_password():
 
 # ── NFC equivalence ─────────────────────────────────────────────────────────
 
+
 def test_a_decomposed_password_verifies_against_a_composed_hash():
     settings = _settings()
     stored = hash_password(settings, COMPOSED)
@@ -92,6 +94,7 @@ def test_a_different_password_does_not_verify():
 
 # ── rehash on a parameter change ────────────────────────────────────────────
 
+
 def test_a_hash_made_with_other_parameters_needs_a_rehash():
     weak = hash_password(_settings(), COMPOSED)
     assert needs_rehash(_settings(osml_insecure_fast_password_hashing=False), weak)
@@ -103,6 +106,7 @@ def test_a_hash_made_with_the_current_parameters_needs_no_rehash():
 
 
 # ── at most two hashes or verifies at once ──────────────────────────────────
+
 
 class _BlockingHasher:
     """Makes argon2 hash/verify wait on a gate, so a test can hold slots."""
@@ -139,10 +143,12 @@ def test_a_third_concurrent_hash_or_verify_is_refused_as_busy(monkeypatch):
     settings = _settings()
     stored = hash_password(settings, COMPOSED)
     gate = _BlockingHasher(monkeypatch)
-    threads = gate.hold([
-        lambda: hash_password(settings, COMPOSED),
-        lambda: verify_password(settings, stored, COMPOSED),
-    ])
+    threads = gate.hold(
+        [
+            lambda: hash_password(settings, COMPOSED),
+            lambda: verify_password(settings, stored, COMPOSED),
+        ]
+    )
     try:
         with pytest.raises(AuthBusy):
             hash_password(settings, COMPOSED)

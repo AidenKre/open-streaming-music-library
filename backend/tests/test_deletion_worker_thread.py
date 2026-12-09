@@ -125,10 +125,12 @@ def executed(monkeypatch):
 
 
 def _client(open_app_client, *, switch):
-    return open_app_client(env={
-        "ENABLE_DELETION_WORKER": "true",
-        "LIBRARY_DELETE_ENABLED": "true" if switch else "false",
-    })
+    return open_app_client(
+        env={
+            "ENABLE_DELETION_WORKER": "true",
+            "LIBRARY_DELETE_ENABLED": "true" if switch else "false",
+        }
+    )
 
 
 def test_a_job_accepted_through_the_api_is_executed_by_the_worker(open_app_client, executed):
@@ -139,16 +141,22 @@ def test_a_job_accepted_through_the_api_is_executed_by_the_worker(open_app_clien
         assert isinstance(worker, DeletionWorker) and worker.is_alive()
         assert worker in [w for w, _registry in main._background_workers(client.app.state)]
         track = _add(client)
-        response = client.post("/tracks/deletions", json={
-            "operation_uuid": "11111111-1111-4111-8111-111111111111",
-            "targets": [{"uuid_id": track.uuid_id, "base_revision": track.revision}],
-            "confirmed_count": 1,
-        })
+        response = client.post(
+            "/tracks/deletions",
+            json={
+                "operation_uuid": "11111111-1111-4111-8111-111111111111",
+                "targets": [{"uuid_id": track.uuid_id, "base_revision": track.revision}],
+                "confirmed_count": 1,
+            },
+        )
         assert response.status_code == 202, response.text
 
         assert executed.wait(WAIT_S)
         world = _World(client)
-        assert item(world, "11111111-1111-4111-8111-111111111111", track.uuid_id)["status"] == "deleted"
+        assert (
+            item(world, "11111111-1111-4111-8111-111111111111", track.uuid_id)["status"]
+            == "deleted"
+        )
         assert not track.file_path.exists()
     assert not worker.is_alive()  # stopped at shutdown
 

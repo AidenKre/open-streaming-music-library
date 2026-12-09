@@ -30,8 +30,14 @@ def ok_all(timestamps):
 def test_a_settled_users_rows_go_out_in_one_signed_request_and_are_marked_sent(rig):
     ana = connect_user(rig, "ana")
     uuids = [
-        queue_row(rig, ana, listened_at_s=NOW_S - 300, artist="Björk", track="Jóga",
-                  extra={"album": "Homogenic", "duration": 305}),
+        queue_row(
+            rig,
+            ana,
+            listened_at_s=NOW_S - 300,
+            artist="Björk",
+            track="Jóga",
+            extra={"album": "Homogenic", "duration": 305},
+        ),
         queue_row(rig, ana, listened_at_s=NOW_S - 200),
         queue_row(rig, ana, listened_at_s=NOW_S - 100),
     ]
@@ -44,11 +50,20 @@ def test_a_settled_users_rows_go_out_in_one_signed_request_and_are_marked_sent(r
     assert request.sk == session_key_for("ana")
     assert request.timestamps == [NOW_S - 300, NOW_S - 200, NOW_S - 100]
     # The frozen payload goes out unchanged, field for field.
-    assert request.fields[0] == {"artist": "Björk", "track": "Jóga", "timestamp": str(NOW_S - 300),
-                                 "album": "Homogenic", "duration": "305"}
+    assert request.fields[0] == {
+        "artist": "Björk",
+        "track": "Jóga",
+        "timestamp": str(NOW_S - 300),
+        "album": "Homogenic",
+        "duration": "305",
+    }
     for event_uuid in uuids:
         stored = row(rig, event_uuid)
-        assert (stored["status"], stored["result_code"], stored["done_at"]) == ("sent", None, WALL_MS)
+        assert (stored["status"], stored["result_code"], stored["done_at"]) == (
+            "sent",
+            None,
+            WALL_MS,
+        )
 
 
 def test_rows_go_out_oldest_listen_first(rig):
@@ -143,7 +158,11 @@ def test_the_least_recently_served_user_goes_first(rig):
     rig.fake.queue(ok_all([NOW_S - 300]), ok_all([NOW_S - 400]))
     rig.sender.run_pass()
 
-    assert [s.sk for s in sent(rig)] == [session_key_for("ben"), session_key_for("ana"), session_key_for("ben")]
+    assert [s.sk for s in sent(rig)] == [
+        session_key_for("ben"),
+        session_key_for("ana"),
+        session_key_for("ben"),
+    ]
 
 
 def test_each_due_user_is_served_once_per_pass(rig):
@@ -251,7 +270,10 @@ def test_a_reconnect_flag_set_during_the_gate_wait_sends_nothing(rig):
     ana = connect_user(rig, "ana")
     pending = queue_row(rig, ana)
     during_the_gate_wait(
-        rig, lambda: execute(rig, "UPDATE lastfm_connections SET needs_reconnect = 1 WHERE owner_id = ?", (ana,))
+        rig,
+        lambda: execute(
+            rig, "UPDATE lastfm_connections SET needs_reconnect = 1 WHERE owner_id = ?", (ana,)
+        ),
     )
 
     rig.sender.run_pass()
@@ -295,9 +317,14 @@ def test_a_stopped_server_sends_nothing(rig):
 # --- restart ----------------------------------------------------------------------------------
 
 
-def test_a_crash_between_sending_and_recording_leaves_the_rows_pending_and_the_next_start_resends(rig):
+def test_a_crash_between_sending_and_recording_leaves_the_rows_pending_and_the_next_start_resends(
+    rig,
+):
     ana = connect_user(rig, "ana")
-    uuids = [queue_row(rig, ana, listened_at_s=NOW_S - 200), queue_row(rig, ana, listened_at_s=NOW_S - 100)]
+    uuids = [
+        queue_row(rig, ana, listened_at_s=NOW_S - 200),
+        queue_row(rig, ana, listened_at_s=NOW_S - 100),
+    ]
     rig.fake.queue(Crash())
     with pytest.raises(Crash):
         rig.sender.run_pass()
@@ -311,7 +338,9 @@ def test_a_crash_between_sending_and_recording_leaves_the_rows_pending_and_the_n
     assert {row(rig, u)["status"] for u in uuids} == {"sent"}
 
 
-def test_r1_one_users_failure_neither_ends_the_pass_nor_starves_the_others(rig, caplog, monkeypatch):
+def test_r1_one_users_failure_neither_ends_the_pass_nor_starves_the_others(
+    rig, caplog, monkeypatch
+):
     import logging
 
     caplog.set_level(logging.DEBUG)
@@ -358,8 +387,12 @@ def test_g3_an_alone_row_is_read_only_once_its_listen_time_has_arrived(rig):
     assert read(threshold) is None  # the only row is younger than the threshold
     at_threshold = queue_row(rig, ana, listened_at_s=threshold, alone=True)
     batch = read(threshold)
-    assert [u for u, _ in batch["rows"]] == [at_threshold]  # at the threshold: picked, younger one not
+    assert [u for u, _ in batch["rows"]] == [
+        at_threshold
+    ]  # at the threshold: picked, younger one not
     past = read(threshold + 1)
-    assert [u for u, _ in past["rows"]] == [at_threshold]  # alone rows go one at a time, oldest first
+    assert [u for u, _ in past["rows"]] == [
+        at_threshold
+    ]  # alone rows go one at a time, oldest first
     execute(rig, "DELETE FROM scrobble_outbox WHERE event_uuid = ?", (at_threshold,))
     assert [u for u, _ in read(threshold + 1)["rows"]] == [younger]  # now at the threshold: picked

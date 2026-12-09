@@ -46,7 +46,8 @@ def _assert_refusal(result, error, source, destination, caplog, tmp_path):
 
 
 def test_a_parent_that_cannot_be_looked_at_is_a_refusal_carrying_the_error(
-        paths, tmp_path, monkeypatch, caplog):
+    paths, tmp_path, monkeypatch, caplog
+):
     source, destination = paths
     error = _refused(str(destination.parent))
     real_exists = pathlib.Path.exists
@@ -66,7 +67,8 @@ def test_a_parent_that_cannot_be_looked_at_is_a_refusal_carrying_the_error(
 
 
 def test_a_folder_the_system_refuses_to_make_is_a_refusal_carrying_the_error(
-        paths, tmp_path, monkeypatch, caplog):
+    paths, tmp_path, monkeypatch, caplog
+):
     source, destination = paths
     error = _refused(str(destination.parent))
 
@@ -83,7 +85,8 @@ def test_a_folder_the_system_refuses_to_make_is_a_refusal_carrying_the_error(
 
 
 def test_a_rename_the_system_refuses_is_a_refusal_carrying_the_error(
-        paths, tmp_path, monkeypatch, caplog):
+    paths, tmp_path, monkeypatch, caplog
+):
     source, destination = paths
     error = _refused(str(source), None, str(destination))
 
@@ -100,7 +103,8 @@ def test_a_rename_the_system_refuses_is_a_refusal_carrying_the_error(
 
 
 def test_a_rename_that_fails_for_another_reason_is_still_false(
-        paths, tmp_path, monkeypatch, caplog):
+    paths, tmp_path, monkeypatch, caplog
+):
     source, destination = paths
 
     def replace(self, target):
@@ -120,21 +124,26 @@ def test_a_rename_that_fails_for_another_reason_is_still_false(
 def test_a_successful_move_is_still_true(paths):
     source, destination = paths
 
-    assert file_ops.move_file(file_path=source, destination_path=destination) == MoveResult(moved=True)
+    assert file_ops.move_file(file_path=source, destination_path=destination) == MoveResult(
+        moved=True
+    )
 
     assert destination.read_bytes() == b"audio bytes"
     assert not source.exists()
 
 
 def test_a_refusal_shown_in_a_log_names_no_path(tmp_path):
-    refusal = MoveResult(moved=False, refusal=_refused(str(tmp_path / "music" / "Hidden Song.flac")))
+    refusal = MoveResult(
+        moved=False, refusal=_refused(str(tmp_path / "music" / "Hidden Song.flac"))
+    )
 
     assert "Hidden Song" not in repr(refusal)
     assert str(tmp_path) not in repr(refusal)
 
 
 def test_a_source_the_system_refuses_to_look_at_is_a_refusal_carrying_the_error(
-        paths, monkeypatch, caplog):
+    paths, monkeypatch, caplog
+):
     source, destination = paths
     error = _refused(str(source))
     real_lstat = os.lstat
@@ -157,8 +166,7 @@ def test_a_source_the_system_refuses_to_look_at_is_a_refusal_carrying_the_error(
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
 
 
-def test_a_source_that_cannot_be_looked_at_for_another_reason_is_still_false(
-        paths, monkeypatch):
+def test_a_source_that_cannot_be_looked_at_for_another_reason_is_still_false(paths, monkeypatch):
     source, destination = paths
     real_lstat = os.lstat
 

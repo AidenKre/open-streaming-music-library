@@ -97,7 +97,9 @@ def test_paging_with_sparse_revisions_and_track_mutations(client):
         global_max = conn.execute("SELECT value FROM revision_counter").fetchone()[0]
     assert global_max > latest
     assert _changes(client, after=latest) == {
-        "events": [], "nextCursor": None, "latestRevision": latest,
+        "events": [],
+        "nextCursor": None,
+        "latestRevision": latest,
     }
 
 
@@ -125,9 +127,15 @@ def test_default_limit_is_200(client):
 
 @pytest.mark.parametrize(
     "params",
-    [{"after": -1}, {"after": 0, "limit": 0}, {"after": 0, "limit": 1001},
-     {"after": 2**63}, {"after": 2**64},  # 422, not a 500
-     {"after": "x"}, {"after": 0, "limit": "many"}],
+    [
+        {"after": -1},
+        {"after": 0, "limit": 0},
+        {"after": 0, "limit": 1001},
+        {"after": 2**63},
+        {"after": 2**64},  # 422, not a 500
+        {"after": "x"},
+        {"after": 0, "limit": "many"},
+    ],
 )
 def test_invalid_cursor_or_limit_is_422(client, params):
     assert client.get("/history/changes", params=params).status_code == 422

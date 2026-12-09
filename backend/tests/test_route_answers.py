@@ -307,8 +307,13 @@ def _own_art(client, tmp_path, name: str, data: bytes | None) -> int:
     track = Track(
         file_path=tmp_path / "music" / "admin" / f"{name}.flac",
         metadata=TrackMetaData(
-            title=name, artist="A", album="B", codec="flac", duration=1.0,
-            has_album_art=True, cover_art_id=art_id,
+            title=name,
+            artist="A",
+            album="B",
+            codec="flac",
+            duration=1.0,
+            has_album_art=True,
+            cover_art_id=art_id,
         ),
     )
     assert state.admin_library.add_track(track)
@@ -341,7 +346,9 @@ def test_cover_art_content_type_and_cache_control(client, tmp_path, name, conten
 
 def test_cover_art_busy_is_503(client, monkeypatch):
     calls = _replace(
-        monkeypatch, _db(client), "get_owned_cover_art",
+        monkeypatch,
+        _db(client),
+        "get_owned_cover_art",
         sqlite3.OperationalError("database is locked"),
     )
 
@@ -396,9 +403,7 @@ def test_stream_encode_failure_is_500(client, tmp_path):
 
     assert calls
     assert r.status_code == 500
-    assert r.json() == {
-        "detail": f"Unable to encode track {track.uuid_id} at quality 128"
-    }
+    assert r.json() == {"detail": f"Unable to encode track {track.uuid_id} at quality 128"}
 
 
 def test_stream_pending_deletion_is_410(client, tmp_path):
@@ -529,7 +534,8 @@ def test_put_quality_ok(client, monkeypatch):
     submitted = []
     monkeypatch.setattr(coordinator, "all_uuids_fn", lambda: ["uuid-a"])
     monkeypatch.setattr(
-        coordinator, "_submit_warm",
+        coordinator,
+        "_submit_warm",
         lambda uuid_id, quality, generation: submitted.append((uuid_id, quality)),
     )
 
@@ -591,8 +597,12 @@ def test_get_track_ok(client):
         (sqlite3.OperationalError("database is locked"), 503, BUSY),
     ],
     ids=[
-        "not-found", "pending-deletion", "empty-edit",
-        "tag-write", "master-write", "busy",
+        "not-found",
+        "pending-deletion",
+        "empty-edit",
+        "tag-write",
+        "master-write",
+        "busy",
     ],
 )
 def test_patch_error_answers(client, monkeypatch, raised, status, body):
@@ -649,8 +659,13 @@ def test_patch_unrelated_file_at_the_new_path_still_answers_500(client, tmp_path
     track = Track(
         file_path=audio,
         metadata=TrackMetaData(
-            codec="aac", duration=1.0, bitrate_kbps=128.0, sample_rate_hz=44100,
-            channels=2, title="T", artist="Old",
+            codec="aac",
+            duration=1.0,
+            bitrate_kbps=128.0,
+            sample_rate_hz=44100,
+            channels=2,
+            title="T",
+            artist="Old",
         ),
     )
     owner = client.app.state.admin_library.owner_id
@@ -671,9 +686,7 @@ def test_patch_unrelated_file_at_the_new_path_still_answers_500(client, tmp_path
 
 
 def test_patch_revision_conflict_bytes(client, monkeypatch):
-    calls = _replace(
-        monkeypatch, TrackEditor, "apply_edit", RevisionConflict(SOME_UUID, 1, 7)
-    )
+    calls = _replace(monkeypatch, TrackEditor, "apply_edit", RevisionConflict(SOME_UUID, 1, 7))
 
     r = client.patch(f"/tracks/{SOME_UUID}", json={"base_revision": 1, "title": "T"})
 
@@ -717,7 +730,9 @@ def test_patch_real_db_only_edit(client):
     assert after.metadata.title == "New title"
     assert r.status_code == 200
     assert r.json() == {
-        "uuid_id": track.uuid_id, "revision": after.revision, "master_written": False,
+        "uuid_id": track.uuid_id,
+        "revision": after.revision,
+        "master_written": False,
     }
 
 
@@ -754,8 +769,10 @@ def test_patch_real_db_only_edit(client):
         (ConversionRequestInvalid("some text"), 422, {"detail": "some text"}),
         (
             InsufficientDiskSpace(
-                "insufficient_storage", "Not enough free disk space on the server: 1.0 KB needed.",
-                needed=1000, available=10,
+                "insufficient_storage",
+                "Not enough free disk space on the server: 1.0 KB needed.",
+                needed=1000,
+                available=10,
             ),
             507,
             {
@@ -769,8 +786,10 @@ def test_patch_real_db_only_edit(client):
         ),
         (
             InsufficientDiskSpace(
-                "free_space_unknown", "Free disk space could not be determined.",
-                needed=1000, available=None,
+                "free_space_unknown",
+                "Free disk space could not be determined.",
+                needed=1000,
+                available=None,
             ),
             507,
             {
@@ -785,10 +804,18 @@ def test_patch_real_db_only_edit(client):
         (sqlite3.OperationalError("database is locked"), 503, BUSY),
     ],
     ids=[
-        "not-found", "pending-deletion", "master-not-found", "job-active",
-        "target-exists-file", "target-exists-track", "pending-recovery", "no-op",
+        "not-found",
+        "pending-deletion",
+        "master-not-found",
+        "job-active",
+        "target-exists-file",
+        "target-exists-track",
+        "pending-recovery",
+        "no-op",
         "request-invalid",
-        "insufficient-storage", "free-space-unknown", "busy",
+        "insufficient-storage",
+        "free-space-unknown",
+        "busy",
     ],
 )
 def test_post_job_error_answers(client, monkeypatch, raised, status, body):
@@ -883,7 +910,9 @@ def test_jobs_bad_filter_is_422(module_app_client, params, detail):
 
 def test_jobs_busy_is_503(client, monkeypatch):
     calls = _replace(
-        monkeypatch, _db(client), "list_conversion_jobs",
+        monkeypatch,
+        _db(client),
+        "list_conversion_jobs",
         sqlite3.OperationalError("database is locked"),
     )
 
@@ -954,7 +983,11 @@ def test_oversized_body_is_413(module_app_client, method, path):
 
 
 def _app_folders(name: str) -> dict:
-    return {"data_dir": f"data-{name}", "music_dir": f"music-{name}", "import_dir": f"import-{name}"}
+    return {
+        "data_dir": f"data-{name}",
+        "music_dir": f"music-{name}",
+        "import_dir": f"import-{name}",
+    }
 
 
 def test_two_apps_in_one_process_each_advertise_their_own_signup_switch(open_app_client):
@@ -974,7 +1007,9 @@ def test_two_apps_in_one_process_each_answer_their_own_configured_quality(open_a
     setting gets (the master admin's is stored at start-up)."""
     answers = []
     for name, quality in (("one", "original"), ("two", "192")):
-        with open_app_client(**_app_folders(name), env={"DEFAULT_STREAMING_QUALITY": quality}) as client:
+        with open_app_client(
+            **_app_folders(name), env={"DEFAULT_STREAMING_QUALITY": quality}
+        ) as client:
             registered = client.post(
                 "/auth/register", json={"username": "sam", "password": "correct horse battery"}
             )

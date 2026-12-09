@@ -87,7 +87,6 @@ class TrackPatchRequest(EditableFields):
 # PATCH (extra='forbid'), and a model field without a spec would be accepted
 # but never advertised. Fail at import, not at request time.
 _CONTROL_FIELDS = {"base_revision", "write_mode"}
-assert (
-    set(TrackPatchRequest.model_fields) - _CONTROL_FIELDS
-    == {spec.key for spec in EDIT_FIELD_SPECS}
-), "TrackPatchRequest fields out of sync with EDIT_FIELD_SPECS"
+assert set(TrackPatchRequest.model_fields) - _CONTROL_FIELDS == {
+    spec.key for spec in EDIT_FIELD_SPECS
+}, "TrackPatchRequest fields out of sync with EDIT_FIELD_SPECS"

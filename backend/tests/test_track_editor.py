@@ -98,7 +98,7 @@ def _not_audio(path: Path) -> FfmpegError:
 
 
 def _has(cmd, *args) -> bool:
-    return any(cmd[i:i + len(args)] == list(args) for i in range(len(cmd)))
+    return any(cmd[i : i + len(args)] == list(args) for i in range(len(cmd)))
 
 
 def _assert_remux(write, source, dest):
@@ -144,13 +144,19 @@ def _editor_reading(path) -> AudioReading:
     if not _opens(path):
         return AudioReading(PROBE_UNKNOWN, None, None)
     metadata = TrackMetaData(
-        codec="aac", duration=1.0, bitrate_kbps=128.0, sample_rate_hz=44100, channels=2,
-        title="New", artist="Art",
+        codec="aac",
+        duration=1.0,
+        bitrate_kbps=128.0,
+        sample_rate_hz=44100,
+        channels=2,
+        title="New",
+        artist="Art",
     )
     return AudioReading(PROBE_OK, metadata, ExactAudioHash(KIND_PACKETS, "ab" * 32, 44100, 2, None))
 
 
 # ── sanitization (no ffmpeg) ────────────────────────────────────────────────
+
 
 class TestSanitize:
     def test_replaces_separators_and_controls(self):
@@ -172,6 +178,7 @@ class TestSanitize:
 
 
 # ── tag writer (ffmpeg) ─────────────────────────────────────────────────────
+
 
 class TestTagWriter:
     def test_roundtrip_writes_tags(self, tmp_path, tag_tools):
@@ -245,6 +252,7 @@ def test_is_wav():
 
 # ── TrackEditor with a real master (ffmpeg) ─────────────────────────────────
 
+
 class TestTrackEditorMaster:
     def _editor(self, db, library):
         return TrackEditor(library, library / ".staging")
@@ -284,8 +292,12 @@ class TestTrackEditorMaster:
         slot = object()
 
         self._editor(db, library).apply_edit(
-            _lib(db), track.uuid_id, {"title": "New"}, track.revision,
-            WriteMode.db_and_master, slot=slot,
+            _lib(db),
+            track.uuid_id,
+            {"title": "New"},
+            track.revision,
+            WriteMode.db_and_master,
+            slot=slot,
         )
 
         seen = self._recorded_holds(tag_tools)
@@ -302,7 +314,10 @@ class TestTrackEditorMaster:
         track = _add_track(db, audio, "Old", "Art")
 
         self._editor(db, library).apply_edit(
-            _lib(db), track.uuid_id, {"title": "New"}, track.revision,
+            _lib(db),
+            track.uuid_id,
+            {"title": "New"},
+            track.revision,
             WriteMode.db_and_master,
         )
 
@@ -402,8 +417,11 @@ class TestTrackEditorMaster:
 
         with pytest.raises(RevisionConflict):
             self._editor(db, library).apply_edit(
-                _lib(db), track.uuid_id, {"artist": "New"},
-                track.revision + 999, WriteMode.db_and_master,
+                _lib(db),
+                track.uuid_id,
+                {"artist": "New"},
+                track.revision + 999,
+                WriteMode.db_and_master,
             )
 
         # DB unchanged, old master intact, no orphaned new file or journal rows.
@@ -432,7 +450,10 @@ class TestTrackEditorMaster:
 
         with pytest.raises(RuntimeError):
             self._editor(db, library).apply_edit(
-                _lib(db), track.uuid_id, {"artist": "New"}, track.revision,
+                _lib(db),
+                track.uuid_id,
+                {"artist": "New"},
+                track.revision,
                 WriteMode.db_and_master,
             )
 
@@ -477,13 +498,16 @@ class TestTrackEditorMaster:
         track = _add_track(db, audio, "DbTitle", "Art")
 
         self._editor(db, library).apply_edit(
-            _lib(db), track.uuid_id, {"genre": "Rock"}, track.revision,
+            _lib(db),
+            track.uuid_id,
+            {"genre": "Rock"},
+            track.revision,
             WriteMode.db_and_master,
         )
 
         on_disk = _tags_written(tag_writer, audio, library / ".staging")
-        assert on_disk["genre"] == "Rock"        # the edit landed
-        assert on_disk["title"] == "DbTitle"     # and the drifted title was fixed
+        assert on_disk["genre"] == "Rock"  # the edit landed
+        assert on_disk["title"] == "DbTitle"  # and the drifted title was fixed
 
     def test_master_write_must_not_erase_file_tags_unknown_to_db(self, tmp_path, tag_writer):
         # A NULL DB column is not the same as "cleared by the user": ingest
@@ -499,13 +523,16 @@ class TestTrackEditorMaster:
         track = _add_track(db, audio, "T", "Art")  # DB row: genre = NULL
 
         self._editor(db, library).apply_edit(
-            _lib(db), track.uuid_id, {"title": "NewTitle"}, track.revision,
+            _lib(db),
+            track.uuid_id,
+            {"title": "NewTitle"},
+            track.revision,
             WriteMode.db_and_master,
         )
 
         on_disk = _tags_written(tag_writer, audio, library / ".staging")
-        assert on_disk["title"] == "NewTitle"          # the edit landed
-        assert "genre" not in on_disk     # untouched tag survives (-map_metadata 0 keeps it)
+        assert on_disk["title"] == "NewTitle"  # the edit landed
+        assert "genre" not in on_disk  # untouched tag survives (-map_metadata 0 keeps it)
 
     def test_relocation_uses_nfc_folder_for_decomposed_artist(self, tmp_path, tag_writer):
         # The destination path must be derived from the same bytes the DB
@@ -520,7 +547,9 @@ class TestTrackEditorMaster:
 
         self._editor(db, library).apply_edit(
             _lib(db),
-            track.uuid_id, {"artist": "Cafe\u0301"}, track.revision,
+            track.uuid_id,
+            {"artist": "Cafe\u0301"},
+            track.revision,
             WriteMode.db_and_master,
         )
 
@@ -546,7 +575,10 @@ class TestTrackEditorMaster:
             failing.setattr(os, "replace", boom)
             with pytest.raises(MasterSwapPending):
                 editor.apply_edit(
-                    _lib(db), track.uuid_id, {"title": "New"}, track.revision,
+                    _lib(db),
+                    track.uuid_id,
+                    {"title": "New"},
+                    track.revision,
                     WriteMode.db_and_master,
                 )
 
@@ -568,7 +600,6 @@ class TestTrackEditorMaster:
         assert not temp.exists()
         assert db.list_journal_entries() == []
 
-
     def test_journal_row_belongs_to_the_tracks_owner(self, tmp_path, monkeypatch, tag_writer):
         library = tmp_path / "music"
         audio = library / "other" / "Art" / "song.m4a"
@@ -580,8 +611,13 @@ class TestTrackEditorMaster:
                 "library_folder, created_at) VALUES ('other', 'other', 'h', 'other', 0)"
             ).lastrowid
         meta = TrackMetaData(
-            codec="aac", duration=1.0, bitrate_kbps=128.0, sample_rate_hz=44100,
-            channels=2, title="Old", artist="Art",
+            codec="aac",
+            duration=1.0,
+            bitrate_kbps=128.0,
+            sample_rate_hz=44100,
+            channels=2,
+            title="Old",
+            artist="Art",
         )
         track = Track(file_path=audio, metadata=meta)
         assert db.add_track(track, owner_id=other)
@@ -593,7 +629,9 @@ class TestTrackEditorMaster:
         monkeypatch.setattr(os, "replace", boom)
         with pytest.raises(MasterSwapPending):
             editor.apply_edit(
-                Library(db, other, root=library / "other"), track.uuid_id, {"title": "New"},
+                Library(db, other, root=library / "other"),
+                track.uuid_id,
+                {"title": "New"},
                 db.get_track_by_uuid(track.uuid_id, owner_id=other).revision,
                 WriteMode.db_and_master,
             )
@@ -609,14 +647,26 @@ class TestTrackEditorMaster:
         _marker(audio)
         db = _db(tmp_path)
         sam = add_test_user(db, "sam")
-        track = Track(file_path=audio, metadata=TrackMetaData(
-            codec="aac", duration=1.0, bitrate_kbps=128.0, sample_rate_hz=44100,
-            channels=2, title="T", artist="Old"))
+        track = Track(
+            file_path=audio,
+            metadata=TrackMetaData(
+                codec="aac",
+                duration=1.0,
+                bitrate_kbps=128.0,
+                sample_rate_hz=44100,
+                channels=2,
+                title="T",
+                artist="Old",
+            ),
+        )
         assert db.add_track(track, owner_id=sam)
         lib = Library(db, sam, root=music / "sam")
 
         self._editor(db, music).apply_edit(
-            lib, track.uuid_id, {"artist": "New"}, track.revision,
+            lib,
+            track.uuid_id,
+            {"artist": "New"},
+            track.revision,
             WriteMode.db_and_master,
         )
 
@@ -637,7 +687,10 @@ class TestTrackEditorMaster:
         track = _add_track(db, audio, "T", "Old", album="Album")
 
         self._editor(db, music).apply_edit(
-            _lib(db), track.uuid_id, {"artist": "New"}, track.revision,
+            _lib(db),
+            track.uuid_id,
+            {"artist": "New"},
+            track.revision,
             WriteMode.db_and_master,
         )
 
@@ -665,7 +718,10 @@ class TestTrackEditorMaster:
 
         with pytest.raises(PathEscapesRoot):
             self._editor(db, music).apply_edit(
-                _lib(db), track.uuid_id, {"artist": "Evil"}, track.revision,
+                _lib(db),
+                track.uuid_id,
+                {"artist": "Evil"},
+                track.revision,
                 WriteMode.db_and_master,
             )
 
@@ -679,7 +735,9 @@ class TestTrackEditorMaster:
         assert db.list_journal_entries() == []
         self._assert_nothing_staged(music)
 
-    def test_a_user_folder_that_is_a_symlink_out_of_the_library_is_refused(self, tmp_path, tag_writer):
+    def test_a_user_folder_that_is_a_symlink_out_of_the_library_is_refused(
+        self, tmp_path, tag_writer
+    ):
         """The root itself must be inside the music dir; a
         symlinked ``music/owner`` would otherwise make every path "inside"."""
         music = tmp_path / "music"
@@ -694,7 +752,10 @@ class TestTrackEditorMaster:
 
         with pytest.raises(PathEscapesRoot):
             self._editor(db, music).apply_edit(
-                _lib(db), track.uuid_id, {"artist": "New"}, track.revision,
+                _lib(db),
+                track.uuid_id,
+                {"artist": "New"},
+                track.revision,
                 WriteMode.db_and_master,
             )
 
@@ -708,8 +769,9 @@ class TestTrackEditorMaster:
         outside = tmp_path / "outside"
         root = music / "owner"
         root.mkdir(parents=True)
-        (root / "Art").symlink_to(outside.resolve() if outside.exists() else outside,
-                                  target_is_directory=True)
+        (root / "Art").symlink_to(
+            outside.resolve() if outside.exists() else outside, target_is_directory=True
+        )
         audio = root / "Art" / "song.m4a"
         _marker(outside / "song.m4a")
         db = _db(tmp_path)
@@ -718,7 +780,10 @@ class TestTrackEditorMaster:
 
         with pytest.raises(PathEscapesRoot):
             self._editor(db, music).apply_edit(
-                _lib(db), track.uuid_id, {"title": "New"}, track.revision,
+                _lib(db),
+                track.uuid_id,
+                {"title": "New"},
+                track.revision,
                 WriteMode.db_and_master,
             )
 
@@ -740,7 +805,10 @@ class TestTrackEditorMaster:
 
         with pytest.raises(PathEscapesRoot):
             self._editor(db, music).apply_edit(
-                _lib(db), track.uuid_id, {"artist": "New"}, track.revision,
+                _lib(db),
+                track.uuid_id,
+                {"artist": "New"},
+                track.revision,
                 WriteMode.db_and_master,
             )
 
@@ -771,6 +839,7 @@ class TestTrackEditorMaster:
 
 # ── year/date normalization (no ffmpeg) ─────────────────────────────────────
 
+
 class TestTemporalNormalization:
     def _editor(self, db, tmp_path):
         return TrackEditor(tmp_path / "music", tmp_path / "music" / ".staging")
@@ -797,6 +866,7 @@ class TestTemporalNormalization:
 
     def test_normalize_helper_edge_cases(self):
         from app.database.tracks import normalize_edit_fields
+
         # date is canonical and overrides a co-submitted year
         assert normalize_edit_fields({"date": "1999", "year": 2000})["year"] == 1999
         # unparseable / cleared date clears year
@@ -812,12 +882,16 @@ class TestTemporalNormalization:
 
 # ── journal reconcile (no ffmpeg) ───────────────────────────────────────────
 
+
 class TestReconcileJournal:
     def test_relocate_finish_when_db_advanced(self, tmp_path):
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
-        old = tmp_path / "owner" / "old.m4a"; old.write_bytes(b"old")
-        new = tmp_path / "owner" / "sub" / "new.m4a"; new.parent.mkdir(parents=True); new.write_bytes(b"new")
+        old = tmp_path / "owner" / "old.m4a"
+        old.write_bytes(b"old")
+        new = tmp_path / "owner" / "sub" / "new.m4a"
+        new.parent.mkdir(parents=True)
+        new.write_bytes(b"new")
         _add_track(db, new, "T", "Art")  # DB already points at new_path
         uuid = db.get_tracks()[0].uuid_id
         db.insert_journal_entry("relocate", uuid, str(old), str(new), None)
@@ -831,12 +905,16 @@ class TestReconcileJournal:
     def test_relocate_revert_when_db_not_advanced(self, tmp_path):
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
-        old = tmp_path / "owner" / "old.m4a"; old.write_bytes(b"old")
-        new = tmp_path / "owner" / "sub" / "new.m4a"; new.parent.mkdir(parents=True); new.write_bytes(b"new")
+        old = tmp_path / "owner" / "old.m4a"
+        old.write_bytes(b"old")
+        new = tmp_path / "owner" / "sub" / "new.m4a"
+        new.parent.mkdir(parents=True)
+        new.write_bytes(b"new")
         _add_track(db, old, "T", "Art")  # DB still points at old_path
         uuid = db.get_tracks()[0].uuid_id
-        db.insert_journal_entry("relocate", uuid, str(old), str(new),
-                                str(tmp_path / ".staging" / "moved.m4a"))  # the move consumed it
+        db.insert_journal_entry(
+            "relocate", uuid, str(old), str(new), str(tmp_path / ".staging" / "moved.m4a")
+        )  # the move consumed it
 
         reconcile_journal(db, tmp_path, read_audio=_refused_reading)
 
@@ -847,8 +925,11 @@ class TestReconcileJournal:
     def test_inplace_redoes_pending_replace(self, tmp_path):
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
-        target = tmp_path / "owner" / "song.m4a"; target.write_bytes(b"stale")
-        temp = tmp_path / ".staging" / "temp.m4a"; temp.parent.mkdir(parents=True); temp.write_bytes(b"fresh")
+        target = tmp_path / "owner" / "song.m4a"
+        target.write_bytes(b"stale")
+        temp = tmp_path / ".staging" / "temp.m4a"
+        temp.parent.mkdir(parents=True)
+        temp.write_bytes(b"fresh")
         _add_track(db, target, "T", "Art")
         uuid = db.get_tracks()[0].uuid_id
         db.insert_journal_entry("inplace", uuid, str(target), None, str(temp))
@@ -869,8 +950,12 @@ class TestReconcileJournal:
     def test_relocate_finish_prunes_emptied_source_directory(self, tmp_path):
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
-        old = tmp_path / "owner" / "Old" / "old.m4a"; old.parent.mkdir(parents=True); old.write_bytes(b"old")
-        new = tmp_path / "owner" / "New" / "new.m4a"; new.parent.mkdir(parents=True); new.write_bytes(b"new")
+        old = tmp_path / "owner" / "Old" / "old.m4a"
+        old.parent.mkdir(parents=True)
+        old.write_bytes(b"old")
+        new = tmp_path / "owner" / "New" / "new.m4a"
+        new.parent.mkdir(parents=True)
+        new.write_bytes(b"new")
         _add_track(db, new, "T", "Art")  # DB already points at new_path
         uuid = db.get_tracks()[0].uuid_id
         db.insert_journal_entry("relocate", uuid, str(old), str(new), None)
@@ -879,8 +964,7 @@ class TestReconcileJournal:
 
         assert not old.exists()
         assert not old.parent.exists(), (
-            "orphaned empty source directory left behind after a "
-            "crash-recovered relocation"
+            "orphaned empty source directory left behind after a crash-recovered relocation"
         )
         assert new.exists()
         assert db.list_journal_entries() == []
@@ -888,12 +972,17 @@ class TestReconcileJournal:
     def test_relocate_revert_prunes_emptied_new_directory(self, tmp_path):
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
-        old = tmp_path / "owner" / "Old" / "old.m4a"; old.parent.mkdir(parents=True); old.write_bytes(b"old")
-        new = tmp_path / "owner" / "New" / "new.m4a"; new.parent.mkdir(parents=True); new.write_bytes(b"new")
+        old = tmp_path / "owner" / "Old" / "old.m4a"
+        old.parent.mkdir(parents=True)
+        old.write_bytes(b"old")
+        new = tmp_path / "owner" / "New" / "new.m4a"
+        new.parent.mkdir(parents=True)
+        new.write_bytes(b"new")
         _add_track(db, old, "T", "Art")  # DB still points at old_path
         uuid = db.get_tracks()[0].uuid_id
-        db.insert_journal_entry("relocate", uuid, str(old), str(new),
-                                str(tmp_path / ".staging" / "moved.m4a"))  # the move consumed it
+        db.insert_journal_entry(
+            "relocate", uuid, str(old), str(new), str(tmp_path / ".staging" / "moved.m4a")
+        )  # the move consumed it
 
         reconcile_journal(db, tmp_path, read_audio=_refused_reading)
 
@@ -910,8 +999,10 @@ class TestReconcileJournal:
         # committed should behave exactly like a finished relocate.
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
-        old = tmp_path / "owner" / "old.flac"; old.write_bytes(b"old")
-        new = tmp_path / "owner" / "new.m4a"; new.write_bytes(b"new")
+        old = tmp_path / "owner" / "old.flac"
+        old.write_bytes(b"old")
+        new = tmp_path / "owner" / "new.m4a"
+        new.write_bytes(b"new")
         _add_track(db, new, "T", "Art")  # DB already points at new_path
         uuid = db.get_tracks()[0].uuid_id
         db.insert_journal_entry("convert", uuid, str(old), str(new), None)
@@ -925,12 +1016,15 @@ class TestReconcileJournal:
     def test_convert_with_new_path_reverts_when_db_not_advanced(self, tmp_path):
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
-        old = tmp_path / "owner" / "old.flac"; old.write_bytes(b"old")
-        new = tmp_path / "owner" / "new.m4a"; new.write_bytes(b"new")
+        old = tmp_path / "owner" / "old.flac"
+        old.write_bytes(b"old")
+        new = tmp_path / "owner" / "new.m4a"
+        new.write_bytes(b"new")
         _add_track(db, old, "T", "Art")  # DB still points at old_path
         uuid = db.get_tracks()[0].uuid_id
-        db.insert_journal_entry("convert", uuid, str(old), str(new),
-                                str(tmp_path / ".staging" / "moved.m4a"))  # the move consumed it
+        db.insert_journal_entry(
+            "convert", uuid, str(old), str(new), str(tmp_path / ".staging" / "moved.m4a")
+        )  # the move consumed it
 
         reconcile_journal(db, tmp_path, read_audio=_refused_reading)
 
@@ -942,8 +1036,11 @@ class TestReconcileJournal:
         # A same-codec re-encode (path unchanged) behaves like inplace.
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
-        target = tmp_path / "owner" / "song.mp3"; target.write_bytes(b"stale")
-        temp = tmp_path / ".staging" / "temp.mp3"; temp.parent.mkdir(parents=True); temp.write_bytes(b"fresh")
+        target = tmp_path / "owner" / "song.mp3"
+        target.write_bytes(b"stale")
+        temp = tmp_path / ".staging" / "temp.mp3"
+        temp.parent.mkdir(parents=True)
+        temp.write_bytes(b"fresh")
         _add_track(db, target, "T", "Art")
         uuid = db.get_tracks()[0].uuid_id
         db.insert_journal_entry("convert", uuid, str(target), None, str(temp))
@@ -957,9 +1054,18 @@ class TestReconcileJournal:
     # ── recovery resolves each row's root ───────────────────────────────────
 
     def _row_track(self, db, path, owner_id=None):
-        track = Track(file_path=path, metadata=TrackMetaData(
-            codec="aac", duration=1.0, bitrate_kbps=128.0, sample_rate_hz=44100,
-            channels=2, title="T", artist="Art"))
+        track = Track(
+            file_path=path,
+            metadata=TrackMetaData(
+                codec="aac",
+                duration=1.0,
+                bitrate_kbps=128.0,
+                sample_rate_hz=44100,
+                channels=2,
+                title="T",
+                artist="Art",
+            ),
+        )
         if owner_id is None:
             assert db.add_track(track)
         else:
@@ -969,16 +1075,20 @@ class TestReconcileJournal:
     def test_row_with_old_path_in_another_users_folder_is_left_alone(self, tmp_path):
         db = _db(tmp_path)
         foreign = tmp_path / "sam" / "Old" / "old.m4a"
-        foreign.parent.mkdir(parents=True); foreign.write_bytes(b"sams")
+        foreign.parent.mkdir(parents=True)
+        foreign.write_bytes(b"sams")
         new = tmp_path / "owner" / "New" / "new.m4a"
-        new.parent.mkdir(parents=True); new.write_bytes(b"new")
+        new.parent.mkdir(parents=True)
+        new.write_bytes(b"new")
         bad = self._row_track(db, new)
         db.insert_journal_entry("relocate", bad, str(foreign), str(new), None)
         # a second, valid row in the same pass
         old2 = tmp_path / "owner" / "Old2" / "old.m4a"
-        old2.parent.mkdir(parents=True); old2.write_bytes(b"old2")
+        old2.parent.mkdir(parents=True)
+        old2.write_bytes(b"old2")
         new2 = tmp_path / "owner" / "New2" / "new.m4a"
-        new2.parent.mkdir(parents=True); new2.write_bytes(b"new2")
+        new2.parent.mkdir(parents=True)
+        new2.write_bytes(b"new2")
         good = self._row_track(db, new2)
         db.insert_journal_entry("relocate", good, str(old2), str(new2), None)
 
@@ -994,11 +1104,13 @@ class TestReconcileJournal:
         root = tmp_path / "owner"
         outside = tmp_path / "outside"
         outside.mkdir()
-        victim = outside / "new.m4a"; victim.write_bytes(b"not ours")
+        victim = outside / "new.m4a"
+        victim.write_bytes(b"not ours")
         root.mkdir()
         (root / "Evil").symlink_to(outside, target_is_directory=True)
         old = root / "Old" / "old.m4a"
-        old.parent.mkdir(); old.write_bytes(b"old")
+        old.parent.mkdir()
+        old.write_bytes(b"old")
         uuid = self._row_track(db, old)  # DB not advanced: revert case
         db.insert_journal_entry("relocate", uuid, str(old), str(root / "Evil" / "new.m4a"), None)
 
@@ -1012,9 +1124,11 @@ class TestReconcileJournal:
         music = tmp_path / "music"
         db = _db(tmp_path)
         target = music / "owner" / "song.m4a"
-        target.parent.mkdir(parents=True); target.write_bytes(b"stale")
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"stale")
         temp = tmp_path / "elsewhere" / "temp.m4a"
-        temp.parent.mkdir(); temp.write_bytes(b"fresh")
+        temp.parent.mkdir()
+        temp.write_bytes(b"fresh")
         uuid = self._row_track(db, target)
         db.insert_journal_entry("inplace", uuid, str(target), None, str(temp))
 
@@ -1031,9 +1145,11 @@ class TestReconcileJournal:
         music = tmp_path / "music"
         db = _db(tmp_path)
         victim = music / where / "B" / "master.m4a"
-        victim.parent.mkdir(parents=True); victim.write_bytes(b"victim")
+        victim.parent.mkdir(parents=True)
+        victim.write_bytes(b"victim")
         target = music / "owner" / "A" / "song.m4a"
-        target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(b"mine")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"mine")
         uuid = self._row_track(db, target)
         if intent == "relocate":
             db.insert_journal_entry(
@@ -1052,11 +1168,13 @@ class TestReconcileJournal:
         db = _db(tmp_path)
         root = tmp_path / "owner"
         new = root / "New" / "new.m4a"
-        new.parent.mkdir(parents=True); new.write_bytes(b"new")
+        new.parent.mkdir(parents=True)
+        new.write_bytes(b"new")
         missing_old = root / "Old" / "old.m4a"  # never on disk
         uuid = self._row_track(db, missing_old)  # DB not advanced
-        db.insert_journal_entry("relocate", uuid, str(missing_old), str(new),
-                                str(tmp_path / ".staging" / "moved.m4a"))  # the move consumed it
+        db.insert_journal_entry(
+            "relocate", uuid, str(missing_old), str(new), str(tmp_path / ".staging" / "moved.m4a")
+        )  # the move consumed it
 
         reconcile_journal(db, tmp_path, read_audio=_refused_reading)
 
@@ -1073,9 +1191,11 @@ class TestReconcileJournal:
         alex = add_test_user(db, "alex")
         root = tmp_path / "alex"
         old = root / "Old" / "old.m4a"
-        old.parent.mkdir(parents=True); old.write_bytes(b"old")
+        old.parent.mkdir(parents=True)
+        old.write_bytes(b"old")
         new = root / "New" / "new.m4a"
-        new.parent.mkdir(parents=True); new.write_bytes(b"new")
+        new.parent.mkdir(parents=True)
+        new.write_bytes(b"new")
         uuid = self._row_track(db, new, owner_id=alex)
         db.insert_journal_entry("relocate", uuid, str(old), str(new), None, owner_id=alex)
         # alex's only content moves out of Old; Old is pruned, the root stays
@@ -1089,6 +1209,7 @@ class TestReconcileJournal:
 
 
 # ── master-write errors name no server path ──────────────────────────────────
+
 
 @pytest.mark.usefixtures("tag_writer")
 class TestMasterWriteErrorsCarryNoPaths:
@@ -1107,7 +1228,10 @@ class TestMasterWriteErrorsCarryNoPaths:
 
         with pytest.raises(MasterWriteError) as raised:
             editor.apply_edit(
-                _lib(db), track.uuid_id, {"artist": "New"}, track.revision,
+                _lib(db),
+                track.uuid_id,
+                {"artist": "New"},
+                track.revision,
                 WriteMode.db_and_master,
             )
 
@@ -1129,6 +1253,7 @@ class TestMasterWriteErrorsCarryNoPaths:
 
 
 # ── a tag edit onto another track's file name ───────────────────────────────
+
 
 @pytest.mark.usefixtures("tag_writer")
 class TestRelocationOntoAnotherTracksName:
@@ -1158,7 +1283,10 @@ class TestRelocationOntoAnotherTracksName:
 
         with pytest.raises(NameInUse):
             TrackEditor(library, library / ".staging").apply_edit(
-                _lib(db), track.uuid_id, {"artist": "New"}, track.revision,
+                _lib(db),
+                track.uuid_id,
+                {"artist": "New"},
+                track.revision,
                 WriteMode.db_and_master,
             )
 
@@ -1181,7 +1309,10 @@ class TestRelocationOntoAnotherTracksName:
 
         with pytest.raises(NameInUse):
             TrackEditor(library, library / ".staging").apply_edit(
-                _lib(db), track.uuid_id, {"artist": "New"}, track.revision,
+                _lib(db),
+                track.uuid_id,
+                {"artist": "New"},
+                track.revision,
                 WriteMode.db_and_master,
             )
 
@@ -1202,7 +1333,10 @@ class TestRelocationOntoAnotherTracksName:
 
         with pytest.raises(MasterWriteError) as raised:
             TrackEditor(library, library / ".staging").apply_edit(
-                _lib(db), track.uuid_id, {"artist": "New"}, track.revision,
+                _lib(db),
+                track.uuid_id,
+                {"artist": "New"},
+                track.revision,
                 WriteMode.db_and_master,
             )
 
@@ -1221,6 +1355,7 @@ def test_a_move_refusal_carries_its_reason():
 
 # ── an artist named like an internal dir ────────────────────────────────────
 
+
 @pytest.mark.usefixtures("tag_writer")
 class TestRelocationToAnInternalDirName:
     def test_the_folder_is_suffixed_and_pruned_when_the_track_moves_on(self, tmp_path):
@@ -1232,7 +1367,10 @@ class TestRelocationToAnInternalDirName:
         editor = TrackEditor(library, library / ".staging")
 
         rev, written = editor.apply_edit(
-            _lib(db), track.uuid_id, {"artist": ".uploads"}, track.revision,
+            _lib(db),
+            track.uuid_id,
+            {"artist": ".uploads"},
+            track.revision,
             WriteMode.db_and_master,
         )
 
@@ -1243,7 +1381,11 @@ class TestRelocationToAnInternalDirName:
         assert not (library / "owner" / ".uploads").exists()
 
         editor.apply_edit(
-            _lib(db), track.uuid_id, {"artist": "New"}, rev, WriteMode.db_and_master,
+            _lib(db),
+            track.uuid_id,
+            {"artist": "New"},
+            rev,
+            WriteMode.db_and_master,
         )
 
         assert (library / "owner" / "New" / "song.m4a").exists()

@@ -37,13 +37,24 @@ from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import exact_for, item_row, print_of, stage_item
 
 
-def _publish(db, music, *, edits=None, write_tags=False, ready=None, publisher=None, worker=None,
-             **publisher_kwargs):
+def _publish(
+    db,
+    music,
+    *,
+    edits=None,
+    write_tags=False,
+    ready=None,
+    publisher=None,
+    worker=None,
+    **publisher_kwargs,
+):
     """Accept an item and run the real commit worker with the publisher."""
     staged = ready_item(db, music / ".uploads", **(ready or {}))
     commit = accept(db, staged, edits=edits, write_tags=write_tags)
     publisher = publisher or make_publisher(db, music, **publisher_kwargs)
-    outcome = make_commit_worker(db, music, after_prepared=publisher, **(worker or {})).process_one()
+    outcome = make_commit_worker(
+        db, music, after_prepared=publisher, **(worker or {})
+    ).process_one()
     return commit, outcome
 
 
@@ -69,9 +80,13 @@ def test_happy_path_publishes_the_track(db, music):
     meta = meta_row(db, commit["track"])
     assert meta["title"] == "New"
     assert meta["codec"] == "flac"
-    [names] = sql(db, "SELECT a.name AS artist, b.name AS album FROM trackmetadata m"
-                      " LEFT JOIN artists a ON a.id = m.artist_id LEFT JOIN albums b ON b.id = m.album_id"
-                      " WHERE m.uuid_id = ?", (commit["track"],))
+    [names] = sql(
+        db,
+        "SELECT a.name AS artist, b.name AS album FROM trackmetadata m"
+        " LEFT JOIN artists a ON a.id = m.artist_id LEFT JOIN albums b ON b.id = m.album_id"
+        " WHERE m.uuid_id = ?",
+        (commit["track"],),
+    )
     assert names == {"artist": "Radiohead", "album": "OK Computer"}
 
     item = item_row(db, commit)
@@ -80,7 +95,9 @@ def test_happy_path_publishes_the_track(db, music):
     assert item["result_revision"] == track["revision"]
     assert item["error_code"] is None
     assert row["state"] == "imported"
-    assert [r for r in reservations(db, commit["owner_id"]) if r["subject_ref"] == commit["op"]] == []
+    assert [
+        r for r in reservations(db, commit["owner_id"]) if r["subject_ref"] == commit["op"]
+    ] == []
     assert sql(db, "SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH 'New'") != []
 
 
@@ -93,7 +110,10 @@ def test_the_identity_row_carries_the_digest_and_the_final_stat(db, music):
     assert row["exact_state"] == "current"
     assert row["exact_digest"] == exact_for(b"audio-A").digest
     assert (row["stat_size"], row["stat_mtime_ns"], row["stat_inode"]) == (
-        stat.st_size, stat.st_mtime_ns, stat.st_ino)
+        stat.st_size,
+        stat.st_mtime_ns,
+        stat.st_ino,
+    )
     assert None not in (row["stat_size"], row["stat_mtime_ns"], row["stat_inode"])
 
 
@@ -101,7 +121,9 @@ def test_an_unverified_digest_is_stored_pending_with_the_digest_kept(db, music):
     exact = FakeExact()
     exact.result = ExactUnavailable("failed", "decode_error")
 
-    commit, outcome = _publish(db, music, edits={"title": "T"}, write_tags=True, worker={"exact": exact})
+    commit, outcome = _publish(
+        db, music, edits={"title": "T"}, write_tags=True, worker={"exact": exact}
+    )
 
     assert journal(db, commit)["digest_check"] == "unverified"
     assert outcome == "imported"
@@ -125,25 +147,40 @@ def test_without_a_print_the_fingerprint_is_pending_when_a_fingerprinter_exists(
 
 
 def test_a_current_staged_print_is_stored_with_the_track(db, music):
-    identity = AudioIdentity(exact=exact_for(b"audio-A"), tool_versions="ffmpeg 8.1", computed_at=1700,
-                             fingerprint=print_of())
+    identity = AudioIdentity(
+        exact=exact_for(b"audio-A"),
+        tool_versions="ffmpeg 8.1",
+        computed_at=1700,
+        fingerprint=print_of(),
+    )
 
     commit, outcome = _publish(db, music, ready={"identity": identity})
 
     assert outcome == "imported"
     assert identity_of(db, commit["track"])["fp_state"] == "current"
-    assert len(sql(db, "SELECT uuid_id FROM track_audio_fingerprint WHERE uuid_id = ?",
-                   (commit["track"],))) == 1
+    assert (
+        len(
+            sql(
+                db,
+                "SELECT uuid_id FROM track_audio_fingerprint WHERE uuid_id = ?",
+                (commit["track"],),
+            )
+        )
+        == 1
+    )
 
 
 def test_the_identity_worker_is_woken_only_after_the_commit(db, music):
     holder = {}
-    signal = FakeSignal(probe=lambda: item_state_via_new_connection(db, holder["commit"]) == "imported")
+    signal = FakeSignal(
+        probe=lambda: item_state_via_new_connection(db, holder["commit"]) == "imported"
+    )
     staged = ready_item(db, music / ".uploads")
     holder["commit"] = accept(db, staged)
 
     outcome = make_commit_worker(
-        db, music, after_prepared=make_publisher(db, music, identity_signal=signal)).process_one()
+        db, music, after_prepared=make_publisher(db, music, identity_signal=signal)
+    ).process_one()
 
     assert outcome == "imported"
     assert signal.notifies == 1
@@ -157,7 +194,11 @@ def test_the_seams_fire_in_order(db, music):
 
     assert outcome == "imported"
     assert [p for p in seam.points if p.startswith("after_")][:4] == [
-        "after_link", "after_moved_journal", "after_work_unlink", "after_insert_commit"]
+        "after_link",
+        "after_moved_journal",
+        "after_work_unlink",
+        "after_insert_commit",
+    ]
     assert set(seam.points) <= set(SEAM_POINTS)
 
 
@@ -200,8 +241,11 @@ def test_a_crash_after_the_work_unlink_keeps_the_reservation(db, music):
     assert not commit["work"].exists()
     assert os.path.isfile(row["final_path"])
     assert track_row(db, commit["track"]) is None
-    assert [r for r in reservations(db, commit["owner_id"])
-            if r["purpose"] == "upload_work" and r["subject_ref"] == commit["op"]] != []
+    assert [
+        r
+        for r in reservations(db, commit["owner_id"])
+        if r["purpose"] == "upload_work" and r["subject_ref"] == commit["op"]
+    ] != []
 
 
 def test_a_crash_after_the_insert_commit_is_already_imported(db, music):
@@ -226,8 +270,9 @@ def test_write_tags_publishes_the_tagged_work_copy(db, music):
 
     writer = FakeTagWriter(extra=b"+tags")
 
-    commit, outcome = _publish(db, music, edits={"title": "New"}, write_tags=True,
-                               worker={"tag_writer": writer})
+    commit, outcome = _publish(
+        db, music, edits={"title": "New"}, write_tags=True, worker={"tag_writer": writer}
+    )
 
     assert outcome == "imported"
     assert open(_final_path(db, commit), "rb").read() == b"audio-A+tags"
@@ -280,9 +325,14 @@ def test_an_imported_selected_file_is_remembered_with_the_new_track(db, music):
 
     assert outcome == "imported"
     item = item_row(db, commit)
-    assert _remembered_files(db) == [{
-        "owner_id": commit["owner_id"], "sha256": item["expected_sha256"],
-        "byte_length": item["expected_bytes"], "track_uuid": commit["track"]}]
+    assert _remembered_files(db) == [
+        {
+            "owner_id": commit["owner_id"],
+            "sha256": item["expected_sha256"],
+            "byte_length": item["expected_bytes"],
+            "track_uuid": commit["track"],
+        }
+    ]
 
 
 def test_the_remembered_file_is_written_in_the_transaction_of_the_track(db, music, monkeypatch):
@@ -320,12 +370,18 @@ def test_deleting_the_track_removes_the_remembered_file(db, music):
 def test_an_imported_zip_member_is_not_remembered(db, music):
     root = music / ".uploads"
     parent = stage_item(db, root, state="validating", content=b"zip-bytes")
-    sql(db, "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = ? AND item_uuid = ?",
-        (parent["owner_id"], parent["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = ? AND item_uuid = ?",
+        (parent["owner_id"], parent["item_uuid"]),
+    )
     member = ready_item(db, root, batch_uuid=parent["batch_uuid"])
-    sql(db, "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = 'a.flac'"
-            " WHERE owner_id = ? AND item_uuid = ?",
-        (parent["item_uuid"], member["owner_id"], member["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = 'a.flac'"
+        " WHERE owner_id = ? AND item_uuid = ?",
+        (parent["item_uuid"], member["owner_id"], member["item_uuid"]),
+    )
     commit = accept(db, member)
 
     outcome = make_commit_worker(db, music, after_prepared=make_publisher(db, music)).process_one()
@@ -345,8 +401,9 @@ def _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse):
 
     manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
     image = png()
-    publisher = make_publisher(db, music, cover_art=manager,
-                               extract_art=lambda path, **kwargs: image)
+    publisher = make_publisher(
+        db, music, cover_art=manager, extract_art=lambda path, **kwargs: image
+    )
     commit = accept(db, ready_item(db, music / ".uploads"))
     monkeypatch.setattr(db, "record_upload_publish_art", refuse)
 
@@ -355,14 +412,23 @@ def _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse):
         return publisher(prepared)
 
     meta = {**detected(), "has_album_art": True}
-    outcome = make_commit_worker(db, music, cover_art=manager, after_prepared=after_prepared,
-                                 probe=FakeProbe(meta), art=FakeArt(image)).process_one()
+    outcome = make_commit_worker(
+        db,
+        music,
+        cover_art=manager,
+        after_prepared=after_prepared,
+        probe=FakeProbe(meta),
+        art=FakeArt(image),
+    ).process_one()
     return outcome
 
 
-def test_art_made_again_is_released_when_the_journal_refuses_to_name_it(db, music, tmp_path, monkeypatch):
+def test_art_made_again_is_released_when_the_journal_refuses_to_name_it(
+    db, music, tmp_path, monkeypatch
+):
     outcome = _art_gone_then_journal_refused(
-        db, music, tmp_path, monkeypatch, lambda **kwargs: False)
+        db, music, tmp_path, monkeypatch, lambda **kwargs: False
+    )
 
     assert outcome == "failed"
     assert sql(db, "SELECT id FROM cover_arts") == []

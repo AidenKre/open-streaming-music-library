@@ -25,12 +25,16 @@ def tracks(db, count, owner_id=None, prefix="t"):
     return [add_track(db, f"/m/{prefix}{i}.flac", owner_id=owner_id) for i in range(count)]
 
 
-def plant(db, a, b, *, kind="exact", band_rank=0, score=1.0, status="open", owner_id=None,
-          detected_at=100):
+def plant(
+    db, a, b, *, kind="exact", band_rank=0, score=1.0, status="open", owner_id=None, detected_at=100
+):
     ua, ub = sorted((a, b))
-    sql(db, "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
-            "sort_score, matcher_version, detected_at, status) VALUES (?, ?, ?, ?, ?, ?, 'm', ?, ?)",
-        (owner_id or db.owner_id, ua, ub, kind, band_rank, score, detected_at, status))
+    sql(
+        db,
+        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
+        "sort_score, matcher_version, detected_at, status) VALUES (?, ?, ?, ?, ?, ?, 'm', ?, ?)",
+        (owner_id or db.owner_id, ua, ub, kind, band_rank, score, detected_at, status),
+    )
     return (band_rank, score, ua, ub)
 
 
@@ -48,8 +52,11 @@ def traverse(db, status="open", limit=7, owner_id=None):
     seen, after = [], None
     for _ in range(1000):
         rows = db.list_duplicate_candidates(
-            status=status, after=after, limit=limit,
-            **({} if owner_id is None else {"owner_id": owner_id}))
+            status=status,
+            after=after,
+            limit=limit,
+            **({} if owner_id is None else {"owner_id": owner_id}),
+        )
         assert len(rows) <= limit
         seen += [key_of(r) for r in rows]
         if len(rows) < limit:
@@ -59,7 +66,7 @@ def traverse(db, status="open", limit=7, owner_id=None):
 
 
 def all_pairs(uuids):
-    return [(a, b) for i, a in enumerate(uuids) for b in uuids[i + 1:]]
+    return [(a, b) for i, a in enumerate(uuids) for b in uuids[i + 1 :]]
 
 
 def planted_tiers(db):
@@ -152,11 +159,19 @@ def test_a_pair_with_a_member_pending_deletion_is_hidden_until_the_deletion_roll
 
 def test_a_row_carries_the_pair_and_both_track_summaries_with_unknowns_left_null(db):
     full, bare = tracks(db, 2)
-    sql(db, "UPDATE trackmetadata SET title = 'Lucky', artist = 'Radiohead', album = 'OK Computer', "
-            "codec = 'flac', bitrate_kbps = 912.5, sample_rate_hz = 44100, channels = 2, "
-            "duration = 259.4 WHERE uuid_id = ?", (full,))
-    sql(db, "UPDATE trackmetadata SET codec = NULL, bitrate_kbps = NULL, sample_rate_hz = NULL, "
-            "channels = NULL, duration = NULL WHERE uuid_id = ?", (bare,))
+    sql(
+        db,
+        "UPDATE trackmetadata SET title = 'Lucky', artist = 'Radiohead', album = 'OK Computer', "
+        "codec = 'flac', bitrate_kbps = 912.5, sample_rate_hz = 44100, channels = 2, "
+        "duration = 259.4 WHERE uuid_id = ?",
+        (full,),
+    )
+    sql(
+        db,
+        "UPDATE trackmetadata SET codec = NULL, bitrate_kbps = NULL, sample_rate_hz = NULL, "
+        "channels = NULL, duration = NULL WHERE uuid_id = ?",
+        (bare,),
+    )
     sql(db, "UPDATE tracks SET revision = 41, created_at = 1700000000 WHERE uuid_id = ?", (full,))
     sql(db, "UPDATE tracks SET revision = 42, created_at = 1700000500 WHERE uuid_id = ?", (bare,))
     plant(db, full, bare, kind="fingerprint", band_rank=1, score=0.93, detected_at=1700000999)
@@ -164,20 +179,47 @@ def test_a_row_carries_the_pair_and_both_track_summaries_with_unknowns_left_null
     [row] = db.list_duplicate_candidates(status="open", after=None, limit=5)
 
     assert {k: row[k] for k in ("kind", "band_rank", "sort_score", "detected_at", "status")} == {
-        "kind": "fingerprint", "band_rank": 1, "sort_score": 0.93, "detected_at": 1700000999,
-        "status": "open"}
+        "kind": "fingerprint",
+        "band_rank": 1,
+        "sort_score": 0.93,
+        "detected_at": 1700000999,
+        "status": "open",
+    }
     assert (row["uuid_a"], row["uuid_b"]) == tuple(sorted((full, bare)))
-    summaries = {row["track_a"]["uuid_id"]: row["track_a"], row["track_b"]["uuid_id"]: row["track_b"]}
+    summaries = {
+        row["track_a"]["uuid_id"]: row["track_a"],
+        row["track_b"]["uuid_id"]: row["track_b"],
+    }
     assert set(summaries) == {full, bare}
     assert summaries[row["uuid_a"]] is row["track_a"]
     assert summaries[full] == {
-        "uuid_id": full, "revision": 41, "title": "Lucky", "artist": "Radiohead",
-        "album": "OK Computer", "codec": "flac", "bitrate_kbps": 912.5, "sample_rate_hz": 44100,
-        "channels": 2, "duration_s": 259.4, "added_at": 1700000000, "file_path": "/m/t0.flac"}
+        "uuid_id": full,
+        "revision": 41,
+        "title": "Lucky",
+        "artist": "Radiohead",
+        "album": "OK Computer",
+        "codec": "flac",
+        "bitrate_kbps": 912.5,
+        "sample_rate_hz": 44100,
+        "channels": 2,
+        "duration_s": 259.4,
+        "added_at": 1700000000,
+        "file_path": "/m/t0.flac",
+    }
     assert summaries[bare] == {
-        "uuid_id": bare, "revision": 42, "title": None, "artist": None, "album": None,
-        "codec": None, "bitrate_kbps": None, "sample_rate_hz": None, "channels": None,
-        "duration_s": None, "added_at": 1700000500, "file_path": "/m/t1.flac"}
+        "uuid_id": bare,
+        "revision": 42,
+        "title": None,
+        "artist": None,
+        "album": None,
+        "codec": None,
+        "bitrate_kbps": None,
+        "sample_rate_hz": None,
+        "channels": None,
+        "duration_s": None,
+        "added_at": 1700000500,
+        "file_path": "/m/t1.flac",
+    }
 
 
 # --- the index ----------------------------------------------------------------------------------
@@ -198,7 +240,11 @@ def test_a_deep_page_seeks_through_idx_tdc_list(db, monkeypatch):
     monkeypatch.undo()
     assert [key_of(r) for r in rows] == keys[41:46]
 
-    [select] = [s for s in statements if "track_duplicate_candidates" in s and s.lstrip().upper().startswith("SELECT")]
+    [select] = [
+        s
+        for s in statements
+        if "track_duplicate_candidates" in s and s.lstrip().upper().startswith("SELECT")
+    ]
     conn = sqlite3.connect(db.context.database_path)
     try:
         plan = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + select)]
@@ -257,4 +303,5 @@ def test_counts_leave_out_pending_deletion_pairs_and_other_owners(db):
 
 def test_an_owner_with_no_pairs_counts_real_zeros(db):
     assert Library(db, db.owner_id).count_duplicate_candidates() == {
-        band: {"open": 0, "dismissed": 0} for band in ("exact", "strong", "possible")}
+        band: {"open": 0, "dismissed": 0} for band in ("exact", "strong", "possible")
+    }

@@ -22,7 +22,8 @@ def _instance_id(client) -> str:
 
 def _assert_stamped(response, instance_id):
     assert response.headers.get_list(HEADER) == [instance_id], (
-        response.status_code, dict(response.headers),
+        response.status_code,
+        dict(response.headers),
     )
 
 
@@ -34,8 +35,14 @@ def _add_track(client):
     track = Track(
         file_path=source,
         metadata=TrackMetaData(
-            title="Lucky", artist="Radiohead", album="OK Computer", codec="flac",
-            duration=1.0, bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
+            title="Lucky",
+            artist="Radiohead",
+            album="OK Computer",
+            codec="flac",
+            duration=1.0,
+            bitrate_kbps=900.0,
+            sample_rate_hz=44100,
+            channels=2,
         ),
     )
     assert library.add_track(track)
@@ -51,6 +58,7 @@ def test_the_stamp_is_the_persisted_instance_id(app_client):
 
 
 # ── public routes (the exact allow-list) ───────────────────────────────────
+
 
 def test_public_responses_are_stamped(app_client):
     instance_id = _instance_id(app_client)
@@ -75,6 +83,7 @@ def test_public_responses_are_stamped(app_client):
 
 # ── refusals from the middleware itself ────────────────────────────────────
 
+
 def test_auth_refusals_are_stamped(app_client):
     instance_id = _instance_id(app_client)
     app_client.headers.pop("Authorization")
@@ -98,6 +107,7 @@ def test_auth_refusals_are_stamped(app_client):
 
 # ── authenticated answers of every kind ────────────────────────────────────
 
+
 def test_authenticated_answers_are_stamped(app_client):
     instance_id = _instance_id(app_client)
     track = _add_track(app_client)
@@ -105,10 +115,10 @@ def test_authenticated_answers_are_stamped(app_client):
     cases = [
         (app_client.get("/tracks"), 200),
         (app_client.get(f"/tracks/{track}"), 200),
-        (app_client.get(f"/tracks/{UNKNOWN}"), 404),           # handler 404
-        (app_client.get("/tracks/nope"), 404),                  # router 404
+        (app_client.get(f"/tracks/{UNKNOWN}"), 404),  # handler 404
+        (app_client.get("/tracks/nope"), 404),  # router 404
         (app_client.get("/no-such-prefix"), 404),
-        (app_client.get("/tracks/warm"), 405),                  # router 405
+        (app_client.get("/tracks/warm"), 405),  # router 405
         (app_client.options("/tracks"), 405),
         (app_client.patch(f"/tracks/{track}", json={"bogus": 1}), 422),
         (app_client.get("/tracks/", follow_redirects=False), 307),  # slash redirect
@@ -146,6 +156,7 @@ def test_streamed_bodies_are_stamped(app_client):
 
 # ── unhandled errors ───────────────────────────────────────────────────────
 
+
 def _add_boom_route(app):
     @app.get("/boom")
     def boom():
@@ -175,6 +186,7 @@ def test_an_unhandled_error_still_reaches_the_server_error_path(app_client):
 
 
 # ── the id is cached, never read per request ───────────────────────────────
+
 
 def test_the_stamp_is_read_once_at_startup(app_client, monkeypatch):
     instance_id = _instance_id(app_client)

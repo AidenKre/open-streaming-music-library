@@ -28,8 +28,12 @@ LIMIT = 1000
 
 def _ledger(db, library_dir, free, *, floor=100, boot_id=BOOT):
     return StorageLedger(
-        db, path=library_dir, floor_bytes=floor, boot_id=boot_id,
-        default_limit_bytes=LIMIT, disk_usage=FakeDisk(free)
+        db,
+        path=library_dir,
+        floor_bytes=floor,
+        boot_id=boot_id,
+        default_limit_bytes=LIMIT,
+        disk_usage=FakeDisk(free),
     )
 
 
@@ -83,7 +87,9 @@ def test_settled_bytes_keep_counting_toward_the_limit_but_not_against_free_space
     with pytest.raises(InsufficientStorage) as refused:
         _receive(ledger, db, 201, subject="item-2")
     assert (refused.value.code, refused.value.available, refused.value.limit) == (
-        "storage_limit_exceeded", 200, 1000,
+        "storage_limit_exceeded",
+        200,
+        1000,
     )
     _receive(ledger, db, 200, subject="item-2")
 
@@ -152,11 +158,19 @@ def _receiving_item(db, nbytes):
     from app.models.uploads import AllocationRequest
 
     item_uuid = str(uuid.uuid4())
-    request = AllocationRequest.model_validate({
-        "batch_uuid": str(uuid.uuid4()),
-        "items": [{"item_uuid": item_uuid, "filename": "a.flac", "byte_length": nbytes,
-                   "sha256": "ab" * 32}],
-    })
+    request = AllocationRequest.model_validate(
+        {
+            "batch_uuid": str(uuid.uuid4()),
+            "items": [
+                {
+                    "item_uuid": item_uuid,
+                    "filename": "a.flac",
+                    "byte_length": nbytes,
+                    "sha256": "ab" * 32,
+                }
+            ],
+        }
+    )
     library = Library(db, db.owner_id)
     assert library.allocate_upload_batch(
         request, now=1, admit=lambda totals: None, default_limit_bytes=None
@@ -168,8 +182,12 @@ def _receiving_item(db, nbytes):
 def test_a_receive_reservation_is_not_counted_again_for_its_written_bytes(db, library_dir):
     disk = FakeDisk(1000)
     ledger = StorageLedger(
-        db, path=library_dir, floor_bytes=100, boot_id=BOOT,
-        default_limit_bytes=LIMIT, disk_usage=disk,
+        db,
+        path=library_dir,
+        floor_bytes=100,
+        boot_id=BOOT,
+        default_limit_bytes=LIMIT,
+        disk_usage=disk,
     )
     library, item_uuid = _receiving_item(db, 800)
     _receive(ledger, db, 800, subject=item_uuid)
@@ -191,8 +209,12 @@ def test_a_receive_reservation_is_not_counted_again_for_its_written_bytes(db, li
 
 def _reserve_unchecked(db, nbytes, subject):
     return db.reserve_storage(
-        owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=nbytes, subject_ref=subject,
-        lease_boot_id=BOOT, admit=lambda totals: None,
+        owner_id=db.owner_id,
+        purpose=UPLOAD_RECEIVE,
+        nbytes=nbytes,
+        subject_ref=subject,
+        lease_boot_id=BOOT,
+        admit=lambda totals: None,
     )
 
 

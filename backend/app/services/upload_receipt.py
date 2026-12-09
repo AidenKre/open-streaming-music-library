@@ -159,8 +159,12 @@ def remove_verified(files: ReceiptFiles, path: Path) -> bool:
 
 
 def remove_then_release(
-    files: ReceiptFiles, path: Path, release: Callable[[], Any], *,
-    within: Path | None = None, remove: Callable[[ReceiptFiles, Path], bool] | None = None,
+    files: ReceiptFiles,
+    path: Path,
+    release: Callable[[], Any],
+    *,
+    within: Path | None = None,
+    remove: Callable[[ReceiptFiles, Path], bool] | None = None,
     between: Callable[[], None] | None = None,
 ) -> Any:
     """Give a staged file back, in this order: check that ``path`` lies inside
@@ -185,8 +189,15 @@ def remove_then_release(
 
 
 def release_staged_source(
-    database, *, item_uuid: str, path: Path | None, files: ReceiptFiles, within: Path, now: int,
-    from_states: tuple[str, ...], owner_id: int | None = None,
+    database,
+    *,
+    item_uuid: str,
+    path: Path | None,
+    files: ReceiptFiles,
+    within: Path,
+    now: int,
+    from_states: tuple[str, ...],
+    owner_id: int | None = None,
     remove: Callable[[ReceiptFiles, Path], bool] | None = None,
     between: Callable[[], None] | None = None,
 ) -> bool | None:
@@ -205,7 +216,8 @@ def release_staged_source(
 
     def release():
         return database.release_removed_upload_source(
-            item_uuid, source_path=str(path), now=now, from_states=from_states, **owner)
+            item_uuid, source_path=str(path), now=now, from_states=from_states, **owner
+        )
 
     return remove_then_release(files, path, release, within=within, remove=remove, between=between)
 
@@ -228,7 +240,9 @@ class ReceiptRuntime:
     chunk_size: int = CHUNK_SIZE
     idle_timeout_s: float = IDLE_TIMEOUT_S
     progress_interval_s: float = PROGRESS_INTERVAL_S
-    waiting_work: WaitingWork | None = None  # None: a refused closing write waits for the next start
+    waiting_work: WaitingWork | None = (
+        None  # None: a refused closing write waits for the next start
+    )
     late_lines: dict[tuple[int, str], _LateLines] = field(default_factory=dict)
     write_failures_logged: set[tuple[str, str]] = field(default_factory=set)
 
@@ -294,7 +308,8 @@ def _item_dir(uploads_root: Path, owner_id, row: dict) -> Path:
     owner is part of the path."""
     folder = (
         owner_dir(uploads_root, owner_id)
-        / _safe_uuid(row["batch_uuid"]) / _safe_uuid(row["item_uuid"])
+        / _safe_uuid(row["batch_uuid"])
+        / _safe_uuid(row["item_uuid"])
     )
     assert_within(folder, uploads_root)
     return folder
@@ -489,8 +504,11 @@ class _Receipt:
         else:
             path, attempt = item_dir, OPEN_FOR_WRITING
         report_permission_refusal(
-            user_id=self.library.owner_id, root=self.runtime.uploads_root,
-            path=path, attempt=attempt, exc=refusal,
+            user_id=self.library.owner_id,
+            root=self.runtime.uploads_root,
+            path=path,
+            attempt=attempt,
+            exc=refusal,
         )
 
     async def _step(self, name: str, function, *args, **kwargs) -> Exception | None:
@@ -557,7 +575,10 @@ class _Receipt:
             release = self.reservation_id is not None and not self.committed and cleaned
             if release and end_refused is None:
                 release_refused = await self._step(
-                    "release_reservation", _retried_while_busy(rt.ledger.release), self.reservation_id)
+                    "release_reservation",
+                    _retried_while_busy(rt.ledger.release),
+                    self.reservation_id,
+                )
             if self.slot is not None:
                 await self._step("release_slot", self.slot.release)
             if end_refused is not None:
@@ -570,8 +591,16 @@ class _Receipt:
         """The refused closing write (``ended``: only its release) is done later by the list."""
         line = (_release_refused_line if ended else _end_refused_line)(exc)
         if line is not None and self.runtime.waiting_work is not None:
-            _LateEnd(self.runtime, self.library.owner_id, self.item_uuid, end_write,
-                     reservation_id, self.stamp, part_path=str(self.part), ended=ended).wait(line)
+            _LateEnd(
+                self.runtime,
+                self.library.owner_id,
+                self.item_uuid,
+                end_write,
+                reservation_id,
+                self.stamp,
+                part_path=str(self.part),
+                ended=ended,
+            ).wait(line)
 
 
 def _end_refused_line(exc) -> str | None:
@@ -606,8 +635,18 @@ class _LateEnd:
     its own work (the key carries its part path). ``ended``: the end already landed (or nothing
     was claimed), so only the release is owed."""
 
-    def __init__(self, runtime: ReceiptRuntime, owner_id, item_uuid: str, end_write,
-                 reservation_id, stamp, *, part_path: str | None = None, ended: bool = False):
+    def __init__(
+        self,
+        runtime: ReceiptRuntime,
+        owner_id,
+        item_uuid: str,
+        end_write,
+        reservation_id,
+        stamp,
+        *,
+        part_path: str | None = None,
+        ended: bool = False,
+    ):
         self._waiting = runtime.waiting_work
         self._ledger = runtime.ledger
         self._end_write = end_write
@@ -641,7 +680,9 @@ class _LateEnd:
             told = self._told.get(self._item)
             if told is not None:
                 told.waiting_keys.discard(self._key)
-                if not told.waiting_keys:  # the last attempt of the item: its lines may be written again
+                if (
+                    not told.waiting_keys
+                ):  # the last attempt of the item: its lines may be written again
                     self._told.pop(self._item, None)
 
     def __call__(self) -> None:
@@ -874,8 +915,9 @@ async def _claim(receipt: _Receipt, row) -> tuple[Path, job_runtime.CancelToken]
     return item_dir, token
 
 
-async def _write_part(receipt: _Receipt, item_dir: Path, stream, token, expected_bytes: int
-                      ) -> tuple[int, str]:
+async def _write_part(
+    receipt: _Receipt, item_dir: Path, stream, token, expected_bytes: int
+) -> tuple[int, str]:
     """Stream the body into the part file, recording progress; returns the bytes received and their SHA-256."""
     runtime, library, item_uuid = receipt.runtime, receipt.library, receipt.item_uuid
     files = runtime.files
@@ -896,8 +938,11 @@ async def _write_part(receipt: _Receipt, item_dir: Path, stream, token, expected
         try:
             held = await to_thread.run_sync(
                 lambda: library.record_upload_progress(
-                    item_uuid, boot_id=runtime.boot_id, part_path=str(receipt.part),
-                    received_bytes=received, now=receipt.stamp(),
+                    item_uuid,
+                    boot_id=runtime.boot_id,
+                    part_path=str(receipt.part),
+                    received_bytes=received,
+                    now=receipt.stamp(),
                 )
             )
         except Exception as exc:
@@ -1009,9 +1054,13 @@ def reconcile_upload_receipts(
         row goes. Only once nothing of the transfer is left on disk."""
         error = upload_interrupted()
         return database.return_dead_upload_receipt(
-            owner_id=owner, item_uuid=item, boot_id=boot_id,
-            receive_purpose=UPLOAD_RECEIVE, error_code=error.code,
-            error_message=error.message, now=now,
+            owner_id=owner,
+            item_uuid=item,
+            boot_id=boot_id,
+            receive_purpose=UPLOAD_RECEIVE,
+            error_code=error.code,
+            error_message=error.message,
+            now=now,
         )
 
     for row in database.list_upload_receipts_to_reconcile(boot_id=boot_id):
@@ -1036,19 +1085,32 @@ def reconcile_upload_receipts(
             part_gone = remove_owned(row["part_path"], row["owner_id"])
             if complete:
                 advanced += database.advance_dead_upload_receipt(
-                    owner_id=owner, item_uuid=item, boot_id=boot_id, source_path=str(source),
-                    received_bytes=row["expected_bytes"], received_sha256=row["expected_sha256"],
-                    receive_purpose=UPLOAD_RECEIVE, settled_purpose=UPLOAD_SOURCE, now=now,
+                    owner_id=owner,
+                    item_uuid=item,
+                    boot_id=boot_id,
+                    source_path=str(source),
+                    received_bytes=row["expected_bytes"],
+                    received_sha256=row["expected_sha256"],
+                    receive_purpose=UPLOAD_RECEIVE,
+                    settled_purpose=UPLOAD_SOURCE,
+                    now=now,
                     keep_part=not part_gone,
                 )
-            elif part_gone and (back := remove_then_release(
-                    files, source, lambda: return_dead(owner, item))) is not None:
+            elif (
+                part_gone
+                and (back := remove_then_release(files, source, lambda: return_dead(owner, item)))
+                is not None
+            ):
                 returned += back
             else:
                 error = upload_cleanup_failed()
                 database.fail_dead_upload_receipt(
-                    owner_id=owner, item_uuid=item, boot_id=boot_id,
-                    error_code=error.code, error_message=error.message, now=now,
+                    owner_id=owner,
+                    item_uuid=item,
+                    boot_id=boot_id,
+                    error_code=error.code,
+                    error_message=error.message,
+                    now=now,
                     # The file on disk is what is recorded: the source once the part is gone.
                     kept_path=str(source) if part_gone else None,
                 )
@@ -1063,6 +1125,9 @@ def reconcile_upload_receipts(
     if total:
         operator_logger.info(
             "upload receipts reconciled: %d advanced, %d returned, %d cleared, %d reservations released",
-            advanced, returned, cleared, released,
+            advanced,
+            returned,
+            cleared,
+            released,
         )
     return total

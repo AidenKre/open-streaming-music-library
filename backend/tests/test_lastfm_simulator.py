@@ -84,7 +84,13 @@ def test_a_batch_of_tricky_rows_is_accepted_and_recorded_exactly():
         ("Various", "Track 12"),
     ]
     rows = [
-        {"artist": a, "track": t, "timestamp": NOW - 3600 + i, "album": "Hits & Co", "albumArtist": "VA"}
+        {
+            "artist": a,
+            "track": t,
+            "timestamp": NOW - 3600 + i,
+            "album": "Hits & Co",
+            "albumArtist": "VA",
+        }
         for i, (a, t) in enumerate(names)
     ]
 
@@ -226,7 +232,9 @@ def test_the_control_interface_approves_a_token_as_a_plain_function():
     client = _client(sim)
     token = client.get_token().token
 
-    status, body = sim.handle_control("POST", "/control/approve", urlencode({"token": token, "account": "alice"}).encode())
+    status, body = sim.handle_control(
+        "POST", "/control/approve", urlencode({"token": token, "account": "alice"}).encode()
+    )
     assert status == 200
     status, body = sim.handle_control("GET", "/control/requests", b"")
     assert status == 200
@@ -241,17 +249,26 @@ def test_the_control_interface_drives_revoke_failures_and_rejections():
     key = _connect(sim, client)
 
     assert sim.handle_control("POST", "/control/fail", b"code=11")[0] == 200
-    assert client.update_now_playing(key, {"artist": "A", "track": "T"}).kind is AnswerKind.TRY_LATER
+    assert (
+        client.update_now_playing(key, {"artist": "A", "track": "T"}).kind is AnswerKind.TRY_LATER
+    )
     assert sim.handle_control("POST", "/control/reject-title", b"title=Nope")[0] == 200
-    assert client.scrobble(key, [{"artist": "A", "track": "Nope", "timestamp": NOW - 1}]).answer.kind is AnswerKind.REJECTED
+    assert (
+        client.scrobble(key, [{"artist": "A", "track": "Nope", "timestamp": NOW - 1}]).answer.kind
+        is AnswerKind.REJECTED
+    )
     assert sim.handle_control("POST", "/control/revoke", b"account=alice")[0] == 200
-    assert client.update_now_playing(key, {"artist": "A", "track": "T"}).kind is AnswerKind.RECONNECT
+    assert (
+        client.update_now_playing(key, {"artist": "A", "track": "T"}).kind is AnswerKind.RECONNECT
+    )
     status, body = sim.handle_control("GET", "/control/scrobbles", b"")
     assert status == 200 and json.loads(body) == {}
     assert sim.handle_control("GET", "/control/nothing-here", b"")[0] == 404
 
 
-@pytest.mark.parametrize("host", ["0.0.0.0", "10.0.0.1", "192.168.1.2", "::", "example.com", "localhost.evil", ""])
+@pytest.mark.parametrize(
+    "host", ["0.0.0.0", "10.0.0.1", "192.168.1.2", "::", "example.com", "localhost.evil", ""]
+)
 def test_the_server_refuses_to_bind_anything_but_loopback(host):
     with pytest.raises(ValueError):
         lastfm_simulator.loopback_host(host)
@@ -279,7 +296,9 @@ def test_main_refuses_a_non_loopback_host_before_binding(monkeypatch):
 def test_main_refuses_to_start_without_its_made_up_credentials(monkeypatch):
     monkeypatch.delenv("SIMULATOR_API_KEY", raising=False)
     monkeypatch.delenv("SIMULATOR_API_SECRET", raising=False)
-    monkeypatch.setattr(lastfm_simulator, "make_server", lambda *a, **k: pytest.fail("tried to bind"))
+    monkeypatch.setattr(
+        lastfm_simulator, "make_server", lambda *a, **k: pytest.fail("tried to bind")
+    )
 
     with pytest.raises(SystemExit) as caught:
         lastfm_simulator.main(["--port", "0"])
@@ -295,7 +314,16 @@ def test_a_loopback_host_header_is_served(header):
 
 
 @pytest.mark.parametrize(
-    "header", ["evil.example", "evil.example:8765", "localhost:8765", "", None, "127.0.0.1.evil.example", "[::1]x"]
+    "header",
+    [
+        "evil.example",
+        "evil.example:8765",
+        "localhost:8765",
+        "",
+        None,
+        "127.0.0.1.evil.example",
+        "[::1]x",
+    ],
 )
 def test_any_other_host_header_is_refused(header):
     # A DNS-rebinding page arrives with its own name in Host.

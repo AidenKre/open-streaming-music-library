@@ -44,23 +44,34 @@ class StoragePart(DatabaseCore):
         with self._connection(commit=True, immediate=True) as conn:
             admit(
                 self._totals_in(
-                    conn, owner, with_owner=with_owner,
+                    conn,
+                    owner,
+                    with_owner=with_owner,
                     default_limit_bytes=default_limit_bytes,
                 )
             )
             return self._insert_reservation_in(
-                conn, owner_id=owner, purpose=purpose, subject_ref=subject_ref,
-                nbytes=nbytes, lease_boot_id=lease_boot_id,
+                conn,
+                owner_id=owner,
+                purpose=purpose,
+                subject_ref=subject_ref,
+                nbytes=nbytes,
+                lease_boot_id=lease_boot_id,
             )
 
     def storage_totals(
-        self, *, owner_id, with_owner=False,
+        self,
+        *,
+        owner_id,
+        with_owner=False,
         default_limit_bytes=None,
     ):
         owner = _require_owner(owner_id)
         with self._connection() as conn:
             return self._totals_in(
-                conn, owner, with_owner=with_owner,
+                conn,
+                owner,
+                with_owner=with_owner,
                 default_limit_bytes=default_limit_bytes,
             )
 

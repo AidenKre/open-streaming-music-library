@@ -62,8 +62,11 @@ def _bound(lib, *, account="rj", token=None, connection_id="conn-1", key=None):
     key_enc = key or _enc(SESSION_KEY)
     lib.store_lastfm_pending_token(token_enc, EXPIRES, NOW)
     result = lib.bind_lastfm_session(
-        token_enc, account_name=account, session_key_enc=key_enc,
-        new_connection_id=connection_id, now=NOW,
+        token_enc,
+        account_name=account,
+        session_key_enc=key_enc,
+        new_connection_id=connection_id,
+        now=NOW,
     )
     assert result.outcome is BindOutcome.BOUND
     return token_enc, key_enc
@@ -84,8 +87,15 @@ def test_the_connection_reads_back_every_field_with_the_ciphertext_as_stored(db,
     connection = sam.get_lastfm_connection()
 
     assert set(connection) == {
-        "connection_id", "account_name", "session_key_enc", "opted_in", "needs_reconnect",
-        "pending_token_enc", "pending_token_expires_at", "created_at", "updated_at",
+        "connection_id",
+        "account_name",
+        "session_key_enc",
+        "opted_in",
+        "needs_reconnect",
+        "pending_token_enc",
+        "pending_token_expires_at",
+        "created_at",
+        "updated_at",
     }
     assert connection["connection_id"] == "conn-1"
     assert connection["account_name"] == "rj"
@@ -171,8 +181,11 @@ def test_the_first_binding_stores_the_key_and_name_mints_the_id_and_clears_the_t
     sam.store_lastfm_pending_token(token_enc, EXPIRES, NOW)
 
     result = sam.bind_lastfm_session(
-        token_enc, account_name="rj", session_key_enc=key_enc,
-        new_connection_id="conn-1", now=LATER,
+        token_enc,
+        account_name="rj",
+        session_key_enc=key_enc,
+        new_connection_id="conn-1",
+        now=LATER,
     )
 
     assert result.outcome is BindOutcome.BOUND
@@ -196,8 +209,11 @@ def test_the_same_account_replaces_the_key_clears_repair_and_keeps_id_and_opt_in
     sam.store_lastfm_pending_token(token_enc, EXPIRES, NOW)
 
     result = sam.bind_lastfm_session(
-        token_enc, account_name="rj", session_key_enc=fresh_key,
-        new_connection_id="conn-2", now=LATER,
+        token_enc,
+        account_name="rj",
+        session_key_enc=fresh_key,
+        new_connection_id="conn-2",
+        now=LATER,
     )
 
     assert result.outcome is BindOutcome.REBOUND and result.connection_id == "conn-1"
@@ -213,8 +229,11 @@ def test_a_different_account_binds_nothing_discards_the_key_and_clears_the_token
     sam.store_lastfm_pending_token(token_enc, EXPIRES, NOW)
 
     result = sam.bind_lastfm_session(
-        token_enc, account_name="someone-else", session_key_enc=_enc(SESSION_KEY),
-        new_connection_id="conn-2", now=LATER,
+        token_enc,
+        account_name="someone-else",
+        session_key_enc=_enc(SESSION_KEY),
+        new_connection_id="conn-2",
+        now=LATER,
     )
 
     assert result.outcome is BindOutcome.ACCOUNT_MISMATCH
@@ -231,8 +250,11 @@ def test_account_names_are_compared_exactly(db, sam):
     sam.store_lastfm_pending_token(token_enc, EXPIRES, NOW)
 
     result = sam.bind_lastfm_session(
-        token_enc, account_name="RJ", session_key_enc=_enc(SESSION_KEY),
-        new_connection_id="conn-2", now=LATER,
+        token_enc,
+        account_name="RJ",
+        session_key_enc=_enc(SESSION_KEY),
+        new_connection_id="conn-2",
+        now=LATER,
     )
 
     assert result.outcome is BindOutcome.ACCOUNT_MISMATCH
@@ -252,8 +274,11 @@ def test_a_bind_whose_token_is_no_longer_held_binds_nothing(db, sam, situation):
     before = _row(db, sam.owner_id)
 
     result = sam.bind_lastfm_session(
-        sent, account_name="rj", session_key_enc=_enc(SESSION_KEY),
-        new_connection_id="conn-1", now=LATER,
+        sent,
+        account_name="rj",
+        session_key_enc=_enc(SESSION_KEY),
+        new_connection_id="conn-1",
+        now=LATER,
     )
 
     assert result.outcome is BindOutcome.TOKEN_CHANGED
@@ -268,8 +293,11 @@ def test_a_bind_with_another_users_token_binds_nothing_for_either(db, sam, alex)
     before = (_row(db, sam.owner_id), _row(db, alex.owner_id))
 
     result = alex.bind_lastfm_session(
-        sams, account_name="rj", session_key_enc=_enc(SESSION_KEY),
-        new_connection_id="conn-1", now=LATER,
+        sams,
+        account_name="rj",
+        session_key_enc=_enc(SESSION_KEY),
+        new_connection_id="conn-1",
+        now=LATER,
     )
 
     assert result.outcome is BindOutcome.TOKEN_CHANGED
@@ -338,10 +366,24 @@ def test_enable_while_the_connection_needs_repair_is_refused(db, sam):
 # --- disconnect ----------------------------------------------------------------------------
 
 
-def _queue(db, owner_id, event, status="pending", code=None, done_at=None, *,
-           artist="Radiohead", track="Lucky", listened_at_s=1_700_000_000, created_at=NOW):
+def _queue(
+    db,
+    owner_id,
+    event,
+    status="pending",
+    code=None,
+    done_at=None,
+    *,
+    artist="Radiohead",
+    track="Lucky",
+    listened_at_s=1_700_000_000,
+    created_at=NOW,
+):
     payload = '{"artist": %s, "track": %s, "timestamp": %d}' % (
-        _json(artist), _json(track), listened_at_s)
+        _json(artist),
+        _json(track),
+        listened_at_s,
+    )
     conn = sqlite3.connect(db.context.database_path)
     try:
         conn.execute(
@@ -363,8 +405,12 @@ def _json(text):
 def _outbox(db, owner_id):
     conn = sqlite3.connect(db.context.database_path)
     try:
-        return sorted(r[0] for r in conn.execute(
-            "SELECT event_uuid FROM scrobble_outbox WHERE owner_id = ?", (owner_id,)))
+        return sorted(
+            r[0]
+            for r in conn.execute(
+                "SELECT event_uuid FROM scrobble_outbox WHERE owner_id = ?", (owner_id,)
+            )
+        )
     finally:
         conn.close()
 
@@ -372,8 +418,12 @@ def _outbox(db, owner_id):
 def test_disconnect_deletes_the_callers_row_and_all_their_outbox_rows(db, sam, alex):
     _bound(sam)
     _bound(alex)
-    for event, status, code, done in (("s1", "pending", None, None), ("s2", "sent", None, NOW),
-                                      ("s3", "failed", "13", NOW), ("s4", "dropped", "too_old", NOW)):
+    for event, status, code, done in (
+        ("s1", "pending", None, None),
+        ("s2", "sent", None, NOW),
+        ("s3", "failed", "13", NOW),
+        ("s4", "dropped", "too_old", NOW),
+    ):
         _queue(db, sam.owner_id, event, status, code, done)
     _queue(db, alex.owner_id, "a1")
     alex_before = _row(db, alex.owner_id)
@@ -431,8 +481,17 @@ def test_counts_cover_pending_rows_and_terminal_rows_inside_the_window(db, sam):
 def test_recent_problems_are_the_newest_ignored_failed_and_dropped_rows(db, sam):
     _queue(db, sam.owner_id, "sent", "sent", None, NOW + 50)
     _queue(db, sam.owner_id, "wait")
-    _queue(db, sam.owner_id, "ign", "ignored", "2", NOW + 30,
-           artist="Sigur Rós", track="Hoppípolla", listened_at_s=111)
+    _queue(
+        db,
+        sam.owner_id,
+        "ign",
+        "ignored",
+        "2",
+        NOW + 30,
+        artist="Sigur Rós",
+        track="Hoppípolla",
+        listened_at_s=111,
+    )
     _queue(db, sam.owner_id, "fail", "failed", "13", NOW + 20, track="Café ’&", listened_at_s=222)
     _queue(db, sam.owner_id, "drop", "dropped", "too_many_tries", NOW + 10, listened_at_s=333)
     _queue(db, sam.owner_id, "ancient", "failed", "6", WINDOW - 1)
@@ -440,12 +499,27 @@ def test_recent_problems_are_the_newest_ignored_failed_and_dropped_rows(db, sam)
     problems = sam.get_lastfm_outbox_summary(WINDOW)["recent_problems"]
 
     assert problems == [
-        {"artist": "Sigur Rós", "track": "Hoppípolla", "listened_at_s": 111,
-         "status": "ignored", "code": "2"},
-        {"artist": "Radiohead", "track": "Café ’&", "listened_at_s": 222,
-         "status": "failed", "code": "13"},
-        {"artist": "Radiohead", "track": "Lucky", "listened_at_s": 333,
-         "status": "dropped", "code": "too_many_tries"},
+        {
+            "artist": "Sigur Rós",
+            "track": "Hoppípolla",
+            "listened_at_s": 111,
+            "status": "ignored",
+            "code": "2",
+        },
+        {
+            "artist": "Radiohead",
+            "track": "Café ’&",
+            "listened_at_s": 222,
+            "status": "failed",
+            "code": "13",
+        },
+        {
+            "artist": "Radiohead",
+            "track": "Lucky",
+            "listened_at_s": 333,
+            "status": "dropped",
+            "code": "too_many_tries",
+        },
     ]
 
 
@@ -483,8 +557,11 @@ def test_review_r1_f1_a_bind_without_any_token_binds_nothing(db, sam):
     _bound(sam)
     before = _row(db, sam.owner_id)
     sams_rebind = sam.bind_lastfm_session(
-        None, account_name="rj", session_key_enc=_enc(SESSION_KEY),
-        new_connection_id="conn-2", now=LATER,
+        None,
+        account_name="rj",
+        session_key_enc=_enc(SESSION_KEY),
+        new_connection_id="conn-2",
+        now=LATER,
     )
     assert sams_rebind.outcome is BindOutcome.TOKEN_CHANGED
     assert _row(db, sam.owner_id) == before
@@ -493,15 +570,19 @@ def test_review_r1_f1_a_bind_without_any_token_binds_nothing(db, sam):
 def test_review_r1_f1_a_bind_on_a_tokenless_unbound_row_binds_nothing(db, sam):
     sam.store_lastfm_pending_token(_enc(TOKEN), EXPIRES, NOW)
     conn = sqlite3.connect(db.context.database_path)
-    conn.execute("UPDATE lastfm_connections SET pending_token_enc = NULL, "
-                 "pending_token_expires_at = NULL")
+    conn.execute(
+        "UPDATE lastfm_connections SET pending_token_enc = NULL, pending_token_expires_at = NULL"
+    )
     conn.commit()
     conn.close()
     before = _row(db, sam.owner_id)
 
     result = sam.bind_lastfm_session(
-        None, account_name="rj", session_key_enc=_enc(SESSION_KEY),
-        new_connection_id="conn-1", now=LATER,
+        None,
+        account_name="rj",
+        session_key_enc=_enc(SESSION_KEY),
+        new_connection_id="conn-1",
+        now=LATER,
     )
 
     assert result.outcome is BindOutcome.TOKEN_CHANGED
@@ -522,8 +603,10 @@ def test_review_r1_f2_the_summary_is_one_consistent_read(db, sam, monkeypatch):
         if not settled:
             settled.append(True)
             conn = sqlite3.connect(db.context.database_path)
-            conn.execute("UPDATE scrobble_outbox SET status = 'sent', done_at = ? "
-                         "WHERE event_uuid = 'p1'", (NOW + 99,))
+            conn.execute(
+                "UPDATE scrobble_outbox SET status = 'sent', done_at = ? WHERE event_uuid = 'p1'",
+                (NOW + 99,),
+            )
             conn.commit()
             conn.close()
         return real_loads(text, *args, **kwargs)
@@ -546,20 +629,26 @@ def _outbox_row(db, event):
     conn = sqlite3.connect(db.context.database_path)
     conn.row_factory = sqlite3.Row
     try:
-        return dict(conn.execute("SELECT * FROM scrobble_outbox WHERE event_uuid = ?", (event,)).fetchone())
+        return dict(
+            conn.execute("SELECT * FROM scrobble_outbox WHERE event_uuid = ?", (event,)).fetchone()
+        )
     finally:
         conn.close()
 
 
 SENDER_WRITES = {
     "settle_lastfm_rows": lambda db, event, conn_id, key_enc, owner: db.settle_lastfm_rows(
-        [(event, "sent", None)], LATER, owner_id=owner),
+        [(event, "sent", None)], LATER, owner_id=owner
+    ),
     "count_lastfm_try": lambda db, event, conn_id, key_enc, owner: db.count_lastfm_try(
-        [event], LATER, max_tries=1, owner_id=owner),
-    "mark_lastfm_needs_reconnect": lambda db, event, conn_id, key_enc, owner: db.mark_lastfm_needs_reconnect(
-        conn_id, key_enc, LATER, owner_id=owner),
+        [event], LATER, max_tries=1, owner_id=owner
+    ),
+    "mark_lastfm_needs_reconnect": lambda db, event, conn_id, key_enc, owner: (
+        db.mark_lastfm_needs_reconnect(conn_id, key_enc, LATER, owner_id=owner)
+    ),
     "mark_lastfm_alone": lambda db, event, conn_id, key_enc, owner: db.mark_lastfm_alone(
-        [event], owner_id=owner),
+        [event], owner_id=owner
+    ),
 }
 
 
@@ -574,13 +663,21 @@ def _sender_world(db, sam, alex):
 @pytest.mark.parametrize("write", sorted(SENDER_WRITES))
 def test_the_senders_writes_never_touch_another_owners_rows(db, sam, alex, write):
     sam_key = _sender_world(db, sam, alex)
-    before = (_outbox_row(db, "sam-row"), _row(db, sam.owner_id),
-              _outbox_row(db, "alex-row"), _row(db, alex.owner_id))
+    before = (
+        _outbox_row(db, "sam-row"),
+        _row(db, sam.owner_id),
+        _outbox_row(db, "alex-row"),
+        _row(db, alex.owner_id),
+    )
 
     SENDER_WRITES[write](db, "sam-row", "conn-sam", sam_key, alex.owner_id)
 
-    after = (_outbox_row(db, "sam-row"), _row(db, sam.owner_id),
-             _outbox_row(db, "alex-row"), _row(db, alex.owner_id))
+    after = (
+        _outbox_row(db, "sam-row"),
+        _row(db, sam.owner_id),
+        _outbox_row(db, "alex-row"),
+        _row(db, alex.owner_id),
+    )
     assert after == before
 
 

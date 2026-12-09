@@ -192,7 +192,9 @@ class _Findings:
 
     def add(self, kind, path):
         self.counts[kind] += 1
-        self._out.write(f"{self._name}\t{kind}\t{escape_unprintable(_relative(path, self._root))}\n")
+        self._out.write(
+            f"{self._name}\t{kind}\t{escape_unprintable(_relative(path, self._root))}\n"
+        )
 
     def unreadable(self, folder):
         if folder not in self._unreadable:
@@ -281,7 +283,9 @@ def _scan_tracks(db, root: Path, owner_id, findings: _Findings) -> tuple[int, in
     return behind, outside, unresolved
 
 
-def _walk(db, root: Path, owner_id, findings: _Findings, make_unused: bool, theirs: set, now) -> None:
+def _walk(
+    db, root: Path, owner_id, findings: _Findings, make_unused: bool, theirs: set, now
+) -> None:
     """Links listed, never walked; unused files only when no track can reach a
     file another way."""
     real_root = Path(os.path.realpath(root))

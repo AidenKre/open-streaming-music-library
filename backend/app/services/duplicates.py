@@ -42,7 +42,9 @@ def list_pairs(library, status: str, after: str | None, limit: int) -> Duplicate
     page, next_after = page_rows(
         rows, limit, lambda r: [r["band_rank"], r["sort_score"], r["uuid_a"], r["uuid_b"]]
     )
-    return DuplicatePairPage(pairs=[_pair_out(r, library.root) for r in page], next_after=next_after)
+    return DuplicatePairPage(
+        pairs=[_pair_out(r, library.root) for r in page], next_after=next_after
+    )
 
 
 def summary(library, fingerprinter_name: str | None) -> DuplicateSummaryOut:

@@ -43,9 +43,14 @@ def _ready(db, music, **kwargs):
 
 # ── tag write on the work copy ──────────────────────────────────────────────
 
+
 def test_write_tags_writes_the_reviewed_fields_into_the_work_copy(db, music):
-    commit = accept(db, _ready(db, music, content=b"audio-A"), write_tags=True,
-                    edits={"title": "New", "album": None, "year": 1997})
+    commit = accept(
+        db,
+        _ready(db, music, content=b"audio-A"),
+        write_tags=True,
+        edits={"title": "New", "album": None, "year": 1997},
+    )
     writer = FakeTagWriter()
     before = sha(commit["source"])
 
@@ -79,16 +84,24 @@ def test_write_tags_with_nothing_to_write_is_a_plain_copy(db, music):
 
 
 def test_a_tag_write_reserves_room_for_its_output(db, music):
-    commit = accept(db, _ready(db, music, content=b"x" * 1000), write_tags=True, edits={"title": "New"})
+    commit = accept(
+        db, _ready(db, music, content=b"x" * 1000), write_tags=True, edits={"title": "New"}
+    )
 
     make_commit_worker(db, music).process_one()
 
-    [row] = sql(db, "SELECT bytes, lease_boot_id FROM storage_reservations WHERE purpose = 'upload_work'"
-                    " AND subject_ref = ?", (commit["op"],))
+    [row] = sql(
+        db,
+        "SELECT bytes, lease_boot_id FROM storage_reservations WHERE purpose = 'upload_work'"
+        " AND subject_ref = ?",
+        (commit["op"],),
+    )
     assert row["bytes"] > 1000 and row["lease_boot_id"] is None
 
 
-def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(db, music, tmp_path, monkeypatch):
+def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
+    db, music, tmp_path, monkeypatch
+):
     original = tmp_path / "user" / "song.flac"  # the user's selected file, as the client read it
     original.parent.mkdir()
     content = b'{"audio": "tone", "tags": {"title": "Orig", "album": "Orig album"}}'
@@ -134,15 +147,23 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(db, mus
 
     monkeypatch.setattr(metadata, "run_ffmpeg", run_ffmpeg)
     monkeypatch.setattr(metadata, "ffprobe_for_metadata", ffprobe_readback)
-    worker = make_commit_worker(db, music, probe=FakeProbe(meta), exact=compute_exact,
-                                tag_writer=metadata.write_metadata_tags)
+    worker = make_commit_worker(
+        db,
+        music,
+        probe=FakeProbe(meta),
+        exact=compute_exact,
+        tag_writer=metadata.write_metadata_tags,
+    )
     assert worker.process_one() == "prepared"
 
     [cmd] = commands
     assert cmd[cmd.index("-map") + 1] == "0"
     assert cmd[cmd.index("-c") + 1] == "copy"
     assert cmd[cmd.index("-map_metadata") + 1] == "0"
-    assert [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-metadata"] == ["title=Tagged", "album="]
+    assert [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-metadata"] == [
+        "title=Tagged",
+        "album=",
+    ]
     assert readbacks == [commit["work"]]
     assert exact_calls == [commit["work"]]
     work_tags = read_master(commit["work"])["tags"]
@@ -160,11 +181,14 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(db, mus
 
 # ── artwork ─────────────────────────────────────────────────────────────────
 
+
 def test_new_artwork_is_registered_and_journaled_as_created(db, music):
     commit = accept(db, _ready(db, music))
     art, covers = FakeArt(b"img"), FakeCoverArt(first_id=500)
 
-    make_commit_worker(db, music, probe=FakeProbe(_art_meta()), art=art, cover_art=covers).process_one()
+    make_commit_worker(
+        db, music, probe=FakeProbe(_art_meta()), art=art, cover_art=covers
+    ).process_one()
 
     row = journal(db, commit)
     assert (row["cover_art_id"], row["cover_art_created"]) == (500, 1)
@@ -179,8 +203,9 @@ def test_the_commit_reads_the_staged_art_through_the_probed_demuxer_only(db, mus
     accept(db, _ready(db, music))
     art = FakeArt(b"img")
 
-    make_commit_worker(db, music, probe=FakeProbe(_art_meta()), art=art,
-                       cover_art=FakeCoverArt()).process_one()
+    make_commit_worker(
+        db, music, probe=FakeProbe(_art_meta()), art=art, cover_art=FakeCoverArt()
+    ).process_one()
 
     assert art.kwargs == [{"input_format": "flac"}]
 
@@ -190,8 +215,9 @@ def test_shared_artwork_is_journaled_as_not_created(db, music):
     covers = FakeCoverArt(first_id=500)
     covers.add_album_art_with_status(b"img", owner_id=db.owner_id)  # another track's cover
 
-    make_commit_worker(db, music, probe=FakeProbe(_art_meta()), art=FakeArt(b"img"),
-                       cover_art=covers).process_one()
+    make_commit_worker(
+        db, music, probe=FakeProbe(_art_meta()), art=FakeArt(b"img"), cover_art=covers
+    ).process_one()
 
     row = journal(db, commit)
     assert (row["cover_art_id"], row["cover_art_created"]) == (500, 0)
@@ -214,8 +240,12 @@ def test_unreadable_artwork_imports_without_a_cover(db, music, data, raises):
     covers = FakeCoverArt()
     covers.raises = raises
 
-    assert make_commit_worker(db, music, probe=FakeProbe(_art_meta()), art=FakeArt(data),
-                              cover_art=covers).process_one() == "prepared"
+    assert (
+        make_commit_worker(
+            db, music, probe=FakeProbe(_art_meta()), art=FakeArt(data), cover_art=covers
+        ).process_one()
+        == "prepared"
+    )
 
     row = journal(db, commit)
     assert row["cover_art_id"] is None
@@ -228,8 +258,12 @@ def test_artwork_over_the_size_cap_imports_without_a_cover(db, music):
     art = FakeArt()
     art.raises = metadata.CoverArtTooLarge()
 
-    assert make_commit_worker(db, music, probe=FakeProbe(_art_meta()), art=art,
-                              cover_art=covers).process_one() == "prepared"
+    assert (
+        make_commit_worker(
+            db, music, probe=FakeProbe(_art_meta()), art=art, cover_art=covers
+        ).process_one()
+        == "prepared"
+    )
 
     row = journal(db, commit)
     assert row["cover_art_id"] is None
@@ -268,8 +302,12 @@ def test_a_rerun_gives_back_the_art_its_operation_created_before_registering_its
 
     covers.add_album_art_with_status = add
 
-    assert make_commit_worker(db, music, probe=FakeProbe(_art_meta()), art=FakeArt(b"img"),
-                              cover_art=covers).process_one() == "prepared"
+    assert (
+        make_commit_worker(
+            db, music, probe=FakeProbe(_art_meta()), art=FakeArt(b"img"), cover_art=covers
+        ).process_one()
+        == "prepared"
+    )
 
     assert seen == [([500], None)]  # given back and forgotten before the new registration
     row = journal(db, commit)
@@ -282,8 +320,9 @@ def test_a_rerun_onto_different_art_takes_the_new_answer(db, music):
     covers = FakeCoverArt(first_id=500)
     covers.ids[b"img"] = 500
 
-    make_commit_worker(db, music, probe=FakeProbe(_art_meta()), art=FakeArt(b"img"),
-                       cover_art=covers).process_one()
+    make_commit_worker(
+        db, music, probe=FakeProbe(_art_meta()), art=FakeArt(b"img"), cover_art=covers
+    ).process_one()
 
     row = journal(db, commit)
     assert (row["cover_art_id"], row["cover_art_created"]) == (500, 0)
@@ -296,8 +335,9 @@ def test_a_rerun_never_gives_back_art_its_operation_did_not_create(db, music):
     covers = FakeCoverArt(first_id=501)
     covers.ids[b"img"] = 500  # another track's cover
 
-    make_commit_worker(db, music, probe=FakeProbe(_art_meta()), art=FakeArt(b"img"),
-                       cover_art=covers).process_one()
+    make_commit_worker(
+        db, music, probe=FakeProbe(_art_meta()), art=FakeArt(b"img"), cover_art=covers
+    ).process_one()
 
     assert covers.released == []
     row = journal(db, commit)
@@ -314,9 +354,8 @@ def test_the_art_is_journaled_before_the_digest_check(db, music):
         seen.append(journal(db, commit)["cover_art_id"])
         return exact(path, codec_hint, **kwargs)
 
-    make_commit_worker(db, music, probe=FakeProbe(_art_meta()), art=FakeArt(b"img"),
-                       exact=spying_exact).process_one()
+    make_commit_worker(
+        db, music, probe=FakeProbe(_art_meta()), art=FakeArt(b"img"), exact=spying_exact
+    ).process_one()
 
     assert seen == [500]
-
-

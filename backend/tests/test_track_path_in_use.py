@@ -22,15 +22,18 @@ NFC_CAFE = "Café"
 NFD_CAFE = "Café"
 
 
-@pytest.mark.parametrize("stored,asked", [
-    ("Élan", "élan"),   # non-ASCII case
-    ("élan", "ÉLAN"),
-    (NFC_CAFE, NFD_CAFE),         # composed vs decomposed
-    (NFD_CAFE, NFC_CAFE),
-    ("STRASSE", "straße"),   # full case folding (ß)
-    ("Art", "art"),               # ASCII case, as before
-    ("\u0390", "\u0399\u0308\u0301"),  # canonical caseless: NFC before casefold is not enough
-])
+@pytest.mark.parametrize(
+    "stored,asked",
+    [
+        ("Élan", "élan"),  # non-ASCII case
+        ("élan", "ÉLAN"),
+        (NFC_CAFE, NFD_CAFE),  # composed vs decomposed
+        (NFD_CAFE, NFC_CAFE),
+        ("STRASSE", "straße"),  # full case folding (ß)
+        ("Art", "art"),  # ASCII case, as before
+        ("\u0390", "\u0399\u0308\u0301"),  # canonical caseless: NFC before casefold is not enough
+    ],
+)
 def test_another_spelling_of_a_tracks_master_is_in_use(tmp_path, stored, asked):
     db = _db(tmp_path)
     _add_track(db, tmp_path / "owner" / stored / "song.m4a", "B", "Art")
@@ -38,16 +41,21 @@ def test_another_spelling_of_a_tracks_master_is_in_use(tmp_path, stored, asked):
     assert db.track_path_in_use(str(tmp_path / "owner" / asked / "song.m4a"), owner_id=ANY_OWNER)
 
 
-@pytest.mark.parametrize("stored,asked", [
-    (NFC_CAFE, "Cafe"),           # an accent is not a case
-    ("Élan", "Elan"),
-    ("Art", "Art2"),
-])
+@pytest.mark.parametrize(
+    "stored,asked",
+    [
+        (NFC_CAFE, "Cafe"),  # an accent is not a case
+        ("Élan", "Elan"),
+        ("Art", "Art2"),
+    ],
+)
 def test_a_different_name_is_not_in_use(tmp_path, stored, asked):
     db = _db(tmp_path)
     _add_track(db, tmp_path / "owner" / stored / "song.m4a", "B", "Art")
 
-    assert not db.track_path_in_use(str(tmp_path / "owner" / asked / "song.m4a"), owner_id=ANY_OWNER)
+    assert not db.track_path_in_use(
+        str(tmp_path / "owner" / asked / "song.m4a"), owner_id=ANY_OWNER
+    )
 
 
 def test_the_excluded_track_is_excluded_under_every_spelling(tmp_path):
@@ -68,9 +76,21 @@ def test_a_named_owner_sees_only_its_own_tracks(tmp_path):
     mine = str(tmp_path / "owner" / "Art" / "song.m4a")
     theirs = str(tmp_path / "other" / "Art" / "song.m4a")
     _add_track(db, Path(mine), "A", "Art")
-    assert db.add_track(Track(file_path=theirs, metadata=TrackMetaData(
-        codec="aac", duration=1.0, bitrate_kbps=128.0, sample_rate_hz=44100,
-        channels=2, title="B", artist="Art")), owner_id=other)
+    assert db.add_track(
+        Track(
+            file_path=theirs,
+            metadata=TrackMetaData(
+                codec="aac",
+                duration=1.0,
+                bitrate_kbps=128.0,
+                sample_rate_hz=44100,
+                channels=2,
+                title="B",
+                artist="Art",
+            ),
+        ),
+        owner_id=other,
+    )
 
     assert db.track_path_in_use(mine, owner_id=db.owner_id)
     assert not db.track_path_in_use(mine, owner_id=other)

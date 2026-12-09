@@ -55,7 +55,10 @@ def test_a_two_user_flow_keeps_every_secret_where_it_belongs(lastfm_app_client, 
                 text = text.replace(response.json()["authorization_url"], "")
             assert_no_secret(text, "a response body outside the URL", secrets=SECRETS)
             assert_no_secret(str(response.headers), "response headers", secrets=SECRETS)
-        assert (a_responses[2].json()["account_name"], b_responses[2].json()["account_name"]) == ("alpha", "beta")
+        assert (a_responses[2].json()["account_name"], b_responses[2].json()["account_name"]) == (
+            "alpha",
+            "beta",
+        )
 
         rows(rig, "PRAGMA wal_checkpoint(TRUNCATE)")
         path = Path(rig.db.context.database_path)
@@ -84,7 +87,9 @@ def test_the_api_key_never_appears_in_status_complete_or_disconnect(lastfm_app_c
         ]
 
         for response in others:
-            assert_no_secret(response.text, "a non-connect body", secrets=[planted.API_KEY, planted.TOKEN])
+            assert_no_secret(
+                response.text, "a non-connect body", secrets=[planted.API_KEY, planted.TOKEN]
+            )
 
 
 def test_racing_connects_of_two_users_bind_each_to_their_own_token(lastfm_app_client):
@@ -102,7 +107,10 @@ def test_racing_connects_of_two_users_bind_each_to_their_own_token(lastfm_app_cl
         rig.client.post(f"{BASE}/connect", json={})
         rig.client.post(f"{BASE}/connect", json={}, headers=b_headers)
 
-        assert rig.client.post(f"{BASE}/complete", json={}, headers=b_headers).json()["account_name"] == "beta"
+        assert (
+            rig.client.post(f"{BASE}/complete", json={}, headers=b_headers).json()["account_name"]
+            == "beta"
+        )
         assert rig.client.post(f"{BASE}/complete", json={}).json()["account_name"] == "alpha"
 
         sent = [dict(fake.form(i))["token"] for i in (2, 3)]

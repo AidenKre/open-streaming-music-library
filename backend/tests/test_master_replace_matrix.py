@@ -178,8 +178,10 @@ CLEAN_STEPS = {
 }
 # From this step to the row's deletion the track's lock is held.
 FIRST_JOURNALED_STEP = {
-    "W1": "db.insert_journal_entry", "W2": "db.insert_journal_entry",
-    "W3": "db.apply_track_metadata_edit", "W4": "db.complete_conversion_job",
+    "W1": "db.insert_journal_entry",
+    "W2": "db.insert_journal_entry",
+    "W3": "db.apply_track_metadata_edit",
+    "W4": "db.complete_conversion_job",
 }
 CLEAN_END = {
     "W1": Expect(NEW, 1, "stale"),
@@ -199,7 +201,7 @@ def test_an_undisturbed_run_takes_its_steps_in_this_order(tmp_path, replace_worl
     assert steps == CLEAN_STEPS[name]
     first = steps.index(FIRST_JOURNALED_STEP[name])
     last = steps.index("db.delete_journal_entry")
-    assert all(world.recorder.locked[first:last + 1]), "G1: the track's lock is held"
+    assert all(world.recorder.locked[first : last + 1]), "G1: the track's lock is held"
     assert world.wakeup.saw_pending == [True], "G8: woken only after the mark committed"
     assert world.cache.evicted == world.default_cache.evicted
     assert world.cache.evicted == ([world.uuid] * 2 if WRITERS[name].kind == "convert" else [])
@@ -212,11 +214,17 @@ def _shape(world) -> dict:
     """A world as its writer finds it, with the music folder's own path taken out."""
     music = str(world.music)
     return {
-        "folders": sorted(str(p.relative_to(world.music)) for p in world.music.rglob("*") if p.is_dir()),
-        "state": repr(world.snapshot()["files"]) + repr(
-            [{k: str(v).replace(music, "<music>") for k, v in row.items()}
-             for row in world.snapshot()["tracks"]]) + repr(
-            {k: world.snapshot()[k] for k in ("identity", "journal", "jobs", "reservations")}),
+        "folders": sorted(
+            str(p.relative_to(world.music)) for p in world.music.rglob("*") if p.is_dir()
+        ),
+        "state": repr(world.snapshot()["files"])
+        + repr(
+            [
+                {k: str(v).replace(music, "<music>") for k, v in row.items()}
+                for row in world.snapshot()["tracks"]
+            ]
+        )
+        + repr({k: world.snapshot()[k] for k in ("identity", "journal", "jobs", "reservations")}),
     }
 
 
@@ -375,7 +383,9 @@ CELLS = {
     ],
 }
 ALL_CELLS = [
-    pytest.param(name, cell, id=f"{name}-{cell.id}") for name, cells in CELLS.items() for cell in cells
+    pytest.param(name, cell, id=f"{name}-{cell.id}")
+    for name, cells in CELLS.items()
+    for cell in cells
 ]
 DISTINCT_CELLS = [param for param in ALL_CELLS if not param.values[1].same_as_previous]
 
@@ -434,14 +444,20 @@ def test_a_second_kill_at_any_step_of_the_next_start(tmp_path, monkeypatch, name
     (each time on a fresh copy of the same killed writer); the start after that
     ends where an undisturbed one does. A start killed after it bumped a
     revision may have bumped it once more."""
+
     def killed_writer(world):
         world.recorder.place(cell.step, nth=cell.nth)
         world.recorder.run_killed(world.run_writer)
 
     killed = each_killed_start(
-        tmp_path, monkeypatch, name, killed_writer,
+        tmp_path,
+        monkeypatch,
+        name,
+        killed_writer,
         lambda world: check_final(world, replace(cell.kill, extra_bumps=True)),
-        seen=_SECOND_KILL_SEEN.setdefault(name, {}), expect=cell.kill)
+        seen=_SECOND_KILL_SEEN.setdefault(name, {}),
+        expect=cell.kill,
+    )
 
     assert killed > 0, "the next start took no step at all"
 
@@ -472,7 +488,9 @@ def test_an_interruption_the_server_survives(tmp_path, replace_worlds, name, cel
 # --- the running server takes a move back, and is killed between its two steps ------------------------
 
 
-@pytest.mark.parametrize("stranger", [True, False], ids=["a stranger's file appears", "nothing appears"])
+@pytest.mark.parametrize(
+    "stranger", [True, False], ids=["a stranger's file appears", "nothing appears"]
+)
 @pytest.mark.parametrize("step", ["db.delete_journal_entry", "fs.unlink T"])
 @pytest.mark.parametrize("path", ["edit", "conversion"])
 @pytest.mark.parametrize("name", ["W1", "W2"])

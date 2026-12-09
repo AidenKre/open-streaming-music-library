@@ -43,9 +43,7 @@ def test_startup_creates_an_import_folder_for_every_user(configure_app, tmp_path
         add_test_user(c.app.state.database, "sam")
 
     with TestClient(configure_app(encoders=()).app) as c:
-        admin_folder = c.app.state.database.get_user(c.app.state.admin_user_id)[
-            "library_folder"
-        ]
+        admin_folder = c.app.state.database.get_user(c.app.state.admin_user_id)["library_folder"]
 
     assert (tmp_path / "import-users" / admin_folder).is_dir()
     assert (tmp_path / "import-users" / "sam").is_dir()
@@ -58,9 +56,7 @@ def test_files_dropped_while_the_server_was_down_are_imported_at_startup(
 
     with TestClient(configure_app(encoders=()).app) as c:
         sam_id = add_test_user(c.app.state.database, "sam")
-        admin_folder = c.app.state.database.get_user(c.app.state.admin_user_id)[
-            "library_folder"
-        ]
+        admin_folder = c.app.state.database.get_user(c.app.state.admin_user_id)["library_folder"]
     write_import_mp3(tmp_path / "import" / "Airbag.mp3", "Airbag")
     write_import_mp3(tmp_path / "import-users" / "Sam" / "Lucky.mp3", "Lucky")
     write_import_mp3(tmp_path / "import-users" / admin_folder / "Karma Police.mp3", "Karma Police")
@@ -75,7 +71,13 @@ def test_files_dropped_while_the_server_was_down_are_imported_at_startup(
 
 
 def test_a_file_that_fails_is_logged_moved_to_imported_and_not_tried_at_the_next_startup(
-    configure_app, tmp_path, caplog, inert_observer, no_periodic_look, mp3_import_probes, mp3_import_exact
+    configure_app,
+    tmp_path,
+    caplog,
+    inert_observer,
+    no_periodic_look,
+    mp3_import_probes,
+    mp3_import_exact,
 ):
     bad = tmp_path / "import-users" / "sam" / "broken.mp3"
     with TestClient(configure_app(encoders=()).app) as c:
@@ -83,7 +85,10 @@ def test_a_file_that_fails_is_logged_moved_to_imported_and_not_tried_at_the_next
     bad.parent.mkdir(parents=True, exist_ok=True)
     bad.write_bytes(b"not audio")
 
-    expected = [f"broken.mp3 of user {sam} was not imported (fails_check) and was moved to .imported/.", None]
+    expected = [
+        f"broken.mp3 of user {sam} was not imported (fails_check) and was moved to .imported/.",
+        None,
+    ]
     for line in expected:
         caplog.clear()
         with caplog.at_level(logging.INFO):
@@ -98,7 +103,9 @@ def test_a_file_that_fails_is_logged_moved_to_imported_and_not_tried_at_the_next
         assert (bad.parent / ".imported" / "broken.mp3").read_bytes() == b"not audio"
 
 
-def test_each_watcher_starts_before_its_startup_scan(configure_app, monkeypatch, inert_observer, no_periodic_look):
+def test_each_watcher_starts_before_its_startup_scan(
+    configure_app, monkeypatch, inert_observer, no_periodic_look
+):
     """A file created between the scan and the observer
     start would wait for the next restart. Observing first, then scanning,
     leaves no gap (``_submit_new`` dedupes a file seen by both)."""
@@ -124,7 +131,8 @@ def test_each_watcher_starts_before_its_startup_scan(configure_app, monkeypatch,
 
 
 def test_the_workspace_sweep_runs_before_any_watcher_or_scan(
-        configure_app, monkeypatch, inert_observer, no_periodic_look):
+    configure_app, monkeypatch, inert_observer, no_periodic_look
+):
     """The sweep deletes every unpack folder, which is safe only while no import
     runs. Run after a watcher or the start-up scan, it could remove the folder
     of an archive that scan is unpacking."""
@@ -154,11 +162,19 @@ def test_the_workspace_sweep_runs_before_any_watcher_or_scan(
 
     assert calls[0] == "sweep", calls
     assert calls.count("sweep") == 2, calls  # the workspace and the earlier versions' place
-    assert {"start import", "start import-users", "scan import", "scan import-users"} <= set(calls), calls
+    assert {"start import", "start import-users", "scan import", "scan import-users"} <= set(
+        calls
+    ), calls
 
 
 def test_admin_tracks_imported_by_the_startup_scan_are_prewarmed(
-    configure_app, tmp_path, monkeypatch, inert_observer, no_periodic_look, mp3_import_probes, mp3_import_exact
+    configure_app,
+    tmp_path,
+    monkeypatch,
+    inert_observer,
+    no_periodic_look,
+    mp3_import_probes,
+    mp3_import_exact,
 ):
     """The startup pre-warm snapshot is
     taken before the scans, yet the admin's tracks they import are warmed at
@@ -202,14 +218,17 @@ def _register_and_wait_for_the_scan(c, monkeypatch):
         return handed[-1]
 
     monkeypatch.setattr(executor, "submit", submit)
-    response = c.post("/auth/register",
-                      json={"username": "Robin", "password": "a long enough password"})
+    response = c.post(
+        "/auth/register", json={"username": "Robin", "password": "a long enough password"}
+    )
     for future in list(handed):
         future.result(timeout=10)
     return response
 
 
-def test_a_created_event_in_a_new_users_folder_reaches_the_ingest(configure_app, monkeypatch, no_periodic_look):
+def test_a_created_event_in_a_new_users_folder_reaches_the_ingest(
+    configure_app, monkeypatch, no_periodic_look
+):
     """The application's own wiring: the user watcher's observer is scheduled on the
     whole user import root, so a file in the folder of a user who signed up after
     the start is handed to that user's ingest by its created event."""
@@ -263,7 +282,9 @@ def test_a_created_event_in_a_new_users_folder_reaches_the_ingest(configure_app,
     assert ingested == [(robin, song)]
 
 
-def test_the_regular_look_reaches_a_new_users_folder(configure_app, monkeypatch, inert_observer, no_periodic_look):
+def test_the_regular_look_reaches_a_new_users_folder(
+    configure_app, monkeypatch, inert_observer, no_periodic_look
+):
     """The application's user watcher: its look walks the whole user import root, so a
     file in the folder of a user who signed up after the start, for which no event came,
     is handed to that user's ingest."""
@@ -299,7 +320,9 @@ def test_the_regular_look_reaches_a_new_users_folder(configure_app, monkeypatch,
         song.write_bytes(b"audio")
         lain = 1_700_000_000.0
         os.utime(song, (lain, lain))
-        c.app.state.user_file_watcher._rescan_clock = ManualClock(now=lain + 60)  # it has lain there a minute
+        c.app.state.user_file_watcher._rescan_clock = ManualClock(
+            now=lain + 60
+        )  # it has lain there a minute
 
         assert c.app.state.user_file_watcher.look_again() == 1
         assert arrived.wait(10)
@@ -313,8 +336,9 @@ def test_with_the_file_watcher_off_no_look_runs(configure_app):
     before = set(threading.enumerate())
     with TestClient(configure_app(env={"ENABLE_FILE_WATCHER": "false"}).app) as c:
         assert c.app.state.file_watcher is None and c.app.state.user_file_watcher is None
-        looks = [t for t in threading.enumerate()
-                 if t.name == "import-folder-look" and t not in before]
+        looks = [
+            t for t in threading.enumerate() if t.name == "import-folder-look" and t not in before
+        ]
     assert looks == []
 
 

@@ -20,7 +20,9 @@ from app.database import ANY_OWNER, DatabaseConstraintError, DatabaseError, Data
 from app.database.database import Database
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.metadata import (
-    COVER_ART_MAX_PIXELS, CoverArtTooLarge, extract_cover_art_bytes,
+    COVER_ART_MAX_PIXELS,
+    CoverArtTooLarge,
+    extract_cover_art_bytes,
     tool_options,
 )
 from app.services.waiting_work import RoomNeeded, WaitingWork
@@ -61,7 +63,9 @@ _NOT_STORED_LINE = (
 )
 _AGAIN_WHEN_ROOM = "it is tried again by itself when there is room."
 _AGAIN = "it is tried again by itself."
-_FAILED_UNEXPECTEDLY_LINE = "Cover art for %d %s failed unexpectedly (%s); it is tried again at the next start."
+_FAILED_UNEXPECTEDLY_LINE = (
+    "Cover art for %d %s failed unexpectedly (%s); it is tried again at the next start."
+)
 # A live pass that failed outside one track's work: some of the tracks it was
 # owed may have got their art before, so it gives no count.
 _PASS_FAILED_LINE = (
@@ -140,8 +144,11 @@ class _RunningPass:
 _PARTIAL_SUFFIX = ".partial"
 # Only the writer's own temporary: a dot, the image's 64-character name, its extension.
 _OWN_TEMPORARY = re.compile(
-    r"^\.[0-9a-f]{64}(" + "|".join(re.escape(e) for e in _FORMAT_TO_EXT.values()) + r")"
-    + re.escape(_PARTIAL_SUFFIX) + "$"
+    r"^\.[0-9a-f]{64}("
+    + "|".join(re.escape(e) for e in _FORMAT_TO_EXT.values())
+    + r")"
+    + re.escape(_PARTIAL_SUFFIX)
+    + "$"
 )
 
 
@@ -210,9 +217,7 @@ class CoverArtManager:
     def add_album_art(self, image_bytes: bytes, *, owner_id: int) -> int:
         return self.add_album_art_with_status(image_bytes, owner_id=owner_id).cover_art_id
 
-    def add_album_art_with_status(
-        self, image_bytes: bytes, *, owner_id: int
-    ) -> CoverArtAddResult:
+    def add_album_art_with_status(self, image_bytes: bytes, *, owner_id: int) -> CoverArtAddResult:
         """If an identical image already exists (any owner's), its row is
         reused (``was_created`` False) instead of creating a duplicate; an
         image that only looks alike is stored as its own.
@@ -315,7 +320,8 @@ class CoverArtManager:
             if row is None:
                 return False
             return self.ctx.database.delete_cover_art(
-                cover_art_id, owner_id=ANY_OWNER,
+                cover_art_id,
+                owner_id=ANY_OWNER,
                 remove_file=lambda: row.file_path.unlink(missing_ok=True),
                 keep_if_journaled="any" if keep_journaled else None,
             )
@@ -331,7 +337,8 @@ class CoverArtManager:
             if row is None:
                 return False
             return self.ctx.database.delete_cover_art(
-                cover_art_id, owner_id=ANY_OWNER,
+                cover_art_id,
+                owner_id=ANY_OWNER,
                 remove_file=lambda: row.file_path.unlink(missing_ok=True),
                 keep_if_journaled=(owner_id, operation_uuid),
             )
@@ -360,15 +367,22 @@ class CoverArtManager:
 
         if failed:
             operator_logger.warning(
-                _FAILED_AT_START_UP_LINE, len(failed), "track" if len(failed) == 1 else "tracks",
-                ", ".join(sorted(set(failed))), _READ_AGAIN_AT_START[len(failed) == 1],
+                _FAILED_AT_START_UP_LINE,
+                len(failed),
+                "track" if len(failed) == 1 else "tracks",
+                ", ".join(sorted(set(failed))),
+                _READ_AGAIN_AT_START[len(failed) == 1],
             )
         self._settle(owed if owed.count else None)
         operator_logger.info("Cover art backfill complete.")
 
     def wait_when_owed(
-        self, *, waiting_work: WaitingWork, pool: WorkPool,
-        should_stop: Callable[[], bool], floor: int,
+        self,
+        *,
+        waiting_work: WaitingWork,
+        pool: WorkPool,
+        should_stop: Callable[[], bool],
+        floor: int,
         registry: FfmpegProcessRegistry | None = None,
     ) -> _RunningPass:
         """From now on a pass that leaves art owed waits in ``waiting_work`` and
@@ -383,7 +397,12 @@ class CoverArtManager:
         return _RunningPass(self)
 
     def _backfill_guarded(
-        self, i: int, total: int, track, owed: _Owed, failed: list[str],
+        self,
+        i: int,
+        total: int,
+        track,
+        owed: _Owed,
+        failed: list[str],
         should_stop: Callable[[], bool] = _never,
     ) -> None:
         """One track's work in either pass: an unexpected error is counted in
@@ -398,7 +417,9 @@ class CoverArtManager:
             # The pass's first one carries its traceback; later ones a line each.
             operator_logger.warning(
                 "  [%d/%d] Cover art of %s met an unexpected error",
-                i, total, self._track_name(track),
+                i,
+                total,
+                self._track_name(track),
                 exc_info=not failed,
             )
             failed.append(type(e).__name__)
@@ -420,7 +441,10 @@ class CoverArtManager:
                     shown = "/".join(below.parts[1:])
             return '"%s" of user %s' % (escape_unprintable(shown), track.owner_id)
         except Exception:
-            return '"%s" of user %s' % (escape_unprintable(str(track.file_path.name)), track.owner_id)
+            return '"%s" of user %s' % (
+                escape_unprintable(str(track.file_path.name)),
+                track.owner_id,
+            )
 
     def _mark_unusable(self, track) -> str | None:
         """Mark the track's art unusable; the end of its line, None when there was
@@ -431,7 +455,9 @@ class CoverArtManager:
                 track.uuid_id, owner_id=track.owner_id
             )
         except DatabaseError as e:
-            operator_logger.error("Failed to mark cover art unusable for track %s: %s", track.uuid_id, e)
+            operator_logger.error(
+                "Failed to mark cover art unusable for track %s: %s", track.uuid_id, e
+            )
             return "read again at the next start"
         return "not read again" if marked else None
 
@@ -448,7 +474,9 @@ class CoverArtManager:
         if not track.file_path.exists():
             operator_logger.warning(
                 "  [%d/%d] Skipping %s (file not found)",
-                i, total, self._track_name(track),
+                i,
+                total,
+                self._track_name(track),
             )
             return None
 
@@ -461,7 +489,10 @@ class CoverArtManager:
             if ending is not None:
                 operator_logger.warning(
                     "  [%d/%d] Art of %s is too large; %s",
-                    i, total, self._track_name(track), ending,
+                    i,
+                    total,
+                    self._track_name(track),
+                    ending,
                 )
             return None
         if should_stop():
@@ -472,7 +503,10 @@ class CoverArtManager:
             if ending is not None:
                 operator_logger.warning(
                     "  [%d/%d] No art extracted for %s; %s",
-                    i, total, self._track_name(track), ending,
+                    i,
+                    total,
+                    self._track_name(track),
+                    ending,
                 )
             return None
         if not art_bytes:
@@ -480,18 +514,24 @@ class CoverArtManager:
             # absent, so the track is read again at the next backfill.
             operator_logger.warning(
                 "  [%d/%d] No art extracted for %s",
-                i, total, self._track_name(track),
+                i,
+                total,
+                self._track_name(track),
             )
             return None
         return art_bytes
 
     def _store_and_assign(
-        self, i: int, total: int, track, owed: _Owed, should_stop: Callable[[], bool], art_bytes: bytes,
+        self,
+        i: int,
+        total: int,
+        track,
+        owed: _Owed,
+        should_stop: Callable[[], bool],
+        art_bytes: bytes,
     ) -> None:
         try:
-            result = self.add_album_art_with_status(
-                art_bytes, owner_id=track.owner_id
-            )
+            result = self.add_album_art_with_status(art_bytes, owner_id=track.owner_id)
             cover_art_id = result.cover_art_id
             if should_stop():
                 # Stored, not yet assigned, and the database may be closing:
@@ -514,7 +554,10 @@ class CoverArtManager:
             if updated:
                 operator_logger.debug(
                     "  [%d/%d] Updated %s -> cover_art_id=%s",
-                    i, total, self._track_name(track), cover_art_id,
+                    i,
+                    total,
+                    self._track_name(track),
+                    cover_art_id,
                 )
             else:
                 if updated is not None:
@@ -522,7 +565,10 @@ class CoverArtManager:
                     # meanwhile, or the image row is gone): no fault, not owed.
                     operator_logger.debug(
                         "  [%d/%d] cover_art_id=%s not assigned to %s",
-                        i, total, cover_art_id, self._track_name(track),
+                        i,
+                        total,
+                        cover_art_id,
+                        self._track_name(track),
                     )
                 if result.was_created:
                     # Art created for this track only: release it, not an orphan.
@@ -533,7 +579,10 @@ class CoverArtManager:
                         # counted once for the pass's line.
                         operator_logger.warning(
                             "  [%d/%d] Cover art stored for %s could not be removed after it was not assigned (%s)",
-                            i, total, self._track_name(track), type(e).__name__,
+                            i,
+                            total,
+                            self._track_name(track),
+                            type(e).__name__,
                         )
         except ValueError as e:
             ending = self._mark_unusable(track)
@@ -541,16 +590,25 @@ class CoverArtManager:
                 if isinstance(e, CoverArtTooManyPixels):
                     operator_logger.warning(
                         "  [%d/%d] Art of %s is too large; %s",
-                        i, total, self._track_name(track), ending,
+                        i,
+                        total,
+                        self._track_name(track),
+                        ending,
                     )
                 else:
                     operator_logger.warning(
                         "  [%d/%d] Art of %s is not an image this server can read; %s",
-                        i, total, self._track_name(track), ending,
+                        i,
+                        total,
+                        self._track_name(track),
+                        ending,
                     )
             operator_logger.debug(
                 "  [%d/%d] Why the art of %s was not read as an image: %s",
-                i, total, self._track_name(track), e,
+                i,
+                total,
+                self._track_name(track),
+                e,
             )
         except (OSError, DatabaseError) as e:
             if _no_room_or_refused(e):
@@ -562,7 +620,10 @@ class CoverArtManager:
                 return
             operator_logger.warning(
                 "  [%d/%d] Cover art of %s was not stored (%s); it is tried again at the next start",
-                i, total, self._track_name(track), type(e).__name__,
+                i,
+                total,
+                self._track_name(track),
+                type(e).__name__,
             )
 
     def _settle(self, owed: _Owed | None) -> None:
@@ -590,8 +651,12 @@ class CoverArtManager:
         # The list writes the line once per reason: none at each look, none
         # when the same reason holds after a pass run again.
         waiting.work.wait(
-            BACKFILL_WAIT_KEY, None, () if announced else self._not_stored_line(owed),
-            self._hand_back, room=room, own="room" if room is not None else "refused",
+            BACKFILL_WAIT_KEY,
+            None,
+            () if announced else self._not_stored_line(owed),
+            self._hand_back,
+            room=room,
+            own="room" if room is not None else "refused",
         )
 
     @staticmethod
@@ -643,7 +708,9 @@ class CoverArtManager:
             waiting.work.forget(BACKFILL_WAIT_KEY)
             operator_logger.warning(_PASS_FAILED_LINE, type(e).__name__)
 
-    def _live_pass(self, waiting: _Waiting, should_stop: Callable[[], bool], owed_ids: frozenset[str]) -> None:
+    def _live_pass(
+        self, waiting: _Waiting, should_stop: Callable[[], bool], owed_ids: frozenset[str]
+    ) -> None:
         try:
             tracks = self.ctx.database.get_tracks_missing_cover_art(owner_id=ANY_OWNER)
             deleting = self.ctx.database.get_deleting_user_ids()
@@ -678,7 +745,9 @@ class CoverArtManager:
             return
         if failed:
             operator_logger.warning(
-                _FAILED_UNEXPECTEDLY_LINE, len(failed), "track" if len(failed) == 1 else "tracks",
+                _FAILED_UNEXPECTEDLY_LINE,
+                len(failed),
+                "track" if len(failed) == 1 else "tracks",
                 ", ".join(sorted(set(failed))),
             )
         self._settle(owed if owed.count else None)

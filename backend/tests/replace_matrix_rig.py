@@ -148,8 +148,15 @@ def _hash_of(audio: str) -> ExactAudioHash:
 
 def _metadata_of(audio: str, title: str = "leftover", artist: str = "Art") -> TrackMetaData:
     codec, bitrate, rate = AUDIO[audio]
-    return TrackMetaData(codec=codec, bitrate_kbps=bitrate, sample_rate_hz=rate, channels=2,
-                         duration=2.0, title=title, artist=artist)
+    return TrackMetaData(
+        codec=codec,
+        bitrate_kbps=bitrate,
+        sample_rate_hz=rate,
+        channels=2,
+        duration=2.0,
+        title=title,
+        artist=artist,
+    )
 
 
 @bound_to(metadata.write_metadata_tags)
@@ -178,8 +185,11 @@ def fake_build_track_metadata(raw):
 
 @bound_to(audio_identity.compute_identity)
 def fake_compute_identity(path, codec_hint=None, **kwargs) -> AudioIdentity:
-    return AudioIdentity(exact=_hash_of(audio_of(Path(path).read_bytes())),
-                         tool_versions="fake-tools", computed_at=1_700_000_000)
+    return AudioIdentity(
+        exact=_hash_of(audio_of(Path(path).read_bytes())),
+        tool_versions="fake-tools",
+        computed_at=1_700_000_000,
+    )
 
 
 def fake_read(path) -> AudioReading:
@@ -216,14 +226,54 @@ class Writer:
         return master(self.new_audio, *self.new_tags)
 
 
-W1 = Writer("W1", "edit", True, "owner/Old/song.m4a", "owner/New/song.m4a", "A", "A",
-            ("Song", "Old"), ("Song", "New"), fields={"artist": "New"})
-W2 = Writer("W2", "convert", True, "owner/Art/song.flac", "owner/Art/song.m4a", "F", "A",
-            ("Song", "Art"), ("Song", "Art"), target=("aac", 192))
-W3 = Writer("W3", "edit", False, "owner/Art/song.m4a", "owner/Art/song.m4a", "A", "A",
-            ("Song", "Art"), ("Renamed", "Art"), fields={"title": "Renamed"})
-W4 = Writer("W4", "convert", False, "owner/Art/song.mp3", "owner/Art/song.mp3", "M3", "M1",
-            ("Song", "Art"), ("Song", "Art"), target=("mp3", 128))
+W1 = Writer(
+    "W1",
+    "edit",
+    True,
+    "owner/Old/song.m4a",
+    "owner/New/song.m4a",
+    "A",
+    "A",
+    ("Song", "Old"),
+    ("Song", "New"),
+    fields={"artist": "New"},
+)
+W2 = Writer(
+    "W2",
+    "convert",
+    True,
+    "owner/Art/song.flac",
+    "owner/Art/song.m4a",
+    "F",
+    "A",
+    ("Song", "Art"),
+    ("Song", "Art"),
+    target=("aac", 192),
+)
+W3 = Writer(
+    "W3",
+    "edit",
+    False,
+    "owner/Art/song.m4a",
+    "owner/Art/song.m4a",
+    "A",
+    "A",
+    ("Song", "Art"),
+    ("Renamed", "Art"),
+    fields={"title": "Renamed"},
+)
+W4 = Writer(
+    "W4",
+    "convert",
+    False,
+    "owner/Art/song.mp3",
+    "owner/Art/song.mp3",
+    "M3",
+    "M1",
+    ("Song", "Art"),
+    ("Song", "Art"),
+    target=("mp3", 128),
+)
 WRITERS = {w.name: w for w in (W1, W2, W3, W4)}
 
 # The other tracks every world holds; none of them may ever change. The other
@@ -238,23 +288,49 @@ BYSTANDERS = {
 # --- recording, faults and kills --------------------------------------------------------------------
 
 # Database methods that change the database (each call is a step) ...
-DB_WRITES = frozenset({
-    "insert_journal_entry", "delete_journal_entry", "apply_track_metadata_edit",
-    "complete_conversion_job", "undo_inplace_conversion", "mark_audio_identity_stale",
-    "write_conversion_identity",
-    "claim_next_conversion", "mark_conversion_job_running", "mark_conversion_job_failed",
-    "mark_conversion_job_cancelled", "settle_swapped_conversion_job", "bump_track_revision",
-    "refresh_track_audio_properties", "add_track", "insert_conversion_job",
-    "release_storage_leases_except", "make_durable",
-})
+DB_WRITES = frozenset(
+    {
+        "insert_journal_entry",
+        "delete_journal_entry",
+        "apply_track_metadata_edit",
+        "complete_conversion_job",
+        "undo_inplace_conversion",
+        "mark_audio_identity_stale",
+        "write_conversion_identity",
+        "claim_next_conversion",
+        "mark_conversion_job_running",
+        "mark_conversion_job_failed",
+        "mark_conversion_job_cancelled",
+        "settle_swapped_conversion_job",
+        "bump_track_revision",
+        "refresh_track_audio_properties",
+        "add_track",
+        "insert_conversion_job",
+        "release_storage_leases_except",
+        "make_durable",
+    }
+)
 # ... and methods that only read, or whose writes the rig records elsewhere
 # (the storage ledger's rows are recorded as ledger steps).
-DB_READS = frozenset({
-    "get_track_by_uuid", "get_track_file_path", "get_track_file", "is_pending_deletion", "list_journal_entries",
-    "has_journal_entry_for_uuid", "get_user", "get_conversion_job", "track_path_in_use",
-    "get_audio_identity", "list_conversion_jobs_with_status", "get_deleting_user_ids",
-    "reserve_storage", "release_storage", "storage_totals",
-})
+DB_READS = frozenset(
+    {
+        "get_track_by_uuid",
+        "get_track_file_path",
+        "get_track_file",
+        "is_pending_deletion",
+        "list_journal_entries",
+        "has_journal_entry_for_uuid",
+        "get_user",
+        "get_conversion_job",
+        "track_path_in_use",
+        "get_audio_identity",
+        "list_conversion_jobs_with_status",
+        "get_deleting_user_ids",
+        "reserve_storage",
+        "release_storage",
+        "storage_totals",
+    }
+)
 _FS_OPERATIONS = ("replace", "rename", "link", "unlink", "remove", "rmdir", "mkdir", "symlink")
 _TWO_PATHS = ("replace", "rename", "link", "symlink")
 
@@ -325,10 +401,19 @@ class Recorder:
 
     def warned(self) -> bool:
         """Whether the operator log got a warning in this phase."""
-        return any(level == "WARNING" for level, _ in self.operator_lines[self._lines_at_begin:])
+        return any(level == "WARNING" for level, _ in self.operator_lines[self._lines_at_begin :])
 
-    def place(self, step: str, kind: str = "kill", *, nth: int = 1, times: int = 1, error=None,
-              answer=None, then=None) -> Fault:
+    def place(
+        self,
+        step: str,
+        kind: str = "kill",
+        *,
+        nth: int = 1,
+        times: int = 1,
+        error=None,
+        answer=None,
+        then=None,
+    ) -> Fault:
         fault = Fault(step, nth, times, kind, error, answer, then)
         self.faults.append(fault)
         return fault
@@ -419,7 +504,8 @@ class Recorder:
         """``run_parked``, for a kill that must be reached."""
         assert self.run_parked(run), (
             f"ended ({self.last_outcome!r}) without reaching the step of its kill "
-            f"{[(f.step, f.nth) for f in self.faults]}; steps: {self.steps}")
+            f"{[(f.step, f.nth) for f in self.faults]}; steps: {self.steps}"
+        )
 
     def thaw(self) -> None:
         """End the frozen threads (their unwinding is not recorded, not faulted)."""
@@ -549,7 +635,8 @@ class RecordingDatabase:
         if name not in DB_WRITES:
             raise AssertionError(
                 f"Database.{name} is not classified in replace_matrix_rig "
-                "(add it to DB_READS or DB_WRITES)")
+                "(add it to DB_READS or DB_WRITES)"
+            )
 
         def call(*args, **kwargs):
             step = f"db.{name}"
@@ -601,8 +688,9 @@ class Wakeup:
 
     def notify(self) -> None:
         row = self._world.identity()
-        self.saw_pending.append(bool(row) and "pending" in (
-            row["exact_state"], row["fp_state"], row["match_state"]))
+        self.saw_pending.append(
+            bool(row) and "pending" in (row["exact_state"], row["fp_state"], row["match_state"])
+        )
         self._world.recorder.step("signal.notify")
 
 
@@ -728,21 +816,25 @@ class World:
             "SELECT t.file_path, t.revision, t.owner_id, m.title, m.artist, m.codec, "
             "m.bitrate_kbps, m.sample_rate_hz, m.channels FROM tracks t "
             "JOIN trackmetadata m ON m.uuid_id = t.uuid_id WHERE t.uuid_id = ?",
-            (uuid_id or self.uuid,))
+            (uuid_id or self.uuid,),
+        )
         return rows[0] if rows else None
 
     def identity(self) -> Optional[dict]:
         rows = self.sql(
             "SELECT generation, exact_state, exact_digest, fp_state, match_state "
-            "FROM track_audio_identity WHERE uuid_id = ?", (self.uuid,))
+            "FROM track_audio_identity WHERE uuid_id = ?",
+            (self.uuid,),
+        )
         return rows[0] if rows else None
 
     def journal(self) -> list[dict]:
         return self.sql("SELECT * FROM edit_journal ORDER BY id")
 
     def job(self, job_id: Optional[int] = None) -> Optional[tuple]:
-        rows = self.sql("SELECT status, error_text FROM conversion_jobs WHERE id = ?",
-                        (job_id or self.job_id,))
+        rows = self.sql(
+            "SELECT status, error_text FROM conversion_jobs WHERE id = ?", (job_id or self.job_id,)
+        )
         return (rows[0]["status"], rows[0]["error_text"]) if rows else None
 
     def reservations(self) -> int:
@@ -768,9 +860,14 @@ class World:
     def empty_folders(self) -> list[str]:
         """The folders under the music folder that hold nothing (staging apart,
         which the server keeps)."""
-        return [str(path.relative_to(self.music)) for path in sorted(self.music.rglob("*"))
-                if path.is_dir() and not path.is_symlink() and path != self.staging
-                and not any(path.iterdir())]
+        return [
+            str(path.relative_to(self.music))
+            for path in sorted(self.music.rglob("*"))
+            if path.is_dir()
+            and not path.is_symlink()
+            and path != self.staging
+            and not any(path.iterdir())
+        ]
 
     def library(self) -> Library:
         return Library(self.db, self.owner, root=self.root)
@@ -815,7 +912,8 @@ class World:
             if not owned and not self.recorder.warned():
                 violations.append(
                     f"{self.show(victim)} gets a file from staging before a durable journal row"
-                    " names that staged copy")
+                    " names that staged copy"
+                )
         if name == "unlink" and in_staging(victim) and not self.sweeping:
             self._judge_staged_copy_removed(victim)
         if in_staging(victim) or not os.path.lexists(victim):
@@ -826,14 +924,16 @@ class World:
         if name == "unlink":
             violations.append(
                 f"unlink removes {self.show(victim)}, which the durable catalog names as a "
-                "track's file")
+                "track's file"
+            )
             return
         coming, going = audio_of(source.read_bytes()), audio_of(victim.read_bytes())
         described = (named[0]["codec"], named[0]["bitrate_kbps"], named[0]["sample_rate_hz"])
         if coming != going and described != AUDIO[coming] and not self.recorder.warned():
             violations.append(
                 f"{self.show(victim)} is replaced by other audio before the catalog that "
-                "describes it is durable")
+                "describes it is durable"
+            )
 
     def _judge_staged_copy_removed(self, staged: Path) -> None:
         def audio_at(path) -> Optional[str]:
@@ -842,7 +942,8 @@ class World:
 
         for row in self.durable["journal"]:
             if row["temp_path"] != str(staged) or (
-                    row["new_path"] and row["new_path"] != row["old_path"]):
+                row["new_path"] and row["new_path"] != row["old_path"]
+            ):
                 continue
             coming = audio_at(staged)
             for track in self.durable["tracks"]:
@@ -852,7 +953,8 @@ class World:
                 if described == AUDIO[coming] and audio_at(track["file_path"]) != coming:
                     self.recorder.violations.append(
                         f"{self.show(staged)} is removed while the durable catalog describes its "
-                        "audio and the track's file holds other audio")
+                        "audio and the track's file holds other audio"
+                    )
 
     # --- what a test compares ---
 
@@ -871,15 +973,19 @@ class World:
         files = self.files()
         return {
             "files": files,
-            "stats": {rel: (os.lstat(self.music / rel).st_ino, os.lstat(self.music / rel).st_mtime_ns)
-                      for rel in files},
+            "stats": {
+                rel: (os.lstat(self.music / rel).st_ino, os.lstat(self.music / rel).st_mtime_ns)
+                for rel in files
+            },
             "tracks": self.sql(
                 "SELECT t.uuid_id, t.file_path, t.revision, m.title, m.artist, m.codec, "
                 "m.bitrate_kbps, m.sample_rate_hz, m.channels, m.duration FROM tracks t "
-                "JOIN trackmetadata m ON m.uuid_id = t.uuid_id ORDER BY t.id"),
+                "JOIN trackmetadata m ON m.uuid_id = t.uuid_id ORDER BY t.id"
+            ),
             "identity": self.sql(
                 "SELECT uuid_id, generation, exact_state, exact_digest, fp_state, match_state "
-                "FROM track_audio_identity ORDER BY uuid_id"),
+                "FROM track_audio_identity ORDER BY uuid_id"
+            ),
             "journal": self.journal(),
             "jobs": self.sql("SELECT id, status, error_text FROM conversion_jobs ORDER BY id"),
             "reservations": self.reservations(),
@@ -897,26 +1003,40 @@ class World:
         self.patch.setattr(file_ops, "_directory_locks", KeyedLocks())
         self.db = RecordingDatabase(
             Database(DatabaseContext(database_path=self.database_path, init_sql_path=INIT_SQL)),
-            self.recorder)
+            self.recorder,
+        )
         self.locks = TrackLocks()
         self.pending = PendingOldMasters()
         self.wakeup = Wakeup(self)
         self.cache = RecordingCache(self.recorder, "cache")
         self.default_cache = RecordingCache(self.recorder, "default_cache")
         self.ledger = RecordingLedger(
-            StorageLedger(self.db, path=self.tmp, floor_bytes=0, boot_id=f"boot-{self.boots}",
-                          default_limit_bytes=None),
-            self.recorder)
-        self.editor = TrackEditor(self.music, self.staging, identity_signal=self.wakeup,
-                                  pending_old_masters=self.pending)
+            StorageLedger(
+                self.db,
+                path=self.tmp,
+                floor_bytes=0,
+                boot_id=f"boot-{self.boots}",
+                default_limit_bytes=None,
+            ),
+            self.recorder,
+        )
+        self.editor = TrackEditor(
+            self.music, self.staging, identity_signal=self.wakeup, pending_old_masters=self.pending
+        )
         self.coordinator = _Coordinator()
         self.orchestrator = ConversionOrchestrator(
-            database=self.db, music_library_dir=self.music, staging_dir=self.staging,
-            track_locks=self.locks, encoder_coordinator=self.coordinator, cache=self.cache,
+            database=self.db,
+            music_library_dir=self.music,
+            staging_dir=self.staging,
+            track_locks=self.locks,
+            encoder_coordinator=self.coordinator,
+            cache=self.cache,
             default_cache=self.default_cache,
             available_encoders=frozenset({"aac", "alac", "flac", "mp3"}),
-            storage_ledger=self.ledger, identity_signal=self.wakeup,
-            pending_old_masters=self.pending, compute_identity=fake_compute_identity,
+            storage_ledger=self.ledger,
+            identity_signal=self.wakeup,
+            pending_old_masters=self.pending,
+            compute_identity=fake_compute_identity,
             check_strict_decode=bound_to(audio_identity.check_strict_decode)(lambda *a, **k: None),
         )
 
@@ -928,8 +1048,12 @@ class World:
         if writer.kind == "edit":
             with self.locks.lock(self.uuid):  # the route holds the track's lock
                 return self.editor.apply_edit(
-                    self.library(), self.uuid, dict(writer.fields), self.revision0,
-                    WriteMode.db_and_master)
+                    self.library(),
+                    self.uuid,
+                    dict(writer.fields),
+                    self.revision0,
+                    WriteMode.db_and_master,
+                )
         return self.orchestrator._claim_and_run(object())  # a stand-in slot
 
     def start_up(self) -> None:
@@ -954,7 +1078,8 @@ class World:
 
         steps = {
             "edit journal": lambda: reconcile_journal(
-                self.db, self.music, identity_signal=self.wakeup, read_audio=fake_read),
+                self.db, self.music, identity_signal=self.wakeup, read_audio=fake_read
+            ),
             "conversion jobs": conversion_jobs,
             "storage reservations": self.ledger.reconcile,
         }
@@ -969,8 +1094,12 @@ class World:
         try:
             with self.locks.lock(self.uuid):
                 return self.editor.apply_edit(
-                    self.library(), self.uuid, fields or {"title": "Next"}, revision,
-                    WriteMode.db_and_master)[0]
+                    self.library(),
+                    self.uuid,
+                    fields or {"title": "Next"},
+                    revision,
+                    WriteMode.db_and_master,
+                )[0]
         except Exception as exc:  # noqa: BLE001 - the refusal is the answer
             return exc
 
@@ -989,8 +1118,13 @@ class World:
     def idle_pass(self) -> int:
         """The identity worker's idle pass over kept journal rows."""
         return finish_kept_journal_rows(
-            self.db, self.music, self.locks, identity_signal=self.wakeup, reported=set(),
-            pending_old_masters=self.pending)
+            self.db,
+            self.music,
+            self.locks,
+            identity_signal=self.wakeup,
+            reported=set(),
+            pending_old_masters=self.pending,
+        )
 
     # --- what a test plants ---
 
@@ -1028,8 +1162,10 @@ class World:
         return track.uuid_id
 
     def track_naming(self, path: Path) -> list[str]:
-        return [r["uuid_id"] for r in self.sql(
-            "SELECT uuid_id FROM tracks WHERE file_path = ?", (str(path),))]
+        return [
+            r["uuid_id"]
+            for r in self.sql("SELECT uuid_id FROM tracks WHERE file_path = ?", (str(path),))
+        ]
 
     # --- the database as a power cut leaves it ---
 
@@ -1043,10 +1179,12 @@ class World:
             self.durable = {
                 "staged": {r["temp_path"] for r in self.sql("SELECT temp_path FROM edit_journal")},
                 "journal": self.sql(
-                    "SELECT uuid_id, old_path, new_path, temp_path FROM edit_journal"),
+                    "SELECT uuid_id, old_path, new_path, temp_path FROM edit_journal"
+                ),
                 "tracks": self.sql(
                     "SELECT t.uuid_id, m.codec, m.bitrate_kbps, m.sample_rate_hz, t.file_path "
-                    "FROM tracks t JOIN trackmetadata m ON m.uuid_id = t.uuid_id"),
+                    "FROM tracks t JOIN trackmetadata m ON m.uuid_id = t.uuid_id"
+                ),
             }
             if self.power_cuts:
                 target = sqlite3.connect(self.tmp / "durable.sqlite")
@@ -1114,24 +1252,31 @@ def _build_seed(writer: Writer) -> tuple:
             for name in ("owner", "other"):
                 world.sql(
                     "INSERT INTO users (username, username_key, password_hash, library_folder, "
-                    "created_at) VALUES (?, ?, 'unused', ?, 0)", (name, name, name))
+                    "created_at) VALUES (?, ?, 'unused', ?, 0)",
+                    (name, name, name),
+                )
             users = {r["username"]: r["id"] for r in world.sql("SELECT id, username FROM users")}
             world.owner, world.other = users["owner"], users["other"]
             world.uuid = _add_track(
-                world, writer.old_rel, writer.old_audio, *writer.old_tags, world.owner)
+                world, writer.old_rel, writer.old_audio, *writer.old_tags, world.owner
+            )
             for rel, (audio, title, artist, user) in BYSTANDERS.items():
-                world.bystander_uuids[rel] = _add_track(world, rel, audio, title, artist, users[user])
+                world.bystander_uuids[rel] = _add_track(
+                    world, rel, audio, title, artist, users[user]
+                )
             # The worker's finished state, so that a mark of the identity is visible.
             world.sql(
                 "UPDATE track_audio_identity SET exact_state = 'current', exact_kind = ?, "
                 "exact_digest = ?, fp_state = 'current', fp_algorithm = 'chromaprint-2', "
                 "match_state = 'current', matcher_version = 'm1', priority = 1, generation = 3 "
                 "WHERE uuid_id = ?",
-                (_hash_of(writer.old_audio).kind, digest_of(writer.old_audio), world.uuid))
+                (_hash_of(writer.old_audio).kind, digest_of(writer.old_audio), world.uuid),
+            )
             if writer.kind == "convert":
                 codec, bitrate = writer.target
                 world.job_id = world.orchestrator.enqueue(
-                    world.library(), world.uuid, codec, bitrate, world.track()["revision"])
+                    world.library(), world.uuid, codec, bitrate, world.track()["revision"]
+                )
             seed = folder / "seed.sqlite"
             source, target = sqlite3.connect(world.database_path), sqlite3.connect(seed)
             try:
@@ -1141,12 +1286,16 @@ def _build_seed(writer: Writer) -> tuple:
                 source.close()
             entries = sorted(world.music.rglob("*"))
             facts = {
-                "owner": world.owner, "other": world.other, "uuid": world.uuid,
-                "bystander_uuids": dict(world.bystander_uuids), "job_id": world.job_id,
+                "owner": world.owner,
+                "other": world.other,
+                "uuid": world.uuid,
+                "bystander_uuids": dict(world.bystander_uuids),
+                "job_id": world.job_id,
                 "music": str(world.music),
                 "folders": [str(p.relative_to(world.music)) for p in entries if p.is_dir()],
-                "files": {str(p.relative_to(world.music)): p.read_bytes()
-                          for p in entries if p.is_file()},
+                "files": {
+                    str(p.relative_to(world.music)): p.read_bytes() for p in entries if p.is_file()
+                },
             }
         finally:
             world.db._real.close()
@@ -1188,9 +1337,13 @@ def build_world(tmp_path: Path, monkeypatch, writer: Writer, *, cleanup: ExitSta
     shutil.copyfile(seed, world.database_path)
     world.db._real.hold_open()
     paths = world.sql("SELECT uuid_id, file_path FROM tracks")
-    set_track_paths(world.database_path, {
-        row["uuid_id"]: row["file_path"].replace(facts["music"], str(world.music))
-        for row in paths})
+    set_track_paths(
+        world.database_path,
+        {
+            row["uuid_id"]: row["file_path"].replace(facts["music"], str(world.music))
+            for row in paths
+        },
+    )
     world.owner, world.other, world.uuid = facts["owner"], facts["other"], facts["uuid"]
     world.bystander_uuids, world.job_id = dict(facts["bystander_uuids"]), facts["job_id"]
     world.revision0 = world.track()["revision"]
@@ -1244,8 +1397,10 @@ ANY_TEXT = object()
 
 
 def bystander_files() -> dict:
-    return {rel: master(audio, title, artist)
-            for rel, (audio, title, artist, _user) in BYSTANDERS.items()}
+    return {
+        rel: master(audio, title, artist)
+        for rel, (audio, title, artist, _user) in BYSTANDERS.items()
+    }
 
 
 def check_others_untouched(world: World) -> None:
@@ -1280,19 +1435,26 @@ def _check_safe(world: World, titles) -> None:
     data = path.read_bytes()
     allowed = {writer.old_bytes, writer.new_bytes}
     for title in titles:
-        allowed |= {master(writer.old_audio, title, a) for a in (writer.old_tags[1], writer.new_tags[1])}
-        allowed |= {master(writer.new_audio, title, a) for a in (writer.old_tags[1], writer.new_tags[1])}
+        allowed |= {
+            master(writer.old_audio, title, a) for a in (writer.old_tags[1], writer.new_tags[1])
+        }
+        allowed |= {
+            master(writer.new_audio, title, a) for a in (writer.old_tags[1], writer.new_tags[1])
+        }
     assert data in allowed, data
     described = (track["codec"], track["bitrate_kbps"], track["sample_rate_hz"])
     if described != AUDIO[audio_of(data)]:
         assert any(r["uuid_id"] == world.uuid for r in world.journal()), (
-            "the catalog describes another file and no journal row is left to settle it")
+            "the catalog describes another file and no journal row is left to settle it"
+        )
     identity = world.identity()
     if identity["exact_state"] == "current" and identity != world.identity0:
         assert identity["exact_digest"] == digest_of(audio_of(data)), identity
     for level, text in world.recorder.operator_lines:
         # The unsettled-swap line names its file and user and no other line names a file.
-        named = re.sub(r'^conversion of "song\.\w+" of user \d+: the swap of its new file', "", text)
+        named = re.sub(
+            r'^conversion of "song\.\w+" of user \d+: the swap of its new file', "", text
+        )
         assert str(world.tmp) not in text and "song." not in named, text
     # Wherever the writer or recovery left the track, its row's folded path is
     # the fold of its path (the unique index and the path lookups read it).
@@ -1313,14 +1475,19 @@ def check_evidence(world: World) -> None:
     for row in world.journal():
         if row["uuid_id"] != world.uuid:
             continue
-        intent = "convert" if world.writer.kind == "convert" else (
-            "relocate" if world.writer.moving else "inplace")
+        intent = (
+            "convert"
+            if world.writer.kind == "convert"
+            else ("relocate" if world.writer.moving else "inplace")
+        )
         assert row["intent"] == intent, row["intent"]
         staged = Path(row["temp_path"])
         whole = staged.is_file() and not staged.is_symlink()
         if row["new_path"] and row["new_path"] != row["old_path"]:
             if not os.path.lexists(row["new_path"]):
-                assert whole, "G3: the row is kept, the move did not happen, the staged copy is gone"
+                assert whole, (
+                    "G3: the row is kept, the move did not happen, the staged copy is gone"
+                )
                 assert staged.read_bytes() == world.writer.new_bytes, "G3: the staged copy"
         elif Path(row["old_path"]).read_bytes() == world.writer.old_bytes:
             assert whole, "G7: the row is kept, the replace did not happen, the staged copy is gone"
@@ -1355,9 +1522,15 @@ def _check_final(world: World, expect: Expect) -> None:
     codec, bitrate, rate = AUDIO[audio]
     track = world.track()
     wanted = {
-        "file_path": str(world.music / rel), "revision": track["revision"], "owner_id": world.owner,
-        "title": title, "artist": artist, "codec": codec, "bitrate_kbps": bitrate,
-        "sample_rate_hz": rate, "channels": 2,
+        "file_path": str(world.music / rel),
+        "revision": track["revision"],
+        "owner_id": world.owner,
+        "title": title,
+        "artist": artist,
+        "codec": codec,
+        "bitrate_kbps": bitrate,
+        "sample_rate_hz": rate,
+        "channels": 2,
     }
     assert track == wanted, (track, wanted)
     assert world.journal() == [], world.journal()
@@ -1392,7 +1565,7 @@ def _check_final(world: World, expect: Expect) -> None:
             # (Not looked at after a next edit: its replace keeps the audio.)
             timeline = world.recorder.timeline
             became = "db.complete_conversion_job" if writer.moving else "fs.replace T -> O"
-            since = timeline[len(timeline) - timeline[::-1].index(became):]
+            since = timeline[len(timeline) - timeline[::-1].index(became) :]
             assert "cache.evict" in since and "default_cache.evict" in since, since
     assert world.reservations() == 0, world.reservations()
     check_safe(world, titles=(expect.title,) if expect.title else ())
@@ -1409,8 +1582,11 @@ def check_settled(world: World, expect: Expect) -> None:
     world.start_up()
     after = world.snapshot()
     assert after == before, [(k, before[k], after[k]) for k in before if before[k] != after[k]]
-    again = [s for s in world.recorder.steps if s.startswith(("fs.", "db."))
-             and s != "db.release_storage_leases_except"]
+    again = [
+        s
+        for s in world.recorder.steps
+        if s.startswith(("fs.", "db.")) and s != "db.release_storage_leases_except"
+    ]
     assert again == [], again
 
 
@@ -1429,8 +1605,11 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
     the staged copy). Returns (the rows were finished by the
     running server, a next edit was applied)."""
     rows = world.journal()
-    finishable = [r for r in rows if r["intent"] == "inplace"
-                  or not (r["temp_path"] and Path(r["temp_path"]).exists())]
+    finishable = [
+        r
+        for r in rows
+        if r["intent"] == "inplace" or not (r["temp_path"] and Path(r["temp_path"]).exists())
+    ]
     world.recorder.begin(f"runtime {path}")
     finished, edited = False, False
     if path == "edit":
@@ -1447,7 +1626,9 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
         else:
             # Accepted, unless the interrupted job itself still counts as active.
             active = world.writer.kind == "convert" and world.job()[0] in ("queued", "running")
-            assert isinstance(answer, ConversionJobActive) if active else answer == "accepted", answer
+            assert isinstance(answer, ConversionJobActive) if active else answer == "accepted", (
+                answer
+            )
             finished = True
     else:
         assert path == "idle"
@@ -1465,8 +1646,11 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
     check_safe(world, titles=("Next",))
     # A second pass of the running server finishes nothing more and changes nothing.
     before = world.snapshot()
-    left = [r for r in world.journal() if r["intent"] == "inplace"
-            or not (r["temp_path"] and Path(r["temp_path"]).exists())]
+    left = [
+        r
+        for r in world.journal()
+        if r["intent"] == "inplace" or not (r["temp_path"] and Path(r["temp_path"]).exists())
+    ]
     assert world.idle_pass() == (0 if held else len(left)), "the second idle pass"
     if held or not left:
         after = world.snapshot()
@@ -1501,8 +1685,19 @@ def state_key(world: World) -> str:
             text = text.replace(raw, placeholder)
         return text
 
-    seen_text = rename(repr((folders, s["files"], s["tracks"], s["identity"], s["journal"],
-                             s["jobs"], s["reservations"])))
+    seen_text = rename(
+        repr(
+            (
+                folders,
+                s["files"],
+                s["tracks"],
+                s["identity"],
+                s["journal"],
+                s["jobs"],
+                s["reservations"],
+            )
+        )
+    )
     for name in names:
         # The staged edit copy's name as TrackEditor._stage_edited_copy builds
         # it: ``<uuid>.<32-hex token>.edit<suffix>``.
@@ -1519,12 +1714,14 @@ def state_key(world: World) -> str:
     # cells whose journal rows were written in different seconds do not share
     # a key, so how many cells skip varies from run to run; such a cell runs
     # its own loop, and no check is lost.
-    return rename(repr((folders, files, s["tracks"], identity, s["journal"], s["jobs"],
-                        s["reservations"])))
+    return rename(
+        repr((folders, files, s["tracks"], identity, s["journal"], s["jobs"], s["reservations"]))
+    )
 
 
-def each_killed_start(tmp_path: Path, monkeypatch, name: str, prepare, check, safe=True, *,
-                      seen=None, expect=None) -> int:
+def each_killed_start(
+    tmp_path: Path, monkeypatch, name: str, prepare, check, safe=True, *, seen=None, expect=None
+) -> int:
     """The next start killed before its first step, its second, ... each time
     on a fresh world that ``prepare(world)`` brought into the same state; then a
     full start and ``check(world)``. Where the killed start stopped,
@@ -1549,7 +1746,8 @@ def each_killed_start(tmp_path: Path, monkeypatch, name: str, prepare, check, sa
                     if key in seen:
                         assert seen[key][0] == expect, (
                             f"the same killed state expects {seen[key][0]} in one cell "
-                            f"and {expect} in another")
+                            f"and {expect} in another"
+                        )
                         return seen[key][1]
                 world.recorder.begin("killed start")
                 world.recorder.kill_index = index

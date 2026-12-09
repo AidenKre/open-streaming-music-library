@@ -88,13 +88,18 @@ def client(toy):
 def _assert_401(response, code):
     assert response.status_code == 401
     assert response.json() == {
-        "detail": {"error": code, "message": response.json()["detail"]["message"], "retryable": False}
+        "detail": {
+            "error": code,
+            "message": response.json()["detail"]["message"],
+            "retryable": False,
+        }
     }
     assert response.json()["detail"]["message"]
     assert response.headers["www-authenticate"] == "Bearer"
 
 
 # ── public paths ────────────────────────────────────────────────────────────
+
 
 def test_the_public_allow_list_is_exactly_the_four_spec_paths():
     assert PUBLIC_PATHS == frozenset({"/", "/app/info", "/auth/login", "/auth/register"})
@@ -124,6 +129,7 @@ def test_look_alikes_of_public_paths_are_not_public(client, toy, path):
 
 
 # ── credentials ─────────────────────────────────────────────────────────────
+
 
 def test_no_credentials_is_auth_required_and_never_reaches_the_app(client, toy):
     _assert_401(client.get("/private"), "auth_required")
@@ -194,6 +200,7 @@ def test_each_request_gets_its_own_principal(client, db):
 
 # ── the body is never read before the decision ──────────────────────────────
 
+
 def _call(app, scope_overrides, body=b"x" * (1 << 20)):
     """Drive the ASGI app directly and record every ``receive`` call."""
     receives = []
@@ -247,6 +254,7 @@ def test_an_oversized_body_with_a_bad_token_is_refused_before_it_is_read(toy):
 
 # ── lifespan ────────────────────────────────────────────────────────────────
 
+
 def test_lifespan_passes_through_untouched(toy):
     with TestClient(toy.app):
         assert toy.lifespan_events == ["startup"]
@@ -254,6 +262,7 @@ def test_lifespan_passes_through_untouched(toy):
 
 
 # ── WebSocket scopes take the same path ─────────────────────────────────────
+
 
 def _ws_app(db, reached):
     from fastapi import WebSocket
@@ -331,7 +340,8 @@ def test_public_paths_are_matched_under_a_root_path(toy, path):
     # uvicorn --root-path /api puts the prefix in scope["path"]; the router
     # strips it, so the allow-list must compare the route path too.
     receives, sent = _call(
-        toy.app, {"method": "GET", "root_path": "/api", "path": path, "raw_path": path.encode()},
+        toy.app,
+        {"method": "GET", "root_path": "/api", "path": path, "raw_path": path.encode()},
         body=b"",
     )
 
@@ -341,7 +351,8 @@ def test_public_paths_are_matched_under_a_root_path(toy, path):
 @pytest.mark.parametrize("path", ["/api/private", "/api/app/info/", "/app/info/x"])
 def test_a_root_path_does_not_widen_the_allow_list(toy, path):
     receives, sent = _call(
-        toy.app, {"method": "GET", "root_path": "/api", "path": path, "raw_path": path.encode()},
+        toy.app,
+        {"method": "GET", "root_path": "/api", "path": path, "raw_path": path.encode()},
         body=b"",
     )
 

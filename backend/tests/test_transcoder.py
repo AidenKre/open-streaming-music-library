@@ -130,15 +130,18 @@ class TestTranscode:
         assert self._flag_value(cmd, "-ar") == "48000"
         assert self._flag_value(cmd, "-ac") == "2"
 
-    @pytest.mark.parametrize("codec,bits,expected", [
-        ("flac", 16, "s16"),
-        ("flac", 8, "s16"),
-        ("flac", 24, "s32"),
-        ("flac", 32, "s32"),
-        ("alac", 16, "s16p"),
-        ("alac", 24, "s32p"),
-        ("alac", 32, "s32p"),
-    ])
+    @pytest.mark.parametrize(
+        "codec,bits,expected",
+        [
+            ("flac", 16, "s16"),
+            ("flac", 8, "s16"),
+            ("flac", 24, "s32"),
+            ("flac", 32, "s32"),
+            ("alac", 16, "s16p"),
+            ("alac", 24, "s32p"),
+            ("alac", 32, "s32p"),
+        ],
+    )
     def test_transcode__lossless_target__bits_map_to_encoder_sample_fmt(
         self, tmp_path, codec, bits, expected
     ):
@@ -163,24 +166,33 @@ class TestTranscode:
         assert "-sample_fmt" not in cmd
         assert self._flag_value(cmd, "-ac") == "1"
 
-    @pytest.mark.parametrize("codec,bitrate,art_flags", [
-        ("aac", 256, ["-c:v", "copy", "-disposition:v:0", "attached_pic"]),
-        ("alac", None, ["-c:v", "copy", "-disposition:v:0", "attached_pic"]),
-        ("flac", None, ["-c:v", "copy"]),
-        ("mp3", 320, ["-c:v", "copy", "-id3v2_version", "3"]),
-    ])
+    @pytest.mark.parametrize(
+        "codec,bitrate,art_flags",
+        [
+            ("aac", 256, ["-c:v", "copy", "-disposition:v:0", "attached_pic"]),
+            ("alac", None, ["-c:v", "copy", "-disposition:v:0", "attached_pic"]),
+            ("flac", None, ["-c:v", "copy"]),
+            ("mp3", 320, ["-c:v", "copy", "-id3v2_version", "3"]),
+        ],
+    )
     def test_transcode__conversion_keeps_art__per_codec_art_flags(
         self, tmp_path, codec, bitrate, art_flags
     ):
         cmd = self._cmd_for(tmp_path, codec, bitrate, strip_video=False)
         assert "-vn" not in cmd
         start = cmd.index("-c:v")
-        assert cmd[start:start + len(art_flags)] == art_flags
+        assert cmd[start : start + len(art_flags)] == art_flags
         assert cmd.count("-c:v") == 1
 
-    @pytest.mark.parametrize("codec,bitrate", [
-        ("aac", 256), ("alac", None), ("flac", None), ("mp3", 320),
-    ])
+    @pytest.mark.parametrize(
+        "codec,bitrate",
+        [
+            ("aac", 256),
+            ("alac", None),
+            ("flac", None),
+            ("mp3", 320),
+        ],
+    )
     def test_transcode__streaming_strips_video__no_art_flags(self, tmp_path, codec, bitrate):
         cmd = self._cmd_for(tmp_path, codec, bitrate, strip_video=True)
         assert cmd.count("-vn") == 1
@@ -215,11 +227,22 @@ class TestTranscodeToAacM4a:
         cmd = run.call_args[0][0]
         # The streaming path: no art flags, no source-param mirroring.
         assert cmd == [
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-            "-i", str(source),
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            str(source),
             "-vn",
-            "-c:a", "aac", "-f", "mp4", "-movflags", "+faststart",
-            "-b:a", "192k",
+            "-c:a",
+            "aac",
+            "-f",
+            "mp4",
+            "-movflags",
+            "+faststart",
+            "-b:a",
+            "192k",
             str(tmp_path / "dst.m4a.partial"),
         ]
         assert dest.exists()
@@ -291,10 +314,7 @@ class TestProbeAvailableEncoders:
     )
 
     def _operator_warnings(self, caplog):
-        return [
-            r for r in caplog.records
-            if r.name == "uvicorn.error" and r.levelname == "WARNING"
-        ]
+        return [r for r in caplog.records if r.name == "uvicorn.error" and r.levelname == "WARNING"]
 
     @pytest.mark.parametrize(
         "outcome",
@@ -404,5 +424,9 @@ class TestTranscodeFailureLog:
             transcode(source, tmp_path / "out.m4a", "aac", 192)
 
         assert [level for level, _ in self._lines(caplog)] == [
-            "WARNING", "DEBUG", "DEBUG", "WARNING", "WARNING",
+            "WARNING",
+            "DEBUG",
+            "DEBUG",
+            "WARNING",
+            "WARNING",
         ]

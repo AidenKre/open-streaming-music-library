@@ -43,7 +43,8 @@ def warm_tracks(
 
     coordinator: EncoderCoordinator = http_request.app.state.encoder_coordinator
     window = (
-        request.count if request.count is not None
+        request.count
+        if request.count is not None
         else http_request.app.state.settings.prefetch_lookahead
     )
     start = request.current_index
@@ -52,9 +53,7 @@ def warm_tracks(
     skipped = 0
     # Foreign and unknown uuids are dropped uncounted, so ALREADY_CACHED can't
     # reveal another user's streaming.
-    for uuid_id in library.filter_owned_track_uuids(
-        request.track_uuids[start:end]
-    ):
+    for uuid_id in library.filter_owned_track_uuids(request.track_uuids[start:end]):
         outcome = coordinator.enqueue_prefetch(uuid_id, quality_canonical)
         if outcome == PrefetchOutcome.QUEUED:
             queued += 1
@@ -64,9 +63,7 @@ def warm_tracks(
         ):
             skipped += 1
 
-    return WarmResponse(
-        accepted=True, prefetch_queued=queued, prefetch_skipped=skipped
-    )
+    return WarmResponse(accepted=True, prefetch_queued=queued, prefetch_skipped=skipped)
 
 
 @router.get("/settings/quality", response_model=QualitySettingResponse)

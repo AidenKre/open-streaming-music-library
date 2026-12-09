@@ -30,7 +30,10 @@ from app.services.path_sanitize import assert_within
 from app.services.storage_ledger import InsufficientStorage
 from app.services import upload_commit, upload_journal, upload_zip
 from app.services.upload_receipt import (
-    ReceiptFiles, owner_dir, release_staged_source, remove_verified,
+    ReceiptFiles,
+    owner_dir,
+    release_staged_source,
+    remove_verified,
 )
 from app.services.upload_validation import duplicate_report_from_json, validation_token_key
 from app.database.operation_receipts import OperationConflict
@@ -134,8 +137,10 @@ class _PageLookups:
         self.staged = library.upload_page_staged_items(sorted(staged_uuids)) if staged_uuids else {}
         # An item imported since reads as a library match of its track: that track is looked up too.
         track_uuids.update(
-            s["result_track_uuid"] for s in self.staged.values()
-            if s["state"] == "imported" and s["result_track_uuid"] is not None)
+            s["result_track_uuid"]
+            for s in self.staged.values()
+            if s["state"] == "imported" and s["result_track_uuid"] is not None
+        )
         self.tracks = library.upload_page_tracks(sorted(track_uuids)) if track_uuids else {}
 
 
@@ -145,8 +150,12 @@ def _duplicate_check(lookups: _PageLookups, row: dict) -> DuplicateCheckOut | No
     if row["duplicate_report"] is None:
         return None
     failed = DuplicateCheckOut(
-        version=1, status="failed", no_duplicates_found=False,
-        exact=None, fingerprint=None, matches=[],
+        version=1,
+        status="failed",
+        no_duplicates_found=False,
+        exact=None,
+        fingerprint=None,
+        matches=[],
     )
     report = lookups.reports[row["item_uuid"]]
     if report is None:
@@ -167,13 +176,23 @@ def _library_track_match(lookups: _PageLookups, uuid_id: str, **base) -> Duplica
     summary = None
     if found is not None:
         summary = DuplicateTrackSummary(
-            title=found["title"], artist=found["artist"], album=found["album"],
-            codec=found["codec"], bitrate_kbps=found["bitrate_kbps"],
-            sample_rate_hz=found["sample_rate_hz"], duration_s=found["duration_s"],
+            title=found["title"],
+            artist=found["artist"],
+            album=found["album"],
+            codec=found["codec"],
+            bitrate_kbps=found["bitrate_kbps"],
+            sample_rate_hz=found["sample_rate_hz"],
+            duration_s=found["duration_s"],
         )
     return DuplicateMatchOut(
-        **{**base, "subject_kind": "library_track", "track_uuid": uuid_id,
-           "available": found is not None, "track": summary})
+        **{
+            **base,
+            "subject_kind": "library_track",
+            "track_uuid": uuid_id,
+            "available": found is not None,
+            "track": summary,
+        }
+    )
 
 
 def _conflict_matches(lookups: _PageLookups, row: dict) -> list[DuplicateMatchOut] | None:
@@ -183,8 +202,16 @@ def _conflict_matches(lookups: _PageLookups, row: dict) -> list[DuplicateMatchOu
         return None
     try:
         return [
-            _library_track_match(lookups, u, kind="exact", band="exact", score=None,
-                                 item_uuid=None, track=None, staged_item=None)
+            _library_track_match(
+                lookups,
+                u,
+                kind="exact",
+                band="exact",
+                score=None,
+                item_uuid=None,
+                track=None,
+                staged_item=None,
+            )
             for u in uuids
         ]
     except Exception as exc:
@@ -195,8 +222,15 @@ def _conflict_matches(lookups: _PageLookups, row: dict) -> list[DuplicateMatchOu
 def _build_check(lookups: _PageLookups, report) -> DuplicateCheckOut:
     matches = []
     for m in report.matches:
-        base = dict(kind=m.kind, band=m.band, score=m.score,
-                    track_uuid=None, item_uuid=None, track=None, staged_item=None)
+        base = dict(
+            kind=m.kind,
+            band=m.band,
+            score=m.score,
+            track_uuid=None,
+            item_uuid=None,
+            track=None,
+            staged_item=None,
+        )
         if isinstance(m.subject, TrackRef):
             matches.append(_library_track_match(lookups, m.subject.uuid_id, **base))
         else:
@@ -211,14 +245,24 @@ def _build_check(lookups: _PageLookups, report) -> DuplicateCheckOut:
             summary = None
             if item is not None:
                 summary = DuplicateStagedSummary(
-                    filename=item["filename"], batch_uuid=item["batch_uuid"],
+                    filename=item["filename"],
+                    batch_uuid=item["batch_uuid"],
                     batch_created_at=item["batch_created_at"],
                 )
-            matches.append(DuplicateMatchOut(
-                **{**base, "subject_kind": "staged_item", "item_uuid": m.subject.item_uuid,
-                   "available": item is not None, "staged_item": summary}))
+            matches.append(
+                DuplicateMatchOut(
+                    **{
+                        **base,
+                        "subject_kind": "staged_item",
+                        "item_uuid": m.subject.item_uuid,
+                        "available": item is not None,
+                        "staged_item": summary,
+                    }
+                )
+            )
     return DuplicateCheckOut(
-        version=1, status="complete",
+        version=1,
+        status="complete",
         no_duplicates_found=report.no_duplicates_found(layers=("exact", "fingerprint")),
         exact=DuplicateCoverageOut(**asdict(report.exact)),
         fingerprint=DuplicateCoverageOut(**asdict(report.fingerprint)),
@@ -245,8 +289,14 @@ def _item_out_from(row: dict, lookups: _PageLookups) -> UploadItemOut:
         **{
             key: row[key]
             for key in UploadItemOut.model_fields
-            if key not in ("error", "detected_metadata", "tag_write_supported", "duplicate_check",
-                           "conflict_matches")
+            if key
+            not in (
+                "error",
+                "detected_metadata",
+                "tag_write_supported",
+                "duplicate_check",
+                "conflict_matches",
+            )
         },
         error=error,
         detected_metadata=detected,
@@ -288,8 +338,7 @@ def _check_limits(limits, request: AllocationRequest) -> None:
         raise upload_limit_exceeded(
             "max_files_per_batch",
             limits.max_files_per_batch,
-            f"This upload has {len(items)} files; the limit is "
-            f"{limits.max_files_per_batch}.",
+            f"This upload has {len(items)} files; the limit is {limits.max_files_per_batch}.",
         )
     if limits.max_file_bytes is not None:
         for item in items:
@@ -436,15 +485,22 @@ def _release_cancelled_source(
         if recorded is None:
             return
         release_staged_source(
-            library, item_uuid=item_uuid, path=Path(recorded), files=ReceiptFiles(),
-            within=owner_dir(uploads_root, library.owner_id), now=now,
-            from_states=tuple(from_states), remove=remove_verified)
+            library,
+            item_uuid=item_uuid,
+            path=Path(recorded),
+            files=ReceiptFiles(),
+            within=owner_dir(uploads_root, library.owner_id),
+            now=now,
+            from_states=tuple(from_states),
+            remove=remove_verified,
+        )
     except Exception as exc:
         logger.warning("cancelled upload source not released: %s", type(exc).__name__)
 
 
-def cancel(library, item_uuid: str, *, now: int, tokens=None, uploads_root=None,
-           wake_janitor=None) -> UploadItemOut:
+def cancel(
+    library, item_uuid: str, *, now: int, tokens=None, uploads_root=None, wake_janitor=None
+) -> UploadItemOut:
     """Cancel an item; never waits for a transfer. ``tokens`` (the shared
     CancelTokens) signals a running receipt right after the durable write.
     ``wake_janitor`` (the janitor thread's wake, None when it is off) is called
@@ -512,9 +568,11 @@ def resolve_duplicate(library, request, item_uuid: str, *, now: int, uploads_roo
 
     try:
         outcome, row = library.resolve_upload_duplicate(
-            item_uuid, request_model=ResolveDuplicateOperation(
-                item_uuid=item_uuid, request=request),
-            decide=decide, now=now)
+            item_uuid,
+            request_model=ResolveDuplicateOperation(item_uuid=item_uuid, request=request),
+            decide=decide,
+            now=now,
+        )
     except OperationConflict as exc:
         raise operation_conflict() from exc
     if outcome == "not_found":
@@ -532,17 +590,26 @@ def _release_failed_children(library, item_uuid: str, uploads_root, now: int) ->
     for child in library.list_upload_children_holding_sources(item_uuid=item_uuid):
         try:
             release_staged_source(
-                library, item_uuid=child["item_uuid"], path=Path(child["source_path"]),
-                files=ReceiptFiles(), within=owner_dir(uploads_root, library.owner_id), now=now,
-                from_states=("failed", "cancelled"), remove=remove_verified)
+                library,
+                item_uuid=child["item_uuid"],
+                path=Path(child["source_path"]),
+                files=ReceiptFiles(),
+                within=owner_dir(uploads_root, library.owner_id),
+                now=now,
+                from_states=("failed", "cancelled"),
+                remove=remove_verified,
+            )
         except Exception as exc:
             if is_sqlite_busy(exc):
                 raise
-            logger.warning("archive child source not released before a retry: %s", type(exc).__name__)
+            logger.warning(
+                "archive child source not released before a retry: %s", type(exc).__name__
+            )
 
 
 def retry(library, item_uuid: str, expected_review_version: int, *, now: int, uploads_root):
     """Retry a duplicate_conflict or retryable failed item. Returns the item DTO."""
+
     def source_present(recorded: str) -> bool:
         # Gone only when verifiably so; anything else the worker will type.
         try:
@@ -562,15 +629,22 @@ def retry(library, item_uuid: str, expected_review_version: int, *, now: int, up
     # Only a retry that can be due looks at the disk at all.
     row = library.get_upload_item(item_uuid)
     source_checked = None
-    if (row is not None and row["state"] == "failed" and row["error_retryable"] == 1
-            and row["review_version"] == expected_review_version):
+    if (
+        row is not None
+        and row["state"] == "failed"
+        and row["error_retryable"] == 1
+        and row["review_version"] == expected_review_version
+    ):
         _release_failed_children(library, item_uuid, uploads_root, now)
         recorded = library.get_upload_item_source_path(item_uuid)
         present = recorded is not None and source_present(recorded)
         source_checked = (recorded, present)
     outcome, row = library.retry_upload_item(
-        item_uuid, expected_review_version=expected_review_version,
-        source_checked=source_checked, now=now)
+        item_uuid,
+        expected_review_version=expected_review_version,
+        source_checked=source_checked,
+        now=now,
+    )
     if outcome == "not_found":
         raise upload_item_not_found()
     if outcome == "version_conflict":
@@ -585,7 +659,8 @@ def retry(library, item_uuid: str, expected_review_version: int, *, now: int, up
 def commit(library, request, item_uuid: str, *, uploads_root, now: int):
     """Accept a commit; returns ``(status, item DTO)``."""
     status, row = upload_commit.accept(
-        library, request, item_uuid, uploads_root=uploads_root, now=now)
+        library, request, item_uuid, uploads_root=uploads_root, now=now
+    )
     return status, item_out(row, library)
 
 

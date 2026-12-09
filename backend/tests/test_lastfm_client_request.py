@@ -44,7 +44,9 @@ def _calls(client: LastfmClient):
     ]
 
 
-@pytest.mark.parametrize("which", range(4), ids=["getToken", "getSession", "scrobble", "nowPlaying"])
+@pytest.mark.parametrize(
+    "which", range(4), ids=["getToken", "getSession", "scrobble", "nowPlaying"]
+)
 def test_every_call_is_a_form_post_to_the_configured_url(which):
     fake = FakeLastfm()
     client = LastfmClient(make_config(), transport=fake.transport)
@@ -64,7 +66,9 @@ def test_every_call_is_a_form_post_to_the_configured_url(which):
     assert "api_key" in names and "api_sig" in names and "method" in names
 
 
-@pytest.mark.parametrize("which", range(4), ids=["getToken", "getSession", "scrobble", "nowPlaying"])
+@pytest.mark.parametrize(
+    "which", range(4), ids=["getToken", "getSession", "scrobble", "nowPlaying"]
+)
 def test_no_credential_travels_in_the_url(which):
     fake = FakeLastfm()
     client = LastfmClient(make_config(), transport=fake.transport)
@@ -111,7 +115,9 @@ def test_get_token_sends_exactly_method_api_key_and_signature():
     planted.assert_secret_equal(values["api_key"], planted.API_KEY, "api_key")
     # Signature written out from the authentication spec §8, not the client's code.
     expected = hashlib.md5(
-        ("api_key" + planted.API_KEY + "method" + "auth.getToken" + planted.API_SECRET).encode("utf-8")
+        ("api_key" + planted.API_KEY + "method" + "auth.getToken" + planted.API_SECRET).encode(
+            "utf-8"
+        )
     ).hexdigest()
     assert values["api_sig"] == expected
 

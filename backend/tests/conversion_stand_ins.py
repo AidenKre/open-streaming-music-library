@@ -77,10 +77,12 @@ MEDIA = {
     "aac_192": Media("aac", 192, 3072),
     "alac": Media("alac", 2304, 5120, sample_rate_hz=96000, bits_per_sample=24),
     "aac_256": Media("aac", 256, 3840),
-    "flac_24_96": Media("flac", 2304, 6656, sample_rate_hz=96000, bits_per_sample=24,
-                        answer="flac_24"),
-    "flac_24_96_surround": Media("flac", 6912, 7168, sample_rate_hz=96000, channels=6,
-                                 bits_per_sample=24, answer="flac_24"),
+    "flac_24_96": Media(
+        "flac", 2304, 6656, sample_rate_hz=96000, bits_per_sample=24, answer="flac_24"
+    ),
+    "flac_24_96_surround": Media(
+        "flac", 6912, 7168, sample_rate_hz=96000, channels=6, bits_per_sample=24, answer="flac_24"
+    ),
     "wav_s16": Media("pcm_s16le", 1536, 7680, sample_rate_hz=48000, bits_per_sample=16),
     "wav_s24": Media("pcm_s24le", 2304, 8192, sample_rate_hz=48000, bits_per_sample=24),
     "wav_f32": Media("pcm_f32le", 3072, 8704, sample_rate_hz=48000, bits_per_sample=32),
@@ -88,9 +90,15 @@ MEDIA = {
 }
 
 # What the encoder writes for each conversion the tests request.
-_TARGETS = {("mp3", 128): "mp3_128", ("aac", 192): "aac_192",
-             ("aac", 256): "aac_256", ("mp3", 192): "mp3_192", ("mp3", 320): "mp3_320",
-             ("alac", None): "alac", ("flac", None): "flac"}
+_TARGETS = {
+    ("mp3", 128): "mp3_128",
+    ("aac", 192): "aac_192",
+    ("aac", 256): "aac_256",
+    ("mp3", 192): "mp3_192",
+    ("mp3", 320): "mp3_320",
+    ("alac", None): "alac",
+    ("flac", None): "flac",
+}
 
 _DURATION = "0.300000"
 
@@ -114,7 +122,7 @@ def _read_marker(path) -> Optional[tuple[str, dict]]:
     data = Path(path).read_bytes()
     if not data.startswith(_MAGIC):
         return None
-    line = data[len(_MAGIC):].split(b"\n", 1)[0]
+    line = data[len(_MAGIC) :].split(b"\n", 1)[0]
     try:
         body = json.loads(line)
         audio, tags = body["audio"], body["tags"]
@@ -141,7 +149,7 @@ def _carried(audio: str) -> str:
         key, _, rest = audio.partition(":")
         if not (is_lossless(MEDIA[key].codec) and rest.startswith("from ")):
             return audio
-        audio = rest[len("from "):]
+        audio = rest[len("from ") :]
 
 
 @functools.cache
@@ -195,17 +203,29 @@ def _exact(path, codec_hint, *, options=None):
     media = _media_of(audio)
     hashed = _carried(audio) if kind == audio_identity.KIND_PCM else audio
     return ExactAudioHash(
-        kind, hashlib.sha256(hashed.encode()).hexdigest(), media.sample_rate_hz,
-        media.channels, None if kind == audio_identity.KIND_PACKETS else media.bits_per_sample,
+        kind,
+        hashlib.sha256(hashed.encode()).hexdigest(),
+        media.sample_rate_hz,
+        media.channels,
+        None if kind == audio_identity.KIND_PACKETS else media.bits_per_sample,
     )
 
 
-def _transcode(source, dest, target_codec, bitrate_kbps=None, source_params=None,
-               strip_video=False, *, options=None):
+def _transcode(
+    source,
+    dest,
+    target_codec,
+    bitrate_kbps=None,
+    source_params=None,
+    strip_video=False,
+    *,
+    options=None,
+):
     target = _TARGETS.get((target_codec, bitrate_kbps))
     if target is None:
         raise AssertionError(
-            f"no test media for a conversion to {target_codec} at {bitrate_kbps} kbps")
+            f"no test media for a conversion to {target_codec} at {bitrate_kbps} kbps"
+        )
     marker = _read_marker(source)
     if marker is None:
         return TranscodeResult(ok=False, stderr="Invalid data found when processing input")
@@ -227,10 +247,13 @@ def _write_tags(source, dest, tags, *, options=None):
     _write(dest, audio, written)
 
 
-def _identity(path, codec_hint, *, fingerprinter=None, known_duration_s=None, params=None,
-              options=None):
+def _identity(
+    path, codec_hint, *, fingerprinter=None, known_duration_s=None, params=None, options=None
+):
     return AudioIdentity(
-        exact=_exact(path, codec_hint), tool_versions="ffmpeg test", computed_at=0,
+        exact=_exact(path, codec_hint),
+        tool_versions="ffmpeg test",
+        computed_at=0,
         fingerprint=None,
     )
 
@@ -241,6 +264,7 @@ def _strict_decode(path, *, options=None, audio_end=None):
 
 def _bound_plain(real):
     """``bound_to`` for a tool function that takes no ``options``."""
+
     def wrap(fake):
         @functools.wraps(fake)
         def checked(*args, **kwargs):
@@ -259,7 +283,8 @@ def _no_real_tool(*args, **kwargs):
 def install_media_tools(monkeypatch) -> None:
     """The stand-ins at the modules' names for this test (undone with ``monkeypatch``)."""
     probe = _bound_plain(metadata.ffprobe_for_metadata)(
-        lambda file_path, input_format=None, timeout=None: probe_master(file_path))
+        lambda file_path, input_format=None, timeout=None: probe_master(file_path)
+    )
     tags = bound_to(metadata.write_metadata_tags)(_write_tags)
     monkeypatch.setattr(conversion, "transcode", bound_to(transcoder.transcode)(_transcode))
     monkeypatch.setattr(conversion, "write_metadata_tags", tags)
@@ -267,7 +292,8 @@ def install_media_tools(monkeypatch) -> None:
     monkeypatch.setattr(track_editor, "write_metadata_tags", tags)
     monkeypatch.setattr(recovery_audio, "ffprobe_for_metadata", probe)
     monkeypatch.setattr(
-        audio_identity, "compute_exact", bound_to(audio_identity.compute_exact)(_exact))
+        audio_identity, "compute_exact", bound_to(audio_identity.compute_exact)(_exact)
+    )
     for module in (metadata, audio_identity, transcoder):
         monkeypatch.setattr(module, "run_capture", _no_real_tool)
     for module in (metadata, transcoder):
@@ -278,7 +304,8 @@ def install_conversion_tools(monkeypatch, orch) -> None:
     """The stand-ins for this test (undone with ``monkeypatch``)."""
     install_media_tools(monkeypatch)
     monkeypatch.setattr(
-        orch, "compute_identity", bound_to(audio_identity.compute_identity)(_identity))
+        orch, "compute_identity", bound_to(audio_identity.compute_identity)(_identity)
+    )
     monkeypatch.setattr(
-        orch, "check_strict_decode",
-        bound_to(audio_identity.check_strict_decode)(_strict_decode))
+        orch, "check_strict_decode", bound_to(audio_identity.check_strict_decode)(_strict_decode)
+    )

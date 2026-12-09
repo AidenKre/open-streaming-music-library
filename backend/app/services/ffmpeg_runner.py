@@ -250,13 +250,12 @@ def kill_orphaned_ffmpeg(*work_dirs: Path) -> list[int]:
     # server's path that merely contains ours never matches.
     prefixes = {
         str(path) + os.sep
-        for work_dir in work_dirs for path in (work_dir.absolute(), work_dir.resolve())
+        for work_dir in work_dirs
+        for path in (work_dir.absolute(), work_dir.resolve())
     }
     if not prefixes:
         return []
-    matcher = re.compile(
-        r"(?:^|(?<=[\s=:]))(?:" + "|".join(re.escape(p) for p in prefixes) + ")"
-    )
+    matcher = re.compile(r"(?:^|(?<=[\s=:]))(?:" + "|".join(re.escape(p) for p in prefixes) + ")")
     killed = []
     for pid, argv0, cmdline in _list_processes():
         if pid == os.getpid() or not os.path.basename(argv0).startswith("ffmpeg"):
@@ -466,8 +465,11 @@ def _ionice_usable(ionice: str) -> bool:
         try:
             completed = subprocess.run(
                 [ionice, "-c3", sys.executable, "-I", "-S", "-c", ""],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, timeout=10, check=False,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                check=False,
             )
             known = completed.returncode == 0
         except OSError as exc:
@@ -481,7 +483,9 @@ def _ionice_usable(ionice: str) -> bool:
         _IONICE_RECHECK_AT.pop(ionice, None)
         _IONICE_USABLE[ionice] = known
         if not known:
-            logger.warning("ionice could not start a command at low disk priority; tools run without it")
+            logger.warning(
+                "ionice could not start a command at low disk priority; tools run without it"
+            )
         return known
 
 

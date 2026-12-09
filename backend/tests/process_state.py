@@ -32,7 +32,7 @@ def process_state(pid: int) -> str | None:
         except (FileNotFoundError, ProcessLookupError):  # it can end between open and read
             return None
         # "pid (comm) S ...": comm may hold spaces or parentheses.
-        return text[text.rindex(")") + 2:].split(" ", 1)[0]
+        return text[text.rindex(")") + 2 :].split(" ", 1)[0]
     result = subprocess.run(
         ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False
     )
@@ -137,8 +137,13 @@ def expired_capture(monkeypatch):
     clock = ManualClock()
     killed = []
     rig = types.SimpleNamespace(
-        clock=clock, started=[], killed=killed, children=[], selectors=[],
-        nonblocking=[], registry=_RecordingRegistry(),
+        clock=clock,
+        started=[],
+        killed=killed,
+        children=[],
+        selectors=[],
+        nonblocking=[],
+        registry=_RecordingRegistry(),
     )
 
     def popen(argv, **kwargs):

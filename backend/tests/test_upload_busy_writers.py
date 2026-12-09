@@ -47,8 +47,14 @@ WAIT_S = 120  # an upper bound only; every wait ends on an event
 # The widest window the settings allow by default (7 s) and the algorithm the
 # generated prints carry, so every library print is a candidate of every check.
 WIDEST = MatcherParams(
-    max_offset=24, min_overlap=120, min_items=120, min_diversity=0.15,
-    strong=0.90, possible=0.80, duration_tolerance_s=7.0, duration_tolerance_frac=0.02,
+    max_offset=24,
+    min_overlap=120,
+    min_items=120,
+    min_diversity=0.15,
+    strong=0.90,
+    possible=0.80,
+    duration_tolerance_s=7.0,
+    duration_tolerance_frac=0.02,
 )
 
 
@@ -89,7 +95,9 @@ class Finish:
         self.go.set()
 
 
-def test_history_progress_and_durable_writes_finish_beside_a_full_set_of_checkers(db, root, monkeypatch):
+def test_history_progress_and_durable_writes_finish_beside_a_full_set_of_checkers(
+    db, root, monkeypatch
+):
     setup = CheckPool(db, hard_maximum=SLOTS, budget=SLOTS)
     token = CountingToken(setup.pool.matcher_token)
     setup.pool.matcher_token = token
@@ -102,11 +110,20 @@ def test_history_progress_and_durable_writes_finish_beside_a_full_set_of_checker
     for item in staged:
         content = item["source"].read_bytes()
         compute.prints[content] = FingerprintIdentity(
-            "current", "fakeprint", "generated", 180.0, random_print(len(content) + 7))
+            "current", "fakeprint", "generated", 180.0, random_print(len(content) + 7)
+        )
     batch, item = str(uuid.uuid4()), str(uuid.uuid4())
     part_path = str(root / str(db.owner_id) / batch / item / "part")
-    receiving = stage_item(db, root, content=b"receiving", state="receiving", lease=BOOT,
-                           batch_uuid=batch, item_uuid=item, part_path=part_path)
+    receiving = stage_item(
+        db,
+        root,
+        content=b"receiving",
+        state="receiving",
+        lease=BOOT,
+        batch_uuid=batch,
+        item_uuid=item,
+        part_path=part_path,
+    )
     assert item_row(db, receiving)["part_path"] == part_path
 
     expired: list[str] = []  # the gates a checker gave up waiting at
@@ -211,12 +228,21 @@ def test_history_progress_and_durable_writes_finish_beside_a_full_set_of_checker
         assert first.returned.wait(WAIT_S)
         # One finish has committed and waits on its thread; three wait at their door.
         event = HistoryEvent(
-            event_uuid=str(uuid.uuid4()), kind="play", entity_type="track",
-            entity_ref="busy-writers", occurred_at=1_700_000_000_000)
+            event_uuid=str(uuid.uuid4()),
+            kind="play",
+            entity_type="track",
+            entity_ref="busy-writers",
+            occurred_at=1_700_000_000_000,
+        )
         inserted = db.insert_history_events([event], owner_id=db.owner_id)
         progressed = db.record_upload_progress(
-            receiving["item_uuid"], owner_id=receiving["owner_id"], boot_id=BOOT, part_path=part_path,
-            received_bytes=5, now=2000)
+            receiving["item_uuid"],
+            owner_id=receiving["owner_id"],
+            boot_id=BOOT,
+            part_path=part_path,
+            received_bytes=5,
+            now=2000,
+        )
         durable = db.make_durable(timeout=0)
 
         for call in finishes:

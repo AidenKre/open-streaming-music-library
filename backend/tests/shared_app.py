@@ -20,15 +20,18 @@ import httpx
 import pytest
 
 from app.services import audio_identity
-from tests.conftest import _configure_app_at, _default_process_list, _logged_in_client, _stop_background_writers
+from tests.conftest import (
+    _configure_app_at,
+    _default_process_list,
+    _logged_in_client,
+    _stop_background_writers,
+)
 
 TOOL_VERSIONS = "ffmpeg test"
 # How long the put-back waits for the database's write lock before it fails the
 # test that left it held.
 PUT_BACK_LOCK_WAIT_S = 5.0
-STILL_LOCKED = (
-    "the shared app's database is still locked by the test that just ran: it left a transaction open"
-)
+STILL_LOCKED = "the shared app's database is still locked by the test that just ran: it left a transaction open"
 
 
 @dataclass
@@ -38,7 +41,9 @@ class SharedApp:
     snapshot: sqlite3.Connection
 
 
-def start_shared_app(stack: contextlib.ExitStack, root: Path, *, env=None, encoders=None) -> SharedApp:
+def start_shared_app(
+    stack: contextlib.ExitStack, root: Path, *, env=None, encoders=None
+) -> SharedApp:
     """Start and log in one app on ``root``; the start-up environment and working
     directory are put back once it has started. The app runs without its work
     monitor's and its size pass's threads (the monitor's one measurement is
@@ -77,7 +82,9 @@ def restored_after(shared: SharedApp):
         client.cookies = cookies
         client.app.dependency_overrides.clear()
         client.app.dependency_overrides.update(overrides)
-        live = sqlite3.connect(client.app.state.database.context.database_path, timeout=PUT_BACK_LOCK_WAIT_S)
+        live = sqlite3.connect(
+            client.app.state.database.context.database_path, timeout=PUT_BACK_LOCK_WAIT_S
+        )
         try:
             try:
                 live.execute("BEGIN IMMEDIATE")

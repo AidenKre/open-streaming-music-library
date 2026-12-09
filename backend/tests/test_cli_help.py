@@ -7,9 +7,14 @@ import re
 import pytest
 
 COMMANDS = [
-    ("users", "list"), ("users", "reset-password"), ("users", "disable"),
-    ("users", "enable"), ("users", "delete"), ("users", "set-storage-limit"),
-    ("lastfm", "purge"), ("library", "check"),
+    ("users", "list"),
+    ("users", "reset-password"),
+    ("users", "disable"),
+    ("users", "enable"),
+    ("users", "delete"),
+    ("users", "set-storage-limit"),
+    ("lastfm", "purge"),
+    ("library", "check"),
 ]
 
 
@@ -84,8 +89,7 @@ def test_help_works_and_a_bad_setting_gives_one_line(monkeypatch, tmp_path, caps
     assert out.getvalue() == ""
 
 
-def test_a_refused_rule_over_several_settings_names_them_and_no_empty_name(
-        monkeypatch, tmp_path):
+def test_a_refused_rule_over_several_settings_names_them_and_no_empty_name(monkeypatch, tmp_path):
     import io
 
     cli = _fresh_cli(monkeypatch, tmp_path, FP_POSSIBLE="0.95", FP_STRONG="0.9")
