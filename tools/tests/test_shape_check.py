@@ -24,9 +24,9 @@ class Tree:
         self.ruff: list[dict] = []
         self.dart: dict[str, dict] = {}
         self.dart_exit = 0
-        # lines added since the base, by file, and what `git diff` answers with
-        self.added: dict[str, int] = {}
-        self.diff_exit = 0
+        # the files as they were at the merge base, and what `git merge-base` answers
+        self.at_base: dict[str, str] = {}
+        self.base_exit = 0
         self.calls: list[list[str]] = []
         (self.root / "tools").mkdir()
         monkeypatch.setattr(
@@ -77,9 +77,12 @@ class Tree:
     def _run(self, argv: list[str], cwd: Path, **_: object) -> SimpleNamespace:
         self.calls.append(argv)
         code, out = 0, ""
-        if argv[:2] == ["git", "diff"]:
-            code = self.diff_exit
-            out = "".join(f"{count}\t1\t{path}\0" for path, count in self.added.items())
+        if argv[:2] == ["git", "merge-base"]:
+            code, out = self.base_exit, "fork\n"
+        elif argv[:2] == ["git", "show"]:
+            fork, path = argv[2].split(":", 1)
+            assert fork == "fork"
+            code, out = (0, self.at_base[path]) if path in self.at_base else (128, "")
         elif argv[0] == "git":
             names = (p.relative_to(self.root).as_posix() for p in self.root.rglob("*"))
             out = "".join(f"{name}\0" for name in names)
@@ -222,45 +225,54 @@ def test_sql_files_are_held_for_their_length_only(tree: Tree) -> None:
 # --- the split rule -----------------------------------------------------------------
 
 
+def source(code: int, comments: int = 0, value: int = 1) -> str:
+    return f"x = {value}\n" * code + "# note\n" * comments
+
+
 @pytest.mark.parametrize(
-    ("path", "lines", "added", "code"),
+    ("path", "before", "after", "code"),
     [
-        ("tools/a.py", 900, 1, 2),
-        ("tools/a.py", 900, 0, 0),
-        ("tools/a.py", 800, 40, 0),
-        ("tools/tests/test_a.py", 1501, 1, 2),
-        ("tools/tests/test_a.py", 1500, 1, 0),
-        ("backend/app/a.py", 900, 1, 0),
+        pytest.param("tools/a.py", source(900), source(900, value=2), 0, id="changed lines only"),
+        pytest.param("tools/a.py", source(900), source(899), 0, id="code removed"),
+        pytest.param("tools/a.py", source(900), source(900, 40) + "\n" * 9, 0, id="comments added"),
+        pytest.param("tools/a.py", source(899, 1), source(900), 2, id="a comment traded for code"),
+        pytest.param("tools/a.py", source(900), source(901), 2, id="code added"),
+        pytest.param("tools/a.py", None, source(900), 2, id="not at the base"),
+        pytest.param("tools/a.py", source(700, 200), source(800), 0, id="ends under the limit"),
+        pytest.param("tools/tests/test_a.py", source(1500, 1), source(1501), 2, id="tools test"),
+        pytest.param("tools/tests/test_a.py", source(1400), source(1500), 0, id="under test limit"),
+        pytest.param("backend/app/a.py", source(899), source(900), 0, id="outside tools"),
     ],
 )
 def test_an_over_limit_tools_file_must_be_split_to_be_added_to(
-    tree: Tree, path: str, lines: int, added: int, code: int
+    tree: Tree, path: str, before: str | None, after: str, code: int
 ) -> None:
-    tree.write(path, "x = 1\n" * lines)
-    tree.baseline({path: {"<file>": {"file-lines": lines}}})
-    tree.added = {path: added}
+    tree.write(path, after)
+    tree.baseline({path: {"<file>": {"file-lines": len(after.splitlines())}}})
+    if before is not None:
+        tree.at_base[path] = before
     assert tree.check("--base", "main", path) == code
-    (diff,) = [argv for argv in tree.calls if argv[0] == "git"]
-    assert diff[-2:] == ["--merge-base", "main"]
+    (asked,) = [argv for argv in tree.calls if argv[:2] == ["git", "merge-base"]]
+    assert asked[2:] == ["main", "HEAD"]
 
 
 def test_the_split_rule_says_what_to_do_and_needs_a_base(
     tree: Tree, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = tree.write("tools/a.py", "x = 1\n" * 900)
+    path = tree.write("tools/a.py", source(900))
     tree.baseline({path: {"<file>": {"file-lines": 950}}})
-    tree.added = {path: 3}
+    tree.at_base[path] = source(897, 3)
     assert tree.check(path) == shape_check.OK
     assert tree.check("--base", "main", path) == shape_check.PROBLEMS
     assert capsys.readouterr().out == (
         "tools/a.py:1: <file>: file-lines is 900, limit 800, baseline 950; "
-        "this change adds lines to it, so split it\n"
+        "this change adds code to it, so split it\n"
     )
 
 
 def test_a_base_git_cannot_diff_fails(tree: Tree) -> None:
     path = tree.write("tools/a.py")
-    tree.diff_exit = 128
+    tree.base_exit = 128
     assert tree.check("--base", "nowhere", path) == shape_check.PROBLEMS
 
 

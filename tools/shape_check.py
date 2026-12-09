@@ -7,8 +7,8 @@ Measures the Python in backend/, tools/ and frontend/test/, the app's Dart, and 
 length of SQL files: the given files, named from the repository root, or all of them.
 A function or file over a limit fails unless tools/shape_baseline.json records it at
 that size or larger. With --base, a file in tools/ over the file limit also fails,
-recorded or not, when the change since the merge base with B adds a line to it.
---write-baseline records everything that is over a limit now.
+recorded or not, when it has more lines of code (not blank, not only a comment) than
+at the merge base with B. --write-baseline records everything that is over a limit now.
 
 Run it with the server's Python: an older one cannot parse all of backend/. Exits 0
 clean, 2 something to fix or the measuring failed, 69 a tool is missing.
@@ -255,27 +255,38 @@ def read_baseline(root: Path) -> Baseline:
         raise Failed(f"{BASELINE} is not valid JSON: {error}") from None
 
 
-def added_to(root: Path, base: str) -> set[str]:
-    """The files that gain a line between the merge base with base and the working tree."""
-    # --text: a .gitattributes `-diff` line must not hide the added lines
-    argv = ["git", "diff", "--numstat", "-z", "--text", "--no-renames", "--merge-base", base]
-    done = run(argv, root)
-    if done.returncode != 0:
-        raise Failed(f"git diff failed: {done.stderr.strip()}")
-    counts = (record.split("\t", 2) for record in done.stdout.split("\0") if record)
-    return {path for added, _, path in counts if added != "0"}
+def code_lines(path: str, text: str) -> int:
+    """The lines that are neither blank nor only a comment."""
+    comment = "--" if path.endswith(".sql") else "#"
+    stripped = (line.strip() for line in text.splitlines())
+    return sum(1 for line in stripped if line and not line.startswith(comment))
 
 
-def report_over(found: Sequence[Finding], baseline: Baseline, added: set[str]) -> int:
+def gained_code(root: Path, base: str, paths: Iterable[str]) -> set[str]:
+    """The paths with more lines of code than at the merge base with base."""
+    fork = run(["git", "merge-base", base, "HEAD"], root)
+    if fork.returncode != 0:
+        raise Failed(f"git merge-base {base} failed: {fork.stderr.strip()}")
+    out: set[str] = set()
+    for path in paths:
+        old = run(["git", "show", f"{fork.stdout.strip()}:{path}"], root)
+        # a failure means the file is not at the base: all of its code is new
+        was = code_lines(path, old.stdout) if old.returncode == 0 else 0
+        if code_lines(path, (root / path).read_text(encoding="utf-8")) > was:
+            out.add(path)
+    return out
+
+
+def report_over(found: Sequence[Finding], baseline: Baseline, gained: set[str]) -> int:
     code = OK
     for item in sorted(found, key=lambda f: (f.path, f.line, f.rule)):
         was = baseline.get(item.path, {}).get(item.name, {}).get(item.rule, 0)
-        split = item.rule == "file-lines" and item.path.startswith("tools/") and item.path in added
+        split = item.rule == "file-lines" and item.path in gained
         if item.value <= was and not split:
             continue
         code = PROBLEMS
         recorded = f", baseline {was}" if was else ""
-        advice = "; this change adds lines to it, so split it" if split else ""
+        advice = "; this change adds code to it, so split it" if split else ""
         sys.stdout.write(
             f"{item.path}:{item.line}: {item.name}: {item.rule} is {item.value}, "
             f"limit {item.limit}{recorded}{advice}\n"
@@ -317,8 +328,9 @@ def main(argv: Sequence[str], root: Path | None = None) -> int:
         if args.write_baseline:
             write_baseline(root, found)
             return OK
-        added = added_to(root, args.base) if args.base else set()
-        return report_over(found, read_baseline(root), added)
+        long = [f.path for f in found if f.rule == "file-lines" and f.path.startswith("tools/")]
+        gained = gained_code(root, args.base, long) if args.base else set()
+        return report_over(found, read_baseline(root), gained)
     except Failed as failure:
         sys.stdout.write(f"{failure}\n")
         return failure.code
