@@ -13,7 +13,6 @@ import pytest
 from app.core.api_errors import database_busy_error
 from tests.sqlite_helpers import sql_exec, sql_rows
 from tests.upload_stream import put
-from tests.upload_test_fixtures import client  # noqa: F401
 
 NOW = 1_700_000_000
 DATA = b"hello, upload world"
