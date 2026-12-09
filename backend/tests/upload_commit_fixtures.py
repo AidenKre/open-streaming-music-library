@@ -141,6 +141,9 @@ class FakeCoverArt:
         self.released.append(cover_art_id)
         return True
 
+    def get_album_art(self, cover_art_id: int) -> Path | None:
+        raise AssertionError("these tests never read a stored image")
+
     def add_album_art_with_status(self, image: bytes, *, owner_id: int) -> CoverArtAddResult:
         self.calls.append(image)
         if self.raises is not None:

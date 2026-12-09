@@ -270,8 +270,7 @@ def test_a_retry_ending_stale_at_the_manifest_removes_the_kept_files(tmp_path, m
 def test_an_empty_keep_entry_evicts_nothing(tmp_path, monkeypatch):
     """An archive that met busy before staging anything must not push out another
     archive's kept members."""
-    from types import SimpleNamespace
-
+    from app.core.job_runtime import CancelToken
     from app.services import upload_zip
     from tests.upload_validation_fixtures import BOOT
 
@@ -296,7 +295,7 @@ def test_an_empty_keep_entry_evicts_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "ensure_upload_manifest", busy_for_the_third)
     monkeypatch.setattr(db, "finish_upload_expansion", always_busy)
     expander = make_expander(db, root, tmp_path)
-    token = SimpleNamespace(cancelled=False)
+    token = CancelToken()
     for archive in (first, second, third):
         with pytest.raises(Exception, match="database is locked"):
             expander(item_row(db, archive), token=token, stopping=lambda: False)

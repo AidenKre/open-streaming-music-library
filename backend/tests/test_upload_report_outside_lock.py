@@ -123,10 +123,11 @@ def test_a_single_check_stores_the_report_the_finder_gives(db, root):
     worker.process_one()
 
     stored = must(report_of(db, later))
-    own = staged_identity_from_row(identity_row(db, later))
+    own = staged_identity_from_row(must(identity_row(db, later)))
     extra = [
         StagedIdentity(
-            StagedRef(earlier["item_uuid"]), staged_identity_from_row(identity_row(db, earlier))
+            StagedRef(earlier["item_uuid"]),
+            staged_identity_from_row(must(identity_row(db, earlier))),
         )
     ]
     with db._connection() as conn:
