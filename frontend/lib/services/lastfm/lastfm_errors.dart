@@ -124,11 +124,14 @@ String lastfmProblemText(LastfmProblem problem) => switch (problem) {
   LastfmProblem.unavailable => "Last.fm didn't answer. Try again in a moment.",
   LastfmProblem.tooSoon => 'Wait a moment before connecting again.',
   LastfmProblem.notAuthorizedYet =>
-    "Last.fm hasn't seen your approval yet. Approve on last.fm, then tap Finish connecting.",
+    "Last.fm hasn't seen your approval yet. Approve on last.fm, "
+        "then tap Finish connecting.",
   LastfmProblem.approvalExpired =>
     'The approval expired or was already used. Start connecting again.',
   LastfmProblem.accountMismatch =>
-    'You approved a different Last.fm account than the one connected. To switch accounts, disconnect first, then connect again.',
+    'You approved a different Last.fm account than the one '
+        'connected. To switch accounts, disconnect first, '
+        'then connect again.',
   LastfmProblem.notConnected => "Last.fm isn't connected.",
   LastfmProblem.connectionChanged =>
     'Your Last.fm connection changed. Check the account and confirm again.',
@@ -142,9 +145,11 @@ String lastfmProblemText(LastfmProblem problem) => switch (problem) {
     'Last.fm settings need a connection to your server. '
         'They load again once the app reconnects.',
   LastfmProblem.differentServer =>
-    "A different server answers at this address now, so Last.fm settings can't load here.",
+    "A different server answers at this address now, "
+        "so Last.fm settings can't load here.",
   LastfmProblem.signedOut =>
-    "You're not signed in to this server, so Last.fm settings can't load. Sign in again.",
+    "You're not signed in to this server, "
+        "so Last.fm settings can't load. Sign in again.",
   LastfmProblem.badAnswer => "The server sent an answer the app can't use.",
   LastfmProblem.failed => 'Something went wrong. Try again.',
 };

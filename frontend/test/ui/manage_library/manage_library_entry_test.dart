@@ -129,7 +129,8 @@ void main() {
 
     test('no other file says it deletes from the server', () {
       final words = RegExp(
-        r'from the server permanently|Delete from server|delete from the server',
+        r'from the server permanently|Delete from server'
+        r'|delete from the server',
         caseSensitive: false,
       );
       final offenders = [

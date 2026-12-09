@@ -67,7 +67,8 @@ void main() {
         b.localBindingId,
         matches(
           RegExp(
-            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-'
+            r'[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
           ),
         ),
       );
@@ -78,7 +79,8 @@ void main() {
     await repo.ensureProvisional('http://a');
     await expectLater(
       db.customStatement(
-        'INSERT INTO server_binding (id, local_binding_id, last_base_url, bound_at) '
+        'INSERT INTO server_binding (id, local_binding_id, last_base_url, '
+        'bound_at) '
         "VALUES (2, 'x', 'u', 1)",
       ),
       throwsA(anything),

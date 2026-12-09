@@ -99,25 +99,23 @@ void main() {
       expect(result['ok'], true);
     });
 
-    test(
-      'retries on a bare OSError (connection reset during connect) and succeeds',
-      () async {
-        var calls = 0;
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            calls++;
-            if (calls < 2) throw const OSError('Connection reset by peer', 54);
-            return Response(jsonEncode({'ok': true}), 200);
-          }),
-        );
+    test('retries on a bare OSError (connection reset during connect) '
+        'and succeeds', () async {
+      var calls = 0;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          if (calls < 2) throw const OSError('Connection reset by peer', 54);
+          return Response(jsonEncode({'ok': true}), 200);
+        }),
+      );
 
-        final result = await api.getJson(['tracks']);
+      final result = await api.getJson(['tracks']);
 
-        expect(calls, 2);
-        expect(result['ok'], true);
-      },
-    );
+      expect(calls, 2);
+      expect(result['ok'], true);
+    });
 
     test(
       'persistent bare OSError -> NetworkException and the offline hook fires',
@@ -144,53 +142,49 @@ void main() {
       },
     );
 
-    test(
-      'exhausts retries on persistent SocketException; throws NetworkException with attemptsMade=3',
-      () async {
-        var calls = 0;
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            calls++;
-            throw const SocketException('no route to host');
-          }),
-        );
+    test('exhausts retries on persistent SocketException; '
+        'throws NetworkException with attemptsMade=3', () async {
+      var calls = 0;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          throw const SocketException('no route to host');
+        }),
+      );
 
-        await expectLater(
-          api.getJson(['tracks']),
-          throwsA(
-            isA<NetworkException>()
-                .having((e) => e.attemptsMade, 'attemptsMade', 3)
-                .having((e) => e.cause, 'cause', isA<SocketException>()),
-          ),
-        );
-        expect(calls, 3);
-      },
-    );
+      await expectLater(
+        api.getJson(['tracks']),
+        throwsA(
+          isA<NetworkException>()
+              .having((e) => e.attemptsMade, 'attemptsMade', 3)
+              .having((e) => e.cause, 'cause', isA<SocketException>()),
+        ),
+      );
+      expect(calls, 3);
+    });
 
-    test(
-      'exhausts retries on persistent retryable status; throws ApiException with that code',
-      () async {
-        var calls = 0;
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            calls++;
-            return Response('upstream gone', 503);
-          }),
-        );
+    test('exhausts retries on persistent retryable status; '
+        'throws ApiException with that code', () async {
+      var calls = 0;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          return Response('upstream gone', 503);
+        }),
+      );
 
-        await expectLater(
-          api.getJson(['tracks']),
-          throwsA(
-            isA<ApiException>()
-                .having((e) => e.statusCode, 'statusCode', 503)
-                .having((e) => e.message, 'message', 'upstream gone'),
-          ),
-        );
-        expect(calls, 3);
-      },
-    );
+      await expectLater(
+        api.getJson(['tracks']),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 503)
+              .having((e) => e.message, 'message', 'upstream gone'),
+        ),
+      );
+      expect(calls, 3);
+    });
   });
 
   group('ApiClient retry — Retry-After header', () {
@@ -315,41 +309,39 @@ void main() {
   group('ApiClient retry — the server\'s wait is kept and honoured', () {
     const httpDate = 'Sat, 21 Nov 2026 12:00:05 GMT';
 
-    test(
-      'a wait longer than maxRetryAfter stops after the first attempt and is kept',
-      () async {
-        var calls = 0;
-        final delays = <Duration>[];
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            calls++;
-            return Response('busy', 503, headers: {'retry-after': '30'});
-          }),
-        );
-        api.setDelayFnForTest((d) async => delays.add(d));
+    test('a wait longer than maxRetryAfter stops after the first attempt '
+        'and is kept', () async {
+      var calls = 0;
+      final delays = <Duration>[];
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          return Response('busy', 503, headers: {'retry-after': '30'});
+        }),
+      );
+      api.setDelayFnForTest((d) async => delays.add(d));
 
-        await expectLater(
-          api.getJson(['tracks']),
-          throwsA(
-            isA<ApiException>()
-                .having((e) => e.statusCode, 'statusCode', 503)
-                .having(
-                  (e) => e.retryAfter,
-                  'retryAfter',
-                  const Duration(seconds: 30),
-                )
-                .having(
-                  (e) => e.headerRetryAfter,
-                  'headerRetryAfter',
-                  const Duration(seconds: 30),
-                ),
-          ),
-        );
-        expect(calls, 1, reason: 'no early, useless retry');
-        expect(delays, isEmpty);
-      },
-    );
+      await expectLater(
+        api.getJson(['tracks']),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 503)
+              .having(
+                (e) => e.retryAfter,
+                'retryAfter',
+                const Duration(seconds: 30),
+              )
+              .having(
+                (e) => e.headerRetryAfter,
+                'headerRetryAfter',
+                const Duration(seconds: 30),
+              ),
+        ),
+      );
+      expect(calls, 1, reason: 'no early, useless retry');
+      expect(delays, isEmpty);
+    });
 
     test('an HTTP-date Retry-After is read from the injected clock', () async {
       var calls = 0;
@@ -484,58 +476,52 @@ void main() {
       },
     );
 
-    test(
-      'a streamed send answered 503 retryable:false is sent once and keeps the server\'s sentence',
-      () async {
-        const permissionSentence =
-            "The server doesn't have permission to read this music. The "
-            "server's admin needs to fix it.";
-        var calls = 0;
-        final delays = <Duration>[];
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            calls++;
-            return Response(
-              jsonEncode({
-                'detail': {
-                  'error': 'track_file_unreadable',
-                  'message': permissionSentence,
-                  'retryable': false,
-                },
-              }),
-              503,
-            );
-          }),
-        );
-        api.setDelayFnForTest((d) async => delays.add(d));
+    test('a streamed send answered 503 retryable:false is sent once '
+        'and keeps the server\'s sentence', () async {
+      const permissionSentence =
+          "The server doesn't have permission to read this music. The "
+          "server's admin needs to fix it.";
+      var calls = 0;
+      final delays = <Duration>[];
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          return Response(
+            jsonEncode({
+              'detail': {
+                'error': 'track_file_unreadable',
+                'message': permissionSentence,
+                'retryable': false,
+              },
+            }),
+            503,
+          );
+        }),
+      );
+      api.setDelayFnForTest((d) async => delays.add(d));
 
-        await expectLater(
-          api.send(
-            () => Request(
-              'GET',
-              Uri.parse('http://localhost:8000/tracks/x/stream'),
-            ),
+      await expectLater(
+        api.send(
+          () => Request(
+            'GET',
+            Uri.parse('http://localhost:8000/tracks/x/stream'),
           ),
-          throwsA(
-            isA<ApiException>()
-                .having((e) => e.statusCode, 'statusCode', 503)
-                .having(
-                  (e) => e.errorCode,
-                  'errorCode',
-                  'track_file_unreadable',
-                )
-                .having(
-                  (e) => e.finalRefusalMessage,
-                  'finalRefusalMessage',
-                  permissionSentence,
-                ),
-          ),
-        );
-        expect(calls, 1, reason: 'the server said a retry cannot help');
-        expect(delays, isEmpty);
-      },
-    );
+        ),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 503)
+              .having((e) => e.errorCode, 'errorCode', 'track_file_unreadable')
+              .having(
+                (e) => e.finalRefusalMessage,
+                'finalRefusalMessage',
+                permissionSentence,
+              ),
+        ),
+      );
+      expect(calls, 1, reason: 'the server said a retry cannot help');
+      expect(delays, isEmpty);
+    });
 
     test(
       'a 503 without retryable:false is still retried three times',
@@ -577,48 +563,46 @@ void main() {
   group('ApiClient retry — per-attempt timeout', () {
     // Virtual time (testWidgets): both the mock's Future.delayed and the
     // client's .timeout() are Dart timers, so the fake clock drives them.
-    testWidgets(
-      'hung request hits per-attempt timeout, retries, then throws NetworkException',
-      (tester) async {
-        var calls = 0;
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            calls++;
-            // Block 5x the configured per-attempt timeout. The .timeout() in
-            // _withRetry must fire to drive retries; if it didn't, this test
-            // would take 1.5s (3 × 500ms) instead of ~300ms and we'd notice.
-            await Future<void>.delayed(const Duration(milliseconds: 500));
-            return Response('never', 200);
-          }),
-        );
-        // Shrink the per-attempt timeout to 100ms so this test runs in ms,
-        // not seconds. The contract under test is unchanged: a per-attempt
-        // hang triggers TimeoutException → retry → eventual NetworkException.
-        api.setPerAttemptTimeoutForTest(const Duration(milliseconds: 100));
+    testWidgets('hung request hits per-attempt timeout, retries, '
+        'then throws NetworkException', (tester) async {
+      var calls = 0;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          // Block 5x the configured per-attempt timeout. The .timeout() in
+          // _withRetry must fire to drive retries; if it didn't, this test
+          // would take 1.5s (3 × 500ms) instead of ~300ms and we'd notice.
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          return Response('never', 200);
+        }),
+      );
+      // Shrink the per-attempt timeout to 100ms so this test runs in ms,
+      // not seconds. The contract under test is unchanged: a per-attempt
+      // hang triggers TimeoutException → retry → eventual NetworkException.
+      api.setPerAttemptTimeoutForTest(const Duration(milliseconds: 100));
 
-        var done = false;
-        final outcome = expectLater(
-          api.getJson(['tracks']),
-          throwsA(
-            isA<NetworkException>()
-                .having((e) => e.attemptsMade, 'attemptsMade', 3)
-                .having((e) => e.cause, 'cause', isA<TimeoutException>()),
-          ),
-        ).whenComplete(() => done = true);
-        // Three 100ms timeouts (sequential because of await) + no-op delay
-        // between attempts = exactly 300ms of virtual time. Not done a tick
-        // early, done by 300ms: this pins the timeout VALUE (a ~30s default
-        // would still be pending) with no wall-clock slack to hide behind.
-        await tester.pump(const Duration(milliseconds: 299));
-        expect(done, isFalse);
-        await tester.pump(const Duration(milliseconds: 1));
-        await outcome;
-        expect(calls, 3);
-        // Drain the mock's own 500ms timers so none is left pending.
-        await tester.pump(const Duration(milliseconds: 500));
-      },
-    );
+      var done = false;
+      final outcome = expectLater(
+        api.getJson(['tracks']),
+        throwsA(
+          isA<NetworkException>()
+              .having((e) => e.attemptsMade, 'attemptsMade', 3)
+              .having((e) => e.cause, 'cause', isA<TimeoutException>()),
+        ),
+      ).whenComplete(() => done = true);
+      // Three 100ms timeouts (sequential because of await) + no-op delay
+      // between attempts = exactly 300ms of virtual time. Not done a tick
+      // early, done by 300ms: this pins the timeout VALUE (a ~30s default
+      // would still be pending) with no wall-clock slack to hide behind.
+      await tester.pump(const Duration(milliseconds: 299));
+      expect(done, isFalse);
+      await tester.pump(const Duration(milliseconds: 1));
+      await outcome;
+      expect(calls, 3);
+      // Drain the mock's own 500ms timers so none is left pending.
+      await tester.pump(const Duration(milliseconds: 500));
+    });
 
     testWidgets(
       'per-attempt timeout fires INDEPENDENTLY of the configured value',
@@ -638,7 +622,8 @@ void main() {
           throwsA(isA<NetworkException>()),
         ).whenComplete(() => done = true);
         // 3 × 50ms = 150ms of virtual time, exactly: pending at 149ms, done at
-        // 150ms (a hardcoded timeout would not scale with the configured value).
+        // 150ms (a hardcoded timeout would not scale with the configured
+        // value).
         await tester.pump(const Duration(milliseconds: 149));
         expect(done, isFalse);
         await tester.pump(const Duration(milliseconds: 1));
@@ -823,31 +808,29 @@ void main() {
   });
 
   group('ApiClient retry — G2: mixed exception sequence', () {
-    test(
-      'SocketException then 503 exhausts to ApiException(503), not NetworkException',
-      () async {
-        var calls = 0;
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            calls++;
-            if (calls == 1) throw const SocketException('first');
-            return Response('upstream', 503);
-          }),
-        );
+    test('SocketException then 503 exhausts to ApiException(503), '
+        'not NetworkException', () async {
+      var calls = 0;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          if (calls == 1) throw const SocketException('first');
+          return Response('upstream', 503);
+        }),
+      );
 
-        // Final exhausting failure is HTTP, so ApiException wins.
-        await expectLater(
-          api.getJson(['tracks']),
-          throwsA(
-            isA<ApiException>()
-                .having((e) => e.statusCode, 'statusCode', 503)
-                .having((e) => e.message, 'message', 'upstream'),
-          ),
-        );
-        expect(calls, 3);
-      },
-    );
+      // Final exhausting failure is HTTP, so ApiException wins.
+      await expectLater(
+        api.getJson(['tracks']),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 503)
+              .having((e) => e.message, 'message', 'upstream'),
+        ),
+      );
+      expect(calls, 3);
+    });
 
     test(
       '503 then SocketException exhausts to NetworkException, NOT ApiException',
@@ -986,40 +969,38 @@ void main() {
   });
 
   group('ApiClient retry — G7: send() mid-stream failure is NOT retried', () {
-    test(
-      'a 200 StreamedResponse whose stream errors mid-flight escapes raw to caller',
-      () async {
-        var factoryCalls = 0;
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient.streaming((req, body) async {
-            return StreamedResponse(
-              Stream<List<int>>.error(const SocketException('mid-stream drop')),
-              200,
-            );
-          }),
-        );
-
-        // The initial handshake (status 200) succeeds — retry boundary closes.
-        // Stream errors AFTER that point are the caller's problem.
-        final response = await api.send(() {
-          factoryCalls++;
-          return Request(
-            'GET',
-            Uri.parse('http://localhost:8000/tracks/x/stream'),
+    test('a 200 StreamedResponse whose stream errors mid-flight '
+        'escapes raw to caller', () async {
+      var factoryCalls = 0;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient.streaming((req, body) async {
+          return StreamedResponse(
+            Stream<List<int>>.error(const SocketException('mid-stream drop')),
+            200,
           );
-        });
+        }),
+      );
 
-        expect(response.statusCode, 200);
-        // Factory invoked exactly once — no retries on mid-stream failure.
-        expect(factoryCalls, 1);
-        // Iterating the stream surfaces the original error, not a wrapped one.
-        await expectLater(
-          response.stream.toList(),
-          throwsA(isA<SocketException>()),
+      // The initial handshake (status 200) succeeds — retry boundary closes.
+      // Stream errors AFTER that point are the caller's problem.
+      final response = await api.send(() {
+        factoryCalls++;
+        return Request(
+          'GET',
+          Uri.parse('http://localhost:8000/tracks/x/stream'),
         );
-      },
-    );
+      });
+
+      expect(response.statusCode, 200);
+      // Factory invoked exactly once — no retries on mid-stream failure.
+      expect(factoryCalls, 1);
+      // Iterating the stream surfaces the original error, not a wrapped one.
+      await expectLater(
+        response.stream.toList(),
+        throwsA(isA<SocketException>()),
+      );
+    });
   });
 
   group(
@@ -1132,20 +1113,18 @@ void main() {
       },
     );
 
-    test(
-      'healthCheck returns serverError HealthResult when backend is up but failing',
-      () async {
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async => Response('boom', 500)),
-        );
+    test('healthCheck returns serverError HealthResult when backend '
+        'is up but failing', () async {
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async => Response('boom', 500)),
+      );
 
-        final result = await api.healthCheck();
+      final result = await api.healthCheck();
 
-        expect(result.status, HealthStatus.serverError);
-        expect(result.message, 'Server error: 500');
-      },
-    );
+      expect(result.status, HealthStatus.serverError);
+      expect(result.message, 'Server error: 500');
+    });
   });
 
   group('ApiClient retry — G10: ArgumentError is caught', () {
@@ -1279,8 +1258,9 @@ void main() {
     test(
       'postJson(retry: true) recovers from a transient SocketException',
       () async {
-        // Covers the opt-in retry path for a transport-layer (non-HTTP) failure,
-        // complementing the existing 502/503 status-code retry coverage.
+        // Covers the opt-in retry path for a transport-layer (non-HTTP)
+        // failure, complementing the existing 502/503 status-code retry
+        // coverage.
         var calls = 0;
         api = testApiClient(
           'http://localhost:8000',
@@ -1327,43 +1307,39 @@ void main() {
       },
     );
 
-    test(
-      'healthCheck(retry: false) transport failure does NOT invoke network-failure listeners',
-      () async {
-        var hookCalls = 0;
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async => throw const SocketException('down')),
-        );
-        api.addNetworkFailureListener(() => hookCalls++);
+    test('healthCheck(retry: false) transport failure does NOT invoke '
+        'network-failure listeners', () async {
+      var hookCalls = 0;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async => throw const SocketException('down')),
+      );
+      api.addNetworkFailureListener(() => hookCalls++);
 
-        await api.healthCheck(retry: false);
+      await api.healthCheck(retry: false);
 
-        expect(hookCalls, 0);
-      },
-    );
+      expect(hookCalls, 0);
+    });
 
-    test(
-      'a normal getJson transport failure DOES invoke network-failure listeners',
-      () async {
-        var hookCalls = 0;
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async => throw const SocketException('down')),
-        );
-        api.addNetworkFailureListener(() => hookCalls++);
+    test('a normal getJson transport failure DOES invoke network-failure '
+        'listeners', () async {
+      var hookCalls = 0;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async => throw const SocketException('down')),
+      );
+      api.addNetworkFailureListener(() => hookCalls++);
 
-        await expectLater(
-          api.getJson(['tracks']),
-          throwsA(isA<NetworkException>()),
-        );
-        expect(
-          hookCalls,
-          1,
-          reason: 'normal requests still drive offline mode on failure',
-        );
-      },
-    );
+      await expectLater(
+        api.getJson(['tracks']),
+        throwsA(isA<NetworkException>()),
+      );
+      expect(
+        hookCalls,
+        1,
+        reason: 'normal requests still drive offline mode on failure',
+      );
+    });
   });
 
   group('ApiClient.getBytes — retry / triggerOfflineHook opt-out', () {
@@ -1415,54 +1391,50 @@ void main() {
       },
     );
 
-    test(
-      'getBytes(triggerOfflineHook: false) does NOT fire listeners on SocketException exhaustion',
-      () async {
-        var hookCalls = 0;
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async => throw const SocketException('down')),
-        );
-        api.addNetworkFailureListener(() => hookCalls++);
+    test('getBytes(triggerOfflineHook: false) does NOT fire listeners '
+        'on SocketException exhaustion', () async {
+      var hookCalls = 0;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async => throw const SocketException('down')),
+      );
+      api.addNetworkFailureListener(() => hookCalls++);
 
-        await expectLater(
-          api.getBytes(['cover_art', '9'], triggerOfflineHook: false),
-          throwsA(isA<NetworkException>()),
-        );
-        expect(
-          hookCalls,
-          0,
-          reason: 'cover-art callers opt out of flipping offline mode',
-        );
-      },
-    );
+      await expectLater(
+        api.getBytes(['cover_art', '9'], triggerOfflineHook: false),
+        throwsA(isA<NetworkException>()),
+      );
+      expect(
+        hookCalls,
+        0,
+        reason: 'cover-art callers opt out of flipping offline mode',
+      );
+    });
 
-    test(
-      'getBytes(retry: false, triggerOfflineHook: false) on SocketException: one attempt, no listener fired',
-      () async {
-        var hookCalls = 0;
-        var calls = 0;
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            calls++;
-            throw const SocketException('down');
-          }),
-        );
-        api.addNetworkFailureListener(() => hookCalls++);
+    test('getBytes(retry: false, triggerOfflineHook: false) '
+        'on SocketException: one attempt, no listener fired', () async {
+      var hookCalls = 0;
+      var calls = 0;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          throw const SocketException('down');
+        }),
+      );
+      api.addNetworkFailureListener(() => hookCalls++);
 
-        await expectLater(
-          api.getBytes(
-            ['cover_art', '10'],
-            retry: false,
-            triggerOfflineHook: false,
-          ),
-          throwsA(isA<NetworkException>()),
-        );
-        expect(calls, 1);
-        expect(hookCalls, 0);
-      },
-    );
+      await expectLater(
+        api.getBytes(
+          ['cover_art', '10'],
+          retry: false,
+          triggerOfflineHook: false,
+        ),
+        throwsA(isA<NetworkException>()),
+      );
+      expect(calls, 1);
+      expect(hookCalls, 0);
+    });
   });
 
   group('ApiClient.addNetworkFailureListener — multi-listener API', () {
@@ -1586,33 +1558,31 @@ void main() {
       },
     );
 
-    test(
-      'policy: RetryPolicy(maxAttempts: 5) drives 5 attempts before NetworkException on exhaustion',
-      () async {
-        // Same idea but on the transport-error path: the NetworkException's
-        // attemptsMade must reflect the policy, not the legacy _maxAttempts=3.
-        var calls = 0;
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            calls++;
-            throw const SocketException('persistently down');
-          }),
-        );
+    test('policy: RetryPolicy(maxAttempts: 5) drives 5 attempts '
+        'before NetworkException on exhaustion', () async {
+      // Same idea but on the transport-error path: the NetworkException's
+      // attemptsMade must reflect the policy, not the legacy _maxAttempts=3.
+      var calls = 0;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          throw const SocketException('persistently down');
+        }),
+      );
 
-        await expectLater(
-          api.getJson(['tracks'], policy: const RetryPolicy(maxAttempts: 5)),
-          throwsA(
-            isA<NetworkException>().having(
-              (e) => e.attemptsMade,
-              'attemptsMade',
-              5,
-            ),
+      await expectLater(
+        api.getJson(['tracks'], policy: const RetryPolicy(maxAttempts: 5)),
+        throwsA(
+          isA<NetworkException>().having(
+            (e) => e.attemptsMade,
+            'attemptsMade',
+            5,
           ),
-        );
-        expect(calls, 5);
-      },
-    );
+        ),
+      );
+      expect(calls, 5);
+    });
 
     test(
       'explicit policy on postJson overrides the legacy retry:false default',
@@ -1640,42 +1610,40 @@ void main() {
       },
     );
 
-    test(
-      'legacy triggerOfflineHook:false still suppresses listeners when explicit policy is provided',
-      () async {
-        // Combining `policy:` with `triggerOfflineHook: false` must keep the
-        // suppression — the boolean wins on this single field via copyWith.
-        var fired = 0;
-        void listener() => fired++;
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            throw const SocketException('down');
-          }),
-        );
-        api.addNetworkFailureListener(listener);
-        addTearDown(() => api.removeNetworkFailureListener(listener));
+    test('legacy triggerOfflineHook:false still suppresses listeners '
+        'when explicit policy is provided', () async {
+      // Combining `policy:` with `triggerOfflineHook: false` must keep the
+      // suppression — the boolean wins on this single field via copyWith.
+      var fired = 0;
+      void listener() => fired++;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          throw const SocketException('down');
+        }),
+      );
+      api.addNetworkFailureListener(listener);
+      addTearDown(() => api.removeNetworkFailureListener(listener));
 
-        await expectLater(
-          api.getJson(
-            ['tracks'],
-            triggerOfflineHook: false,
-            policy: const RetryPolicy(maxAttempts: 2),
+      await expectLater(
+        api.getJson(
+          ['tracks'],
+          triggerOfflineHook: false,
+          policy: const RetryPolicy(maxAttempts: 2),
+        ),
+        throwsA(
+          isA<NetworkException>().having(
+            (e) => e.attemptsMade,
+            'attemptsMade',
+            2,
           ),
-          throwsA(
-            isA<NetworkException>().having(
-              (e) => e.attemptsMade,
-              'attemptsMade',
-              2,
-            ),
-          ),
-        );
-        expect(
-          fired,
-          0,
-          reason: 'triggerOfflineHook:false must override the policy default',
-        );
-      },
-    );
+        ),
+      );
+      expect(
+        fired,
+        0,
+        reason: 'triggerOfflineHook:false must override the policy default',
+      );
+    });
   });
 }

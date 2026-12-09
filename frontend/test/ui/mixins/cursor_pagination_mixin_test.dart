@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 
-/// Minimal host that mixes in [CursorPaginationMixin] so the reactive window can
-/// be driven directly, without a full ConsumerState/widget tree.
+/// Minimal host that mixes in [CursorPaginationMixin] so the reactive window
+/// can be driven directly, without a full ConsumerState/widget tree.
 class _Host with CursorPaginationMixin<int> {
   _Host(this._watchPage);
 

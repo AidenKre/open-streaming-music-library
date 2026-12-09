@@ -945,12 +945,14 @@ Future<List<String>> _snapshotDifferences(
       }
       final unique =
           (await query(
-            "SELECT \"unique\" FROM pragma_index_list('${now.$2}') WHERE name = '$name'",
+            "SELECT \"unique\" FROM pragma_index_list('${now.$2}') "
+            "WHERE name = '$name'",
           )).single['unique'] ==
           1;
       if ((data['unique'] == true) != unique) {
         entity(
-          'index $name, unique: snapshot ${data['unique'] == true ? 'yes' : 'no'}, '
+          'index $name, unique: snapshot '
+          '${data['unique'] == true ? 'yes' : 'no'}, '
           'live ${unique ? 'yes' : 'no'}',
         );
       }
@@ -962,7 +964,8 @@ Future<List<String>> _snapshotDifferences(
       }
       if (columns.isNotEmpty) {
         String key(Map<String, Object?> c) =>
-            '${c['column']}${'${c['order_by']}'.toLowerCase() == 'desc' ? ' DESC' : ''}';
+            '${c['column']}'
+            '${'${c['order_by']}'.toLowerCase() == 'desc' ? ' DESC' : ''}';
         final snapKeys = [for (final c in columns) key(c)];
         final liveKeys = [
           for (final c in await query('PRAGMA index_xinfo("$name")'))
@@ -1362,7 +1365,8 @@ void main() {
         }) => db.customStatement(
           'INSERT INTO upload_runs (run_id, local_binding_id, kind, label, '
           'auto_import, state, created_at, updated_at) '
-          "VALUES ('$id', 'bind-1', '$kind', 'Music', $autoImport, '$state', 1, 1)",
+          "VALUES ('$id', 'bind-1', "
+          "'$kind', 'Music', $autoImport, '$state', 1, 1)",
         );
 
         for (final kind in ['folder', 'files']) {
@@ -1697,7 +1701,8 @@ void main() {
       (
         'a column added to the tables',
         (s) => sql(s, 'tracks', ', "damaged_file_path" TEXT NULL', ''),
-        'CREATE statements: table tracks, column damaged_file_path: in the live '
+        'CREATE statements: table tracks, column damaged_file_path: '
+            'in the live '
             'database, not in the snapshot',
       ),
       (
@@ -1708,7 +1713,8 @@ void main() {
           'CREATE INDEX',
           'CREATE UNIQUE INDEX',
         ),
-        'CREATE statements: index idx_albums_name_lower, unique: snapshot `yes`, '
+        'CREATE statements: index idx_albums_name_lower, unique: '
+            'snapshot `yes`, '
             'live `no`',
       ),
       (
@@ -1781,7 +1787,8 @@ void main() {
           '"damaged_file_path" TEXT NULL',
           '"damaged_file_path" TEXT NULL, "ghost_column" TEXT NULL',
         ),
-        'CREATE statements: table tracks, column ghost_column: in the snapshot, '
+        'CREATE statements: table tracks, column ghost_column: '
+            'in the snapshot, '
             'not in the live database',
       ),
       (
@@ -1858,7 +1865,8 @@ void main() {
           'UNIQUE(session_id, play_position, item_id)',
         ],
         'entities: table queue_session_play_order, table constraint '
-            '`UNIQUE(session_id, play_position, item_id)`: in the snapshot, not '
+            '`UNIQUE(session_id, play_position, item_id)`: in the snapshot, '
+            'not '
             'in the live database',
       ),
       (
@@ -1889,7 +1897,8 @@ void main() {
       (
         'an entity rowid option',
         (s) => data(s, 'sync_cursors')['without_rowid'] = true,
-        'entities: table sync_cursors, without rowid: snapshot true, live false',
+        'entities: table sync_cursors, without rowid: snapshot true, '
+            'live false',
       ),
       (
         'an entity index uniqueness',
@@ -1909,7 +1918,8 @@ void main() {
         (s) => (data(s, 'idx_upload_intents_batch')['columns']! as List)
             .removeAt(0),
         'entities: index idx_upload_intents_batch, columns: snapshot '
-            '`batch_uuid, selection_index`, live `local_binding_id, batch_uuid, '
+            '`batch_uuid, selection_index`, live `'
+            'local_binding_id, batch_uuid, '
             'selection_index`',
       ),
       (
@@ -1928,7 +1938,8 @@ void main() {
           'type': 'table',
           'data': {'name': 'ghost_table', 'columns': []},
         }),
-        'entities: table ghost_table: in the snapshot, not in the live database',
+        'entities: table ghost_table: in the snapshot, not in the '
+            'live database',
       ),
       (
         'an entity column missing from the live database',
@@ -1938,7 +1949,8 @@ void main() {
           'nullable': true,
           'dsl_features': [],
         }),
-        'entities: table sync_cursors, column ghost_column: in the snapshot, not '
+        'entities: table sync_cursors, column ghost_column: '
+            'in the snapshot, not '
             'in the live database',
       ),
       (
@@ -2098,7 +2110,8 @@ void main() {
         final seen = StreamIterator(
           db
               .customSelect(
-                "SELECT value FROM local_counters WHERE key = 'history_content'",
+                "SELECT value FROM local_counters WHERE "
+                "key = 'history_content'",
                 readsFrom: {_table(db, 'local_counters')},
               )
               .watch()
@@ -2166,7 +2179,8 @@ void main() {
     );
   });
 
-  group('a fresh install: submissions, upload intents and the cleanup queue', () {
+  group('a fresh install: submissions, upload intents '
+      'and the cleanup queue', () {
     test('durable_submissions.state accepts only the SC-14 states', () async {
       final db = testDatabase();
       for (final s in [
