@@ -13,7 +13,7 @@ from app.services.upload_validation import ValidationFailed, probe_upload
 from tests.identity_worker_fixtures import make_db, sql
 from tests.test_uploads_api import allocate, batch, item
 from tests.tool_call_capture import tool_call
-from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
+from tests.upload_test_fixtures import UploadApi
 from tests.upload_validation_fixtures import FakeProbe, detected, item_row, make_worker, stage_item
 from tests.upload_zip_fixtures import (
     Entry,

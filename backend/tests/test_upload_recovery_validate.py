@@ -18,8 +18,12 @@ from app.services.audio_identity import ExactUnavailable
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import FakeExact, journal, reservations
 from tests.upload_publish_fixtures import track_row
-from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 from tests.upload_validation_fixtures import item_row
+
+
+@pytest.fixture
+def world(recovery_world):
+    return recovery_world
 
 
 def assert_safe_failure(world, commit, *, version_before: int, final_kept: bool):

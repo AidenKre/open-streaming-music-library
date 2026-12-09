@@ -34,7 +34,6 @@ from tests.upload_commit_fixtures import (
 )
 from tests.upload_publish_fixtures import make_publisher
 from tests.upload_recovery_fixtures import png
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import detected
 
 

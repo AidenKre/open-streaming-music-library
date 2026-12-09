@@ -15,7 +15,7 @@ from tests.database_fixtures import plain_database
 from tests.identity_worker_fixtures import sql
 from tests.tool_call_capture import tool_call
 from tests.test_uploads_api import allocate, batch, uid
-from tests.upload_test_fixtures import client, second_user  # noqa: F401
+from tests.upload_test_fixtures import second_user
 from tests.upload_validation_fixtures import (
     FakeProbe,
     identity_row,

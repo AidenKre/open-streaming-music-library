@@ -27,15 +27,12 @@ from tests.user_delete_world import (
     FTS_TABLES,
     SERVER_WIDE_TABLES,
     USER_ROWS,
-    bare_user,  # noqa: F401  (the fixture)
     build_world,
     dump,
     exists,
     fts_snapshot,
     owned_ids,
-    paths,  # noqa: F401  (the fixture)
     table_names,
-    user_delete_world,  # noqa: F401  (the fixture)
     user_rows,
 )
 

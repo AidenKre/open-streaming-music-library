@@ -24,7 +24,6 @@ from app.services.work_pool import (
 )
 from tests.conftest import acquire_on_own_thread, on_own_thread
 from tests.identity_worker_fixtures import sql
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import (
     BOOT,
     DEAD_BOOT,
@@ -39,6 +38,11 @@ from tests.upload_validation_fixtures import (
 )
 
 WAIT_S = 10  # an upper bound only; every wait ends on an event
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 @pytest.fixture

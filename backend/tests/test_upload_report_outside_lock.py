@@ -30,10 +30,14 @@ from tests.upload_validation_fixtures import (
     report_of,
     stage_item,
 )
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 
 FINGERPRINT_LAYER = "track_audio_fingerprint"
 COVERAGE = "LEFT JOIN track_audio_identity"
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 @pytest.fixture(autouse=True)

@@ -21,7 +21,7 @@ from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed
 from tests.identity_worker_fixtures import add_track, sql
 from tests.test_upload_staged_identity import _plant_identity
-from tests.upload_test_fixtures import UploadApi, Wakes, client  # noqa: F401
+from tests.upload_test_fixtures import UploadApi, Wakes
 from tests.upload_validation_fixtures import (
     FINGERPRINTER,
     FakeCompute,

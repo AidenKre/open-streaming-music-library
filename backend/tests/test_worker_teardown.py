@@ -54,7 +54,6 @@ from app.services.worker_thread import PoolClock
 from tests.lastfm_routes import clean_env
 from tests.lastfm_secrets import valid_env
 from tests.manual_clock import ManualClock
-from tests.observer_stand_in import inert_observer  # noqa: F401  (a fixture)
 from tests.worker_app_fixtures import _lock_is_held
 
 ALL_ON = valid_env(

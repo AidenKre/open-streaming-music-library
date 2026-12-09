@@ -24,7 +24,11 @@ from tests.upload_commit_fixtures import journal, reservations
 from tests.upload_publish_fixtures import RecordingSeam, library_track, track_row
 from tests.upload_recovery_fixtures import art_ids
 from tests.upload_validation_fixtures import item_row, stage_item
-from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
+
+
+@pytest.fixture
+def world(recovery_world):
+    return recovery_world
 
 
 def journal_rows(db, commit) -> list:

@@ -11,7 +11,7 @@ import pytest
 from app.core.byte_sizes import format_bytes
 from tests.sqlite_helpers import sql_exec, sql_rows
 from tests.upload_limit_values import EFFECTIVE_DEFAULTS
-from tests.upload_test_fixtures import NOW, client, pin_upload_clock, second_user  # noqa: F401
+from tests.upload_test_fixtures import NOW, pin_upload_clock, second_user
 
 
 def uid(n: int, space: int = 1) -> str:

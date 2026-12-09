@@ -20,9 +20,13 @@ from tests.upload_validation_fixtures import (
     make_worker,
     stage_item,
 )
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 
 ZIP_BYTES = b"PK\x03\x04 an uploaded archive"
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 class FullSlots:

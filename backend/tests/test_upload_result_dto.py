@@ -13,7 +13,7 @@ import pytest
 
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
-from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
+from tests.upload_test_fixtures import UploadApi
 from tests.upload_validation_fixtures import stage_item
 
 NEW_FIELDS = ("result_track_uuid", "result_revision", "duplicate_kind", "conflict_matches")
