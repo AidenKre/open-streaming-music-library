@@ -27,7 +27,8 @@ def _require_owner(owner_id: object) -> int:
     """Validate the owner of an insert/write: only a real int is accepted."""
     if not _is_real_owner(owner_id):
         raise TypeError(f"owner_id must be an int, got {owner_id!r}")
-    return owner_id  # type: ignore[return-value]
+    # Reason: the helper above already proved owner_id is a real int.
+    return owner_id  # pyright: ignore[reportReturnType]
 
 
 def _and_owner(column: str, owner_id: object) -> tuple[str, tuple]:
