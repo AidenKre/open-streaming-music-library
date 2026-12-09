@@ -2,9 +2,12 @@
 stored and looked up literally, never interpolated into SQL.
 """
 
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
 import pytest
 
-from tests.conftest import TEST_ADMIN_PASSWORD
+from tests.conftest import TEST_ADMIN_PASSWORD, AppClient, OpenAppClient
 from tests.rows import must
 from tests.sqlite_helpers import sql_rows
 
@@ -27,13 +30,13 @@ HOSTILE_USERNAMES = [
 ]
 
 
-def _users(client):
+def _users(client: AppClient) -> list[object]:
     return [r[0] for r in sql_rows(client, "SELECT username FROM users ORDER BY id")]
 
 
 @pytest.fixture(scope="module")
-def module_app_seed():
-    def seed(client):
+def module_app_seed() -> Callable[[AppClient], None]:
+    def seed(client: AppClient) -> None:
         for name in ("Sam", "kate"):
             assert (
                 client.post(
@@ -46,7 +49,7 @@ def module_app_seed():
 
 
 @pytest.fixture
-def client(open_app_client):
+def client(open_app_client: OpenAppClient) -> Iterator[AppClient]:
     with open_app_client() as c:
         for name in ("Sam", "kate"):
             assert (
@@ -57,7 +60,9 @@ def client(open_app_client):
 
 
 @pytest.mark.parametrize("username", HOSTILE_USERNAMES, ids=range(len(HOSTILE_USERNAMES)))
-def test_a_hostile_username_is_refused_on_register(module_app_client, username):
+def test_a_hostile_username_is_refused_on_register(
+    module_app_client: AppClient, username: str
+) -> None:
     client = module_app_client
     response = client.post("/auth/register", json={"username": username, "password": PASSWORD})
 
@@ -68,7 +73,9 @@ def test_a_hostile_username_is_refused_on_register(module_app_client, username):
 
 @pytest.mark.parametrize("username", HOSTILE_USERNAMES, ids=range(len(HOSTILE_USERNAMES)))
 @pytest.mark.parametrize("password", [PASSWORD, TEST_ADMIN_PASSWORD, "' OR '1'='1"])
-def test_a_hostile_username_never_logs_in(module_app_client, username, password):
+def test_a_hostile_username_never_logs_in(
+    module_app_client: AppClient, username: str, password: str
+) -> None:
     client = module_app_client
     response = client.post("/auth/login", json={"username": username, "password": password})
 
@@ -87,7 +94,9 @@ def test_a_hostile_username_never_logs_in(module_app_client, username, password)
         "\u2028\u2029﻿ zero-width",
     ],
 )
-def test_a_hostile_password_is_stored_and_checked_literally(client, password):
+def test_a_hostile_password_is_stored_and_checked_literally(
+    client: AppClient, password: str
+) -> None:
     register = client.post("/auth/register", json={"username": "alex", "password": password})
     assert register.status_code == 201, register.text
 
@@ -101,7 +110,7 @@ def test_a_hostile_password_is_stored_and_checked_literally(client, password):
 
 
 @pytest.mark.parametrize("payload", ["' OR '1'='1", "admin' --", "x' OR username_key LIKE '%"])
-def test_the_username_lookup_binds_its_value(tmp_path, payload):
+def test_the_username_lookup_binds_its_value(tmp_path: Path, payload: str) -> None:
     """The format gate blocks every payload before SQL,
     so the API tests above cannot see the lookup itself. Call it directly:
     a hostile key matches nobody (and never every user)."""

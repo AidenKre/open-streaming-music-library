@@ -12,6 +12,7 @@ from pathlib import Path
 from app.services.deletion_worker import RunResult
 from tests.deletion_world import (
     BOOT,
+    World,
     accept_job,
     add_master,
     files_under,
@@ -38,11 +39,11 @@ SEAMS = [
 ]
 
 
-def _fts(world, token):
+def _fts(world: World, token: str) -> int:
     return must(one(world, "SELECT count(*) FROM fts_tracks WHERE fts_tracks MATCH ?", (token,)))[0]
 
 
-def _keep_rows(world, uuid_id):
+def _keep_rows(world: World, uuid_id: str) -> None:
     """History, conversion audit and upload receipt rows naming the track."""
     sql(
         world,
@@ -78,14 +79,14 @@ def _keep_rows(world, uuid_id):
     )
 
 
-def _kept(world):
+def _kept(world: World) -> dict[str, list[tuple]]:
     return {
         t: sql(world, f"SELECT * FROM {t} ORDER BY rowid")
         for t in ("history_events", "conversion_jobs", "upload_items", "upload_batches")
     } | {"receipts": sql(world, "SELECT * FROM operation_receipts WHERE kind = 'upload_commit'")}
 
 
-def test_a_one_track_job_deletes_the_master_and_the_catalog_rows(world):
+def test_a_one_track_job_deletes_the_master_and_the_catalog_rows(world: World) -> None:
     uuid_id = add_master(
         world,
         "Portishead/Dummy/01 Mysterons.flac",
@@ -137,7 +138,7 @@ def test_a_one_track_job_deletes_the_master_and_the_catalog_rows(world):
     assert live(world, keep)
 
 
-def test_a_folder_another_track_still_uses_is_kept(world):
+def test_a_folder_another_track_still_uses_is_kept(world: World) -> None:
     uuid_id = add_master(world, "Radiohead/OK Computer/02 Airbag.flac", title="Airbag")
     other = add_master(world, "Radiohead/OK Computer/01 Lucky.flac")
     accept_job(world, (uuid_id, revision(world, uuid_id)))
@@ -150,7 +151,7 @@ def test_a_folder_another_track_still_uses_is_kept(world):
     ]
 
 
-def test_each_boundary_leaves_the_state_recovery_expects(world):
+def test_each_boundary_leaves_the_state_recovery_expects(world: World) -> None:
     uuid_id = add_master(world, "Portishead/Dummy/01 Mysterons.flac", title="Mysterons")
     master = path_of(world, uuid_id)
     st = os.lstat(master)
@@ -159,7 +160,7 @@ def test_each_boundary_leaves_the_state_recovery_expects(world):
     quarantine = world.music / ".deleting" / str(world.owner) / op / f"{uuid_id}.flac"
     seen = {}
 
-    def seam(name):
+    def seam(name: str) -> None:
         seen[name] = {
             "journal": journal(world, uuid_id),
             "at_original": os.path.lexists(master),
@@ -230,7 +231,7 @@ def test_each_boundary_leaves_the_state_recovery_expects(world):
     assert item(world, op, uuid_id)["details"] == []
 
 
-def test_two_users_targets_each_delete_only_their_own_master(world):
+def test_two_users_targets_each_delete_only_their_own_master(world: World) -> None:
     mine = add_master(world, "Radiohead/OK Computer/01 Lucky.flac")
     theirs = add_master(world, "Radiohead/OK Computer/01 Lucky.flac", owner=world.sam)
     their_bytes = path_of(world, theirs).read_bytes()
@@ -244,7 +245,7 @@ def test_two_users_targets_each_delete_only_their_own_master(world):
     assert not (world.music / ".deleting" / str(world.sam)).exists()
 
 
-def test_the_quarantine_is_per_owner_and_per_operation(world):
+def test_the_quarantine_is_per_owner_and_per_operation(world: World) -> None:
     theirs = add_master(world, "A/a.flac", owner=world.sam)
     op = accept_job(world, (theirs, revision(world, theirs)), owner=world.sam)
     seen = []
@@ -259,7 +260,7 @@ def test_the_quarantine_is_per_owner_and_per_operation(world):
     assert item(world, op, theirs, owner=world.sam)["status"] == "deleted"
 
 
-def test_a_job_of_three_with_one_conflict_gives_a_truthful_partial_result(world):
+def test_a_job_of_three_with_one_conflict_gives_a_truthful_partial_result(world: World) -> None:
     # Deletion is atomic per track, not all-or-nothing across a batch.
     a = add_master(world, "X/a.flac", title="Alpha")
     b = add_master(world, "X/b.flac", title="Bravo")
@@ -278,7 +279,7 @@ def test_a_job_of_three_with_one_conflict_gives_a_truthful_partial_result(world)
     assert tombstone(world, a) and tombstone(world, c) and tombstone(world, b) is None
     assert path_of(world, b).read_bytes() == b_bytes and live(world, b)
     assert sorted(os.listdir(world.root(world.owner) / "X")) == ["b.flac"]
-    job = world.db.get_deletion_job(op, owner_id=world.owner)
+    job = must(world.db.get_deletion_job(op, owner_id=world.owner))
     assert [(i["uuid_id"], i["status"]) for i in job["items"]] == [
         (a, "deleted"),
         (b, "conflict"),

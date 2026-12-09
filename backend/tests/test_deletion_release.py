@@ -17,6 +17,9 @@ Failures are injected at each site with a one-shot ``sqlite3.OperationalError``
 """
 
 import sqlite3
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from typing import NoReturn
 
 import pytest
 
@@ -24,6 +27,7 @@ from app.services import file_ops
 from app.services.deletion_worker import DeletionWorker
 from tests.deletion_world import (
     BOOT,
+    World,
     accept_job,
     add_master,
     drain,
@@ -40,13 +44,19 @@ from tests.deletion_world import (
 from tests.rows import must
 
 
-def _fail_once(monkeypatch, target, name, *, when=lambda *a, **k: True):
+def _fail_once(
+    monkeypatch: pytest.MonkeyPatch,
+    target: object,
+    name: str,
+    *,
+    when: Callable[..., bool] = lambda *a, **k: True,
+) -> dict[str, bool]:
     """Make ``target.name`` raise "database is locked" once (the first call
     ``when`` accepts), then behave normally again."""
     real = getattr(target, name)
     state = {"failed": False}
 
-    def wrapper(*args, **kwargs):
+    def wrapper(*args: object, **kwargs: object) -> object:
         if not state["failed"] and when(*args, **kwargs):
             state["failed"] = True
             raise sqlite3.OperationalError("database is locked")
@@ -56,18 +66,18 @@ def _fail_once(monkeypatch, target, name, *, when=lambda *a, **k: True):
     return state
 
 
-def _status(world, op, uuid_id):
+def _status(world: World, op: str, uuid_id: str) -> tuple[str, str | None]:
     it = item(world, op, uuid_id)
     return it["status"], it["error"]
 
 
-def _job(world, rel="A/Album/a.flac", delta=0):
+def _job(world: World, rel: str = "A/Album/a.flac", delta: int = 0) -> tuple[str, str]:
     uuid_id = add_master(world, rel)
     op = accept_job(world, (uuid_id, must(revision(world, uuid_id)) + delta))
     return uuid_id, op
 
 
-def _released(world, op, uuid_id):
+def _released(world: World, op: str, uuid_id: str) -> None:
     it = item(world, op, uuid_id)
     assert (it["status"], it["lease"]) == ("pending", None)
     assert journal(world, uuid_id) is None
@@ -76,7 +86,9 @@ def _released(world, op, uuid_id):
 # ── no journal row: back to pending, then the retry finishes it ────────────
 
 
-def test_a_failing_busy_outcome_after_the_lock_timeout_is_released(world, monkeypatch):
+def test_a_failing_busy_outcome_after_the_lock_timeout_is_released(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id, op = _job(world)
     _fail_once(monkeypatch, world.db, "finish_deletion_item")
     lock = world.locks.lock_for(uuid_id)
@@ -89,7 +101,9 @@ def test_a_failing_busy_outcome_after_the_lock_timeout_is_released(world, monkey
     assert live(world, uuid_id)
 
 
-def test_a_failing_target_read_is_released_and_retried(world, monkeypatch):
+def test_a_failing_target_read_is_released_and_retried(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id, op = _job(world)
     _fail_once(monkeypatch, world.db, "read_deletion_target")
     executor = make_executor(world)
@@ -101,7 +115,7 @@ def test_a_failing_target_read_is_released_and_retried(world, monkeypatch):
     assert _status(world, op, uuid_id) == ("deleted", None)
 
 
-def test_a_failing_user_read_is_released(world, monkeypatch):
+def test_a_failing_user_read_is_released(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     uuid_id, op = _job(world)
     _fail_once(monkeypatch, world.db, "get_user")
     before = files_under(world.music)
@@ -112,7 +126,9 @@ def test_a_failing_user_read_is_released(world, monkeypatch):
     assert files_under(world.music) == before and live(world, uuid_id)
 
 
-def test_a_failing_journal_write_is_released_with_nothing_moved(world, monkeypatch):
+def test_a_failing_journal_write_is_released_with_nothing_moved(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id, op = _job(world)
     _fail_once(monkeypatch, world.db, "begin_track_deletion")
     before = files_under(world.music)
@@ -124,7 +140,9 @@ def test_a_failing_journal_write_is_released_with_nothing_moved(world, monkeypat
 
 
 @pytest.mark.parametrize("delta", [7], ids=["conflict"])
-def test_a_failing_outcome_write_of_a_conflict_is_released_then_finished(world, monkeypatch, delta):
+def test_a_failing_outcome_write_of_a_conflict_is_released_then_finished(
+    world: World, monkeypatch: pytest.MonkeyPatch, delta: int
+) -> None:
     uuid_id, op = _job(world, delta=delta)
     _fail_once(monkeypatch, world.db, "finish_deletion_item")
     executor = make_executor(world)
@@ -136,7 +154,9 @@ def test_a_failing_outcome_write_of_a_conflict_is_released_then_finished(world, 
     assert _status(world, op, uuid_id) == ("conflict", "conflict")
 
 
-def test_a_failing_outcome_after_a_cleared_rename_journal_is_released(world, monkeypatch):
+def test_a_failing_outcome_after_a_cleared_rename_journal_is_released(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id, op = _job(world)
     master = path_of(world, uuid_id)
     monkeypatch.setattr(file_ops, "move_file", lambda *a, **k: file_ops.MoveResult(moved=False))
@@ -156,7 +176,9 @@ def test_a_failing_outcome_after_a_cleared_rename_journal_is_released(world, mon
     assert _status(world, op, uuid_id) == ("failed", "rename")
 
 
-def test_a_failing_outcome_after_a_restored_commit_failure_is_released(world, monkeypatch):
+def test_a_failing_outcome_after_a_restored_commit_failure_is_released(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id, op = _job(world)
     master = path_of(world, uuid_id)
     _fail_once(monkeypatch, world.db, "_delete_track_in")
@@ -180,11 +202,13 @@ def test_a_failing_outcome_after_a_restored_commit_failure_is_released(world, mo
 # ── a kept journal: failed:recovery_required now, not after a restart ──────
 
 
-def test_a_failing_recovery_required_outcome_still_ends_the_item(world, monkeypatch):
+def test_a_failing_recovery_required_outcome_still_ends_the_item(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id, op = _job(world)
     master = path_of(world, uuid_id)
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_moved":  # a new import takes the path: no restore possible
             master.write_bytes(b"a new import took the path")
             sql(world, "UPDATE tracks SET revision = revision + 1000 WHERE uuid_id = ?", (uuid_id,))
@@ -206,12 +230,14 @@ def test_a_failing_recovery_required_outcome_still_ends_the_item(world, monkeypa
 # ── the database is still down when the release is tried ───────────────────
 
 
-def test_a_release_that_fails_is_retried_by_a_later_worker_step(world, monkeypatch):
+def test_a_release_that_fails_is_retried_by_a_later_worker_step(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id, op = _job(world)
     real = world.db._connection
     down = {"on": False}
 
-    def connection(*args, **kwargs):
+    def connection(*args: object, **kwargs: object) -> AbstractContextManager[sqlite3.Connection]:
         if down["on"]:
             raise sqlite3.OperationalError("unable to open database file")
         return real(*args, **kwargs)
@@ -220,7 +246,7 @@ def test_a_release_that_fails_is_retried_by_a_later_worker_step(world, monkeypat
 
     seen = []
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_claim" and not seen:
             seen.append(name)
             down["on"] = True  # the database goes away right after the claim
@@ -245,7 +271,9 @@ def test_a_release_that_fails_is_retried_by_a_later_worker_step(world, monkeypat
 # and the verdict proves identity before it touches anything.
 
 
-def _assert_path_never_logged(caplog, capsys):
+def _assert_path_never_logged(
+    caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
     """The raised message is a file path: it must reach neither the logs nor the
     process output (the worker logs the exception class only)."""
     out = capsys.readouterr()
@@ -255,11 +283,13 @@ def _assert_path_never_logged(caplog, capsys):
     assert all("/music/secret" not in r.getMessage() for r in caplog.records)
 
 
-def _raise_once(monkeypatch, target, name, *, on_call=1):
+def _raise_once(
+    monkeypatch: pytest.MonkeyPatch, target: object, name: str, *, on_call: int = 1
+) -> dict[str, int]:
     real = getattr(target, name)
     calls = {"n": 0}
 
-    def wrapper(*args, **kwargs):
+    def wrapper(*args: object, **kwargs: object) -> object:
         calls["n"] += 1
         if calls["n"] == on_call:
             raise RuntimeError("/music/secret/path.flac")
@@ -269,12 +299,14 @@ def _raise_once(monkeypatch, target, name, *, on_call=1):
     return calls
 
 
-def test_an_exception_right_after_the_journal_write_is_released(world, caplog, capsys):
+def test_an_exception_right_after_the_journal_write_is_released(
+    world: World, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
     uuid_id, op = _job(world)
     master = path_of(world, uuid_id)
     raised = []
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_journal" and not raised:
             raised.append(name)
             assert journal(world, uuid_id) is not None  # the journal is written
@@ -295,8 +327,11 @@ def test_an_exception_right_after_the_journal_write_is_released(world, caplog, c
 
 
 def test_an_exception_from_the_directory_sync_after_the_move_is_released(
-    world, monkeypatch, caplog, capsys
-):
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     from app.services import deletion_worker
 
     uuid_id, op = _job(world)
@@ -315,8 +350,11 @@ def test_an_exception_from_the_directory_sync_after_the_move_is_released(
 
 
 def test_an_exception_in_the_target_read_under_the_lock_is_released(
-    world, monkeypatch, caplog, capsys
-):
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     uuid_id, op = _job(world)
     _raise_once(monkeypatch, world.db, "read_deletion_target", on_call=2)  # 1 = the lock-free read
     before = files_under(world.music)
@@ -331,7 +369,12 @@ def test_an_exception_in_the_target_read_under_the_lock_is_released(
     _assert_path_never_logged(caplog, capsys)
 
 
-def test_an_exception_in_the_master_path_check_is_released(world, monkeypatch, caplog, capsys):
+def test_an_exception_in_the_master_path_check_is_released(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     from app.services import deletion_worker
 
     uuid_id, op = _job(world)
@@ -351,7 +394,9 @@ def test_an_exception_in_the_master_path_check_is_released(world, monkeypatch, c
 # ── a released item waits a poll before its next claim ─────────────────────
 
 
-def test_a_step_that_released_its_item_answers_error_so_the_worker_waits(world, monkeypatch):
+def test_a_step_that_released_its_item_answers_error_so_the_worker_waits(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # "error" makes the shared base wait idle_poll_s (or until wake()) before
     # the next claim, so a fault confined to one item cannot burn its three
     # releases in milliseconds.
@@ -363,14 +408,14 @@ def test_a_step_that_released_its_item_answers_error_so_the_worker_waits(world, 
         """Writes down each step's outcome and each wait the loop asks for;
         nothing really waits, and the second wait stops the loop."""
 
-        def process_one(self):
+        def process_one(self) -> str:
             outcome = super().process_one()
             if outcome == "error":
                 _released(world, op, uuid_id)
             events.append(outcome)
             return outcome
 
-        def _wait(self, timeout):
+        def _wait(self, timeout: float) -> None:
             events.append(("wait", timeout))
             if events.count(("wait", timeout)) == 2:
                 self.request_stop()
@@ -382,7 +427,9 @@ def test_a_step_that_released_its_item_answers_error_so_the_worker_waits(world, 
     assert _status(world, op, uuid_id) == ("deleted", None)
 
 
-def test_a_keep_site_release_also_answers_error(world, monkeypatch):
+def test_a_keep_site_release_also_answers_error(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # A designed keep site (here the directory sync after the move) releases
     # through `_release_held`, not an escaping exception; that requeue must wait
     # a poll too.
@@ -399,12 +446,14 @@ def test_a_keep_site_release_also_answers_error(world, monkeypatch):
     assert _status(world, op, uuid_id) == ("deleted", None)
 
 
-def test_a_step_that_ended_its_item_as_recovery_required_is_done(world, monkeypatch):
+def test_a_step_that_ended_its_item_as_recovery_required_is_done(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # A terminal outcome is not a requeue: nothing is re-claimed, no wait needed.
     uuid_id, op = _job(world)
     master = path_of(world, uuid_id)
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_moved":
             master.write_bytes(b"a new import took the path")
             sql(world, "UPDATE tracks SET revision = revision + 1000 WHERE uuid_id = ?", (uuid_id,))
@@ -424,10 +473,12 @@ def test_a_step_that_ended_its_item_as_recovery_required_is_done(world, monkeypa
 # ── a fault that never clears: bounded, never a hot loop ───────────────────
 
 
-def test_a_permanent_database_fault_ends_the_item_failed_after_a_few_releases(world, monkeypatch):
+def test_a_permanent_database_fault_ends_the_item_failed_after_a_few_releases(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id, op = _job(world)
 
-    def broken(*args, **kwargs):
+    def broken(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database disk image is malformed")
 
     monkeypatch.setattr(world.db, "read_deletion_target", broken)
@@ -454,12 +505,15 @@ def test_a_permanent_database_fault_ends_the_item_failed_after_a_few_releases(wo
     ids=["locked", "busy", "io", "oserror"],
 )
 def test_a_fault_that_never_clears_ends_busy_only_when_the_database_was_busy(
-    world, monkeypatch, error, expected
-):
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    expected: tuple[str, str],
+) -> None:
     uuid_id, op = _job(world)
     master = path_of(world, uuid_id)
 
-    def broken(*args, **kwargs):
+    def broken(*args: object, **kwargs: object) -> NoReturn:
         raise error
 
     monkeypatch.setattr(world.db, "read_deletion_target", broken)
@@ -472,12 +526,14 @@ def test_a_fault_that_never_clears_ends_busy_only_when_the_database_was_busy(
     assert master.read_bytes() == b"master A/Album/a.flac"
 
 
-def test_the_last_fault_decides_after_mixed_faults(world, monkeypatch):
+def test_the_last_fault_decides_after_mixed_faults(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Busy twice, then a broken database: the retries end on the last error."""
     uuid_id, op = _job(world)
     errors = [sqlite3.OperationalError("database is locked")] * 2
 
-    def flaky(*args, **kwargs):
+    def flaky(*args: object, **kwargs: object) -> NoReturn:
         if errors:
             raise errors.pop(0)
         raise sqlite3.OperationalError("disk I/O error")
@@ -489,13 +545,15 @@ def test_the_last_fault_decides_after_mixed_faults(world, monkeypatch):
     assert _status(world, op, uuid_id) == ("failed", "internal_error")
 
 
-def test_a_busy_fault_stays_busy_when_the_final_outcome_write_was_retried(world, monkeypatch):
+def test_a_busy_fault_stays_busy_when_the_final_outcome_write_was_retried(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The retry cap's own outcome write fails once (the database is still
     busy), so a later step releases the item again: the busy cause is kept and
     the target still ends busy, never failed:internal_error."""
     uuid_id, op = _job(world)
 
-    def locked(*args, **kwargs):
+    def locked(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(world.db, "read_deletion_target", locked)
@@ -516,14 +574,16 @@ def test_a_busy_fault_stays_busy_when_the_final_outcome_write_was_retried(world,
     assert _status(world, op, uuid_id) == ("busy", "busy")
 
 
-def test_a_busy_commit_whose_journal_clear_is_also_busy_ends_busy_at_the_cap(world, monkeypatch):
+def test_a_busy_commit_whose_journal_clear_is_also_busy_ends_busy_at_the_cap(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The commit answers "database is locked", the file is put back, and
     clearing the journal is locked too, every time: the keep site carries the
     busy cause, so the cap ends busy, not failed:internal_error."""
     uuid_id, op = _job(world)
     master = path_of(world, uuid_id)
 
-    def locked(*args, **kwargs):
+    def locked(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(world.db, "commit_track_deletion", locked)

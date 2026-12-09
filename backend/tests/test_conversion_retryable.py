@@ -4,10 +4,15 @@ every failure the server stores and answered as ``retryable`` by ``/jobs``."""
 
 import errno
 import sqlite3
+from collections.abc import Callable
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
+from app.database import Database
 from app.database.deletion import TrackPendingDeletion
+from app.models import Track
 from app.routers.jobs import _job_to_response
 from app.services import conversion as conv_mod
 from app.services import journal_settle
@@ -28,11 +33,13 @@ from app.services.path_sanitize import PathEscapesRoot
 from app.services.transcoder import TranscodeResult, transcode
 from tests.conversion_fixtures import (
     _add_track,
+    _FakeCoordinator,
     _lib,
     _make_orchestrator,
     _root,
     _run_submitted,
 )
+from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
 from tests.test_conversion_queue import job, make, run, user
 from tests.tool_call_capture import bound_to
@@ -42,11 +49,11 @@ PERMISSION_SENTENCE = (
 )
 
 
-def _flag(db, job_id):
+def _flag(db: Database, job_id: int) -> int | None:
     return run(db, "SELECT retryable FROM conversion_jobs WHERE id = ?", (job_id,))[0]["retryable"]
 
 
-def _set_flag(db, job_id, value):
+def _set_flag(db: Database, job_id: int, value: int | None) -> None:
     run(db, "UPDATE conversion_jobs SET retryable = ? WHERE id = ?", (value, job_id))
 
 
@@ -54,7 +61,7 @@ def _set_flag(db, job_id, value):
 
 
 @pytest.mark.parametrize("value", [0, 1, None])
-def test_the_column_holds_yes_no_or_unknown(tmp_path, value):
+def test_the_column_holds_yes_no_or_unknown(tmp_path: Path, value: int | None) -> None:
     db = make(tmp_path)
     job_id = job(db, user(db, "ann"))
 
@@ -63,7 +70,7 @@ def test_the_column_holds_yes_no_or_unknown(tmp_path, value):
     assert _flag(db, job_id) == value
 
 
-def test_the_column_refuses_anything_but_yes_or_no(tmp_path):
+def test_the_column_refuses_anything_but_yes_or_no(tmp_path: Path) -> None:
     db = make(tmp_path)
     job_id = job(db, user(db, "ann"))
 
@@ -71,7 +78,7 @@ def test_the_column_refuses_anything_but_yes_or_no(tmp_path):
         _set_flag(db, job_id, 2)
 
 
-def test_a_new_job_is_unknown_and_its_row_carries_the_flag(tmp_path):
+def test_a_new_job_is_unknown_and_its_row_carries_the_flag(tmp_path: Path) -> None:
     db = make(tmp_path)
     ann = user(db, "ann")
     job_id = job(db, ann)
@@ -83,7 +90,7 @@ def test_a_new_job_is_unknown_and_its_row_carries_the_flag(tmp_path):
     assert keys[keys.index("error_text") + 1] == "retryable"
 
 
-def test_the_claimed_row_carries_the_flag(tmp_path):
+def test_the_claimed_row_carries_the_flag(tmp_path: Path) -> None:
     from app.services.work_pool import UserTurns
 
     db = make(tmp_path)
@@ -99,7 +106,7 @@ def test_the_claimed_row_carries_the_flag(tmp_path):
 
 
 @pytest.mark.parametrize("given, stored", [(True, 1), (False, 0)])
-def test_a_failure_stores_the_flag_it_is_given(tmp_path, given, stored):
+def test_a_failure_stores_the_flag_it_is_given(tmp_path: Path, given: bool, stored: int) -> None:
     db = make(tmp_path)
     ann = user(db, "ann")
     job_id = job(db, ann, status="running")
@@ -109,7 +116,7 @@ def test_a_failure_stores_the_flag_it_is_given(tmp_path, given, stored):
     assert _flag(db, job_id) == stored
 
 
-def test_a_failure_without_a_flag_is_unknown(tmp_path):
+def test_a_failure_without_a_flag_is_unknown(tmp_path: Path) -> None:
     db = make(tmp_path)
     ann = user(db, "ann")
     job_id = job(db, ann, status="running")
@@ -120,7 +127,7 @@ def test_a_failure_without_a_flag_is_unknown(tmp_path):
     assert _flag(db, job_id) is None
 
 
-def test_a_job_put_back_in_the_queue_forgets_its_flag(tmp_path):
+def test_a_job_put_back_in_the_queue_forgets_its_flag(tmp_path: Path) -> None:
     db = make(tmp_path)
     ann = user(db, "ann")
     job_id = job(db, ann, status="running")
@@ -131,7 +138,7 @@ def test_a_job_put_back_in_the_queue_forgets_its_flag(tmp_path):
     assert _flag(db, job_id) is None
 
 
-def test_a_settled_swap_stores_its_flag_and_a_done_one_clears_it(tmp_path):
+def test_a_settled_swap_stores_its_flag_and_a_done_one_clears_it(tmp_path: Path) -> None:
     db = make(tmp_path)
     ann = user(db, "ann")
     failed = job(db, ann, status="done")
@@ -149,7 +156,7 @@ def test_a_settled_swap_stores_its_flag_and_a_done_one_clears_it(tmp_path):
     assert _flag(db, done) is None
 
 
-def _committed_in_place(tmp_path):
+def _committed_in_place(tmp_path: Path) -> tuple[OwnedTestDatabase, Track, int, int | None]:
     db, orch, _ = _make_orchestrator(tmp_path)
     source = _root(tmp_path) / "song.mp3"
     source.write_bytes(b"x" * 700)
@@ -169,7 +176,7 @@ def _committed_in_place(tmp_path):
     return db, track, job_id, journal_id
 
 
-def test_an_undone_swap_stores_its_flag(tmp_path):
+def test_an_undone_swap_stores_its_flag(tmp_path: Path) -> None:
     db, track, job_id, journal_id = _committed_in_place(tmp_path)
 
     assert (
@@ -210,18 +217,20 @@ def test_an_undone_swap_stores_its_flag(tmp_path):
         (lambda: RuntimeError("anything else"), True),
     ],
 )
-def test_each_failure_says_whether_a_retry_can_help(error, expected):
+def test_each_failure_says_whether_a_retry_can_help(
+    error: Callable[[], Exception], expected: bool
+) -> None:
     assert ConversionOrchestrator._job_failure_retryable(error()) is expected
 
 
-def test_a_disk_full_conversion_failure_can_be_retried_whatever_it_says():
+def test_a_disk_full_conversion_failure_can_be_retried_whatever_it_says() -> None:
     error = ConversionFailed(conv_mod.TRACK_GONE_ERROR, retryable=False)
     error.__cause__ = OSError(28, "No space left on device")
 
     assert ConversionOrchestrator._job_failure_retryable(error) is True
 
 
-def test_a_conversion_failure_can_be_retried_unless_it_says_otherwise():
+def test_a_conversion_failure_can_be_retried_unless_it_says_otherwise() -> None:
     assert ConversionFailed("x").retryable is True
     assert ConversionFailed("x", retryable=False).retryable is False
     assert str(ConversionFailed("x", retryable=False)) == "x"
@@ -230,7 +239,9 @@ def test_a_conversion_failure_can_be_retried_unless_it_says_otherwise():
 # ── what a run stores ────────────────────────────────────────────────────────
 
 
-def _seeded(tmp_path, codec="flac"):
+def _seeded(
+    tmp_path: Path, codec: str = "flac"
+) -> tuple[OwnedTestDatabase, ConversionOrchestrator, _FakeCoordinator, Path, Track]:
     db, orch, coordinator = _make_orchestrator(tmp_path)
     source = _root(tmp_path) / f"song.{codec}"
     source.write_bytes(b"fake")
@@ -238,19 +249,21 @@ def _seeded(tmp_path, codec="flac"):
     return db, orch, coordinator, source, track
 
 
-def _running_job(db, uuid_id, target_codec="aac"):
+def _running_job(db: OwnedTestDatabase, uuid_id: str, target_codec: str = "aac") -> int:
     owner = db.owner_id
     job_id = db.insert_conversion_job(uuid_id, target_codec, "m4a", 192, owner_id=owner)
     assert db.mark_conversion_job_running(job_id)
     return job_id
 
 
-def _run(orch, db, job_id):
-    orch._run_job(db.get_conversion_job(job_id), object())
+def _run(orch: ConversionOrchestrator, db: OwnedTestDatabase, job_id: int) -> dict | None:
+    orch._run_job(must(db.get_conversion_job(job_id)), object())
     return db.get_conversion_job(job_id)
 
 
-def test_a_transcode_failure_can_be_retried(tmp_path, monkeypatch):
+def test_a_transcode_failure_can_be_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, orch, coordinator, _, track = _seeded(tmp_path)
     job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
     monkeypatch.setattr(
@@ -264,7 +277,7 @@ def test_a_transcode_failure_can_be_retried(tmp_path, monkeypatch):
     assert (got["status"], got["retryable"]) == ("failed", 1)
 
 
-def test_a_job_whose_track_is_gone_cannot_be_retried(tmp_path):
+def test_a_job_whose_track_is_gone_cannot_be_retried(tmp_path: Path) -> None:
     db, orch, _, _, track = _seeded(tmp_path)
     job_id = _running_job(db, track.uuid_id)
     run(db, "DELETE FROM tracks WHERE uuid_id = ?", (track.uuid_id,))
@@ -278,7 +291,9 @@ def test_a_job_whose_track_is_gone_cannot_be_retried(tmp_path):
     )
 
 
-def test_a_library_folder_that_cannot_be_entered_cannot_be_retried(tmp_path, monkeypatch):
+def test_a_library_folder_that_cannot_be_entered_cannot_be_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, orch, _, _, track = _seeded(tmp_path)
     job_id = _running_job(db, track.uuid_id)
     monkeypatch.setattr(
@@ -291,11 +306,13 @@ def test_a_library_folder_that_cannot_be_entered_cannot_be_retried(tmp_path, mon
     assert (got["error_text"], got["retryable"]) == (PERMISSION_SENTENCE, 0)
 
 
-def test_a_library_folder_outside_the_music_folder_cannot_be_retried(tmp_path, monkeypatch):
+def test_a_library_folder_outside_the_music_folder_cannot_be_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, orch, _, _, track = _seeded(tmp_path)
     job_id = _running_job(db, track.uuid_id)
 
-    def escapes(*args, **kwargs):
+    def escapes(*args: object, **kwargs: object) -> NoReturn:
         raise PathEscapesRoot("p")
 
     monkeypatch.setattr("app.services.conversion.library_root", escapes)
@@ -305,7 +322,7 @@ def test_a_library_folder_outside_the_music_folder_cannot_be_retried(tmp_path, m
     assert (got["error_text"], got["retryable"]) == (conv_mod.LIBRARY_FOLDER_ERROR, 0)
 
 
-def test_a_request_the_server_cannot_meet_cannot_be_retried(tmp_path):
+def test_a_request_the_server_cannot_meet_cannot_be_retried(tmp_path: Path) -> None:
     db, orch, _, _, track = _seeded(tmp_path)
     job_id = _running_job(db, track.uuid_id)
     orch.available_encoders = frozenset({"mp3"})
@@ -316,7 +333,9 @@ def test_a_request_the_server_cannot_meet_cannot_be_retried(tmp_path):
     assert got["retryable"] == 0
 
 
-def test_a_destination_outside_the_library_cannot_be_retried(tmp_path, monkeypatch):
+def test_a_destination_outside_the_library_cannot_be_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, orch, _, _source, track = _seeded(tmp_path)
     job_id = _running_job(db, track.uuid_id)
     monkeypatch.setattr(
@@ -328,7 +347,7 @@ def test_a_destination_outside_the_library_cannot_be_retried(tmp_path, monkeypat
     assert (got["error_text"], got["retryable"]) == (conv_mod.DESTINATION_OUTSIDE_ERROR, 0)
 
 
-def test_a_missing_master_cannot_be_retried(tmp_path):
+def test_a_missing_master_cannot_be_retried(tmp_path: Path) -> None:
     db, orch, _, source, track = _seeded(tmp_path)
     job_id = _running_job(db, track.uuid_id)
     source.unlink()
@@ -338,7 +357,7 @@ def test_a_missing_master_cannot_be_retried(tmp_path):
     assert (got["error_text"], got["retryable"]) == (conv_mod.MASTER_MISSING_ERROR, 0)
 
 
-def test_a_damaged_original_cannot_be_retried(tmp_path):
+def test_a_damaged_original_cannot_be_retried(tmp_path: Path) -> None:
     _, orch, _, source, track = _seeded(tmp_path, codec="wav")
     orch.check_strict_decode = lambda *a, **k: conv_mod.audio_identity.REASON_DECODE_ERROR
 
@@ -349,14 +368,14 @@ def test_a_damaged_original_cannot_be_retried(tmp_path):
     assert failure.value.retryable is False
 
 
-def _exact(digest):
+def _exact(digest: str) -> ExactAudioHash:
     return ExactAudioHash(
         kind=KIND_PCM, digest=digest, sample_rate_hz=44100, channels=2, bits_per_sample=16
     )
 
 
 @pytest.mark.parametrize("stored", [False, True])
-def test_a_converted_copy_with_other_audio_cannot_be_retried(tmp_path, stored):
+def test_a_converted_copy_with_other_audio_cannot_be_retried(tmp_path: Path, stored: bool) -> None:
     _, orch, _, source, track = _seeded(tmp_path)
     orch.compute_identity = lambda *a, **k: AudioIdentity(
         exact=_exact("a"), tool_versions=None, computed_at=0
@@ -375,10 +394,10 @@ def test_a_converted_copy_with_other_audio_cannot_be_retried(tmp_path, stored):
 class _RefusingDatabase:
     """Refuses every failure write and records what it was asked to store."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls = []
 
-    def mark_conversion_job_failed(self, *args, **kwargs):
+    def mark_conversion_job_failed(self, *args: object, **kwargs: object) -> NoReturn:
         self.calls.append((args, kwargs))
         raise sqlite3.OperationalError("refused")
 
@@ -390,7 +409,9 @@ class _RefusingDatabase:
         (None, (conv_mod.CONVERSION_FAILED_ERROR, True)),
     ],
 )
-def test_the_second_write_and_the_kept_failure_carry_the_first_flag(tmp_path, kept, expected):
+def test_the_second_write_and_the_kept_failure_carry_the_first_flag(
+    tmp_path: Path, kept: tuple[str, bool] | None, expected: tuple[str, bool]
+) -> None:
     _, orch, _ = _make_orchestrator(tmp_path)
     refusing = _RefusingDatabase()
     orch.database = refusing
@@ -415,7 +436,7 @@ def test_the_second_write_and_the_kept_failure_carry_the_first_flag(tmp_path, ke
     assert (refusing.calls[-1][0][1], refusing.calls[-1][1]["retryable"]) == expected
 
 
-def test_a_kept_failure_writes_its_flag(tmp_path):
+def test_a_kept_failure_writes_its_flag(tmp_path: Path) -> None:
     db = make(tmp_path)
     ann = user(db, "ann")
     job_id = job(db, ann, status="running")
@@ -429,19 +450,21 @@ def test_a_kept_failure_writes_its_flag(tmp_path):
 
 
 class _RecordingLibrary:
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls = []
 
-    def undo_inplace_conversion(self, *args, **kwargs):
+    def undo_inplace_conversion(self, *args: object, **kwargs: object) -> None:
         self.calls.append(("undo", args, kwargs))
         return
 
-    def mark_conversion_job_failed(self, *args, **kwargs):
+    def mark_conversion_job_failed(self, *args: object, **kwargs: object) -> bool:
         self.calls.append(("failed", args, kwargs))
         return True
 
 
-def test_a_refused_swap_can_be_retried_and_one_kept_for_the_next_start_cannot(tmp_path):
+def test_a_refused_swap_can_be_retried_and_one_kept_for_the_next_start_cannot(
+    tmp_path: Path,
+) -> None:
     _, orch, _, _, track = _seeded(tmp_path)
     staged = tmp_path / "staged.m4a"
     staged.write_bytes(b"s")
@@ -456,7 +479,7 @@ def test_a_refused_swap_can_be_retried_and_one_kept_for_the_next_start_cannot(tm
     assert (failed_args[1], failed_kw["retryable"]) == (conv_mod.SWAP_PENDING_ERROR, False)
 
 
-def test_a_job_interrupted_by_a_restart_can_be_retried(tmp_path):
+def test_a_job_interrupted_by_a_restart_can_be_retried(tmp_path: Path) -> None:
     db = make(tmp_path)
     ann = user(db, "ann")
     job_id = job(db, ann, status="running")
@@ -478,7 +501,9 @@ def test_a_job_interrupted_by_a_restart_can_be_retried(tmp_path):
         (None, None),
     ],
 )
-def test_a_settled_swap_says_whether_a_retry_can_help(tmp_path, text, stored):
+def test_a_settled_swap_says_whether_a_retry_can_help(
+    tmp_path: Path, text: str | None, stored: int | None
+) -> None:
     db = make(tmp_path)
     ann = user(db, "ann")
     job_id = job(db, ann, status="done")
@@ -496,7 +521,7 @@ def test_a_settled_swap_says_whether_a_retry_can_help(tmp_path, text, stored):
     assert _flag(db, job_id) == stored
 
 
-def test_every_text_start_up_recovery_stores_has_a_flag():
+def test_every_text_start_up_recovery_stores_has_a_flag() -> None:
     assert journal_settle.SWAP_TEXT_RETRYABLE == {
         journal_settle.TRACK_CHANGED_TEXT: True,
         journal_settle.SWAP_LOST_TEXT: True,
@@ -508,12 +533,14 @@ def test_every_text_start_up_recovery_stores_has_a_flag():
 
 
 @pytest.mark.parametrize("stored, answered", [(1, True), (0, False), (None, None)])
-def test_the_answer_says_yes_no_or_unknown(tmp_path, stored, answered):
+def test_the_answer_says_yes_no_or_unknown(
+    tmp_path: Path, stored: int | None, answered: bool | None
+) -> None:
     db = make(tmp_path)
     ann = user(db, "ann")
     job_id = job(db, ann, status="failed")
     _set_flag(db, job_id, stored)
 
-    body = _job_to_response(db.get_conversion_job(job_id, owner_id=ann)).model_dump()
+    body = _job_to_response(must(db.get_conversion_job(job_id, owner_id=ann))).model_dump()
 
     assert body["retryable"] is answered

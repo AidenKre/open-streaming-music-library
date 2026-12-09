@@ -8,11 +8,14 @@ are cleaned up as for a conflict, and its staged source is given back from
 
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, Unpack
 
 import pytest
 
 from app.services import upload_placement
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import FakeCoverArt, journal, reservations
@@ -28,7 +31,7 @@ from tests.upload_validation_fixtures import item_row
 FINAL = {"v": 1, "title": "Airbag", "artist": "Radiohead", "album": "OK Computer"}
 
 
-def _commit(db, music, *, decided_by):
+def _commit(db: OwnedTestDatabase, music: Path, *, decided_by: str) -> dict:
     """A ``prepared`` commit of an Import without review upload, with its work
     copy and work reservation on disk and art it created journaled."""
     commit = prepared_commit(db, music)
@@ -59,7 +62,14 @@ def _commit(db, music, *, decided_by):
     return commit
 
 
-def _library_copy(db, music, *, title="Airbag", artist="Radiohead", album="OK Computer"):
+def _library_copy(
+    db: OwnedTestDatabase,
+    music: Path,
+    *,
+    title: str = "Airbag",
+    artist: str = "Radiohead",
+    album: str = "OK Computer",
+) -> str:
     track = library_track(db, music)
     sql(
         db,
@@ -69,7 +79,7 @@ def _library_copy(db, music, *, title="Airbag", artist="Radiohead", album="OK Co
     return track
 
 
-def _rows(db, commit, purpose):
+def _rows(db: OwnedTestDatabase, commit: dict, purpose: str) -> list[dict]:
     return [
         r
         for r in reservations(db, commit["owner_id"])
@@ -77,13 +87,20 @@ def _rows(db, commit, purpose):
     ]
 
 
-def _publish(db, music, commit, seam=None):
+def _publish(
+    db: OwnedTestDatabase,
+    music: Path,
+    commit: dict,
+    seam: Callable[[str], object] | None = None,
+) -> tuple[str, FakeCoverArt]:
     covers = FakeCoverArt()
     outcome = make_publisher(db, music, cover_art=covers, seam=seam)(journal(db, commit))
     return outcome, covers
 
 
-def _after_the_move(db, music, commit, effect):
+def _after_the_move(
+    db: OwnedTestDatabase, music: Path, commit: dict, effect: Callable[[Path], str]
+) -> tuple[Callable[[str], None], dict[str, Any]]:
     """The commit's final name moved into a folder of the owner's library, and
     a seam that runs ``effect`` once the file is placed there, just before the
     insert's transaction (the copy is found by the guard in that transaction)."""
@@ -95,7 +112,7 @@ def _after_the_move(db, music, commit, effect):
     )
     seen = {}
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "before_insert_commit" and not seen:
             seen["final"] = Path(journal(db, commit)["final_path"])
             seen["track"] = effect(seen["final"])
@@ -103,7 +120,7 @@ def _after_the_move(db, music, commit, effect):
     return seam, seen
 
 
-def _held_with_source_kept(db, commit, track):
+def _held_with_source_kept(db: OwnedTestDatabase, commit: dict, track: str) -> None:
     item = item_row(db, commit)
     assert (item["state"], item["hold_reason"]) == ("duplicate_conflict", None)
     assert json.loads(item["conflict_track_uuids"]) == [track]
@@ -112,7 +129,9 @@ def _held_with_source_kept(db, commit, track):
     assert len(_rows(db, commit, "upload_source")) == 1
 
 
-def test_a_server_made_import_whose_copy_has_the_same_tags_is_skipped(db, music):
+def test_a_server_made_import_whose_copy_has_the_same_tags_is_skipped(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _commit(db, music, decided_by="server")
     track = _library_copy(db, music, title=" airbag", album="ok computer")
 
@@ -135,7 +154,7 @@ def test_a_server_made_import_whose_copy_has_the_same_tags_is_skipped(db, music)
     assert _rows(db, commit, "upload_source") == []
 
 
-def test_the_skip_names_the_first_copy_whose_tags_match(db, music):
+def test_the_skip_names_the_first_copy_whose_tags_match(db: OwnedTestDatabase, music: Path) -> None:
     commit = _commit(db, music, decided_by="server")
     _library_copy(db, music, title="Lucky")
     track = _library_copy(db, music)
@@ -146,7 +165,9 @@ def test_the_skip_names_the_first_copy_whose_tags_match(db, music):
 
 
 @pytest.mark.parametrize("field", ["title", "artist", "album"])
-def test_a_server_made_import_whose_copy_has_other_tags_is_held_with_its_source(db, music, field):
+def test_a_server_made_import_whose_copy_has_other_tags_is_held_with_its_source(
+    db: OwnedTestDatabase, music: Path, field: str
+) -> None:
     commit = _commit(db, music, decided_by="server")
     track = _library_copy(db, music, **{field: "Something else"})
 
@@ -158,7 +179,7 @@ def test_a_server_made_import_whose_copy_has_other_tags_is_held_with_its_source(
     assert covers.released == [500]
 
 
-def test_a_commit_a_person_made_is_never_skipped(db, music):
+def test_a_commit_a_person_made_is_never_skipped(db: OwnedTestDatabase, music: Path) -> None:
     commit = _commit(db, music, decided_by="user")
     track = _library_copy(db, music)
 
@@ -168,7 +189,9 @@ def test_a_commit_a_person_made_is_never_skipped(db, music):
     _held_with_source_kept(db, commit, track)
 
 
-def test_the_conflict_record_answers_the_skip_and_the_hold(db, music):
+def test_the_conflict_record_answers_the_skip_and_the_hold(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     skipped = _commit(db, music, decided_by="server")
     same = _library_copy(db, music)
     held = _commit(db, music, decided_by="user")
@@ -193,7 +216,9 @@ def test_the_conflict_record_answers_the_skip_and_the_hold(db, music):
     )
 
 
-def test_a_copy_found_after_the_move_with_the_same_tags_is_skipped(db, music):
+def test_a_copy_found_after_the_move_with_the_same_tags_is_skipped(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _commit(db, music, decided_by="server")
     seam, seen = _after_the_move(
         db, music, commit, lambda final: _library_copy(db, music, album="OK COMPUTER")
@@ -220,10 +245,12 @@ def test_a_copy_found_after_the_move_with_the_same_tags_is_skipped(db, music):
     assert _rows(db, commit, "upload_source") == []
 
 
-def test_a_placed_file_whose_path_a_track_now_names_is_never_removed(db, music):
+def test_a_placed_file_whose_path_a_track_now_names_is_never_removed(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _commit(db, music, decided_by="server")
 
-    def copy_and_a_track_on_the_path(final):
+    def copy_and_a_track_on_the_path(final: Path) -> str:
         add_track(db, final, owner_id=add_test_user(db, "bob"))
         return _library_copy(db, music)
 
@@ -236,7 +263,9 @@ def test_a_placed_file_whose_path_a_track_now_names_is_never_removed(db, music):
     assert seen["final"].read_bytes() == commit["content"]
 
 
-def test_a_copy_found_after_the_move_with_other_tags_is_held_with_its_source(db, music):
+def test_a_copy_found_after_the_move_with_other_tags_is_held_with_its_source(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _commit(db, music, decided_by="server")
     seam, seen = _after_the_move(
         db, music, commit, lambda final: _library_copy(db, music, artist="Muse")
@@ -255,13 +284,14 @@ def test_a_copy_found_after_the_move_with_other_tags_is_held_with_its_source(db,
 from tests.upload_commit_fixtures import make_commit_worker  # noqa: E402
 from tests.upload_validation_fixtures import (  # noqa: E402
     FakeProbe,
+    ProbeKwargs,
     detected,
     make_worker,
     stage_item,
 )
 
 
-def _two_identical_files(db, music):
+def _two_identical_files(db: OwnedTestDatabase, music: Path) -> list[dict]:
     """Two files with the same audio, staged in one Import without review upload."""
     first = stage_item(db, music / ".uploads", content=b"twice")
     second = stage_item(
@@ -284,11 +314,11 @@ class _ProbeByFolder(FakeProbe):
     """The probe's answer for a file of each item's folder (its staged source
     at the check, its work copy at the import): that item's own title."""
 
-    def __init__(self, titles):
+    def __init__(self, titles: dict[Path, str]) -> None:
         super().__init__()
         self.titles = titles
 
-    def __call__(self, path, **kwargs):
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> object:
         self.result = detected(title=self.titles[Path(path).parent])
         return super().__call__(path, **kwargs)
 
@@ -297,8 +327,8 @@ class _ProbeByFolder(FakeProbe):
     "second_title, ends", [("Airbag", "duplicate"), ("Lucky", "duplicate_conflict")]
 )
 def test_two_identical_files_of_one_upload_both_import_and_the_second_meets_the_first(
-    db, music, second_title, ends
-):
+    db: OwnedTestDatabase, music: Path, second_title: str, ends: str
+) -> None:
     items = _two_identical_files(db, music)
     probe = _ProbeByFolder(
         {items[0]["source"].parent: "Airbag", items[1]["source"].parent: second_title}
@@ -337,7 +367,7 @@ def test_two_identical_files_of_one_upload_both_import_and_the_second_meets_the_
     assert sql(db, "SELECT COUNT(*) AS n FROM tracks")[0]["n"] == 1
 
 
-def journal_of(db, staged):
+def journal_of(db: OwnedTestDatabase, staged: dict) -> dict:
     [row] = sql(
         db,
         "SELECT * FROM upload_commit_journal WHERE owner_id = ? AND item_uuid = ?",

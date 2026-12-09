@@ -18,6 +18,7 @@ journals.
 import logging
 import os
 import shutil
+from typing import NoReturn
 
 import pytest
 
@@ -28,17 +29,19 @@ from tests.deletion_recovery_helpers import (
     janitor,
     recover,
 )
-from tests.deletion_world import item, journal, live, path_of, sql
+from tests.deletion_world import World, item, journal, live, path_of, sql
 from tests.rows import must
 
 
-def test_a_put_back_that_raises_never_strands_the_item(world, monkeypatch):
+def test_a_put_back_that_raises_never_strands_the_item(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A library without hard links gets the file renamed back; a link refused
     for another reason (EIO) raises, and that is what this case pins."""
     uuid_id, _rev, op = crashed_at(world, "after_rename")
     q = must(journal(world, uuid_id))["quarantine_path"]
 
-    def failing_link(*args, **kwargs):
+    def failing_link(*args: object, **kwargs: object) -> NoReturn:
         raise OSError(5, "Input/output error")
 
     monkeypatch.setattr(organizer.os, "link", failing_link)
@@ -58,7 +61,9 @@ def test_a_put_back_that_raises_never_strands_the_item(world, monkeypatch):
 
 
 @pytest.mark.parametrize("step", ["journal step", "janitor"])
-def test_an_operation_id_with_a_slash_never_walks_through_an_unchecked_folder(world, step):
+def test_an_operation_id_with_a_slash_never_walks_through_an_unchecked_folder(
+    world: World, step: str
+) -> None:
     point = "after_rename" if step == "journal step" else "after_commit"
     uuid_id, _rev, _op = crashed_at(world, point)
     q = must(journal(world, uuid_id))["quarantine_path"]
@@ -85,7 +90,9 @@ def test_an_operation_id_with_a_slash_never_walks_through_an_unchecked_folder(wo
     assert planted.exists()
 
 
-def test_a_committed_cleanup_finishes_when_the_original_folder_became_a_symlink(world):
+def test_a_committed_cleanup_finishes_when_the_original_folder_became_a_symlink(
+    world: World,
+) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_commit")
     q = must(journal(world, uuid_id))["quarantine_path"]
     album = os.path.dirname(must(journal(world, uuid_id))["original_path"])
@@ -101,7 +108,9 @@ def test_a_committed_cleanup_finishes_when_the_original_folder_became_a_symlink(
     assert (elsewhere / "empty").is_dir()  # pruning never leaves the owner's root
 
 
-def test_committed_journals_the_janitor_keeps_are_counted(world, caplog):
+def test_committed_journals_the_janitor_keeps_are_counted(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
     uuid_id, _rev, _op = crashed_at(world, "after_commit")
     q = must(journal(world, uuid_id))["quarantine_path"]
     os.unlink(q)

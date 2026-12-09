@@ -9,6 +9,10 @@ reads does not grow with tracks that cannot match.
 Prints: ``noisy(BASE, k)`` scores exactly 1 - k/32 (see ``fingerprint_fixtures``).
 """
 
+import sqlite3
+from collections.abc import Callable, Iterable
+from typing import Self
+
 import pytest
 
 from app.services import duplicate_detection
@@ -26,6 +30,7 @@ from app.services.duplicate_detection import (
     find_duplicates,
     find_matches,
 )
+from tests.database_fixtures import OwnedTestDatabase
 from tests.fingerprint_fixtures import ALGO, BASE, EXPLICIT, fp_track, noisy
 
 T = 1_800_000_000
@@ -33,15 +38,15 @@ SUBJECT_DIGEST = "ee" * 32
 
 
 @pytest.fixture
-def conn(db_conn):
+def conn(db_conn: sqlite3.Connection) -> sqlite3.Connection:
     return db_conn
 
 
-def print_of(items=BASE, duration=200.0):
+def print_of(items: Iterable[int] = BASE, duration: float = 200.0) -> FingerprintIdentity:
     return FingerprintIdentity("current", "fpcalc", ALGO, duration, tuple(items))
 
 
-def ident(*, exact=True, fingerprint=True) -> AudioIdentity:
+def ident(*, exact: bool = True, fingerprint: bool = True) -> AudioIdentity:
     return AudioIdentity(
         exact=ExactAudioHash(KIND_PCM, SUBJECT_DIGEST, 44100, 2, 16)
         if exact
@@ -52,7 +57,9 @@ def ident(*, exact=True, fingerprint=True) -> AudioIdentity:
     )
 
 
-def staged(item_uuid, *, items=BASE, digest=None) -> StagedIdentity:
+def staged(
+    item_uuid: str, *, items: Iterable[int] = BASE, digest: str | None = None
+) -> StagedIdentity:
     exact = ExactAudioHash(KIND_PCM, digest or (item_uuid.encode().hex() * 64)[:64], 44100, 2, 16)
     return StagedIdentity(
         StagedRef(item_uuid),
@@ -62,7 +69,7 @@ def staged(item_uuid, *, items=BASE, digest=None) -> StagedIdentity:
     )
 
 
-def library(db) -> dict[str, str]:
+def library(db: OwnedTestDatabase) -> dict[str, str]:
     """A library with an exact copy, strong and possible prints, a print below
     possible, one outside the length window and the subject itself."""
     return {
@@ -93,7 +100,9 @@ EXTRA = (
     ids=["both-layers", "fingerprint-only", "exact-only", "neither"],
 )
 @pytest.mark.parametrize("excluded", [False, True], ids=["all", "self-excluded"])
-def test_the_matches_only_path_gives_the_reports_matches(db, conn, subject, excluded):
+def test_the_matches_only_path_gives_the_reports_matches(
+    db: OwnedTestDatabase, conn: sqlite3.Connection, subject: AudioIdentity, excluded: bool
+) -> None:
     tracks = library(db)
     kwargs = {
         "owner_id": db.owner_id,
@@ -114,7 +123,12 @@ def test_the_matches_only_path_gives_the_reports_matches(db, conn, subject, excl
 
 
 @pytest.mark.parametrize("owner", [None, True, "1"])
-def test_the_matches_only_path_requires_a_real_owner(db, conn, owner):
+def test_the_matches_only_path_requires_a_real_owner(
+    db: OwnedTestDatabase,
+    conn: sqlite3.Connection,
+    # Reason: passes a wrong owner type on purpose to check the refusal
+    owner,  # noqa: ANN001
+) -> None:
     with pytest.raises(TypeError):
         find_matches(conn, ident(), owner_id=owner, params=EXPLICIT)
 
@@ -123,26 +137,32 @@ class _Reads:
     """What one call reads on ``conn``: its statements, and the virtual machine
     instructions SQLite ran for them (a deterministic count of the work)."""
 
-    def __init__(self, conn):
+    def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
         self.statements: list[str] = []
         self.steps = 0
 
-    def _step(self):
+    def _step(self) -> int:
         self.steps += 1
         return 0
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         self.conn.set_trace_callback(self.statements.append)
         self.conn.set_progress_handler(self._step, 1)
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> None:
         self.conn.set_trace_callback(None)
         self.conn.set_progress_handler(None, 1)
 
 
-def _reads(conn, fn, subject, owner_id, exclude):
+def _reads(
+    conn: sqlite3.Connection,
+    fn: Callable[..., object],
+    subject: AudioIdentity,
+    owner_id: int,
+    exclude: frozenset[str],
+) -> _Reads:
     """Counted on the second of two identical calls: the first also pays the
     connection's one-off costs (loading the schema, preparing statements)."""
     for _ in range(2):
@@ -151,7 +171,9 @@ def _reads(conn, fn, subject, owner_id, exclude):
     return reads
 
 
-def test_one_match_step_reads_two_queries_and_nothing_that_grows_with_unrelated_tracks(db, conn):
+def test_one_match_step_reads_two_queries_and_nothing_that_grows_with_unrelated_tracks(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     tracks = library(db)
     exclude = frozenset({tracks["self"]})
     subject = ident()
@@ -171,7 +193,9 @@ def test_one_match_step_reads_two_queries_and_nothing_that_grows_with_unrelated_
     assert large[find_matches].steps == small[find_matches].steps
 
 
-def test_the_report_still_counts_its_coverage(db, conn, monkeypatch):
+def test_the_report_still_counts_its_coverage(
+    db: OwnedTestDatabase, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
     library(db)
     calls = []
     real = duplicate_detection.coverage

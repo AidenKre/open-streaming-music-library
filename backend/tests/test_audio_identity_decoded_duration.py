@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -28,6 +30,9 @@ from app.services.ffmpeg_runner import (
 from app.services.identity_reasons import CaptureFailed
 from tests.tool_stand_ins import CaptureRunner
 
+if TYPE_CHECKING:
+    from app.services.fingerprinter import RawFingerprint
+
 
 def _block(out_time_us: str, progress: str) -> str:
     return (
@@ -38,14 +43,14 @@ def _block(out_time_us: str, progress: str) -> str:
 
 
 @pytest.fixture
-def audio_file(tmp_path) -> Path:
+def audio_file(tmp_path: Path) -> Path:
     path = tmp_path / "Private Artist - Private Title.flac"
     path.write_bytes(b"x" * (3 * 1024 * 1024))  # 3 MB: scaled timeout 33 s
     return path
 
 
 @pytest.fixture
-def runner(monkeypatch):
+def runner(monkeypatch: pytest.MonkeyPatch) -> Callable[..., CaptureRunner]:
     def install(
         stdout: str = "", returncode: int = 0, error: BaseException | None = None
     ) -> CaptureRunner:
@@ -65,12 +70,16 @@ def runner(monkeypatch):
 # --- reading the end time -------------------------------------------------------------------------
 
 
-def test_the_final_out_time_is_the_duration_in_seconds(runner, audio_file):
+def test_the_final_out_time_is_the_duration_in_seconds(
+    runner: Callable[..., CaptureRunner], audio_file: Path
+) -> None:
     runner(_block("30000000", "end"))
     assert measure_decoded_duration(audio_file) == 30.0
 
 
-def test_with_several_progress_blocks_the_last_one_wins(runner, audio_file):
+def test_with_several_progress_blocks_the_last_one_wins(
+    runner: Callable[..., CaptureRunner], audio_file: Path
+) -> None:
     runner(
         _block("1500000", "continue") + _block("12000000", "continue") + _block("187654321", "end")
     )
@@ -78,24 +87,32 @@ def test_with_several_progress_blocks_the_last_one_wins(runner, audio_file):
 
 
 @pytest.mark.parametrize("value", ["N/A", "0", "-23219", "", "abc", "1e9"])
-def test_an_end_time_that_is_not_a_positive_number_is_unknown(runner, audio_file, value):
+def test_an_end_time_that_is_not_a_positive_number_is_unknown(
+    runner: Callable[..., CaptureRunner], audio_file: Path, value: str
+) -> None:
     # Unknown is never 0 (the stored print needs duration_s > 0).
     runner(_block(value, "end"))
     assert measure_decoded_duration(audio_file) is None
 
 
-def test_a_positive_time_followed_by_an_unknown_final_time_is_unknown(runner, audio_file):
+def test_a_positive_time_followed_by_an_unknown_final_time_is_unknown(
+    runner: Callable[..., CaptureRunner], audio_file: Path
+) -> None:
     runner(_block("12000000", "continue") + _block("N/A", "end"))
     assert measure_decoded_duration(audio_file) is None
 
 
-def test_output_without_an_end_block_is_unknown(runner, audio_file):
+def test_output_without_an_end_block_is_unknown(
+    runner: Callable[..., CaptureRunner], audio_file: Path
+) -> None:
     runner(_block("12000000", "continue"))
     assert measure_decoded_duration(audio_file) is None
 
 
 @pytest.mark.parametrize("stdout", ["", "garbage\n\x00\xff", "progress=end\n"])
-def test_unreadable_output_is_unknown(runner, audio_file, stdout):
+def test_unreadable_output_is_unknown(
+    runner: Callable[..., CaptureRunner], audio_file: Path, stdout: str
+) -> None:
     runner(stdout)
     assert measure_decoded_duration(audio_file) is None
 
@@ -106,14 +123,16 @@ def test_unreadable_output_is_unknown(runner, audio_file, stdout):
 @pytest.mark.parametrize(
     "returncode, reason", [(1, "decode_error"), (-9, "killed"), (127, "tool_missing")]
 )
-def test_a_failed_decode_raises_its_reason(runner, audio_file, returncode, reason):
+def test_a_failed_decode_raises_its_reason(
+    runner: Callable[..., CaptureRunner], audio_file: Path, returncode: int, reason: str
+) -> None:
     runner(_block("30000000", "end"), returncode=returncode)
     with pytest.raises(CaptureFailed) as exc:
         measure_decoded_duration(audio_file)
     assert exc.value.reason == reason
 
 
-def test_a_runner_error_propagates(runner, audio_file):
+def test_a_runner_error_propagates(runner: Callable[..., CaptureRunner], audio_file: Path) -> None:
     runner(error=CaptureTimeout("too slow"))
     with pytest.raises(CaptureTimeout):
         measure_decoded_duration(audio_file)
@@ -123,8 +142,8 @@ def test_a_runner_error_propagates(runner, audio_file):
 
 
 def test_one_bounded_decode_of_the_first_audio_stream_with_the_callers_process_options(
-    runner, audio_file
-):
+    runner: Callable[..., CaptureRunner], audio_file: Path
+) -> None:
     fake = runner(_block("30000000", "end"))
     registry = FfmpegProcessRegistry()
     job_id = object()
@@ -162,7 +181,9 @@ def _has_pair(options: list[str], key: str, value: str) -> bool:
     return any(options[i] == key and options[i + 1] == value for i in range(len(options) - 1))
 
 
-def test_a_forced_format_is_passed_to_the_decode_before_its_input(runner, audio_file):
+def test_a_forced_format_is_passed_to_the_decode_before_its_input(
+    runner: Callable[..., CaptureRunner], audio_file: Path
+) -> None:
     fake = runner(_block("30000000", "end"))
 
     assert measure_decoded_duration(audio_file, options=ToolOptions(input_format="flac")) == 30.0
@@ -173,7 +194,9 @@ def test_a_forced_format_is_passed_to_the_decode_before_its_input(runner, audio_
     assert _has_pair(options, "-protocol_whitelist", "file")
 
 
-def test_without_a_forced_format_the_decode_names_no_demuxer(runner, audio_file):
+def test_without_a_forced_format_the_decode_names_no_demuxer(
+    runner: Callable[..., CaptureRunner], audio_file: Path
+) -> None:
     fake = runner(_block("30000000", "end"))
 
     measure_decoded_duration(audio_file)
@@ -189,10 +212,12 @@ class _NoDurationFingerprinter:
     algorithm = "chromaprint-2"
     tool_version = "1"
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    def fingerprint(self, path, *, max_seconds=120, options=NO_OPTIONS):
+    def fingerprint(
+        self, path: Path, *, max_seconds: int = 120, options: ToolOptions = NO_OPTIONS
+    ) -> RawFingerprint:
         from app.services.fingerprinter import RawFingerprint
 
         self.calls.append({"max_seconds": max_seconds, "input_format": options.input_format})
@@ -202,8 +227,8 @@ class _NoDurationFingerprinter:
 
 
 def test_compute_fingerprint_forwards_the_format_to_the_tool_and_to_the_duration_decode(
-    runner, audio_file
-):
+    runner: Callable[..., CaptureRunner], audio_file: Path
+) -> None:
     from tests.fingerprint_fixtures import EXPLICIT
 
     fake = runner(_block("187000000", "end"))
@@ -224,7 +249,7 @@ def test_compute_fingerprint_forwards_the_format_to_the_tool_and_to_the_duration
 
 
 @pytest.mark.requires_ffmpeg
-def test_a_flac_written_to_a_pipe_is_measured_by_decoding(tmp_path):
+def test_a_flac_written_to_a_pipe_is_measured_by_decoding(tmp_path: Path) -> None:
     normal = tmp_path / "tone.flac"
     headerless = tmp_path / "tone_streamed.flac"
     subprocess.run(
