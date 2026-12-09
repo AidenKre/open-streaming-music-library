@@ -5,44 +5,52 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
+from app.core.invariant import not_none
 from app.database import ANY_OWNER
+from app.database.database import Database
 from app.library import Library, library_root
+from app.models.track import Track
 from app.services import audio_identity, metadata
+from app.services.audio_identity import AudioIdentity
+from app.services.cover_art_manager import CoverArtManager
 from app.services.ffmpeg_runner import FfmpegProcessRegistry
+from app.services.identity_wakeup import Notifier
 from app.services.import_archive import ArchiveUnpacker, default_limits
+from app.services.import_outcome import FileSignature
 from app.services.ingestion import Ingestor, IngestorContext
 from app.services.organizer import Organizer, OrganizerContext
 from app.services.storage_ledger import StorageLedger
 from app.services.upload_zip import ArchiveLimits
+from app.services.work_pool import WorkPool
 
 
 def make_pipeline(
-    user,
+    user: dict | None,
     *,
-    database,
-    cover_art_manager,
-    music_library_dir,
-    workspace_root,
+    database: Database,
+    cover_art_manager: CoverArtManager,
+    music_library_dir: Path,
+    workspace_root: Path,
     on_track_added: Callable[[str, int], None] | None = None,
     on_imported: Callable[[str, int, Path, tuple | None], None] | None = None,
     stop_event: threading.Event | None = None,
     fingerprinter_present: bool = False,
-    identity_signal=None,
+    identity_signal: Notifier | None = None,
     identity_registry: FfmpegProcessRegistry | None = None,
     archive_ledger: StorageLedger | None = None,
     archive_limits: Callable[[], ArchiveLimits] | None = None,
     name_attempts: int | None = None,
-    pool=None,
+    pool: WorkPool | None = None,
 ) -> tuple[Organizer, Ingestor]:
-    """Build the owner's Organizer and Ingestor: files land under the owner's
-    root, tracks are added as the owner, and archives unpack under
-    workspace/u<user_id>/ (numeric, so it cannot clash with stem directories),
-    reserved on ``archive_ledger`` and checked against ``archive_limits``
-    (default: ``default_limits``)."""
+    """Build the owner's Organizer and Ingestor: files land under the owner's root, tracks are
+    added as the owner, and archives unpack under workspace/u<user_id>/ (numeric, so it cannot
+    clash with stem directories), reserved on ``archive_ledger`` and checked against
+    ``archive_limits`` (default: ``default_limits``)."""
+    user = not_none(user, "the user")
     root = library_root(music_library_dir, user)
     library = Library(database, user["id"], root=root)
 
-    def add_to_database(track):
+    def add_to_database(track: Track) -> bool:
         added = library.add_track(track, fingerprinter_present=fingerprinter_present)
         if added:
             # After add_track's transaction has committed.
@@ -52,7 +60,7 @@ def make_pipeline(
                 on_track_added(track.uuid_id, user["id"])
         return added
 
-    def compute_identity(path, codec_hint):
+    def compute_identity(path: Path, codec_hint: str | None) -> AudioIdentity:
         # The options the import runs under (its slot's ``held``, ``low_priority``),
         # with this hash's own kill registry and job id.
         job_id = object()  # unique per call: concurrent ingests never share a kill flag
@@ -67,7 +75,7 @@ def make_pipeline(
     organizer_hook = None
     if on_imported is not None:
 
-        def hook(track, signature) -> None:
+        def hook(track: Track, signature: FileSignature | None) -> None:
             on_imported(track.uuid_id, user["id"], Path(track.file_path), signature)
 
         organizer_hook = hook

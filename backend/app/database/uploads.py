@@ -2405,7 +2405,7 @@ class UploadsPart(DatabaseCore):
         costs: dict | None = None,
         overhead_id: int | None = None,
         overheads: dict | None = None,
-    ) -> set | bool:
+    ) -> set[str] | Literal[False]:
         """Publish one chunk of staged children in one transaction, guarded as
         ``ensure_upload_manifest`` (the set of child uuids it published, or False,
         nothing written, when the guard fails). A child already published is

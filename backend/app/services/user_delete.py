@@ -9,10 +9,14 @@ import os
 import re
 import shutil
 import time
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Self
 
+from app.config import Settings
 from app.core.internal_dirs import DELETING, IMPORT_UNPACK_DIR, STAGING, UPLOADS
+from app.database.database import Database
 from app.database.table_registry import delete_order
 from app.library import library_root
 from app.library_folders import matching_import_dirs
@@ -42,7 +46,7 @@ class DeletePaths:
     cover_art_dir: Path
 
     @classmethod
-    def from_settings(cls, settings):
+    def from_settings(cls, settings: Settings) -> Self:
         data = Path(settings.app_data_dir)
         music = Path(settings.music_library_dir)
         return cls(
@@ -59,7 +63,7 @@ class DeletePaths:
         )
 
 
-def _import_root_names(folder, paths, match_case):
+def _import_root_names(folder: str, paths: DeletePaths, match_case: bool) -> list[tuple[Path, str]]:
     # Every on-disk spelling the matcher finds; the exact spelling when none
     # exists, so a misconfigured root is still refused.
     names = []
@@ -68,7 +72,7 @@ def _import_root_names(folder, paths, match_case):
     return [(paths.user_import_dir, name) for name in names or [folder]]
 
 
-def _user_roots(user, paths, match_case=True):
+def _user_roots(user: dict, paths: DeletePaths, match_case: bool = True) -> list[tuple[Path, str]]:
     folder = user["library_folder"]
     return [
         (paths.music_library_dir, folder),
@@ -79,7 +83,7 @@ def _user_roots(user, paths, match_case=True):
     ]
 
 
-def _configured_dirs(paths):
+def _configured_dirs(paths: DeletePaths) -> list[Path]:
     return [
         paths.app_data_dir,
         paths.import_dir,
@@ -94,7 +98,7 @@ def _configured_dirs(paths):
     ]
 
 
-def check_delete_guards(user, paths, others=()) -> None:
+def check_delete_guards(user: dict, paths: DeletePaths, others: Iterable[dict] = ()) -> None:
     try:
         library_root(paths.music_library_dir, user)
     except PathEscapesRoot as exc:
@@ -125,11 +129,11 @@ def check_delete_guards(user, paths, others=()) -> None:
                 raise DeleteRefused(f"{root} is, or contains, {other}; refusing to delete it")
 
 
-def mark(db, user, paths) -> None:
+def mark(db: Database, user: dict, paths: DeletePaths) -> None:
     db.mark_user_deleting(user["id"], int(time.time()))
 
 
-def _name_has_key(name, keys, separator, whole_name) -> bool:
+def _name_has_key(name: str, keys: Collection[str], separator: str, whole_name: bool) -> bool:
     """True when ``name`` is a key, or starts with a key followed by ``separator``."""
     if whole_name and name in keys:
         return True
@@ -141,7 +145,9 @@ def _name_has_key(name, keys, separator, whole_name) -> bool:
     return False
 
 
-def _remove_matching(directory, keys, separator, whole_name=False) -> None:
+def _remove_matching(
+    directory: Path, keys: Collection[str], separator: str, whole_name: bool = False
+) -> None:
     if not directory.is_dir():
         return
     for entry in directory.iterdir():
@@ -151,7 +157,7 @@ def _remove_matching(directory, keys, separator, whole_name=False) -> None:
             entry.unlink(missing_ok=True)
 
 
-def remove_files(db, user, paths) -> None:
+def remove_files(db: Database, user: dict, paths: DeletePaths) -> None:
     for base, name in _user_roots(user, paths):
         root = base / name
         if os.path.islink(root):
@@ -167,7 +173,7 @@ def remove_files(db, user, paths) -> None:
         _remove_matching(cache_dir, cache_keys, "__q")
 
 
-def delete_rows(db, user, paths) -> None:
+def delete_rows(db: Database, user: dict, paths: DeletePaths) -> None:
     db.purge_user_rows(user["id"], delete_order())
 
 
@@ -176,7 +182,7 @@ _ART_NAME = re.compile(
 )
 
 
-def sweep_art_files(db, user, paths) -> None:
+def sweep_art_files(db: Database, user: dict, paths: DeletePaths) -> None:
     if not paths.cover_art_dir.is_dir():
         return
     referenced = {Path(p).name for p in db.get_cover_art_file_paths()}
@@ -187,14 +193,14 @@ def sweep_art_files(db, user, paths) -> None:
             entry.unlink(missing_ok=True)
 
 
-def delete_user_row(db, user, paths) -> None:
+def delete_user_row(db: Database, user: dict, paths: DeletePaths) -> None:
     db.delete_user_row(user["id"])
 
 
 STEPS = [mark, remove_files, delete_rows, sweep_art_files, delete_user_row]
 
 
-def run_user_delete(db, user_id, paths) -> None:
+def run_user_delete(db: Database, user_id: int, paths: DeletePaths) -> None:
     user = db.get_user(user_id)
     if user is None:
         return
@@ -204,7 +210,7 @@ def run_user_delete(db, user_id, paths) -> None:
         step(db, user, paths)
 
 
-def resume_user_deletes(db, paths) -> None:
+def resume_user_deletes(db: Database, paths: DeletePaths) -> None:
     """Finish every delete a crash interrupted. Never blocks the boot."""
     for user in db.list_user_folders():
         if user["deleting_at"] is None:

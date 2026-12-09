@@ -11,10 +11,13 @@ import json
 import logging
 import os
 import uuid
+from collections.abc import Callable, Hashable
 from dataclasses import asdict
 from pathlib import Path
+from typing import TYPE_CHECKING, BinaryIO, Protocol
 
 from app.core.byte_sizes import format_bytes, over_by
+from app.core.invariant import not_none
 from app.core.keyset_cursor import (
     MAX_CURSOR_CHARS,
     decode_cursor,
@@ -24,17 +27,21 @@ from app.core.keyset_cursor import (
 )
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.upload_states import CANCELLABLE, STAGED_MATCH_STATES, tally
+from app.database.core import AllocationTotals, OwnerUsage
 from app.database.operation_receipts import OperationConflict
 from app.database.uploads import UploadItemsInUse
+from app.models.api_return_models import UploadLimitsInfo
 from app.models.uploads import (
     AllocationRequest,
     AllocationResponse,
+    CommitRequest,
     DuplicateCheckOut,
     DuplicateCoverageOut,
     DuplicateMatchOut,
     DuplicateStagedSummary,
     DuplicateTrackSummary,
     ResolveDuplicateOperation,
+    ResolveDuplicateRequest,
     UploadBatchOut,
     UploadBatchPage,
     UploadItemError,
@@ -70,7 +77,20 @@ from app.services.upload_receipt import (
 )
 from app.services.upload_validation import duplicate_report_from_json, validation_token_key
 
+if TYPE_CHECKING:
+    from app.library import Library
+
 logger = logging.getLogger(__name__)
+
+
+class _Tokens(Protocol):
+    def cancel(self, key: Hashable, /) -> object: ...
+
+
+class _UsageFigures(Protocol):
+    def upload_usage_figures(
+        self, *, default_limit_bytes: int | None
+    ) -> tuple[OwnerUsage, int, int]: ...
 
 
 def _stored_report(stored: str) -> DuplicateReport | None:
@@ -100,7 +120,7 @@ def _stored_conflicts(row: dict) -> list[str] | None:
         return None
 
 
-def _staged_key(item_uuid) -> str:
+def _staged_key(item_uuid: str) -> str:
     """A staged reference as the database stores it; ValueError when it is not a UUID."""
     return str(uuid.UUID(str(item_uuid)))
 
@@ -110,7 +130,7 @@ class _PageLookups:
     for the whole page (the staged items with their batch, then the tracks by UUID), so a ref the
     caller cannot see reads as unavailable and the cost does not grow with the matches."""
 
-    def __init__(self, library, rows: list[dict]) -> None:
+    def __init__(self, library: "Library", rows: list[dict]) -> None:
         self.reports: dict[str, DuplicateReport | None] = {}
         self.conflicts: dict[str, list[str] | None] = {}
         track_uuids: set[str] = set()
@@ -171,7 +191,7 @@ def _duplicate_check(lookups: _PageLookups, row: dict) -> DuplicateCheckOut | No
         return failed
 
 
-def _library_track_match(lookups: _PageLookups, uuid_id: str, **base) -> DuplicateMatchOut:
+def _library_track_match(lookups: _PageLookups, uuid_id: str, **base: object) -> DuplicateMatchOut:
     """One library-track match entry, enriched through the caller's library (a
     track the caller cannot see reads ``available: false``)."""
     found = lookups.tracks.get(uuid_id)
@@ -224,7 +244,7 @@ def _conflict_matches(lookups: _PageLookups, row: dict) -> list[DuplicateMatchOu
         return None
 
 
-def _build_check(lookups: _PageLookups, report) -> DuplicateCheckOut:
+def _build_check(lookups: _PageLookups, report: DuplicateReport) -> DuplicateCheckOut:
     matches = []
     for m in report.matches:
         base = {
@@ -312,11 +332,11 @@ def _item_out_from(row: dict, lookups: _PageLookups) -> UploadItemOut:
     )
 
 
-def item_out(row: dict, library) -> UploadItemOut:
+def item_out(row: dict, library: "Library") -> UploadItemOut:
     return _item_out_from(row, _PageLookups(library, [row]))
 
 
-def items_out(rows: list[dict], library) -> list[UploadItemOut]:
+def items_out(rows: list[dict], library: "Library") -> list[UploadItemOut]:
     """The answers for a page of items: every match of the page is looked up once."""
     lookups = _PageLookups(library, rows)
     return [_item_out_from(row, lookups) for row in rows]
@@ -337,7 +357,7 @@ def _batch_out(batch: dict) -> UploadBatchOut:
     )
 
 
-def _check_limits(limits, request: AllocationRequest) -> None:
+def _check_limits(limits: UploadLimitsInfo, request: AllocationRequest) -> None:
     """Count, per-file and batch byte limits, in that order; no database access."""
     items = request.items
     if len(items) > limits.max_files_per_batch:
@@ -379,19 +399,26 @@ def allocation_body_cap(max_files_per_batch: int) -> int:
 
 
 def allocate(
-    library, limits, request: AllocationRequest, *, now: int, default_limit_bytes: int | None
-):
+    library: "Library",
+    limits: UploadLimitsInfo,
+    request: AllocationRequest,
+    *,
+    now: int,
+    default_limit_bytes: int | None,
+) -> tuple[bool, AllocationResponse]:
     """Returns (created, AllocationResponse). A repeated request is answered with the
     stored batch before any limit; a new one is checked inside the allocation's own
     transaction."""
 
-    def admit(totals) -> None:
+    def admit(totals: AllocationTotals) -> None:
         _check_limits(limits, request)
         usage = totals.usage
         if usage.limit_bytes is None:
             return
         # While sizes are unknown, only the known bytes are checked against the limit.
-        used = usage.library_known + usage.counted + totals.announced
+        known = not_none(usage.library_known, "the known bytes")
+        counted = not_none(usage.counted, "the counted bytes")
+        used = known + counted + not_none(totals.announced, "the announced bytes")
         needed = sum(item.byte_length for item in request.items)
         if used + needed > usage.limit_bytes:
             raise upload_storage_refused(
@@ -434,21 +461,21 @@ def allocate(
     )
 
 
-def get_batch(library, batch_uuid: str) -> UploadBatchOut:
+def get_batch(library: "Library", batch_uuid: str) -> UploadBatchOut:
     batch = library.get_upload_batch(batch_uuid)
     if batch is None:
         raise upload_batch_not_found()
     return _batch_out(batch)
 
 
-def get_item(library, item_uuid: str) -> UploadItemOut:
+def get_item(library: "Library", item_uuid: str) -> UploadItemOut:
     row = library.get_upload_item(item_uuid)
     if row is None:
         raise upload_item_not_found()
     return item_out(row, library)
 
 
-def list_batches(library, after: str | None, limit: int) -> UploadBatchPage:
+def list_batches(library: "Library", after: str | None, limit: int) -> UploadBatchPage:
     cursor = None if after is None else decode_cursor(after, ("int", "uuid"))
     rows = library.list_upload_batches(after=cursor, limit=limit + 1)
     page, next_after = page_rows(rows, limit, lambda r: [r["created_at"], r["batch_uuid"]])
@@ -464,7 +491,9 @@ def _item_cursor_key(row: dict) -> list:
     return key
 
 
-def list_items(library, batch_uuid: str, after: str | None, limit: int) -> UploadItemPage:
+def list_items(
+    library: "Library", batch_uuid: str, after: str | None, limit: int
+) -> UploadItemPage:
     cursor = None if after is None else decode_cursor(after, ("int", "str?", "uuid"))
     if not library.upload_batch_exists(batch_uuid):
         raise upload_batch_not_found()
@@ -480,7 +509,11 @@ def list_items(library, batch_uuid: str, after: str | None, limit: int) -> Uploa
 
 
 def _release_cancelled_source(
-    library, item_uuid: str, uploads_root, now: int, from_states=("cancelled", "expanded")
+    library: "Library",
+    item_uuid: str,
+    uploads_root: Path,
+    now: int,
+    from_states: tuple[str, ...] = ("cancelled", "expanded"),
 ) -> None:
     """A cancelled item that still records a validated source gives it back:
     remove the file, and only once it is gone clear the path and release its
@@ -506,7 +539,13 @@ def _release_cancelled_source(
 
 
 def cancel(
-    library, item_uuid: str, *, now: int, tokens=None, uploads_root=None, wake_janitor=None
+    library: "Library",
+    item_uuid: str,
+    *,
+    now: int,
+    tokens: _Tokens | None = None,
+    uploads_root: Path | None = None,
+    wake_janitor: Callable[[], None] | None = None,
 ) -> UploadItemOut:
     """Cancel an item; never waits for a transfer. ``tokens`` (the shared
     CancelTokens) signals a running receipt right after the durable write.
@@ -535,12 +574,21 @@ def cancel(
     raise upload_item_not_cancellable(row["state"])
 
 
-def resolve_duplicate(library, request, item_uuid: str, *, now: int, uploads_root) -> UploadItemOut:
+def resolve_duplicate(
+    library: "Library",
+    request: ResolveDuplicateRequest,
+    item_uuid: str,
+    *,
+    now: int,
+    uploads_root: Path,
+) -> UploadItemOut:
     """Close a review_ready or duplicate_conflict item as a duplicate of one of
     its live library matches (reported, or retained by the conflict)."""
     chosen = str(request.existing_track_uuid)
 
-    def decide(row: dict, is_live, imported_track_of) -> tuple[str, str]:
+    def decide(
+        row: dict, is_live: Callable[[str], bool], imported_track_of: Callable[[str], str | None]
+    ) -> tuple[str, str]:
         if row["review_version"] != request.expected_review_version:
             raise upload_review_version_conflict(row["review_version"])
         if row["state"] not in ("review_ready", "duplicate_conflict"):
@@ -591,7 +639,9 @@ def resolve_duplicate(library, request, item_uuid: str, *, now: int, uploads_roo
     return item_out(row, library)
 
 
-def _release_failed_children(library, item_uuid: str, uploads_root, now: int) -> None:
+def _release_failed_children(
+    library: "Library", item_uuid: str, uploads_root: Path, now: int
+) -> None:
     """Before a Retry of a failed archive, its failed or cancelled children that
     still record a source give it back (a failure that could not remove a file
     leaves it recorded). A file that stays is logged by type only; the Retry is
@@ -616,7 +666,14 @@ def _release_failed_children(library, item_uuid: str, uploads_root, now: int) ->
             )
 
 
-def retry(library, item_uuid: str, expected_review_version: int, *, now: int, uploads_root):
+def retry(
+    library: "Library",
+    item_uuid: str,
+    expected_review_version: int,
+    *,
+    now: int,
+    uploads_root: Path,
+) -> UploadItemOut:
     """Retry a duplicate_conflict or retryable failed item. Returns the item DTO."""
 
     def source_present(recorded: str) -> bool:
@@ -667,7 +724,9 @@ def retry(library, item_uuid: str, expected_review_version: int, *, now: int, up
     return item_out(row, library)
 
 
-def commit(library, request, item_uuid: str, *, uploads_root, now: int):
+def commit(
+    library: "Library", request: CommitRequest, item_uuid: str, *, uploads_root: Path, now: int
+) -> tuple[int, UploadItemOut]:
     """Accept a commit; returns ``(status, item DTO)``."""
     status, row = upload_commit.accept(
         library, request, item_uuid, uploads_root=uploads_root, now=now
@@ -675,7 +734,7 @@ def commit(library, request, item_uuid: str, *, uploads_root, now: int):
     return status, item_out(row, library)
 
 
-def open_preview(library, item_uuid: str, uploads_root):
+def open_preview(library: "Library", item_uuid: str, uploads_root: Path) -> tuple[BinaryIO, str]:
     """Open the staged source of the caller's own review_ready item for a preview.
     Returns ``(handle, mime)``. Everything that is not servable (no such item,
     another state, a path outside the tree, a missing file, unreadable
@@ -697,16 +756,19 @@ def open_preview(library, item_uuid: str, uploads_root):
 
 
 def upload_usage(
-    library, *, default_limit_bytes: int | None, background_paused: bool = False
+    library: "Library | _UsageFigures",
+    *,
+    default_limit_bytes: int | None,
+    background_paused: bool = False,
 ) -> UploadUsageOut:
     """The caller's usage, limit and count waiting to be checked, from one read."""
     usage, waiting_to_check, queued_bytes = library.upload_usage_figures(
         default_limit_bytes=default_limit_bytes
     )
     return UploadUsageOut(
-        library_bytes=usage.library_known,
-        library_sizes_unknown=usage.sizes_unknown,
-        waiting_bytes=usage.counted,
+        library_bytes=not_none(usage.library_known, "the known bytes"),
+        library_sizes_unknown=not_none(usage.sizes_unknown, "the unknown sizes"),
+        waiting_bytes=not_none(usage.counted, "the counted bytes"),
         queued_bytes=queued_bytes,
         limit_bytes=usage.limit_bytes,
         waiting_to_check=waiting_to_check,

@@ -17,6 +17,8 @@ storage limit, and an admission that counts bytes is checked against it.
 
 import logging
 import shutil
+from collections.abc import Callable
+from pathlib import Path
 
 from app.core.byte_sizes import format_bytes
 from app.core.disk_room import Room, room_for
@@ -35,6 +37,7 @@ from app.core.storage_purposes import (
     UPLOAD_WORK_RESERVE,
 )
 from app.database.core import StorageTotals
+from app.database.database import Database
 
 # Re-exported: other modules import these from here.
 __all__ = [
@@ -52,7 +55,15 @@ logger = logging.getLogger(__name__)
 
 class InsufficientStorage(Exception):
     def __init__(
-        self, code, message, *, needed, available, limit=None, used=None, sizes_unknown=None
+        self,
+        code: str,
+        message: str,
+        *,
+        needed: int,
+        available: int | None,
+        limit: int | None = None,
+        used: int | None = None,
+        sizes_unknown: int | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
@@ -64,7 +75,7 @@ class InsufficientStorage(Exception):
         self.sizes_unknown = sizes_unknown
 
 
-def _non_negative_int(name, value) -> None:
+def _non_negative_int(name: str, value: object) -> None:
     if isinstance(value, bool) or not isinstance(value, int):
         raise TypeError(f"{name} must be an int")
     if value < 0:
@@ -74,13 +85,13 @@ def _non_negative_int(name, value) -> None:
 class StorageLedger:
     def __init__(
         self,
-        database,
+        database: Database,
         *,
-        path,
-        floor_bytes,
-        boot_id,
+        path: Path,
+        floor_bytes: int,
+        boot_id: str,
         default_limit_bytes: int | None,
-        disk_usage=shutil.disk_usage,
+        disk_usage: Callable[[Path], object] = shutil.disk_usage,
     ) -> None:
         if not isinstance(boot_id, str) or not boot_id:
             # A NULL lease would look durable and never be reconciled.
@@ -96,13 +107,15 @@ class StorageLedger:
     def floor_bytes(self) -> int:
         return self._floor
 
-    def _validate(self, owner_id, purpose, nbytes) -> None:
+    def _validate(self, owner_id: int, purpose: str, nbytes: int) -> None:
         _require_owner(owner_id)
         if purpose not in ALL_PURPOSES:
             raise ValueError("storage purpose is not registered")
         _non_negative_int("nbytes", nbytes)
 
-    def _counted(self, purpose, nbytes, counts, credit):
+    def _counted(
+        self, purpose: str, nbytes: int, counts: int | None, credit: int
+    ) -> tuple[int, int]:
         """The bytes this admission counts toward the owner's limit (``counts``: by default
         ``nbytes`` for a counted purpose, 0 otherwise) and the owner's bytes it replaces."""
         if counts is not None:
@@ -114,7 +127,9 @@ class StorageLedger:
             return 0, credit
         return (nbytes if counts is None else counts), credit
 
-    def _admitter(self, nbytes, counts=0, credit=0):
+    def _admitter(
+        self, nbytes: int, counts: int = 0, credit: int = 0
+    ) -> Callable[[StorageTotals], None]:
         def admit(totals: StorageTotals) -> None:
             if counts > 0:
                 # Counted bytes read the totals with the owner's usage.
@@ -167,7 +182,16 @@ class StorageLedger:
 
         return admit
 
-    def reserve(self, *, owner_id, purpose, nbytes, subject_ref=None, counts=None, credit=0) -> int:
+    def reserve(
+        self,
+        *,
+        owner_id: int,
+        purpose: str,
+        nbytes: int,
+        subject_ref: str | None = None,
+        counts: int | None = None,
+        credit: int = 0,
+    ) -> int:
         self._validate(owner_id, purpose, nbytes)
         counts, credit = self._counted(purpose, nbytes, counts, credit)
         return self._database.reserve_storage(
@@ -181,7 +205,15 @@ class StorageLedger:
             default_limit_bytes=self._default_limit,
         )
 
-    def check(self, *, owner_id, purpose, nbytes, counts=None, credit=0) -> None:
+    def check(
+        self,
+        *,
+        owner_id: int,
+        purpose: str,
+        nbytes: int,
+        counts: int | None = None,
+        credit: int = 0,
+    ) -> None:
         self._validate(owner_id, purpose, nbytes)
         counts, credit = self._counted(purpose, nbytes, counts, credit)
         totals = self._database.storage_totals(
@@ -191,7 +223,7 @@ class StorageLedger:
         )
         self._admitter(nbytes, counts, credit)(totals)
 
-    def release(self, reservation_id) -> bool:
+    def release(self, reservation_id: int) -> bool:
         return self._database.release_storage(reservation_id)
 
     def reconcile(self) -> int:

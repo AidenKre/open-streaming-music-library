@@ -33,7 +33,9 @@ from app.database.database import Database
 from app.services import recovery_audio
 from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.conversion_texts import TRACK_CHANGED_ERROR
+from app.services.cover_art_manager import CoverArtManager
 from app.services.file_ops import flush_move, move_back, move_file, prune_empty_dirs
+from app.services.identity_wakeup import Notifier
 from app.services.journal_recovery import (
     JournalOwnershipUnproven,
     conversion_job_id_of,
@@ -84,10 +86,10 @@ class JournalRowKept(Exception):
 def reconcile_journal(
     database: Database,
     music_library_dir: Path,
-    identity_signal=None,
+    identity_signal: Notifier | None = None,
     *,
-    read_audio=None,
-    cover_art=None,
+    read_audio: Callable[[Path], AudioReading] | None = None,
+    cover_art: CoverArtManager | None = None,
 ) -> None:
     """Idempotent startup pass that finishes or reverts every outstanding
     ``edit_journal`` row, closing the move↔commit window. Safe to run on every
@@ -128,12 +130,12 @@ def reconcile_journal(
 
 
 def settle_journal_row(
-    database,
+    database: Database,
     entry: dict,
     root: Path,
-    identity_signal,
+    identity_signal: Notifier | None,
     read_audio: Callable,
-    cover_art=None,
+    cover_art: CoverArtManager | None = None,
 ) -> None:
     """Settle one row at startup. ``root`` is the row owner's library root, every
     path of the row already checked to lie inside it (or inside the staging dir)."""
@@ -149,7 +151,7 @@ def settle_journal_row(
 
 
 class _Row:
-    def __init__(self, database, entry: dict, root: Path, read_audio: Callable) -> None:
+    def __init__(self, database: Database, entry: dict, root: Path, read_audio: Callable) -> None:
         self.db = database
         self.entry = entry
         self.root = root
@@ -274,17 +276,16 @@ class _Row:
             self.compare.append(O)
 
     def _missing(self) -> None:
-        """No copy of the track's file. An owner's root that is no folder is a
-        library volume that may not be mounted: the file may be there once it
-        is, so the row is kept."""
+        """No copy of the track's file. An owner's root that is no folder is a library volume
+        that may not be mounted: the file may be there once it is, so the row is kept."""
         if not os.path.isdir(self.root):
             raise JournalRowKept("the track's file could not be read")
         self.phrases.append("the track's file is missing")
 
     def refuse_redo_over_another_track(self) -> None:
-        """Reads only. The staged copy of an in-place row (an edit's, or a
-        conversion's whose name carries no job) is never put over a path another
-        track names: the row and the copy stay."""
+        """Reads only. The staged copy of an in-place row (an edit's, or a conversion's whose
+        name carries no job) is never put over a path another track names: the row and the
+        copy stay."""
         if self.redo_in_place and self.claimed(not_none(self.O, "the old path")):
             raise JournalRowKept("another track's file is at the path")
 
@@ -467,9 +468,8 @@ class _Row:
         self.phrases.append("the staged copy was put in place")
 
     def _placement(self, targets: list) -> Path:
-        """The first free, unclaimed target with the staged copy's suffix (the
-        track's own path only inside the owner's root), else the row's
-        recovered name."""
+        """The first free, unclaimed target with the staged copy's suffix (the track's own
+        path only inside the owner's root), else the row's recovered name."""
         suffix = not_none(self.T, "the staged path").suffix.lower()
         for target in targets:
             if target is None:
@@ -505,7 +505,7 @@ class _Row:
 
     # --- phase 2: act ----------------------------------------------------------------------------
 
-    def act(self, identity_signal, cover_art) -> None:
+    def act(self, identity_signal: Notifier | None, cover_art: CoverArtManager | None) -> None:
         # 1. Every reading and verdict first: a failing read leaves everything as it
         # was (nothing on disk or in the database changes in this step).
         self.in_library: list[tuple[Path, AudioReading]] = []  # become tracks where they lie
@@ -594,7 +594,7 @@ class _Row:
             # A P-old by adoption had the track's file read as the reference.
             self._apply_verdict(O, not_none(reference, "the reference reading"))
 
-    def _change(self, identity_signal, cover_art) -> None:
+    def _change(self, identity_signal: Notifier | None, cover_art: CoverArtManager | None) -> None:
         """Steps 2-7. A staged copy moved here and not yet referenced by a commit is
         put back if anything raises."""
         organizer = self._organizer(cover_art)
@@ -749,7 +749,7 @@ class _Row:
             raise JournalRowKept("another track's file is at the path") from e
         self._durable = False
 
-    def _organizer(self, cover_art) -> Organizer:
+    def _organizer(self, cover_art: CoverArtManager | None) -> Organizer:
         return Organizer(
             OrganizerContext(
                 music_library_dir=self.root,

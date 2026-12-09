@@ -27,9 +27,11 @@ from collections.abc import Callable, Generator, Iterator
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, BinaryIO
 
 import libarchive
 from libarchive.exception import ArchiveError
+from libarchive.read import ArchiveRead
 
 from app.config import Settings
 from app.core import durable_fs
@@ -39,14 +41,19 @@ from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.services import upload_errors as errors
 from app.services import upload_zip
-from app.services.import_outcome import file_identity, open_no_follow, open_regular_file
+from app.services.import_outcome import (
+    FileIdentity,
+    file_identity,
+    open_no_follow,
+    open_regular_file,
+)
 from app.services.path_sanitize import (
     PathEscapesRoot,
     UnsafePathComponent,
     assert_within,
     sanitize_file_name,
 )
-from app.services.storage_ledger import IMPORT_UNPACK, InsufficientStorage
+from app.services.storage_ledger import IMPORT_UNPACK, InsufficientStorage, StorageLedger
 from app.services.upload_validation import ValidationFailed
 from app.services.upload_zip import (
     ArchiveLimits,
@@ -61,8 +68,14 @@ from app.services.upload_zip import (
 )
 from app.services.waiting_work import RoomNeeded
 
+if TYPE_CHECKING:
+    from typing_extensions import TypeIs
 
-def _name_budget(limits) -> int:
+_Source = str | os.PathLike[str] | BinaryIO
+_Stop = Callable[[], bool] | None
+
+
+def _name_budget(limits: ArchiveLimits) -> int:
     """The total name bytes an archive may hold: a ZIP's central-directory
     bound, applied to tar and RAR names too (their per-name 64 KiB cap alone
     would let names take gigabytes of memory at the entry guard)."""
@@ -116,11 +129,11 @@ _ZERO_BLOCK = bytes(512)
 _TAR_RECORD = 10240  # tar's default record size
 
 
-def _is_path(source) -> bool:
+def _is_path(source: _Source) -> "TypeIs[str | os.PathLike[str]]":
     return isinstance(source, (str, os.PathLike))
 
 
-def _name(source) -> str:
+def _name(source: _Source) -> str:
     return Path(source if _is_path(source) else source.name).name.lower()
 
 
@@ -128,7 +141,7 @@ def _ext(name: str) -> str | None:
     return next((ext for ext in _EXTENSIONS if name.endswith(ext)), None)
 
 
-def _reader(f, ext: str) -> _Reader:
+def _reader(f: BinaryIO, ext: str) -> _Reader:
     """The libarchive reader for an open file: by its extension, or for a
     RAR by its signature (a file without one is invalid)."""
     if ext != ".rar":
@@ -151,11 +164,17 @@ class _TarWalk:
     error: Exception | None
 
 
-def _walk_key(st: os.stat_result, limits) -> tuple:
+def _walk_key(st: os.stat_result, limits: ArchiveLimits) -> tuple:
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns, limits
 
 
-def inspect(source, limits, *, should_stop=None, walked: _TarWalk | None = None) -> ArchivePlan:
+def inspect(
+    source: _Source,
+    limits: ArchiveLimits,
+    *,
+    should_stop: _Stop = None,
+    walked: _TarWalk | None = None,
+) -> ArchivePlan:
     """The archive's plan (its audio members, the count of skipped entries),
     or ``ValidationFailed``: for a ZIP the refusals of an uploaded ZIP, plus
     the whole-archive ratio over its audio entries.
@@ -188,7 +207,14 @@ def inspect(source, limits, *, should_stop=None, walked: _TarWalk | None = None)
 
 
 def _walk_tar(
-    f, *, gz: bool, size: int, budget: int, max_headers: int, name_budget: int, should_stop=None
+    f: BinaryIO,
+    *,
+    gz: bool,
+    size: int,
+    budget: int,
+    max_headers: int,
+    name_budget: int,
+    should_stop: _Stop = None,
 ) -> bool:
     """Walks the tar headers in Python before libarchive sees the file;
     True when the end-of-archive marker (two zero blocks) is there.
@@ -211,7 +237,7 @@ def _walk_tar(
     stream = gzip.GzipFile(fileobj=f, mode="rb") if gz else f
     total, headers, names, next_size = 0, 0, 0, None
 
-    def read(n):
+    def read(n: int) -> bytes:
         data = b""
         while len(data) < n:
             chunk = stream.read(min(n - len(data), _CHUNK))
@@ -276,7 +302,9 @@ def _walk_tar(
     return trailing >= 512
 
 
-def _walk_tar_under(f, ext: str, limits, should_stop=None) -> bool:
+def _walk_tar_under(
+    f: BinaryIO, ext: str, limits: ArchiveLimits, should_stop: _Stop = None
+) -> bool:
     size = os.fstat(f.fileno()).st_size
     return _walk_tar(
         f,
@@ -289,7 +317,13 @@ def _walk_tar_under(f, ext: str, limits, should_stop=None) -> bool:
     )
 
 
-def _list(f, ext: str, limits, should_stop=None, walked: _TarWalk | None = None) -> ArchivePlan:
+def _list(
+    f: BinaryIO,
+    ext: str,
+    limits: ArchiveLimits,
+    should_stop: _Stop = None,
+    walked: _TarWalk | None = None,
+) -> ArchivePlan:
     """The Python pre-checks first (the RAR signature, the tar header walk),
     so libarchive never parses what they refuse. Then one pass over the
     headers; moving to the next header lets libarchive skip the data, so
@@ -326,9 +360,8 @@ def _list(f, ext: str, limits, should_stop=None, walked: _TarWalk | None = None)
             if names > name_budget:
                 raise ValidationFailed(errors.upload_archive_too_many_members())
             declared = entry.size or 0
-            unsafe = entry.islnk or not (
-                entry.isreg or entry.isdir
-            )  # links, devices, fifos, sockets
+            # links, devices, fifos, sockets
+            unsafe = entry.islnk or not (entry.isreg or entry.isdir)
             name = check_member(
                 entry.pathname,
                 is_dir=entry.isdir,
@@ -350,7 +383,7 @@ def _list(f, ext: str, limits, should_stop=None, walked: _TarWalk | None = None)
     return ArchivePlan(tuple(candidates), skipped, other_audio)
 
 
-def _check_reader(archive, reader: _Reader) -> None:
+def _check_reader(archive: ArchiveRead, reader: _Reader) -> None:
     if tuple(archive.filter_names) != reader.filters:
         raise ValidationFailed(errors.upload_archive_invalid())
 
@@ -400,7 +433,7 @@ def unpack_slot(should_stop: Callable[[], bool]) -> Iterator[None]:
 
 
 class _Coded(Exception):
-    def __init__(self, code) -> None:
+    def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
 
@@ -410,7 +443,7 @@ class ArchiveRefused(_Coded):
     or ``set_aside_failed`` for a remembered archive that could not be set aside).
     ``remembered``: refused earlier, unchanged since, and not inspected again."""
 
-    def __init__(self, code, *, remembered=False) -> None:
+    def __init__(self, code: str, *, remembered: bool = False) -> None:
         super().__init__(code)
         self.remembered = remembered
 
@@ -419,7 +452,7 @@ class ArchiveNoSpace(_Coded):
     """Environmental: insufficient_storage, free_space_unknown or disk_full.
     ``room``: what a later look asks before the archive is tried again."""
 
-    def __init__(self, code, *, room: RoomNeeded | None = None) -> None:
+    def __init__(self, code: str, *, room: RoomNeeded | None = None) -> None:
         super().__init__(code)
         self.room = room
 
@@ -427,7 +460,7 @@ class ArchiveNoSpace(_Coded):
 class ArchiveWriteFailed(_Coded):
     """Environmental: writing an entry failed for another reason."""
 
-    def __init__(self, code="write_failed") -> None:
+    def __init__(self, code: str = "write_failed") -> None:
         super().__init__(code)
 
 
@@ -471,7 +504,14 @@ class ArchiveUnpacker:
     remembered by the file's identity and the limits in effect, so an
     unchanged archive is not inspected again on every scan."""
 
-    def __init__(self, *, owner_id, ledger, limits, chunk_size=1024 * 1024) -> None:
+    def __init__(
+        self,
+        *,
+        owner_id: int | None,
+        ledger: StorageLedger | None,
+        limits: Callable[[], ArchiveLimits],
+        chunk_size: int = 1024 * 1024,
+    ) -> None:
         self._owner_id = owner_id
         self._ledger = ledger  # None: no reservation (unit tests only)
         self._limits = limits
@@ -481,15 +521,15 @@ class ArchiveUnpacker:
         self._walks: dict = {}
 
     @property
-    def owner_id(self):
+    def owner_id(self) -> int | None:
         return self._owner_id
 
-    def remembered(self, archive) -> bool:
+    def remembered(self, archive: Path) -> bool:
         """Whether this unchanged archive was refused under the current
         limits: the caller can skip it without reading it."""
         return self._known(archive, file_identity(archive), self._limits()) is not None
 
-    def remember_kept(self, archive, identity, code: str) -> None:
+    def remember_kept(self, archive: Path, identity: FileIdentity | None, code: str) -> None:
         """Remembers an archive kept in its folder after its unpack because it
         could not be set aside: ``remembered`` answers True while it and the
         limits are unchanged, so it is not unpacked again in this run."""
@@ -503,7 +543,7 @@ class ArchiveUnpacker:
         """The most tar headers a walk reads under the current limits."""
         return HEADERS_PER_MEMBER * self._limits().max_archive_entries
 
-    def tar_gz_is_complete(self, archive, *, should_stop=None) -> bool:
+    def tar_gz_is_complete(self, archive: Path, *, should_stop: _Stop = None) -> bool:
         """The completeness check of a .tar.gz, done by the inspection's header
         walk in the same pass over the gzip stream; what the walk found is kept
         for this attempt's inspection, which then does not walk again.
@@ -526,11 +566,13 @@ class ArchiveUnpacker:
         self._walks[archive] = _TarWalk(key, error)
         return True
 
-    def discard_walk(self, archive) -> None:
+    def discard_walk(self, archive: Path) -> None:
         """Drops the walk kept for this attempt, when the unpack did not take it."""
         self._walks.pop(archive, None)
 
-    def _known(self, archive, identity, limits) -> str | None:
+    def _known(
+        self, archive: Path, identity: FileIdentity | None, limits: ArchiveLimits
+    ) -> str | None:
         known = self._refused.get(archive)
         if identity is not None and known is not None and known[:2] == (identity, limits):
             return known[2]
@@ -538,8 +580,14 @@ class ArchiveUnpacker:
 
     @contextmanager
     def unpack(
-        self, archive, workspace_dir: Path, *, should_stop, expected=None, after_inspection=None
-    ):
+        self,
+        archive: Path,
+        workspace_dir: Path,
+        *,
+        should_stop: Callable[[], bool],
+        expected: FileIdentity | None = None,
+        after_inspection: Callable[[ArchivePlan], object] | None = None,
+    ) -> Iterator[Unpacked]:
         """``after_inspection(plan)``, when given, is called once after the
         inspection passed and before the reservation is asked for; what it
         raises ends the unpack with nothing reserved and nothing unpacked."""
@@ -565,17 +613,23 @@ class ArchiveUnpacker:
             shutil.rmtree(folder, ignore_errors=True)
 
     def _unpack(
-        self, archive, identity, limits, workspace_dir, should_stop, expected, after_inspection=None
-    ):
+        self,
+        archive: Path,
+        identity: FileIdentity | None,
+        limits: ArchiveLimits,
+        workspace_dir: Path,
+        should_stop: Callable[[], bool],
+        expected: FileIdentity | None,
+        after_inspection: Callable[[ArchivePlan], object] | None = None,
+    ) -> tuple[Path, tuple[Path, ...], int]:
         """Inspect, reserve, copy: ``(folder, files, other_audio)``. The
         reservation covers the copy only and is released when it ends: once
         the bytes are on disk the free space shows them, so holding it through
         the import would count them twice. On failure the folder is removed
         first, so the release never frees bytes still on disk."""
         try:
-            # Opened once: the copy reads the very file that was inspected. It
-            # is opened without following a link, and it must be the file that
-            # was looked at first.
+            # Opened once: the copy reads the very file that was inspected. It is opened without
+            # following a link, and it must be the file that was looked at first.
             # Reason: The open file outlives this block: it is used and closed by the caller.
             source = open(archive, "rb", buffering=0, opener=open_no_follow)  # noqa: SIM115
         except OSError as exc:
@@ -614,7 +668,7 @@ class ArchiveUnpacker:
                     if self._ledger is not None:
                         try:
                             reservation = self._ledger.reserve(
-                                owner_id=self._owner_id,
+                                owner_id=not_none(self._owner_id, "a reserving unpacker's owner"),
                                 purpose=IMPORT_UNPACK,
                                 nbytes=nbytes,
                                 subject_ref=None,
@@ -633,9 +687,8 @@ class ArchiveUnpacker:
                 except OSError as exc:
                     if exc.errno in _UNWRITABLE_NAME:
                         raise self._refuse(archive, identity, limits, "invalid") from None
-                    if (
-                        exc.errno == errno.EMLINK
-                    ):  # a folder holds no more subfolders: no retry changes that
+                    # a folder holds no more subfolders: no retry changes that
+                    if exc.errno == errno.EMLINK:
                         raise self._refuse(archive, identity, limits, "too_many_members") from None
                     if is_disk_full(exc):
                         raise ArchiveNoSpace(
@@ -664,11 +717,21 @@ class ArchiveUnpacker:
             workspace_dir, nbytes, self._ledger.floor_bytes if self._ledger is not None else 0
         )
 
-    def _refuse(self, archive, identity, limits, code) -> ArchiveRefused:
+    def _refuse(
+        self, archive: Path, identity: FileIdentity | None, limits: ArchiveLimits, code: str
+    ) -> ArchiveRefused:
         self._refused[archive] = (identity, limits, code)
         return ArchiveRefused(code)
 
-    def _copy(self, source, plan, folder, limits, reserved, should_stop) -> tuple[Path, ...]:
+    def _copy(
+        self,
+        source: BinaryIO,
+        plan: ArchivePlan,
+        folder: Path,
+        limits: ArchiveLimits,
+        reserved: int,
+        should_stop: Callable[[], bool],
+    ) -> tuple[Path, ...]:
         """Each audio entry through the shared byte counters: never more than
         it declared (more is a corrupt archive, the reservation counted the
         declared size), the ratio, and never more in total than was reserved."""
@@ -701,7 +764,15 @@ class ArchiveUnpacker:
         return tuple(files)
 
     def _write_member(
-        self, member, read, folder, position, limits, reserved, written, between
+        self,
+        member: Member,
+        read: Callable[[int], bytes],
+        folder: Path,
+        position: int,
+        limits: ArchiveLimits,
+        reserved: int,
+        written: int,
+        between: Callable[[], None],
     ) -> tuple[Path, int]:
         """The member in a folder of its own: its file and the bytes written."""
         own = folder / str(position)
@@ -727,7 +798,9 @@ class ArchiveUnpacker:
         durable_fs.fsync_file(target)  # the archive may be deleted once this member is in
         return target, total
 
-    def _member_reads(self, source, plan) -> Generator[tuple[Member, Callable[[int], bytes]]]:
+    def _member_reads(
+        self, source: BinaryIO, plan: ArchivePlan
+    ) -> Generator[tuple[Member, Callable[[int], bytes]]]:
         """Each planned member with what reads its data, in the archive's order."""
         if _name(source).endswith(".zip"):
             source.seek(0)
@@ -739,7 +812,9 @@ class ArchiveUnpacker:
         elif plan.members:
             yield from self._listed_reads(source, plan)
 
-    def _listed_reads(self, source, plan) -> Iterator[tuple[Member, Callable[[int], bytes]]]:
+    def _listed_reads(
+        self, source: BinaryIO, plan: ArchivePlan
+    ) -> Iterator[tuple[Member, Callable[[int], bytes]]]:
         """tar / tar.gz / RAR: one pass with the inspection's reader, the
         wanted entries found by their ordinal."""
         reader = _reader(source, not_none(_ext(_name(source)), "the archive's extension"))

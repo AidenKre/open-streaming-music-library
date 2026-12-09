@@ -3,14 +3,23 @@ shared worker base that sends each due user's pending outbox rows through the
 gate and applies Last.fm's answers to the rows that are still pending."""
 
 import json
+from collections.abc import Callable, Sequence
 
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
+from app.database.database import Database
 from app.models.lastfm import RESULT_INVALID_ROW
-from app.services.lastfm_client import AnswerKind, RowRefused, check_scrobble_row
+from app.services.lastfm_client import (
+    AnswerKind,
+    LastfmClient,
+    RowOutcome,
+    RowRefused,
+    check_scrobble_row,
+)
 from app.services.lastfm_crypto import CredentialUndecryptable, decrypt
-from app.services.lastfm_gate import GateBusy, GateCancelled, GateStopped
-from app.services.lastfm_now_playing import now_playing_track
-from app.services.lastfm_state import wall_ms
+from app.services.lastfm_gate import GateBusy, GateCancelled, GateStopped, LastfmGate
+from app.services.lastfm_now_playing import Notice, NowPlayingNotices, now_playing_track
+from app.services.lastfm_state import LastfmState, wall_ms
 from app.services.work_pool import UserTurns
 from app.services.worker_thread import WorkerThread
 
@@ -23,8 +32,10 @@ MAX_AGE_S = 14 * 86_400
 PRUNE_EVERY_MS = 60_000
 MAX_REJECTED_IN_A_ROW = 10
 
+type Settled = Sequence[tuple[str, str, str | int | None]]
 
-def _code_text(code) -> str:
+
+def _code_text(code: object) -> str:
     """A Last.fm code as stored text: an int 0-999 as decimal, anything else "unknown"."""
     if isinstance(code, int) and not isinstance(code, bool) and 0 <= code <= 999:
         return str(code)
@@ -36,14 +47,14 @@ class ScrobbleSender(WorkerThread):
 
     def __init__(
         self,
-        database,
-        state,
+        database: Database,
+        state: LastfmState,
         *,
-        client,
-        gate,
-        notices,
-        settle_delay_s,
-        now_ms=wall_ms,
+        client: LastfmClient,
+        gate: LastfmGate,
+        notices: NowPlayingNotices,
+        settle_delay_s: int,
+        now_ms: Callable[[], int] = wall_ms,
     ) -> None:
         super().__init__()
         self.notices = notices
@@ -61,7 +72,7 @@ class ScrobbleSender(WorkerThread):
         # reconnect mark), per owner, retried oldest first; memory only
         self._unrecorded: dict[int, list] = {}
 
-    def _record(self, owner: int, write) -> None:
+    def _record(self, owner: int, write: Callable[[], None]) -> None:
         """Runs a write that records a known answer. A failed write is kept and retried at
         the start of the next pass: an answered row is never resent."""
         try:
@@ -90,7 +101,9 @@ class ScrobbleSender(WorkerThread):
             if not writes:
                 del self._unrecorded[owner]
 
-    def _needs_reconnect_undecryptable(self, connection_id, session_key_enc, owner: int) -> None:
+    def _needs_reconnect_undecryptable(
+        self, connection_id: str, session_key_enc: str, owner: int
+    ) -> None:
         self._database.mark_lastfm_needs_reconnect(
             connection_id, session_key_enc, self._now_ms(), owner_id=owner
         )
@@ -98,13 +111,16 @@ class ScrobbleSender(WorkerThread):
             "Last.fm: a stored session key cannot be decrypted; that user must reconnect"
         )
 
-    def _session_key(self, stored, owner: int) -> str | None:
+    def _session_key(self, stored: dict, owner: int) -> str | None:
         """The session key of ``stored`` (a read holding connection_id and
         session_key_enc), or None when it cannot be decrypted: the connection is
         then marked for reconnect."""
         try:
             return decrypt(
-                self._state.config.credential_key.get_secret_value(), stored["session_key_enc"]
+                not_none(
+                    self._state.config, "the Last.fm configuration"
+                ).credential_key.get_secret_value(),
+                stored["session_key_enc"],
             )
         except CredentialUndecryptable:
             self._needs_reconnect_undecryptable(
@@ -112,7 +128,9 @@ class ScrobbleSender(WorkerThread):
             )
             return None
 
-    def _needs_reconnect_answered(self, connection_id, session_key_enc, owner: int) -> None:
+    def _needs_reconnect_answered(
+        self, connection_id: str, session_key_enc: str, owner: int
+    ) -> None:
         self._database.mark_lastfm_needs_reconnect(
             connection_id, session_key_enc, self._now_ms(), owner_id=owner
         )
@@ -184,7 +202,7 @@ class ScrobbleSender(WorkerThread):
                 self.notices.discard(notice)
         return sent_any, False
 
-    def _send_notice(self, notice, remaining: float) -> bool:
+    def _send_notice(self, notice: Notice, remaining: float) -> bool:
         owner = notice.owner_id
         with self._gate.enter(max_wait_s=remaining, cancel=self._stop) as slot:
             if not self.notices.claim(notice):
@@ -243,7 +261,7 @@ class ScrobbleSender(WorkerThread):
             slot.record(result.answer)
             if result.answer.kind is AnswerKind.OK:
                 self._rejected_in_a_row = 0
-                self._settle_ok(owner, uuids, result.rows)
+                self._settle_ok(owner, uuids, not_none(result.rows, "the rows of an ok answer"))
             elif result.answer.kind is AnswerKind.RECONNECT:
                 self._needs_reconnect_answered(
                     batch["connection_id"], batch["session_key_enc"], owner
@@ -256,11 +274,11 @@ class ScrobbleSender(WorkerThread):
                 )
             return True
 
-    def _settle_write(self, owner: int, results):
+    def _settle_write(self, owner: int, results: Settled) -> Callable[[], None]:
         now = self._now_ms()  # the time of the answer, kept with the write
         return lambda: self._database.settle_lastfm_rows(results, now, owner_id=owner)
 
-    def _settle_ok(self, owner: int, uuids, outcomes) -> None:
+    def _settle_ok(self, owner: int, uuids: list[str], outcomes: Sequence[RowOutcome]) -> None:
         results = []
         for event_uuid, outcome in zip(uuids, outcomes, strict=False):
             if outcome.status == "ignored":
@@ -272,7 +290,7 @@ class ScrobbleSender(WorkerThread):
             results.append((event_uuid, outcome.status, code))
         self._record(owner, self._settle_write(owner, results))
 
-    def _settle_rejected(self, owner: int, uuids, error_code) -> None:
+    def _settle_rejected(self, owner: int, uuids: list[str], error_code: int | None) -> None:
         self._rejected_in_a_row += 1  # once per rejected request, whether or not the write lands
         if len(uuids) > 1:
             self._record(owner, lambda: self._database.mark_lastfm_alone(uuids, owner_id=owner))
@@ -304,7 +322,7 @@ class ScrobbleSender(WorkerThread):
                     sum(len(writes) for writes in self._unrecorded.values()),
                 )
 
-    def run_step(self):
+    def run_step(self) -> float | None:
         try:
             return None if self.run_pass() else PASS_INTERVAL_S
         # Reason: A pass never ends the thread; class only, never the message.

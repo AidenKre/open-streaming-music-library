@@ -22,7 +22,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from app.core.operator_log import operator_logger
+from app.database.database import Database
 from app.database.size_pass_queries import ChangedSize, FoundSize
+from app.services.settle_check import SettleCheck
 from app.services.work_pool import failure_line_due
 from app.services.worker_thread import WorkerThread
 
@@ -54,12 +56,12 @@ class SizePass(WorkerThread):
 
     def __init__(
         self,
-        database,
+        database: Database,
         *,
         interval_s: float = SIZE_PASS_INTERVAL_S,
         batch: int = SIZE_PASS_BATCH,
         clock: Callable[[], float] = time.monotonic,
-        settle_check,
+        settle_check: SettleCheck,
     ) -> None:
         super().__init__()
         self._database = database
@@ -75,7 +77,7 @@ class SizePass(WorkerThread):
         self._check_unreadable = 0
         self._settle_check = settle_check
 
-    def run_step(self):
+    def run_step(self) -> float:
         checking = False
         try:
             self._pass()

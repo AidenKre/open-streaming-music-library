@@ -13,7 +13,7 @@ import itertools
 import logging
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Hashable, Mapping
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -25,6 +25,7 @@ from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database.core import FINGERPRINT_COLUMNS
+from app.database.database import Database
 from app.services import audio_identity
 from app.services.audio_identity import (
     REASON_INTERNAL_ERROR,
@@ -33,11 +34,13 @@ from app.services.audio_identity import (
     AudioIdentity,
     ExactAudioHash,
     ExactUnavailable,
+    FingerprintIdentity,
     FingerprintUnavailable,
     fingerprint_to_columns,
     identity_to_columns,
 )
 from app.services.duplicate_detection import (
+    DuplicateMatch,
     MatcherParams,
     _rank_key,
     classifier_version,
@@ -46,7 +49,7 @@ from app.services.duplicate_detection import (
     matcher_version as _matcher_version_of,
 )
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
-from app.services.fingerprinter import RawFingerprint
+from app.services.fingerprinter import Fingerprinter, RawFingerprint
 from app.services.fingerprinter import classify as classify_print
 from app.services.identity_wakeup import IdentityWakeup
 from app.services.matching_helper import MatchingHelper, MatchingUnavailable
@@ -61,6 +64,8 @@ from app.services.work_pool import (
 from app.services.worker_thread import PooledWorker, WorkerThread
 
 logger = logging.getLogger(__name__)
+
+Exact = ExactAudioHash | ExactUnavailable
 
 IDLE_POLL_S = 60.0
 JOIN_TIMEOUT_S = 10.0
@@ -138,7 +143,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
 
     def __init__(
         self,
-        database,
+        database: Database,
         *,
         shared: IdentityWorkerShared,
         instance: int,
@@ -147,10 +152,10 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         registry: FfmpegProcessRegistry,
         params: MatcherParams,
         matcher_version: str,
-        fingerprinter=None,
+        fingerprinter: Fingerprinter | None = None,
         journal_finisher: Callable[[], Any] | None = None,
         clock: Callable[[], float] = time.time,
-        compute_exact=audio_identity.compute_exact,
+        compute_exact: Callable[..., Exact] = audio_identity.compute_exact,
         tool_versions: Callable[[ToolOptions], str | None] | None = None,
         idle_poll_s: float = IDLE_POLL_S,
         matching_helper: MatchingHelper | None = None,
@@ -185,7 +190,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         self._stat1: _Stat | None = None
         self._stat_known = False
 
-    def _wait(self, timeout) -> None:
+    def _wait(self, timeout: float | None) -> None:
         self.wakeup.wait(timeout)
 
     def _signal(self) -> None:
@@ -195,7 +200,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         """The pool's clock does not end the idle wait: the worker is woken by
         the writers' ``IdentityWakeup`` and idles ``IDLE_POLL_S`` otherwise."""
 
-    def run_step(self):
+    def run_step(self) -> float | None:
         result = self.process_one()
         return result.delay_s if result.delay_s > 0 else None
 
@@ -393,8 +398,13 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         return StepResult("discarded", uuid_id)
 
     def _matches_through_helper(
-        self, helper: MatchingHelper, uuid_id: str, owner: int, identity, fingerprint
-    ):
+        self,
+        helper: MatchingHelper,
+        uuid_id: str,
+        owner: int,
+        identity: AudioIdentity,
+        fingerprint: FingerprintIdentity | None,
+    ) -> tuple[DuplicateMatch, ...]:
         """The exact matches here, the fingerprint matches from the helper, merged
         and ordered as ``find_matches`` does. The caller holds the matcher token.
         A failed request raises ``MatchingUnavailable``; nothing is compared here."""
@@ -495,19 +505,21 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             fingerprint=fingerprint,
         )
 
-    def _compute_exact_layer(self, subject: dict, path: str):
+    def _compute_exact_layer(self, subject: dict, path: str) -> Exact:
         job_id = self.job_id(next(self._job_ids))
         try:
             return self._process_step(self._exact_job, subject, path, job_id=job_id)
         finally:
             self.registry.forget(job_id)
 
-    def _exact_job(self, subject: dict, path: str, *, job_id):
+    def _exact_job(self, subject: dict, path: str, *, job_id: Hashable) -> Exact:
         if self._stop.is_set():  # a stop between the loop check and here must not be lost
             return ExactUnavailable("failed", REASON_KILLED)
         return self._compute_exact(Path(path), subject["codec"], options=self._tool_options(job_id))
 
-    def _fingerprint_job(self, subject: dict, path: str, *, job_id):
+    def _fingerprint_job(
+        self, subject: dict, path: str, *, job_id: Hashable
+    ) -> FingerprintIdentity | FingerprintUnavailable:
         if self._stop.is_set():  # a stop between the loop check and here must not be lost
             return FingerprintUnavailable(REASON_KILLED)
         return audio_identity.compute_fingerprint(
@@ -526,11 +538,13 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             return audio_identity.cached_tool_versions(fingerprinter=self._fingerprinter)
         return self._tool_versions(self._tool_options(None))
 
-    def _tool_options(self, job_id) -> ToolOptions:
+    def _tool_options(self, job_id: Hashable | None) -> ToolOptions:
         """Every identity tool run: killable through this worker's registry, low priority."""
         return ToolOptions(registry=self.registry, job_id=job_id, low_priority=True, held=self.slot)
 
-    def _exact_values(self, subject: dict, exact, stat1: _Stat | None, now: int) -> dict[str, Any]:
+    def _exact_values(
+        self, subject: dict, exact: Exact, stat1: _Stat | None, now: int
+    ) -> dict[str, Any]:
         values = identity_to_columns(
             AudioIdentity(exact=exact, tool_versions=self._versions(), computed_at=now)
         )
@@ -716,7 +730,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
 
 
 def reconcile_audio_identity(
-    database,
+    database: Database,
     *,
     tool_versions: str | None,
     fingerprinter_present: bool,
@@ -736,7 +750,7 @@ def reconcile_audio_identity(
     changed). Each part runs on its own."""
     failed: set[str] = set()  # a part that raised is told apart from one that was skipped
 
-    def part(key: str, what: str, call):
+    def part[T](key: str, what: str, call: Callable[[], T]) -> T | None:
         try:
             return call()
         except Exception as e:  # noqa: BLE001

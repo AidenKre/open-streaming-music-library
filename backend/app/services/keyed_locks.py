@@ -1,5 +1,5 @@
 import threading
-from collections.abc import Hashable
+from collections.abc import Hashable, Iterator
 from contextlib import contextmanager
 from typing import TypeVar
 
@@ -27,7 +27,7 @@ class KeyedLocks[K: Hashable]:
             return lock
 
     @contextmanager
-    def lock(self, key: K):
+    def lock(self, key: K) -> Iterator[None]:
         """Hold the per-key lock for the duration of the ``with`` block."""
         with self.lock_for(key):
             yield

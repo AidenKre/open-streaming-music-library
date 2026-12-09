@@ -7,7 +7,9 @@ discards it. Nothing about a notice is ever stored or retried."""
 import math
 import threading
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from app.services.lastfm_rules import lastfm_track_fields
 
@@ -22,26 +24,28 @@ class Notice:
 
 
 class NowPlayingNotices:
-    def __init__(self, *, clock=time.monotonic, wake=None) -> None:
+    def __init__(
+        self, *, clock: Callable[[], float] = time.monotonic, wake: Callable[[], None] | None = None
+    ) -> None:
         self._clock = clock
         self._wake = wake
         self._lock = threading.Lock()
         self._by_owner: dict[int, Notice] = {}
 
-    def attach(self, wake) -> None:
+    def attach(self, wake: Callable[[], None]) -> None:
         self._wake = wake
 
     @property
     def attached(self) -> bool:
         return self._wake is not None
 
-    def put(self, owner_id, track_uuid) -> None:
+    def put(self, owner_id: int, track_uuid: str) -> None:
         with self._lock:
             self._by_owner[owner_id] = Notice(owner_id, track_uuid, self._clock())
         if self._wake is not None:
             self._wake()
 
-    def drop(self, owner_id) -> None:
+    def drop(self, owner_id: int) -> None:
         with self._lock:
             self._by_owner.pop(owner_id, None)
 
@@ -80,7 +84,7 @@ class NowPlayingNotices:
             return len(self._by_owner)
 
 
-def now_playing_track(fields) -> dict | None:
+def now_playing_track(fields: Mapping[str, Any]) -> dict | None:
     track = lastfm_track_fields(fields)
     if track is None:
         return None
