@@ -85,7 +85,7 @@ class _RecordingConversionJobs extends ConversionJobsNotifier {
   _RecordingConversionJobs({this.error});
 
   /// Thrown from [enqueue] when set (simulates a rejected POST /jobs).
-  final Object? error;
+  final Exception? error;
   final List<Map<String, dynamic>> enqueueCalls = [];
   int refreshAllCalls = 0;
 

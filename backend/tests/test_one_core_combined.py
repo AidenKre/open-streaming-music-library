@@ -14,7 +14,6 @@ import threading
 import time
 import zipfile
 from pathlib import Path
-
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import UUID
@@ -26,6 +25,7 @@ from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.routers import tracks as tracks_router
+from app.routers.tracks import TagEditCounts
 from app.services import (
     encoder_coordinator,
     ffmpeg_runner,
@@ -44,7 +44,6 @@ from app.services.identity_worker import IdentityWorkerShared
 from app.services.import_outcome import ImportOutcome, file_signature
 from app.services.settle_check import SETTLE_WINDOW_S, SettleCheck, make_settle_refresh
 from app.services.track_edit import TrackPatchRequest
-from app.routers.tracks import TagEditCounts
 from app.services.track_locks import TrackLocks
 from app.services.work_pool import (
     AGEING_S,

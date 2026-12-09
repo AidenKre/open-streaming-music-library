@@ -17,7 +17,7 @@ from app.database.core import TrackAlreadyDeleted, TrackNotFound
 from app.library import Library
 
 
-def _database_and_owner(target, owner_id: Optional[int]):
+def _database_and_owner(target, owner_id: int | None):
     """``target`` is a ``Library`` (its owner) or a ``Database`` (``owner_id``,
     or the test adapter's own owner when none is given)."""
     if isinstance(target, Library):
@@ -27,7 +27,7 @@ def _database_and_owner(target, owner_id: Optional[int]):
     return target, target.owner_id if owner_id is None else owner_id
 
 
-def tombstone_uuids(target, *, owner_id: Optional[int] = None) -> list[str]:
+def tombstone_uuids(target, *, owner_id: int | None = None) -> list[str]:
     """The ids of the tracks the owner holds a tombstone for, read with plain
     SQL (clients learn of a deletion through ``get_changes``; the product has
     no other reader). ``target`` as for ``delete_track``."""
@@ -45,9 +45,7 @@ def tombstone_uuids(target, *, owner_id: Optional[int] = None) -> list[str]:
         conn.close()
 
 
-def delete_track(
-    target, uuid_id: str, *, owner_id: Optional[int] = None, timeout: float = 5
-) -> bool:
+def delete_track(target, uuid_id: str, *, owner_id: int | None = None, timeout: float = 5) -> bool:
     """``target`` is a ``Library`` (its owner's track) or a ``Database``
     (``owner_id``, or the test adapter's own owner when none is given).
 

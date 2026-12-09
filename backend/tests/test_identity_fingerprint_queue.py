@@ -22,7 +22,8 @@ from tests.identity_worker_fakes import FakeFingerprinter, make_worker
 from tests.identity_worker_fixtures import add_journal, add_track, sql
 from tests.upload_commit_fixtures import make_commit_worker
 from tests.upload_publish_fixtures import identity_of, library_track, make_publisher
-from tests.upload_validation_fixtures import make_worker as make_checker, stage_item
+from tests.upload_validation_fixtures import make_worker as make_checker
+from tests.upload_validation_fixtures import stage_item
 
 NOW = 1_800_000_000
 

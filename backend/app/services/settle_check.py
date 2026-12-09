@@ -14,10 +14,11 @@ import logging
 import math
 import threading
 import time
+from collections.abc import Callable
 from contextlib import nullcontext
 from enum import Enum
 from pathlib import Path
-from typing import Callable, NamedTuple
+from typing import NamedTuple
 
 from app.core.disk_full import is_disk_full
 from app.library import Library

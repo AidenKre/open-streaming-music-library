@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 from threading import Barrier
@@ -11,10 +11,10 @@ from unittest.mock import patch
 import pytest
 from PIL import Image, ImageFile
 
-from tests.owned_database import OwnedTestDatabase
 from app.database.database import Database, DatabaseContext
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.import_outcome import ImportOutcome
+from tests.owned_database import OwnedTestDatabase
 
 
 def _create_database(tmp_path: Path) -> Database:
@@ -395,13 +395,15 @@ class TestAddAlbumArt:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
 
-        with patch.object(
-            manager.ctx.database,
-            "insert_cover_art",
-            side_effect=sqlite3.IntegrityError("UNIQUE constraint failed"),
+        with (
+            patch.object(
+                manager.ctx.database,
+                "insert_cover_art",
+                side_effect=sqlite3.IntegrityError("UNIQUE constraint failed"),
+            ),
+            pytest.raises(sqlite3.IntegrityError),
         ):
-            with pytest.raises(sqlite3.IntegrityError):
-                manager.add_album_art(png_bytes, owner_id=manager.ctx.database.owner_id)
+            manager.add_album_art(png_bytes, owner_id=manager.ctx.database.owner_id)
 
         cover_art_files = list(manager.ctx.cover_art_dir.iterdir())
         assert len(cover_art_files) == 0
@@ -667,9 +669,8 @@ class TestReleaseIfUnreferenced:
                 raise PermissionError(13, "Permission denied")
             return real_unlink(self, *args, **kwargs)
 
-        with patch.object(Path, "unlink", refusing_unlink):
-            with pytest.raises(PermissionError):
-                manager.release_if_unreferenced(cover_art_id)
+        with patch.object(Path, "unlink", refusing_unlink), pytest.raises(PermissionError):
+            manager.release_if_unreferenced(cover_art_id)
 
         assert path.exists()
         assert manager.get_album_art(cover_art_id) == path  # the row is still there

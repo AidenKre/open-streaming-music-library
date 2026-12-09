@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track, TrackMetaData
 from app.services import audio_identity, metadata, track_source
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
@@ -13,7 +14,6 @@ from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout, ToolLane
 from app.services.transcoder import ORIGINAL_QUALITY
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
 from tests.tool_stand_ins import CaptureRunner
-from app.database.tracks import SIZE_UNCHANGED
 
 # The master admin's id: only its tracks are routed to default_cache.
 ADMIN_OWNER = 1
@@ -127,7 +127,7 @@ class TestStreamQuality:
 
             def payload(bitrate: int) -> bytes:
                 seen_bitrates.append(bitrate)
-                return f"BR={bitrate}-".encode("utf-8") * 50
+                return f"BR={bitrate}-".encode() * 50
 
             _install_fake_coordinator(client, payload_for_quality=payload)
 
@@ -137,7 +137,7 @@ class TestStreamQuality:
                 body = b"".join(resp.iter_bytes())
 
             assert seen_bitrates == [expected_bitrate], quality
-            assert f"BR={expected_bitrate}-".encode("utf-8") in body, quality
+            assert f"BR={expected_bitrate}-".encode() in body, quality
 
     def test_stream__transcoded__returns_bitrate_and_extension_headers(self, client, tmp_path):
         track = _add_track_with_file(client, tmp_path)

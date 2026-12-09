@@ -211,9 +211,8 @@ def test_startup_raises_on_a_pre_reset_database(tmp_path, configure_app):
     before = _snapshot(path)
     main = configure_app()
 
-    with pytest.raises(SchemaVersionRefused) as refused:
-        with TestClient(main.app):
-            pass
+    with pytest.raises(SchemaVersionRefused) as refused, TestClient(main.app):
+        pass
 
     assert refused.value.found_version == PRE_RESET_VERSION
     _assert_untouched(path, before)

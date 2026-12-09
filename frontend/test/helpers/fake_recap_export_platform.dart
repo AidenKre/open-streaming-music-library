@@ -80,7 +80,7 @@ class FakeRecapExportPlatform implements RecapExportPlatform {
     filesWhileOpen.add(_tempFiles());
     await whilePanelOpen?.call();
     final error = panelError;
-    if (error != null) throw error;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
     return nextSaveLocation?.call();
   }
 
@@ -100,7 +100,7 @@ class FakeRecapExportPlatform implements RecapExportPlatform {
     filesWhileOpen.add(_tempFiles());
     await whileShareOpen?.call();
     final error = shareError;
-    if (error != null) throw error;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
     return shareStatus;
   }
 }

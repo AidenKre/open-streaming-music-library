@@ -57,7 +57,7 @@ def move_back(destination_path: Path, file_path: Path) -> bool:
         return False
 
 
-def flush_move(placed: Path, came_from: Path, root: Optional[Path] = None) -> None:
+def flush_move(placed: Path, came_from: Path, root: Path | None = None) -> None:
     """Force a rename to disk, best effort (see fsync_dir): the folder that now
     names the file and, when ``root`` is given, every folder above it up to and
     including ``root`` (move_file may have created them), then the folder the
@@ -432,7 +432,7 @@ def _refuse_below_floor(source, parent, floor) -> None:
         raise OSError(errno.ENOSPC, "copy would go below the free-space floor")
 
 
-def _create_temp(destination) -> Optional[tuple[Path, int]]:
+def _create_temp(destination) -> tuple[Path, int] | None:
     """Under the directory lock: the temp of a still free ``destination``, created
     with O_EXCL (never someone else's file), and its descriptor. None when the
     name is taken."""
@@ -464,7 +464,7 @@ def _fill_temp(fd, temp, source, before_fallback, seam) -> None:
         seam("after_copy")
 
 
-def _place_temp(temp, destination) -> Optional[str]:
+def _place_temp(temp, destination) -> str | None:
     """Under the directory lock: give the filled temp the final name. ``"linked"``
     (the temp name remains, still ours), ``"renamed"`` where links are refused
     (the temp name is not ours any more), or None when the name was taken (the

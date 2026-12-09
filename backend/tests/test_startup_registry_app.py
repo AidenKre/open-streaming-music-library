@@ -103,9 +103,8 @@ def test_a_failing_reconcile_still_stops_startup_and_releases_the_lock(
 
     monkeypatch.setattr(main, failing, boom)
 
-    with pytest.raises(RuntimeError, match="reconcile failed"):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(RuntimeError, match="reconcile failed"), TestClient(main.app):
+        pass
 
     assert [c for c in calls if c not in ("cover art manager", "encoded cache")] == expected
     acquire_instance_lock(tmp_path / "data").release()
@@ -117,9 +116,8 @@ def test_startup_refused_by_the_instance_lock_runs_no_recovery_step(spied, tmp_p
     data_dir.mkdir()
     other_instance = acquire_instance_lock(data_dir)
     try:
-        with pytest.raises(InstanceLockHeld):
-            with TestClient(main.app):
-                pass
+        with pytest.raises(InstanceLockHeld), TestClient(main.app):
+            pass
     finally:
         other_instance.release()
 
@@ -258,8 +256,7 @@ def test_a_failing_conversion_reconcile_still_evicts_the_interrupted_conversions
     monkeypatch.setattr(main, "_interrupted_conversion_uuids", lambda database: {interrupted})
     monkeypatch.setattr(main, "reconcile_conversion_jobs", boom)
 
-    with pytest.raises(RuntimeError, match="reconcile failed"):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(RuntimeError, match="reconcile failed"), TestClient(main.app):
+        pass
 
     assert not any(p.exists() for p in stale)

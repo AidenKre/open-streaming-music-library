@@ -14,6 +14,7 @@ import sqlite3
 import pytest
 
 import app.services.track_editor as track_editor_mod
+from app.database.tracks import SIZE_UNCHANGED
 from app.services.metadata import write_metadata_tags
 from app.services.track_edit import WriteMode
 from app.services.track_editor import reconcile_journal
@@ -22,7 +23,6 @@ from tests.owned_database import add_test_user
 from tests.tool_call_capture import bound_to
 from tests.tool_stand_ins import copying_tags
 from tests.track_editor_fixtures import _add_track, _db, _lib
-from app.database.tracks import SIZE_UNCHANGED
 
 
 def _fake_master(path, **tags):

@@ -13,7 +13,7 @@ class ConversionParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     target_codec: str
-    target_bitrate_kbps: Optional[int] = None
+    target_bitrate_kbps: int | None = None
 
 
 class PostJobRequest(BaseModel):
@@ -31,4 +31,4 @@ class PostJobRequest(BaseModel):
     type: Literal["conversion"]
     uuid_id: str
     params: ConversionParams
-    base_revision: Optional[int] = Field(...)
+    base_revision: int | None = Field(...)

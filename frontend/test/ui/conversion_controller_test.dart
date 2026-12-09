@@ -22,7 +22,7 @@ class _FakeService extends ConversionService {
     prepared.add('$uuidId $presetCodec $presetBitrateKbps');
     final error = prepareError;
     prepareError = null;
-    if (error != null) throw error;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
     return prep;
   }
 

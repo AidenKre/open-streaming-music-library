@@ -1,9 +1,11 @@
-from typing import Any
-from pydantic import BaseModel, Field
-from pathlib import Path
-from .track_meta_data import TrackMetaData
-from datetime import UTC, datetime
 import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from .track_meta_data import TrackMetaData
 
 
 class Track(BaseModel):

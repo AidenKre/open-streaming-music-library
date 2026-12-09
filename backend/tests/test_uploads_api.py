@@ -57,7 +57,7 @@ def test_an_allocation_answers_201_with_the_batch_items_and_limits(client):
         "item_count": 2,
         "state_counts": {"allocated": 2},
         "auto_import": False,
-        "tally": {**{key: 0 for key in TALLY_KEYS}, "queued": 2},
+        "tally": {**dict.fromkeys(TALLY_KEYS, 0), "queued": 2},
         "failed_imports": 0,
         "items_path": f"/tracks/uploads/{body['batch_uuid']}/items",
     }
@@ -578,7 +578,7 @@ def test_a_batch_answer_carries_the_fast_upload_flag_and_all_ten_tally_keys(clie
 
     assert allocated["auto_import"] is False and flagged["auto_import"] is True
     assert set(allocated["tally"]) == TALLY_KEYS
-    assert allocated["tally"] == {**{key: 0 for key in TALLY_KEYS}, "queued": 3}
+    assert allocated["tally"] == {**dict.fromkeys(TALLY_KEYS, 0), "queued": 3}
     assert client.get(f"/tracks/uploads/{uid(1, space=2)}").json()["auto_import"] is True
     listed = {b["batch_uuid"]: b for b in client.get("/tracks/uploads").json()["batches"]}
     assert listed[body["batch_uuid"]]["tally"] == allocated["tally"]
@@ -593,7 +593,7 @@ def test_a_receiving_item_counts_as_uploading_apart_from_an_allocated_one_as_que
 
     tally = client.get(f"/tracks/uploads/{body['batch_uuid']}").json()["tally"]
 
-    assert tally == {**{key: 0 for key in TALLY_KEYS}, "uploading": 1, "queued": 1, "cancelled": 1}
+    assert tally == {**dict.fromkeys(TALLY_KEYS, 0), "uploading": 1, "queued": 1, "cancelled": 1}
 
 
 def test_an_expanded_archive_is_not_counted_but_its_children_are(client):
@@ -613,7 +613,7 @@ def test_an_expanded_archive_is_not_counted_but_its_children_are(client):
 
     answer = client.get(f"/tracks/uploads/{body['batch_uuid']}").json()
 
-    assert answer["tally"] == {**{key: 0 for key in TALLY_KEYS}, "waiting_to_check": 2}
+    assert answer["tally"] == {**dict.fromkeys(TALLY_KEYS, 0), "waiting_to_check": 2}
     assert answer["item_count"] == 3
 
 

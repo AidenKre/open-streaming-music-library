@@ -16,9 +16,9 @@ class ExactMatchTags:
     three tags the decision compares (the track's own, not its effective artist)."""
 
     track_uuid: str
-    title: Optional[str]
-    artist: Optional[str]
-    album: Optional[str]
+    title: str | None
+    artist: str | None
+    album: str | None
 
 
 @dataclass(frozen=True)
@@ -28,5 +28,5 @@ class FastDecision:
     or import it at once."""
 
     outcome: Literal["skip", "hold", "commit"]
-    hold_reason: Optional[HoldReason] = None
-    track_uuid: Optional[str] = None
+    hold_reason: HoldReason | None = None
+    track_uuid: str | None = None

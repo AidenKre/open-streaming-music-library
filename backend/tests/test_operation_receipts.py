@@ -39,8 +39,8 @@ class Acks(BaseModel):
 
 class Edits(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    title: Optional[str] = None
-    track_number: Optional[int] = None
+    title: str | None = None
+    track_number: int | None = None
 
 
 class Commit(BaseModel):
@@ -143,7 +143,7 @@ def test_an_explicit_default_differs_from_an_absent_field():
 
 
 class Loose(BaseModel):
-    value: Union[bool, int, str, None] = None
+    value: bool | int | str | None = None
 
 
 @pytest.mark.parametrize("a, b", [(1, "1"), (True, 1), (0, None), ("", None), (False, 0)])
@@ -153,7 +153,7 @@ def test_values_of_different_types_hash_differently(a, b):
 
 def test_non_ascii_text_is_canonical_utf8():
     body = Loose(value="Sigur Rós")
-    assert canonical_request_json(body) == '{"value":"Sigur Rós"}'.encode("utf-8")
+    assert canonical_request_json(body) == '{"value":"Sigur Rós"}'.encode()
 
 
 class WithSecret(BaseModel):

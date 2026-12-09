@@ -6,21 +6,23 @@ import re
 import stat
 import threading
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import is_internal_path
+from app.core.log_text import escape_unprintable
 from app.core.operator_log import operator_logger
 from app.database import DatabaseError
 from app.database.core import CoverArtGone, TrackPathTaken, _fold_path, effective_artist
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable, exact_match
-from app.core.log_text import escape_unprintable
 from app.services.cover_art_manager import CoverArtAddResult, CoverArtTooManyPixels
+from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 
 # The file helpers live in file_ops.py and are also importable from here
 # (``organizer.move_file`` ...), together with the folder locks.
@@ -42,6 +44,7 @@ from app.services.file_ops import (  # noqa: F401
     rollback_move,
     temp_name_for,
 )
+from app.services.identity_reasons import is_content_failure
 from app.services.import_outcome import (
     FileSignature,
     ImportOutcome,
@@ -50,8 +53,6 @@ from app.services.import_outcome import (
     importing_archive_members,
     tell_operator,
 )
-from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
-from app.services.identity_reasons import is_content_failure
 from app.services.metadata import (
     CoverArtTooLarge,
     ProbeUnavailable,
@@ -61,10 +62,9 @@ from app.services.metadata import (
     probe_unavailable_raises,
     tool_options,
 )
-from app.services.work_pool import WIDE_DECODE_SLOTS, Slot, needs_wide_decode
 from app.services.path_sanitize import (
-    PathEscapesRoot,
     _MAX_COMPONENT_LEN,
+    PathEscapesRoot,
     UnsafePathComponent,
     assert_within,
     cut_to_bytes,
@@ -72,6 +72,7 @@ from app.services.path_sanitize import (
     sanitize_path_component,
     utf8_len,
 )
+from app.services.work_pool import WIDE_DECODE_SLOTS, Slot, needs_wide_decode
 
 logger = logging.getLogger(__name__)
 

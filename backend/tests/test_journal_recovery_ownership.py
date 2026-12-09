@@ -17,11 +17,10 @@ from pathlib import Path
 
 import pytest
 
+import tests.conversion_fixtures as conv
 from app.database import ANY_OWNER
 from app.models import TrackMetaData
 from app.services.recovery_audio import PROBE_OK, AudioReading
-
-import tests.conversion_fixtures as conv
 from app.services.track_editor import finish_kept_journal_rows, reconcile_journal
 from app.services.track_locks import TrackLocks
 from tests.conversion_stand_ins import install_conversion_tools, install_media_tools, write_master
@@ -610,7 +609,8 @@ def test_a_kept_committed_edit_row_never_deletes_a_master_at_a_unicode_variant(
     commits but its row's delete hits a locked database. Track B lands at
     another spelling of A's first folder; the finisher finishes the row."""
     from app.services.track_edit import WriteMode
-    from tests.identity_editor_fixtures import _editor, _world as _editor_world
+    from tests.identity_editor_fixtures import _editor
+    from tests.identity_editor_fixtures import _world as _editor_world
     from tests.track_editor_fixtures import _lib
 
     install_media_tools(media_tools)

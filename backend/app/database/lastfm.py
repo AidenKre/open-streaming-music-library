@@ -7,15 +7,15 @@ core and never another part.
 import json
 import sqlite3
 
-from app.core.owner import _require_owner
 import app.database.core as database_core
+from app.core.owner import _require_owner
 from app.database.core import DatabaseCore
 from app.models.lastfm import (
+    RESULT_TOO_MANY_TRIES,
+    RESULT_TOO_OLD,
     BindOutcome,
     BindResult,
     EnableOutcome,
-    RESULT_TOO_MANY_TRIES,
-    RESULT_TOO_OLD,
 )
 
 # How long the purge waits for other programs' read snapshots before giving up.

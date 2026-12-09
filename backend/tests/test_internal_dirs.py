@@ -11,8 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core import internal_dirs
-from app.core.internal_dirs import INTERNAL_DIRS, InternalDirRefused, internal_dirs as dirs_of
-
+from app.core.internal_dirs import INTERNAL_DIRS, InternalDirRefused
+from app.core.internal_dirs import internal_dirs as dirs_of
 
 # ── the registry ───────────────────────────────────────────────────────────
 

@@ -1294,12 +1294,11 @@ def test_the_server_starts_and_answers_when_the_helper_never_answers_the_ping(
     pools.respond = lambda call: NoAnswer()
     built = pools.pools
 
-    with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-        with open_app_client() as client:
-            helper = client.app.state.matching_helper
-            assert isinstance(helper, MatchingHelper)
-            assert _has_child(helper) is False
-            assert client.get("/app/info").status_code == 200
+    with caplog.at_level(logging.WARNING, logger="uvicorn.error"), open_app_client() as client:
+        helper = client.app.state.matching_helper
+        assert isinstance(helper, MatchingHelper)
+        assert _has_child(helper) is False
+        assert client.get("/app/info").status_code == 200
 
     assert len(built) == 1
     assert built[0].killed is True

@@ -3,11 +3,11 @@ from pathlib import Path
 from app.database.browse import (
     BrowsePart,
 )
-from app.database.core import (
-    DatabaseContext,
-)
 from app.database.conversion_queue import (
     ConversionQueuePart,
+)
+from app.database.core import (
+    DatabaseContext,
 )
 from app.database.cover_art import (
     CoverArtPart,

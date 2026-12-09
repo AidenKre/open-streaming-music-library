@@ -30,19 +30,24 @@ import sqlite3
 import unicodedata
 import uuid
 import weakref
+from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Optional
+from typing import Any, Optional
 
 from app.core.owner import _require_owner
 from app.core.storage_limit import StorageLimitKind, effective_limit_bytes
 from app.core.storage_purposes import COUNTED_FOR_OWNER, ON_DISK
 from app.database.operation_receipts import (
     New as OpNew,
+)
+from app.database.operation_receipts import (
     OperationConflict,
-    Replay as OpReplay,
     request_hash,
+)
+from app.database.operation_receipts import (
+    Replay as OpReplay,
 )
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
@@ -150,7 +155,7 @@ class TrackAlreadyDeleted(Exception):
         super().__init__(f"track {uuid_id} is already deleted (revision {revision})")
 
 
-def effective_artist(album_artist: Optional[str], artist: Optional[str]) -> Optional[str]:
+def effective_artist(album_artist: str | None, artist: str | None) -> str | None:
     """The artist that owns a track's library identity: album_artist wins, then
     artist, else None. Shared by ``add_track``, the metadata-edit spine, and the
     organizer's ``sanitized_destination_path`` so DB identity and on-disk layout are
@@ -165,7 +170,7 @@ def effective_artist(album_artist: Optional[str], artist: Optional[str]) -> Opti
 _ASCII_LOWER = {code: code + 32 for code in range(ord("A"), ord("Z") + 1)}
 
 
-def tag_match_key(value: Optional[str]) -> Optional[str]:
+def tag_match_key(value: str | None) -> str | None:
     """The key two tags are compared by: NFC, surrounding white space stripped,
     ASCII ``A-Z`` lowered only (as SQLite ``LOWER()`` does, which is how the
     catalog finds an artist or album again). Empty is ``None``, a missing value.
@@ -179,8 +184,8 @@ def tag_match_key(value: Optional[str]) -> Optional[str]:
 
 
 def _library_identity(
-    artist: Optional[str], album: Optional[str], album_artist: Optional[str]
-) -> tuple[Optional[str], Optional[str]]:
+    artist: str | None, album: str | None, album_artist: str | None
+) -> tuple[str | None, str | None]:
     """A track's library identity from its tags: the effective artist (see
     ``effective_artist``) and the album name (None when blank). Derived here
     only, for insert, edit and the search text."""
@@ -189,10 +194,10 @@ def _library_identity(
 
 
 def _track_search_text(
-    title: Optional[str],
-    artist: Optional[str],
-    album: Optional[str],
-    album_artist: Optional[str],
+    title: str | None,
+    artist: str | None,
+    album: str | None,
+    album_artist: str | None,
 ) -> tuple[str, str, str]:
     """The (title, artist_name, album_name) a track's ``fts_tracks`` row holds.
     The table is contentless: a row is removed only by repeating exactly this
@@ -276,7 +281,7 @@ def open_connection(
     *,
     timeout: float = 5,
     check_same_thread: bool = True,
-    isolation_level: Optional[str] = "",
+    isolation_level: str | None = "",
 ) -> sqlite3.Connection:
     """Open a read-write connection to the server's database.
 
@@ -669,7 +674,7 @@ class DatabaseCore:
         )
 
     @staticmethod
-    def _stat_columns(exact_state: str, stat: Optional[tuple[int, int, int]]) -> dict[str, Any]:
+    def _stat_columns(exact_state: str, stat: tuple[int, int, int] | None) -> dict[str, Any]:
         """The stat columns to store with an identity: the snapshot only when an
         identity value is written (exact state not 'pending'), else all NULL."""
         if stat is None or exact_state == "pending":
@@ -683,7 +688,7 @@ class DatabaseCore:
         identity,
         *,
         fingerprinter_present: bool,
-        stat: Optional[tuple[int, int, int]] = None,
+        stat: tuple[int, int, int] | None = None,
     ) -> None:
         """Transaction primitive: (re)write a track's audio-identity row on the caller's
         connection (never opens, commits or closes one). A computed ``failed`` hash
@@ -757,7 +762,7 @@ class DatabaseCore:
         identity,
         *,
         audio_unchanged: bool,
-        stat: Optional[tuple[int, int, int]] = None,
+        stat: tuple[int, int, int] | None = None,
     ) -> bool:
         """Transaction primitive: store the identity a conversion computed. UPDATE only
         (False if there is no row). Bumps ``generation``, keeps the fingerprint
@@ -875,8 +880,8 @@ class DatabaseCore:
         *,
         owner_id: int,
         fingerprinter_present: bool,
-        stat: Optional[tuple[int, int, int]],
-        file_size: Optional[int],
+        stat: tuple[int, int, int] | None,
+        file_size: int | None,
     ) -> int:
         """Insert a track and its dependent rows inside the caller's transaction.
 
@@ -1014,11 +1019,11 @@ class DatabaseCore:
         self,
         conn,
         owner_id: int,
-        artist: Optional[str],
-        album: Optional[str],
-        album_artist: Optional[str],
-        year: Optional[int],
-    ) -> tuple[Optional[int], Optional[int]]:
+        artist: str | None,
+        album: str | None,
+        album_artist: str | None,
+        year: int | None,
+    ) -> tuple[int | None, int | None]:
         """The ids of the artist and album rows a track with these tags belongs
         to, each created when new. Both None when the track has no artist (an
         album row requires one)."""
@@ -1098,7 +1103,7 @@ class DatabaseCore:
         return album_id
 
     @staticmethod
-    def _recompute_named_album_year(conn, album_id: Optional[int]) -> None:
+    def _recompute_named_album_year(conn, album_id: int | None) -> None:
         """Reset a *named* album's year to MAX over its remaining members.
         ``_upsert_album`` only ever raises an album's year, so a downward edit
         (a member lowering/clearing its year, or leaving the album) needs this.
@@ -1114,7 +1119,7 @@ class DatabaseCore:
         )
 
     @staticmethod
-    def _orphan_gc_album(conn, album_id: Optional[int]) -> None:
+    def _orphan_gc_album(conn, album_id: int | None) -> None:
         """Delete ``album_id`` and its FTS row iff no trackmetadata references
         it. The FTS ``'delete'`` values are derived from the album's own
         artist join, so they always match what ``_upsert_album`` inserted."""
@@ -1145,7 +1150,7 @@ class DatabaseCore:
         )
 
     @staticmethod
-    def _orphan_gc_artist(conn, artist_id: Optional[int]) -> None:
+    def _orphan_gc_artist(conn, artist_id: int | None) -> None:
         """Delete ``artist_id`` and its FTS row iff no trackmetadata references
         it. Call after ``_orphan_gc_album`` — an album row references an artist."""
         if artist_id is None:

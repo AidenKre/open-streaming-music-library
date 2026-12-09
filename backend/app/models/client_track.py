@@ -1,5 +1,7 @@
 from __future__ import annotations
+
 from pydantic import BaseModel
+
 from .track import Track
 from .track_meta_data import TrackMetaData
 

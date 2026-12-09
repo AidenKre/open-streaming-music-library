@@ -21,9 +21,8 @@ def _naming_the_setting(caplog):
 def test_the_setting_on_gives_exactly_one_operator_warning(configure_app, caplog):
     main = configure_app(env={SETTING: "true"})
 
-    with caplog.at_level(logging.DEBUG):
-        with TestClient(main.app):
-            pass
+    with caplog.at_level(logging.DEBUG), TestClient(main.app):
+        pass
 
     lines = _naming_the_setting(caplog)
     assert [(r.name, r.levelno) for r in lines] == [(OPERATOR, logging.WARNING)]
@@ -32,8 +31,7 @@ def test_the_setting_on_gives_exactly_one_operator_warning(configure_app, caplog
 def test_the_setting_off_gives_no_line(configure_app, caplog):
     main = configure_app(env={SETTING: "false"})
 
-    with caplog.at_level(logging.DEBUG):
-        with TestClient(main.app):
-            pass
+    with caplog.at_level(logging.DEBUG), TestClient(main.app):
+        pass
 
     assert _naming_the_setting(caplog) == []

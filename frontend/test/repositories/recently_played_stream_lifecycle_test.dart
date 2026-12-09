@@ -22,7 +22,7 @@ class _ProbeBrowse extends BrowseRepository {
   Future<List<TrackUI>> getTracksByUuids(List<String> uuids) async {
     reads++;
     final f = failWith;
-    if (f != null) throw f;
+    if (f != null) Error.throwWithStackTrace(f, StackTrace.current);
     return super.getTracksByUuids(uuids);
   }
 }

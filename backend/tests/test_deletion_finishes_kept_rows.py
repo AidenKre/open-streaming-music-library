@@ -11,7 +11,6 @@ with the server's one registry of remembered old files, instead of answering
 
 from app.library import Library
 from app.services.journal_recovery import PendingOldMasters
-from tests.pending_deletion import mark_pending_deletion
 from tests.deletion_world import (
     accept_job,
     add_master,
@@ -25,6 +24,7 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.pending_deletion import mark_pending_deletion
 
 
 def _a_finished_move_whose_row_was_kept(world, *, old_file: bool):

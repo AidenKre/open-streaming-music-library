@@ -9,8 +9,9 @@ registered at start unless Last.fm is off, and removed at shutdown.
 """
 
 import sqlite3
+from collections.abc import Callable
 from time import time_ns
-from typing import Any, Callable
+from typing import Any
 
 HistoryHook = Callable[[sqlite3.Connection, list[dict[str, Any]]], None]
 _hooks: dict[str, HistoryHook] = {}

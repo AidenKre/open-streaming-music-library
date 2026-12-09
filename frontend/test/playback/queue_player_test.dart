@@ -11939,7 +11939,7 @@ class _ObservedStartupRepository extends QueueRepository {
     if (error != null) {
       pruneError = null;
       if (!pruneFailed.isCompleted) pruneFailed.complete();
-      throw error;
+      Error.throwWithStackTrace(error, StackTrace.current);
     }
     return super.pruneInactiveSessions();
   }
@@ -11998,7 +11998,7 @@ class _ObservedStartupRepository extends QueueRepository {
     final error = replacePlayOrderError;
     if (error != null) {
       replacePlayOrderError = null;
-      throw error;
+      Error.throwWithStackTrace(error, StackTrace.current);
     }
     await super.replacePlayOrder(sessionId, itemIds);
     await afterReplacePlayOrder?.call(sessionId);
@@ -12051,7 +12051,7 @@ class _ObservedStartupRepository extends QueueRepository {
   @override
   Future<QueueTrackEntry?> getTrackForItem(int sessionId, int itemId) async {
     final error = getTrackForItemError;
-    if (error != null) throw error;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
     final gate = trackReadGate;
     if (gate != null && itemId == trackReadGateItem) {
       if (!trackReadEntered.isCompleted) trackReadEntered.complete();
@@ -12103,7 +12103,7 @@ class _ObservedStartupRepository extends QueueRepository {
     final error = metadataReadError;
     if (error != null) {
       metadataReadError = null;
-      throw error;
+      Error.throwWithStackTrace(error, StackTrace.current);
     }
     return super.getPlaybackEntriesForItemIds(sessionId, itemIds);
   }
@@ -12166,7 +12166,7 @@ class _ObservedStartupRepository extends QueueRepository {
     final error = activeSnapshotError;
     if (error != null) {
       if (!startupRead.isCompleted) startupRead.complete();
-      throw error;
+      Error.throwWithStackTrace(error, StackTrace.current);
     }
     final result = await super.getActiveSessionSnapshot();
     if (!startupRead.isCompleted) startupRead.complete();

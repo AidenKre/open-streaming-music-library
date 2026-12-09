@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.services import lastfm_sender
 from tests.lastfm_routes import clean_env
 from tests.lastfm_secrets import valid_env
-from tests.lastfm_sender_rig import FakeSender, SENDER_ON
+from tests.lastfm_sender_rig import SENDER_ON, FakeSender
 from tests.worker_app_fixtures import _lock_is_held
 
 
@@ -131,9 +131,8 @@ def test_a_second_server_that_cannot_take_the_instance_lock_opens_no_lastfm_clie
     held = acquire_instance_lock(data_dir)
     try:
         main = configure_app(env=valid_env(**SENDER_ON))
-        with pytest.raises(InstanceLockHeld):
-            with TestClient(main.app):
-                pass
+        with pytest.raises(InstanceLockHeld), TestClient(main.app):
+            pass
     finally:
         held.release()
 
@@ -164,8 +163,7 @@ def test_r1_a_failure_building_the_lastfm_holder_releases_the_instance_lock(
 
     monkeypatch.setattr(lastfm_accounts, "build_lastfm_accounts", broken)
     main = configure_app(env=valid_env(**SENDER_ON))
-    with pytest.raises(RuntimeError):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(RuntimeError), TestClient(main.app):
+        pass
 
     assert not _lock_is_held(tmp_path / "data")

@@ -120,7 +120,7 @@ class Case:
     end: Expect
     rows: int = 0
     held: bool = False
-    survived: Optional[Expect] = None
+    survived: Expect | None = None
     lines: int = 0
     steps: tuple = ()  # steps the writer must have taken, in this order
     staged: int = 0  # staged copies left that no row names (the next start removes them)

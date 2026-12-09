@@ -17,8 +17,8 @@ import threading
 
 import pytest
 
-from app.services.audio_identity import ExactUnavailable
 from app.services import identity_worker as identity_worker_mod
+from app.services.audio_identity import ExactUnavailable
 from app.services.identity_worker import (
     BACKOFF_S,
     BUSY_RETRY_S,

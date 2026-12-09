@@ -54,7 +54,7 @@ def _make_coordinator(
 
     if transcode_fn is None:
 
-        def transcode_fn(src: Path, dst: Path, bitrate: int, options=None) -> bool:  # noqa: E306
+        def transcode_fn(src: Path, dst: Path, bitrate: int, options=None) -> bool:
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(b"encoded" * 10)
             return True
@@ -92,7 +92,7 @@ class TestDefaultStateLocking:
         — even a small race window is amplified to near-certain failure.
         """
         c = _make_coordinator(tmp_path, default_quality="192")
-        c.all_uuids_fn = lambda: []  # no warm work to actually do
+        c.all_uuids_fn = list  # no warm work to actually do
         start_gen = c.warm_generation
 
         total_distinct_calls = 0
@@ -187,7 +187,7 @@ class TestDefaultStateLocking:
         guard.
         """
         c = _make_coordinator(tmp_path, default_quality="original")
-        c.all_uuids_fn = lambda: []
+        c.all_uuids_fn = list
 
         observations: list[tuple[str, int]] = []
         obs_lock = threading.Lock()
@@ -377,7 +377,7 @@ class TestKeyLockDedup:
 
         def _lookup(_):
             calls["n"] += 1
-            return None
+            return
 
         c.source_lookup = _lookup
         src = tmp_path / "source.mp3"
@@ -441,7 +441,7 @@ class TestKeyLockDedup:
 class TestPersistAndSetDefaultQuality:
     def test_persist_failure_leaves_live_state_unchanged(self, tmp_path):
         c = _make_coordinator(tmp_path, default_quality="192")
-        c.all_uuids_fn = lambda: []
+        c.all_uuids_fn = list
 
         def persist(_q):
             raise RuntimeError("db down")
@@ -455,7 +455,7 @@ class TestPersistAndSetDefaultQuality:
 
     def test_no_op_when_quality_unchanged_skips_persist(self, tmp_path):
         c = _make_coordinator(tmp_path, default_quality="192")
-        c.all_uuids_fn = lambda: []
+        c.all_uuids_fn = list
         persisted: list[str] = []
 
         changed, warming = c.persist_and_set_default_quality("192", lambda q: persisted.append(q))
@@ -487,7 +487,7 @@ class TestPersistAndSetDefaultQuality:
 
     def test_live_and_stored_match__skips_persist(self, tmp_path):
         c = _make_coordinator(tmp_path, default_quality="192")
-        c.all_uuids_fn = lambda: []
+        c.all_uuids_fn = list
         persisted: list[str] = []
 
         changed, warming = c.persist_and_set_default_quality(
@@ -504,7 +504,7 @@ class TestPersistAndSetDefaultQuality:
         first one's persist and live update, so the persisted value and the
         live default agree afterwards."""
         c = _make_coordinator(tmp_path, default_quality="192")
-        c.all_uuids_fn = lambda: []
+        c.all_uuids_fn = list
         persisted_store: dict[str, str] = {}
         # Set once the second caller is blocked on the update lock, or (when
         # nothing serializes the callers) once it has finished outright.
@@ -1182,7 +1182,7 @@ class TestWarmUpThroughThePool:
         c, _ = _recording_encoder(
             tmp_path, probed=[], transcoded=transcoded, default_quality="original"
         )
-        c.all_uuids_fn = lambda: []
+        c.all_uuids_fn = list
         old_generation = c.warm_generation
         c.set_default_quality("192")  # moves the generation on
 
@@ -1430,7 +1430,7 @@ class TestWarmingWhenTheLibraryCannotBeRead:
         assert c.set_default_quality("192") is True
 
     def test_a_default_change_for_an_empty_library_queues_nothing_and_answers_false(self, tmp_path):
-        c = _make_coordinator(tmp_path, default_quality=ORIGINAL_QUALITY, all_uuids_fn=lambda: [])
+        c = _make_coordinator(tmp_path, default_quality=ORIGINAL_QUALITY, all_uuids_fn=list)
 
         assert c.set_default_quality("192") is False
 

@@ -18,9 +18,9 @@ import pytest
 from app.services.track_edit import WriteMode
 from app.services.track_editor import finish_kept_journal_rows
 from app.services.track_locks import TrackLocks
+from tests.identity_editor_fixtures import SpyWakeup, _editor, _identity, _world
 from tests.identity_worker_fakes import make_worker
 from tests.identity_worker_fixtures import make_db
-from tests.identity_editor_fixtures import SpyWakeup, _editor, _identity, _world
 from tests.test_identity_editor import _tag_write_marked
 from tests.track_editor_fixtures import _lib
 

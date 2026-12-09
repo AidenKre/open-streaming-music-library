@@ -23,9 +23,9 @@ from tests.lastfm_routes import (
     install,
     open_rig,
     second_user,
-    shared_rig,
     seed_connection,
     seed_token,
+    shared_rig,
 )
 from tests.lastfm_secrets import assert_no_secret, assert_secret_equal, valid_env
 
@@ -549,7 +549,7 @@ def test_r1_a_finished_complete_frees_the_next_one_also_after_an_error(lastfm_ap
 
 @pytest.mark.parametrize(
     "name",
-    ["rlo‮name", "zw​sp", "ls sep", "ps sep", "bom﻿name"],
+    ["rlo‮name", "zw\u200bsp", "ls sep", "ps sep", "bom﻿name"],
     ids=["bidi override", "zero width space", "line separator", "paragraph separator", "BOM"],
 )
 def test_r1_invisible_or_reordering_characters_make_a_name_unusable(lastfm_apps, name):
@@ -631,11 +631,10 @@ class _Boom(Exception):
 
 
 def test_a_failed_test_that_moved_the_service_leaves_the_next_one_a_fresh_app(lastfm_apps):
-    with pytest.raises(_Boom):
-        with shared_rig(lastfm_apps) as rig:
-            rig.state.stop("a fixed test cause")
-            assert rig.state.service is LastfmService.STOPPED
-            raise _Boom
+    with pytest.raises(_Boom), shared_rig(lastfm_apps) as rig:
+        rig.state.stop("a fixed test cause")
+        assert rig.state.service is LastfmService.STOPPED
+        raise _Boom
 
     with shared_rig(lastfm_apps) as rig:
         assert rig.state.service is LastfmService.RUNNING

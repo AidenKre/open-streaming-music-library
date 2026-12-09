@@ -14,16 +14,16 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from app.core.disk_blocks import block_size, disk_cost
 from app.services import file_watcher, ingestion
 from app.services.file_watcher import FileWatcher
-from app.core.disk_blocks import block_size, disk_cost
 from app.services.import_archive import ArchiveUnpacker
 from app.services.import_outcome import AttemptNote, ImportOutcome, attempt_note, file_identity
 from app.services.ingestion import Ingestor, IngestorContext
 from app.services.storage_ledger import StorageLedger
 from tests.archive_builders import write_tar
-from tests.upload_zip_fixtures import tiny_limits
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
+from tests.upload_zip_fixtures import tiny_limits
 
 OPERATOR = "uvicorn.error"
 OWNER = 7

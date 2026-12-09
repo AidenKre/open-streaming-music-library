@@ -16,7 +16,7 @@ class FakeExternalBrowser implements ExternalBrowser {
   @override
   Future<bool> open(Uri uri) async {
     opened.add(uri);
-    if (error != null) throw error!;
+    if (error != null) Error.throwWithStackTrace(error!, StackTrace.current);
     return answer;
   }
 }

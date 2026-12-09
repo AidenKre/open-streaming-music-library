@@ -5,15 +5,14 @@ none, and nothing is moved either way."""
 
 import errno
 import logging
-import pathlib
-
 import os
+import pathlib
 
 import pytest
 
 from app.services import file_ops
-from app.services.master_replace import _refused_path
 from app.services.file_ops import MoveResult
+from app.services.master_replace import _refused_path
 
 LOGGER = "app.services.organizer"
 

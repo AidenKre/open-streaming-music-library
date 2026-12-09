@@ -7,8 +7,8 @@ and later steps still run. A step marked ``fatal`` aborts startup instead.
 """
 
 import logging
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Callable, Sequence
 
 from app.core.operator_log import operator_logger
 

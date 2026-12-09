@@ -18,7 +18,8 @@ import pytest
 from app.database.database import Database
 from app.services.duplicate_detection import DuplicateMatch, TrackRef
 from tests.fingerprint_fixtures import ALGO, fp_track
-from tests.identity_matching_test_helpers import drain as _drain, mark_stale
+from tests.identity_matching_test_helpers import drain as _drain
+from tests.identity_matching_test_helpers import mark_stale
 from tests.identity_worker_fakes import FakeFingerprinter, make_worker
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
 from tests.pending_deletion import mark_pending_deletion

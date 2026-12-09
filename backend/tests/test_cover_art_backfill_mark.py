@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from app.database.tracks import SIZE_UNCHANGED
 from app.database.database import Database, DatabaseContext
+from app.database.tracks import SIZE_UNCHANGED
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services import metadata

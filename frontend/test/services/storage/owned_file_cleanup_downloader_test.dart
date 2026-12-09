@@ -58,7 +58,7 @@ void main() {
   late Directory docs;
   late Directory tracks;
   late LocalCoverArtStore coverStore;
-  late Object? unlinkError;
+  late Exception? unlinkError;
   late int retryRequests;
   late OwnedFileCleanup cleanup;
 

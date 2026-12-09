@@ -725,7 +725,9 @@ class ApiClient {
       } catch (_) {
         if (wasAborted) throw const UploadTransferAborted();
         final failure = bodyError;
-        if (failure != null) throw failure;
+        if (failure != null) {
+          Error.throwWithStackTrace(failure, StackTrace.current);
+        }
         rethrow;
       }
       try {

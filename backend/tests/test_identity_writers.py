@@ -5,7 +5,6 @@ The post-commit wake-up signal, the two transaction primitives
 ``add_track`` insertion path. Rows are read back with plain SQL.
 """
 
-import contextlib
 import threading
 import uuid
 from pathlib import Path
@@ -13,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from app.database.database import Database
+from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
@@ -26,7 +26,6 @@ from app.services.identity_wakeup import IdentityWakeup
 from tests.identity_rows import DIGEST, _identity
 from tests.sqlite_helpers import sql_dicts
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
-from app.database.tracks import SIZE_UNCHANGED
 
 
 def _bare_track(db, owner_id=None) -> str:
@@ -435,26 +434,6 @@ def test_another_owner_can_never_mark_a_foreign_track(db):
 
 
 # --- no public wrapper (no second connection) inside a writer transaction ---
-
-
-@pytest.fixture
-def connection_depth(monkeypatch):
-    """The deepest nesting of ``Database._connection`` seen on this thread."""
-    real = Database._connection
-    state = {"depth": 0, "max": 0}
-
-    @contextlib.contextmanager
-    def tracked(self, *args, **kwargs):
-        state["depth"] += 1
-        state["max"] = max(state["max"], state["depth"])
-        try:
-            with real(self, *args, **kwargs) as conn:
-                yield conn
-        finally:
-            state["depth"] -= 1
-
-    monkeypatch.setattr(Database, "_connection", tracked)
-    return state
 
 
 def test_no_identity_writer_opens_a_connection_inside_its_transaction(db, connection_depth):

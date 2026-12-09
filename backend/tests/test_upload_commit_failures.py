@@ -19,13 +19,13 @@ import os
 
 import pytest
 
-from app.services.metadata import TagWriteError, write_metadata_tags
-from tests.tool_call_capture import bound_to
 from app.services import upload_errors
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
+from app.services.metadata import TagWriteError, write_metadata_tags
 from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed
 from tests.identity_worker_fixtures import sql
+from tests.tool_call_capture import bound_to
 from tests.upload_commit_fixtures import (
     FakeArt,
     FakeCoverArt,

@@ -48,7 +48,9 @@ class _SpyStore extends CredentialStore {
   @override
   Future<void> save(Credentials credentials) async {
     _events.add('store.save ${credentials.username}');
-    if (saveError != null) throw saveError!;
+    if (saveError != null) {
+      Error.throwWithStackTrace(saveError!, StackTrace.current);
+    }
     await super.save(credentials);
   }
 

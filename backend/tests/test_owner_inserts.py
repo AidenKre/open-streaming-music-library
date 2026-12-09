@@ -9,11 +9,11 @@ import sqlite3
 
 import pytest
 
+from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track, TrackMetaData
 from tests.database_fixtures import plain_database
 from tests.sqlite_helpers import sql_rows
 from tests.track_removal import delete_track
-from app.database.tracks import SIZE_UNCHANGED
 
 
 @pytest.fixture

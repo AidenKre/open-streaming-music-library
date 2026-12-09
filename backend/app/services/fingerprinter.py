@@ -26,11 +26,7 @@ from app.config import Settings
 from app.core.operator_log import operator_logger
 from app.services.duplicate_detection import MatcherParams, coarse_diversity
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolLane, ToolOptions, run_capture
-from app.services.media_input import fpcalc_input_args
 from app.services.identity_reasons import (
-    CaptureFailed,
-    reason_for_capture_exception,
-    reason_for_exit,
     REASON_DECODE_ERROR,
     REASON_EMPTY_FINGERPRINT,
     REASON_INTERNAL_ERROR,
@@ -40,7 +36,11 @@ from app.services.identity_reasons import (
     REASON_PROBE_ERROR,
     REASON_TIMEOUT,
     REASON_TOOL_MISSING,
+    CaptureFailed,
+    reason_for_capture_exception,
+    reason_for_exit,
 )
+from app.services.media_input import fpcalc_input_args
 
 # Re-exported: other modules import these from here.
 __all__ = ["REASON_KILLED", "REASON_TIMEOUT", "REASON_TOOL_MISSING"]

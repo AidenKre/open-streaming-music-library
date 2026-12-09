@@ -19,8 +19,8 @@ from app.database.core import TrackAlreadyDeleted, TrackNotFound
 from app.database.database import Database
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
-from tests.pending_deletion import mark_pending_deletion
 from tests.owned_database import add_test_user
+from tests.pending_deletion import mark_pending_deletion
 
 
 class Boom(Exception):
@@ -193,10 +193,9 @@ def test_a_failure_in_the_caller_after_the_delete_leaves_no_tombstone(library):
     db = library
     before = counter(db)
 
-    with pytest.raises(Boom):
-        with db._connection(commit=True, immediate=True) as conn:
-            db._delete_track_in(conn, "lonely", owner_id=db.owner_id)
-            raise Boom()
+    with pytest.raises(Boom), db._connection(commit=True, immediate=True) as conn:
+        db._delete_track_in(conn, "lonely", owner_id=db.owner_id)
+        raise Boom()
 
     assert_untouched(db, before)
 
@@ -294,9 +293,8 @@ def test_it_needs_a_real_owner_and_deletes_nothing_without_one(library, owner):
     db = library
     before = counter(db)
 
-    with db._connection(commit=True, immediate=True) as conn:
-        with pytest.raises(TypeError):
-            db._delete_track_in(conn, "lonely", owner_id=owner)
+    with db._connection(commit=True, immediate=True) as conn, pytest.raises(TypeError):
+        db._delete_track_in(conn, "lonely", owner_id=owner)
 
     assert track_present(db, "lonely")
     assert counter(db) == before

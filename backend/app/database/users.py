@@ -7,7 +7,7 @@ core and never another part.
 from app.core.owner import _require_owner
 from app.core.storage_limit import StorageLimitKind
 from app.database.core import DatabaseCore
-from app.database.table_registry import owner_predicate, REGISTRY
+from app.database.table_registry import REGISTRY, owner_predicate
 
 
 class UsernameTaken(Exception):

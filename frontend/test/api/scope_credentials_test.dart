@@ -41,7 +41,7 @@ class _Transport extends http.BaseClient {
 
   /// Thrown for every request when set (a lost connection); the request is
   /// still recorded in [wire].
-  Object? failure;
+  Exception? failure;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {

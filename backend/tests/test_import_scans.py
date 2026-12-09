@@ -4,13 +4,11 @@ as ``on_created``, so a file seen by both is handled once."""
 
 import threading
 
+import pytest
 from watchdog.events import FileCreatedEvent
 
 from app.services import file_watcher
 from app.services.file_watcher import FileWatcher
-
-
-import pytest
 
 pytestmark = pytest.mark.usefixtures("virtual_stability")
 

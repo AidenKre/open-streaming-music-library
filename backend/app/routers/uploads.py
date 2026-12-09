@@ -1,18 +1,17 @@
 """Upload API: /tracks/uploads/..."""
 
 import time
-
-import anyio.to_thread
 from uuid import UUID
 
+import anyio.to_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from starlette.requests import ClientDisconnect
 
-from app.core.api_errors import answer_errors, api_error
-from app.core.byte_range import ranged_file_response
-from app.core.bounded_body import bounded_body, json_body
 from app.auth.principal import current_principal
+from app.core.api_errors import answer_errors, api_error
+from app.core.bounded_body import bounded_body, json_body
+from app.core.byte_range import ranged_file_response
 from app.library import Library, current_library
 from app.models.uploads import (
     AllocationRequest,
@@ -28,9 +27,9 @@ from app.models.uploads import (
     UploadUsageOut,
 )
 from app.services import uploads as upload_rules
-from app.services.upload_receipt import ClientGone, receive_content
 from app.services.upload_errors import UploadError, range_not_satisfiable
 from app.services.upload_limits import effective_upload_limits
+from app.services.upload_receipt import ClientGone, receive_content
 
 router = APIRouter(prefix="/tracks/uploads")
 

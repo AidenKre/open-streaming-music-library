@@ -19,7 +19,6 @@ from app.library_folders import matching_import_dirs
 from app.services.cover_art_manager import _FORMAT_TO_EXT
 from app.services.path_sanitize import PathEscapesRoot
 
-
 # Roots the server records at startup so `users delete` can refuse to run
 # against a different tree.
 RECORDED_ROOT_KEYS = ("music_library_dir", "import_dir", "user_import_dir")

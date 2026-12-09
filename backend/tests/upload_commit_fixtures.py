@@ -14,16 +14,16 @@ import uuid as uuid_mod
 from pathlib import Path
 from typing import Any, Optional
 
+from app.services.audio_identity import AudioIdentity, compute_exact
 from app.services.cover_art_manager import CoverArtAddResult
+from app.services.metadata import write_metadata_tags
 from app.services.storage_ledger import StorageLedger
 from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_validation import staged_identity_columns
-from app.services.audio_identity import AudioIdentity, compute_exact
-from app.services.metadata import write_metadata_tags
-from tests.tool_call_capture import option_fields, tool_call
 from tests.identity_worker_fixtures import sql
-from tests.sqlite_helpers import sql_exec
 from tests.pool_rig import SourcePoolRig
+from tests.sqlite_helpers import sql_exec
+from tests.tool_call_capture import option_fields, tool_call
 from tests.upload_validation_fixtures import (
     BOOT,
     FakeProbe,
@@ -89,7 +89,7 @@ class FakeTagWriter:
     def __init__(self, extra: bytes = b""):
         self.calls: list[dict] = []
         self.extra = extra
-        self.raises: Optional[BaseException] = None
+        self.raises: BaseException | None = None
 
     def __call__(self, source, dest, tags, **kwargs):
         options = tool_call(write_metadata_tags, source, dest, tags, **kwargs)["options"]
@@ -109,11 +109,11 @@ class FakeTagWriter:
 class FakeArt:
     """``extract_cover_art_bytes`` stand-in."""
 
-    def __init__(self, data: Optional[bytes] = b"PNG-bytes"):
+    def __init__(self, data: bytes | None = b"PNG-bytes"):
         self.data = data
         self.calls: list[Path] = []
         self.kwargs: list[dict] = []  # the forced demuxer is visible
-        self.raises: Optional[BaseException] = None
+        self.raises: BaseException | None = None
 
     def __call__(self, path, **kwargs):
         self.calls.append(Path(path))
@@ -130,7 +130,7 @@ class FakeCoverArt:
         self.ids: dict[bytes, int] = {}
         self.next_id = first_id
         self.calls: list[bytes] = []
-        self.raises: Optional[BaseException] = None
+        self.raises: BaseException | None = None
         self.released: list[int] = []
 
     def release_if_unreferenced(self, cover_art_id: int) -> bool:
@@ -157,8 +157,8 @@ def ready_item(
     uploads_root: Path,
     *,
     meta=None,
-    identity: Optional[AudioIdentity] = None,
-    identity_columns: Optional[dict] = None,
+    identity: AudioIdentity | None = None,
+    identity_columns: dict | None = None,
     **kwargs,
 ) -> dict:
     """A review_ready item with its detected metadata and staged identity (plain SQL)."""
@@ -195,14 +195,14 @@ def accept(
     db,
     staged: dict,
     *,
-    edits: Optional[dict] = None,
+    edits: dict | None = None,
     write_tags: bool = False,
     acks: str = NO_ACKS,
-    op: Optional[str] = None,
-    track: Optional[str] = None,
+    op: str | None = None,
+    track: str | None = None,
     ext: str = ".flac",
     created_at: int = NOW,
-    lease: Optional[str] = None,
+    lease: str | None = None,
 ) -> dict:
     """What an accepted commit leaves: receipt, item committing, journal committing."""
     op = op or str(uuid_mod.uuid4())
@@ -324,7 +324,7 @@ class CommitPool(SourcePoolRig):
         db,
         *,
         hard_maximum: int = 2,
-        budget: Optional[int] = None,
+        budget: int | None = None,
         boot_id: str = BOOT,
         query=None,
     ):

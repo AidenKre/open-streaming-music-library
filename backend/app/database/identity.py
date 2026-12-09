@@ -5,13 +5,14 @@ core and never another part.
 """
 
 import logging
-from typing import AbstractSet, Any, Callable, List, Mapping, Optional
+from collections.abc import Callable, Mapping
+from typing import AbstractSet, Any, List, Optional
 
 from app.core.owner import ANY_OWNER, Owner, _require_owner
 from app.database.core import (
-    DatabaseCore,
     EXACT_NOT_COMPARABLE_STATES,
     FINGERPRINT_NOT_COMPARABLE_STATES,
+    DatabaseCore,
 )
 
 # The log name is the one these lines had in database.py.
@@ -78,7 +79,7 @@ class IdentityPart(DatabaseCore):
         *,
         audio_unchanged: bool = False,
         owner_id: int,
-        stat: Optional[tuple[int, int, int]] = None,
+        stat: tuple[int, int, int] | None = None,
     ) -> bool:
         """Owner-scoped short transaction for the in-place conversion, after
         ``os.replace``; ``stat`` is the new master's snapshot. False (nothing
@@ -97,7 +98,7 @@ class IdentityPart(DatabaseCore):
                 conn, uuid_id, identity, audio_unchanged=audio_unchanged, stat=stat
             )
 
-    def get_audio_identity(self, uuid_id: str, *, owner_id: int) -> Optional[dict]:
+    def get_audio_identity(self, uuid_id: str, *, owner_id: int) -> dict | None:
         """The ``track_audio_identity`` row as a dict, for a track the owner owns."""
         _require_owner(owner_id)
         with self._connection() as conn:
@@ -186,7 +187,7 @@ class IdentityPart(DatabaseCore):
         fingerprint: bool = False,
         layers: tuple[str, ...] = ("exact", "fingerprint", "match"),
         in_flight: AbstractSet[str] = frozenset(),
-    ) -> Optional[str]:
+    ) -> str | None:
         """The next due uuid by priority; within one priority a due pending hash
         first, then (next_attempt_at, rowid). Skips any with an edit_journal
         row or a pending deletion (not in live_tracks) and any in ``skip``
@@ -276,7 +277,7 @@ class IdentityPart(DatabaseCore):
             pending, exact, fingerprint, match = conn.execute(self._IDENTITY_BACKLOG_SQL).fetchone()
         return {"pending": pending, "exact": exact, "fingerprint": fingerprint, "match": match}
 
-    def get_identity_subject(self, uuid_id: str, *, owner_id: Owner) -> Optional[dict]:
+    def get_identity_subject(self, uuid_id: str, *, owner_id: Owner) -> dict | None:
         """Identity row joined with its track's owner, path and codec, for any owner."""
         if owner_id is not ANY_OWNER:
             raise TypeError("get_identity_subject requires owner_id=ANY_OWNER")
@@ -299,9 +300,9 @@ class IdentityPart(DatabaseCore):
         generation: int,
         file_path: str,
         values: Mapping[str, Any],
-        verify: Optional[Callable[[], bool]] = None,
+        verify: Callable[[], bool] | None = None,
         owner_id: int,
-        fingerprint: Optional[Mapping[str, Any]] = None,
+        fingerprint: Mapping[str, Any] | None = None,
     ) -> bool:
         """The worker's compare-and-set write: one transaction that writes ``values``
         only if the row still has ``generation``, the track still has this owner and
@@ -814,7 +815,7 @@ class IdentityPart(DatabaseCore):
         )
 
     def set_fingerprint_availability(
-        self, present: bool, *, algorithm: Optional[str] = None, owner_id: Owner
+        self, present: bool, *, algorithm: str | None = None, owner_id: Owner
     ) -> int:
         """With a fingerprinter 'unavailable' becomes 'pending' (rows whose exact layer
         failed, whether unavailable or pending, become 'failed' with ``algorithm``
@@ -922,7 +923,7 @@ class IdentityPart(DatabaseCore):
     def reclassify_fingerprints(
         self,
         classifier_version: str,
-        algorithm: Optional[str],
+        algorithm: str | None,
         classify: Callable[[tuple], str],
         *,
         owner_id: Owner,
@@ -1115,7 +1116,7 @@ class IdentityPart(DatabaseCore):
             ]
 
     def reset_master_missing_identity(
-        self, uuids: List[str], *, owner_id: Owner, fingerprint: bool = False
+        self, uuids: list[str], *, owner_id: Owner, fingerprint: bool = False
     ) -> int:
         """Make the given master_missing rows eligible again (exact layer, and with
         ``fingerprint`` the print when the fingerprint owns the failure)."""

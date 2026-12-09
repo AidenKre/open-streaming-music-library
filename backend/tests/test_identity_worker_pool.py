@@ -21,6 +21,8 @@ from app.services.identity_worker import (
     IdentityWorkerShared,
 )
 from app.services.work_pool import WIDE_DECODE_SLOTS, WorkLevel, WorkPool
+from tests.conftest import on_own_thread
+from tests.database_fixtures import make_db
 from tests.identity_worker_fakes import (
     FakeClock,
     FakeCompute,
@@ -29,8 +31,6 @@ from tests.identity_worker_fakes import (
     make_worker,
     worker_args,
 )
-from tests.conftest import on_own_thread
-from tests.database_fixtures import make_db
 from tests.identity_worker_fixtures import add_track, identity
 from tests.pool_rig import PoolConditionSpy, spy_pool_condition
 

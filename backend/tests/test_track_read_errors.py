@@ -488,9 +488,8 @@ def test_a_stream_of_a_file_the_server_may_not_open_answers_503_before_any_tool(
     monkeypatch.setattr(coordinator, "transcode_fn", transcode)
     track = album_track["track"]
 
-    with _mode_000(track.file_path):
-        with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-            response = client.get(f"/tracks/{track.uuid_id}/stream?quality=256")
+    with _mode_000(track.file_path), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        response = client.get(f"/tracks/{track.uuid_id}/stream?quality=256")
 
     assert response.status_code == 503, response.text
     assert response.json() == {"detail": REFUSED_TRACK}
@@ -516,9 +515,8 @@ def test_a_master_edit_of_a_file_the_server_may_not_open_is_refused_before_any_t
 
     monkeypatch.setattr(track_editor_module, "write_metadata_tags", write_tags)
 
-    with _mode_000(track.file_path):
-        with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-            response = _edit(client, track)
+    with _mode_000(track.file_path), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        response = _edit(client, track)
 
     assert response.status_code == 500, response.text
     assert response.json() == {"detail": REFUSED_TRACK}
@@ -582,9 +580,8 @@ def test_refused_streams_of_one_file_write_one_line(
     client = _quiet_client(world["client"])
     url = f"/tracks/{album_track['track'].uuid_id}/stream?quality=original"
 
-    with caplog.at_level(logging.WARNING):
-        with _mode_000(album_track["folder"]):
-            answers = [client.get(url), client.get(url)]
+    with caplog.at_level(logging.WARNING), _mode_000(album_track["folder"]):
+        answers = [client.get(url), client.get(url)]
 
     assert [a.status_code for a in answers] == [503, 503]
     lines = [

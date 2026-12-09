@@ -223,6 +223,7 @@ void main() {
       final fixture = PerfFixture.generate();
       await fixture.seed(db, eventLimit: n);
       final boundary = n;
+      // Reason: the measurements are the evidence this test reports.
       // ignore: avoid_print
       print(
         'PERF pools fixture: $n events, ${fixture.tracks.length} tracks, '
@@ -239,6 +240,7 @@ void main() {
       for (var i = 0; i < recorder.selects.length; i++) {
         final s = recorder.selects[i];
         if (!s.sql.contains('history_events')) continue;
+        // Reason: the measurements are the evidence this test reports.
         // ignore: avoid_print
         print(
           'PERF pools stmt ${recorder.elapsedMs[i]} ms: '
@@ -250,6 +252,7 @@ void main() {
         0,
         (a, p) => a + p.candidates.length,
       );
+      // Reason: the measurements are the evidence this test reports.
       // ignore: avoid_print
       print(
         'PERF pools sizes: rediscover ${pools.rediscover.length}, '
@@ -263,12 +266,14 @@ void main() {
         ms.add(t.elapsedMilliseconds);
       }
       ms.sort();
+      // Reason: the measurements are the evidence this test reports.
       // ignore: avoid_print
       print('PERF pools load (median of 3, ms) ${ms[1]} (runs $ms)');
 
       if (_env['OSML_PERF_LEGACY'] == '1') {
         final t = Stopwatch()..start();
         await legacyArtistPools(db, boundary, perfNowMs);
+        // Reason: the measurements are the evidence this test reports.
         // ignore: avoid_print
         print(
           'PERF legacy artist pools (once, ms) ${t.elapsedMilliseconds}\n  '
@@ -288,6 +293,7 @@ void main() {
           after: refs.last,
           limit: 20,
         );
+        // Reason: the measurements are the evidence this test reports.
         // ignore: avoid_print
         print(
           'PERF recents late page (after ${refs.length} refs, ms) '

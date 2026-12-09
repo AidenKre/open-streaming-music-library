@@ -24,8 +24,8 @@ import pytest
 
 import tests.conversion_fixtures as conv
 from app.core.media_types import is_lossless
-from app.services import conversion as conversion_module
 from app.services import audio_identity
+from app.services import conversion as conversion_module
 from app.services.audio_identity import (
     KIND_PACKETS,
     KIND_PCM,
@@ -46,9 +46,9 @@ from app.services.ffmpeg_runner import (
 )
 from app.services.metadata import write_metadata_tags
 from app.services.transcoder import TranscodeResult, transcode
-from tests.sqlite_helpers import sql_exec
 from tests.identity_conversion_fixtures import _settled
 from tests.identity_rows import _identity
+from tests.sqlite_helpers import sql_exec
 from tests.tool_call_capture import bound_to, tool_call
 from tests.tool_stand_ins import copying_tags
 
@@ -90,7 +90,7 @@ PROBE = CaptureResult(
 GOOD_HASH = ExactAudioHash(KIND_PCM, DIGEST, 44100, 2, 16)
 
 
-def _strict_report(data: bytes) -> Optional[bytes]:
+def _strict_report(data: bytes) -> bytes | None:
     """What our ffmpeg stand-in decodes from ``data`` in strict mode: the progress
     report of a clean decode (a whole healthy stream; a FLAC cut where a frame
     starts decodes cleanly too, but short), None for damaged audio or any byte

@@ -10,16 +10,16 @@ from app.services.lastfm_state import LastfmService
 from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_routes import (
     BASE,
-    install,
     DAY_MS,
     admin_id,
+    install,
     open_rig,
     rows,
     second_user,
-    shared_rig,
     seed_connection,
     seed_outbox,
     seed_token,
+    shared_rig,
 )
 from tests.lastfm_secrets import assert_no_secret, valid_env
 

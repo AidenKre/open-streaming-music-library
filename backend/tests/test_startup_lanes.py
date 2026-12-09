@@ -360,8 +360,7 @@ def test_a_start_up_that_fails_part_way_leaves_the_switch_off_and_the_lane_open(
 
     monkeypatch.setattr(main, "_build_matching_helper", fails)
 
-    with pytest.raises(RuntimeError, match="a start-up step failed"):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(RuntimeError, match="a start-up step failed"), TestClient(main.app):
+        pass
 
     _rule_off_and_lane_open()

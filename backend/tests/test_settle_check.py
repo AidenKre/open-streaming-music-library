@@ -31,10 +31,10 @@ from app.services.import_outcome import ImportOutcome, file_signature
 from app.services.metadata import probe_registration
 from app.services.pipeline import make_pipeline
 from app.services.settle_check import (
+    _POLL_S,
     SETTLE_WINDOW_S,
     Refresh,
     SettleCheck,
-    _POLL_S,
     make_settle_refresh,
 )
 from app.services.track_locks import TrackLocks
@@ -725,11 +725,13 @@ def test_at_budget_zero_the_refresh_waits_holding_no_lock_and_a_stop_defers_it(r
 def test_the_slot_is_released_when_the_probe_raises(refresh_env):
     env = refresh_env
 
-    with patch(
-        "app.services.settle_check.get_track_metadata", side_effect=RuntimeError("probe failed")
+    with (
+        patch(
+            "app.services.settle_check.get_track_metadata", side_effect=RuntimeError("probe failed")
+        ),
+        pytest.raises(RuntimeError),
     ):
-        with pytest.raises(RuntimeError):
-            env.refresh(env.uuid, env.owner, env.path)
+        env.refresh(env.uuid, env.owner, env.path)
 
     (slot,) = env.pool.slots
     assert slot.released
