@@ -43,7 +43,7 @@ select = [
     "ERA001", "PGH003", "PGH004", "PLE", "PLW", "EXE", "T20",
 ]
 ignore = [
-    "E501", # the formatter owns line length
+    "E501", # ruff format wraps code; this would mostly flag long comments and strings
 ]
 
 [tool.ruff.format]
