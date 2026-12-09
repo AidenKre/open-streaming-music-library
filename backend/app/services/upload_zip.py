@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO, NamedTuple, Never, Protocol
+from typing import BinaryIO, NamedTuple, Never, Protocol
 
 import app.database.core as database_core
 from app.config import Settings
@@ -49,9 +49,6 @@ from app.services.upload_receipt import (
     remove_verified,
 )
 from app.services.upload_validation import CheckOutcome, ValidationFailed, ValidationInterrupted
-
-if TYPE_CHECKING:
-    from typing_extensions import TypeIs
 
 log = logging.getLogger(__name__)
 
@@ -242,10 +239,6 @@ def _bounded_zip(fp: BinaryIO, limits: ArchiveLimits) -> zipfile.ZipFile:
     return zipfile.ZipFile(fp)
 
 
-def _is_open(path: object) -> "TypeIs[BinaryIO]":
-    return hasattr(path, "read")
-
-
 @contextmanager
 def _zip_read_errors() -> Iterator[None]:
     """A ZIP that cannot be read is a refusal; an error that can pass is a retryable failure."""
@@ -269,7 +262,7 @@ def inspect_archive(path: str | os.PathLike[str] | BinaryIO, limits: ArchiveLimi
     """``path`` is a path, or a binary file already open (it is read, not closed)."""
     with (
         _zip_read_errors(),
-        nullcontext(path) if _is_open(path) else open(path, "rb") as fp,
+        open(path, "rb") if isinstance(path, (str, os.PathLike)) else nullcontext(path) as fp,
         _bounded_zip(fp, limits) as zf,
     ):
         return plan_zip(zf, fp, limits)

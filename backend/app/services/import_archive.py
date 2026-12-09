@@ -27,7 +27,7 @@ from collections.abc import Callable, Generator, Iterator
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import BinaryIO
 
 import libarchive
 from libarchive.exception import ArchiveError
@@ -67,9 +67,6 @@ from app.services.upload_zip import (
     is_transient_read_error,
 )
 from app.services.waiting_work import RoomNeeded
-
-if TYPE_CHECKING:
-    from typing_extensions import TypeIs
 
 _Source = str | os.PathLike[str] | BinaryIO
 _Stop = Callable[[], bool] | None
@@ -129,12 +126,8 @@ _ZERO_BLOCK = bytes(512)
 _TAR_RECORD = 10240  # tar's default record size
 
 
-def _is_path(source: _Source) -> "TypeIs[str | os.PathLike[str]]":
-    return isinstance(source, (str, os.PathLike))
-
-
 def _name(source: _Source) -> str:
-    return Path(source if _is_path(source) else source.name).name.lower()
+    return Path(source if isinstance(source, (str, os.PathLike)) else source.name).name.lower()
 
 
 def _ext(name: str) -> str | None:
@@ -189,7 +182,9 @@ def inspect(
         declared = sum(m.declared_bytes for m in plan.members)
         if declared:  # nothing declared cannot exceed it: the file is not looked at
             size = (
-                os.stat(source).st_size if _is_path(source) else os.fstat(source.fileno()).st_size
+                os.stat(source).st_size
+                if isinstance(source, (str, os.PathLike))
+                else os.fstat(source.fileno()).st_size
             )
             if declared > upload_zip.ratio_budget(limits, size):
                 raise ValidationFailed(errors.upload_archive_ratio_exceeded())
@@ -198,7 +193,11 @@ def inspect(
     if ext is None:
         raise ValidationFailed(errors.upload_archive_invalid())
     try:
-        with open(source, "rb", buffering=0) if _is_path(source) else nullcontext(source) as f:
+        with (
+            open(source, "rb", buffering=0)
+            if isinstance(source, (str, os.PathLike))
+            else nullcontext(source) as f
+        ):
             return _list(f, ext, limits, should_stop, walked)
     except (ArchiveError, OSError, ValueError, EOFError, zlib.error, tarfile.TarError) as exc:
         if is_transient_read_error(exc):
