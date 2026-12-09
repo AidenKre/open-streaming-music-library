@@ -1,7 +1,7 @@
 """The one script behind OSML's code checks.
 
   fix (--base B | --staged)       rewrite the changed files; --format-only: formatters only
-  fast (--base B | --staged)      format, lint, types and floor guard on those files
+  fast (--base B | --staged)      format, lint, shape, types and floor guard on them
   tests --base B [--workers N]    the tests named after those files
   codegen                         regenerate the app's generated Dart code, if stale
   coverage-imports                write a test that loads every library in lib/
@@ -38,7 +38,7 @@ from typing import NamedTuple, NoReturn
 
 # A check is added here in the same change that makes CI enforce it.
 ENABLED: list[str] = ["format", "floor-guard", "tests"]
-CHECKS = ("format", "floor-guard", "tests", "lint", "types", "annotations", "coverage")
+CHECKS = ("format", "floor-guard", "tests", "lint", "shape", "types", "annotations", "coverage")
 
 OK = 0
 PROBLEMS = 2
@@ -51,6 +51,7 @@ FULL_SUITE = "check: this change needs the full suite; CI runs it"
 NO_TEST = "check: no test is named after {}; CI runs the suite"
 MAX_NOTES = 5
 FLOOR_GUARD = "tools/floor_guard.py"
+SHAPE_CHECK = "tools/shape_check.py"
 # What build_runner builds from, in frontend/: the database library, the files it
 # imports, and the builder's settings and versions.
 CODEGEN_INPUTS = (
@@ -725,11 +726,36 @@ def dart_checks(session: Session, files: Sequence[str], staged_only: bool) -> No
             session.run("dart analyze", analyze, session.front)
 
 
+def packages_fetched(session: Session) -> bool:
+    if (session.front / ".dart_tool/package_config.json").is_file():
+        return True
+    return session.have("flutter") and session.run(
+        "flutter pub get", ["flutter", "pub", "get"], session.front
+    )
+
+
+def shape_checks(session: Session, files: Sequence[str]) -> None:
+    """The size and complexity limits, which tools/shape_check.py measures."""
+    if "shape" not in ENABLED:
+        return
+    paths = [f for f in files if f.startswith("backend/") and f.endswith(".py")]
+    dart = [f"frontend/{f}" for f in dart_files(files)]
+    # the script runs under the server's Python, which can parse the server's code
+    if not (paths or dart) or not session.have("uv"):
+        return
+    if dart and session.have("dart") and packages_fetched(session):
+        paths += dart
+    if paths:
+        argv = ["uv", "run", "--project", "backend", "--frozen", "python", SHAPE_CHECK]
+        session.run("shape", [*argv, "--", *paths], session.root)
+
+
 def cmd_fast(session: Session, args: argparse.Namespace) -> None:
     files = scope(session, args)
 
     def checks() -> None:
         python_checks(session, files)
+        shape_checks(session, files)
         floor_guard(session, args, files)
         dart_checks(session, files, args.staged)
 

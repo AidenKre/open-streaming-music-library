@@ -1,0 +1,340 @@
+"""tools/shape_check.py with ruff, git and dart_code_linter faked, and how
+tools/check.py calls it."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tools import check, shape_check
+from tools.tests.conftest import Checkout
+from tools.tests.test_check_core import run
+
+
+class Tree:
+    """A scratch repository; ruff and dart_code_linter say what the test gives them."""
+
+    def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.root = root.resolve()
+        self.ruff: list[dict] = []
+        self.dart: dict[str, dict] = {}
+        self.dart_exit = 0
+        self.calls: list[list[str]] = []
+        (self.root / "tools").mkdir()
+        monkeypatch.setattr(
+            shape_check,
+            "subprocess",
+            SimpleNamespace(run=self._run, CompletedProcess=subprocess.CompletedProcess),
+        )
+
+    def write(self, path: str, text: str = "") -> str:
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+        return path
+
+    def dart_file(
+        self, path: str, text: str = "", functions: dict[str, dict[str, int]] | None = None
+    ) -> str:
+        """A Dart file and the metrics reported for each of its functions."""
+        name = path[len("frontend/") :]
+        self.dart[name] = {
+            "path": name,
+            "functions": {
+                function: {
+                    "codeSpan": {"start": {"line": 3}},
+                    "metrics": [{"metricsId": k, "value": v} for k, v in metrics.items()],
+                }
+                for function, metrics in (functions or {}).items()
+            },
+        }
+        return self.write(path, text)
+
+    def finding(self, path: str, row: int, code: str, value: int, limit: int) -> None:
+        self.ruff.append(
+            {
+                "filename": str(self.root / path),
+                "code": code,
+                "location": {"row": row},
+                "message": f"Too much ({value} > {limit})",
+            }
+        )
+
+    def baseline(self, entries: shape_check.Baseline) -> None:
+        self.write(shape_check.BASELINE, json.dumps(entries))
+
+    def check(self, *args: str) -> int:
+        return shape_check.main(list(args), self.root)
+
+    def _run(self, argv: list[str], cwd: Path, **_: object) -> SimpleNamespace:
+        self.calls.append(argv)
+        code, out = 0, ""
+        if argv[0] == "git":
+            names = (p.relative_to(self.root).as_posix() for p in self.root.rglob("*"))
+            out = "".join(f"{name}\0" for name in names)
+        elif argv[0] == "dart":
+            assert cwd == self.root / "frontend"
+            code = self.dart_exit
+            targets = argv[6:]
+            found = [
+                record
+                for name, record in self.dart.items()
+                if any(name == t or name.startswith(f"{t}/") for t in targets)
+            ]
+            option = next(a for a in argv if a.startswith("--json-path="))
+            if found and not code:
+                Path(option.split("=", 1)[1]).write_text(json.dumps({"records": found}))
+        else:
+            given = argv[argv.index("--") + 1 :]
+            items = [
+                item
+                for item in self.ruff
+                if Path(item["filename"]).relative_to(self.root).as_posix() in given
+            ]
+            code, out = int(bool(items)), json.dumps(items)
+        return SimpleNamespace(returncode=code, stdout=out, stderr="")
+
+
+@pytest.fixture
+def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tree:
+    return Tree(tmp_path, monkeypatch)
+
+
+def long_function(name: str, lines: int, indent: str = "") -> str:
+    return f"{indent}def {name}():\n" + f"{indent}    pass\n" * (lines - 1)
+
+
+def written(tree: Tree) -> shape_check.Baseline:
+    assert tree.check("--write-baseline") == shape_check.OK
+    return json.loads((tree.root / shape_check.BASELINE).read_text())
+
+
+# --- Python -------------------------------------------------------------------------
+
+
+def test_function_and_file_lengths_have_looser_limits_in_tests(tree: Tree) -> None:
+    tree.write("backend/app/a.py", long_function("fits", 80) + long_function("long", 81))
+    tree.write("backend/tests/test_a.py", long_function("fits", 120) + long_function("long", 121))
+    tree.write("backend/app/big.py", "x = 1\n" * 801)
+    tree.write("backend/tests/test_big.py", "x = 1\n" * 1500)
+    assert written(tree) == {
+        "backend/app/a.py": {"long": {"function-lines": 81}},
+        "backend/app/big.py": {"<file>": {"file-lines": 801}},
+        "backend/tests/test_a.py": {"long": {"function-lines": 121}},
+    }
+
+
+def test_a_function_is_named_with_what_encloses_it(tree: Tree) -> None:
+    source = "class A:\n    async def b(self):\n        def c():\n            pass\n"
+    tree.write("backend/app/a.py", source + "if 1:\n    x = 1\n")
+    tree.finding("backend/app/a.py", 2, "C901", 16, 15)
+    tree.finding("backend/app/a.py", 4, "PLR1702", 6, 5)
+    tree.finding("backend/app/a.py", 6, "PLR1702", 7, 5)
+    assert written(tree)["backend/app/a.py"] == {
+        "A.b": {"C901": 16},
+        "A.b.c": {"PLR1702": 6},
+        "<module>": {"PLR1702": 7},
+    }
+
+
+def test_same_named_functions_share_the_largest_value(tree: Tree) -> None:
+    tree.write("backend/app/a.py", long_function("f", 90) + long_function("f", 85))
+    assert written(tree) == {"backend/app/a.py": {"f": {"function-lines": 90}}}
+
+
+@pytest.mark.parametrize(
+    ("code", "value", "in_app", "in_tests"),
+    [
+        ("PLR0915", 100, True, False),
+        ("PLR0915", 101, True, True),
+        ("PLR0913", 20, True, False),
+        ("C901", 16, True, True),
+    ],
+)
+def test_ruff_findings_in_tests(
+    tree: Tree, code: str, value: int, in_app: bool, in_tests: bool
+) -> None:
+    for path in ("backend/app/a.py", "backend/tests/test_a.py"):
+        tree.write(path, "def f():\n    pass\n")
+        tree.finding(path, 1, code, value, 7)
+    found = written(tree)
+    assert ("backend/app/a.py" in found) == in_app
+    assert ("backend/tests/test_a.py" in found) == in_tests
+
+
+def test_ruff_gets_the_shape_settings_and_no_noqa(tree: Tree) -> None:
+    path = tree.write("backend/app/a.py")
+    tree.write("tools/b.py", "x = 1\n" * 900)
+    assert tree.check(path, "tools/b.py", "backend/app/gone.py") == shape_check.OK
+    (argv,) = tree.calls
+    assert argv[1:5] == ["-m", "ruff", "check", "--config"]
+    assert argv[5] == shape_check.RUFF_CONFIG
+    assert "--ignore-noqa" in argv
+    assert argv[argv.index("--") + 1 :] == [path]
+
+
+def test_paths_outside_the_server_and_the_app_run_nothing(tree: Tree) -> None:
+    assert tree.check(tree.write("README.md")) == shape_check.OK
+    assert tree.calls == []
+
+
+def test_a_file_that_does_not_parse_fails(tree: Tree, capsys: pytest.CaptureFixture[str]) -> None:
+    tree.write("backend/app/a.py", "def (:\n")
+    assert tree.check() == shape_check.PROBLEMS
+    assert capsys.readouterr().out == "backend/app/a.py:1: does not parse\n"
+
+
+# --- Dart ---------------------------------------------------------------------------
+
+
+def test_dart_limits_in_the_app_and_in_tests(tree: Tree) -> None:
+    over = {
+        "cyclomatic-complexity": 16,
+        "number-of-parameters": 8,
+        "maximum-nesting-level": 6,
+        "source-lines-of-code": 81,
+        "halstead-volume": 9000,
+    }
+    at = {
+        "cyclomatic-complexity": 15,
+        "number-of-parameters": 7,
+        "maximum-nesting-level": 5,
+        "source-lines-of-code": 80,
+    }
+    tree.dart_file("frontend/lib/a.dart", functions={"A.over": over, "A.at": at})
+    tree.dart_file("frontend/test/a_test.dart", functions={"helper": over})
+    tree.dart_file("frontend/lib/long.dart", "x\n" * 801)
+    del over["halstead-volume"]
+    assert written(tree) == {
+        "frontend/lib/a.dart": {"A.over": over},
+        "frontend/lib/long.dart": {"<file>": {"file-lines": 801}},
+        "frontend/test/a_test.dart": {
+            "helper": {"cyclomatic-complexity": 16, "maximum-nesting-level": 6}
+        },
+    }
+
+
+def test_a_test_files_main_is_held_for_nesting_only(tree: Tree) -> None:
+    over = {
+        "cyclomatic-complexity": 40,
+        "maximum-nesting-level": 6,
+        "source-lines-of-code": 900,
+    }
+    tree.dart_file("frontend/test/a_test.dart", functions={"main": over})
+    tree.dart_file("frontend/lib/main.dart", functions={"main": over})
+    found = written(tree)
+    assert found["frontend/test/a_test.dart"] == {"main": {"maximum-nesting-level": 6}}
+    assert found["frontend/lib/main.dart"] == {"main": over}
+
+
+def test_changed_files_are_named_and_a_full_run_names_folders(tree: Tree) -> None:
+    tree.dart_file("frontend/lib/a.dart")
+    path = tree.dart_file("frontend/lib/b.dart")
+    tree.write("frontend/lib/b.g.dart")
+    assert tree.check(path) == shape_check.OK
+    assert tree.calls[-1][6:] == ["lib/b.dart"]
+    assert tree.check() == shape_check.OK
+    assert tree.calls[-1][6:] == ["lib"]
+
+
+@pytest.mark.parametrize("exit_code", [0, 64])
+def test_no_report_from_dart_is_a_failure(tree: Tree, exit_code: int) -> None:
+    tree.write("frontend/lib/a.dart")
+    tree.dart_exit = exit_code
+    assert tree.check("frontend/lib/a.dart") == shape_check.PROBLEMS
+
+
+def test_a_file_the_report_leaves_out_is_a_failure(
+    tree: Tree, capsys: pytest.CaptureFixture[str]
+) -> None:
+    given = tree.dart_file("frontend/lib/a.dart")
+    left_out = tree.write("frontend/lib/b.dart")
+    assert tree.check(given, left_out) == shape_check.PROBLEMS
+    assert capsys.readouterr().out == "dart_code_linter did not report frontend/lib/b.dart\n"
+
+
+# --- baseline -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("recorded", "code", "ending"),
+    [(None, 2, "limit 80\n"), (89, 2, "limit 80, baseline 89\n"), (90, 0, ""), (95, 0, "")],
+)
+def test_only_new_or_worse_functions_fail(
+    tree: Tree,
+    capsys: pytest.CaptureFixture[str],
+    recorded: int | None,
+    code: int,
+    ending: str,
+) -> None:
+    path = tree.write("backend/app/a.py", long_function("f", 90))
+    if recorded:
+        tree.baseline({path: {"f": {"function-lines": recorded}}})
+    assert tree.check(path) == code
+    line = f"{path}:1: f: function-lines is 90, {ending}" if ending else ""
+    assert capsys.readouterr().out == line
+
+
+def test_a_baselined_function_may_move_within_its_file(tree: Tree) -> None:
+    path = tree.write("backend/app/a.py", "\n\n\n" + long_function("f", 90))
+    tree.baseline({path: {"f": {"function-lines": 90}}})
+    assert tree.check(path) == shape_check.OK
+
+
+def test_a_broken_baseline_fails(tree: Tree) -> None:
+    path = tree.write("backend/app/a.py")
+    tree.write(shape_check.BASELINE, "{")
+    assert tree.check(path) == shape_check.PROBLEMS
+
+
+def test_writing_the_baseline_takes_no_paths(tree: Tree) -> None:
+    with pytest.raises(SystemExit):
+        tree.check("--write-baseline", "backend/app/a.py")
+
+
+def test_a_missing_tool_is_told_apart(tree: Tree, monkeypatch: pytest.MonkeyPatch) -> None:
+    def absent(argv: Sequence[str], **_: object) -> None:
+        raise FileNotFoundError(argv[0])
+
+    monkeypatch.setattr(shape_check.subprocess, "run", absent)
+    assert tree.check("--write-baseline") == shape_check.MISSING
+    assert not (tree.root / shape_check.BASELINE).exists()
+
+
+# --- check.py -----------------------------------------------------------------------
+
+SHAPE = ["uv", "run", "--project", "backend", "--frozen", "python", "tools/shape_check.py", "--"]
+
+
+def test_check_gives_the_changed_files_to_the_shape_script(checkout: Checkout) -> None:
+    checkout.enable("shape")
+    checkout.generated()
+    checkout.write("backend/app/models.py")
+    checkout.write("frontend/lib/util.dart")
+    checkout.write("README.md")
+    assert run("fast", "--base", "HEAD") == check.OK
+    assert [c.argv for c in checkout.calls] == [
+        [*SHAPE, "backend/app/models.py", "frontend/lib/util.dart"]
+    ]
+    assert checkout.calls[0].cwd == checkout.repo
+
+
+def test_check_fetches_the_packages_dart_code_linter_needs(checkout: Checkout) -> None:
+    checkout.enable("shape")
+    checkout.write("frontend/lib/util.dart")
+    assert run("fast", "--base", "HEAD") == check.OK
+    assert [c.argv[:3] for c in checkout.calls] == [["flutter", "pub", "get"], SHAPE[:3]]
+
+
+def test_without_dart_the_python_files_are_still_measured(checkout: Checkout) -> None:
+    checkout.enable("shape")
+    checkout.absent.add("dart")
+    checkout.write("backend/app/models.py")
+    checkout.write("frontend/lib/util.dart")
+    assert run("fast", "--base", "HEAD") == check.MISSING
+    assert [c.argv for c in checkout.calls] == [[*SHAPE, "backend/app/models.py"]]
