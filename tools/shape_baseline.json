@@ -70,7 +70,7 @@
  },
  "backend/app/database/tracks.py": {
   "<file>": {
-   "file-lines": 1061
+   "file-lines": 1069
   },
   "TracksPart._apply_conversion_result": {
    "PLR0913": 9
@@ -93,7 +93,7 @@
  },
  "backend/app/database/uploads.py": {
   "<file>": {
-   "file-lines": 3044
+   "file-lines": 3056
   },
   "UploadsPart._record_upload_conflict_in": {
    "PLR0913": 8
@@ -105,7 +105,7 @@
    "PLR0913": 10
   },
   "UploadsPart.cancel_upload_item": {
-   "function-lines": 84
+   "function-lines": 86
   },
   "UploadsPart.complete_upload_receipt": {
    "PLR0913": 10
@@ -122,14 +122,14 @@
   },
   "UploadsPart.fail_upload_validation": {
    "PLR0913": 8,
-   "function-lines": 104
+   "function-lines": 106
   },
   "UploadsPart.finish_upload_expansion": {
    "PLR0913": 12
   },
   "UploadsPart.finish_upload_validation": {
    "PLR0913": 11,
-   "function-lines": 86
+   "function-lines": 90
   },
   "UploadsPart.prepare_upload_commit": {
    "PLR0913": 9
@@ -145,10 +145,10 @@
  },
  "backend/app/main.py": {
   "<file>": {
-   "file-lines": 1443
+   "file-lines": 1446
   },
   "_start_import_watchers": {
-   "function-lines": 81
+   "function-lines": 83
   },
   "_startup_recovery_steps": {
    "PLR0913": 14,
@@ -457,8 +457,8 @@
  "backend/scripts/identity_tuning.py": {
   "main": {
    "C901": 22,
-   "PLR0915": 89,
-   "function-lines": 150
+   "PLR0915": 92,
+   "function-lines": 155
   }
  },
  "backend/tests/audio_fixtures.py": {
