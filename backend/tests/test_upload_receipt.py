@@ -6,12 +6,11 @@ import logging
 
 import pytest
 
-from tests.test_upload_receipt_api import (  # noqa: F401
+from tests.test_upload_receipt_api import (
     DATA,
     FaultyFiles,
     allocate,
     assert_error,
-    client,
     item_error,
     runtime,
 )

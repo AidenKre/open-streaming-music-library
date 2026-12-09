@@ -21,7 +21,6 @@ import app.services.organizer as organizer
 from app.database.database import Database
 from app.models.track_meta_data import TrackMetaData
 from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash, ExactUnavailable
-from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.ffmpeg_runner import (
     CaptureResult,
     CaptureTimeout,
@@ -170,12 +169,6 @@ class SpyWakeup:
             )
         finally:
             conn.close()
-
-
-@pytest.fixture
-def env(db, tmp_path):
-    manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
-    return db, manager, tmp_path
 
 
 def _pipeline(env, **kwargs):

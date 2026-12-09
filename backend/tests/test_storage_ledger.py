@@ -43,13 +43,6 @@ class FakeDisk:
         return SimpleNamespace(total=10 * self.free + 1, used=0, free=self.free)
 
 
-@pytest.fixture
-def library_dir(tmp_path):
-    path = tmp_path / "music"
-    path.mkdir()
-    return path
-
-
 def _ledger(db, library_dir, disk, *, floor=100, boot_id=BOOT, limit=None):
     return StorageLedger(
         db,
