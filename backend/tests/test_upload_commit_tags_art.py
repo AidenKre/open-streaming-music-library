@@ -17,7 +17,9 @@ from pathlib import Path
 import pytest
 
 from app.services import audio_identity, metadata
-from app.services.audio_identity import AudioIdentity, ExactAudioHash
+from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
+from app.services.cover_art_manager import CoverArtAddResult
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.tool_call_capture import bound_to
 from tests.upload_commit_fixtures import (
@@ -43,7 +45,9 @@ def _ready(db, music, **kwargs):
 # ── tag write on the work copy ──────────────────────────────────────────────
 
 
-def test_write_tags_writes_the_reviewed_fields_into_the_work_copy(db, music):
+def test_write_tags_writes_the_reviewed_fields_into_the_work_copy(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(
         db,
         _ready(db, music, content=b"audio-A"),
@@ -62,7 +66,7 @@ def test_write_tags_writes_the_reviewed_fields_into_the_work_copy(db, music):
     assert json.loads(journal(db, commit)["final_metadata"])["title"] == "New"
 
 
-def test_without_write_tags_the_tag_writer_never_runs(db, music):
+def test_without_write_tags_the_tag_writer_never_runs(db: OwnedTestDatabase, music: Path) -> None:
     commit = accept(db, _ready(db, music), edits={"title": "New"}, write_tags=False)
     writer = FakeTagWriter()
 
@@ -72,7 +76,9 @@ def test_without_write_tags_the_tag_writer_never_runs(db, music):
     assert commit["work"].read_bytes() == commit["content"]
 
 
-def test_write_tags_with_nothing_to_write_is_a_plain_copy(db, music):
+def test_write_tags_with_nothing_to_write_is_a_plain_copy(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, _ready(db, music), edits={}, write_tags=True)
     writer = FakeTagWriter()
 
@@ -82,7 +88,7 @@ def test_write_tags_with_nothing_to_write_is_a_plain_copy(db, music):
     assert commit["work"].read_bytes() == commit["content"]
 
 
-def test_a_tag_write_reserves_room_for_its_output(db, music):
+def test_a_tag_write_reserves_room_for_its_output(db: OwnedTestDatabase, music: Path) -> None:
     commit = accept(
         db, _ready(db, music, content=b"x" * 1000), write_tags=True, edits={"title": "New"}
     )
@@ -99,8 +105,8 @@ def test_a_tag_write_reserves_room_for_its_output(db, music):
 
 
 def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
-    db, music, tmp_path, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     original = tmp_path / "user" / "song.flac"  # the user's selected file, as the client read it
     original.parent.mkdir()
     content = b'{"audio": "tone", "tags": {"title": "Orig", "album": "Orig album"}}'
@@ -117,7 +123,7 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
     commands, readbacks, exact_calls = [], [], []
 
     @bound_to(metadata.run_ffmpeg)
-    def run_ffmpeg(cmd, output_path, timeout, *, options):
+    def run_ffmpeg(cmd, output_path, timeout, *, options) -> None:
         commands.append(cmd)
         source = Path(cmd[cmd.index("-i") + 1])
         assert source == commit["source"]
@@ -140,7 +146,7 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
         }
 
     @bound_to(audio_identity.compute_exact)
-    def compute_exact(path, codec_hint, *, options):
+    def compute_exact(path, codec_hint, *, options) -> ExactAudioHash:
         exact_calls.append(path)
         return exact_by_audio[read_master(path)["audio"]]
 
@@ -181,7 +187,9 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
 # ── artwork ─────────────────────────────────────────────────────────────────
 
 
-def test_new_artwork_is_registered_and_journaled_as_created(db, music):
+def test_new_artwork_is_registered_and_journaled_as_created(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, _ready(db, music))
     art, covers = FakeArt(b"img"), FakeCoverArt(first_id=500)
 
@@ -196,7 +204,9 @@ def test_new_artwork_is_registered_and_journaled_as_created(db, music):
     assert art.calls == [commit["work"]]
 
 
-def test_the_commit_reads_the_staged_art_through_the_probed_demuxer_only(db, music):
+def test_the_commit_reads_the_staged_art_through_the_probed_demuxer_only(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     """The art extraction runs
     on staged upload bytes, so it forces the demuxer the upload probe found."""
     accept(db, _ready(db, music))
@@ -209,7 +219,7 @@ def test_the_commit_reads_the_staged_art_through_the_probed_demuxer_only(db, mus
     assert art.kwargs == [{"input_format": "flac"}]
 
 
-def test_shared_artwork_is_journaled_as_not_created(db, music):
+def test_shared_artwork_is_journaled_as_not_created(db: OwnedTestDatabase, music: Path) -> None:
     commit = accept(db, _ready(db, music))
     covers = FakeCoverArt(first_id=500)
     covers.add_album_art_with_status(b"img", owner_id=db.owner_id)  # another track's cover
@@ -222,7 +232,7 @@ def test_shared_artwork_is_journaled_as_not_created(db, music):
     assert (row["cover_art_id"], row["cover_art_created"]) == (500, 0)
 
 
-def test_no_embedded_art_means_no_extraction(db, music):
+def test_no_embedded_art_means_no_extraction(db: OwnedTestDatabase, music: Path) -> None:
     commit = accept(db, _ready(db, music))
     art = FakeArt(b"img")
 
@@ -234,7 +244,9 @@ def test_no_embedded_art_means_no_extraction(db, music):
 
 
 @pytest.mark.parametrize("data, raises", [(None, None), (b"img", ValueError("not an image"))])
-def test_unreadable_artwork_imports_without_a_cover(db, music, data, raises):
+def test_unreadable_artwork_imports_without_a_cover(
+    db: OwnedTestDatabase, music: Path, data: bytes | None, raises
+) -> None:
     commit = accept(db, _ready(db, music))
     covers = FakeCoverArt()
     covers.raises = raises
@@ -251,7 +263,9 @@ def test_unreadable_artwork_imports_without_a_cover(db, music, data, raises):
     assert json.loads(row["final_metadata"])["cover_art_id"] is None
 
 
-def test_artwork_over_the_size_cap_imports_without_a_cover(db, music):
+def test_artwork_over_the_size_cap_imports_without_a_cover(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, _ready(db, music))
     covers = FakeCoverArt()
     art = FakeArt()
@@ -284,7 +298,9 @@ class _ReleasingCoverArt(FakeCoverArt):
         return True
 
 
-def test_a_rerun_gives_back_the_art_its_operation_created_before_registering_its_own(db, music):
+def test_a_rerun_gives_back_the_art_its_operation_created_before_registering_its_own(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     """A crash after the art was journaled: the rerun first gives back the art
     the earlier run created and forgets it, then registers the image again and
     owns what it registered."""
@@ -295,7 +311,7 @@ def test_a_rerun_gives_back_the_art_its_operation_created_before_registering_its
     seen = []
     real_add = covers.add_album_art_with_status
 
-    def add(image, *, owner_id):
+    def add(image, *, owner_id) -> CoverArtAddResult:
         seen.append((list(covers.released), journal(db, commit)["cover_art_id"]))
         return real_add(image, owner_id=owner_id)
 
@@ -313,7 +329,9 @@ def test_a_rerun_gives_back_the_art_its_operation_created_before_registering_its
     assert (row["cover_art_id"], row["cover_art_created"]) == (501, 1)
 
 
-def test_a_rerun_onto_different_art_takes_the_new_answer(db, music):
+def test_a_rerun_onto_different_art_takes_the_new_answer(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, _ready(db, music), lease=DEAD_BOOT)
     sql(db, "UPDATE upload_commit_journal SET cover_art_id = 499, cover_art_created = 1")
     covers = FakeCoverArt(first_id=500)
@@ -328,7 +346,9 @@ def test_a_rerun_onto_different_art_takes_the_new_answer(db, music):
     assert covers.released == [499]
 
 
-def test_a_rerun_never_gives_back_art_its_operation_did_not_create(db, music):
+def test_a_rerun_never_gives_back_art_its_operation_did_not_create(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, _ready(db, music), lease=DEAD_BOOT)
     sql(db, "UPDATE upload_commit_journal SET cover_art_id = 500, cover_art_created = 0")
     covers = FakeCoverArt(first_id=501)
@@ -343,13 +363,13 @@ def test_a_rerun_never_gives_back_art_its_operation_did_not_create(db, music):
     assert (row["cover_art_id"], row["cover_art_created"]) == (500, 0)
 
 
-def test_the_art_is_journaled_before_the_digest_check(db, music):
+def test_the_art_is_journaled_before_the_digest_check(db: OwnedTestDatabase, music: Path) -> None:
     """A crash after registration must find the art in the journal."""
     commit = accept(db, _ready(db, music), write_tags=True, edits={"title": "T"})
     seen = []
     exact = FakeExact()
 
-    def spying_exact(path, codec_hint, **kwargs):
+    def spying_exact(path, codec_hint, **kwargs) -> ExactAudioHash | ExactUnavailable:
         seen.append(journal(db, commit)["cover_art_id"])
         return exact(path, codec_hint, **kwargs)
 

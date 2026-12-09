@@ -14,9 +14,9 @@ from typing import Any, Protocol, Unpack
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 from tests.auth_helpers import create_session
+from tests.conftest import AppClient as StartedClient
 from tests.conftest import bearer
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.upload_recovery_fixtures import World
@@ -35,7 +35,7 @@ class ApiClient(AppClient, Protocol):
     delete: Callable[..., httpx.Response]
 
 
-OpenAppClient = Callable[..., AbstractContextManager[TestClient]]
+OpenAppClient = Callable[..., AbstractContextManager[StartedClient]]
 
 
 @pytest.fixture
@@ -70,7 +70,9 @@ def pin_upload_clock[C: AppClient](client: C, now: int = NOW) -> C:
 
 
 @pytest.fixture
-def client(open_app_client: OpenAppClient, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+def client(
+    open_app_client: OpenAppClient, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[StartedClient]:
     """A started app (no encoders, a fixed ffmpeg version so start-up runs no
     tool) whose upload clock is pinned to ``NOW``. The staging folders are made
     by the caller or by ``UploadApi``, so a test keeps the filesystem the app

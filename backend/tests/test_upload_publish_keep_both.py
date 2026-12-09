@@ -6,6 +6,8 @@ resolve under the owner). Import both is symmetric: whichever of two
 items commits first, the later one passes through the earlier one's persisted
 rows. Everything runs through the real commit worker and publisher."""
 
+from pathlib import Path
+
 import pytest
 
 from app.database.database import DatabaseContext
@@ -46,13 +48,13 @@ def ack_rows(db, commit) -> set:
     }
 
 
-def run(db, music, **publisher_kwargs):
+def run(db, music, **publisher_kwargs) -> object:
     return make_commit_worker(
         db, music, after_prepared=make_publisher(db, music, **publisher_kwargs)
     ).process_one()
 
 
-def add_print(db, track_uuid, identity):
+def add_print(db, track_uuid, identity) -> None:
     cols = identity_to_columns(identity)
     sql(
         db,
@@ -69,7 +71,7 @@ def add_print(db, track_uuid, identity):
     )
 
 
-def test_one_acknowledged_exact_match_is_seeded_dismissed(db, music):
+def test_one_acknowledged_exact_match_is_seeded_dismissed(db, music: Path) -> None:
     lib = library_track(db, music)
     commit = accept(db, ready_item(db, music / ".uploads"), acks=frozen_acks(library_tracks=[lib]))
 
@@ -89,7 +91,9 @@ def test_one_acknowledged_exact_match_is_seeded_dismissed(db, music):
     ]
 
 
-def test_six_acknowledged_copies_import_in_one_pass_with_six_dismissed_pairs(db, music):
+def test_six_acknowledged_copies_import_in_one_pass_with_six_dismissed_pairs(
+    db, music: Path
+) -> None:
     libs = [library_track(db, music) for _ in range(6)]
     commit = accept(db, ready_item(db, music / ".uploads"), acks=frozen_acks(library_tracks=libs))
 
@@ -99,7 +103,7 @@ def test_six_acknowledged_copies_import_in_one_pass_with_six_dismissed_pairs(db,
     assert {(p["kind"], p["status"]) for p in pairs(db)} == {("exact", "dismissed")}
 
 
-def _print_identity():
+def _print_identity() -> AudioIdentity:
     return AudioIdentity(
         exact=exact_for(b"audio-A"),
         fingerprint=print_of(),
@@ -108,13 +112,13 @@ def _print_identity():
     )
 
 
-def _fingerprint_only_library_track(db, music):
+def _fingerprint_only_library_track(db, music) -> str:
     lib = library_track(db, music, b"different-audio", identity={"fp_state": "current"})
     add_print(db, lib, _print_identity())
     return lib
 
 
-def test_an_acknowledged_fingerprint_only_match_is_not_seeded(db, music):
+def test_an_acknowledged_fingerprint_only_match_is_not_seeded(db, music: Path) -> None:
     lib = _fingerprint_only_library_track(db, music)
     commit = accept(
         db,
@@ -129,7 +133,7 @@ def test_an_acknowledged_fingerprint_only_match_is_not_seeded(db, music):
     assert ack_rows(db, commit) == {("library_track", lib)}
 
 
-def test_an_unacknowledged_fingerprint_match_is_never_enforced_or_seeded(db, music):
+def test_an_unacknowledged_fingerprint_match_is_never_enforced_or_seeded(db, music: Path) -> None:
     _fingerprint_only_library_track(db, music)
     commit = accept(db, ready_item(db, music / ".uploads", identity=_print_identity()))
 
@@ -139,7 +143,7 @@ def test_an_unacknowledged_fingerprint_match_is_never_enforced_or_seeded(db, mus
     assert pairs(db) == []
 
 
-def test_only_acknowledgements_that_resolve_under_the_owner_are_stored(db, music):
+def test_only_acknowledgements_that_resolve_under_the_owner_are_stored(db, music: Path) -> None:
     other = add_test_user(db, "bob")
     own_track = library_track(db, music)
     foreign_track = library_track(db, music, owner_id=other)
@@ -194,7 +198,9 @@ def _two_items(db, music, *, b_acks_a=True, zip_children=False):
 
 @pytest.mark.parametrize("zip_children", [False, True], ids=["plain", "zip_children"])
 @pytest.mark.parametrize("first", ["A", "B"])
-def test_import_both_is_symmetric_whichever_commits_first(db, music, zip_children, first):
+def test_import_both_is_symmetric_whichever_commits_first(
+    db, music: Path, zip_children: bool, first: str
+) -> None:
     a, b = _two_items(db, music, zip_children=zip_children)
     older, newer = (a, b) if first == "A" else (b, a)
     if first == "B":  # B was accepted first: make its journal the older one
@@ -222,7 +228,7 @@ def test_import_both_is_symmetric_whichever_commits_first(db, music, zip_childre
     assert ack_rows(db, b) == {("staged_item", a["item_uuid"])}
 
 
-def test_a_race_where_only_one_acknowledges_still_imports_both(db, music):
+def test_a_race_where_only_one_acknowledges_still_imports_both(db, music: Path) -> None:
     a, b = _two_items(db, music)
     other_db = OwnedTestDatabase(
         DatabaseContext(database_path=db.context.database_path, init_sql_path=INIT_SQL)
@@ -231,7 +237,7 @@ def test_a_race_where_only_one_acknowledges_still_imports_both(db, music):
     assert other_db.owner_id == db.owner_id
     b_outcomes = []
 
-    def seam(name):
+    def seam(name) -> None:
         if name == "after_work_unlink":  # A's preflight has passed and A's file is moved
             b_outcomes.append(run(other_db, music))
 

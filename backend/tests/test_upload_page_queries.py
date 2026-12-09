@@ -14,6 +14,9 @@ import contextlib
 import json
 import sqlite3
 import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -21,7 +24,7 @@ from app.database import core
 from tests.generated_rows import upload_page_items
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
-from tests.shared_app import restored_after, start_shared_app
+from tests.shared_app import SharedApp, restored_after, start_shared_app
 from tests.upload_test_fixtures import UploadApi, pin_upload_clock
 from tests.upload_validation_fixtures import new_uuid, stage_item
 
@@ -40,17 +43,17 @@ STAGED_LOOKUP = "LEFT JOIN upload_batches"
 
 
 @pytest.fixture(scope="module")
-def page_app(tmp_path_factory):
+def page_app(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SharedApp]:
     with contextlib.ExitStack() as stack:
         yield start_shared_app(stack, tmp_path_factory.mktemp("page-app"))
 
 
 class Env(UploadApi):
-    def __init__(self, client, tmp_path):
+    def __init__(self, client, tmp_path) -> None:
         super().__init__(client)
         self.tmp_path = tmp_path
 
-    def track(self, title, *, owner_id=None):
+    def track(self, title, *, owner_id=None) -> str:
         uuid_id = add_track(
             self.db, self.tmp_path / "music" / f"{new_uuid()}.flac", owner_id=owner_id or self.admin
         )
@@ -89,7 +92,7 @@ class Env(UploadApi):
         ]
         return tracks, waiting, imported
 
-    def page_of_items(self, per_item, pools, size=PAGE):
+    def page_of_items(self, per_item, pools, size=PAGE) -> str:
         """A batch of ``size`` items, each naming ``per_item`` matches of every kind; the first
         few are conflicts that retain library tracks."""
         tracks, waiting, imported = pools
@@ -145,12 +148,12 @@ class Env(UploadApi):
         upload_page_items(self.db, owner_id=self.admin, batch_uuid=batch, items=entries)
         return batch
 
-    def run_page(self, monkeypatch, batch, limit=PAGE):
+    def run_page(self, monkeypatch, batch, limit=PAGE) -> tuple[Any, list[str]]:
         """The page route's answer and the SELECT statements it ran."""
         statements: list[str] = []
         real_open = core.open_connection
 
-        def tracing(*args, **kwargs):
+        def tracing(*args, **kwargs) -> sqlite3.Connection:
             conn = real_open(*args, **kwargs)
             conn.set_trace_callback(statements.append)
             return conn
@@ -164,13 +167,15 @@ class Env(UploadApi):
 
 
 @pytest.fixture
-def env(page_app, tmp_path):
+def env(page_app: SharedApp, tmp_path: Path) -> Iterator[Env]:
     with restored_after(page_app) as client:
         pin_upload_clock(client, NOW)
         yield Env(client, tmp_path)
 
 
-def test_the_statement_count_of_a_page_does_not_grow_with_its_matches(env, monkeypatch):
+def test_the_statement_count_of_a_page_does_not_grow_with_its_matches(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pools = env.pools()
     one = env.page_of_items(1, pools)
     ten = env.page_of_items(10, pools)
@@ -187,7 +192,7 @@ def test_the_statement_count_of_a_page_does_not_grow_with_its_matches(env, monke
         assert sum(STAGED_LOOKUP in s for s in selects) == 1, selects
 
 
-def test_the_page_answers_each_kind_of_match(env, monkeypatch):
+def test_the_page_answers_each_kind_of_match(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     pools = env.pools()
     batch = env.page_of_items(1, pools)
 
@@ -205,7 +210,7 @@ def test_the_page_answers_each_kind_of_match(env, monkeypatch):
     assert [m["track"]["title"] for m in conflict] == ["Track 0"]
 
 
-def test_the_two_lookups_read_through_indexes(env, monkeypatch):
+def test_the_two_lookups_read_through_indexes(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     pools = env.pools()
     batch = env.page_of_items(3, pools)
     _items, selects = env.run_page(monkeypatch, batch)
@@ -222,7 +227,9 @@ def test_the_two_lookups_read_through_indexes(env, monkeypatch):
         conn.close()
 
 
-def test_every_query_of_a_page_is_timed(env, monkeypatch, record_property):
+def test_every_query_of_a_page_is_timed(
+    env: Env, monkeypatch: pytest.MonkeyPatch, record_property
+) -> None:
     pools = env.pools()
     batch = env.page_of_items(10, pools, TIMED_PAGE)
     items, selects = env.run_page(monkeypatch, batch, TIMED_PAGE)
@@ -241,7 +248,9 @@ def test_every_query_of_a_page_is_timed(env, monkeypatch, record_property):
     assert selects
 
 
-def test_another_users_track_or_item_reads_as_unavailable(env, monkeypatch):
+def test_another_users_track_or_item_reads_as_unavailable(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
     bob = add_test_user(env.db, "bob")
     bobs_track = env.track("Bob's", owner_id=bob)
     bobs_item = env.item(state="review_ready", owner_id=bob)["item_uuid"]

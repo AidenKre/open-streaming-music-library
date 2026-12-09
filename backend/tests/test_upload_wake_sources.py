@@ -6,6 +6,7 @@ import ast
 import hashlib
 import threading
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,7 +15,9 @@ import pytest
 from app.routers.uploads import refresh_upload_sources
 from app.services.upload_errors import probe_timeout
 from app.services.upload_validation import ValidationFailed
-from app.services.work_pool import SourceLevel
+from app.services.work_pool import Slot, SourceLevel
+from tests.conftest import AppClient
+from tests.database_fixtures import OwnedTestDatabase
 from tests.upload_stream import put
 from tests.upload_test_fixtures import Wakes
 from tests.upload_validation_fixtures import (
@@ -33,15 +36,15 @@ DATA = b"0123456789abcdef"
 class Source:
     """A source that only records its refreshes."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.refreshes = 0
 
-    def refresh(self):
+    def refresh(self) -> None:
         self.refreshes += 1
 
 
 @pytest.fixture
-def root(request):
+def root(request: pytest.FixtureRequest):
     """The staging root: the app's own when the test uses the app, else a fresh one."""
     if "client" in request.fixturenames:
         path = request.getfixturevalue("client").app.state.upload_receipt.uploads_root
@@ -52,7 +55,7 @@ def root(request):
 
 
 @pytest.fixture
-def sources(client):
+def sources(client: AppClient) -> Iterator[dict[str, Source]]:
     state = client.app.state
     state.upload_sources = {"upload_check": Source(), "upload_import": Source()}
     state.upload_validation_worker = [Wakes()]
@@ -65,7 +68,7 @@ def sources(client):
 # ── the helper ───────────────────────────────────────────────────────────
 
 
-def test_the_helper_refreshes_every_registered_source_when_no_name_is_given():
+def test_the_helper_refreshes_every_registered_source_when_no_name_is_given() -> None:
     state = SimpleNamespace(upload_sources={"upload_check": Source(), "upload_import": Source()})
 
     refresh_upload_sources(state)
@@ -73,7 +76,7 @@ def test_the_helper_refreshes_every_registered_source_when_no_name_is_given():
     assert [s.refreshes for s in state.upload_sources.values()] == [1, 1]
 
 
-def test_the_helper_refreshes_the_named_sources_and_skips_a_name_that_is_not_registered():
+def test_the_helper_refreshes_the_named_sources_and_skips_a_name_that_is_not_registered() -> None:
     state = SimpleNamespace(upload_sources={"upload_check": Source(), "upload_import": Source()})
 
     refresh_upload_sources(state, "upload_check", "upload_missing")
@@ -84,7 +87,9 @@ def test_the_helper_refreshes_the_named_sources_and_skips_a_name_that_is_not_reg
 # ── the routes ───────────────────────────────────────────────────────────
 
 
-def test_the_retry_route_refreshes_the_check_source(client, sources, root):
+def test_the_retry_route_refreshes_the_check_source(
+    client: AppClient, sources: dict[str, Source], root
+) -> None:
     owner = client.app.state.admin_user_id
     staged = stage_item(client.app.state.database, root, owner_id=owner)
     worker = make_worker(
@@ -103,8 +108,8 @@ def test_the_retry_route_refreshes_the_check_source(client, sources, root):
 
 
 def test_the_content_route_refreshes_the_check_source_off_the_event_loop(
-    client, sources, monkeypatch
-):
+    client: AppClient, sources: dict[str, Source], monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.routers import uploads as uploads_router
 
     loop_threads, refreshed_on = [], []
@@ -118,7 +123,7 @@ def test_the_content_route_refreshes_the_check_source_off_the_event_loop(
     check = sources["upload_check"]
     real_refresh = check.refresh
 
-    def refresh():
+    def refresh() -> None:
         refreshed_on.append(threading.get_ident())
         real_refresh()
 
@@ -163,8 +168,8 @@ def _commit_a_ready_item(client, root):
 
 
 def test_the_commit_route_wakes_no_importer_while_the_import_source_is_not_registered(
-    client, sources, root
-):
+    client: AppClient, sources: dict[str, Source], root
+) -> None:
     del sources["upload_import"]
 
     response = _commit_a_ready_item(client, root)
@@ -174,7 +179,9 @@ def test_the_commit_route_wakes_no_importer_while_the_import_source_is_not_regis
     assert sources["upload_check"].refreshes == 0
 
 
-def test_the_commit_route_refreshes_the_import_source_once_it_is_registered(client, sources, root):
+def test_the_commit_route_refreshes_the_import_source_once_it_is_registered(
+    client: AppClient, sources: dict[str, Source], root
+) -> None:
     response = _commit_a_ready_item(client, root)
 
     assert response.status_code == 202, response.text
@@ -189,12 +196,12 @@ def test_the_commit_route_refreshes_the_import_source_once_it_is_registered(clie
 class WorkerRefreshes(SourceLevel):
     """A source level that counts the refreshes made by the thread named ``worker_name``."""
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.worker_name = None
         self.by_worker = 0
 
-    def refresh(self):
+    def refresh(self) -> None:
         if threading.current_thread().name == self.worker_name:
             self.by_worker += 1
         super().refresh()
@@ -208,8 +215,8 @@ class WorkerRefreshes(SourceLevel):
     ],
 )
 def test_a_checker_refreshes_its_source_after_its_finish_and_after_its_fail(
-    db, root, probe_result, final_state
-):
+    db: OwnedTestDatabase, root, probe_result, final_state: str
+) -> None:
     """The base refreshes after a claim that found nothing, which is later than
     what is pinned here: the refresh the checker makes itself, before the
     worker asks the pool for its next slot."""
@@ -231,7 +238,7 @@ def test_a_checker_refreshes_its_source_after_its_finish_and_after_its_fail(
         second_ask = threading.Event()
         real_acquire = setup.pool.acquire
 
-        def acquire(*args, **kwargs):
+        def acquire(*args, **kwargs) -> Slot | None:
             if threading.current_thread().name == worker.thread_name:
                 seen_at_acquire.append(level.by_worker)
                 if len(seen_at_acquire) == 2:
@@ -307,11 +314,11 @@ def _checker_wakes(source: str) -> int:
         ("self.wake()", 0),
     ],
 )
-def test_the_scan_for_a_checkers_direct_wake_finds_each_form(source, count):
+def test_the_scan_for_a_checkers_direct_wake_finds_each_form(source: str, count: int) -> None:
     assert _checker_wakes(source) == count
 
 
-def test_nothing_outside_a_checkers_source_calls_a_checkers_wake():
+def test_nothing_outside_a_checkers_source_calls_a_checkers_wake() -> None:
     callers = {
         path.relative_to(APP_DIR).as_posix(): count
         for path in sorted(APP_DIR.rglob("*.py"))
@@ -327,7 +334,7 @@ from tests.identity_worker_fixtures import add_track, sql  # noqa: E402
 from tests.upload_validation_fixtures import detected, exact_for, new_uuid  # noqa: E402
 
 
-def _same_audio_in_the_library(db):
+def _same_audio_in_the_library(db) -> None:
     track = add_track(
         db,
         f"/m/{new_uuid()}.flac",
@@ -358,8 +365,8 @@ def _same_audio_in_the_library(db):
     ],
 )
 def test_a_checker_refreshes_the_import_source_after_an_automatic_commit_only(
-    db, root, probe, library_copy, outcome, refreshes
-):
+    db: OwnedTestDatabase, root, probe, library_copy: bool, outcome: str, refreshes: int
+) -> None:
     if library_copy:
         _same_audio_in_the_library(db)
     staged = stage_item(db, root, content=b"fast")
@@ -381,7 +388,7 @@ def test_a_checker_refreshes_the_import_source_after_an_automatic_commit_only(
     assert sources["upload_import"].refreshes == refreshes
 
 
-def test_a_checker_without_an_import_source_still_commits(db, root):
+def test_a_checker_without_an_import_source_still_commits(db: OwnedTestDatabase, root) -> None:
     staged = stage_item(db, root, content=b"fast")
     sql(
         db,

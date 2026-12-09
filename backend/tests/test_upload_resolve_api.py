@@ -13,7 +13,10 @@ import json
 import uuid
 
 import pytest
+from fastapi.testclient import TestClient
+from httpx import Response
 
+from tests.conftest import AppClient
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import accept, ready_item, reservations
@@ -53,7 +56,7 @@ def report(*matches) -> str:
 
 
 class Env(UploadApi):
-    def __init__(self, client):
+    def __init__(self, client) -> None:
         super().__init__(client)
         self.n = 0
 
@@ -78,7 +81,7 @@ class Env(UploadApi):
         )
         return staged
 
-    def resolve(self, staged_or_uuid, track, *, op=None, version=0, raw=None, **extra):
+    def resolve(self, staged_or_uuid, track, *, op=None, version=0, raw=None, **extra) -> Response:
         item = staged_or_uuid if isinstance(staged_or_uuid, str) else staged_or_uuid["item_uuid"]
         url = f"/tracks/uploads/items/{item}/resolve-duplicate"
         if raw is not None:
@@ -117,7 +120,7 @@ class Env(UploadApi):
 
 
 @pytest.fixture
-def env(client):
+def env(client: TestClient) -> Env:
     return Env(client)
 
 
@@ -128,7 +131,7 @@ def seeded():
 
 @pytest.fixture(scope="module")
 def module_app_seed(seeded):
-    def seed(client):
+    def seed(client) -> None:
         env = Env(client)
         track = env.track()
         seeded.update(env=env, track=track, staged=env.item([("library_track", track, "exact")]))
@@ -144,7 +147,9 @@ def _error(response):
 
 
 @pytest.mark.parametrize("kind", ["exact", "fingerprint"])
-def test_resolving_a_review_ready_item_closes_it_as_duplicate_of_the_track(env, kind):
+def test_resolving_a_review_ready_item_closes_it_as_duplicate_of_the_track(
+    env: Env, kind: str
+) -> None:
     track = env.track()
     staged = env.item([("library_track", track, kind)])
     library_before = env.library()
@@ -165,7 +170,7 @@ def test_resolving_a_review_ready_item_closes_it_as_duplicate_of_the_track(env, 
     assert env.client.get(f"/tracks/uploads/items/{staged['item_uuid']}").json() == body
 
 
-def test_use_existing_track_ends_the_item_through_the_one_duplicate_function(env):
+def test_use_existing_track_ends_the_item_through_the_one_duplicate_function(env: Env) -> None:
     from unittest.mock import patch
 
     from app.database.database import Database
@@ -219,7 +224,9 @@ def _end_directly(env, staged, track, *, from_states):
         )
 
 
-def test_the_duplicate_function_returns_false_and_writes_nothing_for_an_item_in_another_state(env):
+def test_the_duplicate_function_returns_false_and_writes_nothing_for_an_item_in_another_state(
+    env: Env,
+) -> None:
     track = env.track()
     staged = env.item([("library_track", track, "exact")], "cancelled")
     before = env.state()
@@ -234,7 +241,9 @@ def test_the_duplicate_function_returns_false_and_writes_nothing_for_an_item_in_
     assert sql(env.db, "SELECT * FROM upload_batches ORDER BY batch_uuid") == batches_before
 
 
-def test_the_duplicate_function_ends_a_review_ready_item_and_leaves_no_hold_reason(env):
+def test_the_duplicate_function_ends_a_review_ready_item_and_leaves_no_hold_reason(
+    env: Env,
+) -> None:
     track = env.track()
     staged = env.item([("library_track", track, "exact")], hold_reason="needs_tags")
 
@@ -275,7 +284,7 @@ def _digest_of(env, staged):
     return row["expected_sha256"], row["expected_bytes"]
 
 
-def test_use_existing_track_remembers_the_file_by_its_digest_and_length(env):
+def test_use_existing_track_remembers_the_file_by_its_digest_and_length(env: Env) -> None:
     track = env.track()
     staged = env.item([("library_track", track, "exact")])
     sha, length = _digest_of(env, staged)
@@ -287,7 +296,7 @@ def test_use_existing_track_remembers_the_file_by_its_digest_and_length(env):
     ]
 
 
-def test_two_items_with_the_same_bytes_ended_as_duplicates_keep_one_row(env):
+def test_two_items_with_the_same_bytes_ended_as_duplicates_keep_one_row(env: Env) -> None:
     track = env.track()
     first = env.item([("library_track", track, "exact")])
     second = env.item([("library_track", track, "exact")])
@@ -299,7 +308,7 @@ def test_two_items_with_the_same_bytes_ended_as_duplicates_keep_one_row(env):
     assert len(_remembered(env)) == 1
 
 
-def test_a_zip_member_ended_as_duplicate_writes_no_row(env):
+def test_a_zip_member_ended_as_duplicate_writes_no_row(env: Env) -> None:
     track = env.track()
     parent = stage_item(
         env.db, env.root, owner_id=env.admin, state="validating", content=b"zip-bytes"
@@ -338,7 +347,7 @@ def test_a_zip_member_ended_as_duplicate_writes_no_row(env):
     assert _remembered(env) == []
 
 
-def test_a_call_that_changes_nothing_writes_no_row(env):
+def test_a_call_that_changes_nothing_writes_no_row(env: Env) -> None:
     track = env.track()
     staged = env.item([("library_track", track, "exact")], "cancelled")
 
@@ -350,7 +359,7 @@ def test_a_call_that_changes_nothing_writes_no_row(env):
     assert _remembered(env) == []
 
 
-def test_a_match_retained_only_by_the_conflict_is_accepted_as_exact(env):
+def test_a_match_retained_only_by_the_conflict_is_accepted_as_exact(env: Env) -> None:
     track, other = env.track(), env.track()
     staged = env.item(
         [("library_track", other, "fingerprint")],
@@ -369,7 +378,9 @@ def test_a_match_retained_only_by_the_conflict_is_accepted_as_exact(env):
 
 
 @pytest.mark.parametrize("stored", [lambda track: "5", lambda track: json.dumps({track: 1})])
-def test_a_conflict_list_that_is_not_a_list_of_track_uuids_leaves_no_match_to_use(env, stored):
+def test_a_conflict_list_that_is_not_a_list_of_track_uuids_leaves_no_match_to_use(
+    env: Env, stored
+) -> None:
     track = env.track()
     staged = env.item([], "duplicate_conflict", conflict_track_uuids=stored(track))
     before = env.state()
@@ -381,7 +392,7 @@ def test_a_conflict_list_that_is_not_a_list_of_track_uuids_leaves_no_match_to_us
     assert env.state() == before
 
 
-def test_resolving_never_touches_the_commit_journal(env):
+def test_resolving_never_touches_the_commit_journal(env: Env) -> None:
     track = env.track()
     staged = ready_item(env.db, env.root, owner_id=env.admin)
     commit = accept(env.db, staged)
@@ -407,7 +418,7 @@ def test_resolving_never_touches_the_commit_journal(env):
 # ── repeats ─────────────────────────────────────────────────────────────────
 
 
-def test_an_exact_replay_returns_the_current_item_and_changes_nothing(env):
+def test_an_exact_replay_returns_the_current_item_and_changes_nothing(env: Env) -> None:
     track = env.track()
     staged = env.item([("library_track", track, "exact")])
     op = str(uuid.uuid4())
@@ -423,7 +434,7 @@ def test_an_exact_replay_returns_the_current_item_and_changes_nothing(env):
 
 
 @pytest.mark.parametrize("change", ["other_track", "other_version"])
-def test_the_same_operation_with_another_body_is_a_conflict(env, change):
+def test_the_same_operation_with_another_body_is_a_conflict(env: Env, change: str) -> None:
     track, other = env.track(), env.track()
     staged = env.item([("library_track", track, "exact"), ("library_track", other, "exact")])
     op = str(uuid.uuid4())
@@ -442,7 +453,7 @@ def test_the_same_operation_with_another_body_is_a_conflict(env, change):
     assert env.state() == after
 
 
-def test_the_same_operation_on_another_item_is_a_conflict(env):
+def test_the_same_operation_on_another_item_is_a_conflict(env: Env) -> None:
     track = env.track()
     first = env.item([("library_track", track, "exact")])
     second = env.item([("library_track", track, "exact")])
@@ -459,7 +470,7 @@ def test_the_same_operation_on_another_item_is_a_conflict(env):
 # ── refusals ────────────────────────────────────────────────────────────────
 
 
-def test_a_foreign_item_answers_exactly_like_an_unknown_one(env):
+def test_a_foreign_item_answers_exactly_like_an_unknown_one(env: Env) -> None:
     other = add_test_user(env.db, "bob")
     track = env.track(owner_id=other)
     theirs = env.item([("library_track", track, "exact")], owner_id=other)
@@ -474,7 +485,7 @@ def test_a_foreign_item_answers_exactly_like_an_unknown_one(env):
     assert env.state() == before
 
 
-def test_a_stale_review_version_is_refused_and_stores_no_receipt(env):
+def test_a_stale_review_version_is_refused_and_stores_no_receipt(env: Env) -> None:
     track = env.track()
     staged = env.item([("library_track", track, "exact")], review_version=2)
     before = env.state()
@@ -502,7 +513,7 @@ NOT_RESOLVABLE = {
 
 
 @pytest.mark.parametrize("state", sorted(NOT_RESOLVABLE))
-def test_only_review_ready_and_duplicate_conflict_items_can_be_resolved(env, state):
+def test_only_review_ready_and_duplicate_conflict_items_can_be_resolved(env: Env, state) -> None:
     track = env.track()
     staged = env.item([("library_track", track, "exact")], state, **NOT_RESOLVABLE[state])
     before = env.state()
@@ -514,7 +525,7 @@ def test_only_review_ready_and_duplicate_conflict_items_can_be_resolved(env, sta
     assert env.state() == before
 
 
-def test_a_track_that_is_not_a_live_reported_match_is_unavailable_with_one_body(env):
+def test_a_track_that_is_not_a_live_reported_match_is_unavailable_with_one_body(env: Env) -> None:
     other = add_test_user(env.db, "bob")
     reported, unreported = env.track(), env.track()
     deleted = env.track()
@@ -547,13 +558,15 @@ def test_a_track_that_is_not_a_live_reported_match_is_unavailable_with_one_body(
 # ── body handling ───────────────────────────────────────────────────────────
 
 
-def test_a_body_over_the_bound_is_413(module_app_client, seeded):
+def test_a_body_over_the_bound_is_413(module_app_client: AppClient, seeded) -> None:
     env, staged = seeded["env"], seeded["staged"]
     r = env.resolve(staged, None, raw=b" " * (256 * 1024 + 1))
     assert r.status_code == 413
 
 
-def test_unknown_fields_are_422_without_echoing_the_input(module_app_client, seeded):
+def test_unknown_fields_are_422_without_echoing_the_input(
+    module_app_client: AppClient, seeded
+) -> None:
     env, track, staged = seeded["env"], seeded["track"], seeded["staged"]
     before = env.state()
 
@@ -566,7 +579,9 @@ def test_unknown_fields_are_422_without_echoing_the_input(module_app_client, see
     assert env.state() == before
 
 
-def test_a_retained_exact_conflict_match_stays_exact_when_the_report_says_fingerprint(env):
+def test_a_retained_exact_conflict_match_stays_exact_when_the_report_says_fingerprint(
+    env: Env,
+) -> None:
     """Exact wins over fingerprint for the same track (finder rule)."""
     track = env.track()
     staged = env.item(
@@ -581,7 +596,7 @@ def test_a_retained_exact_conflict_match_stays_exact_when_the_report_says_finger
     assert r.json()["duplicate_kind"] == "exact"
 
 
-def _imported(env, staged, track):
+def _imported(env, staged, track) -> None:
     sql(
         env.db,
         "UPDATE upload_items SET state = 'imported', result_track_uuid = ?, result_revision = 1"
@@ -590,7 +605,7 @@ def _imported(env, staged, track):
     )
 
 
-def test_a_staged_match_imported_since_can_be_used_as_the_existing_track(env):
+def test_a_staged_match_imported_since_can_be_used_as_the_existing_track(env: Env) -> None:
     """The page reports a staged match that has since been imported as a library match of its
     track; the button that answer enables must be accepted."""
     first = env.item([])
@@ -617,7 +632,7 @@ def test_a_staged_match_imported_since_can_be_used_as_the_existing_track(env):
     )
 
 
-def test_a_staged_match_of_another_owner_imported_since_is_unavailable(env):
+def test_a_staged_match_of_another_owner_imported_since_is_unavailable(env: Env) -> None:
     other = add_test_user(env.db, "bob")
     foreign = env.item([], owner_id=other)
     staged = env.item([("staged_item", foreign["item_uuid"], "exact")])

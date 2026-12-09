@@ -12,6 +12,8 @@ never modified. A staged row with a malformed print never reaches the
 insert."""
 
 import logging
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -25,6 +27,7 @@ from app.services.audio_identity import (
 )
 from app.services.upload_publish import SimulatedCrash
 from app.services.upload_validation import staged_identity_columns
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import (
     BOOT,
@@ -49,11 +52,11 @@ def _ready(db, music, **kwargs):
 # ── exact digest re-verification ────────────────────────────────────────────
 
 
-def _journal_identity(row):
+def _journal_identity(row) -> AudioIdentity:
     return identity_from_columns(row)
 
 
-def test_a_matching_digest_carries_the_staged_identity(db, music):
+def test_a_matching_digest_carries_the_staged_identity(db: OwnedTestDatabase, music: Path) -> None:
     staged_identity = AudioIdentity(
         exact=exact_for(b"audio-A"),
         tool_versions="ffmpeg 8.1",
@@ -71,7 +74,9 @@ def test_a_matching_digest_carries_the_staged_identity(db, music):
     assert exact.calls == []  # the copy's SHA-256 matched the received bytes: no decode
 
 
-def test_a_reviewed_commit_without_edits_skips_the_decode(db, music):
+def test_a_reviewed_commit_without_edits_skips_the_decode(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged_identity = AudioIdentity(
         exact=exact_for(b"audio-A"),
         tool_versions="ffmpeg 8.1",
@@ -91,7 +96,7 @@ def test_a_reviewed_commit_without_edits_skips_the_decode(db, music):
     assert exact.calls == []
 
 
-def test_an_import_that_writes_tags_decodes_once(db, music):
+def test_an_import_that_writes_tags_decodes_once(db: OwnedTestDatabase, music: Path) -> None:
     staged_identity = AudioIdentity(
         exact=exact_for(b"audio-A"),
         tool_versions="ffmpeg 8.1",
@@ -115,7 +120,9 @@ def test_an_import_that_writes_tags_decodes_once(db, music):
 
 
 @pytest.mark.parametrize("state", ["failed", "unsupported"])
-def test_a_staged_hash_that_is_not_current_is_decoded(db, music, state):
+def test_a_staged_hash_that_is_not_current_is_decoded(
+    db: OwnedTestDatabase, music: Path, state: str
+) -> None:
     staged_identity = AudioIdentity(
         exact=ExactUnavailable(state, "timeout"),
         tool_versions="ffmpeg 8.1",
@@ -133,7 +140,7 @@ def test_a_staged_hash_that_is_not_current_is_decoded(db, music, state):
     assert len(exact.calls) == 1
 
 
-def test_without_a_staged_identity_the_copy_is_decoded(db, music):
+def test_without_a_staged_identity_the_copy_is_decoded(db: OwnedTestDatabase, music: Path) -> None:
     staged = _ready(db, music, content=b"audio-A")
     sql(
         db,
@@ -151,7 +158,9 @@ def test_without_a_staged_identity_the_copy_is_decoded(db, music):
     assert [c["path"] for c in exact.calls] == [commit["work"]]
 
 
-def test_a_changed_digest_is_kept_and_the_print_recomputed(db, music, caplog):
+def test_a_changed_digest_is_kept_and_the_print_recomputed(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     staged_identity = AudioIdentity(
         exact=exact_for(b"audio-A"),
         tool_versions="ffmpeg 8.1",
@@ -191,7 +200,9 @@ def test_a_changed_digest_is_kept_and_the_print_recomputed(db, music, caplog):
     assert not any(str(music) in m for m in messages)
 
 
-def test_a_staged_identity_without_a_digest_takes_the_work_files(db, music):
+def test_a_staged_identity_without_a_digest_takes_the_work_files(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged_identity = AudioIdentity(
         exact=ExactUnavailable("failed", "timeout"),
         tool_versions="ffmpeg 8.1",
@@ -209,7 +220,9 @@ def test_a_staged_identity_without_a_digest_takes_the_work_files(db, music):
     assert ident.fingerprint == print_of()
 
 
-def test_an_unhashable_work_file_carries_the_staged_identity_unverified(db, music):
+def test_an_unhashable_work_file_carries_the_staged_identity_unverified(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged_identity = AudioIdentity(
         exact=exact_for(b"audio-A"),
         tool_versions="ffmpeg 8.1",
@@ -232,7 +245,9 @@ def test_an_unhashable_work_file_carries_the_staged_identity_unverified(db, musi
     assert _journal_identity(row) == staged_identity
 
 
-def test_a_malformed_staged_print_never_reaches_the_journal(db, music):
+def test_a_malformed_staged_print_never_reaches_the_journal(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     """The staged row is read through the serializer; a print that
     does not round-trip is carried as not computed, never as a current print."""
     columns = staged_identity_columns(
@@ -256,7 +271,9 @@ def test_a_malformed_staged_print_never_reaches_the_journal(db, music):
     assert not isinstance(ident.fingerprint, FingerprintIdentity)
 
 
-def test_a_failed_staged_print_is_journaled_as_not_computed(db, music):
+def test_a_failed_staged_print_is_journaled_as_not_computed(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged_identity = AudioIdentity(
         exact=exact_for(b"audio-A"),
         tool_versions="ffmpeg 8.1",
@@ -287,7 +304,7 @@ def _mismatched(db, music, **kwargs):
     return commit
 
 
-def _assert_failed_as_mismatch(db, commit):
+def _assert_failed_as_mismatch(db, commit) -> None:
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_retryable"]) == (
         "failed",
@@ -299,7 +316,9 @@ def _assert_failed_as_mismatch(db, commit):
     assert commit["source"].read_bytes() == b"audio-A"
 
 
-def test_a_copy_that_does_not_match_is_removed_and_the_item_fails(db, music):
+def test_a_copy_that_does_not_match_is_removed_and_the_item_fails(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _mismatched(db, music)
     exact = FakeExact()
 
@@ -312,8 +331,8 @@ def test_a_copy_that_does_not_match_is_removed_and_the_item_fails(db, music):
 
 
 def test_a_mismatched_copy_that_cannot_be_removed_keeps_its_reservation_until_the_clean_up(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = _mismatched(db, music)
     monkeypatch.setattr(upload_commit, "remove_verified", lambda files, path: False)
 
@@ -344,7 +363,9 @@ def test_a_mismatched_copy_that_cannot_be_removed_keeps_its_reservation_until_th
     assert commit["source"].read_bytes() == b"audio-A"
 
 
-def test_a_crash_before_the_comparison_is_copied_and_compared_again_at_each_restart(db, music):
+def test_a_crash_before_the_comparison_is_copied_and_compared_again_at_each_restart(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _mismatched(db, music)
     with pytest.raises(SimulatedCrash):
         make_commit_worker(db, music, seam=RecordingSeam(crash_at="after_work_fsync")).process_one()
@@ -389,11 +410,11 @@ def test_a_crash_before_the_comparison_is_copied_and_compared_again_at_each_rest
 
 # Reason: the test name alone is over the line limit
 def test_a_crash_after_the_copy_is_removed_and_before_the_failure_commits_fails_the_item_at_the_next_claim(  # noqa: E501
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = _mismatched(db, music)
 
-    def dies_before_writing(**kwargs):
+    def dies_before_writing(**kwargs) -> NoReturn:
         raise SimulatedCrash("before fail_upload_commit")
 
     monkeypatch.setattr(db, "fail_upload_commit", dies_before_writing)
@@ -433,12 +454,12 @@ def test_a_crash_after_the_copy_is_removed_and_before_the_failure_commits_fails_
 
 
 def test_a_crash_after_the_failure_commits_leaves_the_item_failed_and_nothing_to_claim(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = _mismatched(db, music)
     real = db.fail_upload_commit
 
-    def dies_after_writing(**kwargs):
+    def dies_after_writing(**kwargs) -> NoReturn:
         real(**kwargs)
         raise SimulatedCrash("after fail_upload_commit")
 
@@ -463,7 +484,9 @@ def test_a_crash_after_the_failure_commits_leaves_the_item_failed_and_nothing_to
     assert sql(db, "SELECT COUNT(*) AS n FROM tracks")[0]["n"] == 0
 
 
-def test_a_work_path_outside_the_owners_stage_is_refused_and_never_removed(db, music):
+def test_a_work_path_outside_the_owners_stage_is_refused_and_never_removed(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _mismatched(db, music)
     outside = music / "victim.flac"
     outside.write_bytes(b"not ours")
@@ -483,7 +506,9 @@ def test_a_work_path_outside_the_owners_stage_is_refused_and_never_removed(db, m
     assert exact.calls == []
 
 
-def test_a_mismatched_copy_inside_the_stage_in_another_folder_is_removed(db, music):
+def test_a_mismatched_copy_inside_the_stage_in_another_folder_is_removed(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _mismatched(db, music)
     inside = commit["source"].parent / "nested" / "work-elsewhere.flac"
     inside.parent.mkdir()

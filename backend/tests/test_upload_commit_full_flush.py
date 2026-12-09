@@ -9,15 +9,16 @@ import pytest
 
 from app.core import durable_fs
 from app.services import upload_commit
+from tests.database_fixtures import OwnedTestDatabase
 from tests.upload_commit_fixtures import FakeTagWriter, accept, make_commit_worker, ready_item
 
 
 @pytest.fixture
-def flushed(monkeypatch):
+def flushed(monkeypatch: pytest.MonkeyPatch):
     """Each full flush of the commit: (path, the file's bytes at that moment)."""
     calls = []
 
-    def spy(path):
+    def spy(path) -> None:
         calls.append((Path(path), Path(path).read_bytes()))
         durable_fs.fsync_file(path)
 
@@ -25,7 +26,9 @@ def flushed(monkeypatch):
     return calls
 
 
-def test_the_copied_work_file_gets_the_full_flush(db, music, flushed):
+def test_the_copied_work_file_gets_the_full_flush(
+    db: OwnedTestDatabase, music: Path, flushed
+) -> None:
     commit = accept(db, ready_item(db, music / ".uploads", content=b"audio-A"), write_tags=False)
 
     assert make_commit_worker(db, music).process_one() == "prepared"
@@ -33,7 +36,9 @@ def test_the_copied_work_file_gets_the_full_flush(db, music, flushed):
     assert flushed == [(commit["work"], b"audio-A")]
 
 
-def test_the_tag_written_work_file_gets_the_full_flush(db, music, flushed):
+def test_the_tag_written_work_file_gets_the_full_flush(
+    db: OwnedTestDatabase, music: Path, flushed
+) -> None:
     commit = accept(
         db,
         ready_item(db, music / ".uploads", content=b"audio-A"),

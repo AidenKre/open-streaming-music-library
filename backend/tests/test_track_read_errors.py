@@ -13,7 +13,10 @@ import logging
 import os
 import pathlib
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
@@ -27,6 +30,7 @@ from app.services import track_source as track_source_module
 from app.services.conversion import TRACK_CHANGED_ERROR
 from app.services.encoder_coordinator import EncodeResult
 from tests.auth_helpers import flac_track
+from tests.conftest import AppClient
 from tests.conversion_fixtures import (
     _add_track,
     _lib,
@@ -35,6 +39,7 @@ from tests.conversion_fixtures import (
     _run_submitted,
     _staging_files,
 )
+from tests.database_fixtures import OwnedTestDatabase
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.owned_database import add_test_user
 from tests.replace_matrix_rig import master
@@ -50,7 +55,7 @@ class _BusyOn:
     locked (SQLite's own error); every other statement runs normally, so the
     sign-in read and the pending-deletion check still work."""
 
-    def __init__(self, conn, fragment):
+    def __init__(self, conn, fragment) -> None:
         self._conn = conn
         self._fragment = fragment
 
@@ -59,14 +64,14 @@ class _BusyOn:
             raise sqlite3.OperationalError("database is locked")
         return self._conn.execute(sql, *args)
 
-    def cursor(self):
+    def cursor(self) -> "_BusyOn":
         return _BusyOn(self._conn.cursor(), self._fragment)
 
     def __getattr__(self, name):
         return getattr(self._conn, name)
 
 
-def _busy_track_reads(monkeypatch, database, armed=None):
+def _busy_track_reads(monkeypatch, database, armed=None) -> None:
     """Every statement that reads track metadata finds the database locked
     (only while ``armed`` is non-empty, when a list is given)."""
     real = type(database)._connection
@@ -100,19 +105,19 @@ def _seed_rows(database, admin, tmp_path):
 
 
 @pytest.fixture
-def world(app_client, tmp_path):
+def world(app_client: AppClient, tmp_path: Path):
     rows = _seed_rows(app_client.app.state.database, app_client.app.state.admin_library, tmp_path)
     return {"client": app_client, **rows}
 
 
 @pytest.fixture
-def db_world(db, tmp_path):
+def db_world(db: OwnedTestDatabase, tmp_path: Path):
     """The same rows on a bare test database, for the reads that need no app."""
     admin = Library(db, db.owner_id, root=tmp_path / "music" / "admin")
     return _seed_rows(db, admin, tmp_path)
 
 
-def _quiet_client(client):
+def _quiet_client(client) -> TestClient:
     """The same started app, answering an unhandled error with a 500 instead
     of raising it into the test (no ``with``: a second lifespan would refuse)."""
     quiet = TestClient(client.app, raise_server_exceptions=False)
@@ -123,21 +128,25 @@ def _quiet_client(client):
 # ── the read itself ─────────────────────────────────────────────────────────
 
 
-def test_a_locked_database_raises_instead_of_reading_as_no_track(db_world, monkeypatch):
+def test_a_locked_database_raises_instead_of_reading_as_no_track(
+    db_world, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _busy_track_reads(monkeypatch, db_world["database"])
 
     with pytest.raises(sqlite3.OperationalError, match="database is locked"):
         db_world["admin"].get_track_by_uuid(db_world["mine"].uuid_id)
 
 
-def test_a_locked_database_raises_for_the_any_owner_read_too(db_world, monkeypatch):
+def test_a_locked_database_raises_for_the_any_owner_read_too(
+    db_world, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _busy_track_reads(monkeypatch, db_world["database"])
 
     with pytest.raises(sqlite3.OperationalError):
         db_world["database"].get_track_by_uuid(db_world["mine"].uuid_id, owner_id=ANY_OWNER)
 
 
-def test_an_own_track_reads_whole(db_world):
+def test_an_own_track_reads_whole(db_world) -> None:
     track = db_world["admin"].get_track_by_uuid(db_world["mine"].uuid_id)
 
     assert track.uuid_id == db_world["mine"].uuid_id
@@ -148,13 +157,13 @@ def test_an_own_track_reads_whole(db_world):
 
 
 @pytest.mark.parametrize("which", ["unknown", "theirs", "gone"])
-def test_a_missing_foreign_or_deleted_track_still_reads_none(db_world, which):
+def test_a_missing_foreign_or_deleted_track_still_reads_none(db_world, which: str) -> None:
     uuid_id = UNKNOWN_UUID if which == "unknown" else db_world[which]
 
     assert db_world["admin"].get_track_by_uuid(uuid_id) is None
 
 
-def test_any_owner_still_finds_another_users_track(db_world):
+def test_any_owner_still_finds_another_users_track(db_world) -> None:
     track = db_world["database"].get_track_by_uuid(db_world["theirs"], owner_id=ANY_OWNER)
 
     assert track is not None
@@ -165,7 +174,9 @@ def test_any_owner_still_finds_another_users_track(db_world):
 # ── what a client sees ──────────────────────────────────────────────────────
 
 
-def test_get_track_answers_an_error_not_404_when_the_database_is_locked(world, monkeypatch):
+def test_get_track_answers_an_error_not_404_when_the_database_is_locked(
+    world, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = _quiet_client(world["client"])
     _busy_track_reads(monkeypatch, world["database"])
 
@@ -174,7 +185,9 @@ def test_get_track_answers_an_error_not_404_when_the_database_is_locked(world, m
     assert response.status_code >= 500, response.text
 
 
-def test_a_stream_open_answers_an_error_not_404_when_the_database_is_locked(world, monkeypatch):
+def test_a_stream_open_answers_an_error_not_404_when_the_database_is_locked(
+    world, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = _quiet_client(world["client"])
     _busy_track_reads(monkeypatch, world["database"])
 
@@ -183,7 +196,9 @@ def test_a_stream_open_answers_an_error_not_404_when_the_database_is_locked(worl
     assert response.status_code >= 500, response.text
 
 
-def test_a_file_edit_answers_503_not_404_when_the_database_is_locked(world, monkeypatch):
+def test_a_file_edit_answers_503_not_404_when_the_database_is_locked(
+    world, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = _quiet_client(world["client"])
     _busy_track_reads(monkeypatch, world["database"])
 
@@ -201,7 +216,7 @@ def test_a_file_edit_answers_503_not_404_when_the_database_is_locked(world, monk
 
 
 @pytest.mark.parametrize("which", ["unknown", "theirs", "gone"])
-def test_a_missing_foreign_or_deleted_track_still_answers_404(world, which):
+def test_a_missing_foreign_or_deleted_track_still_answers_404(world, which: str) -> None:
     client = world["client"]
     uuid_id = UNKNOWN_UUID if which == "unknown" else world[which]
 
@@ -224,7 +239,9 @@ def _reservations(db):
     return sql_rows(db, "SELECT id FROM storage_reservations")
 
 
-def test_a_busy_read_at_the_start_of_a_job_is_not_master_not_found(tmp_path, monkeypatch):
+def test_a_busy_read_at_the_start_of_a_job_is_not_master_not_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, orch, coordinator = _make_orchestrator(tmp_path)
     source = _root(tmp_path) / "song.flac"
     source.write_bytes(b"fake")
@@ -245,7 +262,9 @@ def test_a_busy_read_at_the_start_of_a_job_is_not_master_not_found(tmp_path, mon
     assert _reservations(db) == []
 
 
-def test_a_busy_read_at_the_commit_check_is_not_track_changed(tmp_path, monkeypatch):
+def test_a_busy_read_at_the_commit_check_is_not_track_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, orch, coordinator = _make_orchestrator(tmp_path)
     install_lossy_conversion_tools(monkeypatch, orch)
     source = _root(tmp_path) / "song.flac"
@@ -257,7 +276,7 @@ def test_a_busy_read_at_the_commit_check_is_not_track_changed(tmp_path, monkeypa
     _busy_track_reads(monkeypatch, db, armed)
     real_fsync = conversion_module.fsync_file
 
-    def fsync_then_busy(path):
+    def fsync_then_busy(path) -> None:
         # The last step before the commit check takes the track lock and
         # re-reads the row: from here on, track reads find the database busy.
         real_fsync(path)
@@ -308,13 +327,13 @@ REFUSED_FOLDER = {
 
 
 @pytest.fixture
-def fresh_names(monkeypatch):
+def fresh_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """A fresh record of the paths already named, so a test counts its own lines."""
     monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
 
 
 @contextlib.contextmanager
-def _mode_000(path):
+def _mode_000(path) -> Iterator[None]:
     """``path`` at mode 000, its mode given back before the test ends."""
     if os.geteuid() == 0:
         pytest.skip("root is not stopped by a folder's mode")
@@ -327,7 +346,7 @@ def _mode_000(path):
 
 
 @pytest.fixture
-def album_track(world, tmp_path):
+def album_track(world, tmp_path: Path):
     """The admin's track, its file in an album sub-folder of the library."""
     admin = world["admin"]
     album = tmp_path / "music" / "admin" / "Album"
@@ -348,18 +367,18 @@ def _edit(client, track, **extra):
     )
 
 
-def _refusing_looks_below(monkeypatch, root):
+def _refusing_looks_below(monkeypatch, root) -> None:
     """Every look at a name under ``root`` is refused, as a folder at mode 000
     does, whichever folder it is (the fault at our own boundary)."""
     real_exists = pathlib.Path.exists
     real_is_symlink = pathlib.Path.is_symlink
 
-    def exists(self, *a, **k):
+    def exists(self, *a, **k) -> bool:
         if self.is_relative_to(root):
             raise PermissionError(errno.EACCES, "Permission denied")
         return real_exists(self, *a, **k)
 
-    def is_symlink(self):
+    def is_symlink(self) -> bool:
         if self.is_relative_to(root):
             raise PermissionError(errno.EACCES, "Permission denied")
         return real_is_symlink(self)
@@ -369,7 +388,9 @@ def _refusing_looks_below(monkeypatch, root):
 
 
 @pytest.mark.parametrize("quality", ["original", "256"])
-def test_a_stream_of_a_file_under_a_folder_at_mode_000_answers_503(world, album_track, quality):
+def test_a_stream_of_a_file_under_a_folder_at_mode_000_answers_503(
+    world, album_track, quality: str
+) -> None:
     client = _quiet_client(world["client"])
 
     with _mode_000(album_track["folder"]):
@@ -381,7 +402,7 @@ def test_a_stream_of_a_file_under_a_folder_at_mode_000_answers_503(world, album_
 
 def test_a_master_edit_of_a_file_under_a_folder_at_mode_000_is_refused_and_writes_nothing(
     world, album_track
-):
+) -> None:
     client = _quiet_client(world["client"])
     track = album_track["track"]
 
@@ -397,8 +418,8 @@ def test_a_master_edit_of_a_file_under_a_folder_at_mode_000_is_refused_and_write
 
 @pytest.mark.parametrize("quality", ["original", "256"])
 def test_a_stream_answers_the_folder_refusal_when_the_folder_cannot_be_entered(
-    world, album_track, monkeypatch, quality
-):
+    world, album_track, monkeypatch: pytest.MonkeyPatch, quality: str
+) -> None:
     client = _quiet_client(world["client"])
     probed = []
 
@@ -418,8 +439,8 @@ def test_a_stream_answers_the_folder_refusal_when_the_folder_cannot_be_entered(
 
 
 def test_a_master_edit_answers_the_folder_refusal_when_the_folder_cannot_be_entered(
-    world, album_track, monkeypatch
-):
+    world, album_track, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = _quiet_client(world["client"])
     track = album_track["track"]
     probed = []
@@ -439,7 +460,9 @@ def test_a_master_edit_answers_the_folder_refusal_when_the_folder_cannot_be_ente
     assert world["admin"].get_track_by_uuid(track.uuid_id).revision == track.revision
 
 
-def test_a_master_edit_of_a_missing_master_still_falls_back_to_a_database_edit(world, album_track):
+def test_a_master_edit_of_a_missing_master_still_falls_back_to_a_database_edit(
+    world, album_track
+) -> None:
     client = _quiet_client(world["client"])
     track = album_track["track"]
     track.file_path.unlink()
@@ -451,7 +474,7 @@ def test_a_master_edit_of_a_missing_master_still_falls_back_to_a_database_edit(w
     assert world["admin"].get_track_by_uuid(track.uuid_id).metadata.title == "Renamed"
 
 
-def test_a_stream_of_a_missing_master_still_answers_404(world, album_track):
+def test_a_stream_of_a_missing_master_still_answers_404(world, album_track) -> None:
     client = _quiet_client(world["client"])
     album_track["track"].file_path.unlink()
 
@@ -469,19 +492,23 @@ def _refusal_lines(caplog):
 
 
 def test_a_stream_of_a_file_the_server_may_not_open_answers_503_before_any_tool(
-    world, album_track, monkeypatch, caplog, fresh_names
-):
+    world,
+    album_track,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+) -> None:
     from app.services import encoder_coordinator as encoder_module
 
     client = _quiet_client(world["client"])
     coordinator = world["client"].app.state.encoder_coordinator
     started = []
 
-    def probe(path, *args, **kwargs):
+    def probe(path, *args, **kwargs) -> int:
         started.append("probe")
         return 900
 
-    def transcode(src, dst, bitrate, options=None):
+    def transcode(src, dst, bitrate, options=None) -> bool:
         started.append("transcode")
         return False
 
@@ -502,15 +529,19 @@ def test_a_stream_of_a_file_the_server_may_not_open_answers_503_before_any_tool(
 
 
 def test_a_master_edit_of_a_file_the_server_may_not_open_is_refused_before_any_tool(
-    world, album_track, monkeypatch, caplog, fresh_names
-):
+    world,
+    album_track,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+) -> None:
     from app.services import track_editor as track_editor_module
 
     client = _quiet_client(world["client"])
     track = album_track["track"]
     started = []
 
-    def write_tags(*args, **kwargs):
+    def write_tags(*args, **kwargs) -> NoReturn:
         started.append("write")
         raise track_editor_module.TagWriteError("the tool could not read the file")
 
@@ -531,7 +562,9 @@ def test_a_master_edit_of_a_file_the_server_may_not_open_is_refused_before_any_t
     assert 'on "admin/Album/Song.flac" in the music folder' in lines[0]
 
 
-def test_a_wav_master_edit_in_a_folder_at_mode_000_is_a_database_edit(world, tmp_path):
+def test_a_wav_master_edit_in_a_folder_at_mode_000_is_a_database_edit(
+    world, tmp_path: Path
+) -> None:
     client = _quiet_client(world["client"])
     admin = world["admin"]
     album = tmp_path / "music" / "admin" / "Wave"
@@ -548,11 +581,11 @@ def test_a_wav_master_edit_in_a_folder_at_mode_000_is_a_database_edit(world, tmp
 
 
 def test_a_failed_write_of_the_encode_is_not_answered_as_a_file_that_cannot_be_opened(
-    world, album_track, monkeypatch
-):
+    world, album_track, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = _quiet_client(world["client"])
 
-    def disk_full(*args, **kwargs):
+    def disk_full(*args, **kwargs) -> NoReturn:
         raise OSError(errno.ENOSPC, "No space left on device")
 
     monkeypatch.setattr(client.app.state.encoder_coordinator, "encode_for_stream", disk_full)
@@ -576,8 +609,8 @@ def _refused_lines(caplog):
 
 
 def test_refused_streams_of_one_file_write_one_line(
-    world, album_track, tmp_path, caplog, fresh_names
-):
+    world, album_track, tmp_path: Path, caplog: pytest.LogCaptureFixture, fresh_names: None
+) -> None:
     client = _quiet_client(world["client"])
     url = f"/tracks/{album_track['track'].uuid_id}/stream?quality=original"
 
@@ -598,8 +631,12 @@ def test_refused_streams_of_one_file_write_one_line(
 
 
 def test_the_folder_refusal_writes_no_line_about_a_track_file(
-    world, album_track, monkeypatch, caplog, fresh_names
-):
+    world,
+    album_track,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+) -> None:
     monkeypatch.setattr(
         track_source_module,
         "folder_entry_refusal",
@@ -619,11 +656,15 @@ def test_the_folder_refusal_writes_no_line_about_a_track_file(
 
 
 def test_a_direct_stream_of_a_file_the_server_may_not_open_answers_the_permission_sentence(
-    world, album_track, monkeypatch, caplog, fresh_names
-):
+    world,
+    album_track,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+) -> None:
     client = _quiet_client(world["client"])
 
-    def refused(path):
+    def refused(path) -> NoReturn:
         raise PermissionError(errno.EACCES, "Permission denied")
 
     monkeypatch.setattr(track_source_module, "_open_source", refused)
@@ -640,15 +681,20 @@ def test_a_direct_stream_of_a_file_the_server_may_not_open_answers_the_permissio
 
 
 def test_a_refused_open_of_a_cached_encode_answers_as_before(
-    world, album_track, monkeypatch, tmp_path, caplog, fresh_names
-):
+    world,
+    album_track,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+) -> None:
     client = _quiet_client(world["client"])
     encoded = EncodeResult(path=tmp_path / "cache" / "song.m4a", bitrate_kbps=256, transcoded=True)
     monkeypatch.setattr(
         client.app.state.encoder_coordinator, "encode_for_stream", lambda *a, **k: encoded
     )
 
-    def refused(path):
+    def refused(path) -> NoReturn:
         raise PermissionError(errno.EACCES, "Permission denied")
 
     monkeypatch.setattr(track_source_module, "_open_source", refused)
@@ -661,7 +707,7 @@ def test_a_refused_open_of_a_cached_encode_answers_as_before(
     assert _refused_lines(caplog) == []
 
 
-def _faulting_looks_below(monkeypatch, root, *, name):
+def _faulting_looks_below(monkeypatch, root, *, name) -> None:
     """Every look at a name under ``root`` through ``name`` meets an I/O fault,
     not a refusal of access (the fault at our own boundary)."""
     real = getattr(pathlib.Path, name)
@@ -675,8 +721,12 @@ def _faulting_looks_below(monkeypatch, root, *, name):
 
 
 def test_a_stream_of_a_file_unexaminable_for_another_reason_answers_as_before(
-    world, album_track, monkeypatch, caplog, fresh_names
-):
+    world,
+    album_track,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+) -> None:
     monkeypatch.setattr(track_source_module, "_reported_unreadable_files", set())
     _faulting_looks_below(monkeypatch, album_track["folder"], name="is_symlink")
     client = _quiet_client(world["client"])
@@ -693,8 +743,8 @@ def test_a_stream_of_a_file_unexaminable_for_another_reason_answers_as_before(
 
 
 def test_a_master_edit_of_a_file_unexaminable_for_another_reason_answers_as_before(
-    world, album_track, monkeypatch
-):
+    world, album_track, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = _quiet_client(world["client"])
     track = album_track["track"]
     _faulting_looks_below(monkeypatch, album_track["folder"], name="exists")
@@ -711,8 +761,13 @@ def test_a_master_edit_of_a_file_unexaminable_for_another_reason_answers_as_befo
 
 
 def test_a_master_edit_whose_move_the_system_refuses_answers_the_permission_sentence(
-    world, album_track, tmp_path, monkeypatch, caplog, fresh_names
-):
+    world,
+    album_track,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+) -> None:
     from app.services import metadata
     from app.services import track_editor as track_editor_module
     from tests.tool_call_capture import bound_to
@@ -722,13 +777,13 @@ def test_a_master_edit_whose_move_the_system_refuses_answers_the_permission_sent
     library_root = tmp_path / "music" / "admin"
 
     @bound_to(metadata.write_metadata_tags)
-    def copying_tags(source, dest, tags, **kwargs):
+    def copying_tags(source, dest, tags, **kwargs) -> None:
         pathlib.Path(dest).write_bytes(pathlib.Path(source).read_bytes())
 
     real_replace = pathlib.Path.replace
     refused = []
 
-    def replace(self, target):
+    def replace(self, target) -> Path:
         if pathlib.Path(target).is_relative_to(library_root):
             refused.append(pathlib.Path(target))
             # As the system raises it: the refusal names the staged copy first.
@@ -777,13 +832,13 @@ def _placed_track(admin, tmp_path):
     return admin.get_track_by_uuid(added.uuid_id)
 
 
-def _copying_tags(monkeypatch):
+def _copying_tags(monkeypatch) -> None:
     from app.services import metadata
     from app.services import track_editor as track_editor_module
     from tests.tool_call_capture import bound_to
 
     @bound_to(metadata.write_metadata_tags)
-    def copying_tags(source, dest, tags, **kwargs):
+    def copying_tags(source, dest, tags, **kwargs) -> None:
         pathlib.Path(dest).write_bytes(pathlib.Path(source).read_bytes())
 
     monkeypatch.setattr(track_editor_module, "write_metadata_tags", copying_tags)
@@ -802,7 +857,7 @@ def _failing_swaps(monkeypatch, error):
             return getattr(os, name)
 
         @staticmethod
-        def replace(src, dst):
+        def replace(src, dst) -> NoReturn:
             swaps.append(pathlib.Path(dst))
             raise error(src, dst)
 
@@ -811,8 +866,12 @@ def _failing_swaps(monkeypatch, error):
 
 
 def test_an_in_place_edit_whose_swap_the_system_refuses_stays_saved_and_names_the_master_once(
-    world, tmp_path, monkeypatch, caplog, fresh_names
-):
+    world,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+) -> None:
     client = _quiet_client(world["client"])
     admin = world["admin"]
     track = _placed_track(admin, tmp_path)
@@ -855,8 +914,12 @@ def test_an_in_place_edit_whose_swap_the_system_refuses_stays_saved_and_names_th
 
 
 def test_an_in_place_edit_whose_swap_fails_for_another_reason_logs_as_before(
-    world, tmp_path, monkeypatch, caplog, fresh_names
-):
+    world,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+) -> None:
     client = _quiet_client(world["client"])
     admin = world["admin"]
     track = _placed_track(admin, tmp_path)

@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, NoReturn
 
 import pytest
 
@@ -35,13 +36,15 @@ from app.services.track_editor import (
     TrackEditor,
     reconcile_journal,
 )
+from tests.conftest import AppClient
+from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _db, _lib
 
 PLENTY = 10 * 1024**3
 
 
-def _tag_write_rows(db):
+def _tag_write_rows(db) -> list[Any]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return conn.execute(
@@ -53,7 +56,7 @@ def _tag_write_rows(db):
         conn.close()
 
 
-def _ledger(db, tmp_path, *, free=PLENTY, floor=0, boot_id="boot-now"):
+def _ledger(db, tmp_path, *, free=PLENTY, floor=0, boot_id="boot-now") -> StorageLedger:
     return StorageLedger(
         db,
         path=tmp_path,
@@ -67,10 +70,10 @@ def _ledger(db, tmp_path, *, free=PLENTY, floor=0, boot_id="boot-now"):
 class _Recorder:
     """Stands in for ``run_ffmpeg``: records every start, writes nothing."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.starts = []
 
-    def __call__(self, cmd, *args, **kwargs):
+    def __call__(self, cmd, *args, **kwargs) -> NoReturn:
         self.starts.append(cmd)
         raise AssertionError("no tool may start")
 
@@ -99,7 +102,7 @@ def _add_http_track(client, tmp_path):
     return db.get_track_by_uuid(track.uuid_id, owner_id=owner)
 
 
-def _below_the_floor(client, monkeypatch):
+def _below_the_floor(client, monkeypatch) -> None:
     ledger = client.app.state.storage_ledger
     floor = client.app.state.storage_ledger._floor
     monkeypatch.setattr(ledger, "_disk_usage", lambda _p: SimpleNamespace(free=0))
@@ -107,8 +110,8 @@ def _below_the_floor(client, monkeypatch):
 
 
 def test_a_master_edit_on_a_disk_below_the_floor_answers_507_and_starts_no_tool(
-    app_client, tmp_path, monkeypatch
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     track = _add_http_track(app_client, tmp_path)
     recorder = _Recorder()
     monkeypatch.setattr(metadata_mod, "run_ffmpeg", recorder)
@@ -139,7 +142,9 @@ def test_a_master_edit_on_a_disk_below_the_floor_answers_507_and_starts_no_tool(
     assert _tag_write_rows(db) == []
 
 
-def test_a_database_only_edit_is_not_checked_against_the_disk(app_client, tmp_path, monkeypatch):
+def test_a_database_only_edit_is_not_checked_against_the_disk(
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     track = _add_http_track(app_client, tmp_path)
     _below_the_floor(app_client, monkeypatch)
 
@@ -158,13 +163,13 @@ def test_a_database_only_edit_is_not_checked_against_the_disk(app_client, tmp_pa
 class _Seen:
     """Records the ``tag_write`` rows present while the staged copy is written."""
 
-    def __init__(self, db):
+    def __init__(self, db) -> None:
         self.db = db
         self.rows = []
 
 
 def _fake_stage(seen, *, fail=False):
-    def stage(source, dest, tags, **_kwargs):
+    def stage(source, dest, tags, **_kwargs) -> None:
         seen.rows.append(_tag_write_rows(seen.db))
         if fail:
             raise TagWriteError("tag write failed")
@@ -173,7 +178,9 @@ def _fake_stage(seen, *, fail=False):
     return stage
 
 
-def _world(tmp_path, monkeypatch, *, fail_stage=False):
+def _world(
+    tmp_path, monkeypatch, *, fail_stage=False
+) -> tuple[OwnedTestDatabase, Track, TrackEditor, _Seen]:
     library = tmp_path / "music"
     audio = library / "owner" / "Art" / "song.m4a"
     audio.parent.mkdir(parents=True, exist_ok=True)
@@ -196,11 +203,13 @@ def _edit(db, editor, track, **fields):
     )
 
 
-def _held(seen, track):
+def _held(seen, track) -> None:
     assert seen.rows == [[(TAG_WRITE, track.uuid_id, 1000 + TAG_WRITE_HEADROOM_BYTES, "boot-now")]]
 
 
-def test_the_reservation_is_held_while_staging_and_released_on_success(tmp_path, monkeypatch):
+def test_the_reservation_is_held_while_staging_and_released_on_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, track, editor, seen = _world(tmp_path, monkeypatch)
 
     _rev, written = _edit(db, editor, track)
@@ -210,7 +219,9 @@ def test_the_reservation_is_held_while_staging_and_released_on_success(tmp_path,
     assert _tag_write_rows(db) == []
 
 
-def test_a_relocating_edit_releases_its_reservation(tmp_path, monkeypatch):
+def test_a_relocating_edit_releases_its_reservation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, track, editor, seen = _world(tmp_path, monkeypatch)
 
     _edit(db, editor, track, artist="Elsewhere")
@@ -219,7 +230,9 @@ def test_a_relocating_edit_releases_its_reservation(tmp_path, monkeypatch):
     assert _tag_write_rows(db) == []
 
 
-def test_a_failed_staged_write_releases_the_reservation(tmp_path, monkeypatch):
+def test_a_failed_staged_write_releases_the_reservation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, track, editor, seen = _world(tmp_path, monkeypatch, fail_stage=True)
 
     with pytest.raises(TagWriteError):
@@ -229,10 +242,12 @@ def test_a_failed_staged_write_releases_the_reservation(tmp_path, monkeypatch):
     assert _tag_write_rows(db) == []
 
 
-def test_a_failed_flush_releases_the_reservation(tmp_path, monkeypatch):
+def test_a_failed_flush_releases_the_reservation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, track, editor, seen = _world(tmp_path, monkeypatch)
 
-    def no_flush(_path):
+    def no_flush(_path) -> NoReturn:
         raise OSError("simulated flush failure")
 
     monkeypatch.setattr(editor_mod, "fsync_file", no_flush)
@@ -243,11 +258,13 @@ def test_a_failed_flush_releases_the_reservation(tmp_path, monkeypatch):
     assert _tag_write_rows(db) == []
 
 
-def test_a_failed_commit_releases_the_reservation(tmp_path, monkeypatch):
+def test_a_failed_commit_releases_the_reservation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, track, editor, seen = _world(tmp_path, monkeypatch)
     library = _lib(db)
 
-    def full(*_args, **_kwargs):
+    def full(*_args, **_kwargs) -> NoReturn:
         raise sqlite3.OperationalError("database or disk is full")
 
     monkeypatch.setattr(library, "apply_track_metadata_edit", full)
@@ -260,11 +277,13 @@ def test_a_failed_commit_releases_the_reservation(tmp_path, monkeypatch):
     assert _tag_write_rows(db) == []
 
 
-def test_a_pending_swap_releases_the_reservation(tmp_path, monkeypatch):
+def test_a_pending_swap_releases_the_reservation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, track, editor, seen = _world(tmp_path, monkeypatch)
     real_replace = os.replace
 
-    def refuse_onto_master(src, dst):
+    def refuse_onto_master(src, dst) -> None:
         if Path(dst) == Path(track.file_path):
             raise OSError("simulated replace failure")
         return real_replace(src, dst)
@@ -279,7 +298,9 @@ def test_a_pending_swap_releases_the_reservation(tmp_path, monkeypatch):
     assert len(db.list_journal_entries()) == 1
 
 
-def test_a_reservation_left_by_a_crash_is_released_by_the_next_starts_reconcile(tmp_path):
+def test_a_reservation_left_by_a_crash_is_released_by_the_next_starts_reconcile(
+    tmp_path: Path,
+) -> None:
     db = _db(tmp_path)
     _ledger(db, tmp_path, boot_id="boot-dead").reserve(
         owner_id=db.owner_id, purpose=TAG_WRITE, nbytes=1000, subject_ref="some-track"
@@ -310,14 +331,14 @@ def _staged(tmp_path):
 
 
 def test_a_full_disk_at_the_commit_leaves_the_tags_the_revision_and_the_size_unchanged(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, track, editor, _seen = _world(tmp_path, monkeypatch)
     before = must(db.get_track_by_uuid(track.uuid_id, owner_id=db.owner_id))
     size_before = _file_size(db, track)
     master_bytes = Path(track.file_path).read_bytes()
 
-    def full(*_args, **_kwargs):
+    def full(*_args, **_kwargs) -> NoReturn:
         raise sqlite3.OperationalError("database or disk is full")
 
     # The journal row is the last write of the edit's transaction.
@@ -340,12 +361,12 @@ class _Crash(BaseException):
 
 
 def test_a_crash_between_the_commit_and_the_swap_leaves_a_row_start_up_finishes(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, track, editor, _seen = _world(tmp_path, monkeypatch)
     real_replace = os.replace
 
-    def die_onto_master(src, dst):
+    def die_onto_master(src, dst) -> None:
         if Path(dst) == Path(track.file_path):
             raise _Crash()
         return real_replace(src, dst)
@@ -376,26 +397,26 @@ def test_a_crash_between_the_commit_and_the_swap_leaves_a_row_start_up_finishes(
 DISK_FULL_TEXT = "The server's disk is full. The tags were not changed."
 
 
-def _stage_by_copy(source, dest, tags, **_kwargs):
+def _stage_by_copy(source, dest, tags, **_kwargs) -> None:
     shutil.copyfile(source, dest)
 
 
 def _stage_fails(error):
-    def stage(source, dest, tags, **_kwargs):
+    def stage(source, dest, tags, **_kwargs) -> NoReturn:
         raise TagWriteError("tag write failed") from error
 
     return stage
 
 
 def _flush_fails(error):
-    def flush(_path):
+    def flush(_path) -> NoReturn:
         raise error
 
     return flush
 
 
 def _commit_fails(error):
-    def commit(*_args, **_kwargs):
+    def commit(*_args, **_kwargs) -> NoReturn:
         raise error
 
     return commit
@@ -421,7 +442,7 @@ OTHER_POINTS = {
 EDITS = {"in place": {"title": "New"}, "relocating": {"artist": "Elsewhere"}}
 
 
-def _fail_at(monkeypatch, point):
+def _fail_at(monkeypatch, point) -> None:
     name, fake = point
     if name == "commit":
         monkeypatch.setattr(TracksPart, "apply_track_metadata_edit", fake)
@@ -451,8 +472,8 @@ def _master_patch(client, track, fields):
 @pytest.mark.parametrize("edit", EDITS, ids=list(EDITS))
 @pytest.mark.parametrize("point", FULL_POINTS, ids=list(FULL_POINTS))
 def test_a_full_disk_at_each_failure_point_answers_507_and_changes_nothing(
-    app_client, tmp_path, monkeypatch, point, edit
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, point, edit
+) -> None:
     track = _add_http_track(app_client, tmp_path)
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _stage_by_copy)
     _fail_at(monkeypatch, FULL_POINTS[point])
@@ -473,8 +494,8 @@ def test_a_full_disk_at_each_failure_point_answers_507_and_changes_nothing(
 @pytest.mark.parametrize("edit", EDITS, ids=list(EDITS))
 @pytest.mark.parametrize("point", OTHER_POINTS, ids=list(OTHER_POINTS))
 def test_another_failure_at_the_same_points_still_answers_500(
-    app_client, tmp_path, monkeypatch, point, edit
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, point, edit
+) -> None:
     track = _add_http_track(app_client, tmp_path)
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _stage_by_copy)
     _fail_at(monkeypatch, OTHER_POINTS[point])
@@ -489,8 +510,8 @@ def test_another_failure_at_the_same_points_still_answers_500(
 
 @pytest.mark.parametrize("edit", EDITS, ids=list(EDITS))
 def test_another_database_fault_at_the_commit_is_not_read_as_a_full_disk(
-    app_client, tmp_path, monkeypatch, edit
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit
+) -> None:
     track = _add_http_track(app_client, tmp_path)
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _stage_by_copy)
     _fail_at(monkeypatch, ("commit", _commit_fails(sqlite3.OperationalError("disk I/O error"))))
@@ -503,15 +524,15 @@ def test_another_database_fault_at_the_commit_is_not_read_as_a_full_disk(
 
 
 def test_a_full_disk_at_the_relocating_commit_moves_the_copy_back_after_its_row(
-    app_client, tmp_path, monkeypatch
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     track = _add_http_track(app_client, tmp_path)
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _stage_by_copy)
     db = app_client.app.state.database
     owner = app_client.app.state.admin_library.owner_id
     seen = {}
 
-    def full(*_args, **_kwargs):
+    def full(*_args, **_kwargs) -> NoReturn:
         # The row was written before the move, and the copy is at the new path.
         seen["journal"] = [
             (r["intent"], r["old_path"]) for r in db.list_journal_entries(owner_id=owner)
@@ -535,12 +556,12 @@ def test_a_full_disk_at_the_relocating_commit_moves_the_copy_back_after_its_row(
 # --- a full disk after the commit: the edit is complete ---------------------------
 
 
-def _journal_delete_fails(monkeypatch, error):
+def _journal_delete_fails(monkeypatch, error) -> dict[str, bool]:
     """The journal row's delete raises ``error`` until ``failing["on"]`` is cleared."""
     failing = {"on": True}
     real = TracksPart.delete_journal_entry
 
-    def delete(self, entry_id, **kwargs):
+    def delete(self, entry_id, **kwargs) -> None:
         if failing["on"]:
             raise error
         return real(self, entry_id, **kwargs)
@@ -551,8 +572,8 @@ def _journal_delete_fails(monkeypatch, error):
 
 @pytest.mark.parametrize("edit", EDITS, ids=list(EDITS))
 def test_a_full_disk_at_the_journal_delete_after_the_commit_answers_success(
-    app_client, tmp_path, monkeypatch, edit
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit
+) -> None:
     track = _add_http_track(app_client, tmp_path)
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _stage_by_copy)
     db = app_client.app.state.database
@@ -592,8 +613,8 @@ def test_a_full_disk_at_the_journal_delete_after_the_commit_answers_success(
 
 @pytest.mark.parametrize("edit", EDITS, ids=list(EDITS))
 def test_a_busy_database_at_the_journal_delete_after_the_commit_answers_success(
-    app_client, tmp_path, monkeypatch, edit
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit
+) -> None:
     track = _add_http_track(app_client, tmp_path)
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _stage_by_copy)
     _journal_delete_fails(monkeypatch, sqlite3.OperationalError("database is locked"))
@@ -608,14 +629,14 @@ def test_a_busy_database_at_the_journal_delete_after_the_commit_answers_success(
 # --- only the editor says the tags were not changed --------------------------------
 
 
-def _stage_new_bytes(source, dest, tags, **_kwargs):
+def _stage_new_bytes(source, dest, tags, **_kwargs) -> None:
     Path(dest).write_bytes(Path(source).read_bytes() + b"+new-tags")
 
 
-def _release_fails(client, monkeypatch):
+def _release_fails(client, monkeypatch) -> None:
     """Every release of a reservation raises a full disk."""
 
-    def release(_reservation_id):
+    def release(_reservation_id) -> NoReturn:
         raise sqlite3.OperationalError("database or disk is full")
 
     monkeypatch.setattr(client.app.state.storage_ledger, "release", release)
@@ -623,8 +644,12 @@ def _release_fails(client, monkeypatch):
 
 @pytest.mark.parametrize("edit", EDITS, ids=list(EDITS))
 def test_a_release_that_fails_after_a_complete_edit_answers_success(
-    app_client, tmp_path, monkeypatch, edit, caplog
-):
+    app_client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    edit,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     track = _add_http_track(app_client, tmp_path)
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _stage_new_bytes)
     _release_fails(app_client, monkeypatch)
@@ -650,10 +675,10 @@ def test_a_release_that_fails_after_a_complete_edit_answers_success(
     assert not any(str(tmp_path) in m for m in warnings), warnings
 
 
-def _refuse_the_swap(monkeypatch, track, error):
+def _refuse_the_swap(monkeypatch, track, error) -> None:
     real_replace = os.replace
 
-    def refuse_onto_master(src, dst):
+    def refuse_onto_master(src, dst) -> None:
         if Path(dst) == Path(track.file_path):
             raise error
         return real_replace(src, dst)
@@ -662,8 +687,8 @@ def _refuse_the_swap(monkeypatch, track, error):
 
 
 def test_an_edit_whose_swap_is_pending_answers_200_with_the_master_not_written(
-    app_client, tmp_path, monkeypatch
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     track = _add_http_track(app_client, tmp_path)
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _stage_new_bytes)
     _release_fails(app_client, monkeypatch)
@@ -694,8 +719,11 @@ def test_an_edit_whose_swap_is_pending_answers_200_with_the_master_not_written(
 
 
 def test_a_swap_refused_by_permission_is_named_to_the_operator(
-    app_client, tmp_path, monkeypatch, caplog
-):
+    app_client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     track = _add_http_track(app_client, tmp_path)
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _stage_new_bytes)
     _refuse_the_swap(monkeypatch, track, PermissionError(errno.EACCES, "Permission denied"))
@@ -717,8 +745,8 @@ def test_a_swap_refused_by_permission_is_named_to_the_operator(
 @pytest.mark.parametrize("edit", EDITS, ids=list(EDITS))
 @pytest.mark.parametrize("point", FULL_POINTS, ids=list(FULL_POINTS))
 def test_a_release_that_fails_after_a_full_disk_before_the_commit_keeps_the_507(
-    app_client, tmp_path, monkeypatch, point, edit
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, point, edit
+) -> None:
     track = _add_http_track(app_client, tmp_path)
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _stage_by_copy)
     _fail_at(monkeypatch, FULL_POINTS[point])
@@ -735,18 +763,18 @@ def test_a_release_that_fails_after_a_full_disk_before_the_commit_keeps_the_507(
     }
 
 
-def _read_row_fails_once(monkeypatch):
+def _read_row_fails_once(monkeypatch) -> None:
     real = TracksPart.get_track_by_uuid
 
-    def read(self, *args, **kwargs):
+    def read(self, *args, **kwargs) -> NoReturn:
         monkeypatch.setattr(TracksPart, "get_track_by_uuid", real)
         raise sqlite3.OperationalError("database or disk is full")
 
     monkeypatch.setattr(TracksPart, "get_track_by_uuid", read)
 
 
-def _notify_fails(monkeypatch):
-    def notify(_self):
+def _notify_fails(monkeypatch) -> None:
+    def notify(_self) -> NoReturn:
         raise sqlite3.OperationalError("database or disk is full")
 
     monkeypatch.setattr(editor_mod.TrackEditor, "_notify_identity", notify)
@@ -758,8 +786,8 @@ ELSEWHERE = {"the read of the row": _read_row_fails_once, "the identity wake-up"
 @pytest.mark.parametrize("edit", EDITS, ids=list(EDITS))
 @pytest.mark.parametrize("point", ELSEWHERE, ids=list(ELSEWHERE))
 def test_a_full_disk_met_elsewhere_is_not_answered_with_the_sentence(
-    app_client, tmp_path, monkeypatch, point, edit
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, point, edit
+) -> None:
     track = _add_http_track(app_client, tmp_path)
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _stage_by_copy)
     ELSEWHERE[point](monkeypatch)

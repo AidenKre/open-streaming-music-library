@@ -8,11 +8,13 @@ import errno
 import os
 import sqlite3
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 from app.services import organizer, upload_placement, upload_recovery
 from app.services.work_pool import BUSY_RETRY_S
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.upload_commit_fixtures import (
@@ -25,18 +27,19 @@ from tests.upload_commit_fixtures import (
     ready_item,
 )
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit, track_row
+from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import item_row
 
 _real_link = os.link
 
 
 @pytest.fixture
-def world(recovery_world):
+def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def _refuse(monkeypatch, err):
-    def link(src, dst, *args, **kwargs):
+def _refuse(monkeypatch, err) -> None:
+    def link(src, dst, *args, **kwargs) -> NoReturn:
         raise OSError(err, os.strerror(err))
 
     monkeypatch.setattr(organizer.os, "link", link)
@@ -79,7 +82,9 @@ def _moved_by_fallback(db, music, *, final_bytes=None):
 # ── startup: the first step proves a moved file by its record ───────────────
 
 
-def test_startup_publishes_a_moved_file_its_record_proves(world, db, music):
+def test_startup_publishes_a_moved_file_its_record_proves(
+    world: World, db: OwnedTestDatabase, music: Path
+) -> None:
     commit, final = _moved_by_fallback(db, music)
 
     world.recover()
@@ -89,7 +94,9 @@ def test_startup_publishes_a_moved_file_its_record_proves(world, db, music):
     assert final.read_bytes() == b"audio-A"
 
 
-def test_startup_never_takes_a_final_with_other_bytes(world, db, music):
+def test_startup_never_takes_a_final_with_other_bytes(
+    world: World, db: OwnedTestDatabase, music: Path
+) -> None:
     commit, final = _moved_by_fallback(db, music, final_bytes=b"audio-B")
 
     world.recover()
@@ -101,11 +108,17 @@ def test_startup_never_takes_a_final_with_other_bytes(world, db, music):
     assert final.read_bytes() == b"audio-B"  # never removed, never adopted
 
 
-def test_startup_leaves_a_final_it_cannot_read(world, db, music, monkeypatch, caplog):
+def test_startup_leaves_a_final_it_cannot_read(
+    world: World,
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     commit, final = _moved_by_fallback(db, music)
     real_open = os.open
 
-    def deny(path, *args, **kwargs):
+    def deny(path, *args, **kwargs) -> int:
         if Path(path) == final:
             raise PermissionError(errno.EACCES, "denied")
         return real_open(path, *args, **kwargs)
@@ -125,7 +138,9 @@ def test_startup_leaves_a_final_it_cannot_read(world, db, music, monkeypatch, ca
     )
 
 
-def test_advance_if_placed_moves_a_journal_proven_by_its_record(db, music):
+def test_advance_if_placed_moves_a_journal_proven_by_its_record(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit, _final = _moved_by_fallback(db, music)
 
     row = upload_recovery.advance_if_placed(
@@ -139,7 +154,9 @@ def test_advance_if_placed_moves_a_journal_proven_by_its_record(db, music):
 # ── the publisher's own proofs: preflight conflict and recovered failure ────
 
 
-def test_a_preflight_conflict_removes_a_moved_file_its_record_proves(db, music):
+def test_a_preflight_conflict_removes_a_moved_file_its_record_proves(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit, final = _moved_by_fallback(db, music)
     library_track(db, music, b"audio-A")
 
@@ -149,7 +166,9 @@ def test_a_preflight_conflict_removes_a_moved_file_its_record_proves(db, music):
     assert item_row(db, commit)["state"] == "duplicate_conflict"
 
 
-def test_a_preflight_conflict_keeps_a_final_with_other_bytes(db, music):
+def test_a_preflight_conflict_keeps_a_final_with_other_bytes(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit, final = _moved_by_fallback(db, music, final_bytes=b"audio-B")
     library_track(db, music, b"audio-A")
 
@@ -159,7 +178,9 @@ def test_a_preflight_conflict_keeps_a_final_with_other_bytes(db, music):
     assert journal(db, commit)["final_path"] is None
 
 
-def test_a_recovered_failure_removes_a_moved_file_its_record_proves(db, music):
+def test_a_recovered_failure_removes_a_moved_file_its_record_proves(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit, final = _moved_by_fallback(db, music)
 
     assert make_publisher(db, music).fail_recovered(journal(db, commit)) == "failed"
@@ -173,7 +194,7 @@ def test_a_recovered_failure_removes_a_moved_file_its_record_proves(db, music):
 
 
 class _FailsFirst:
-    def __init__(self, real, times=1):
+    def __init__(self, real, times=1) -> None:
         self.real, self.times, self.calls = real, times, 0
 
     def __call__(self, **kwargs):
@@ -183,7 +204,9 @@ class _FailsFirst:
         return self.real(**kwargs)
 
 
-def test_the_runtime_retry_proves_a_moved_file_by_its_record(db, music, monkeypatch):
+def test_the_runtime_retry_proves_a_moved_file_by_its_record(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = accept(db, ready_item(db, music / ".uploads", content=b"audio-A"))
     _refuse(monkeypatch, errno.ENOTSUP)
     monkeypatch.setattr(db, "mark_upload_commit_moved", _FailsFirst(db.mark_upload_commit_moved))
@@ -205,7 +228,9 @@ def test_the_runtime_retry_proves_a_moved_file_by_its_record(db, music, monkeypa
 # ── the journal clean-up: temp first, then the record, then the row ─────────
 
 
-def test_the_clean_up_removes_the_record_before_the_row(world, db, music, monkeypatch):
+def test_the_clean_up_removes_the_record_before_the_row(
+    world: World, db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = world.commit()
     _refuse(monkeypatch, errno.ENOTSUP)
     assert world.worker().process_one() == "imported"
@@ -223,14 +248,16 @@ def test_the_clean_up_removes_the_record_before_the_row(world, db, music, monkey
     assert sql(db, "SELECT count(*) AS n FROM upload_commit_journal")[0]["n"] == 0
 
 
-def test_a_record_that_cannot_be_removed_keeps_the_row(world, db, music, monkeypatch):
+def test_a_record_that_cannot_be_removed_keeps_the_row(
+    world: World, db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = world.commit()
     _refuse(monkeypatch, errno.ENOTSUP)
     assert world.worker().process_one() == "imported"
     record = _record(commit)
     real_unlink = os.unlink
 
-    def unlink(path, *args, **kwargs):
+    def unlink(path, *args, **kwargs) -> None:
         if Path(path) == record:
             raise PermissionError(errno.EACCES, "denied")
         return real_unlink(path, *args, **kwargs)
@@ -249,7 +276,9 @@ def test_a_record_that_cannot_be_removed_keeps_the_row(world, db, music, monkeyp
     assert journal(db, commit)["state"] == "imported"
 
 
-def test_a_crash_mid_copy_then_a_conflict_leaves_no_temp(world, db, music, monkeypatch):
+def test_a_crash_mid_copy_then_a_conflict_leaves_no_temp(
+    world: World, db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The conflict clears the journal's final_path; the record still finds the temp."""
     commit = world.commit()
     _refuse(monkeypatch, errno.EXDEV)

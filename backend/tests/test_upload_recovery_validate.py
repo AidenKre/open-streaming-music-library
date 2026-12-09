@@ -9,7 +9,9 @@ import builtins
 import errno
 import os
 import sqlite3
+from os import stat_result
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -19,15 +21,16 @@ from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.upload_commit_fixtures import FakeExact, journal, reservations
 from tests.upload_publish_fixtures import track_row
+from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import item_row
 
 
 @pytest.fixture
-def world(recovery_world):
+def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def assert_safe_failure(world, commit, *, version_before: int, final_kept: bool):
+def assert_safe_failure(world, commit, *, version_before: int, final_kept: bool) -> None:
     db = world.db
     row = journal(db, commit)
     assert row["state"] == "failed"
@@ -50,7 +53,7 @@ def _version(world, commit) -> int:
     return item_row(world.db, commit)["review_version"]
 
 
-def test_a_prepared_journal_whose_work_file_is_gone_fails_safely(world):
+def test_a_prepared_journal_whose_work_file_is_gone_fails_safely(world: World) -> None:
     commit = world.crash_at("before_link")
     before = _version(world, commit)
     final = journal(world.db, commit)["final_path"]
@@ -63,7 +66,9 @@ def test_a_prepared_journal_whose_work_file_is_gone_fails_safely(world):
 
 
 @pytest.mark.parametrize("damage", ["changed", "truncated", "empty"])
-def test_a_prepared_journal_whose_work_file_is_corrupt_fails_safely(world, damage):
+def test_a_prepared_journal_whose_work_file_is_corrupt_fails_safely(
+    world: World, damage: str
+) -> None:
     commit = world.crash_at("before_link")
     before = _version(world, commit)
     final = journal(world.db, commit)["final_path"]
@@ -79,7 +84,9 @@ def test_a_prepared_journal_whose_work_file_is_corrupt_fails_safely(world, damag
     assert not commit["work"].exists()  # this operation's own work copy is removed
 
 
-def test_a_corrupt_work_file_already_linked_to_the_final_name_is_removed_under_both(world):
+def test_a_corrupt_work_file_already_linked_to_the_final_name_is_removed_under_both(
+    world: World,
+) -> None:
     commit = world.crash_at("after_link")
     before = _version(world, commit)
     final = journal(world.db, commit)["final_path"]
@@ -94,7 +101,9 @@ def test_a_corrupt_work_file_already_linked_to_the_final_name_is_removed_under_b
 
 
 @pytest.mark.parametrize("damage", ["changed", "missing"])
-def test_a_moved_journal_whose_final_file_is_missing_or_corrupt_fails_safely(world, damage):
+def test_a_moved_journal_whose_final_file_is_missing_or_corrupt_fails_safely(
+    world: World, damage: str
+) -> None:
     commit = world.crash_at("after_work_unlink")
     before = _version(world, commit)
     final = journal(world.db, commit)["final_path"]
@@ -135,7 +144,9 @@ POINTS = ("before_link", "after_link", "after_work_unlink")
         ("after_work_unlink", "probe_error"),
     ],
 )
-def test_a_file_that_no_longer_decodes_is_a_mismatch_and_keeps_the_source(world, point, reason):
+def test_a_file_that_no_longer_decodes_is_a_mismatch_and_keeps_the_source(
+    world: World, point, reason
+) -> None:
     commit = world.crash_at(point)
     before = _version(world, commit)
     final = journal(world.db, commit)["final_path"]
@@ -201,8 +212,8 @@ def _snapshot(world, commit) -> dict:
     ],
 )
 def test_a_digest_the_tool_could_not_give_leaves_everything_for_the_next_start(
-    world, point, reason, caplog
-):
+    world: World, point, reason, caplog: pytest.LogCaptureFixture
+) -> None:
     """Unknown is never "different" and never a reason to publish unchecked: the
     journal, the item and every file stay as they are (only a link already
     proven to be the operation's own is recorded as moved, a fact), one operator
@@ -234,7 +245,7 @@ def test_a_digest_the_tool_could_not_give_leaves_everything_for_the_next_start(
     assert not commit["source"].exists()
 
 
-def test_an_unverified_digest_is_not_rechecked_and_the_commit_resumes(world):
+def test_an_unverified_digest_is_not_rechecked_and_the_commit_resumes(world: World) -> None:
     """digest_check 'unverified': the journaled digest is the staged one, not
     the work file's, so only the file's presence is checked."""
     commit = world.crash_at("before_link")
@@ -254,7 +265,7 @@ def test_an_unverified_digest_is_not_rechecked_and_the_commit_resumes(world):
 
 
 @pytest.mark.parametrize("point", ["before_link", "after_work_unlink"])
-def test_a_matching_work_file_is_checked_and_resumed(world, point):
+def test_a_matching_work_file_is_checked_and_resumed(world: World, point: str) -> None:
     commit = world.crash_at(point)
     exact = FakeExact()
     target = (
@@ -269,7 +280,7 @@ def test_a_matching_work_file_is_checked_and_resumed(world, point):
     assert exact.calls[0]["codec_hint"] == "flac"
 
 
-def test_a_safe_failure_is_recorded_once_across_restarts(world):
+def test_a_safe_failure_is_recorded_once_across_restarts(world: World) -> None:
     commit = world.crash_at("before_link")
     before = _version(world, commit)
     commit["work"].write_bytes(b"garbage")
@@ -286,7 +297,7 @@ def test_a_safe_failure_is_recorded_once_across_restarts(world):
     assert track_row(world.db, commit["track"]) is None
 
 
-def test_a_final_path_another_track_now_names_is_never_removed(world):
+def test_a_final_path_another_track_now_names_is_never_removed(world: World) -> None:
     """A moved journal's final file that a track names (any owner) is not this
     operation's to remove, even when the check fails."""
     commit = world.crash_at("after_work_unlink")
@@ -303,7 +314,7 @@ def test_a_final_path_another_track_now_names_is_never_removed(world):
     assert os.path.isfile(final)
 
 
-def test_the_recovery_check_forces_the_probed_demuxer(world):
+def test_the_recovery_check_forces_the_probed_demuxer(world: World) -> None:
     """The startup digest check runs on staged upload bytes
     (the work or final file) and opens only that file."""
     commit = world.crash_at("before_link")
@@ -315,7 +326,7 @@ def test_the_recovery_check_forces_the_probed_demuxer(world):
     assert journal(world.db, commit)["state"] == "imported"
 
 
-def test_the_identity_code_classifies_its_own_failure_reasons():
+def test_the_identity_code_classifies_its_own_failure_reasons() -> None:
     """One place says which reasons are about the file's content; anything
     else, including a reason added later, is about the tool or the run."""
     from app.services import identity_reasons
@@ -331,7 +342,7 @@ def test_the_identity_code_classifies_its_own_failure_reasons():
 def _failing_lstat(target: Path, err: int):
     real = os.lstat
 
-    def lstat(path, *args, **kwargs):
+    def lstat(path, *args, **kwargs) -> stat_result:
         if Path(path) == target:
             raise OSError(err, os.strerror(err))
         return real(path, *args, **kwargs)
@@ -342,8 +353,8 @@ def _failing_lstat(target: Path, err: int):
 @pytest.mark.parametrize("err", [errno.EIO, errno.EACCES])
 @pytest.mark.parametrize("point", ["before_link", "after_work_unlink"])
 def test_a_file_that_cannot_be_examined_is_left_for_the_next_start(
-    world, monkeypatch, caplog, point, err
-):
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, point: str, err
+) -> None:
     commit = world.crash_at(point)
     row = journal(world.db, commit)
     target = Path(row["work_path"] if point == "before_link" else row["final_path"])
@@ -363,11 +374,13 @@ def test_a_file_that_cannot_be_examined_is_left_for_the_next_start(
     assert item_row(world.db, commit)["state"] == "imported"
 
 
-def test_a_database_error_while_checking_is_left_for_the_next_start(world, monkeypatch, caplog):
+def test_a_database_error_while_checking_is_left_for_the_next_start(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     commit = world.crash_at("after_work_unlink")
     before = _snapshot(world, commit)
 
-    def busy(*args, **kwargs):
+    def busy(*args, **kwargs) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(world.db, "get_upload_item", busy)
@@ -397,8 +410,8 @@ def _denied_open(target: Path):
 
 @pytest.mark.parametrize("point", ["before_link", "after_work_unlink"])
 def test_a_placed_file_the_server_cannot_read_is_unknown_not_damaged(
-    world, monkeypatch, point, caplog
-):
+    world: World, monkeypatch: pytest.MonkeyPatch, point: str, caplog: pytest.LogCaptureFixture
+) -> None:
     """The decoder reports an unreadable file (EACCES) as a
     decode error; recovery reads the file itself first, so a file it cannot
     open says nothing about its content and is left for the next start."""
@@ -430,7 +443,9 @@ def test_a_placed_file_the_server_cannot_read_is_unknown_not_damaged(
     assert item_row(world.db, commit)["state"] == "imported"
 
 
-def test_the_operator_line_names_the_user_and_the_reason(world, caplog):
+def test_the_operator_line_names_the_user_and_the_reason(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
     """The operator can tell which commit waits, and why."""
     commit = world.crash_at("before_link")
     exact = FakeExact()
@@ -447,7 +462,9 @@ def test_the_operator_line_names_the_user_and_the_reason(world, caplog):
 # name" as unknown, never as "not our link" (which would let the publisher
 # record "nothing placed" and leave the placed file in the library).
 @pytest.mark.parametrize("err", [errno.EACCES, errno.EIO])
-def test_a_link_that_cannot_be_examined_is_left_for_the_next_start(world, monkeypatch, caplog, err):
+def test_a_link_that_cannot_be_examined_is_left_for_the_next_start(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, err
+) -> None:
     commit = world.crash_at("after_link")
     row = journal(world.db, commit)
     final = Path(row["final_path"])
@@ -485,7 +502,9 @@ BAD_STORED_DATA = [
 
 
 @pytest.mark.parametrize("codec", [None, "a_codec_nothing_can_hash", 5])
-def test_a_journal_codec_the_digest_cannot_use_fails_safely(world, codec):
+def test_a_journal_codec_the_digest_cannot_use_fails_safely(
+    world: World, codec: int | str | None
+) -> None:
     """The stored codec decides the digest kind; one that
     no digest can use (none, unknown, not text) is the journal's own data and
     the same at every start, so it is a safe failure, never "unknown"."""
@@ -508,8 +527,8 @@ def test_a_journal_codec_the_digest_cannot_use_fails_safely(world, codec):
 @pytest.mark.parametrize("column, value", BAD_STORED_DATA)
 @pytest.mark.parametrize("point", ["before_link", "after_work_unlink"])
 def test_a_journal_whose_own_data_cannot_be_read_fails_safely_and_keeps_the_source(
-    world, point, column, value
-):
+    world: World, point: str, column: str, value: str | None
+) -> None:
     commit = world.crash_at(point)
     before = _version(world, commit)
     final = journal(world.db, commit)["final_path"]
@@ -529,7 +548,7 @@ def test_a_journal_whose_own_data_cannot_be_read_fails_safely_and_keeps_the_sour
     assert commit["source"].read_bytes() == commit["content"]
 
 
-def test_unreadable_metadata_without_a_reference_digest_also_fails_safely(world):
+def test_unreadable_metadata_without_a_reference_digest_also_fails_safely(world: World) -> None:
     commit = world.crash_at("before_link")
     before = _version(world, commit)
     sql(
@@ -545,13 +564,15 @@ def test_unreadable_metadata_without_a_reference_digest_also_fails_safely(world)
 
 
 @pytest.mark.parametrize("error", [ValueError("x"), KeyError("x"), TypeError("x")])
-def test_a_data_error_raised_by_the_tool_side_is_still_unknown(world, error, caplog):
+def test_a_data_error_raised_by_the_tool_side_is_still_unknown(
+    world: World, error, caplog: pytest.LogCaptureFixture
+) -> None:
     """Only the journal's own data is classified deterministic: the same
     exception kinds raised while computing the digest say nothing about the row."""
     commit = world.crash_at("before_link")
     before = _snapshot(world, commit)
 
-    def raising(*args, **kwargs):
+    def raising(*args, **kwargs) -> NoReturn:
         raise error
 
     with caplog.at_level("WARNING", logger="uvicorn.error"):
@@ -563,7 +584,7 @@ def test_a_data_error_raised_by_the_tool_side_is_still_unknown(world, error, cap
     assert len([r for r in caplog.records if r.name == "uvicorn.error"]) == 1
 
 
-def test_the_identity_code_classifies_stored_data_failures():
+def test_the_identity_code_classifies_stored_data_failures() -> None:
     """One place says which exceptions mean the stored row itself is wrong."""
     import json
 

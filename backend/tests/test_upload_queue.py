@@ -6,9 +6,12 @@ every other item is bulk. The claim lives in the
 database layer and needs nothing from ``app.services``."""
 
 import importlib
+import sqlite3
 import sys
 import threading
+from collections.abc import Iterator
 from contextlib import ExitStack
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -16,6 +19,7 @@ import pytest
 from app.database.core import open_connection
 from app.database.database import Database, DatabaseContext
 from app.database.upload_queue import _claim_upload_validation_in
+from app.services.work_pool import WorkLevel
 from tests.conftest import acquire_on_own_thread
 from tests.database_fixtures import plain_database
 from tests.generated_rows import fill_user
@@ -30,7 +34,7 @@ BOOT = "this-boot"
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(tmp_path: Path) -> Iterator[Database]:
     database = plain_database(tmp_path)
     database.hold_open()
     try:
@@ -113,7 +117,9 @@ def claimed(db, **kw):
     return None if got is None else (got["owner_id"], got["item_uuid"])
 
 
-def test_an_interactive_claim_skips_bulk_items_and_a_bulk_claim_skips_reviewed_ones(db):
+def test_an_interactive_claim_skips_bulk_items_and_a_bulk_claim_skips_reviewed_ones(
+    db: Database,
+) -> None:
     sam = user(db, "sam")
     fast = item(db, sam, auto_import=1, progress_at=1)
     reviewed = item(db, sam, auto_import=0, progress_at=2)
@@ -124,7 +130,7 @@ def test_an_interactive_claim_skips_bulk_items_and_a_bulk_claim_skips_reviewed_o
     assert claimed(db, level="bulk") is None
 
 
-def test_users_take_turns(db):
+def test_users_take_turns(db: Database) -> None:
     sam, alex = user(db, "sam"), user(db, "alex")
     sams = [item(db, sam, progress_at=p) for p in (1, 2, 3)]
     alexs = [item(db, alex, progress_at=p) for p in (10, 11, 12)]
@@ -145,13 +151,13 @@ def test_users_take_turns(db):
     assert turns.calls == [sam, alex, sam, alex, sam, alex]
 
 
-def test_served_is_told_the_owner_once_before_the_claim_commits(db):
+def test_served_is_told_the_owner_once_before_the_claim_commits(db: Database) -> None:
     sam = user(db, "sam")
     mine = item(db, sam)
     turns = Turns()
     seen = []
 
-    def served(owner):
+    def served(owner) -> None:
         seen.append(
             (
                 owner,
@@ -175,7 +181,7 @@ def test_served_is_told_the_owner_once_before_the_claim_commits(db):
     assert seen == [(sam, None)]
 
 
-def test_served_without_turns_is_refused(db):
+def test_served_without_turns_is_refused(db: Database) -> None:
     sam = user(db, "sam")
     item(db, sam)
     with pytest.raises(ValueError):
@@ -183,7 +189,7 @@ def test_served_without_turns_is_refused(db):
     assert run(db, "SELECT lease_boot_id FROM upload_items")[0]["lease_boot_id"] is None
 
 
-def test_nineteen_ready_keeps_reviewed_items_interactive(db):
+def test_nineteen_ready_keeps_reviewed_items_interactive(db: Database) -> None:
     sam = user(db, "sam")
     ready(db, sam, 19)
     reviewed = item(db, sam)
@@ -192,7 +198,7 @@ def test_nineteen_ready_keeps_reviewed_items_interactive(db):
     assert claimed(db, level="interactive") == (sam, reviewed)
 
 
-def test_twenty_ready_makes_reviewed_items_bulk(db):
+def test_twenty_ready_makes_reviewed_items_bulk(db: Database) -> None:
     sam = user(db, "sam")
     ready(db, sam, 20)
     reviewed = item(db, sam)
@@ -201,7 +207,7 @@ def test_twenty_ready_makes_reviewed_items_bulk(db):
     assert claimed(db, level="bulk") == (sam, reviewed)
 
 
-def test_held_fast_upload_files_do_not_count_toward_the_twenty(db):
+def test_held_fast_upload_files_do_not_count_toward_the_twenty(db: Database) -> None:
     sam = user(db, "sam")
     ready(db, sam, 19)
     item(db, sam, state="review_ready", auto_import=1, hold="needs_tags")
@@ -211,7 +217,7 @@ def test_held_fast_upload_files_do_not_count_toward_the_twenty(db):
     assert claimed(db, level="interactive") == (sam, reviewed)
 
 
-def test_many_held_fast_upload_files_keep_reviewed_items_interactive(db):
+def test_many_held_fast_upload_files_keep_reviewed_items_interactive(db: Database) -> None:
     sam = user(db, "sam")
     ready(db, sam, 25, auto_import=1, hold="needs_tags")
     reviewed = item(db, sam)
@@ -220,7 +226,7 @@ def test_many_held_fast_upload_files_keep_reviewed_items_interactive(db):
     assert claimed(db, level="interactive") == (sam, reviewed)
 
 
-def test_the_bulk_claim_takes_the_older_of_its_two_probes(db):
+def test_the_bulk_claim_takes_the_older_of_its_two_probes(db: Database) -> None:
     sam = user(db, "sam")
     ready(db, sam, 20)
     fast_new = item(db, sam, auto_import=1, progress_at=9)
@@ -232,7 +238,7 @@ def test_the_bulk_claim_takes_the_older_of_its_two_probes(db):
     assert claimed(db, level="bulk") == (sam, fast_new)
 
 
-def test_a_zips_files_are_claimed_in_member_order(db):
+def test_a_zips_files_are_claimed_in_member_order(db: Database) -> None:
     sam = user(db, "sam")
     item(db, sam, uuid="zip", kind="zip", state="expanded", progress_at=1)
     # The item IDs sort against the member order.
@@ -244,7 +250,7 @@ def test_a_zips_files_are_claimed_in_member_order(db):
     assert got == [(sam, "m-b"), (sam, "m-c"), (sam, "m-a")]
 
 
-def test_a_user_being_deleted_gets_nothing(db):
+def test_a_user_being_deleted_gets_nothing(db: Database) -> None:
     sam, alex = user(db, "sam"), user(db, "alex")
     item(db, sam, progress_at=1)
     item(db, sam, progress_at=2, auto_import=1)
@@ -257,7 +263,7 @@ def test_a_user_being_deleted_gets_nothing(db):
     assert claimed(db) is None
 
 
-def test_a_zips_file_is_claimed_only_once_published_under_an_expanded_parent(db):
+def test_a_zips_file_is_claimed_only_once_published_under_an_expanded_parent(db: Database) -> None:
     sam = user(db, "sam")
     item(db, sam, uuid="open", kind="zip", state="validating", progress_at=1, auto_import=1)
     item(db, sam, uuid="done", kind="zip", state="expanded", progress_at=1)
@@ -269,7 +275,7 @@ def test_a_zips_file_is_claimed_only_once_published_under_an_expanded_parent(db)
     assert claimed(db, level="interactive") is None
 
 
-def test_a_cancel_requested_item_is_not_claimed(db):
+def test_a_cancel_requested_item_is_not_claimed(db: Database) -> None:
     sam = user(db, "sam")
     item(db, sam, progress_at=1, cancel=1)
     later = item(db, sam, progress_at=2)
@@ -278,7 +284,7 @@ def test_a_cancel_requested_item_is_not_claimed(db):
     assert claimed(db, level="interactive") is None
 
 
-def test_an_item_leased_by_this_boot_is_not_claimed(db):
+def test_an_item_leased_by_this_boot_is_not_claimed(db: Database) -> None:
     sam = user(db, "sam")
     item(db, sam, progress_at=1, lease=BOOT)
     earlier_boot = item(db, sam, progress_at=2, lease="an-earlier-boot")
@@ -287,7 +293,9 @@ def test_an_item_leased_by_this_boot_is_not_claimed(db):
     assert claimed(db, level="interactive") is None
 
 
-def test_the_claim_needs_nothing_from_the_services(tmp_path, monkeypatch):
+def test_the_claim_needs_nothing_from_the_services(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # A fresh import of the module and everything it loads, in this process: the module
     # table is restored afterwards, so no other test sees the modules loaded here.
     with monkeypatch.context() as scoped, patch.dict(sys.modules):
@@ -309,7 +317,7 @@ def _measured_claim(db, *, level):
     statements: list[str] = []
     steps = [0]
 
-    def step():
+    def step() -> int:
         steps[0] += 1
         return 0
 
@@ -332,7 +340,7 @@ def _measured_claim(db, *, level):
     return got, steps[0], plans, count_plans
 
 
-def _world(tmp_path, name, *, big: int, opened: ExitStack):
+def _world(tmp_path, name, *, big: int, opened: ExitStack) -> tuple[Database, list[int]]:
     database = Database(
         DatabaseContext(database_path=tmp_path / f"{name}.sqlite", init_sql_path=INIT_SQL)
     )
@@ -351,14 +359,14 @@ def _world(tmp_path, name, *, big: int, opened: ExitStack):
     return database, owners
 
 
-def test_each_probe_is_an_index_search_and_a_large_queue_costs_no_more(tmp_path):
+def test_each_probe_is_an_index_search_and_a_large_queue_costs_no_more(tmp_path: Path) -> None:
     with ExitStack() as opened:
         small, _ = _world(tmp_path, "small", big=2, opened=opened)
         large, owners = _world(tmp_path, "large", big=2_000, opened=opened)
         _compare_worlds(small, large, owners)
 
 
-def _compare_worlds(small, large, owners):
+def _compare_worlds(small, large, owners) -> None:
     results = {}
     for name, database in (("small", small), ("large", large)):
         nothing, empty_steps, empty_plans, empty_counts = _measured_claim(
@@ -390,7 +398,7 @@ def _traced_claim(db, **kw):
     return got, statements
 
 
-def test_the_ready_count_reads_the_widened_index(db):
+def test_the_ready_count_reads_the_widened_index(db: Database) -> None:
     sam = user(db, "sam")
     item(db, sam)
     item(db, sam, state="review_ready")
@@ -418,7 +426,7 @@ def _lease(db, uuid):
     ]
 
 
-def test_an_empty_claim_opens_no_write_transaction(db):
+def test_an_empty_claim_opens_no_write_transaction(db: Database) -> None:
     sam = user(db, "sam")
     item(db, sam, auto_import=1)
 
@@ -430,7 +438,7 @@ def test_an_empty_claim_opens_no_write_transaction(db):
     assert not any(s.startswith("UPDATE") for s in statements)
 
 
-def test_a_found_row_is_selected_again_under_the_lock_and_stamped(db):
+def test_a_found_row_is_selected_again_under_the_lock_and_stamped(db: Database) -> None:
     sam = user(db, "sam")
     mine = item(db, sam)
 
@@ -443,7 +451,7 @@ def test_a_found_row_is_selected_again_under_the_lock_and_stamped(db):
     assert _lease(db, mine) == BOOT
 
 
-def _race(db, *, second_reads_after_first_commits: bool):
+def _race(db, *, second_reads_after_first_commits: bool) -> tuple[int, str, dict[str, object]]:
     """Two claims on two threads for one item. The second reads while the first holds its
     write transaction; the first commits while the second waits for the lock (or, the
     other order, the second goes on to the lock only once the first has committed)."""
@@ -460,7 +468,7 @@ def _race(db, *, second_reads_after_first_commits: bool):
             assert first_committed.wait(10)
         return list(ids)
 
-    def second():
+    def second() -> None:
         try:
             results["second"] = claimed(db, level="interactive", turns=second_turns)
         # Reason: a thread's failure is kept for the test thread
@@ -469,7 +477,7 @@ def _race(db, *, second_reads_after_first_commits: bool):
 
     other = threading.Thread(target=second)
 
-    def first_served(owner):
+    def first_served(owner) -> None:
         other.start()
         assert second_read.wait(10)
 
@@ -487,19 +495,19 @@ def _race(db, *, second_reads_after_first_commits: bool):
     return sam, only, results
 
 
-def test_two_claims_racing_for_one_item_while_the_first_holds_the_lock(db):
+def test_two_claims_racing_for_one_item_while_the_first_holds_the_lock(db: Database) -> None:
     sam, only, results = _race(db, second_reads_after_first_commits=False)
 
     assert results == {"first": (sam, only), "second": None}
 
 
-def test_two_claims_racing_for_one_item_after_the_first_committed(db):
+def test_two_claims_racing_for_one_item_after_the_first_committed(db: Database) -> None:
     sam, only, results = _race(db, second_reads_after_first_commits=True)
 
     assert results == {"first": (sam, only), "second": None}
 
 
-def test_a_claim_that_loses_an_item_to_another_takes_the_next_one(db):
+def test_a_claim_that_loses_an_item_to_another_takes_the_next_one(db: Database) -> None:
     sam = user(db, "sam")
     oldest = item(db, sam, progress_at=1)
     later = item(db, sam, progress_at=2)
@@ -510,12 +518,12 @@ def test_a_claim_that_loses_an_item_to_another_takes_the_next_one(db):
         second_read.set()  # its read is made while the first still holds the oldest uncommitted
         return list(ids)
 
-    def second():
+    def second() -> None:
         results["second"] = claimed(db, level="interactive", turns=second_turns)
 
     other = threading.Thread(target=second)
 
-    def first_served(owner):
+    def first_served(owner) -> None:
         other.start()
         assert second_read.wait(10)
 
@@ -526,7 +534,9 @@ def test_a_claim_that_loses_an_item_to_another_takes_the_next_one(db):
     assert results == {"first": (sam, oldest), "second": (sam, later)}
 
 
-def test_a_row_taken_by_another_boot_between_the_read_and_the_lock_is_not_stamped(db):
+def test_a_row_taken_by_another_boot_between_the_read_and_the_lock_is_not_stamped(
+    db: Database,
+) -> None:
     sam = user(db, "sam")
     only = item(db, sam)
     leases = []
@@ -566,7 +576,7 @@ def _agrees(db):
     return level
 
 
-def test_the_level_agrees_with_the_claim(db):
+def test_the_level_agrees_with_the_claim(db: Database) -> None:
     sam, alex = user(db, "sam"), user(db, "alex")
     assert _agrees(db) is None
 
@@ -600,15 +610,15 @@ def test_the_level_agrees_with_the_claim(db):
     assert _agrees(db) is None
 
 
-def test_an_emptied_queue_leaves_a_waiting_worker_idle(db):
-    from app.services.work_pool import SourceLevel, WorkLevel, WorkPool
+def test_an_emptied_queue_leaves_a_waiting_worker_idle(db: Database) -> None:
+    from app.services.work_pool import SourceLevel, WorkPool
 
     sam = user(db, "sam")
     only = item(db, sam, auto_import=1)
     pool = WorkPool(hard_maximum=1, base_budget=1, stop_poll_s=0.05)
     queries, wakes = [], []
 
-    def query():
+    def query() -> WorkLevel | None:
         queries.append(1)
         v = db.check_queue_level(boot_id=BOOT)
         return WorkLevel(v) if v else None
@@ -624,7 +634,7 @@ def test_an_emptied_queue_leaves_a_waiting_worker_idle(db):
     spy = spy_pool_condition(pool)
     got = {}
 
-    def worker():
+    def worker() -> None:
         got["slot"] = pool.acquire(source.current, source="upload_check", should_stop=never.is_set)
 
     waiting = threading.Thread(target=worker)
@@ -651,8 +661,8 @@ def test_an_emptied_queue_leaves_a_waiting_worker_idle(db):
 
 
 def test_cancelling_an_expanded_archive_leaves_none_of_its_files_claimable_between_chunks(
-    db, monkeypatch
-):
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from contextlib import contextmanager
 
     from app.core.upload_states import CANCELLABLE
@@ -679,7 +689,7 @@ def test_cancelling_an_expanded_archive_leaves_none_of_its_files_claimable_betwe
     seen: dict = {}
 
     @contextmanager
-    def counting(*, commit: bool = False, **kw):
+    def counting(*, commit: bool = False, **kw) -> Iterator[sqlite3.Connection]:
         if commit:
             writes.append(True)
             if len(writes) == 2:

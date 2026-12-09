@@ -6,6 +6,7 @@ declared size."""
 import hashlib
 import zipfile
 import zlib
+from pathlib import Path
 
 import pytest
 
@@ -19,7 +20,7 @@ BIG = 10**9
 class Source:
     """Fake reader: serves ``total`` bytes (None = endless) in requested pieces."""
 
-    def __init__(self, total=None, fill=b"x"):
+    def __init__(self, total=None, fill=b"x") -> None:
         self.total, self.fill, self.served = total, fill, 0
 
     def __call__(self, n):
@@ -31,18 +32,18 @@ class Source:
 
 
 class Sink:
-    def __init__(self):
+    def __init__(self) -> None:
         self.blocks = []
 
-    def __call__(self, block):
+    def __call__(self, block) -> None:
         self.blocks.append(bytes(block))
 
     @property
-    def size(self):
+    def size(self) -> int:
         return sum(map(len, self.blocks))
 
 
-def _run(src, sink=None, between=None, **kw):
+def _run(src, sink=None, between=None, **kw) -> tuple[int, str]:
     args = {
         "compressed_bytes": BIG,
         "member_cap": BIG,
@@ -54,7 +55,7 @@ def _run(src, sink=None, between=None, **kw):
     return copy_member(src, sink or Sink(), between=between, **args)
 
 
-def _fails(code, src, **kw):
+def _fails(code, src, **kw) -> Sink:
     sink = Sink()
     with pytest.raises(ValidationFailed) as ei:
         _run(src, sink, **kw)
@@ -64,11 +65,11 @@ def _fails(code, src, **kw):
     return sink
 
 
-def test_copy_totals_and_sha():
+def test_copy_totals_and_sha() -> None:
     data = bytes(range(37))
     pos = [0]
 
-    def read(n):
+    def read(n) -> bytes:
         out = data[pos[0] : pos[0] + n]
         pos[0] += len(out)
         return out
@@ -80,7 +81,7 @@ def test_copy_totals_and_sha():
     assert all(len(b) <= 4 for b in sink.blocks)
 
 
-def test_empty_member():
+def test_empty_member() -> None:
     assert _run(Source(0)) == (0, hashlib.sha256(b"").hexdigest())
 
 
@@ -93,7 +94,7 @@ def test_empty_member():
         ({"compressed_bytes": 0, "ratio": 20}, "upload_archive_ratio_exceeded", 20),
     ],
 )
-def test_actual_counters_stop_writes(kw, code, cap):
+def test_actual_counters_stop_writes(kw, code: str, cap: int) -> None:
     src = Source(None)  # endless: no declared size can bound it
     sink = _fails(code, src, **kw)
     assert sink.size <= cap + 4
@@ -107,7 +108,7 @@ def test_actual_counters_stop_writes(kw, code, cap):
         {"compressed_bytes": 2, "ratio": 10},
     ],
 )
-def test_boundary_equal_passes(kw):
+def test_boundary_equal_passes(kw) -> None:
     total, _ = _run(Source(20), **kw)
     assert total == 20
     with pytest.raises(ValidationFailed):
@@ -117,10 +118,10 @@ def test_boundary_equal_passes(kw):
 @pytest.mark.parametrize(
     "exc", [zipfile.BadZipFile("secret.flac"), zlib.error("secret"), EOFError("secret")]
 )
-def test_read_errors_are_corrupt(exc):
+def test_read_errors_are_corrupt(exc) -> None:
     calls = [0]
 
-    def read(n):
+    def read(n) -> bytes:
         calls[0] += 1
         if calls[0] > 1:
             raise exc
@@ -133,7 +134,7 @@ def test_read_errors_are_corrupt(exc):
     assert "secret" not in ei.value.error.message
 
 
-def test_real_crc_failure(tmp_path):
+def test_real_crc_failure(tmp_path: Path) -> None:
     p = build_zip(tmp_path / "c.zip", [Entry("a.flac", b"0123456789" * 5)])
     corrupt_member_data(p, "a.flac")
     with zipfile.ZipFile(p) as zf:
@@ -143,7 +144,7 @@ def test_real_crc_failure(tmp_path):
     assert ei.value.error.code == "upload_archive_corrupt"
 
 
-def test_intact_zip_member_copies(tmp_path):
+def test_intact_zip_member_copies(tmp_path: Path) -> None:
     data = b"0123456789" * 5
     p = build_zip(tmp_path / "c.zip", [Entry("a.flac", data)])
     with zipfile.ZipFile(p) as zf, zf.open("a.flac") as h:
@@ -155,10 +156,10 @@ class Stop(Exception):
     pass
 
 
-def test_between_propagates_and_stops_writes():
+def test_between_propagates_and_stops_writes() -> None:
     calls = [0]
 
-    def between():
+    def between() -> None:
         calls[0] += 1
         if calls[0] == 3:
             raise Stop
@@ -169,7 +170,7 @@ def test_between_propagates_and_stops_writes():
     assert calls[0] == 3 and len(sink.blocks) == 2
 
 
-def test_between_called_before_each_read():
+def test_between_called_before_each_read() -> None:
     events = []
     src = Source(8)
 

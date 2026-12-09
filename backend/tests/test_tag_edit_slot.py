@@ -14,16 +14,19 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import wait as wait_for
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 from app.database import RevisionConflict, TrackNotFound, TrackPendingDeletion
+from app.models import Track
 from app.routers import tracks as tracks_router
 from app.services import track_editor as track_editor_module
 from app.services.storage_ledger import InsufficientStorage
 from app.services.track_edit_errors import TagEditDiskFull
 from app.services.track_editor import NameInUse, TrackEditor
 from app.services.work_pool import WorkLevel
+from tests.conftest import OpenAppClient
 from tests.manual_clock import ManualClock
 from tests.pool_rig import spy_pool_condition
 from tests.rows import MARKER, library_track, must
@@ -41,7 +44,7 @@ BUSY_BODY = {
 }
 
 
-def _add_track(client, path, *, codec="aac", write=None):
+def _add_track(client, path, *, codec="aac", write=None) -> Track:
     return library_track(
         client.app.state.admin_library,
         path,
@@ -59,7 +62,7 @@ def _add_track(client, path, *, codec="aac", write=None):
     )
 
 
-def _add_audio_track(client, tmp_path):
+def _add_audio_track(client, tmp_path) -> Track:
     path = tmp_path / "music" / "admin" / "Art" / "song.m4a"
     return _add_track(client, path, write=MARKER)
 
@@ -99,7 +102,7 @@ def _watch_the_pool_wait(monkeypatch, pool):
     asked = []
     spied_wait = spy.wait
 
-    def wait(timeout=None):
+    def wait(timeout=None) -> bool:
         asked.append(timeout)
         return spied_wait(timeout)
 
@@ -107,7 +110,9 @@ def _watch_the_pool_wait(monkeypatch, pool):
     return clock, spy, asked
 
 
-def test_an_edit_at_budget_zero_runs(tmp_path, monkeypatch, open_app_client):
+def test_an_edit_at_budget_zero_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
+) -> None:
     with open_app_client() as client:
         track = _add_audio_track(client, tmp_path)
         monkeypatch.setattr(track_editor_module, "write_metadata_tags", FakeTagWriter())
@@ -139,8 +144,8 @@ def test_an_edit_at_budget_zero_runs(tmp_path, monkeypatch, open_app_client):
 
 
 def test_behind_a_running_interactive_job_the_edit_answers_server_busy_after_the_bound(
-    tmp_path, monkeypatch, open_app_client
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
+) -> None:
     monkeypatch.setattr(tracks_router, "TAG_EDIT_SLOT_WAIT_S", 0.2)
     with open_app_client() as client, ThreadPoolExecutor(max_workers=2) as requests:
         track = _add_audio_track(client, tmp_path)
@@ -195,8 +200,8 @@ def test_behind_a_running_interactive_job_the_edit_answers_server_busy_after_the
 
 
 def test_at_a_hard_maximum_of_one_an_edit_behind_a_running_conversion_answers_server_busy(
-    tmp_path, monkeypatch, open_app_client
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
+) -> None:
     monkeypatch.setattr(tracks_router, "TAG_EDIT_SLOT_WAIT_S", 0.2)
     with (
         open_app_client(env={"WORK_POOL_MAX_SLOTS": "1"}) as client,
@@ -208,7 +213,7 @@ def test_at_a_hard_maximum_of_one_an_edit_behind_a_running_conversion_answers_se
         assert pool.hard_maximum == 1
         converting, finish = threading.Event(), threading.Event()
 
-        def conversion(slot):
+        def conversion(slot) -> None:
             converting.set()
             finish.wait(10)
 
@@ -244,8 +249,8 @@ def test_at_a_hard_maximum_of_one_an_edit_behind_a_running_conversion_answers_se
 
 
 def test_with_the_watcher_off_the_import_stop_flag_exists_and_ends_a_waiting_edit(
-    monkeypatch, open_app_client
-):
+    monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
+) -> None:
     monkeypatch.setattr(tracks_router, "TAG_EDIT_SLOT_WAIT_S", 60.0)
     with open_app_client(env={"ENABLE_FILE_WATCHER": "false"}) as client:
         stop = client.app.state.import_stop
@@ -285,7 +290,9 @@ def test_with_the_watcher_off_the_import_stop_flag_exists_and_ends_a_waiting_edi
     assert answers[0].json() == BUSY_BODY
 
 
-def test_a_db_only_edit_takes_no_slot(monkeypatch, open_app_client, tmp_path):
+def test_a_db_only_edit_takes_no_slot(
+    monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient, tmp_path: Path
+) -> None:
     with open_app_client() as client:
         track = _add_track(client, tmp_path / "music" / "admin" / "Art" / "absent.m4a")
         sources = _record_acquires(monkeypatch, client.app.state.work_pool)
@@ -300,8 +307,8 @@ def test_a_db_only_edit_takes_no_slot(monkeypatch, open_app_client, tmp_path):
 
 @pytest.mark.parametrize("kind", ["wav", "missing"])
 def test_an_edit_that_turns_out_database_only_releases_its_slot_at_once(
-    kind, monkeypatch, open_app_client, tmp_path
-):
+    kind: str, monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient, tmp_path: Path
+) -> None:
     with open_app_client() as client:
         pool = client.app.state.work_pool
         folder = tmp_path / "music" / "admin" / "Art"
@@ -364,12 +371,14 @@ _SOME = "00000000-0000-4000-8000-000000000001"
         "unexpected",
     ],
 )
-def test_every_error_path_releases_the_slot(raised, status, monkeypatch, open_app_client):
+def test_every_error_path_releases_the_slot(
+    raised, status: int | None, monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
+) -> None:
     with open_app_client() as client:
         pool = client.app.state.work_pool
         handed = []
 
-        def apply_edit(self, *args, slot=None, **kwargs):
+        def apply_edit(self, *args, slot=None, **kwargs) -> NoReturn:
             handed.append((slot, must(slot).released, pool.running))
             raise raised
 
@@ -388,7 +397,9 @@ def test_every_error_path_releases_the_slot(raised, status, monkeypatch, open_ap
         assert pool.running == 0
 
 
-def test_the_busy_body_has_the_keys_of_its_answer_keys_entry(monkeypatch, open_app_client):
+def test_the_busy_body_has_the_keys_of_its_answer_keys_entry(
+    monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
+) -> None:
     monkeypatch.setattr(tracks_router, "TAG_EDIT_SLOT_WAIT_S", 0.05)
     with open_app_client() as client, ThreadPoolExecutor(max_workers=1) as requests:
         pool = client.app.state.work_pool

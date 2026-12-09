@@ -8,10 +8,12 @@ instead of reading its own link as a collision."""
 import os
 import sqlite3
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 from app.services.upload_publish import SimulatedCrash
+from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
 from tests.upload_commit_fixtures import accept, journal, make_commit_worker, ready_item
 from tests.upload_publish_fixtures import RecordingSeam, make_publisher, track_row
@@ -29,7 +31,9 @@ def _crash_at(db, music, point):
 
 
 @pytest.mark.parametrize("point", ["after_link", "after_moved_journal", "after_work_unlink"])
-def test_a_journal_handed_back_after_a_crash_is_published_once(db, music, point):
+def test_a_journal_handed_back_after_a_crash_is_published_once(
+    db: OwnedTestDatabase, music: Path, point: str
+) -> None:
     commit = _crash_at(db, music, point)
     final = journal(db, commit)["final_path"]
 
@@ -42,7 +46,9 @@ def test_a_journal_handed_back_after_a_crash_is_published_once(db, music, point)
     assert journal(db, commit)["state"] == "imported"
 
 
-def test_an_unrelated_file_at_the_final_path_is_still_a_collision_after_a_crash(db, music):
+def test_an_unrelated_file_at_the_final_path_is_still_a_collision_after_a_crash(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _crash_at(db, music, "after_link")
     final = journal(db, commit)["final_path"]
     os.unlink(final)
@@ -57,8 +63,8 @@ def test_an_unrelated_file_at_the_final_path_is_still_a_collision_after_a_crash(
 
 @pytest.mark.parametrize("method", ["upload_commit_preflight", "mark_upload_commit_moved"])
 def test_an_unexpected_error_before_the_insert_is_recorded_as_a_failure(
-    db, music, monkeypatch, method
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
     commit = accept(db, ready_item(db, music / ".uploads"))
     version = item_row(db, commit)["review_version"]
     real = getattr(db, method)
@@ -88,14 +94,16 @@ def test_an_unexpected_error_before_the_insert_is_recorded_as_a_failure(
     assert not commit["work"].exists()
 
 
-def test_a_failure_after_the_link_keeps_the_final_path_in_the_journal(db, music, monkeypatch):
+def test_a_failure_after_the_link_keeps_the_final_path_in_the_journal(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The journal invariant startup recovery relies on: a failed journal names
     a final path exactly when this operation placed a file there (here: the
     link happened, the moved journal write failed, then the process died before
     the clean-up)."""
     commit = accept(db, ready_item(db, music / ".uploads"))
 
-    def broken(**kwargs):
+    def broken(**kwargs) -> NoReturn:
         raise sqlite3.OperationalError("disk I/O error")
 
     monkeypatch.setattr(db, "mark_upload_commit_moved", broken)
@@ -111,7 +119,9 @@ def test_a_failure_after_the_link_keeps_the_final_path_in_the_journal(db, music,
     assert os.path.isfile(row["final_path"])
 
 
-def test_a_resumed_publish_syncs_the_folders_an_earlier_attempt_made(db, music, monkeypatch):
+def test_a_resumed_publish_syncs_the_folders_an_earlier_attempt_made(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A crash after the link, before any sync: the next attempt finds its own link
     and made no folder itself, yet the folders above the final name must be durable
     before the journal says moved."""
@@ -124,11 +134,11 @@ def test_a_resumed_publish_syncs_the_folders_an_earlier_attempt_made(db, music, 
     events = []
     real_sync, real_moved = ReceiptFiles.sync_dir, db.mark_upload_commit_moved
 
-    def sync_dir(self, path):
+    def sync_dir(self, path) -> None:
         events.append(("sync", Path(path).resolve()))
         return real_sync(self, path)
 
-    def moved(**kwargs):
+    def moved(**kwargs) -> bool:
         events.append(("moved",))
         return real_moved(**kwargs)
 

@@ -11,9 +11,10 @@ import pytest
 
 from app.core.disk_blocks import block_size, disk_cost
 from app.services.upload_receipt import owner_dir
-from app.services.upload_validation import reconcile_upload_validation
+from app.services.upload_validation import UploadValidationWorker, reconcile_upload_validation
 from app.services.upload_zip import reconcile_expanded_archives
 from tests.crash import Crash
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.upload_validation_fixtures import BOOT, FakeProbe, item_row
 from tests.upload_zip_fixtures import (
@@ -41,12 +42,12 @@ DATA = {ONE: bytes(range(60)), TWO: bytes(range(60))[::-1]}
 
 
 @pytest.fixture
-def root(uploads_root):
+def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
 @pytest.fixture
-def stopped(db, root, tmp_path):
+def stopped(db: OwnedTestDatabase, root: Path, tmp_path: Path):
     """(staged, children-by-name before restart) after a stop during the 2nd
     member's first write."""
     staged = stage_zip(db, root, tmp_path, [Entry(n, d) for n, d in DATA.items()])
@@ -57,14 +58,16 @@ def stopped(db, root, tmp_path):
     return staged, {c["member_order_key"]: c for c in children_of(db, staged)}
 
 
-def second_worker(db, root, tmp_path, probe=None):
+def second_worker(db, root, tmp_path, probe=None) -> UploadValidationWorker:
     expander = make_expander(
         db, root, tmp_path, ledger=make_ledger(db, tmp_path, boot_id=BOOT2), boot_id=BOOT2
     )
     return zip_worker(db, root, tmp_path, expander=expander, boot_id=BOOT2, probe=probe)
 
 
-def test_stop_mid_expansion_leaves_manifest_and_releases_parent(db, root, stopped):
+def test_stop_mid_expansion_leaves_manifest_and_releases_parent(
+    db: OwnedTestDatabase, root: Path, stopped
+) -> None:
     staged, kids = stopped
     row = item_row(db, staged)
     assert (row["state"], row["kind"], row["lease_boot_id"]) == ("validating", "zip", None)
@@ -74,7 +77,9 @@ def test_stop_mid_expansion_leaves_manifest_and_releases_parent(db, root, stoppe
     assert staged["source"].exists()
 
 
-def test_restart_reuses_child_uuids(db, root, tmp_path, stopped):
+def test_restart_reuses_child_uuids(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped
+) -> None:
     staged, kids = stopped
     assert second_worker(db, root, tmp_path).process_one() == "expanded"
     after = children_of(db, staged)
@@ -88,7 +93,9 @@ def test_restart_reuses_child_uuids(db, root, tmp_path, stopped):
         assert Path(c["source_path"]).read_bytes() == DATA[c["member_order_key"]]
 
 
-def test_leftover_parts_and_stale_source_are_overwritten(db, root, tmp_path, stopped):
+def test_leftover_parts_and_stale_source_are_overwritten(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped
+) -> None:
     staged, kids = stopped
     folders = {
         n: root / str(staged["owner_id"]) / staged["batch_uuid"] / c["item_uuid"]
@@ -105,7 +112,9 @@ def test_leftover_parts_and_stale_source_are_overwritten(db, root, tmp_path, sto
     assert len(files_under(root)) == 2
 
 
-def test_children_are_never_claimed_before_the_parent_expands(db, root, tmp_path, stopped):
+def test_children_are_never_claimed_before_the_parent_expands(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped
+) -> None:
     staged, _kids = stopped
     sql(
         db,
@@ -119,7 +128,9 @@ def test_children_are_never_claimed_before_the_parent_expands(db, root, tmp_path
     assert item_row(db, staged)["state"] == "expanded"
 
 
-def test_dead_lease_is_reconciled_then_expanded_with_same_ids(db, root, tmp_path, stopped):
+def test_dead_lease_is_reconciled_then_expanded_with_same_ids(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped
+) -> None:
     staged, kids = stopped
     sql(
         db,
@@ -142,8 +153,8 @@ def expand_cost(root, staged) -> int:
 
 
 def test_a_large_manifest_is_written_in_three_chunks_and_complete_only_with_the_last(
-    db, root, tmp_path, small_chunks
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, small_chunks: int
+) -> None:
     rows = small_chunks
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))
@@ -161,8 +172,8 @@ def test_a_large_manifest_is_written_in_three_chunks_and_complete_only_with_the_
 
 
 def test_a_manifest_cut_between_its_chunks_is_written_again_at_restart(
-    db, root, tmp_path, small_chunks
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, small_chunks: int
+) -> None:
     rows = small_chunks
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))
@@ -184,8 +195,8 @@ def test_a_manifest_cut_between_its_chunks_is_written_again_at_restart(
 
 
 def test_a_publication_cut_between_its_chunks_continues_at_restart(
-    db, root, tmp_path, small_chunks
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, small_chunks: int
+) -> None:
     rows = small_chunks
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))
@@ -221,8 +232,8 @@ def test_a_publication_cut_between_its_chunks_continues_at_restart(
 
 
 def test_each_published_chunk_lowers_the_reservation_and_only_the_last_expands(
-    db, root, tmp_path, small_chunks
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, small_chunks: int
+) -> None:
     rows = small_chunks
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))
@@ -253,8 +264,8 @@ def test_each_published_chunk_lowers_the_reservation_and_only_the_last_expands(
 
 
 def test_a_failure_after_a_cut_publication_leaves_no_child_quota_row_or_file(
-    db, root, tmp_path, small_chunks
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, small_chunks: int
+) -> None:
     rows = small_chunks
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))
@@ -277,8 +288,8 @@ def test_a_failure_after_a_cut_publication_leaves_no_child_quota_row_or_file(
 
 
 def test_a_crash_between_publication_chunks_is_finished_at_restart_with_nothing_counted_twice(
-    db, root, tmp_path, small_chunks
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, small_chunks: int
+) -> None:
     rows = small_chunks
     many = 2 * rows + 2
     staged = stage_zip(db, root, tmp_path, many_entries(many))

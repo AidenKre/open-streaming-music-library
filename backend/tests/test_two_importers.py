@@ -13,11 +13,13 @@ import logging
 import os
 import threading
 from pathlib import Path
+from typing import NoReturn, Self
 
 import pytest
 
 from app.services import organizer
 from app.services.upload_publish import _FALLBACK_LINES
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.upload_commit_fixtures import FakeArt, accept, journal, make_commit_worker, ready_item
@@ -30,11 +32,11 @@ FAILED_MESSAGE = "The import could not be prepared. Try again."
 LINK_CASES = [None, errno.EXDEV, errno.ENOTSUP]  # links taken, the copy, the move
 
 
-def refuse_links(monkeypatch, err):
+def refuse_links(monkeypatch, err) -> None:
     if err is None:
         return
 
-    def link(src, dst, *args, **kwargs):
+    def link(src, dst, *args, **kwargs) -> NoReturn:
         raise OSError(err, os.strerror(err))
 
     monkeypatch.setattr(organizer.os, "link", link)
@@ -47,7 +49,7 @@ def sha(path) -> str:
 class MeetInProbe(FakeProbe):
     """Both imports wait for each other inside their probe, so they run at once."""
 
-    def __init__(self, barrier, result):
+    def __init__(self, barrier, result) -> None:
         super().__init__(result)
         self._barrier = barrier
 
@@ -59,7 +61,7 @@ class MeetInProbe(FakeProbe):
 class Importers:
     """Two importers (instances 0 and 1), one shared publisher and cover art manager."""
 
-    def __init__(self, db, music, *, seam=None, results=None):
+    def __init__(self, db, music, *, seam=None, results=None) -> None:
         self.db = db
         self.cover_art = art_manager(db, music.parent / "art")
         self.image = png()
@@ -85,7 +87,7 @@ class Importers:
         ]
 
     def _hand(self, n):
-        def hand(prepared):
+        def hand(prepared) -> str:
             self.handed[n] = prepared["operation_uuid"]
             try:
                 return self.publisher(prepared)
@@ -94,8 +96,8 @@ class Importers:
 
         return hand
 
-    def run(self):
-        def one(n):
+    def run(self) -> None:
+        def one(n) -> None:
             # Two claims at once may both find the same journal first; the one
             # that loses it under the lock answers idle and claims again.
             for _ in range(20):
@@ -117,7 +119,9 @@ def committed(db, music, content: bytes, **kwargs) -> dict:
 
 
 @pytest.mark.parametrize("refused", LINK_CASES)
-def test_two_importers_sharing_art_and_an_album_folder_both_import(db, music, monkeypatch, refused):
+def test_two_importers_sharing_art_and_an_album_folder_both_import(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, refused
+) -> None:
     refuse_links(monkeypatch, refused)
     first = committed(db, music, b"audio-first")
     second = committed(db, music, b"audio-second-one")
@@ -143,22 +147,22 @@ def test_two_importers_sharing_art_and_an_album_folder_both_import(db, music, mo
 
 @pytest.mark.parametrize("refused", LINK_CASES)
 def test_two_importers_whose_final_names_collide_never_replace_each_others_file(
-    db, music, monkeypatch, refused
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, refused
+) -> None:
     refuse_links(monkeypatch, refused)
     first = committed(db, music, b"audio-first")
     second = committed(db, music, b"audio-second-one", track=first["track"])  # the same final name
     moved = []
     real_moved = db.mark_upload_commit_moved
 
-    def mark_moved(**kwargs):
+    def mark_moved(**kwargs) -> bool:
         moved.append(kwargs["operation_uuid"])
         return real_moved(**kwargs)
 
     db.mark_upload_commit_moved = mark_moved
     holder = {}
 
-    def seam(name):
+    def seam(name) -> None:
         # The import that placed its file waits before its insert until the
         # other one has met the taken name and recorded its failure.
         if name == "before_insert_commit":
@@ -197,7 +201,7 @@ class FallbackSchedule:
     read the set is held after its read until the other caller has met the
     lock held or has read the set itself."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.events = []  # "contended", or the membership answer (True: found)
         self.gate = threading.Event()
         self.released = None  # the held caller's wait: True when the other caller signalled
@@ -222,11 +226,11 @@ class FallbackSchedule:
 class LoggedModesSpy(set):
     """The publisher's set of fallback modes already logged; records each answer."""
 
-    def __init__(self, schedule):
+    def __init__(self, schedule) -> None:
         super().__init__()
         self._schedule = schedule
 
-    def __contains__(self, mode):
+    def __contains__(self, mode) -> bool:
         found = super().__contains__(mode)
         self._schedule.record(found)
         return found
@@ -235,25 +239,28 @@ class LoggedModesSpy(set):
 class FallbackLockSpy:
     """The publisher's real fallback lock; records a caller that finds it held."""
 
-    def __init__(self, lock, schedule):
+    def __init__(self, lock, schedule) -> None:
         self._lock = lock
         self._schedule = schedule
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         if not self._lock.acquire(blocking=False):
             self._schedule.record("contended")
             if not self._lock.acquire(timeout=WAIT_S):
                 raise RuntimeError("the fallback lock was never released")
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc) -> bool:
         self._lock.release()
         return False
 
 
 def test_two_importers_falling_back_at_once_write_the_operator_line_once(
-    db, music, monkeypatch, caplog
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     refuse_links(monkeypatch, errno.ENOTSUP)
     caplog.set_level(logging.WARNING)
     results = [
@@ -277,7 +284,7 @@ def test_two_importers_falling_back_at_once_write_the_operator_line_once(
 
         worker.claim = claim
 
-    def one(n):
+    def one(n) -> None:
         importers.outcomes[n] = importers.workers[n].process_one()
 
     threads = [threading.Thread(target=one, args=(n,)) for n in range(2)]
@@ -313,14 +320,14 @@ class ArtNamedElsewhere:
     art back; with ``other_journal`` the second (B) has journalled the same
     art before A fails, and B is published only after A's failure."""
 
-    def __init__(self, db, music, monkeypatch, *, site, other_journal):
+    def __init__(self, db, music, monkeypatch, *, site, other_journal) -> None:
         self.db = db
         self.cover_art = art_manager(db, music.parent / "art")
         image = png()
         self.publish_reads = FakeArt(image)  # the publisher's read of the cover from the final file
         self.fail_publish = False
 
-        def publisher_seam(name):
+        def publisher_seam(name) -> None:
             if name == "before_link" and self.fail_publish:
                 raise Cut()
 
@@ -331,7 +338,7 @@ class ArtNamedElsewhere:
         self.other_journal = other_journal
         result = {**detected(), "has_album_art": True}
 
-        def stash(prepared):
+        def stash(prepared) -> str:
             self.second_prepared = prepared
             return "prepared"
 
@@ -354,7 +361,7 @@ class ArtNamedElsewhere:
 
         monkeypatch.setattr(db, "record_upload_commit_art", record_art)
 
-        def seam(name):
+        def seam(name) -> None:
             if site == "fail" and name == "before_prepared_journal":
                 self._second_journals()
                 raise Cut()
@@ -367,7 +374,7 @@ class ArtNamedElsewhere:
                 )
                 self.unrecorded_op = row["operation_uuid"]
 
-        def publish_failing(prepared):
+        def publish_failing(prepared) -> str:
             self._second_journals()
             self.fail_publish = True
             try:
@@ -386,15 +393,15 @@ class ArtNamedElsewhere:
             after_prepared=publish_failing if site == "publish" else None,
         )
 
-    def _second_journals(self):
+    def _second_journals(self) -> None:
         if self.other_journal:
             assert self.second.process_one() == "prepared"
 
 
 @pytest.mark.parametrize("site", ["fail", "unrecorded", "publish"])
 def test_art_another_journal_names_survives_the_first_importer_failing(
-    db, music, monkeypatch, site
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, site: str
+) -> None:
     first = committed(db, music, b"audio-first")
     second = committed(db, music, b"audio-second-one")
     run = ArtNamedElsewhere(db, music, monkeypatch, site=site, other_journal=True)
@@ -413,8 +420,8 @@ def test_art_another_journal_names_survives_the_first_importer_failing(
 
 @pytest.mark.parametrize("site", ["fail", "unrecorded", "publish"])
 def test_the_failing_imports_own_art_is_removed_when_no_other_journal_names_it(
-    db, music, monkeypatch, site
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, site: str
+) -> None:
     committed(db, music, b"audio-first")
     run = ArtNamedElsewhere(db, music, monkeypatch, site=site, other_journal=False)
     files = music.parent / "art"
@@ -425,8 +432,8 @@ def test_the_failing_imports_own_art_is_removed_when_no_other_journal_names_it(
 
 
 def test_a_prune_between_the_placement_check_and_its_folder_creation_does_not_fail_the_import(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Another importer's prune removes the artist folder the placement has just
     made, before the album folder below it is made."""
     root = tmp_path / "library"
@@ -438,7 +445,7 @@ def test_a_prune_between_the_placement_check_and_its_folder_creation_does_not_fa
     real_mkdir = os.mkdir
     pruned = []
 
-    def mkdir(path, *args, **kwargs):
+    def mkdir(path, *args, **kwargs) -> None:
         # The album folder is about to be made and its artist folder is still
         # empty: the other importer's prune of that folder runs now.
         if (

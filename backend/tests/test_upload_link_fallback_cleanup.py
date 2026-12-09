@@ -7,14 +7,18 @@ cleaned or a hung reader."""
 import errno
 import json
 import os
+from os import stat_result
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 from app.services import organizer, upload_placement, upload_recovery
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import FakeCoverArt, journal, library_root
 from tests.upload_publish_fixtures import make_publisher, prepared_commit
+from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import item_row
 
 _real_rename = os.rename
@@ -22,12 +26,12 @@ _real_unlink = os.unlink
 
 
 @pytest.fixture
-def world(recovery_world):
+def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def _refuse(monkeypatch, err):
-    def link(src, dst, *args, **kwargs):
+def _refuse(monkeypatch, err) -> None:
+    def link(src, dst, *args, **kwargs) -> NoReturn:
         raise OSError(err, os.strerror(err))
 
     monkeypatch.setattr(organizer.os, "link", link)
@@ -71,8 +75,8 @@ def _prepared_in_library(db, music):
 
 
 def test_a_foreign_file_at_the_temp_name_survives_the_failure_and_the_clean_up(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit, _work, _root, final = _prepared_in_library(db, music)
     temp = organizer.temp_name_for(final)
     temp.parent.mkdir(parents=True)
@@ -88,12 +92,14 @@ def test_a_foreign_file_at_the_temp_name_survives_the_failure_and_the_clean_up(
     assert _journals(db) == 0
 
 
-def test_a_rename_records_no_temp_and_its_clean_up_removes_none(db, music, monkeypatch):
+def test_a_rename_records_no_temp_and_its_clean_up_removes_none(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit, _work, _root, final = _prepared_in_library(db, music)
     _refuse(monkeypatch, errno.ENOTSUP)
     temp = organizer.temp_name_for(final)
 
-    def collide_then_place(name):
+    def collide_then_place(name) -> None:
         if name == "after_place_record":
             temp.write_bytes(b"someone else's")  # appears at the temp name meanwhile
 
@@ -106,8 +112,8 @@ def test_a_rename_records_no_temp_and_its_clean_up_removes_none(db, music, monke
 
 
 def test_a_retry_removes_the_earlier_temp_durably_before_its_new_record(
-    world, db, music, monkeypatch
-):
+    world: World, db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The earlier attempt's temp goes, and its folder is flushed, before
     the new record is written, so a power cut cannot bring that temp back
     behind a record that no longer names it."""
@@ -119,7 +125,7 @@ def test_a_retry_removes_the_earlier_temp_durably_before_its_new_record(
     record = _record(commit)
     events = []
 
-    def unlink(path, *args, **kwargs):
+    def unlink(path, *args, **kwargs) -> None:
         events.append(("unlink", Path(path)))
         return _real_unlink(path, *args, **kwargs)
 
@@ -147,8 +153,8 @@ def test_a_retry_removes_the_earlier_temp_durably_before_its_new_record(
 
 
 def test_a_record_whose_final_is_a_symlink_from_outside_removes_nothing_outside(
-    db, music, tmp_path
-):
+    db: OwnedTestDatabase, music: Path, tmp_path: Path
+) -> None:
     commit, _work, root, final = _prepared_in_library(db, music)
     upload_placement.write_record(
         journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=True
@@ -171,7 +177,9 @@ def test_a_record_whose_final_is_a_symlink_from_outside_removes_nothing_outside(
     assert foreign.read_bytes() == b"someone else's"
 
 
-def test_a_symlink_at_the_temp_name_is_never_removed(db, music, tmp_path):
+def test_a_symlink_at_the_temp_name_is_never_removed(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path
+) -> None:
     commit, _work, root, final = _prepared_in_library(db, music)
     upload_placement.write_record(
         journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=True
@@ -192,7 +200,9 @@ def test_a_symlink_at_the_temp_name_is_never_removed(db, music, tmp_path):
 # ── never block on a FIFO swapped in ────────────────────────────────────────
 
 
-def test_the_record_and_the_final_are_opened_without_blocking(db, music, monkeypatch):
+def test_the_record_and_the_final_are_opened_without_blocking(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit, work, root, final = _prepared_in_library(db, music)
     upload_placement.write_record(
         journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=False
@@ -202,7 +212,7 @@ def test_the_record_and_the_final_are_opened_without_blocking(db, music, monkeyp
     flags = {}
     real_open = os.open
 
-    def spy(path, f, *args, **kwargs):
+    def spy(path, f, *args, **kwargs) -> int:
         flags[Path(path)] = f
         return real_open(path, f, *args, **kwargs)
 
@@ -222,7 +232,9 @@ def test_the_record_and_the_final_are_opened_without_blocking(db, music, monkeyp
 # ── a name the filesystem cannot hold is gone, never "not removed" ──────────
 
 
-def test_a_temp_name_too_long_to_exist_does_not_keep_the_row(db, music, monkeypatch):
+def test_a_temp_name_too_long_to_exist_does_not_keep_the_row(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit, _work, root, final = _prepared_in_library(db, music)
     upload_placement.write_record(
         journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=True
@@ -230,7 +242,7 @@ def test_a_temp_name_too_long_to_exist_does_not_keep_the_row(db, music, monkeypa
     temp = organizer.temp_name_for(final)
     real_lstat = os.lstat
 
-    def too_long(path, *args, **kwargs):
+    def too_long(path, *args, **kwargs) -> stat_result:
         if Path(path) == temp:
             raise OSError(errno.ENAMETOOLONG, os.strerror(errno.ENAMETOOLONG))
         return real_lstat(path, *args, **kwargs)
@@ -250,12 +262,12 @@ def test_a_temp_name_too_long_to_exist_does_not_keep_the_row(db, music, monkeypa
 
 
 def test_a_rename_that_happened_but_reported_an_error_is_removed_with_the_failure(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit, _work, _root, final = _prepared_in_library(db, music)
     _refuse(monkeypatch, errno.ENOTSUP)
 
-    def rename(src, dst, *args, **kwargs):
+    def rename(src, dst, *args, **kwargs) -> NoReturn:
         _real_rename(src, dst, *args, **kwargs)
         raise FileNotFoundError(errno.ENOENT, "reply lost")  # an NFS retransmit
 
@@ -272,12 +284,12 @@ def test_a_rename_that_happened_but_reported_an_error_is_removed_with_the_failur
 
 @pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EXDEV])
 def test_a_fallback_failure_after_placement_removes_the_placed_file(
-    world, db, music, monkeypatch, err
-):
+    world: World, db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, err
+) -> None:
     commit = world.commit()
     _refuse(monkeypatch, err)
 
-    def boom(**kwargs):
+    def boom(**kwargs) -> NoReturn:
         raise RuntimeError("insert failed")
 
     monkeypatch.setattr(db, "publish_upload_commit", boom)
@@ -297,14 +309,16 @@ def test_a_fallback_failure_after_placement_removes_the_placed_file(
 # ── the record's removal ────────────────────────────────────────────────────
 
 
-def test_the_records_removal_is_flushed(db, music, monkeypatch):
+def test_the_records_removal_is_flushed(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit, _work, root, _final = _prepared_in_library(db, music)
     upload_placement.write_record(
         journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=False
     )
     events = []
 
-    def unlink(path, *args, **kwargs):
+    def unlink(path, *args, **kwargs) -> None:
         events.append(("unlink", Path(path)))
         return _real_unlink(path, *args, **kwargs)
 
@@ -324,7 +338,7 @@ def test_the_records_removal_is_flushed(db, music, monkeypatch):
     assert ("fsync_dir", _record(commit).parent) in events[removed:]
 
 
-def test_a_journal_without_a_work_path_has_no_leftovers(db, music):
+def test_a_journal_without_a_work_path_has_no_leftovers(db: OwnedTestDatabase, music: Path) -> None:
     commit, _work, root, _final = _prepared_in_library(db, music)
 
     assert (
@@ -340,7 +354,9 @@ def test_a_journal_without_a_work_path_has_no_leftovers(db, music):
 # ── the copy's work-file hash happens before its temp exists ────────────────
 
 
-def test_a_copy_reads_the_work_file_before_it_creates_its_temp(db, music, monkeypatch):
+def test_a_copy_reads_the_work_file_before_it_creates_its_temp(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The window between the temp's O_EXCL create and the flushed record
     (where a kill leaves a temp nobody can prove) holds no full read of the
     work file, only the record's write."""
@@ -350,7 +366,7 @@ def test_a_copy_reads_the_work_file_before_it_creates_its_temp(db, music, monkey
     opened = []
     real_open = os.open
 
-    def spy(path, flags, *args, **kwargs):
+    def spy(path, flags, *args, **kwargs) -> int:
         opened.append((Path(path), flags))
         return real_open(path, flags, *args, **kwargs)
 

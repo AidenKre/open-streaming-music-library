@@ -22,6 +22,7 @@ import pytest
 
 from app.models import Track
 from app.services.cover_art_manager import CoverArtAddResult
+from app.services.file_ops import MoveResult
 from app.services.import_outcome import ImportOutcome
 from app.services.organizer import Organizer, OrganizerContext
 from tests.name_clash_rig import META, Rig
@@ -29,7 +30,7 @@ from tests.track_paths import stale_path_rows
 
 
 @pytest.fixture
-def rig(tmp_path, monkeypatch):
+def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
     return Rig(tmp_path, monkeypatch)
 
 
@@ -64,7 +65,9 @@ def _import(rig, source: Path, how: str):
 
 @pytest.mark.parametrize("how", ["a loose file", "an archive's member"])
 @pytest.mark.parametrize("name", ["song.flac", "SONG.flac"])
-def test_an_import_whose_row_the_database_refuses_gets_a_numbered_name(rig, monkeypatch, how, name):
+def test_an_import_whose_row_the_database_refuses_gets_a_numbered_name(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, how: str, name: str
+) -> None:
     """The name was free when it was chosen; the row is refused. The file is
     taken back out of the library and the name chosen again: the numbered
     name, as for any name a different track already has."""
@@ -85,7 +88,9 @@ def test_an_import_whose_row_the_database_refuses_gets_a_numbered_name(rig, monk
     assert stale_path_rows(rig.db) == []
 
 
-def test_an_import_that_cannot_take_its_file_back_fails_like_any_failed_row_write(rig, monkeypatch):
+def test_an_import_that_cannot_take_its_file_back_fails_like_any_failed_row_write(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The import's undo of a failed row write is to move the file back; when
     that cannot be done (here: something took its place in the import folder)
     the import ends as it always did for a row it could not write."""
@@ -93,7 +98,7 @@ def test_an_import_that_cannot_take_its_file_back_fails_like_any_failed_row_writ
     source = rig.source("b", "song.flac", b"two|t")
     moved = []
 
-    def move_then_block_the_way_back(file_path, destination_path):
+    def move_then_block_the_way_back(file_path, destination_path) -> MoveResult:
         from app.services.file_ops import move_file
 
         done = move_file(file_path=file_path, destination_path=destination_path)
@@ -116,7 +121,7 @@ def test_an_import_that_cannot_take_its_file_back_fails_like_any_failed_row_writ
     assert source.read_bytes() == b"something else took the place"
 
 
-def test_a_leftover_file_whose_row_the_database_refuses_does_not_become_a_track(rig):
+def test_a_leftover_file_whose_row_the_database_refuses_does_not_become_a_track(rig: Rig) -> None:
     """Start-up recovery registers a leftover file where it lies
     (``register_in_place``). Its check passed; the row is refused: no track,
     the file untouched, art made for it released (the answer for a path that

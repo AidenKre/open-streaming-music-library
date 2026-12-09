@@ -4,15 +4,17 @@ indexed sum into a scan of ``upload_items`` or ``tracks`` fails here."""
 
 import re
 import uuid
+from typing import Any
 
 from app.library import Library
 from app.models.uploads import AllocationRequest
+from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
 from tests.owned_database import add_test_user
 from tests.test_query_plans import _real_connect, _traced
 
 
-def _allocation_reads(db, owner_id):
+def _allocation_reads(db, owner_id) -> list[tuple[str, list[Any]]]:
     """The SELECT statements one new allocation runs (values bound in), and the plan of
     each, taken from the statements the product code really sent."""
     request = AllocationRequest.model_validate(
@@ -46,7 +48,7 @@ def _allocation_reads(db, owner_id):
         conn.close()
 
 
-def _plan_of(reads, *fragments):
+def _plan_of(reads, *fragments) -> str:
     (plan,) = [
         "\n".join(plan)
         for read, plan in reads
@@ -55,7 +57,9 @@ def _plan_of(reads, *fragments):
     return plan
 
 
-def test_the_limit_check_at_allocation_reads_through_indexes_and_scans_no_table(db):
+def test_the_limit_check_at_allocation_reads_through_indexes_and_scans_no_table(
+    db: OwnedTestDatabase,
+) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     fill_user(db, owner_id=sam, tracks=50, items=50, reservations=50)
     fill_user(db, owner_id=alex, tracks=500, items=500, reservations=500)
@@ -82,7 +86,7 @@ def test_the_limit_check_at_allocation_reads_through_indexes_and_scans_no_table(
 
 
 # The janitor's hourly reads: each plan is read from the statement the product sent.
-def _janitor_read(db, call):
+def _janitor_read(db, call) -> list[tuple[str, str]]:
     statements, tracing = _traced(db)
     with tracing:
         call()
@@ -97,7 +101,7 @@ def _janitor_read(db, call):
         conn.close()
 
 
-def test_the_staged_ended_list_does_not_visit_rows_without_a_path(db):
+def test_the_staged_ended_list_does_not_visit_rows_without_a_path(db: OwnedTestDatabase) -> None:
     sam = add_test_user(db, "sam")
     fill_user(db, owner_id=sam, tracks=5, items=50, reservations=5)
 
@@ -107,7 +111,9 @@ def test_the_staged_ended_list_does_not_visit_rows_without_a_path(db):
     assert plan == "SCAN upload_items USING INDEX idx_upload_items_ended_staged", plan
 
 
-def test_the_ended_list_since_a_time_reads_the_ended_rows_by_their_update_time(db):
+def test_the_ended_list_since_a_time_reads_the_ended_rows_by_their_update_time(
+    db: OwnedTestDatabase,
+) -> None:
     sam = add_test_user(db, "sam")
     fill_user(db, owner_id=sam, tracks=5, items=50, reservations=5)
 
@@ -117,7 +123,7 @@ def test_the_ended_list_since_a_time_reads_the_ended_rows_by_their_update_time(d
     assert "SCAN upload_items" not in plan, plan
 
 
-def test_the_retention_list_reads_the_batches_by_their_update_time(db):
+def test_the_retention_list_reads_the_batches_by_their_update_time(db: OwnedTestDatabase) -> None:
     ((_read, plan),) = _janitor_read(
         db, lambda: db.list_upload_batches_for_retention(updated_before=5)
     )

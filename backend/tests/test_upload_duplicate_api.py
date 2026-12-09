@@ -7,8 +7,10 @@ Refs are stored and summaries are looked up when read; a track deleted
 meanwhile shows as unavailable."""
 
 import json
+from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.library import Library
 from app.models import Track, TrackMetaData
@@ -34,17 +36,17 @@ EMPTY = {"library_pending": 0, "library_failed": 0, "library_not_comparable": 0}
 
 
 class Env(UploadApi):
-    def __init__(self, client, tmp_path):
+    def __init__(self, client, tmp_path) -> None:
         super().__init__(client)
         self.tmp_path = tmp_path
         self.compute = FakeCompute()
 
-    def validate(self, *, fingerprinter=None, runs=1):
+    def validate(self, *, fingerprinter=None, runs=1) -> None:
         worker = make_worker(self.db, self.root, compute=self.compute, fingerprinter=fingerprinter)
         for _ in range(runs):
             worker.process_one()
 
-    def track(self, content: bytes, *, owner_id=None, title="Airbag"):
+    def track(self, content: bytes, *, owner_id=None, title="Airbag") -> str:
         """A library track whose exact identity equals the staged ``content``'s."""
         owner = owner_id or self.admin
         path = self.tmp_path / "music" / f"{title}-{owner}.flac"
@@ -85,11 +87,11 @@ class Env(UploadApi):
 
 
 @pytest.fixture
-def env(client, tmp_path):
+def env(client: TestClient, tmp_path: Path) -> Env:
     return Env(client, tmp_path)
 
 
-def test_before_validation_both_fields_are_null(env):
+def test_before_validation_both_fields_are_null(env: Env) -> None:
     staged = env.stage()
 
     item = env.get(staged)
@@ -98,14 +100,14 @@ def test_before_validation_both_fields_are_null(env):
     assert (item["detected_metadata"], item["duplicate_check"]) == (None, None)
 
 
-def test_after_validation_the_item_carries_its_detected_metadata(env):
+def test_after_validation_the_item_carries_its_detected_metadata(env: Env) -> None:
     staged = env.stage()
     env.validate()
 
     assert env.get(staged)["detected_metadata"] == detected()
 
 
-def test_a_library_match_carries_the_tracks_summary(env):
+def test_a_library_match_carries_the_tracks_summary(env: Env) -> None:
     track = env.track(b"audio-A")
     staged = env.stage(content=b"audio-A")
     env.validate()
@@ -143,7 +145,7 @@ def test_a_library_match_carries_the_tracks_summary(env):
     }
 
 
-def test_a_staged_match_carries_the_other_items_name_and_batch(env):
+def test_a_staged_match_carries_the_other_items_name_and_batch(env: Env) -> None:
     first = env.stage(content=b"same", filename="other.flac", batch_created_at=1234, progress_at=1)
     later = env.stage(content=b"same", progress_at=2)
     env.validate(runs=2)
@@ -167,7 +169,7 @@ def test_a_staged_match_carries_the_other_items_name_and_batch(env):
     }
 
 
-def test_no_duplicates_is_claimed_only_when_both_layers_were_fully_checked(env):
+def test_no_duplicates_is_claimed_only_when_both_layers_were_fully_checked(env: Env) -> None:
     staged = env.stage(content=b"a")
     env.compute.prints[b"a"] = print_of(random_print(3), 200.0)
     env.validate(fingerprinter=FINGERPRINTER)
@@ -179,7 +181,7 @@ def test_no_duplicates_is_claimed_only_when_both_layers_were_fully_checked(env):
     assert check["exact"]["subject_state"] == check["fingerprint"]["subject_state"] == "current"
 
 
-def test_without_the_fingerprint_layer_an_empty_list_is_not_a_claim(env):
+def test_without_the_fingerprint_layer_an_empty_list_is_not_a_claim(env: Env) -> None:
     staged = env.stage()
     env.validate(fingerprinter=None)
 
@@ -190,7 +192,7 @@ def test_without_the_fingerprint_layer_an_empty_list_is_not_a_claim(env):
     assert check["fingerprint"]["subject_state"] == "unavailable"
 
 
-def test_partial_library_coverage_is_counted_and_never_worded_as_none_found(env):
+def test_partial_library_coverage_is_counted_and_never_worded_as_none_found(env: Env) -> None:
     pending = env.track(b"unrelated", title="Pending")
     sql(
         env.db,
@@ -210,7 +212,7 @@ def test_partial_library_coverage_is_counted_and_never_worded_as_none_found(env)
     assert check["fingerprint"]["library_pending"] == 1
 
 
-def test_a_track_deleted_after_validation_reads_as_unavailable(env):
+def test_a_track_deleted_after_validation_reads_as_unavailable(env: Env) -> None:
     track = env.track(b"audio-A")
     staged = env.stage(content=b"audio-A")
     env.validate()
@@ -221,7 +223,7 @@ def test_a_track_deleted_after_validation_reads_as_unavailable(env):
     assert (match["track_uuid"], match["available"], match["track"]) == (track, False, None)
 
 
-def test_a_track_pending_deletion_reads_as_unavailable(env):
+def test_a_track_pending_deletion_reads_as_unavailable(env: Env) -> None:
     """One liveness definition (live_tracks): a track whose
     deletion is pending is not offered as the library copy to keep."""
     track = env.track(b"audio-A")
@@ -234,7 +236,7 @@ def test_a_track_pending_deletion_reads_as_unavailable(env):
     assert (match["track_uuid"], match["available"], match["track"]) == (track, False, None)
 
 
-def test_a_staged_item_gone_after_validation_reads_as_unavailable(env):
+def test_a_staged_item_gone_after_validation_reads_as_unavailable(env: Env) -> None:
     first = env.stage(content=b"same", progress_at=1)
     later = env.stage(content=b"same", progress_at=2)
     env.validate(runs=2)
@@ -249,7 +251,7 @@ def test_a_staged_item_gone_after_validation_reads_as_unavailable(env):
     )
 
 
-def test_a_staged_match_that_was_cancelled_reads_as_unavailable(env):
+def test_a_staged_match_that_was_cancelled_reads_as_unavailable(env: Env) -> None:
     # Nothing can be published from a cancelled upload, so it
     # reads like a gone one, as a deleted library track does.
     first = env.stage(content=b"same", progress_at=1)
@@ -277,7 +279,7 @@ def test_a_staged_match_that_was_cancelled_reads_as_unavailable(env):
     ],
     ids=["expired", "failed"],
 )
-def test_a_staged_match_that_ended_reads_as_unavailable(env, state, fields):
+def test_a_staged_match_that_ended_reads_as_unavailable(env: Env, state: str, fields: str) -> None:
     first = env.stage(content=b"same", progress_at=1)
     later = env.stage(content=b"same", progress_at=2)
     env.validate(runs=2)
@@ -296,7 +298,7 @@ def test_a_staged_match_that_ended_reads_as_unavailable(env, state, fields):
     )
 
 
-def _imported_as(env, item, track):
+def _imported_as(env, item, track) -> None:
     sql(
         env.db,
         "UPDATE upload_items SET state = 'imported', result_track_uuid = ?, result_revision = 1"
@@ -305,7 +307,7 @@ def _imported_as(env, item, track):
     )
 
 
-def test_a_staged_match_since_imported_reads_as_a_library_match_of_its_track(env):
+def test_a_staged_match_since_imported_reads_as_a_library_match_of_its_track(env: Env) -> None:
     """The upload it matched was imported meanwhile: the match is that upload's
     track in the library, with its summary, under the same kind of match."""
     first = env.stage(content=b"same", progress_at=1)
@@ -326,8 +328,8 @@ def test_a_staged_match_since_imported_reads_as_a_library_match_of_its_track(env
 
 
 def test_a_staged_match_imported_into_a_track_since_deleted_reads_as_an_unavailable_library_match(
-    env,
-):
+    env: Env,
+) -> None:
     first = env.stage(content=b"same", progress_at=1)
     later = env.stage(content=b"same", progress_at=2)
     env.validate(runs=2)
@@ -346,7 +348,7 @@ def test_a_staged_match_imported_into_a_track_since_deleted_reads_as_an_unavaila
 
 
 @pytest.mark.parametrize("state", ["review_ready", "committing", "duplicate_conflict"])
-def test_a_staged_match_still_staged_reads_as_available(env, state):
+def test_a_staged_match_still_staged_reads_as_available(env: Env, state: str) -> None:
     first = env.stage(content=b"same", progress_at=1)
     later = env.stage(content=b"same", progress_at=2)
     env.validate(runs=2)
@@ -359,7 +361,7 @@ def test_a_staged_match_still_staged_reads_as_available(env, state):
     assert (match["available"], match["staged_item"]["filename"]) == (True, "a.flac")
 
 
-def test_a_failed_check_is_reported_failed_never_as_none_found(env):
+def test_a_failed_check_is_reported_failed_never_as_none_found(env: Env) -> None:
     staged = env.stage()
     env.validate()
     sql(
@@ -385,7 +387,7 @@ def test_a_failed_check_is_reported_failed_never_as_none_found(env):
     }
 
 
-def test_a_report_naming_another_users_data_reveals_nothing(env):
+def test_a_report_naming_another_users_data_reveals_nothing(env: Env) -> None:
     # Defence in depth: even a stored ref to another user's track or staged
     # item (which the worker never writes) is looked up as the caller's.
     sam = add_test_user(env.db, "sam")
@@ -426,7 +428,7 @@ def test_a_report_naming_another_users_data_reveals_nothing(env):
     ] * 2
 
 
-def test_the_items_page_carries_the_same_fields(env):
+def test_the_items_page_carries_the_same_fields(env: Env) -> None:
     env.track(b"audio-A")
     staged = env.stage(content=b"audio-A")
     env.validate()
@@ -438,7 +440,7 @@ def test_the_items_page_carries_the_same_fields(env):
     assert item["detected_metadata"] == detected()
 
 
-def _make_fast(env, staged):
+def _make_fast(env, staged) -> None:
     sql(
         env.db,
         "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
@@ -454,7 +456,9 @@ def _make_fast(env, staged):
 UNKNOWN = {"library_pending": None, "library_failed": None, "library_not_comparable": None}
 
 
-def test_a_held_fast_items_answer_has_unknown_counts_and_a_fingerprint_layer_that_did_not_run(env):
+def test_a_held_fast_items_answer_has_unknown_counts_and_a_fingerprint_layer_that_did_not_run(
+    env: Env,
+) -> None:
     staged = env.stage(content=b"a")
     _make_fast(env, staged)
     env.track(b"a", title="Another title")
@@ -470,8 +474,8 @@ def test_a_held_fast_items_answer_has_unknown_counts_and_a_fingerprint_layer_tha
 
 
 def test_an_imported_fast_items_answer_has_unknown_counts_and_a_fingerprint_layer_that_did_not_run(
-    env,
-):
+    env: Env,
+) -> None:
     staged = env.stage(content=b"a")
     _make_fast(env, staged)
     env.validate(fingerprinter=FINGERPRINTER)

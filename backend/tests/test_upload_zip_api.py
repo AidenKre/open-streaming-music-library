@@ -4,7 +4,10 @@ valid/invalid children report exact counts; a ZIP with more than 100 children
 lists them in complete deterministic item-keyset order, none duplicated or
 skipped."""
 
+from pathlib import Path
+
 import pytest
+from fastapi.testclient import TestClient
 
 from app.services import upload_errors
 from app.services.upload_validation import ValidationFailed, probe_upload
@@ -39,7 +42,7 @@ class ContentProbe(FakeProbe):
 
 
 class Env(UploadApi):
-    def __init__(self, client, tmp_path):
+    def __init__(self, client, tmp_path) -> None:
         super().__init__(client)
         self.tmp = tmp_path
         self.owner = self.admin
@@ -47,7 +50,7 @@ class Env(UploadApi):
     def stage_zip(self, entries, **kw):
         return stage_zip(self.db, self.root, self.tmp, entries, owner_id=self.owner, **kw)
 
-    def run(self, probe=None, limit=50):
+    def run(self, probe=None, limit=50) -> None:
         expander = make_expander(
             self.db, self.root, self.tmp, archive_limits=tiny_limits(max_archive_entries=20)
         )
@@ -66,15 +69,15 @@ class Env(UploadApi):
 
 
 @pytest.fixture
-def env(client, tmp_path):
+def env(client: TestClient, tmp_path: Path) -> Env:
     return Env(client, tmp_path)
 
 
-def good(i, n=30):
+def good(i, n=30) -> Entry:
     return Entry(f"m{i}.flac", bytes([i + 1]) * n)
 
 
-def test_item_dtos_carry_kind_and_skipped_members(env):
+def test_item_dtos_carry_kind_and_skipped_members(env: Env) -> None:
     zipped = env.stage_zip(
         [
             good(1),
@@ -118,7 +121,7 @@ def test_item_dtos_carry_kind_and_skipped_members(env):
     assert (one["kind"], one["skipped_members"]) == ("audio", None)
 
 
-def test_mixed_children_report_exact_counts(env):
+def test_mixed_children_report_exact_counts(env: Env) -> None:
     zipped = env.stage_zip(
         [
             good(0),
@@ -141,7 +144,7 @@ def test_mixed_children_report_exact_counts(env):
     assert env.get(zipped["item_uuid"])["skipped_members"] == 2
 
 
-def test_children_page_in_deterministic_order_without_gaps(env):
+def test_children_page_in_deterministic_order_without_gaps(env: Env) -> None:
     names = [f"m{i}.flac" for i in (4, 1, 6, 0, 5, 2, 3)]
     zipped = env.stage_zip([Entry(n, n.encode() * 5) for n in names])
     env.run()
@@ -166,11 +169,11 @@ LIMIT = 6
 AT_LIMIT = {"max_archive_entries": LIMIT}
 
 
-def _members(n):
+def _members(n) -> list[Entry]:
     return [Entry(f"{i:04d}.flac", b"x") for i in range(n)]
 
 
-def test_entries_up_to_the_limit_expand(tmp_path):
+def test_entries_up_to_the_limit_expand(tmp_path: Path) -> None:
     db = make_db(tmp_path)
     root = tmp_path / "music" / ".uploads"
     root.mkdir(parents=True)
@@ -181,7 +184,7 @@ def test_entries_up_to_the_limit_expand(tmp_path):
     assert len(files_under(root)) == LIMIT
 
 
-def test_one_entry_over_the_limit_is_rejected(tmp_path):
+def test_one_entry_over_the_limit_is_rejected(tmp_path: Path) -> None:
     db = make_db(tmp_path)
     root = tmp_path / "music" / ".uploads"
     root.mkdir(parents=True)

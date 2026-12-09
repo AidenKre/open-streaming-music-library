@@ -16,25 +16,28 @@ import logging
 import os
 import re
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 from app.services import upload_recovery
-from app.services.audio_identity import ExactUnavailable
+from app.services.audio_identity import ExactAudioHash, ExactUnavailable
 from app.services.ffmpeg_runner import ToolLane
 from app.services.upload_commit import _KeptImport
 from app.services.work_pool import WorkLevel
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.upload_commit_fixtures import FakeExact, journal, library_root, make_commit_worker
 from tests.upload_publish_fixtures import make_publisher, prepared_commit, track_row
+from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import item_row
 
 OPERATOR = "uvicorn.error"
 
 
 @pytest.fixture
-def world(recovery_world):
+def world(recovery_world: World) -> World:
     return recovery_world
 
 
@@ -71,7 +74,7 @@ def _decoded(exact) -> list[Path]:
     return [call["path"] for call in exact.calls]
 
 
-def assert_back_in_review(db, commit, final, final_bytes):
+def assert_back_in_review(db, commit, final, final_bytes) -> None:
     """The item back at review, nothing of ours placed, the file at the final
     name left exactly as it was."""
     row = journal(db, commit)
@@ -85,7 +88,7 @@ def assert_back_in_review(db, commit, final, final_bytes):
     assert commit["source"].read_bytes() == commit["content"]
 
 
-def assert_untouched(db, commit, final, final_bytes):
+def assert_untouched(db, commit, final, final_bytes) -> None:
     row = journal(db, commit)
     assert (row["state"], row["final_path"]) == ("prepared", str(final))
     assert item_row(db, commit)["state"] == "committing"
@@ -97,7 +100,9 @@ def assert_untouched(db, commit, final, final_bytes):
 # ── match: the import is finished ───────────────────────────────────────────
 
 
-def test_a_final_whose_audio_matches_finishes_the_import(world, db, music, caplog):
+def test_a_final_whose_audio_matches_finishes_the_import(
+    world: World, db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     commit, final = _hp(db, music)
     exact = FakeExact()
 
@@ -127,7 +132,9 @@ def test_a_final_whose_audio_matches_finishes_the_import(world, db, music, caplo
     assert "/" not in line and "Airbag" not in line and str(commit["owner_id"]) + "/" not in line
 
 
-def test_the_next_start_cleans_the_finished_journal(world, db, music):
+def test_the_next_start_cleans_the_finished_journal(
+    world: World, db: OwnedTestDatabase, music: Path
+) -> None:
     commit, final = _hp(db, music)
     world.recover()
     world.recover()
@@ -141,7 +148,13 @@ def test_the_next_start_cleans_the_finished_journal(world, db, music):
 
 
 @pytest.mark.parametrize("reason", [None, "decode_error"])
-def test_a_final_with_other_audio_goes_back_to_review_untouched(world, db, music, caplog, reason):
+def test_a_final_with_other_audio_goes_back_to_review_untouched(
+    world: World,
+    db: OwnedTestDatabase,
+    music: Path,
+    caplog: pytest.LogCaptureFixture,
+    reason: str | None,
+) -> None:
     commit, final = _hp(db, music, final_bytes=b"audio-B")
     exact = FakeExact()
     if reason is not None:  # the file's own content does not decode
@@ -158,7 +171,13 @@ def test_a_final_with_other_audio_goes_back_to_review_untouched(world, db, music
 
 
 @pytest.mark.parametrize("reason", ["timeout", "tool_missing", "killed", None])
-def test_a_digest_that_cannot_be_computed_now_leaves_everything(world, db, music, caplog, reason):
+def test_a_digest_that_cannot_be_computed_now_leaves_everything(
+    world: World,
+    db: OwnedTestDatabase,
+    music: Path,
+    caplog: pytest.LogCaptureFixture,
+    reason: str | None,
+) -> None:
     commit, final = _hp(db, music)
     exact = FakeExact()
     exact.result = ExactUnavailable("failed", reason)
@@ -175,11 +194,13 @@ def test_a_digest_that_cannot_be_computed_now_leaves_everything(world, db, music
     assert must(track_row(db, commit["track"]))["file_path"] == str(final)
 
 
-def test_a_final_that_changes_while_it_is_checked_is_unknown(world, db, music, caplog):
+def test_a_final_that_changes_while_it_is_checked_is_unknown(
+    world: World, db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     commit, final = _hp(db, music)
 
     class Swaps(FakeExact):
-        def __call__(self, path, codec_hint, **kwargs):
+        def __call__(self, path, codec_hint, **kwargs) -> ExactAudioHash | ExactUnavailable:
             answer = super().__call__(path, codec_hint, **kwargs)
             other = final.with_name(".swap")
             other.write_bytes(b"audio-A")
@@ -198,7 +219,9 @@ def test_a_final_that_changes_while_it_is_checked_is_unknown(world, db, music, c
 
 
 @pytest.mark.parametrize("stored", ["unverified", "exact_failed", "exact_unsupported"])
-def test_a_journal_without_a_checked_current_digest_behaves_as_before(world, db, music, stored):
+def test_a_journal_without_a_checked_current_digest_behaves_as_before(
+    world: World, db: OwnedTestDatabase, music: Path, stored: str
+) -> None:
     commit, final = _hp(
         db, music, digest_check="unverified" if stored == "unverified" else "verified"
     )
@@ -225,7 +248,9 @@ def test_a_journal_without_a_checked_current_digest_behaves_as_before(world, db,
 
 
 @pytest.mark.parametrize("container", [None, "ogg"])
-def test_an_item_without_a_known_demuxer_is_never_decoded(world, db, music, container):
+def test_an_item_without_a_known_demuxer_is_never_decoded(
+    world: World, db: OwnedTestDatabase, music: Path, container: str | None
+) -> None:
     commit, final = _hp(db, music)
     item = item_row(db, commit)
     detected = {**json.loads(item["detected_metadata"]), "container": container}
@@ -245,7 +270,9 @@ def test_an_item_without_a_known_demuxer_is_never_decoded(world, db, music, cont
 # ── only when the work file is proven gone, only a regular file in the root ─
 
 
-def test_with_the_work_file_present_the_audio_is_never_consulted(world, db, music):
+def test_with_the_work_file_present_the_audio_is_never_consulted(
+    world: World, db: OwnedTestDatabase, music: Path
+) -> None:
     """A matching file at the final name that is not the work file's own link
     while the work file is still there: the placement is retried, the name is
     taken, the commit fails; the file is never decoded or taken."""
@@ -259,7 +286,9 @@ def test_with_the_work_file_present_the_audio_is_never_consulted(world, db, musi
     assert_back_in_review(db, commit, final, b"audio-A")
 
 
-def test_a_symlink_at_the_final_name_is_not_ours_and_not_followed(world, db, music):
+def test_a_symlink_at_the_final_name_is_not_ours_and_not_followed(
+    world: World, db: OwnedTestDatabase, music: Path
+) -> None:
     root = library_root(db, music, 1)
     target = root / "elsewhere.flac"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -275,7 +304,9 @@ def test_a_symlink_at_the_final_name_is_not_ours_and_not_followed(world, db, mus
     assert_back_in_review(db, commit, final, None)
 
 
-def test_a_final_name_outside_the_owners_root_is_never_opened(world, db, music, tmp_path):
+def test_a_final_name_outside_the_owners_root_is_never_opened(
+    world: World, db: OwnedTestDatabase, music: Path, tmp_path: Path
+) -> None:
     outside = tmp_path / "elsewhere" / "Airbag.flac"
     commit, _final = _hp(db, music, final=outside)
     exact = FakeExact()
@@ -291,7 +322,9 @@ def test_a_final_name_outside_the_owners_root_is_never_opened(world, db, music, 
 # ── the commit worker's in-process retry uses no audio check ───────────────
 
 
-def test_the_runtime_retry_never_decodes(db, music, monkeypatch):
+def test_the_runtime_retry_never_decodes(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit, final = _hp(db, music)
     exact = FakeExact()
     monkeypatch.setattr(upload_recovery.audio_identity, "compute_exact", exact)
@@ -306,7 +339,9 @@ def test_the_runtime_retry_never_decodes(db, music, monkeypatch):
     assert_back_in_review(db, commit, final, b"audio-A")
 
 
-def test_advance_if_placed_without_the_audio_check_leaves_the_journal(db, music):
+def test_advance_if_placed_without_the_audio_check_leaves_the_journal(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit, _final = _hp(db, music)
 
     row = upload_recovery.advance_if_placed(
@@ -320,7 +355,9 @@ def test_advance_if_placed_without_the_audio_check_leaves_the_journal(db, music)
 
 
 @pytest.mark.parametrize("digest_check", ["computed", "changed"])
-def test_every_checked_digest_state_finishes_the_import(world, db, music, digest_check):
+def test_every_checked_digest_state_finishes_the_import(
+    world: World, db: OwnedTestDatabase, music: Path, digest_check: str
+) -> None:
     """The stored digest is the work file's in all three checked states."""
     commit, final = _hp(db, music, digest_check=digest_check)
 
@@ -331,7 +368,9 @@ def test_every_checked_digest_state_finishes_the_import(world, db, music, digest
 
 
 @pytest.mark.requires_chmod_denial
-def test_a_final_the_server_cannot_open_is_unknown_not_other_audio(world, db, music, caplog):
+def test_a_final_the_server_cannot_open_is_unknown_not_other_audio(
+    world: World, db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """ffprobe on a file it cannot open exits non-zero, which reads as
     a decode error (the file's content). A final that cannot be opened proves
     nothing either way: it is never decoded and everything stays."""
@@ -351,7 +390,9 @@ def test_a_final_the_server_cannot_open_is_unknown_not_other_audio(world, db, mu
     assert_untouched(db, commit, final, b"audio-A")
 
 
-def test_a_symlink_loop_above_the_final_is_not_ours_and_never_raises(world, db, music, caplog):
+def test_a_symlink_loop_above_the_final_is_not_ours_and_never_raises(
+    world: World, db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """Resolving a final whose folder is a symlink loop raises; the
     final cannot be this import's, so the item goes back to review. The folder
     on the way is a link below the library folder, so the refusal is for good."""
@@ -376,15 +417,19 @@ def test_a_symlink_loop_above_the_final_is_not_ours_and_never_raises(world, db, 
 
 
 def test_a_database_error_while_preparing_the_check_is_unknown(
-    world, db, music, monkeypatch, caplog
-):
+    world: World,
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Reading the item's demuxer fails: the operator is told it could
     not be checked; nothing changes."""
     import sqlite3
 
     commit, final = _hp(db, music)
 
-    def broken(*args, **kwargs):
+    def broken(*args, **kwargs) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(db, "get_upload_item", broken)
@@ -395,7 +440,9 @@ def test_a_database_error_while_preparing_the_check_is_unknown(
     assert_untouched(db, commit, final, b"audio-A")
 
 
-def test_a_decoder_that_raises_is_unknown(world, db, music, caplog):
+def test_a_decoder_that_raises_is_unknown(
+    world: World, db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     commit, final = _hp(db, music)
     exact = FakeExact()
     exact.result = RuntimeError("the decoder broke")
@@ -409,8 +456,8 @@ def test_a_decoder_that_raises_is_unknown(world, db, music, caplog):
 
 
 def test_an_adopted_final_that_meets_a_duplicate_in_the_transaction_is_removed_as_ours(
-    world, db, music
-):
+    world: World, db: OwnedTestDatabase, music: Path
+) -> None:
     """Once proven, the final is this import's own file: a duplicate
     found by the insert transaction removes it, as for any moved journal."""
     from tests.upload_publish_fixtures import library_track
@@ -426,7 +473,9 @@ def test_an_adopted_final_that_meets_a_duplicate_in_the_transaction_is_removed_a
     assert track_row(db, winner) is not None
 
 
-def test_the_line_for_a_held_duplicate_is_in_plain_words(world, db, music, caplog):
+def test_the_line_for_a_held_duplicate_is_in_plain_words(
+    world: World, db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """The operator reads what became of the user's file, not two UUIDs and a code."""
     from tests.upload_publish_fixtures import library_track
 
@@ -442,7 +491,9 @@ def test_the_line_for_a_held_duplicate_is_in_plain_words(world, db, music, caplo
     assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-", line)
 
 
-def test_no_name_and_audio_line_for_a_final_proven_by_its_own_link(world, db, caplog):
+def test_no_name_and_audio_line_for_a_final_proven_by_its_own_link(
+    world: World, db: OwnedTestDatabase, caplog: pytest.LogCaptureFixture
+) -> None:
     commit = world.crash_at("after_link")
     lines = _recover(world, FakeExact(), caplog)
 
@@ -450,12 +501,14 @@ def test_no_name_and_audio_line_for_a_final_proven_by_its_own_link(world, db, ca
     assert [line for line in lines if "name and audio" in line] == []
 
 
-def test_a_final_rewritten_in_place_while_it_is_checked_is_unknown(world, db, music, caplog):
+def test_a_final_rewritten_in_place_while_it_is_checked_is_unknown(
+    world: World, db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """Same inode, other size and time."""
     commit, final = _hp(db, music)
 
     class Appends(FakeExact):
-        def __call__(self, path, codec_hint, **kwargs):
+        def __call__(self, path, codec_hint, **kwargs) -> ExactAudioHash | ExactUnavailable:
             answer = super().__call__(path, codec_hint, **kwargs)
             with open(final, "ab") as f:
                 f.write(b"!")

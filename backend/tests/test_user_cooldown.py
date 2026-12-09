@@ -6,7 +6,7 @@ from app.services.user_cooldown import UserCooldown
 from tests.lastfm_fake import FakeClock
 
 
-def test_a_claim_within_the_period_is_refused_with_the_whole_seconds_left():
+def test_a_claim_within_the_period_is_refused_with_the_whole_seconds_left() -> None:
     clock = FakeClock(start=0)
     cooldown = UserCooldown(clock=clock)
     assert cooldown.claim(1, "act", 5)[0] is None
@@ -15,7 +15,7 @@ def test_a_claim_within_the_period_is_refused_with_the_whole_seconds_left():
     assert cooldown.claim(1, "act", 5)[0] == 4
 
 
-def test_users_and_actions_are_independent():
+def test_users_and_actions_are_independent() -> None:
     cooldown = UserCooldown(clock=FakeClock(start=0))
     assert cooldown.claim(1, "act", 5)[0] is None
 
@@ -23,7 +23,7 @@ def test_users_and_actions_are_independent():
     assert cooldown.claim(1, "other", 5)[0] is None
 
 
-def test_undoing_a_claim_restores_the_one_before_it():
+def test_undoing_a_claim_restores_the_one_before_it() -> None:
     clock = FakeClock(start=0)
     cooldown = UserCooldown(clock=clock)
     cooldown.claim(1, "act", 5)
@@ -35,7 +35,7 @@ def test_undoing_a_claim_restores_the_one_before_it():
     assert cooldown.claim(1, "act", 5)[0] is None  # 6 s after the first claim
 
 
-def test_undoing_an_old_claim_never_erases_a_newer_one():
+def test_undoing_an_old_claim_never_erases_a_newer_one() -> None:
     """A at t=0 (kept), B at t=5 (to be undone), C at t=10 (kept); B is undone
     after C was taken: C still holds, so a claim at t=11 is refused."""
     clock = FakeClock(start=0)

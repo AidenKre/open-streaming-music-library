@@ -8,11 +8,13 @@ import errno
 import json
 import os
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
 from app.services.upload_publish import SEAM_POINTS, SimulatedCrash
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.rows import must
@@ -63,7 +65,7 @@ def _final_path(db, commit):
     return journal(db, commit)["final_path"]
 
 
-def test_happy_path_publishes_the_track(db, music):
+def test_happy_path_publishes_the_track(db: OwnedTestDatabase, music: Path) -> None:
     commit, outcome = _publish(db, music, edits={"title": "New"})
 
     assert outcome == "imported"
@@ -102,7 +104,9 @@ def test_happy_path_publishes_the_track(db, music):
     assert sql(db, "SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH 'New'") != []
 
 
-def test_the_identity_row_carries_the_digest_and_the_final_stat(db, music):
+def test_the_identity_row_carries_the_digest_and_the_final_stat(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit, outcome = _publish(db, music)
 
     assert outcome == "imported"
@@ -118,7 +122,9 @@ def test_the_identity_row_carries_the_digest_and_the_final_stat(db, music):
     assert None not in (row["stat_size"], row["stat_mtime_ns"], row["stat_inode"])
 
 
-def test_an_unverified_digest_is_stored_pending_with_the_digest_kept(db, music):
+def test_an_unverified_digest_is_stored_pending_with_the_digest_kept(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     exact = FakeExact()
     exact.result = ExactUnavailable("failed", "decode_error")
 
@@ -133,21 +139,27 @@ def test_an_unverified_digest_is_stored_pending_with_the_digest_kept(db, music):
     assert row["exact_digest"] == exact_for(b"audio-A").digest
 
 
-def test_without_a_print_the_fingerprint_is_unavailable_when_no_fingerprinter(db, music):
+def test_without_a_print_the_fingerprint_is_unavailable_when_no_fingerprinter(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit, outcome = _publish(db, music, fingerprinter_present=False)
 
     assert outcome == "imported"
     assert identity_of(db, commit["track"])["fp_state"] == "unavailable"
 
 
-def test_without_a_print_the_fingerprint_is_pending_when_a_fingerprinter_exists(db, music):
+def test_without_a_print_the_fingerprint_is_pending_when_a_fingerprinter_exists(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit, outcome = _publish(db, music, fingerprinter_present=True)
 
     assert outcome == "imported"
     assert identity_of(db, commit["track"])["fp_state"] == "pending"
 
 
-def test_a_current_staged_print_is_stored_with_the_track(db, music):
+def test_a_current_staged_print_is_stored_with_the_track(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     identity = AudioIdentity(
         exact=exact_for(b"audio-A"),
         tool_versions="ffmpeg 8.1",
@@ -171,7 +183,9 @@ def test_a_current_staged_print_is_stored_with_the_track(db, music):
     )
 
 
-def test_the_identity_worker_is_woken_only_after_the_commit(db, music):
+def test_the_identity_worker_is_woken_only_after_the_commit(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     holder = {}
     signal = FakeSignal(
         probe=lambda: item_state_via_new_connection(db, holder["commit"]) == "imported"
@@ -188,7 +202,7 @@ def test_the_identity_worker_is_woken_only_after_the_commit(db, music):
     assert signal.observed == [True]
 
 
-def test_the_seams_fire_in_order(db, music):
+def test_the_seams_fire_in_order(db: OwnedTestDatabase, music: Path) -> None:
     seam = RecordingSeam()
 
     _commit, outcome = _publish(db, music, seam=seam)
@@ -214,7 +228,9 @@ def _crash(db, music, point):
     return commit
 
 
-def test_a_crash_after_the_link_leaves_both_names_and_a_prepared_journal(db, music):
+def test_a_crash_after_the_link_leaves_both_names_and_a_prepared_journal(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _crash(db, music, "after_link")
 
     row = journal(db, commit)
@@ -225,7 +241,9 @@ def test_a_crash_after_the_link_leaves_both_names_and_a_prepared_journal(db, mus
     assert item_row(db, commit)["state"] == "committing"
 
 
-def test_a_crash_after_the_moved_journal_keeps_the_work_link(db, music):
+def test_a_crash_after_the_moved_journal_keeps_the_work_link(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _crash(db, music, "after_moved_journal")
 
     row = journal(db, commit)
@@ -234,7 +252,9 @@ def test_a_crash_after_the_moved_journal_keeps_the_work_link(db, music):
     assert track_row(db, commit["track"]) is None
 
 
-def test_a_crash_after_the_work_unlink_keeps_the_reservation(db, music):
+def test_a_crash_after_the_work_unlink_keeps_the_reservation(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _crash(db, music, "after_work_unlink")
 
     row = journal(db, commit)
@@ -249,14 +269,18 @@ def test_a_crash_after_the_work_unlink_keeps_the_reservation(db, music):
     ] != []
 
 
-def test_a_crash_after_the_insert_commit_is_already_imported(db, music):
+def test_a_crash_after_the_insert_commit_is_already_imported(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _crash(db, music, "after_insert_commit")
 
     assert item_row(db, commit)["state"] == "imported"
     assert track_row(db, commit["track"]) is not None
 
 
-def test_another_users_identical_track_does_not_block_this_users_commit(db, music):
+def test_another_users_identical_track_does_not_block_this_users_commit(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     other = add_test_user(db, "other")
     library_track(db, music, b"audio-A", owner_id=other)
 
@@ -266,7 +290,7 @@ def test_another_users_identical_track_does_not_block_this_users_commit(db, musi
     assert item_row(db, commit)["state"] == "imported"
 
 
-def test_write_tags_publishes_the_tagged_work_copy(db, music):
+def test_write_tags_publishes_the_tagged_work_copy(db: OwnedTestDatabase, music: Path) -> None:
     from tests.upload_commit_fixtures import FakeTagWriter
 
     writer = FakeTagWriter(extra=b"+tags")
@@ -280,7 +304,9 @@ def test_write_tags_publishes_the_tagged_work_copy(db, music):
     assert json.loads(journal(db, commit)["final_metadata"])["title"] == "New"
 
 
-def test_the_final_name_is_made_durable_before_the_journal_says_moved(db, music, monkeypatch):
+def test_the_final_name_is_made_durable_before_the_journal_says_moved(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The new directory entry of the final file is synced (its parent directory
     fsynced) after the link and before the journal says ``moved``, so the row,
     the source unlink and the name cannot outlive it."""
@@ -290,11 +316,11 @@ def test_the_final_name_is_made_durable_before_the_journal_says_moved(db, music,
     real_sync = ReceiptFiles.sync_dir
     real_moved = db.mark_upload_commit_moved
 
-    def sync_dir(self, path):
+    def sync_dir(self, path) -> None:
         events.append(("sync", os.fspath(path)))
         return real_sync(self, path)
 
-    def moved(**kwargs):
+    def moved(**kwargs) -> bool:
         events.append(("moved",))
         return real_moved(**kwargs)
 
@@ -302,7 +328,7 @@ def test_the_final_name_is_made_durable_before_the_journal_says_moved(db, music,
     monkeypatch.setattr(db, "mark_upload_commit_moved", moved)
     seam = RecordingSeam()
 
-    def recording_seam(name):
+    def recording_seam(name) -> None:
         events.append(("seam", name))
         seam(name)
 
@@ -321,7 +347,9 @@ def _remembered_files(db):
     return sql(db, "SELECT owner_id, sha256, byte_length, track_uuid FROM uploaded_files")
 
 
-def test_an_imported_selected_file_is_remembered_with_the_new_track(db, music):
+def test_an_imported_selected_file_is_remembered_with_the_new_track(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit, outcome = _publish(db, music)
 
     assert outcome == "imported"
@@ -336,12 +364,14 @@ def test_an_imported_selected_file_is_remembered_with_the_new_track(db, music):
     ]
 
 
-def test_the_remembered_file_is_written_in_the_transaction_of_the_track(db, music, monkeypatch):
+def test_the_remembered_file_is_written_in_the_transaction_of_the_track(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.database.core import DatabaseCore
 
     original = DatabaseCore._record_uploaded_file_in
 
-    def record_then_fail(conn, **values):
+    def record_then_fail(conn, **values) -> NoReturn:
         original(conn, **values)
         raise RuntimeError("injected after the track insert")
 
@@ -358,7 +388,7 @@ def test_the_remembered_file_is_written_in_the_transaction_of_the_track(db, musi
     assert item_row(db, commit)["state"] != "imported"
 
 
-def test_deleting_the_track_removes_the_remembered_file(db, music):
+def test_deleting_the_track_removes_the_remembered_file(db: OwnedTestDatabase, music: Path) -> None:
     commit, outcome = _publish(db, music)
     assert outcome == "imported" and len(_remembered_files(db)) == 1
 
@@ -368,7 +398,7 @@ def test_deleting_the_track_removes_the_remembered_file(db, music):
     assert _remembered_files(db) == []
 
 
-def test_an_imported_zip_member_is_not_remembered(db, music):
+def test_an_imported_zip_member_is_not_remembered(db: OwnedTestDatabase, music: Path) -> None:
     root = music / ".uploads"
     parent = stage_item(db, root, state="validating", content=b"zip-bytes")
     sql(
@@ -393,7 +423,7 @@ def test_an_imported_zip_member_is_not_remembered(db, music):
     assert _remembered_files(db) == []
 
 
-def _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse):
+def _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse) -> object:
     """A moved journal whose art row vanished; the image is made again from the
     file and the journal write for it is refused by ``refuse``."""
     from app.services.cover_art_manager import CoverArtContext, CoverArtManager
@@ -409,7 +439,7 @@ def _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse):
     commit = accept(db, ready_item(db, music / ".uploads"))
     monkeypatch.setattr(db, "record_upload_publish_art", refuse)
 
-    def after_prepared(prepared):
+    def after_prepared(prepared) -> str:
         sql(db, "DELETE FROM cover_arts WHERE id = ?", (journal(db, commit)["cover_art_id"],))
         return publisher(prepared)
 
@@ -425,8 +455,8 @@ def _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse):
 
 
 def test_art_made_again_is_released_when_the_journal_refuses_to_name_it(
-    db, music, tmp_path, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     outcome = _art_gone_then_journal_refused(
         db, music, tmp_path, monkeypatch, lambda **kwargs: False
     )
@@ -435,8 +465,10 @@ def test_art_made_again_is_released_when_the_journal_refuses_to_name_it(
     assert sql(db, "SELECT id FROM cover_arts") == []
 
 
-def test_art_made_again_is_released_when_the_journal_write_raises(db, music, tmp_path, monkeypatch):
-    def refuse(**kwargs):
+def test_art_made_again_is_released_when_the_journal_write_raises(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(**kwargs) -> NoReturn:
         raise OSError(errno.ENOSPC, "No space left on device")
 
     outcome = _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse)

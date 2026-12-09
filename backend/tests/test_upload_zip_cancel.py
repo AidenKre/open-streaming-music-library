@@ -6,9 +6,12 @@ repeat cancellation is safe, and temporary work is cleaned up."""
 
 import sqlite3
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+from httpx import Response
 
 import app.database.core as database_core
 from app.core.job_runtime import CancelTokens
@@ -17,6 +20,7 @@ from app.library import Library
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_zip import reconcile_expanded_archives
 from app.services.uploads import cancel
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import make_db, sql
 from tests.upload_test_fixtures import UploadApi, second_user
 from tests.upload_validation_fixtures import item_row
@@ -34,7 +38,7 @@ NOW = 1_700_000_000
 NAMES = ["a.flac", "b.flac", "c.flac", "d.flac"]
 
 
-def entries(n=4):
+def entries(n=4) -> list[Entry]:
     return [Entry(NAMES[i], bytes([i + 1]) * (20 + i)) for i in range(n)]
 
 
@@ -53,14 +57,14 @@ def rows_of(db, uuids):
 
 
 @pytest.fixture
-def plain(tmp_path):
+def plain(tmp_path: Path) -> tuple[OwnedTestDatabase, Path]:
     db = make_db(tmp_path)
     root = tmp_path / "music" / ".uploads"
     root.mkdir(parents=True)
     return db, root
 
 
-def test_cancel_during_expansion(plain, tmp_path):
+def test_cancel_during_expansion(plain: tuple[OwnedTestDatabase, Path], tmp_path: Path) -> None:
     db, root = plain
     staged = stage_zip(db, root, tmp_path, entries(3))
     tokens, seam = CancelTokens(), CallbackFiles()
@@ -84,7 +88,9 @@ def test_cancel_during_expansion(plain, tmp_path):
     assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
 
 
-def test_cancel_after_a_stop_before_any_restart(plain, tmp_path):
+def test_cancel_after_a_stop_before_any_restart(
+    plain: tuple[OwnedTestDatabase, Path], tmp_path: Path
+) -> None:
     db, root = plain
     staged = stage_zip(db, root, tmp_path, entries(3))
     seam = CallbackFiles()
@@ -102,8 +108,8 @@ def test_cancel_after_a_stop_before_any_restart(plain, tmp_path):
 
 
 def test_a_cancel_cut_short_between_chunks_is_finished_by_the_next_janitor_pass(
-    plain, tmp_path, monkeypatch
-):
+    plain: tuple[OwnedTestDatabase, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, root = plain
     staged = stage_zip(db, root, tmp_path, entries(2))
     zip_worker(db, root, tmp_path).process_one()
@@ -149,8 +155,8 @@ def test_a_cancel_cut_short_between_chunks_is_finished_by_the_next_janitor_pass(
 
 
 def test_a_cancel_of_an_expanded_archive_cut_short_between_chunks_is_finished_by_the_janitor(
-    plain, tmp_path, monkeypatch
-):
+    plain: tuple[OwnedTestDatabase, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, root = plain
     staged = stage_zip(db, root, tmp_path, entries(2))
     zip_worker(db, root, tmp_path).process_one()
@@ -192,7 +198,7 @@ def test_a_cancel_of_an_expanded_archive_cut_short_between_chunks_is_finished_by
     assert not Path(last["source_path"]).exists()
 
 
-def janitor(db, root, now=NOW + 60):
+def janitor(db, root, now=NOW + 60) -> UploadJanitor:
     return UploadJanitor(
         db, uploads_root=root, music_library_dir=root.parent, cover_art=None, clock=lambda: now
     )
@@ -211,8 +217,8 @@ def cancelled_archive(db, root, tmp_path, n=1):
 
 
 def test_the_search_for_left_over_children_takes_no_write_lock_when_there_are_none(
-    plain, tmp_path, monkeypatch
-):
+    plain: tuple[OwnedTestDatabase, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, root = plain
     staged = stage_zip(db, root, tmp_path, entries(1))
     assert item_row(db, staged)["state"] == "validating"
@@ -229,8 +235,11 @@ def test_the_search_for_left_over_children_takes_no_write_lock_when_there_are_no
 
 
 def test_one_failing_chunk_of_left_over_children_does_not_stop_the_others(
-    plain, tmp_path, monkeypatch, caplog
-):
+    plain: tuple[OwnedTestDatabase, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     db, root = plain
     parents = sorted(
         (cancelled_archive(db, root, tmp_path) for _ in range(2)),
@@ -262,7 +271,9 @@ def test_one_failing_chunk_of_left_over_children_does_not_stop_the_others(
     assert "upload janitor row failed: OperationalError" in caplog.messages
 
 
-def test_a_left_over_child_is_cancelled_before_the_expiry_would_end_it(plain, tmp_path):
+def test_a_left_over_child_is_cancelled_before_the_expiry_would_end_it(
+    plain: tuple[OwnedTestDatabase, Path], tmp_path: Path
+) -> None:
     db, root = plain
     staged = cancelled_archive(db, root, tmp_path)
     (kid,) = children_of(db, staged)
@@ -281,7 +292,7 @@ def test_a_left_over_child_is_cancelled_before_the_expiry_would_end_it(plain, tm
 
 
 class Env(UploadApi):
-    def __init__(self, client, tmp_path):
+    def __init__(self, client, tmp_path) -> None:
         super().__init__(client)
         self.tmp = tmp_path
         self.owner = self.admin
@@ -291,10 +302,10 @@ class Env(UploadApi):
         assert len(self.kids) == 4
         self.parent = self.staged["item_uuid"]
 
-    def delete(self, uid, headers=None):
+    def delete(self, uid, headers=None) -> Response:
         return self.client.delete(f"/tracks/uploads/items/{uid}", headers=headers)
 
-    def set_state(self, name, state, **cols):
+    def set_state(self, name, state, **cols) -> None:
         sets = ", ".join(f"{k} = ?" for k in {"state": 0, **cols})
         sql(
             self.db,
@@ -302,7 +313,7 @@ class Env(UploadApi):
             (state, *cols.values(), self.kids[name]["item_uuid"]),
         )
 
-    def source(self, name):
+    def source(self, name) -> Path:
         return Path(self.kids[name]["source_path"])
 
     def row(self, name):
@@ -312,11 +323,11 @@ class Env(UploadApi):
 
 
 @pytest.fixture
-def env(client, tmp_path):
+def env(client: TestClient, tmp_path: Path) -> Iterator[Env]:
     yield Env(client, tmp_path)
 
 
-def mixed(env):
+def mixed(env) -> None:
     env.set_state("a.flac", "review_ready", kind="audio")
     # b.flac stays validating (published, with its source)
     env.set_state(
@@ -325,7 +336,7 @@ def mixed(env):
     env.set_state("d.flac", "committing", kind="audio")
 
 
-def test_cancelling_an_expanded_parent_cancels_only_uncommitted_children(env):
+def test_cancelling_an_expanded_parent_cancels_only_uncommitted_children(env: Env) -> None:
     mixed(env)
     before = {n: env.row(n) for n in env.kids}
     response = env.delete(env.parent)
@@ -348,7 +359,7 @@ def test_cancelling_an_expanded_parent_cancels_only_uncommitted_children(env):
     assert all_rows(env.db, env.owner) == after and files_under(env.root) == files
 
 
-def test_cancelling_one_child_leaves_parent_and_siblings(env):
+def test_cancelling_one_child_leaves_parent_and_siblings(env: Env) -> None:
     parent_before = item_row(env.db, env.staged)
     siblings = {n: env.row(n) for n in env.kids if n != "a.flac"}
     response = env.delete(env.kids["a.flac"]["item_uuid"])
@@ -359,7 +370,7 @@ def test_cancelling_one_child_leaves_parent_and_siblings(env):
         assert env.row(name) == row and env.source(name).exists()
 
 
-def test_another_users_delete_of_my_parent_is_not_found(env):
+def test_another_users_delete_of_my_parent_is_not_found(env: Env) -> None:
     mixed(env)
     _, headers = second_user(env.client)
     before, files = all_rows(env.db, env.owner), files_under(env.root)

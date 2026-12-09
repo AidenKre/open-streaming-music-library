@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from tests.conftest import bearer, log_in
+from tests.conftest import ConfigureApp, bearer, log_in
 from tests.identity_worker_fixtures import sql
 from tests.upload_stream import put
 from tests.upload_zip_fixtures import Entry, build_zip
@@ -19,7 +19,9 @@ WAIT_S = 10
 ON = {"ENABLE_UPLOAD_VALIDATION_WORKER": "true"}
 
 
-def test_a_received_zip_is_expanded_by_the_apps_worker(configure_app, tmp_path):
+def test_a_received_zip_is_expanded_by_the_apps_worker(
+    configure_app: ConfigureApp, tmp_path: Path
+) -> None:
     data = build_zip(
         tmp_path / "in.zip",
         [Entry("one.flac", b"A" * 20), Entry("two.flac", b"B" * 25), Entry("cover.jpg", b"j")],

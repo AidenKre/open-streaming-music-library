@@ -21,6 +21,7 @@ import pytest
 
 from app.database import ANY_OWNER
 from app.database.core import TrackPathTaken
+from tests.database_fixtures import OwnedTestDatabase
 from tests.owned_database import add_test_user
 from tests.rows import running_conversion_job
 from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows
@@ -53,7 +54,7 @@ def _stored(db, uuid_id) -> dict:
 
 # How each statement that changes a track's path is reached (see
 # ``test_every_statement_that_writes_a_tracks_path_writes_its_fold``).
-def _edit_moves_it(db, uuid_id, path):
+def _edit_moves_it(db, uuid_id, path) -> None:
     db.apply_track_metadata_edit(
         uuid_id,
         {"artist": "Moved"},
@@ -63,7 +64,7 @@ def _edit_moves_it(db, uuid_id, path):
     )
 
 
-def _conversion_moves_it(db, uuid_id, path):
+def _conversion_moves_it(db, uuid_id, path) -> None:
     db.complete_conversion_job(
         running_conversion_job(db, uuid_id),
         uuid_id,
@@ -76,7 +77,7 @@ def _conversion_moves_it(db, uuid_id, path):
     )
 
 
-def _recovery_adopts_it(db, uuid_id, path):
+def _recovery_adopts_it(db, uuid_id, path) -> None:
     db.refresh_track_audio_properties(
         uuid_id,
         codec="aac",
@@ -98,7 +99,7 @@ MOVES = {
 
 
 @pytest.mark.parametrize("path", SPELLINGS)
-def test_a_new_track_stores_the_folded_form_of_its_path(db, path):
+def test_a_new_track_stores_the_folded_form_of_its_path(db: OwnedTestDatabase, path) -> None:
     track = _add_track(db, path, "Song", "Élan")
 
     assert _stored(db, track.uuid_id)["file_path"] == path
@@ -108,7 +109,9 @@ def test_a_new_track_stores_the_folded_form_of_its_path(db, path):
 
 
 @pytest.mark.parametrize("move", MOVES.values(), ids=MOVES.keys())
-def test_a_changed_path_stores_its_folded_form_in_the_same_statement(db, move):
+def test_a_changed_path_stores_its_folded_form_in_the_same_statement(
+    db: OwnedTestDatabase, move
+) -> None:
     track = _add_track(db, "/music/owner/Art/song.flac", "Song", "Art")
     bystander = _add_track(db, "/music/owner/Art/other.flac", "Other", "Art")
 
@@ -123,7 +126,9 @@ def test_a_changed_path_stores_its_folded_form_in_the_same_statement(db, move):
 
 
 @pytest.mark.parametrize("move", MOVES.values(), ids=MOVES.keys())
-def test_a_rename_that_changes_only_the_spelling_is_not_refused(db, move):
+def test_a_rename_that_changes_only_the_spelling_is_not_refused(
+    db: OwnedTestDatabase, move
+) -> None:
     """A case-only rename (a disk that tells letter case apart) changes the
     path and not its folded form: the track's own row is no clash."""
     track = _add_track(db, LOWER, "Song", "Élan")
@@ -137,7 +142,9 @@ def test_a_rename_that_changes_only_the_spelling_is_not_refused(db, move):
 
 @pytest.mark.parametrize("taken", SPELLINGS)
 @pytest.mark.parametrize("move", MOVES.values(), ids=MOVES.keys())
-def test_a_path_another_tracks_row_names_is_refused_by_the_database(db, move, taken):
+def test_a_path_another_tracks_row_names_is_refused_by_the_database(
+    db: OwnedTestDatabase, move, taken
+) -> None:
     """The backstop: whatever spelling the other row uses, the statement is
     refused with ``TrackPathTaken`` and its transaction writes nothing."""
     other = _add_track(db, taken, "Other", "Élan")
@@ -155,7 +162,7 @@ def test_a_path_another_tracks_row_names_is_refused_by_the_database(db, move, ta
 
 
 @pytest.mark.parametrize("taken", SPELLINGS)
-def test_a_second_new_track_naming_the_same_file_is_not_added(db, taken):
+def test_a_second_new_track_naming_the_same_file_is_not_added(db: OwnedTestDatabase, taken) -> None:
     first = _add_track(db, taken, "First", "Élan")
     rows = sql_rows(db, "SELECT COUNT(*) FROM tracks")
 
@@ -173,7 +180,7 @@ def test_a_second_new_track_naming_the_same_file_is_not_added(db, taken):
     assert _stored(db, first.uuid_id)["file_path"] == taken
 
 
-def test_a_row_cannot_be_written_without_its_folded_path(db):
+def test_a_row_cannot_be_written_without_its_folded_path(db: OwnedTestDatabase) -> None:
     with pytest.raises(
         sqlite3.IntegrityError, match=r"NOT NULL constraint failed: tracks.file_path_fold"
     ):
@@ -185,7 +192,7 @@ def test_a_row_cannot_be_written_without_its_folded_path(db):
         )
 
 
-def test_a_row_cannot_be_written_without_its_folded_folder(db):
+def test_a_row_cannot_be_written_without_its_folded_folder(db: OwnedTestDatabase) -> None:
     with pytest.raises(
         sqlite3.IntegrityError, match=r"NOT NULL constraint failed: tracks.file_folder_fold"
     ):
@@ -197,7 +204,7 @@ def test_a_row_cannot_be_written_without_its_folded_folder(db):
         )
 
 
-def test_another_constraint_is_not_reported_as_a_taken_path(db):
+def test_another_constraint_is_not_reported_as_a_taken_path(db: OwnedTestDatabase) -> None:
     """Only the unique index on the folded path becomes ``TrackPathTaken``."""
     track = _add_track(db, "/music/owner/Art/song.flac", "Song", "Art")
     sql_exec(
@@ -358,7 +365,9 @@ def _sampled_questions(rng, paths, owner_of, owner, sam):
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])
-def test_both_questions_answer_as_the_per_row_comparison_did(db, seed):
+def test_both_questions_answer_as_the_per_row_comparison_did(
+    db: OwnedTestDatabase, seed: int
+) -> None:
     db.hold_open()
     sam = add_test_user(db, "sam")
     paths = _hostile_library(seed, 150)
@@ -392,7 +401,7 @@ def test_both_questions_answer_as_the_per_row_comparison_did(db, seed):
     assert stale_path_rows(db) == []
 
 
-def test_a_folders_tracks_come_with_their_stored_audio_hash(db):
+def test_a_folders_tracks_come_with_their_stored_audio_hash(db: OwnedTestDatabase) -> None:
     """One row per track directly in the folder, the identity columns the
     organizer compares, None for a track with no identity row; a track in a
     folder below, or in a folder whose name only starts alike, is not there."""
@@ -515,7 +524,7 @@ def _track_writes() -> list[tuple[str, str, str]]:
                 continue
             rel = str(path.relative_to(BACKEND))
 
-            def visit(node, function, rel=rel):
+            def visit(node, function, rel=rel) -> None:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     function = node.name
                 text = _text(node)
@@ -530,7 +539,7 @@ def _track_writes() -> list[tuple[str, str, str]]:
     return found
 
 
-def test_every_statement_that_writes_a_tracks_path_writes_its_fold():
+def test_every_statement_that_writes_a_tracks_path_writes_its_fold() -> None:
     """A statement that sets ``file_path`` and not the folded column would
     leave a row the index does not protect and the lookup does not find."""
     every = _track_writes()
@@ -550,14 +559,14 @@ def test_every_statement_that_writes_a_tracks_path_writes_its_fold():
     assert sized == SIZE_WRITERS
 
 
-def test_no_trigger_or_view_in_the_schema_writes_a_tracks_path():
+def test_no_trigger_or_view_in_the_schema_writes_a_tracks_path() -> None:
     """The schema script itself has no statement that writes ``tracks``: a
     trigger could set the path where the inventory above does not look."""
     schema = (BACKEND / "app" / "database" / "init.sql").read_text()
     assert not _writes_tracks(schema)
 
 
-def test_the_inventory_sees_a_statement_that_forgets_the_fold():
+def test_the_inventory_sees_a_statement_that_forgets_the_fold() -> None:
     assert _writes_path('"UPDATE tracks SET file_path = ? WHERE uuid_id = ?"')
     assert not _writes_column(
         '"UPDATE tracks SET file_path = ? WHERE uuid_id = ?"', "file_path_fold"
@@ -608,7 +617,7 @@ def test_the_inventory_sees_a_statement_that_forgets_the_fold():
         assert not _writes_tracks(other), other
 
 
-def test_a_column_named_only_in_the_where_clause_is_not_written():
+def test_a_column_named_only_in_the_where_clause_is_not_written() -> None:
     compared = (
         '"UPDATE tracks SET file_size = ? WHERE uuid_id = ? AND file_path = ? '
         'AND file_size IS NULL"'
@@ -617,13 +626,15 @@ def test_a_column_named_only_in_the_where_clause_is_not_written():
     assert _writes_column(compared, SIZE_COLUMN)
 
 
-def test_a_column_in_the_set_clause_is_written():
+def test_a_column_in_the_set_clause_is_written() -> None:
     assert _writes_path('"UPDATE tracks SET revision = ?, file_path = ? WHERE uuid_id = ?"')
     assert _writes_path('"UPDATE tracks SET file_path = ?"')
 
 
 @pytest.mark.parametrize("column", ["old_path", "new_path", "temp_path"])
-def test_a_path_an_edit_journal_names_is_claimed_under_any_spelling(db, column):
+def test_a_path_an_edit_journal_names_is_claimed_under_any_spelling(
+    db: OwnedTestDatabase, column: str
+) -> None:
     db.insert_journal_entry("relocate", "some-uuid", **{column: NFC}, owner_id=db.owner_id)
 
     for spelling in SPELLINGS:
@@ -631,7 +642,7 @@ def test_a_path_an_edit_journal_names_is_claimed_under_any_spelling(db, column):
     assert db.library_path_claimed("/music/owner/Élan/Other.M4A", owner_id=db.owner_id) is False
 
 
-def test_a_claimed_path_is_scoped_to_its_owner(db):
+def test_a_claimed_path_is_scoped_to_its_owner(db: OwnedTestDatabase) -> None:
     sam = add_test_user(db, "sam")
     db.insert_journal_entry("relocate", "some-uuid", new_path=NFD, owner_id=sam)
 
@@ -640,7 +651,7 @@ def test_a_claimed_path_is_scoped_to_its_owner(db):
     assert db.library_path_claimed(UPPER, owner_id=ANY_OWNER) is True
 
 
-def test_an_upload_commits_final_path_is_claimed(db, tmp_path):
+def test_an_upload_commits_final_path_is_claimed(db: OwnedTestDatabase, tmp_path: Path) -> None:
     from tests.upload_commit_fixtures import accept, ready_item, sql
 
     commit = accept(db, ready_item(db, tmp_path / "uploads"))

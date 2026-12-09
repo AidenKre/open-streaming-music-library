@@ -34,7 +34,7 @@ NFD_CAFE = "Café"
         ("\u0390", "\u0399\u0308\u0301"),  # canonical caseless: NFC before casefold is not enough
     ],
 )
-def test_another_spelling_of_a_tracks_master_is_in_use(tmp_path, stored, asked):
+def test_another_spelling_of_a_tracks_master_is_in_use(tmp_path: Path, stored, asked) -> None:
     db = _db(tmp_path)
     _add_track(db, tmp_path / "owner" / stored / "song.m4a", "B", "Art")
 
@@ -49,7 +49,7 @@ def test_another_spelling_of_a_tracks_master_is_in_use(tmp_path, stored, asked):
         ("Art", "Art2"),
     ],
 )
-def test_a_different_name_is_not_in_use(tmp_path, stored, asked):
+def test_a_different_name_is_not_in_use(tmp_path: Path, stored, asked: str) -> None:
     db = _db(tmp_path)
     _add_track(db, tmp_path / "owner" / stored / "song.m4a", "B", "Art")
 
@@ -58,7 +58,7 @@ def test_a_different_name_is_not_in_use(tmp_path, stored, asked):
     )
 
 
-def test_the_excluded_track_is_excluded_under_every_spelling(tmp_path):
+def test_the_excluded_track_is_excluded_under_every_spelling(tmp_path: Path) -> None:
     db = _db(tmp_path)
     track = _add_track(db, tmp_path / "owner" / "Élan" / "song.m4a", "A", "Art")
     variant = str(tmp_path / "owner" / "élan" / "song.m4a")
@@ -70,7 +70,7 @@ def test_the_excluded_track_is_excluded_under_every_spelling(tmp_path):
 # --- the owner clause --------------------------------------------------------------
 
 
-def test_a_named_owner_sees_only_its_own_tracks(tmp_path):
+def test_a_named_owner_sees_only_its_own_tracks(tmp_path: Path) -> None:
     db = _db(tmp_path)
     other = add_test_user(db, "other")
     mine = str(tmp_path / "owner" / "Art" / "song.m4a")

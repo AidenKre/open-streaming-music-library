@@ -7,11 +7,13 @@ never released."""
 
 import sqlite3
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 
 from app.database.database import Database
 from app.services.upload_publish import SimulatedCrash
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.upload_commit_fixtures import NOW, FakeArt, journal, make_commit_worker
@@ -40,14 +42,14 @@ def _imported_art(db, commit):
     return meta["cover_art_id"]
 
 
-def test_the_two_images_are_distinct_art(db, music):
+def test_the_two_images_are_distinct_art(db: OwnedTestDatabase, music: Path) -> None:
     world = World(db, music, image=FIRST)
     a = world.cover_art.add_album_art_with_status(FIRST, owner_id=db.owner_id)
     b = world.cover_art.add_album_art_with_status(SECOND, owner_id=db.owner_id)
     assert a.was_created and b.was_created and a.cover_art_id != b.cover_art_id
 
 
-def test_adopted_art_replaced_by_the_rerun_is_released(db, music):
+def test_adopted_art_replaced_by_the_rerun_is_released(db: OwnedTestDatabase, music: Path) -> None:
     first = World(db, music, image=FIRST)
     commit = first.crash_at("after_art_registered")
     first.recover()
@@ -63,7 +65,9 @@ def test_adopted_art_replaced_by_the_rerun_is_released(db, music):
     assert art_ids(db) == [art]  # the adopted row is gone, not leaked
 
 
-def test_created_art_journaled_by_an_earlier_run_and_replaced_is_released(db, music):
+def test_created_art_journaled_by_an_earlier_run_and_replaced_is_released(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     first = World(db, music, image=FIRST)
     commit = first.crash_at("before_prepared_journal")
     [earlier] = art_ids(db)
@@ -82,8 +86,8 @@ def test_created_art_journaled_by_an_earlier_run_and_replaced_is_released(db, mu
 
 @pytest.mark.parametrize("crash", ["before", "after"])
 def test_a_crash_while_the_rerun_gives_back_earlier_art_leaves_none_named_by_nothing(
-    db, music, monkeypatch, crash
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, crash: str
+) -> None:
     """The re-run gives back the art an earlier run of the operation created
     before it registers and journals its own: a crash just before or just after
     that release leaves every image either named by the journal or gone."""
@@ -94,7 +98,7 @@ def test_a_crash_while_the_rerun_gives_back_earlier_art_leaves_none_named_by_not
     second = World(db, music, image=SECOND)
     real = second.cover_art.release_for_commit
 
-    def crashing_release(cover_art_id, **kwargs):
+    def crashing_release(cover_art_id, **kwargs) -> bool:
         if cover_art_id == earlier:
             if crash == "after":
                 real(cover_art_id, **kwargs)
@@ -112,7 +116,9 @@ def test_a_crash_while_the_rerun_gives_back_earlier_art_leaves_none_named_by_not
     assert art_ids(db) == [art]
 
 
-def test_a_crash_after_the_rerun_registered_its_art_leaves_none_named_by_nothing(db, music):
+def test_a_crash_after_the_rerun_registered_its_art_leaves_none_named_by_nothing(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     """The earlier art is already given back and forgotten, so the journal names
     no art: start-up recovery adopts the image the re-run registered."""
     first = World(db, music, image=FIRST)
@@ -128,8 +134,8 @@ def test_a_crash_after_the_rerun_registered_its_art_leaves_none_named_by_nothing
 
 
 def test_a_shutdown_during_the_reruns_extraction_after_the_give_back_leaves_none_named_by_nothing(
-    db, music
-):
+    db: OwnedTestDatabase, music: Path
+) -> None:
     """The re-run has given back and forgotten the earlier art when a shutdown
     kills its cover extraction (which then reads no picture): the step is given
     back with the journal naming no art and no image left over; the next start
@@ -142,7 +148,7 @@ def test_a_shutdown_during_the_reruns_extraction_after_the_give_back_leaves_none
     second = World(db, music, image=SECOND)
     worker = None
 
-    def killed_extraction(path, **kwargs):
+    def killed_extraction(path, **kwargs) -> None:
         must(worker).request_stop()  # the shutdown arrives while the art is read
         return  # a killed extraction reads no picture
 
@@ -174,11 +180,11 @@ class _ArtJournalFails(Database):
     """The database, except that journaling a newly registered image fails
     (``raises``) or finds the lease gone (answers False)."""
 
-    def __init__(self, db, how):
+    def __init__(self, db, how) -> None:
         super().__init__(db.context)
         self._how = how
 
-    def record_upload_commit_art(self, **kwargs):
+    def record_upload_commit_art(self, **kwargs) -> bool:
         if kwargs["cover_art_id"] is None:
             return super().record_upload_commit_art(**kwargs)
         if self._how == "raises":
@@ -187,7 +193,9 @@ class _ArtJournalFails(Database):
 
 
 @pytest.mark.parametrize("how", ["raises", "answers False"])
-def test_art_registered_by_a_rerun_whose_journaling_fails_is_given_back(db, music, how):
+def test_art_registered_by_a_rerun_whose_journaling_fails_is_given_back(
+    db: OwnedTestDatabase, music: Path, how: str
+) -> None:
     first = World(db, music, image=FIRST)
     commit = first.crash_at("after_art_registered")
     first.recover()  # adopted: the journal names it as created
@@ -208,7 +216,9 @@ def test_art_registered_by_a_rerun_whose_journaling_fails_is_given_back(db, musi
     assert art_ids(db) == []
 
 
-def test_a_rerun_never_gives_back_art_another_commit_journal_names(db, music):
+def test_a_rerun_never_gives_back_art_another_commit_journal_names(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     """The earlier run's image may since be named by another commit's journal
     (its registration found the same image): the re-run keeps it, so that
     commit does not lose its cover, and still owns it."""
@@ -239,7 +249,9 @@ def test_a_rerun_never_gives_back_art_another_commit_journal_names(db, music):
     assert (row["state"], row["cover_art_id"], row["cover_art_created"]) == ("prepared", earlier, 1)
 
 
-def test_shared_art_the_journal_did_not_create_is_never_released(db, music):
+def test_shared_art_the_journal_did_not_create_is_never_released(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     first = World(db, music, image=FIRST)
     shared = first.cover_art.add_album_art_with_status(
         FIRST, owner_id=db.owner_id
@@ -258,7 +270,9 @@ def test_shared_art_the_journal_did_not_create_is_never_released(db, music):
     assert sorted(art_ids(db)) == sorted([shared, art])
 
 
-def test_adopted_art_the_rerun_no_longer_finds_is_released_after_the_import(db, music):
+def test_adopted_art_the_rerun_no_longer_finds_is_released_after_the_import(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     # The re-run registers no art at all.
     first = World(db, music, image=FIRST)
     commit = first.crash_at("after_art_registered")
@@ -273,7 +287,9 @@ def test_adopted_art_the_rerun_no_longer_finds_is_released_after_the_import(db, 
     assert art_ids(db) == []
 
 
-def test_art_the_imported_track_uses_is_kept_by_the_cleanup(db, music):
+def test_art_the_imported_track_uses_is_kept_by_the_cleanup(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     world = World(db, music, image=FIRST)
     commit = world.commit()
 

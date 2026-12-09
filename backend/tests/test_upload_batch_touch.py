@@ -11,6 +11,7 @@ seeded value; each case then runs one writer at ``NOW``."""
 import hashlib
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -18,6 +19,7 @@ from app.core.storage_purposes import UPLOAD_RECEIVE, UPLOAD_SOURCE
 from app.library import Library
 from app.models.uploads import CommitRequest, ResolveDuplicateOperation, ResolveDuplicateRequest
 from app.services import upload_commit
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import accept, journal, library_root
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit
@@ -432,7 +434,7 @@ CASES = {
 
 
 @pytest.mark.parametrize("case", list(CASES))
-def test_every_item_transition_moves_its_batch(db, music, case):
+def test_every_item_transition_moves_its_batch(db: OwnedTestDatabase, music: Path, case) -> None:
     staged, to_state = CASES[case](db, music)
     assert _state(db, staged) == to_state
     assert _batch_updated_at(db, staged) == NOW, case

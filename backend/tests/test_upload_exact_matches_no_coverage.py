@@ -4,10 +4,12 @@ coverage counts read every live track of the owner and nobody uses them
 there."""
 
 from pathlib import Path
+from typing import Any, NoReturn
 
 import pytest
 
 from app.services import duplicate_detection
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import journal, library_root
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit, track_row
@@ -15,14 +17,16 @@ from tests.upload_validation_fixtures import item_row
 
 
 @pytest.fixture
-def coverage_reads(monkeypatch):
+def coverage_reads(monkeypatch: pytest.MonkeyPatch):
     calls = []
     real = duplicate_detection.coverage
     monkeypatch.setattr(duplicate_detection, "coverage", lambda *a: calls.append(1) or real(*a))
     return calls
 
 
-def test_the_preflight_finds_the_exact_match_without_counting_coverage(db, music, coverage_reads):
+def test_the_preflight_finds_the_exact_match_without_counting_coverage(
+    db: OwnedTestDatabase, music: Path, coverage_reads
+) -> None:
     commit = prepared_commit(db, music, content=b"audio-A")
     match = library_track(db, music, b"audio-A")
     library_track(db, music, b"audio-B")  # another song: no match
@@ -33,7 +37,9 @@ def test_the_preflight_finds_the_exact_match_without_counting_coverage(db, music
     assert coverage_reads == []
 
 
-def test_an_acknowledged_match_is_published_without_counting_coverage(db, music, coverage_reads):
+def test_an_acknowledged_match_is_published_without_counting_coverage(
+    db: OwnedTestDatabase, music: Path, coverage_reads
+) -> None:
     match = library_track(db, music, b"audio-A")
     commit = prepared_commit(db, music, content=b"audio-A", acks={"library_tracks": [match]})
     Path(commit["work"]).write_bytes(b"audio-A")
@@ -52,14 +58,14 @@ def test_an_acknowledged_match_is_published_without_counting_coverage(db, music,
 
 
 @pytest.fixture
-def lookups(monkeypatch):
+def lookups(monkeypatch: pytest.MonkeyPatch):
     """What the import guards run: the calls of ``exact_library_matches`` with the
     statements each issued on its connection, and every call of the finder's
     fingerprint layer or of ``find_matches`` (there must be none)."""
     seen = {"exact": [], "statements": [], "other": []}  # statements: one list per lookup
     real = duplicate_detection.exact_library_matches
 
-    def spy(conn, exact, owner_id, exclude):
+    def spy(conn, exact, owner_id, exclude) -> tuple[str, ...]:
         seen["exact"].append((exact, owner_id))
         statements = []
         seen["statements"].append(statements)
@@ -70,7 +76,7 @@ def lookups(monkeypatch):
             conn.set_trace_callback(None)
 
     def forbidden(name):
-        def raiser(*args, **kwargs):
+        def raiser(*args, **kwargs) -> NoReturn:
             seen["other"].append(name)
             raise AssertionError(f"an import guard called {name}")
 
@@ -84,7 +90,7 @@ def lookups(monkeypatch):
     return seen
 
 
-def plan_of(db, statement):
+def plan_of(db, statement) -> list[Any]:
     import sqlite3
 
     conn = sqlite3.connect(db.context.database_path)
@@ -95,8 +101,8 @@ def plan_of(db, statement):
 
 
 def test_the_preflight_runs_one_exact_lookup_and_no_fingerprint_or_coverage_statement(
-    db, music, lookups
-):
+    db: OwnedTestDatabase, music: Path, lookups
+) -> None:
     commit = prepared_commit(db, music, content=b"audio-A")
     match = library_track(db, music, b"audio-A")
 
@@ -111,8 +117,8 @@ def test_the_preflight_runs_one_exact_lookup_and_no_fingerprint_or_coverage_stat
 
 
 def test_the_publish_runs_one_exact_lookup_per_guard_and_no_fingerprint_or_coverage_statement(
-    db, music, lookups
-):
+    db: OwnedTestDatabase, music: Path, lookups
+) -> None:
     match = library_track(db, music, b"audio-A")
     commit = prepared_commit(db, music, content=b"audio-A", acks={"library_tracks": [match]})
     Path(commit["work"]).write_bytes(b"audio-A")
@@ -131,7 +137,9 @@ def test_the_publish_runs_one_exact_lookup_per_guard_and_no_fingerprint_or_cover
         assert len(statements) == 1 and "fp_" not in statements[0]
 
 
-def test_the_guards_lookup_reads_through_an_index(db, music, lookups):
+def test_the_guards_lookup_reads_through_an_index(
+    db: OwnedTestDatabase, music: Path, lookups
+) -> None:
     commit = prepared_commit(db, music, content=b"audio-A")
     library_track(db, music, b"audio-A")
     db.upload_commit_preflight(owner_id=commit["owner_id"], operation_uuid=commit["op"])

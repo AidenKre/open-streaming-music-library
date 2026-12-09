@@ -7,11 +7,16 @@ cancel or a newer state always wins over a validation result that is still in
 flight, and a stale result never overwrites it."""
 
 import os
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
+from fastapi.testclient import TestClient
+from httpx import Response
 
+from app.services.audio_identity import AudioIdentity
 from app.services.storage_ledger import UPLOAD_SOURCE
-from app.services.upload_validation import validation_token_key
+from app.services.upload_validation import UploadValidationWorker, validation_token_key
 from tests.identity_worker_fixtures import sql
 from tests.upload_test_fixtures import UploadApi
 from tests.upload_validation_fixtures import (
@@ -28,30 +33,30 @@ from tests.upload_validation_fixtures import (
 
 
 class Env(UploadApi):
-    def __init__(self, client):
+    def __init__(self, client) -> None:
         super().__init__(client)
         self.tokens = client.app.state.upload_cancel_tokens
         self.registry = FakeRegistry()
 
-    def worker(self, **kwargs):
+    def worker(self, **kwargs) -> UploadValidationWorker:
         return make_worker(self.db, self.root, tokens=self.tokens, registry=self.registry, **kwargs)
 
-    def delete(self, staged):
+    def delete(self, staged) -> Response:
         return self.client.delete(f"/tracks/uploads/items/{staged['item_uuid']}")
 
 
 @pytest.fixture
-def env(client):
+def env(client: TestClient) -> Env:
     return Env(client)
 
 
-def _nothing_written(env, staged):
+def _nothing_written(env, staged) -> None:
     row = item_row(env.db, staged)
     assert (row["detected_metadata"], row["duplicate_report"], row["kind"]) == (None, None, None)
     assert identity_row(env.db, staged) is None
 
 
-def _source_given_back(env, staged):
+def _source_given_back(env, staged) -> None:
     assert not staged["source"].exists()
     assert item_row(env.db, staged)["source_path"] is None
     assert source_rows(env.db, staged) == []
@@ -60,7 +65,7 @@ def _source_given_back(env, staged):
 # ── cancel ────────────────────────────────────────────────────────────────
 
 
-def test_a_review_ready_item_can_be_cancelled_and_its_bytes_are_given_back(env):
+def test_a_review_ready_item_can_be_cancelled_and_its_bytes_are_given_back(env: Env) -> None:
     staged = env.stage()
     env.worker().process_one()
     assert item_row(env.db, staged)["state"] == "review_ready"
@@ -72,7 +77,7 @@ def test_a_review_ready_item_can_be_cancelled_and_its_bytes_are_given_back(env):
     assert env.delete(staged).status_code == 200  # repeated cancel succeeds
 
 
-def test_a_queued_validating_item_can_be_cancelled_and_is_then_never_validated(env):
+def test_a_queued_validating_item_can_be_cancelled_and_is_then_never_validated(env: Env) -> None:
     staged = env.stage()
     probe = FakeProbe()
 
@@ -85,7 +90,7 @@ def test_a_queued_validating_item_can_be_cancelled_and_is_then_never_validated(e
     assert probe.calls == []
 
 
-def test_a_cancel_during_the_probe_kills_it_and_nothing_is_written(env):
+def test_a_cancel_during_the_probe_kills_it_and_nothing_is_written(env: Env) -> None:
     staged = env.stage()
     probe = FakeProbe()
     answers = []
@@ -102,7 +107,7 @@ def test_a_cancel_during_the_probe_kills_it_and_nothing_is_written(env):
     _source_given_back(env, staged)
 
 
-def test_a_cancelled_check_leaves_no_entry_in_the_token_map(env):
+def test_a_cancelled_check_leaves_no_entry_in_the_token_map(env: Env) -> None:
     staged = env.stage()
     key = validation_token_key(env.admin, staged["item_uuid"])
     probe = FakeProbe()
@@ -123,7 +128,7 @@ def test_a_cancelled_check_leaves_no_entry_in_the_token_map(env):
     assert env.tokens.cancel(validation_token_key(env.admin, other["item_uuid"])) is False
 
 
-def test_a_cancel_during_the_identity_computation_writes_nothing(env):
+def test_a_cancel_during_the_identity_computation_writes_nothing(env: Env) -> None:
     staged = env.stage()
     compute = FakeCompute()
     compute.mid = lambda: env.delete(staged)
@@ -136,7 +141,7 @@ def test_a_cancel_during_the_identity_computation_writes_nothing(env):
     _nothing_written(env, staged)
 
 
-def test_a_finished_item_holds_no_cancel_token(env):
+def test_a_finished_item_holds_no_cancel_token(env: Env) -> None:
     staged = env.stage()
 
     env.worker().process_one()
@@ -144,11 +149,13 @@ def test_a_finished_item_holds_no_cancel_token(env):
     assert env.tokens.cancel((env.admin, staged["item_uuid"])) is False
 
 
-def test_a_source_that_cannot_be_removed_on_cancel_stays_recorded_and_counted(env, monkeypatch):
+def test_a_source_that_cannot_be_removed_on_cancel_stays_recorded_and_counted(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = env.stage(content=b"abc")
     env.worker().process_one()
 
-    def refuse(path):
+    def refuse(path) -> NoReturn:
         raise PermissionError("no")
 
     with monkeypatch.context() as scoped:
@@ -161,7 +168,9 @@ def test_a_source_that_cannot_be_removed_on_cancel_stays_recorded_and_counted(en
     assert source_rows(env.db, staged) == [{"purpose": UPLOAD_SOURCE, "bytes": 3}]
 
 
-def test_cancel_never_removes_a_recorded_path_outside_the_uploads_tree(env, tmp_path):
+def test_cancel_never_removes_a_recorded_path_outside_the_uploads_tree(
+    env: Env, tmp_path: Path
+) -> None:
     staged = env.stage()
     env.worker().process_one()
     outside = tmp_path / "elsewhere.flac"
@@ -180,7 +189,7 @@ def test_cancel_never_removes_a_recorded_path_outside_the_uploads_tree(env, tmp_
 # ── stale results ─────────────────────────────────────────────────────────
 
 
-def test_a_result_for_an_older_review_version_is_dropped_and_the_item_revalidated(env):
+def test_a_result_for_an_older_review_version_is_dropped_and_the_item_revalidated(env: Env) -> None:
     staged = env.stage()
     probe = FakeProbe()
     probe.mid = lambda: sql(
@@ -202,7 +211,7 @@ def test_a_result_for_an_older_review_version_is_dropped_and_the_item_revalidate
     )
 
 
-def test_a_result_whose_lease_was_taken_away_is_dropped(env):
+def test_a_result_whose_lease_was_taken_away_is_dropped(env: Env) -> None:
     staged = env.stage()
     probe = FakeProbe()
     probe.mid = lambda: sql(
@@ -218,13 +227,13 @@ def test_a_result_whose_lease_was_taken_away_is_dropped(env):
     _nothing_written(env, staged)
 
 
-def test_a_cancel_racing_the_finish_either_wins_whole_or_loses_whole(env):
+def test_a_cancel_racing_the_finish_either_wins_whole_or_loses_whole(env: Env) -> None:
     # The cancel lands after the worker's last process step: the finish CAS
     # sees `cancelled` and writes nothing.
     staged = env.stage()
 
     class Late(FakeCompute):
-        def __call__(self, path, codec_hint, **kwargs):
+        def __call__(self, path, codec_hint, **kwargs) -> AudioIdentity:
             result = super().__call__(path, codec_hint, **kwargs)
             env.delete(staged)
             return result
@@ -237,7 +246,7 @@ def test_a_cancel_racing_the_finish_either_wins_whole_or_loses_whole(env):
 
 
 @pytest.mark.parametrize("error", [("probe_failed", 0), ("upload_commit_failed", 1)])
-def test_a_failed_item_can_be_cancelled_and_its_bytes_are_given_back(env, error):
+def test_a_failed_item_can_be_cancelled_and_its_bytes_are_given_back(env: Env, error) -> None:
     """``failed`` is cancellable, so
     its staged bytes and quota row are not held until the 7-day expiry."""
     staged = env.stage()
@@ -260,7 +269,7 @@ def test_a_failed_item_can_be_cancelled_and_its_bytes_are_given_back(env, error)
 
 # An expanded ZIP parent answers 200 (test_upload_zip_cancel).
 @pytest.mark.parametrize("state", ["committing", "imported", "duplicate", "expired"])
-def test_other_states_still_refuse_a_cancel(env, state):
+def test_other_states_still_refuse_a_cancel(env: Env, state: str) -> None:
     staged = env.stage()
     extra = {
         "imported": ", result_track_uuid = 'x', result_revision = 1",
@@ -282,7 +291,7 @@ def test_other_states_still_refuse_a_cancel(env, state):
     assert staged["source"].exists()
 
 
-def test_validation_claims_carry_this_boot(env):
+def test_validation_claims_carry_this_boot(env: Env) -> None:
     staged = env.stage()
     seen = []
     probe = FakeProbe()

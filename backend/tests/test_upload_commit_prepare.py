@@ -10,9 +10,12 @@ worker stops at ``prepared``: no move, no insert."""
 
 import json
 import os
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import (
@@ -52,11 +55,11 @@ def _ready(db, music, **kwargs):
     return ready_item(db, music / ".uploads", **kwargs)
 
 
-def test_nothing_to_prepare_is_idle(db, music):
+def test_nothing_to_prepare_is_idle(db: OwnedTestDatabase, music: Path) -> None:
     assert make_commit_worker(db, music).process_one() == "idle"
 
 
-def test_a_skip_commit_is_prepared_into_a_work_copy(db, music):
+def test_a_skip_commit_is_prepared_into_a_work_copy(db: OwnedTestDatabase, music: Path) -> None:
     commit = accept(db, _ready(db, music, content=b"audio-A"))
 
     assert make_commit_worker(db, music).process_one() == "prepared"
@@ -71,7 +74,7 @@ def test_a_skip_commit_is_prepared_into_a_work_copy(db, music):
 
 
 @pytest.fixture
-def umask_022():
+def umask_022() -> Iterator[None]:
     old = os.umask(0o022)
     try:
         yield
@@ -79,7 +82,9 @@ def umask_022():
         os.umask(old)
 
 
-def test_the_work_copy_gets_the_usual_file_mode_not_a_private_one(db, music, umask_022):
+def test_the_work_copy_gets_the_usual_file_mode_not_a_private_one(
+    db: OwnedTestDatabase, music: Path, umask_022: None
+) -> None:
     """The work copy becomes the library master (a hard
     link), so it is created like any file the server writes (0o666 less the
     umask), never owner-only like the staged source."""
@@ -90,7 +95,7 @@ def test_the_work_copy_gets_the_usual_file_mode_not_a_private_one(db, music, uma
     assert os.stat(commit["work"]).st_mode & 0o777 == 0o644
 
 
-def test_the_staged_source_is_never_modified(db, music):
+def test_the_staged_source_is_never_modified(db: OwnedTestDatabase, music: Path) -> None:
     commit = accept(db, _ready(db, music, content=b"audio-A"), edits={"title": "New"})
     before = sha(commit["source"])
 
@@ -100,7 +105,9 @@ def test_the_staged_source_is_never_modified(db, music):
     assert item_row(db, commit)["source_path"] == str(commit["source"])
 
 
-def test_the_final_metadata_is_the_probe_plus_the_reviewed_overlay(db, music):
+def test_the_final_metadata_is_the_probe_plus_the_reviewed_overlay(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(
         db, _ready(db, music), edits={"title": "New title", "album": None, "year": 1997}
     )
@@ -126,7 +133,7 @@ def test_the_final_metadata_is_the_probe_plus_the_reviewed_overlay(db, music):
     assert [call["path"] for call in probe.calls] == [commit["work"]]
 
 
-def test_db_only_edits_survive_the_reprobe(db, music):
+def test_db_only_edits_survive_the_reprobe(db: OwnedTestDatabase, music: Path) -> None:
     """write_tags=false: the work copy keeps the source tags, yet the catalog
     takes the reviewed values."""
     commit = accept(
@@ -142,7 +149,7 @@ def test_db_only_edits_survive_the_reprobe(db, music):
     assert (final["title"], final["genre"], final["artist"]) == ("Mine", "Rock", None)
 
 
-def test_unknown_technical_fields_stay_unknown(db, music):
+def test_unknown_technical_fields_stay_unknown(db: OwnedTestDatabase, music: Path) -> None:
     meta = detected(duration_s=None)
     meta.update(bitrate_kbps=None, sample_rate_hz=None, channels=None)
     commit = accept(db, _ready(db, music))
@@ -158,7 +165,9 @@ def test_unknown_technical_fields_stay_unknown(db, music):
     ) == (None, None, None, None)
 
 
-def test_the_final_path_is_the_sanitized_name_under_the_owners_library(db, music):
+def test_the_final_path_is_the_sanitized_name_under_the_owners_library(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, _ready(db, music, filename="Airbag (Remaster).flac"))
 
     make_commit_worker(db, music).process_one()
@@ -169,7 +178,9 @@ def test_the_final_path_is_the_sanitized_name_under_the_owners_library(db, music
     assert not expected.exists()  # planned, not moved
 
 
-def test_the_folders_follow_the_reviewed_artist_and_album(db, music):
+def test_the_folders_follow_the_reviewed_artist_and_album(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(
         db, _ready(db, music, filename="a.flac"), edits={"artist": "AC/DC", "album": None}
     )
@@ -191,7 +202,9 @@ def test_the_folders_follow_the_reviewed_artist_and_album(db, music):
         ("CON.flac", "CON_"),
     ],
 )
-def test_the_display_name_is_never_joined_into_the_path(db, music, filename, stem):
+def test_the_display_name_is_never_joined_into_the_path(
+    db: OwnedTestDatabase, music: Path, filename: str, stem: str
+) -> None:
     commit = accept(db, _ready(db, music, filename=filename))
 
     make_commit_worker(db, music).process_one()
@@ -201,7 +214,7 @@ def test_the_display_name_is_never_joined_into_the_path(db, music, filename, ste
     assert final == str(root / "Radiohead" / "OK Computer" / f"{stem}-{commit['track']}.flac")
 
 
-def test_a_long_display_name_is_capped(db, music):
+def test_a_long_display_name_is_capped(db: OwnedTestDatabase, music: Path) -> None:
     commit = accept(db, _ready(db, music, filename="x" * 250 + ".flac"))
 
     make_commit_worker(db, music).process_one()
@@ -211,7 +224,9 @@ def test_a_long_display_name_is_capped(db, music):
     assert name.endswith(f"-{commit['track']}.flac")
 
 
-def test_the_extension_comes_from_the_probe_not_the_display_name(db, music):
+def test_the_extension_comes_from_the_probe_not_the_display_name(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     meta = detected(codec="mp3", container="mp3", mime="audio/mpeg")
     commit = accept(db, _ready(db, music, filename="song.flac", meta=meta), ext=".mp3")
 
@@ -221,7 +236,7 @@ def test_the_extension_comes_from_the_probe_not_the_display_name(db, music):
     assert commit["work"].name.endswith(".mp3")
 
 
-def test_each_owner_publishes_under_their_own_library(db, music):
+def test_each_owner_publishes_under_their_own_library(db: OwnedTestDatabase, music: Path) -> None:
     sam = add_test_user(db, "sam")
     commit = accept(db, _ready(db, music, owner_id=sam))
 
@@ -231,7 +246,9 @@ def test_each_owner_publishes_under_their_own_library(db, music):
     assert final.startswith(str(music / "sam") + "/")
 
 
-def test_the_work_copy_holds_a_durable_staged_reservation(db, music):
+def test_the_work_copy_holds_a_durable_staged_reservation(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, _ready(db, music, content=b"x" * 1000))
 
     make_commit_worker(db, music).process_one()
@@ -252,7 +269,7 @@ def test_the_work_copy_holds_a_durable_staged_reservation(db, music):
     ]
 
 
-def test_a_prepared_commit_is_not_claimed_again(db, music):
+def test_a_prepared_commit_is_not_claimed_again(db: OwnedTestDatabase, music: Path) -> None:
     accept(db, _ready(db, music))
     worker = make_commit_worker(db, music)
 
@@ -260,7 +277,7 @@ def test_a_prepared_commit_is_not_claimed_again(db, music):
     assert worker.process_one() == "idle"
 
 
-def test_commits_are_prepared_oldest_first(db, music):
+def test_commits_are_prepared_oldest_first(db: OwnedTestDatabase, music: Path) -> None:
     late = accept(db, _ready(db, music, content=b"late"), created_at=200)
     early = accept(db, _ready(db, music, content=b"early"), created_at=100)
     worker = make_commit_worker(db, music)
@@ -270,13 +287,13 @@ def test_commits_are_prepared_oldest_first(db, music):
     assert (journal(db, early)["state"], journal(db, late)["state"]) == ("prepared", "committing")
 
 
-def test_the_named_seam_runs_after_prepared(db, music):
+def test_the_named_seam_runs_after_prepared(db: OwnedTestDatabase, music: Path) -> None:
     """The hand-over after prepare: the server passes an UploadPublisher here, which
     runs steps 3-6 (move, insert, finish); the journal it gets is already prepared."""
     commit = accept(db, _ready(db, music))
     seen = []
 
-    def after_prepared(row):
+    def after_prepared(row) -> str:
         seen.append((row["operation_uuid"], journal(db, commit)["state"]))
         return "handed-over"
 
@@ -286,7 +303,7 @@ def test_the_named_seam_runs_after_prepared(db, music):
     assert seen == [(commit["op"], "prepared")]
 
 
-def test_an_item_no_longer_committing_is_not_prepared(db, music):
+def test_an_item_no_longer_committing_is_not_prepared(db: OwnedTestDatabase, music: Path) -> None:
     commit = accept(db, _ready(db, music))
     sql(
         db,
@@ -298,7 +315,9 @@ def test_an_item_no_longer_committing_is_not_prepared(db, music):
     assert not commit["work"].exists()
 
 
-def test_an_artist_or_album_named_like_an_internal_dir_is_prepared_beside_it(db, music):
+def test_an_artist_or_album_named_like_an_internal_dir_is_prepared_beside_it(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(
         db, _ready(db, music, filename="a.flac"), edits={"artist": ".uploads", "album": ".staging"}
     )
@@ -311,7 +330,7 @@ def test_an_artist_or_album_named_like_an_internal_dir_is_prepared_beside_it(db,
     )
 
 
-def test_the_final_metadata_and_path_are_nfc(db, music):
+def test_the_final_metadata_and_path_are_nfc(db: OwnedTestDatabase, music: Path) -> None:
     """An NFD tag or edit (macOS tools write them) is
     NFC-normalised before the final path is computed, so the upload lands in
     the same artist folder and row as an NFC spelling."""

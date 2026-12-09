@@ -8,6 +8,7 @@ moves, as before. Each test detects the kind of disk of its own temp directory
 at run time and is skipped on the other kind."""
 
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -31,14 +32,14 @@ def _case_insensitive(directory: Path) -> bool:
 
 
 @pytest.fixture
-def ci_tmp(tmp_path):
+def ci_tmp(tmp_path: Path) -> Path:
     if not _case_insensitive(tmp_path):
         pytest.skip("needs a case-insensitive temp directory (the macOS default disk)")
     return tmp_path
 
 
 @pytest.fixture
-def cs_tmp(tmp_path):
+def cs_tmp(tmp_path: Path) -> Path:
     if _case_insensitive(tmp_path):
         pytest.skip("needs a case-sensitive temp directory (Linux, or a case-sensitive volume)")
     return tmp_path
@@ -53,7 +54,7 @@ def _world(tmp_path, artist, album, parts):
     return library, audio, db, track
 
 
-def _edit(db, library, track_uuid, fields, mode=WriteMode.db_and_master):
+def _edit(db, library, track_uuid, fields, mode=WriteMode.db_and_master) -> tuple[int, bool]:
     rev = db.get_track_by_uuid(track_uuid).revision
     return TrackEditor(library, library / ".staging").apply_edit(
         _lib(db), track_uuid, fields, rev, mode
@@ -64,7 +65,7 @@ def _names(directory: Path) -> list[str]:
     return sorted(p.name for p in directory.iterdir())
 
 
-def _assert_clean(db, library):
+def _assert_clean(db, library) -> None:
     assert db.list_journal_entries() == []
     staging = library / ".staging"
     assert not staging.exists() or list(staging.iterdir()) == []
@@ -83,7 +84,9 @@ def _assert_clean(db, library):
     ],
     ids=["artist-only", "album-only", "both"],
 )
-def test_a_case_only_edit_is_written_in_place(ci_tmp, fields, parts, expect_artist, expect_album):
+def test_a_case_only_edit_is_written_in_place(
+    ci_tmp: Path, fields, parts, expect_artist: str, expect_album: str
+) -> None:
     old_artist, old_album = parts
     library, audio, db, track = _world(ci_tmp, old_artist, old_album, parts)
     sibling = audio.parent / "other.m4a"
@@ -113,7 +116,7 @@ def test_a_case_only_edit_is_written_in_place(ci_tmp, fields, parts, expect_arti
 
 
 @requires_ffmpeg
-def test_a_file_edit_after_a_database_only_case_fix_is_written_in_place(ci_tmp):
+def test_a_file_edit_after_a_database_only_case_fix_is_written_in_place(ci_tmp: Path) -> None:
     library, audio, db, track = _world(ci_tmp, "metallica", "Album", ("metallica", "Album"))
     _, written = _edit(db, library, track.uuid_id, {"artist": "Metallica"}, WriteMode.db_only)
     assert written is False
@@ -130,7 +133,7 @@ def test_a_file_edit_after_a_database_only_case_fix_is_written_in_place(ci_tmp):
 
 
 @requires_ffmpeg
-def test_a_case_change_with_a_real_album_rename_moves_the_master(ci_tmp):
+def test_a_case_change_with_a_real_album_rename_moves_the_master(ci_tmp: Path) -> None:
     library, _audio, db, track = _world(ci_tmp, "metallica", "Old", ("metallica", "Old"))
 
     _edit(db, library, track.uuid_id, {"artist": "Metallica", "album": "New"})
@@ -151,14 +154,16 @@ def test_a_case_change_with_a_real_album_rename_moves_the_master(ci_tmp):
 
 
 @requires_ffmpeg
-def test_a_forced_case_only_relocate_never_deletes_the_new_master(ci_tmp, monkeypatch):
+def test_a_forced_case_only_relocate_never_deletes_the_new_master(
+    ci_tmp: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The guarantee behind the fix: even if the in-place decision missed a
     case-only spelling and the move were allowed, the committed relocate must not
     unlink the source when it is the same file as the new master."""
     library, _audio, db, track = _world(ci_tmp, "metallica", "Album", ("metallica", "Album"))
     monkeypatch.setattr(track_editor_mod, "_another_spelling_of", lambda dest, source: False)
 
-    def unchecked_move(file_path, destination_path):
+    def unchecked_move(file_path, destination_path) -> MoveResult:
         destination_path.parent.mkdir(parents=True, exist_ok=True)
         file_path.replace(destination_path)
         return MoveResult(moved=True)
@@ -174,7 +179,7 @@ def test_a_forced_case_only_relocate_never_deletes_the_new_master(ci_tmp, monkey
 
 
 @requires_ffmpeg
-def test_a_folder_spelled_in_another_unicode_form_is_written_in_place(ci_tmp):
+def test_a_folder_spelled_in_another_unicode_form_is_written_in_place(ci_tmp: Path) -> None:
     nfd = "beyonce\u0301"  # decomposed on disk; the edit's destination is NFC
     library, audio, db, track = _world(ci_tmp, nfd, "Album", (nfd, "Album"))
 
@@ -188,11 +193,13 @@ def test_a_folder_spelled_in_another_unicode_form_is_written_in_place(ci_tmp):
 
 
 @requires_ffmpeg
-def test_a_crash_before_the_in_place_replace_is_finished_by_recovery(ci_tmp, monkeypatch):
+def test_a_crash_before_the_in_place_replace_is_finished_by_recovery(
+    ci_tmp: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     library, audio, db, track = _world(ci_tmp, "metallica", "Album", ("metallica", "Album"))
     real_replace = track_editor_mod.os.replace
 
-    def crash(src, dst):
+    def crash(src, dst) -> NoReturn:
         raise OSError("simulated crash before the replace")
 
     monkeypatch.setattr(track_editor_mod.os, "replace", crash)
@@ -213,7 +220,7 @@ def test_a_crash_before_the_in_place_replace_is_finished_by_recovery(ci_tmp, mon
 
 
 @requires_ffmpeg
-def test_on_a_case_sensitive_disk_a_case_only_edit_moves_the_master(cs_tmp):
+def test_on_a_case_sensitive_disk_a_case_only_edit_moves_the_master(cs_tmp: Path) -> None:
     library, audio, db, track = _world(cs_tmp, "metallica", "Album", ("metallica", "Album"))
 
     _, written = _edit(db, library, track.uuid_id, {"artist": "Metallica"})

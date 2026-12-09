@@ -6,16 +6,18 @@ journal is left to the commit worker, which re-claims it."""
 
 import os
 import sqlite3
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.conftest import ConfigureApp
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.test_upload_publish_app import tool_version_cache  # noqa: F401
 from tests.upload_commit_fixtures import journal
 from tests.upload_publish_fixtures import track_row
-from tests.upload_recovery_fixtures import art_ids
+from tests.upload_recovery_fixtures import World, art_ids
 from tests.upload_validation_fixtures import item_row
 
 # Every boundary after which a prepared/moved journal exists and nothing is inserted.
@@ -30,7 +32,7 @@ RESUME_POINTS = [
 
 
 @pytest.fixture
-def world(recovery_world):
+def world(recovery_world: World) -> World:
     return recovery_world
 
 
@@ -40,7 +42,7 @@ def tracks_named(db, track_uuid: str, path: str) -> list:
     )
 
 
-def assert_imported_once(world, commit, final: str):
+def assert_imported_once(world, commit, final: str) -> None:
     db = world.db
     assert item_row(db, commit)["state"] == "imported"
     assert item_row(db, commit)["result_track_uuid"] == commit["track"]
@@ -55,7 +57,9 @@ def assert_imported_once(world, commit, final: str):
 
 
 @pytest.mark.parametrize("point", RESUME_POINTS)
-def test_a_crash_before_the_insert_resumes_into_exactly_one_import(world, point):
+def test_a_crash_before_the_insert_resumes_into_exactly_one_import(
+    world: World, point: str
+) -> None:
     commit = world.crash_at(point)
     final = journal(world.db, commit)["final_path"]
     assert journal(world.db, commit)["state"] in ("prepared", "moved")
@@ -65,7 +69,7 @@ def test_a_crash_before_the_insert_resumes_into_exactly_one_import(world, point)
     assert_imported_once(world, commit, final)
 
 
-def test_a_committing_journal_is_left_to_the_worker(world):
+def test_a_committing_journal_is_left_to_the_worker(world: World) -> None:
     commit = world.crash_at("after_work_fsync")
 
     world.recover()
@@ -83,7 +87,7 @@ def test_a_committing_journal_is_left_to_the_worker(world):
 @pytest.mark.parametrize(
     "point", ["after_prepared_journal", "after_moved_journal", "before_insert_commit"]
 )
-def test_art_released_meanwhile_is_resolved_again_from_the_file(world, point):
+def test_art_released_meanwhile_is_resolved_again_from_the_file(world: World, point: str) -> None:
     commit = world.crash_at(point)
     old = journal(world.db, commit)["cover_art_id"]
     assert old is not None
@@ -99,7 +103,9 @@ def test_art_released_meanwhile_is_resolved_again_from_the_file(world, point):
     assert art_ids(world.db) == [meta["cover_art_id"]]
 
 
-def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(world, monkeypatch):
+def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """One unreadable row is logged and the rest still recover."""
     bad = world.crash_at("before_link")
     good = world.crash_at("before_link")
@@ -120,7 +126,9 @@ def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(world,
 # ---- the registry step (app level) ----
 
 
-def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_app, tmp_path):
+def test_startup_resumes_a_prepared_journal_with_the_real_publisher(
+    configure_app: ConfigureApp, tmp_path: Path
+) -> None:
     """Wiring: a prepared journal left by a dead server is imported at the next
     start (digest check 'unverified', so no decoder runs)."""
     main = configure_app(encoders=())

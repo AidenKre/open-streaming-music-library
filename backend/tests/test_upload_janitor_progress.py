@@ -5,6 +5,8 @@ polled item still expires on time."""
 import logging
 import types
 import uuid
+from pathlib import Path
+from typing import Any, NoReturn
 
 import pytest
 
@@ -12,6 +14,8 @@ from app.services import upload_janitor
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_receipt import ReceiptFiles
+from tests.conftest import AppClient
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.manual_clock import ManualClock
 from tests.upload_validation_fixtures import (
@@ -28,12 +32,12 @@ T0 = 1_900_000_000
 
 
 @pytest.fixture
-def clock():
+def clock() -> ManualClock:
     return ManualClock(now=T0)
 
 
 @pytest.fixture
-def env(app_client, clock):
+def env(app_client: AppClient, clock: ManualClock) -> tuple[AppClient, Any, Any, Any]:
     from app.routers.uploads import upload_clock
 
     app_client.app.dependency_overrides[upload_clock] = lambda: clock.now
@@ -54,7 +58,7 @@ def ready(db, root, owner):
     return staged
 
 
-def janitor(client, root, now):
+def janitor(client, root, now) -> UploadJanitor:
     return UploadJanitor(
         client.app.state.database,
         uploads_root=root,
@@ -64,7 +68,9 @@ def janitor(client, root, now):
     )
 
 
-def test_polling_does_not_renew_expiry(env, clock):
+def test_polling_does_not_renew_expiry(
+    env: tuple[AppClient, Any, Any, Any], clock: ManualClock
+) -> None:
     client, db, root, owner = env
     staged = ready(db, root, owner)
 
@@ -80,7 +86,9 @@ def test_polling_does_not_renew_expiry(env, clock):
     assert item_row(db, staged)["state"] == "expired"
 
 
-def test_an_accepted_commit_renews_progress(env, clock):
+def test_an_accepted_commit_renews_progress(
+    env: tuple[AppClient, Any, Any, Any], clock: ManualClock
+) -> None:
     client, db, root, owner = env
     staged = ready(db, root, owner)
     clock.now = T0 + 5 * DAY
@@ -101,7 +109,9 @@ def test_an_accepted_commit_renews_progress(env, clock):
 
 
 @pytest.mark.parametrize("state", ["duplicate_conflict", "failed"])
-def test_a_retry_renews_progress(env, clock, state):
+def test_a_retry_renews_progress(
+    env: tuple[AppClient, Any, Any, Any], clock: ManualClock, state: str
+) -> None:
     client, db, root, owner = env
     staged = ready(db, root, owner)
     extra = ", error_code = 'x', error_retryable = 1" if state == "failed" else ""
@@ -122,7 +132,9 @@ def test_a_retry_renews_progress(env, clock, state):
     assert item_row(db, staged)["state"] != "expired"
 
 
-def test_a_refused_retry_does_not_renew_progress(env, clock):
+def test_a_refused_retry_does_not_renew_progress(
+    env: tuple[AppClient, Any, Any, Any], clock: ManualClock
+) -> None:
     client, db, root, owner = env
     staged = ready(db, root, owner)
     clock.now = T0 + 6 * DAY
@@ -150,7 +162,9 @@ def ended_without_stage(db, root, owner):
     )
 
 
-def test_a_staged_row_takes_the_given_columns_and_may_record_no_source(db, tmp_path):
+def test_a_staged_row_takes_the_given_columns_and_may_record_no_source(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     root = tmp_path / ".uploads"
     recorded = stage_item(db, root, state="cancelled", part_path=str(root / "part"), updated_at=T0)
     unrecorded = stage_item(db, root, state="cancelled", record_source=False)
@@ -188,8 +202,10 @@ def operator_lines(caplog):
 
 
 def test_the_janitor_tells_the_operator_once_a_day_what_it_could_not_give_back(
-    env, monkeypatch, caplog
-):
+    env: tuple[AppClient, Any, Any, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     _client, db, root, owner = env
     first = ended_with_stage(db, root, owner)
     second = ended_with_stage(db, root, owner)
@@ -199,12 +215,12 @@ def test_the_janitor_tells_the_operator_once_a_day_what_it_could_not_give_back(
         db, uploads_root=root, music_library_dir=root.parent, cover_art=None, clock=clock
     )
 
-    def refuse(self, path):
+    def refuse(self, path) -> NoReturn:
         raise OSError("refused")
 
     monkeypatch.setattr(ReceiptFiles, "remove", refuse)
 
-    def refuse_rmtree(path):
+    def refuse_rmtree(path) -> NoReturn:
         raise OSError("refused")
 
     monkeypatch.setattr(upload_janitor, "shutil", types.SimpleNamespace(rmtree=refuse_rmtree))
@@ -240,12 +256,16 @@ def test_the_janitor_tells_the_operator_once_a_day_what_it_could_not_give_back(
     assert item_row(db, second)["source_path"] is None
 
 
-def test_the_janitor_line_names_only_the_part_that_is_stuck(env, monkeypatch, caplog):
+def test_the_janitor_line_names_only_the_part_that_is_stuck(
+    env: tuple[AppClient, Any, Any, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     client, db, root, owner = env
     ended_with_stage(db, root, owner)
     janitor_ = janitor(client, root, T0 + 40 * DAY)
 
-    def refuse(self, path):
+    def refuse(self, path) -> NoReturn:
         raise OSError("refused")
 
     monkeypatch.setattr(ReceiptFiles, "remove", refuse)
@@ -259,7 +279,11 @@ def test_the_janitor_line_names_only_the_part_that_is_stuck(env, monkeypatch, ca
     ]
 
 
-def test_the_janitor_line_states_the_configured_interval(env, monkeypatch, caplog):
+def test_the_janitor_line_states_the_configured_interval(
+    env: tuple[AppClient, Any, Any, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     _client, db, root, owner = env
     ended_with_stage(db, root, owner)
     janitor_ = UploadJanitor(
@@ -271,7 +295,7 @@ def test_the_janitor_line_states_the_configured_interval(env, monkeypatch, caplo
         interval_s=6 * HOUR,
     )
 
-    def refuse(self, path):
+    def refuse(self, path) -> NoReturn:
         raise OSError("refused")
 
     monkeypatch.setattr(ReceiptFiles, "remove", refuse)
@@ -283,7 +307,7 @@ def test_the_janitor_line_states_the_configured_interval(env, monkeypatch, caplo
     assert "every hour" not in lines[0]
 
 
-def test_the_interval_is_worded_as_hours_minutes_or_seconds():
+def test_the_interval_is_worded_as_hours_minutes_or_seconds() -> None:
     words = {
         3_600: "every hour",
         7_200: "every 2 hours",

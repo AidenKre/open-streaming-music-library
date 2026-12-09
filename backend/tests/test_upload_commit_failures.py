@@ -16,6 +16,8 @@ boot claims again and re-runs from the start."""
 import copy
 import errno
 import os
+from os import stat_result
+from typing import NoReturn
 
 import pytest
 
@@ -24,6 +26,7 @@ from app.services.audio_identity import AudioIdentity, ExactUnavailable
 from app.services.metadata import TagWriteError, write_metadata_tags
 from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.tool_call_capture import bound_to
@@ -62,7 +65,7 @@ def _decoding(**kwargs):
     }
 
 
-def _assert_back_to_review(db, commit, code):
+def _assert_back_to_review(db, commit, code) -> None:
     item = item_row(db, commit)
     assert (item["state"], item["review_version"]) == ("review_ready", 1)
     assert (item["error_code"], item["error_retryable"]) == (code, 1)
@@ -75,7 +78,9 @@ def _assert_back_to_review(db, commit, code):
     assert [r["purpose"] for r in reservations(db, commit["owner_id"])] == ["upload_source"]
 
 
-def test_no_room_for_the_work_copy_returns_the_item_to_review(db, music):
+def test_no_room_for_the_work_copy_returns_the_item_to_review(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     commit = accept(db, _ready(db, music))
 
     outcome = make_commit_worker(db, music, ledger=make_ledger(db, music, free=0)).process_one()
@@ -84,7 +89,9 @@ def test_no_room_for_the_work_copy_returns_the_item_to_review(db, music):
     _assert_back_to_review(db, commit, "insufficient_storage")
 
 
-def test_a_failed_tag_write_returns_the_item_to_review(db, music):
+def test_a_failed_tag_write_returns_the_item_to_review(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     commit = accept(db, _ready(db, music), write_tags=True, edits={"title": "T"})
     writer = FakeTagWriter()
     writer.raises = TagWriteError("ffmpeg exited 1 for /secret/path")
@@ -94,7 +101,9 @@ def test_a_failed_tag_write_returns_the_item_to_review(db, music):
     _assert_back_to_review(db, commit, "tag_write_failed")
 
 
-def test_a_full_disk_while_copying_returns_the_item_to_review(db, music):
+def test_a_full_disk_while_copying_returns_the_item_to_review(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     commit = accept(db, _ready(db, music), write_tags=True, edits={"title": "T"})
     writer = FakeTagWriter()
     writer.raises = OSError(errno.ENOSPC, "No space left on device")
@@ -104,7 +113,7 @@ def test_a_full_disk_while_copying_returns_the_item_to_review(db, music):
     _assert_back_to_review(db, commit, "insufficient_storage")
 
 
-def test_a_failed_reprobe_returns_the_item_to_review(db, music):
+def test_a_failed_reprobe_returns_the_item_to_review(db: OwnedTestDatabase, music: "Path") -> None:
     commit = accept(db, _ready(db, music))
 
     outcome = make_commit_worker(
@@ -119,8 +128,8 @@ PREPARED_UNREADABLE = "The server couldn't read the file after preparing it."
 
 
 def test_a_prepared_copy_that_cannot_be_read_returns_the_item_to_review_with_its_own_error(
-    db, music
-):
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     # The upload already passed its check, so the checker's "not a readable
     # audio file" is not passed through; the import step has its own retryable
     # code and message.
@@ -136,7 +145,7 @@ def test_a_prepared_copy_that_cannot_be_read_returns_the_item_to_review_with_its
     assert journal(db, commit)["error_code"] == "upload_prepared_unreadable"
 
 
-def test_the_prepared_copy_error_is_retryable_with_the_owners_wording():
+def test_the_prepared_copy_error_is_retryable_with_the_owners_wording() -> None:
     error = upload_errors.upload_prepared_unreadable()
     assert (error.code, error.message, error.retryable) == (
         "upload_prepared_unreadable",
@@ -145,7 +154,9 @@ def test_the_prepared_copy_error_is_retryable_with_the_owners_wording():
     )
 
 
-def test_output_larger_than_its_reservation_is_refused(db, music):
+def test_output_larger_than_its_reservation_is_refused(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     commit = accept(
         db, _ready(db, music, content=b"x" * 100), write_tags=True, edits={"title": "T"}
     )
@@ -158,7 +169,9 @@ def test_output_larger_than_its_reservation_is_refused(db, music):
     _assert_back_to_review(db, commit, "tag_write_failed")
 
 
-def test_an_unexpected_error_returns_the_item_to_review(db, music):
+def test_an_unexpected_error_returns_the_item_to_review(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     commit = accept(db, _ready(db, music, **_decoding()))
     exact = FakeExact()
     exact.result = RuntimeError("boom")
@@ -168,7 +181,9 @@ def test_an_unexpected_error_returns_the_item_to_review(db, music):
     _assert_back_to_review(db, commit, "upload_commit_failed")
 
 
-def test_a_missing_staged_source_fails_the_item_for_a_new_transfer(db, music):
+def test_a_missing_staged_source_fails_the_item_for_a_new_transfer(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     commit = accept(db, _ready(db, music))
     commit["source"].unlink()
 
@@ -187,7 +202,9 @@ def test_a_missing_staged_source_fails_the_item_for_a_new_transfer(db, music):
     assert not commit["work"].exists()
 
 
-def test_a_work_path_outside_the_owners_stage_is_never_written(db, music):
+def test_a_work_path_outside_the_owners_stage_is_never_written(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     commit = accept(db, _ready(db, music))
     outside = music / "victim.flac"
     outside.write_bytes(b"not ours")
@@ -199,7 +216,9 @@ def test_a_work_path_outside_the_owners_stage_is_never_written(db, music):
     assert journal(db, commit)["state"] == "failed"
 
 
-def test_a_staged_source_outside_the_owners_stage_is_never_read(db, music, tmp_path):
+def test_a_staged_source_outside_the_owners_stage_is_never_read(
+    db: OwnedTestDatabase, music: "Path", tmp_path: "Path"
+) -> None:
     commit = accept(db, _ready(db, music))
     foreign = tmp_path / "elsewhere.flac"
     foreign.write_bytes(b"someone else's")
@@ -212,7 +231,9 @@ def test_a_staged_source_outside_the_owners_stage_is_never_read(db, music, tmp_p
     assert foreign.read_bytes() == b"someone else's"
 
 
-def test_a_failure_before_prepared_never_removes_the_staged_source(db, music):
+def test_a_failure_before_prepared_never_removes_the_staged_source(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     commit = accept(
         db, _ready(db, music, content=b"keep me"), write_tags=True, edits={"title": "T"}
     )
@@ -225,7 +246,9 @@ def test_a_failure_before_prepared_never_removes_the_staged_source(db, music):
     assert sha(commit["source"]) == before
 
 
-def test_a_failure_releases_artwork_this_operation_created(db, music):
+def test_a_failure_releases_artwork_this_operation_created(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     """Newly created art is removed only through release_if_unreferenced."""
     commit = accept(db, _ready(db, music, **_decoding()))
     covers, exact = FakeCoverArt(first_id=500), FakeExact()
@@ -245,7 +268,9 @@ def test_a_failure_releases_artwork_this_operation_created(db, music):
     _assert_back_to_review(db, commit, "upload_commit_failed")
 
 
-def test_a_rerun_whose_release_of_earlier_art_fails_keeps_that_art_named(db, music):
+def test_a_rerun_whose_release_of_earlier_art_fails_keeps_that_art_named(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     """The re-run gives back the art an earlier run created before it registers
     its own; when that release fails, the step fails and the journal still
     names the earlier art, so a later pass can release it."""
@@ -253,7 +278,7 @@ def test_a_rerun_whose_release_of_earlier_art_fails_keeps_that_art_named(db, mus
     sql(db, "UPDATE upload_commit_journal SET cover_art_id = 499, cover_art_created = 1")
     covers = FakeCoverArt(first_id=500)
 
-    def refuse(cover_art_id, **kwargs):
+    def refuse(cover_art_id, **kwargs) -> NoReturn:
         covers.released.append(cover_art_id)
         raise OSError("busy")
 
@@ -276,7 +301,7 @@ def test_a_rerun_whose_release_of_earlier_art_fails_keeps_that_art_named(db, mus
     _assert_back_to_review(db, commit, "upload_commit_failed")
 
 
-def test_a_failure_never_releases_shared_artwork(db, music):
+def test_a_failure_never_releases_shared_artwork(db: OwnedTestDatabase, music: "Path") -> None:
     commit = accept(db, _ready(db, music, **_decoding()))
     covers, exact = FakeCoverArt(first_id=500), FakeExact()
     covers.add_album_art_with_status(b"img", owner_id=db.owner_id)  # another track's cover
@@ -298,7 +323,9 @@ def test_a_failure_never_releases_shared_artwork(db, music):
 # ── crash and re-claim ──────────────────────────────────────────────────────
 
 
-def test_a_commit_leased_by_a_dead_boot_is_claimed_and_rerun(db, music):
+def test_a_commit_leased_by_a_dead_boot_is_claimed_and_rerun(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     commit = accept(db, _ready(db, music, content=b"audio-A"), lease=DEAD_BOOT)
     sql(db, "UPDATE upload_commit_journal SET lease_boot_id = ?", (DEAD_BOOT,))
     commit["work"].write_bytes(b"half-written by the dead run")
@@ -309,19 +336,21 @@ def test_a_commit_leased_by_a_dead_boot_is_claimed_and_rerun(db, music):
     assert journal(db, commit)["state"] == "prepared"
 
 
-def test_a_commit_this_boot_is_working_on_is_not_claimed_twice(db, music):
+def test_a_commit_this_boot_is_working_on_is_not_claimed_twice(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     accept(db, _ready(db, music), lease=BOOT)
     sql(db, "UPDATE upload_commit_journal SET lease_boot_id = ?", (BOOT,))
 
     assert make_commit_worker(db, music).process_one() == "idle"
 
 
-def test_a_stop_mid_step_writes_nothing_further(db, music):
+def test_a_stop_mid_step_writes_nothing_further(db: OwnedTestDatabase, music: "Path") -> None:
     commit = accept(db, _ready(db, music))
     worker = None
     probe = FakeProbe()
 
-    def stop_the_worker():  # the worker is built after the probe it is given
+    def stop_the_worker() -> None:  # the worker is built after the probe it is given
         must(worker).request_stop()
 
     probe.mid = stop_the_worker
@@ -334,12 +363,14 @@ def test_a_stop_mid_step_writes_nothing_further(db, music):
     assert item_row(db, commit)["state"] == "committing"
 
 
-def test_the_next_boot_finishes_what_a_stop_interrupted(db, music):
+def test_the_next_boot_finishes_what_a_stop_interrupted(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     commit = accept(db, _ready(db, music, content=b"audio-A"))
     worker = None
     probe = FakeProbe()
 
-    def stop_the_worker():  # the worker is built after the probe it is given
+    def stop_the_worker() -> None:  # the worker is built after the probe it is given
         must(worker).request_stop()
 
     probe.mid = stop_the_worker
@@ -352,7 +383,9 @@ def test_the_next_boot_finishes_what_a_stop_interrupted(db, music):
     assert journal(db, commit)["state"] == "prepared"
 
 
-def test_a_new_attempt_clears_the_previous_attempts_error(db, music):
+def test_a_new_attempt_clears_the_previous_attempts_error(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     """After a failed attempt the next accepted commit must not keep showing
     the old error."""
     from app.library import Library
@@ -389,7 +422,9 @@ def test_a_new_attempt_clears_the_previous_attempts_error(db, music):
     )
 
 
-def test_a_work_copy_that_cannot_be_removed_keeps_its_quota(db, music, monkeypatch):
+def test_a_work_copy_that_cannot_be_removed_keeps_its_quota(
+    db: OwnedTestDatabase, music: "Path", monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A leftover work file must stay counted until it is gone."""
     from app.services import upload_commit
 
@@ -411,7 +446,9 @@ def test_a_work_copy_that_cannot_be_removed_keeps_its_quota(db, music, monkeypat
     } in rows
 
 
-def test_a_full_storage_limit_neither_refuses_a_commit_nor_reveals_other_users_totals(db, music):
+def test_a_full_storage_limit_neither_refuses_a_commit_nor_reveals_other_users_totals(
+    db: OwnedTestDatabase, music: "Path"
+) -> None:
     """Another user's staged bytes never reach this user's item. A commit is
     admitted against the free-disk floor only, so a storage limit with too
     little room left for the work copy does not refuse it at all: no refusal, no
@@ -439,14 +476,16 @@ def test_a_full_storage_limit_neither_refuses_a_commit_nor_reveals_other_users_t
     assert (item["state"], item["error_code"], item["error_message"]) == ("committing", None, None)
 
 
-def test_a_step_killed_by_a_shutdown_says_so_and_not_that_it_failed(db, music, caplog):
+def test_a_step_killed_by_a_shutdown_says_so_and_not_that_it_failed(
+    db: OwnedTestDatabase, music: "Path", caplog: pytest.LogCaptureFixture
+) -> None:
     """A shutdown kills the tag write under way; the step's log
     line says it was stopped by the shutdown, not that the commit failed."""
     commit = accept(db, _ready(db, music), edits={"title": "New"}, write_tags=True)
     worker = None
 
     @bound_to(write_metadata_tags)
-    def killed_tag_write(source, dest, tags, **kwargs):
+    def killed_tag_write(source, dest, tags, **kwargs) -> NoReturn:
         must(worker).request_stop()  # shutdown: stop first, then the registry kills the process
         raise TagWriteError("tag write failed")
 
@@ -465,8 +504,8 @@ def test_a_step_killed_by_a_shutdown_says_so_and_not_that_it_failed(db, music, c
 
 
 def test_a_staged_file_that_changed_after_it_was_received_names_the_user_to_the_operator(
-    db, music, caplog
-):
+    db: OwnedTestDatabase, music: "Path", caplog: pytest.LogCaptureFixture
+) -> None:
     commit = accept(db, _ready(db, music))
     sql(
         db,
@@ -511,8 +550,8 @@ def _decided_by(db, commit, who):
 
 @pytest.mark.parametrize("who", ["server", "user"])
 def test_a_failed_import_of_an_import_without_review_upload_is_held_as_import_failed(
-    db, music, who
-):
+    db: OwnedTestDatabase, music: Path, who: str
+) -> None:
     # "user" is a person's Try again of an item held after a failed import: it
     # keeps its place under "Try again (N)" when it fails once more.
     commit = _decided_by(db, accept(db, import_without_review(db, _ready(db, music))), who)
@@ -524,7 +563,9 @@ def test_a_failed_import_of_an_import_without_review_upload_is_held_as_import_fa
     assert item_row(db, commit)["hold_reason"] == HoldReason.IMPORT_FAILED
 
 
-def test_a_failed_import_of_a_reviewed_upload_has_no_hold_reason(db, music):
+def test_a_failed_import_of_a_reviewed_upload_has_no_hold_reason(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, _ready(db, music))
 
     assert (
@@ -536,7 +577,9 @@ def test_a_failed_import_of_a_reviewed_upload_has_no_hold_reason(db, music):
     assert item_row(db, commit)["hold_reason"] is None
 
 
-def test_a_failed_automatic_import_that_ends_failed_has_no_hold_reason(db, music):
+def test_a_failed_automatic_import_that_ends_failed_has_no_hold_reason(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _decided_by(db, accept(db, import_without_review(db, _ready(db, music))), "server")
     commit["source"].unlink()
 
@@ -555,7 +598,7 @@ _APP = Path(__file__).resolve().parents[1] / "app"
 _THE_TWO_HOMES = {_APP / "core" / "upload_states.py", _APP / "database" / "init.sql"}
 
 
-def test_no_hold_reason_is_written_out_in_the_server_outside_its_two_homes():
+def test_no_hold_reason_is_written_out_in_the_server_outside_its_two_homes() -> None:
     written_out = []
     for path in sorted(_APP.rglob("*")):
         if not path.is_file() or path in _THE_TWO_HOMES or path.suffix not in (".py", ".sql"):
@@ -583,7 +626,7 @@ UNRECORDED_LINE = (
 )
 
 
-def _full_database_at_the_failure(db, monkeypatch, full):
+def _full_database_at_the_failure(db, monkeypatch, full) -> None:
     """The failure's write and the lease's release raise SQLite's full-disk
     error while ``full[0]``."""
     for name in ("fail_upload_commit", "release_upload_commit_lease"):
@@ -597,13 +640,16 @@ def _full_database_at_the_failure(db, monkeypatch, full):
         monkeypatch.setattr(db, name, refusing)
 
 
-def _no_room_question(path):
+def _no_room_question(path) -> NoReturn:
     raise AssertionError("a refused bookkeeping write asks no room question")
 
 
 def test_full_database_defers_prepare_failure_without_rebuilding_work(
-    db, music, monkeypatch, caplog
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     commit = accept(db, _ready(db, music), write_tags=True, edits={"title": "T"})
     writer = FakeTagWriter()
     writer.raises = OSError(errno.ENOSPC, "No space left on device")
@@ -653,7 +699,7 @@ def test_full_database_defers_prepare_failure_without_rebuilding_work(
     assert worker.process_one() == "idle"  # recorded once: nothing waits any more
 
 
-def _scripted(db, monkeypatch, **scripts):
+def _scripted(db, monkeypatch, **scripts) -> None:
     """Each named database write follows its script, one entry per call:
     ``"full"`` or ``"busy"`` raises SQLite's answer, ``False`` answers that
     nothing was written, ``None`` (or an empty script) is the real write."""
@@ -686,7 +732,7 @@ def _waiting_failure(db, music, monkeypatch, **scripts):
     _scripted(db, monkeypatch, **scripts)
     assert worker.process_one() == "error"
 
-    def look():
+    def look() -> None:
         clock[0] += LOOK_INTERVAL_S
         waiting.pass_due(clock[0])
 
@@ -697,7 +743,12 @@ def _leases(db, commit):
     return item_row(db, commit)["lease_boot_id"], journal(db, commit)["lease_boot_id"]
 
 
-def test_a_busy_late_record_records_again_without_preparing_again(db, music, monkeypatch, caplog):
+def test_a_busy_late_record_records_again_without_preparing_again(
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
         commit, writer, waiting, worker, look = _waiting_failure(
             db, music, monkeypatch, fail_upload_commit=["busy"]
@@ -723,8 +774,8 @@ def test_a_busy_late_record_records_again_without_preparing_again(db, music, mon
 
 
 def test_a_late_record_no_longer_ours_keeps_its_release_retry_when_the_release_is_busy(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit, _, waiting, worker, look = _waiting_failure(
         db, music, monkeypatch, fail_upload_commit=[False], release_upload_commit_lease=["busy"]
     )
@@ -737,7 +788,9 @@ def test_a_late_record_no_longer_ours_keeps_its_release_retry_when_the_release_i
     assert waiting._entries == {}  # nothing is owed any more
 
 
-def test_a_release_the_full_database_refused_waits_until_it_lands(db, music, monkeypatch):
+def test_a_release_the_full_database_refused_waits_until_it_lands(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit, writer, waiting, worker, look = _waiting_failure(
         db,
         music,
@@ -762,7 +815,9 @@ def test_a_release_the_full_database_refused_waits_until_it_lands(db, music, mon
     assert len(writer.calls) == 1
 
 
-def test_a_late_record_of_a_work_copy_not_removed_keeps_its_quota(db, music, monkeypatch):
+def test_a_late_record_of_a_work_copy_not_removed_keeps_its_quota(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.services import upload_commit
 
     monkeypatch.setattr(upload_commit, "remove_verified", lambda files, path: False)
@@ -778,7 +833,9 @@ def test_a_late_record_of_a_work_copy_not_removed_keeps_its_quota(db, music, mon
     )
 
 
-def test_a_stopped_worker_takes_no_waiting_record_back(db, music, monkeypatch):
+def test_a_stopped_worker_takes_no_waiting_record_back(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit, _, _waiting, worker, look = _waiting_failure(db, music, monkeypatch)
     worker.request_stop()
 
@@ -805,7 +862,7 @@ def _unfinished_import(db, music, calls):
     commit = accept(db, _ready(db, music))
     real = make_publisher(db, music)
 
-    def publisher(prepared):
+    def publisher(prepared) -> str:
         calls.append(prepared["operation_uuid"])
         return "error" if len(calls) <= 2 else real(prepared)
 
@@ -816,8 +873,8 @@ def _unfinished_import(db, music, calls):
 
 
 def test_an_import_whose_outcome_could_not_be_recorded_waits_on_the_list_and_is_told_once(
-    db, music, caplog
-):
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     calls: list = []
     commit, waiting, worker = _unfinished_import(db, music, calls)
 
@@ -843,7 +900,9 @@ def test_an_import_whose_outcome_could_not_be_recorded_waits_on_the_list_and_is_
     assert waiting._entries == {}
 
 
-def test_a_stopped_importer_takes_no_unfinished_import_back(db, music):
+def test_a_stopped_importer_takes_no_unfinished_import_back(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     calls: list = []
     commit, waiting, worker = _unfinished_import(db, music, calls)
     assert worker.process_one() == "error"
@@ -859,7 +918,7 @@ def test_a_stopped_importer_takes_no_unfinished_import_back(db, music):
 # ── a library folder the server cannot use: one operator line per owner ──────
 
 
-def _dangling_library(db, music, tmp_path):
+def _dangling_library(db, music, tmp_path) -> Path:
     """The owner's library folder is a link inside the music folder to nothing."""
     from tests.upload_commit_fixtures import library_root
 
@@ -882,7 +941,7 @@ REFUSED = (
 
 
 @pytest.fixture
-def fresh_names(monkeypatch):
+def fresh_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """A fresh record of the paths already named, so a test counts its own lines."""
     from app.core import permission_refusal
 
@@ -897,7 +956,7 @@ def _permission_lines(caplog):
     ]
 
 
-def _assert_the_permission_sentence(db, commit, root, caplog, tmp_path):
+def _assert_the_permission_sentence(db, commit, root, caplog, tmp_path) -> None:
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_message"], item["error_retryable"]) == (
         "review_ready",
@@ -917,8 +976,8 @@ def _assert_the_permission_sentence(db, commit, root, caplog, tmp_path):
 
 
 def test_a_dangling_library_folder_is_named_once_per_owner_for_the_operator(
-    db, music, tmp_path, caplog
-):
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     root = _dangling_library(db, music, tmp_path)
     first = accept(db, _ready(db, music))
     second = accept(db, _ready(db, music))
@@ -946,7 +1005,9 @@ def test_a_dangling_library_folder_is_named_once_per_owner_for_the_operator(
     assert str(tmp_path) not in caplog.text
 
 
-def test_a_second_boot_names_the_folder_again(db, music, tmp_path, caplog):
+def test_a_second_boot_names_the_folder_again(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     _dangling_library(db, music, tmp_path)
     accept(db, _ready(db, music))
     accept(db, _ready(db, music))
@@ -958,14 +1019,14 @@ def test_a_second_boot_names_the_folder_again(db, music, tmp_path, caplog):
     assert len(_unusable_library_lines(caplog)) == 2
 
 
-def _refuse_the_library_folder(root, monkeypatch):
+def _refuse_the_library_folder(root, monkeypatch) -> None:
     """The library folder's own entry is refused, as when the server may not
     search the folder that holds it; a folder whose entry is refused cannot be
     entered either."""
     real_lstat = os.lstat
     refused = {os.fspath(root), os.path.join(os.fspath(root), ".")}
 
-    def refuse_the_library_folder(path, *args, **kwargs):
+    def refuse_the_library_folder(path, *args, **kwargs) -> stat_result:
         if os.fspath(path) in refused:
             raise PermissionError(errno.EACCES, "Permission denied")
         return real_lstat(path, *args, **kwargs)
@@ -974,8 +1035,13 @@ def _refuse_the_library_folder(root, monkeypatch):
 
 
 def test_an_unreadable_library_folder_gives_the_permission_sentence_and_one_line(
-    db, music, tmp_path, caplog, monkeypatch, fresh_names
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    fresh_names: None,
+) -> None:
     from tests.upload_commit_fixtures import library_root
 
     root = library_root(db, music, db.owner_id)
@@ -990,8 +1056,13 @@ def test_an_unreadable_library_folder_gives_the_permission_sentence_and_one_line
 
 
 def test_two_refused_commits_of_one_folder_write_one_line(
-    db, music, tmp_path, caplog, monkeypatch, fresh_names
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    fresh_names: None,
+) -> None:
     from tests.upload_commit_fixtures import library_root
 
     root = library_root(db, music, db.owner_id)
@@ -1010,7 +1081,9 @@ def test_two_refused_commits_of_one_folder_write_one_line(
     assert len(_permission_lines(caplog)) == 1
 
 
-def test_another_refused_path_does_not_blame_the_library_folder(db, music, tmp_path, caplog):
+def test_another_refused_path_does_not_blame_the_library_folder(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """The staged source outside the owner's stage is also a refused path, and the
     library folder is fine: no line says it cannot be read."""
     accept(db, _ready(db, music))
@@ -1025,12 +1098,15 @@ def test_another_refused_path_does_not_blame_the_library_folder(db, music, tmp_p
 
 
 def test_a_final_name_outside_the_library_does_not_blame_the_library_folder(
-    db, music, caplog, monkeypatch
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     accept(db, _ready(db, music))
     from app.services import upload_placement
 
-    def outside(final, root):
+    def outside(final, root) -> NoReturn:
         raise upload_placement.PathEscapesRoot("journaled final name is not a plain file")
 
     monkeypatch.setattr(upload_placement, "assert_final_within", outside)
@@ -1042,8 +1118,13 @@ def test_a_final_name_outside_the_library_does_not_blame_the_library_folder(
 
 
 def test_a_library_folder_the_server_cannot_enter_gives_the_permission_sentence(
-    db, music, tmp_path, caplog, monkeypatch, fresh_names
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    fresh_names: None,
+) -> None:
     """The folder's own entry reads fine and resolves, but its search right is
     denied: placing a file inside fails with the plain refusal, the person
     reads the permission sentence and the operator gets one line naming the folder."""
@@ -1056,12 +1137,12 @@ def test_a_library_folder_the_server_cannot_enter_gives_the_permission_sentence(
     real_lstat = os.lstat
     inside_the_folder = os.path.join(os.fspath(root), ".")
 
-    def refuse_to_enter(path, *args, **kwargs):
+    def refuse_to_enter(path, *args, **kwargs) -> stat_result:
         if os.fspath(path) == inside_the_folder:
             raise PermissionError(errno.EACCES, "Permission denied")
         return real_lstat(path, *args, **kwargs)
 
-    def plain_refusal(final, root_):
+    def plain_refusal(final, root_) -> NoReturn:
         raise upload_placement.PathEscapesRoot("journaled final name is not a plain file")
 
     monkeypatch.setattr(os, "lstat", refuse_to_enter)
@@ -1073,7 +1154,9 @@ def test_a_library_folder_the_server_cannot_enter_gives_the_permission_sentence(
     _assert_the_permission_sentence(db, commit, root, caplog, tmp_path)
 
 
-def test_two_workers_name_an_unusable_folder_once_per_start(db, music, tmp_path, caplog):
+def test_two_workers_name_an_unusable_folder_once_per_start(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """The upload workers share one record of the owners already named, so a
     start writes one line per owner however many workers meet the folder."""
     _dangling_library(db, music, tmp_path)
@@ -1091,7 +1174,7 @@ def test_two_workers_name_an_unusable_folder_once_per_start(db, music, tmp_path,
 
 
 @pytest.fixture
-def closed_album_folder(monkeypatch):
+def closed_album_folder(monkeypatch: pytest.MonkeyPatch):
     """The import's album folder exists at mode 000 when the destination is
     checked, under a library folder the server may enter; its mode is given
     back before the test ends. Answers the checked final path."""
@@ -1102,7 +1185,7 @@ def closed_album_folder(monkeypatch):
     real_check = upload_placement.assert_final_within
     seen = {}
 
-    def close_then_check(final, root):
+    def close_then_check(final, root) -> None:
         folder = Path(final).parent
         folder.mkdir(parents=True, exist_ok=True)
         folder.chmod(0)
@@ -1116,8 +1199,12 @@ def closed_album_folder(monkeypatch):
 
 
 def test_an_album_folder_the_server_cannot_enter_gives_the_permission_sentence(
-    db, music, caplog, fresh_names, closed_album_folder
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+    closed_album_folder,
+) -> None:
     commit = accept(db, _ready(db, music))
 
     with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -1145,7 +1232,7 @@ _DAY = 24 * 3600
 _FAIL_NOW = 1_800_000_000
 
 
-def _an_old_acceptance(db, commit):
+def _an_old_acceptance(db, commit) -> None:
     """The item was accepted 8 days before the failure."""
     sql(
         db,
@@ -1161,7 +1248,9 @@ def _expirable(db):
     ]
 
 
-def test_a_commit_failing_after_a_long_wait_gets_the_full_retry_window(db, music):
+def test_a_commit_failing_after_a_long_wait_gets_the_full_retry_window(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, _ready(db, music), lease=BOOT)
     _an_old_acceptance(db, commit)
 
@@ -1180,7 +1269,9 @@ def test_a_commit_failing_after_a_long_wait_gets_the_full_retry_window(db, music
     assert _expirable(db) == []
 
 
-def test_a_publish_failing_after_a_long_wait_gets_the_full_retry_window(db, music):
+def test_a_publish_failing_after_a_long_wait_gets_the_full_retry_window(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = prepared_commit(db, music)
     _an_old_acceptance(db, commit)
 
@@ -1196,7 +1287,7 @@ def test_a_publish_failing_after_a_long_wait_gets_the_full_retry_window(db, musi
     assert _expirable(db) == []
 
 
-def test_a_full_database_disk_reads_as_the_disk_full_error_like_a_full_file_disk():
+def test_a_full_database_disk_reads_as_the_disk_full_error_like_a_full_file_disk() -> None:
     from app.services.upload_commit import _failure_for
 
     for exc in (

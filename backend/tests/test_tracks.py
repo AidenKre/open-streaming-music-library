@@ -2,11 +2,13 @@
 only a few file-writing edits at once, so another user's edit is not refused."""
 
 import threading
+from typing import NoReturn
 
 import pytest
 
 from app.routers import tracks as tracks_router
 from tests.auth_helpers import create_session
+from tests.conftest import OpenAppClient
 from tests.owned_database import add_test_user
 
 SOME_UUID = "00000000-0000-4000-8000-000000000001"
@@ -21,17 +23,17 @@ BUSY = {
 
 
 class _Slot:
-    def release(self):
+    def release(self) -> None:
         pass
 
 
 @pytest.fixture
-def rig(open_app_client, monkeypatch):
+def rig(open_app_client: OpenAppClient, monkeypatch: pytest.MonkeyPatch):
     """A started app whose pool is a stand-in granting every request (recorded)
     and whose editor writes nothing; the admin's id and a second user's headers."""
     asked = []
 
-    def acquire_for(pool, source, **kwargs):
+    def acquire_for(pool, source, **kwargs) -> _Slot:
         asked.append(source)
         return _Slot()
 
@@ -52,13 +54,15 @@ def _master_edit(client, headers=None, track="00000000-0000-4000-8000-0000000000
     )
 
 
-def test_a_users_third_edit_at_once_is_refused_at_once_and_another_users_is_not(rig, monkeypatch):
+def test_a_users_third_edit_at_once_is_refused_at_once_and_another_users_is_not(
+    rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client, admin, other_headers, asked = rig
     editor = client.app.state.track_editor
     inside = threading.Semaphore(0)
     go = threading.Event()
 
-    def apply_edit(library, **kwargs):
+    def apply_edit(library, **kwargs) -> tuple[int, bool]:
         if library.owner_id == admin:  # the admin's edits stay inside until released
             inside.release()
             assert go.wait(timeout=30)
@@ -96,14 +100,16 @@ def test_a_users_third_edit_at_once_is_refused_at_once_and_another_users_is_not(
     assert [r.status_code for r in results] == [200, 200]
 
 
-def test_every_way_out_of_an_edit_gives_its_count_back(rig, monkeypatch):
+def test_every_way_out_of_an_edit_gives_its_count_back(
+    rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client, admin, _, _ = rig
     counts = client.app.state.tag_edit_counts
     for _ in range(tracks_router.TAG_EDITS_PER_USER - 1):
         assert counts.take(admin)  # one place is left
     editor = client.app.state.track_editor
 
-    def raising(*args, **kwargs):
+    def raising(*args, **kwargs) -> NoReturn:
         raise tracks_router.TrackNotFound(SOME_UUID)
 
     real_apply = editor.apply_edit
@@ -118,7 +124,7 @@ def test_every_way_out_of_an_edit_gives_its_count_back(rig, monkeypatch):
     assert _master_edit(client).status_code == 200  # the place is still free
 
 
-def test_an_edit_that_writes_only_the_database_takes_no_count(rig):
+def test_an_edit_that_writes_only_the_database_takes_no_count(rig) -> None:
     client, admin, _, asked = rig
     counts = client.app.state.tag_edit_counts
     for _ in range(tracks_router.TAG_EDITS_PER_USER):
@@ -133,7 +139,7 @@ def test_an_edit_that_writes_only_the_database_takes_no_count(rig):
     assert asked == []
 
 
-def test_the_count_is_read_and_written_only_while_its_lock_is_held():
+def test_the_count_is_read_and_written_only_while_its_lock_is_held() -> None:
     counts = tracks_router.TagEditCounts()
     seen = []
 
@@ -143,7 +149,7 @@ def test_the_count_is_read_and_written_only_while_its_lock_is_held():
             seen.append(counts._lock.locked())
             return super().get(*args)
 
-        def __setitem__(self, key, value):
+        def __setitem__(self, key, value) -> None:
             seen.append(counts._lock.locked())
             super().__setitem__(key, value)
 

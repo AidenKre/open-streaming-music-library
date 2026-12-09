@@ -6,28 +6,30 @@ the publisher's no-replace link, in startup recovery's "already linked" check
 and in the recovered-failure path."""
 
 import os
+from pathlib import Path
 
 import pytest
 
 from app.services import organizer
 from tests.upload_commit_fixtures import journal
 from tests.upload_publish_fixtures import track_row
+from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import item_row
 
 
 @pytest.fixture
-def world(recovery_world):
+def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def _never_in_use(_path):
+def _never_in_use(_path) -> bool:
     return False
 
 
 # ── organizer.place_no_replace (the hard link it tries first) ─────────────────────────────────────
 
 
-def test_an_existing_hard_link_of_the_source_counts_as_linked(tmp_path):
+def test_an_existing_hard_link_of_the_source_counts_as_linked(tmp_path: Path) -> None:
     work = tmp_path / "work.flac"
     work.write_bytes(b"audio")
     final = tmp_path / "lib" / "a.flac"
@@ -37,7 +39,7 @@ def test_an_existing_hard_link_of_the_source_counts_as_linked(tmp_path):
     assert organizer.place_no_replace(work, final, in_use=_never_in_use) == "linked"
 
 
-def test_a_symlink_to_the_source_at_the_destination_is_not_our_link(tmp_path):
+def test_a_symlink_to_the_source_at_the_destination_is_not_our_link(tmp_path: Path) -> None:
     work = tmp_path / "work.flac"
     work.write_bytes(b"audio")
     final = tmp_path / "lib" / "a.flac"
@@ -48,7 +50,7 @@ def test_a_symlink_to_the_source_at_the_destination_is_not_our_link(tmp_path):
     assert os.path.islink(final)
 
 
-def test_a_symlinked_source_is_not_proof_either(tmp_path):
+def test_a_symlinked_source_is_not_proof_either(tmp_path: Path) -> None:
     real = tmp_path / "real.flac"
     real.write_bytes(b"audio")
     work = tmp_path / "work.flac"
@@ -70,7 +72,7 @@ def _symlink_final_to_work(world, commit):
     return final
 
 
-def test_recovery_never_publishes_a_track_at_a_symlink_to_the_work_file(world):
+def test_recovery_never_publishes_a_track_at_a_symlink_to_the_work_file(world: World) -> None:
     commit = world.crash_at("before_link")
     final = _symlink_final_to_work(world, commit)
 
@@ -83,7 +85,7 @@ def test_recovery_never_publishes_a_track_at_a_symlink_to_the_work_file(world):
     assert commit["source"].read_bytes() == commit["content"]
 
 
-def test_a_recovered_failure_never_removes_a_symlink_to_the_work_file(world):
+def test_a_recovered_failure_never_removes_a_symlink_to_the_work_file(world: World) -> None:
     commit = world.crash_at("before_link")
     final = _symlink_final_to_work(world, commit)
     row = next(

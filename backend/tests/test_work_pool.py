@@ -4,6 +4,7 @@ import threading
 import time
 import tokenize
 from pathlib import Path
+from typing import NoReturn, Self
 
 import pytest
 
@@ -12,6 +13,7 @@ from app.services.work_pool import (
     BUSY_RETRY_S,
     SOURCES,
     WIDE_DECODE_SLOTS,
+    Slot,
     SourceLevel,
     WorkLevel,
     WorkPool,
@@ -38,7 +40,9 @@ def _warnings(caplog):
         (8, 12, 1, 1),
     ],
 )
-def test_hard_maximum_table(affinity_cores, cpu_count_answer, setting, expected):
+def test_hard_maximum_table(
+    affinity_cores: int, cpu_count_answer: int | None, setting: int | None, expected: int
+) -> None:
     result = hard_maximum(
         setting,
         affinity=lambda: set(range(affinity_cores)),
@@ -47,7 +51,9 @@ def test_hard_maximum_table(affinity_cores, cpu_count_answer, setting, expected)
     assert result == expected
 
 
-def test_hard_maximum_without_affinity_function_uses_cpu_count(monkeypatch):
+def test_hard_maximum_without_affinity_function_uses_cpu_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import os
 
     monkeypatch.delattr(os, "sched_getaffinity", raising=False)
@@ -55,7 +61,7 @@ def test_hard_maximum_without_affinity_function_uses_cpu_count(monkeypatch):
     assert hard_maximum(None, cpu_count=lambda: None) == 1
 
 
-def test_hard_maximum_defaults_to_the_real_affinity_where_it_exists():
+def test_hard_maximum_defaults_to_the_real_affinity_where_it_exists() -> None:
     import os
 
     if not hasattr(os, "sched_getaffinity"):
@@ -63,37 +69,41 @@ def test_hard_maximum_defaults_to_the_real_affinity_where_it_exists():
     assert hard_maximum(None) == max(1, len(os.sched_getaffinity(0)))
 
 
-def test_empty_affinity_answer_gives_one():
+def test_empty_affinity_answer_gives_one() -> None:
     assert hard_maximum(None, affinity=set) == 1
 
 
-def test_cpu_max_lowers_the_result():
+def test_cpu_max_lowers_the_result() -> None:
     assert hard_maximum(None, affinity=lambda: set(range(8)), cpu_max=lambda: 2) == 2
 
 
-def test_cpu_max_above_the_cores_does_not_raise_the_result():
+def test_cpu_max_above_the_cores_does_not_raise_the_result() -> None:
     assert hard_maximum(None, affinity=lambda: set(range(2)), cpu_max=lambda: 8) == 2
 
 
-def test_cpu_max_none_changes_nothing():
+def test_cpu_max_none_changes_nothing() -> None:
     assert hard_maximum(None, affinity=lambda: set(range(5)), cpu_max=lambda: None) == 5
 
 
-def test_setting_above_detected_count_is_clamped_and_warned_once(caplog):
+def test_setting_above_detected_count_is_clamped_and_warned_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         result = hard_maximum(16, affinity=lambda: set(range(4)))
     assert result == 4
     assert _warnings(caplog) == ["WORK_POOL_MAX_SLOTS=16 is above the 4 usable cores; using 4"]
 
 
-def test_setting_above_the_cpu_max_lowered_count_is_clamped(caplog):
+def test_setting_above_the_cpu_max_lowered_count_is_clamped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         result = hard_maximum(6, affinity=lambda: set(range(8)), cpu_max=lambda: 2)
     assert result == 2
     assert _warnings(caplog) == ["WORK_POOL_MAX_SLOTS=6 is above the 2 usable cores; using 2"]
 
 
-def test_setting_within_the_count_logs_nothing(caplog):
+def test_setting_within_the_count_logs_nothing(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         assert hard_maximum(4, affinity=lambda: set(range(4))) == 4
     assert _warnings(caplog) == []
@@ -101,21 +111,23 @@ def test_setting_within_the_count_logs_nothing(caplog):
 
 @pytest.mark.parametrize("hard_max, expected", [(1, 1), (2, 1), (3, 2), (8, 7), (12, 11)])
 def test_base_budget_default_is_one_less_than_the_maximum_and_at_least_one(
-    hard_max, expected, caplog
-):
+    hard_max: int, expected: int, caplog: pytest.LogCaptureFixture
+) -> None:
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         assert base_budget(None, hard_max) == expected
     assert _warnings(caplog) == []
 
 
-def test_base_budget_setting_within_the_maximum_is_used(caplog):
+def test_base_budget_setting_within_the_maximum_is_used(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         assert base_budget(3, 8) == 3
         assert base_budget(8, 8) == 8
     assert _warnings(caplog) == []
 
 
-def test_base_budget_above_the_maximum_is_clamped_and_warned_once(caplog):
+def test_base_budget_above_the_maximum_is_clamped_and_warned_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         result = base_budget(8, 1)
     assert result == 1
@@ -125,16 +137,16 @@ def test_base_budget_above_the_maximum_is_clamped_and_warned_once(caplog):
 
 
 @pytest.mark.parametrize("codec", ["flac", "alac", None])
-def test_wide_codecs_need_the_wide_decode(codec):
+def test_wide_codecs_need_the_wide_decode(codec: str | None) -> None:
     assert needs_wide_decode(codec) is True
 
 
 @pytest.mark.parametrize("codec", ["pcm_s16le", "wav", "mp3", "aac"])
-def test_other_codecs_do_not_need_the_wide_decode(codec):
+def test_other_codecs_do_not_need_the_wide_decode(codec: str) -> None:
     assert needs_wide_decode(codec) is False
 
 
-def test_constants_and_members_are_those_of_the_sheet():
+def test_constants_and_members_are_those_of_the_sheet() -> None:
     assert WIDE_DECODE_SLOTS == 3
     assert BUSY_RETRY_S == 5.0
     assert [(m.name, m.value) for m in WorkLevel] == [
@@ -156,7 +168,7 @@ def test_constants_and_members_are_those_of_the_sheet():
     )
 
 
-def test_the_weight_three_is_written_only_as_the_named_constant():
+def test_the_weight_three_is_written_only_as_the_named_constant() -> None:
     source = Path(work_pool.__file__).read_text()
     lines_with_three = [
         tok.start[0]
@@ -167,11 +179,11 @@ def test_the_weight_three_is_written_only_as_the_named_constant():
     assert [text[n - 1].strip() for n in lines_with_three] == ["WIDE_DECODE_SLOTS = 3"]
 
 
-def _never():
+def _never() -> bool:
     return False
 
 
-def _pool(hard_max, budget=None):
+def _pool(hard_max, budget=None) -> WorkPool:
     return WorkPool(
         hard_maximum=hard_max,
         base_budget=base_budget(None, hard_max) if budget is None else budget,
@@ -179,26 +191,28 @@ def _pool(hard_max, budget=None):
     )
 
 
-def _wait_until(predicate, timeout_s=5.0):
+def _wait_until(predicate, timeout_s=5.0) -> None:
     deadline = time.monotonic() + timeout_s
     while not predicate():
         assert time.monotonic() < deadline, "condition not reached in time"
         threading.Event().wait(0.002)
 
 
-def _waiting(pool):
+def _waiting(pool) -> int:
     return sum(len(q) for queues in pool._queues.values() for q in queues.values())
 
 
 class _Waiter:
     """A thread that asks the pool for a slot and holds it until told to let go."""
 
-    def __init__(self, pool, name, order, *, source="upload_check", level=WorkLevel.BULK, slots=1):
+    def __init__(
+        self, pool, name, order, *, source="upload_check", level=WorkLevel.BULK, slots=1
+    ) -> None:
         self.slot = None
         self.let_go = threading.Event()
         self.stop = threading.Event()
 
-        def run():
+        def run() -> None:
             slot = pool.acquire(level, source=source, should_stop=self.stop.is_set, slots=slots)
             if slot is None:
                 return
@@ -209,18 +223,18 @@ class _Waiter:
 
         self.thread = threading.Thread(target=run, daemon=True)
 
-    def start(self):
+    def start(self) -> Self:
         self.thread.start()
         return self
 
-    def end(self):
+    def end(self) -> None:
         self.stop.set()
         self.let_go.set()
         self.thread.join(5)
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_never_more_slots_held_than_the_budget(hard_max):
+def test_never_more_slots_held_than_the_budget(hard_max: int) -> None:
     pool = _pool(hard_max)
     held = [
         acquire_on_own_thread(pool, WorkLevel.BULK, source="upload_check", should_stop=_never)
@@ -244,7 +258,7 @@ def test_never_more_slots_held_than_the_budget(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_second_release_is_harmless(hard_max):
+def test_a_second_release_is_harmless(hard_max: int) -> None:
     pool = _pool(hard_max)
     first = must(pool.acquire(WorkLevel.BULK, source="identity", should_stop=_never))
     other = (
@@ -262,7 +276,7 @@ def test_a_second_release_is_harmless(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_job_raising_inside_its_slot_frees_the_slot(hard_max):
+def test_a_job_raising_inside_its_slot_frees_the_slot(hard_max: int) -> None:
     pool = _pool(hard_max)
     slot = must(pool.acquire(WorkLevel.BULK, source="warmup", should_stop=_never))
     with pytest.raises(RuntimeError), slot:
@@ -275,7 +289,7 @@ def test_a_job_raising_inside_its_slot_frees_the_slot(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_within_one_source_the_longest_waiting_request_goes_first(hard_max):
+def test_within_one_source_the_longest_waiting_request_goes_first(hard_max: int) -> None:
     pool = _pool(hard_max, budget=1)
     holder = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     order = []
@@ -298,7 +312,7 @@ def test_within_one_source_the_longest_waiting_request_goes_first(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_an_unknown_source_raises(hard_max):
+def test_an_unknown_source_raises(hard_max: int) -> None:
     pool = _pool(hard_max)
     with pytest.raises(ValueError):
         pool.acquire(WorkLevel.BULK, source="someone", should_stop=_never)
@@ -307,7 +321,7 @@ def test_an_unknown_source_raises(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_finished_release_is_counted_for_its_source(hard_max):
+def test_a_finished_release_is_counted_for_its_source(hard_max: int) -> None:
     pool = _pool(hard_max)
     plain = must(pool.acquire(WorkLevel.BULK, source="conversion", should_stop=_never))
     plain.release()
@@ -320,7 +334,7 @@ def test_a_finished_release_is_counted_for_its_source(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_finished_release_is_counted_for_its_source_and_level(hard_max):
+def test_a_finished_release_is_counted_for_its_source_and_level(hard_max: int) -> None:
     pool = _pool(hard_max)
     must(pool.acquire(WorkLevel.INTERACTIVE, source="upload_check", should_stop=_never)).release(
         finished=True
@@ -337,7 +351,7 @@ def test_a_finished_release_is_counted_for_its_source_and_level(hard_max):
     assert snapshot.finished["upload_check"] == 3
 
 
-def _queue(pool, order, waiters, name, level, source, slots=1):
+def _queue(pool, order, waiters, name, level, source, slots=1) -> _Waiter:
     """Start a waiter and return once its request is queued or granted."""
     before = _waiting(pool) + len(order)
     waiter = _Waiter(pool, name, order, source=source, level=level, slots=slots).start()
@@ -346,18 +360,18 @@ def _queue(pool, order, waiters, name, level, source, slots=1):
     return waiter
 
 
-def _let_go(pool, waiters, name):
+def _let_go(pool, waiters, name) -> None:
     waiters[name].let_go.set()
     _wait_until(lambda: waiters[name].slot.released)
 
 
-def _end_all(waiters):
+def _end_all(waiters) -> None:
     for waiter in waiters.values():
         waiter.end()
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_one_interactive_job_runs_beside_background_work_but_never_a_second(hard_max):
+def test_one_interactive_job_runs_beside_background_work_but_never_a_second(hard_max: int) -> None:
     pool = _pool(hard_max, budget=1)
     background = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     order, waiters = [], {}
@@ -378,7 +392,7 @@ def test_one_interactive_job_runs_beside_background_work_but_never_a_second(hard
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_one_interactive_job_runs_at_budget_zero_but_never_a_second(hard_max):
+def test_one_interactive_job_runs_at_budget_zero_but_never_a_second(hard_max: int) -> None:
     pool = _pool(hard_max, budget=0)
     order, waiters = [], {}
     try:
@@ -396,7 +410,7 @@ def test_one_interactive_job_runs_at_budget_zero_but_never_a_second(hard_max):
 
 
 @pytest.mark.parametrize("hard_max, budget", [(1, 1), (12, 2)])
-def test_a_job_wider_than_the_budget_runs_alone(hard_max, budget):
+def test_a_job_wider_than_the_budget_runs_alone(hard_max: int, budget: int) -> None:
     pool = _pool(hard_max, budget=budget)
     order, waiters = [], {}
     try:
@@ -422,7 +436,7 @@ def test_a_job_wider_than_the_budget_runs_alone(hard_max, budget):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_after_a_wide_job_bulk_is_granted_before_maintenance(hard_max):
+def test_after_a_wide_job_bulk_is_granted_before_maintenance(hard_max: int) -> None:
     pool = _pool(hard_max, budget=1)
     order, waiters = [], {}
     try:
@@ -444,7 +458,7 @@ def test_after_a_wide_job_bulk_is_granted_before_maintenance(hard_max):
     assert pool.running == 0
 
 
-def test_nothing_passes_a_waiting_wide_head():
+def test_nothing_passes_a_waiting_wide_head() -> None:
     pool = _pool(12, budget=11)
     held = [
         acquire_on_own_thread(pool, WorkLevel.BULK, source="upload_check", should_stop=_never)
@@ -471,7 +485,7 @@ def test_nothing_passes_a_waiting_wide_head():
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_refused_request_stops_the_evaluation(hard_max):
+def test_a_refused_request_stops_the_evaluation(hard_max: int) -> None:
     pool = _pool(hard_max, budget=min(2, hard_max))
     holder = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     order, waiters = [], {}
@@ -489,7 +503,7 @@ def test_a_refused_request_stops_the_evaluation(hard_max):
     assert pool.running == 0
 
 
-def test_hand_walked_queue_one_at_budget_one():
+def test_hand_walked_queue_one_at_budget_one() -> None:
     pool = _pool(1)
     assert pool.budget == 1
     holder = must(pool.acquire(WorkLevel.INTERACTIVE, source="conversion", should_stop=_never))
@@ -530,7 +544,7 @@ def test_hand_walked_queue_one_at_budget_one():
     assert pool.running == 0
 
 
-def test_hand_walked_queue_two_at_budget_zero():
+def test_hand_walked_queue_two_at_budget_zero() -> None:
     pool = _pool(1, budget=0)
     order, waiters = [], {}
     try:
@@ -560,7 +574,7 @@ def test_hand_walked_queue_two_at_budget_zero():
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_budget_below_running_stops_nothing_and_starts_no_bulk_job(hard_max):
+def test_a_budget_below_running_stops_nothing_and_starts_no_bulk_job(hard_max: int) -> None:
     pool = _pool(hard_max, budget=1)
     running = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     order, waiters = [], {}
@@ -586,7 +600,7 @@ def test_a_budget_below_running_stops_nothing_and_starts_no_bulk_job(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_set_budget_clamps_to_zero_and_to_the_hard_maximum(hard_max):
+def test_set_budget_clamps_to_zero_and_to_the_hard_maximum(hard_max: int) -> None:
     pool = _pool(hard_max)
     pool.set_budget(-3)
     assert pool.budget == 0
@@ -597,7 +611,7 @@ def test_set_budget_clamps_to_zero_and_to_the_hard_maximum(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_raised_budget_grants_a_waiting_request_at_once(hard_max):
+def test_a_raised_budget_grants_a_waiting_request_at_once(hard_max: int) -> None:
     pool = _pool(hard_max, budget=0)
     order, waiters = [], {}
     try:
@@ -613,7 +627,7 @@ def test_a_raised_budget_grants_a_waiting_request_at_once(hard_max):
     assert pool.running == 0
 
 
-def test_hand_walked_queue_three_budget_one_dropping_to_zero_with_a_wide_head():
+def test_hand_walked_queue_three_budget_one_dropping_to_zero_with_a_wide_head() -> None:
     pool = _pool(1)
     assert pool.budget == 1
     x = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
@@ -642,7 +656,7 @@ def test_hand_walked_queue_three_budget_one_dropping_to_zero_with_a_wide_head():
 class _Level:
     """A level that a test turns while a request waits."""
 
-    def __init__(self, level):
+    def __init__(self, level) -> None:
         self.value = level
 
     def __call__(self):
@@ -650,7 +664,7 @@ class _Level:
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_waiting_request_is_granted_at_the_level_it_has_turned_to(hard_max):
+def test_a_waiting_request_is_granted_at_the_level_it_has_turned_to(hard_max: int) -> None:
     pool = _pool(hard_max, budget=1)
     holder = must(pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=_never))
     level = _Level(WorkLevel.BULK)
@@ -675,13 +689,13 @@ def test_a_waiting_request_is_granted_at_the_level_it_has_turned_to(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_level_answering_none_withdraws_the_request(hard_max):
+def test_a_level_answering_none_withdraws_the_request(hard_max: int) -> None:
     pool = _pool(hard_max, budget=0)
     level = _Level(WorkLevel.BULK)
     stop = threading.Event()
     result = []
 
-    def run():
+    def run() -> None:
         result.append(pool.acquire(level, source="upload_check", should_stop=stop.is_set))
 
     thread = threading.Thread(target=run, daemon=True)
@@ -699,7 +713,7 @@ def test_a_level_answering_none_withdraws_the_request(hard_max):
         thread.join(5)
 
 
-def test_a_level_answering_none_at_the_start_returns_none_at_once():
+def test_a_level_answering_none_at_the_start_returns_none_at_once() -> None:
     pool = _pool(12)
     assert pool.acquire(lambda: None, source="upload_import", should_stop=_never) is None
     assert _waiting(pool) == 0
@@ -709,20 +723,20 @@ def test_a_level_answering_none_at_the_start_returns_none_at_once():
 class _Clock:
     """A monotonic clock that only a test moves."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.now = 1000.0
 
-    def __call__(self):
+    def __call__(self) -> float:
         return self.now
 
 
 class _Asker:
     """A thread waiting in ``acquire``; ``result`` holds what it returned."""
 
-    def __init__(self, pool, *, level=WorkLevel.BULK, should_stop=_never, timeout_s=None):
+    def __init__(self, pool, *, level=WorkLevel.BULK, should_stop=_never, timeout_s=None) -> None:
         self.result = []
 
-        def run():
+        def run() -> None:
             self.result.append(
                 pool.acquire(
                     level, source="upload_check", should_stop=should_stop, timeout_s=timeout_s
@@ -734,7 +748,7 @@ class _Asker:
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_waiting_request_ends_with_none_when_should_stop_turns_true(hard_max):
+def test_a_waiting_request_ends_with_none_when_should_stop_turns_true(hard_max: int) -> None:
     pool = _pool(hard_max, budget=0)
     stop = threading.Event()
     asker = _Asker(pool, should_stop=stop.is_set)
@@ -750,7 +764,7 @@ def test_a_waiting_request_ends_with_none_when_should_stop_turns_true(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_close_wakes_every_waiter_with_none(hard_max):
+def test_close_wakes_every_waiter_with_none(hard_max: int) -> None:
     pool = _pool(hard_max, budget=0)
     askers = [
         _Asker(pool, level=WorkLevel.BULK),
@@ -769,7 +783,7 @@ def test_close_wakes_every_waiter_with_none(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_an_acquire_after_close_returns_none_at_once(hard_max):
+def test_an_acquire_after_close_returns_none_at_once(hard_max: int) -> None:
     pool = _pool(hard_max)
     pool.close()
     for level in (WorkLevel.INTERACTIVE, WorkLevel.BULK, lambda: WorkLevel.BULK):
@@ -779,7 +793,7 @@ def test_an_acquire_after_close_returns_none_at_once(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_slot_held_at_close_is_kept_and_releases_cleanly(hard_max):
+def test_a_slot_held_at_close_is_kept_and_releases_cleanly(hard_max: int) -> None:
     pool = _pool(hard_max)
     held = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     pool.close()
@@ -791,11 +805,11 @@ def test_a_slot_held_at_close_is_kept_and_releases_cleanly(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_should_stop_runs_without_the_pool_lock_held(hard_max):
+def test_should_stop_runs_without_the_pool_lock_held(hard_max: int) -> None:
     pool = _pool(hard_max, budget=0)
     evaluated = []
 
-    def should_stop():
+    def should_stop() -> bool:
         # Another thread must be able to take the pool's lock while this runs.
         other = threading.Thread(target=pool.evaluate, daemon=True)
         other.start()
@@ -810,18 +824,18 @@ def test_should_stop_runs_without_the_pool_lock_held(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_grant_that_lands_while_should_stop_runs_is_returned(hard_max):
+def test_a_grant_that_lands_while_should_stop_runs_is_returned(hard_max: int) -> None:
     pool = _pool(hard_max, budget=1)
     held = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
     assert held is not None
     result = []
 
-    def should_stop():
+    def should_stop() -> bool:
         # Free the held slot, so the waiting request is granted, then ask to stop.
         held.release()
         return True
 
-    def run():
+    def run() -> None:
         result.append(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=should_stop))
 
     asker = threading.Thread(target=run, daemon=True)
@@ -841,7 +855,7 @@ def _acquire_raising(pool, should_stop):
     """Ask for a bulk slot on another thread; answers what the call raised."""
     raised = []
 
-    def run():
+    def run() -> None:
         try:
             pool.acquire(WorkLevel.BULK, source="warmup", should_stop=should_stop)
         except RuntimeError as e:
@@ -854,12 +868,12 @@ def _acquire_raising(pool, should_stop):
     return raised
 
 
-def test_a_raising_stop_check_leaves_no_request_to_be_granted_to_nobody():
+def test_a_raising_stop_check_leaves_no_request_to_be_granted_to_nobody() -> None:
     pool = _pool(1, budget=1)
     held = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
     assert held is not None
 
-    def boom():
+    def boom() -> NoReturn:
         raise RuntimeError("the stop check failed")
 
     assert len(_acquire_raising(pool, boom)) == 1
@@ -868,12 +882,12 @@ def test_a_raising_stop_check_leaves_no_request_to_be_granted_to_nobody():
     assert all(count == 0 for count in pool.snapshot().waiting.values())
 
 
-def test_a_grant_that_lands_before_the_stop_check_raises_is_given_back():
+def test_a_grant_that_lands_before_the_stop_check_raises_is_given_back() -> None:
     pool = _pool(1, budget=1)
     held = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
     assert held is not None
 
-    def boom():
+    def boom() -> NoReturn:
         # Free the held slot, so the waiting request is granted, then fail.
         held.release()
         raise RuntimeError("the stop check failed")
@@ -884,7 +898,7 @@ def test_a_grant_that_lands_before_the_stop_check_raises_is_given_back():
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_waiting_request_ends_with_none_after_its_time_out(hard_max):
+def test_a_waiting_request_ends_with_none_after_its_time_out(hard_max: int) -> None:
     clock = _Clock()
     pool = WorkPool(hard_maximum=hard_max, base_budget=0, clock=clock, stop_poll_s=0.01)
     polls = []
@@ -907,7 +921,7 @@ def test_a_waiting_request_ends_with_none_after_its_time_out(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_request_granted_before_its_time_out_keeps_its_slot(hard_max):
+def test_a_request_granted_before_its_time_out_keeps_its_slot(hard_max: int) -> None:
     clock = _Clock()
     pool = WorkPool(hard_maximum=hard_max, base_budget=0, clock=clock, stop_poll_s=0.01)
     asker = _Asker(pool, timeout_s=5.0)
@@ -926,7 +940,7 @@ def test_a_request_granted_before_its_time_out_keeps_its_slot(hard_max):
 class _Query:
     """The read query of a source: answers ``value``, or raises when ``fail`` is set."""
 
-    def __init__(self, value):
+    def __init__(self, value) -> None:
         self.value = value
         self.fail = False
         self.calls = 0
@@ -939,15 +953,15 @@ class _Query:
 
 
 class _Wake:
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls = 0
 
-    def __call__(self):
+    def __call__(self) -> None:
         self.calls += 1
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_source_level_answers_its_last_refreshed_value(hard_max):
+def test_a_source_level_answers_its_last_refreshed_value(hard_max: int) -> None:
     pool = _pool(hard_max)
     query, wake = _Query(WorkLevel.BULK), _Wake()
     level = SourceLevel("upload_check", query, pool=pool, wake=wake)
@@ -965,7 +979,9 @@ def test_a_source_level_answers_its_last_refreshed_value(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_raising_query_keeps_the_last_value_and_does_not_raise(hard_max, caplog):
+def test_a_raising_query_keeps_the_last_value_and_does_not_raise(
+    hard_max: int, caplog: pytest.LogCaptureFixture
+) -> None:
     pool = _pool(hard_max)
     query, wake = _Query(WorkLevel.INTERACTIVE), _Wake()
     level = SourceLevel("upload_check", query, pool=pool, wake=wake)
@@ -981,7 +997,7 @@ def test_a_raising_query_keeps_the_last_value_and_does_not_raise(hard_max, caplo
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_refresh_calls_the_sources_wake(hard_max):
+def test_refresh_calls_the_sources_wake(hard_max: int) -> None:
     pool = _pool(hard_max)
     wake = _Wake()
     level = SourceLevel("upload_import", _Query(WorkLevel.BULK), pool=pool, wake=wake)
@@ -992,7 +1008,7 @@ def test_refresh_calls_the_sources_wake(hard_max):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_refresh_moves_a_waiting_request_to_its_new_level_at_once(hard_max):
+def test_refresh_moves_a_waiting_request_to_its_new_level_at_once(hard_max: int) -> None:
     pool = _pool(hard_max, budget=1)
     holder = must(pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=_never))
     query = _Query(WorkLevel.BULK)
@@ -1018,7 +1034,7 @@ def test_refresh_moves_a_waiting_request_to_its_new_level_at_once(hard_max):
 class _RaisingLevel:
     """A level callable that answers ``value`` until ``fail`` is set, then raises."""
 
-    def __init__(self, value):
+    def __init__(self, value) -> None:
         self.value = value
         self.fail = False
 
@@ -1029,7 +1045,9 @@ class _RaisingLevel:
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_raising_level_does_not_escape_an_unrelated_release(hard_max, caplog):
+def test_a_raising_level_does_not_escape_an_unrelated_release(
+    hard_max: int, caplog: pytest.LogCaptureFixture
+) -> None:
     pool = _pool(hard_max, budget=1)
     holder = must(pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=_never))
     raising = _RaisingLevel(WorkLevel.MAINTENANCE)
@@ -1056,10 +1074,12 @@ def test_a_raising_level_does_not_escape_an_unrelated_release(hard_max, caplog):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_refresh_does_not_raise_when_wake_raises(hard_max, caplog):
+def test_refresh_does_not_raise_when_wake_raises(
+    hard_max: int, caplog: pytest.LogCaptureFixture
+) -> None:
     pool = _pool(hard_max)
 
-    def wake():
+    def wake() -> NoReturn:
         raise RuntimeError("wake failed")
 
     query = _Query(WorkLevel.BULK)
@@ -1073,7 +1093,7 @@ def test_refresh_does_not_raise_when_wake_raises(hard_max, caplog):
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_a_level_given_by_value_is_granted_and_an_unknown_value_raises(hard_max):
+def test_a_level_given_by_value_is_granted_and_an_unknown_value_raises(hard_max: int) -> None:
     pool = _pool(hard_max)
     slot = pool.acquire("bulk", source="upload_check", should_stop=_never)
     assert slot is not None
@@ -1090,7 +1110,7 @@ def test_a_level_given_by_value_is_granted_and_an_unknown_value_raises(hard_max)
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
-def test_current_answers_while_another_thread_holds_the_pools_lock(hard_max):
+def test_current_answers_while_another_thread_holds_the_pools_lock(hard_max: int) -> None:
     pool = _pool(hard_max)
     level = SourceLevel("upload_check", _Query(WorkLevel.BULK), pool=pool, wake=_Wake())
     level.refresh()
@@ -1102,7 +1122,7 @@ def test_current_answers_while_another_thread_holds_the_pools_lock(hard_max):
         assert answers == [WorkLevel.BULK]
 
 
-def test_hand_walked_queue_five_budget_zero_with_a_level_that_changes():
+def test_hand_walked_queue_five_budget_zero_with_a_level_that_changes() -> None:
     pool = _pool(1, budget=0)
     query = _Query(WorkLevel.BULK)
     level = SourceLevel("upload_check", query, pool=pool, wake=_Wake())
@@ -1148,14 +1168,14 @@ _FIXED_LEVELS = {
 _PER_REQUEST = ("upload_check", "upload_import")
 
 
-def test_every_kind_of_work_has_one_definition_in_the_order_of_the_sources():
+def test_every_kind_of_work_has_one_definition_in_the_order_of_the_sources() -> None:
     assert tuple(work_pool.WORK_KINDS) == tuple(work_pool.WorkSource)
     assert [kind.value for kind in work_pool.WorkSource] == list(SOURCES)
     assert all(type(source) is str for source in SOURCES)
     assert work_pool.WorkSource.IMPORT_FOLDER == "import_folder"
 
 
-def test_the_fixed_levels_are_those_written_out_here():
+def test_the_fixed_levels_are_those_written_out_here() -> None:
     fixed = {
         kind.value: definition.level
         for kind, definition in work_pool.WORK_KINDS.items()
@@ -1172,7 +1192,7 @@ def test_the_fixed_levels_are_those_written_out_here():
 
 
 @pytest.mark.parametrize("kind", sorted(_FIXED_LEVELS))
-def test_a_fixed_kind_is_granted_at_its_defined_level(kind):
+def test_a_fixed_kind_is_granted_at_its_defined_level(kind) -> None:
     pool = _pool(4)
     slot = must(work_pool.acquire_for(pool, kind, should_stop=_never))
     try:
@@ -1183,7 +1203,7 @@ def test_a_fixed_kind_is_granted_at_its_defined_level(kind):
     pool.close()
 
 
-def test_a_fixed_kind_given_its_own_level_is_accepted():
+def test_a_fixed_kind_given_its_own_level_is_accepted() -> None:
     pool = _pool(4)
     slot = must(
         work_pool.acquire_for(
@@ -1197,7 +1217,7 @@ def test_a_fixed_kind_given_its_own_level_is_accepted():
     pool.close()
 
 
-def test_a_submitted_fixed_kind_runs_at_its_defined_level():
+def test_a_submitted_fixed_kind_runs_at_its_defined_level() -> None:
     pool = _pool(4)
     seen = []
     future = work_pool.submit_for(
@@ -1213,7 +1233,7 @@ def test_a_submitted_fixed_kind_runs_at_its_defined_level():
     pool.close()
 
 
-def test_a_per_request_kind_is_granted_at_the_level_it_asks():
+def test_a_per_request_kind_is_granted_at_the_level_it_asks() -> None:
     pool = _pool(4)
     slot = must(
         work_pool.acquire_for(
@@ -1238,7 +1258,9 @@ def test_a_per_request_kind_is_granted_at_the_level_it_asks():
         ("no_such_work", None, "unknown work pool source"),
     ],
 )
-def test_the_kind_layer_refuses_a_wrong_missing_or_unknown_level_or_kind(kind, level, refusal):
+def test_the_kind_layer_refuses_a_wrong_missing_or_unknown_level_or_kind(
+    kind: str, level, refusal: str
+) -> None:
     pool = _pool(4)
     with pytest.raises(ValueError, match=refusal):
         work_pool.acquire_for(pool, kind, level=level, should_stop=_never)
@@ -1248,12 +1270,12 @@ def test_the_kind_layer_refuses_a_wrong_missing_or_unknown_level_or_kind(kind, l
     pool.close()
 
 
-def test_a_name_and_the_enum_are_the_same_request():
+def test_a_name_and_the_enum_are_the_same_request() -> None:
     pool = _pool(4)
     asked = []
     real = pool.acquire
 
-    def acquire(level, **kwargs):
+    def acquire(level, **kwargs) -> Slot | None:
         asked.append((level, type(kwargs["source"]), kwargs))
         return real(level, **kwargs)
 

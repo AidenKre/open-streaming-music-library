@@ -12,10 +12,12 @@ operation uuid reused on another item conflicts."""
 
 import json
 import uuid
+from collections.abc import Iterator
 from types import SimpleNamespace
 
 import pytest
 
+from tests.conftest import AppClient
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_test_fixtures import NOW, UploadApi, Wakes
@@ -29,7 +31,7 @@ WAV = detected(codec="pcm_s16le", container="wav", mime="audio/wav")
 
 
 class Env(UploadApi):
-    def __init__(self, client):
+    def __init__(self, client) -> None:
         super().__init__(client)
         self.wakes = Wakes()
         client.app.state.upload_sources["upload_import"] = SimpleNamespace(refresh=self.wakes.wake)
@@ -73,7 +75,7 @@ class Env(UploadApi):
 
 
 @pytest.fixture
-def env(client):
+def env(client: AppClient) -> Iterator[Env]:
     yield Env(client)
     client.app.state.upload_sources.pop("upload_import", None)
 
@@ -85,7 +87,7 @@ def _error(response):
 # ── acceptance ──────────────────────────────────────────────────────────────
 
 
-def test_an_accepted_commit_answers_202_with_the_committing_item(env):
+def test_an_accepted_commit_answers_202_with_the_committing_item(env: Env) -> None:
     staged = env.ready()
 
     r, _data = env.commit(
@@ -106,7 +108,7 @@ def test_an_accepted_commit_answers_202_with_the_committing_item(env):
     assert env.wakes.count == 1
 
 
-def test_acceptance_freezes_the_choice_in_a_committing_journal(env):
+def test_acceptance_freezes_the_choice_in_a_committing_journal(env: Env) -> None:
     staged = env.ready()
 
     r, data = env.commit(
@@ -145,7 +147,7 @@ def test_acceptance_freezes_the_choice_in_a_committing_journal(env):
     )
 
 
-def test_a_skip_commit_freezes_empty_edits_and_no_tag_write(env):
+def test_a_skip_commit_freezes_empty_edits_and_no_tag_write(env: Env) -> None:
     staged = env.ready()
 
     r, _ = env.commit(staged)
@@ -159,7 +161,7 @@ def test_a_skip_commit_freezes_empty_edits_and_no_tag_write(env):
     }
 
 
-def test_each_commit_reserves_its_own_track_uuid(env):
+def test_each_commit_reserves_its_own_track_uuid(env: Env) -> None:
     first, second = env.ready(), env.ready()
 
     assert env.commit(first)[0].status_code == 202
@@ -172,7 +174,7 @@ def test_each_commit_reserves_its_own_track_uuid(env):
 # ── replay and conflicts ────────────────────────────────────────────────────
 
 
-def test_an_exact_replay_answers_the_same_receipt_and_freezes_nothing_new(env):
+def test_an_exact_replay_answers_the_same_receipt_and_freezes_nothing_new(env: Env) -> None:
     staged = env.ready()
     first, data = env.commit(staged, edits={"title": "New"})
     [journal] = env.journals()
@@ -185,7 +187,7 @@ def test_an_exact_replay_answers_the_same_receipt_and_freezes_nothing_new(env):
     assert len(env.receipts()) == 1
 
 
-def test_a_replay_with_acknowledgements_in_another_order_is_the_same_operation(env):
+def test_a_replay_with_acknowledgements_in_another_order_is_the_same_operation(env: Env) -> None:
     staged = env.ready()
     acks = {"library_tracks": [T1, T2], "staged_items": [S1]}
     _, data = env.commit(staged, acknowledged_duplicates=acks)
@@ -197,7 +199,7 @@ def test_a_replay_with_acknowledgements_in_another_order_is_the_same_operation(e
     assert len(env.journals()) == 1
 
 
-def test_a_replay_after_the_operation_ended_answers_200(env):
+def test_a_replay_after_the_operation_ended_answers_200(env: Env) -> None:
     staged = env.ready()
     _first, data = env.commit(staged)
     sql(env.db, "UPDATE upload_commit_journal SET state = 'failed', error_code = 'x'")
@@ -221,8 +223,8 @@ def test_a_replay_after_the_operation_ended_answers_200(env):
     ],
 )
 def test_a_replay_answers_200_for_every_ended_operation_and_202_while_it_runs(
-    env, journal_state, status
-):
+    env: Env, journal_state: str, status: int
+) -> None:
     """Every state of the commit journal, not only failed."""
     staged = env.ready()
     _first, data = env.commit(staged)
@@ -236,7 +238,7 @@ def test_a_replay_answers_200_for_every_ended_operation_and_202_while_it_runs(
     assert len(env.receipts()) == 1
 
 
-def test_a_replay_after_the_finished_journal_was_cleaned_answers_200(env):
+def test_a_replay_after_the_finished_journal_was_cleaned_answers_200(env: Env) -> None:
     """The janitor deletes a finished journal; its receipt stays and still answers."""
     staged = env.ready()
     _first, data = env.commit(staged)
@@ -258,7 +260,7 @@ def test_a_replay_after_the_finished_journal_was_cleaned_answers_200(env):
         {"acknowledged_duplicates": {"library_tracks": [T1], "staged_items": []}},
     ],
 )
-def test_the_same_operation_with_another_body_is_a_conflict(env, change):
+def test_the_same_operation_with_another_body_is_a_conflict(env: Env, change) -> None:
     staged = env.ready()
     _, data = env.commit(staged)
     [journal] = env.journals()
@@ -272,7 +274,7 @@ def test_the_same_operation_with_another_body_is_a_conflict(env, change):
     assert env.journals() == [journal]
 
 
-def test_the_same_operation_on_another_item_is_a_conflict(env):
+def test_the_same_operation_on_another_item_is_a_conflict(env: Env) -> None:
     first, second = env.ready(), env.ready()
     _, data = env.commit(first)
 
@@ -283,7 +285,7 @@ def test_the_same_operation_on_another_item_is_a_conflict(env):
     assert len(env.journals()) == 1
 
 
-def test_a_stale_review_version_is_refused_and_stores_no_receipt(env):
+def test_a_stale_review_version_is_refused_and_stores_no_receipt(env: Env) -> None:
     staged = env.ready()
     sql(
         env.db,
@@ -308,7 +310,7 @@ def test_a_stale_review_version_is_refused_and_stores_no_receipt(env):
 @pytest.mark.parametrize(
     "state", ["validating", "failed", "duplicate_conflict", "cancelled", "allocated"]
 )
-def test_only_a_review_ready_item_can_be_committed(env, state):
+def test_only_a_review_ready_item_can_be_committed(env: Env, state: str) -> None:
     staged = env.ready()
     sql(
         env.db,
@@ -323,7 +325,7 @@ def test_only_a_review_ready_item_can_be_committed(env, state):
     assert env.journals() == [] and env.receipts() == []
 
 
-def test_a_second_operation_on_a_committing_item_is_refused(env):
+def test_a_second_operation_on_a_committing_item_is_refused(env: Env) -> None:
     staged = env.ready()
     assert env.commit(staged)[0].status_code == 202
 
@@ -337,7 +339,7 @@ def test_a_second_operation_on_a_committing_item_is_refused(env):
 # ── tag-write support ───────────────────────────────────────────────────────
 
 
-def test_writing_tags_to_a_wav_is_refused_before_acceptance(env):
+def test_writing_tags_to_a_wav_is_refused_before_acceptance(env: Env) -> None:
     staged = env.ready(WAV)
 
     r, data = env.commit(staged, write_tags=True, edits={"title": "New"})
@@ -355,7 +357,7 @@ def test_writing_tags_to_a_wav_is_refused_before_acceptance(env):
     assert env.journals()[0]["work_path"].endswith(".wav")
 
 
-def test_a_wav_commit_without_tags_is_accepted(env):
+def test_a_wav_commit_without_tags_is_accepted(env: Env) -> None:
     staged = env.ready(WAV)
     r, _ = env.commit(staged, edits={"title": "New"})
     assert r.status_code == 202, r.text
@@ -364,7 +366,7 @@ def test_a_wav_commit_without_tags_is_accepted(env):
 # ── unknown, foreign and malformed ──────────────────────────────────────────
 
 
-def test_a_foreign_item_answers_exactly_like_an_unknown_one(env):
+def test_a_foreign_item_answers_exactly_like_an_unknown_one(env: Env) -> None:
     sam = add_test_user(env.db, "sam")
     theirs = env.ready(owner_id=sam)
 
@@ -378,7 +380,7 @@ def test_a_foreign_item_answers_exactly_like_an_unknown_one(env):
     assert env.journals() == [] and env.receipts() == []
 
 
-def test_a_foreign_track_in_the_acknowledgements_answers_like_an_unknown_one(env):
+def test_a_foreign_track_in_the_acknowledgements_answers_like_an_unknown_one(env: Env) -> None:
     sam = add_test_user(env.db, "sam")
     from tests.identity_worker_fixtures import add_track
 
@@ -414,14 +416,14 @@ def test_a_foreign_track_in_the_acknowledgements_answers_like_an_unknown_one(env
     assert strip(a.json()) == strip(b.json())
 
 
-def test_a_body_over_the_bound_is_413(env):
+def test_a_body_over_the_bound_is_413(env: Env) -> None:
     staged = env.ready()
     r, _ = env.commit(staged, raw=b"{" + b" " * (300 * 1024) + b"}")
     assert r.status_code == 413
     assert env.journals() == []
 
 
-def test_a_malformed_body_is_422_without_echoing_it(env):
+def test_a_malformed_body_is_422_without_echoing_it(env: Env) -> None:
     staged = env.ready()
     r, _ = env.commit(staged, edits={"title": "secret-title", "year": 123456})
     assert r.status_code == 422
@@ -429,7 +431,7 @@ def test_a_malformed_body_is_422_without_echoing_it(env):
     assert env.journals() == []
 
 
-def test_an_accepted_commit_can_no_longer_be_cancelled(env):
+def test_an_accepted_commit_can_no_longer_be_cancelled(env: Env) -> None:
     staged = env.ready()
     assert env.commit(staged)[0].status_code == 202
 

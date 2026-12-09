@@ -16,6 +16,8 @@ import json
 import os
 from pathlib import Path
 
+import pytest
+
 import tests.conversion_fixtures as conv
 from app import config
 from app.core.job_runtime import CancelTokens
@@ -25,6 +27,7 @@ from app.services.ffmpeg_runner import CaptureResult, FfmpegProcessRegistry, Too
 from app.services.fingerprinter import FpcalcFingerprinter
 from app.services.ingestion import does_music_pass_quick_check
 from app.services.upload_validation import UploadValidationWorker, probe_upload
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_conversion_fixtures import _settled
 from tests.identity_worker_fakes import make_worker as make_identity_worker
 from tests.identity_worker_fixtures import add_track, make_db
@@ -44,7 +47,7 @@ def _recorded():
     return json.loads(_ANSWERS.read_text())
 
 
-def _replay(site, cmd, bound):
+def _replay(site, cmd, bound) -> CaptureResult | None:
     """The recorded answer to one tool call, chosen by the executable, the fields or
     mode it asks for and its input (the converted ``.tagged.m4a`` reads as ALAC)."""
     if site.endswith(".run_ffmpeg"):
@@ -86,7 +89,7 @@ def _flac(path, title="Orig"):
     return path
 
 
-def _fpcalc():
+def _fpcalc() -> FpcalcFingerprinter:
     return FpcalcFingerprinter("fpcalc", "1.5.1", timeout_s=30)
 
 
@@ -190,7 +193,7 @@ def _metadata_probe(path_text, *, registry=None, job_id=None, forced=()):
 # --- audio_identity, fingerprinter -----------------------------------------------------
 
 
-def test_audio_identity_compute_identity(tmp_path, monkeypatch):
+def test_audio_identity_compute_identity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = _flac(tmp_path / "a.flac")
     tool = _fpcalc()
     registry = FfmpegProcessRegistry()
@@ -212,7 +215,9 @@ def test_audio_identity_compute_identity(tmp_path, monkeypatch):
     ]
 
 
-def test_audio_identity_strict_decode_and_its_retry(tmp_path, monkeypatch):
+def test_audio_identity_strict_decode_and_its_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = _flac(tmp_path / "a.flac")
     registry = FfmpegProcessRegistry()
     calls = ToolCalls(monkeypatch, tmp_path, {"R": registry}, answer=_replay)
@@ -264,7 +269,7 @@ def test_audio_identity_strict_decode_and_its_retry(tmp_path, monkeypatch):
     ]
 
 
-def test_audio_identity_decoded_duration(tmp_path, monkeypatch):
+def test_audio_identity_decoded_duration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = _flac(tmp_path / "a.flac")
     calls = ToolCalls(monkeypatch, tmp_path, answer=_replay)
 
@@ -298,7 +303,7 @@ def test_audio_identity_decoded_duration(tmp_path, monkeypatch):
     ]
 
 
-def test_fingerprinter_fingerprint(tmp_path, monkeypatch):
+def test_fingerprinter_fingerprint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = _flac(tmp_path / "a.flac")
     tool = _fpcalc()
     registry = FfmpegProcessRegistry()
@@ -314,7 +319,9 @@ def test_fingerprinter_fingerprint(tmp_path, monkeypatch):
 # --- metadata, transcoder, ingestion ---------------------------------------------------
 
 
-def test_metadata_tag_write_and_registered_probe(tmp_path, monkeypatch):
+def test_metadata_tag_write_and_registered_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = _flac(tmp_path / "a.flac")
     registry = FfmpegProcessRegistry()
     calls = ToolCalls(monkeypatch, tmp_path, {"R": registry}, answer=_replay)
@@ -360,7 +367,7 @@ def test_metadata_tag_write_and_registered_probe(tmp_path, monkeypatch):
     ]
 
 
-def test_transcoder_transcode(tmp_path, monkeypatch):
+def test_transcoder_transcode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _flac(tmp_path / "a.flac")
     registry = FfmpegProcessRegistry()
     calls = ToolCalls(monkeypatch, tmp_path, {"R": registry}, answer=_replay)
@@ -405,7 +412,7 @@ def test_transcoder_transcode(tmp_path, monkeypatch):
     ]
 
 
-def test_ingestion_quick_check(tmp_path, monkeypatch):
+def test_ingestion_quick_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = _flac(tmp_path / "a.flac")
     registry = FfmpegProcessRegistry()
     calls = ToolCalls(monkeypatch, tmp_path, {"R": registry}, answer=_replay)
@@ -442,7 +449,9 @@ def test_ingestion_quick_check(tmp_path, monkeypatch):
 # --- pipeline, identity worker ----------------------------------------------------------
 
 
-def test_pipeline_ingest(tmp_path, monkeypatch, db):
+def test_pipeline_ingest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase
+) -> None:
     from app.services.cover_art_manager import CoverArtContext, CoverArtManager
     from tests.test_identity_ingest import _pipeline
 
@@ -462,7 +471,9 @@ def test_pipeline_ingest(tmp_path, monkeypatch, db):
     ]
 
 
-def test_identity_worker_exact_then_fingerprint_step(tmp_path, monkeypatch):
+def test_identity_worker_exact_then_fingerprint_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db = make_db(tmp_path)
     path = _flac(tmp_path / "music" / "a.flac")
     add_track(db, path, codec="flac", identity={"fp_state": "pending"})
@@ -493,7 +504,7 @@ def test_identity_worker_exact_then_fingerprint_step(tmp_path, monkeypatch):
 # --- uploads: validation, commit, recovery --------------------------------------------
 
 
-def test_upload_validation_and_commit(tmp_path, monkeypatch):
+def test_upload_validation_and_commit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.upload_commit_fixtures import accept, make_commit_worker
     from tests.upload_validation_fixtures import BOOT, item_row, stage_item
 
@@ -611,7 +622,7 @@ def test_upload_validation_and_commit(tmp_path, monkeypatch):
     ]
 
 
-def test_upload_recovery_digest_verdict(tmp_path, monkeypatch):
+def test_upload_recovery_digest_verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = _flac(tmp_path / "final.flac")
     # The recorded digest of the 22,050 Hz mono 24-bit source.
     digest = _recorded()["sha256"].strip().removeprefix("SHA256=")
@@ -631,7 +642,7 @@ def test_upload_recovery_digest_verdict(tmp_path, monkeypatch):
 # --- conversion ------------------------------------------------------------------------
 
 
-def test_conversion_lossless_job(tmp_path, monkeypatch):
+def test_conversion_lossless_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     source = _flac(conv._root(tmp_path) / "song.flac")
     track = conv._add_track(db, source, codec="flac")

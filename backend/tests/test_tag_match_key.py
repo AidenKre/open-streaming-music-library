@@ -8,46 +8,46 @@ import pytest
 from app.database.core import tag_match_key
 
 
-def _matches(left, right):
+def _matches(left, right) -> bool:
     return tag_match_key(left) == tag_match_key(right)
 
 
-def test_nfd_and_nfc_spellings_match():
+def test_nfd_and_nfc_spellings_match() -> None:
     nfc = unicodedata.normalize("NFC", "Björk")
     nfd = unicodedata.normalize("NFD", "Björk")
     assert nfc != nfd
     assert _matches(nfc, nfd)
 
 
-def test_case_of_non_ascii_letters_is_kept_apart():
+def test_case_of_non_ascii_letters_is_kept_apart() -> None:
     assert not _matches("Björk", "BJÖRK")
 
 
-def test_ascii_case_is_folded():
+def test_ascii_case_is_folded() -> None:
     assert _matches("Bjork", "BJORK")
 
 
-def test_surrounding_white_space_is_stripped():
+def test_surrounding_white_space_is_stripped() -> None:
     assert tag_match_key("  Title \t") == "title"
     assert _matches("  Title ", "Title")
 
 
 @pytest.mark.parametrize("value", ["", " ", " \t\n "])
-def test_empty_and_white_space_only_are_missing(value):
+def test_empty_and_white_space_only_are_missing(value: str) -> None:
     assert tag_match_key(value) is None
 
 
-def test_none_is_missing():
+def test_none_is_missing() -> None:
     assert tag_match_key(None) is None
 
 
-def test_one_side_missing_does_not_match():
+def test_one_side_missing_does_not_match() -> None:
     assert not _matches("Title", None)
     assert not _matches(None, "Title")
     assert not _matches("", "Title")
 
 
-def test_both_missing_match():
+def test_both_missing_match() -> None:
     assert _matches(None, None)
     assert _matches(None, "  ")
 
@@ -69,7 +69,7 @@ def test_both_missing_match():
         "A-Z [ \\ ] ^ _ `",
     ],
 )
-def test_case_folding_equals_sqlite_lower(text):
+def test_case_folding_equals_sqlite_lower(text: str) -> None:
     connection = sqlite3.connect(":memory:")
     try:
         lowered = connection.execute("SELECT LOWER(?)", (text,)).fetchone()[0]

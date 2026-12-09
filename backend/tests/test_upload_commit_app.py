@@ -7,16 +7,20 @@ startup resumes and reconciles queued work.
 No sleeps: a thread test waits on an event (bounded)."""
 
 import threading
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.services import identity_worker as identity_worker_mod
 from app.services.upload_commit import UploadCommitWorker
+from tests.conftest import ConfigureApp
+from tests.database_fixtures import OwnedTestDatabase
 from tests.upload_commit_fixtures import CommitPool, accept, journal, make_commit_worker, ready_item
 
 # Other test files import FakeCommit from here.
-from tests.worker_app_fixtures import FakeCommit, _lock_is_held  # noqa: F401
+from tests.worker_app_fixtures import FakeCommit, _lock_is_held
 
 WAIT_S = 10  # an upper bound only; every wait ends on an event
 ON = {"ENABLE_UPLOAD_COMMIT_WORKER": "true"}
@@ -25,7 +29,9 @@ ON = {"ENABLE_UPLOAD_COMMIT_WORKER": "true"}
 # ── the thread ──────────────────────────────────────────────────────────────
 
 
-def test_the_thread_prepares_what_is_queued_and_stops_on_request(db, music):
+def test_the_thread_prepares_what_is_queued_and_stops_on_request(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, ready_item(db, music / ".uploads"))
     finished = threading.Event()
     real_prepare = db.prepare_upload_commit
@@ -52,13 +58,13 @@ def test_the_thread_prepares_what_is_queued_and_stops_on_request(db, music):
     assert journal(db, commit)["state"] == "prepared"
 
 
-def test_a_worker_never_started_joins_at_once(db, music):
+def test_a_worker_never_started_joins_at_once(db: OwnedTestDatabase, music: Path) -> None:
     worker = make_commit_worker(db, music)
     assert worker.join(timeout=0)
     assert worker.done.done()
 
 
-def test_a_second_start_is_an_error(db, music):
+def test_a_second_start_is_an_error(db: OwnedTestDatabase, music: Path) -> None:
     setup = CommitPool(db)
     worker = setup.worker(db, music, idle_poll_s=3600)
     worker.start()
@@ -73,12 +79,14 @@ def test_a_second_start_is_an_error(db, music):
 # ── the app's lifespan ──────────────────────────────────────────────────────
 
 
-def test_the_worker_is_off_unless_enabled(configure_app):
+def test_the_worker_is_off_unless_enabled(configure_app: ConfigureApp) -> None:
     with TestClient(configure_app().app) as c:
         assert c.app.state.upload_commit_worker is None
 
 
-def test_the_enabled_worker_runs_while_the_app_runs_and_stops_with_it(configure_app, tmp_path):
+def test_the_enabled_worker_runs_while_the_app_runs_and_stops_with_it(
+    configure_app: ConfigureApp, tmp_path: Path
+) -> None:
     with TestClient(configure_app(env=ON).app) as c:
         worker = c.app.state.upload_commit_worker[0]
         assert isinstance(worker, UploadCommitWorker)
@@ -88,7 +96,9 @@ def test_the_enabled_worker_runs_while_the_app_runs_and_stops_with_it(configure_
     assert not _lock_is_held(tmp_path / "data")
 
 
-def test_the_worker_gets_the_apps_shared_parts_and_its_own_registry(configure_app, fake_commit):
+def test_the_worker_gets_the_apps_shared_parts_and_its_own_registry(
+    configure_app: ConfigureApp, fake_commit: type[FakeCommit]
+) -> None:
     with TestClient(configure_app(env=ON).app) as c:
         worker = fake_commit.instances[0]
         state = c.app.state
@@ -106,8 +116,8 @@ def test_the_worker_gets_the_apps_shared_parts_and_its_own_registry(configure_ap
 
 
 def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
-    configure_app, fake_commit, monkeypatch
-):
+    configure_app: ConfigureApp, fake_commit: type[FakeCommit], monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"})
     real_recovery = main.run_startup_recovery
     real = {
@@ -140,8 +150,8 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
 
 
 def test_the_instance_lock_is_kept_until_a_slow_commit_worker_ends(
-    configure_app, fake_commit, tmp_path
-):
+    configure_app: ConfigureApp, fake_commit: type[FakeCommit], tmp_path: Path
+) -> None:
     with TestClient(configure_app(env=ON).app):
         worker = fake_commit.instances[0]
         worker.join_ends_thread = False
@@ -153,9 +163,12 @@ def test_the_instance_lock_is_kept_until_a_slow_commit_worker_ends(
 
 
 def test_a_failing_startup_after_the_worker_started_stops_it_and_frees_the_lock(
-    configure_app, fake_commit, monkeypatch, tmp_path
-):
-    def failing_start(self):
+    configure_app: ConfigureApp,
+    fake_commit: type[FakeCommit],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    def failing_start(self) -> NoReturn:
         raise RuntimeError("identity worker could not start")
 
     monkeypatch.setattr(identity_worker_mod.AudioIdentityWorker, "start", failing_start)

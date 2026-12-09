@@ -8,6 +8,8 @@ re-hashing."""
 
 import os
 import sqlite3
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -16,6 +18,7 @@ from app.services.audio_identity import FingerprintIdentity
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed, ValidationInterrupted
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_track, sql
 from tests.rows import must
 from tests.upload_validation_fixtures import (
@@ -34,7 +37,7 @@ from tests.upload_validation_fixtures import (
 
 
 @pytest.fixture
-def root(uploads_root):
+def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
@@ -45,7 +48,9 @@ def _error(row):
 # ── item failures ─────────────────────────────────────────────────────────
 
 
-def test_a_probe_timeout_fails_the_item_retryably_and_keeps_its_source(db, root):
+def test_a_probe_timeout_fails_the_item_retryably_and_keeps_its_source(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root, content=b"abc")
 
     outcome = make_worker(
@@ -65,7 +70,9 @@ def test_a_probe_timeout_fails_the_item_retryably_and_keeps_its_source(db, root)
     assert source_rows(db, staged) == [{"purpose": UPLOAD_SOURCE, "bytes": 3}]
 
 
-def test_invalid_audio_fails_the_item_for_good_and_gives_its_bytes_back(db, root):
+def test_invalid_audio_fails_the_item_for_good_and_gives_its_bytes_back(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root, content=b"abc")
 
     make_worker(db, root, probe=FakeProbe(ValidationFailed(upload_invalid_audio()))).process_one()
@@ -77,10 +84,12 @@ def test_invalid_audio_fails_the_item_for_good_and_gives_its_bytes_back(db, root
     assert source_rows(db, staged) == []
 
 
-def test_a_source_that_cannot_be_removed_stays_recorded_and_counted(db, root, monkeypatch):
+def test_a_source_that_cannot_be_removed_stays_recorded_and_counted(
+    db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = stage_item(db, root, content=b"abc")
 
-    def refuse(path):
+    def refuse(path) -> NoReturn:
         raise PermissionError("no")
 
     with monkeypatch.context() as scoped:
@@ -96,7 +105,7 @@ def test_a_source_that_cannot_be_removed_stays_recorded_and_counted(db, root, mo
     assert source_rows(db, staged) == [{"purpose": UPLOAD_SOURCE, "bytes": 3}]
 
 
-def test_a_missing_source_fails_retryably(db, root):
+def test_a_missing_source_fails_retryably(db: OwnedTestDatabase, root: Path) -> None:
     staged = stage_item(db, root)
     staged["source"].unlink()
     probe = FakeProbe()
@@ -107,7 +116,9 @@ def test_a_missing_source_fails_retryably(db, root):
     assert probe.calls == []
 
 
-def test_a_recorded_source_outside_the_uploads_tree_is_never_read_or_removed(db, root, tmp_path):
+def test_a_recorded_source_outside_the_uploads_tree_is_never_read_or_removed(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     staged = stage_item(db, root)
     outside = tmp_path / "elsewhere.flac"
     outside.write_bytes(b"not ours")
@@ -125,7 +136,9 @@ def test_a_recorded_source_outside_the_uploads_tree_is_never_read_or_removed(db,
     assert outside.read_bytes() == b"not ours"
 
 
-def test_an_unexpected_error_before_the_check_fails_the_item_retryably(db, root):
+def test_an_unexpected_error_before_the_check_fails_the_item_retryably(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root)
 
     outcome = make_worker(db, root, probe=FakeProbe(RuntimeError("boom"))).process_one()
@@ -137,10 +150,12 @@ def test_an_unexpected_error_before_the_check_fails_the_item_retryably(db, root)
     assert row["lease_boot_id"] is None
 
 
-def test_a_database_error_at_the_finish_fails_the_item_retryably(db, root, monkeypatch):
+def test_a_database_error_at_the_finish_fails_the_item_retryably(
+    db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = stage_item(db, root)
 
-    def broken(**kwargs):
+    def broken(**kwargs) -> NoReturn:
         raise sqlite3.OperationalError("disk I/O error")  # a busy database is a retry, not this
 
     monkeypatch.setattr(db, "finish_upload_validation", broken)
@@ -149,7 +164,7 @@ def test_a_database_error_at_the_finish_fails_the_item_retryably(db, root, monke
     assert _error(item_row(db, staged)) == ("failed", "upload_validation_failed", 1)
 
 
-def test_a_failed_item_never_blocks_the_next(db, root):
+def test_a_failed_item_never_blocks_the_next(db: OwnedTestDatabase, root: Path) -> None:
     bad = stage_item(db, root, content=b"bad", progress_at=1)
     good = stage_item(db, root, content=b"good", progress_at=2)
     probe = FakeProbe(RuntimeError("boom"))
@@ -163,7 +178,7 @@ def test_a_failed_item_never_blocks_the_next(db, root):
     assert worker.process_one() == "idle"
 
 
-def test_an_interrupted_probe_writes_nothing(db, root):
+def test_an_interrupted_probe_writes_nothing(db: OwnedTestDatabase, root: Path) -> None:
     # A stop kills the probe (a kill without a stop or cancel fails the item instead).
     staged = stage_item(db, root)
     before = item_row(db, staged)
@@ -185,7 +200,7 @@ def test_an_interrupted_probe_writes_nothing(db, root):
 # ── advisory failures: the item is still reviewable ───────────────────────
 
 
-def test_an_identity_computation_that_raises_is_advisory(db, root):
+def test_an_identity_computation_that_raises_is_advisory(db: OwnedTestDatabase, root: Path) -> None:
     staged = stage_item(db, root)
     compute = FakeCompute()
     compute.raises = RuntimeError("boom")
@@ -200,10 +215,12 @@ def test_an_identity_computation_that_raises_is_advisory(db, root):
     assert must(identity_row(db, staged))["failure_reason"] == "internal_error"
 
 
-def test_a_finder_error_is_advisory_and_reported_as_a_failed_check(db, root, monkeypatch):
+def test_a_finder_error_is_advisory_and_reported_as_a_failed_check(
+    db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = stage_item(db, root)
 
-    def broken(*args, **kwargs):
+    def broken(*args, **kwargs) -> NoReturn:
         raise RuntimeError("finder broke")
 
     monkeypatch.setattr(upload_validation, "exact_upload_matches", broken)
@@ -223,8 +240,8 @@ def test_a_finder_error_is_advisory_and_reported_as_a_failed_check(db, root, mon
 
 @pytest.mark.parametrize("duration_s", [None, 0.0, -3.0])
 def test_a_print_that_would_not_read_back_is_stored_failed_never_fails_the_item(
-    db, root, duration_s
-):
+    db: OwnedTestDatabase, root: Path, duration_s: float | None
+) -> None:
     # A current print without a positive duration.
     staged = stage_item(db, root, content=b"a")
     compute = FakeCompute()
@@ -248,7 +265,9 @@ def test_a_print_that_would_not_read_back_is_stored_failed_never_fails_the_item(
 
 
 @pytest.mark.parametrize("magic", [b"PK\x03\x04", b"PK\x05\x06"])
-def test_a_zip_is_never_probed_as_audio_and_by_default_is_refused(db, root, magic):
+def test_a_zip_is_never_probed_as_audio_and_by_default_is_refused(
+    db: OwnedTestDatabase, root: Path, magic: bytes
+) -> None:
     staged = stage_item(db, root, content=magic + b"rest")
     probe = FakeProbe()
 
@@ -258,7 +277,9 @@ def test_a_zip_is_never_probed_as_audio_and_by_default_is_refused(db, root, magi
     assert probe.calls == []
 
 
-def test_a_zip_goes_to_the_zip_handler_when_one_is_plugged_in(db, root):
+def test_a_zip_goes_to_the_zip_handler_when_one_is_plugged_in(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root, content=b"PK\x03\x04rest")
     handled = []
     probe = FakeProbe()
@@ -275,7 +296,9 @@ def test_a_zip_goes_to_the_zip_handler_when_one_is_plugged_in(db, root):
 # ── re-check from the stored identity (retry of duplicate_conflict) ───────
 
 
-def test_an_item_with_a_stored_identity_is_rechecked_without_probing_or_hashing(db, root):
+def test_an_item_with_a_stored_identity_is_rechecked_without_probing_or_hashing(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root, content=b"audio-A")
     make_worker(db, root).process_one()
     stored = identity_row(db, staged)
@@ -310,7 +333,7 @@ def test_an_item_with_a_stored_identity_is_rechecked_without_probing_or_hashing(
     assert item_row(db, staged)["review_version"] == 1
 
 
-def test_a_flagged_item_never_blocks_the_queue(db, root):
+def test_a_flagged_item_never_blocks_the_queue(db: OwnedTestDatabase, root: Path) -> None:
     # A validating row that carries the durable cancel flag is
     # never claimed, and the items behind it are still validated.
     flagged = stage_item(db, root, content=b"flagged", progress_at=1)

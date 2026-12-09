@@ -5,11 +5,14 @@ publish), the tag edits and the conversions."""
 
 import os
 import sqlite3
+from pathlib import Path
+from typing import NoReturn
 from unittest.mock import Mock, patch
 
 import pytest
 
 from app.database.tracks import SIZE_UNCHANGED
+from app.models import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity, journal_settle
 from app.services import conversion as conversion_module
@@ -20,6 +23,7 @@ from app.services.track_editor import MasterSwapPending, TrackEditor
 from app.services.track_locks import TrackLocks
 from tests import conversion_fixtures as conv
 from tests.crash import Crash
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_journal, sql
 from tests.identity_worker_fixtures import add_track as add_identity_track
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
@@ -46,16 +50,16 @@ _LONGER_TAG_BLOCK = b"+a much longer tag block"
 _PADDING = b"#" * 40
 
 
-def _track(path):
+def _track(path) -> Track:
     return track_of(path, duration=287.5, track_number=None, disc_number=None)
 
 
-def _plant_m4a(path):
+def _plant_m4a(path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(_TINY_M4A)
 
 
-def _plant_source(path, audio):
+def _plant_source(path, audio) -> None:
     path.write_bytes(master(audio, "T", "Art") + _PADDING)
 
 
@@ -64,7 +68,7 @@ def _size_of(db, uuid_id):
     return row["file_size"]
 
 
-def test_add_track_records_the_size_of_the_file(db, tmp_path):
+def test_add_track_records_the_size_of_the_file(db: OwnedTestDatabase, tmp_path: Path) -> None:
     path = tmp_path / "lib" / "a.flac"
     path.parent.mkdir()
     path.write_bytes(b"x" * 1234)
@@ -75,7 +79,9 @@ def test_add_track_records_the_size_of_the_file(db, tmp_path):
     assert _size_of(db, track.uuid_id) == 1234
 
 
-def test_add_track_records_unknown_not_zero_for_a_file_that_cannot_be_read(db, tmp_path):
+def test_add_track_records_unknown_not_zero_for_a_file_that_cannot_be_read(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     track = _track(tmp_path / "lib" / "missing.flac")
 
     assert db.add_track(track, owner_id=db.owner_id) is True
@@ -83,7 +89,9 @@ def test_add_track_records_unknown_not_zero_for_a_file_that_cannot_be_read(db, t
     assert _size_of(db, track.uuid_id) is None
 
 
-def test_an_upload_publish_records_the_size_of_the_final_file(db, music):
+def test_an_upload_publish_records_the_size_of_the_final_file(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, ready_item(db, music / ".uploads"))
     publisher = make_publisher(db, music)
 
@@ -96,7 +104,9 @@ def test_an_upload_publish_records_the_size_of_the_final_file(db, music):
     assert _size_of(db, commit["track"]) == size
 
 
-def test_an_upload_publish_whose_file_cannot_be_read_records_unknown(db, music, monkeypatch):
+def test_an_upload_publish_whose_file_cannot_be_read_records_unknown(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = accept(db, ready_item(db, music / ".uploads"))
     publisher = make_publisher(db, music)
     monkeypatch.setattr(audio_identity, "stat_snapshot", lambda path: None)
@@ -117,11 +127,13 @@ def _row(db, uuid_id):
     return row
 
 
-def _editor(library):
+def _editor(library) -> TrackEditor:
     return TrackEditor(library, library / ".staging")
 
 
-def test_a_relocating_tag_edit_records_the_size_of_the_new_file(tmp_path, monkeypatch):
+def test_a_relocating_tag_edit_records_the_size_of_the_new_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(
         track_editor_module, "write_metadata_tags", FakeTagWriter(extra=_LONGER_TAG_BLOCK)
     )
@@ -146,7 +158,9 @@ def test_a_relocating_tag_edit_records_the_size_of_the_new_file(tmp_path, monkey
     assert row["file_size"] != os.stat(audio).st_size if audio.exists() else True
 
 
-def test_a_database_only_edit_leaves_a_known_size_as_it_was(db, tmp_path):
+def test_a_database_only_edit_leaves_a_known_size_as_it_was(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     path = tmp_path / "lib" / "a.flac"
     path.parent.mkdir()
     path.write_bytes(b"x" * 500)
@@ -160,7 +174,7 @@ def test_a_database_only_edit_leaves_a_known_size_as_it_was(db, tmp_path):
     assert _row(db, track.uuid_id)["file_size"] == 500
 
 
-def test_a_wav_edit_leaves_a_known_size_as_it_was(db, tmp_path):
+def test_a_wav_edit_leaves_a_known_size_as_it_was(db: OwnedTestDatabase, tmp_path: Path) -> None:
     path = tmp_path / "lib" / "a.wav"
     path.parent.mkdir()
     path.write_bytes(b"x" * 500)
@@ -175,7 +189,9 @@ def test_a_wav_edit_leaves_a_known_size_as_it_was(db, tmp_path):
     assert _row(db, track.uuid_id)["file_size"] == 500
 
 
-def test_the_edit_writes_a_size_or_unknown_when_it_is_given_one(db, tmp_path):
+def test_the_edit_writes_a_size_or_unknown_when_it_is_given_one(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     path = tmp_path / "lib" / "a.flac"
     path.parent.mkdir()
     path.write_bytes(b"x" * 500)
@@ -193,7 +209,9 @@ def test_the_edit_writes_a_size_or_unknown_when_it_is_given_one(db, tmp_path):
     assert _row(db, track.uuid_id)["file_size"] is None
 
 
-def test_an_unchanged_size_with_a_new_path_is_refused_and_nothing_is_written(db, tmp_path):
+def test_an_unchanged_size_with_a_new_path_is_refused_and_nothing_is_written(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     path = tmp_path / "lib" / "a.flac"
     path.parent.mkdir()
     path.write_bytes(b"x" * 500)
@@ -215,7 +233,9 @@ def test_an_unchanged_size_with_a_new_path_is_refused_and_nothing_is_written(db,
     assert [t.metadata.title for t in db.get_tracks()] == ["Airbag"]
 
 
-def test_an_in_place_tag_edit_commits_the_size_of_the_staged_copy(tmp_path, monkeypatch):
+def test_an_in_place_tag_edit_commits_the_size_of_the_staged_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The commit comes before the swap: when the swap fails, the row already
     names the staged copy's size, the file that becomes the master."""
     monkeypatch.setattr(
@@ -228,7 +248,7 @@ def test_an_in_place_tag_edit_commits_the_size_of_the_staged_copy(tmp_path, monk
     track = _add_track(db, audio, "Old", "Art")
     old_size = os.stat(audio).st_size
 
-    def refused(src, dst):
+    def refused(src, dst) -> NoReturn:
         raise OSError("simulated replace failure")
 
     monkeypatch.setattr(os, "replace", refused)
@@ -249,8 +269,8 @@ def test_an_in_place_tag_edit_commits_the_size_of_the_staged_copy(tmp_path, monk
 
 
 def test_after_an_in_place_tag_edit_the_row_holds_the_size_of_the_file_on_disk(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(
         track_editor_module, "write_metadata_tags", FakeTagWriter(extra=_LONGER_TAG_BLOCK)
     )
@@ -278,7 +298,7 @@ def test_after_an_in_place_tag_edit_the_row_holds_the_size_of_the_file_on_disk(
 # A conversion: the size follows the file that becomes the master.
 
 
-def _spy(db, name, seen, before=None):
+def _spy(db, name, seen, before=None) -> None:
     real = getattr(db, name)
 
     def spy(*args, **kwargs):
@@ -290,7 +310,9 @@ def _spy(db, name, seen, before=None):
     setattr(db, name, spy)
 
 
-def test_a_conversion_that_moves_the_file_records_the_size_of_the_moved_file(tmp_path, monkeypatch):
+def test_a_conversion_that_moves_the_file_records_the_size_of_the_moved_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     install_lossy_conversion_tools(monkeypatch, orch)
     source = conv._root(tmp_path) / "song.flac"
@@ -312,7 +334,9 @@ def test_a_conversion_that_moves_the_file_records_the_size_of_the_moved_file(tmp
     assert row["file_size"] == size
 
 
-def test_an_in_place_conversion_commits_the_size_of_the_staged_copy(tmp_path, monkeypatch):
+def test_an_in_place_conversion_commits_the_size_of_the_staged_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The commit comes before the swap: when the process dies at the swap, the
     row already names the staged copy's size, the file that becomes the master."""
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
@@ -323,7 +347,7 @@ def test_an_in_place_conversion_commits_the_size_of_the_staged_copy(tmp_path, mo
     old_size = os.stat(source).st_size
     real_replace = os.replace
 
-    def crash_at_the_swap(src, dst, *args, **kwargs):
+    def crash_at_the_swap(src, dst, *args, **kwargs) -> None:
         if ".tagged." in str(src):
             raise Crash()
         return real_replace(src, dst, *args, **kwargs)
@@ -340,7 +364,9 @@ def test_an_in_place_conversion_commits_the_size_of_the_staged_copy(tmp_path, mo
     assert _size_of(db, track.uuid_id) == staged_size
 
 
-def test_an_in_place_conversion_has_no_moment_with_a_stale_size(tmp_path, monkeypatch):
+def test_an_in_place_conversion_has_no_moment_with_a_stale_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Between the commit and the identity write the row holds the size of the
     file now at the path; the identity write stores it again from that file."""
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
@@ -371,7 +397,9 @@ def test_an_in_place_conversion_has_no_moment_with_a_stale_size(tmp_path, monkey
     assert _size_of(db, track.uuid_id) == new_size
 
 
-def test_the_conversion_identity_write_stores_the_size_of_its_stat(db, tmp_path):
+def test_the_conversion_identity_write_stores_the_size_of_its_stat(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     path = tmp_path / "lib" / "a.flac"
     path.parent.mkdir()
     path.write_bytes(b"x" * 500)
@@ -393,7 +421,7 @@ def _refuse_the_swap(monkeypatch):
     real_replace = os.replace
     refused = []
 
-    def replace(src, dst, *args, **kwargs):
+    def replace(src, dst, *args, **kwargs) -> None:
         if ".tagged." in str(src) and not refused:
             refused.append(os.stat(src).st_size)
             raise OSError("simulated rename failure")
@@ -413,7 +441,9 @@ def _same_format_job(tmp_path, monkeypatch):
     return db, coordinator, track, source, job_id
 
 
-def test_a_refused_same_format_swap_ends_with_the_size_of_the_original(tmp_path, monkeypatch):
+def test_a_refused_same_format_swap_ends_with_the_size_of_the_original(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, coordinator, track, source, _job_id = _same_format_job(tmp_path, monkeypatch)
     original_size = os.stat(source).st_size
     seen = []
@@ -431,12 +461,12 @@ def test_a_refused_same_format_swap_ends_with_the_size_of_the_original(tmp_path,
 
 
 def test_a_refused_swap_whose_undo_fails_keeps_the_staged_size_until_the_next_start(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, coordinator, track, source, job_id = _same_format_job(tmp_path, monkeypatch)
     original_size = os.stat(source).st_size
 
-    def busy(*args, **kwargs):
+    def busy(*args, **kwargs) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(db, "undo_inplace_conversion", busy)
@@ -451,7 +481,7 @@ def test_a_refused_swap_whose_undo_fails_keeps_the_staged_size_until_the_next_st
     assert _size_of(db, track.uuid_id) == staged_size
 
 
-def _committed_in_place(tmp_path, staged_size):
+def _committed_in_place(tmp_path, staged_size) -> tuple[OwnedTestDatabase, Track, int, int | None]:
     db, orch, _ = conv._make_orchestrator(tmp_path)
     source = conv._root(tmp_path) / "song.mp3"
     source.write_bytes(b"x" * 700)
@@ -473,7 +503,9 @@ def _committed_in_place(tmp_path, staged_size):
 
 
 @pytest.mark.parametrize("original_size", [700, None])
-def test_the_undo_writes_the_size_it_is_given_or_unknown(tmp_path, original_size):
+def test_the_undo_writes_the_size_it_is_given_or_unknown(
+    tmp_path: Path, original_size: int | None
+) -> None:
     db, track, job_id, journal_id = _committed_in_place(tmp_path, 333)
 
     assert (
@@ -508,7 +540,7 @@ def _settle_refresh(db):
     )
 
 
-def test_the_settle_refresh_records_the_size_of_the_changed_file(tmp_path):
+def test_the_settle_refresh_records_the_size_of_the_changed_file(tmp_path: Path) -> None:
     db = _db(tmp_path)
     path = tmp_path / "music" / "owner" / "Radiohead" / "lucky.flac"
     path.parent.mkdir(parents=True)
@@ -526,12 +558,12 @@ def test_the_settle_refresh_records_the_size_of_the_changed_file(tmp_path):
     assert _size_of(db, track.uuid_id) == os.stat(path).st_size == 28
 
 
-def _stale_size(w, size=999_999):
+def _stale_size(w, size=999_999) -> None:
     with w.db._connection(commit=True) as conn:
         conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (size, w.uuid))
 
 
-def test_recovery_that_adopts_a_copy_records_its_size(tmp_path):
+def test_recovery_that_adopts_a_copy_records_its_size(tmp_path: Path) -> None:
     w = settle_world(tmp_path, intent="convert", db_at="O", o=0, n=1, t=0)
     _stale_size(w)
 
@@ -544,7 +576,7 @@ def test_recovery_that_adopts_a_copy_records_its_size(tmp_path):
     assert size == os.stat(w.paths["N"]).st_size
 
 
-def test_recovery_that_reads_the_old_file_again_records_its_size(tmp_path):
+def test_recovery_that_reads_the_old_file_again_records_its_size(tmp_path: Path) -> None:
     w = settle_world(tmp_path, intent="convert-inplace", db_at="O", o=1, t="dangling")
     _stale_size(w)
 
@@ -553,7 +585,9 @@ def test_recovery_that_reads_the_old_file_again_records_its_size(tmp_path):
     assert _size_of(w.db, w.uuid) == os.stat(w.paths["O"]).st_size
 
 
-def test_recovery_that_cannot_read_the_size_records_unknown(tmp_path, monkeypatch):
+def test_recovery_that_cannot_read_the_size_records_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     w = settle_world(tmp_path, intent="convert-inplace", db_at="O", o=1, t="dangling")
     _stale_size(w)
     monkeypatch.setattr(journal_settle, "stat_snapshot", lambda path: None)
@@ -563,7 +597,7 @@ def test_recovery_that_cannot_read_the_size_records_unknown(tmp_path, monkeypatc
     assert _size_of(w.db, w.uuid) is None
 
 
-def test_a_leftover_registered_at_start_up_records_its_size(tmp_path):
+def test_a_leftover_registered_at_start_up_records_its_size(tmp_path: Path) -> None:
     w = settle_world(
         tmp_path, intent="relocate", db_at="O", o=1, n=1, t=1, contents={"N": b"B|foreign"}
     )
@@ -599,13 +633,13 @@ _EXACT_STEP = {
 }
 
 
-def _stale_identity_track(db, size=999):
+def _stale_identity_track(db, size=999) -> str:
     uuid_id = add_identity_track(db, "/m/1.flac", identity={"generation": 3})
     sql(db, "UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (size, uuid_id))
     return uuid_id
 
 
-def test_an_exact_identity_step_writes_the_size_of_its_fresh_stat(db):
+def test_an_exact_identity_step_writes_the_size_of_its_fresh_stat(db: OwnedTestDatabase) -> None:
     uuid_id = _stale_identity_track(db)
 
     assert (
@@ -622,7 +656,7 @@ def test_an_exact_identity_step_writes_the_size_of_its_fresh_stat(db):
     assert _size_of(db, uuid_id) == 4321
 
 
-def test_a_fingerprint_identity_step_writes_no_size(db):
+def test_a_fingerprint_identity_step_writes_no_size(db: OwnedTestDatabase) -> None:
     uuid_id = _stale_identity_track(db)
 
     assert (
@@ -640,7 +674,7 @@ def test_a_fingerprint_identity_step_writes_no_size(db):
     assert _size_of(db, uuid_id) == 999
 
 
-def test_an_identity_step_without_a_stat_writes_no_size(db):
+def test_an_identity_step_without_a_stat_writes_no_size(db: OwnedTestDatabase) -> None:
     uuid_id = _stale_identity_track(db)
     values = {k: v for k, v in _EXACT_STEP.items() if not k.startswith("stat_")}
 
@@ -658,7 +692,9 @@ def test_an_identity_step_without_a_stat_writes_no_size(db):
     assert _size_of(db, uuid_id) == 999
 
 
-def test_an_identity_step_for_a_track_with_a_kept_journal_row_writes_no_size(db):
+def test_an_identity_step_for_a_track_with_a_kept_journal_row_writes_no_size(
+    db: OwnedTestDatabase,
+) -> None:
     uuid_id = _stale_identity_track(db)
     add_journal(db, uuid_id)
 

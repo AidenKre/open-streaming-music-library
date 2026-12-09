@@ -3,10 +3,13 @@ queues, and how old the oldest is. Run on a real database, and each query's plan
 asserted to use its index."""
 
 import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
 from app.database.core import open_connection
+from app.database.database import Database
 from app.database.identity import IdentityPart
 from app.database.import_queue import ImportQueuePart
 from app.database.upload_queue import INTERACTIVE_READY_LIMIT, UploadQueuePart
@@ -18,7 +21,7 @@ SHA = "a" * 64
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(tmp_path: Path) -> Iterator[Database]:
     database = plain_database(tmp_path)
     database.hold_open()
     try:
@@ -181,11 +184,13 @@ def plan(db, statement: str, args=()) -> str:
 # ---- the check queue -------------------------------------------------------------------
 
 
-def test_check_backlog_of_an_empty_queue_is_zero_and_has_no_age(db):
+def test_check_backlog_of_an_empty_queue_is_zero_and_has_no_age(db: Database) -> None:
     assert db.upload_check_backlog(5000, "boot") == {"interactive": (0, None), "bulk": (0, None)}
 
 
-def test_check_backlog_splits_interactive_and_bulk_by_the_batch_and_ages_the_oldest(db):
+def test_check_backlog_splits_interactive_and_bulk_by_the_batch_and_ages_the_oldest(
+    db: Database,
+) -> None:
     a, b = user(db, "a"), user(db, "b")
     check_item(db, a, progress_at=4000, auto_import=0, batch="r")
     check_item(db, a, progress_at=3000, auto_import=0, batch="r")
@@ -198,7 +203,9 @@ def test_check_backlog_splits_interactive_and_bulk_by_the_batch_and_ages_the_old
     assert db.upload_check_backlog(5000, "boot") == {"interactive": (3, 4000), "bulk": (2, 4500)}
 
 
-def test_check_backlog_counts_a_reviewed_upload_as_bulk_once_its_owner_is_at_the_ready_limit(db):
+def test_check_backlog_counts_a_reviewed_upload_as_bulk_once_its_owner_is_at_the_ready_limit(
+    db: Database,
+) -> None:
     a, b = user(db, "a"), user(db, "b")
     for _ in range(INTERACTIVE_READY_LIMIT):
         check_item(db, a, progress_at=1, auto_import=0, batch="r", state="review_ready")
@@ -210,7 +217,7 @@ def test_check_backlog_counts_a_reviewed_upload_as_bulk_once_its_owner_is_at_the
     assert db.upload_check_backlog(5000, "boot") == {"interactive": (1, 3000), "bulk": (5, 4000)}
 
 
-def test_check_backlog_leaves_held_fast_upload_files_out_of_the_ready_limit(db):
+def test_check_backlog_leaves_held_fast_upload_files_out_of_the_ready_limit(db: Database) -> None:
     a = user(db, "a")
     for _ in range(INTERACTIVE_READY_LIMIT):
         check_item(db, a, progress_at=1, auto_import=1, batch="bulk", state="review_ready")
@@ -221,14 +228,14 @@ def test_check_backlog_leaves_held_fast_upload_files_out_of_the_ready_limit(db):
     assert db.check_queue_level(boot_id="boot") == "interactive"
 
 
-def test_the_monitors_ready_limit_count_reads_the_owner_state_index(db):
+def test_the_monitors_ready_limit_count_reads_the_owner_state_index(db: Database) -> None:
     from app.database import upload_queue
 
     text = plan(db, upload_queue._READY_LIMIT_COUNT_SQL, (1, INTERACTIVE_READY_LIMIT))
     assert "idx_upload_items_owner_state" in text
 
 
-def test_check_backlog_counts_a_zip_child_with_its_parents_batch(db):
+def test_check_backlog_counts_a_zip_child_with_its_parents_batch(db: Database) -> None:
     owner = user(db, "a")
     # published child of a bulk batch's ZIP
     zip_item = check_item(
@@ -238,7 +245,7 @@ def test_check_backlog_counts_a_zip_child_with_its_parents_batch(db):
     assert db.upload_check_backlog(5000, "boot") == {"interactive": (0, None), "bulk": (1, 2000)}
 
 
-def test_check_backlog_leaves_out_a_zip_child_until_its_parent_is_expanded(db):
+def test_check_backlog_leaves_out_a_zip_child_until_its_parent_is_expanded(db: Database) -> None:
     owner = user(db, "a")
     parent = check_item(db, owner, auto_import=0, batch="z", kind="zip")
     run(db, "UPDATE upload_items SET lease_boot_id = 'boot' WHERE item_uuid = ?", (parent,))
@@ -252,7 +259,7 @@ def test_check_backlog_leaves_out_a_zip_child_until_its_parent_is_expanded(db):
     assert db.upload_check_backlog(5000, "boot") == {"interactive": (1, 4000), "bulk": (0, None)}
 
 
-def test_check_backlog_leaves_out_the_files_of_an_archive_being_cancelled(db):
+def test_check_backlog_leaves_out_the_files_of_an_archive_being_cancelled(db: Database) -> None:
     owner = user(db, "a")
     parent = check_item(db, owner, auto_import=0, batch="z", kind="zip", state="expanded")
     run(db, "UPDATE upload_items SET cancel_requested = 1 WHERE item_uuid = ?", (parent,))
@@ -262,7 +269,9 @@ def test_check_backlog_leaves_out_the_files_of_an_archive_being_cancelled(db):
     assert db.upload_check_backlog(5000, "boot") == {"interactive": (1, 4000), "bulk": (0, None)}
 
 
-def test_check_backlog_equals_the_number_of_successive_claims_over_every_row_kind(db):
+def test_check_backlog_equals_the_number_of_successive_claims_over_every_row_kind(
+    db: Database,
+) -> None:
     a = user(db, "a")
     gone = user(db, "gone", deleting_at=1)
     check_item(db, a, auto_import=0, batch="r")
@@ -286,14 +295,14 @@ def test_check_backlog_equals_the_number_of_successive_claims_over_every_row_kin
     assert counted["interactive"][0] + counted["bulk"][0] == claims == 3
 
 
-def test_check_backlog_leaves_out_a_child_that_has_no_path_yet(db):
+def test_check_backlog_leaves_out_a_child_that_has_no_path_yet(db: Database) -> None:
     owner = user(db, "a")
     parent = check_item(db, owner, auto_import=1, batch="z", kind="zip", state="expanded")
     check_item(db, owner, auto_import=1, batch="z", parent=parent, key="0001", source=None)
     assert db.upload_check_backlog(5000, "boot") == {"interactive": (0, None), "bulk": (0, None)}
 
 
-def test_check_backlog_reads_the_check_queue_index(db):
+def test_check_backlog_reads_the_check_queue_index(db: Database) -> None:
     text = plan(db, UploadQueuePart._UPLOAD_CHECK_BACKLOG_SQL, ("boot",))
     assert "idx_upload_items_check_queue" in text
 
@@ -301,11 +310,13 @@ def test_check_backlog_reads_the_check_queue_index(db):
 # ---- the import queue ------------------------------------------------------------------
 
 
-def test_import_backlog_of_an_empty_queue_is_zero_and_has_no_age(db):
+def test_import_backlog_of_an_empty_queue_is_zero_and_has_no_age(db: Database) -> None:
     assert db.upload_import_backlog(5000, "boot") == (0, None)
 
 
-def test_import_backlog_counts_committing_journals_of_both_levels_and_ages_the_oldest(db):
+def test_import_backlog_counts_committing_journals_of_both_levels_and_ages_the_oldest(
+    db: Database,
+) -> None:
     a, b = user(db, "a"), user(db, "b")
     journal(db, a, created_at=4000, decided_by="user")
     journal(db, b, created_at=1500, decided_by="server")
@@ -313,7 +324,9 @@ def test_import_backlog_counts_committing_journals_of_both_levels_and_ages_the_o
     assert db.upload_import_backlog(5000, "boot") == (2, 3500)
 
 
-def test_import_backlog_leaves_out_a_journal_whose_item_is_no_longer_committing(db):
+def test_import_backlog_leaves_out_a_journal_whose_item_is_no_longer_committing(
+    db: Database,
+) -> None:
     owner = user(db, "a")
     op = journal(db, owner, created_at=1000)
     run(
@@ -326,7 +339,9 @@ def test_import_backlog_leaves_out_a_journal_whose_item_is_no_longer_committing(
     assert db.claim_upload_commit(boot_id="boot") is None
 
 
-def test_import_backlog_equals_the_number_of_successive_claims_over_every_row_kind(db):
+def test_import_backlog_equals_the_number_of_successive_claims_over_every_row_kind(
+    db: Database,
+) -> None:
     a, b = user(db, "a"), user(db, "b")
     gone = user(db, "gone", deleting_at=1)
     journal(db, a, created_at=1000, decided_by="user")
@@ -361,7 +376,7 @@ def test_import_backlog_equals_the_number_of_successive_claims_over_every_row_ki
     assert waiting == claims == 4
 
 
-def test_import_backlog_reads_the_import_queue_index(db):
+def test_import_backlog_reads_the_import_queue_index(db: Database) -> None:
     assert "idx_upload_journal_queue" in plan(
         db, ImportQueuePart._UPLOAD_IMPORT_BACKLOG_SQL, ("boot",)
     )
@@ -370,12 +385,12 @@ def test_import_backlog_reads_the_import_queue_index(db):
 # ---- the identity queue ----------------------------------------------------------------
 
 
-def test_identity_backlog_of_nothing_is_all_zero(db):
+def test_identity_backlog_of_nothing_is_all_zero(db: Database) -> None:
     user(db, "a")
     assert db.identity_backlog() == {"pending": 0, "exact": 0, "fingerprint": 0, "match": 0}
 
 
-def test_identity_backlog_counts_a_row_pending_on_two_layers_once(db):
+def test_identity_backlog_counts_a_row_pending_on_two_layers_once(db: Database) -> None:
     owner = user(db, "a")
     track(db, owner, exact="pending", fp="pending", match="pending")
     track(db, owner, exact="current", fp="pending", match="current")
@@ -385,7 +400,7 @@ def test_identity_backlog_counts_a_row_pending_on_two_layers_once(db):
     assert db.identity_backlog() == {"pending": 3, "exact": 1, "fingerprint": 2, "match": 2}
 
 
-def test_identity_backlog_counts_every_pending_layer_of_a_first_scan(db):
+def test_identity_backlog_counts_every_pending_layer_of_a_first_scan(db: Database) -> None:
     owner = user(db, "a")
     tracks = [track(db, owner, exact="pending", fp="pending", match="pending") for _ in range(10)]
     # The exact hash failed for good: the queue never takes this row's fingerprint.
@@ -400,13 +415,13 @@ def test_identity_backlog_counts_every_pending_layer_of_a_first_scan(db):
     assert db.identity_backlog() == {"pending": 10, "exact": 0, "fingerprint": 10, "match": 10}
 
 
-def test_identity_backlog_counts_a_track_waiting_only_for_its_match(db):
+def test_identity_backlog_counts_a_track_waiting_only_for_its_match(db: Database) -> None:
     owner = user(db, "a")
     track(db, owner, exact="current", fp="current", match="pending")
     assert db.identity_backlog() == {"pending": 1, "exact": 0, "fingerprint": 0, "match": 1}
 
 
-def test_identity_backlog_skips_what_the_identity_queue_skips(db):
+def test_identity_backlog_skips_what_the_identity_queue_skips(db: Database) -> None:
     owner = user(db, "a")
     leaving = user(db, "gone", deleting_at=10)
     counted = track(db, owner, exact="pending")
@@ -424,14 +439,14 @@ def test_identity_backlog_skips_what_the_identity_queue_skips(db):
     assert db.identity_backlog() == {"pending": 1, "exact": 1, "fingerprint": 0, "match": 0}
 
 
-def test_identity_backlog_leaves_out_a_print_the_queue_never_takes(db):
+def test_identity_backlog_leaves_out_a_print_the_queue_never_takes(db: Database) -> None:
     owner = user(db, "a")
     # The exact hash failed for good: the queue never takes this row's fingerprint.
     track(db, owner, exact="failed", fp="pending", match="current")
     assert db.identity_backlog() == {"pending": 0, "exact": 0, "fingerprint": 0, "match": 0}
 
 
-def test_identity_backlog_counts_a_row_waiting_for_its_retry_time(db):
+def test_identity_backlog_counts_a_row_waiting_for_its_retry_time(db: Database) -> None:
     owner = user(db, "a")
     future = 4_000_000_000
     track(db, owner, exact="pending", next_attempt_at=future)
@@ -439,11 +454,13 @@ def test_identity_backlog_counts_a_row_waiting_for_its_retry_time(db):
     assert db.identity_backlog() == {"pending": 2, "exact": 1, "fingerprint": 1, "match": 0}
 
 
-def test_identity_backlog_reads_the_identity_work_index(db):
+def test_identity_backlog_reads_the_identity_work_index(db: Database) -> None:
     assert "idx_tai_work" in plan(db, IdentityPart._IDENTITY_BACKLOG_SQL)
 
 
-def test_identity_backlog_reads_the_identity_work_index_with_a_print_never_taken(db):
+def test_identity_backlog_reads_the_identity_work_index_with_a_print_never_taken(
+    db: Database,
+) -> None:
     owner = user(db, "a")
     track(db, owner, exact="failed", fp="pending", match="current")
     track(db, owner, exact="pending", next_attempt_at=4_000_000_000)
@@ -468,7 +485,9 @@ _ROW_KINDS = [
 ]
 
 
-def test_identity_backlog_counts_what_the_identity_queue_takes_over_every_row_kind(db):
+def test_identity_backlog_counts_what_the_identity_queue_takes_over_every_row_kind(
+    db: Database,
+) -> None:
     from app.core.owner import ANY_OWNER
 
     setup = connect(db.context.database_path)

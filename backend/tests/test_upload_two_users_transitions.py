@@ -6,12 +6,14 @@ transition, not only for cancel."""
 
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 
 from app.library import Library
 from app.models.uploads import CommitRequest, ResolveDuplicateOperation, ResolveDuplicateRequest
 from app.services import upload_commit
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import journal, library_root, ready_item
@@ -24,7 +26,7 @@ NOW = 1_700_000_000
 
 
 @pytest.fixture
-def pair(db, music):
+def pair(db: OwnedTestDatabase, music: Path):
     """Alice (the admin) and Sam each with a review_ready item of the same uuids."""
     sam = add_test_user(db, "sam")
     return [  # alice's, sam's
@@ -33,7 +35,7 @@ def pair(db, music):
     ]
 
 
-def _set(db, staged, state, **fields):
+def _set(db, staged, state, **fields) -> None:
     extra = "".join(f", {k} = ?" for k in fields)
     sql(
         db,
@@ -42,7 +44,7 @@ def _set(db, staged, state, **fields):
     )
 
 
-def _both(db, pair, state, **fields):
+def _both(db, pair, state, **fields) -> None:
     for staged in pair:
         _set(db, staged, state, **fields)
 
@@ -86,7 +88,7 @@ def _retry(db, music, mine):
     )
 
 
-def _accept_commit(db, music, mine):
+def _accept_commit(db, music, mine) -> bool:
     request = CommitRequest.model_validate(
         {
             "operation_uuid": str(uuid.uuid4()),
@@ -128,7 +130,9 @@ CASES = {
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_an_item_transition_touches_only_the_callers_row(db, music, pair, case):
+def test_an_item_transition_touches_only_the_callers_row(
+    db: OwnedTestDatabase, music: Path, pair, case
+) -> None:
     state, fields, run = CASES[case]
     _both(db, pair, state, **fields)
     mine, theirs = pair
@@ -144,7 +148,7 @@ def test_an_item_transition_touches_only_the_callers_row(db, music, pair, case):
 
 
 @pytest.fixture
-def committing(db, music, pair):
+def committing(db: OwnedTestDatabase, music: Path, pair):
     """Both users' items committing, each with a prepared journal of its own."""
     commits = [prepared_commit(db, music, staged=s) for s in pair]
     for c in commits:
@@ -182,7 +186,7 @@ def _fail_publish(db, music, mine):
     )
 
 
-def _publish(db, music, mine):
+def _publish(db, music, mine) -> bool:
     mine["work"].write_bytes(mine["source"].read_bytes())
     outcome = make_publisher(db, music)(journal(db, mine))
     assert outcome == "imported", (outcome, item_row(db, mine)["error_code"])
@@ -197,7 +201,9 @@ JOURNAL_CASES = {
 
 
 @pytest.mark.parametrize("case", sorted(JOURNAL_CASES))
-def test_a_commit_transition_touches_only_the_callers_row(db, music, committing, case):
+def test_a_commit_transition_touches_only_the_callers_row(
+    db: OwnedTestDatabase, music: Path, committing, case
+) -> None:
     mine, theirs = committing
     before = (item_row(db, theirs), journal(db, theirs))
 

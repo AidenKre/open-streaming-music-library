@@ -21,6 +21,7 @@ import json
 import os
 import sqlite3
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -28,6 +29,7 @@ from app.database import core
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_receipt import ReceiptFiles
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.manual_clock import ManualClock
 from tests.owned_database import add_test_user
@@ -63,7 +65,7 @@ def staged_in(db, music, state, **kwargs):
     return staged
 
 
-def janitor(db, music, now=NOW, **kwargs):
+def janitor(db, music, now=NOW, **kwargs) -> UploadJanitor:
     world = kwargs.pop("world", None)
     cover_art = world.cover_art if world is not None else None
     return UploadJanitor(
@@ -84,7 +86,7 @@ def sources(db, staged) -> list[str]:
     ]
 
 
-def assert_expired_and_gone(db, staged):
+def assert_expired_and_gone(db, staged) -> None:
     row = item_row(db, staged)
     assert row["state"] == "expired"
     assert row["source_path"] is None
@@ -94,7 +96,9 @@ def assert_expired_and_gone(db, staged):
 
 
 @pytest.mark.parametrize("state", ["review_ready", "duplicate_conflict", "failed"])
-def test_an_unconfirmed_item_expires_after_seven_days_without_progress(db, music, state):
+def test_an_unconfirmed_item_expires_after_seven_days_without_progress(
+    db: OwnedTestDatabase, music: Path, state: str
+) -> None:
     staged = staged_in(db, music, state, progress_at=OLD)
 
     janitor(db, music).run_once()
@@ -103,7 +107,7 @@ def test_an_unconfirmed_item_expires_after_seven_days_without_progress(db, music
     assert not staged["source"].parent.parent.exists()  # its batch held nothing else
 
 
-def test_an_allocated_item_without_bytes_expires(db, music):
+def test_an_allocated_item_without_bytes_expires(db: OwnedTestDatabase, music: Path) -> None:
     staged = stage_item(db, music / ".uploads", state="allocated", progress_at=OLD)
     staged["source"].unlink()
     sql(
@@ -117,7 +121,9 @@ def test_an_allocated_item_without_bytes_expires(db, music):
 
 
 @pytest.mark.parametrize("state", ["review_ready", "duplicate_conflict", "failed", "allocated"])
-def test_an_item_with_recent_progress_is_kept(db, music, state):
+def test_an_item_with_recent_progress_is_kept(
+    db: OwnedTestDatabase, music: Path, state: str
+) -> None:
     staged = staged_in(db, music, state, progress_at=YOUNG)
 
     janitor(db, music).run_once()
@@ -138,7 +144,9 @@ def test_an_item_with_recent_progress_is_kept(db, music, state):
         ("committing", None),
     ],
 )
-def test_an_item_a_worker_or_transfer_may_hold_is_never_expired(db, music, state, lease):
+def test_an_item_a_worker_or_transfer_may_hold_is_never_expired(
+    db: OwnedTestDatabase, music: Path, state: str, lease
+) -> None:
     staged = stage_item(db, music / ".uploads", state=state, lease=lease, progress_at=0)
 
     janitor(db, music).run_once()
@@ -149,7 +157,7 @@ def test_an_item_a_worker_or_transfer_may_hold_is_never_expired(db, music, state
 
 
 @pytest.mark.parametrize("state", ["imported", "duplicate", "expanded", "cancelled", "expired"])
-def test_an_ended_item_is_not_expired_again(db, music, state):
+def test_an_ended_item_is_not_expired_again(db: OwnedTestDatabase, music: Path, state: str) -> None:
     staged = staged_in(db, music, state, progress_at=0)
 
     janitor(db, music).run_once()
@@ -158,7 +166,9 @@ def test_an_ended_item_is_not_expired_again(db, music, state):
 
 
 @pytest.mark.parametrize("state", ["cancelled", "expired", "imported", "duplicate"])
-def test_an_ended_item_still_recording_its_source_gives_it_back(db, music, state):
+def test_an_ended_item_still_recording_its_source_gives_it_back(
+    db: OwnedTestDatabase, music: Path, state: str
+) -> None:
     """A cancel whose removal failed, a crash after resolve-duplicate before the
     give-back, a crash after expiry."""
     staged = staged_in(db, music, state, progress_at=NOW)
@@ -172,7 +182,9 @@ def test_an_ended_item_still_recording_its_source_gives_it_back(db, music, state
     assert sources(db, staged) == []
 
 
-def test_an_expanded_archive_still_recording_its_source_gives_it_back(db, music):
+def test_an_expanded_archive_still_recording_its_source_gives_it_back(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     """An archive whose removal failed after its expansion is
     removed and stops counting while the server runs, not only at the next start."""
     staged = staged_in(db, music, "expanded", progress_at=NOW)
@@ -187,7 +199,9 @@ def test_an_expanded_archive_still_recording_its_source_gives_it_back(db, music)
     assert sources(db, staged) == []
 
 
-def test_a_source_that_cannot_be_removed_stays_recorded_and_counted(db, music, monkeypatch):
+def test_a_source_that_cannot_be_removed_stays_recorded_and_counted(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=OLD)
     monkeypatch.setattr(
         ReceiptFiles, "remove", lambda self, path: (_ for _ in ()).throw(OSError("busy"))
@@ -207,8 +221,8 @@ def test_a_source_that_cannot_be_removed_stays_recorded_and_counted(db, music, m
 
 
 def test_a_part_that_cannot_be_removed_stays_recorded_while_the_source_still_goes(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = staged_in(db, music, "cancelled", progress_at=NOW)
     part = staged["source"].parent / "leftover.part"
     part.write_bytes(b"part")
@@ -219,7 +233,7 @@ def test_a_part_that_cannot_be_removed_stays_recorded_while_the_source_still_goe
     )
     real = ReceiptFiles.remove
 
-    def refuse_part(self, path):
+    def refuse_part(self, path) -> None:
         if Path(path) == part:
             raise OSError("busy")
         return real(self, path)
@@ -234,7 +248,9 @@ def test_a_part_that_cannot_be_removed_stays_recorded_while_the_source_still_goe
     assert sources(db, staged) == []
 
 
-def test_a_leftover_part_the_janitor_cannot_remove_keeps_its_reservation(db, music, monkeypatch):
+def test_a_leftover_part_the_janitor_cannot_remove_keeps_its_reservation(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = staged_in(db, music, "cancelled", progress_at=NOW)
     part = staged["source"].parent / "leftover.part"
     part.write_bytes(b"part")
@@ -251,7 +267,7 @@ def test_a_leftover_part_the_janitor_cannot_remove_keeps_its_reservation(db, mus
     )
     real = ReceiptFiles.remove
 
-    def refuse_part(self, path):
+    def refuse_part(self, path) -> None:
         if Path(path) == part:
             raise OSError("busy")
         return real(self, path)
@@ -270,7 +286,9 @@ def test_a_leftover_part_the_janitor_cannot_remove_keeps_its_reservation(db, mus
     assert sources(db, staged) == []
 
 
-def test_a_recorded_path_outside_the_owners_stage_is_never_removed(db, music):
+def test_a_recorded_path_outside_the_owners_stage_is_never_removed(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     other = add_test_user(db, "other")
     theirs = stage_item(
         db,
@@ -294,7 +312,7 @@ def test_a_recorded_path_outside_the_owners_stage_is_never_removed(db, music):
     assert item_row(db, mine)["state"] == "expired"
 
 
-def test_another_users_young_items_are_untouched(db, music):
+def test_another_users_young_items_are_untouched(db: OwnedTestDatabase, music: Path) -> None:
     other = add_test_user(db, "other")
     theirs = stage_item(
         db, music / ".uploads", owner_id=other, state="review_ready", progress_at=YOUNG
@@ -308,7 +326,7 @@ def test_another_users_young_items_are_untouched(db, music):
     assert_expired_and_gone(db, mine)
 
 
-def test_a_folder_holding_an_unknown_file_stays(db, music):
+def test_a_folder_holding_an_unknown_file_stays(db: OwnedTestDatabase, music: Path) -> None:
     staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=OLD)
     stray = staged["source"].parent / "stray.bin"
     stray.write_bytes(b"?")
@@ -319,7 +337,7 @@ def test_a_folder_holding_an_unknown_file_stays(db, music):
     assert stray.read_bytes() == b"?"
 
 
-def test_a_live_items_empty_folder_and_its_batch_stay(db, music):
+def test_a_live_items_empty_folder_and_its_batch_stay(db: OwnedTestDatabase, music: Path) -> None:
     ended = stage_item(db, music / ".uploads", state="review_ready", progress_at=OLD)
     live = stage_item(
         db, music / ".uploads", state="allocated", progress_at=YOUNG, batch_uuid=ended["batch_uuid"]
@@ -334,7 +352,7 @@ def test_a_live_items_empty_folder_and_its_batch_stay(db, music):
     assert live["source"].parent.parent.is_dir()
 
 
-def test_running_twice_changes_nothing_more(db, music):
+def test_running_twice_changes_nothing_more(db: OwnedTestDatabase, music: Path) -> None:
     staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=OLD)
     janitor(db, music).run_once()
     before = item_row(db, staged)
@@ -347,7 +365,7 @@ def test_running_twice_changes_nothing_more(db, music):
 # ── the folder pass follows new work, not every retained item ─────────────
 
 
-def janitor_on(db, music, clock):
+def janitor_on(db, music, clock) -> UploadJanitor:
     return UploadJanitor(
         db, uploads_root=music / ".uploads", music_library_dir=music, cover_art=None, clock=clock
     )
@@ -436,18 +454,18 @@ def ended_without_sources(db, music, batch_sizes):
 
 
 @pytest.fixture
-def counted(monkeypatch):
+def counted(monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], list[Path]]:
     """Every statement on the database's own connections and every folder removal tried."""
     statements: list[str] = []
     removals: list[Path] = []
     real_open, real_rmdir = core.open_connection, os.rmdir
 
-    def open_traced(*args, **kw):
+    def open_traced(*args, **kw) -> sqlite3.Connection:
         conn = real_open(*args, **kw)
         conn.set_trace_callback(statements.append)
         return conn
 
-    def rmdir(path, *args, **kw):
+    def rmdir(path, *args, **kw) -> None:
         removals.append(Path(path))
         return real_rmdir(path, *args, **kw)
 
@@ -456,7 +474,9 @@ def counted(monkeypatch):
     return statements, removals
 
 
-def test_a_second_pass_with_nothing_new_visits_no_retained_item(db, music, counted):
+def test_a_second_pass_with_nothing_new_visits_no_retained_item(
+    db: OwnedTestDatabase, music: Path, counted: tuple[list[str], list[Path]]
+) -> None:
     statements, removals = counted
     items = ended_without_sources(db, music, (100, 100))
     clock = ManualClock(now=NOW)
@@ -473,7 +493,9 @@ def test_a_second_pass_with_nothing_new_visits_no_retained_item(db, music, count
     assert len(statements) < 20
 
 
-def test_an_item_that_ends_between_two_passes_is_visited_by_the_second(db, music):
+def test_an_item_that_ends_between_two_passes_is_visited_by_the_second(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged = stage_item(db, music / ".uploads", state="validating", batch_created_at=NOW - DAY)
     staged["source"].unlink()
     sql(
@@ -525,8 +547,8 @@ def _ended_between_passes(db, music, stamp):
 
 
 def test_an_item_committed_after_the_read_with_an_earlier_stamp_is_visited_by_the_next_pass(
-    db, music
-):
+    db: OwnedTestDatabase, music: Path
+) -> None:
     # A cancel that took its time stamp before the pass began and committed after its read.
     staged, pool = _ended_between_passes(db, music, NOW - 1)
     pool.run_once()
@@ -535,7 +557,9 @@ def test_an_item_committed_after_the_read_with_an_earlier_stamp_is_visited_by_th
     assert not staged["source"].parent.parent.exists()
 
 
-def test_an_item_stamped_in_the_second_the_pass_began_is_visited_by_the_next_pass(db, music):
+def test_an_item_stamped_in_the_second_the_pass_began_is_visited_by_the_next_pass(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged, pool = _ended_between_passes(db, music, NOW)
     pool.run_once()
 
@@ -543,14 +567,16 @@ def test_an_item_stamped_in_the_second_the_pass_began_is_visited_by_the_next_pas
     assert not staged["source"].parent.parent.exists()
 
 
-def test_a_folder_whose_removal_failed_is_tried_again_until_it_goes(db, music, monkeypatch):
+def test_a_folder_whose_removal_failed_is_tried_again_until_it_goes(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = ended_without_source(db, music)
     folder = staged["source"].parent
     tried: list[Path] = []
     refused: list[Path] = []
     real_rmdir = os.rmdir
 
-    def rmdir(path, *args, **kw):
+    def rmdir(path, *args, **kw) -> None:
         tried.append(Path(path))
         if Path(path) == folder and not refused:
             refused.append(folder)
@@ -576,7 +602,9 @@ def test_a_folder_whose_removal_failed_is_tried_again_until_it_goes(db, music, m
     assert tried == []
 
 
-def test_the_first_pass_of_a_new_janitor_visits_every_ended_item(db, music):
+def test_the_first_pass_of_a_new_janitor_visits_every_ended_item(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged = ended_without_source(db, music)
     folder = staged["source"].parent
     clock = ManualClock(now=NOW)
@@ -593,7 +621,9 @@ def test_the_first_pass_of_a_new_janitor_visits_every_ended_item(db, music):
     assert not folder.exists()
 
 
-def test_a_janitor_that_continues_a_start_up_pass_visits_only_what_it_left(db, music, monkeypatch):
+def test_a_janitor_that_continues_a_start_up_pass_visits_only_what_it_left(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     refused_item = ended_without_source(db, music)
     others = [ended_without_source(db, music) for _ in range(3)]
     refused = refused_item["source"].parent
@@ -601,7 +631,7 @@ def test_a_janitor_that_continues_a_start_up_pass_visits_only_what_it_left(db, m
     real_rmdir = os.rmdir
     fail = [True]
 
-    def rmdir(path, *args, **kw):
+    def rmdir(path, *args, **kw) -> None:
         tried.append(Path(path))
         if Path(path) == refused and fail[0]:
             raise PermissionError("refused")
@@ -634,7 +664,9 @@ def test_a_janitor_that_continues_a_start_up_pass_visits_only_what_it_left(db, m
 # ── finished commit journals in a running server ──────────────────────────
 
 
-def test_a_finished_journal_is_cleaned_only_after_the_grace_period(db, music):
+def test_a_finished_journal_is_cleaned_only_after_the_grace_period(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     world = World(db, music)
     commit = world.commit()
     assert world.worker().process_one() == "imported"
@@ -662,7 +694,7 @@ def test_a_finished_journal_is_cleaned_only_after_the_grace_period(db, music):
     )
 
 
-def test_an_unfinished_journal_is_never_touched(db, music):
+def test_an_unfinished_journal_is_never_touched(db: OwnedTestDatabase, music: Path) -> None:
     world = World(db, music)
     commit = world.crash_at("before_insert_commit")
     final = sql(
@@ -694,8 +726,8 @@ def _rows_the_stage_pass_reads(db, monkeypatch):
 
 
 def test_the_stage_pass_reads_only_ended_items_that_still_record_a_staged_file(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     ended_without_sources(db, music, (300,))
     with_part = ended_without_source(db, music)
     part = with_part["source"].parent / "leftover.part"
@@ -709,7 +741,7 @@ def test_the_stage_pass_reads_only_ended_items_that_still_record_a_staged_file(
     refused = staged_in(db, music, "expired", progress_at=NOW)
     real = ReceiptFiles.remove
 
-    def refuse_one(self, path):
+    def refuse_one(self, path) -> None:
         if Path(path) == refused["source"]:
             raise OSError("busy")
         return real(self, path)
@@ -766,7 +798,9 @@ def _receipts(db, commit):
     )
 
 
-def test_deleting_a_server_made_commits_journal_removes_its_receipt_no_client_can_replay(db, music):
+def test_deleting_a_server_made_commits_journal_removes_its_receipt_no_client_can_replay(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _finished_commit(db, music, kind="upload_auto_commit", decided_by="server")
     assert _receipts(db, commit) == [{"kind": "upload_auto_commit"}]
 
@@ -777,7 +811,9 @@ def test_deleting_a_server_made_commits_journal_removes_its_receipt_no_client_ca
     assert _receipts(db, commit) == []
 
 
-def test_deleting_a_persons_commit_journal_keeps_its_receipt(db, music):
+def test_deleting_a_persons_commit_journal_keeps_its_receipt(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _finished_commit(db, music, kind="upload_commit", decided_by="user")
 
     assert db.delete_finished_upload_commit_journal(
@@ -787,7 +823,9 @@ def test_deleting_a_persons_commit_journal_keeps_its_receipt(db, music):
     assert _receipts(db, commit) == [{"kind": "upload_commit"}]
 
 
-def test_a_journal_that_was_not_deleted_keeps_its_server_made_receipt(db, music):
+def test_a_journal_that_was_not_deleted_keeps_its_server_made_receipt(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = _finished_commit(db, music, kind="upload_auto_commit", decided_by="server")
 
     assert not db.delete_finished_upload_commit_journal(
@@ -800,7 +838,9 @@ def test_a_journal_that_was_not_deleted_keeps_its_server_made_receipt(db, music)
 # ── nothing expires at a start or in the server's first day ───────────────
 
 
-def test_a_janitor_that_does_not_expire_still_cleans_what_already_ended(db, music):
+def test_a_janitor_that_does_not_expire_still_cleans_what_already_ended(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     idle = staged_in(db, music, "review_ready", progress_at=NOW - 8 * DAY)
     expired = staged_in(db, music, "expired", progress_at=NOW)
     cancelled = staged_in(db, music, "cancelled", progress_at=NOW)
@@ -824,7 +864,7 @@ def test_a_janitor_that_does_not_expire_still_cleans_what_already_ended(db, musi
         assert sources(db, ended) == []
 
 
-def test_nothing_expires_before_the_grace_has_run(db, music):
+def test_nothing_expires_before_the_grace_has_run(db: OwnedTestDatabase, music: Path) -> None:
     clock = ManualClock(now=NOW)
     staged = staged_in(db, music, "review_ready", progress_at=NOW - 8 * DAY)
     expiring = UploadJanitor(
@@ -859,7 +899,7 @@ def _grace_row(db):
     return None if raw is None else json.loads(raw)
 
 
-def _graced(db, music, clock):
+def _graced(db, music, clock) -> UploadJanitor:
     return UploadJanitor(
         db,
         uploads_root=music / ".uploads",
@@ -870,7 +910,9 @@ def _graced(db, music, clock):
     )
 
 
-def test_a_restart_after_a_short_stop_keeps_the_running_grace(db, music):
+def test_a_restart_after_a_short_stop_keeps_the_running_grace(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     clock = ManualClock(now=NOW)
     staged = staged_in(db, music, "review_ready", progress_at=NOW - 8 * DAY)
 
@@ -889,7 +931,7 @@ def test_a_restart_after_a_short_stop_keeps_the_running_grace(db, music):
     assert item_row(db, staged)["state"] == "expired"
 
 
-def test_a_restart_after_a_long_stop_starts_a_new_grace(db, music):
+def test_a_restart_after_a_long_stop_starts_a_new_grace(db: OwnedTestDatabase, music: Path) -> None:
     clock = ManualClock(now=NOW)
     staged = staged_in(db, music, "review_ready", progress_at=NOW - 8 * DAY)
     _graced(db, music, clock).run_once()
@@ -913,7 +955,9 @@ def test_a_restart_after_a_long_stop_starts_a_new_grace(db, music):
     ],
     ids=["seen_after_now", "unreadable"],
 )
-def test_a_row_that_cannot_be_trusted_starts_a_new_grace(db, music, stored):
+def test_a_row_that_cannot_be_trusted_starts_a_new_grace(
+    db: OwnedTestDatabase, music: Path, stored
+) -> None:
     staged = staged_in(db, music, "review_ready", progress_at=NOW - 8 * DAY)
     db.set_setting(GRACE_KEY, stored)
 
@@ -924,15 +968,15 @@ def test_a_row_that_cannot_be_trusted_starts_a_new_grace(db, music, stored):
 
 
 def test_a_pass_that_cannot_read_the_grace_expires_nothing_and_does_the_rest(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     clock = ManualClock(now=NOW)
     idle = staged_in(db, music, "review_ready", progress_at=NOW - 8 * DAY)
     ended = staged_in(db, music, "expired", progress_at=NOW)
     db.set_setting(GRACE_KEY, json.dumps({"seen_at": NOW - HOUR, "grace_from": NOW - 2 * DAY}))
     expiring = _graced(db, music, clock)
 
-    def busy(key):
+    def busy(key) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(db, "read_setting", busy)
@@ -948,7 +992,9 @@ def test_a_pass_that_cannot_read_the_grace_expires_nothing_and_does_the_rest(
     assert _grace_row(db) == {"seen_at": NOW + HOUR, "grace_from": NOW - 2 * DAY}
 
 
-def test_without_a_grace_the_first_pass_expires_and_keeps_no_row(db, music):
+def test_without_a_grace_the_first_pass_expires_and_keeps_no_row(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged = staged_in(db, music, "review_ready", progress_at=NOW - 8 * DAY)
 
     UploadJanitor(
