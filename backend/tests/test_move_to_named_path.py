@@ -21,13 +21,12 @@ from app.services import conversion as conversion_module
 from app.services import master_replace
 from app.services.conversion import TargetPathTaken
 from app.services.track_editor import NameInUse
-from tests.replace_matrix_rig import (  # noqa: F401  (replace_worlds is a fixture)
+from tests.replace_matrix_rig import (
     ANY_TEXT,
     OLD,
     WRITERS,
     Expect,
     check_settled,
-    replace_worlds,
 )
 from tests.test_shared_master_path import a_track_whose_master_is_missing
 

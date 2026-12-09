@@ -17,11 +17,9 @@ from tests.lastfm_fake import failed, ok_scrobbles, scrobble_result
 from tests.lastfm_sender_rig import (
     NOW_S,
     WALL_MS,
-    ana,  # noqa: F401  (the fixture)
     connect_user,
     execute,
     queue_row,
-    rig,  # noqa: F401  (the fixture)
     row,
     sent,
 )

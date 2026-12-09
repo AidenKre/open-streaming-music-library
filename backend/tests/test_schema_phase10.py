@@ -10,9 +10,12 @@ import pytest
 
 from app.database.database import Database, DatabaseContext
 from tests.schema_fixtures import INIT_SQL
-from tests.schema_fixtures import schema_conn as conn
 from tests.schema_fixtures import schema_connection
-from tests.schema_fixtures import schema_template  # noqa: F401  (the fixture conn is built from)
+
+
+@pytest.fixture
+def conn(schema_conn):
+    return schema_conn
 
 
 def _columns(conn, table):

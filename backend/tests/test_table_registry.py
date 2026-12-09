@@ -9,8 +9,12 @@ hard delete follows.
 import pytest
 
 from app.database import table_registry as registry
-from tests.schema_fixtures import schema_conn as conn
 from tests.schema_fixtures import schema_template  # noqa: F401  (the fixture conn is built from)
+
+
+@pytest.fixture
+def conn(schema_conn):
+    return schema_conn
 
 
 def _tables(conn):

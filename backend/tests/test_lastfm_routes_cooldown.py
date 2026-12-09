@@ -9,13 +9,12 @@ import pytest
 from app.library import Library
 from app.services.lastfm_errors import LastfmError
 from tests import lastfm_secrets as planted
+from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_fake import FakeLastfm, failed, ok_token
-from tests.lastfm_routes import (  # noqa: F401
+from tests.lastfm_routes import (
     BASE,
     admin_id,
-    clean_lastfm_env,
     install,
-    lastfm_app_client,
     open_rig,
     second_user,
 )

@@ -18,7 +18,6 @@ from tests.lastfm_sender_rig import (
     connection,
     method,
     queue_row,
-    rig,  # noqa: F401
     row,
     session_key_for,
     sk,
