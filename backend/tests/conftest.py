@@ -92,6 +92,7 @@ pytest_plugins = [
     "tests.recorded_conversion_tools",
     "tests.replace_matrix_rig",
     "tests.schema_fixtures",
+    "tests.storage_ledger_fixtures",
     "tests.upload_test_fixtures",
     "tests.upload_zip_fixtures",
     "tests.user_delete_world",
