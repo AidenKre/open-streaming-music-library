@@ -9,7 +9,8 @@ class BindOutcome(Enum):
     BOUND = "bound"
     REBOUND = "rebound"
     ACCOUNT_MISMATCH = "account_mismatch"
-    TOKEN_CHANGED = "token_changed"
+    # Reason: an outcome name of a Last.fm bind, not a secret token.
+    TOKEN_CHANGED = "token_changed"  # noqa: S105
 
 
 @dataclass(frozen=True)

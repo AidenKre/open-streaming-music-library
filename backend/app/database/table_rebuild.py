@@ -5,7 +5,6 @@ import re
 import sqlite3
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 import app.database.core as database_core
 from app.core.durable_fs import fsync_dir
@@ -52,8 +51,10 @@ def _table_snapshot(conn: sqlite3.Connection, table: str) -> tuple[int, list[int
     ).fetchone()
     if exists is None:
         return None
-    count = conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
-    ids = [row[0] for row in conn.execute(f'SELECT id FROM "{table}" ORDER BY id')]
+    # Reason: The table name comes from the verify list the rebuild's callers pass in code; quoted.
+    count = conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]  # noqa: S608
+    # Reason: The table name comes from the verify list the rebuild's callers pass in code; quoted.
+    ids = [row[0] for row in conn.execute(f'SELECT id FROM "{table}" ORDER BY id')]  # noqa: S608
     return count, ids
 
 
@@ -88,7 +89,9 @@ def _keep_sequences(conn: sqlite3.Connection, before: dict[str, int]) -> None:
         ).fetchone()
         if row is None or not _AUTOINCREMENT.search(row[0] or ""):
             continue
-        highest = conn.execute(f'SELECT MAX(rowid) FROM "{table}"').fetchone()[0] or 0
+        # Reason: Names read from sqlite_sequence, which SQLite fills with this schema's own tables;
+        # quoted.
+        highest = conn.execute(f'SELECT MAX(rowid) FROM "{table}"').fetchone()[0] or 0  # noqa: S608
         floor = max(old_seq, highest)
         updated = conn.execute(
             "UPDATE sqlite_sequence SET seq = MAX(COALESCE(seq, 0), ?) WHERE name = ?",

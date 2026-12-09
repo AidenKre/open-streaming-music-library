@@ -6,7 +6,7 @@ import json
 import os
 import sys
 import time
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.auth.passwords import AuthBusy, WeakPassword, hash_password, validate_password
@@ -130,7 +130,8 @@ _NOT_A_LIMIT = (
     "Not a storage limit: '{value}'. Give a size such as 200G or 750M, none, or default. "
     "Nothing was changed."
 )
-_NO_PASSWORD = "No answer was read at the prompt; the password was not changed."
+# Reason: a message about the password prompt, not a password.
+_NO_PASSWORD = "No answer was read at the prompt; the password was not changed."  # noqa: S105
 
 
 def _ask(ask, text):
