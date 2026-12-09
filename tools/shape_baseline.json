@@ -26,7 +26,7 @@
  },
  "backend/app/database/core.py": {
   "<file>": {
-   "file-lines": 1304
+   "file-lines": 1310
   },
   "DatabaseCore._insert_track_in": {
    "function-lines": 119
@@ -70,7 +70,7 @@
  },
  "backend/app/database/tracks.py": {
   "<file>": {
-   "file-lines": 1061
+   "file-lines": 1069
   },
   "TracksPart._apply_conversion_result": {
    "PLR0913": 9
@@ -93,7 +93,7 @@
  },
  "backend/app/database/uploads.py": {
   "<file>": {
-   "file-lines": 3044
+   "file-lines": 3056
   },
   "UploadsPart._record_upload_conflict_in": {
    "PLR0913": 8
@@ -105,7 +105,7 @@
    "PLR0913": 10
   },
   "UploadsPart.cancel_upload_item": {
-   "function-lines": 84
+   "function-lines": 86
   },
   "UploadsPart.complete_upload_receipt": {
    "PLR0913": 10
@@ -122,14 +122,14 @@
   },
   "UploadsPart.fail_upload_validation": {
    "PLR0913": 8,
-   "function-lines": 104
+   "function-lines": 106
   },
   "UploadsPart.finish_upload_expansion": {
    "PLR0913": 12
   },
   "UploadsPart.finish_upload_validation": {
    "PLR0913": 11,
-   "function-lines": 86
+   "function-lines": 90
   },
   "UploadsPart.prepare_upload_commit": {
    "PLR0913": 9
@@ -145,10 +145,10 @@
  },
  "backend/app/main.py": {
   "<file>": {
-   "file-lines": 1443
+   "file-lines": 1446
   },
   "_start_import_watchers": {
-   "function-lines": 81
+   "function-lines": 83
   },
   "_startup_recovery_steps": {
    "PLR0913": 14,
@@ -179,7 +179,7 @@
  },
  "backend/app/services/conversion.py": {
   "<file>": {
-   "file-lines": 1807
+   "file-lines": 1817
   },
   "ConversionOrchestrator._source_exact": {
    "PLR0913": 8
@@ -193,7 +193,7 @@
   },
   "ConversionOrchestrator._verify_lossless": {
    "C901": 22,
-   "function-lines": 100
+   "function-lines": 99
   },
   "ConversionOrchestrator.enqueue": {
    "function-lines": 85
@@ -221,13 +221,13 @@
   },
   "DeletionExecutor._delete_live": {
    "C901": 18,
-   "PLR0915": 61,
-   "function-lines": 118
+   "PLR0915": 62,
+   "function-lines": 119
   }
  },
  "backend/app/services/duplicate_detection.py": {
   "compare_fingerprints": {
-   "function-lines": 81
+   "function-lines": 82
   }
  },
  "backend/app/services/encoder_coordinator.py": {
@@ -240,20 +240,20 @@
  "backend/app/services/ffmpeg_runner.py": {
   "run_capture": {
    "C901": 20,
-   "PLR0915": 66,
-   "function-lines": 112
+   "PLR0915": 67,
+   "function-lines": 113
   }
  },
  "backend/app/services/file_ops.py": {
   "place_no_replace": {
    "C901": 19,
    "PLR0913": 10,
-   "function-lines": 104
+   "function-lines": 105
   }
  },
  "backend/app/services/file_watcher.py": {
   "<file>": {
-   "file-lines": 876
+   "file-lines": 891
   },
   "FileWatcher.__init__": {
    "PLR0913": 11
@@ -261,7 +261,7 @@
  },
  "backend/app/services/identity_worker.py": {
   "<file>": {
-   "file-lines": 835
+   "file-lines": 844
   },
   "AudioIdentityWorker.__init__": {
    "PLR0913": 15
@@ -275,7 +275,7 @@
  },
  "backend/app/services/import_archive.py": {
   "<file>": {
-   "file-lines": 801
+   "file-lines": 802
   },
   "ArchiveUnpacker._unpack": {
    "C901": 21,
@@ -306,7 +306,7 @@
  },
  "backend/app/services/journal_settle.py": {
   "<file>": {
-   "file-lines": 806
+   "file-lines": 820
   },
   "_Row._change": {
    "C901": 20
@@ -333,7 +333,7 @@
  },
  "backend/app/services/organizer.py": {
   "<file>": {
-   "file-lines": 913
+   "file-lines": 914
   },
   "Organizer._choose_destination": {
    "C901": 17,
@@ -346,7 +346,7 @@
  "backend/app/services/pipeline.py": {
   "make_pipeline": {
    "PLR0913": 15,
-   "function-lines": 91
+   "function-lines": 95
   }
  },
  "backend/app/services/settle_check.py": {
@@ -361,7 +361,7 @@
  },
  "backend/app/services/upload_commit.py": {
   "<file>": {
-   "file-lines": 1177
+   "file-lines": 1185
   },
   "UploadCommitWorker.__init__": {
    "PLR0913": 21
@@ -387,10 +387,10 @@
  },
  "backend/app/services/upload_receipt.py": {
   "<file>": {
-   "file-lines": 1149
+   "file-lines": 1156
   },
   "_LateEnd.__init__": {
-   "PLR0913": 8
+   "PLR0913": 9
   },
   "_receive_allocated": {
    "PLR0913": 8
@@ -413,7 +413,7 @@
  },
  "backend/app/services/upload_validation.py": {
   "<file>": {
-   "file-lines": 1105
+   "file-lines": 1116
   },
   "UploadValidationWorker.__init__": {
    "PLR0913": 20
@@ -424,7 +424,7 @@
  },
  "backend/app/services/upload_zip.py": {
   "<file>": {
-   "file-lines": 888
+   "file-lines": 891
   },
   "ZipExpander.__init__": {
    "PLR0913": 8
@@ -446,7 +446,7 @@
  },
  "backend/app/services/work_pool.py": {
   "<file>": {
-   "file-lines": 1063
+   "file-lines": 1061
   }
  },
  "backend/scripts/identity_benchmark.py": {
@@ -457,8 +457,8 @@
  "backend/scripts/identity_tuning.py": {
   "main": {
    "C901": 22,
-   "PLR0915": 89,
-   "function-lines": 150
+   "PLR0915": 92,
+   "function-lines": 155
   }
  },
  "backend/tests/audio_fixtures.py": {

@@ -17,6 +17,7 @@ from typing import NamedTuple
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import is_internal_path
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import ENTER_FOLDER, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
@@ -132,7 +133,9 @@ def accept(
     try:
         outcome, row = library.accept_upload_commit(
             item_uuid,
-            request_model=CommitOperation(item_uuid=item_uuid, request=request),
+            request_model=CommitOperation.model_validate(
+                {"item_uuid": item_uuid, "request": request}
+            ),
             decide=decide,
             now=now,
         )
@@ -376,13 +379,17 @@ class UploadCommitWorker(PooledPollingWorker):
         waiting_work=None,
         unusable_named: set[int] | None = None,
     ):
-        if pool is not None and (sources is None or turns is None):
+        if pool is None:
+            level = WorkLevel.BULK
+        elif sources is None or turns is None:
             raise ValueError("a pooled upload importer needs the shared sources and turns")
+        else:
+            level = sources["upload_import"]
         super().__init__(
             pool=pool,
             source=WorkSource.UPLOAD_IMPORT,
             instance=instance,
-            level=sources["upload_import"] if pool is not None else WorkLevel.BULK,
+            level=level,
             idle_poll_s=idle_poll_s,
             kill_registry=registry,
         )
@@ -625,7 +632,7 @@ class UploadCommitWorker(PooledPollingWorker):
             # The publisher re-reads the cover art; it runs registered in this
             # worker's registry so that shutdown ends it.
             with metadata.tool_options(ToolOptions(registry=self._registry, held=self.slot)):
-                return self._after_prepared(prepared)
+                return not_none(self._after_prepared, "the hand-over")(prepared)
         except Exception as e:
             if is_sqlite_busy(e):
                 raise
@@ -863,7 +870,7 @@ class UploadCommitWorker(PooledPollingWorker):
             )
             self._failures_due.discard(key)
         if known:
-            self._waiting_work.forget(key)
+            not_none(self._waiting_work, "the list of waiting work").forget(key)
 
     def _give_back(self, claimed, state):
         """No result was written: release the work reservation and the leases.
@@ -1152,7 +1159,8 @@ class UploadCommitWorker(PooledPollingWorker):
         staged_row = claimed["identity"]
         staged = staged_identity_from_row(staged_row) if staged_row is not None else None
         if copy_verified:
-            return staged, "verified"
+            # A copy needs no decode only with a current staged hash.
+            return not_none(staged, "the staged identity"), "verified"
         work_hash = self._process_step(
             self._tool_step,
             self._compute_exact,

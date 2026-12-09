@@ -67,8 +67,10 @@ def make_pipeline(
     organizer_hook = None
     if on_imported is not None:
 
-        def organizer_hook(track, signature):
+        def hook(track, signature):
             on_imported(track.uuid_id, user["id"], Path(track.file_path), signature)
+
+        organizer_hook = hook
 
     organizer = Organizer(
         ctx=OrganizerContext(
@@ -76,8 +78,8 @@ def make_pipeline(
             should_organize_files=True,
             should_copy_files=False,
             add_to_database=add_to_database,
-            add_cover_art=lambda data, owner: cover_art_manager.add_album_art_with_status(
-                data, owner_id=owner
+            add_cover_art=lambda data, _owner: cover_art_manager.add_album_art_with_status(
+                data, owner_id=user["id"]
             ),
             release_cover_art=cover_art_manager.release_if_unreferenced,
             on_imported=organizer_hook,
@@ -89,7 +91,9 @@ def make_pipeline(
             ),
             owner_id=user["id"],
             path_claimed=lambda path: database.library_path_claimed(str(path), owner_id=ANY_OWNER),
-            **({} if name_attempts is None else {"name_attempts": name_attempts}),
+            name_attempts=(
+                OrganizerContext.name_attempts if name_attempts is None else name_attempts
+            ),
         )
     )
     workspace = workspace_root / f"u{user['id']}"

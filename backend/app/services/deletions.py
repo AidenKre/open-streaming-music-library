@@ -2,7 +2,8 @@
 
 import json
 
-from app.core.deletion_states import ITEM_DETAIL_CODES, ITEM_ERROR_CODES
+from app.core.deletion_states import ITEM_DETAIL_CODES, ITEM_ERROR_CODES, ItemDetailCode
+from app.core.invariant import not_none
 from app.core.keyset_cursor import decode_cursor, page_rows
 from app.core.permission_refusal import report_permission_refusal
 from app.database.operation_receipts import OperationConflict
@@ -14,6 +15,7 @@ from app.models.deletions import (
     DeletionPreviewRequest,
     DeletionPreviewResponse,
     DeletionPreviewTarget,
+    JobStatus,
 )
 from app.services.deletion_errors import deletion_job_not_found, operation_conflict
 from app.services.master_paths import check_master_in_root
@@ -57,7 +59,9 @@ def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse
                 artist=fact["artist"],
                 album=fact["album"],
                 master_exists=master.exists,
-                master_size=master.st.st_size if master.exists else None,
+                master_size=not_none(master.st, "an OK master's stat").st_size
+                if master.exists
+                else None,
                 missing_master=master.exists is False,
                 conflict=fact["revision"] != target.base_revision,
                 busy=fact["busy"],
@@ -76,7 +80,7 @@ def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse
     return DeletionPreviewResponse(targets=rows)
 
 
-def aggregate_status(statuses) -> str:
+def aggregate_status(statuses) -> JobStatus:
     """Job status derived from the target outcomes."""
     statuses = list(statuses)
     if all(s == "pending" for s in statuses):
@@ -89,7 +93,7 @@ def aggregate_status(statuses) -> str:
     return "failed" if not any(done) else "partial"
 
 
-def _details(detail_json) -> list[str]:
+def _details(detail_json) -> list[ItemDetailCode]:
     try:
         parsed = json.loads(detail_json) if detail_json else []
     except ValueError:

@@ -143,7 +143,7 @@ class AuthMiddleware:
                 scope, receive, send
             )
             return
-        if error is not None:
+        if session is None:
             await _reject(error, scope, receive, send)
             return
 

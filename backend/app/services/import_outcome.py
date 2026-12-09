@@ -95,7 +95,7 @@ def file_signature(path: Path) -> FileSignature | None:
     return FileSignature(st.st_size, st.st_mtime_ns)
 
 
-def file_identity(path: Path, *, dir_fd: int | None = None) -> FileIdentity | None:
+def file_identity(path: str | Path, *, dir_fd: int | None = None) -> FileIdentity | None:
     """The identity of ``path`` itself (a symlink is not followed; relative to
     the opened folder ``dir_fd`` if given), or None when it cannot be read or
     is not a regular file. Two equal identities mean the same, unchanged file."""

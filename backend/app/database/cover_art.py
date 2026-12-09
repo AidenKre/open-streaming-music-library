@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER, Owner, _and_owner, _require_owner
 from app.database.core import DatabaseCore, _row_to_track, _track_select_columns
@@ -67,8 +68,7 @@ class CoverArtPart(DatabaseCore):
                     "VALUES (?, ?, ?, ?)",
                     (sha256, phash, phash_prefix, file_path),
                 )
-                # Reason: sqlite3 types lastrowid as int or None, but an insert always sets it.
-                return cursor.lastrowid  # pyright: ignore[reportReturnType]
+                return not_none(cursor.lastrowid, "the cover art's id")
         except Exception as e:
             operator_logger.error("Error inserting cover art: %s", e)
             raise
