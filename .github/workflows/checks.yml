@@ -19,8 +19,6 @@ concurrency:
 env:
   BASE: origin/${{ github.base_ref || 'main' }}
 
-# continue-on-error marks the checks that report without blocking until the code
-# passes them.
 jobs:
   # Which macOS jobs a pull request needs. A job that does not need its Mac runs
   # on Linux instead, so its check still reports; without an answer from here
@@ -63,7 +61,6 @@ jobs:
       - run: uv run pytest -n 4 -rs --cov=app --cov-report=xml
       - if: github.event_name == 'pull_request'
         run: uv run --locked diff-cover coverage.xml --compare-branch="$BASE" --fail-under=80
-        continue-on-error: true
 
   # The size and complexity limits of the server, the tools and the app, against
   # the baseline in tools/shape_baseline.json.
@@ -145,7 +142,6 @@ jobs:
       - if: env.ON == 'mac' && github.event_name == 'pull_request'
         working-directory: .
         run: python3 tools/check.py coverage-imports
-        continue-on-error: true
       - if: env.ON == 'mac'
         run: |
           files=(test_shards/shard_*.dart)
@@ -158,11 +154,9 @@ jobs:
       - if: env.ON == 'mac' && github.event_name == 'pull_request'
         working-directory: .
         run: python3 tools/check.py coverage-assert --base "$BASE"
-        continue-on-error: true
       - if: env.ON == 'mac' && github.event_name == 'pull_request'
         working-directory: .
         run: uv run --project backend --locked diff-cover frontend/coverage/lcov.info --compare-branch="$BASE" --fail-under=80
-        continue-on-error: true
       # A timing budget, so it runs by itself; the shards skip it.
       - if: env.ON == 'mac'
         run: flutter test --concurrency=1 --timeout 200s test/repositories/suggestion_pools_perf_test.dart
