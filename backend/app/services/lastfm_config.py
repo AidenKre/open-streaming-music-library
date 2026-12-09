@@ -77,7 +77,8 @@ def _check_secret(name: str, value: str) -> str | None:
         if base64.urlsafe_b64encode(base64.urlsafe_b64decode(value)) != value.encode("ascii"):
             raise ValueError
         Fernet(value)
-    except Exception:
+    # Reason: Any decoding or Fernet error means the key is not valid.
+    except Exception:  # noqa: BLE001
         return "is not a valid Fernet key"
     return None
 
@@ -124,7 +125,7 @@ def _is_loopback_url(url: str) -> bool:
         return False
     try:
         parts = urlsplit(url)
-        parts.port  # raises ValueError for a bad port
+        _ = parts.port  # raises ValueError for a bad port
         if (
             parts.scheme not in ("http", "https")
             or parts.username is not None

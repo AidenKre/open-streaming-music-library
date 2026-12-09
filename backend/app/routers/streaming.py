@@ -35,11 +35,11 @@ def warm_tracks(
         )
     try:
         quality_canonical = normalize_quality(request.quality)
-    except ValueError:
+    except ValueError as e:
         raise HTTPException(
             status_code=422,
             detail=f"Unsupported quality preset: {request.quality}",
-        )
+        ) from e
 
     coordinator: EncoderCoordinator = http_request.app.state.encoder_coordinator
     window = (
@@ -84,11 +84,11 @@ def set_quality_setting(
 ):
     try:
         quality_canonical = normalize_quality(request.quality)
-    except ValueError:
+    except ValueError as e:
         raise HTTPException(
             status_code=422,
             detail=f"Unsupported quality preset: {request.quality}",
-        )
+        ) from e
 
     # EncoderCoordinator.default_quality is the master admin's; any other
     # caller only changes their own user_settings row.
@@ -105,10 +105,10 @@ def set_quality_setting(
         else:
             library.set_user_setting("default_streaming_quality", quality_canonical)
             warming = False
-    except Exception:
+    except Exception as e:
         raise HTTPException(
             status_code=500,
             detail="Failed to persist default quality setting",
-        )
+        ) from e
 
     return SetQualityResponse(quality=quality_canonical, warming=warming)

@@ -5,7 +5,7 @@ imported without review. A leaf: imports only ``HoldReason`` from
 import ``app.services``)."""
 
 from dataclasses import dataclass
-from typing import Literal, Optional
+from typing import Literal
 
 from app.core.upload_states import HoldReason
 

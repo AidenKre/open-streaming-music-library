@@ -10,3 +10,20 @@ from .transcoder import (
     normalize_quality,
     probe_available_encoders,
 )
+
+__all__ = [
+    "ORIGINAL_QUALITY",
+    "QUALITY_BITRATES_KBPS",
+    "CoverArtContext",
+    "CoverArtManager",
+    "EncodedCache",
+    "EncodedCacheContext",
+    "EncoderCoordinator",
+    "FileWatcher",
+    "Ingestor",
+    "IngestorContext",
+    "Organizer",
+    "OrganizerContext",
+    "normalize_quality",
+    "probe_available_encoders",
+]

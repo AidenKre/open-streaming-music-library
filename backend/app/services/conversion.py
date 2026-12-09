@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, FrozenSet, Optional
+from typing import Any
 
 from app.core.disk_full import is_disk_full, output_says_disk_full
 from app.core.durable_fs import fsync_file
@@ -321,7 +321,8 @@ class _KeptFailure:
                 expect="running",
                 retryable=self._retryable,
             )
-        except Exception:
+        # Reason: A failed mark of any kind keeps the failure waiting to be written again.
+        except Exception:  # noqa: BLE001
             self.wait()
             return
         self._waiting.forget(self._key)
@@ -762,7 +763,9 @@ class ConversionOrchestrator:
         for job in self.database.list_conversion_jobs_with_status("running", owner_id=ANY_OWNER):
             try:
                 self.database.requeue_conversion_job(job["id"], owner_id=job["owner_id"])
-            except Exception as e:
+            # Reason: One job that cannot be requeued must not keep the others running; first error
+            # re-raised.
+            except Exception as e:  # noqa: BLE001
                 logger.warning("conversion job could not be queued again: %s", type(e).__name__)
                 if first_error is None:
                     first_error = e
@@ -825,7 +828,9 @@ class ConversionOrchestrator:
             job = self.database.claim_next_conversion(
                 order=self._turns.order, served=self._turns.served, now=int(time.time())
             )
-        except Exception as e:
+        # Reason: Runs in the pool, where a raised error is never read; the claim failure is
+        # handled.
+        except Exception as e:  # noqa: BLE001
             self._claim_failed(e)
             return
         with self._retries_lock:
@@ -834,7 +839,8 @@ class ConversionOrchestrator:
             return  # nothing queued (a job cancelled while this call waited is not)
         try:
             self._run_job(job, slot)
-        except Exception as e:
+        # Reason: Runs in the pool, where a raised error is never read; any error fails this job.
+        except Exception as e:  # noqa: BLE001
             self._run_failed(job, e)
 
     def _run_failed(self, job: dict, e: Exception) -> None:
@@ -854,7 +860,8 @@ class ConversionOrchestrator:
                 expect="running",
                 retryable=retryable,
             )
-        except Exception as mark_error:
+        # Reason: Any failed mark keeps the failure in memory to be written later.
+        except Exception as mark_error:  # noqa: BLE001
             logger.warning(
                 "conversion job could not be marked failed: %s", type(mark_error).__name__
             )
@@ -951,7 +958,8 @@ class ConversionOrchestrator:
                     "the job is put back and runs again after the next start.",
                     job["target_codec"],
                 )
-            except Exception as e:
+            # Reason: Any error in the job's run is recorded as that job's failure.
+            except Exception as e:  # noqa: BLE001
                 # Bound to 'running': a late failure never undoes the stop's 'queued'.
                 text = self._job_error_text(e)
                 retryable = self._job_failure_retryable(e)
@@ -1083,7 +1091,9 @@ class ConversionOrchestrator:
             if e.refused:
                 raise ConversionFailed(PERMISSION_REFUSED_MESSAGE, retryable=False) from e
             # Any other fault: the OSError itself, stored and logged.
-            raise e.__cause__
+            # Reason: Re-raises the original OSError itself; a from clause would chain it to its own
+            # wrapper.
+            raise e.__cause__  # noqa: B904
         if not there:
             raise MasterNotFound(uuid_id)
         refused = read_refusal(source)
@@ -1327,7 +1337,8 @@ class ConversionOrchestrator:
                 audio_unchanged=converted.audio_unchanged,
                 stat=audio_identity.stat_snapshot(source),
             )
-        except Exception as e:
+        # Reason: The job stays done; the kept journal row lets recovery mark the identity stale.
+        except Exception as e:  # noqa: BLE001
             # The job stays done; the kept journal row lets the identity worker
             # (when idle) or start-up recovery mark the identity stale.
             logger.warning(
@@ -1465,7 +1476,9 @@ class ConversionOrchestrator:
                     file_size=original_size,
                     retryable=refused is None,
                 )
-            except Exception as e:
+            # Reason: Any failure to take the commit back is logged; the operator line below reports
+            # it.
+            except Exception as e:  # noqa: BLE001
                 logger.warning(
                     "conversion of %s: the commit could not be taken back (%s)",
                     uuid_id,
@@ -1499,7 +1512,8 @@ class ConversionOrchestrator:
     def _release(self, reservation: int) -> None:
         try:
             self.storage_ledger.release(reservation)
-        except Exception as e:
+        # Reason: A failed release keeps the job's own outcome; startup reconcile handles the row.
+        except Exception as e:  # noqa: BLE001
             # Keep the job's own outcome; the row is left for startup reconcile.
             logger.warning("conversion storage release failed (%s)", type(e).__name__)
 

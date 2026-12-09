@@ -471,7 +471,8 @@ class WorkPool:
                     name=f"work-pool-{slot.source}",
                     daemon=True,
                 ).start()
-            except Exception as e:
+            # Reason: A thread that cannot start for any reason fails that job's future.
+            except Exception as e:  # noqa: BLE001
                 log.error(
                     "work pool: a %s job could not be started (%s)", slot.source, type(e).__name__
                 )
@@ -639,7 +640,8 @@ class WorkPool:
             # One worker's failing wake never stops the clock nor the others.
             try:
                 worker.on_tick()
-            except Exception as e:
+            # Reason: One worker's failing wake never stops the clock nor the others.
+            except Exception as e:  # noqa: BLE001
                 name = getattr(worker, "thread_name", None) or type(worker).__name__
                 log.error(
                     "work pool: on_tick of %s failed (%s); the clock goes on",
@@ -682,7 +684,8 @@ class WorkPool:
         for request in list(self._following):
             try:
                 level = request.level_of()
-            except Exception as e:
+            # Reason: A request whose level cannot be read is left where it is.
+            except Exception as e:  # noqa: BLE001
                 # Left where it is: the evaluation goes on with the other requests.
                 log.debug("work level of %s not read: %s", request.source, type(e).__name__)
                 continue
@@ -965,7 +968,8 @@ class SourceLevel:
         """Read the level again; on a query error keep the last value. Never raises."""
         try:
             level = self._query()
-        except Exception as e:
+        # Reason: Never raises; on any query error the last value is kept.
+        except Exception as e:  # noqa: BLE001
             log.debug("work level of %s not refreshed: %s", self.source, type(e).__name__)
             return
         changed = level != self._level
@@ -974,7 +978,8 @@ class SourceLevel:
             self._pool.evaluate()
             if changed or not getattr(_OWN_REFRESH, "active", False):
                 self._wake()
-        except Exception as e:
+        # Reason: Never raises; the level is kept even when it cannot be announced.
+        except Exception as e:  # noqa: BLE001
             log.debug(
                 "work level of %s refreshed but not announced: %s", self.source, type(e).__name__
             )
