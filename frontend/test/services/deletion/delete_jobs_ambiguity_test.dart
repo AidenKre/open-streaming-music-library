@@ -37,7 +37,7 @@ void main() {
     final store = h.api.onCreateJob;
     h.api.onCreateJob = (body) async {
       await store(body);
-      throw error;
+      Error.throwWithStackTrace(error, StackTrace.current);
     };
   }
 
@@ -155,7 +155,8 @@ void main() {
         await h.pump();
 
         final getJob = h.api.onGetJob;
-        h.api.onGetJob = (_) async => throw error;
+        h.api.onGetJob = (_) async =>
+            Error.throwWithStackTrace(error, StackTrace.current);
         h.timers.fire();
         await h.pump();
 

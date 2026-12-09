@@ -33,7 +33,9 @@ class FakeSessionService implements SessionService {
   @override
   Future<SessionStart> resumeSavedSession() async {
     starts++;
-    if (startError != null) throw startError!;
+    if (startError != null) {
+      Error.throwWithStackTrace(startError!, StackTrace.current);
+    }
     return start;
   }
 
@@ -52,7 +54,9 @@ class FakeSessionService implements SessionService {
   Future<ConnectOutcome> connect(String url) async {
     connects++;
     await connectGate?.future;
-    if (connectThrows != null) throw connectThrows!;
+    if (connectThrows != null) {
+      Error.throwWithStackTrace(connectThrows!, StackTrace.current);
+    }
     if (differentServer) return ConnectDifferentServer(url);
     final error = connectError;
     return error == null ? ConnectSucceeded(url) : ConnectFailed(error);
@@ -72,14 +76,18 @@ class FakeSessionService implements SessionService {
   Future<SignInOutcome> login(String username, String password) async {
     calls.add('login $username');
     await signInGate?.future;
-    if (signInThrows != null) throw signInThrows!;
+    if (signInThrows != null) {
+      Error.throwWithStackTrace(signInThrows!, StackTrace.current);
+    }
     return outcome;
   }
 
   @override
   Future<SignInOutcome> register(String username, String password) async {
     calls.add('register $username');
-    if (signInThrows != null) throw signInThrows!;
+    if (signInThrows != null) {
+      Error.throwWithStackTrace(signInThrows!, StackTrace.current);
+    }
     return outcome;
   }
 
@@ -110,7 +118,9 @@ class FakeSessionService implements SessionService {
     calls.add('resetLocalData');
     resets++;
     await resetGate?.future;
-    if (resetThrows != null) throw resetThrows!;
+    if (resetThrows != null) {
+      Error.throwWithStackTrace(resetThrows!, StackTrace.current);
+    }
     return resetFailure;
   }
 
@@ -140,7 +150,9 @@ class FakeSessionService implements SessionService {
   Future<void> logout({bool keepUnsent = false}) async {
     calls.add(keepUnsent ? 'logout keep' : 'logout');
     await logoutGate?.future;
-    if (logoutError != null) throw logoutError!;
+    if (logoutError != null) {
+      Error.throwWithStackTrace(logoutError!, StackTrace.current);
+    }
   }
 
   @override

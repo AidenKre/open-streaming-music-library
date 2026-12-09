@@ -281,7 +281,8 @@ class FailingFenceRepository extends ServerBindingRepository {
     : error = error ?? StateError('disk I/O error');
   final Object error;
   @override
-  Future<void> fence() async => throw error;
+  Future<void> fence() async =>
+      Error.throwWithStackTrace(error, StackTrace.current);
 }
 
 /// A gate timer for fake-time tests of the wait bound

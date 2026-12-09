@@ -227,7 +227,7 @@ class FakePlaybackEngine implements PlaybackEngine {
     final error = replaceFutureEntriesError;
     if (error != null) {
       replaceFutureEntriesError = null;
-      throw error;
+      Error.throwWithStackTrace(error, StackTrace.current);
     }
     final currentIndex = _loadedEntries.indexWhere(
       (entry) => entry.itemId == currentItemId,

@@ -139,7 +139,7 @@ class _Review implements UploadReview {
   final drafts = <String, MetadataEdit>{};
   final saved = <(String, MetadataEdit)>[];
   final confirmed = <(String, int, MetadataEdit, bool)>[];
-  Object? submitError;
+  Exception? submitError;
   Completer<void>? submitGate;
 
   @override
@@ -152,9 +152,11 @@ class _Review implements UploadReview {
     // The list as the server had it when the read started.
     final answer = [...(snapByBatch[batchUuid] ?? snap)];
     await snapshotGate?.future;
-    if (snapshotError != null) throw snapshotError!;
+    if (snapshotError != null) {
+      Error.throwWithStackTrace(snapshotError!, StackTrace.current);
+    }
     final failed = snapshotErrorFor[batchUuid];
-    if (failed != null) throw failed;
+    if (failed != null) Error.throwWithStackTrace(failed, StackTrace.current);
     return answer;
   }
 
@@ -163,8 +165,8 @@ class _Review implements UploadReview {
 
   Object? itemError;
   Completer<void>? itemGate;
-  Object? draftError;
-  Object? saveError;
+  Exception? draftError;
+  Exception? saveError;
 
   /// When set, every item() read waits for its own completer here.
   bool holdEachRead = false;
@@ -179,7 +181,9 @@ class _Review implements UploadReview {
       return c.future;
     }
     await itemGate?.future;
-    if (itemError != null) throw itemError!;
+    if (itemError != null) {
+      Error.throwWithStackTrace(itemError!, StackTrace.current);
+    }
     return server[itemUuid] ?? snap.firstWhere((i) => i.itemUuid == itemUuid);
   }
 
@@ -224,7 +228,7 @@ class _Review implements UploadReview {
     if (cancelError != null) throw cancelError!;
   }
 
-  Object? cancelError;
+  Exception? cancelError;
 
   @override
   Future<List<String>> suggestions(String key, String query) async {
@@ -238,7 +242,7 @@ class _Review implements UploadReview {
 
   final chosen = <String, Set<DuplicateGroup>>{};
   RetryOutcome retryOutcome = RetryOutcome.accepted;
-  Object? retryError;
+  Exception? retryError;
 
   @override
   void chooseDuplicates(UploadItem item, DuplicateGroup group) {

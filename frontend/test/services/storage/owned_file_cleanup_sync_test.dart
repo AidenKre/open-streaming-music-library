@@ -49,7 +49,7 @@ void main() {
   late String token;
   late Map<String, Object?> changes;
   late OwnedFileCleanup cleanup;
-  late Object? unlinkError;
+  late Exception? unlinkError;
   Completer<void>? holdResponses;
   Completer<void>? requestArrived;
 

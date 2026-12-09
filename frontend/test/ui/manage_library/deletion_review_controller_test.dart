@@ -298,7 +298,8 @@ void main() {
       const refused = 'The server refused this request. Nothing was deleted.';
 
       Future<String?> messageWhen(Object error) async {
-        h.api.onPreview = (_) async => throw error;
+        h.api.onPreview = (_) async =>
+            Error.throwWithStackTrace(error, StackTrace.current);
         select('a', 1);
         await review.requestPreview();
         await h.pump();
