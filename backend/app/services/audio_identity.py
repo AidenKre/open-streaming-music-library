@@ -43,6 +43,9 @@ if TYPE_CHECKING:
     from app.services.duplicate_detection import MatcherParams
     from app.services.fingerprinter import Fingerprinter
 
+# Re-exported: other modules import these from here.
+__all__ = ["REASON_KILLED", "REASON_TOOL_MISSING"]
+
 logger = logging.getLogger(__name__)
 
 KIND_PCM = "pcm_sha256"
