@@ -70,21 +70,27 @@ class FakeSecureBackend implements SecureCredentialBackend {
   @override
   Future<String?> read(String key) async {
     calls.add('read $key');
-    if (readError != null) throw readError!;
+    if (readError != null) {
+      Error.throwWithStackTrace(readError!, StackTrace.current);
+    }
     return values[key];
   }
 
   @override
   Future<void> write(String key, String value) async {
     calls.add('write $key');
-    if (writeError != null) throw writeError!;
+    if (writeError != null) {
+      Error.throwWithStackTrace(writeError!, StackTrace.current);
+    }
     values[key] = value;
   }
 
   @override
   Future<void> delete(String key) async {
     calls.add('delete $key');
-    if (deleteError != null) throw deleteError!;
+    if (deleteError != null) {
+      Error.throwWithStackTrace(deleteError!, StackTrace.current);
+    }
     values.remove(key);
   }
 }

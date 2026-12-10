@@ -156,7 +156,7 @@ class UploadRunStore {
               (t) => OrderingTerm.asc(t.runId),
             ]))
           .watch()
-          .distinct((a, b) => listEquals(a, b))
+          .distinct(listEquals)
           .map((rows) => [for (final r in rows) UploadRun._fromRow(r)]);
 
   /// Writes the present values (an explicit `Value(null)` clears a count) and

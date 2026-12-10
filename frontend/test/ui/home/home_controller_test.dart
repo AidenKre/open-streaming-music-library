@@ -19,12 +19,12 @@ import 'package:frontend/ui/browse_filter_controller.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 
-import '../../helpers/server_binding.dart';
-import '../../repositories/catalog_seed.dart';
 import '../../helpers/library_seed.dart' show markDownloaded;
+import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
+import '../../repositories/catalog_seed.dart';
 
 /// `loading` / `failed` / `empty` / `empty filtered` / `ready k1,k2,…`.
 String describe(HomeRecentsState s) => switch (s) {

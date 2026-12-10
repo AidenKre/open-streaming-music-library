@@ -6,9 +6,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
-
 import 'package:frontend/models/instance_stamp.dart';
+import 'package:http/http.dart' as http;
 
 import 'authenticated_client.dart';
 import 'retry_policy.dart';
@@ -347,25 +346,21 @@ class ApiClient {
   void _log(String message) => _logSink(message);
 
   @visibleForTesting
-  // ignore: use_setters_to_change_properties
   void setLogSinkForTest(void Function(String message) sink) {
     _logSink = sink;
   }
 
   @visibleForTesting
-  // ignore: use_setters_to_change_properties
   void setDelayFnForTest(DelayFn fn) {
     _delay = fn;
   }
 
   @visibleForTesting
-  // ignore: use_setters_to_change_properties
   void setNowForTest(DateTime Function() now) {
     _now = now;
   }
 
   @visibleForTesting
-  // ignore: use_setters_to_change_properties
   void setPerAttemptTimeoutForTest(Duration timeout) {
     _perAttemptTimeoutOverride = timeout;
   }
@@ -730,7 +725,9 @@ class ApiClient {
       } catch (_) {
         if (wasAborted) throw const UploadTransferAborted();
         final failure = bodyError;
-        if (failure != null) throw failure;
+        if (failure != null) {
+          Error.throwWithStackTrace(failure, StackTrace.current);
+        }
         rethrow;
       }
       try {

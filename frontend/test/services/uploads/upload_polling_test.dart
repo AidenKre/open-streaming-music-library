@@ -16,8 +16,8 @@ import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_polling.dart';
-import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_review_transport.dart';
+import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 

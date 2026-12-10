@@ -9,9 +9,9 @@ import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
 
-import '../browse_harness.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
+import '../browse_harness.dart';
 
 /// Browse-all routes own ONE back AppBar and reuse the
 /// page bodies in browse-all mode; details never get browse controls.

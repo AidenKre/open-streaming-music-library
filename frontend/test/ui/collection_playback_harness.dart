@@ -15,11 +15,11 @@ import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
@@ -31,9 +31,9 @@ import 'package:frontend/services/local_cover_art_store.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/no_server_api.dart';
-import 'browse_harness.dart';
 import '../helpers/stub_track_sync.dart';
 import '../helpers/test_offline.dart';
+import 'browse_harness.dart';
 
 /// The audio player, faked: an optional current queue that accepts
 /// enqueues, and an activation that always succeeds.

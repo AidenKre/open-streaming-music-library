@@ -4,19 +4,18 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
-import 'package:frontend/playback/queue_window.dart';
-import 'package:frontend/playback/source_failure_classifier.dart';
-import 'package:frontend/playback/queue_order_manager.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
+import 'package:frontend/playback/queue_order_manager.dart';
+import 'package:frontend/playback/queue_window.dart';
+import 'package:frontend/playback/source_failure_classifier.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';

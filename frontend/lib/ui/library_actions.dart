@@ -61,7 +61,7 @@ abstract interface class LibraryActionControls {
 }
 
 final libraryActionsProvider = Provider<LibraryActionControls>(
-  (ref) => LibraryActions(ref),
+  LibraryActions.new,
 );
 
 class LibraryActions implements LibraryActionControls {

@@ -3,8 +3,6 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/models/app_info.dart';
@@ -12,6 +10,7 @@ import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/local_reset_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _cacheKey = 'appInfo.cache';
 

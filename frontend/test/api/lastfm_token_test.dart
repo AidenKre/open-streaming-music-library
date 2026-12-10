@@ -12,21 +12,21 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/lastfm_api.dart';
-import 'package:frontend/models/dto/lastfm_dtos.dart';
-import 'package:frontend/services/feature_providers.dart';
-import 'package:frontend/services/lastfm/lastfm_service.dart';
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
+import 'package:frontend/services/feature_providers.dart';
+import 'package:frontend/services/lastfm/lastfm_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;
 
 import '../helpers/fake_lastfm_api.dart' show liveIntegrations;
 import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart';
-import '../helpers/test_credentials.dart';
 import '../helpers/test_container.dart';
+import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
 
 /// The real API, counting status reads.

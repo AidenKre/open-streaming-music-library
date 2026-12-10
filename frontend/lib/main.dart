@@ -6,17 +6,15 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/scope_token_route.dart';
-import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/playback/codec_support.dart';
+import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
@@ -28,9 +26,11 @@ import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:frontend/ui/playback_wiring.dart';
 import 'package:frontend/ui/startup_gate.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 export 'package:frontend/ui/shell/app_shell.dart' show AppShell;
 
@@ -48,7 +48,7 @@ Future<void> main() async {
     ),
   );
   final audioHandler = await AudioService.init<AudioServiceBridge>(
-    builder: () => AudioServiceBridge(),
+    builder: AudioServiceBridge.new,
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'com.osml.audio',
       androidNotificationChannelName: 'Audio playback',

@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/history_api.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -8,8 +7,8 @@ import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
-import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
+import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/history/history_sync_service.dart';
 import 'package:frontend/services/history/history_sync_triggers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
@@ -90,7 +89,7 @@ final historyRunnerProvider = Provider<SingleFlightRunner>((ref) {
 /// Debounce + foreground poll, following offline mode.
 final historySyncTriggersProvider = Provider<HistorySyncTriggers>((ref) {
   final runner = ref.read(historyRunnerProvider);
-  final triggers = HistorySyncTriggers(request: (r) => runner.request(r));
+  final triggers = HistorySyncTriggers(request: runner.request);
   triggers.setOnline(!ref.read(offlineModeProvider));
   ref.listen<bool>(
     offlineModeProvider,

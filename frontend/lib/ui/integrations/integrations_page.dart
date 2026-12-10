@@ -4,12 +4,11 @@
 // server-supplied strings are plain Text.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
-
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/services/lastfm/lastfm_errors.dart';
 import 'package:frontend/ui/integrations/integrations_controller.dart';
 import 'package:frontend/ui/integrations/integrations_opt_in.dart';
+import 'package:intl/intl.dart';
 
 const _reminder =
     'You can also remove the application under Last.fm settings → '

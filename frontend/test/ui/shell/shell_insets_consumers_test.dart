@@ -2,24 +2,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/ui/browse/browse_pages.dart';
+import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/artist_page.dart' show ArtistsPage;
+import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
-import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/get_info_page.dart';
+import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/tracks_page.dart';
-import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
+import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
-import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
 /// Every surface inside the shell pads its end by the MEASURED bottom
 /// chrome, so its last item is reachable above the glass.

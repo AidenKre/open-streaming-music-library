@@ -1,9 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// What happens to the upload and deletion records of an ended sign-in.
 /// A log-out that keeps them adds their token to a list

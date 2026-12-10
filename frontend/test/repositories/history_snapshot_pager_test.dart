@@ -16,9 +16,9 @@ import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 
-import '../helpers/test_database.dart';
 import '../helpers/fake_clock.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'history_snapshot_fixtures.dart';
 import 'toy_listen_pager.dart';
 

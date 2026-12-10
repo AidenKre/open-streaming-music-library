@@ -4,15 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
-import 'package:frontend/playback/audio_dependencies.dart';
-import '../../helpers/test_container.dart';
-import '../../helpers/test_database.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/mini_player.dart';
+
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 const _track = TrackUI(
   uuidId: 'long',

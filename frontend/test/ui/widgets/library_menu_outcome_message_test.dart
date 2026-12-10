@@ -6,8 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -28,12 +26,14 @@ import 'package:frontend/ui/widgets/album_card.dart';
 import 'package:frontend/ui/widgets/artist_card.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
-import '../browse_harness.dart';
-import '../fake_library_actions.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
+import '../browse_harness.dart';
+import '../fake_library_actions.dart';
 
 /// Answers every queue action with [outcome].
 class _OutcomeActions extends FakeLibraryActions {

@@ -9,12 +9,12 @@ import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/ui/home/home_page.dart';
 
+import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 import '../../repositories/catalog_seed.dart';
 import '../browse_harness.dart';
-import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
 /// The first recents query fails; every later one reads the database.
 class _FailFirstRecents extends RecentlyPlayedRepository {

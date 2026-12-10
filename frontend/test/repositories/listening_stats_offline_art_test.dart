@@ -8,8 +8,8 @@ import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
 import '../helpers/test_container.dart';

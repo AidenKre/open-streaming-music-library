@@ -6,21 +6,20 @@ import 'package:drift/drift.dart'
     show QueryRow, ResultSetImplementation, Selectable, Value, Variable;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:path/path.dart' as p;
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
-import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/services/background/single_flight_runner.dart'
+    show PassDone;
+import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/track_downloader.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
-import 'package:frontend/services/background/single_flight_runner.dart'
-    show PassDone;
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
 
 import '../../helpers/server_binding.dart';
 import '../../helpers/spy_inner_client.dart';

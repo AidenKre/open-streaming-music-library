@@ -2,28 +2,28 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/ui/session_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
-import 'package:http/testing.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/server_address_page.dart';
+import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/startup_gate.dart';
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../browse_harness.dart';
 import '../../helpers/fake_session_service.dart';
+import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_credentials.dart';
 import '../../helpers/test_database.dart';
-import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../browse_harness.dart';
 
 /// Real StartupGate -> session host -> AppShell -> top-bar Settings ->
 /// Disconnect (not only a globally overridden harness).

@@ -3,14 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:frontend/ui/edit_controller.dart';
 
-import '../helpers/server_binding.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 

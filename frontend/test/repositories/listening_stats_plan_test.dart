@@ -127,7 +127,8 @@ void main() {
             )
             .get();
         final details = [for (final r in plan) r.read<String>('detail')];
-        // Evidence for the index decision. ignore: avoid_print
+        // Reason: the query plan in the log is the evidence for the index.
+        // ignore: avoid_print
         print('PLAN ${s.sql}\n  ${details.join('\n  ')}');
         expect(
           details.any(

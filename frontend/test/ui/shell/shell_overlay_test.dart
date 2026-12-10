@@ -1,9 +1,9 @@
-import 'package:frontend/services/session_service.dart'
-    show ServerBlockedReason;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/services/session_service.dart'
+    show ServerBlockedReason;
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
@@ -14,10 +14,10 @@ import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/server_blocked_banner.dart';
 
+import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
-import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
 /// A full-height shell body with overlay chrome whose MEASURED size every
 /// nested surface gets as insets.

@@ -15,10 +15,10 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart'
     show ServerBindingRecord;
 import 'package:frontend/services/credential_store.dart';
-import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/dead_sign_in_records.dart';
 import 'package:frontend/services/download/track_downloader.dart'
     show DownloadsLeftByReset, downloadsLeftByResetMessage;
+import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';

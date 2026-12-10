@@ -3,14 +3,14 @@ import 'dart:math' show Random;
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+
+import '../helpers/library_fixture.dart';
 import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
-import '../helpers/library_fixture.dart';
 import '../helpers/test_database.dart';
 
 void main() {

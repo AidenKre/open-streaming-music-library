@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/widgets/download_quality_sheet.dart';
 
 /// One entry of a library action menu.
@@ -29,7 +29,7 @@ final class LibraryMenuAction extends LibraryMenuEntry {
 
   VoidCallback? get onSelected {
     final submit = onSubmit;
-    return _onSelected ?? (submit == null ? null : () => submit());
+    return _onSelected ?? (submit);
   }
 
   /// When set, the renderer awaits this instead of [onSelected] and shows

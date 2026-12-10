@@ -1,29 +1,28 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart';
-import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import 'package:frontend/providers/cover_art_cache_manager.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/playback/queue_player.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/queue_player.dart';
+import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
-import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:frontend/ui/player_controller.dart';
+import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
-import 'fake_player_controls.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_offline.dart';
+import 'fake_player_controls.dart';
 
 void main() {
   late AppDatabase db;

@@ -10,10 +10,10 @@ import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/widgets/library_action_menu.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
-import '../browse_harness.dart';
-import '../fake_library_actions.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
+import '../browse_harness.dart';
+import '../fake_library_actions.dart';
 
 /// The page-facing track row: availability, menu, Get info and the
 /// controller come from providers; the page supplies only the tap.

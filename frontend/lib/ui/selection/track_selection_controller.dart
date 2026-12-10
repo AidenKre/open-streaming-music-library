@@ -41,8 +41,7 @@ typedef TrackSelectionFactory = TrackSelectionControls Function();
 /// Creates a fresh [TrackSelectionControls] per call. Override in tests to
 /// substitute a fake.
 final trackSelectionControllerFactoryProvider = Provider<TrackSelectionFactory>(
-  (ref) =>
-      () => TrackSelectionController(),
+  (ref) => TrackSelectionController.new,
 );
 
 /// Holds a [TrackSelection] and no rules: all of them live in the

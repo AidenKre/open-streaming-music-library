@@ -6,9 +6,9 @@ import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
+import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/query_probes.dart';

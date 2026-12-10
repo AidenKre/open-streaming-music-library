@@ -2,10 +2,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/ui/settings/credential_storage_diagnostics_view.dart';
 import 'package:frontend/ui/settings/history_diagnostics_view.dart';
-import 'package:frontend/ui/settings/storage_cleanup_diagnostics_view.dart';
-import 'package:frontend/ui/settings/upload_diagnostics_view.dart';
 import 'package:frontend/ui/settings/phase4_settings.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
+import 'package:frontend/ui/settings/storage_cleanup_diagnostics_view.dart';
+import 'package:frontend/ui/settings/upload_diagnostics_view.dart';
 
 /// The Sync & storage Settings section.
 const phase5SettingsSections = <SettingsSection>[

@@ -74,7 +74,6 @@ void main() {
     expect(_of(true, 2, 4) == _of(false, 2, 4), isFalse);
     expect(
       const PlaybackAvailability.unknown(offline: true),
-      // ignore: prefer_const_constructors
       PlaybackAvailability.unknown(offline: true),
     );
   });

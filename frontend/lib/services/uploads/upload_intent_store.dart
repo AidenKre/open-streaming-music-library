@@ -828,7 +828,7 @@ class UploadIntentStore {
     required int limit,
   }) => _pageQuery(bindingToken, offset, limit)
       .watch()
-      .distinct((a, b) => listEquals(a, b))
+      .distinct(listEquals)
       .map((rows) => [for (final r in rows) UploadIntentRecord._fromRow(r)]);
 
   /// The grouped statement behind [watchRunCounts]: one pass over the run

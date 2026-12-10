@@ -1,19 +1,19 @@
 import 'package:flutter/material.dart';
-import 'package:http/testing.dart';
-import 'package:http/http.dart' as http;
-import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
-import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
+import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:frontend/ui/widgets/download_quality_sheet.dart';
 import 'package:frontend/ui/widgets/library_action_menu.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import '../fake_library_actions.dart';
 

@@ -6,10 +6,10 @@ import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
+import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'fake_home_suggestions_controls.dart';
-import '../helpers/test_database.dart';
-import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
 /// Shell-level integration: the real AppShell (IndexedStack of per-tab
 /// navigators) over a real in-memory DB, checking how the filter pieces fit

@@ -3,8 +3,6 @@ import 'dart:developer' as developer;
 import 'dart:ui' show AppLifecycleState;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:uuid/uuid.dart';
-
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/playback_engine.dart';
@@ -14,6 +12,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/history/listen_tracker.dart';
+import 'package:uuid/uuid.dart';
 
 /// Durable listen accounting: turns [ListenTracker] occurrences into
 /// `active_listens` drafts and finalized play events. An observer of engine

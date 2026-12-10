@@ -18,12 +18,12 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 
 import '../../helpers/fake_clock.dart';
-import '../../helpers/server_binding.dart';
-import '../../repositories/catalog_seed.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/recording_queue_player.dart';
+import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
+import '../../repositories/catalog_seed.dart';
 
 String _describe(HomeRecentsState s) => switch (s) {
   HomeRecentsReady(:final entities) =>

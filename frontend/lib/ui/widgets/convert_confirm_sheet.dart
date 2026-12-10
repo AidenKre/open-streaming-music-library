@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/services/conversion/conversion_warning.dart';
+import 'package:frontend/ui/session/session_host.dart';
 
 /// Irreversible-confirm bottom sheet for starting a conversion. This is NEW
 /// UI, not a mirror of an existing widget -- the codebase has no

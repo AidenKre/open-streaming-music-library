@@ -13,7 +13,7 @@ abstract interface class PreviewControls {
 }
 
 final previewControlsProvider = Provider<PreviewControls>(
-  (ref) => PreviewController(ref),
+  PreviewController.new,
 );
 
 /// Forwards each intent to the preview model.

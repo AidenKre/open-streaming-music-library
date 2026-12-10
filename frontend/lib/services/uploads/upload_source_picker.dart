@@ -4,9 +4,8 @@ library;
 
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
-
 import 'package:frontend/services/uploads/upload_source.dart';
+import 'package:path/path.dart' as p;
 
 /// What one pick produced: readable [sources] in the order picked, and the
 /// display names of picked files that could not be opened.
@@ -38,9 +37,9 @@ class NativeUploadSourcePicker implements UploadSourcePicker {
     Future<List<fs.XFile>> Function()? openFiles,
     Future<fs.XFile?> Function()? openFile,
     Future<String?> Function()? getDirectoryPath,
-  }) : _openFiles = openFiles ?? (() => fs.openFiles()),
-       _openFile = openFile ?? (() => fs.openFile()),
-       _getDirectoryPath = getDirectoryPath ?? (() => fs.getDirectoryPath());
+  }) : _openFiles = openFiles ?? (fs.openFiles),
+       _openFile = openFile ?? (fs.openFile),
+       _getDirectoryPath = getDirectoryPath ?? (fs.getDirectoryPath);
 
   final Future<List<fs.XFile>> Function() _openFiles;
   final Future<fs.XFile?> Function() _openFile;

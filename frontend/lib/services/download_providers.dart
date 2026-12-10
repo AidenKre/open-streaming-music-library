@@ -4,23 +4,22 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-
 import 'package:frontend/api/api_client_provider.dart';
-import 'package:frontend/services/app_files_directory.dart';
-import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/playback/codec_support.dart';
+import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/download/download_reconciliation_service.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/queue_warm_service.dart';
-import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 
 /// Built per scope over the scope's client and the startup-resolved directory.
 final localCoverArtStoreProvider = Provider<LocalCoverArtStore>((ref) {

@@ -7,13 +7,13 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/services/feature_providers.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:frontend/api/api_client.dart';
-import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/services/feature_providers.dart';
 import '../helpers/test_container.dart';
 
 const _blob = {

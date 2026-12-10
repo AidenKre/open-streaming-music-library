@@ -25,9 +25,9 @@ import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
 import 'package:frontend/ui/listening_stats/stats_ranked_card.dart';
 
+import '../../helpers/listening_stats_builder.dart';
 import '../fake_library_actions.dart';
 import 'stats_model_fakes.dart';
-import '../../helpers/listening_stats_builder.dart';
 
 TrackUI track(String uuid, String title, {int artistId = 1}) => TrackUI(
   uuidId: uuid,
@@ -194,7 +194,7 @@ void main() {
   });
 
   test('empty top lists: nothing to watch', () async {
-    await ready(0, (r) => statsFor(r));
+    await ready(0, statsFor);
     expect(c.topLists!.tracks, isEmpty);
     expect(repo.currentWatches, isEmpty);
   });

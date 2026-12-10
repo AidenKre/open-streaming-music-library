@@ -5,18 +5,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/ui/downloading_page.dart';
+import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
-import 'package:frontend/ui/downloading_page.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/widgets/top_bar_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import '../fake_uploads_controls.dart';
-import '../../helpers/test_database.dart';
 
 /// The top bar renders the derived TopBarAction list and navigates through
 /// the session host.

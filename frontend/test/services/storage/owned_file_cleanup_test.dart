@@ -16,8 +16,8 @@ import 'package:frontend/services/storage/owned_file_cleanup.dart';
 import 'package:path/path.dart' as p;
 
 import '../../helpers/fake_clock.dart';
-import '../../helpers/server_binding.dart';
 import '../../helpers/owned_file_cleanup_rows.dart';
+import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 
 Future<List<Map<String, Object?>>> _rows(AppDatabase db) =>
@@ -41,7 +41,7 @@ void main() {
   late String token;
   late List<String> unlinked;
   // Throws while set, simulating an unlink failure (EACCES, EBUSY).
-  late Object? unlinkError;
+  late Exception? unlinkError;
 
   OwnedFileCleanup newCleanup() => OwnedFileCleanup(
     db: db,

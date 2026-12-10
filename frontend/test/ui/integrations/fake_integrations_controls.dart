@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
-import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/services/lastfm/lastfm_page_policy.dart';
 import 'package:frontend/ui/integrations/integrations_controller.dart';
+import 'package:frontend/ui/integrations/integrations_page.dart';
 
 import '../../helpers/fake_lastfm_api.dart' show lastfmStatus;
 

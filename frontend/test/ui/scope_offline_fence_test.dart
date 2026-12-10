@@ -23,8 +23,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_database.dart';
-import 'fake_player_controls.dart';
 import 'browse_harness.dart' show teardownTree;
+import 'fake_player_controls.dart';
 
 class _NoRecovery extends RecoveryService {
   _NoRecovery(super.ref);

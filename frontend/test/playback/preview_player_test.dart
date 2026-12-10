@@ -2,10 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/codec_support.dart';
@@ -14,19 +12,20 @@ import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/playback/stream_uris.dart';
-import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/local_reset_service.dart';
+import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
-import '../helpers/test_credentials.dart';
 import '../helpers/fake_audio_focus.dart'
     show FakeAudioSessionPort, FakeTimers, RelinquishingOwner;
 import '../helpers/fake_preview_engine.dart';
 import '../helpers/server_binding.dart' show FixedGate;
 import '../helpers/test_container.dart';
+import '../helpers/test_credentials.dart';
 
 FixedGate _gate({required bool allowed}) => allowed
     ? FixedGate(

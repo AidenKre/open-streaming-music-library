@@ -71,7 +71,6 @@ void main() {
       // Casting through Object avoids the static type-mismatch lint; we
       // genuinely want to assert the runtime guard inside operator==.
       final Object notAPolicy = 'not a policy';
-      // ignore: unrelated_type_equality_checks
       expect(const RetryPolicy() == notAPolicy, isFalse);
     });
   });

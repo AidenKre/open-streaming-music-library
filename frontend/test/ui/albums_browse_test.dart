@@ -11,9 +11,9 @@ import 'package:frontend/ui/widgets/filter_bar.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
 import 'package:frontend/ui/widgets/search_status.dart';
 
-import 'browse_harness.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/test_database.dart';
+import 'browse_harness.dart';
 
 /// The all-Albums browse: watchAlbums(artistId: null), the Downloaded chip
 /// (filter before limit), album-only search.

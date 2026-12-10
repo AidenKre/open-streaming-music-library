@@ -27,8 +27,8 @@ import 'package:frontend/services/uploads/upload_source.dart';
 import '../../helpers/fake_clock.dart';
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/run_async_until.dart';
-import '../../helpers/test_database.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/upload_manager_harness.dart';
 
 // Independent fixtures: SHA-256 of "abc" and "abcd".

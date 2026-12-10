@@ -17,11 +17,11 @@ import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/library_sync_status_view.dart';
 
-import 'browse_harness.dart';
-import 'fake_track_selection_controls.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/server_binding.dart' show seedTestBinding;
 import '../helpers/test_database.dart';
+import 'browse_harness.dart';
+import 'fake_track_selection_controls.dart';
 
 /// A repository whose browse window fails until [fail] is cleared.
 class _FailingBrowseRepo extends BrowseRepository {

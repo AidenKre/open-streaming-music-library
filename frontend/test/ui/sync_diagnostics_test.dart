@@ -15,10 +15,10 @@ import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'fake_session_controls.dart';
-import 'browse_harness.dart' show teardownTree;
 import '../helpers/test_credentials.dart';
 import '../helpers/test_offline.dart';
+import 'browse_harness.dart' show teardownTree;
+import 'fake_session_controls.dart';
 
 class _FakeControls implements SyncDiagnosticsControls {
   final calls = <String>[];

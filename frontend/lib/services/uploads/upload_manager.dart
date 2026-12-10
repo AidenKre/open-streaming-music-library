@@ -19,15 +19,18 @@ import 'package:flutter/foundation.dart'
         mapEquals,
         setEquals,
         visibleForTesting;
-import 'package:frontend/api/uploads_api.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
+import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
-import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/dead_sign_in_records.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart'
@@ -38,6 +41,7 @@ import 'package:frontend/services/operations/gate_wait.dart';
 import 'package:frontend/services/operations/submission_failure_rules.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/settings_service.dart' show settingsProvider;
+import 'package:frontend/services/uploads/transfer_executor.dart';
 import 'package:frontend/services/uploads/upload_batch_ids.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
 import 'package:frontend/services/uploads/upload_draft_codec.dart';
@@ -50,14 +54,10 @@ import 'package:frontend/services/uploads/upload_polling.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_review_transport.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
-import 'package:frontend/services/uploads/transfer_executor.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
-import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/uploads/uploads_visibility.dart';
+import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 export 'package:frontend/services/uploads/upload_loss_reporter.dart';
@@ -144,8 +144,8 @@ class UploadManager {
       timer: timer,
       isClosed: () => _closing.isCompleted,
       isVisible: () => _visible.value,
-      isOffline: () => _isOffline(),
-      onTick: () => _publishOtherDeviceSending(),
+      isOffline: _isOffline,
+      onTick: _publishOtherDeviceSending,
       requestPass: () => _runner.request('poll'),
       anyRunActive: () async {
         final token = (await _binding.current())?.localBindingId;
@@ -2007,7 +2007,7 @@ class UploadManager {
           poll: reasons.contains('poll') && !_visible.value,
           listRead: hiddenRunPoll,
         ),
-        () => _armHiddenRunPoll(),
+        _armHiddenRunPoll,
       ];
       for (final step in steps) {
         switch (await step()) {

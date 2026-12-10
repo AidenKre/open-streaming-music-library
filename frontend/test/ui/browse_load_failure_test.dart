@@ -20,10 +20,10 @@ import 'package:frontend/ui/artist_page.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
-import 'browse_harness.dart';
-import 'fake_track_selection_controls.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/test_database.dart';
+import 'browse_harness.dart';
+import 'fake_track_selection_controls.dart';
 
 const _failed = "Couldn't load your library.";
 

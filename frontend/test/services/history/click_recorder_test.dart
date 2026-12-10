@@ -1,9 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/history_event.dart';
+import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/history/click_recorder.dart';

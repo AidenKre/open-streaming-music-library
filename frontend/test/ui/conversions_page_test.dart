@@ -6,15 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/jobs_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
@@ -23,12 +22,12 @@ import 'package:frontend/services/conversion/dismissed_conversion_failures.dart'
 import 'package:frontend/ui/conversion_controller.dart';
 import 'package:frontend/ui/conversions_page.dart';
 
-import 'fake_conversion_controls.dart';
 import '../helpers/pump_app.dart';
 import '../helpers/stub_track_sync.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
+import 'fake_conversion_controls.dart';
 
 class _FixedConversionJobs extends ConversionJobsNotifier {
   _FixedConversionJobs(
@@ -37,7 +36,7 @@ class _FixedConversionJobs extends ConversionJobsNotifier {
     this.realDismiss = false,
   });
   final List<ConversionJob> _jobs;
-  final Object? enqueueError;
+  final Exception? enqueueError;
 
   /// Dismiss through the notifier's own rule and its store.
   final bool realDismiss;
