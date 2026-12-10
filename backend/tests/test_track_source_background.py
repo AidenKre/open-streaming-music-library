@@ -9,23 +9,24 @@ import pytest
 
 from app.models import Track, TrackMetaData
 from app.services import track_source
-from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.encoder_coordinator import EncoderCoordinator
-from app.services.work_pool import WorkLevel
+from app.services.work_pool import Slot, WorkLevel
+from tests.conftest import AppClient
 from tests.pending_deletion import mark_pending_deletion
+from tests.rows import must
 from tests.track_removal import delete_track
 
 
 @pytest.fixture
-def client(app_client):
+def client(app_client: AppClient) -> AppClient:
     return app_client
 
 
-def _db_path(client) -> Path:
+def _db_path(client: AppClient) -> Path:
     return Path(client.app.state.database.context.database_path)
 
 
-def _add(client, tmp_path, name="song.mp3"):
+def _add(client: AppClient, tmp_path: Path, name: str = "song.mp3") -> tuple[str, Path]:
     path = tmp_path / name
     path.write_bytes(b"original-bytes" * 50)
     track = Track(
@@ -36,12 +37,12 @@ def _add(client, tmp_path, name="song.mp3"):
     return track.uuid_id, path
 
 
-def _recording_coordinator(client, calls) -> EncoderCoordinator:
+def _recording_coordinator(client: AppClient, calls: list[Path]) -> EncoderCoordinator:
     """A coordinator with the app's own owner/source lookups and a fake
     transcode that records every source it encodes."""
     old: EncoderCoordinator = client.app.state.encoder_coordinator
 
-    def transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
+    def transcode(src: Path, dst: Path, bitrate: int, options: object | None = None) -> bool:
         calls.append(Path(src))
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(b"aac")
@@ -63,13 +64,13 @@ def _recording_coordinator(client, calls) -> EncoderCoordinator:
     return coordinator
 
 
-def _maintenance_slot(c: EncoderCoordinator):
-    slot = c.pool.acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
+def _maintenance_slot(c: EncoderCoordinator) -> Slot:
+    slot = must(c.pool).acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
     assert slot is not None
     return slot
 
 
-def test_a_queued_prefetch_of_a_live_track_encodes_it(client, tmp_path):
+def test_a_queued_prefetch_of_a_live_track_encodes_it(client: AppClient, tmp_path: Path) -> None:
     calls: list[Path] = []
     c = _recording_coordinator(client, calls)
     uuid_id, master = _add(client, tmp_path)
@@ -80,7 +81,9 @@ def test_a_queued_prefetch_of_a_live_track_encodes_it(client, tmp_path):
     assert client.app.state.encoded_cache.has(uuid_id, "128")
 
 
-def test_a_queued_prefetch_skips_a_track_pending_deletion(client, tmp_path):
+def test_a_queued_prefetch_skips_a_track_pending_deletion(
+    client: AppClient, tmp_path: Path
+) -> None:
     calls: list[Path] = []
     c = _recording_coordinator(client, calls)
     uuid_id, _ = _add(client, tmp_path)
@@ -92,7 +95,7 @@ def test_a_queued_prefetch_skips_a_track_pending_deletion(client, tmp_path):
     assert not client.app.state.encoded_cache.has(uuid_id, "128")
 
 
-def test_a_queued_prefetch_skips_a_tombstoned_track(client, tmp_path):
+def test_a_queued_prefetch_skips_a_tombstoned_track(client: AppClient, tmp_path: Path) -> None:
     calls: list[Path] = []
     c = _recording_coordinator(client, calls)
     uuid_id, _ = _add(client, tmp_path)
@@ -103,7 +106,7 @@ def test_a_queued_prefetch_skips_a_tombstoned_track(client, tmp_path):
     assert calls == []
 
 
-def test_a_queued_warm_of_a_live_track_encodes_it(client, tmp_path):
+def test_a_queued_warm_of_a_live_track_encodes_it(client: AppClient, tmp_path: Path) -> None:
     calls: list[Path] = []
     c = _recording_coordinator(client, calls)
     uuid_id, master = _add(client, tmp_path)
@@ -114,7 +117,7 @@ def test_a_queued_warm_of_a_live_track_encodes_it(client, tmp_path):
     assert calls == [master]
 
 
-def test_a_queued_warm_skips_a_track_pending_deletion(client, tmp_path):
+def test_a_queued_warm_skips_a_track_pending_deletion(client: AppClient, tmp_path: Path) -> None:
     calls: list[Path] = []
     c = _recording_coordinator(client, calls)
     uuid_id, _ = _add(client, tmp_path)
@@ -128,7 +131,9 @@ def test_a_queued_warm_skips_a_track_pending_deletion(client, tmp_path):
     assert default is None or not default.has(uuid_id, "192")
 
 
-def test_the_owner_resolved_form_answers_only_for_live_tracks(client, tmp_path):
+def test_the_owner_resolved_form_answers_only_for_live_tracks(
+    client: AppClient, tmp_path: Path
+) -> None:
     database = client.app.state.database
     live, live_path = _add(client, tmp_path, "live.mp3")
     pending, _ = _add(client, tmp_path, "pending.mp3")

@@ -12,36 +12,47 @@ the edit waits for the lock still stops it. Nothing is written: not the row,
 not the file, not the edit journal, not the staging area.
 """
 
-import os
 import threading
+from contextlib import _GeneratorContextManager
 from pathlib import Path
 
+import httpx
 import pytest
 
+from app.database.database import Database
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.track_locks import TrackLocks
+from tests.conftest import AppClient
 from tests.owned_database import add_test_user
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
+from tests.rows import must
 from tests.test_jobs_api import _make_audio
 
 WAIT_S = 10  # bounded waits on events and joins; never a sleep
 
 
 @pytest.fixture
-def client(app_client):
+def client(app_client: AppClient) -> AppClient:
     return app_client
 
 
-def _db(client):
+def _db(client: AppClient) -> Database:
     return client.app.state.database
 
 
-def _owner(client):
+def _owner(client: AppClient) -> int:
     return client.app.state.admin_library.owner_id
 
 
-def _add(client, tmp_path, *, real_audio=False, owner_id=None, name="song.flac"):
+def _add(
+    client: AppClient,
+    tmp_path: Path,
+    *,
+    real_audio: bool = False,
+    owner_id: int | None = None,
+    name: str = "song.flac",
+) -> Track:
     folder = tmp_path / "music" / "admin" / "Art"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / name
@@ -61,16 +72,16 @@ def _add(client, tmp_path, *, real_audio=False, owner_id=None, name="song.flac")
     track = Track(file_path=path, metadata=metadata)
     owner = owner_id if owner_id is not None else _owner(client)
     assert _db(client).add_track(track, owner_id=owner)
-    return _db(client).get_track_by_uuid(track.uuid_id, owner_id=owner)
+    return must(_db(client).get_track_by_uuid(track.uuid_id, owner_id=owner))
 
 
-def _pend(client, uuid_id):
+def _pend(client: AppClient, uuid_id: str) -> None:
     mark_pending_deletion(_db(client).context.database_path, uuid_id)
 
 
-def _snapshot(client, track, tmp_path):
+def _snapshot(client: AppClient, track: Track, tmp_path: Path) -> dict[str, object]:
     db = _db(client)
-    row = db.get_track_by_uuid(track.uuid_id, owner_id=_owner(client))
+    row = must(db.get_track_by_uuid(track.uuid_id, owner_id=_owner(client)))
     stat = Path(track.file_path).stat()
     files = sorted(str(p) for p in (tmp_path / "music").rglob("*") if p.is_file())
     return {
@@ -86,13 +97,15 @@ def _snapshot(client, track, tmp_path):
     }
 
 
-def _patch(client, track, write_mode="db_only", **fields):
-    body = {"base_revision": track.revision, "write_mode": write_mode}
+def _patch(
+    client: AppClient, track: Track, write_mode: str = "db_only", **fields: str
+) -> httpx.Response:
+    body: dict[str, object] = {"base_revision": track.revision, "write_mode": write_mode}
     body.update(fields or {"title": "Renamed"})
     return client.patch(f"/tracks/{track.uuid_id}", json=body)
 
 
-def _assert_refused(response):
+def _assert_refused(response: httpx.Response) -> None:
     assert response.status_code == 409, response.text
     detail = response.json()["detail"]
     assert detail["error"] == "track_pending_deletion"
@@ -103,7 +116,9 @@ def _assert_refused(response):
 # --- every write mode refuses and writes nothing ---------------------------------------
 
 
-def test_a_db_only_edit_of_a_pending_track_is_refused_and_writes_nothing(client, tmp_path):
+def test_a_db_only_edit_of_a_pending_track_is_refused_and_writes_nothing(
+    client: AppClient, tmp_path: Path
+) -> None:
     track = _add(client, tmp_path)
     _pend(client, track.uuid_id)
     before = _snapshot(client, track, tmp_path)
@@ -114,7 +129,9 @@ def test_a_db_only_edit_of_a_pending_track_is_refused_and_writes_nothing(client,
 
 
 @pytest.mark.requires_ffmpeg
-def test_a_relocating_master_edit_is_refused_and_never_touches_the_file(client, tmp_path):
+def test_a_relocating_master_edit_is_refused_and_never_touches_the_file(
+    client: AppClient, tmp_path: Path
+) -> None:
     track = _add(client, tmp_path, real_audio=True)
     _pend(client, track.uuid_id)
     before = _snapshot(client, track, tmp_path)
@@ -125,7 +142,9 @@ def test_a_relocating_master_edit_is_refused_and_never_touches_the_file(client, 
 
 
 @pytest.mark.requires_ffmpeg
-def test_an_in_place_master_edit_is_refused_and_never_touches_the_file(client, tmp_path):
+def test_an_in_place_master_edit_is_refused_and_never_touches_the_file(
+    client: AppClient, tmp_path: Path
+) -> None:
     track = _add(client, tmp_path, real_audio=True)
     _pend(client, track.uuid_id)
     before = _snapshot(client, track, tmp_path)
@@ -135,7 +154,9 @@ def test_an_in_place_master_edit_is_refused_and_never_touches_the_file(client, t
     assert _snapshot(client, track, tmp_path) == before
 
 
-def test_a_master_edit_that_would_degrade_to_db_only_is_refused_too(client, tmp_path):
+def test_a_master_edit_that_would_degrade_to_db_only_is_refused_too(
+    client: AppClient, tmp_path: Path
+) -> None:
     """Fake bytes stand in for a master the editor cannot tag (it would fail);
     a WAV degrades to a DB-only write. Either way the marker refuses first."""
     track = _add(client, tmp_path, name="song.wav")
@@ -150,7 +171,9 @@ def test_a_master_edit_that_would_degrade_to_db_only_is_refused_too(client, tmp_
 # --- retryable: a rolled-back deletion leaves a healthy track ---------------------------
 
 
-def test_the_same_edit_succeeds_once_the_deletion_rolls_back(client, tmp_path):
+def test_the_same_edit_succeeds_once_the_deletion_rolls_back(
+    client: AppClient, tmp_path: Path
+) -> None:
     track = _add(client, tmp_path)
     _pend(client, track.uuid_id)
     _assert_refused(_patch(client, track, "db_only", title="Renamed"))
@@ -165,7 +188,9 @@ def test_the_same_edit_succeeds_once_the_deletion_rolls_back(client, tmp_path):
 # --- ownership: a foreign track answers like an unknown one ------------------------------
 
 
-def test_another_users_pending_track_answers_404_like_an_unknown_one(client, tmp_path):
+def test_another_users_pending_track_answers_404_like_an_unknown_one(
+    client: AppClient, tmp_path: Path
+) -> None:
     other = add_test_user(_db(client), "other")
     theirs = _add(client, tmp_path, owner_id=other, name="theirs.flac")
     _pend(client, theirs.uuid_id)
@@ -187,16 +212,18 @@ class _SignallingLocks(TrackLocks):
     """The app's lock registry, plus an event set when a caller starts waiting
     for a uuid's lock."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.waiting = threading.Event()
 
-    def lock(self, key):
+    def lock(self, key: str) -> _GeneratorContextManager[None, None, None]:
         self.waiting.set()
         return super().lock(key)
 
 
-def test_a_deletion_marked_while_the_edit_waits_for_the_lock_still_stops_it(client, tmp_path):
+def test_a_deletion_marked_while_the_edit_waits_for_the_lock_still_stops_it(
+    client: AppClient, tmp_path: Path
+) -> None:
     """The deletion worker writes its journal row under the track lock. An edit
     that arrived first and waits for that lock must re-check once it holds it."""
     track = _add(client, tmp_path)

@@ -15,10 +15,27 @@ only then change the expected text.
 """
 
 import sqlite3
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, Unpack
 from unittest.mock import patch
 
+from tests.database_fixtures import OwnedTestDatabase
 from tests.owned_database import add_test_user
+from tests.rows import must
+
+if TYPE_CHECKING:
+    from _typeshed import SupportsLenAndGetItem
+
+type _Parameters = SupportsLenAndGetItem[object] | Mapping[str, object]
+
+
+class _ConnectOptions(TypedDict, total=False):
+    timeout: float
+    check_same_thread: bool
+    isolation_level: Literal["DEFERRED", "EXCLUSIVE", "IMMEDIATE"] | None
+
 
 _real_connect = sqlite3.connect
 
@@ -27,31 +44,35 @@ NOW_MS = (LISTENED_S + 3_600) * 1000
 
 
 @contextmanager
-def _statements():
+def _statements() -> Iterator[list[tuple[str, _Parameters]]]:
     """Every ``(sql, parameters)`` the product passes to ``execute`` inside the
     block, exactly as it binds them (a bound ``LIMIT ?`` can plan differently
     from a written-in number)."""
-    seen = []
+    seen: list[tuple[str, _Parameters]] = []
 
     class Recording(sqlite3.Connection):
-        def execute(self, sql, parameters=(), /):
+        def execute(self, sql: str, parameters: _Parameters = (), /) -> sqlite3.Cursor:
             seen.append((sql, parameters))
             return super().execute(sql, parameters)
 
-    def recording_connect(*args, **kwargs):
-        return _real_connect(*args, factory=Recording, **kwargs)
+    def recording_connect(
+        database: str | Path, **kwargs: Unpack[_ConnectOptions]
+    ) -> sqlite3.Connection:
+        return _real_connect(database, factory=Recording, **kwargs)
 
     with patch("app.database.core.sqlite3.connect", side_effect=recording_connect):
         yield seen
 
 
-def _outbox_statements(statements):
+def _outbox_statements(
+    statements: list[tuple[str, _Parameters]],
+) -> list[tuple[str, _Parameters]]:
     # Every statement that names the outbox, so a read written another way
     # (a WITH, a write that reads) is planned too and changes the pinned list.
     return [s for s in statements if "scrobble_outbox" in s[0]]
 
 
-def _plan(db, sql, parameters):
+def _plan(db: OwnedTestDatabase, sql: str, parameters: _Parameters) -> list[Any]:
     conn = _real_connect(db.context.database_path)
     try:
         return [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + sql, parameters)]
@@ -59,7 +80,7 @@ def _plan(db, sql, parameters):
         conn.close()
 
 
-def _seed(db):
+def _seed(db: OwnedTestDatabase) -> list[int]:
     """Two connected users, each with pending rows (none sent alone), sent rows
     and problem rows."""
     owners = [add_test_user(db, "ana"), add_test_user(db, "bea")]
@@ -84,7 +105,7 @@ def _seed(db):
                         (
                             f"{owner:04d}0000-0000-4000-8000-{n:012d}",
                             owner,
-                            '{"artist": "A", "track": "T", "timestamp": %d}' % (LISTENED_S + n),
+                            f'{{"artist": "A", "track": "T", "timestamp": {LISTENED_S + n}}}',
                             LISTENED_S + n,
                             status,
                             code,
@@ -103,7 +124,9 @@ def _seed(db):
     return owners
 
 
-def _plans_of_outbox_reads(db, call):
+def _plans_of_outbox_reads[T](
+    db: OwnedTestDatabase, call: Callable[[], T]
+) -> tuple[T, list[list[Any]]]:
     """``call()``'s result and the plan of each statement it ran that reads the
     outbox, in the order it ran them."""
     with _statements() as seen:
@@ -116,7 +139,7 @@ def _plans_of_outbox_reads(db, call):
     return result, plans
 
 
-def test_the_due_scan_walks_only_the_index_of_pending_rows(db):
+def test_the_due_scan_walks_only_the_index_of_pending_rows(db: OwnedTestDatabase) -> None:
     """Server-wide by design: it reads every user's pending rows, from
     the partial index that holds only those, and never the table."""
     ana, bea = _seed(db)
@@ -154,7 +177,7 @@ _BATCH_PLAN = [
 ]
 
 
-def test_a_batch_is_read_from_the_owner_index_in_listen_order(db):
+def test_a_batch_is_read_from_the_owner_index_in_listen_order(db: OwnedTestDatabase) -> None:
     ana, _bea = _seed(db)
 
     batch, plans = _plans_of_outbox_reads(
@@ -167,12 +190,12 @@ def test_a_batch_is_read_from_the_owner_index_in_listen_order(db):
         ),
     )
 
-    assert len(batch["rows"]) == 20  # no row is sent alone, so both reads ran
+    assert len(must(batch)["rows"]) == 20  # no row is sent alone, so both reads ran
     # First the one row to send alone, then the batch.
     assert plans == [_ALONE_PLAN, _BATCH_PLAN]
 
 
-def test_the_prune_reads_only_the_rows_it_may_delete_or_drop(db):
+def test_the_prune_reads_only_the_rows_it_may_delete_or_drop(db: OwnedTestDatabase) -> None:
     """Server-wide by design (the sender's retention step). The delete reads
     only the done rows, from the partial index that holds those in done order;
     the too-old drop walks only the pending rows."""
@@ -191,7 +214,9 @@ def test_the_prune_reads_only_the_rows_it_may_delete_or_drop(db):
     ]
 
 
-def test_the_status_summary_reads_only_the_owners_rows_from_the_owner_index(db):
+def test_the_status_summary_reads_only_the_owners_rows_from_the_owner_index(
+    db: OwnedTestDatabase,
+) -> None:
     ana, _bea = _seed(db)
 
     summary, plans = _plans_of_outbox_reads(
@@ -212,7 +237,10 @@ def test_the_status_summary_reads_only_the_owners_rows_from_the_owner_index(db):
         # The newest problems: the sort is over this user's problem rows done
         # since done_since, which retention keeps short.
         [
-            "SEARCH scrobble_outbox USING INDEX idx_scrobble_outbox_owner (owner_id=? AND status=?)",
+            (
+                "SEARCH scrobble_outbox USING INDEX idx_scrobble_outbox_owner "
+                "(owner_id=? AND status=?)"
+            ),
             "USE TEMP B-TREE FOR ORDER BY",
         ],
         # The newest sent time.

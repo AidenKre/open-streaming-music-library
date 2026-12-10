@@ -12,12 +12,15 @@ import json
 import os
 import shutil
 from collections import namedtuple
+from collections.abc import Callable
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 from app.services import organizer, upload_placement
 from tests.crash import Crash
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import (
     FakeExact,
@@ -34,15 +37,17 @@ _real_link = os.link
 _Usage = namedtuple("_Usage", "total used free")
 
 
-def _accepted(db, music, content=b"audio-A"):
+def _accepted(db: OwnedTestDatabase, music: Path, content: bytes = b"audio-A") -> dict:
     return accept(db, ready_item(db, music / ".uploads", content=content))
 
 
-def _refuse(monkeypatch, err, *, only_uploads=None):
+def _refuse(monkeypatch: pytest.MonkeyPatch, err: int, *, only_uploads: Path | None = None) -> None:
     """``os.link`` refuses with ``err``; with ``only_uploads`` only links whose
     source is under that folder (the temp -> final link then really happens)."""
 
-    def link(src, dst, *args, **kwargs):
+    def link(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         if only_uploads is None or Path(src).is_relative_to(only_uploads):
             raise OSError(err, os.strerror(err))
         return _real_link(src, dst, *args, **kwargs)
@@ -59,7 +64,7 @@ MODES = {
 }
 
 
-def _mode(monkeypatch, music, name):
+def _mode(monkeypatch: pytest.MonkeyPatch, music: Path, name: str) -> None:
     spec = MODES[name]
     _refuse(monkeypatch, spec["err"], only_uploads=music / ".uploads" if spec["cross"] else None)
 
@@ -68,11 +73,11 @@ def _tree(root: Path) -> set:
     return {p.relative_to(root) for p in root.rglob("*")} if root.exists() else set()
 
 
-def _record(commit) -> Path:
+def _record(commit: dict) -> Path:
     return Path(str(commit["work"]) + ".place")
 
 
-def _final(db, commit) -> Path:
+def _final(db: OwnedTestDatabase, commit: dict) -> Path:
     return Path(journal(db, commit)["final_path"])
 
 
@@ -80,7 +85,13 @@ def _final(db, commit) -> Path:
 
 
 @pytest.mark.parametrize("mode", list(MODES))
-def test_a_library_without_hard_links_still_imports(db, music, monkeypatch, caplog, mode):
+def test_a_library_without_hard_links_still_imports(
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    mode: str,
+) -> None:
     commit = _accepted(db, music)
     _mode(monkeypatch, music, mode)
     worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
@@ -108,7 +119,9 @@ def test_a_library_without_hard_links_still_imports(db, music, monkeypatch, capl
     assert len(operator) == 1 and "hard links" in operator[0] and "/" not in operator[0]
 
 
-def test_a_byte_copy_import_measures_its_record_from_the_work_file(db, music, monkeypatch):
+def test_a_byte_copy_import_measures_its_record_from_the_work_file(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """An import whose copy matches the received bytes skips the decode; the
     placement record is still measured from the work file."""
     commit = _accepted(db, music, b"audio-record")
@@ -116,7 +129,7 @@ def test_a_byte_copy_import_measures_its_record_from_the_work_file(db, music, mo
     measured = []
     real_measure = upload_placement.measure
 
-    def spy_measure(row):
+    def spy_measure(row: dict) -> tuple[int, str]:
         measured.append(Path(row["work_path"]))
         return real_measure(row)
 
@@ -140,7 +153,12 @@ def test_a_byte_copy_import_measures_its_record_from_the_work_file(db, music, mo
     }
 
 
-def test_the_operator_line_is_written_once_per_process(db, music, monkeypatch, caplog):
+def test_the_operator_line_is_written_once_per_process(
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     publisher = make_publisher(db, music)
     worker = make_commit_worker(db, music, after_prepared=publisher)
     _mode(monkeypatch, music, "rename-ENOTSUP")
@@ -155,7 +173,7 @@ def test_the_operator_line_is_written_once_per_process(db, music, monkeypatch, c
     assert len([r for r in caplog.records if r.name == "uvicorn.error"]) == 1
 
 
-def test_a_hard_link_import_writes_no_record(db, music):
+def test_a_hard_link_import_writes_no_record(db: OwnedTestDatabase, music: Path) -> None:
     commit = _accepted(db, music)
     worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
 
@@ -164,7 +182,9 @@ def test_a_hard_link_import_writes_no_record(db, music):
     assert not _record(commit).exists()
 
 
-def test_the_record_is_on_disk_before_the_file_moves(db, music, monkeypatch):
+def test_the_record_is_on_disk_before_the_file_moves(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = _accepted(db, music)
     events = []
     real_rename = os.rename
@@ -175,7 +195,9 @@ def test_the_record_is_on_disk_before_the_file_moves(db, music, monkeypatch):
         upload_placement, "fsync_dir", lambda p: events.append(("fsync_dir", Path(p)))
     )
 
-    def rename(src, dst, *args, **kwargs):
+    def rename(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         events.append(("rename", Path(src).name))
         return real_rename(src, dst, *args, **kwargs)
 
@@ -193,14 +215,16 @@ def test_the_record_is_on_disk_before_the_file_moves(db, music, monkeypatch):
 # ── failures stay ordinary and retryable ────────────────────────────────────
 
 
-def test_a_real_permission_refusal_behind_eperm_places_nothing(db, music, monkeypatch):
+def test_a_real_permission_refusal_behind_eperm_places_nothing(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = _accepted(db, music)
     library = library_root(db, music, commit["owner_id"])
     library.mkdir(parents=True, exist_ok=True)
     before = _tree(library)
     _refuse(monkeypatch, errno.EPERM)
 
-    def rename(src, dst, *args, **kwargs):
+    def rename(src: object, dst: object, *args: object, **kwargs: object) -> NoReturn:
         raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
 
     monkeypatch.setattr(organizer.os, "rename", rename)
@@ -219,12 +243,14 @@ def test_a_real_permission_refusal_behind_eperm_places_nothing(db, music, monkey
     assert commit["source"].exists()
 
 
-def _full_disk(*_args, **_kwargs):
+def _full_disk(*_args: object, **_kwargs: object) -> NoReturn:
     raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
 
 
 @pytest.mark.parametrize("where", ["link", "rename", "copy"])
-def test_a_full_disk_while_placing_answers_insufficient_storage(db, music, monkeypatch, where):
+def test_a_full_disk_while_placing_answers_insufficient_storage(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
     """ENOSPC while placing is the retryable full-disk answer in every mode."""
     commit = _accepted(db, music)
     library = library_root(db, music, commit["owner_id"])
@@ -238,7 +264,7 @@ def test_a_full_disk_while_placing_answers_insufficient_storage(db, music, monke
     else:
         _refuse(monkeypatch, errno.EXDEV)
 
-        def seam(name):
+        def seam(name: object) -> None:
             if name == "mid_copy":
                 _full_disk()
 
@@ -256,7 +282,9 @@ def test_a_full_disk_while_placing_answers_insufficient_storage(db, music, monke
     assert commit["source"].exists()
 
 
-def test_a_quota_refusal_while_placing_also_answers_insufficient_storage(db, music, monkeypatch):
+def test_a_quota_refusal_while_placing_also_answers_insufficient_storage(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = _accepted(db, music)
     _refuse(monkeypatch, errno.EDQUOT)
     worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
@@ -266,7 +294,9 @@ def test_a_quota_refusal_while_placing_also_answers_insufficient_storage(db, mus
     assert item_row(db, commit)["error_code"] == "insufficient_storage"
 
 
-def test_another_failure_while_placing_stays_upload_commit_failed(db, music, monkeypatch):
+def test_another_failure_while_placing_stays_upload_commit_failed(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = _accepted(db, music)
     _refuse(monkeypatch, errno.EIO)
     worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
@@ -280,7 +310,9 @@ def test_another_failure_while_placing_stays_upload_commit_failed(db, music, mon
 # ── the free-space floor before a copy ──────────────────────────────────────
 
 
-def test_a_copy_below_the_floor_is_refused_as_a_full_disk(db, music, monkeypatch):
+def test_a_copy_below_the_floor_is_refused_as_a_full_disk(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = _accepted(db, music)
     library = library_root(db, music, commit["owner_id"])
     library.mkdir(parents=True, exist_ok=True)
@@ -303,7 +335,9 @@ def test_a_copy_below_the_floor_is_refused_as_a_full_disk(db, music, monkeypatch
 
 
 @pytest.mark.parametrize("mode", ["link", "rename-ENOTSUP"])
-def test_the_floor_is_not_consulted_when_nothing_is_copied(db, music, monkeypatch, mode):
+def test_the_floor_is_not_consulted_when_nothing_is_copied(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
     commit = _accepted(db, music)
     library = library_root(db, music, commit["owner_id"])
     if mode != "link":
@@ -311,7 +345,7 @@ def test_the_floor_is_not_consulted_when_nothing_is_copied(db, music, monkeypatc
     asked = []
     real_usage = shutil.disk_usage
 
-    def usage(p):
+    def usage(p: str | os.PathLike[str]) -> object:
         asked.append(Path(p))
         return real_usage(p)
 
@@ -328,7 +362,13 @@ def test_the_floor_is_not_consulted_when_nothing_is_copied(db, music, monkeypatc
 # ── the proof: size + sha256 of the final against the record ────────────────
 
 
-def _placed_row(db, music, *, content=b"audio-A", final_bytes=None):
+def _placed_row(
+    db: OwnedTestDatabase,
+    music: Path,
+    *,
+    content: bytes = b"audio-A",
+    final_bytes: bytes | None = None,
+) -> tuple[dict, dict, Path, Path, Path]:
     """A prepared journal in the owner's library whose record was written and
     whose work file was then moved (or replaced) at the final name."""
     commit = prepared_commit(db, music, content=content)
@@ -354,38 +394,44 @@ def _placed_row(db, music, *, content=b"audio-A", final_bytes=None):
     return commit, row, root, work, final
 
 
-def _placed(music, row, root):
+def _placed(music: Path, row: dict, root: Path) -> bool:
     return upload_placement.final_is_placed(row, uploads_root=music / ".uploads", library_root=root)
 
 
-def test_a_final_with_the_recorded_bytes_is_proven_ours(db, music):
+def test_a_final_with_the_recorded_bytes_is_proven_ours(db: OwnedTestDatabase, music: Path) -> None:
     _commit, row, root, _work, _final = _placed_row(db, music)
 
     assert _placed(music, row, root) is True
 
 
-def test_a_final_with_other_bytes_of_the_same_size_is_not_ours(db, music):
+def test_a_final_with_other_bytes_of_the_same_size_is_not_ours(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     _commit, row, root, _work, _final = _placed_row(db, music, final_bytes=b"audio-B")
 
     assert _placed(music, row, root) is False
 
 
-def test_without_a_record_even_identical_bytes_are_not_proof(db, music):
-    _commit, row, root, work, final = _placed_row(db, music)
+def test_without_a_record_even_identical_bytes_are_not_proof(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    _commit, row, root, work, _ = _placed_row(db, music)
     Path(str(work) + ".place").unlink()
 
     assert _placed(music, row, root) is False
 
 
 @pytest.mark.parametrize("text", ["", "{", '{"v": 2, "sha256": "x", "size": 7}', '{"v": 1}', "[]"])
-def test_an_unusable_record_is_no_proof(db, music, text):
+def test_an_unusable_record_is_no_proof(db: OwnedTestDatabase, music: Path, text: str) -> None:
     _commit, row, root, work, _final = _placed_row(db, music)
     Path(str(work) + ".place").write_text(text)
 
     assert _placed(music, row, root) is False
 
 
-def test_a_symlink_at_the_final_name_is_never_ours(db, music, tmp_path):
+def test_a_symlink_at_the_final_name_is_never_ours(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path
+) -> None:
     _commit, row, root, _work, final = _placed_row(db, music)
     real = tmp_path / "elsewhere.flac"
     os.rename(final, real)
@@ -394,11 +440,13 @@ def test_a_symlink_at_the_final_name_is_never_ours(db, music, tmp_path):
     assert _placed(music, row, root) is False
 
 
-def test_a_final_that_cannot_be_read_is_unknown(db, music, monkeypatch):
+def test_a_final_that_cannot_be_read_is_unknown(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _commit, row, root, _work, final = _placed_row(db, music)
-    real_open = os.open
+    real_open: Callable[..., int] = os.open
 
-    def deny(path, *args, **kwargs):
+    def deny(path: str | os.PathLike[str], *args: object, **kwargs: object) -> int:
         if Path(path) == final:
             raise PermissionError(errno.EACCES, "denied")
         return real_open(path, *args, **kwargs)
@@ -409,21 +457,24 @@ def test_a_final_that_cannot_be_read_is_unknown(db, music, monkeypatch):
         _placed(music, row, root)
 
 
-def test_the_final_is_hashed_in_bounded_blocks_without_following_links(db, music, monkeypatch):
+def test_the_final_is_hashed_in_bounded_blocks_without_following_links(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     content = b"x" * 1000
     _commit, row, root, _work, final = _placed_row(db, music, content=content)
     monkeypatch.setattr(upload_placement, "HASH_BLOCK_BYTES", 64)
     opened, sizes, final_fds = [], [], set()
-    real_open, real_read = os.open, os.read
+    real_open: Callable[..., int] = os.open
+    real_read = os.read
 
-    def spy_open(path, flags, *args, **kwargs):
+    def spy_open(path: str | os.PathLike[str], flags: int, *args: object, **kwargs: object) -> int:
         opened.append((Path(path), flags))
         fd = real_open(path, flags, *args, **kwargs)
         if Path(path) == final:
             final_fds.add(fd)
         return fd
 
-    def spy_read(fd, n):
+    def spy_read(fd: int, n: int) -> bytes:
         if fd in final_fds:
             sizes.append(n)
         return real_read(fd, n)
@@ -438,7 +489,9 @@ def test_the_final_is_hashed_in_bounded_blocks_without_following_links(db, music
     assert len(sizes) >= len(content) // 64 and max(sizes) <= 64
 
 
-def test_a_tampered_final_outside_the_owners_root_is_never_hashed(db, music, tmp_path, monkeypatch):
+def test_a_tampered_final_outside_the_owners_root_is_never_hashed(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _commit, row, root, _work, final = _placed_row(db, music)
     outside = tmp_path / "outside" / final.name
     outside.parent.mkdir()
@@ -449,9 +502,9 @@ def test_a_tampered_final_outside_the_owners_root_is_never_hashed(db, music, tmp
     )  # the record names it too: only the root guard is left
     record.write_text(json.dumps({**json.loads(record.read_text()), "final": str(outside)}))
     opened = []
-    real_open = os.open
+    real_open: Callable[..., int] = os.open
 
-    def spy_open(path, *args, **kwargs):
+    def spy_open(path: str | os.PathLike[str], *args: object, **kwargs: object) -> int:
         opened.append(Path(path))
         return real_open(path, *args, **kwargs)
 
@@ -464,11 +517,11 @@ def test_a_tampered_final_outside_the_owners_root_is_never_hashed(db, music, tmp
 # ── leftovers: the temp and the record ─────────────────────────────────────
 
 
-def _leftovers(music, row, root):
+def _leftovers(music: Path, row: dict, root: Path) -> bool:
     return upload_placement.clear_leftovers(row, uploads_root=music / ".uploads", library_root=root)
 
 
-def test_the_clean_up_removes_the_temp_then_the_record(db, music):
+def test_the_clean_up_removes_the_temp_then_the_record(db: OwnedTestDatabase, music: Path) -> None:
     _commit, row, root, work, final = _placed_row(db, music)
     temp = organizer.temp_name_for(final)
     temp.write_bytes(b"half a cop")
@@ -480,7 +533,7 @@ def test_the_clean_up_removes_the_temp_then_the_record(db, music):
     assert final.exists()  # the placed file is never a leftover
 
 
-def test_a_temp_without_a_record_is_never_touched(db, music):
+def test_a_temp_without_a_record_is_never_touched(db: OwnedTestDatabase, music: Path) -> None:
     _commit, row, root, work, final = _placed_row(db, music)
     Path(str(work) + ".place").unlink()
     temp = organizer.temp_name_for(final)
@@ -491,13 +544,15 @@ def test_a_temp_without_a_record_is_never_touched(db, music):
     assert temp.read_bytes() == b"not provably ours"
 
 
-def test_the_record_stays_while_the_temp_cannot_be_removed(db, music, monkeypatch):
+def test_the_record_stays_while_the_temp_cannot_be_removed(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _commit, row, root, work, final = _placed_row(db, music)
     temp = organizer.temp_name_for(final)
     temp.write_bytes(b"half a cop")
     real_unlink = os.unlink
 
-    def unlink(path, *args, **kwargs):
+    def unlink(path: str | os.PathLike[str], *args: object, **kwargs: object) -> None:
         if Path(path) == temp:
             raise PermissionError(errno.EACCES, "denied")
         return real_unlink(path, *args, **kwargs)
@@ -509,7 +564,9 @@ def test_the_record_stays_while_the_temp_cannot_be_removed(db, music, monkeypatc
     assert Path(str(work) + ".place").exists()  # still the proof for a later pass
 
 
-def test_a_tampered_final_outside_the_owners_root_has_no_temp_removed(db, music, tmp_path):
+def test_a_tampered_final_outside_the_owners_root_has_no_temp_removed(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path
+) -> None:
     """The temp is found from the record (written before the temp existed),
     never from the row: a row naming an outside final touches nothing there."""
     _commit, row, root, _work, final = _placed_row(db, music)
@@ -524,7 +581,9 @@ def test_a_tampered_final_outside_the_owners_root_has_no_temp_removed(db, music,
     assert temp.read_bytes() == b"someone else's"
 
 
-def test_a_record_naming_a_final_outside_the_owners_root_removes_nothing(db, music, tmp_path):
+def test_a_record_naming_a_final_outside_the_owners_root_removes_nothing(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path
+) -> None:
     _commit, row, root, work, final = _placed_row(db, music)
     outside = tmp_path / "outside" / final.name
     outside.parent.mkdir()
@@ -540,7 +599,7 @@ def test_a_record_naming_a_final_outside_the_owners_root_removes_nothing(db, mus
     assert record.exists()
 
 
-def test_a_record_for_another_final_name_is_no_proof(db, music):
+def test_a_record_for_another_final_name_is_no_proof(db: OwnedTestDatabase, music: Path) -> None:
     _commit, row, root, work, final = _placed_row(db, music)
     record = Path(str(work) + ".place")
     record.write_text(
@@ -550,7 +609,9 @@ def test_a_record_for_another_final_name_is_no_proof(db, music):
     assert _placed(music, row, root) is False
 
 
-def test_the_temp_of_a_journal_whose_final_path_was_cleared_is_still_found(db, music):
+def test_the_temp_of_a_journal_whose_final_path_was_cleared_is_still_found(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     """A crash mid-copy, then a conflict or a recovered failure clears the
     journal's final_path: the record still names the temp's folder."""
     _commit, row, root, work, final = _placed_row(db, music, final_bytes=b"")
@@ -564,8 +625,10 @@ def test_the_temp_of_a_journal_whose_final_path_was_cleared_is_still_found(db, m
     assert not Path(str(work) + ".place").exists()
 
 
-def test_a_tampered_work_path_outside_the_owners_stage_is_never_trusted(db, music, tmp_path):
-    _commit, row, root, work, final = _placed_row(db, music)
+def test_a_tampered_work_path_outside_the_owners_stage_is_never_trusted(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path
+) -> None:
+    _commit, row, root, work, _ = _placed_row(db, music)
     elsewhere = tmp_path / "elsewhere" / work.name
     elsewhere.parent.mkdir()
     os.rename(str(work) + ".place", str(elsewhere) + ".place")
@@ -579,11 +642,13 @@ def test_a_tampered_work_path_outside_the_owners_stage_is_never_trusted(db, musi
 # ── a retry after a crash in the middle of a copy ───────────────────────────
 
 
-def test_a_retry_removes_its_own_half_copy_and_imports(db, music, monkeypatch):
+def test_a_retry_removes_its_own_half_copy_and_imports(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = _accepted(db, music)
     _refuse(monkeypatch, errno.EXDEV)
 
-    def seam(name):
+    def seam(name: object) -> None:
         if name == "mid_copy":
             raise Crash()
 
@@ -600,7 +665,9 @@ def test_a_retry_removes_its_own_half_copy_and_imports(db, music, monkeypatch):
     assert Path(journal(db, commit)["final_path"]).read_bytes() == commit["content"]
 
 
-def test_a_file_at_the_temp_name_without_a_record_fails_the_copy_and_stays(db, music, monkeypatch):
+def test_a_file_at_the_temp_name_without_a_record_fails_the_copy_and_stays(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = prepared_commit(db, music)
     work = Path(commit["work"])
     work.write_bytes(b"audio-A")

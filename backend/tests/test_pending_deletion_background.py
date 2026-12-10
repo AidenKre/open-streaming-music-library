@@ -9,6 +9,7 @@ The finisher keeps the row for a later pass (the deletion may roll back).
 """
 
 import sqlite3
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
@@ -18,6 +19,7 @@ from app.services.track_editor import finish_kept_journal_rows
 from app.services.track_locks import TrackLocks
 from tests.identity_editor_fixtures import SpyWakeup, _identity
 from tests.identity_editor_fixtures import _world as _editor_world
+from tests.owned_database import OwnedTestDatabase
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
 from tests.test_identity_journal_finisher import _edit_with_a_failing_mark
 from tests.test_identity_settle import WHOLE, _duration
@@ -25,7 +27,7 @@ from tests.test_identity_settle import _world as _settle_world
 from tests.track_editor_fixtures import _lib
 
 
-def _revision(db, uuid_id):
+def _revision(db: OwnedTestDatabase, uuid_id: str) -> int:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return conn.execute("SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,)).fetchone()[
@@ -38,7 +40,7 @@ def _revision(db, uuid_id):
 # --- settle refresh ----------------------------------------------------------------------
 
 
-def test_the_settle_refresh_skips_a_pending_track_and_writes_nothing(tmp_path):
+def test_the_settle_refresh_skips_a_pending_track_and_writes_nothing(tmp_path: Path) -> None:
     db, path, track, before = _settle_world(tmp_path)
     mark_pending_deletion(db.context.database_path, track.uuid_id)
     wakeup = SpyWakeup(db, track.uuid_id)
@@ -71,7 +73,7 @@ def test_the_settle_refresh_skips_a_pending_track_and_writes_nothing(tmp_path):
     assert path.read_bytes() == original
 
 
-def test_the_settle_refresh_works_again_once_the_deletion_rolls_back(tmp_path):
+def test_the_settle_refresh_works_again_once_the_deletion_rolls_back(tmp_path: Path) -> None:
     db, path, track, _ = _settle_world(tmp_path)
     mark_pending_deletion(db.context.database_path, track.uuid_id)
     clear_pending_deletion(db.context.database_path, track.uuid_id)
@@ -94,7 +96,9 @@ def test_the_settle_refresh_works_again_once_the_deletion_rolls_back(tmp_path):
 
 
 @pytest.mark.requires_ffmpeg
-def test_the_journal_finisher_skips_a_pending_track_and_keeps_its_row(tmp_path, monkeypatch):
+def test_the_journal_finisher_skips_a_pending_track_and_keeps_its_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     library, audio, db, track, before = _editor_world(tmp_path)
     _edit_with_a_failing_mark(monkeypatch, library, db, track, None)
     mark_pending_deletion(db.context.database_path, track.uuid_id)

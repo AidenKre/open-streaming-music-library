@@ -10,9 +10,11 @@ the rest. Another user's status is unaffected."""
 
 import json
 import sqlite3
+from pathlib import Path
 
 import pytest
 
+from tests.conftest import OpenAppClient
 from tests.lastfm_fake import ok_scrobbles, scrobble_result
 from tests.lastfm_routes import (
     BASE,
@@ -23,14 +25,14 @@ from tests.lastfm_routes import (
     seed_connection,
     seed_outbox,
 )
-from tests.lastfm_sender_rig import NOW_S, WALL_MS, connect_user, make_rig, query, sent
+from tests.lastfm_sender_rig import NOW_S, WALL_MS, SenderRig, connect_user, make_rig, query, sent
 
 LISTENED_S = 1_799_000_000
 
 # (stored payload, expected artist, expected track). Bytes are stored as TEXT as-is.
 UNREADABLE = {
     "lone surrogate": (
-        '{"artist": "Some Artist", "track": "\\udcff", "timestamp": %d}' % LISTENED_S,
+        f'{{"artist": "Some Artist", "track": "\\udcff", "timestamp": {LISTENED_S}}}',
         "Some Artist",
         None,
     ),
@@ -42,7 +44,7 @@ UNREADABLE = {
     "not JSON": ("this is not JSON", None, None),
     "not an object": ('["Some Artist", "Some Track"]', None, None),
     "a field that is not text": (
-        '{"artist": 5, "track": "Some Track", "timestamp": %d}' % LISTENED_S,
+        f'{{"artist": 5, "track": "Some Track", "timestamp": {LISTENED_S}}}',
         None,
         "Some Track",
     ),
@@ -52,17 +54,17 @@ UNREADABLE = {
 
 
 def _insert_raw(
-    database_path,
-    event_uuid,
-    owner,
-    payload,
+    database_path: Path,
+    event_uuid: str,
+    owner: int,
+    payload: str | bytes,
     *,
-    listened_at_s,
-    created_at,
-    status="pending",
-    code=None,
-    done_at=None,
-):
+    listened_at_s: int,
+    created_at: int,
+    status: str = "pending",
+    code: str | None = None,
+    done_at: int | None = None,
+) -> None:
     """Writes a payload byte for byte, as a damaged or hand-edited database holds it
     (the table's JSON check is switched off for this one connection)."""
     conn = sqlite3.connect(database_path)
@@ -83,14 +85,14 @@ def _insert_raw(
 
 
 @pytest.fixture
-def _clean(monkeypatch):
+def _clean(monkeypatch: pytest.MonkeyPatch) -> None:
     clean_env(monkeypatch)
 
 
 @pytest.mark.parametrize("case", list(UNREADABLE))
 def test_the_status_lists_an_unreadable_problem_row_with_unknown_fields(
-    open_app_client, _clean, case
-):
+    open_app_client: OpenAppClient, _clean: None, case: str
+) -> None:
     payload, artist, track = UNREADABLE[case]
     with open_rig(open_app_client) as rig:
         owner = admin_id(rig)
@@ -171,7 +173,9 @@ def test_the_status_lists_an_unreadable_problem_row_with_unknown_fields(
     "case",
     ["lone surrogate", "bytes that are not UTF-8", "not JSON", "not an object", "nested too deep"],
 )
-def test_the_sender_fails_an_unreadable_pending_row_and_sends_the_rest(tmp_path, case):
+def test_the_sender_fails_an_unreadable_pending_row_and_sends_the_rest(
+    tmp_path: Path, case: str
+) -> None:
     rig = make_rig(tmp_path)
     ana = connect_user(rig, "ana")
     t_bad, t_good = NOW_S - 300, NOW_S - 200
@@ -189,7 +193,7 @@ def test_the_sender_fails_an_unreadable_pending_row_and_sends_the_rest(tmp_path,
         rig.db.context.database_path,
         good,
         ana,
-        '{"artist": "A", "track": "T", "timestamp": %d}' % t_good,
+        f'{{"artist": "A", "track": "T", "timestamp": {t_good}}}',
         listened_at_s=t_good,
         created_at=WALL_MS - 61_000,
     )
@@ -202,7 +206,7 @@ def test_the_sender_fails_an_unreadable_pending_row_and_sends_the_rest(tmp_path,
     assert _settled(rig, good) == ("sent", None)
 
 
-def _settled(rig, event_uuid):
+def _settled(rig: SenderRig, event_uuid: str) -> tuple[str, str | None]:
     """Status and code only: the stored payload of a damaged row may not be readable."""
     found = query(
         rig, "SELECT status, result_code FROM scrobble_outbox WHERE event_uuid = ?", (event_uuid,)
@@ -225,7 +229,9 @@ def _settled(rig, event_uuid):
     ],
     ids=repr,
 )
-def test_the_sender_fails_a_row_whose_value_has_the_wrong_type(tmp_path, fields):
+def test_the_sender_fails_a_row_whose_value_has_the_wrong_type(
+    tmp_path: Path, fields: dict[str, object]
+) -> None:
     """A value that is not text where text is sent, or not a whole number for the
     time and length, is never turned into text such as "None" or "True" and sent:
     the row is failed and the rest is sent."""
@@ -247,7 +253,7 @@ def test_the_sender_fails_a_row_whose_value_has_the_wrong_type(tmp_path, fields)
         rig.db.context.database_path,
         good,
         ana,
-        '{"artist": "A", "track": "T", "timestamp": %d, "duration": 200}' % t_good,
+        f'{{"artist": "A", "track": "T", "timestamp": {t_good}, "duration": 200}}',
         listened_at_s=t_good,
         created_at=WALL_MS - 61_000,
     )

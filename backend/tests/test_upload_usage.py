@@ -4,8 +4,7 @@ files waiting to be checked, read in one snapshot."""
 import json
 import sqlite3
 from pathlib import Path
-
-import pytest
+from typing import Any, Unpack
 
 from app.core.storage_limit import StorageLimitKind
 from app.core.upload_states import tally
@@ -13,6 +12,8 @@ from app.database.core import OwnerUsage
 from app.library import Library
 from app.models.uploads import UploadUsageOut
 from app.services.uploads import upload_usage
+from tests.conftest import AppOverrides, OpenAppClient
+from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
 from tests.owned_database import add_test_user
 from tests.sqlite_helpers import sql_exec
@@ -29,7 +30,7 @@ SEVEN_FIELDS = {
 }
 
 
-def _set_states(db, owner_id, states):
+def _set_states(db: OwnedTestDatabase, owner_id: int, states: list[str]) -> None:
     """Give the owner's generated upload items these states, in order."""
     conn = sqlite3.connect(db.context.database_path)
     try:
@@ -50,7 +51,7 @@ def _set_states(db, owner_id, states):
         conn.close()
 
 
-def _unknown_sizes(db, owner_id, count):
+def _unknown_sizes(db: OwnedTestDatabase, owner_id: int, count: int) -> None:
     sql_exec(
         db,
         "UPDATE tracks SET file_size = NULL WHERE uuid_id IN "
@@ -59,7 +60,9 @@ def _unknown_sizes(db, owner_id, count):
     )
 
 
-def test_a_user_with_tracks_waiting_files_and_unknown_sizes_gets_the_seven_fields(db):
+def test_a_user_with_tracks_waiting_files_and_unknown_sizes_gets_the_seven_fields(
+    db: OwnedTestDatabase,
+) -> None:
     sam = add_test_user(db, "sam")
     fill_user(db, owner_id=sam, tracks=5, items=4, reservations=3, size=100)
     _unknown_sizes(db, sam, 2)
@@ -80,7 +83,7 @@ def test_a_user_with_tracks_waiting_files_and_unknown_sizes_gets_the_seven_field
     }
 
 
-def test_no_limit_is_a_present_key_with_null_and_not_zero(db):
+def test_no_limit_is_a_present_key_with_null_and_not_zero(db: OwnedTestDatabase) -> None:
     sam = add_test_user(db, "sam")
     fill_user(db, owner_id=sam, tracks=1, size=10)
 
@@ -92,7 +95,7 @@ def test_no_limit_is_a_present_key_with_null_and_not_zero(db):
     assert answer.model_dump_json().count('"limit_bytes":null') == 1
 
 
-def test_waiting_to_check_is_the_validating_count_of_the_tally(db):
+def test_waiting_to_check_is_the_validating_count_of_the_tally(db: OwnedTestDatabase) -> None:
     sam = add_test_user(db, "sam")
     fill_user(db, owner_id=sam, items=7)
     states = [
@@ -112,7 +115,7 @@ def test_waiting_to_check_is_the_validating_count_of_the_tally(db):
     assert answer.waiting_to_check == tally(counts)["waiting_to_check"] == 3
 
 
-def test_queued_bytes_is_the_sum_of_the_files_announced_and_not_sent(db):
+def test_queued_bytes_is_the_sum_of_the_files_announced_and_not_sent(db: OwnedTestDatabase) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     fill_user(db, owner_id=sam, items=4, size=100)
     _set_states(db, sam, ["allocated", "allocated", "receiving", "validating"])
@@ -122,7 +125,7 @@ def test_queued_bytes_is_the_sum_of_the_files_announced_and_not_sent(db):
     assert upload_usage(Library(db, sam), default_limit_bytes=10_000).queued_bytes == 200
 
 
-def test_background_paused_is_false_unless_given(db):
+def test_background_paused_is_false_unless_given(db: OwnedTestDatabase) -> None:
     sam = add_test_user(db, "sam")
 
     library = Library(db, sam)
@@ -133,7 +136,7 @@ def test_background_paused_is_false_unless_given(db):
     )
 
 
-def test_another_users_rows_never_count(db):
+def test_another_users_rows_never_count(db: OwnedTestDatabase) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     fill_user(db, owner_id=sam, tracks=1, items=1, reservations=1, size=10)
     fill_user(db, owner_id=alex, tracks=4, items=3, reservations=2, size=1000)
@@ -145,11 +148,13 @@ def test_another_users_rows_never_count(db):
     assert (answer.library_bytes, answer.waiting_bytes, answer.waiting_to_check) == (10, 10, 0)
 
 
-def test_the_answer_reads_the_database_once():
+def test_the_answer_reads_the_database_once() -> None:
     class OneLibrary:
         calls = 0
 
-        def upload_usage_figures(self, *, default_limit_bytes):
+        def upload_usage_figures(
+            self, *, default_limit_bytes: object
+        ) -> tuple[OwnerUsage, int, int]:
             self.calls += 1
             return (
                 OwnerUsage(
@@ -178,7 +183,7 @@ def test_the_answer_reads_the_database_once():
     }
 
 
-def _plans_and_steps(db, owner_id):
+def _plans_and_steps(db: OwnedTestDatabase, owner_id: int) -> tuple[list[list[Any]], int]:
     library = Library(db, owner_id)
     statements, tracing = _traced(db)
     with tracing:
@@ -193,7 +198,9 @@ def _plans_and_steps(db, owner_id):
     return plans, steps
 
 
-def test_the_reads_search_indexes_and_cost_the_same_whatever_other_users_hold(db):
+def test_the_reads_search_indexes_and_cost_the_same_whatever_other_users_hold(
+    db: OwnedTestDatabase,
+) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     fill_user(db, owner_id=sam, tracks=3, items=3, reservations=3)
     small_plans, small_steps = _plans_and_steps(db, sam)
@@ -214,7 +221,7 @@ def test_the_reads_search_indexes_and_cost_the_same_whatever_other_users_hold(db
     assert "idx_upload_items_owner_state" in queued
 
 
-def test_a_large_user_is_read_through_the_same_plans_as_a_small_one(db):
+def test_a_large_user_is_read_through_the_same_plans_as_a_small_one(db: OwnedTestDatabase) -> None:
     small, large = add_test_user(db, "small"), add_test_user(db, "large")
     fill_user(db, owner_id=small, tracks=3, items=3, reservations=3)
     fill_user(db, owner_id=large, tracks=300, items=300, reservations=300)
@@ -228,7 +235,9 @@ def test_a_large_user_is_read_through_the_same_plans_as_a_small_one(db):
 # ── the route ──────────────────────────────────────────────────────────────
 
 
-def test_the_route_answers_the_callers_seven_fields_with_the_default_limit(open_app_client):
+def test_the_route_answers_the_callers_seven_fields_with_the_default_limit(
+    open_app_client: OpenAppClient,
+) -> None:
     with open_app_client() as client:
         response = client.get("/tracks/uploads/usage")
 
@@ -244,21 +253,23 @@ def test_the_route_answers_the_callers_seven_fields_with_the_default_limit(open_
     }
 
 
-def test_the_route_answers_a_null_limit_when_the_operator_chose_none(open_app_client):
+def test_the_route_answers_a_null_limit_when_the_operator_chose_none(
+    open_app_client: OpenAppClient,
+) -> None:
     with open_app_client(env={"STORAGE_LIMIT_DEFAULT_BYTES": "none"}) as client:
         body = client.get("/tracks/uploads/usage").json()
 
     assert "limit_bytes" in body and body["limit_bytes"] is None
 
 
-def test_the_route_answers_the_chosen_default_limit(open_app_client):
+def test_the_route_answers_the_chosen_default_limit(open_app_client: OpenAppClient) -> None:
     with open_app_client(env={"STORAGE_LIMIT_DEFAULT_BYTES": "2K"}) as client:
         body = client.get("/tracks/uploads/usage").json()
 
     assert body["limit_bytes"] == 2048
 
 
-def test_the_route_refuses_a_caller_without_a_token(open_app_client):
+def test_the_route_refuses_a_caller_without_a_token(open_app_client: OpenAppClient) -> None:
     with open_app_client() as client:
         client.headers.pop("Authorization")
         response = client.get("/tracks/uploads/usage")
@@ -266,7 +277,11 @@ def test_the_route_refuses_a_caller_without_a_token(open_app_client):
     assert response.status_code == 401
 
 
-def _usage_with_budgets(open_app_client, budgets, **overrides):
+def _usage_with_budgets(
+    open_app_client: OpenAppClient,
+    budgets: tuple[int, int] | tuple[int],
+    **overrides: Unpack[AppOverrides],
+) -> list[dict]:
     with open_app_client(**overrides) as client:
         # The pool's clock reads the machine's real load at each tick; with it
         # stopped no tick happens, so the budget is exactly what the test sets.
@@ -281,8 +296,8 @@ def _usage_with_budgets(open_app_client, budgets, **overrides):
 
 
 def test_the_route_says_paused_exactly_when_the_budget_is_zero_and_the_pool_adapts(
-    open_app_client,
-):
+    open_app_client: OpenAppClient,
+) -> None:
     paused, running = _usage_with_budgets(
         open_app_client, (0, 1), env={"WORK_POOL_ADAPTIVE": "true"}
     )
@@ -293,7 +308,9 @@ def test_the_route_says_paused_exactly_when_the_budget_is_zero_and_the_pool_adap
     assert running["background_paused"] is False
 
 
-def test_the_route_answers_only_the_callers_own_counts_while_paused(open_app_client):
+def test_the_route_answers_only_the_callers_own_counts_while_paused(
+    open_app_client: OpenAppClient,
+) -> None:
     with open_app_client(env={"WORK_POOL_ADAPTIVE": "true"}) as client:
         database = client.app.state.database
         other = add_test_user(database, "bob")
@@ -310,7 +327,7 @@ def test_the_route_answers_only_the_callers_own_counts_while_paused(open_app_cli
     assert (body["library_bytes"], body["waiting_bytes"], body["waiting_to_check"]) == (0, 0, 0)
 
 
-def test_the_route_answers_the_keys_of_the_answer_keys_file(open_app_client):
+def test_the_route_answers_the_keys_of_the_answer_keys_file(open_app_client: OpenAppClient) -> None:
     expected = json.loads(
         (Path(__file__).parent / "contracts" / "answer_keys.json").read_text(encoding="utf-8")
     )["UploadUsageOut"]

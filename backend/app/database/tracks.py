@@ -7,9 +7,12 @@ core and never another part.
 import re
 import sqlite3
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any, List, Literal, NamedTuple, Optional
+from sqlite3 import Connection
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import Owner, _and_owner, _owner_predicate, _require_owner
 from app.database.core import (
@@ -26,6 +29,9 @@ from app.database.core import (
 )
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track import Track
+
+if TYPE_CHECKING:
+    from app.models.identity_types import AudioIdentity
 
 # Track tag fields a user may edit via Get Info / PATCH — derived from the
 # single field-spec table (see app/models/edit_fields.py). Deliberately NOT
@@ -47,6 +53,13 @@ class _SizeUnchanged:
 
 
 SIZE_UNCHANGED = _SizeUnchanged()
+
+
+def _with_path(file_size: "int | _SizeUnchanged | None") -> int | None:
+    """The size written with a new path: a path change always has its file's size."""
+    if isinstance(file_size, _SizeUnchanged):
+        raise TypeError("a new path is written with its file's size")
+    return file_size
 
 
 class EditApplied(NamedTuple):
@@ -73,7 +86,7 @@ class RevisionConflict(Exception):
     """Raised when an edit's ``base_revision`` no longer matches the stored
     revision — the row moved on under the editor (Option A 409)."""
 
-    def __init__(self, uuid_id: str, base_revision: int | None, current_revision: int):
+    def __init__(self, uuid_id: str, base_revision: int | None, current_revision: int) -> None:
         self.uuid_id = uuid_id
         self.base_revision = base_revision
         self.current_revision = current_revision
@@ -85,7 +98,7 @@ class RevisionConflict(Exception):
 class ConversionJobActive(Exception):
     """A conversion is already queued or running for this uuid."""
 
-    def __init__(self, uuid_id: str, job_id: int):
+    def __init__(self, uuid_id: str, job_id: int) -> None:
         self.uuid_id = uuid_id
         self.job_id = job_id
         super().__init__(f"conversion job {job_id} already active for {uuid_id}")
@@ -190,7 +203,9 @@ class TracksPart(DatabaseCore):
             # The caller has an answer of its own for each: register the art
             # again; choose another name for the file.
             raise
-        except Exception as e:
+        # Reason: The two errors with an answer were re-raised above; any other is logged as not
+        # added.
+        except Exception as e:  # noqa: BLE001
             operator_logger.error(
                 "Failed to add track %s: %s",
                 track.uuid_id,
@@ -203,7 +218,7 @@ class TracksPart(DatabaseCore):
 
     def _update_track_metadata(
         self,
-        conn,
+        conn: Connection,
         uuid_id: str,
         fields: dict,
         new_file_path: str | None = None,
@@ -236,10 +251,10 @@ class TracksPart(DatabaseCore):
         # Merge present edits over current values, then NFC-normalize the
         # identity strings before they reach the LOWER()-keyed upsert
         # (otherwise canonically-equivalent spellings won't dedup).
-        def pick(col):
+        def pick(col: str) -> object:
             return fields[col] if col in fields else cur[col]
 
-        new = {col: pick(col) for col in EDITABLE_METADATA_COLUMNS}
+        new: dict[str, Any] = {col: pick(col) for col in EDITABLE_METADATA_COLUMNS}
         for col in ("artist", "album", "album_artist"):
             if isinstance(new[col], str):
                 new[col] = unicodedata.normalize("NFC", new[col])
@@ -249,7 +264,7 @@ class TracksPart(DatabaseCore):
         # long as some identity survives. album_artist counts: effective_artist
         # prefers it over artist, so a compilation track whose album_artist
         # remains keeps full library identity.
-        def _blank(v):
+        def _blank(v: object) -> bool:
             return v is None or (isinstance(v, str) and not v.strip())
 
         if (
@@ -320,14 +335,16 @@ class TracksPart(DatabaseCore):
         )
 
         if new_file_path is not None:
-            self._set_track_path_in(conn, uuid_id, new_file_path, file_size=file_size)
+            self._set_track_path_in(conn, uuid_id, new_file_path, file_size=_with_path(file_size))
         elif file_size is not SIZE_UNCHANGED:
             conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
 
         return self._bump_track_revision(conn, uuid_id)
 
     @staticmethod
-    def _set_track_path_in(conn, uuid_id: str, path: str, *, file_size: int | None) -> None:
+    def _set_track_path_in(
+        conn: Connection, uuid_id: str, path: str, *, file_size: int | None
+    ) -> None:
         """The one statement that changes a track's path, its folded forms and its
         file's size (None: unknown) with it. Raises ``TrackPathTaken`` when another
         track's row names the path (any spelling of it); a new spelling of the
@@ -422,7 +439,7 @@ class TracksPart(DatabaseCore):
 
     @staticmethod
     def _insert_journal_row_in(
-        conn,
+        conn: Connection,
         intent: str,
         uuid_id: str,
         old_path: str | None,
@@ -438,7 +455,7 @@ class TracksPart(DatabaseCore):
             "VALUES (?, ?, ?, ?, ?, unixepoch(), ?)",
             (intent, uuid_id, old_path, new_path, temp_path, owner_id),
         )
-        return cursor.lastrowid  # type: ignore[return-value]
+        return not_none(cursor.lastrowid, "the journal row's id")
 
     def list_journal_entries(self, *, owner_id: Owner) -> list[dict]:
         """All outstanding journal rows, oldest first. Read once at startup by
@@ -511,10 +528,10 @@ class TracksPart(DatabaseCore):
     ) -> bool:
         """True when a track (of ``owner_id``, or of any owner with ``ANY_OWNER``)
         other than ``exclude_uuid`` has ``path`` as its master file. Paths compare
-        by canonical caseless form (NFD, casefold, NFD): APFS folds Unicode case and ignores the NFC/NFD
-        difference (SQLite's NOCASE folds ASCII only), and ingest paths are not
-        NFC-normalised, so two spellings can be the same file. Answering "in use"
-        too often is the safe side. One probe of the unique index on the stored
+        by canonical caseless form (NFD, casefold, NFD): APFS folds Unicode case and
+        ignores the NFC/NFD difference (SQLite's NOCASE folds ASCII only), and ingest
+        paths are not NFC-normalised, so two spellings can be the same file. Answering
+        "in use" too often is the safe side. One probe of the unique index on the stored
         folded path (at most one row has it), whatever the size of the library."""
         suffix, params = _and_owner("owner_id", owner_id)
         if exclude_uuid is not None:
@@ -575,7 +592,7 @@ class TracksPart(DatabaseCore):
             ).fetchall()
             return [dict(row) for row in rows]
 
-    def live_track_paths(self, *, owner_id: Owner):
+    def live_track_paths(self, *, owner_id: Owner) -> Iterator[str]:
         """The master file paths of the owner's tracks (of any owner with
         ``ANY_OWNER``), read from ``live_tracks`` so a track whose deletion is in
         progress is left out. Read in pages of ``TRACK_PATH_PAGE`` by id, each on
@@ -638,7 +655,7 @@ class TracksPart(DatabaseCore):
                     owner_id,
                 ),
             )
-            return cursor.lastrowid  # type: ignore[return-value]
+            return not_none(cursor.lastrowid, "the conversion job's id")
 
     def get_conversion_job(self, job_id: int, *, owner_id: Owner) -> dict | None:
         suffix, params = _and_owner("owner_id", owner_id)
@@ -879,7 +896,7 @@ class TracksPart(DatabaseCore):
         inplace_journal: tuple[str, str] | None = None,
         *,
         owner_id: int,
-        identity=None,
+        identity: "AudioIdentity | None" = None,
         audio_unchanged: bool = False,
         stat: tuple[int, int, int] | None = None,
         file_size: int | None,
@@ -947,9 +964,9 @@ class TracksPart(DatabaseCore):
 
     def _apply_conversion_result(
         self,
-        conn,
+        conn: Connection,
         uuid_id: str,
-        codec: str,
+        codec: str | None,
         bitrate_kbps: float | None,
         sample_rate_hz: int | None,
         channels: int | None,
@@ -982,7 +999,7 @@ class TracksPart(DatabaseCore):
                 (duration, uuid_id),
             )
         if file_path is not None:
-            self._set_track_path_in(conn, uuid_id, file_path, file_size=file_size)
+            self._set_track_path_in(conn, uuid_id, file_path, file_size=_with_path(file_size))
         elif file_size is not SIZE_UNCHANGED:
             conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
         return self._bump_track_revision(conn, uuid_id)

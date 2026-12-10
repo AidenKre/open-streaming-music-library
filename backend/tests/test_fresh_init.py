@@ -53,7 +53,7 @@ _CRASH_SCRIPT = textwrap.dedent(
 )
 
 
-def test_the_schema_version_is_1_and_init_sql_stamps_it():
+def test_the_schema_version_is_1_and_init_sql_stamps_it() -> None:
     """The version is fixed at 1 until the first upgrade step is written.
     Whoever writes it raises ``LATEST_SCHEMA_VERSION`` and the pragma together
     and updates this test; the oldest version the server upgrades from stays 1."""
@@ -75,13 +75,14 @@ def _schema_objects(path: Path) -> list:
 
 
 @pytest.mark.integration
-def test_crash_during_first_init_leaves_a_file_that_initializes_later(tmp_path):
+def test_crash_during_first_init_leaves_a_file_that_initializes_later(tmp_path: Path) -> None:
     path = tmp_path / "database.db"
     crashed = subprocess.run(
         [sys.executable, "-c", _CRASH_SCRIPT, str(path), str(INIT_SQL)],
         cwd=BACKEND,
         capture_output=True,
         text=True,
+        check=False,
     )
     assert crashed.returncode == 17, crashed.stderr  # killed mid-script
 
@@ -98,7 +99,7 @@ def test_crash_during_first_init_leaves_a_file_that_initializes_later(tmp_path):
     assert db.get_server_instance_id()
 
 
-def test_second_open_changes_nothing(tmp_path):
+def test_second_open_changes_nothing(tmp_path: Path) -> None:
     path = tmp_path / "database.db"
     first = open_database(path)
     instance_id = first.get_server_instance_id()
@@ -111,7 +112,7 @@ def test_second_open_changes_nothing(tmp_path):
     assert second.get_server_instance_id() == instance_id
 
 
-def test_reopen_after_a_clean_shutdown_without_wal_sidecars(tmp_path):
+def test_reopen_after_a_clean_shutdown_without_wal_sidecars(tmp_path: Path) -> None:
     """On Linux the last connection's close checkpoints and deletes -wal and
     -shm; the next start must still read the version and open normally."""
     path = tmp_path / "database.db"

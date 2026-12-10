@@ -6,7 +6,7 @@ core and never another part.
 
 from dataclasses import dataclass
 from enum import Flag, auto
-from typing import List, Literal, Optional
+from typing import Literal
 
 from app.core.operator_log import operator_logger
 from app.core.owner import Owner, _owner_predicate, _require_owner
@@ -76,7 +76,7 @@ class SearchParameter:
     operator: str
     value: str | None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.operator not in ALLOWED_OPERATORS:
             raise ValueError("operator must be in ALLOWED_OPERATORS")
 
@@ -89,7 +89,7 @@ class OrderParameter:
     column: str
     isAscending: bool = True
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.column not in set(ALLOWED_TRACK_COLUMNS + ALLOWED_METADATA_COLUMNS):
             raise ValueError("column must be in ALLOWED_TRACK_COLUMNS or ALLOWED_METADATA_COLUMNS")
 
@@ -99,7 +99,7 @@ class RowFilterParameter:
     column: str
     value: str | None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.column not in set(ALLOWED_TRACK_COLUMNS + ALLOWED_METADATA_COLUMNS):
             raise ValueError("column must be in ALLOWED_TRACK_COLUMNS or ALLOWED_METADATA_COLUMNS")
 
@@ -110,7 +110,7 @@ class AlbumOrderParameter:
     isAscending: bool = True
     nullsLast: bool = False
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.column not in ALLOWED_ALBUM_COLUMNS:
             raise ValueError("column must be in ALLOWED_ALBUM_COLUMNS")
 
@@ -120,7 +120,7 @@ class AlbumRowFilterParameter:
     column: str
     value: str | None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.column not in ALLOWED_ALBUM_COLUMNS:
             raise ValueError("column must be in ALLOWED_ALBUM_COLUMNS")
 
@@ -130,7 +130,7 @@ class ArtistOrderParameter:
     column: str
     isAscending: bool = True
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.column not in ALLOWED_ARTIST_COLUMNS:
             raise ValueError("column must be in ALLOWED_ARTIST_COLUMNS")
 
@@ -140,7 +140,7 @@ class ArtistRowFilterParameter:
     column: str
     value: str | None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.column not in ALLOWED_ARTIST_COLUMNS:
             raise ValueError("column must be in ALLOWED_ARTIST_COLUMNS")
 
@@ -202,7 +202,8 @@ def filter_for_cursor(
         cursor_value = row_filter_list[depth].value
 
         if cursor_value is None:
-            # NULL: for ASC, any non-null value comes after NULL; for DESC, nothing is less than NULL
+            # NULL: for ASC, any non-null value comes after
+            # NULL; for DESC, nothing is less than NULL
             if order_parameters[depth].isAscending:
                 final_part = f'{alias}."{col}" IS NOT NULL'
             else:
@@ -445,7 +446,9 @@ class BrowsePart(DatabaseCore):
             raise ValueError
 
         search_query = (
-            f"SELECT {_track_select_columns()} "
+            # Reason: Only the fixed track columns; columns added below are checked against
+            # allowlists.
+            f"SELECT {_track_select_columns()} "  # noqa: S608
             "FROM trackmetadata AS tm "
             "JOIN tracks AS t ON "
             " tm.uuid_id = t.uuid_id"
@@ -554,7 +557,8 @@ class BrowsePart(DatabaseCore):
             if upsert_uuids:
                 placeholders = ",".join("?" * len(upsert_uuids))
                 hydrated = conn.execute(
-                    f"SELECT {_track_select_columns()} "
+                    # Reason: The fixed track columns and one ? per uuid; the uuids are bound.
+                    f"SELECT {_track_select_columns()} "  # noqa: S608
                     "FROM trackmetadata AS tm "
                     "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
                     f"WHERE t.uuid_id IN ({placeholders}) AND t.owner_id = ?",
@@ -909,7 +913,8 @@ class BrowsePart(DatabaseCore):
                     track_ids = [r["rowid"] for r in track_rows]
                     placeholders = ", ".join("?" for _ in track_ids)
                     full_rows = conn.execute(
-                        f"SELECT {_track_select_columns('tm.track_id')} "
+                        # Reason: The fixed track columns and one ? per track id; the ids are bound.
+                        f"SELECT {_track_select_columns('tm.track_id')} "  # noqa: S608
                         "FROM trackmetadata AS tm "
                         "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
                         f"WHERE tm.track_id IN ({placeholders}) AND t.owner_id = ?",
@@ -921,8 +926,7 @@ class BrowsePart(DatabaseCore):
                         full_rows,
                         key=lambda r: id_order.get(r["track_id"], 999),
                     )
-                    for row in full_rows_sorted:
-                        result_tracks.append(_row_to_track(row))
+                    result_tracks.extend(_row_to_track(row) for row in full_rows_sorted)
 
             if SearchEntityType.ARTISTS in return_types:
                 artist_rows = conn.execute(
@@ -936,7 +940,8 @@ class BrowsePart(DatabaseCore):
                     artist_ids = [r["rowid"] for r in artist_rows]
                     placeholders = ", ".join("?" for _ in artist_ids)
                     full_rows = conn.execute(
-                        f"SELECT id, name FROM artists WHERE id IN ({placeholders}) "
+                        # Reason: One ? per artist id; the ids are bound.
+                        f"SELECT id, name FROM artists WHERE id IN ({placeholders}) "  # noqa: S608
                         "AND owner_id = ?",
                         (*artist_ids, owner_id),
                     ).fetchall()
@@ -957,7 +962,8 @@ class BrowsePart(DatabaseCore):
                     album_ids = [r["rowid"] for r in album_rows]
                     placeholders = ", ".join("?" for _ in album_ids)
                     full_rows = conn.execute(
-                        "SELECT a.id, a.name, ar.name AS artist, a.artist_id, "
+                        # Reason: Constant SQL and one ? per album id; the ids are bound.
+                        "SELECT a.id, a.name, ar.name AS artist, a.artist_id, "  # noqa: S608
                         'a."year", a.is_single_grouping '
                         "FROM albums a "
                         "JOIN artists ar ON a.artist_id = ar.id "

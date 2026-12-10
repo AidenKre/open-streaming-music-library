@@ -26,7 +26,7 @@ class SchemaVersionRefused(Exception):
         found_version: int,
         supported_version: int,
         minimum_version: int | None = None,
-    ):
+    ) -> None:
         self.found_version = found_version
         if minimum_version is None:
             minimum_version = supported_version
@@ -48,8 +48,8 @@ class DatabaseUnreadable(Exception):
     """Fatal: the database path holds a file SQLite cannot read."""
 
 
-# The refusal for a database file the server cannot open or read. It is a file-system problem, not a damaged
-# database, so it does not advise starting over.
+# The refusal for a database file the server cannot open or read. It is a file-system problem, not a
+# damaged database, so it does not advise starting over.
 UNREADABLE_DATABASE_FILE = (
     "{path} cannot be read ({error}). Check the permissions and owner of this file, "
     "its -wal and -shm files and its folder: the user the server runs as must be able "
@@ -210,7 +210,7 @@ class SchemaPart(DatabaseCore):
         """
         return {}
 
-    def _migrate(self):
+    def _migrate(self) -> None:
         with self._connection(commit=True, immediate=True) as conn:
             # Re-read inside the write transaction: the outer read may be stale.
             current = start = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -258,7 +258,8 @@ class SchemaPart(DatabaseCore):
     def get_setting(self, key: str) -> str | None:
         try:
             return self.read_setting(key)
-        except Exception as e:
+        # Reason: A setting that cannot be read for any reason is logged and read as absent.
+        except Exception as e:  # noqa: BLE001
             operator_logger.error("Error reading setting %r: %s", key, e)
             return None
 

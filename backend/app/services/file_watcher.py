@@ -4,13 +4,13 @@ import os
 import stat
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from time import time as _wall_clock  # bound at import: a test may replace this module's `time`
-from typing import NamedTuple
+from typing import NamedTuple, TypedDict, TypeGuard
 
-from watchdog.events import FileSystemEventHandler
+from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
 from app.core.operator_log import operator_logger
@@ -40,10 +40,10 @@ from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
 from app.services.worker_thread import WorkerThread
 
 logger = logging.getLogger(__name__)
+type _Left = FileSignature | None
 
-# The outcomes whose file, left behind unchanged, waits on the list to be fed again
-# (a lack of room only once the room is there; the others, a missing or failing tool
-# too, at the list's interval).
+# The outcomes whose file, left behind unchanged, waits on the list to be fed again (a lack of room
+# only once the room is there; the others, a missing or failing tool too, at the list's interval).
 _WAITS = frozenset(
     {
         ImportOutcome.NO_SPACE,
@@ -57,10 +57,17 @@ _WAITS = frozenset(
 # The import-folder look walks each watcher's folder again this often: the system can deliver
 # no file event for minutes.
 RESCAN_INTERVAL_S = 60
-# A look leaves out a file changed this recently: it is still being copied or its event is on its way.
+# A look leaves out a file changed this recently: it
+# is still being copied or its event is on its way.
 RESCAN_MIN_AGE_S = 5
+
+
 # ``_queue`` without a key read beforehand reads it itself.
-_UNREAD = object()
+class _Unread:
+    """``_queue``'s key when the caller has not read it."""
+
+
+_UNREAD = _Unread()
 
 
 def is_import_candidate(path: Path) -> bool:
@@ -119,9 +126,10 @@ class FileWatcher(FileSystemEventHandler):
         rescan_clock: Callable[[], float] | None = None,
         follow_folder_links: bool = False,
         owned_folders: Callable[[], set[str] | None] | None = None,
-    ):
+    ) -> None:
         self.import_dir = import_dir
-        # True for the user import folders: a link at the first level is a user's folder kept elsewhere.
+        # True for the user import folders: a link at the
+        # first level is a user's folder kept elsewhere.
         self._follow_folder_links = follow_folder_links
         # The user watcher's answer to "which first-level names are a user's folder" (case-folded);
         # None from it, or no callable, means every link is followed.
@@ -148,7 +156,8 @@ class FileWatcher(FileSystemEventHandler):
         self._waiting_lock = threading.Lock()
         # Entries that are no regular file, handed over once (by their entry_key).
         self._skipped = EntryMemory()
-        # The application's list of waiting work (None: a file left behind waits for a change or a scan).
+        # The application's list of waiting work (None: a
+        # file left behind waits for a change or a scan).
         self._waiting_work = waiting_work
         # path -> look_signature of the version an attempt took up (or refused) in this run:
         # the regular look leaves it alone until it changes (pruned to what is in the folder).
@@ -159,13 +168,13 @@ class FileWatcher(FileSystemEventHandler):
         # path -> look_signature of the version the operator was told cannot be opened
         self._told_unreadable: dict[Path, LookSignature | None] = {}
 
-    def on_created(self, event):
+    def on_created(self, event: FileSystemEvent) -> None:
         if event.is_directory:
             return
 
         self._on_event(Path(os.fsdecode(event.src_path)), created=True)
 
-    def on_moved(self, event):
+    def on_moved(self, event: FileSystemEvent) -> None:
         """A rename into (or inside) the folder, e.g. ``.a.tmp`` -> ``a.flac``,
         is a create at the destination; a source in the folder is gone."""
         if event.is_directory:
@@ -177,7 +186,7 @@ class FileWatcher(FileSystemEventHandler):
         if dest.is_relative_to(self.import_dir):
             self._on_event(dest)
 
-    def on_deleted(self, event):
+    def on_deleted(self, event: FileSystemEvent) -> None:
         """A file that is gone no longer waits (one queued for an attempt ends its own wait)."""
         if event.is_directory:
             return
@@ -193,22 +202,20 @@ class FileWatcher(FileSystemEventHandler):
             if path not in self.processed:
                 self._end_wait(path)
 
-    def on_modified(self, event):
-        """Retry a file whose earlier import failed (e.g. a slow copy that
-        passed the stability check early). In-flight paths are ignored by
-        ``_submit_new``."""
+    def on_modified(self, event: FileSystemEvent) -> None:
+        """Retry a file whose earlier import failed (e.g. a slow copy that passed the stability
+        check early). In-flight paths are ignored by ``_submit_new``."""
         if event.is_directory:
             return
         self._on_event(Path(os.fsdecode(event.src_path)))
 
     def _on_event(self, path: Path, *, created: bool = False) -> bool:
-        """Event entry point: ignore names that are neither audio nor archives
-        (``scan_existing`` shares that name rule) and, for modify/move events,
-        a file an earlier attempt left behind that has not changed since
-        (the scan does not apply that rule). A create event is a new file at
-        the path, so it is always attempted. An entry that is no regular file,
-        handed over before and still the same entry, is not attempted again.
-        True when the file was queued."""
+        """Event entry point: ignore names that are neither audio nor archives (``scan_existing``
+        shares that name rule) and, for modify/move events, a file an earlier attempt left behind
+        that has not changed since (the scan does not apply that rule). A create event is a new
+        file at the path, so it is always attempted. An entry that is no regular file, handed
+        over before and still the same entry, is not attempted again. True when the file was
+        queued."""
         if not is_import_candidate(path):
             return False
         if path in self._skipped:
@@ -239,10 +246,12 @@ class FileWatcher(FileSystemEventHandler):
                 return False
         return True
 
-    def _queue(self, path: Path, *, found_by_scan: bool = False, key=_UNREAD) -> bool:
+    def _queue(
+        self, path: Path, *, found_by_scan: bool = False, key: EntryKey | _Unread | None = _UNREAD
+    ) -> bool:
         """Queue ``process_file_after_stable``; False if the executor is shut down.
         ``key``: the path's ``entry_key``, when the caller read it already."""
-        if key is _UNREAD:
+        if isinstance(key, _Unread):
             key = entry_key(path)
         with self._waiting_lock:
             known = self._waiting.get(path)
@@ -263,10 +272,9 @@ class FileWatcher(FileSystemEventHandler):
         return True
 
     def scan_existing(self, directory: Path | None = None) -> None:
-        """Feed every existing entry but a folder under ``directory`` (default:
-        the import dir) through the same path as a newly created file (a FIFO
-        or a link too: the ingest says once why it is skipped); names that are
-        neither audio nor archives are skipped."""
+        """Feed every existing entry but a folder under ``directory`` (default: the import dir)
+        through the same path as a newly created file (a FIFO or a link too: the ingest says once
+        why it is skipped); names that are neither audio nor archives are skipped."""
         root = directory or self.import_dir
         if not root.is_dir():
             return
@@ -345,7 +353,7 @@ class FileWatcher(FileSystemEventHandler):
         except OSError:
             return True
 
-    def _name_unfollowed_links(self, paths) -> None:
+    def _name_unfollowed_links(self, paths: Iterable[Path]) -> None:
         """A symbolic link whose name is neither audio nor an archive is never followed:
         say so once per link (looked at with ``lstat`` only)."""
         for path in paths:
@@ -416,14 +424,15 @@ class FileWatcher(FileSystemEventHandler):
         look still runs."""
         try:
             return self.look_again()
-        except Exception as exc:
+        # Reason: A look that raises warns once per failure type, and the next look still runs.
+        except Exception as exc:  # noqa: BLE001
             kind = type(exc).__name__
             if kind not in self._look_failures:
                 self._look_failures.add(kind)
                 logger.warning("the regular look at the import folder failed (%s)", kind)
             return 0
 
-    def start_file_watcher(self):
+    def start_file_watcher(self) -> None:
         if self.observer is None or not self.observer.is_alive():
             observer = Observer()
             observer.schedule(self, str(self.import_dir), recursive=True)
@@ -432,7 +441,7 @@ class FileWatcher(FileSystemEventHandler):
             self.observer = observer
             operator_logger.info("File watcher started")
 
-    def stop_file_watcher(self, timeout: float = 30.0):
+    def stop_file_watcher(self, timeout: float = 30.0) -> set:
         return stop_watchers([self], timeout)
 
     def handle_new_file(self, path: Path) -> ImportOutcome | None:
@@ -500,7 +509,8 @@ class FileWatcher(FileSystemEventHandler):
         self._record_taken_up(path)
         try:
             self.handle_new_file(path)
-        except Exception as exc:
+        # Reason: Any ingest error for a special entry is logged and the entry given up.
+        except Exception as exc:  # noqa: BLE001
             self._log_raised(path, exc)
             self._give_up(path)
             return False
@@ -580,7 +590,8 @@ class FileWatcher(FileSystemEventHandler):
     def _attempt(
         self, path: Path, slot: Slot | None
     ) -> tuple[ImportOutcome | None, AttemptNote] | None:
-        """One import of ``path``, with what it noted; None when it raised (the path is given up)."""
+        """One import of ``path``, with what it noted;
+        None when it raised (the path is given up)."""
         outcome = None
         note = AttemptNote()
         token = attempt_note.set(note)
@@ -590,7 +601,8 @@ class FileWatcher(FileSystemEventHandler):
             else:
                 with tool_options(ToolOptions(held=slot, low_priority=True)):
                     outcome = self.handle_new_file(path)
-        except Exception as exc:
+        # Reason: Any ingest error is logged and the file may be tried again later.
+        except Exception as exc:  # noqa: BLE001
             self._log_raised(path, exc)
             self._end_wait(path)
             self._after_attempt(path, None, note, None)
@@ -635,11 +647,12 @@ class FileWatcher(FileSystemEventHandler):
             self._left_behind.pop(path, None)
             self._submit_new(path)
 
-    def _after_attempt(self, path: Path, outcome, note: AttemptNote, left) -> None:
-        """A file left behind unchanged (``left``: its signature) by one of the
-        outcomes that pass waits on the list, whose one line is the attempt's; any
-        other end ends its wait, and the attempt's lines are written now, but for the
-        sentences that promise a later try."""
+    def _after_attempt(
+        self, path: Path, outcome: ImportOutcome | None, note: AttemptNote, left: _Left
+    ) -> None:
+        """A file left behind unchanged (``left``: its signature) by one of the outcomes that
+        pass waits on the list, whose one line is the attempt's; any other end ends its wait, and
+        the attempt's lines are written now, but for the sentences that promise a later try."""
         if self._waiting_work is not None and left is not None and note.retry and outcome in _WAITS:
             room = note.room if outcome is ImportOutcome.NO_SPACE else None
             self._waiting_work.wait(
@@ -664,7 +677,7 @@ class FileWatcher(FileSystemEventHandler):
         for line in note.kept_lines():
             operator_logger.warning("%s", line)
 
-    def _feed_waiting(self, path: Path, version) -> None:
+    def _feed_waiting(self, path: Path, version: _Left) -> None:
         """The list's hand-back (on the list's own thread): the file, still there
         and the same, is submitted as an event for it would be; one gone or replaced
         no longer waits at this version (a changed file is the event path's)."""
@@ -710,7 +723,7 @@ def _is_gone(path: Path) -> bool:
     return False
 
 
-def _is_special(key: EntryKey | None) -> bool:
+def _is_special(key: EntryKey | None) -> TypeGuard[EntryKey]:
     """Whether an ``entry_key`` is of something neither a regular file nor a
     folder (a link is not followed). A missing path (None) is False."""
     return key is not None and not (stat.S_ISREG(key.kind) or stat.S_ISDIR(key.kind))
@@ -719,6 +732,13 @@ def _is_special(key: EntryKey | None) -> bool:
 # A file is complete only after its size and mtime stay unchanged this long
 # (a slow copy can pause between chunks for about a second).
 STABILITY_QUIET_WINDOW_S = 2.0
+
+
+class _Poll(TypedDict, total=False):
+    """``wait_until_stable``'s keywords that ``wait_until_ready`` passes on when given."""
+
+    interval: float
+    wall_clock: None
 
 
 def wait_until_ready(
@@ -733,7 +753,7 @@ def wait_until_ready(
     or cannot be opened. ``trust_age``: a file last changed longer ago than the window
     may skip it (only the scan's files)."""
     # An interval left out keeps ``wait_until_stable``'s own default.
-    poll = {} if interval is None else {"interval": interval}
+    poll: _Poll = {} if interval is None else {"interval": interval}
     if not trust_age:
         poll["wall_clock"] = None
     signature = wait_until_stable(path, stop=stop, quiet_window=quiet_window, **poll)
@@ -801,7 +821,8 @@ def can_open_for_read(path: Path) -> bool:
     try:
         with open_regular_file(path):
             return True
-    except Exception:
+    # Reason: A file that fails to open for any reason is not readable.
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -811,22 +832,24 @@ class ImportFolderLook(WorkerThread):
     first, then the folder of the users' import folders.
 
     A look that raises is warned about by its watcher (one warning per kind) and the next
-    watcher's look still runs. A stop ends the wait at once, and a look between two entries of its walk
-    (each look reads the shared import stop flag). A walk that hangs on a dead mount holds
-    up the other folder's look too until it returns, and the stop cannot end it.
-    Its join is the application's one deadline for its workers."""
+    watcher's look still runs. A stop ends the wait at once, and a look between two entries of its
+    walk (each look reads the shared import stop flag). A walk that hangs on a dead mount holds up
+    the other folder's look too until it returns, and the stop cannot end it. Its join is the
+    application's one deadline for its workers."""
 
     thread_name = "import-folder-look"
 
-    def __init__(self, watchers, *, interval_s=RESCAN_INTERVAL_S):
+    def __init__(
+        self, watchers: Iterable[FileWatcher], *, interval_s: float = RESCAN_INTERVAL_S
+    ) -> None:
         super().__init__()
         self._watchers = tuple(watchers)
         self._interval_s = interval_s
 
-    def _first_wait_s(self):
+    def _first_wait_s(self) -> float | None:
         return self._interval_s
 
-    def run_step(self):
+    def run_step(self) -> float:
         for watcher in self._watchers:
             if self._stop.is_set():
                 break
@@ -834,7 +857,7 @@ class ImportFolderLook(WorkerThread):
         return self._interval_s
 
 
-def stop_watchers(watchers, timeout: float = 30.0) -> set:
+def stop_watchers(watchers: Sequence[FileWatcher], timeout: float = 30.0) -> set:
     """Stop watchers together: all stop accepting work first, then all running
     ingests are drained against one deadline. Returns the ingests still running."""
     deadline = time.monotonic() + timeout

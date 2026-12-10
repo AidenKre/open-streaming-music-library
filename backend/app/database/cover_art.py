@@ -8,8 +8,9 @@ import sqlite3
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import List, Literal, Optional
+from typing import Literal
 
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER, Owner, _and_owner, _require_owner
 from app.database.core import DatabaseCore, _row_to_track, _track_select_columns
@@ -63,10 +64,11 @@ class CoverArtPart(DatabaseCore):
         try:
             with self._connection(commit=True) as conn:
                 cursor = conn.execute(
-                    "INSERT INTO cover_arts (sha256, phash, phash_prefix, file_path) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO cover_arts (sha256, phash, phash_prefix, file_path) "
+                    "VALUES (?, ?, ?, ?)",
                     (sha256, phash, phash_prefix, file_path),
                 )
-                return cursor.lastrowid  # type: ignore[return-value]
+                return not_none(cursor.lastrowid, "the cover art's id")
         except Exception as e:
             operator_logger.error("Error inserting cover art: %s", e)
             raise
@@ -185,7 +187,8 @@ class CoverArtPart(DatabaseCore):
         try:
             with self._connection(commit=True) as conn:
                 cursor = conn.execute(
-                    "UPDATE trackmetadata SET cover_art_id = ?, cover_art_unusable = 0 WHERE uuid_id = ? "
+                    "UPDATE trackmetadata SET cover_art_id = ?, cover_art_unusable = 0 "
+                    "WHERE uuid_id = ? "
                     "AND cover_art_id IS NULL AND EXISTS (SELECT 1 FROM cover_arts WHERE id = ?) "
                     "AND uuid_id IN (SELECT uuid_id FROM live_tracks WHERE uuid_id = ?"
                     + suffix
@@ -198,6 +201,8 @@ class CoverArtPart(DatabaseCore):
         except sqlite3.OperationalError:
             # Refused (full, busy): rolled back; the caller counts it.
             raise
-        except Exception as e:
+        # Reason: Refusals were re-raised above; any other failure is logged and reported as not
+        # updated.
+        except Exception as e:  # noqa: BLE001
             operator_logger.error("Failed to update cover_art_id for track %s: %s", uuid_id, e)
             return False

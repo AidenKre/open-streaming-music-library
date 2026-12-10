@@ -24,7 +24,11 @@ They carry ``real_sqlite_durability``: an ordinary test runs with
 ``tests/test_sqlite_test_durability.py``).
 """
 
+import contextlib
 import sqlite3
+from collections.abc import Callable
+from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -42,13 +46,15 @@ FORMS = {
 }
 
 
-def _settings(execute) -> dict:
+def _settings(execute: Callable[[str], sqlite3.Cursor]) -> dict:
     return {name: execute(f"PRAGMA {name}").fetchone()[0] for name in DURABLE}
 
 
 @pytest.mark.real_sqlite_durability
 @pytest.mark.parametrize("form", list(FORMS))
-def test_every_product_connection_flushes_its_commits_to_the_disk(tmp_path, form):
+def test_every_product_connection_flushes_its_commits_to_the_disk(
+    tmp_path: Path, form: str
+) -> None:
     db = plain_database(tmp_path)
 
     with db._connection(**FORMS[form]) as conn:
@@ -58,22 +64,24 @@ def test_every_product_connection_flushes_its_commits_to_the_disk(tmp_path, form
 class _CommitRecorder(sqlite3.Connection):
     """Records the connection's own settings at the moment it commits."""
 
-    seen: list = []
+    seen: ClassVar[list] = []
 
-    def commit(self):
+    def commit(self) -> None:
         _CommitRecorder.seen.append(_settings(super().execute))
         return super().commit()
 
 
 @pytest.mark.real_sqlite_durability
-def test_a_product_write_commits_with_those_settings(tmp_path, monkeypatch):
+def test_a_product_write_commits_with_those_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Through a public method, at the commit itself: nothing between the
     connection's set-up and its commit switched the settings back."""
     db = plain_database(tmp_path)
-    real_connect = sqlite3.connect
+    real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
     _CommitRecorder.seen = []
 
-    def connect(*args, **kwargs):
+    def connect(*args: object, **kwargs: object) -> sqlite3.Connection:
         kwargs.setdefault("factory", _CommitRecorder)
         return real_connect(*args, **kwargs)
 
@@ -84,7 +92,7 @@ def test_a_product_write_commits_with_those_settings(tmp_path, monkeypatch):
     assert db.read_setting("durable-commit-probe") == "1"
 
 
-def test_an_ordinary_test_runs_the_same_code_without_syncing(tmp_path):
+def test_an_ordinary_test_runs_the_same_code_without_syncing(tmp_path: Path) -> None:
     """The other side: the test process's opt-out still wins over the product's
     own setting, so the suite does not sync to disk."""
     db = plain_database(tmp_path)
@@ -100,21 +108,19 @@ class _CloseRecorder(sqlite3.Connection):
     """Records the connection's own settings when it is closed (the purge and
     the table rebuild open and close their connections inside one call)."""
 
-    seen: list = []
+    seen: ClassVar[list] = []
 
-    def close(self):
-        try:
+    def close(self) -> None:
+        with contextlib.suppress(sqlite3.ProgrammingError):  # already closed
             _CloseRecorder.seen.append(_settings(super().execute))
-        except sqlite3.ProgrammingError:
-            pass  # already closed
         return super().close()
 
 
-def _record_closes(monkeypatch) -> list:
-    real_connect = sqlite3.connect
+def _record_closes(monkeypatch: pytest.MonkeyPatch) -> list:
+    real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
     _CloseRecorder.seen = []
 
-    def connect(*args, **kwargs):
+    def connect(*args: object, **kwargs: object) -> sqlite3.Connection:
         kwargs.setdefault("factory", _CloseRecorder)
         return real_connect(*args, **kwargs)
 
@@ -123,7 +129,9 @@ def _record_closes(monkeypatch) -> list:
 
 
 @pytest.mark.real_sqlite_durability
-def test_the_lastfm_purge_deletes_and_compacts_on_durable_connections(tmp_path, monkeypatch):
+def test_the_lastfm_purge_deletes_and_compacts_on_durable_connections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The purge deletes on one connection and compacts the files (``VACUUM``,
     then the log truncated) on a second one of its own."""
     db = plain_database(tmp_path)
@@ -136,8 +144,8 @@ def test_the_lastfm_purge_deletes_and_compacts_on_durable_connections(tmp_path, 
 
 @pytest.mark.real_sqlite_durability
 def test_a_table_rebuild_and_its_backup_copy_are_written_on_durable_connections(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.database.table_rebuild import rebuild_tables
 
     path = tmp_path / "rebuild.sqlite"
@@ -169,7 +177,9 @@ def test_a_table_rebuild_and_its_backup_copy_are_written_on_durable_connections(
 # ── the log is cut back after a checkpoint ──────────────────────────────────
 
 
-def _log_limit_and_checkpoint_size(execute) -> tuple[int, int]:
+def _log_limit_and_checkpoint_size(
+    execute: Callable[[str], sqlite3.Cursor],
+) -> tuple[int, int]:
     """The connection's ``journal_size_limit`` and the size of the log at which
     SQLite's automatic checkpoint runs (``wal_autocheckpoint`` pages)."""
     limit = execute("PRAGMA journal_size_limit").fetchone()[0]
@@ -180,8 +190,8 @@ def _log_limit_and_checkpoint_size(execute) -> tuple[int, int]:
 
 @pytest.mark.parametrize("form", list(FORMS))
 def test_every_product_connection_cuts_the_log_back_well_above_the_automatic_checkpoint(
-    tmp_path, form
-):
+    tmp_path: Path, form: str
+) -> None:
     """While the server holds a connection open the log is never deleted, so
     without a limit it keeps its largest size until the server stops. The limit
     is set (not -1, "keep it") and lies comfortably above the size at which the

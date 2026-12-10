@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import struct
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -33,7 +34,6 @@ from app.services.identity_reasons import (
     REASON_KILLED,
     REASON_MASTER_MISSING,
     REASON_OUTPUT_ERROR,
-    REASON_PROBE_ERROR,
     REASON_TIMEOUT,
     REASON_TOOL_MISSING,
     CaptureFailed,
@@ -71,7 +71,7 @@ class FingerprintFailure:
     reason: str
 
 
-def pack_fingerprint(items) -> bytes:
+def pack_fingerprint(items: Iterable[int]) -> bytes:
     """Pack items as little-endian uint32s; ValueError if out of range or too many."""
     items = tuple(items)
     if len(items) > MAX_FINGERPRINT_ITEMS:
@@ -113,13 +113,18 @@ def classify(raw: RawFingerprint, params: MatcherParams) -> str:
     return FP_CURRENT
 
 
-@runtime_checkable
-class Fingerprinter(Protocol):
-    """A fingerprint backend: turns an audio file into a RawFingerprint or a failure."""
+class ToolIdentity(Protocol):
+    """What names a fingerprint backend in the recorded tool versions."""
 
     name: str
-    algorithm: str
     tool_version: str
+
+
+@runtime_checkable
+class Fingerprinter(ToolIdentity, Protocol):
+    """A fingerprint backend: turns an audio file into a RawFingerprint or a failure."""
+
+    algorithm: str
 
     def fingerprint(
         self,
@@ -193,12 +198,18 @@ class FpcalcFingerprinter:
     # the stored label is a guarantee, not an assumption.
     algorithm = f"chromaprint-{FPCALC_ALGORITHM}"
 
-    def __init__(self, executable: str, tool_version: str, *, timeout_s: float):
+    def __init__(self, executable: str, tool_version: str, *, timeout_s: float) -> None:
         self.executable = executable
         self.tool_version = tool_version
         self.timeout_s = timeout_s
 
-    def fingerprint(self, path, *, max_seconds=FINGERPRINT_SECONDS, options=NO_OPTIONS):
+    def fingerprint(
+        self,
+        path: Path,
+        *,
+        max_seconds: int = FINGERPRINT_SECONDS,
+        options: ToolOptions = NO_OPTIONS,
+    ) -> RawFingerprint | FingerprintFailure:
         """Never raises; returns a RawFingerprint or a FingerprintFailure.
 
         Failure reasons: master_missing, tool_missing, timeout, killed,
@@ -238,7 +249,8 @@ class FpcalcFingerprinter:
                     reason = _exit_reason(returncode, result.stderr)
                 else:
                     return _parse(result.stdout)
-        except Exception as e:
+        # Reason: Any capture failure is mapped to a fixed reason and logged by type only.
+        except Exception as e:  # noqa: BLE001
             reason, error_type, _ = reason_for_capture_exception(e)
         # Fixed reason and the exception TYPE only: never the path or tool output.
         logger.warning(
@@ -275,7 +287,8 @@ def probe_fpcalc_version(executable: str) -> str | None:
         lines = result.stdout.decode("utf-8", errors="replace").splitlines()
         match = _VERSION_RE.match(lines[0]) if lines else None
         return match.group(1) if match else None
-    except Exception as e:
+    # Reason: Any probe failure means the fpcalc version is unknown.
+    except Exception as e:  # noqa: BLE001
         logger.debug("fpcalc version probe failed: error=%s", type(e).__name__)
         return None
 

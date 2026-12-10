@@ -8,9 +8,12 @@ longer running.
 """
 
 import sqlite3
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import (
     accept,
@@ -26,15 +29,15 @@ from tests.upload_validation_fixtures import item_row
 class _AlwaysBusy:
     """A database write that is busy every time, counting its calls."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls = 0
 
-    def __call__(self, **kwargs):
+    def __call__(self, **kwargs: object) -> NoReturn:
         self.calls += 1
         raise sqlite3.OperationalError("database is locked")
 
 
-def _set_item_state(db, commit, state):
+def _set_item_state(db: OwnedTestDatabase, commit: dict, state: str) -> None:
     sql(
         db,
         "UPDATE upload_items SET state = ? WHERE owner_id = ? AND item_uuid = ?",
@@ -43,13 +46,13 @@ def _set_item_state(db, commit, state):
 
 
 def test_a_retry_is_dropped_for_good_once_the_item_has_left_committing(
-    db, music, uploads_root, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, uploads_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = accept(db, ready_item(db, uploads_root))
     publisher = make_publisher(db, music)
     handed_over = []
 
-    def counting(prepared):
+    def counting(prepared: dict) -> str:
         handed_over.append(prepared["operation_uuid"])
         return publisher(prepared)
 
@@ -71,8 +74,8 @@ def test_a_retry_is_dropped_for_good_once_the_item_has_left_committing(
 
 @pytest.mark.parametrize("state", ["committing", "imported", "duplicate_conflict", "failed"])
 def test_the_publisher_answers_error_and_touches_nothing_outside_prepared_and_moved(
-    db, music, state
-):
+    db: OwnedTestDatabase, music: Path, state: str
+) -> None:
     """Everything else about the journal is a placed, moved operation's (work
     file, final file inside the owner's library), so only the state stops it."""
     commit = prepared_commit(db, music, state=state)
@@ -94,7 +97,7 @@ def test_the_publisher_answers_error_and_touches_nothing_outside_prepared_and_mo
 
     assert journal(db, commit) == before
     assert item_row(db, commit) == item_before
-    assert open(work, "rb").read() == b"audio-A"
+    assert Path(work).read_bytes() == b"audio-A"
     assert final.read_bytes() == b"audio-A"
     assert commit["source"].read_bytes() == b"audio-A"
     assert track_row(db, commit["track"]) is None

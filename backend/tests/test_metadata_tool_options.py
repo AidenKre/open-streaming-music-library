@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import contextvars
 import threading
+from pathlib import Path
+
+import pytest
 
 from app.services import metadata
 from app.services.ffmpeg_runner import NO_OPTIONS, FfmpegProcessRegistry, ToolLane, ToolOptions
@@ -17,20 +20,22 @@ def _seen() -> ToolOptions:
 
 
 class TestToolOptions:
-    def test_nothing_set__a_probe_gets_no_options(self):
+    def test_nothing_set__a_probe_gets_no_options(self) -> None:
         with metadata.probe_registration() as options:
             assert options is NO_OPTIONS
 
-    def test_a_registry_inside_a_held_value__the_probe_sees_both(self):
+    def test_a_registry_inside_a_held_value__the_probe_sees_both(self) -> None:
         slot, registry = _Slot(), FfmpegProcessRegistry()
-        with metadata.tool_options(ToolOptions(held=slot)):
-            with metadata.tool_options(ToolOptions(registry=registry)):
-                seen = _seen()
+        with (
+            metadata.tool_options(ToolOptions(held=slot)),
+            metadata.tool_options(ToolOptions(registry=registry)),
+        ):
+            seen = _seen()
         assert seen.held is slot
         assert seen.registry is registry
         assert seen.job_id is not None
 
-    def test_each_field_left_at_its_default_inside__keeps_the_outer_value(self):
+    def test_each_field_left_at_its_default_inside__keeps_the_outer_value(self) -> None:
         slot, registry = _Slot(), FfmpegProcessRegistry()
         outer = ToolOptions(registry=registry, low_priority=True, input_format="mp3", held=slot)
         with metadata.tool_options(outer), metadata.tool_options(ToolOptions()):
@@ -40,7 +45,7 @@ class TestToolOptions:
         assert seen.low_priority is True
         assert seen.input_format == "mp3"
 
-    def test_a_field_given_inside__replaces_the_outer_one_and_the_rest_stay(self):
+    def test_a_field_given_inside__replaces_the_outer_one_and_the_rest_stay(self) -> None:
         slot, registry = _Slot(), FfmpegProcessRegistry()
         outer = ToolOptions(registry=registry, held=slot, input_format="mp3")
         with metadata.tool_options(outer):
@@ -53,12 +58,12 @@ class TestToolOptions:
         assert outer_again.held is slot
         assert outer_again.input_format == "mp3"
 
-    def test_after_the_block__the_value_is_forgotten(self):
+    def test_after_the_block__the_value_is_forgotten(self) -> None:
         with metadata.tool_options(ToolOptions(held=ToolLane.PLAYBACK)):
             pass
         assert _seen() is NO_OPTIONS
 
-    def test_concurrent_probes__get_distinct_job_ids(self):
+    def test_concurrent_probes__get_distinct_job_ids(self) -> None:
         registry = FfmpegProcessRegistry()
         with metadata.tool_options(ToolOptions(registry=registry)):
             with metadata.probe_registration() as first, metadata.probe_registration() as second:
@@ -68,7 +73,7 @@ class TestToolOptions:
             lock = threading.Lock()
             barrier = threading.Barrier(4)
 
-            def probe():
+            def probe() -> None:
                 with metadata.probe_registration() as options:
                     barrier.wait(timeout=5)
                     with lock:
@@ -88,15 +93,19 @@ class TestToolOptions:
 
 class TestTagWriteReprobe:
     def test_the_re_probe_of_a_written_file__runs_under_the_same_held_value(
-        self, tmp_path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         slot = _Slot()
         seen: list[ToolOptions] = []
 
-        def fake_run_ffmpeg(cmd, output_path, timeout, *, options=NO_OPTIONS):
+        def fake_run_ffmpeg(
+            cmd: list[str], output_path: Path, timeout: float, *, options: ToolOptions = NO_OPTIONS
+        ) -> None:
             output_path.write_bytes(b"written")
 
-        def fake_probe(file_path, input_format=None, timeout=None):
+        def fake_probe(
+            file_path: Path, input_format: str | None = None, timeout: float | None = None
+        ) -> dict | None:
             seen.append(_seen())
             return {"format": {}}
 

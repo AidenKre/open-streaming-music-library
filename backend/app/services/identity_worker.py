@@ -11,20 +11,21 @@ from __future__ import annotations
 
 import itertools
 import logging
-import os
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Hashable, Mapping
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 from app import config
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database.core import FINGERPRINT_COLUMNS
+from app.database.database import Database
 from app.services import audio_identity
 from app.services.audio_identity import (
     REASON_INTERNAL_ERROR,
@@ -33,11 +34,13 @@ from app.services.audio_identity import (
     AudioIdentity,
     ExactAudioHash,
     ExactUnavailable,
+    FingerprintIdentity,
     FingerprintUnavailable,
     fingerprint_to_columns,
     identity_to_columns,
 )
 from app.services.duplicate_detection import (
+    DuplicateMatch,
     MatcherParams,
     _rank_key,
     classifier_version,
@@ -46,7 +49,7 @@ from app.services.duplicate_detection import (
     matcher_version as _matcher_version_of,
 )
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
-from app.services.fingerprinter import RawFingerprint
+from app.services.fingerprinter import Fingerprinter, RawFingerprint
 from app.services.fingerprinter import classify as classify_print
 from app.services.identity_wakeup import IdentityWakeup
 from app.services.matching_helper import MatchingHelper, MatchingUnavailable
@@ -61,6 +64,8 @@ from app.services.work_pool import (
 from app.services.worker_thread import PooledWorker, WorkerThread
 
 logger = logging.getLogger(__name__)
+
+Exact = ExactAudioHash | ExactUnavailable
 
 IDLE_POLL_S = 60.0
 JOIN_TIMEOUT_S = 10.0
@@ -138,7 +143,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
 
     def __init__(
         self,
-        database,
+        database: Database,
         *,
         shared: IdentityWorkerShared,
         instance: int,
@@ -147,14 +152,14 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         registry: FfmpegProcessRegistry,
         params: MatcherParams,
         matcher_version: str,
-        fingerprinter=None,
+        fingerprinter: Fingerprinter | None = None,
         journal_finisher: Callable[[], Any] | None = None,
         clock: Callable[[], float] = time.time,
-        compute_exact=audio_identity.compute_exact,
+        compute_exact: Callable[..., Exact] = audio_identity.compute_exact,
         tool_versions: Callable[[ToolOptions], str | None] | None = None,
         idle_poll_s: float = IDLE_POLL_S,
         matching_helper: MatchingHelper | None = None,
-    ):
+    ) -> None:
         self.database = database
         self.wakeup = wakeup  # before the pool can reach on_tick
         super().__init__(
@@ -185,17 +190,17 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         self._stat1: _Stat | None = None
         self._stat_known = False
 
-    def _wait(self, timeout):
+    def _wait(self, timeout: float | None) -> None:
         self.wakeup.wait(timeout)
 
-    def _signal(self):
+    def _signal(self) -> None:
         self.wakeup.notify()
 
     def on_tick(self) -> None:
         """The pool's clock does not end the idle wait: the worker is woken by
         the writers' ``IdentityWakeup`` and idles ``IDLE_POLL_S`` otherwise."""
 
-    def run_step(self):
+    def run_step(self) -> float | None:
         result = self.process_one()
         return result.delay_s if result.delay_s > 0 else None
 
@@ -245,28 +250,31 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         if layer in ("exact", "fingerprint"):
             return self._in_slot(layer, subject, now)
         if layer == "match":
-            slot = acquire_for(self.pool, self.source, should_stop=self._stop.is_set)
+            pool = self.live_pool()
+            slot = acquire_for(pool, self.source, should_stop=self._stop.is_set)
             if slot is None:  # a stop or a closed pool
                 return StepResult("stopped", uuid_id)
             # Everything after the grant runs inside the release: a read that raises leaks nothing.
             token = finished = False
+            result = None
             try:
                 now = int(
                     self._clock()
                 )  # the backoff counts from the attempt, not from before the wait
                 if not self._still_due(subject, "match"):
                     return StepResult("discarded", uuid_id, delay_s=0)
-                token = self.pool.matcher_token.try_take()
+                token = pool.matcher_token.try_take()
                 if token:
                     self._layer = "match"
                     result = self._match(subject, now)
                     finished = True  # only a match that returned is a finished job
             finally:
                 if token:
-                    self.pool.matcher_token.release()
+                    pool.matcher_token.release()
                 slot.release(finished=finished)
             if not token:
                 return self._while_token_taken(now)
+            result = not_none(result, "the match's result")
             if result.outcome == "discarded":
                 # An unexplained refusal must not hot-loop; a generation bump retries now.
                 current = db.get_identity_subject(uuid_id, owner_id=ANY_OWNER)
@@ -282,7 +290,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         do, wait for the token holding no slot and no lock, then pick again from
         the top."""
         db, shared = self.database, self.shared
-        shared.done(self._uuid)
+        shared.done(not_none(self._uuid, "the item in flight"))
         self._uuid = self._subject = None
         fingerprint = self._fingerprint_enabled(now)
         uuid_id = self._uuid = shared.pick(
@@ -306,7 +314,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
                 return self._in_slot(layer, subject, now)
             shared.done(uuid_id)  # nothing to do on it here: not kept in flight while waiting
             self._uuid = self._subject = None
-        if not self.pool.matcher_token.wait_free(should_stop=self._stop.is_set):
+        if not self.live_pool().matcher_token.wait_free(should_stop=self._stop.is_set):
             return StepResult("stopped")
         return StepResult("token_free")
 
@@ -315,7 +323,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         exact step of a wide codec, else one. No lock is held while it waits."""
         wide = layer == "exact" and needs_wide_decode(subject["codec"])
         slot = acquire_for(
-            self.pool,
+            self.live_pool(),
             self.source,
             should_stop=self._stop.is_set,
             slots=WIDE_DECODE_SLOTS if wide else 1,
@@ -389,7 +397,14 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             return StepResult("written", uuid_id)
         return StepResult("discarded", uuid_id)
 
-    def _matches_through_helper(self, uuid_id: str, owner: int, identity, fingerprint):
+    def _matches_through_helper(
+        self,
+        helper: MatchingHelper,
+        uuid_id: str,
+        owner: int,
+        identity: AudioIdentity,
+        fingerprint: FingerprintIdentity | None,
+    ) -> tuple[DuplicateMatch, ...]:
         """The exact matches here, the fingerprint matches from the helper, merged
         and ordered as ``find_matches`` does. The caller holds the matcher token.
         A failed request raises ``MatchingUnavailable``; nothing is compared here."""
@@ -399,7 +414,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         if fingerprint is None or fingerprint.state != "current":
             return exact_matches
         seen = {m.subject for m in exact_matches}
-        found = self._matching_helper.match(
+        found = helper.match(
             owner_id=owner,
             subject_print=fingerprint,
             params=self._params,
@@ -432,7 +447,9 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         if self._matching_helper is None:
             matches = self.database.find_duplicates_for_track(uuid_id, identity, owner_id=owner)
         else:
-            matches = self._matches_through_helper(uuid_id, owner, identity, fingerprint)
+            matches = self._matches_through_helper(
+                self._matching_helper, uuid_id, owner, identity, fingerprint
+            )
         if self.database.store_duplicate_candidates(
             uuid_id,
             generation=subject["generation"],
@@ -488,24 +505,26 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             fingerprint=fingerprint,
         )
 
-    def _compute_exact_layer(self, subject: dict, path: str):
+    def _compute_exact_layer(self, subject: dict, path: str) -> Exact:
         job_id = self.job_id(next(self._job_ids))
         try:
             return self._process_step(self._exact_job, subject, path, job_id=job_id)
         finally:
             self.registry.forget(job_id)
 
-    def _exact_job(self, subject: dict, path: str, *, job_id):
+    def _exact_job(self, subject: dict, path: str, *, job_id: Hashable) -> Exact:
         if self._stop.is_set():  # a stop between the loop check and here must not be lost
             return ExactUnavailable("failed", REASON_KILLED)
         return self._compute_exact(Path(path), subject["codec"], options=self._tool_options(job_id))
 
-    def _fingerprint_job(self, subject: dict, path: str, *, job_id):
+    def _fingerprint_job(
+        self, subject: dict, path: str, *, job_id: Hashable
+    ) -> FingerprintIdentity | FingerprintUnavailable:
         if self._stop.is_set():  # a stop between the loop check and here must not be lost
             return FingerprintUnavailable(REASON_KILLED)
         return audio_identity.compute_fingerprint(
             Path(path),
-            self._fingerprinter,
+            not_none(self._fingerprinter, "the fingerprinter"),
             params=self._params,
             known_duration_s=subject["duration"],
             options=self._tool_options(job_id),
@@ -519,11 +538,13 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             return audio_identity.cached_tool_versions(fingerprinter=self._fingerprinter)
         return self._tool_versions(self._tool_options(None))
 
-    def _tool_options(self, job_id) -> ToolOptions:
+    def _tool_options(self, job_id: Hashable | None) -> ToolOptions:
         """Every identity tool run: killable through this worker's registry, low priority."""
         return ToolOptions(registry=self.registry, job_id=job_id, low_priority=True, held=self.slot)
 
-    def _exact_values(self, subject: dict, exact, stat1: _Stat | None, now: int) -> dict[str, Any]:
+    def _exact_values(
+        self, subject: dict, exact: Exact, stat1: _Stat | None, now: int
+    ) -> dict[str, Any]:
         values = identity_to_columns(
             AudioIdentity(exact=exact, tool_versions=self._versions(), computed_at=now)
         )
@@ -554,7 +575,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         return {} if fp_state in _FP_NO_PRINT else {"fp_state": "pending"}
 
     @staticmethod
-    def _attempt_values(attempts: int, reason: str, now: int) -> dict[str, Any]:
+    def _attempt_values(attempts: int, reason: str | None, now: int) -> dict[str, Any]:
         """Count one failed attempt: back off, or fail the layer after MAX_ATTEMPTS."""
         n = attempts + 1
         if n >= MAX_ATTEMPTS:
@@ -572,7 +593,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         }
 
     def _record_attempt(
-        self, subject: dict, reason: str, now: int, layer: str = "exact"
+        self, subject: dict, reason: str | None, now: int, layer: str = "exact"
     ) -> StepResult:
         """Count an attempt through the same CAS; if a writer raced it, change nothing.
         ``layer`` picks the state it moves: exact_state, or the fingerprint's
@@ -600,7 +621,8 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
     def _failed_fingerprint(self) -> dict[str, Any]:
         """The final-failure fingerprint write: state failed with the algorithm, no blob."""
         fingerprint = dict.fromkeys(FINGERPRINT_COLUMNS)
-        fingerprint.update(fp_state="failed", fp_algorithm=self._fingerprinter.algorithm)
+        fingerprinter = not_none(self._fingerprinter, "the fingerprinter")
+        fingerprint.update(fp_state="failed", fp_algorithm=fingerprinter.algorithm)
         return fingerprint
 
     def _handle_failure(self, subject: dict, exact: ExactUnavailable, now: int) -> StepResult:
@@ -627,7 +649,8 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         layer = self._layer
         if isinstance(e, MatchingUnavailable) and layer == "match" and subject is not None:
             # As for a busy database: set aside, nothing written, no row named.
-            # The helper writes one operator line when it stops answering and one when it answers again.
+            # The helper writes one operator line when it
+            # stops answering and one when it answers again.
             logger.info(
                 "audio identity worker: the matching helper is not available; retrying later"
             )
@@ -699,14 +722,15 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             # Not an attempt: pause fingerprint work only; exact work and matching go on.
             if self.shared.pause("fpcalc", now + TOOL_MISSING_RETRY_S):
                 logger.warning(
-                    "audio identity: fingerprinting paused: a tool (fpcalc or ffmpeg) cannot run; retrying later"
+                    "audio identity: fingerprinting paused: a tool (fpcalc or ffmpeg) cannot run; "
+                    "retrying later"
                 )
             return StepResult("tool_missing", uuid_id, delay_s=0)
         return self._record_attempt(subject, reason, now, layer="fingerprint")
 
 
 def reconcile_audio_identity(
-    database,
+    database: Database,
     *,
     tool_versions: str | None,
     fingerprinter_present: bool,
@@ -726,7 +750,7 @@ def reconcile_audio_identity(
     changed). Each part runs on its own."""
     failed: set[str] = set()  # a part that raised is told apart from one that was skipped
 
-    def part(key: str, what: str, call):
+    def part[T](key: str, what: str, call: Callable[[], T]) -> T | None:
         try:
             return call()
         except Exception as e:  # noqa: BLE001

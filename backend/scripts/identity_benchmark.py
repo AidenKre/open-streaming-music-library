@@ -22,8 +22,13 @@ import sqlite3
 import sys
 import time
 import uuid
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.services.duplicate_detection import MatcherParams
 
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
@@ -37,13 +42,15 @@ def _pct(values: list[float], p: float) -> float:
     return s[min(len(s) - 1, int(p * len(s)))]
 
 
-def _timed(fn) -> float:
+def _timed(fn: Callable[[], object]) -> float:
     t = time.perf_counter()
     fn()
     return time.perf_counter() - t
 
 
-def _build(db_path: Path, n: int, items: int, seed: int):
+def _build(
+    db_path: Path, n: int, items: int, seed: int
+) -> tuple[int, list[str], list[float], list[tuple[int, ...]], dict[int, int]]:
     """Insert n tracks (all identity layers current); planted is {copy: source}."""
     from app.database.core import track_path_values
     from app.database.database import Database, DatabaseContext
@@ -52,7 +59,8 @@ def _build(db_path: Path, n: int, items: int, seed: int):
     Database(
         DatabaseContext(database_path=db_path, init_sql_path=BACKEND / "app/database/init.sql")
     ).initialize()
-    rng = random.Random(seed)
+    # Reason: seeded benchmark data must repeat; nothing here is a secret.
+    rng = random.Random(seed)  # noqa: S311
     uuids = [str(uuid.UUID(int=rng.getrandbits(128), version=4)) for _ in range(n)]
     durations = [min(1200.0, max(30.0, rng.gauss(240, 75))) for _ in range(n)]
     prints = [tuple(rng.getrandbits(32) for _ in range(items)) for _ in range(n)]
@@ -75,7 +83,8 @@ def _build(db_path: Path, n: int, items: int, seed: int):
         for lo in range(0, n, step):
             rows = range(lo, min(n, lo + step))
             conn.executemany(
-                "INSERT INTO tracks (id, uuid_id, file_path, file_path_fold, file_folder_fold, owner_id, file_size)"
+                "INSERT INTO tracks "
+                "(id, uuid_id, file_path, file_path_fold, file_folder_fold, owner_id, file_size)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 [
                     (i + 1, uuids[i], *track_path_values(f"/bench/{i}.flac"), owner, None)
@@ -87,12 +96,15 @@ def _build(db_path: Path, n: int, items: int, seed: int):
                 [(i + 1, uuids[i]) for i in rows],
             )
             conn.executemany(
-                "INSERT INTO track_audio_identity (uuid_id, generation, exact_state, exact_kind, exact_digest, "
-                "fp_state, fp_algorithm, match_state) VALUES (?, 1, 'current', 'pcm_sha256', ?, 'current', ?, 'current')",
+                "INSERT INTO track_audio_identity "
+                "(uuid_id, generation, exact_state, exact_kind, exact_digest, "
+                "fp_state, fp_algorithm, match_state) "
+                "VALUES (?, 1, 'current', 'pcm_sha256', ?, 'current', ?, 'current')",
                 [(uuids[i], f"{rng.getrandbits(256):064x}", ALGO) for i in rows],
             )
             conn.executemany(
-                "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
+                "INSERT INTO track_audio_fingerprint "
+                "(uuid_id, backend, algorithm, duration_s, item_count, data) "
                 "VALUES (?, 'bench', ?, ?, ?, ?)",
                 [(uuids[i], ALGO, durations[i], items, pack_fingerprint(prints[i])) for i in rows],
             )
@@ -102,7 +114,17 @@ def _build(db_path: Path, n: int, items: int, seed: int):
     return owner, uuids, durations, prints, planted
 
 
-def _queries(db_path, owner, uuids, durations, prints, planted, n_queries, seed, params):
+def _queries(
+    db_path: Path,
+    owner: int,
+    uuids: list[str],
+    durations: list[float],
+    prints: list[tuple[int, ...]],
+    planted: dict[int, int],
+    n_queries: int,
+    seed: int,
+    params: MatcherParams,
+) -> dict:
     from app.services.audio_identity import AudioIdentity, ExactUnavailable, FingerprintIdentity
     from app.services.duplicate_detection import (
         TrackRef,
@@ -111,7 +133,8 @@ def _queries(db_path, owner, uuids, durations, prints, planted, n_queries, seed,
         find_matches,
     )
 
-    rng = random.Random(seed + 1)
+    # Reason: seeded benchmark data must repeat; nothing here is a secret.
+    rng = random.Random(seed + 1)  # noqa: S311
     copies = sorted(planted)
     chosen = rng.sample(copies, min(len(copies), max(1, n_queries // 4)))
     rest = [i for i in range(len(uuids)) if i not in planted]
@@ -198,8 +221,10 @@ def _storage(db_path: Path, work: Path) -> dict:
     }
 
 
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def main(argv: Sequence[str] | None = None) -> int:
+    from app.core.invariant import not_none
+
+    ap = argparse.ArgumentParser(description=not_none(__doc__, "the docstring").splitlines()[0])
     ap.add_argument("--workdir", required=True)
     ap.add_argument("--tracks", type=int, default=50000)
     ap.add_argument("--queries", type=int, default=200)

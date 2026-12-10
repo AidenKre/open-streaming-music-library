@@ -5,35 +5,39 @@ Runs inside the history write transaction, so it uses only the connection it is 
 
 import contextlib
 import math
+import sqlite3
+from collections.abc import Callable
+from typing import Any
 
 from app.core.operator_log import operator_logger
 from app.database.database import Database
 from app.services.history_hooks import register_history_hook, unregister_history_hook
 from app.services.lastfm_rules import lastfm_track_fields, long_enough_to_scrobble
-from app.services.lastfm_state import LastfmService, wall_ms
+from app.services.lastfm_state import LastfmService, LastfmState, wall_ms
 
 HOOK_NAME = "lastfm_scrobble_outbox"
 MAX_FUTURE_MS = 86_400_000
 
 
 class ScrobbleOutbox:
-    def __init__(self, now_ms):
+    def __init__(self, now_ms: Callable[[], int]) -> None:
         self.now_ms = now_ms
 
-    def __call__(self, conn, new_events) -> None:
+    def __call__(self, conn: sqlite3.Connection, new_events: list[dict[str, Any]]) -> None:
         # Never raises: a raise would roll back the whole batch's rows.
         for event in new_events:
             event_uuid = event.get("event_uuid")
             try:
                 self._queue_one(conn, event)
-            except Exception as exc:
+            # Reason: A raise here would roll back the whole batch's history rows.
+            except Exception as exc:  # noqa: BLE001
                 operator_logger.error(
                     "Last.fm: could not queue the listen %s (%s)",
                     event_uuid,
                     type(exc).__name__,
                 )
 
-    def _queue_one(self, conn, event) -> None:
+    def _queue_one(self, conn: sqlite3.Connection, event: dict[str, Any]) -> None:
         owner = event["owner_id"]
         if not Database._lastfm_scrobbling_on_in(conn, owner_id=owner):
             return
@@ -75,7 +79,7 @@ def uninstall_scrobble_outbox() -> None:
         unregister_history_hook(HOOK_NAME)
 
 
-def install_scrobble_outbox(state, *, now_ms=wall_ms) -> None:
+def install_scrobble_outbox(state: LastfmState, *, now_ms: Callable[[], int] = wall_ms) -> None:
     """Register the subscriber when ``state.service`` is not ``off``; remove it otherwise."""
     if state.service is LastfmService.OFF:
         uninstall_scrobble_outbox()

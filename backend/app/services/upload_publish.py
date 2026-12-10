@@ -9,8 +9,10 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path, PurePath
-from typing import NamedTuple
+from types import EllipsisType
+from typing import TYPE_CHECKING, NamedTuple
 
 from app.core.disk_full import is_disk_full
 from app.core.operator_log import operator_logger
@@ -22,12 +24,14 @@ from app.core.permission_refusal import (
     report_permission_refusal,
 )
 from app.core.sqlite_busy import is_sqlite_busy
+from app.database import Database
 from app.database.core import CoverArtGone
 from app.library import library_root
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity, metadata, organizer, upload_placement
 from app.services.audio_identity import identity_from_columns
+from app.services.identity_wakeup import Notifier
 from app.services.media_input import item_demuxer
 from app.services.path_sanitize import assert_within
 from app.services.upload_errors import (
@@ -42,6 +46,10 @@ from app.services.upload_receipt import (
     release_staged_source,
     remove_verified,
 )
+from app.services.upload_recovery import CoverArt
+
+if TYPE_CHECKING:
+    from app.services.cover_art_manager import CoverArtAddResult
 
 log = logging.getLogger(__name__)
 
@@ -79,11 +87,11 @@ class SimulatedCrash(BaseException):
 
 class _Refusal(NamedTuple):
     error: PermissionError
-    path: str | Path  # the first name it gives inside the library folder
+    path: str | PurePath  # the first name it gives inside the library folder
     attempt: str = OPEN_FOR_WRITING
 
 
-def _library_refusal(exc, root) -> _Refusal | None:
+def _library_refusal(exc: BaseException, root: Path) -> _Refusal | None:
     """The system's refusal of access in ``exc`` when a path it names lies
     inside the library folder ``root``, else None."""
     refusal = permission_refusal(exc)
@@ -106,18 +114,18 @@ class _FinalGone(Exception):
 class UploadPublisher:
     def __init__(
         self,
-        database,
+        database: Database,
         *,
-        uploads_root,
-        music_library_dir,
-        cover_art,
-        identity_signal,
+        uploads_root: Path,
+        music_library_dir: Path,
+        cover_art: CoverArt,
+        identity_signal: Notifier,
         fingerprinter_present: bool,
-        clock=time.time,
-        extract_art=metadata.extract_cover_art_bytes,
-        seam=None,
-        copy_floor_bytes=None,
-    ):
+        clock: Callable[[], float] = time.time,
+        extract_art: Callable[..., bytes | None] = metadata.extract_cover_art_bytes,
+        seam: Callable[[str], None] | None = None,
+        copy_floor_bytes: int | None = None,
+    ) -> None:
         self._database = database
         self._uploads_root = uploads_root
         self._music_library_dir = music_library_dir
@@ -213,7 +221,9 @@ class UploadPublisher:
                 raise
         return self._fail_safely(prepared, final if placed else None, False, cause)
 
-    def _fail_safely(self, prepared: dict, final, work_removed: bool, exc) -> str:
+    def _fail_safely(
+        self, prepared: dict, final: Path | None, work_removed: bool, exc: BaseException
+    ) -> str:
         try:
             return self._fail(prepared, final, work_removed, exc)
         except Exception as e:  # recording the failure failed too
@@ -255,10 +265,13 @@ class UploadPublisher:
             )
             if released is None:  # the file is still there
                 log.warning("imported source not removed")
-        except Exception as e:
+        # Reason: The import is done; a source left behind is only logged.
+        except Exception as e:  # noqa: BLE001
             log.warning("imported source cleanup incomplete: %s", type(e).__name__)
 
-    def _track(self, prepared: dict, final: Path, cover_art_id=...) -> Track:
+    def _track(
+        self, prepared: dict, final: Path, cover_art_id: int | EllipsisType | None = ...
+    ) -> Track:
         now = int(self._clock())
         meta = {k: v for k, v in json.loads(prepared["final_metadata"]).items() if k != "v"}
         if cover_art_id is not ...:
@@ -304,9 +317,9 @@ class UploadPublisher:
                 if attempt == 2:
                     raise
                 track = self._track(prepared, final, self._reregister_art(prepared, final))
-        return None
+        raise RuntimeError("the second insert neither returned nor raised")
 
-    def _reregister_art(self, prepared: dict, final: Path):
+    def _reregister_art(self, prepared: dict, final: Path) -> int | None:
         """The new cover art id (journaled), or None when the file has no usable art."""
         demuxer = item_demuxer(self._database, prepared["owner_id"], prepared["item_uuid"])
         try:
@@ -340,7 +353,7 @@ class UploadPublisher:
         prepared["cover_art_id"], prepared["cover_art_created"] = result.cover_art_id, created
         return result.cover_art_id
 
-    def _give_back_unrecorded_art(self, result, prepared: dict) -> None:
+    def _give_back_unrecorded_art(self, result: "CoverArtAddResult", prepared: dict) -> None:
         """An image this call created that the journal could not name: the
         journal's own (old) id is released later, so nothing else would give
         this one back."""
@@ -352,7 +365,8 @@ class UploadPublisher:
                 owner_id=prepared["owner_id"],
                 operation_uuid=prepared["operation_uuid"],
             )
-        except Exception as e:
+        # Reason: Artwork not released is logged and must not change the publish outcome.
+        except Exception as e:  # noqa: BLE001
             log.warning("unrecorded publish artwork not released: %s", type(e).__name__)
 
     def _move(self, prepared: dict, progress: dict) -> None:
@@ -425,7 +439,7 @@ class UploadPublisher:
                     None,
                 )
             )
-            if made_folder is None:
+            if refusal is None or made_folder is None:
                 raise _MoveFailed() from e
             # The folder-making step of the placement: the line names the folder it was made in.
             raise _MoveFailed() from upload_placement.DestinationRefused(
@@ -449,7 +463,9 @@ class UploadPublisher:
         progress["work_removed"] = remove_verified(ReceiptFiles(), work)
         self._at("after_work_unlink")
 
-    def _fail(self, prepared: dict, final, work_removed: bool, exc) -> str:
+    def _fail(
+        self, prepared: dict, final: Path | None, work_removed: bool, exc: BaseException
+    ) -> str:
         """Record the failure, then remove this operation's own file: the work
         copy when nothing was placed, else the placed final file (and the work
         link if it is still there); the work reservation goes once the work
@@ -490,7 +506,7 @@ class UploadPublisher:
             retryable=error.retryable,
         ):
             return "error"
-        if library_changed:
+        if isinstance(exc, upload_placement.LibraryChanged):
             upload_placement.log_library_changed(owner, exc)
         if refused is not None:
             root, refusal = refused
@@ -511,12 +527,15 @@ class UploadPublisher:
                 self._database.release_upload_work(owner_id=owner, operation_uuid=op)
             else:
                 log.warning("failed commit work copy not removed")
-        except Exception as e:
+        # Reason: The failure is recorded either way; an incomplete cleanup is only logged.
+        except Exception as e:  # noqa: BLE001
             log.warning("failed commit cleanup incomplete: %s", type(e).__name__)
         self._release_created_art(prepared)
         return "failed"
 
-    def _permission_refusal_of(self, exc, owner: int) -> tuple[Path, _Refusal] | None:
+    def _permission_refusal_of(
+        self, exc: BaseException, owner: int
+    ) -> tuple[Path, _Refusal] | None:
         """With the library folder; None when the folder cannot be read (a busy database raises)."""
         try:
             root = self._library_root(owner)
@@ -545,7 +564,7 @@ class UploadPublisher:
             self._music_library_dir, self._database.get_user(owner)
         )
 
-    def _conflict_before_move(self, prepared: dict, track_uuids) -> str:
+    def _conflict_before_move(self, prepared: dict, track_uuids: list[str]) -> str:
         """Step 3: record the conflict, then remove this operation's work copy
         (the reservation only once it is verifiably gone) and created art.
         Returns the status the record answered: ``"duplicate_conflict"``, or
@@ -575,7 +594,8 @@ class UploadPublisher:
             else:
                 cleaned = False
                 log.warning("conflict work copy not removed")
-        except Exception as e:
+        # Reason: Any cleanup failure marks the conflict as not cleaned; the janitor finishes it.
+        except Exception as e:  # noqa: BLE001
             cleaned = False
             log.warning("conflict work copy not removed: %s", type(e).__name__)
         self._at("after_conflict_cleanup")
@@ -597,7 +617,8 @@ class UploadPublisher:
                 organizer.prune_empty_dirs(final.parent, self._library_root(owner))
                 return True
             log.warning("conflict final file not removed")
-        except Exception as e:
+        # Reason: Any failure means the final file may still be there, which is reported as False.
+        except Exception as e:  # noqa: BLE001
             log.warning("conflict final file not removed: %s", type(e).__name__)
         return False
 
@@ -608,14 +629,15 @@ class UploadPublisher:
                 self._cover_art.release_for_commit(
                     art_id, owner_id=prepared["owner_id"], operation_uuid=prepared["operation_uuid"]
                 )
-            except Exception as e:
+            # Reason: Artwork not released is logged and must not change the outcome.
+            except Exception as e:  # noqa: BLE001
                 log.warning("conflict artwork not released: %s", type(e).__name__)
 
 
 _PROBE_NAME = re.compile(r"\.link-probe-[0-9a-f]{32}")
 
 
-def _probe_folders(users, music_library_dir) -> tuple[list[Path], bool]:
+def _probe_folders(users: list[dict], music_library_dir: Path) -> tuple[list[Path], bool]:
     """Every folder the probe may use: each user's existing library root and the
     music library itself (a root not made yet is probed there), never above it;
     and whether all of them could be looked at. A root that cannot be used is
@@ -628,7 +650,9 @@ def _probe_folders(users, music_library_dir) -> tuple[list[Path], bool]:
             if root.is_dir():
                 assert_within(root, music)
                 folders.append(root)
-        except Exception as e:
+        # Reason: One library root that fails for any reason is skipped and the list marked
+        # incomplete.
+        except Exception as e:  # noqa: BLE001
             complete = False
             log.warning("upload link probe skipped one library root: %s", type(e).__name__)
     if music.is_dir():
@@ -636,7 +660,7 @@ def _probe_folders(users, music_library_dir) -> tuple[list[Path], bool]:
     return folders, complete
 
 
-def _twin_absent(folder: Path, name: str, scratch=None) -> bool:
+def _twin_absent(folder: Path, name: str, scratch: Path | None = None) -> bool:
     """True when ``folder / name`` is proven not to be ``scratch``'s own link:
     it does not exist, or it was examined and is another file. A folder that
     cannot be searched or read proves nothing."""
@@ -649,7 +673,7 @@ def _twin_absent(folder: Path, name: str, scratch=None) -> bool:
     return scratch is None or not organizer.is_own_hard_link(scratch, folder / name)
 
 
-def _sweep_probe_leftovers(uploads_root, folders, complete) -> None:
+def _sweep_probe_leftovers(uploads_root: Path, folders: list[Path], complete: bool) -> None:
     """A probe killed between its link and its unlink left a scratch file and its
     link under one name. A library name goes only when it is proven to be that
     scratch's own link, and the scratch (the only proof) only once every folder
@@ -667,11 +691,14 @@ def _sweep_probe_leftovers(uploads_root, folders, complete) -> None:
                     (f / scratch.name).unlink()
             if complete and all(_twin_absent(f, scratch.name, scratch) for f in folders):
                 scratch.unlink(missing_ok=True)
-        except Exception as e:
+        # Reason: One leftover that fails for any reason is logged and the sweep goes on.
+        except Exception as e:  # noqa: BLE001
             log.warning("upload link probe sweep failed for one file: %s", type(e).__name__)
 
 
-def probe_library_links(database, *, uploads_root, music_library_dir) -> list[int]:
+def probe_library_links(
+    database: Database, *, uploads_root: Path, music_library_dir: Path
+) -> list[int]:
     """Startup probe: the owners whose library root cannot take a hard link
     from ``uploads_root``. First it sweeps what an earlier killed probe left.
     Each probe uses one name for its scratch and its link, in the user's library
@@ -686,12 +713,14 @@ def probe_library_links(database, *, uploads_root, music_library_dir) -> list[in
     refused = []
     try:
         users = database.list_users()
-    except Exception as e:
+    # Reason: A start-up probe never raises; with no user list there is nothing to probe.
+    except Exception as e:  # noqa: BLE001
         log.warning("upload link probe could not list users: %s", type(e).__name__)
         return refused
     try:
         _sweep_probe_leftovers(uploads_root, *_probe_folders(users, music_library_dir))
-    except Exception as e:
+    # Reason: A failed sweep of leftovers must not stop the probe of each user.
+    except Exception as e:  # noqa: BLE001
         log.warning("upload link probe sweep failed: %s", type(e).__name__)
     for user in users:
         probe = f".link-probe-{uuid.uuid4().hex}"
@@ -725,12 +754,13 @@ def probe_library_links(database, *, uploads_root, music_library_dir) -> list[in
                     operator_logger.warning(
                         "The music library of user %s could not be checked for hard links (%s).",
                         user["id"],
-                        errno.errorcode.get(e.errno, e.errno),
+                        None if e.errno is None else errno.errorcode.get(e.errno, e.errno),
                     )
                 continue
             if organizer.is_own_hard_link(scratch, name):
                 name.unlink()
-        except Exception as e:
+        # Reason: Unknown is not a refusal: one user's failure is logged and skipped.
+        except Exception as e:  # noqa: BLE001
             log.warning("upload link probe failed for one user: %s", type(e).__name__)
         finally:
             try:

@@ -10,14 +10,19 @@ hash answers a fixed digest.
 
 import json
 import threading
+from collections.abc import Callable
+from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.core.instance_lock import acquire_instance_lock
 from app.database.database import Database
 from app.services import audio_identity
 from app.services.ffmpeg_runner import CaptureResult
+from tests.conftest import ConfigureApp
 from tests.identity_worker_fakes import BlockingCapture
+from tests.rows import must
 from tests.test_identity_worker_app import ON, _add_track_without_identity, _identity
 
 ENCODERS = ("aac", "libopus")
@@ -32,11 +37,13 @@ PROBE = CaptureResult(
 VERSION = CaptureResult(0, b"ffmpeg version 9.0.2 Copyright (c) the FFmpeg developers\n", "")
 
 
-def _answers(hash_answer, unexpected):
+def _answers(
+    hash_answer: Callable[..., CaptureResult], unexpected: list[list[str]]
+) -> Callable[..., CaptureResult]:
     """``audio_identity.run_capture`` stand-in: the version, the probe of one
     audio stream, and ``hash_answer`` for the hash; any other command is recorded."""
 
-    def run_capture(cmd, **kwargs):
+    def run_capture(cmd: list[str], **kwargs: object) -> CaptureResult:
         if cmd == ["ffmpeg", "-version"]:
             return VERSION
         if cmd[0] == "ffprobe":
@@ -50,8 +57,8 @@ def _answers(hash_answer, unexpected):
 
 
 def test_shutdown_kills_the_running_hash_and_a_restart_finishes_the_track(
-    configure_app, tmp_path, monkeypatch
-):
+    configure_app: ConfigureApp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with TestClient(configure_app(encoders=ENCODERS).app) as c:
         db_path = c.app.state.database.context.database_path
         owner = c.app.state.admin_user_id
@@ -84,7 +91,7 @@ def test_shutdown_kills_the_running_hash_and_a_restart_finishes_the_track(
     assert child.returncode is not None
     assert not worker.is_alive()
     acquire_instance_lock(tmp_path / "data").release()  # released after the join
-    row = _identity(db_path, uuid_id)
+    row = must(_identity(db_path, uuid_id))
     assert (row["exact_state"], row["attempts"], row["failure_reason"]) == ("pending", 0, None)
 
     # Third start, the hash answers: the track that was interrupted completes.
@@ -96,9 +103,9 @@ def test_shutdown_kills_the_running_hash_and_a_restart_finishes_the_track(
         ),
     )
     written = threading.Event()
-    real_update = Database.update_identity_if_unchanged
+    real_update: Callable[..., bool] = Database.update_identity_if_unchanged
 
-    def update(self, uuid, **kwargs):
+    def update(self: Database, uuid: str, **kwargs: object) -> bool:
         ok = real_update(self, uuid, **kwargs)
         if ok and uuid == uuid_id:
             written.set()
@@ -109,7 +116,7 @@ def test_shutdown_kills_the_running_hash_and_a_restart_finishes_the_track(
         assert written.wait(30)
 
     assert unexpected == []
-    row = _identity(db_path, uuid_id)
+    row = must(_identity(db_path, uuid_id))
     assert (row["exact_state"], row["exact_kind"], row["exact_digest"]) == (
         "current",
         "pcm_sha256",

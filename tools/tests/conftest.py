@@ -16,7 +16,7 @@ from typing import NamedTuple, TypedDict
 
 import pytest
 
-from tools import check
+from tools import check, check_codegen, check_git, check_session
 
 HOOK_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 FILES = {
@@ -128,13 +128,19 @@ class Checkout:
             SIGKILL=signal.SIGKILL,
             signal=self.handlers.__setitem__,
         )
-        monkeypatch.setattr(check, "subprocess", processes)
-        monkeypatch.setattr(check, "signal", signals)
         clock = SimpleNamespace(time=lambda: self.now, sleep=self._sleep)
-        monkeypatch.setattr(check, "time", clock)
-        monkeypatch.setattr(check.os, "killpg", self._kill)
+        # every module of check.py that imports one of these
+        for module in (check_session, check_git):
+            monkeypatch.setattr(module, "subprocess", processes)
+        for module in (check, check_session):
+            monkeypatch.setattr(module, "signal", signals)
+        for module in (check, check_session, check_codegen):
+            monkeypatch.setattr(module, "time", clock)
+        monkeypatch.setattr(check_session.os, "killpg", self._kill)
         monkeypatch.setattr(
-            check.shutil, "which", lambda name: None if name in self.absent else f"/bin/{name}"
+            check_session.shutil,
+            "which",
+            lambda name: None if name in self.absent else f"/bin/{name}",
         )
 
     def enable(self, *names: str) -> None:
@@ -146,12 +152,12 @@ class Checkout:
     def generated(self) -> None:
         """Leaves the app as after a codegen run."""
         front = self.repo / "frontend"
-        self._put(f"frontend/{check.GENERATED}", "// generated\n")
+        self._put(f"frontend/{check_codegen.GENERATED}", "// generated\n")
         self._put("frontend/.dart_tool/package_config.json", "{}\n")
-        self._put(f"frontend/{check.STAMP}", check.inputs_hash(front) + "\n")
+        self._put(f"frontend/{check_codegen.STAMP}", check_codegen.inputs_hash(front) + "\n")
 
     def lock_held(self) -> str:
-        path = self.repo / "frontend" / check.CODEGEN_LOCK
+        path = self.repo / "frontend" / check_codegen.CODEGEN_LOCK
         if path.is_file():
             for mode, held in ((fcntl.LOCK_EX, "free"), (fcntl.LOCK_SH, "shared")):
                 with path.open("a") as lock:

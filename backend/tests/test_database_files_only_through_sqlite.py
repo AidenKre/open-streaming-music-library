@@ -42,9 +42,10 @@ from fastapi.testclient import TestClient
 from app.core import durable_fs
 from app.database.database import Database, DatabaseContext
 from tests.app_source import clear_source_cache, source_and_tree
-from tests.conftest import _RAW_DATABASE_OPENS, check_no_raw_database_open
+from tests.conftest import _RAW_DATABASE_OPENS, ConfigureApp, check_no_raw_database_open
 from tests.database_file_probes import setting_in_the_main_file_alone
 from tests.database_fixtures import plain_database
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 
 APP = Path(__file__).resolve().parents[1] / "app"
@@ -163,12 +164,14 @@ SPELLS_THE_DATABASE_FILE_NAME = {("database/database.py", "server_database")}
 DATABASE_FILE_NAME = "database.db"
 
 
-def _functions(tree):
+def _functions(tree: ast.AST) -> list[tuple[str, list[ast.AST], list[ast.stmt]]]:
     """Every function of a module with the nodes of its own body (a nested
     function's nodes belong to the nested one) and its statements."""
     found = []
 
-    def visit(node, owner, statements):
+    def visit(
+        node: ast.AST, owner: list[ast.AST] | None, statements: list[ast.stmt] | None
+    ) -> None:
         for child in ast.iter_child_nodes(node):
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 nodes, own_statements = [], []
@@ -178,14 +181,14 @@ def _functions(tree):
                 if owner is not None:
                     owner.append(child)
                     if isinstance(child, ast.stmt):
-                        statements.append(child)
+                        must(statements).append(child)
                 visit(child, owner, statements)
 
     visit(tree, None, None)
     return found
 
 
-def _naming_statements(statements):
+def _naming_statements(statements: list[ast.stmt]) -> list[ast.stmt]:
     """The innermost statements that name the database path."""
     naming = [s for s in statements if any(_is_the_database_path(n) for n in ast.walk(s))]
     return [
@@ -213,7 +216,7 @@ def _is_sqlite3_connect(call: ast.Call) -> bool:
     )
 
 
-def _is_the_database_path(node) -> bool:
+def _is_the_database_path(node: ast.AST) -> bool:
     return isinstance(node, ast.Attribute) and node.attr == "database_path"
 
 
@@ -279,12 +282,12 @@ def _scan() -> dict:
     return _SCAN_OF_THE_APP[0]
 
 
-def test_only_the_listed_functions_name_the_database_path():
+def test_only_the_listed_functions_name_the_database_path() -> None:
     assert _scan()["names_path"] == set(NAMES_THE_DATABASE_PATH)
     assert set(NAMES_THE_DATABASE_PATH) >= ONLY_THE_NAMING_STATEMENT
 
 
-def test_a_function_that_names_the_database_files_makes_no_raw_file_call():
+def test_a_function_that_names_the_database_files_makes_no_raw_file_call() -> None:
     assert _scan()["raw_calls"] == ALLOWED_RAW_FILE_CALLS
 
 
@@ -297,17 +300,18 @@ def _refused_handoffs(given_to: dict) -> dict:
     return {key: names for key, names in refused.items() if names}
 
 
-def test_the_database_path_is_handed_only_to_a_sqlite_open():
+def test_the_database_path_is_handed_only_to_a_sqlite_open() -> None:
     given_to = _scan()["given_to"]
 
     assert _refused_handoffs(given_to) == {}
     assert given_to  # the scan found the opens it is about
 
 
-def test_a_matching_helper_given_the_database_path_outside_its_builder_is_refused():
+def test_a_matching_helper_given_the_database_path_outside_its_builder_is_refused() -> None:
     elsewhere = (
         "def _build_another_helper(database, pool):\n"
-        "    return MatchingHelper(database_path=database.context.database_path, token=pool.matcher_token)\n"
+        "    return MatchingHelper(database_path=database.context.database_path, "
+        "token=pool.matcher_token)\n"
     )
     builder = elsewhere.replace("_build_another_helper", "_build_matching_helper")
 
@@ -320,15 +324,15 @@ def test_a_matching_helper_given_the_database_path_outside_its_builder_is_refuse
     assert _refused_handoffs(_scan_text("main.py", builder)["given_to"]) == {}
 
 
-def test_only_the_schema_check_spells_the_side_files_suffixes():
+def test_only_the_schema_check_spells_the_side_files_suffixes() -> None:
     assert _scan()["spells_suffix"] == SPELLS_A_SIDE_FILE_SUFFIX
 
 
-def test_the_database_files_name_is_spelled_only_where_the_database_is_built():
+def test_the_database_files_name_is_spelled_only_where_the_database_is_built() -> None:
     assert _scan()["spells_file_name"] == SPELLS_THE_DATABASE_FILE_NAME
 
 
-def test_sqlite3_connect_is_called_only_where_listed():
+def test_sqlite3_connect_is_called_only_where_listed() -> None:
     assert _scan()["sqlite3_connect"] == set(CALLS_SQLITE3_CONNECT)
 
 
@@ -338,7 +342,7 @@ def _scan_text(module: str, source: str) -> dict:
     return found
 
 
-def test_the_guard_sees_a_raw_open_of_the_database_path():
+def test_the_guard_sees_a_raw_open_of_the_database_path() -> None:
     """The guard's own check: the defect it exists for, as source text."""
     found = _scan_text(
         "database/core.py",
@@ -353,7 +357,7 @@ def test_the_guard_sees_a_raw_open_of_the_database_path():
     assert found["given_to"] == {("database/core.py", "make_durable"): {"open"}}
 
 
-def test_in_the_startup_function_the_guard_looks_at_the_statement_that_names_the_path():
+def test_in_the_startup_function_the_guard_looks_at_the_statement_that_names_the_path() -> None:
     """Start-up may open and replace other files; it may not touch the database's."""
     harmless = (
         "def _open_database():\n"
@@ -381,12 +385,12 @@ def test_in_the_startup_function_the_guard_looks_at_the_statement_that_names_the
 
 
 @pytest.fixture
-def copies(monkeypatch):
+def copies(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The source path of every ``shutil.copyfile`` from here on."""
-    made = []
+    made: list[str] = []
     real = shutil.copyfile
 
-    def copyfile(src, dst, *args, **kwargs):
+    def copyfile(src: str | Path, dst: str | Path, *args: object, **kwargs: bool) -> object:
         made.append(Path(src).name)
         return real(src, dst, *args, **kwargs)
 
@@ -394,7 +398,7 @@ def copies(monkeypatch):
     return made
 
 
-def _database_at(tmp_path, state: str) -> Database:
+def _database_at(tmp_path: Path, state: str) -> Database:
     """A current-schema database whose files are in ``state``, made from one
     that a plain connection keeps open (so its log and index file exist and
     the log holds a row)."""
@@ -425,8 +429,8 @@ def _database_at(tmp_path, state: str) -> Database:
     ],
 )
 def test_the_schema_check_copies_the_files_only_for_a_log_without_its_index(
-    tmp_path, copies, state, copied
-):
+    tmp_path: Path, copies: list[str], state: str, copied: list[str]
+) -> None:
     database = _database_at(tmp_path, state)
     del copies[:]  # the set-up's own copies
 
@@ -437,8 +441,8 @@ def test_the_schema_check_copies_the_files_only_for_a_log_without_its_index(
 
 @pytest.mark.parametrize("check", ["require_current_schema", "initialize"])
 def test_the_schema_check_makes_no_copy_while_this_process_holds_a_connection(
-    tmp_path, copies, check
-):
+    tmp_path: Path, copies: list[str], check: str
+) -> None:
     """The held connection has made the index file, so the check reads through
     SQLite (which never closes a descriptor under its own locks)."""
     database = plain_database(tmp_path)
@@ -453,7 +457,9 @@ def test_the_schema_check_makes_no_copy_while_this_process_holds_a_connection(
         database.close()
 
 
-def test_the_schema_check_makes_no_copy_while_one_of_its_calls_is_open(tmp_path, copies):
+def test_the_schema_check_makes_no_copy_while_one_of_its_calls_is_open(
+    tmp_path: Path, copies: list[str]
+) -> None:
     """Any open connection of the process counts, not only the held one."""
     database = plain_database(tmp_path)
 
@@ -464,18 +470,20 @@ def test_the_schema_check_makes_no_copy_while_one_of_its_calls_is_open(tmp_path,
     assert copies == []
 
 
-def test_the_server_checks_the_schema_before_it_holds_its_connection(configure_app, monkeypatch):
+def test_the_server_checks_the_schema_before_it_holds_its_connection(
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """At start-up the check (which may copy the files) runs first, with no
     connection of the process open; nothing checks again once it holds."""
     main = configure_app()
     order = []
     real_check, real_hold = Database._existing_schema_version, Database.hold_open
 
-    def check(self):
+    def check(self: Database) -> int | None:
         order.append("schema check")
         return real_check(self)
 
-    def hold(self):
+    def hold(self: Database) -> None:
         order.append("hold")
         return real_hold(self)
 
@@ -504,7 +512,7 @@ def _raw_opens() -> list[str]:
     return seen
 
 
-def test_product_code_opening_a_held_database_file_is_seen(tmp_path):
+def test_product_code_opening_a_held_database_file_is_seen(tmp_path: Path) -> None:
     database = plain_database(tmp_path)
     main = str(database.context.database_path)
     database.hold_open()
@@ -518,7 +526,7 @@ def test_product_code_opening_a_held_database_file_is_seen(tmp_path):
     assert _raw_opens() == [os.path.realpath(main), os.path.realpath(main) + "-wal"]
 
 
-def test_a_seen_open_fails_the_test_at_its_end(tmp_path):
+def test_a_seen_open_fails_the_test_at_its_end(tmp_path: Path) -> None:
     database = plain_database(tmp_path)
     database.hold_open()
     try:
@@ -526,12 +534,14 @@ def test_a_seen_open_fails_the_test_at_its_end(tmp_path):
     finally:
         database.close()
 
-    with pytest.raises(pytest.fail.Exception, match="opened .*db.sqlite itself while a connection"):
+    with pytest.raises(
+        pytest.fail.Exception, match=r"opened .*db.sqlite itself while a connection"
+    ):
         check_no_raw_database_open()
     check_no_raw_database_open()  # the record was emptied: this test itself ends clean
 
 
-def test_the_products_own_work_on_a_held_database_is_not_seen(tmp_path):
+def test_the_products_own_work_on_a_held_database_is_not_seen(tmp_path: Path) -> None:
     """SQLite's opens are its own: calls, the durable point, the schema check."""
     database = plain_database(tmp_path)
     database.hold_open()
@@ -546,7 +556,7 @@ def test_the_products_own_work_on_a_held_database_is_not_seen(tmp_path):
     assert _raw_opens() == []
 
 
-def test_a_tests_own_look_at_a_held_database_file_is_not_seen(tmp_path):
+def test_a_tests_own_look_at_a_held_database_file_is_not_seen(tmp_path: Path) -> None:
     database = plain_database(tmp_path)
     database.hold_open()
     try:
@@ -560,7 +570,7 @@ def test_a_tests_own_look_at_a_held_database_file_is_not_seen(tmp_path):
     assert _raw_opens() == []
 
 
-def test_a_database_file_nobody_holds_may_be_opened(tmp_path):
+def test_a_database_file_nobody_holds_may_be_opened(tmp_path: Path) -> None:
     """Not held at all, held and closed again, and another database's file of
     the same name while this one is held."""
     database = plain_database(tmp_path)
@@ -577,7 +587,9 @@ def test_a_database_file_nobody_holds_may_be_opened(tmp_path):
     assert _raw_opens() == []
 
 
-def test_a_held_database_file_reached_through_another_spelling_of_its_folder_is_seen(tmp_path):
+def test_a_held_database_file_reached_through_another_spelling_of_its_folder_is_seen(
+    tmp_path: Path,
+) -> None:
     database = plain_database(tmp_path)
     main = str(database.context.database_path)
     other_spelling = tmp_path.parent / "link-to-the-data-folder"
@@ -592,12 +604,12 @@ def test_a_held_database_file_reached_through_another_spelling_of_its_folder_is_
     assert _raw_opens() == [os.path.realpath(main)]
 
 
-def test_the_run_time_guard_is_on_for_every_test(request):
+def test_the_run_time_guard_is_on_for_every_test(request: pytest.FixtureRequest) -> None:
     """The check runs at the end of each test without being asked for."""
     assert "_no_raw_open_of_a_held_database" in request.fixturenames
 
 
-def test_a_raw_open_planted_in_an_ordinary_module_is_seen_from_its_tree(tmp_path):
+def test_a_raw_open_planted_in_an_ordinary_module_is_seen_from_its_tree(tmp_path: Path) -> None:
     module = tmp_path / "ordinary.py"
     clear_source_cache(module)
     source = "def peek(database):\n    return open(database.context.database_path).read()\n"

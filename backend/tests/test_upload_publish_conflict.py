@@ -9,14 +9,19 @@ through ``release_if_unreferenced``. The crash seams are
 
 import json
 import os
+from collections.abc import Callable
+from pathlib import Path
+from typing import TypedDict, Unpack
 
 import pytest
 
 from app.database.database import DatabaseContext
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
+from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_publish import SimulatedCrash
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.upload_commit_fixtures import (
@@ -45,7 +50,7 @@ from tests.upload_validation_fixtures import item_row, new_uuid
 KEPT_COLUMNS = ("review_version", "source_path", "detected_metadata", "duplicate_report")
 
 
-def second_db(db):
+def second_db(db: OwnedTestDatabase) -> OwnedTestDatabase:
     other = OwnedTestDatabase(
         DatabaseContext(database_path=db.context.database_path, init_sql_path=INIT_SQL)
     )
@@ -53,34 +58,59 @@ def second_db(db):
     return other
 
 
-def worker(db, music, *, cover_art=None, art=None, publisher_cover_art=None, seam=None, **kwargs):
-    """A real commit worker with the publisher; ``art`` (bytes) makes the probe report embedded art."""
+class _ArtOptions(TypedDict, total=False):
+    probe: FakeProbe
+    art: FakeArt
+
+
+class _WorkerExtras(TypedDict, total=False):
+    idle_poll_s: float
+
+
+class _WorkerArgs(TypedDict, total=False):
+    cover_art: CoverArtManager | FakeCoverArt | None
+    art: bytes | None
+    publisher_cover_art: CoverArtManager | FakeCoverArt | None
+
+
+def worker(
+    db: OwnedTestDatabase,
+    music: Path,
+    *,
+    cover_art: CoverArtManager | FakeCoverArt | None = None,
+    art: bytes | None = None,
+    publisher_cover_art: CoverArtManager | FakeCoverArt | None = None,
+    seam: Callable[[str], None] | None = None,
+    **kwargs: Unpack[_WorkerExtras],
+) -> UploadCommitWorker:
+    """A real commit worker with the publisher; ``art`` (bytes) makes the
+    probe report embedded art."""
     cover_art = cover_art or FakeCoverArt()
-    extra = {"probe": FakeProbe(art_meta()), "art": FakeArt(art)} if art else {}
+    extra: _ArtOptions = {"probe": FakeProbe(art_meta()), "art": FakeArt(art)} if art else {}
     publisher = make_publisher(db, music, cover_art=publisher_cover_art or cover_art, seam=seam)
     return make_commit_worker(
         db, music, cover_art=cover_art, after_prepared=publisher, **extra, **kwargs
     )
 
 
-def kept(db, commit):
+def kept(db: OwnedTestDatabase, commit: dict) -> dict:
     row = item_row(db, commit)
     return {k: row[k] for k in KEPT_COLUMNS}
 
 
-def library_files(db, music, commit):
+def library_files(db: OwnedTestDatabase, music: Path, commit: dict) -> list[Path]:
     root = library_root(db, music, commit["owner_id"])
     return [p for p in root.rglob("*") if p.is_file()] if root.exists() else []
 
 
-def never_duplicate(db):
+def never_duplicate(db: OwnedTestDatabase) -> None:
     assert sql(db, "SELECT item_uuid FROM upload_items WHERE state = 'duplicate'") == []
 
 
 # ---- conflict found before the move ----
 
 
-def test_a_preflight_conflict_is_recorded_and_cleaned(db, music):
+def test_a_preflight_conflict_is_recorded_and_cleaned(db: OwnedTestDatabase, music: Path) -> None:
     commit = accept(db, ready_item(db, music / ".uploads"))
     lib = library_track(db, music)  # a watch-folder ingest between review and commit
     before = kept(db, commit)
@@ -105,7 +135,7 @@ def test_a_preflight_conflict_is_recorded_and_cleaned(db, music):
     never_duplicate(db)
 
 
-def test_art_the_operation_only_reused_is_not_released(db, music):
+def test_art_the_operation_only_reused_is_not_released(db: OwnedTestDatabase, music: Path) -> None:
     commit = accept(db, ready_item(db, music / ".uploads"))
     library_track(db, music)
     covers = FakeCoverArt(first_id=500)
@@ -117,7 +147,7 @@ def test_art_the_operation_only_reused_is_not_released(db, music):
     assert item_row(db, commit)["state"] == "duplicate_conflict"
 
 
-def test_a_stale_pending_digest_is_a_conflict_too(db, music):
+def test_a_stale_pending_digest_is_a_conflict_too(db: OwnedTestDatabase, music: Path) -> None:
     commit = accept(db, ready_item(db, music / ".uploads"))
     lib = library_track(db, music, exact_state="pending")
 
@@ -127,7 +157,9 @@ def test_a_stale_pending_digest_is_a_conflict_too(db, music):
     never_duplicate(db)
 
 
-def test_every_unacknowledged_match_is_listed_but_not_the_acknowledged_one(db, music):
+def test_every_unacknowledged_match_is_listed_but_not_the_acknowledged_one(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     libs = sorted(library_track(db, music) for _ in range(4))
     acked, open_ones = libs[0], libs[1:]
     commit = accept(
@@ -143,27 +175,38 @@ def test_every_unacknowledged_match_is_listed_but_not_the_acknowledged_one(db, m
 # ---- conflict found inside the insert transaction (the race guard) ----
 
 
-def _a_and_b(db, music):
+def _a_and_b(db: OwnedTestDatabase, music: Path) -> tuple[dict, dict]:
     a = accept(db, ready_item(db, music / ".uploads"), created_at=NOW)
     b = accept(db, ready_item(db, music / ".uploads"), created_at=NOW + 1)
     return a, b
 
 
-def _race(db, music, a, b, *, a_kwargs=None, b_kwargs=None, also=None):
+def _race(
+    db: OwnedTestDatabase,
+    music: Path,
+    a: object,
+    b: object,
+    *,
+    a_kwargs: _WorkerArgs | None = None,
+    b_kwargs: _WorkerArgs | None = None,
+    also: Callable[[str], None] | None = None,
+) -> tuple[UploadCommitWorker, list[object]]:
     """A's run, with B's whole commit on an independent Database at A's after_work_unlink."""
     other = second_db(db)
-    b_outcomes = []
+    b_outcomes: list[object] = []
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_work_unlink":
-            b_outcomes.append(worker(other, music, **(b_kwargs or {})).process_one())
+            b_outcomes.append(worker(other, music, **(b_kwargs or _WorkerArgs())).process_one())
         if also is not None:
             also(name)
 
-    return worker(db, music, seam=seam, **(a_kwargs or {})), b_outcomes
+    return worker(db, music, seam=seam, **(a_kwargs or _WorkerArgs())), b_outcomes
 
 
-def test_a_conflict_inside_the_transaction_removes_only_this_operations_file(db, music):
+def test_a_conflict_inside_the_transaction_removes_only_this_operations_file(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     a, b = _a_and_b(db, music)
     a_worker, b_outcomes = _race(db, music, a, b)
 
@@ -182,11 +225,13 @@ def test_a_conflict_inside_the_transaction_removes_only_this_operations_file(db,
     assert a["source"].exists()
     b_final = journal(db, b)["final_path"]
     assert os.path.isfile(b_final)
-    assert track_row(db, b["track"])["file_path"] == b_final
+    assert must(track_row(db, b["track"]))["file_path"] == b_final
     never_duplicate(db)
 
 
-def test_a_preflight_conflict_after_the_other_item_fully_imported(db, music):
+def test_a_preflight_conflict_after_the_other_item_fully_imported(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     b = accept(db, ready_item(db, music / ".uploads"), created_at=NOW)
     a = accept(db, ready_item(db, music / ".uploads"), created_at=NOW + 1)
 
@@ -204,7 +249,9 @@ def test_a_preflight_conflict_after_the_other_item_fully_imported(db, music):
 # ---- shared art with a real CoverArtManager ----
 
 
-def _managers(db, other, tmp_path):
+def _managers(
+    db: OwnedTestDatabase, other: OwnedTestDatabase, tmp_path: Path
+) -> tuple[CoverArtManager, CoverArtManager]:
     art_dir = tmp_path / "art"
     return (
         CoverArtManager(CoverArtContext(cover_art_dir=art_dir, database=db)),
@@ -212,14 +259,16 @@ def _managers(db, other, tmp_path):
     )
 
 
-def test_the_loser_keeps_the_winners_shared_art(db, music, tmp_path):
+def test_the_loser_keeps_the_winners_shared_art(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path
+) -> None:
     other = second_db(db)
     manager_a, manager_b = _managers(db, other, tmp_path)
     image = png()
     a, b = _a_and_b(db, music)
     b_outcomes = []
 
-    def seam(name):
+    def seam(name: object) -> None:
         if name == "after_work_unlink":  # A created art X in its prepare; B dedupes onto it
             b_outcomes.append(worker(other, music, cover_art=manager_b, art=image).process_one())
 
@@ -240,7 +289,9 @@ def test_the_loser_keeps_the_winners_shared_art(db, music, tmp_path):
     never_duplicate(db)
 
 
-def test_a_loser_that_created_unreferenced_art_releases_it(db, music, tmp_path):
+def test_a_loser_that_created_unreferenced_art_releases_it(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path
+) -> None:
     manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
     commit = accept(db, ready_item(db, music / ".uploads"))
     library_track(db, music)
@@ -256,7 +307,9 @@ def test_a_loser_that_created_unreferenced_art_releases_it(db, music, tmp_path):
 # ---- crash seams ----
 
 
-def test_a_crash_after_the_conflict_journal_from_preflight(db, music):
+def test_a_crash_after_the_conflict_journal_from_preflight(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, ready_item(db, music / ".uploads"))
     library_track(db, music)
     seam = RecordingSeam(crash_at="after_conflict_journal")
@@ -271,7 +324,9 @@ def test_a_crash_after_the_conflict_journal_from_preflight(db, music):
     assert len(upload_rows(db, commit, "upload_work")) == 1
 
 
-def test_a_crash_after_the_conflict_journal_from_the_transaction(db, music):
+def test_a_crash_after_the_conflict_journal_from_the_transaction(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     a, b = _a_and_b(db, music)
     crash = RecordingSeam(crash_at="after_conflict_journal")
     a_worker, _ = _race(db, music, a, b, also=crash)
@@ -286,7 +341,9 @@ def test_a_crash_after_the_conflict_journal_from_the_transaction(db, music):
     assert track_row(db, a["track"]) is None
 
 
-def test_a_crash_after_the_conflict_cleanup_leaves_the_art_unreleased(db, music):
+def test_a_crash_after_the_conflict_cleanup_leaves_the_art_unreleased(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, ready_item(db, music / ".uploads"))
     library_track(db, music)
     covers = FakeCoverArt(first_id=500)
@@ -300,7 +357,9 @@ def test_a_crash_after_the_conflict_cleanup_leaves_the_art_unreleased(db, music)
     assert journal(db, commit)["state"] == "duplicate_conflict"
 
 
-def test_a_final_file_that_a_track_now_names_is_never_removed(db, music):
+def test_a_final_file_that_a_track_now_names_is_never_removed(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     """The loser removes its placed file only when no track of any owner names
     that path; otherwise the file is left for the startup recovery."""
     from tests.owned_database import add_test_user
@@ -308,11 +367,12 @@ def test_a_final_file_that_a_track_now_names_is_never_removed(db, music):
     a, b = _a_and_b(db, music)
     other = add_test_user(db, "bob")
 
-    def claim(name):
+    def claim(name: object) -> None:
         if name == "after_conflict_journal":
             sql(
                 db,
-                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
+                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES "
+                f"(?, {PATH_MARKS}, ?)",
                 (new_uuid(), *path_values(journal(db, a)["final_path"]), other),
             )
 

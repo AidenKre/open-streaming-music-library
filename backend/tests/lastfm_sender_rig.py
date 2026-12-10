@@ -8,12 +8,16 @@ Every value is made up (``tests/lastfm_secrets.py``)."""
 import json
 import sqlite3
 import uuid
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass
+from pathlib import Path
+from typing import ClassVar, Protocol
 from urllib.parse import parse_qsl
 
 import pytest
 
+from app.database import Database
 from app.models import Track, TrackMetaData
 from app.services.lastfm_client import LastfmClient
 from app.services.lastfm_crypto import encrypt
@@ -23,7 +27,7 @@ from app.services.lastfm_sender import ScrobbleSender
 from app.services.lastfm_state import LastfmService, LastfmState
 from tests import lastfm_secrets as planted
 from tests.lastfm_fake import FakeClock, FakeLastfm, make_config
-from tests.owned_database import add_test_user
+from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.schema_fixtures import open_database
 
 WALL_MS = 1_800_000_000_000
@@ -34,8 +38,18 @@ SETTLE_S = 60
 GAP_S = 5
 
 
+class DatabaseRig(Protocol):
+    @property
+    def db(self) -> Database: ...
+
+
+class FakeRig(Protocol):
+    @property
+    def fake(self) -> FakeLastfm: ...
+
+
 class WallClock:
-    def __init__(self, ms: int = WALL_MS):
+    def __init__(self, ms: int = WALL_MS) -> None:
         self.ms = ms
 
     def __call__(self) -> int:
@@ -47,7 +61,7 @@ class WallClock:
 
 @dataclass
 class SenderRig:
-    db: object
+    db: OwnedTestDatabase
     state: LastfmState
     fake: FakeLastfm
     gate_clock: FakeClock
@@ -70,7 +84,9 @@ class SenderRig:
         )
 
 
-def make_rig(tmp_path, *, settle_delay_s: int = SETTLE_S, db=None) -> SenderRig:
+def make_rig(
+    tmp_path: Path, *, settle_delay_s: int = SETTLE_S, db: OwnedTestDatabase | None = None
+) -> SenderRig:
     db = db or open_database(tmp_path / "database.db")
     config = make_config(settle_delay_s=settle_delay_s, min_request_gap_s=GAP_S)
     state = LastfmState(LastfmService.RUNNING, config)
@@ -92,7 +108,7 @@ def make_rig(tmp_path, *, settle_delay_s: int = SETTLE_S, db=None) -> SenderRig:
 
 
 @pytest.fixture
-def rig(tmp_path):
+def rig(tmp_path: Path) -> Iterator[SenderRig]:
     """A rig over its own database and fake transport; the rig's HTTP client is
     closed after the test. A test that runs the sender on a thread builds its
     own rig and keeps its own stop/join."""
@@ -102,11 +118,11 @@ def rig(tmp_path):
 
 
 @pytest.fixture
-def ana(rig):
+def ana(rig: SenderRig) -> int:
     return connect_user(rig, "ana")
 
 
-def during_the_gate_wait(rig, action):
+def during_the_gate_wait(rig: SenderRig, action: Callable[[], object]) -> None:
     """Run ``action`` inside the gate's wait, in the order registered: the moment
     the sender has decided to send and has not yet re-read anything."""
     rig.gate_clock.on_wait.append(lambda timeout: action())
@@ -115,7 +131,7 @@ def during_the_gate_wait(rig, action):
 # --- database seeding and reading -------------------------------------------------------
 
 
-def execute(rig: SenderRig, sql: str, params=()) -> None:
+def execute(rig: DatabaseRig, sql: str, params: Sequence[object] = ()) -> None:
     conn = sqlite3.connect(rig.db.context.database_path)
     try:
         conn.execute(sql, params)
@@ -124,7 +140,7 @@ def execute(rig: SenderRig, sql: str, params=()) -> None:
         conn.close()
 
 
-def query(rig: SenderRig, sql: str, params=()) -> list[dict]:
+def query(rig: DatabaseRig, sql: str, params: Sequence[object] = ()) -> list[dict]:
     conn = sqlite3.connect(rig.db.context.database_path)
     conn.row_factory = sqlite3.Row
     try:
@@ -168,14 +184,14 @@ def connect_user(
 
 
 def bind(
-    rig,
-    owner,
+    rig: SenderRig,
+    owner: int,
     *,
-    opted_in=True,
-    needs_reconnect=False,
-    session_key=None,
-    session_key_enc=None,
-    account="alpha",
+    opted_in: bool = True,
+    needs_reconnect: bool = False,
+    session_key: str | None = None,
+    session_key_enc: str | None = None,
+    account: str = "alpha",
 ) -> str:
     """(Re)bind ``owner``'s connection with a new connection_id; returns it."""
     connection_id = str(uuid.uuid4())
@@ -299,7 +315,9 @@ def sent(rig: SenderRig) -> list[Sent]:
 # --- shared by the Now Playing and sender app tests --------------------------------------
 
 
-def add_track(rig, tmp_path, owner, *, duration=284.2, **tags) -> str:
+def add_track(
+    rig: DatabaseRig, tmp_path: Path, owner: int, *, duration: float = 284.2, **tags: str | None
+) -> str:
     """A live track of ``owner`` with exactly these four tags (default: a real song)."""
     folder = tmp_path / f"music-{owner}"
     folder.mkdir(parents=True, exist_ok=True)
@@ -328,8 +346,8 @@ def add_track(rig, tmp_path, owner, *, duration=284.2, **tags) -> str:
     conn = sqlite3.connect(rig.db.context.database_path)
     try:
         conn.execute(
-            "UPDATE trackmetadata SET title = ?, artist = ?, album = ?, album_artist = ?, duration = ?"
-            " WHERE uuid_id = ?",
+            "UPDATE trackmetadata SET title = ?, artist = ?, album = ?, "
+            "album_artist = ?, duration = ? WHERE uuid_id = ?",
             (
                 values["title"],
                 values["artist"],
@@ -345,18 +363,28 @@ def add_track(rig, tmp_path, owner, *, duration=284.2, **tags) -> str:
     return track.uuid_id
 
 
-def method(rig, index=-1) -> str:
+def method(rig: FakeRig, index: int = -1) -> str:
     return dict(rig.fake.form(index))["method"]
 
 
-def sk(rig, index=-1) -> str:
+def sk(rig: FakeRig, index: int = -1) -> str:
     return dict(rig.fake.form(index))["sk"]
 
 
 class FakeSender:
-    instances: list["FakeSender"] = []
+    instances: ClassVar[list["FakeSender"]] = []
 
-    def __init__(self, database, state, *, client, gate, notices, settle_delay_s, **kwargs):
+    def __init__(
+        self,
+        database: Database,
+        state: LastfmState,
+        *,
+        client: LastfmClient,
+        gate: LastfmGate,
+        notices: NowPlayingNotices,
+        settle_delay_s: int,
+        **kwargs: object,
+    ) -> None:
         self.database, self.state, self.client, self.gate = database, state, client, gate
         self.settle_delay_s = settle_delay_s
         self.events: list[str] = []
@@ -368,17 +396,17 @@ class FakeSender:
         notices.attach(self.wake)
         FakeSender.instances.append(self)
 
-    def start(self):
+    def start(self) -> None:
         self.events.append("start")
         self.alive = True
 
-    def request_stop(self):
+    def request_stop(self) -> None:
         self.events.append("request_stop")
 
-    def wake(self):
+    def wake(self) -> None:
         self.events.append("wake")
 
-    def join(self, timeout=None):
+    def join(self, timeout: float | None = None) -> bool:
         self.events.append(
             "join while the client is " + ("closed" if self.client._client.is_closed else "open")
         )
@@ -386,16 +414,16 @@ class FakeSender:
             self.finish()
         return not self.alive
 
-    def finish(self):
+    def finish(self) -> None:
         self.alive = False
         if not self.done.done():
             self.done.set_result(None)
 
-    def stop(self, timeout=None):
+    def stop(self, timeout: float | None = None) -> bool:
         self.request_stop()
         return self.join(timeout)
 
-    def is_alive(self):
+    def is_alive(self) -> bool:
         return self.alive
 
 

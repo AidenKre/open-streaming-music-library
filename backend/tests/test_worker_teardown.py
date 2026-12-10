@@ -30,13 +30,18 @@ sender is a fake and the client is never used.
 
 import logging
 import sqlite3
+import subprocess
 import threading
 import time
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import Future
-from types import SimpleNamespace
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from typing import NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.datastructures import State
 
 from app.services import audio_identity
 from app.services import deletion_worker as deletion_worker_mod
@@ -48,12 +53,19 @@ from app.services import size_pass as size_pass_mod
 from app.services import upload_commit as upload_commit_mod
 from app.services import upload_janitor as upload_janitor_mod
 from app.services import upload_validation as upload_validation_mod
+from app.services.ffmpeg_runner import ToolOptions
+from app.services.file_watcher import FileWatcher
 from app.services.import_outcome import file_signature
+from app.services.settle_check import Refresh
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from app.services.worker_thread import PoolClock
+from tests.conftest import ConfigureApp
+from tests.database_fixtures import OwnedTestDatabase
 from tests.lastfm_routes import clean_env
 from tests.lastfm_secrets import valid_env
 from tests.manual_clock import ManualClock
+from tests.observer_stand_in import InertObserver
+from tests.rows import must
 from tests.worker_app_fixtures import _lock_is_held
 
 ALL_ON = valid_env(
@@ -121,12 +133,12 @@ NORMAL_SHUTDOWN = [
 
 
 class Recorder:
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls: list[str] = []
         self.workers: dict[str, RecordingWorker] = {}
 
 
-def _worker_class(recorder: Recorder, name: str):
+def _worker_class(recorder: Recorder, name: str) -> "type[RecordingWorker]":
     class Worker(RecordingWorker):
         pass
 
@@ -142,7 +154,7 @@ class RecordingWorker:
     recorder: Recorder
     name: str
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: object, **kwargs: object) -> None:
         self.args = args
         self.done: Future = Future()
         self.alive = False
@@ -151,40 +163,39 @@ class RecordingWorker:
             self.name = f"{self.name} 2"
         self.recorder.workers[self.name] = self
 
-    def start(self):
+    def start(self) -> None:
         self.alive = True
 
-    def request_stop(self):
+    def request_stop(self) -> None:
         self.recorder.calls.append(f"{self.name} request_stop")
 
-    def join(self, timeout=None):
+    def join(self, timeout: object | None = None) -> bool:
         self.recorder.calls.append(f"{self.name} join")
         if self.join_ends_thread:
             self.finish()
         return not self.alive
 
-    def finish(self):
+    def finish(self) -> None:
         self.alive = False
         if not self.done.done():
             self.done.set_result(None)
 
-    def is_alive(self):
+    def is_alive(self) -> bool:
         return self.alive
 
 
 @pytest.fixture(autouse=True)
-def no_tool_at_start(monkeypatch):
+def no_tool_at_start(monkeypatch: pytest.MonkeyPatch) -> None:
     """No app start of this module runs ffmpeg: the encoder probe answers no
     encoder at both names start-up reads it from, and the tool versions are
     already known."""
-    no_encoders = lambda: frozenset()  # noqa: E731
-    monkeypatch.setattr("app.services.probe_available_encoders", no_encoders)
-    monkeypatch.setattr("app.services.transcoder.probe_available_encoders", no_encoders)
+    monkeypatch.setattr("app.services.probe_available_encoders", frozenset)
+    monkeypatch.setattr("app.services.transcoder.probe_available_encoders", frozenset)
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg 7.1")
 
 
 @pytest.fixture
-def recorder(monkeypatch, inert_observer):
+def recorder(monkeypatch: pytest.MonkeyPatch, inert_observer: type[InertObserver]) -> Recorder:
     """Every listed worker is a recording fake (patched before the app module
     is loaded, so its by-name imports see the fakes), and the watchers' observer
     is inert."""
@@ -204,21 +215,23 @@ def recorder(monkeypatch, inert_observer):
     return rec
 
 
-def _spy(calls, label, real):
-    def wrapper(*args, **kwargs):
+def _spy(calls: list[str], label: str, real: Callable[..., object]) -> Callable[..., object]:
+    def wrapper(*args: object, **kwargs: object) -> object:
         calls.append(label)
         return real(*args, **kwargs)
 
     return wrapper
 
 
-def install_stop_spies(main, state, recorder: Recorder, monkeypatch) -> None:
+def install_stop_spies(
+    main: ModuleType, state: State, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Wrap every non-worker stop step of a started app with a recorder."""
     calls = recorder.calls
     flag = state.import_stop
     real_set = flag.set
 
-    def first_set():
+    def first_set() -> None:
         # The watchers share this flag and set it again when they stop: only
         # the moment it is first set is part of the order.
         if not flag.is_set():
@@ -244,7 +257,9 @@ def install_stop_spies(main, state, recorder: Recorder, monkeypatch) -> None:
         monkeypatch.setattr(target, attr, _spy(calls, label, getattr(target, attr)))
 
 
-def test_every_worker_of_the_list_is_built_and_started(configure_app, recorder):
+def test_every_worker_of_the_list_is_built_and_started(
+    configure_app: ConfigureApp, recorder: Recorder
+) -> None:
     """The fixture's premise: all listed workers run, so the order below
     covers every one of them."""
     with TestClient(configure_app(env=ALL_ON).app):
@@ -253,8 +268,8 @@ def test_every_worker_of_the_list_is_built_and_started(configure_app, recorder):
 
 
 def test_one_import_folder_look_is_listed_after_the_settle_check_and_looks_at_both_folders(
-    configure_app, recorder
-):
+    configure_app: ConfigureApp, recorder: Recorder
+) -> None:
     main = configure_app(env=ALL_ON)
     names = [name for name, _ in main._BACKGROUND_WORKERS]
     assert names[names.index("settle_check") + 1] == "import_folder_look"
@@ -268,8 +283,8 @@ def test_one_import_folder_look_is_listed_after_the_settle_check_and_looks_at_bo
 
 
 def test_the_work_pool_is_built_after_recovery_and_before_the_encoder_pool(
-    configure_app, recorder, monkeypatch
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app()
     for name, label in (
         ("run_startup_recovery", "startup recovery"),
@@ -281,7 +296,7 @@ def test_the_work_pool_is_built_after_recovery_and_before_the_encoder_pool(
     real_clock = main.PoolClock
 
     class RecordingClock(real_clock):
-        def start(self):
+        def start(self) -> None:
             recorder.calls.append("work pool clock started")
             return super().start()
 
@@ -295,7 +310,9 @@ def test_the_work_pool_is_built_after_recovery_and_before_the_encoder_pool(
     assert built == list(steps)
 
 
-def test_the_pool_clock_is_listed_and_runs_for_the_pool_after_start_up(configure_app, recorder):
+def test_the_pool_clock_is_listed_and_runs_for_the_pool_after_start_up(
+    configure_app: ConfigureApp, recorder: Recorder
+) -> None:
     main = configure_app()
     assert ("work_pool_clock", None) in main._BACKGROUND_WORKERS
     with TestClient(main.app):
@@ -307,8 +324,8 @@ def test_the_pool_clock_is_listed_and_runs_for_the_pool_after_start_up(configure
 
 
 def test_the_pool_clock_passes_the_waiting_list_and_the_teardown_closes_it_before_the_workers(
-    configure_app, recorder, monkeypatch
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app(env=ALL_ON)
     fed, passes = [], []
     with TestClient(main.app):
@@ -337,8 +354,8 @@ def test_the_pool_clock_passes_the_waiting_list_and_the_teardown_closes_it_befor
 
 
 def test_the_waiting_list_is_closed_before_the_pool_clock_and_its_thread_ends(
-    configure_app, recorder, monkeypatch
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app(env=ALL_ON)
     with TestClient(main.app):
         state = main.app.state
@@ -360,11 +377,11 @@ def test_the_waiting_list_is_closed_before_the_pool_clock_and_its_thread_ends(
 
 
 def test_a_failed_startup_closes_the_waiting_list_before_the_workers(
-    configure_app, recorder, monkeypatch
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app(env=ALL_ON)
 
-    def spy(state):
+    def spy(state: State) -> None:
         install_stop_spies(main, state, recorder, monkeypatch)
         monkeypatch.setattr(
             state.waiting_work,
@@ -379,7 +396,9 @@ def test_a_failed_startup_closes_the_waiting_list_before_the_workers(
     assert recorder.calls.index("waiting list close") < recorder.calls.index("sender request_stop")
 
 
-def test_start_up_sweep_names_the_encoder_scratch_folder(configure_app, recorder, monkeypatch):
+def test_start_up_sweep_names_the_encoder_scratch_folder(
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A scratch transcode left running by a stop or a crash writes under the
     encoder's scratch folder, not an internal dir: the one sweep names it too."""
     main = configure_app(env=ALL_ON)
@@ -393,7 +412,13 @@ def test_start_up_sweep_names_the_encoder_scratch_folder(configure_app, recorder
     assert scratch in swept[0]
 
 
-def _prefetch_threads(configure_app, monkeypatch, hard_maximum_injected, *, setting=None):
+def _prefetch_threads(
+    configure_app: ConfigureApp,
+    monkeypatch: pytest.MonkeyPatch,
+    hard_maximum_injected: int,
+    *,
+    setting: int | None = None,
+) -> int:
     env = {}
     if setting is not None:
         env["ENCODED_CACHE_PREFETCH_WORKERS"] = str(setting)
@@ -406,18 +431,24 @@ def _prefetch_threads(configure_app, monkeypatch, hard_maximum_injected, *, sett
 
 @pytest.mark.parametrize(("injected", "expected"), [(1, 1), (2, 2), (4, 4), (8, 4)])
 def test_the_prefetch_threads_default_to_four_or_the_hard_maximum(
-    configure_app, recorder, monkeypatch, injected, expected
-):
+    configure_app: ConfigureApp,
+    recorder: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    injected: int,
+    expected: int,
+) -> None:
     assert _prefetch_threads(configure_app, monkeypatch, injected) == expected
 
 
-def test_a_set_number_of_prefetch_threads_is_used_as_given(configure_app, recorder, monkeypatch):
+def test_a_set_number_of_prefetch_threads_is_used_as_given(
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert _prefetch_threads(configure_app, monkeypatch, 1, setting=6) == 6
 
 
 def test_a_work_pool_setting_above_the_maximum_warns_once_per_start(
-    configure_app, recorder, caplog
-):
+    configure_app: ConfigureApp, recorder: Recorder, caplog: pytest.LogCaptureFixture
+) -> None:
     main = configure_app(env={"WORK_POOL_MAX_SLOTS": "1", "WORK_POOL_SLOTS": "8"})
     with caplog.at_level(logging.WARNING), TestClient(main.app) as client:
         budget = client.app.state.work_pool.budget
@@ -427,8 +458,8 @@ def test_a_work_pool_setting_above_the_maximum_warns_once_per_start(
 
 
 def test_a_normal_shutdown_stops_everything_in_the_fixed_order(
-    configure_app, recorder, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     main = configure_app(env=ALL_ON)
 
     with TestClient(main.app):
@@ -439,8 +470,8 @@ def test_a_normal_shutdown_stops_everything_in_the_fixed_order(
 
 
 def test_a_sender_outliving_its_join_defers_the_client_close_and_the_lock(
-    configure_app, recorder, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """The same order; the Last.fm client closes when the sender ends, and only
     then is the instance lock released."""
     main = configure_app(env=ALL_ON)
@@ -466,13 +497,15 @@ class StartupFailed(RuntimeError):
     pass
 
 
-def fail_after_startup(main, monkeypatch, then=None):
+def fail_after_startup(
+    main: ModuleType, monkeypatch: pytest.MonkeyPatch, then: Callable[[State], object] | None = None
+) -> None:
     """Start-up builds and starts everything, then a later step fails (no such
     step exists today). ``then(state)`` runs after the real start-up, before
     the failure."""
     real = main._startup_locked
 
-    def startup_then_fail():
+    def startup_then_fail() -> NoReturn:
         real()
         if then is not None:
             then(main.app.state)
@@ -482,14 +515,14 @@ def fail_after_startup(main, monkeypatch, then=None):
 
 
 def test_a_failed_startup_closes_the_lastfm_client_only_when_the_sender_ends(
-    configure_app, recorder, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """The failed start-up uses shutdown's rule; a request still in flight
     keeps the client open until the sender ends."""
     main = configure_app(env=ALL_ON)
     seen = {}
 
-    def sender_outlives_its_join(state):
+    def sender_outlives_its_join(state: State) -> None:
         recorder.workers["sender"].join_ends_thread = False
         seen["client"] = state.lastfm_accounts.client._client
 
@@ -509,16 +542,16 @@ def test_a_failed_startup_closes_the_lastfm_client_only_when_the_sender_ends(
 
 
 class _Client:
-    def __init__(self):
+    def __init__(self) -> None:
         self.closed = 0
 
-    def close(self):
+    def close(self) -> None:
         self.closed += 1
 
 
 def test_a_deferred_client_close_closes_the_client_of_the_state_it_was_given(
-    configure_app, monkeypatch
-):
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The close deferred until the sender ends closes the client of the
     teardown's own ``state``, as it was when the close was deferred, never
     whatever ``app.state`` (or the state) holds by then."""
@@ -541,8 +574,8 @@ def test_a_deferred_client_close_closes_the_client_of_the_state_it_was_given(
 
 
 def test_a_failed_startup_stops_everything_a_shutdown_stops_in_the_same_order(
-    configure_app, recorder, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """The failed start-up runs shutdown's teardown. The history hook is
     installed only once start-up succeeded, so there is none to remove."""
     main = configure_app(env=ALL_ON)
@@ -558,8 +591,8 @@ def test_a_failed_startup_stops_everything_a_shutdown_stops_in_the_same_order(
 
 
 def test_a_failed_startup_leaves_nothing_running_and_keeps_the_lock_while_an_import_runs(
-    configure_app, recorder, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """After a failed start-up the watchers, the settle check and the encoder
     pool have ended, the identity and conversion registries are closed (a hash
     or conversion starting later is killed on arrival), and the instance lock
@@ -569,13 +602,13 @@ def test_a_failed_startup_leaves_nothing_running_and_keeps_the_lock_while_an_imp
     import_done = Future()
     real_stop_watchers = main.stop_watchers
 
-    def an_import_outlives_the_bound(watchers, timeout):
+    def an_import_outlives_the_bound(watchers: Sequence[FileWatcher], timeout: float) -> set:
         return set(real_stop_watchers(watchers, timeout)) | {import_done}
 
     monkeypatch.setattr(main, "stop_watchers", an_import_outlives_the_bound)
     built = {}
 
-    def remember(state):
+    def remember(state: State) -> None:
         built.update(
             stop=state.import_stop,
             watchers=[state.file_watcher, state.user_file_watcher],
@@ -620,8 +653,8 @@ def test_a_failed_startup_leaves_nothing_running_and_keeps_the_lock_while_an_imp
 
 
 def test_shutdown_waits_for_all_workers_against_one_deadline(
-    configure_app, recorder, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Every worker is still asked to join, but all of them share one deadline
     of ``IDENTITY_JOIN_TIMEOUT_S`` (10 s), not 10 s each. A worker still
     running at the deadline is left running: shutdown goes on, and the
@@ -630,11 +663,11 @@ def test_shutdown_waits_for_all_workers_against_one_deadline(
     clock = ManualClock(now=1000.0)
     timeouts = []
 
-    def never_ends_in_time(worker):
-        def join(timeout=None):
+    def never_ends_in_time(worker: RecordingWorker) -> Callable[..., bool]:
+        def join(timeout: float | None = None) -> bool:
             recorder.calls.append(f"{worker.name} join")
             timeouts.append(timeout)
-            clock.advance(timeout)  # it uses its whole bound and still runs
+            clock.advance(must(timeout))  # it uses its whole bound and still runs
             return False
 
         return join
@@ -668,8 +701,8 @@ def test_shutdown_waits_for_all_workers_against_one_deadline(
 
 
 def test_the_operator_log_says_the_lock_is_kept_for_running_tasks_and_when_it_is_released(
-    configure_app, caplog
-):
+    configure_app: ConfigureApp, caplog: pytest.LogCaptureFixture
+) -> None:
     """A start refused because the lock is still held must be explained in the
     operator's log (uvicorn.error), in its normal format, and the release must
     be told there too."""
@@ -696,7 +729,9 @@ def test_the_operator_log_says_the_lock_is_kept_for_running_tasks_and_when_it_is
     assert released == [True]
 
 
-def test_the_operator_log_says_one_task_ends_when_one_task_is_still_running(configure_app, caplog):
+def test_the_operator_log_says_one_task_ends_when_one_task_is_still_running(
+    configure_app: ConfigureApp, caplog: pytest.LogCaptureFixture
+) -> None:
     """With one task left the line is singular: "1 task ... ends"."""
     main = configure_app(env=ALL_ON)
     still_running = Future()
@@ -714,8 +749,8 @@ def test_the_operator_log_says_one_task_ends_when_one_task_is_still_running(conf
 
 
 def test_the_instance_lock_is_kept_while_a_settle_refresh_still_runs(
-    configure_app, recorder, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """The settle check is a listed worker: a refresh that is still writing
     keeps the instance lock, which is released only after the refresh ended."""
     main = configure_app(env=ALL_ON)
@@ -725,14 +760,14 @@ def test_the_instance_lock_is_kept_while_a_settle_refresh_still_runs(
     path = tmp_path / "settling.flac"
     path.write_bytes(b"partial")
 
-    def gated_wait(self, timeout):
+    def gated_wait(self: settle_check_mod.SettleCheck, timeout: object) -> None:
         # The check's wait between steps ends only when the test opens the gate.
         step_gate.wait()
         step_gate.clear()
 
     monkeypatch.setattr(settle_check_mod.SettleCheck, "_wait", gated_wait)
 
-    def held_refresh(uuid_id, owner_id, file_path):
+    def held_refresh(uuid_id: object, owner_id: object, file_path: object) -> Refresh:
         started.set()
         release.wait(10)
         return settle_check_mod.Refresh.DONE
@@ -746,7 +781,7 @@ def test_the_instance_lock_is_kept_while_a_settle_refresh_still_runs(
             assert check.is_running()
             real_release = state.instance_lock.release
 
-            def release_and_tell():
+            def release_and_tell() -> None:
                 real_release()
                 lock_released.set()
 
@@ -780,15 +815,15 @@ def test_the_instance_lock_is_kept_while_a_settle_refresh_still_runs(
 
 
 def test_the_teardown_no_longer_joins_the_settle_check_on_its_own(
-    configure_app, recorder, monkeypatch
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app(env=ALL_ON)
     joins = []
     with TestClient(main.app):
         check = main.app.state.settle_check
         real_join = check.join
 
-        def recording_join(timeout=None):
+        def recording_join(timeout: float | None = None) -> bool:
             joins.append(timeout)
             return real_join(timeout)
 
@@ -817,12 +852,14 @@ RAISING_STEPS = {
 }
 
 
-def make_step_raise(main, state, monkeypatch, label, error):
+def make_step_raise(
+    main: ModuleType, state: State, monkeypatch: pytest.MonkeyPatch, label: str, error: StepFailed
+) -> None:
     """The step does its work (its recording spy and the real call run), then raises."""
     target, attr = RAISING_STEPS[label](main, state)
     done = getattr(target, attr)
 
-    def raising(*args, **kwargs):
+    def raising(*args: object, **kwargs: object) -> NoReturn:
         done(*args, **kwargs)
         raise error
 
@@ -831,8 +868,13 @@ def make_step_raise(main, state, monkeypatch, label, error):
 
 @pytest.mark.parametrize("failing", list(RAISING_STEPS))
 def test_a_raising_shutdown_step_skips_no_later_step(
-    configure_app, recorder, monkeypatch, tmp_path, caplog, failing
-):
+    configure_app: ConfigureApp,
+    recorder: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    failing: str,
+) -> None:
     """Every later step still runs, in the same order, and the step's error is
     raised once everything was stopped."""
     main = configure_app(env=ALL_ON)
@@ -851,8 +893,12 @@ def test_a_raising_shutdown_step_skips_no_later_step(
 
 
 def test_when_several_shutdown_steps_raise_the_first_error_is_raised_and_the_later_logged(
-    configure_app, recorder, monkeypatch, tmp_path, caplog
-):
+    configure_app: ConfigureApp,
+    recorder: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     main = configure_app(env=ALL_ON)
     first, later = StepFailed("encoder pool"), StepFailed("conversions")
     client = TestClient(main.app)
@@ -875,13 +921,17 @@ def test_when_several_shutdown_steps_raise_the_first_error_is_raised_and_the_lat
 
 @pytest.mark.parametrize("failing", list(RAISING_STEPS))
 def test_a_raising_step_of_a_failed_startup_skips_no_later_step(
-    configure_app, recorder, monkeypatch, tmp_path, failing
-):
+    configure_app: ConfigureApp,
+    recorder: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    failing: str,
+) -> None:
     """The failed start-up's teardown likewise runs every later step (the
     Last.fm client is closed); the start-up error stays the one raised."""
     main = configure_app(env=ALL_ON)
 
-    def spies_and_a_raising_step(state):
+    def spies_and_a_raising_step(state: State) -> None:
         install_stop_spies(main, state, recorder, monkeypatch)
         make_step_raise(main, state, monkeypatch, failing, StepFailed(failing))
 
@@ -898,8 +948,13 @@ def test_a_raising_step_of_a_failed_startup_skips_no_later_step(
 
 
 def test_a_watcher_that_cannot_start_fails_the_startup_and_the_teardown_completes(
-    configure_app, recorder, inert_observer, monkeypatch, tmp_path, caplog
-):
+    configure_app: ConfigureApp,
+    recorder: Recorder,
+    inert_observer: type[InertObserver],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """The second watcher's observer cannot start (say, the system's watch
     limit). Start-up fails with that error; the teardown completes without an
     error of its own (it does not try to stop an observer that never ran): the
@@ -910,7 +965,7 @@ def test_a_watcher_that_cannot_start_fails_the_startup_and_the_teardown_complete
     started = []
 
     class SecondCannotStart(inert_observer):
-        def start(self):
+        def start(self) -> None:
             started.append(self)
             if len(started) == 2:
                 raise OSError("watch limit reached")
@@ -919,9 +974,12 @@ def test_a_watcher_that_cannot_start_fails_the_startup_and_the_teardown_complete
     monkeypatch.setattr(file_watcher_mod, "Observer", SecondCannotStart)
     main = configure_app(env=ALL_ON)
 
-    with caplog.at_level(logging.WARNING), pytest.raises(OSError, match="watch limit"):
-        with TestClient(main.app):
-            pass
+    with (
+        caplog.at_level(logging.WARNING),
+        pytest.raises(OSError, match="watch limit"),
+        TestClient(main.app),
+    ):
+        pass
 
     state = main.app.state
     for thread in state.encoder_coordinator._executor._threads:
@@ -951,13 +1009,13 @@ class Interrupted(BaseException):
 
 
 def test_a_teardown_cut_short_before_the_joins_keeps_the_lock_while_a_worker_lives(
-    configure_app, recorder, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Only the teardown's final check can keep the lock
     when the joins are never reached; it sits where nothing can skip it."""
     main = configure_app(env=ALL_ON)
 
-    def interrupted(watchers, timeout):
+    def interrupted(watchers: object, timeout: object) -> NoReturn:
         raise Interrupted()
 
     client = TestClient(main.app)
@@ -982,7 +1040,9 @@ def test_a_teardown_cut_short_before_the_joins_keeps_the_lock_while_a_worker_liv
     assert not _lock_is_held(tmp_path / "data")
 
 
-def _two_identity_workers(main, recorder):
+def _two_identity_workers(
+    main: ModuleType, recorder: Recorder
+) -> tuple[RecordingWorker, RecordingWorker]:
     """The identity name holds a list of two recording workers (the first is the
     one the app built, wrapped into a list; the second is a sibling)."""
     first = recorder.workers["identity"]
@@ -992,11 +1052,11 @@ def _two_identity_workers(main, recorder):
     return first, second
 
 
-def test_a_name_holding_a_list_is_flattened_and_a_single_object_still_works():
+def test_a_name_holding_a_list_is_flattened_and_a_single_object_still_works() -> None:
     import app.main as main
 
     single, one, two = object(), object(), object()
-    state = SimpleNamespace(lastfm_sender=single, identity_worker=[one, two], deletion_worker=None)
+    state = State({"lastfm_sender": single, "identity_worker": [one, two], "deletion_worker": None})
     registry = object()
     state.upload_commit_registry = registry
     state.upload_commit_worker = [one]
@@ -1005,7 +1065,9 @@ def test_a_name_holding_a_list_is_flattened_and_a_single_object_still_works():
     assert found[1][1] is registry and found[2][1] is None
 
 
-def test_every_worker_of_a_list_is_asked_to_stop_before_any_is_joined(configure_app, recorder):
+def test_every_worker_of_a_list_is_asked_to_stop_before_any_is_joined(
+    configure_app: ConfigureApp, recorder: Recorder
+) -> None:
     main = configure_app(env=ALL_ON)
     with TestClient(main.app):
         _two_identity_workers(main, recorder)
@@ -1020,16 +1082,16 @@ def test_every_worker_of_a_list_is_asked_to_stop_before_any_is_joined(configure_
 
 
 def test_the_workers_of_a_list_are_joined_against_the_one_deadline(
-    configure_app, recorder, monkeypatch
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app(env=ALL_ON)
     clock = ManualClock(now=1000.0)
     timeouts = []
 
-    def never_ends_in_time(worker):
-        def join(timeout=None):
+    def never_ends_in_time(worker: RecordingWorker) -> Callable[..., bool]:
+        def join(timeout: float | None = None) -> bool:
             timeouts.append((worker.name, timeout))
-            clock.advance(timeout)
+            clock.advance(must(timeout))
             return False
 
         return join
@@ -1047,8 +1109,8 @@ def test_the_workers_of_a_list_are_joined_against_the_one_deadline(
 
 
 def test_the_instance_lock_is_kept_while_one_worker_of_a_list_is_alive(
-    configure_app, recorder, tmp_path
-):
+    configure_app: ConfigureApp, recorder: Recorder, tmp_path: Path
+) -> None:
     main = configure_app(env=ALL_ON)
     with TestClient(main.app):
         first, second = _two_identity_workers(main, recorder)
@@ -1060,16 +1122,18 @@ def test_the_instance_lock_is_kept_while_one_worker_of_a_list_is_alive(
     assert not _lock_is_held(tmp_path / "data")
 
 
-def test_a_failing_start_of_the_second_instance_still_lets_the_teardown_stop_the_first(recorder):
+def test_a_failing_start_of_the_second_instance_still_lets_the_teardown_stop_the_first(
+    recorder: Recorder,
+) -> None:
     import app.main as main
 
-    state = SimpleNamespace(identity_worker=None)
+    state = State({"identity_worker": None})
 
-    def build(instance):
+    def build(instance: object) -> RecordingWorker:
         worker = _worker_class(recorder, f"instance {instance}")()
         if instance == 1:
 
-            def start():
+            def start() -> NoReturn:
                 raise RuntimeError("cannot start")
 
             worker.start = start
@@ -1085,8 +1149,8 @@ def test_a_failing_start_of_the_second_instance_still_lets_the_teardown_stop_the
 
 
 def test_after_an_observer_used_up_the_deadline_the_ingest_drain_waits_what_is_left(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Stopping the watchers takes one deadline: an observer whose join takes the
     whole time-out leaves nothing for the drain of a running ingest, so the call
     takes one time-out, not two. Nothing waits for real: the clock is a fake."""
@@ -1099,19 +1163,19 @@ def test_after_an_observer_used_up_the_deadline_the_ingest_drain_waits_what_is_l
     timeout = 30.0
 
     class UsesTheWholeDeadline:
-        def stop(self):
+        def stop(self) -> None:
             pass
 
-        def join(self, timeout=None):
-            clock.advance(timeout)
+        def join(self, timeout: float | None = None) -> None:
+            clock.advance(must(timeout))
 
-        def is_alive(self):
+        def is_alive(self) -> bool:
             return True
 
     running_ingest = Future()  # never finishes: the ingest is still running
     drain_waits = []
 
-    def fake_wait(pending, timeout=None):
+    def fake_wait(pending: Iterable[Future], timeout: float | None = None) -> tuple[set, set]:
         drain_waits.append(timeout)
         return set(), set(pending)
 
@@ -1137,7 +1201,9 @@ def test_after_an_observer_used_up_the_deadline_the_ingest_drain_waits_what_is_l
     assert clock.now - started == pytest.approx(timeout)
 
 
-def test_a_checker_inside_a_tool_call_at_shutdown_gives_its_item_back(db, tmp_path, monkeypatch):
+def test_a_checker_inside_a_tool_call_at_shutdown_gives_its_item_back(
+    db: OwnedTestDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Two checkers share one kill registry. Checker 1 is inside a tool call
     when shutdown starts: its tool is killed only after it was asked to stop,
     so the kill reads as a stop and its item is given back, not failed."""
@@ -1149,28 +1215,28 @@ def test_a_checker_inside_a_tool_call_at_shutdown_gives_its_item_back(db, tmp_pa
     in_call, checked = threading.Event(), threading.Event()
 
     class Tool:
-        def __init__(self):
+        def __init__(self) -> None:
             self.killed = threading.Event()
 
     class Registry(FfmpegProcessRegistry):
         @staticmethod
-        def _kill_locked(proc):
+        def _kill_locked(proc: subprocess.Popen) -> bool:
             # The kill lands; the checker reads it before shutdown goes on.
             proc.killed.set()
             checked.wait(10)
             return True
 
-    def probe(path, *, options):
+    def probe(path: object, *, options: ToolOptions) -> NoReturn:
         tool = Tool()
-        options.registry.register(options.job_id, tool)
+        must(options.registry).register(options.job_id, tool)
         in_call.set()
         tool.killed.wait(10)
         raise ValidationInterrupted("killed")
 
     failed = []
-    real_fail = db.fail_upload_validation
+    real_fail: Callable[..., list[dict] | None] = db.fail_upload_validation
 
-    def fail_upload_validation(**kwargs):
+    def fail_upload_validation(**kwargs: object) -> list[dict] | None:
         failed.append(kwargs["item_uuid"])
         return real_fail(**kwargs)
 
@@ -1184,7 +1250,7 @@ def test_a_checker_inside_a_tool_call_at_shutdown_gives_its_item_back(db, tmp_pa
     ]
     outcome = []
 
-    def check():
+    def check() -> None:
         try:
             outcome.append(checkers[1].process_one())
         finally:
@@ -1193,7 +1259,7 @@ def test_a_checker_inside_a_tool_call_at_shutdown_gives_its_item_back(db, tmp_pa
     thread = threading.Thread(target=check, daemon=True)
     thread.start()
     assert in_call.wait(10)
-    state = SimpleNamespace(upload_validation_worker=checkers, upload_validation_registry=registry)
+    state = State({"upload_validation_worker": checkers, "upload_validation_registry": registry})
     main._request_stop(main._background_workers(state))
     thread.join(10)
 
@@ -1203,7 +1269,9 @@ def test_a_checker_inside_a_tool_call_at_shutdown_gives_its_item_back(db, tmp_pa
     assert failed == []
 
 
-def _a_running_job_seen_at_the_database_close(main, state, monkeypatch, seen):
+def _a_running_job_seen_at_the_database_close(
+    main: ModuleType, state: State, monkeypatch: pytest.MonkeyPatch, seen: dict[str, object]
+) -> None:
     """A conversion still ``running`` when the stop steps reach the database (its
     thread had not written its outcome yet); records the row as the close finds it."""
     library = state.admin_library
@@ -1212,7 +1280,7 @@ def _a_running_job_seen_at_the_database_close(main, state, monkeypatch, seen):
     database = state.database
     real_close = database.close
 
-    def close():
+    def close() -> None:
         seen["status"] = library.get_conversion_job(job_id)["status"]
         real_close()
 
@@ -1220,8 +1288,8 @@ def _a_running_job_seen_at_the_database_close(main, state, monkeypatch, seen):
 
 
 def test_a_conversion_still_running_at_a_stop_is_queued_before_the_database_closes(
-    configure_app, recorder, monkeypatch
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app(env=ALL_ON)
     seen = {}
 
@@ -1232,8 +1300,8 @@ def test_a_conversion_still_running_at_a_stop_is_queued_before_the_database_clos
 
 
 def test_a_conversion_still_running_at_a_failed_start_is_queued_before_the_database_closes(
-    configure_app, recorder, monkeypatch
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app(env=ALL_ON)
     seen = {}
     fail_after_startup(
@@ -1249,8 +1317,11 @@ def test_a_conversion_still_running_at_a_failed_start_is_queued_before_the_datab
 
 
 def test_one_failing_requeue_at_the_stop_does_not_leave_the_next_job_running(
-    configure_app, recorder, monkeypatch, caplog
-):
+    configure_app: ConfigureApp,
+    recorder: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Two conversions still ``running`` at the stop; putting the first back fails:
     the second is still ``queued`` before the database closes, and the first
     error is still raised by the stop."""
@@ -1268,12 +1339,12 @@ def test_one_failing_requeue_at_the_stop_does_not_leave_the_next_job_running(
     error = sqlite3.OperationalError("database is locked")
     seen = {}
 
-    def requeue(job_id, **kwargs):
+    def requeue(job_id: int, **kwargs: object) -> bool:
         if job_id == first:
             raise error
         return real_requeue(job_id, **kwargs)
 
-    def close():
+    def close() -> None:
         seen.update({j: library.get_conversion_job(j)["status"] for j in (first, second)})
         real_close()
 
@@ -1288,8 +1359,8 @@ def test_one_failing_requeue_at_the_stop_does_not_leave_the_next_job_running(
 
 
 def test_the_instance_lock_is_kept_while_a_cover_art_pass_on_the_pool_still_runs(
-    configure_app, recorder, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp, recorder: Recorder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Art owed by a backfill is run again on the pool; a stop that comes while
     that pass is inside a track's extraction keeps the instance lock until the
     pass has ended, and the extraction runs under the identity kill registry,
@@ -1304,7 +1375,7 @@ def test_the_instance_lock_is_kept_while_a_cover_art_pass_on_the_pool_still_runs
     entered, release, lock_released = threading.Event(), threading.Event(), threading.Event()
     registries = []
 
-    def blocking_extract(path, input_format=None):
+    def blocking_extract(path: object, input_format: object | None = None) -> None:
         registries.append(metadata._tool_options.get().registry)
         entered.set()
         release.wait(10)
@@ -1326,7 +1397,7 @@ def test_the_instance_lock_is_kept_while_a_cover_art_pass_on_the_pool_still_runs
             manager._settle(cover_art_mod._Owed(uuids={track.uuid_id}))
             real_release = state.instance_lock.release
 
-            def release_and_tell():
+            def release_and_tell() -> None:
                 real_release()
                 lock_released.set()
 
@@ -1334,7 +1405,7 @@ def test_the_instance_lock_is_kept_while_a_cover_art_pass_on_the_pool_still_runs
             state.waiting_work.pass_due(time.monotonic() + 10 * LOOK_INTERVAL_S)
             assert entered.wait(5), "the pass never reached the extraction"
             monkeypatch.setattr(main, "IDENTITY_JOIN_TIMEOUT_S", 0)
-        live_pass = getattr(state, "cover_art_pass", None)
+        live_pass = must(getattr(state, "cover_art_pass", None))
         for worker, _ in main._background_workers(state):
             if worker is not live_pass:
                 assert worker.join(timeout=5)

@@ -10,9 +10,13 @@ All data lives under ``tmp_path``.
 """
 
 import shutil
+from collections.abc import Callable
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
+from app.database.database import Database
 from app.database.table_registry import owner_predicate
 from app.services import user_delete
 from app.services.user_delete import (
@@ -23,10 +27,13 @@ from app.services.user_delete import (
 )
 from tests.cli_fixtures import add_user, cli_settings, sql
 from tests.crash import Crash
+from tests.rows import must
 from tests.user_delete_world import (
     FTS_TABLES,
     SERVER_WIDE_TABLES,
     USER_ROWS,
+    BareUser,
+    World,
     build_world,
     dump,
     exists,
@@ -36,12 +43,14 @@ from tests.user_delete_world import (
     user_rows,
 )
 
+_Step = Callable[[Database, dict, DeletePaths], None]
 
-def _crash_after(monkeypatch, step_number):
-    original = list(user_delete.STEPS)
 
-    def crashing(*args, **kwargs):
-        original[step_number - 1](*args, **kwargs)
+def _crash_after(monkeypatch: pytest.MonkeyPatch, step_number: int) -> list[_Step]:
+    original: list[_Step] = list(user_delete.STEPS)
+
+    def crashing(db: Database, user: dict, paths: DeletePaths) -> NoReturn:
+        original[step_number - 1](db, user, paths)
         raise Crash(f"after step {step_number}")
 
     patched = list(original)
@@ -50,22 +59,22 @@ def _crash_after(monkeypatch, step_number):
     return original
 
 
-def _sam(world):
-    return world.db.get_user(world.sam)
+def _sam(world: World) -> dict:
+    return must(world.db.get_user(world.sam))
 
 
-def _sam_files(world):
+def _sam_files(world: World) -> list[Path]:
     return [p for k, p in world.files.items() if k.startswith("sam_")]
 
 
-def _alex_files(world):
+def _alex_files(world: World) -> list[Path]:
     return [p for k, p in world.files.items() if k.startswith("alex_")]
 
 
 # --- the world itself is what the tests assume ------------------------------------------
 
 
-def test_the_world_covers_every_table(user_delete_world):
+def test_the_world_covers_every_table(user_delete_world: World) -> None:
     tables = table_names(user_delete_world.db)
     assert tables == set(USER_ROWS) | SERVER_WIDE_TABLES | FTS_TABLES
     sam, alex = (
@@ -79,7 +88,9 @@ def test_the_world_covers_every_table(user_delete_world):
         assert alex[table], f"no row of Alex's in {table}"
 
 
-def test_each_registry_owner_predicate_selects_exactly_that_users_rows(user_delete_world):
+def test_each_registry_owner_predicate_selects_exactly_that_users_rows(
+    user_delete_world: World,
+) -> None:
     """The purge deletes each table by its registry predicate. A
     uuid-keyed child whose predicate matched on ``tracks.id`` would select
     nothing (FK cascades would hide that in the purge itself), so check the
@@ -97,18 +108,18 @@ def test_each_registry_owner_predicate_selects_exactly_that_users_rows(user_dele
             assert selected == expected[table], table
 
 
-def test_there_are_exactly_five_steps():
+def test_there_are_exactly_five_steps() -> None:
     assert len(user_delete.STEPS) == 5
 
 
 # --- guards (before anything changes) -----------------------------------------------
 
 
-def _bare_sam(bare):
-    return bare.db.get_user(bare.sam)
+def _bare_sam(bare: BareUser) -> dict:
+    return must(bare.db.get_user(bare.sam))
 
 
-def test_guards_pass_for_an_ordinary_user(bare_user):
+def test_guards_pass_for_an_ordinary_user(bare_user: BareUser) -> None:
     settings = bare_user.settings
     (settings.music_library_dir / "Sam").mkdir(parents=True)
     (settings.user_import_dir / "Sam").mkdir(parents=True)
@@ -117,7 +128,7 @@ def test_guards_pass_for_an_ordinary_user(bare_user):
     check_delete_guards(_bare_sam(bare_user), bare_user.paths)
 
 
-def test_guards_pass_when_the_user_has_no_folders_yet(bare_user):
+def test_guards_pass_when_the_user_has_no_folders_yet(bare_user: BareUser) -> None:
     assert not (bare_user.settings.music_library_dir / "Sam").exists()
     assert not (bare_user.settings.user_import_dir / "Sam").exists()
 
@@ -125,20 +136,24 @@ def test_guards_pass_when_the_user_has_no_folders_yet(bare_user):
 
 
 @pytest.mark.parametrize("folder", ["", ".", "..", "a/b", "..\\x", ".staging", "/tmp"])
-def test_guards_refuse_a_folder_that_is_not_one_plain_component(bare_user, folder):
+def test_guards_refuse_a_folder_that_is_not_one_plain_component(
+    bare_user: BareUser, folder: str
+) -> None:
     sql(bare_user.db, "UPDATE users SET library_folder = ? WHERE id = ?", (folder, bare_user.sam))
 
     with pytest.raises(DeleteRefused):
         check_delete_guards(_bare_sam(bare_user), bare_user.paths)
 
 
-def _replace_with_symlink(path, target):
+def _replace_with_symlink(path: Path, target: Path) -> None:
     shutil.rmtree(path)
     path.symlink_to(target, target_is_directory=True)
 
 
 @pytest.mark.parametrize("root", ["music", "import", "workspace"])
-def test_guards_refuse_a_symlinked_user_root(user_delete_world, paths, root):
+def test_guards_refuse_a_symlinked_user_root(
+    user_delete_world: World, paths: DeletePaths, root: str
+) -> None:
     target = {
         "music": user_delete_world.files["sam_music"],
         "import": user_delete_world.settings.user_import_dir / "Sam",
@@ -162,7 +177,9 @@ def test_guards_refuse_a_symlinked_user_root(user_delete_world, paths, root):
 # --- step 1: mark ---------------------------------------------------------------------
 
 
-def test_step_1_marks_revokes_and_captures_the_users_art(user_delete_world, paths, monkeypatch):
+def test_step_1_marks_revokes_and_captures_the_users_art(
+    user_delete_world: World, paths: DeletePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _crash_after(monkeypatch, 1)
     before = dump(user_delete_world.db)
 
@@ -195,7 +212,9 @@ def test_step_1_marks_revokes_and_captures_the_users_art(user_delete_world, path
     assert all(exists(p) for p in _sam_files(user_delete_world))
 
 
-def test_a_rerun_keeps_the_first_deleting_at(user_delete_world, paths, monkeypatch):
+def test_a_rerun_keeps_the_first_deleting_at(
+    user_delete_world: World, paths: DeletePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
     sql(
         user_delete_world.db,
         "UPDATE users SET deleting_at = 1234 WHERE id = ?",
@@ -213,8 +232,8 @@ def test_a_rerun_keeps_the_first_deleting_at(user_delete_world, paths, monkeypat
 
 
 def test_step_2_removes_only_the_users_files_and_follows_no_symlink(
-    user_delete_world, paths, monkeypatch
-):
+    user_delete_world: World, paths: DeletePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _crash_after(monkeypatch, 2)
     rows = dump(user_delete_world.db)
 
@@ -249,8 +268,8 @@ def test_step_2_removes_only_the_users_files_and_follows_no_symlink(
 
 
 def test_step_3_deletes_every_row_of_the_user_and_nothing_else(
-    user_delete_world, paths, monkeypatch
-):
+    user_delete_world: World, paths: DeletePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
     before = dump(user_delete_world.db)
     sam_before = user_rows(user_delete_world.db, user_delete_world.sam)
     _crash_after(monkeypatch, 3)
@@ -278,7 +297,9 @@ def test_step_3_deletes_every_row_of_the_user_and_nothing_else(
     assert user_delete_world.art["b"][1].exists()  # files go in step 4
 
 
-def test_step_3_leaves_no_fts_ghost_of_the_user(user_delete_world, paths, monkeypatch):
+def test_step_3_leaves_no_fts_ghost_of_the_user(
+    user_delete_world: World, paths: DeletePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
     sam_ids = owned_ids(user_delete_world.db, user_delete_world.sam)
     alex_ids = owned_ids(user_delete_world.db, user_delete_world.alex)
     before = fts_snapshot(user_delete_world.db)
@@ -317,7 +338,12 @@ def test_step_3_leaves_no_fts_ghost_of_the_user(user_delete_world, paths, monkey
 # --- steps 4 and 5 ----------------------------------------------------------------------
 
 
-def _assert_fully_deleted(world, before, sam_before):
+def _assert_fully_deleted(
+    world: World,
+    before: dict[str, set],
+    sam_before: dict[str, set],
+    sam_fts_ids: dict[str, set[int]],
+) -> None:
     after = dump(world.db)
     for table in USER_ROWS:
         assert after[table] == before[table] - sam_before[table], table
@@ -338,25 +364,33 @@ def _assert_fully_deleted(world, before, sam_before):
         assert exists(path), path
     assert world.files["alex_master"].exists()
     for (table, token), rowids in fts_snapshot(world.db).items():
-        assert not rowids & world.sam_fts_ids[table], (table, token)
+        assert not rowids & sam_fts_ids[table], (table, token)
 
 
 @pytest.fixture
-def baseline(user_delete_world):
-    user_delete_world.sam_fts_ids = owned_ids(user_delete_world.db, user_delete_world.sam)
-    return dump(user_delete_world.db), user_rows(user_delete_world.db, user_delete_world.sam)
+def baseline(
+    user_delete_world: World,
+) -> tuple[dict[str, set], dict[str, set], dict[str, set[int]]]:
+    return (
+        dump(user_delete_world.db),
+        user_rows(user_delete_world.db, user_delete_world.sam),
+        owned_ids(user_delete_world.db, user_delete_world.sam),
+    )
 
 
 def test_a_full_run_deletes_the_user_last_and_only_their_unreferenced_art(
-    user_delete_world, paths, baseline, monkeypatch
-):
+    user_delete_world: World,
+    paths: DeletePaths,
+    baseline: tuple[dict[str, set], dict[str, set], dict[str, set[int]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     seen = []
-    original = list(user_delete.STEPS)
+    original: list[_Step] = list(user_delete.STEPS)
 
-    def spy(index):
-        def step(*args, **kwargs):
+    def spy(index: int) -> _Step:
+        def step(db: Database, user: dict, paths: DeletePaths) -> None:
             seen.append((index, user_delete_world.db.get_user(user_delete_world.sam) is not None))
-            return original[index](*args, **kwargs)
+            return original[index](db, user, paths)
 
         return step
 
@@ -368,7 +402,9 @@ def test_a_full_run_deletes_the_user_last_and_only_their_unreferenced_art(
     _assert_fully_deleted(user_delete_world, *baseline)
 
 
-def test_step_4_removes_art_files_no_row_references(user_delete_world, paths, monkeypatch):
+def test_step_4_removes_art_files_no_row_references(
+    user_delete_world: World, paths: DeletePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _crash_after(monkeypatch, 4)
 
     with pytest.raises(Crash):
@@ -386,8 +422,12 @@ def test_step_4_removes_art_files_no_row_references(user_delete_world, paths, mo
 
 @pytest.mark.parametrize("step", [1, 2, 3, 4, 5])
 def test_a_crash_after_any_step_then_a_rerun_converges(
-    user_delete_world, paths, baseline, monkeypatch, step
-):
+    user_delete_world: World,
+    paths: DeletePaths,
+    baseline: tuple[dict[str, set], dict[str, set], dict[str, set[int]]],
+    monkeypatch: pytest.MonkeyPatch,
+    step: int,
+) -> None:
     original = _crash_after(monkeypatch, step)
 
     with pytest.raises(Crash):
@@ -400,12 +440,12 @@ def test_a_crash_after_any_step_then_a_rerun_converges(
 
 
 def test_a_failure_inside_step_3_rolls_the_whole_transaction_back(
-    user_delete_world, paths, monkeypatch
-):
+    user_delete_world: World, paths: DeletePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
     before = dump(user_delete_world.db)
     real_order = user_delete.delete_order
 
-    def failing_order():
+    def failing_order() -> list[str]:
         order = list(real_order())
         return [*order, "__no_such_table__"]
 
@@ -415,7 +455,7 @@ def test_a_failure_inside_step_3_rolls_the_whole_transaction_back(
     marked = dump(user_delete_world.db)
     monkeypatch.setattr(user_delete, "delete_order", failing_order)
 
-    with pytest.raises(Exception):
+    with pytest.raises(KeyError, match="__no_such_table__"):
         user_delete.STEPS[2](
             user_delete_world.db, _sam(user_delete_world), paths
         )  # step 3, unpatched
@@ -427,7 +467,11 @@ def test_a_failure_inside_step_3_rolls_the_whole_transaction_back(
 # --- the art sweep and misconfigured directories ----------------------------------------
 
 
-def test_the_art_sweep_matches_by_name_not_by_stored_directory(user_delete_world, paths, baseline):
+def test_the_art_sweep_matches_by_name_not_by_stored_directory(
+    user_delete_world: World,
+    paths: DeletePaths,
+    baseline: tuple[dict[str, set], dict[str, set], dict[str, set[int]]],
+) -> None:
     """A data dir reached by another spelling (APFS case, a moved or restored
     backup) must not make every referenced art file look orphaned."""
     for name in ("a", "c", "d"):
@@ -446,7 +490,9 @@ def test_the_art_sweep_matches_by_name_not_by_stored_directory(user_delete_world
     assert not user_delete_world.files["orphan_art"].exists()
 
 
-def test_the_art_sweep_removes_only_art_named_files(user_delete_world, paths):
+def test_the_art_sweep_removes_only_art_named_files(
+    user_delete_world: World, paths: DeletePaths
+) -> None:
     """Anything in cover_art/ that is not ``<sha256>.<ext>`` is not ours."""
     run_user_delete(user_delete_world.db, user_delete_world.sam, paths)
 
@@ -454,7 +500,9 @@ def test_the_art_sweep_removes_only_art_named_files(user_delete_world, paths):
     assert user_delete_world.files["not_art_notes"].exists()
 
 
-def test_a_symlinked_cover_art_dir_is_refused(user_delete_world, paths, tmp_path):
+def test_a_symlinked_cover_art_dir_is_refused(
+    user_delete_world: World, paths: DeletePaths, tmp_path: Path
+) -> None:
     pictures = tmp_path / "pictures"
     pictures.mkdir()
     (pictures / ("f" * 64 + ".jpg")).write_bytes(b"a picture")
@@ -470,14 +518,18 @@ def test_a_symlinked_cover_art_dir_is_refused(user_delete_world, paths, tmp_path
     assert (pictures / ("f" * 64 + ".jpg")).exists()
 
 
-def _overlapping_world(tmp_path, monkeypatch, **overrides):
+def _overlapping_world(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **overrides: object
+) -> tuple[World, DeletePaths]:
     monkeypatch.chdir(tmp_path)
     world = build_world(cli_settings(tmp_path, **overrides))
     return world, DeletePaths.from_settings(world.settings)
 
 
 @pytest.mark.parametrize("folder", ["music", "data", "import"])
-def test_a_user_root_that_is_a_configured_directory_is_refused(tmp_path, monkeypatch, folder):
+def test_a_user_root_that_is_a_configured_directory_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str
+) -> None:
     """USER_IMPORT_DIR misconfigured as the parent of the other dirs: a user
     whose folder is named like one of them must not take it down."""
     world, paths = _overlapping_world(tmp_path, monkeypatch, user_import_dir=tmp_path)
@@ -493,7 +545,9 @@ def test_a_user_root_that_is_a_configured_directory_is_refused(tmp_path, monkeyp
     assert world.settings.music_library_dir.is_dir()
 
 
-def test_a_user_root_containing_another_users_root_is_refused(tmp_path, monkeypatch):
+def test_a_user_root_containing_another_users_root_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """With USER_IMPORT_DIR = MUSIC_LIBRARY_DIR/.import-unpack (misconfigured),
     a user whose folder is named u<alex's id> has an import root that is Alex's
     unpack folder."""
@@ -513,14 +567,16 @@ def test_a_user_root_containing_another_users_root_is_refused(tmp_path, monkeypa
 # --- the user's deletion quarantine (.deleting/<id>) ----------------------------------
 
 
-def _quarantine(world, uid):
+def _quarantine(world: World, uid: int) -> Path:
     path = world.settings.music_library_dir / ".deleting" / str(uid) / "op" / "track.flac"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"quarantined master")
     return path
 
 
-def test_step_2_removes_only_the_users_quarantine_folder(user_delete_world, paths, monkeypatch):
+def test_step_2_removes_only_the_users_quarantine_folder(
+    user_delete_world: World, paths: DeletePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
     sam_q, alex_q = (
         _quarantine(user_delete_world, user_delete_world.sam),
         _quarantine(user_delete_world, user_delete_world.alex),
@@ -537,7 +593,9 @@ def test_step_2_removes_only_the_users_quarantine_folder(user_delete_world, path
     assert not exists(sam_q)
 
 
-def test_a_symlinked_quarantine_folder_is_refused(user_delete_world, paths):
+def test_a_symlinked_quarantine_folder_is_refused(
+    user_delete_world: World, paths: DeletePaths
+) -> None:
     alex_q = _quarantine(user_delete_world, user_delete_world.alex)
     deleting = user_delete_world.settings.music_library_dir / ".deleting"
     (deleting / str(user_delete_world.sam)).symlink_to(
@@ -556,8 +614,8 @@ def test_a_symlinked_quarantine_folder_is_refused(user_delete_world, paths):
 
 
 def test_a_users_import_unpack_reservations_and_unpack_folders_go_with_the_user(
-    user_delete_world, paths
-):
+    user_delete_world: World, paths: DeletePaths
+) -> None:
     """The unpack folders live in the user's ``workspace/u<id>/`` and the
     reservations are owned rows of ``storage_reservations`` of purpose
     ``import_unpack``: both go with the user, the other user's stay."""

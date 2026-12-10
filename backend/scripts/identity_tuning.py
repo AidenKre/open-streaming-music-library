@@ -18,7 +18,12 @@ import shutil
 import statistics
 import sys
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.services.fingerprinter import Fingerprinter, FpcalcFingerprinter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -75,7 +80,7 @@ def _fmt_stats(scores: list[float]) -> str:
     )
 
 
-def _build_fingerprinter(fpcalc: str | None):
+def _build_fingerprinter(fpcalc: str | None) -> FpcalcFingerprinter:
     from app.config import settings
     from app.services.fingerprinter import FpcalcFingerprinter, probe_fpcalc_version
 
@@ -87,8 +92,10 @@ def _build_fingerprinter(fpcalc: str | None):
     )
 
 
-def main(argv=None, *, fingerprinter=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def main(argv: Sequence[str] | None = None, *, fingerprinter: Fingerprinter | None = None) -> int:
+    from app.core.invariant import not_none
+
+    ap = argparse.ArgumentParser(description=not_none(__doc__, "the docstring").splitlines()[0])
     ap.add_argument("corpus_dir")
     ap.add_argument("labels_csv")
     ap.add_argument("--synthetic", action="store_true")
@@ -131,7 +138,10 @@ def main(argv=None, *, fingerprinter=None) -> int:
         pa, pb = prints[a], prints[b]
         score = None
         if isinstance(pa, FingerprintIdentity) and isinstance(pb, FingerprintIdentity):
-            if not within_duration_window(pa.duration_s, pb.duration_s, params):
+            # A current print always has its duration.
+            da = not_none(pa.duration_s, "a current print's duration")
+            db = not_none(pb.duration_s, "a current print's duration")
+            if not within_duration_window(da, db, params):
                 unscored.setdefault(label, Counter())["outside_duration_window"] += 1
             elif (
                 cmp := compare_fingerprints(
@@ -156,7 +166,8 @@ def main(argv=None, *, fingerprinter=None) -> int:
     if args.synthetic:
         out("SYNTHETIC corpus: synthetic; not a threshold validation")
     out(
-        f"fingerprinter: {fingerprinter.name} {fingerprinter.tool_version} ({fingerprinter.algorithm})"
+        f"fingerprinter: {fingerprinter.name} {fingerprinter.tool_version} "
+        f"({fingerprinter.algorithm})"
     )
     out(f"current FP_STRONG {params.strong}  FP_POSSIBLE {params.possible}")
     out("\ncorpus composition (pairs per label):")
@@ -184,10 +195,11 @@ def main(argv=None, *, fingerprinter=None) -> int:
             + (f"  not scored: {extra}" if extra else "")
         )
 
-    positives = [s for l, s in results if l in POSITIVE]
-    negatives = [(l, s) for l, s in results if l in NEGATIVE and s is not None]
+    positives = [s for label, s in results if label in POSITIVE]
+    negatives = [(label, s) for label, s in results if label in NEGATIVE and s is not None]
     out(
-        "\nthreshold  (matched = score >= threshold; the finder's duration window is applied; unscored positives are FN)"
+        "\nthreshold  (matched = score >= threshold; the finder's duration window is applied; "
+        "unscored positives are FN)"
     )
     for t in GRID:
         tp = sum(1 for s in positives if s is not None and s >= t)
@@ -209,7 +221,7 @@ def main(argv=None, *, fingerprinter=None) -> int:
         out("\nsuggested FP_STRONG: none (no negative pair was scored)")
 
     # Highest step keeping at least 99% of the positives (unscored ones are misses).
-    def keeps_99_percent(t):
+    def keeps_99_percent(t: float) -> bool:
         tp = sum(1 for s in positives if s is not None and s >= t)
         return 100 * tp >= 99 * len(positives)
 
@@ -231,8 +243,8 @@ def main(argv=None, *, fingerprinter=None) -> int:
             )
         else:
             out(f"suggested FP_POSSIBLE: {possible:.2f}")
-        above = Counter(l for l, s in negatives if s >= possible)
-        listed = ", ".join(f"{l} {above[l]}" for l in NEGATIVE if l in above)
+        above = Counter(label for label, s in negatives if s >= possible)
+        listed = ", ".join(f"{label} {above[label]}" for label in NEGATIVE if label in above)
         out(f"negatives at or above FP_POSSIBLE {possible:.2f}: {listed or 'none'}")
     return 0
 

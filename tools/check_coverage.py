@@ -1,0 +1,97 @@
+"""check.py's two coverage commands for the app."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+from pathlib import Path
+
+from tools.check_git import changed, inside, present
+from tools.check_session import Session
+
+PART_OF = re.compile(r"^part\s+of\b", re.M)
+
+
+# --- coverage ----------------------------------------------------------------------
+
+# A coverage run records nothing for these, even when a test loaded them
+DECLARATION_ONLY = (
+    "frontend/lib/api/token_permit.dart",
+    "frontend/lib/models/library_permission_text.dart",
+    "frontend/lib/models/server_blocked_reason.dart",
+    "frontend/lib/services/local_resettable.dart",
+    "frontend/lib/ui/shell/shell_tab.dart",
+)
+
+
+def library_files(front: Path) -> list[str]:
+    """Every library in lib/, from frontend/: generated and part files are not one."""
+    found = sorted(p.relative_to(front).as_posix() for p in (front / "lib").rglob("*.dart"))
+    return [
+        f
+        for f in found
+        if not f.endswith(".g.dart") and not PART_OF.search((front / f).read_text(errors="replace"))
+    ]
+
+
+def cmd_coverage_imports(session: Session, _args: argparse.Namespace) -> None:
+    """A coverage run records only what a test loaded, so without this test a file no
+    test imports would be absent from lcov.info instead of uncovered."""
+    imports = [
+        f"import 'package:frontend/{path[len('lib/') :]}' as lib_{i};"
+        for i, path in enumerate(library_files(session.front))
+    ]
+    # analysis_options.yaml excludes test_shards/, so the unused imports pass
+    lines = [
+        "// Written by tools/check.py coverage-imports; not committed.",
+        "import 'package:flutter_test/flutter_test.dart';",
+        *imports,
+        "",
+        "void main() {",
+        "  test('every library in lib/ loads', () {});",
+        "}",
+    ]
+    out = session.front / "test_shards" / "coverage_imports_test.dart"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("".join(f"{line}\n" for line in lines))
+
+
+def git_paths(root: Path, lcov: Path) -> set[str]:
+    """Rewrites lcov.info's SF: paths as git names them (frontend/lib/...) and returns
+    them. A second run changes nothing."""
+    real_root = os.path.realpath(root)
+    lines = lcov.read_text().splitlines()
+    names: set[str] = set()
+    for i, line in enumerate(lines):
+        if not line.startswith("SF:"):
+            continue
+        path = line[len("SF:") :]
+        if os.path.isabs(path):
+            path = "".join(inside(real_root, path)) or path
+        elif path.startswith("lib/"):
+            path = "frontend/" + path
+        names.add(path)
+        lines[i] = "SF:" + path
+    lcov.write_text("".join(f"{line}\n" for line in lines))
+    return names
+
+
+def cmd_coverage_assert(session: Session, args: argparse.Namespace) -> None:
+    root = session.root
+    lcov = session.front / "coverage" / "lcov.info"
+    if not lcov.is_file():
+        session.problem("frontend/coverage/lcov.info is missing; run flutter test --coverage first")
+        return
+    recorded = git_paths(root, lcov)
+    unrecorded = [
+        f
+        for f in present(root, changed(root, args.base))
+        if f.startswith("frontend/lib/")
+        and f.endswith(".dart")
+        and not f.endswith(".g.dart")
+        and f not in recorded
+        and f not in DECLARATION_ONLY
+    ]
+    if unrecorded:
+        session.problem("these changed files have no record in coverage/lcov.info:", unrecorded)

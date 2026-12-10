@@ -16,11 +16,14 @@ contains that phrase.
 Every case posts through the real ``POST /history`` and reads the row back;
 the expected payloads are written out by hand."""
 
+from pathlib import Path
+
 import pytest
 
 from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_outbox_helpers import TIMESTAMP
 from tests.lastfm_outbox_helpers import queue_direct as _queue
+from tests.lastfm_sender_rig import SenderRig
 
 DAY_MS = 86_400_000
 
@@ -28,7 +31,9 @@ DAY_MS = 86_400_000
 # ── what is sent ─────────────────────────────────────────────────────────────
 
 
-def _expect(artist="Radiohead", track="Airbag", **optional):
+def _expect(
+    artist: str = "Radiohead", track: str = "Airbag", **optional: str
+) -> dict[str, str | int]:
     payload = {"artist": artist, "track": track, "timestamp": TIMESTAMP}
     payload.update(optional)
     payload["duration"] = 284
@@ -45,7 +50,9 @@ def _expect(artist="Radiohead", track="Airbag", **optional):
             id="trimmed",
         ),
         pytest.param(
-            {"artist": " Radiohead　"}, _expect(album="OK Computer"), id="unicode-space-trimmed"
+            {"artist": "\u00a0Radiohead　"},
+            _expect(album="OK Computer"),
+            id="unicode-space-trimmed",
         ),
         # The album artist stands in for an empty artist ...
         pytest.param(
@@ -116,8 +123,12 @@ def _expect(artist="Radiohead", track="Airbag", **optional):
             id="ampersand",
         ),
         pytest.param(
-            {"artist": "Guns N’ Roses", "title": "Don’t Cry", "album": "Use Your Illusion I"},
-            _expect("Guns N’ Roses", "Don’t Cry", album="Use Your Illusion I"),
+            {
+                "artist": "Guns N\u2019 Roses",
+                "title": "Don\u2019t Cry",
+                "album": "Use Your Illusion I",
+            },
+            _expect("Guns N\u2019 Roses", "Don\u2019t Cry", album="Use Your Illusion I"),
             id="curly-apostrophe",
         ),
         pytest.param(
@@ -150,7 +161,12 @@ def _expect(artist="Radiohead", track="Airbag", **optional):
         ),
     ],
 )
-def test_the_payload_holds_the_trimmed_tags_by_the_rules(direct_matrix, tmp_path, tags, expected):
+def test_the_payload_holds_the_trimmed_tags_by_the_rules(
+    direct_matrix: SenderRig,
+    tmp_path: Path,
+    tags: dict[str, str | None],
+    expected: dict[str, str | int],
+) -> None:
     assert _queue(direct_matrix, tmp_path, tags=tags) == expected
 
 
@@ -185,7 +201,9 @@ def test_the_payload_holds_the_trimmed_tags_by_the_rules(direct_matrix, tmp_path
         pytest.param({"title": "Air\x85bag"}, id="c1-control"),
     ],
 )
-def test_a_listen_that_cannot_be_described_is_not_queued(direct_matrix, tmp_path, tags):
+def test_a_listen_that_cannot_be_described_is_not_queued(
+    direct_matrix: SenderRig, tmp_path: Path, tags: dict[str, str | None]
+) -> None:
     assert _queue(direct_matrix, tmp_path, tags=tags) is None
 
 
@@ -202,7 +220,9 @@ WALL_MS = 1_800_000_000_000
         (WALL_MS - 20 * DAY_MS, 1_798_272_000),  # old listens are the sender's to drop
     ],
 )
-def test_a_listen_up_to_24_hours_ahead_is_queued(direct_matrix, tmp_path, occurred_at, timestamp):
+def test_a_listen_up_to_24_hours_ahead_is_queued(
+    direct_matrix: SenderRig, tmp_path: Path, occurred_at: int, timestamp: int
+) -> None:
     payload = _queue(direct_matrix, tmp_path, occurred_at=occurred_at)
 
     assert payload is not None and payload["timestamp"] == timestamp
@@ -211,14 +231,18 @@ def test_a_listen_up_to_24_hours_ahead_is_queued(direct_matrix, tmp_path, occurr
 @pytest.mark.parametrize(
     "occurred_at", [WALL_MS + DAY_MS + 1, WALL_MS + 2 * DAY_MS, 253402300799999]
 )
-def test_a_listen_more_than_24_hours_ahead_is_not_queued(direct_matrix, tmp_path, occurred_at):
+def test_a_listen_more_than_24_hours_ahead_is_not_queued(
+    direct_matrix: SenderRig, tmp_path: Path, occurred_at: int
+) -> None:
     assert _queue(direct_matrix, tmp_path, occurred_at=occurred_at) is None
 
 
 # Trimming is Python's ``str.strip()``, which also removes the separator
 # controls U+001C..U+001F and U+0085 at the ends; a control character left
 # inside a field still refuses the listen (see above).
-def test_r1_separator_controls_at_the_ends_are_trimmed_like_spaces(direct_matrix, tmp_path):
+def test_r1_separator_controls_at_the_ends_are_trimmed_like_spaces(
+    direct_matrix: SenderRig, tmp_path: Path
+) -> None:
     tags = {"title": "Airbag\x1f", "artist": "\x85Radiohead\x1c", "album": "OK Computer\x1e"}
 
     assert _queue(direct_matrix, tmp_path, tags=tags) == _expect(album="OK Computer")

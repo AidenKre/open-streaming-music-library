@@ -11,19 +11,26 @@ import hashlib
 import itertools
 import json
 import uuid as uuid_mod
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Required, TypedDict, Unpack
 
 from app import config
+from app.config import Settings
 from app.core.job_runtime import CancelTokens
+from app.database.database import Database
 from app.services.audio_identity import (
     AudioIdentity,
     ExactAudioHash,
     FingerprintIdentity,
     compute_identity,
 )
+from app.services.duplicate_detection import MatcherParams
+from app.services.ffmpeg_runner import NO_OPTIONS, FfmpegProcessRegistry, ToolOptions
+from app.services.fingerprinter import Fingerprinter, FingerprintFailure, RawFingerprint
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_validation import UploadValidationWorker, probe_upload, upload_check_level
+from app.services.work_pool import UserTurns, WorkLevel, WorkPool
 from tests.identity_worker_fixtures import sql
 from tests.pool_rig import BOOT, SourcePoolRig
 from tests.tool_call_capture import option_fields, tool_call
@@ -39,8 +46,38 @@ def new_uuid() -> str:
 STAGE_COLUMNS = ("part_path", "updated_at")  # the columns a caller may set in the insert
 
 
+class StageColumns(TypedDict, total=False):
+    part_path: str | None
+    updated_at: int
+
+
+class StageFields(StageColumns, total=False):
+    batch_uuid: str | None
+    item_uuid: str | None
+    lease: str | None
+    progress_at: int | None
+    batch_created_at: int
+    record_source: bool
+
+
+class ZipStageFields(StageFields, total=False):
+    owner_id: int | None
+    state: str
+
+
+class ReadyFields(StageFields, total=False):
+    owner_id: int | None
+    content: bytes
+    filename: str
+
+
+class StageOptions(ReadyFields, total=False):
+    state: str
+
+
 def stage_item(
-    db,
+    # Reason: callers pass both database kinds; the body reads owner_id unguarded
+    db,  # noqa: ANN001
     uploads_root: Path,
     *,
     owner_id: int | None = None,
@@ -53,7 +90,7 @@ def stage_item(
     progress_at: int | None = None,
     batch_created_at: int = 100,
     record_source: bool = True,
-    **columns,
+    **columns: object,
 ) -> dict:
     """One staged item (and its batch, if new) as the upload PUT leaves it. ``columns``
     (only ``STAGE_COLUMNS``) are written with the insert. Without ``record_source``
@@ -105,14 +142,14 @@ def stage_item(
     if record_source:
         sql(
             db,
-            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, "
-            "created_at) VALUES (?, ?, ?, ?, NULL, 0)",
+            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, "
+            "bytes, lease_boot_id, created_at) VALUES (?, ?, ?, ?, NULL, 0)",
             (owner, UPLOAD_SOURCE, item, len(content)),
         )
     return {"owner_id": owner, "item_uuid": item, "batch_uuid": batch, "source": source}
 
 
-def item_row(db, staged: dict) -> dict:
+def item_row(db: Database, staged: dict) -> dict:
     [row] = sql(
         db,
         "SELECT * FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
@@ -121,7 +158,7 @@ def item_row(db, staged: dict) -> dict:
     return row
 
 
-def identity_row(db, staged: dict) -> dict | None:
+def identity_row(db: Database, staged: dict) -> dict | None:
     rows = sql(
         db,
         "SELECT * FROM upload_item_audio_identity WHERE owner_id = ? AND item_uuid = ?",
@@ -130,12 +167,12 @@ def identity_row(db, staged: dict) -> dict | None:
     return rows[0] if rows else None
 
 
-def report_of(db, staged: dict) -> dict | None:
+def report_of(db: Database, staged: dict) -> dict | None:
     text = item_row(db, staged)["duplicate_report"]
     return None if text is None else json.loads(text)
 
 
-def source_rows(db, staged: dict) -> list[dict]:
+def source_rows(db: Database, staged: dict) -> list[dict]:
     return sql(
         db,
         "SELECT purpose, bytes FROM storage_reservations WHERE owner_id = ? AND subject_ref = ?",
@@ -144,12 +181,12 @@ def source_rows(db, staged: dict) -> list[dict]:
 
 
 def detected(
-    codec="flac",
+    codec: str = "flac",
     *,
     duration_s: float | None = 12.5,
-    mime="audio/flac",
-    container="flac",
-    title="Airbag",
+    mime: str = "audio/flac",
+    container: str = "flac",
+    title: str | None = "Airbag",
 ) -> dict:
     return {
         "v": 1,
@@ -175,15 +212,23 @@ def detected(
     }
 
 
+class ProbeKwargs(TypedDict, total=False):
+    timeout_s: float
+    options: Required[ToolOptions]
+    run: Callable[..., object]
+
+
 class FakeProbe:
     """``probe_upload`` stand-in: returns ``result`` (a dict, or an exception to raise)."""
 
-    def __init__(self, result: Any = None):
+    def __init__(self, result: dict | BaseException | None = None) -> None:
         self.result = detected() if result is None else result
         self.calls: list[dict] = []
-        self.mid = None  # runs once inside the probe (a racing request)
+        self.mid: Callable[[], object] | None = (
+            None  # runs once inside the probe (a racing request)
+        )
 
-    def __call__(self, path, **kwargs):
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         options = tool_call(probe_upload, path, **kwargs)["options"]
         self.calls.append({"path": Path(path), **option_fields(options)})
         if self.mid is not None:
@@ -202,7 +247,7 @@ def exact_for(content: bytes) -> ExactAudioHash:
 VARIED = tuple(i << 18 for i in range(200))
 
 
-def print_of(items=VARIED, duration_s=200.0) -> FingerprintIdentity:
+def print_of(items: Iterable[int] = VARIED, duration_s: float = 200.0) -> FingerprintIdentity:
     return FingerprintIdentity("current", "fakeprint", "chromaprint-2", duration_s, tuple(items))
 
 
@@ -210,14 +255,14 @@ class FakeCompute:
     """``compute_identity`` stand-in: exact from the file's bytes; the print from
     ``prints[content]`` (default: none when no fingerprinter is passed, else a varied print)."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls: list[dict] = []
         self.prints: dict[bytes, Any] = {}
         self.exact: dict[bytes, Any] = {}
         self.raises: BaseException | None = None
-        self.mid = None
+        self.mid: Callable[[], object] | None = None
 
-    def __call__(self, path, codec_hint, **kwargs):
+    def __call__(self, path: Path, codec_hint: str | None, **kwargs: object) -> AudioIdentity:
         call = tool_call(compute_identity, path, codec_hint, **kwargs)
         self.calls.append({**call, "path": Path(path)})
         if self.mid is not None:
@@ -237,11 +282,11 @@ class FakeCompute:
         )
 
 
-class FakeRegistry:
-    def __init__(self):
+class FakeRegistry(FfmpegProcessRegistry):
+    def __init__(self) -> None:
         self.killed: list[Any] = []
 
-    def kill(self, job_id) -> bool:
+    def kill(self, job_id: object) -> bool:
         self.killed.append(job_id)
         return True
 
@@ -249,20 +294,52 @@ class FakeRegistry:
         pass
 
 
-FINGERPRINTER = object()  # a "tool present" marker; the fake compute never calls it
+class _PresentFingerprinter:
+    """A "tool present" marker; the fake compute never calls it."""
+
+    name = "present"
+    algorithm = "present"
+    tool_version = "0"
+
+    def fingerprint(
+        self, path: Path, *, max_seconds: int = 120, options: ToolOptions = NO_OPTIONS
+    ) -> RawFingerprint | FingerprintFailure:
+        raise AssertionError("the fake compute never fingerprints")
+
+
+FINGERPRINTER = _PresentFingerprinter()
+
+
+class CheckerOptions(TypedDict, total=False):
+    params: MatcherParams | None
+    clock: Callable[[], float]
+    idle_poll_s: float
+    settings: Settings
+    pool: WorkPool | None
+    instance: int
+    sources: Mapping[str, object] | None
+    turns: UserTurns | None
+    matching_helper: object
+    identity_worker_enabled: bool
+    waiting_work: object
+
+
+class WorkerOptions(CheckerOptions, total=False):
+    zip_handler: object
 
 
 def make_worker(
-    db,
+    db: Database,
     uploads_root: Path,
     *,
-    probe=None,
-    compute=None,
-    fingerprinter=None,
-    boot_id=BOOT,
-    tokens=None,
-    registry=None,
-    **kwargs,
+    probe: Callable[..., dict] | None = None,
+    compute: Callable[..., AudioIdentity] | None = None,
+    fingerprinter: Fingerprinter | None = None,
+    boot_id: str = BOOT,
+    tokens: CancelTokens | None = None,
+    registry: FfmpegProcessRegistry | None = None,
+    # Reason: tests pass stand-in sources and helpers the worker's declared types reject
+    **kwargs,  # noqa: ANN003
 ) -> UploadValidationWorker:
     kwargs.setdefault("settings", config.settings)
     return UploadValidationWorker(
@@ -284,13 +361,13 @@ class CheckPool(SourcePoolRig):
 
     def __init__(
         self,
-        db,
+        db: Database,
         *,
         hard_maximum: int = 2,
         budget: int | None = None,
         boot_id: str = BOOT,
-        query=None,
-    ):
+        query: Callable[[], WorkLevel | None] | None = None,
+    ) -> None:
         super().__init__(
             db,
             source="upload_check",

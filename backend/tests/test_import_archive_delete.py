@@ -9,12 +9,15 @@ import errno
 import logging
 import os
 import zipfile
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING, NoReturn
 from unittest.mock import MagicMock
 
 import pytest
 
 from app.core.disk_blocks import block_size, disk_cost
+from app.database.database import Database
 from app.services import file_watcher, ingestion
 from app.services.file_watcher import FileWatcher
 from app.services.import_archive import ArchiveUnpacker
@@ -25,32 +28,40 @@ from tests.archive_builders import write_tar
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 from tests.upload_zip_fixtures import tiny_limits
 
+if TYPE_CHECKING:
+    from _typeshed import StrOrBytesPath, StrPath
+
 OPERATOR = "uvicorn.error"
 OWNER = 7
-DELETED = f"An archive in an import folder of user {OWNER} was imported in full (2 audio files) and deleted."
+DELETED = (
+    f"An archive in an import folder of user {OWNER} was imported in full (2 audio "
+    "files) and deleted."
+)
 
 
-def _ingestor(tmp_path, organize=None):
+def _ingestor(
+    tmp_path: Path, organize: Callable[[Path], ImportOutcome | bool] | None = None
+) -> Ingestor:
     return Ingestor(
         IngestorContext(
             workspace_dir=tmp_path / "workspace" / f"u{OWNER}",
             organize_function=organize or MagicMock(return_value=ImportOutcome.IMPORTED),
-            archives=ArchiveUnpacker(owner_id=OWNER, ledger=None, limits=lambda: tiny_limits()),
+            archives=ArchiveUnpacker(owner_id=OWNER, ledger=None, limits=tiny_limits),
         )
     )
 
 
-def _by_name(outcomes):
+def _by_name(outcomes: Mapping[str, ImportOutcome]) -> MagicMock:
     return MagicMock(side_effect=lambda p: outcomes.get(Path(p).name, ImportOutcome.IMPORTED))
 
 
-def _folder(tmp_path):
+def _folder(tmp_path: Path) -> Path:
     folder = tmp_path / "import-users" / "sam"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 
 
-def _zip(path, members):
+def _zip(path: Path, members: Mapping[str, bytes]) -> Path:
     with zipfile.ZipFile(path, "w") as z:
         for name, data in members.items():
             z.writestr(name, data)
@@ -67,19 +78,24 @@ ALBUM = {
 }
 
 
-def _album_zip(folder, name="album.zip"):
+def _album_zip(folder: Path, name: str = "album.zip") -> Path:
     return _zip(folder / name, ALBUM)
 
 
-def _album_tar(folder):
+def _album_tar(folder: Path) -> Path:
     return write_tar(folder / "album.tar", list(ALBUM.items()))
 
 
-def _lines(caplog):
+def _lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.name == OPERATOR]
 
 
-def _ingest(tmp_path, archive, caplog, organize=None):
+def _ingest(
+    tmp_path: Path,
+    archive: Path,
+    caplog: pytest.LogCaptureFixture,
+    organize: Callable[[Path], ImportOutcome | bool] | None = None,
+) -> ImportOutcome:
     with caplog.at_level(logging.INFO):
         return _ingestor(tmp_path, organize).ingest(
             archive, imported_dir=archive.parent / ".imported"
@@ -90,7 +106,9 @@ def _ingest(tmp_path, archive, caplog, organize=None):
 
 
 @pytest.mark.parametrize("make", [_album_zip, _album_tar], ids=["zip", "tar"])
-def test_an_archive_whose_every_audio_file_was_imported_is_deleted(tmp_path, caplog, make):
+def test_an_archive_whose_every_audio_file_was_imported_is_deleted(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, make: Callable[[Path], Path]
+) -> None:
     folder = _folder(tmp_path)
     archive = make(folder)
     organize = MagicMock(return_value=ImportOutcome.IMPORTED)
@@ -110,8 +128,8 @@ def test_an_archive_whose_every_audio_file_was_imported_is_deleted(tmp_path, cap
     "refusal", [ImportOutcome.DUPLICATE, ImportOutcome.FAILS_CHECK, ImportOutcome.NOT_AUDIO]
 )
 def test_g1_a_track_refused_for_its_own_content_sends_the_archive_to_imported(
-    tmp_path, caplog, refusal
-):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, refusal: ImportOutcome
+) -> None:
     """Also the accepted crash case: a retry after a crash before the delete
     finds the tracks already in the library (``duplicate``)."""
     folder = _folder(tmp_path)
@@ -127,7 +145,9 @@ def test_g1_a_track_refused_for_its_own_content_sends_the_archive_to_imported(
     assert DELETED not in _lines(caplog)
 
 
-def test_g2_an_archive_without_audio_is_set_aside_not_deleted(tmp_path, caplog):
+def test_g2_an_archive_without_audio_is_set_aside_not_deleted(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     folder = _folder(tmp_path)
     archive = _zip(folder / "readme.zip", {"readme.txt": b"no songs", "cover.jpg": b"jpeg"})
 
@@ -140,7 +160,9 @@ def test_g2_an_archive_without_audio_is_set_aside_not_deleted(tmp_path, caplog):
     ]
 
 
-def test_an_outside_failure_keeps_the_archive_in_place(tmp_path, caplog):
+def test_an_outside_failure_keeps_the_archive_in_place(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     folder = _folder(tmp_path)
     archive = _album_zip(folder)
 
@@ -150,7 +172,9 @@ def test_an_outside_failure_keeps_the_archive_in_place(tmp_path, caplog):
     assert archive.exists() and not (folder / ".imported").exists()
 
 
-def test_g3_an_archive_replaced_during_the_import_is_not_deleted(tmp_path, caplog):
+def test_g3_an_archive_replaced_during_the_import_is_not_deleted(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """The replacement has the same size and modification time (so the
     signature check cannot see it) but is another file."""
     folder = _folder(tmp_path)
@@ -158,7 +182,7 @@ def test_g3_an_archive_replaced_during_the_import_is_not_deleted(tmp_path, caplo
     st = os.stat(archive)
     replacement = b"R" * st.st_size
 
-    def organize(path):
+    def organize(path: Path) -> ImportOutcome:
         if Path(path).name == "b.flac":
             spare = folder / "spare"
             spare.write_bytes(replacement)
@@ -174,13 +198,17 @@ def test_g3_an_archive_replaced_during_the_import_is_not_deleted(tmp_path, caplo
     assert DELETED not in _lines(caplog)
 
 
-def test_g3_the_identity_is_checked_again_right_before_the_unlink(tmp_path, caplog, monkeypatch):
+def test_g3_the_identity_is_checked_again_right_before_the_unlink(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     folder = _folder(tmp_path)
     archive = _album_zip(folder)
     events = []
     real_identity, real_unlink = ingestion.file_identity, os.unlink
 
-    def unlink(path, *args, **kwargs):  # os.unlink is global: rmtree uses it too
+    def unlink(
+        path: "StrOrBytesPath", *args: int, **kwargs: int | None
+    ) -> None:  # os.unlink is global: rmtree uses it too
         if os.path.basename(os.fspath(path)) == archive.name:
             events.append(("unlink", archive.name))
         return real_unlink(path, *args, **kwargs)
@@ -203,11 +231,13 @@ def test_g3_the_identity_is_checked_again_right_before_the_unlink(tmp_path, capl
     assert [e for e in events if e[0] == "unlink"] == [("unlink", archive.name)]
 
 
-def test_g5_a_planned_audio_file_missing_from_the_unpack_keeps_the_archive(tmp_path, caplog):
+def test_g5_a_planned_audio_file_missing_from_the_unpack_keeps_the_archive(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     folder = _folder(tmp_path)
     archive = _album_zip(folder)
 
-    def organize(path):
+    def organize(path: Path) -> ImportOutcome:
         # The other unpacked files (each member has a folder of its own).
         for sibling in Path(path).parent.parent.rglob("*"):
             if sibling.is_file() and sibling != Path(path):
@@ -220,7 +250,9 @@ def test_g5_a_planned_audio_file_missing_from_the_unpack_keeps_the_archive(tmp_p
     assert archive.exists() and not (folder / ".imported").exists()
 
 
-def test_a_symlinked_archive_is_never_deleted(tmp_path, caplog):
+def test_a_symlinked_archive_is_never_deleted(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """A link is not read through either: it
     is not unpacked and not set aside, it stays where it is."""
     folder = _folder(tmp_path)
@@ -238,7 +270,7 @@ def test_a_symlinked_archive_is_never_deleted(tmp_path, caplog):
     assert DELETED not in _lines(caplog)
 
 
-def test_exactly_the_archive_is_removed(tmp_path, caplog):
+def test_exactly_the_archive_is_removed(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     folder = _folder(tmp_path)
     (folder / ".imported").mkdir()
     keep = {
@@ -261,10 +293,12 @@ def test_exactly_the_archive_is_removed(tmp_path, caplog):
 # --- a deletion that fails ----------------------------------------------------------
 
 
-def _refuse_unlink(monkeypatch, archive):
+def _refuse_unlink(monkeypatch: pytest.MonkeyPatch, archive: Path) -> None:
     real_unlink = os.unlink
 
-    def refuse(path, *args, **kwargs):  # os.unlink is global: rmtree uses it too
+    def refuse(
+        path: "StrOrBytesPath", *args: int, **kwargs: int | None
+    ) -> None:  # os.unlink is global: rmtree uses it too
         if (
             os.path.basename(os.fspath(path)) == archive.name
         ):  # by name: maybe relative to its folder
@@ -274,7 +308,9 @@ def _refuse_unlink(monkeypatch, archive):
     monkeypatch.setattr(ingestion.os, "unlink", refuse)
 
 
-def test_a_failed_deletion_leaves_the_archive_with_one_line(tmp_path, caplog, monkeypatch):
+def test_a_failed_deletion_leaves_the_archive_with_one_line(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     folder = _folder(tmp_path)
     archive = _album_zip(folder)
     before = archive.read_bytes()
@@ -291,7 +327,9 @@ def test_a_failed_deletion_leaves_the_archive_with_one_line(tmp_path, caplog, mo
     assert str(tmp_path) not in _lines(caplog)[0]
 
 
-def test_a_failed_deletion_is_not_retried_in_the_same_run(tmp_path, caplog, monkeypatch):
+def test_a_failed_deletion_is_not_retried_in_the_same_run(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     folder = _folder(tmp_path)
     archive = _album_zip(folder)
     _refuse_unlink(monkeypatch, archive)
@@ -319,8 +357,8 @@ def test_a_failed_deletion_is_not_retried_in_the_same_run(tmp_path, caplog, monk
 
 
 def test_a_folder_swapped_between_the_check_and_the_removal_never_costs_another_archive(
-    tmp_path, caplog, monkeypatch
-):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """After the last identity check and before the removal, the archive's
     folder is swapped for a link to another user's folder, which holds an
     archive of the same name. The removal goes to the folder that was checked
@@ -336,7 +374,9 @@ def test_a_folder_swapped_between_the_check_and_the_removal_never_costs_another_
     real_unlink = os.unlink
     swapped = []
 
-    def swap_then_unlink(path, *args, **kwargs):  # os.unlink is global: rmtree uses it too
+    def swap_then_unlink(
+        path: "StrOrBytesPath", *args: int, **kwargs: int | None
+    ) -> None:  # os.unlink is global: rmtree uses it too
         if not swapped and os.path.basename(os.fspath(path)) == archive.name:
             swapped.append(path)
             os.rename(albums, folder / "albums-moved-away")
@@ -354,7 +394,7 @@ def test_a_folder_swapped_between_the_check_and_the_removal_never_costs_another_
     assert outcome is ImportOutcome.IMPORTED and _lines(caplog) == [DELETED]
 
 
-def _alices_archive(tmp_path):
+def _alices_archive(tmp_path: Path) -> tuple[Path, Path]:
     """Another user's folder with an archive of the same name, other bytes."""
     alices = tmp_path / "import-users" / "alice"
     alices.mkdir(parents=True)
@@ -362,8 +402,8 @@ def _alices_archive(tmp_path):
 
 
 def test_a_folder_swapped_right_before_the_set_aside_never_moves_another_archive(
-    tmp_path, caplog, monkeypatch
-):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The archive is set aside (one track is already in the library). Its
     folder is swapped for a link to another user's folder, holding an archive
     of the same name, at the very move. The move takes the file from the
@@ -378,7 +418,9 @@ def test_a_folder_swapped_right_before_the_set_aside_never_moves_another_archive
     real_rename = os.rename
     swapped = []
 
-    def swap_then_rename(src, dst, *args, **kwargs):
+    def swap_then_rename(
+        src: "StrOrBytesPath", dst: "StrOrBytesPath", *args: int, **kwargs: int | None
+    ) -> None:
         if not swapped and os.path.basename(os.fspath(src)) == archive.name:
             swapped.append(src)
             real_rename(albums, folder / "albums-moved-away")
@@ -398,8 +440,8 @@ def test_a_folder_swapped_right_before_the_set_aside_never_moves_another_archive
 
 
 def test_a_folder_swapped_before_the_set_aside_opens_it_is_a_changed_file(
-    tmp_path, caplog, monkeypatch
-):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The swap comes after the last look by name and before the move opens
     the archive's folder: the folder it opens is the other user's, the file of
     that name there is not the one that was imported, and nothing is moved."""
@@ -412,7 +454,7 @@ def test_a_folder_swapped_before_the_set_aside_opens_it_is_a_changed_file(
     real_open = os.open
     swapped = []
 
-    def swap_then_open(path, flags, *args, **kwargs):
+    def swap_then_open(path: "StrPath", flags: int, *args: int, **kwargs: int | None) -> int:
         if not swapped and Path(os.fspath(path)) == albums:
             swapped.append(path)
             os.rename(albums, folder / "albums-moved-away")
@@ -435,15 +477,17 @@ def test_a_folder_swapped_before_the_set_aside_opens_it_is_a_changed_file(
 
 
 def test_an_archive_gone_at_its_set_aside_is_a_changed_file_not_a_kept_one(
-    tmp_path, caplog, monkeypatch
-):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Removed by someone between the last look and the move: nothing is kept,
     so no line says it stays, and nothing is remembered."""
     folder = _folder(tmp_path)
     archive = _album_zip(folder)
     real_rename = os.rename
 
-    def removed_then_rename(src, dst, *args, **kwargs):
+    def removed_then_rename(
+        src: "StrOrBytesPath", dst: "StrOrBytesPath", *args: int, **kwargs: int | None
+    ) -> None:
         if os.path.basename(os.fspath(src)) == archive.name and archive.exists():
             archive.unlink()
         return real_rename(src, dst, *args, **kwargs)
@@ -462,7 +506,7 @@ def test_an_archive_gone_at_its_set_aside_is_a_changed_file_not_a_kept_one(
 # --- a set-aside that fails ---------------------------------------------------------
 
 
-def _kept_line(reason):
+def _kept_line(reason: str) -> str:
     return (
         f"An archive in an import folder of user {OWNER} could not be set aside in .imported"
         f" ({reason}); it stays in the folder and is tried again when it changes or when the"
@@ -470,14 +514,16 @@ def _kept_line(reason):
     )
 
 
-def _retried_line(reason):
+def _retried_line(reason: str) -> str:
     return (
         f"An archive in an import folder of user {OWNER} could not be set aside in .imported"
         f" ({reason}); moving it aside is tried again later."
     )
 
 
-def _set_aside_twice(tmp_path, caplog):
+def _set_aside_twice(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> tuple[Path, Path, Ingestor, MagicMock, tuple[ImportOutcome, ImportOutcome]]:
     """An archive the server sets aside (one track is already in the library),
     offered twice; how often its members were handed to the organizer."""
     folder = _folder(tmp_path)
@@ -496,9 +542,9 @@ def _set_aside_twice(tmp_path, caplog):
     ids=["EACCES", "EROFS", "ENOSPC", "EXDEV"],
 )
 def test_a_refused_set_aside_keeps_the_archive_with_one_line_and_is_not_unpacked_again(
-    tmp_path, caplog, monkeypatch, err
-):
-    def refuse(src, dst, **kwargs):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, err: int
+) -> None:
+    def refuse(src: "StrOrBytesPath", dst: "StrOrBytesPath", **kwargs: int | None) -> NoReturn:
         raise OSError(err, os.strerror(err))
 
     monkeypatch.setattr(ingestion.os, "rename", refuse)
@@ -513,11 +559,11 @@ def test_a_refused_set_aside_keeps_the_archive_with_one_line_and_is_not_unpacked
 
 
 def test_an_imported_folder_that_cannot_be_made_keeps_the_archive_the_same_way(
-    tmp_path, caplog, monkeypatch
-):
-    real_mkdir = Path.mkdir
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_mkdir: Callable[..., None] = Path.mkdir
 
-    def no_permission(self, *args, **kwargs):
+    def no_permission(self: Path, *args: int, **kwargs: int) -> None:
         if self.name == ".imported":
             raise PermissionError(errno.EACCES, "Permission denied", str(self))
         return real_mkdir(self, *args, **kwargs)
@@ -533,9 +579,9 @@ def test_an_imported_folder_that_cannot_be_made_keeps_the_archive_the_same_way(
 
 
 def test_an_archive_kept_after_a_refused_set_aside_is_tried_again_once_it_changes(
-    tmp_path, caplog, monkeypatch
-):
-    def refuse(src, dst, **kwargs):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(src: "StrOrBytesPath", dst: "StrOrBytesPath", **kwargs: int | None) -> NoReturn:
         raise OSError(errno.EACCES, os.strerror(errno.EACCES))
 
     monkeypatch.setattr(ingestion.os, "rename", refuse)
@@ -547,7 +593,9 @@ def test_an_archive_kept_after_a_refused_set_aside_is_tried_again_once_it_change
     assert organize.call_count == 4
 
 
-def _under_the_watcher(ingestor, archive, folder):
+def _under_the_watcher(
+    ingestor: Ingestor, archive: Path, folder: Path
+) -> tuple[ImportOutcome, AttemptNote]:
     """One attempt as the watcher makes it, with a note of its own."""
     note = AttemptNote()
     token = attempt_note.set(note)
@@ -558,12 +606,12 @@ def _under_the_watcher(ingestor, archive, folder):
 
 
 def test_the_watchers_retry_of_a_failed_set_aside_repeats_only_the_set_aside(
-    tmp_path, caplog, monkeypatch
-):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     real_rename = os.rename
     refused = []
 
-    def refuse_once(src, dst, **kwargs):
+    def refuse_once(src: "StrOrBytesPath", dst: "StrOrBytesPath", **kwargs: int | None) -> None:
         if not refused:
             refused.append(src)
             raise OSError(errno.EACCES, os.strerror(errno.EACCES))
@@ -597,9 +645,9 @@ def test_the_watchers_retry_of_a_failed_set_aside_repeats_only_the_set_aside(
 
 
 def test_a_cross_device_set_aside_under_the_watcher_keeps_its_line_and_its_memory(
-    tmp_path, caplog, monkeypatch
-):
-    def refuse(src, dst, **kwargs):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(src: "StrOrBytesPath", dst: "StrOrBytesPath", **kwargs: int | None) -> NoReturn:
         raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
 
     monkeypatch.setattr(ingestion.os, "rename", refuse)
@@ -616,17 +664,23 @@ def test_a_cross_device_set_aside_under_the_watcher_keeps_its_line_and_its_memor
     assert _lines(caplog) == [_kept_line("EXDEV")]
 
 
-class _NoReservations:
+class _NoReservations(Database):
     """The ledger's database with nothing reserved: the admission alone decides."""
 
-    def reserve_storage(self, *, admit, **kwargs):
+    def __init__(self) -> None:
+        pass
+
+    # Reason: a stand-in that takes only the keywords it needs.
+    def reserve_storage(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, *, admit: Callable[[object], object], **kwargs: object
+    ) -> NoReturn:
         admit(type("Totals", (), {"reserved": 0})())
         raise AssertionError("admitted")
 
 
 def test_an_archive_without_room_tells_the_watcher_its_workspace_estimate_and_floor(
-    tmp_path, caplog
-):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     folder = _folder(tmp_path)
     archive = _album_zip(folder)
     workspace = tmp_path / "workspace" / f"u{OWNER}"
@@ -642,7 +696,7 @@ def test_an_archive_without_room_tells_the_watcher_its_workspace_estimate_and_fl
         IngestorContext(
             workspace_dir=workspace,
             organize_function=MagicMock(return_value=ImportOutcome.IMPORTED),
-            archives=ArchiveUnpacker(owner_id=OWNER, ledger=ledger, limits=lambda: tiny_limits()),
+            archives=ArchiveUnpacker(owner_id=OWNER, ledger=ledger, limits=tiny_limits),
         )
     )
 
@@ -666,8 +720,8 @@ def test_an_archive_without_room_tells_the_watcher_its_workspace_estimate_and_fl
     "other", ["bonus.ogg", "Bonus/live.OPUS", "x.aiff", "y.wma", "z.aac", "w.alac"]
 )
 def test_r1_2_an_archive_with_audio_the_server_cannot_import_is_set_aside_not_deleted(
-    tmp_path, caplog, other
-):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, other: str
+) -> None:
     """ "Every song" includes songs in formats the server does not import:
     deleting the archive would lose them, so it is set aside instead."""
     folder = _folder(tmp_path)
@@ -682,7 +736,9 @@ def test_r1_2_an_archive_with_audio_the_server_cannot_import_is_set_aside_not_de
     assert DELETED not in _lines(caplog)
 
 
-def test_r1_2_a_macos_helper_named_like_audio_does_not_count(tmp_path, caplog):
+def test_r1_2_a_macos_helper_named_like_audio_does_not_count(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     folder = _folder(tmp_path)
     archive = _zip(
         folder / "album.zip",
@@ -701,8 +757,8 @@ def test_r1_2_a_macos_helper_named_like_audio_does_not_count(tmp_path, caplog):
 
 
 def test_an_archive_whose_member_clashes_with_a_different_track_is_deleted_after_a_full_import(
-    tmp_path, caplog, monkeypatch
-):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A member landing on a library name a different track already uses is
     imported under a numbered name (IMPORTED), so the archive is deleted after a
     full import instead of being set aside."""
@@ -730,8 +786,8 @@ def test_an_archive_whose_member_clashes_with_a_different_track_is_deleted_after
 
 
 def test_an_archive_whose_member_meets_a_library_file_that_cannot_be_read_now_stays(
-    tmp_path, caplog, monkeypatch
-):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The member's import is environmental (the library file it meets cannot be
     read now), so the archive stays where it is, neither set aside nor deleted,
     for a later try."""
@@ -768,7 +824,9 @@ def test_an_archive_whose_member_meets_a_library_file_that_cannot_be_read_now_st
     assert not any(str(tmp_path) in line for line in deferred)
 
 
-def test_an_archive_set_aside_next_to_a_file_of_its_name_takes_the_next_free_name(tmp_path, caplog):
+def test_an_archive_set_aside_next_to_a_file_of_its_name_takes_the_next_free_name(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     folder = _folder(tmp_path)
     archive = _album_zip(folder)
     before = archive.read_bytes()

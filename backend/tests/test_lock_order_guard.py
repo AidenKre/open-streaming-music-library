@@ -10,22 +10,25 @@ Waiting while holding an unpack slot or a leased item is allowed.
 """
 
 import threading
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
 from app.services.import_archive import unpack_slot
 from app.services.track_locks import TrackLocks
-from app.services.work_pool import WorkLevel, WorkPool
+from app.services.work_pool import Slot, WorkLevel, WorkPool
+from tests.conftest import LockOrderGuard
 from tests.deletion_world import BOOT, accept_job, add_master, build_world
 
 WAIT_S = 10
 
 
-def _pool():
+def _pool() -> WorkPool:
     return WorkPool(hard_maximum=4, base_budget=4)
 
 
-def _acquire(pool):
+def _acquire(pool: WorkPool) -> Slot:
     slot = pool.acquire(
         WorkLevel.BULK, source="import_folder", should_stop=lambda: False, timeout_s=WAIT_S
     )
@@ -33,14 +36,15 @@ def _acquire(pool):
     return slot
 
 
-def _in_thread(fn):
+def _in_thread(fn: Callable[[], object]) -> None:
     """Run ``fn`` on a thread of its own and wait for it."""
     errors = []
 
-    def run():
+    def run() -> None:
         try:
             fn()
-        except BaseException as e:  # surfaced on the test thread below
+        # Reason: a thread's failure is surfaced on the test thread
+        except BaseException as e:  # noqa: BLE001
             errors.append(e)
 
     thread = threading.Thread(target=run)
@@ -54,7 +58,9 @@ def _in_thread(fn):
 # ── what is a violation ────────────────────────────────────────────────────
 
 
-def test_a_thread_holding_a_track_lock_that_enters_acquire_is_a_violation(_lock_order_guard):
+def test_a_thread_holding_a_track_lock_that_enters_acquire_is_a_violation(
+    _lock_order_guard: LockOrderGuard,
+) -> None:
     pool, locks = _pool(), TrackLocks()
     with locks.lock("a"):
         _acquire(pool).release()
@@ -65,7 +71,7 @@ def test_a_thread_holding_a_track_lock_that_enters_acquire_is_a_violation(_lock_
     assert "import_folder" in violations[0]
 
 
-def test_a_track_lock_taken_by_its_acquire_counts_too(_lock_order_guard):
+def test_a_track_lock_taken_by_its_acquire_counts_too(_lock_order_guard: LockOrderGuard) -> None:
     pool, locks = _pool(), TrackLocks()
     lock = locks.lock_for("a")
     assert lock.acquire(timeout=WAIT_S)  # as the deletion worker takes it
@@ -78,7 +84,9 @@ def test_a_track_lock_taken_by_its_acquire_counts_too(_lock_order_guard):
     assert len(violations) == 1 and "track lock" in violations[0]
 
 
-def test_a_thread_holding_the_matcher_token_that_enters_acquire_is_a_violation(_lock_order_guard):
+def test_a_thread_holding_the_matcher_token_that_enters_acquire_is_a_violation(
+    _lock_order_guard: LockOrderGuard,
+) -> None:
     pool = _pool()
     assert pool.matcher_token.try_take()
     try:
@@ -96,7 +104,9 @@ def test_a_thread_holding_the_matcher_token_that_enters_acquire_is_a_violation(_
     assert all("matcher token" in v for v in violations)
 
 
-def test_a_thread_holding_a_slot_that_enters_acquire_is_a_violation(_lock_order_guard):
+def test_a_thread_holding_a_slot_that_enters_acquire_is_a_violation(
+    _lock_order_guard: LockOrderGuard,
+) -> None:
     pool = _pool()
     with _acquire(pool):
         _acquire(pool).release()
@@ -105,7 +115,9 @@ def test_a_thread_holding_a_slot_that_enters_acquire_is_a_violation(_lock_order_
     assert len(violations) == 1 and "slot" in violations[0]
 
 
-def test_a_submitted_job_that_enters_acquire_is_a_violation(_lock_order_guard):
+def test_a_submitted_job_that_enters_acquire_is_a_violation(
+    _lock_order_guard: LockOrderGuard,
+) -> None:
     pool = _pool()
     pool.submit(
         WorkLevel.INTERACTIVE, lambda slot: _acquire(pool).release(), source="conversion"
@@ -115,7 +127,7 @@ def test_a_submitted_job_that_enters_acquire_is_a_violation(_lock_order_guard):
     assert len(violations) == 1 and "slot" in violations[0]
 
 
-def test_the_guard_fails_a_test_that_left_a_violation(_lock_order_guard):
+def test_the_guard_fails_a_test_that_left_a_violation(_lock_order_guard: LockOrderGuard) -> None:
     pool, locks = _pool(), TrackLocks()
     with locks.lock("a"):
         _acquire(pool).release()
@@ -128,7 +140,9 @@ def test_the_guard_fails_a_test_that_left_a_violation(_lock_order_guard):
 # ── what is allowed ────────────────────────────────────────────────────────
 
 
-def test_a_thread_holding_an_unpack_slot_may_wait_for_a_slot(_lock_order_guard):
+def test_a_thread_holding_an_unpack_slot_may_wait_for_a_slot(
+    _lock_order_guard: LockOrderGuard,
+) -> None:
     pool = _pool()
     with unpack_slot(lambda: False):
         _acquire(pool).release()
@@ -136,7 +150,9 @@ def test_a_thread_holding_an_unpack_slot_may_wait_for_a_slot(_lock_order_guard):
     assert _lock_order_guard.take_violations() == []
 
 
-def test_a_thread_holding_a_leased_item_may_wait_for_a_slot(_lock_order_guard, tmp_path):
+def test_a_thread_holding_a_leased_item_may_wait_for_a_slot(
+    _lock_order_guard: LockOrderGuard, tmp_path: Path
+) -> None:
     world = build_world(tmp_path)
     uuid_id = add_master(world, "Radiohead/OK Computer/01 Lucky.flac")
     accept_job(world, (uuid_id, 1))
@@ -147,7 +163,9 @@ def test_a_thread_holding_a_leased_item_may_wait_for_a_slot(_lock_order_guard, t
     assert _lock_order_guard.take_violations() == []
 
 
-def test_acquire_first_and_then_the_track_lock_is_not_a_violation(_lock_order_guard):
+def test_acquire_first_and_then_the_track_lock_is_not_a_violation(
+    _lock_order_guard: LockOrderGuard,
+) -> None:
     pool, locks = _pool(), TrackLocks()
     with _acquire(pool), locks.lock("a"):
         assert pool.matcher_token.try_take()
@@ -156,7 +174,7 @@ def test_acquire_first_and_then_the_track_lock_is_not_a_violation(_lock_order_gu
     assert _lock_order_guard.take_violations() == []
 
 
-def test_what_was_given_back_no_longer_counts(_lock_order_guard):
+def test_what_was_given_back_no_longer_counts(_lock_order_guard: LockOrderGuard) -> None:
     pool, locks = _pool(), TrackLocks()
     with locks.lock("a"):
         pass
@@ -177,11 +195,13 @@ def test_what_was_given_back_no_longer_counts(_lock_order_guard):
 # ── per thread ─────────────────────────────────────────────────────────────
 
 
-def test_another_threads_lock_token_or_slot_does_not_count(_lock_order_guard):
+def test_another_threads_lock_token_or_slot_does_not_count(
+    _lock_order_guard: LockOrderGuard,
+) -> None:
     pool, locks = _pool(), TrackLocks()
     held, done = threading.Event(), threading.Event()
 
-    def holder():
+    def holder() -> None:
         with _acquire(pool), locks.lock("a"):
             assert pool.matcher_token.try_take()
             held.set()
@@ -201,12 +221,14 @@ def test_another_threads_lock_token_or_slot_does_not_count(_lock_order_guard):
     assert _lock_order_guard.take_violations() == []
 
 
-def test_a_release_on_a_thread_that_holds_nothing_is_ignored(_lock_order_guard):
+def test_a_release_on_a_thread_that_holds_nothing_is_ignored(
+    _lock_order_guard: LockOrderGuard,
+) -> None:
     pool, locks = _pool(), TrackLocks()
     lock = locks.lock_for("a")
     assert lock.acquire()
 
-    def release_then_acquire():
+    def release_then_acquire() -> None:
         lock.release()  # taken on the test thread, released here
         _acquire(pool).release()
 
@@ -215,7 +237,9 @@ def test_a_release_on_a_thread_that_holds_nothing_is_ignored(_lock_order_guard):
     assert _lock_order_guard.take_violations() == []
 
 
-def test_a_test_that_undoes_its_monkeypatch_is_still_guarded(monkeypatch, _lock_order_guard):
+def test_a_test_that_undoes_its_monkeypatch_is_still_guarded(
+    monkeypatch: pytest.MonkeyPatch, _lock_order_guard: LockOrderGuard
+) -> None:
     monkeypatch.undo()
     pool, locks = _pool(), TrackLocks()
     with locks.lock("a"):
@@ -225,7 +249,9 @@ def test_a_test_that_undoes_its_monkeypatch_is_still_guarded(monkeypatch, _lock_
     assert len(violations) == 1 and "track lock" in violations[0]
 
 
-def test_a_wrapped_track_lock_is_the_same_object_for_the_same_key(_lock_order_guard):
+def test_a_wrapped_track_lock_is_the_same_object_for_the_same_key(
+    _lock_order_guard: LockOrderGuard,
+) -> None:
     locks = TrackLocks()
     assert locks.lock_for("a") is locks.lock_for("a")
     assert locks.lock_for("a") is not locks.lock_for("b")

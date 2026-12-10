@@ -15,6 +15,7 @@ analyzer:
 
 linter:
   rules:
+    - always_declare_return_types
     - avoid_annotating_with_dynamic
     - avoid_dynamic_calls
     - avoid_void_async
@@ -26,6 +27,7 @@ linter:
     - lines_longer_than_80_chars
     - only_throw_errors
     - prefer_final_locals
+    - type_annotate_public_apis
     - unawaited_futures
     - unnecessary_ignore
     - unnecessary_lambdas

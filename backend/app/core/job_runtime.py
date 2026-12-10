@@ -22,7 +22,7 @@ import logging
 import re
 import sqlite3
 import threading
-from collections.abc import Callable, Hashable, Mapping
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from typing import TypeVar
 
 from app.core.deletion_states import DELETION_ITEM_TERMINAL_STATES
@@ -37,7 +37,13 @@ _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _TABLES: dict[str, tuple[tuple[str, ...], str, tuple[str, ...]]] = {}
 
 
-def register_job_table(name, *, key_columns, state_column="status", terminal_states=()):
+def register_job_table(
+    name: str,
+    *,
+    key_columns: Sequence[str],
+    state_column: str = "status",
+    terminal_states: Sequence[str] = (),
+) -> None:
     if isinstance(key_columns, str) or isinstance(terminal_states, str):
         raise ValueError("key_columns and terminal_states must be sequences, not str")
     key_columns = tuple(key_columns)
@@ -54,7 +60,9 @@ def register_job_table(name, *, key_columns, state_column="status", terminal_sta
         raise ValueError(f"job table {name!r} is already registered differently")
 
 
-def _target(table, key):
+def _target(
+    table: str, key: Mapping[str, object]
+) -> tuple[str, tuple[str, ...], str, tuple[object, ...]]:
     """Validated (state column, terminal states, WHERE clause, bound key values)."""
     if table not in _TABLES:
         raise ValueError("job table is not registered")
@@ -65,7 +73,7 @@ def _target(table, key):
     return state_column, terminal, where, tuple(key[col] for col in key_columns)
 
 
-def _not_terminal(state_column, terminal):
+def _not_terminal(state_column: str, terminal: tuple[str, ...]) -> tuple[str, tuple[str, ...]]:
     if not terminal:
         return "", ()
     return f" AND {state_column} NOT IN ({','.join('?' * len(terminal))})", terminal
@@ -91,7 +99,9 @@ def claim(
     if from_state in terminal:
         raise ValueError("a claim never reopens a terminal state")
     cursor = conn.execute(
-        f"UPDATE {table} SET {state_column}=?, lease_boot_id=? WHERE {where} AND {state_column}=?",
+        # Reason: Table and columns come from the registered job tables; _target refuses any other
+        # table.
+        f"UPDATE {table} SET {state_column}=?, lease_boot_id=? WHERE {where} AND {state_column}=?",  # noqa: S608
         (to_state, boot_id, *values, from_state),
     )
     return _one_row(cursor)
@@ -139,7 +149,7 @@ def claim_next[Answer](
         return answer
 
 
-def _one_row(cursor) -> bool:
+def _one_row(cursor: sqlite3.Cursor) -> bool:
     if cursor.rowcount > 1:
         # Registered key columns must be unique; the caller's transaction rolls back.
         raise RuntimeError("key matched more than one row")
@@ -150,7 +160,10 @@ def cancel_requested(conn: sqlite3.Connection, table: str, key: Mapping[str, obj
     state_column, terminal, where, values = _target(table, key)
     clause, params = _not_terminal(state_column, terminal)
     row = conn.execute(
-        f"SELECT cancel_requested FROM {table} WHERE {where}{clause}", (*values, *params)
+        # Reason: Table and columns come from the registered job tables; _target refuses any other
+        # table.
+        f"SELECT cancel_requested FROM {table} WHERE {where}{clause}",  # noqa: S608
+        (*values, *params),
     ).fetchone()
     return row is not None and bool(row[0])
 
@@ -166,7 +179,7 @@ class CancelToken:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._event = threading.Event()
-        self._callbacks: list[Callable[[], None]] = []
+        self._callbacks: list[Callable[[], object]] = []
 
     @property
     def cancelled(self) -> bool:
@@ -189,7 +202,7 @@ class CancelToken:
                 logger.warning("cancel callback failed: %s", type(exc).__name__)
                 logger.debug("cancel callback failed", exc_info=True)
 
-    def on_cancel(self, callback: Callable[[], None]) -> None:
+    def on_cancel(self, callback: Callable[[], object]) -> None:
         with self._lock:
             if not self._event.is_set():
                 self._callbacks.append(callback)

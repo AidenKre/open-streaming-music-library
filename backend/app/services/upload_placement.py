@@ -19,9 +19,11 @@ import logging
 import os
 import re
 import stat
-from pathlib import Path
+from collections.abc import Callable
+from pathlib import Path, PurePath
 
 from app.core.durable_fs import fsync_dir, fsync_file
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import ENTER_FOLDER
 from app.library import is_plain_folder_name
@@ -36,19 +38,21 @@ log = logging.getLogger(__name__)
 HASH_BLOCK_BYTES = 1024 * 1024
 _RECORD_MAX_BYTES = 4096
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+type _Measured = tuple[int, str] | None
+type _Audio = Callable[[Path], bool]
 _ABSENT = object()  # no record at all (unlike None: a record that proves nothing)
 # Never follow a symbolic link, never block on a FIFO swapped in.
 _READ_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 
 
-def _record_path(row, uploads_root) -> Path:
+def _record_path(row: dict, uploads_root: Path) -> Path:
     """``<work>.place``; raises ValueError unless it is inside the owner's folder."""
     record = Path(row["work_path"] + ".place")
     assert_within(record, owner_dir(Path(uploads_root), row["owner_id"]))
     return record
 
 
-def _hash(path):
+def _hash(path: Path) -> tuple[int, str] | None:
     """(size, sha256 hex) of the regular file at ``path``, read in bounded blocks
     without following a symbolic link; None when it is not such a file."""
     before = os.lstat(path)
@@ -71,7 +75,7 @@ def _hash(path):
         os.close(fd)
 
 
-def _valid(data) -> bool:
+def _valid(data: object) -> bool:
     return (
         isinstance(data, dict)
         and set(data) == {"v", "sha256", "size", "final", "temp"}
@@ -86,7 +90,7 @@ def _valid(data) -> bool:
     )
 
 
-def _read_record(record: Path):
+def _read_record(record: Path) -> object:
     """The record's content, ``_ABSENT``, or None when it proves nothing. A
     record that cannot be read raises ``LinkUnknown``."""
     try:
@@ -151,7 +155,7 @@ class LibraryChanged(PathEscapesRoot):
     with "/" separators: never absolute, never empty. The message holds no
     path."""
 
-    def __init__(self, found: str):
+    def __init__(self, found: str) -> None:
         super().__init__(_NOT_PLAIN)
         self.found = found
 
@@ -162,14 +166,14 @@ class DestinationRefused(PathEscapesRoot):
     same look that judged the name, not by a second walk. ``refusal`` is the
     system's ``PermissionError``. The message holds no path."""
 
-    def __init__(self, path, attempt, refusal):
+    def __init__(self, path: PurePath, attempt: str, refusal: PermissionError) -> None:
         super().__init__(_NOT_PLAIN)
         self.path = path
         self.attempt = attempt
         self.refusal = refusal
 
 
-def owner_library_root(music_library_dir, user) -> Path:
+def owner_library_root(music_library_dir: Path, user: dict | None) -> Path:
     """The owner's library root (``app.library.library_root``) for an upload
     already accepted. A library folder the server refuses (a link leading
     outside the music folder, or not a plain folder name) refuses every retry
@@ -178,13 +182,13 @@ def owner_library_root(music_library_dir, user) -> Path:
     try:
         return _library_root(music_library_dir, user)
     except PathEscapesRoot:
-        folder = user["library_folder"]
+        folder = not_none(user, "the user")["library_folder"]
         raise LibraryChanged(
             folder if is_plain_folder_name(folder) else "(library folder)"
         ) from None
 
 
-def log_library_changed(owner_id, exc: "LibraryChanged") -> None:
+def log_library_changed(owner_id: int, exc: "LibraryChanged") -> None:
     """The one operator line for an upload refused for good because its owner's
     library was changed outside the server; ``found`` is relative to the music
     folder, never absolute."""
@@ -196,7 +200,7 @@ def log_library_changed(owner_id, exc: "LibraryChanged") -> None:
     )
 
 
-def _proven_changed(resolved_root: Path, parts, root_name: str) -> str | None:
+def _proven_changed(resolved_root: Path, parts: tuple[str, ...], root_name: str) -> str | None:
     """Walk once from the resolved library root through the folders on the way
     to the final name and return the first folder proven wrong (a symbolic
     link, or not a folder), named relative to the music folder as
@@ -216,7 +220,7 @@ def _proven_changed(resolved_root: Path, parts, root_name: str) -> str | None:
     return None
 
 
-def assert_final_within(final, library_root) -> None:
+def assert_final_within(final: Path, library_root: Path) -> None:
     """Raise ``PathEscapesRoot`` unless the journaled final name lies inside the
     owner's library root with no symbolic link below it, the name itself
     included (``master_paths.check_master_in_root``); a name not there yet
@@ -242,13 +246,13 @@ def assert_final_within(final, library_root) -> None:
         return
     except PermissionError as e:
         raise DestinationRefused(root, ENTER_FOLDER, e) from None
-    except OSError:
-        raise PathEscapesRoot(_NOT_PLAIN)
+    except OSError as e:
+        raise PathEscapesRoot(_NOT_PLAIN) from e
     try:
         resolved = Path(os.path.realpath(root, strict=True))
         st = os.lstat(resolved)
-    except (OSError, RuntimeError):  # a dangling link or a loop: unknown
-        raise PathEscapesRoot(_NOT_PLAIN)
+    except (OSError, RuntimeError) as e:  # a dangling link or a loop: unknown
+        raise PathEscapesRoot(_NOT_PLAIN) from e
     if not stat.S_ISDIR(st.st_mode):
         raise LibraryChanged(root.name)
     path = Path(final)
@@ -274,7 +278,7 @@ def assert_final_within(final, library_root) -> None:
         raise LibraryChanged(found)
 
 
-def _within(path, root) -> bool:
+def _within(path: Path, root: Path) -> bool:
     try:
         assert_within(path, root)
         return True
@@ -282,7 +286,7 @@ def _within(path, root) -> bool:
         return False
 
 
-def _temp_of(final, library_root):
+def _temp_of(final: str, library_root: Path) -> Path | None:
     """The temp next to a record's ``final``, or None when that folder is not
     really the owner's root or inside it (resolved: a symlink from outside is
     not inside)."""
@@ -308,7 +312,7 @@ def _remove_own_temp(temp: Path) -> tuple[bool, bool]:
     return _remove(temp)
 
 
-def measure(row) -> tuple[int, str]:
+def measure(row: dict) -> tuple[int, str]:
     """(size, sha256) of the row's work file; raises when it is not a regular file."""
     hashed = _hash(Path(row["work_path"]))
     if hashed is None:
@@ -316,7 +320,9 @@ def measure(row) -> tuple[int, str]:
     return hashed
 
 
-def write_record(row, *, uploads_root, library_root, temp: bool, measured=None) -> None:
+def write_record(
+    row: dict, *, uploads_root: Path, library_root: Path, temp: bool, measured: _Measured = None
+) -> None:
     """Write and flush the placement record for ``row`` (the publisher's
     ``before_fallback`` hook); ``temp`` says this call created the temp (a
     copy, after its O_EXCL create). ``measured`` is the work file's
@@ -338,7 +344,7 @@ def write_record(row, *, uploads_root, library_root, temp: bool, measured=None) 
     fsync_dir(record.parent)
 
 
-def remove_earlier_temp(row, *, uploads_root, library_root) -> None:
+def remove_earlier_temp(row: dict, *, uploads_root: Path, library_root: Path) -> None:
     """Before a new attempt: remove the temp an earlier attempt's record proves
     it made, and flush its folder, before any new record can replace that proof.
     Raises OSError when it is still there (``LinkUnknown`` when the record cannot
@@ -360,18 +366,20 @@ class AudioUnknown(organizer.LinkUnknown):
     """The final's audio could not be compared now; ``reason`` is a fixed word
     (never a path)."""
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
 
 
-def final_is_own_link(row) -> bool:
+def final_is_own_link(row: dict) -> bool:
     """Is a commit journal's final name its work file's own link? Raises
     ``LinkUnknown`` when the name cannot be examined."""
     return organizer.is_own_hard_link(row["work_path"], row["final_path"], strict=True)
 
 
-def final_is_placed(row, *, uploads_root, library_root, audio=None) -> bool:
+def final_is_placed(
+    row: dict, *, uploads_root: Path, library_root: Path, audio: _Audio | None = None
+) -> bool:
     """Is the file at the row's final name this operation's? The one proof
     order: its own hard link, then a file its placement record proves, then,
     only when ``audio`` is given (startup recovery alone), its name and audio
@@ -384,7 +392,7 @@ def final_is_placed(row, *, uploads_root, library_root, audio=None) -> bool:
     return audio is not None and audio_proves_final(row, library_root=library_root, audio=audio)
 
 
-def audio_proves_final(row, *, library_root, audio) -> bool:
+def audio_proves_final(row: dict, *, library_root: Path, audio: _Audio) -> bool:
     """For a power cut that lost the ``moved`` commit but kept the work file's
     removal: the work file is proven absent, and the row's final name is a
     regular file inside ``library_root`` (a symbolic link is never followed)
@@ -421,7 +429,7 @@ def audio_proves_final(row, *, library_root, audio) -> bool:
     return bool(verdict)
 
 
-def _opens(final: Path, before) -> bool:
+def _opens(final: Path, before: os.stat_result) -> bool:
     """The server can read the regular file ``before`` describes (a decoder
     that cannot open a file reports a decode error, which would read as other
     audio). False for a symbolic link swapped in; raises ``AudioUnknown`` for
@@ -431,7 +439,9 @@ def _opens(final: Path, before) -> bool:
     except OSError as e:
         if e.errno == errno.ELOOP:
             return False
-        raise AudioUnknown(errno.errorcode.get(e.errno) or type(e).__name__) from e
+        raise AudioUnknown(
+            (None if e.errno is None else errno.errorcode.get(e.errno)) or type(e).__name__
+        ) from e
     try:
         opened = os.fstat(fd)
         if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (
@@ -443,17 +453,19 @@ def _opens(final: Path, before) -> bool:
     except AudioUnknown:
         raise
     except OSError as e:
-        raise AudioUnknown(errno.errorcode.get(e.errno) or type(e).__name__) from e
+        raise AudioUnknown(
+            (None if e.errno is None else errno.errorcode.get(e.errno)) or type(e).__name__
+        ) from e
     finally:
         os.close(fd)
     return True
 
 
-def _identity(info) -> tuple:
+def _identity(info: os.stat_result) -> tuple:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
-def record_proves_final(row, *, uploads_root, library_root) -> bool:
+def record_proves_final(row: dict, *, uploads_root: Path, library_root: Path) -> bool:
     """The row's record names its final name, and that is a regular file inside
     ``library_root`` with the recorded size and sha256. Raises ``LinkUnknown``
     when the record or the final cannot be examined."""
@@ -480,7 +492,7 @@ def record_proves_final(row, *, uploads_root, library_root) -> bool:
     return hashed is not None and hashed == (record["size"], record["sha256"])
 
 
-def clear_leftovers(row, *, uploads_root, library_root) -> bool:
+def clear_leftovers(row: dict, *, uploads_root: Path, library_root: Path) -> bool:
     """Remove what this operation's fallback left: the temp its record proves it
     made, then the record (both removals flushed). True when nothing is left;
     False keeps the journal row for a later pass. The temp is found from the

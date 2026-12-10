@@ -26,9 +26,12 @@ import pickle
 import signal
 import threading
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
 
 from tests.manual_clock import ManualClock
 
@@ -117,7 +120,7 @@ class _ChildOs:
     """The helper module's ``os``: answers ``nice`` and ``getpid`` for the fake
     child whose call runs in this thread, everything else as ``os``."""
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> object:
         return getattr(os, name)
 
     def nice(self, increment: int) -> int:
@@ -134,7 +137,12 @@ class _ChildOs:
         return os.getpid() if child is None else child.pid
 
 
-def _in_child(child: FakeChild, func, args, kwds):
+def _in_child(
+    child: FakeChild,
+    func: Callable[..., object],
+    args: Iterable[object],
+    kwds: Mapping[str, object],
+) -> object:
     _running.child = child
     try:
         return func(*args, **kwds)
@@ -143,13 +151,14 @@ def _in_child(child: FakeChild, func, args, kwds):
 
 
 class FakeAsyncResult:
-    def __init__(self, factory, call: FakeCall, outcome):
+    # Reason: the typed factory exposes optional fields this fake reads without checks
+    def __init__(self, factory, call: FakeCall, outcome: object) -> None:  # noqa: ANN001
         self._factory = factory
         self._call = call
         self._outcome = NoAnswer() if call.child.exitcode is not None else outcome
         self._answer = None
 
-    def get(self, timeout=None):
+    def get(self, timeout: float | None = None) -> object:
         call, clock = self._call, self._factory.clock
         call.budgets.append(timeout)
         if self._answer is not None:
@@ -174,17 +183,18 @@ class FakeAsyncResult:
         call.child.outstanding -= 1
         return self._delivered()
 
-    def _run(self):
+    def _run(self) -> tuple[bool, Any]:
         call = self._call
         if call.failure is not None:
             return (False, call.failure)
         try:
             value = _in_child(call.child, call.func, call.args, call.kwds)
-        except Exception as e:
+        # Reason: like the real pool, any failure becomes the answer
+        except Exception as e:  # noqa: BLE001
             return (False, pickle.loads(pickle.dumps(e)))
         return (True, pickle.loads(pickle.dumps(value)))
 
-    def _delivered(self):
+    def _delivered(self) -> object:
         ok, value = self._answer
         if ok:
             return value
@@ -194,7 +204,13 @@ class FakeAsyncResult:
 class FakeHelperChild:
     """Stands for ``_HelperChild``: one child and the pipe to it."""
 
-    def __init__(self, factory, *, initializer, child: FakeChild):
+    def __init__(
+        self,
+        factory: "FakeMatchingPoolFactory",
+        *,
+        initializer: Callable[[], object] | None,
+        child: FakeChild,
+    ) -> None:
         self._factory = factory
         self.initializer = initializer
         self.child = child
@@ -205,14 +221,19 @@ class FakeHelperChild:
             _in_child(child, pickle.loads(pickle.dumps(initializer)), (), {})
 
     @property
-    def exitcode(self):
+    def exitcode(self) -> int | None:
         return self.child.exitcode
 
     @property
     def killed(self) -> bool:
         return bool(self.child.kills)
 
-    def apply_async(self, func, args=(), kwds=None):
+    def apply_async(
+        self,
+        func: Callable[..., object],
+        args: Iterable[object] = (),
+        kwds: Mapping[str, object] | None = None,
+    ) -> FakeAsyncResult:
         factory, child = self._factory, self.child
         call = FakeCall(
             child, func, tuple(args), dict(kwds or {}), factory.clock.now, child.outstanding
@@ -223,7 +244,8 @@ class FakeHelperChild:
             call.func, call.args, call.kwds = pickle.loads(
                 pickle.dumps((func, call.args, call.kwds))
             )
-        except Exception as e:
+        # Reason: like the real pool, any failure becomes the answer
+        except Exception as e:  # noqa: BLE001
             call.failure = e
         child.outstanding += 1
         self.calls.append(call)
@@ -237,7 +259,7 @@ class FakeHelperChild:
             self.child.exitcode = -signal.SIGKILL
         self._factory.log.append(("kill", self.child.pid))
 
-    def join(self, timeout) -> bool:
+    def join(self, timeout: float | None) -> bool:
         if timeout is None:
             raise UnboundedJoin("a join without a bound")
         self.child.joins.append((self._factory.clock.now, timeout))
@@ -258,7 +280,7 @@ class FakeMatchingPoolFactory:
     - ``build_cost_s``: clock time each build takes (the child's start).
     """
 
-    def __init__(self, clock: ManualClock | None = None, *, build_cost_s: float = 0.0):
+    def __init__(self, clock: ManualClock | None = None, *, build_cost_s: float = 0.0) -> None:
         self.clock = clock if clock is not None else ManualClock()
         self.build_cost_s = build_cost_s
         self.respond: Callable[[FakeCall], Any] | None = None
@@ -273,7 +295,9 @@ class FakeMatchingPoolFactory:
         self.TimeoutError = multiprocessing.TimeoutError
         self.module = None
 
-    def install(self, monkeypatch, module) -> "FakeMatchingPoolFactory":
+    def install(
+        self, monkeypatch: pytest.MonkeyPatch, module: types.ModuleType
+    ) -> "FakeMatchingPoolFactory":
         self.module = module
         monkeypatch.setattr(module, "multiprocessing", self)
         monkeypatch.setattr(module, "_HelperChild", self._child)
@@ -281,7 +305,7 @@ class FakeMatchingPoolFactory:
         monkeypatch.setattr(module, "os", _ChildOs())
         return self
 
-    def gate(self, then=None) -> Gate:
+    def gate(self, then: object = None) -> Gate:
         """A gate the fixture's teardown lets go, so no wait outlives its test."""
         gate = Gate() if then is None else Gate(then=then)
         self.gates.append(gate)
@@ -291,11 +315,13 @@ class FakeMatchingPoolFactory:
         for gate in self.gates:
             gate.release.set()
 
-    def get_context(self, method: str):
+    def get_context(self, method: str) -> SimpleNamespace:
         self.contexts.append(method)
         return types.SimpleNamespace()
 
-    def _child(self, ctx, initializer):
+    def _child(
+        self, ctx: SimpleNamespace, initializer: Callable[[], object] | None
+    ) -> FakeHelperChild:
         self.attempts.append(len(self.unreaped()))
         if self.before_build is not None:
             self.before_build()
@@ -319,5 +345,5 @@ class FakeMatchingPoolFactory:
         """The children no ``join`` has reaped, ended or not."""
         return [child for child in self.children() if not child.reaped]
 
-    def calls_of(self, func) -> list[FakeCall]:
+    def calls_of(self, func: Callable[..., object]) -> list[FakeCall]:
         return [call for call in self.calls if call.func is func]

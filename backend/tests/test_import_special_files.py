@@ -9,9 +9,11 @@ so a regression fails instead of hanging the suite; the bound is far above
 what the code needs (it never waits), and a writer opened without blocking
 releases a thread that did block, so nothing outlives the test."""
 
+import contextlib
 import logging
 import os
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -22,6 +24,7 @@ from app.services.file_watcher import FileWatcher
 from app.services.import_archive import ArchiveUnpacker
 from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
+from tests.conftest import VirtualWait
 from tests.upload_zip_fixtures import tiny_limits
 
 BOUND_S = 5.0
@@ -35,7 +38,7 @@ def _fifo(folder: Path, name: str) -> Path:
     return path
 
 
-def _bounded(fifo: Path, call):
+def _bounded(fifo: Path, call: Callable[[], object]) -> tuple[bool, object]:
     """``call()`` in a daemon thread: (whether it returned within the bound,
     its result). A thread still blocked in ``open()`` is released."""
     result = {}
@@ -44,15 +47,15 @@ def _bounded(fifo: Path, call):
     thread.join(BOUND_S)
     returned = not thread.is_alive()
     while thread.is_alive():  # only after a regression: give the blocked open its writer
-        try:
+        with contextlib.suppress(OSError):  # no reader yet
             os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
-        except OSError:  # no reader yet
-            pass
         thread.join(0.05)
     return returned, result.get("value")
 
 
-def test_a_fifo_with_an_audio_name_never_blocks_a_worker(tmp_path, virtual_stability):
+def test_a_fifo_with_an_audio_name_never_blocks_a_worker(
+    tmp_path: Path, virtual_stability: VirtualWait
+) -> None:
     fifo = _fifo(tmp_path, "song.flac")
     on_file = MagicMock(return_value=True)
     watcher = FileWatcher(
@@ -77,7 +80,9 @@ def test_a_fifo_with_an_audio_name_never_blocks_a_worker(tmp_path, virtual_stabi
     assert fifo not in watcher.processed
 
 
-def test_a_fifo_under_a_pool_blocks_no_worker_and_takes_no_slot(tmp_path, virtual_stability):
+def test_a_fifo_under_a_pool_blocks_no_worker_and_takes_no_slot(
+    tmp_path: Path, virtual_stability: VirtualWait
+) -> None:
     """With one slot at most, a FIFO is handed on before any slot is asked
     for: the pool shows nothing running while it is handled, and a bulk
     request beside it is granted at once."""
@@ -88,7 +93,7 @@ def test_a_fifo_under_a_pool_blocks_no_worker_and_takes_no_slot(tmp_path, virtua
     fifo = _fifo(tmp_path, "song.flac")
     running_while_handled = []
 
-    def on_file(path):
+    def on_file(path: Path) -> ImportOutcome:
         running_while_handled.append(pool.running)
         return ImportOutcome.NOT_AUDIO
 
@@ -117,7 +122,7 @@ def test_a_fifo_under_a_pool_blocks_no_worker_and_takes_no_slot(tmp_path, virtua
     beside.release()
 
 
-def test_the_readiness_check_refuses_a_fifo_without_waiting(tmp_path):
+def test_the_readiness_check_refuses_a_fifo_without_waiting(tmp_path: Path) -> None:
     fifo = _fifo(tmp_path, "song.mp3")
 
     returned, readable = _bounded(fifo, lambda: file_watcher.can_open_for_read(fifo))
@@ -126,7 +131,7 @@ def test_the_readiness_check_refuses_a_fifo_without_waiting(tmp_path):
     assert readable is False
 
 
-def test_the_readiness_check_does_not_read_through_a_link(tmp_path):
+def test_the_readiness_check_does_not_read_through_a_link(tmp_path: Path) -> None:
     """A link is looked at, never followed: the ingest does not import it either."""
     real = tmp_path / "elsewhere.flac"
     real.write_bytes(b"audio")
@@ -138,7 +143,9 @@ def test_the_readiness_check_does_not_read_through_a_link(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["album.tar", "album.tar.gz", "album.rar"])
-def test_the_completeness_check_of_an_archive_never_waits_on_a_fifo(tmp_path, name):
+def test_the_completeness_check_of_an_archive_never_waits_on_a_fifo(
+    tmp_path: Path, name: str
+) -> None:
     """Reached only if a FIFO took the archive's place after the ingest looked
     at it: the check does not wait, and leaves the decision to the unpack,
     which opens nothing but the regular file that was looked at first."""
@@ -150,7 +157,9 @@ def test_the_completeness_check_of_an_archive_never_waits_on_a_fifo(tmp_path, na
     assert complete is True
 
 
-def test_nothing_but_a_regular_file_is_ever_opened(tmp_path, monkeypatch):
+def test_nothing_but_a_regular_file_is_ever_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The kind of file is looked at before anything is opened: opening a
     device can have effects of its own, whatever the flags."""
     from app.services import import_outcome
@@ -171,7 +180,9 @@ def test_nothing_but_a_regular_file_is_ever_opened(tmp_path, monkeypatch):
     assert opened == []
 
 
-def test_a_fifo_put_at_the_name_after_the_look_does_not_block(tmp_path, monkeypatch):
+def test_a_fifo_put_at_the_name_after_the_look_does_not_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The name showed a regular file when it was looked at; a FIFO took its
     place before the open. The open does not wait for a writer, and the file
     it reaches is checked again."""
@@ -200,15 +211,15 @@ OPERATOR = "uvicorn.error"
 OWNER = 7
 
 
-def _skipped(name, what):
+def _skipped(name: str, what: str) -> str:
     return f"An entry in an import folder of user {OWNER} is skipped: {name} is {what}, not a file."
 
 
-def _lines(caplog):
+def _lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.name == OPERATOR]
 
 
-def _import_folder(tmp_path):
+def _import_folder(tmp_path: Path) -> tuple[Path, Ingestor, FileWatcher, MagicMock]:
     """User 7's import folder, with the ingest and the watcher the server
     builds for it; the organizer imports whatever reaches it."""
     folder = tmp_path / "import-users" / "sam"
@@ -218,7 +229,7 @@ def _import_folder(tmp_path):
         IngestorContext(
             workspace_dir=tmp_path / "workspace" / f"u{OWNER}",
             organize_function=organize,
-            archives=ArchiveUnpacker(owner_id=OWNER, ledger=None, limits=lambda: tiny_limits()),
+            archives=ArchiveUnpacker(owner_id=OWNER, ledger=None, limits=tiny_limits),
         )
     )
     watcher = FileWatcher(
@@ -232,21 +243,24 @@ def _import_folder(tmp_path):
     return folder, ingestor, watcher, organize
 
 
-def _drain(watcher):
+def _drain(watcher: FileWatcher) -> None:
     for future in list(watcher._futures):
         future.result()
 
 
 def test_a_fifo_is_named_once_over_three_scans_and_a_file_beside_it_imports(
-    tmp_path, caplog, monkeypatch, virtual_stability
-):
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    virtual_stability: VirtualWait,
+) -> None:
     monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
     folder, _, watcher, organize = _import_folder(tmp_path)
     fifo = _fifo(folder / "Album", "x.flac")
     song = folder / "Album" / "song.flac"
     song.write_bytes(b"audio")
 
-    def three_scans():
+    def three_scans() -> None:
         for _ in range(3):
             watcher.scan_existing()
             _drain(watcher)
@@ -264,11 +278,13 @@ def test_a_fifo_is_named_once_over_three_scans_and_a_file_beside_it_imports(
     assert str(tmp_path) not in _lines(caplog)[0]
 
 
-def test_a_fifo_announced_by_events_is_named_once(tmp_path, caplog, virtual_stability):
+def test_a_fifo_announced_by_events_is_named_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, virtual_stability: VirtualWait
+) -> None:
     folder, _, watcher, organize = _import_folder(tmp_path)
     fifo = _fifo(folder / "Album", "x.flac")
 
-    def three_events():
+    def three_events() -> None:
         for _ in range(3):
             watcher.on_created(MagicMock(is_directory=False, src_path=str(fifo)))
             _drain(watcher)
@@ -284,7 +300,9 @@ def test_a_fifo_announced_by_events_is_named_once(tmp_path, caplog, virtual_stab
     organize.assert_not_called()
 
 
-def test_a_new_fifo_at_the_same_name_is_named_again(tmp_path, caplog):
+def test_a_new_fifo_at_the_same_name_is_named_again(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     folder, ingestor, _, _ = _import_folder(tmp_path)
     fifo = _fifo(folder, "x.mp3")
 
@@ -300,7 +318,9 @@ def test_a_new_fifo_at_the_same_name_is_named_again(tmp_path, caplog):
     assert _lines(caplog) == [_skipped("x.mp3", "a named pipe")] * 2
 
 
-def test_a_link_with_an_audio_name_is_named_once(tmp_path, caplog):
+def test_a_link_with_an_audio_name_is_named_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     folder, ingestor, _, organize = _import_folder(tmp_path)
     real = tmp_path / "elsewhere.flac"
     real.write_bytes(b"audio")
@@ -320,7 +340,7 @@ def test_a_link_with_an_audio_name_is_named_once(tmp_path, caplog):
 INGEST_LOG = "app.services.ingestion"
 
 
-def _import_failed_lines(caplog):
+def _import_failed_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records
@@ -328,7 +348,7 @@ def _import_failed_lines(caplog):
     ]
 
 
-def _touch(path, i):
+def _touch(path: Path, i: int) -> None:
     """Moves the entry's times, as each write to a FIFO does on Linux."""
     st = os.lstat(path)
     os.utime(
@@ -336,7 +356,9 @@ def _touch(path, i):
     )
 
 
-def test_a_fifo_written_to_is_named_once_and_never_as_a_failed_import(tmp_path, caplog):
+def test_a_fifo_written_to_is_named_once_and_never_as_a_failed_import(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     folder, ingestor, _, organize = _import_folder(tmp_path)
     fifo = _fifo(folder / "Album", "x.flac")
 
@@ -353,8 +375,8 @@ def test_a_fifo_written_to_is_named_once_and_never_as_a_failed_import(tmp_path, 
 
 
 def test_a_burst_of_events_for_a_remembered_fifo_does_no_import_work(
-    tmp_path, caplog, virtual_stability
-):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, virtual_stability: VirtualWait
+) -> None:
     folder, ingestor, _, organize = _import_folder(tmp_path)
     fifo = _fifo(folder / "Album", "x.flac")
     on_file = MagicMock(side_effect=lambda p: ingestor.ingest(p, imported_dir=folder / ".imported"))
@@ -367,7 +389,7 @@ def test_a_burst_of_events_for_a_remembered_fifo_does_no_import_work(
         poll_s=0.2,
     )
 
-    def first_then_a_burst():
+    def first_then_a_burst() -> int:
         watcher.on_created(MagicMock(is_directory=False, src_path=str(fifo)))
         _drain(watcher)
         with patch.object(watcher.executor, "submit") as submit:
@@ -391,13 +413,16 @@ def test_a_burst_of_events_for_a_remembered_fifo_does_no_import_work(
 
 
 def test_a_file_later_put_at_a_skipped_name_is_imported(
-    tmp_path, caplog, monkeypatch, virtual_stability
-):
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    virtual_stability: VirtualWait,
+) -> None:
     monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
     folder, _, watcher, organize = _import_folder(tmp_path)
     fifo = _fifo(folder / "Album", "x.flac")
 
-    def fifo_then_a_file():
+    def fifo_then_a_file() -> None:
         watcher.on_created(MagicMock(is_directory=False, src_path=str(fifo)))
         _drain(watcher)
         fifo.unlink()
@@ -418,14 +443,19 @@ def test_a_file_later_put_at_a_skipped_name_is_imported(
     ]  # the FIFO's, before the file
 
 
-def test_the_memory_of_skipped_entries_is_bounded(tmp_path, caplog, monkeypatch, virtual_stability):
+def test_the_memory_of_skipped_entries_is_bounded(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    virtual_stability: VirtualWait,
+) -> None:
     """A user who keeps making FIFOs under new names gets each named once; the
     memory keeps only the latest ones (an older one may be named again)."""
     monkeypatch.setattr(import_outcome, "SKIPPED_ENTRIES_REMEMBERED", 3)
     folder, ingestor, watcher, _ = _import_folder(tmp_path)
     fifos = [_fifo(folder / "Album", f"{i}.flac") for i in range(8)]
 
-    def one_event_each():
+    def one_event_each() -> None:
         for fifo in fifos:
             watcher.on_created(MagicMock(is_directory=False, src_path=str(fifo)))
             _drain(watcher)
@@ -442,8 +472,11 @@ def test_the_memory_of_skipped_entries_is_bounded(tmp_path, caplog, monkeypatch,
 
 
 def test_an_entry_that_becomes_a_file_before_the_ingest_waits_for_stability(
-    tmp_path, caplog, monkeypatch, virtual_stability
-):
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    virtual_stability: VirtualWait,
+) -> None:
     """A FIFO is swapped for a regular file between the watcher's look and the
     ingest's: that file is new, and goes through the quiet-window wait like
     any other before it is imported."""
@@ -460,7 +493,7 @@ def test_an_entry_that_becomes_a_file_before_the_ingest_waits_for_stability(
     )
     swapped = []
 
-    def swap_then_ingest(path):
+    def swap_then_ingest(path: Path) -> ImportOutcome:
         if not swapped:
             swapped.append(path)
             fifo.unlink()
@@ -476,7 +509,7 @@ def test_an_entry_that_becomes_a_file_before_the_ingest_waits_for_stability(
         poll_s=0.2,
     )
 
-    def one_event():
+    def one_event() -> None:
         watcher.on_created(MagicMock(is_directory=False, src_path=str(fifo)))
         _drain(watcher)
         _drain(watcher)  # the new file, queued again by the first attempt

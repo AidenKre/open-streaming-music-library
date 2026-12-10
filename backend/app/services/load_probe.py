@@ -35,8 +35,8 @@ class LoadProbe:
         *,
         loadavg: Callable[[], tuple[float, float, float]] = _system_loadavg,
         cpu_count: Callable[[], int | None] = os.cpu_count,
-        clock=time.monotonic,
-    ):
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._loadavg = loadavg
         self._cpu_count = cpu_count
         self._clock = clock
@@ -62,7 +62,8 @@ class LoadProbe:
     def _read(self) -> float | None:
         try:
             load = float(self._loadavg()[0])
-        except Exception:
+        # Reason: Any failure to read the load average marks the probe as not working.
+        except Exception:  # noqa: BLE001
             self.works = False
             return None
         self.works = True

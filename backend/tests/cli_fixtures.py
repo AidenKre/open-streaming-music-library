@@ -13,6 +13,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -22,13 +23,14 @@ from app.config import Settings
 from app.database.database import Database, DatabaseContext
 from app.library import Library
 from app.models import Track, TrackMetaData
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 
 ADMIN = "admin"
 BACKEND = Path(__file__).resolve().parents[1]
 
 
-def cli_settings(tmp_path: Path, **overrides) -> Settings:
+def cli_settings(tmp_path: Path, **overrides: object) -> Settings:
     values = {
         "app_data_dir": tmp_path / "data",
         "music_library_dir": tmp_path / "music",
@@ -61,7 +63,7 @@ def child_env(settings: Settings) -> dict:
 
 
 @pytest.fixture(scope="session")
-def interpreter_noise(tmp_path_factory) -> str:
+def interpreter_noise(tmp_path_factory: pytest.TempPathFactory) -> str:
     """What the interpreter itself writes to standard error while the tool's
     modules load (a Python built without some hash code logs that at every
     start), measured once: it is the machine's, the same at every start and
@@ -76,6 +78,7 @@ def interpreter_noise(tmp_path_factory) -> str:
         capture_output=True,
         text=True,
         timeout=60,
+        check=False,
     ).stderr
 
 
@@ -109,7 +112,7 @@ def add_user(
 
 
 @pytest.fixture
-def cli_test_settings(tmp_path, monkeypatch) -> Settings:
+def cli_test_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
     """CLI settings under ``tmp_path``, with the working directory moved there
     (no ``.env`` can be picked up)."""
     monkeypatch.chdir(tmp_path)
@@ -117,14 +120,14 @@ def cli_test_settings(tmp_path, monkeypatch) -> Settings:
 
 
 @pytest.fixture
-def settings(cli_test_settings) -> Settings:
+def settings(cli_test_settings: Settings) -> Settings:
     """The same settings instance as ``cli_test_settings``, under the name the
     tests use."""
     return cli_test_settings
 
 
 @pytest.fixture
-def cli_admin_db(cli_test_settings):
+def cli_admin_db(cli_test_settings: Settings) -> Iterator[Database]:
     """The server-layout database under ``cli_test_settings`` (no hold), seeded
     with the master admin; closed after the test."""
     database = open_server_database(cli_test_settings)
@@ -147,7 +150,7 @@ def add_track(
     cover_art_id: int | None = None,
     album_artist: str | None = None,
 ) -> Track:
-    user = db.get_user(owner_id)
+    user = must(db.get_user(owner_id))
     source = (
         settings.music_library_dir
         / user["library_folder"]
@@ -179,7 +182,7 @@ def add_track(
     return track
 
 
-def sql(db: Database, statement: str, params=()):
+def sql(db: Database, statement: str, params: Sequence[object] = ()) -> list[tuple]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         rows = conn.execute(statement, params).fetchall()
@@ -197,7 +200,13 @@ class CliResult:
     prompts: list = field(default_factory=list)
 
 
-def run_cli(settings: Settings, tmp_path: Path, *argv, prompt=None, confirm=None) -> CliResult:
+def run_cli(
+    settings: Settings,
+    tmp_path: Path,
+    *argv: str,
+    prompt: Callable[[str], str] | None = None,
+    confirm: Callable[[str], str] | None = None,
+) -> CliResult:
     """``app.cli.main`` in-process, with output captured."""
     for directory in (
         settings.app_data_dir,

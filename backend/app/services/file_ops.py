@@ -16,13 +16,14 @@ import os
 import re
 import shutil
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from app.core.disk_room import Room, room_for
 from app.core.durable_fs import fsync_dir, fsync_file
 from app.core.internal_dirs import is_internal_path
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.database.core import _fold_path
 from app.services.keyed_locks import KeyedLocks
@@ -38,8 +39,10 @@ logger = logging.getLogger("app.services.organizer")
 # Mirrors TrackLocks' "never delete the entry" KeyedLocks pattern.
 _directory_locks = KeyedLocks[Path]()
 
+Hook = Callable[[str], object]
 
-def directory_lock_key(path) -> Path:
+
+def directory_lock_key(path: str | Path) -> Path:
     """The ``_directory_locks`` key of a folder: its resolved path in folded
     form, so spellings a case-insensitive disk treats as one folder
     ("ABBA/Gold", "Abba/Gold") share one lock."""
@@ -188,7 +191,7 @@ class LinkUnknown(OSError):
     """The name could not be examined: neither proven ours nor proven not ours."""
 
 
-def is_own_hard_link(a, b, *, strict: bool = False) -> bool:
+def is_own_hard_link(a: str | Path, b: str | Path, *, strict: bool = False) -> bool:
     """True only when ``a`` and ``b`` are both regular files (never followed
     symbolic links) that are the same file: the proof a name is our own link.
     A name proven absent (missing, a parent that is not a directory, or too long for
@@ -243,15 +246,15 @@ def place_no_replace(
     source: Path,
     destination: Path,
     *,
-    in_use,
-    before_fallback=None,
+    in_use: Callable[[Path], bool],
+    before_fallback: Hook | None = None,
     allow_copy: bool = True,
-    copy_floor_bytes=None,
-    seam=None,
-    before_temp=None,
-    made=None,
-    root=None,
-):
+    copy_floor_bytes: int | None = None,
+    seam: Hook | None = None,
+    before_temp: Callable[[], object] | None = None,
+    made: list[Path] | None = None,
+    root: Path | None = None,
+) -> str | None:
     """Put ``source`` at ``destination`` under the destination directory lock
     without ever replacing anything: ``"linked"`` (hard link, or our own earlier
     link), ``"moved"``, ``"copied"``, or None when the name is taken, is a
@@ -278,6 +281,7 @@ def place_no_replace(
     parent = destination.parent
     created = []  # the directories this call makes, deepest first
     copy = False
+    failure: Exception | None = None
     with _directory_locks.lock(directory_lock_key(parent)):
         if parent.exists() and not parent.is_dir():
             return None
@@ -314,7 +318,9 @@ def place_no_replace(
                         return _made(
                             _rename_fallback(source, destination, before_fallback), created, made
                         )
-                    except Exception as fallback_error:
+                    # Reason: Any fallback failure, not the refused link, is the reason the move
+                    # failed.
+                    except Exception as fallback_error:  # noqa: BLE001
                         # The refused link is not why the move failed.
                         fallback_error.__context__ = None
                         failure = fallback_error
@@ -331,7 +337,8 @@ def place_no_replace(
                 created,
                 made,
             )
-        except Exception as copy_error:  # never BaseException: a kill keeps the temp
+        # Reason: Never BaseException, so a kill keeps the temp; any copy error is the failure.
+        except Exception as copy_error:  # noqa: BLE001
             failure = copy_error
     for directory in created:  # after the parent's lock: an ancestor may be in use
         with _directory_locks.lock(directory_lock_key(directory)):
@@ -339,7 +346,7 @@ def place_no_replace(
                 directory.rmdir()
             except OSError:
                 break  # not empty or gone: stop, never rmtree
-    raise failure
+    raise not_none(failure, "the move's failure")
 
 
 _MKDIR_ATTEMPTS = 3
@@ -359,13 +366,13 @@ def _make_folders(parent: Path) -> None:
                 raise
 
 
-def _made(result, created, made):
+def _made(result: str | None, created: list[Path], made: list[Path] | None) -> str | None:
     if result is not None and made is not None:
         made.extend(created)
     return result
 
 
-def _rename_fallback(source, destination, before_fallback):
+def _rename_fallback(source: Path, destination: Path, before_fallback: Hook | None) -> str | None:
     """Under the directory lock: the source renamed to a free ``destination``."""
     if before_fallback is not None:
         before_fallback("rename")
@@ -376,7 +383,7 @@ def _rename_fallback(source, destination, before_fallback):
     return "moved"
 
 
-def _is_absent(path) -> bool:
+def _is_absent(path: Path) -> bool:
     """True only when ``path`` is proven not to exist; other errors propagate."""
     try:
         os.lstat(path)
@@ -386,8 +393,13 @@ def _is_absent(path) -> bool:
 
 
 def _copy_through_temp(
-    source, destination, before_fallback, copy_floor_bytes, seam, before_temp=None
-):
+    source: Path,
+    destination: Path,
+    before_fallback: Hook | None,
+    copy_floor_bytes: int | None,
+    seam: Hook | None,
+    before_temp: Callable[[], object] | None = None,
+) -> str | None:
     """The EXDEV fallback: copy ``source`` into a fresh temp beside ``destination``
     (O_EXCL), fsync it, then link it to ``destination`` (rename where links are
     refused), so a taken name is never replaced and no partial file ever has the
@@ -422,7 +434,7 @@ def _copy_through_temp(
     return "copied"
 
 
-def _refuse_below_floor(source, parent, floor) -> None:
+def _refuse_below_floor(source: Path, parent: Path, floor: int) -> None:
     """ENOSPC when a copy of ``source`` would leave ``parent``'s disk less than
     ``floor`` bytes free; unreadable free space raises its own error."""
     # Read before the source is looked at: when both fail, this error is the one raised.
@@ -432,7 +444,7 @@ def _refuse_below_floor(source, parent, floor) -> None:
         raise OSError(errno.ENOSPC, "copy would go below the free-space floor")
 
 
-def _create_temp(destination) -> tuple[Path, int] | None:
+def _create_temp(destination: Path) -> tuple[Path, int] | None:
     """Under the directory lock: the temp of a still free ``destination``, created
     with O_EXCL (never someone else's file), and its descriptor. None when the
     name is taken."""
@@ -445,7 +457,9 @@ def _create_temp(destination) -> tuple[Path, int] | None:
         return temp, os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
 
 
-def _fill_temp(fd, temp, source, before_fallback, seam) -> None:
+def _fill_temp(
+    fd: int, temp: Path, source: Path, before_fallback: Hook | None, seam: Hook | None
+) -> None:
     """Copy ``source`` into the temp and fsync it. ``before_fallback("copy")``
     runs first: only now is the temp provably this call's."""
     with open(fd, "wb") as out:  # owns the descriptor: closed on every way out
@@ -464,7 +478,7 @@ def _fill_temp(fd, temp, source, before_fallback, seam) -> None:
         seam("after_copy")
 
 
-def _place_temp(temp, destination) -> str | None:
+def _place_temp(temp: Path, destination: Path) -> str | None:
     """Under the directory lock: give the filled temp the final name. ``"linked"``
     (the temp name remains, still ours), ``"renamed"`` where links are refused
     (the temp name is not ours any more), or None when the name was taken (the
@@ -486,7 +500,7 @@ def _place_temp(temp, destination) -> str | None:
             return "renamed"
 
 
-def _remove_temp(temp) -> None:
+def _remove_temp(temp: Path) -> None:
     try:
         os.unlink(temp)
     except FileNotFoundError:

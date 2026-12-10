@@ -14,7 +14,6 @@ services, and API models can all import it without cycles.
 """
 
 from dataclasses import dataclass
-from typing import Optional
 
 
 @dataclass(frozen=True)

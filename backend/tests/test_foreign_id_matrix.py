@@ -17,8 +17,11 @@ import base64
 import json
 import sqlite3
 import uuid
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
+from typing import Any, TypedDict, Unpack
 
+import httpx
 import pytest
 from fastapi.routing import APIRoute
 
@@ -26,7 +29,7 @@ from app.library import Library
 from app.models.history import HistoryEvent
 from app.services.encoder_coordinator import PrefetchOutcome
 from tests.auth_helpers import create_session
-from tests.conftest import bearer
+from tests.conftest import AppClient, ConfigureApp, bearer
 from tests.owned_database import add_test_user
 from tests.rows import MARKER, track_of
 from tests.track_removal import delete_track
@@ -100,12 +103,15 @@ NO_BODY_IDS = {
     (
         "POST",
         "/tracks/uploads/known-files",
-    ): "digests and lengths by value, not IDs of rows; changes nothing, and another user's digests read as unknown (tests/test_known_files_api.py)",
+    ): (
+        "digests and lengths by value, not IDs of rows; changes nothing, and another user's "
+        "digests read as unknown (tests/test_known_files_api.py)"
+    ),
 }
 CHANGING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
-def changing_routes(routes) -> set[tuple[str, str]]:
+def changing_routes(routes: Iterable[object]) -> set[tuple[str, str]]:
     """(method, path) of every app route that changes data."""
     return {
         (method, route.path)
@@ -115,7 +121,7 @@ def changing_routes(routes) -> set[tuple[str, str]]:
     }
 
 
-def unclassified_changing_routes(routes) -> set[tuple[str, str]]:
+def unclassified_changing_routes(routes: Iterable[object]) -> set[tuple[str, str]]:
     listed = {(method, path) for method, path, _ in LISTED_BODY_IDS}
     return changing_routes(routes) - listed - set(NO_BODY_IDS)
 
@@ -124,7 +130,7 @@ def _is_id_query(name: str) -> bool:
     return name.endswith("_id") or name == "cursor"
 
 
-def required_probes(routes) -> set[tuple[str, str, str]]:
+def required_probes(routes: Iterable[object]) -> set[tuple[str, str, str]]:
     """(method, path, parameter) for every ID a route takes."""
     required = set(LISTED_BODY_IDS) | LISTED_CURSOR_IDS
     for route in routes:
@@ -142,7 +148,7 @@ def required_probes(routes) -> set[tuple[str, str, str]]:
 # ── the world: sam's data, probed by alex ───────────────────────────────────
 
 
-def _history_event():
+def _history_event() -> dict[str, Any]:
     return {
         "event_uuid": str(uuid.uuid4()),
         "kind": "listen",
@@ -155,20 +161,27 @@ def _history_event():
 
 
 class _RecordingCoordinator:
-    def __init__(self, outcome):
+    def __init__(self, outcome: PrefetchOutcome) -> None:
         self.outcome = outcome
-        self.enqueued = []
+        self.enqueued: list[str] = []
 
-    def enqueue_prefetch(self, uuid_id, quality, source_bitrate_kbps=None):
+    def enqueue_prefetch(
+        self, uuid_id: str, quality: str, source_bitrate_kbps: int | None = None
+    ) -> PrefetchOutcome:
         self.enqueued.append(uuid_id)
         return self.outcome
 
-    def shutdown(self):
+    def shutdown(self) -> None:
         pass
 
 
+class _RequestOptions(TypedDict, total=False):
+    json: object
+    params: Mapping[str, str | int]
+
+
 class World:
-    def __init__(self, client, tmp_path):
+    def __init__(self, client: AppClient, tmp_path: Path) -> None:
         self.client = client
         db = client.app.state.database
         self.db = db
@@ -238,27 +251,27 @@ class World:
         self.sam_batch, self.sam_item = _allocate(self.sam, "5a")
         self.my_batch, self.my_item = _allocate(self.alex, "a1")
 
-    def rows(self, sql, params=()):
+    def rows(self, sql: str, params: tuple[object, ...] = ()) -> list[Any]:
         conn = sqlite3.connect(self.db.context.database_path)
         try:
             return conn.execute(sql, params).fetchall()
         finally:
             conn.close()
 
-    def one(self, sql, params=()):
+    def one(self, sql: str, params: tuple[object, ...] = ()) -> tuple:
         [row] = self.rows(sql, params)
         return row
 
-    def request(self, method, path, **kwargs):
+    def request(self, method: str, path: str, **kwargs: Unpack[_RequestOptions]) -> httpx.Response:
         return self.client.request(method, path, headers=self.headers, **kwargs)
 
-    def sams_title(self):
+    def sams_title(self) -> str:
         return self.one(
             "SELECT title FROM trackmetadata WHERE uuid_id = ?", (self.theirs.uuid_id,)
         )[0]
 
 
-def _upload_body(prefix, label=None):
+def _upload_body(prefix: str, label: str | None = None) -> dict[str, Any]:
     body = {
         "batch_uuid": f"{prefix}000000-0000-4000-8000-000000000001",
         "items": [
@@ -275,7 +288,7 @@ def _upload_body(prefix, label=None):
     return body
 
 
-def _allocate(library, prefix):
+def _allocate(library: Library, prefix: str) -> tuple[str, str]:
     from app.models.uploads import AllocationRequest
 
     body = _upload_body(prefix)
@@ -289,20 +302,20 @@ def _allocate(library, prefix):
 
 
 @pytest.fixture
-def world(app_client, tmp_path):
+def world(app_client: AppClient, tmp_path: Path) -> World:
     return World(app_client, tmp_path)
 
 
 @pytest.fixture(scope="module")
-def shared_world_box():
+def shared_world_box() -> dict[str, World]:
     return {}
 
 
 @pytest.fixture(scope="module")
-def module_app_seed(shared_world_box):
+def module_app_seed(shared_world_box: dict[str, World]) -> Callable[[AppClient], None]:
     """The world, built once on the module's shared app for the read-only probes."""
 
-    def seed(client):
+    def seed(client: AppClient) -> None:
         shared_world_box["world"] = World(
             client, Path(client.app.state.settings.music_library_dir).parent
         )
@@ -311,19 +324,19 @@ def module_app_seed(shared_world_box):
 
 
 @pytest.fixture
-def shared_world(module_app_client, shared_world_box):
+def shared_world(module_app_client: AppClient, shared_world_box: dict[str, World]) -> World:
     return shared_world_box["world"]
 
 
 # ── probes: each asserts the 404 shape and that sam's data is intact ──
 
 
-def _get_track(w):
+def _get_track(w: World) -> None:
     assert w.request("GET", f"/tracks/{w.mine.uuid_id}").status_code == 200  # control
     assert w.request("GET", f"/tracks/{w.theirs.uuid_id}").status_code == 404
 
 
-def _patch_track(w):
+def _patch_track(w: World) -> None:
     for write_mode in ("db_only", "db_and_master"):
         r = w.request(
             "PATCH",
@@ -349,18 +362,18 @@ def _patch_track(w):
     assert r.status_code == 200, r.text
 
 
-def _stream(w):
+def _stream(w: World) -> None:
     params = {"quality": "original"}
     assert w.request("GET", f"/tracks/{w.mine.uuid_id}/stream", params=params).status_code == 200
     assert w.request("GET", f"/tracks/{w.theirs.uuid_id}/stream", params=params).status_code == 404
 
 
-def _cover_art(w):
+def _cover_art(w: World) -> None:
     assert w.request("GET", f"/cover_art/{w.my_cover_art_id}").status_code == 200  # control
     assert w.request("GET", f"/cover_art/{w.cover_art_id}").status_code == 404
 
 
-def _delete_job(w):
+def _delete_job(w: World) -> None:
     r = w.request("DELETE", f"/jobs/{w.job_id}")
     assert (r.status_code, r.json()) == (200, {"cancelled": False})
     assert w.one("SELECT status FROM conversion_jobs WHERE id = ?", (w.job_id,)) == ("queued",)
@@ -368,19 +381,19 @@ def _delete_job(w):
     assert (r.status_code, r.json()) == (200, {"cancelled": True})
 
 
-def _my_uuids(response):
+def _my_uuids(response: httpx.Response) -> list[str]:
     assert response.status_code == 200, response.text
     return [t["uuid_id"] for t in response.json()["data"]]
 
 
-def _tracks_by_artist(w):
+def _tracks_by_artist(w: World) -> None:
     mine = w.request("GET", "/tracks", params={"artist_id": w.my_artist_id})
     assert _my_uuids(mine) == [w.mine.uuid_id]  # control
     r = w.request("GET", "/tracks", params={"artist_id": w.artist_id})
     assert (r.status_code, r.json()["data"]) == (200, [])
 
 
-def _tracks_by_album(w):
+def _tracks_by_album(w: World) -> None:
     # album_id alone is a 400 for everyone ("album_id requires artist_id").
     r = w.request("GET", "/tracks", params={"artist_id": w.artist_id, "album_id": w.album_id})
     assert (r.status_code, r.json()["data"]) == (200, [])
@@ -395,8 +408,8 @@ def _tracks_by_album(w):
     assert _my_uuids(mine) == [w.mine.uuid_id]  # control
 
 
-def _tracks_cursor(w):
-    def cursor(uuid_id, artist_id, album_id):
+def _tracks_cursor(w: World) -> None:
+    def cursor(uuid_id: str, artist_id: int, album_id: int) -> str:
         return json.dumps(
             {
                 "order_parameters": [{"column": "uuid_id", "isAscending": True}],
@@ -425,7 +438,7 @@ def _tracks_cursor(w):
     assert _my_uuids(mine) == [w.mine.uuid_id]  # control
 
 
-def _jobs_by_uuid(w):
+def _jobs_by_uuid(w: World) -> None:
     r = w.request("GET", "/jobs", params={"uuid_id": w.theirs.uuid_id})
     assert (r.status_code, r.json()["data"]) == (200, [])
     mine = w.request("GET", "/jobs", params={"uuid_id": w.mine.uuid_id})
@@ -433,14 +446,14 @@ def _jobs_by_uuid(w):
     assert [j["job_id"] for j in w.request("GET", "/jobs").json()["data"]] == [w.my_job_id]
 
 
-def _albums_by_artist(w):
+def _albums_by_artist(w: World) -> None:
     r = w.request("GET", "/albums", params={"artist_id": w.artist_id})
     assert (r.status_code, r.json()["data"]) == (200, [])
     mine = w.request("GET", "/albums", params={"artist_id": w.my_artist_id})
     assert [a["id"] for a in mine.json()["data"]] == [w.my_album_id]  # control
 
 
-def _artists_cursor(w):
+def _artists_cursor(w: World) -> None:
     cursor = json.dumps(
         {
             "order_parameters": [{"column": "name", "isAscending": True}],
@@ -453,7 +466,7 @@ def _artists_cursor(w):
     assert ids and w.artist_id not in ids  # alex's own "Radiohead" only
 
 
-def _albums_cursor(w):
+def _albums_cursor(w: World) -> None:
     cursor = json.dumps(
         {
             "order_parameters": [{"column": "name", "isAscending": True}],
@@ -475,21 +488,21 @@ def _albums_cursor(w):
     assert [a["id"] for a in mine.json()["data"]] == [w.my_album_id]  # control
 
 
-def _jobs_cursor(w):
+def _jobs_cursor(w: World) -> None:
     for cursor in (0, w.job_id - 1):
         r = w.request("GET", "/jobs", params={"cursor": cursor})
         assert r.status_code == 200
         assert [j["job_id"] for j in r.json()["data"]] == [w.my_job_id]  # never sam's
 
 
-def _jobs_by_batch(w):
+def _jobs_by_batch(w: World) -> None:
     r = w.request("GET", "/jobs", params={"batch_id": "sams-batch"})
     assert (r.status_code, r.json()["data"]) == (200, [])
     mine = w.request("GET", "/jobs", params={"batch_id": "alex-batch"})
     assert [j["job_id"] for j in mine.json()["data"]] == [w.my_job_id]  # control
 
 
-def _post_job(w):
+def _post_job(w: World) -> None:
     r = w.request(
         "POST",
         "/jobs",
@@ -515,7 +528,7 @@ def _post_job(w):
     assert r.status_code == 409, r.text
 
 
-def _warm(w):
+def _warm(w: World) -> None:
     w.client.app.state.encoder_coordinator.shutdown()  # stop the real pool before replacing it
     for outcome in (PrefetchOutcome.QUEUED, PrefetchOutcome.ALREADY_CACHED):
         coordinator = _RecordingCoordinator(outcome)
@@ -535,7 +548,7 @@ def _warm(w):
         assert r.json()["prefetch_queued"] + r.json()["prefetch_skipped"] == 1
 
 
-def _post_history(w):
+def _post_history(w: World) -> None:
     before = w.rows("SELECT * FROM history_events ORDER BY event_uuid")
     fresh = _history_event()
     r = w.request("POST", "/history", json={"events": [fresh, w.event]})  # identical payload
@@ -548,14 +561,14 @@ def _post_history(w):
     assert w.request("POST", "/history", json={"events": [fresh]}).status_code == 200  # control
 
 
-def _sams_uploads(w):
+def _sams_uploads(w: World) -> list[list[Any]]:
     return [
         w.rows(f"SELECT * FROM {table} WHERE owner_id = ? ORDER BY 2", (w.sam_id,))
         for table in ("upload_batches", "upload_items", "operation_receipts")
     ]
 
 
-def _allocate_upload(w):
+def _allocate_upload(w: World) -> None:
     before = _sams_uploads(w)
     # sam's batch and item uuids, a different body: a fresh allocation for alex.
     r = w.request("POST", "/tracks/uploads", json=_upload_body("5a", label="alex's"))
@@ -574,7 +587,7 @@ def _allocate_upload(w):
 UNKNOWN_UPLOAD = "00000000-0000-4000-8000-0000000000ff"
 
 
-def _same_as_unknown(w, method, template, foreign, code):
+def _same_as_unknown(w: World, method: str, template: str, foreign: str, code: str) -> None:
     theirs = w.request(method, template.format(foreign))
     unknown = w.request(method, template.format(UNKNOWN_UPLOAD))
     assert (theirs.status_code, unknown.status_code) == (404, 404), theirs.text
@@ -582,22 +595,22 @@ def _same_as_unknown(w, method, template, foreign, code):
     assert theirs.json()["detail"]["error"] == code
 
 
-def _get_upload_batch(w):
+def _get_upload_batch(w: World) -> None:
     _same_as_unknown(w, "GET", "/tracks/uploads/{}", w.sam_batch, "upload_batch_not_found")
     assert w.request("GET", f"/tracks/uploads/{w.my_batch}").status_code == 200  # control
 
 
-def _get_upload_item(w):
+def _get_upload_item(w: World) -> None:
     _same_as_unknown(w, "GET", "/tracks/uploads/items/{}", w.sam_item, "upload_item_not_found")
     assert w.request("GET", f"/tracks/uploads/items/{w.my_item}").status_code == 200  # control
 
 
-def _upload_cursor(*key) -> str:
+def _upload_cursor(*key: object) -> str:
     raw = json.dumps(list(key), separators=(",", ":")).encode()
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
-def _list_uploads_after(w):
+def _list_uploads_after(w: World) -> None:
     # A cursor at sam's batch key lists alex's own later batches, never sam's.
     for after in (_upload_cursor(0, w.sam_batch), _upload_cursor(1, w.sam_batch)):
         r = w.request("GET", "/tracks/uploads", params={"after": after})
@@ -607,13 +620,13 @@ def _list_uploads_after(w):
     assert [b["batch_uuid"] for b in r.json()["batches"]] == [w.my_batch]
 
 
-def _list_upload_items(w):
+def _list_upload_items(w: World) -> None:
     _same_as_unknown(w, "GET", "/tracks/uploads/{}/items", w.sam_batch, "upload_batch_not_found")
     r = w.request("GET", f"/tracks/uploads/{w.my_batch}/items")  # control
     assert [i["item_uuid"] for i in r.json()["items"]] == [w.my_item]
 
 
-def _list_upload_items_after(w):
+def _list_upload_items_after(w: World) -> None:
     # A cursor naming sam's item pages through alex's own batch only.
     r = w.request(
         "GET",
@@ -624,7 +637,7 @@ def _list_upload_items_after(w):
     assert [i["item_uuid"] for i in r.json()["items"]] == [w.my_item]
 
 
-def _cancel_upload_item(w):
+def _cancel_upload_item(w: World) -> None:
     _same_as_unknown(w, "DELETE", "/tracks/uploads/items/{}", w.sam_item, "upload_item_not_found")
     assert w.rows(
         "SELECT state FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
@@ -634,7 +647,7 @@ def _cancel_upload_item(w):
     assert (r.status_code, r.json()["state"]) == (200, "cancelled")
 
 
-def _put_upload_content(w):
+def _put_upload_content(w: World) -> None:
     import hashlib
 
     from tests.upload_stream import put
@@ -668,7 +681,7 @@ def _put_upload_content(w):
         w.client.headers.pop("Authorization", None)
 
 
-def _retry_upload_item(w):
+def _retry_upload_item(w: World) -> None:
     # A foreign retry looks exactly like an unknown one and revives nothing.
     conn = sqlite3.connect(w.db.context.database_path)
     try:
@@ -694,7 +707,7 @@ def _retry_upload_item(w):
     assert (r.status_code, r.json()["review_version"]) == (200, 1), r.text
 
 
-def _preview_upload_item(w):
+def _preview_upload_item(w: World) -> None:
     # sam's review-ready item has no preview for alex; no byte of it leaks.
     from tests.upload_validation_fixtures import make_worker, stage_item
 
@@ -713,7 +726,7 @@ def _preview_upload_item(w):
     assert (r.status_code, r.content) == (200, b"alex audio")
 
 
-def _commit_body(**acks):
+def _commit_body(**acks: list[str]) -> dict[str, object]:
     return {
         "operation_uuid": str(uuid.uuid4()),
         "base_review_version": 0,
@@ -723,7 +736,7 @@ def _commit_body(**acks):
     }
 
 
-def _ready_items(w, owner_id, *contents):
+def _ready_items(w: World, owner_id: int, *contents: bytes) -> list[str]:
     from tests.upload_validation_fixtures import make_worker, stage_item
 
     root = w.client.app.state.upload_receipt.uploads_root
@@ -734,7 +747,7 @@ def _ready_items(w, owner_id, *contents):
     return [s["item_uuid"] for s in staged]
 
 
-def _commit_upload_item(w):
+def _commit_upload_item(w: World) -> None:
     # Committing sam's review-ready item looks exactly like an unknown one.
     [theirs] = _ready_items(w, w.sam_id, b"sams audio")
     [mine] = _ready_items(w, w.alex_id, b"alex audio")
@@ -752,7 +765,7 @@ def _commit_upload_item(w):
     assert (r.status_code, r.json()["state"]) == (202, "committing"), r.text
 
 
-def _commit_upload_item_body(w):
+def _commit_upload_item_body(w: World) -> None:
     # sam's track and staged item in alex's acknowledgements answer
     # exactly like unknown ones (frozen as given, inert, never looked up).
     [their_item] = _ready_items(w, w.sam_id, b"sams body audio")
@@ -778,7 +791,7 @@ def _commit_upload_item_body(w):
     assert w.sam.get_track_by_uuid(w.theirs.uuid_id) is not None
 
 
-def _resolve_body(track, op=None, version=0):
+def _resolve_body(track: str, op: str | None = None, version: int = 0) -> dict[str, object]:
     return {
         "operation_uuid": op or str(uuid.uuid4()),
         "expected_review_version": version,
@@ -786,7 +799,7 @@ def _resolve_body(track, op=None, version=0):
     }
 
 
-def _item_reporting(w, owner_id, track, content):
+def _item_reporting(w: World, owner_id: int, track: str, content: bytes) -> str:
     from tests.identity_worker_fixtures import sql
 
     [item] = _ready_items(w, owner_id, content)
@@ -817,7 +830,7 @@ def _item_reporting(w, owner_id, track, content):
     return item
 
 
-def _resolve_duplicate_item(w):
+def _resolve_duplicate_item(w: World) -> None:
     # Resolving sam's review-ready item looks exactly like an unknown one.
     theirs = _item_reporting(w, w.sam_id, w.theirs.uuid_id, b"sams resolve audio")
     mine = _item_reporting(w, w.alex_id, w.mine.uuid_id, b"alex resolve audio")
@@ -834,7 +847,7 @@ def _resolve_duplicate_item(w):
     assert (r.status_code, r.json()["state"]) == (200, "duplicate"), r.text
 
 
-def _resolve_duplicate_body(w):
+def _resolve_duplicate_body(w: World) -> None:
     # sam's track named as alex's chosen match answers like an unknown uuid even when
     # alex's report (wrongly) lists it; sam's operation uuid is no handle on alex's operations.
     path = "/tracks/uploads/items/{}/resolve-duplicate"
@@ -865,11 +878,11 @@ def _resolve_duplicate_body(w):
 # ── Deletion preview, jobs and receipts ──────────────────
 
 
-def _deletion_switch_on(w):
+def _deletion_switch_on(w: World) -> None:
     w.client.app.state.settings.library_delete_enabled = True
 
 
-def _preview_deletion_body(w):
+def _preview_deletion_body(w: World) -> None:
     # sam's live track and sam's tombstone answer exactly like an unknown uuid.
     _deletion_switch_on(w)
     gone = track_of(
@@ -911,7 +924,7 @@ def _preview_deletion_body(w):
     assert r.json()["targets"][0]["title"] == "Airbag"
 
 
-def _deletion_job_body(op, *targets):
+def _deletion_job_body(op: str, *targets: tuple[str, int]) -> dict[str, object]:
     return {
         "operation_uuid": op,
         "confirmed_count": len(targets),
@@ -919,7 +932,7 @@ def _deletion_job_body(op, *targets):
     }
 
 
-def _sams_deletion_job(w, op):
+def _sams_deletion_job(w: World, op: str) -> None:
     from app.models.deletions import DeletionJobRequest
 
     request = DeletionJobRequest.model_validate(
@@ -928,7 +941,7 @@ def _sams_deletion_job(w, op):
     assert w.sam.create_deletion_job(request, now=1)
 
 
-def _create_deletion_job_body(w):
+def _create_deletion_job_body(w: World) -> None:
     # sam's track in alex's job is accepted exactly like an unknown uuid (frozen,
     # never looked up), and sam's operation uuid is no handle on sam's job.
     _deletion_switch_on(w)
@@ -945,7 +958,9 @@ def _create_deletion_job_body(w):
     )
     assert (foreign.status_code, unknown.status_code) == (202, 202), foreign.text
 
-    def masked(r, op, target):  # created_at is the request's own clock
+    def masked(
+        r: httpx.Response, op: str, target: str
+    ) -> str:  # created_at is the request's own clock
         body = {k: v for k, v in r.json().items() if k != "created_at"}
         return json.dumps(body, sort_keys=True).replace(op, "<op>").replace(target, "<t>")
 
@@ -962,7 +977,7 @@ def _create_deletion_job_body(w):
     assert (r.status_code, r.json()["detail"]["error"]) == (409, "operation_conflict")
 
 
-def _get_deletion_job(w):
+def _get_deletion_job(w: World) -> None:
     # sam's job answers exactly like an unknown one, also with the switch off.
     sams_op = "5a000000-0000-4000-8000-0000000000d3"
     _sams_deletion_job(w, sams_op)
@@ -976,7 +991,7 @@ def _get_deletion_job(w):
     assert w.request("GET", f"/tracks/deletions/{my_op}").status_code == 200  # control
 
 
-def _list_deletions_after(w):
+def _list_deletions_after(w: World) -> None:
     # A cursor at sam's job key lists alex's own earlier jobs, never sam's.
     sams_op = "5a000000-0000-4000-8000-0000000000d5"
     _sams_deletion_job(w, sams_op)  # created_at 1
@@ -997,7 +1012,7 @@ def _list_deletions_after(w):
 # ── Duplicate pairs ────────────────────────────────────────────────────
 
 
-def _plant_pair(w, owner_id, a, b):
+def _plant_pair(w: World, owner_id: int, a: str, b: str) -> tuple[str, str]:
     from tests.identity_worker_fixtures import sql
 
     ua, ub = sorted((a, b))
@@ -1010,20 +1025,20 @@ def _plant_pair(w, owner_id, a, b):
     return ua, ub
 
 
-def _second_track(w, owner_id, name):
+def _second_track(w: World, owner_id: int, name: str) -> str:
     from tests.identity_worker_fixtures import add_track
 
     return add_track(w.db, f"/m/{name}.flac", owner_id=owner_id)
 
 
-def _duplicate_pairs(w):
+def _duplicate_pairs(w: World) -> tuple[tuple[str, str], tuple[str, str]]:
     """sam's pair and alex's pair; returns (sams, mine)."""
     sams = _plant_pair(w, w.sam_id, w.theirs.uuid_id, _second_track(w, w.sam_id, "sams-copy"))
     mine = _plant_pair(w, w.alex_id, w.mine.uuid_id, _second_track(w, w.alex_id, "my-copy"))
     return sams, mine
 
 
-def _list_duplicates_after(w):
+def _list_duplicates_after(w: World) -> None:
     # A cursor at (or before) sam's pair key pages through alex's own pairs only.
     sams, mine = _duplicate_pairs(w)
     for after in (_upload_cursor(0, 1.0, *sams), _upload_cursor(0, 2.0, *sams)):
@@ -1036,7 +1051,7 @@ def _list_duplicates_after(w):
     assert [(p["uuid_a"], p["uuid_b"]) for p in r.json()["pairs"]] == [mine]
 
 
-def _set_pair_status(w, action, status_before):
+def _set_pair_status(w: World, action: str, status_before: str) -> None:
     # sam's pair named by alex answers byte-for-byte like an unknown pair and is untouched;
     # so does a pair of one of alex's tracks with one of sam's.
     from tests.identity_worker_fixtures import sql
@@ -1058,18 +1073,18 @@ def _set_pair_status(w, action, status_before):
     assert r.status_code == 200, r.text
 
 
-def _dismiss_duplicates(w):
+def _dismiss_duplicates(w: World) -> None:
     _set_pair_status(w, "dismiss", "open")
 
 
-def _restore_duplicates(w):
+def _restore_duplicates(w: World) -> None:
     _set_pair_status(w, "restore", "dismissed")
 
 
 # ── Last.fm opt-in ────────────────────────────────────────────────────
 
 
-def _bind_lastfm(library, account):
+def _bind_lastfm(library: Library, account: str) -> str:
     from app.services.lastfm_crypto import encrypt
     from tests import lastfm_secrets as planted
 
@@ -1086,7 +1101,7 @@ def _bind_lastfm(library, account):
     return connection_id
 
 
-def _enable_lastfm(w):
+def _enable_lastfm(w: World) -> None:
     # sam's connection_id answers byte-for-byte like an unknown one (409: Enable
     # names one code for "not the caller's current one") and sam's row is untouched.
     from app.services.lastfm_accounts import build_lastfm_accounts
@@ -1110,7 +1125,7 @@ def _enable_lastfm(w):
     assert w.alex.get_lastfm_connection()["opted_in"] is True
 
 
-def _now_playing_lastfm(w):
+def _now_playing_lastfm(w: World) -> None:
     # sam's track uuid answers byte-for-byte like an unknown one (202: the route
     # never says whether a notice will be sent). The notice is kept under alex's own id,
     # so the sender's re-read in alex's catalog finds nothing and sends nothing
@@ -1224,7 +1239,7 @@ READ_ONLY = frozenset(
 # ── coverage ────────────────────────────────────────────────────────────────
 
 
-def test_every_route_derived_id_has_a_probe(configure_app):
+def test_every_route_derived_id_has_a_probe(configure_app: ConfigureApp) -> None:
     app = configure_app().app
     required = required_probes(app.routes)
 
@@ -1232,10 +1247,12 @@ def test_every_route_derived_id_has_a_probe(configure_app):
     assert set(PROBES) == required
 
 
-def test_a_new_id_taking_route_without_a_probe_fails_the_coverage(configure_app):
+def test_a_new_id_taking_route_without_a_probe_fails_the_coverage(
+    configure_app: ConfigureApp,
+) -> None:
     app = configure_app().app
 
-    def lyrics(uuid_id: str, translation_id: int | None = None):
+    def lyrics(uuid_id: str, translation_id: int | None = None) -> dict[str, object]:
         return {}
 
     routes = [*app.routes, APIRoute("/tracks/{uuid_id}/lyrics", lyrics, methods=["GET"])]
@@ -1247,7 +1264,9 @@ def test_a_new_id_taking_route_without_a_probe_fails_the_coverage(configure_app)
     }
 
 
-def test_every_route_that_changes_data_is_classified_for_body_ids(configure_app):
+def test_every_route_that_changes_data_is_classified_for_body_ids(
+    configure_app: ConfigureApp,
+) -> None:
     app = configure_app().app
     listed = {(method, path) for method, path, _ in LISTED_BODY_IDS}
 
@@ -1256,10 +1275,10 @@ def test_every_route_that_changes_data_is_classified_for_body_ids(configure_app)
     assert listed | set(NO_BODY_IDS) <= changing_routes(app.routes)  # no stale entry
 
 
-def test_a_new_changing_route_without_a_classification_fails(configure_app):
+def test_a_new_changing_route_without_a_classification_fails(configure_app: ConfigureApp) -> None:
     app = configure_app().app
 
-    def rate(uuid_id: str):
+    def rate(uuid_id: str) -> dict[str, object]:
         return {}
 
     routes = [*app.routes, APIRoute("/tracks/{uuid_id}/rating", rate, methods=["PUT"])]
@@ -1270,6 +1289,8 @@ def test_a_new_changing_route_without_a_classification_fails(configure_app):
 # ── the matrix ──────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("probe", sorted(PROBES), ids=lambda p: " ".join(p))
-def test_another_users_id_looks_absent(request, probe):
+@pytest.mark.parametrize("probe", sorted(PROBES), ids=" ".join)
+def test_another_users_id_looks_absent(
+    request: pytest.FixtureRequest, probe: tuple[str, str, str]
+) -> None:
     PROBES[probe](request.getfixturevalue("shared_world" if probe in READ_ONLY else "world"))

@@ -6,16 +6,21 @@ start-up recovery and the janitor, run twice: the first converges, the second
 finds nothing left to do and changes nothing."""
 
 import itertools
+from collections.abc import Callable
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 from app.services import upload_validation
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_publish import SimulatedCrash
+from app.services.upload_receipt import ReceiptFiles
 from app.services.upload_receipt import remove_verified as upload_receipt_remove
 from app.services.upload_recovery import reconcile_upload_commits
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_track, sql
+from tests.rows import must
 from tests.upload_commit_fixtures import (
     FakeArt,
     FakeCoverArt,
@@ -30,7 +35,7 @@ _boots = itertools.count(1)
 FAR = 10**10  # the janitor's expiry and retention: nothing here ages out
 
 
-def _fast_item(db, music, content=b"fast"):
+def _fast_item(db: OwnedTestDatabase, music: Path, content: bytes = b"fast") -> dict:
     """A staged item of an Import without review upload."""
     staged = stage_item(db, music / ".uploads", content=content)
     sql(
@@ -46,7 +51,7 @@ def _fast_item(db, music, content=b"fast"):
     return staged
 
 
-def _library_copy(db, content=b"fast"):
+def _library_copy(db: OwnedTestDatabase, content: bytes = b"fast") -> str:
     """A live library track with the same audio as ``content`` and the same tags."""
     track = add_track(
         db,
@@ -74,14 +79,20 @@ def _library_copy(db, content=b"fast"):
 class _Seam:
     """The publisher's seam: runs ``effect`` once at one point, crashes at another."""
 
-    def __init__(self, crash_at, *, effect_at=None, effect=None):
+    def __init__(
+        self,
+        crash_at: str | None,
+        *,
+        effect_at: str | None = None,
+        effect: Callable[[], object] | None = None,
+    ) -> None:
         self.crash_at, self.effect_at, self.effect = crash_at, effect_at, effect
         self.points, self.seen = [], {}
 
-    def __call__(self, name):
+    def __call__(self, name: str) -> None:
         self.points.append(name)
         if name == self.effect_at and "effect" not in self.seen:
-            self.seen["effect"] = self.effect()
+            self.seen["effect"] = must(self.effect)()
         if name == self.crash_at:
             raise SimulatedCrash(name)
 
@@ -89,15 +100,15 @@ class _Seam:
 class _Source:
     """A work source whose ``refresh`` may stop the server dead."""
 
-    def __init__(self, crash=False):
+    def __init__(self, crash: bool = False) -> None:
         self.crash = crash
 
-    def refresh(self):
+    def refresh(self) -> None:
         if self.crash:
             raise SimulatedCrash("after the decision's transaction")
 
 
-def _restart(db, music):
+def _restart(db: OwnedTestDatabase, music: Path) -> None:
     """One start: the upload commit journal step, the check queue's step, the
     storage reservations and the janitor's start-up pass (no grace), then the
     checker and the importer drain their queues under the new boot."""
@@ -136,11 +147,11 @@ def _restart(db, music):
             raise AssertionError("a worker never went idle")
 
 
-def _files(music) -> set[Path]:
+def _files(music: Path) -> set[Path]:
     return {p for p in music.rglob("*") if p.is_file() or p.is_symlink()}
 
 
-def _snapshot(db, music):
+def _snapshot(db: OwnedTestDatabase, music: Path) -> tuple[dict[str, list[dict]], set[Path]]:
     tables = (
         "upload_batches",
         "upload_items",
@@ -153,7 +164,7 @@ def _snapshot(db, music):
     return {t: sql(db, f"SELECT * FROM {t}") for t in tables}, _files(music)
 
 
-def _restart_twice(db, music, settled):
+def _restart_twice(db: OwnedTestDatabase, music: Path, settled: Callable[[], None]) -> None:
     """The first restart converges to ``settled``; the second changes nothing."""
     _restart(db, music)
     settled()
@@ -163,7 +174,7 @@ def _restart_twice(db, music, settled):
     assert _snapshot(db, music) == before
 
 
-def _reservations(db, staged, purpose):
+def _reservations(db: OwnedTestDatabase, staged: dict, purpose: str) -> list[dict]:
     return sql(
         db,
         "SELECT * FROM storage_reservations WHERE owner_id = ? AND subject_ref = ? AND purpose = ?",
@@ -171,7 +182,7 @@ def _reservations(db, staged, purpose):
     )
 
 
-def _journals(db, staged):
+def _journals(db: OwnedTestDatabase, staged: dict) -> list[dict]:
     return sql(
         db,
         "SELECT * FROM upload_commit_journal WHERE owner_id = ? AND item_uuid = ?",
@@ -179,7 +190,7 @@ def _journals(db, staged):
     )
 
 
-def _skipped_and_released(db, music, staged, track):
+def _skipped_and_released(db: OwnedTestDatabase, music: Path, staged: dict, track: str) -> None:
     row = item_row(db, staged)
     assert (row["state"], row["duplicate_kind"], row["result_track_uuid"]) == (
         "duplicate",
@@ -202,11 +213,11 @@ def _skipped_and_released(db, music, staged, track):
 # ── the skip at the check ──────────────────────────────────────────
 
 
-def _crash_instead_of_removing(files, path):
+def _crash_instead_of_removing(files: ReceiptFiles, path: Path) -> NoReturn:
     raise SimulatedCrash("before the removal")
 
 
-def _crash_after_removing(files, path):
+def _crash_after_removing(files: ReceiptFiles, path: Path) -> NoReturn:
     upload_receipt_remove(files, path)
     raise SimulatedCrash("after the removal")
 
@@ -215,8 +226,12 @@ def _crash_after_removing(files, path):
     "crash, source_left", [(_crash_instead_of_removing, True), (_crash_after_removing, False)]
 )
 def test_a_crash_after_the_skip_at_the_check_is_released_by_the_janitor(
-    db, music, monkeypatch, crash, source_left
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    crash: Callable[[ReceiptFiles, Path], NoReturn],
+    source_left: bool,
+) -> None:
     track = _library_copy(db)
     staged = _fast_item(db, music)
     monkeypatch.setattr(upload_validation, "remove_verified", crash)
@@ -240,7 +255,9 @@ def test_a_crash_after_the_skip_at_the_check_is_released_by_the_janitor(
 # ── the decision to import at once ─────────────────────────────────
 
 
-def test_a_crash_after_the_decision_to_import_is_resumed_by_the_importer(db, music):
+def test_a_crash_after_the_decision_to_import_is_resumed_by_the_importer(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged = _fast_item(db, music)
     checker = make_worker(
         db,
@@ -258,7 +275,7 @@ def test_a_crash_after_the_decision_to_import_is_resumed_by_the_importer(db, mus
     reserved = journal["reserved_track_uuid"]
     op = journal["operation_uuid"]
 
-    def imported():
+    def imported() -> None:
         row = item_row(db, staged)
         assert (row["state"], row["result_track_uuid"], row["source_path"]) == (
             "imported",
@@ -304,13 +321,13 @@ def test_a_crash_after_the_decision_to_import_is_resumed_by_the_importer(db, mus
 # ── the skip at import, before and after the move ──────────────────────────
 
 
-def _decided_to_import(db, music):
+def _decided_to_import(db: OwnedTestDatabase, music: Path) -> dict:
     staged = _fast_item(db, music)
     assert make_worker(db, music / ".uploads").process_one() == "committing"
     return staged
 
 
-def _import_until(db, music, seam):
+def _import_until(db: OwnedTestDatabase, music: Path, seam: _Seam) -> None:
     importer = make_commit_worker(db, music, after_prepared=make_publisher(db, music, seam=seam))
     with pytest.raises(SimulatedCrash):
         importer.process_one()
@@ -319,8 +336,8 @@ def _import_until(db, music, seam):
 
 @pytest.mark.parametrize("moved", [False, True], ids=["before the move", "after the move"])
 def test_a_crash_after_the_skip_at_import_before_its_clean_up_is_finished_at_start(
-    db, music, moved
-):
+    db: OwnedTestDatabase, music: Path, moved: bool
+) -> None:
     staged = _decided_to_import(db, music)
     [journal] = _journals(db, staged)
     if moved:
@@ -355,7 +372,9 @@ def test_a_crash_after_the_skip_at_import_before_its_clean_up_is_finished_at_sta
     _restart_twice(db, music, lambda: _skipped_and_released(db, music, staged, track))
 
 
-def test_a_crash_after_the_placed_file_is_removed_before_the_source_goes_back(db, music):
+def test_a_crash_after_the_placed_file_is_removed_before_the_source_goes_back(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged = _decided_to_import(db, music)
     seam = _Seam(
         "after_conflict_cleanup", effect_at="before_insert_commit", effect=lambda: _library_copy(db)
@@ -385,7 +404,7 @@ import logging  # noqa: E402
 from app.services import upload_publish  # noqa: E402
 
 
-def _janitor(db, music):
+def _janitor(db: OwnedTestDatabase, music: Path) -> None:
     """The finisher: the janitor's pass, no grace."""
     UploadJanitor(
         db,
@@ -400,11 +419,11 @@ def _janitor(db, music):
     ).run_once()
 
 
-def _failing_once(monkeypatch, which):
+def _failing_once(monkeypatch: pytest.MonkeyPatch, which: Callable[[Path], bool]) -> list[Path]:
     """The publisher's removal raises ``OSError`` once for the path ``which(path)`` picks."""
     real, failed = upload_publish.remove_verified, []
 
-    def remove(files, path):
+    def remove(files: ReceiptFiles, path: Path) -> bool:
         if not failed and which(Path(path)):
             failed.append(Path(path))
             raise OSError("removal refused")
@@ -416,8 +435,12 @@ def _failing_once(monkeypatch, which):
 
 @pytest.mark.parametrize("moved", [False, True], ids=["the work copy", "the placed file"])
 def test_a_skip_whose_clean_up_step_fails_keeps_its_source_until_the_janitor_ran(
-    db, music, monkeypatch, caplog, moved
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    moved: bool,
+) -> None:
     staged = _decided_to_import(db, music)
     [journal] = _journals(db, staged)
     if moved:

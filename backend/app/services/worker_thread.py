@@ -32,20 +32,23 @@ A stop during a process step
   ``kill_registry`` was given, calls ``kill_registry.kill(job_id)``.
 """
 
+import enum
 import functools
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from concurrent.futures import Future
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
+from app.core.invariant import not_none
 from app.core.sqlite_busy import is_sqlite_busy
 from app.services.work_pool import (
     BUSY_RETRY_S,
     TICK_S,
     Slot,
+    SourceLevel,
     WorkLevel,
     WorkPool,
     acquire_for,
@@ -64,40 +67,51 @@ log = logging.getLogger(__name__)
 # waiting work (without one it is given up).
 GIVE_BACK_TRIES = 24
 
-_DEFAULT = object()
+
+class _Default(enum.Enum):
+    DEFAULT = enum.auto()
+
+
+_DEFAULT = _Default.DEFAULT
+
+
+class KillRegistry(Protocol):
+    def kill(self, job_id: Hashable, /) -> object: ...
 
 
 class WorkerThread:
     thread_name = "worker"
     join_timeout_s = 5.0
 
-    def __init__(self, *, kill_registry=None):
+    def __init__(self, *, kill_registry: KillRegistry | None = None) -> None:
         self._stop = threading.Event()
         self._wake = threading.Event()
-        self._thread = None
-        self._current_job = None
+        self._thread: threading.Thread | None = None
+        self._current_job: Hashable | None = None
         self._stop_hit_step = False
         self._kill_registry = kill_registry
-        self.done = Future()  # resolved when the thread has ended (or was never started)
+        self.done: Future[None] = (
+            Future()
+        )  # resolved when the thread has ended (or was never started)
 
-    def run_step(self):
+    def run_step(self) -> float | None:
         """One step: None for the next step at once, else seconds to wait first."""
         raise NotImplementedError
 
-    def _first_wait_s(self):
+    def _first_wait_s(self) -> float | None:
         return None
 
-    def _wait(self, timeout):
+    def _wait(self, timeout: float | None) -> None:
         self._wake.wait(timeout)
         self._wake.clear()
 
-    def _signal(self):
+    def _signal(self) -> None:
         self._wake.set()
 
-    def wake(self):
+    def wake(self) -> None:
         self._signal()
 
-    def request_stop(self):
+    def request_stop(self) -> None:
         """Stop soon: end the wait and kill the process step in flight."""
         self._stop.set()
         self._signal()
@@ -107,7 +121,7 @@ class WorkerThread:
             if self._kill_registry is not None:
                 self._kill_registry.kill(job_id)
 
-    def start(self):
+    def start(self) -> None:
         if self._thread is not None:
             raise RuntimeError(f"{self.thread_name} is already started")
         self._thread = threading.Thread(
@@ -119,7 +133,7 @@ class WorkerThread:
             self._thread = None  # never started: stop/join resolve `done`
             raise
 
-    def _run_loop(self):
+    def _run_loop(self) -> None:
         wait_s = self._first_wait_s()
         while not self._stop.is_set():
             if wait_s is not None:
@@ -128,19 +142,20 @@ class WorkerThread:
                     break
             wait_s = self.run_step()
 
-    def _thread_main(self):
+    def _thread_main(self) -> None:
         try:
             self._run_loop()
-        except Exception as e:
+        # Reason: The thread's end is logged and its done future still set.
+        except Exception as e:  # noqa: BLE001
             log.error("%s stopped unexpectedly: %s", self.thread_name, type(e).__name__)
         finally:
             if not self.done.done():
                 self.done.set_result(None)
 
-    def is_alive(self):
+    def is_alive(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def join(self, timeout=None):
+    def join(self, timeout: float | None = None) -> bool:
         """True once the thread has ended (or never started)."""
         if self._thread is None:
             if not self.done.done():
@@ -149,11 +164,13 @@ class WorkerThread:
         self._thread.join(timeout)
         return not self._thread.is_alive()
 
-    def stop(self, timeout=_DEFAULT):
+    def stop(self, timeout: float | _Default | None = _DEFAULT) -> bool:
         self.request_stop()
         return self.join(self.join_timeout_s if timeout is _DEFAULT else timeout)
 
-    def _process_step(self, fn, *args, job_id, **kwargs):
+    def _process_step[T](
+        self, fn: Callable[..., T], *args: object, job_id: Hashable, **kwargs: object
+    ) -> T:
         """Run one process step with its job id published, so a stop can kill it.
         ``fn`` gets the job id as the keyword ``job_id``."""
         self._current_job = job_id
@@ -176,14 +193,14 @@ class PollingWorkerThread(WorkerThread):
 
     IDLE_OUTCOMES = (StepOutcome.IDLE, StepOutcome.ERROR)
 
-    def __init__(self, *, idle_poll_s, kill_registry=None):
+    def __init__(self, *, idle_poll_s: float, kill_registry: KillRegistry | None = None) -> None:
         super().__init__(kill_registry=kill_registry)
         self._idle_poll_s = idle_poll_s
 
-    def process_one(self):
+    def process_one(self) -> object:
         raise NotImplementedError
 
-    def run_step(self):
+    def run_step(self) -> float | None:
         return self._idle_poll_s if self.process_one() in self.IDLE_OUTCOMES else None
 
 
@@ -198,8 +215,13 @@ class PooledWorker:
     pool it registers itself so that the pool's clock reaches ``on_tick``."""
 
     job_kind: str = "pooled"
+    thread_name: str
 
-    def __init__(self, *, pool: WorkPool | None, source: str, instance: int, **kw):
+    if TYPE_CHECKING:
+
+        def wake(self) -> None: ...
+
+    def __init__(self, *, pool: WorkPool | None, source: str, instance: int, **kw: object) -> None:
         super().__init__(**kw)
         self.pool = pool
         self.source = source
@@ -209,7 +231,11 @@ class PooledWorker:
         if pool is not None:
             pool.register_worker(self)
 
-    def job_id(self, n: int) -> tuple:
+    def live_pool(self) -> WorkPool:
+        """The pool, which a worker holding a slot or running its loop always has."""
+        return not_none(self.pool, "the work pool")
+
+    def job_id(self, n: int) -> tuple[str, int, int]:
         return (self.job_kind, self.instance, n)
 
     def on_tick(self) -> None:
@@ -217,7 +243,7 @@ class PooledWorker:
         self.wake()
 
 
-class PooledPollingWorker(PooledWorker, PollingWorkerThread):
+class PooledPollingWorker[C](PooledWorker, PollingWorkerThread):
     """A polling worker whose every step takes a slot from the pool first.
 
     ``level`` is a fixed ``WorkLevel`` or the source's ``SourceLevel`` (followed while the
@@ -232,7 +258,16 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
     Subclasses give ``claim``, ``run``, ``give_back`` and ``fail``. ``process_one()`` with no
     arguments claims at any level with no slot."""
 
-    def __init__(self, *, pool, source, instance, level, idle_poll_s, kill_registry=None):
+    def __init__(
+        self,
+        *,
+        pool: WorkPool | None,
+        source: str,
+        instance: int,
+        level: WorkLevel | SourceLevel,
+        idle_poll_s: float,
+        kill_registry: KillRegistry | None = None,
+    ) -> None:
         super().__init__(
             pool=pool,
             source=source,
@@ -244,26 +279,26 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         self._claimed = False
         self._job_ended = False
         self._busy = False
-        self._give_back_later = None
+        self._give_back_later: C | None = None
         # When a claim or fail failure was last logged, by hook and kind of error.
         self._hook_failure_logged_at: dict[tuple[str, str], float] = {}
-        self._own_refresh = None  # the thread running this worker's own refresh
+        self._own_refresh: int | None = None  # the thread running this worker's own refresh
         self.waiting_work: WaitingWork | None = (
             None  # None: a give-back that keeps failing is given up until the next start
         )
         # What the list handed back, by its key: run by the next step. Guarded:
         # the list's thread adds.
-        self._handed_back = {}
+        self._handed_back: dict[Hashable, Callable[[], object]] = {}
         self._handed_back_lock = threading.Lock()
 
     # Seconds clock for the hourly rule of a repeating claim or fail failure.
     hook_clock = staticmethod(time.monotonic)
 
-    def wake(self):
+    def wake(self) -> None:
         if self._own_refresh != threading.get_ident():
             super().wake()
 
-    def _refresh_own(self, source_level) -> None:
+    def _refresh_own(self, source_level: SourceLevel) -> None:
         """Refresh ``source_level`` without waking this worker: the source wakes
         every worker of the source, and its own wake, left set, would end this
         worker's next wait at once. A wake from any other thread still lands.
@@ -275,27 +310,27 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         finally:
             self._own_refresh = None
 
-    def start(self):
+    def start(self) -> None:
         if self.pool is None:
             raise RuntimeError(
                 f"{self.thread_name} has no pool: it runs only through process_one()"
             )
         super().start()
 
-    def claim(self, level: WorkLevel | None) -> object | None:
+    def claim(self, level: WorkLevel | None) -> C | None:
         """The next item at ``level`` (None: at any level), or None."""
         raise NotImplementedError
 
-    def run(self, claim, slot: Slot | None) -> object:
+    def run(self, claim: C, /, slot: Slot | None) -> object:
         raise NotImplementedError
 
-    def give_back(self, claim) -> None:
+    def give_back(self, claim: C, /) -> None:
         raise NotImplementedError
 
-    def fail(self, claim, error: BaseException) -> None:
+    def fail(self, claim: C, /, error: BaseException) -> object:
         raise NotImplementedError
 
-    def process_one(self, *, level: WorkLevel | None = None, slot: Slot | None = None):
+    def process_one(self, *, level: WorkLevel | None = None, slot: Slot | None = None) -> object:
         """One claim and its run. ``IDLE`` when nothing was claimed; ``BUSY``
         when the database was busy (the claim given back); else what ``run``
         returned, or what ``fail`` returned when ``run`` raised."""
@@ -306,7 +341,8 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         self._give_back_later = None
         try:
             claim = self.claim(level)
-        except Exception as e:
+        # Reason: A busy claim is given back; any other error is the hook's failure.
+        except Exception as e:  # noqa: BLE001
             if is_sqlite_busy(e):
                 self._busy = True
                 return StepOutcome.BUSY
@@ -318,7 +354,8 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         self._claimed = True
         try:
             outcome = self.run(claim, slot)
-        except Exception as e:
+        # Reason: A busy run is given back; any other error is the job's failure.
+        except Exception as e:  # noqa: BLE001
             if is_sqlite_busy(e):
                 self._give_back_after(claim, slot)
                 self._busy = True
@@ -328,14 +365,15 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
                 outcome = self.fail(claim, e)
                 self._hook_recovered("fail")
                 return outcome
-            except Exception as fail_error:
+            # Reason: A failure that cannot be written gives the item back, never left leased.
+            except Exception as fail_error:  # noqa: BLE001
                 self._hook_failed("fail", fail_error)
                 self._give_back_after(claim, slot)  # the item is not left leased
                 return StepOutcome.ERROR
         self._job_ended = True
         return outcome
 
-    def _give_back_after(self, claim, slot: Slot | None) -> None:
+    def _give_back_after(self, claim: C, slot: Slot | None) -> None:
         """Gives ``claim`` back now, or with a slot once it is released."""
         if slot is not None:
             self._give_back_later = claim
@@ -363,7 +401,7 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         for key in [k for k in self._hook_failure_logged_at if k[0] == hook]:
             del self._hook_failure_logged_at[key]
 
-    def _give_back_until_done(self, claim) -> None:
+    def _give_back_until_done(self, claim: C) -> None:
         """``give_back`` again every ``BUSY_RETRY_S`` until it lands, so the item
         does not stay leased by this boot, which no claim of the boot takes; an
         error that is not busy is logged once and tried ``GIVE_BACK_TRIES``
@@ -376,7 +414,8 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
             try:
                 self.give_back(claim)
                 return
-            except Exception as e:
+            # Reason: Any failed give-back is retried, then waits on the list.
+            except Exception as e:  # noqa: BLE001
                 if not is_sqlite_busy(e):
                     if not logged:
                         self._hook_failed("give_back", e)
@@ -407,12 +446,17 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
             if self._stop.is_set():
                 return
 
-    def _wait_on_list(self, key, lines, retry) -> None:
+    def _waiting(self) -> "WaitingWork":
+        return not_none(self.waiting_work, "the list of waiting work")
+
+    def _wait_on_list(
+        self, key: Hashable, lines: str | tuple[str, ...], retry: Callable[[], object]
+    ) -> None:
         """``retry`` waits on ``waiting_work`` under ``key``; handed back, it is
         run by this worker's next step."""
-        self.waiting_work.wait(key, None, lines, functools.partial(self._hand_back, key, retry))
+        self._waiting().wait(key, None, lines, functools.partial(self._hand_back, key, retry))
 
-    def _hand_back(self, key, retry) -> None:
+    def _hand_back(self, key: Hashable, retry: Callable[[], object]) -> None:
         # The list's thread: queued for this worker, which is woken; a stop hands nothing back.
         if self._stop.is_set():
             return
@@ -430,7 +474,8 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
             # One retry's error neither ends the worker nor loses the retries after it.
             try:
                 retry()
-            except Exception as e:
+            # Reason: One retry's error neither ends the worker nor loses the retries after it.
+            except Exception as e:  # noqa: BLE001
                 log.warning(
                     "%s: a handed-back retry failed (%s); it waits again",
                     self.thread_name,
@@ -440,24 +485,25 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
                     self._wait_on_list(key, (), retry)
         return bool(due)
 
-    def _give_back_late(self, key, claim) -> None:
+    def _give_back_late(self, key: Hashable, claim: C) -> None:
         """Handed back: one more give-back; one that fails waits again."""
         try:
             self.give_back(claim)
-        except Exception:
+        # Reason: A give-back that fails for any reason waits again on the list.
+        except Exception:  # noqa: BLE001
             self._wait_on_list(key, (), functools.partial(self._give_back_late, key, claim))
             return
-        self.waiting_work.forget(key)
+        self._waiting().forget(key)
 
-    def run_step(self):
+    def run_step(self) -> None:
         if self._run_handed_back():
             return
         level = self.level
         source_level = None if isinstance(level, WorkLevel) else level
         slot = acquire_for(
-            self.pool,
+            self.live_pool(),
             self.source,
-            level=level if source_level is None else source_level.current,
+            level=level if isinstance(level, WorkLevel) else level.current,
             should_stop=self._stop.is_set,
         )
         if slot is None:
@@ -524,7 +570,7 @@ class PoolClock(WorkerThread):
         *,
         interval_s: float = TICK_S,
         clock: Callable[[], float] = time.monotonic,
-    ):
+    ) -> None:
         super().__init__()
         self._pool = pool
         self._interval_s = interval_s
@@ -532,13 +578,14 @@ class PoolClock(WorkerThread):
         # When the last tick failure was logged; None after a tick that worked.
         self._failure_logged_at: float | None = None
 
-    def _first_wait_s(self):
+    def _first_wait_s(self) -> float | None:
         return self._interval_s
 
-    def run_step(self):
+    def run_step(self) -> float:
         try:
             self._pool.tick()
-        except Exception as e:
+        # Reason: A failing tick never ends the clock, or the queues would stop draining.
+        except Exception as e:  # noqa: BLE001
             # A failing tick never ends the clock: the queues would stop draining. A
             # failure that repeats is logged once an hour.
             now = self._clock()

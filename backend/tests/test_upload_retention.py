@@ -7,6 +7,9 @@ pruned. Replaying the allocation of a pruned batch answers 410
 ``upload_batch_expired`` and never re-creates it."""
 
 import sqlite3
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from pathlib import Path
 
 import pytest
 
@@ -14,8 +17,11 @@ from app.core import storage_purposes
 from app.core.upload_states import CANCELLABLE
 from app.database import core
 from app.services.upload_janitor import UploadJanitor
+from tests.conftest import AppClient
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.sqlite_helpers import sql_dicts, trace_connections
 from tests.upload_validation_fixtures import stage_item
 
@@ -32,7 +38,7 @@ ENDED = {
 }
 
 
-def janitor(db, music, now=NOW):
+def janitor(db: OwnedTestDatabase, music: Path, now: int = NOW) -> UploadJanitor:
     return UploadJanitor(
         db,
         uploads_root=music / ".uploads",
@@ -42,7 +48,15 @@ def janitor(db, music, now=NOW):
     )
 
 
-def ended_item(db, music, state="imported", *, updated_at=OLD, owner_id=None, batch_uuid=None):
+def ended_item(
+    db: OwnedTestDatabase,
+    music: Path,
+    state: str = "imported",
+    *,
+    updated_at: int = OLD,
+    owner_id: int | None = None,
+    batch_uuid: str | None = None,
+) -> dict:
     """An ended item whose files and quota row are already gone."""
     staged = stage_item(
         db,
@@ -72,7 +86,7 @@ def ended_item(db, music, state="imported", *, updated_at=OLD, owner_id=None, ba
     return staged
 
 
-def batch_rows(db, staged) -> list:
+def batch_rows(db: OwnedTestDatabase, staged: dict) -> list:
     return sql(
         db,
         "SELECT batch_uuid FROM upload_batches WHERE owner_id = ? AND batch_uuid = ?",
@@ -80,7 +94,7 @@ def batch_rows(db, staged) -> list:
     )
 
 
-def item_rows(db, staged) -> list:
+def item_rows(db: OwnedTestDatabase, staged: dict) -> list:
     return sql(
         db,
         "SELECT item_uuid FROM upload_items WHERE owner_id = ? AND batch_uuid = ?",
@@ -88,7 +102,7 @@ def item_rows(db, staged) -> list:
     )
 
 
-def add_receipt(db, staged, op):
+def add_receipt(db: OwnedTestDatabase, staged: dict, op: str) -> None:
     sql(
         db,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
@@ -98,7 +112,9 @@ def add_receipt(db, staged, op):
 
 
 @pytest.mark.parametrize("state", sorted(ENDED))
-def test_an_ended_batch_older_than_thirty_days_is_pruned_with_its_items(db, music, state):
+def test_an_ended_batch_older_than_thirty_days_is_pruned_with_its_items(
+    db: OwnedTestDatabase, music: Path, state: str
+) -> None:
     staged = ended_item(db, music, state)
     op = "11111111-0000-4000-8000-000000000001"
     add_receipt(db, staged, op)
@@ -120,7 +136,7 @@ def test_an_ended_batch_older_than_thirty_days_is_pruned_with_its_items(db, musi
     assert not (music / ".uploads" / str(staged["owner_id"]) / staged["batch_uuid"]).exists()
 
 
-def test_a_batch_changed_within_thirty_days_is_kept(db, music):
+def test_a_batch_changed_within_thirty_days_is_kept(db: OwnedTestDatabase, music: Path) -> None:
     staged = ended_item(db, music, updated_at=YOUNG)
 
     janitor(db, music).run_once()
@@ -128,7 +144,7 @@ def test_a_batch_changed_within_thirty_days_is_kept(db, music):
     assert batch_rows(db, staged) != []
 
 
-def test_a_batch_with_one_recent_item_is_kept(db, music):
+def test_a_batch_with_one_recent_item_is_kept(db: OwnedTestDatabase, music: Path) -> None:
     old = ended_item(db, music)
     ended_item(db, music, batch_uuid=old["batch_uuid"], updated_at=YOUNG)
     sql(
@@ -154,7 +170,9 @@ def test_a_batch_with_one_recent_item_is_kept(db, music):
         "committing",
     ],
 )
-def test_a_batch_with_an_item_that_has_not_ended_is_kept(db, music, state):
+def test_a_batch_with_an_item_that_has_not_ended_is_kept(
+    db: OwnedTestDatabase, music: Path, state: str
+) -> None:
     done = ended_item(db, music)
     live = stage_item(
         db, music / ".uploads", state="review_ready", batch_uuid=done["batch_uuid"], progress_at=NOW
@@ -173,7 +191,9 @@ def test_a_batch_with_an_item_that_has_not_ended_is_kept(db, music, state):
     assert (music / ".uploads" / str(done["owner_id"]) / done["batch_uuid"]).exists()
 
 
-def test_a_batch_whose_item_still_records_a_file_is_kept(db, music, monkeypatch):
+def test_a_batch_whose_item_still_records_a_file_is_kept(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = ended_item(db, music, "cancelled")
     sql(
         db,
@@ -186,7 +206,7 @@ def test_a_batch_whose_item_still_records_a_file_is_kept(db, music, monkeypatch)
     assert batch_rows(db, staged) != []
 
 
-def test_a_batch_with_a_reservation_left_is_kept(db, music):
+def test_a_batch_with_a_reservation_left_is_kept(db: OwnedTestDatabase, music: Path) -> None:
     staged = ended_item(db, music, "cancelled")
     sql(
         db,
@@ -209,8 +229,8 @@ def _every_purpose() -> list[str]:
 
 @pytest.mark.parametrize("purpose", _every_purpose())
 def test_a_batch_whose_item_is_the_subject_of_a_reservation_of_any_purpose_is_kept(
-    db, music, purpose
-):
+    db: OwnedTestDatabase, music: Path, purpose: str
+) -> None:
     staged = ended_item(db, music, "cancelled")
     sql(
         db,
@@ -224,7 +244,7 @@ def test_a_batch_whose_item_is_the_subject_of_a_reservation_of_any_purpose_is_ke
     assert batch_rows(db, staged) != []
 
 
-def test_a_batch_with_a_journal_row_left_is_kept(db, music):
+def test_a_batch_with_a_journal_row_left_is_kept(db: OwnedTestDatabase, music: Path) -> None:
     staged = ended_item(db, music, "imported")
     op = "22222222-0000-4000-8000-000000000002"
     add_receipt(db, staged, op)
@@ -233,8 +253,8 @@ def test_a_batch_with_a_journal_row_left_is_kept(db, music):
         db,
         "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
         " base_review_version, reserved_track_uuid, edits, write_tags, acknowledged_duplicates,"
-        " source_path, work_path, created_at, updated_at) VALUES (?, ?, ?, 'imported', 0, 't', '{}', 0,"
-        " '{}', ?, ?, 0, 0)",
+        " source_path, work_path, created_at, updated_at) VALUES (?, ?, ?, "
+        "'imported', 0, 't', '{}', 0, '{}', ?, ?, 0, 0)",
         (staged["owner_id"], op, staged["item_uuid"], str(staged["source"]), str(work)),
     )
     work.write_bytes(b"?")
@@ -253,7 +273,9 @@ def test_a_batch_with_a_journal_row_left_is_kept(db, music):
     assert stray.exists()
 
 
-def test_a_batch_folder_holding_an_unknown_file_goes_with_the_batch(db, music):
+def test_a_batch_folder_holding_an_unknown_file_goes_with_the_batch(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged = ended_item(db, music)
     stray = music / ".uploads" / str(staged["owner_id"]) / staged["batch_uuid"] / "stray.bin"
     stray.write_bytes(b"?")
@@ -264,7 +286,7 @@ def test_a_batch_folder_holding_an_unknown_file_goes_with_the_batch(db, music):
     assert batch_rows(db, staged) == []
 
 
-def test_only_the_old_batches_of_every_user_go(db, music):
+def test_only_the_old_batches_of_every_user_go(db: OwnedTestDatabase, music: Path) -> None:
     other = add_test_user(db, "other")
     mine_old = ended_item(db, music)
     theirs_old = ended_item(db, music, owner_id=other)
@@ -277,7 +299,9 @@ def test_only_the_old_batches_of_every_user_go(db, music):
     assert batch_rows(db, theirs_young) != []
 
 
-def test_an_expired_item_goes_thirty_days_after_it_expired(db, music):
+def test_an_expired_item_goes_thirty_days_after_it_expired(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=NOW - 7 * DAY)
     janitor(db, music).run_once()  # expires now
     assert batch_rows(db, staged) != []
@@ -292,7 +316,7 @@ def test_an_expired_item_goes_thirty_days_after_it_expired(db, music):
 # ── allocation replay after pruning (API) ────────────────────────────────
 
 
-def test_replaying_the_allocation_of_a_pruned_batch_answers_410(app_client):
+def test_replaying_the_allocation_of_a_pruned_batch_answers_410(app_client: AppClient) -> None:
     from app.routers.uploads import upload_clock
 
     app_client.app.dependency_overrides[upload_clock] = lambda: NOW
@@ -334,8 +358,8 @@ def test_replaying_the_allocation_of_a_pruned_batch_answers_410(app_client):
 
 
 def test_the_retention_list_runs_one_statement_whatever_the_number_of_batches(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     for _ in range(3):
         first = ended_item(db, music)
         ended_item(db, music, batch_uuid=first["batch_uuid"])
@@ -353,7 +377,7 @@ def test_the_retention_list_runs_one_statement_whatever_the_number_of_batches(
 
 # A finished item's identity row is read by nothing: the staged match reads only the
 # states that wait, and a retry writes a new row. It goes when the item ends.
-def _identity_row(db, staged) -> None:
+def _identity_row(db: OwnedTestDatabase, staged: dict) -> None:
     sql(
         db,
         "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at,"
@@ -362,7 +386,7 @@ def _identity_row(db, staged) -> None:
     )
 
 
-def _identity_rows(db, staged) -> list:
+def _identity_rows(db: OwnedTestDatabase, staged: dict) -> list:
     return sql(
         db,
         "SELECT item_uuid FROM upload_item_audio_identity WHERE owner_id = ? AND item_uuid = ?",
@@ -370,7 +394,7 @@ def _identity_rows(db, staged) -> list:
     )
 
 
-def _review_item(db, music):
+def _review_item(db: OwnedTestDatabase, music: Path) -> dict:
     staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=0)
     # No length: the end of an item remembers the file of a selected item by its digest and
     # length, which needs a library track this test does not make.
@@ -381,7 +405,9 @@ def _review_item(db, music):
     return staged
 
 
-def _end_through_the_transition(db, staged, state, fields):
+def _end_through_the_transition(
+    db: OwnedTestDatabase, staged: dict, state: str, fields: dict
+) -> None:
     with db._connection(commit=True, immediate=True) as conn:
         assert db._transition_upload_item_in(
             conn,
@@ -394,7 +420,7 @@ def _end_through_the_transition(db, staged, state, fields):
         )
 
 
-def test_an_item_that_ends_leaves_no_identity_row(db, music):
+def test_an_item_that_ends_leaves_no_identity_row(db: OwnedTestDatabase, music: Path) -> None:
     imported, duplicate, cancelled, expired = (_review_item(db, music) for _ in range(4))
     _review_item(db, music)  # the newest row waits (an ended newest row is kept)
     _end_through_the_transition(
@@ -428,7 +454,9 @@ def test_an_item_that_ends_leaves_no_identity_row(db, music):
         assert _identity_rows(db, staged) == [], staged
 
 
-def test_the_children_of_a_cancelled_archive_leave_no_identity_row(db, music):
+def test_the_children_of_a_cancelled_archive_leave_no_identity_row(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     child = _review_item(db, music)
     _review_item(db, music)  # the newest row waits (an ended newest row is kept)
     parent = stage_item(
@@ -452,7 +480,9 @@ def test_the_children_of_a_cancelled_archive_leave_no_identity_row(db, music):
     assert _identity_rows(db, child) == []
 
 
-def test_only_the_newest_row_outlives_its_ended_item_so_the_watermark_never_falls(db, music):
+def test_only_the_newest_row_outlives_its_ended_item_so_the_watermark_never_falls(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     first, second, newest = (_review_item(db, music) for _ in range(3))
     (top,) = sql(db, "SELECT MAX(rowid) AS top FROM upload_item_audio_identity")
     _end_through_the_transition(
@@ -468,7 +498,9 @@ def test_only_the_newest_row_outlives_its_ended_item_so_the_watermark_never_fall
     assert sql(db, "SELECT MAX(rowid) AS top FROM upload_item_audio_identity") == [top]
 
 
-def test_an_item_that_has_not_ended_keeps_its_identity_row(db, music):
+def test_an_item_that_has_not_ended_keeps_its_identity_row(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     waiting, committing, validating = (_review_item(db, music) for _ in range(3))
     sql(
         db,
@@ -488,7 +520,9 @@ def test_an_item_that_has_not_ended_keeps_its_identity_row(db, music):
         assert len(_identity_rows(db, staged)) == 1, staged
 
 
-def test_a_dry_run_prune_holds_no_write_lock(db, music, monkeypatch):
+def test_a_dry_run_prune_holds_no_write_lock(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = ended_item(db, music)
     statements: list[str] = []
     monkeypatch.setattr(
@@ -517,12 +551,12 @@ def test_a_dry_run_prune_holds_no_write_lock(db, music, monkeypatch):
 
 
 def test_a_traced_connector_records_what_the_connection_runs_and_hands_back_the_same_connection(
-    tmp_path,
-):
+    tmp_path: Path,
+) -> None:
     opened = []
 
-    def connect(*args, **kwargs):
-        conn = sqlite3.connect(*args, **kwargs)
+    def connect(database: Path) -> sqlite3.Connection:
+        conn = sqlite3.connect(database)
         opened.append(conn)
         return conn
 
@@ -537,7 +571,9 @@ def test_a_traced_connector_records_what_the_connection_runs_and_hands_back_the_
     assert statements == ["SELECT 1"]
 
 
-def test_the_identity_helpers_see_what_a_fresh_connection_committed(db, tmp_path):
+def test_the_identity_helpers_see_what_a_fresh_connection_committed(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     from tests import identity_rows
     from tests import identity_worker_fixtures as fixtures
 
@@ -546,12 +582,12 @@ def test_the_identity_helpers_see_what_a_fresh_connection_committed(db, tmp_path
 
     fixtures.set_identity(db, uuid_id, exact_state="failed")
 
-    assert fixtures.identity(db, uuid_id)["exact_state"] == "failed"
+    assert must(fixtures.identity(db, uuid_id))["exact_state"] == "failed"
     assert identity_rows._identity(db, uuid_id) == fixtures.identity(db, uuid_id)
     assert fixtures.identity(db, "no-such-track") is None
 
 
-def _old_archive_batch(db, music, children=5):
+def _old_archive_batch(db: OwnedTestDatabase, music: Path, children: int = 5) -> dict:
     """An old batch of one ended archive parent and ended children: no path, no reservation."""
     parent = ended_item(db, music, "expanded")
     kids = [
@@ -560,17 +596,26 @@ def _old_archive_batch(db, music, children=5):
     for number, kid in enumerate(kids):
         sql(
             db,
-            "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = ? WHERE item_uuid = ?",
+            "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = ? "
+            "WHERE item_uuid = ?",
             (parent["item_uuid"], f"k{number}", kid["item_uuid"]),
         )
     return parent
 
 
-def _count_write_transactions(db, monkeypatch, *, fail_on=None, before=None):
+def _count_write_transactions(
+    db: OwnedTestDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    fail_on: int | None = None,
+    before: Callable[[int], object] | None = None,
+) -> list[int]:
     writes: list[int] = []
     real = type(db)._connection
 
-    def counting(self, *args, **kwargs):
+    def counting(
+        self: OwnedTestDatabase, *args: object, **kwargs: object
+    ) -> AbstractContextManager[sqlite3.Connection]:
         if kwargs.get("immediate"):
             writes.append(len(writes) + 1)
             if before is not None:
@@ -584,8 +629,8 @@ def _count_write_transactions(db, monkeypatch, *, fail_on=None, before=None):
 
 
 def test_pruning_a_batch_deletes_its_items_in_chunks_of_one_transaction_each(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("app.database.core.ROWS_PER_TRANSACTION", 2)
     parent = _old_archive_batch(db, music)
     writes = _count_write_transactions(db, monkeypatch)
@@ -603,8 +648,8 @@ def test_pruning_a_batch_deletes_its_items_in_chunks_of_one_transaction_each(
 
 
 def test_a_prune_cut_between_chunks_leaves_only_ended_rows_and_the_next_pass_finishes(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("app.database.core.ROWS_PER_TRANSACTION", 2)
     parent = _old_archive_batch(db, music)
     _count_write_transactions(db, monkeypatch, fail_on=3)
@@ -617,7 +662,8 @@ def test_a_prune_cut_between_chunks_leaves_only_ended_rows_and_the_next_pass_fin
     assert batch_rows(db, parent)
     left = sql(
         db,
-        "SELECT state, source_path, part_path FROM upload_items WHERE owner_id = ? AND batch_uuid = ?",
+        "SELECT state, source_path, part_path FROM upload_items WHERE owner_id = ? "
+        "AND batch_uuid = ?",
         (parent["owner_id"], parent["batch_uuid"]),
     )
     assert left and all(
@@ -647,9 +693,10 @@ def _whole_batch_checks(statements: list[str]) -> list[str]:
     ]
 
 
-def test_pruning_a_large_batch_checks_the_whole_batch_only_before_its_first_and_in_its_last_transaction(
-    db, music, monkeypatch
-):
+# Reason: the test name alone is over the line limit
+def test_pruning_a_large_batch_checks_the_whole_batch_only_before_its_first_and_in_its_last_transaction(  # noqa: E501
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("app.database.core.ROWS_PER_TRANSACTION", 2)
     parent = _old_archive_batch(db, music, children=6)
     writes = _count_write_transactions(db, monkeypatch)
@@ -677,7 +724,9 @@ def test_pruning_a_large_batch_checks_the_whole_batch_only_before_its_first_and_
     assert len(_whole_batch_checks(statements[last:])) == 1, statements
 
 
-def test_a_child_made_live_between_chunks_stops_the_prune(db, music, monkeypatch):
+def test_a_child_made_live_between_chunks_stops_the_prune(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("app.database.core.ROWS_PER_TRANSACTION", 2)
     parent = _old_archive_batch(db, music, children=6)
     owner, batch = parent["owner_id"], parent["batch_uuid"]
@@ -703,7 +752,8 @@ def test_a_child_made_live_between_chunks_stops_the_prune(db, music, monkeypatch
         live.append(child[0]["item_uuid"])
         sql(
             db,
-            "UPDATE upload_items SET state = 'validating', updated_at = ? WHERE owner_id = ? AND item_uuid = ?",
+            "UPDATE upload_items SET state = 'validating', updated_at = ? WHERE owner_id = "
+            "? AND item_uuid = ?",
             (NOW + 1, owner, live[0]),
         )
         sql(
@@ -724,8 +774,8 @@ def test_a_child_made_live_between_chunks_stops_the_prune(db, music, monkeypatch
 
 
 def test_a_child_given_a_reservation_between_chunks_stops_the_prune_by_its_own_chunk_check(
-    db, music, monkeypatch
-):
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("app.database.core.ROWS_PER_TRANSACTION", 2)
     parent = _old_archive_batch(db, music, children=6)
     owner, batch = parent["owner_id"], parent["batch_uuid"]
@@ -751,8 +801,8 @@ def test_a_child_given_a_reservation_between_chunks_stops_the_prune_by_its_own_c
         reserved.append(child[0]["item_uuid"])
         sql(
             db,
-            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id,"
-            " created_at) VALUES (?, 'upload_source', ?, 5, NULL, 0)",
+            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, "
+            "bytes, lease_boot_id, created_at) VALUES (?, 'upload_source', ?, 5, NULL, 0)",
             (owner, reserved[0]),
         )
 

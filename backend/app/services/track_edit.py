@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from enum import Enum
-from typing import Optional
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -15,7 +14,7 @@ EDITABLE_FIELD_META: dict[str, tuple[str, str]] = {
 }
 
 
-class WriteMode(str, Enum):
+class WriteMode(StrEnum):
     """Where a metadata edit is persisted: ``db_only`` writes the database
     row; ``db_and_master`` also rewrites the master file's tags. The value is
     part of the request shape."""
@@ -87,6 +86,7 @@ class TrackPatchRequest(EditableFields):
 # PATCH (extra='forbid'), and a model field without a spec would be accepted
 # but never advertised. Fail at import, not at request time.
 _CONTROL_FIELDS = {"base_revision", "write_mode"}
-assert set(TrackPatchRequest.model_fields) - _CONTROL_FIELDS == {
+# Reason: An import-time check that the request model mirrors the field table.
+assert set(TrackPatchRequest.model_fields) - _CONTROL_FIELDS == {  # noqa: S101
     spec.key for spec in EDIT_FIELD_SPECS
 }, "TrackPatchRequest fields out of sync with EDIT_FIELD_SPECS"

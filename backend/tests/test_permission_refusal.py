@@ -8,6 +8,9 @@ import contextlib
 import errno
 import logging
 import os
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -21,15 +24,20 @@ from app.core.permission_refusal import (
     permission_refused_error,
     report_permission_refusal,
 )
+from app.library import Library
+from app.models.track import Track
+from app.services.encoder_coordinator import EncoderCoordinator, EncodeResult
+from app.services.ffmpeg_runner import ToolOptions
+from tests.rows import must
 
 DENIED = PermissionError(errno.EACCES, "Permission denied")
 
 
-def _fresh(monkeypatch, limit=1000):
+def _fresh(monkeypatch: pytest.MonkeyPatch, limit: int = 1000) -> None:
     monkeypatch.setattr(permission_refusal, "_named", NamedPaths(limit=limit))
 
 
-def _lines(caplog):
+def _lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
 
 
@@ -43,8 +51,12 @@ def _lines(caplog):
     ],
 )
 def test_the_line_names_the_user_the_path_inside_the_music_folder_what_was_tried_and_the_error(
-    monkeypatch, caplog, tmp_path, attempt, phrase
-):
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+    attempt: str,
+    phrase: str,
+) -> None:
     _fresh(monkeypatch)
     root = tmp_path / "music" / "u7"
     path = root / "Album" / "01 Song.flac"
@@ -59,7 +71,9 @@ def test_the_line_names_the_user_the_path_inside_the_music_folder_what_was_tried
     assert str(tmp_path) not in _lines(caplog)[0]
 
 
-def test_the_folder_itself_is_named_by_its_name_in_the_music_folder(monkeypatch, caplog, tmp_path):
+def test_the_folder_itself_is_named_by_its_name_in_the_music_folder(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
     _fresh(monkeypatch)
     root = tmp_path / "music" / "u7"
 
@@ -70,7 +84,9 @@ def test_the_folder_itself_is_named_by_its_name_in_the_music_folder(monkeypatch,
     assert 'on "u7" in the music folder' in line
 
 
-def test_a_path_is_named_once_per_start_whatever_was_tried(monkeypatch, caplog, tmp_path):
+def test_a_path_is_named_once_per_start_whatever_was_tried(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
     _fresh(monkeypatch)
     root = tmp_path / "music" / "u7"
     other_root = tmp_path / "music" / "u8"
@@ -95,7 +111,9 @@ def test_a_path_is_named_once_per_start_whatever_was_tried(monkeypatch, caplog, 
     assert lines[2].startswith('Permission refused for user 8 on "u7/a.flac"')
 
 
-def test_the_record_is_bounded_and_says_so_once(monkeypatch, caplog, tmp_path):
+def test_the_record_is_bounded_and_says_so_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
     _fresh(monkeypatch, limit=2)
     root = tmp_path / "music" / "u7"
 
@@ -120,7 +138,9 @@ def test_the_record_is_bounded_and_says_so_once(monkeypatch, caplog, tmp_path):
     assert _lines(caplog) == []
 
 
-def test_a_control_character_in_a_name_cannot_break_the_line(monkeypatch, caplog, tmp_path):
+def test_a_control_character_in_a_name_cannot_break_the_line(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
     _fresh(monkeypatch)
     root = tmp_path / "music" / "u7"
 
@@ -134,7 +154,9 @@ def test_a_control_character_in_a_name_cannot_break_the_line(monkeypatch, caplog
     assert "\n" not in line
 
 
-def test_a_path_outside_the_music_folder_is_never_shown(monkeypatch, caplog, tmp_path):
+def test_a_path_outside_the_music_folder_is_never_shown(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
     _fresh(monkeypatch)
     root = tmp_path / "music" / "u7"
 
@@ -152,7 +174,9 @@ def test_a_path_outside_the_music_folder_is_never_shown(monkeypatch, caplog, tmp
     assert str(tmp_path) not in line
 
 
-def test_the_error_text_falls_back_to_the_errno_text_then_the_type(monkeypatch, caplog, tmp_path):
+def test_the_error_text_falls_back_to_the_errno_text_then_the_type(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
     _fresh(monkeypatch)
     root = tmp_path / "music" / "u7"
 
@@ -173,7 +197,7 @@ def test_the_error_text_falls_back_to_the_errno_text_then_the_type(monkeypatch, 
     assert second.endswith('and the system answered "PermissionError".')
 
 
-def test_a_refusal_is_found_in_the_cause_chain_and_only_a_refusal():
+def test_a_refusal_is_found_in_the_cause_chain_and_only_a_refusal() -> None:
     find = permission_refusal.permission_refusal
     eacces = PermissionError(errno.EACCES, "Permission denied")
     eperm = PermissionError(errno.EPERM, "Operation not permitted")
@@ -194,7 +218,7 @@ def test_a_refusal_is_found_in_the_cause_chain_and_only_a_refusal():
     assert find(first) is None
 
 
-def test_the_answer_is_the_sentence_and_final():
+def test_the_answer_is_the_sentence_and_final() -> None:
     error = permission_refused_error(503, "track_file_unreadable")
 
     assert error.status_code == 503
@@ -206,16 +230,18 @@ def test_the_answer_is_the_sentence_and_final():
     }
 
 
-def test_folder_entry_refusal_is_the_refusal_or_none(monkeypatch, tmp_path):
+def test_folder_entry_refusal_is_the_refusal_or_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     from app.library import folder_entry_refusal
 
     root = tmp_path / "music" / "u7"
     root.mkdir(parents=True)
     probe = os.path.join(os.fspath(root), ".")
-    real_lstat = os.lstat
-    fault = {}
+    real_lstat: Callable[..., os.stat_result] = os.lstat
+    fault: dict[str, OSError] = {}
 
-    def lstat(path, *args, **kwargs):
+    def lstat(path: Path, *args: object, **kwargs: object) -> os.stat_result:
         if os.fspath(path) == probe and "error" in fault:
             raise fault["error"]
         return real_lstat(path, *args, **kwargs)
@@ -241,7 +267,7 @@ def test_folder_entry_refusal_is_the_refusal_or_none(monkeypatch, tmp_path):
 
 
 @contextlib.contextmanager
-def _mode_000(path):
+def _mode_000(path: Path) -> Iterator[None]:
     """``path`` at mode 000, its mode given back before the test ends."""
     if os.geteuid() == 0:
         pytest.skip("root is not stopped by a file's mode")
@@ -253,13 +279,13 @@ def _mode_000(path):
         path.chmod(original)
 
 
-def _song(tmp_path, name="song.flac"):
+def _song(tmp_path: Path, name: str = "song.flac") -> Path:
     song = tmp_path / name
     song.write_bytes(b"not really flac")
     return song
 
 
-def test_a_file_the_server_may_not_open_answers_its_refusal(tmp_path):
+def test_a_file_the_server_may_not_open_answers_its_refusal(tmp_path: Path) -> None:
     song = _song(tmp_path)
 
     assert permission_refusal.read_refusal(song) is None
@@ -270,11 +296,13 @@ def test_a_file_the_server_may_not_open_answers_its_refusal(tmp_path):
     assert refused.errno in (errno.EACCES, errno.EPERM)
 
 
-def test_a_missing_file_or_another_fault_is_not_a_refusal(tmp_path, monkeypatch):
+def test_a_missing_file_or_another_fault_is_not_a_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     song = _song(tmp_path)
-    real_open = os.open
+    real_open: Callable[..., int] = os.open
 
-    def failing(path, *args, **kwargs):
+    def failing(path: Path, *args: object, **kwargs: object) -> int:
         if os.fspath(path) == os.fspath(song):
             raise OSError(errno.EIO, "Input/output error")
         return real_open(path, *args, **kwargs)
@@ -284,18 +312,22 @@ def test_a_missing_file_or_another_fault_is_not_a_refusal(tmp_path, monkeypatch)
     assert permission_refusal.read_refusal(song) is None
 
 
-def test_the_look_closes_what_it_opened_and_never_waits_on_a_pipe(tmp_path, monkeypatch):
+def test_the_look_closes_what_it_opened_and_never_waits_on_a_pipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pipe = tmp_path / "pipe.flac"
     os.mkfifo(pipe)
-    real_open, real_close = os.open, os.close
-    opened, closed = [], []
+    real_open: Callable[..., int] = os.open
+    real_close: Callable[[int], None] = os.close
+    opened: list[tuple[int, int]] = []
+    closed: list[int] = []
 
-    def recording_open(path, flags, *args, **kwargs):
+    def recording_open(path: Path, flags: int, *args: object, **kwargs: object) -> int:
         fd = real_open(path, flags, *args, **kwargs)
         opened.append((fd, flags))
         return fd
 
-    def recording_close(fd):
+    def recording_close(fd: int) -> None:
         closed.append(fd)
         real_close(fd)
 
@@ -311,18 +343,20 @@ def test_the_look_closes_what_it_opened_and_never_waits_on_a_pipe(tmp_path, monk
     assert flags & (os.O_WRONLY | os.O_RDWR) == 0
 
 
-def _recording_coordinator(tmp_path, monkeypatch):
+def _recording_coordinator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[EncoderCoordinator, list[tuple[str, Path]]]:
     from app.services import encoder_coordinator as encoder_module
     from app.services.encoded_cache import EncodedCache, EncodedCacheContext
     from app.services.encoder_coordinator import EncoderCoordinator
 
-    started = []
+    started: list[tuple[str, Path]] = []
 
-    def probe(path, *args, **kwargs):
+    def probe(path: Path, *args: object, **kwargs: object) -> int:
         started.append(("probe", path))
         return 900
 
-    def transcode(src, dst, bitrate, options=None):
+    def transcode(src: Path, dst: Path, bitrate: int, options: ToolOptions | None = None) -> bool:
         started.append(("transcode", src))
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(b"encoded" * 10)
@@ -338,7 +372,9 @@ def _recording_coordinator(tmp_path, monkeypatch):
     return coordinator, started
 
 
-def _encode(coordinator, song, quality="192", hint=None):
+def _encode(
+    coordinator: EncoderCoordinator, song: Path, quality: str = "192", hint: int | None = None
+) -> EncodeResult | None:
     from app.services.encoder_coordinator import EncodeCause
     from app.services.ffmpeg_runner import ToolLane
 
@@ -354,7 +390,9 @@ def _encode(coordinator, song, quality="192", hint=None):
 
 
 @pytest.mark.parametrize("hint", [None, 900])
-def test_an_encode_of_a_file_the_server_may_not_open_starts_no_tool(tmp_path, monkeypatch, hint):
+def test_an_encode_of_a_file_the_server_may_not_open_starts_no_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hint: int | None
+) -> None:
     from app.services.encoder_coordinator import SourceRefused, SourceUnavailable
 
     coordinator, started = _recording_coordinator(tmp_path, monkeypatch)
@@ -370,23 +408,21 @@ def test_an_encode_of_a_file_the_server_may_not_open_starts_no_tool(tmp_path, mo
 
 
 def test_a_cache_hit_and_direct_play_of_a_file_the_server_may_not_open_make_no_new_look(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     coordinator, started = _recording_coordinator(tmp_path, monkeypatch)
     song = _song(tmp_path)
-    first = _encode(coordinator, song, hint=900)
+    first = must(_encode(coordinator, song, hint=900))
     assert first.transcoded and started == [("transcode", song)]
     from app.services import encoder_coordinator as encoder_module
 
     looks = []
-    monkeypatch.setattr(
-        encoder_module, "read_refusal", lambda path: looks.append(path), raising=False
-    )
+    monkeypatch.setattr(encoder_module, "read_refusal", looks.append, raising=False)
 
     with _mode_000(song):
-        cached = _encode(coordinator, song, hint=900)
-        direct = _encode(coordinator, song, quality="original", hint=900)
-        passthrough = _encode(coordinator, song, quality="320", hint=256)
+        cached = must(_encode(coordinator, song, hint=900))
+        direct = must(_encode(coordinator, song, quality="original", hint=900))
+        passthrough = must(_encode(coordinator, song, quality="320", hint=256))
 
     assert cached.path == first.path and cached.transcoded
     assert direct.path == song and not direct.transcoded
@@ -398,13 +434,13 @@ def test_a_cache_hit_and_direct_play_of_a_file_the_server_may_not_open_make_no_n
 # ── the operator reads one line per refused path ────────────────────────────
 
 
-def _warnings(caplog):
+def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
 
 
 def test_two_paths_that_differ_only_by_a_control_character_are_two_entries(
-    monkeypatch, caplog, tmp_path
-):
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
     _fresh(monkeypatch)
     root = tmp_path / "music" / "u7"
 
@@ -421,8 +457,8 @@ def test_two_paths_that_differ_only_by_a_control_character_are_two_entries(
 
 
 def test_each_admitted_path_counts_once_toward_the_bound_whatever_its_display(
-    monkeypatch, caplog, tmp_path
-):
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
     import threading
 
     _fresh(monkeypatch, limit=3)
@@ -430,7 +466,7 @@ def test_each_admitted_path_counts_once_toward_the_bound_whatever_its_display(
     names = ["a\nb", "a?b", "c", "d", "e"]
     barrier = threading.Barrier(2)
 
-    def report(name):
+    def report(name: str) -> None:
         barrier.wait(timeout=10)
         report_permission_refusal(
             user_id=7, root=root, path=root / name, attempt=READ_DETAILS, exc=DENIED
@@ -456,7 +492,9 @@ def test_each_admitted_path_counts_once_toward_the_bound_whatever_its_display(
     assert str(tmp_path) not in "".join(lines)
 
 
-def _owner_with_track(tmp_path, monkeypatch):
+def _owner_with_track(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Library, Track, EncoderCoordinator]:
     import tests.conversion_fixtures as conv
     from app.library import Library
     from app.services.ffmpeg_runner import ToolLane  # noqa: F401
@@ -472,13 +510,15 @@ def _owner_with_track(tmp_path, monkeypatch):
     return library, track, coordinator
 
 
-def test_the_same_refused_open_twice_writes_one_warning_in_all(monkeypatch, caplog, tmp_path):
+def test_the_same_refused_open_twice_writes_one_warning_in_all(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
     from app.services import track_source
 
     _fresh(monkeypatch)
     library, track, coordinator = _owner_with_track(tmp_path, monkeypatch)
 
-    def refused(path):
+    def refused(path: Path) -> NoReturn:
         raise PermissionError(errno.EACCES, "Permission denied")
 
     monkeypatch.setattr(track_source, "_open_source", refused)
@@ -495,13 +535,15 @@ def test_the_same_refused_open_twice_writes_one_warning_in_all(monkeypatch, capl
     assert '"u1/Album/song.flac"' in line
 
 
-def test_an_open_that_fails_for_another_reason_keeps_its_own_warning(monkeypatch, caplog, tmp_path):
+def test_an_open_that_fails_for_another_reason_keeps_its_own_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
     from app.services import track_source
 
     _fresh(monkeypatch)
     library, track, coordinator = _owner_with_track(tmp_path, monkeypatch)
 
-    def failing(path):
+    def failing(path: Path) -> NoReturn:
         raise OSError(errno.EIO, "Input/output error")
 
     monkeypatch.setattr(track_source, "_open_source", failing)
@@ -512,7 +554,9 @@ def test_an_open_that_fails_for_another_reason_keeps_its_own_warning(monkeypatch
     assert _warnings(caplog) == ["track file could not be opened: OSError"]
 
 
-def test_the_same_refused_swap_twice_writes_one_warning_in_all(monkeypatch, caplog, tmp_path):
+def test_the_same_refused_swap_twice_writes_one_warning_in_all(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
     from app.services import conversion as conversion_module
     from tests.conversion_fixtures import _add_track, _lib, _make_orchestrator, _run_submitted
     from tests.conversion_stand_ins import install_conversion_tools, write_master
@@ -523,10 +567,10 @@ def test_the_same_refused_swap_twice_writes_one_warning_in_all(monkeypatch, capl
     source = tmp_path / "owner" / "song.mp3"
     write_master(source, "mp3_192")
     track = _add_track(db, source, codec="mp3", bitrate_kbps=192.0)
-    real_replace = os.replace
-    refusals = []
+    real_replace: Callable[..., None] = os.replace
+    refusals: list[Path] = []
 
-    def replace(src, dst, *args, **kwargs):
+    def replace(src: Path, dst: Path, *args: object, **kwargs: object) -> None:
         if ".tagged." in str(src):
             refusals.append(src)
             raise PermissionError(errno.EACCES, "Permission denied")
@@ -536,10 +580,10 @@ def test_the_same_refused_swap_twice_writes_one_warning_in_all(monkeypatch, capl
 
     with caplog.at_level(logging.WARNING):
         for _ in range(2):
-            current = db.get_track_by_uuid(track.uuid_id)
+            current = must(db.get_track_by_uuid(track.uuid_id))
             job_id = orch.enqueue(_lib(orch), track.uuid_id, "mp3", 128, current.revision)
             _run_submitted(coordinator)
-            assert db.get_conversion_job(job_id)["status"] == "failed"
+            assert must(db.get_conversion_job(job_id))["status"] == "failed"
 
     assert len(refusals) == 2
     [line] = _warnings(caplog)
@@ -547,7 +591,9 @@ def test_the_same_refused_swap_twice_writes_one_warning_in_all(monkeypatch, capl
     assert '"owner/song.mp3"' in line
 
 
-def test_a_swap_that_fails_for_another_reason_keeps_its_own_warning(monkeypatch, caplog, tmp_path):
+def test_a_swap_that_fails_for_another_reason_keeps_its_own_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
     from app.services import conversion as conversion_module
     from tests.conversion_fixtures import _add_track, _lib, _make_orchestrator, _run_submitted
     from tests.conversion_stand_ins import install_conversion_tools, write_master
@@ -558,9 +604,9 @@ def test_a_swap_that_fails_for_another_reason_keeps_its_own_warning(monkeypatch,
     source = tmp_path / "owner" / "song.mp3"
     write_master(source, "mp3_192")
     track = _add_track(db, source, codec="mp3", bitrate_kbps=192.0)
-    real_replace = os.replace
+    real_replace: Callable[..., None] = os.replace
 
-    def replace(src, dst, *args, **kwargs):
+    def replace(src: Path, dst: Path, *args: object, **kwargs: object) -> None:
         if ".tagged." in str(src):
             raise OSError(errno.EIO, "Input/output error")
         return real_replace(src, dst, *args, **kwargs)

@@ -9,6 +9,10 @@ and skip if already migrated; create-copy-drop-rename (caller's callback);
 
 import functools
 import sqlite3
+from collections.abc import Mapping
+from functools import partial
+from pathlib import Path
+from typing import TYPE_CHECKING, ClassVar, NoReturn, TypedDict, Unpack
 
 import pytest
 
@@ -18,20 +22,28 @@ from app.database.table_rebuild import (
     rebuild_tables,
 )
 
+if TYPE_CHECKING:
+    from _typeshed import SupportsLenAndGetItem
+
+
+class _ConnectionOptions(TypedDict, total=False):
+    isolation_level: None
+    factory: type[sqlite3.Connection]
+
 
 class _RecordingConnection(sqlite3.Connection):
     """Records the connection's FK mode at close time (the helper's own,
     dedicated connection is otherwise invisible to the test)."""
 
-    closed_fk_states: list = []
+    closed_fk_states: ClassVar[list] = []
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, database: str, **kwargs: Unpack[_ConnectionOptions]) -> None:
+        super().__init__(database, **kwargs)
         # Like the app's own connections (`Database._connection`), FK
         # enforcement starts ON, so "restore the prior mode" means ON.
         self.execute("PRAGMA foreign_keys=ON")
 
-    def close(self):
+    def close(self) -> None:
         _RecordingConnection.closed_fk_states.append(
             self.execute("PRAGMA foreign_keys").fetchone()[0]
         )
@@ -39,12 +51,12 @@ class _RecordingConnection(sqlite3.Connection):
 
 
 @pytest.fixture
-def recording_connect():
+def recording_connect() -> partial[sqlite3.Connection]:
     _RecordingConnection.closed_fk_states = []
     return functools.partial(sqlite3.connect, factory=_RecordingConnection)
 
 
-def _make_db(path, *, version=1):
+def _make_db(path: Path, *, version: int = 1) -> None:
     conn = sqlite3.connect(path)
     conn.executescript(
         """
@@ -64,7 +76,7 @@ def _make_db(path, *, version=1):
     conn.close()
 
 
-def _rebuild_parent_autoincrement(conn):
+def _rebuild_parent_autoincrement(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE TABLE parent_new (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)"
     )
@@ -74,7 +86,7 @@ def _rebuild_parent_autoincrement(conn):
     conn.execute("CREATE INDEX idx_parent_name ON parent(name)")
 
 
-def _table_sql(path, name):
+def _table_sql(path: Path, name: str) -> str | None:
     conn = sqlite3.connect(path)
     try:
         row = conn.execute(
@@ -85,7 +97,7 @@ def _table_sql(path, name):
         conn.close()
 
 
-def _user_version(path):
+def _user_version(path: Path) -> int:
     conn = sqlite3.connect(path)
     try:
         return conn.execute("PRAGMA user_version").fetchone()[0]
@@ -93,7 +105,9 @@ def _user_version(path):
         conn.close()
 
 
-def test_success_rebuilds_preserves_rows_and_sets_version(tmp_path, recording_connect):
+def test_success_rebuilds_preserves_rows_and_sets_version(
+    tmp_path: Path, recording_connect: partial[sqlite3.Connection]
+) -> None:
     db = tmp_path / "db.sqlite"
     _make_db(db)
 
@@ -127,12 +141,14 @@ def test_success_rebuilds_preserves_rows_and_sets_version(tmp_path, recording_co
     assert _RecordingConnection.closed_fk_states == [1]
 
 
-def test_callback_runs_with_fks_off_inside_an_explicit_transaction(tmp_path, recording_connect):
+def test_callback_runs_with_fks_off_inside_an_explicit_transaction(
+    tmp_path: Path, recording_connect: partial[sqlite3.Connection]
+) -> None:
     db = tmp_path / "db.sqlite"
     _make_db(db)
     seen = {}
 
-    def rebuild(conn):
+    def rebuild(conn: sqlite3.Connection) -> None:
         seen["foreign_keys"] = conn.execute("PRAGMA foreign_keys").fetchone()[0]
         seen["in_transaction"] = conn.in_transaction
         _rebuild_parent_autoincrement(conn)
@@ -147,7 +163,9 @@ def test_callback_runs_with_fks_off_inside_an_explicit_transaction(tmp_path, rec
     assert seen == {"foreign_keys": 0, "in_transaction": True}
 
 
-def test_backup_is_taken_before_the_rebuild(tmp_path, recording_connect):
+def test_backup_is_taken_before_the_rebuild(
+    tmp_path: Path, recording_connect: partial[sqlite3.Connection]
+) -> None:
     db = tmp_path / "db.sqlite"
     backup = tmp_path / "backup.sqlite"
     _make_db(db)
@@ -171,7 +189,7 @@ def test_backup_is_taken_before_the_rebuild(tmp_path, recording_connect):
         conn.close()
 
 
-def test_the_backup_is_one_file(tmp_path):
+def test_the_backup_is_one_file(tmp_path: Path) -> None:
     """The backup is a file of its own, not the server's database: making it
     leaves no ``-wal`` / ``-shm`` beside it that would have to be kept with it
     (its connection is a plain one; a backup into a connection in WAL mode is
@@ -209,11 +227,13 @@ def test_the_backup_is_one_file(tmp_path):
     assert sorted(p.name for p in backup.parent.iterdir()) == ["backup.sqlite"]
 
 
-def test_failure_rolls_back_ddl_keeps_version_and_restores_fks(tmp_path, recording_connect):
+def test_failure_rolls_back_ddl_keeps_version_and_restores_fks(
+    tmp_path: Path, recording_connect: partial[sqlite3.Connection]
+) -> None:
     db = tmp_path / "db.sqlite"
     _make_db(db)
 
-    def failing_rebuild(conn):
+    def failing_rebuild(conn: sqlite3.Connection) -> NoReturn:
         _rebuild_parent_autoincrement(conn)
         raise RuntimeError("boom after the DDL")
 
@@ -238,11 +258,13 @@ def test_failure_rolls_back_ddl_keeps_version_and_restores_fks(tmp_path, recordi
     assert _RecordingConnection.closed_fk_states == [1]
 
 
-def test_foreign_key_violation_aborts_and_rolls_back(tmp_path, recording_connect):
+def test_foreign_key_violation_aborts_and_rolls_back(
+    tmp_path: Path, recording_connect: partial[sqlite3.Connection]
+) -> None:
     db = tmp_path / "db.sqlite"
     _make_db(db)
 
-    def dangling_rebuild(conn):
+    def dangling_rebuild(conn: sqlite3.Connection) -> None:
         _rebuild_parent_autoincrement(conn)
         conn.execute("INSERT INTO child (id, parent_id) VALUES (9, 999)")
 
@@ -265,7 +287,9 @@ def test_foreign_key_violation_aborts_and_rolls_back(tmp_path, recording_connect
     assert _RecordingConnection.closed_fk_states == [1]
 
 
-def test_already_migrated_database_is_skipped(tmp_path, recording_connect):
+def test_already_migrated_database_is_skipped(
+    tmp_path: Path, recording_connect: partial[sqlite3.Connection]
+) -> None:
     db = tmp_path / "db.sqlite"
     backup = tmp_path / "backup.sqlite"
     _make_db(db, version=2)
@@ -285,18 +309,18 @@ def test_already_migrated_database_is_skipped(tmp_path, recording_connect):
     assert _user_version(db) == 2
 
 
-def test_prior_fk_mode_off_is_restored_as_off(tmp_path):
+def test_prior_fk_mode_off_is_restored_as_off(tmp_path: Path) -> None:
     """The helper restores the connection's PRIOR mode, it does not force ON."""
     db = tmp_path / "db.sqlite"
     _make_db(db)
     states = []
 
     class _OffByDefault(sqlite3.Connection):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
+        def __init__(self, database: str, **kwargs: Unpack[_ConnectionOptions]) -> None:
+            super().__init__(database, **kwargs)
             self.execute("PRAGMA foreign_keys=OFF")
 
-        def close(self):
+        def close(self) -> None:
             states.append(self.execute("PRAGMA foreign_keys").fetchone()[0])
             super().close()
 
@@ -313,7 +337,7 @@ def test_prior_fk_mode_off_is_restored_as_off(tmp_path):
 # The rebuild verifies its result at runtime, not only by construction: each
 # verified table keeps its row count and exact id set, else the rebuild rolls
 # back.
-def _rebuild_losing_a_childless_parent(conn):
+def _rebuild_losing_a_childless_parent(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE TABLE parent_new (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)"
     )
@@ -323,14 +347,16 @@ def _rebuild_losing_a_childless_parent(conn):
     conn.execute("CREATE INDEX idx_parent_name ON parent(name)")
 
 
-def _add_childless_parent(path):
+def _add_childless_parent(path: Path) -> None:
     conn = sqlite3.connect(path)
     conn.execute("INSERT INTO parent (id, name) VALUES (9, 'c')")
     conn.commit()
     conn.close()
 
 
-def test_verified_table_losing_a_row_rolls_back(tmp_path, recording_connect):
+def test_verified_table_losing_a_row_rolls_back(
+    tmp_path: Path, recording_connect: partial[sqlite3.Connection]
+) -> None:
     db = tmp_path / "db.sqlite"
     _make_db(db)
     _add_childless_parent(db)
@@ -355,7 +381,9 @@ def test_verified_table_losing_a_row_rolls_back(tmp_path, recording_connect):
     assert _RecordingConnection.closed_fk_states == [1]
 
 
-def test_verified_tables_pass_when_rows_and_ids_are_kept(tmp_path, recording_connect):
+def test_verified_tables_pass_when_rows_and_ids_are_kept(
+    tmp_path: Path, recording_connect: partial[sqlite3.Connection]
+) -> None:
     db = tmp_path / "db.sqlite"
     _make_db(db)
     _add_childless_parent(db)
@@ -371,12 +399,14 @@ def test_verified_tables_pass_when_rows_and_ids_are_kept(tmp_path, recording_con
     assert _user_version(db) == 2
 
 
-def _rebuild_renumbering_a_childless_parent(conn):
+def _rebuild_renumbering_a_childless_parent(conn: sqlite3.Connection) -> None:
     _rebuild_parent_autoincrement(conn)
     conn.execute("UPDATE parent SET id = 10 WHERE id = 9")
 
 
-def test_verified_table_with_a_renumbered_id_rolls_back(tmp_path, recording_connect):
+def test_verified_table_with_a_renumbered_id_rolls_back(
+    tmp_path: Path, recording_connect: partial[sqlite3.Connection]
+) -> None:
     """Same row count, different id set -> rejected."""
     db = tmp_path / "db.sqlite"
     _make_db(db)
@@ -406,7 +436,9 @@ class _RacedConnection(sqlite3.Connection):
     target = 0
     path = None
 
-    def execute(self, sql, *args):
+    def execute(
+        self, sql: str, *args: "SupportsLenAndGetItem[object] | Mapping[str, object]"
+    ) -> sqlite3.Cursor:
         if sql == "BEGIN IMMEDIATE":
             other = sqlite3.connect(_RacedConnection.path, isolation_level=None)
             other.execute(f"PRAGMA user_version = {_RacedConnection.target}")
@@ -414,7 +446,7 @@ class _RacedConnection(sqlite3.Connection):
         return super().execute(sql, *args)
 
 
-def test_version_is_rechecked_inside_the_exclusive_transaction(tmp_path):
+def test_version_is_rechecked_inside_the_exclusive_transaction(tmp_path: Path) -> None:
     """Re-read user_version after BEGIN IMMEDIATE."""
     db = tmp_path / "db.sqlite"
     _make_db(db)
@@ -439,7 +471,7 @@ def test_version_is_rechecked_inside_the_exclusive_transaction(tmp_path):
 # ``sqlite_sequence`` row to the highest id copied, so an id that was given out
 # and then deleted would be given out again. The helper keeps every table's
 # sequence at least where it was.
-def _make_numbered_db(path, *, rows=5, delete=(5,)):
+def _make_numbered_db(path: Path, *, rows: int = 5, delete: tuple[int, ...] = (5,)) -> None:
     conn = sqlite3.connect(path)
     conn.execute("CREATE TABLE entry (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
     conn.executemany("INSERT INTO entry (name) VALUES (?)", [(f"n{i}",) for i in range(rows)])
@@ -449,7 +481,7 @@ def _make_numbered_db(path, *, rows=5, delete=(5,)):
     conn.close()
 
 
-def _rebuild_entry(conn):
+def _rebuild_entry(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE TABLE entry_new (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
         "note TEXT)"
@@ -459,7 +491,7 @@ def _rebuild_entry(conn):
     conn.execute("ALTER TABLE entry_new RENAME TO entry")
 
 
-def _next_id(path, table="entry"):
+def _next_id(path: Path, table: str = "entry") -> int | None:
     conn = sqlite3.connect(path)
     try:
         return conn.execute(f"INSERT INTO {table} (name) VALUES ('next')").lastrowid
@@ -477,7 +509,9 @@ def _next_id(path, table="entry"):
         "control: a lower id was deleted",
     ],
 )
-def test_a_rebuilt_autoincrement_table_never_gives_out_an_id_again(tmp_path, delete, next_id):
+def test_a_rebuilt_autoincrement_table_never_gives_out_an_id_again(
+    tmp_path: Path, delete: tuple[int, ...], next_id: int
+) -> None:
     db = tmp_path / "db.sqlite"
     _make_numbered_db(db, delete=delete)
 
@@ -492,11 +526,11 @@ def test_a_rebuilt_autoincrement_table_never_gives_out_an_id_again(tmp_path, del
     assert _next_id(db) == next_id
 
 
-def test_a_table_the_rebuild_drops_leaves_no_sequence_behind(tmp_path):
+def test_a_table_the_rebuild_drops_leaves_no_sequence_behind(tmp_path: Path) -> None:
     db = tmp_path / "db.sqlite"
     _make_numbered_db(db)
 
-    def rebuild(conn):
+    def rebuild(conn: sqlite3.Connection) -> None:
         conn.execute("DROP TABLE entry")
         conn.execute("CREATE TABLE other (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)")
 
@@ -512,11 +546,11 @@ def test_a_table_the_rebuild_drops_leaves_no_sequence_behind(tmp_path):
     assert _next_id(db, "other") == 1
 
 
-def test_a_table_that_stops_being_autoincrement_gets_no_sequence_row(tmp_path):
+def test_a_table_that_stops_being_autoincrement_gets_no_sequence_row(tmp_path: Path) -> None:
     db = tmp_path / "db.sqlite"
     _make_numbered_db(db)
 
-    def rebuild(conn):
+    def rebuild(conn: sqlite3.Connection) -> None:
         conn.execute("CREATE TABLE entry_new (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
         conn.execute("INSERT INTO entry_new (id, name) SELECT id, name FROM entry")
         conn.execute("DROP TABLE entry")
@@ -533,11 +567,11 @@ def test_a_table_that_stops_being_autoincrement_gets_no_sequence_row(tmp_path):
         conn.close()
 
 
-def test_a_failed_rebuild_leaves_the_sequence_as_it_was(tmp_path):
+def test_a_failed_rebuild_leaves_the_sequence_as_it_was(tmp_path: Path) -> None:
     db = tmp_path / "db.sqlite"
     _make_numbered_db(db)
 
-    def failing(conn):
+    def failing(conn: sqlite3.Connection) -> NoReturn:
         _rebuild_entry(conn)
         raise RuntimeError("boom after the DDL")
 
@@ -553,7 +587,7 @@ def test_a_failed_rebuild_leaves_the_sequence_as_it_was(tmp_path):
 # written over. A second rebuild given the same backup path is refused before
 # anything changes (the old file is also a WAL database already: a plain
 # connection would open it with a log and side files of its own).
-def test_an_existing_backup_is_never_written_over(tmp_path):
+def test_an_existing_backup_is_never_written_over(tmp_path: Path) -> None:
     from app.database.table_rebuild import RebuildBackupExists
 
     db = tmp_path / "db.sqlite"
@@ -571,7 +605,7 @@ def test_an_existing_backup_is_never_written_over(tmp_path):
     assert _user_version(db) == 1 and "AUTOINCREMENT" not in _table_sql(db, "parent")
 
 
-def test_the_backup_of_an_earlier_rebuild_is_refused_too(tmp_path):
+def test_the_backup_of_an_earlier_rebuild_is_refused_too(tmp_path: Path) -> None:
     """The real case: the first rebuild's own backup (a WAL database) is at the
     path the second rebuild is given."""
     from app.database.table_rebuild import RebuildBackupExists
@@ -601,7 +635,7 @@ def test_the_backup_of_an_earlier_rebuild_is_refused_too(tmp_path):
     assert _user_version(db) == 2 and _table_sql(db, "more") is None
 
 
-def test_two_rebuilds_with_backups_of_their_own_both_run(tmp_path):
+def test_two_rebuilds_with_backups_of_their_own_both_run(tmp_path: Path) -> None:
     db = tmp_path / "db.sqlite"
     _make_db(db)
 
@@ -626,7 +660,9 @@ def test_two_rebuilds_with_backups_of_their_own_both_run(tmp_path):
 # decides when the copy of the old tables may go). A rebuild that fails leaves
 # it too: it is what the operator needs to go back. The next call with the same
 # path is refused, and says which file that is and what it holds.
-def test_after_a_failed_rebuild_the_next_call_is_refused_and_says_what_the_backup_is(tmp_path):
+def test_after_a_failed_rebuild_the_next_call_is_refused_and_says_what_the_backup_is(
+    tmp_path: Path,
+) -> None:
     from app.database.table_rebuild import RebuildBackupExists
 
     db = tmp_path / "data" / "database" / "db.sqlite"
@@ -634,7 +670,7 @@ def test_after_a_failed_rebuild_the_next_call_is_refused_and_says_what_the_backu
     backup.parent.mkdir(parents=True)
     _make_db(db)
 
-    def failing(conn):
+    def failing(conn: sqlite3.Connection) -> NoReturn:
         _rebuild_parent_autoincrement(conn)
         raise RuntimeError("boom after the DDL")
 
@@ -661,7 +697,9 @@ def test_after_a_failed_rebuild_the_next_call_is_refused_and_says_what_the_backu
     assert _user_version(db) == 1 and "AUTOINCREMENT" not in _table_sql(db, "parent")
 
 
-def test_a_rebuild_that_succeeded_leaves_its_backup_and_the_same_call_is_not_refused(tmp_path):
+def test_a_rebuild_that_succeeded_leaves_its_backup_and_the_same_call_is_not_refused(
+    tmp_path: Path,
+) -> None:
     db = tmp_path / "db.sqlite"
     backup = tmp_path / "before-2.sqlite"
     _make_db(db)
@@ -681,14 +719,14 @@ def test_a_rebuild_that_succeeded_leaves_its_backup_and_the_same_call_is_not_ref
 class _BackupCutShort(sqlite3.Connection):
     """The copy into the backup stops after its first page (a kill, a full disk)."""
 
-    def backup(self, target, **kwargs):
-        def stop(status, remaining, total):
+    def backup(self, target: sqlite3.Connection, **kwargs: object) -> None:
+        def stop(status: object, remaining: object, total: object) -> NoReturn:
             raise OSError("the copy was cut short")
 
         super().backup(target, pages=1, progress=stop)
 
 
-def test_a_backup_that_was_cut_short_is_never_taken_for_a_backup(tmp_path):
+def test_a_backup_that_was_cut_short_is_never_taken_for_a_backup(tmp_path: Path) -> None:
     """A file at the backup's path is a whole backup or nothing: a copy that
     stopped half-way leaves no file there, so the next call is not refused in
     the name of a "backup" that holds half a database."""

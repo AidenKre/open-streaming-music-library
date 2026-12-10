@@ -4,17 +4,27 @@ valid/invalid children report exact counts; a ZIP with more than 100 children
 lists them in complete deterministic item-keyset order, none duplicated or
 skipped."""
 
-import zipfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Unpack
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.services import upload_errors
 from app.services.upload_validation import ValidationFailed, probe_upload
-from tests.identity_worker_fixtures import make_db, sql
-from tests.test_uploads_api import allocate, batch, item
+from tests.identity_worker_fixtures import make_db
+from tests.test_uploads_api import batch, item
 from tests.tool_call_capture import tool_call
-from tests.upload_test_fixtures import UploadApi
-from tests.upload_validation_fixtures import FakeProbe, detected, item_row, make_worker, stage_item
+from tests.upload_test_fixtures import ApiClient, UploadApi
+from tests.upload_validation_fixtures import (
+    FakeProbe,
+    ProbeKwargs,
+    StageFields,
+    detected,
+    item_row,
+    stage_item,
+)
 from tests.upload_zip_fixtures import (
     Entry,
     children_of,
@@ -31,23 +41,25 @@ NOW = 1_700_000_000
 class ContentProbe(FakeProbe):
     """Per-file probe stand-in: content starting with b"BAD" is invalid audio."""
 
-    def __call__(self, path, **kwargs):
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         self.calls.append({**tool_call(probe_upload, path, **kwargs), "path": path})
-        if open(path, "rb").read(3) == b"BAD":
+        with open(path, "rb") as f:
+            head = f.read(3)
+        if head == b"BAD":
             raise ValidationFailed(upload_errors.upload_invalid_audio())
         return detected()
 
 
 class Env(UploadApi):
-    def __init__(self, client, tmp_path):
+    def __init__(self, client: ApiClient, tmp_path: Path) -> None:
         super().__init__(client)
         self.tmp = tmp_path
         self.owner = self.admin
 
-    def stage_zip(self, entries, **kw):
+    def stage_zip(self, entries: list[Entry], **kw: Unpack[StageFields]) -> dict:
         return stage_zip(self.db, self.root, self.tmp, entries, owner_id=self.owner, **kw)
 
-    def run(self, probe=None, limit=50):
+    def run(self, probe: Callable[..., dict] | None = None, limit: int = 50) -> None:
         expander = make_expander(
             self.db, self.root, self.tmp, archive_limits=tiny_limits(max_archive_entries=20)
         )
@@ -59,22 +71,22 @@ class Env(UploadApi):
                 return
         raise AssertionError("worker never went idle")
 
-    def get(self, uid):
+    def get(self, uid: object) -> dict:
         response = self.client.get(f"/tracks/uploads/items/{uid}")
         assert response.status_code == 200, response.text
         return response.json()
 
 
 @pytest.fixture
-def env(client, tmp_path):
+def env(client: TestClient, tmp_path: Path) -> Env:
     return Env(client, tmp_path)
 
 
-def good(i, n=30):
+def good(i: int, n: int = 30) -> Entry:
     return Entry(f"m{i}.flac", bytes([i + 1]) * n)
 
 
-def test_item_dtos_carry_kind_and_skipped_members(env):
+def test_item_dtos_carry_kind_and_skipped_members(env: Env) -> None:
     zipped = env.stage_zip(
         [
             good(1),
@@ -118,7 +130,7 @@ def test_item_dtos_carry_kind_and_skipped_members(env):
     assert (one["kind"], one["skipped_members"]) == ("audio", None)
 
 
-def test_mixed_children_report_exact_counts(env):
+def test_mixed_children_report_exact_counts(env: Env) -> None:
     zipped = env.stage_zip(
         [
             good(0),
@@ -141,7 +153,7 @@ def test_mixed_children_report_exact_counts(env):
     assert env.get(zipped["item_uuid"])["skipped_members"] == 2
 
 
-def test_children_page_in_deterministic_order_without_gaps(env):
+def test_children_page_in_deterministic_order_without_gaps(env: Env) -> None:
     names = [f"m{i}.flac" for i in (4, 1, 6, 0, 5, 2, 3)]
     zipped = env.stage_zip([Entry(n, n.encode() * 5) for n in names])
     env.run()
@@ -166,11 +178,11 @@ LIMIT = 6
 AT_LIMIT = {"max_archive_entries": LIMIT}
 
 
-def _members(n):
+def _members(n: int) -> list[Entry]:
     return [Entry(f"{i:04d}.flac", b"x") for i in range(n)]
 
 
-def test_entries_up_to_the_limit_expand(tmp_path):
+def test_entries_up_to_the_limit_expand(tmp_path: Path) -> None:
     db = make_db(tmp_path)
     root = tmp_path / "music" / ".uploads"
     root.mkdir(parents=True)
@@ -181,7 +193,7 @@ def test_entries_up_to_the_limit_expand(tmp_path):
     assert len(files_under(root)) == LIMIT
 
 
-def test_one_entry_over_the_limit_is_rejected(tmp_path):
+def test_one_entry_over_the_limit_is_rejected(tmp_path: Path) -> None:
     db = make_db(tmp_path)
     root = tmp_path / "music" / ".uploads"
     root.mkdir(parents=True)

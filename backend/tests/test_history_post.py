@@ -1,6 +1,6 @@
 """POST /history.
 
-Contract: body {"events": [...]} of 1–200 immutable payloads,
+Contract: body {"events": [...]} of 1-200 immutable payloads,
 <= 256 KiB (413 past it, enforced while streaming); field errors / bad count
 -> 422 (no input echo); unknown fields rejected, open VALUES accepted. Under
 one BEGIN IMMEDIATE transaction: collapse exact in-batch duplicates (same UUID
@@ -16,24 +16,28 @@ import contextlib
 import json
 import sqlite3
 import uuid
+from collections.abc import Iterator
+from typing import NoReturn
 
+import httpx
 import pytest
 
 from app.database.database import Database
 from app.services.history_hooks import register_history_hook, unregister_history_hook
+from tests.conftest import AppClient
 from tests.sqlite_helpers import sql_rows
 
 
 @pytest.fixture
-def client(app_client):
+def client(app_client: AppClient) -> AppClient:
     return app_client
 
 
-def _counter(client):
+def _counter(client: AppClient) -> int:
     return sql_rows(client, "SELECT value FROM revision_counter WHERE id = 0")[0][0]
 
 
-def _event(**overrides):
+def _event(**overrides: object) -> dict:
     event = {
         "event_uuid": str(uuid.uuid4()),
         "kind": "play",
@@ -47,15 +51,15 @@ def _event(**overrides):
     return event
 
 
-def _post(client, events, **extra):
+def _post(client: AppClient, events: list[dict], **extra: object) -> httpx.Response:
     return client.post("/history", content=json.dumps({"events": events, **extra}))
 
 
-def test_app_info_advertises_the_history_block(client):
+def test_app_info_advertises_the_history_block(client: AppClient) -> None:
     assert client.get("/app/info").json()["history"] == {"version": 1}
 
 
-def test_new_events_are_stored_with_revisions_and_acknowledged(client):
+def test_new_events_are_stored_with_revisions_and_acknowledged(client: AppClient) -> None:
     before = _counter(client)
     events = [_event(), _event(kind="clicked", seconds_played=None, track_length=None)]
     res = _post(client, events)
@@ -72,7 +76,7 @@ def test_new_events_are_stored_with_revisions_and_acknowledged(client):
     assert _counter(client) == before + 2
 
 
-def test_exact_retry_acknowledges_without_new_rows_or_revisions(client):
+def test_exact_retry_acknowledges_without_new_rows_or_revisions(client: AppClient) -> None:
     events = [_event(), _event()]
     assert _post(client, events).status_code == 200
     counter = _counter(client)
@@ -83,7 +87,7 @@ def test_exact_retry_acknowledges_without_new_rows_or_revisions(client):
     assert sql_rows(client, "SELECT count(*) FROM history_events")[0][0] == 2
 
 
-def test_numbers_compare_normalized(client):
+def test_numbers_compare_normalized(client: AppClient) -> None:
     """30 and 30.0 are the same payload value (typed comparison)."""
     e = _event(seconds_played=30.0, track_length=200.0)
     assert _post(client, [e]).status_code == 200
@@ -93,7 +97,7 @@ def test_numbers_compare_normalized(client):
     assert res.json()["acknowledged"] == [e["event_uuid"]]
 
 
-def test_existing_uuid_with_a_different_payload_rolls_back_the_batch(client):
+def test_existing_uuid_with_a_different_payload_rolls_back_the_batch(client: AppClient) -> None:
     first = _event()
     assert _post(client, [first]).status_code == 200
     counter = _counter(client)
@@ -109,7 +113,7 @@ def test_existing_uuid_with_a_different_payload_rolls_back_the_batch(client):
     assert sql_rows(client, "SELECT event_uuid FROM history_events") == [(first["event_uuid"],)]
 
 
-def test_exact_duplicates_within_a_batch_collapse(client):
+def test_exact_duplicates_within_a_batch_collapse(client: AppClient) -> None:
     e = _event()
     res = _post(client, [e, dict(e)])
     assert res.status_code == 200
@@ -117,14 +121,16 @@ def test_exact_duplicates_within_a_batch_collapse(client):
     assert sql_rows(client, "SELECT count(*) FROM history_events")[0][0] == 1
 
 
-def test_same_uuid_with_different_values_within_a_batch_is_409_without_writes(client):
+def test_same_uuid_with_different_values_within_a_batch_is_409_without_writes(
+    client: AppClient,
+) -> None:
     e = _event()
     res = _post(client, [e, dict(e, kind="clicked")])
     assert res.status_code == 409
     assert sql_rows(client, "SELECT count(*) FROM history_events")[0][0] == 0
 
 
-def test_200_events_are_accepted_201_are_not(client):
+def test_200_events_are_accepted_201_are_not(client: AppClient) -> None:
     assert _post(client, [_event() for _ in range(200)]).status_code == 200
     counter = _counter(client)
     res = _post(client, [_event() for _ in range(201)])
@@ -132,7 +138,7 @@ def test_200_events_are_accepted_201_are_not(client):
     assert _counter(client) == counter
 
 
-def test_an_empty_batch_is_invalid(module_app_client):
+def test_an_empty_batch_is_invalid(module_app_client: AppClient) -> None:
     client = module_app_client
     assert _post(client, []).status_code == 422
 
@@ -158,7 +164,9 @@ INVALID_EVENTS = [
 
 
 @pytest.mark.parametrize("overrides", INVALID_EVENTS)
-def test_invalid_events_are_422_with_no_writes(module_app_client, overrides):
+def test_invalid_events_are_422_with_no_writes(
+    module_app_client: AppClient, overrides: dict[str, object]
+) -> None:
     client = module_app_client
     good = _event()
     res = _post(client, [good, _event(**overrides)])
@@ -173,7 +181,7 @@ def test_invalid_events_are_422_with_no_writes(module_app_client, overrides):
 # 422 here, never a retryable storage error that blocks later uploads.
 @pytest.mark.parametrize("field", ["kind", "entity_type", "entity_ref"])
 @pytest.mark.parametrize("value", ["\x00abc", "ab\x07c", "a\nb", "x\x7f"])
-def test_control_characters_are_422(module_app_client, field, value):
+def test_control_characters_are_422(module_app_client: AppClient, field: str, value: str) -> None:
     client = module_app_client
     res = _post(client, [_event(**{field: value})])
     assert res.status_code == 422
@@ -181,7 +189,7 @@ def test_control_characters_are_422(module_app_client, field, value):
 
 
 @pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity"])
-def test_non_finite_measures_are_rejected(module_app_client, token):
+def test_non_finite_measures_are_rejected(module_app_client: AppClient, token: str) -> None:
     client = module_app_client
     body = json.dumps({"events": [_event()]}).replace("30.5", token)
     res = client.post("/history", content=body)
@@ -189,12 +197,12 @@ def test_non_finite_measures_are_rejected(module_app_client, token):
     assert sql_rows(client, "SELECT count(*) FROM history_events")[0][0] == 0
 
 
-def test_unknown_top_level_fields_are_rejected(module_app_client):
+def test_unknown_top_level_fields_are_rejected(module_app_client: AppClient) -> None:
     client = module_app_client
     assert _post(client, [_event()], unexpected=True).status_code == 422
 
 
-def test_open_values_pass_through(client):
+def test_open_values_pass_through(client: AppClient) -> None:
     e = _event(
         kind="future_kind",
         entity_type="playlist",
@@ -207,14 +215,14 @@ def test_open_values_pass_through(client):
     assert row == [("future_kind", "playlist", "x:1")]
 
 
-def test_422_does_not_echo_input(module_app_client):
+def test_422_does_not_echo_input(module_app_client: AppClient) -> None:
     client = module_app_client
     res = _post(client, [_event(kind="SECRET" * 20)])
     assert res.status_code == 422
     assert "SECRET" not in res.text
 
 
-def test_body_over_256_kib_is_413(module_app_client):
+def test_body_over_256_kib_is_413(module_app_client: AppClient) -> None:
     client = module_app_client
     big = _event(entity_ref="r" * 200)
     body = json.dumps({"events": [big] * 2000})
@@ -224,8 +232,10 @@ def test_body_over_256_kib_is_413(module_app_client):
     assert sql_rows(client, "SELECT count(*) FROM history_events")[0][0] == 0
 
 
-def test_a_database_error_is_a_retriable_server_error(client, monkeypatch):
-    def boom(conn):
+def test_a_database_error_is_a_retriable_server_error(
+    client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(conn: sqlite3.Connection) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(Database, "_next_revision", staticmethod(boom))
@@ -239,13 +249,13 @@ class TestHooks:
     """Hooks see only new rows; a failing hook is isolated."""
 
     @pytest.fixture(autouse=True)
-    def _cleanup(self):
+    def _cleanup(self) -> Iterator[None]:
         yield
         for name in ("recorder", "writer", "broken"):
             with contextlib.suppress(KeyError):
                 unregister_history_hook(name)
 
-    def test_hooks_receive_only_newly_inserted_events(self, client):
+    def test_hooks_receive_only_newly_inserted_events(self, client: AppClient) -> None:
         seen = []
         register_history_hook(
             "recorder", lambda conn, new: seen.append(sorted(e["event_uuid"] for e in new))
@@ -255,11 +265,11 @@ class TestHooks:
         _post(client, [a, b])  # a is an exact duplicate now
         assert seen == [[a["event_uuid"]], [b["event_uuid"]]]
 
-    def test_a_raising_hook_is_isolated_and_recorded(self, client):
-        def writer(conn, new):
+    def test_a_raising_hook_is_isolated_and_recorded(self, client: AppClient) -> None:
+        def writer(conn: sqlite3.Connection, new: list[dict[str, object]]) -> None:
             conn.execute("INSERT INTO app_settings (key, value) VALUES ('hook.writer', 'ok')")
 
-        def broken(conn, new):
+        def broken(conn: sqlite3.Connection, new: list[dict[str, object]]) -> NoReturn:
             conn.execute("INSERT INTO app_settings (key, value) VALUES ('hook.broken', 'x')")
             raise RuntimeError("subscriber bug")
 

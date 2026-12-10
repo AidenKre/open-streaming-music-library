@@ -28,14 +28,28 @@ New encodes always land in the cache that matches the quality:
 import contextlib
 import enum
 import logging
-import os
 import queue as _queue
 import threading
 import uuid as uuid_lib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
+
+from app.core.invariant import not_none
+from app.core.operator_log import operator_logger
+from app.core.permission_refusal import read_refusal
+from app.services.encoded_cache import CACHE_FILE_SUFFIX, EncodedCache
+from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolLane, ToolOptions
+from app.services.import_outcome import file_signature
+from app.services.keyed_locks import KeyedLocks
+from app.services.metadata import get_audio_bitrate_kbps
+from app.services.transcoder import (
+    ORIGINAL_QUALITY,
+    QUALITY_BITRATES_KBPS,
+    transcode_to_aac_m4a,
+)
+from app.services.work_pool import Slot, WorkLevel, WorkPool, WorkSource, submit_for
 
 
 class EncodeCause(enum.Enum):
@@ -60,20 +74,6 @@ class PrefetchOutcome(enum.Enum):
     SKIPPED_ORIGINAL = "skipped_original"
     INVALID = "invalid"
 
-
-from app.core.operator_log import operator_logger
-from app.core.permission_refusal import read_refusal
-from app.services.encoded_cache import CACHE_FILE_SUFFIX, EncodedCache
-from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolLane, ToolOptions
-from app.services.import_outcome import file_signature
-from app.services.keyed_locks import KeyedLocks
-from app.services.metadata import get_audio_bitrate_kbps
-from app.services.transcoder import (
-    ORIGINAL_QUALITY,
-    QUALITY_BITRATES_KBPS,
-    transcode_to_aac_m4a,
-)
-from app.services.work_pool import Slot, WorkLevel, WorkPool, WorkSource, submit_for
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +103,10 @@ class SourceRefused(Exception):
     @property
     def error(self) -> PermissionError:
         """The system's refusal, raised from it."""
-        return self.__cause__
+        cause = self.__cause__
+        if not isinstance(cause, PermissionError):
+            raise TypeError("a SourceRefused is raised from the system's PermissionError")
+        return cause
 
 
 def _refuse_a_linked_master(uuid_id: str, source: Path) -> None:
@@ -205,7 +208,13 @@ class _PriorityPool:
         for t in self._threads:
             t.start()
 
-    def submit(self, fn: Callable, *args: Any, priority: int = PRIORITY_LOW, **kwargs: Any) -> None:
+    def submit(
+        self,
+        fn: Callable[..., object],
+        *args: object,
+        priority: int = PRIORITY_LOW,
+        **kwargs: object,
+    ) -> None:
         with self._seq_lock:
             seq = self._seq
             self._seq += 1
@@ -218,7 +227,9 @@ class _PriorityPool:
                 return
             try:
                 task.fn(*task.args, **task.kwargs)
-            except Exception as e:  # the type only: its text may name a file
+            # Reason: One failed task must not end the pool thread; only the type is logged, as the
+            # text may name a file.
+            except Exception as e:  # noqa: BLE001
                 logger.warning("encoder pool task failed: %s", type(e).__name__)
 
     def shutdown(self, wait: bool = True, *, cancel_pending: bool = False) -> None:
@@ -256,7 +267,8 @@ class EncoderCoordinator:
     admin_owner_id: int | None = None
     # uuid -> owning user id (or None); used by background prefetch workers.
     owner_lookup: Callable[[str], int | None] | None = None
-    # Conversions and warm-up run on it; a stream's or prefetch's transcode counts on it as playback.
+    # Conversions and warm-up run on it; a stream's or
+    # prefetch's transcode counts on it as playback.
     pool: WorkPool | None = None
     # uuid -> stored bitrate in kbps, or None; spares a warm-up the probe.
     stored_bitrate_lookup: Callable[[str], int | None] | None = None
@@ -379,7 +391,7 @@ class EncoderCoordinator:
         with self._key_locks_guard:
             return self.default_quality, self.default_cache, self._warm_generation
 
-    def _write_cache(self, quality: str, owner_id: int) -> EncodedCache:
+    def _write_cache(self, quality: str, owner_id: int | None) -> EncodedCache:
         """Return the cache to write new encodes into for this quality/owner."""
         default_quality, default_cache, _ = self._snapshot_default_state()
         if (
@@ -402,9 +414,12 @@ class EncoderCoordinator:
 
     def _has_cached(self, uuid_id: str, quality: str) -> bool:
         default_quality, default_cache, _ = self._snapshot_default_state()
-        if default_cache is not None and quality == default_quality:
-            if default_cache.has(uuid_id, quality):
-                return True
+        if (
+            default_cache is not None
+            and quality == default_quality
+            and default_cache.has(uuid_id, quality)
+        ):
+            return True
         return self.cache.has(uuid_id, quality)
 
     def capture_generation(self, uuid_id: str, quality: str, *, owner_id: int) -> GenerationToken:
@@ -426,7 +441,7 @@ class EncoderCoordinator:
         source_bitrate_kbps: int | None = None,
         source_path: Path | None = None,
         *,
-        owner_id: int,
+        owner_id: int | None,
         generation: GenerationToken | None = None,
         cause: EncodeCause,
         held: Slot | ToolLane,
@@ -568,14 +583,14 @@ class EncoderCoordinator:
     ) -> bool:
         """Run the transcode; a stream's or a prefetch's counts as playback on
         the work pool while it runs."""
-        counted = self.pool is not None and cause in (EncodeCause.STREAM, EncodeCause.PREFETCH)
-        if counted:
-            self.pool.playback_started()
+        pool = self.pool if cause in (EncodeCause.STREAM, EncodeCause.PREFETCH) else None
+        if pool is not None:
+            pool.playback_started()
         try:
             return self.transcode_fn(source, scratch, bitrate, options=options)
         finally:
-            if counted:
-                self.pool.playback_ended()
+            if pool is not None:
+                pool.playback_ended()
 
     def enqueue_prefetch(
         self,
@@ -687,7 +702,8 @@ class EncoderCoordinator:
                 cause=EncodeCause.PREFETCH,
                 held=ToolLane.PLAYBACK,
             )
-        except Exception as e:
+        # Reason: A background prefetch must never propagate into the caller.
+        except Exception as e:  # noqa: BLE001
             # Background prefetches must never propagate.
             logger.warning("prefetch failed: %s", type(e).__name__)
             return
@@ -715,7 +731,8 @@ class EncoderCoordinator:
                     entry.unlink()
                 except OSError:
                     continue
-        except Exception as e:
+        # Reason: A failed default-cache clean-up is logged and must not stop the caller.
+        except Exception as e:  # noqa: BLE001
             logger.warning("default cache clean-up failed: %s", type(e).__name__)
 
     def _submit_warm_tasks(self, quality: str, generation: int) -> bool:
@@ -737,8 +754,9 @@ class EncoderCoordinator:
         """Every track's uuid; None, with a line for the operator, when the
         library cannot be read."""
         try:
-            return list(self.all_uuids_fn())
-        except Exception as e:
+            return list(not_none(self.all_uuids_fn, "all_uuids_fn")())
+        # Reason: Any library read failure skips the warming with a line for the operator.
+        except Exception as e:  # noqa: BLE001
             operator_logger.warning(
                 "default-quality warming skipped: the library could not be read (%s)",
                 type(e).__name__,
@@ -770,5 +788,6 @@ class EncoderCoordinator:
                 cause=EncodeCause.WARMUP,
                 held=slot,
             )
-        except Exception as e:
+        # Reason: One track's failed warm-up encode is only logged; it must not reach the pool.
+        except Exception as e:  # noqa: BLE001
             logger.debug("warm-up encode failed: %s", type(e).__name__)

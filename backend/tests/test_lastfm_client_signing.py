@@ -7,6 +7,8 @@ name then value over the raw UTF-8 values, the secret appended, MD5 in hex.
 """
 
 import hashlib
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -22,12 +24,12 @@ from tests.lastfm_fake import (
 )
 
 # A made-up shared secret with characters a sloppy signer would mangle.
-SECRET = "made-up secret & + % = [x] ’é漢🎵"
+SECRET = "made-up secret & + % = [x] \u2019é漢🎵"
 
 # Awkward characters: curly apostrophe, ampersand, plus, percent, '=', brackets,
 # a space, accented and non-Latin text and an emoji.
 NASTY = [
-    ("Guns N’ Roses", "Sweet Child O’ Mine"),
+    ("Guns N\u2019 Roses", "Sweet Child O\u2019 Mine"),
     ("Simon & Garfunkel", "The Sound of Silence"),
     ("C+C Music Factory", "Gonna Make You Sweat (Everybody Dance Now)"),
     ("100% Pure", "50% = half"),
@@ -55,12 +57,12 @@ def _client(fake: FakeLastfm, secret: str = SECRET) -> LastfmClient:
     return LastfmClient(make_config(api_secret=SecretStr(secret)), transport=fake.transport)
 
 
-def _rows():
+def _rows() -> list[dict[str, Any]]:
     rows = []
     for index, (artist, track) in enumerate(NASTY):
         row = {"artist": artist, "track": track, "timestamp": 1700000000 + index}
         if index == 3:
-            row["album"] = "Album & Co ’25"
+            row["album"] = "Album & Co \u201925"
             row["albumArtist"] = "Various Artists"
         if index == 7:
             row["duration"] = 241
@@ -68,7 +70,7 @@ def _rows():
     return rows
 
 
-def test_a_batch_of_twelve_tricky_rows_is_signed_over_the_decoded_body():
+def test_a_batch_of_twelve_tricky_rows_is_signed_over_the_decoded_body() -> None:
     rows = _rows()
     assert len(rows) > 10
     fake = FakeLastfm(ok_scrobbles(len(rows), 0, [scrobble_result(r["timestamp"]) for r in rows]))
@@ -83,7 +85,7 @@ def test_a_batch_of_twelve_tricky_rows_is_signed_over_the_decoded_body():
     planted.assert_secret_equal(sent["api_key"], planted.API_KEY, "api_key")
 
 
-def test_rows_are_indexed_from_zero_with_every_index_written():
+def test_rows_are_indexed_from_zero_with_every_index_written() -> None:
     rows = _rows()
     fake = FakeLastfm(ok_scrobbles(len(rows), 0, [scrobble_result(r["timestamp"]) for r in rows]))
 
@@ -94,7 +96,7 @@ def test_rows_are_indexed_from_zero_with_every_index_written():
         assert sent[f"artist[{index}]"] == row["artist"]
         assert sent[f"track[{index}]"] == row["track"]
         assert sent[f"timestamp[{index}]"] == str(row["timestamp"])
-    assert sent["album[3]"] == "Album & Co ’25"
+    assert sent["album[3]"] == "Album & Co \u201925"
     assert sent["albumArtist[3]"] == "Various Artists"
     assert sent["duration[7]"] == "241"
     # Only the fields the rows carry: nothing empty, nothing invented.
@@ -103,7 +105,7 @@ def test_rows_are_indexed_from_zero_with_every_index_written():
     assert "artist" not in sent and "artist[12]" not in sent
 
 
-def test_byte_order_puts_index_ten_before_index_one_and_album_artist_before_album():
+def test_byte_order_puts_index_ten_before_index_one_and_album_artist_before_album() -> None:
     # A signer that sorts naturally ("artist[1]" < "artist[10]" numerically) or
     # case-insensitively ("album[0]" < "albumArtist[0]") computes a different value.
     rows = _rows()
@@ -113,11 +115,11 @@ def test_byte_order_puts_index_ten_before_index_one_and_album_artist_before_albu
 
     pairs = fake.form()
 
-    def natural_key(pair):
+    def natural_key(pair: tuple[str, str]) -> tuple[str, int]:
         base, _, index = pair[0].partition("[")
         return (base.lower(), int(index.rstrip("]")) if index else -1)
 
-    def case_blind_key(pair):
+    def case_blind_key(pair: tuple[str, str]) -> str:
         return pair[0].lower()
 
     signed = [p for p in pairs if p[0] != "api_sig"]
@@ -129,10 +131,10 @@ def test_byte_order_puts_index_ten_before_index_one_and_album_artist_before_albu
     assert dict(pairs)["api_sig"] == _expected_signature(pairs, SECRET)
 
 
-def test_now_playing_is_signed_and_carries_no_timestamp_or_index():
+def test_now_playing_is_signed_and_carries_no_timestamp_or_index() -> None:
     fake = FakeLastfm(ok_now_playing())
     track = {
-        "artist": "Guns N’ Roses",
+        "artist": "Guns N\u2019 Roses",
         "track": "a=b&c=d [live] 100% 🎵",
         "album": "坂本 & Co",
         "albumArtist": "Various Artists",
@@ -150,7 +152,7 @@ def test_now_playing_is_signed_and_carries_no_timestamp_or_index():
     assert not any("[" in name for name in sent)
 
 
-def test_get_session_sends_the_token_and_is_signed():
+def test_get_session_sends_the_token_and_is_signed() -> None:
     fake = FakeLastfm(ok_session("someone", "k"))
 
     _client(fake).get_session(planted.TOKEN)
@@ -163,15 +165,15 @@ def test_get_session_sends_the_token_and_is_signed():
     assert sent["api_sig"] == _expected_signature(pairs, SECRET)
 
 
-def test_sign_matches_the_written_out_algorithm():
-    params = {"b": "2", "a": "1 & ’", "B": "Ω", "a[10]": "x", "a[1]": "y"}
+def test_sign_matches_the_written_out_algorithm() -> None:
+    params = {"b": "2", "a": "1 & \u2019", "B": "Ω", "a[10]": "x", "a[1]": "y"}
     assert sign(params, SECRET) == _expected_signature(list(params.items()), SECRET)
     # api_sig itself is never part of what is signed.
     assert sign({**params, "api_sig": "zzz"}, SECRET) == sign(params, SECRET)
 
 
 @pytest.mark.parametrize("count", [0, 51])
-def test_a_batch_outside_one_to_fifty_rows_is_refused_without_a_request(count):
+def test_a_batch_outside_one_to_fifty_rows_is_refused_without_a_request(count: int) -> None:
     fake = FakeLastfm()
     rows = [{"artist": "A", "track": "T", "timestamp": 1700000000 + i} for i in range(count)]
 
@@ -181,7 +183,7 @@ def test_a_batch_outside_one_to_fifty_rows_is_refused_without_a_request(count):
     assert fake.requests == []
 
 
-def test_fifty_rows_are_one_request():
+def test_fifty_rows_are_one_request() -> None:
     rows = [{"artist": "A", "track": f"T{i}", "timestamp": 1700000000 + i} for i in range(50)]
     fake = FakeLastfm(ok_scrobbles(50, 0, [scrobble_result(r["timestamp"]) for r in rows]))
 
@@ -201,7 +203,7 @@ def test_fifty_rows_are_one_request():
     ],
     ids=["api_key", "sk", "chosenByUser", "no timestamp"],
 )
-def test_a_row_with_an_unknown_field_or_no_timestamp_is_refused(row):
+def test_a_row_with_an_unknown_field_or_no_timestamp_is_refused(row: dict[str, str | int]) -> None:
     fake = FakeLastfm()
 
     with pytest.raises(ValueError) as caught:
@@ -219,7 +221,7 @@ def test_a_row_with_an_unknown_field_or_no_timestamp_is_refused(row):
     ],
     ids=["timestamp", "method"],
 )
-def test_now_playing_refuses_fields_it_does_not_send(track):
+def test_now_playing_refuses_fields_it_does_not_send(track: dict[str, str | int]) -> None:
     fake = FakeLastfm()
 
     with pytest.raises(ValueError):
@@ -261,7 +263,9 @@ def test_now_playing_refuses_fields_it_does_not_send(track):
     ],
     ids=["artist", "album", "now playing", "session key", "token"],
 )
-def test_a_value_that_is_not_valid_text_is_refused_without_a_request(call, expected):
+def test_a_value_that_is_not_valid_text_is_refused_without_a_request(
+    call: Callable[[LastfmClient], object], expected: type[ValueError]
+) -> None:
     fake = FakeLastfm()
 
     with pytest.raises(ValueError) as caught:

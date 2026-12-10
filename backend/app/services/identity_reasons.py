@@ -6,7 +6,6 @@ one of those reasons, so every layer reports the same failure the same way.
 """
 
 import signal
-from typing import Optional
 
 from app.services.ffmpeg_runner import (
     TOOL_CANNOT_RUN_EXITS,
@@ -39,7 +38,7 @@ class CaptureFailed(Exception):
     """Carries one of the fixed ``REASON_*`` constants (never tool output) and,
     when known, the tool's exit code."""
 
-    def __init__(self, reason: str, returncode: int | None = None):
+    def __init__(self, reason: str, returncode: int | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
         self.returncode = returncode

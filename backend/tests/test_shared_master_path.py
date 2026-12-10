@@ -11,19 +11,22 @@ files: the real tag editor and the real conversion (the crash matrix's rig:
 only the media tools are faked), then the real deletion executor.
 """
 
+import contextlib
 import os
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from tests import deletion_world as deletion
-from tests.replace_matrix_rig import WRITERS
+from tests.replace_matrix_rig import WRITERS, World, Writer
+from tests.rows import must
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
 
 
-def _deletion_view(world) -> deletion.World:
+def _deletion_view(world: World) -> deletion.World:
     """The rig's library as the deletion helpers see it: the same database,
     music folder and track locks."""
     database = world.db._real
@@ -41,7 +44,7 @@ def _deletion_view(world) -> deletion.World:
     )
 
 
-def a_track_whose_master_is_missing(world, path: Path) -> str:
+def a_track_whose_master_is_missing(world: World, path: Path) -> str:
     """Track A: its row names ``path``, its file is gone (removed by hand)."""
     uuid_id = world.plant_track(path)
     with world.outside():
@@ -51,18 +54,16 @@ def a_track_whose_master_is_missing(world, path: Path) -> str:
 
 @pytest.mark.parametrize("name", ["W1", "W2"])
 def test_deleting_a_track_never_takes_the_file_of_a_track_that_moved_to_its_path(
-    tmp_path, replace_worlds, name
-):
+    tmp_path: Path, replace_worlds: Callable[[Path, Writer], World], name: str
+) -> None:
     """A's master is missing. B is edited (W1) or converted to another file
     type (W2) so that its new path is the one A's row names. Then A is deleted.
     Whatever each step answers, B still has its file afterwards."""
     world = replace_worlds(tmp_path, WRITERS[name])
     a = a_track_whose_master_is_missing(world, world.new)
 
-    try:
+    with contextlib.suppress(Exception):  # a refused edit is a fine answer here
         world.run_writer()
-    except Exception:  # noqa: BLE001 - a refused edit is a fine answer here
-        pass
 
     view = _deletion_view(world)
     op = deletion.accept_job(view, (a, deletion.revision(view, a)))
@@ -71,7 +72,7 @@ def test_deleting_a_track_never_takes_the_file_of_a_track_that_moved_to_its_path
 
     assert deletion.item(view, op, a)["status"] == "deleted"
     assert deletion.tombstone(view, a) is not None
-    b_path = Path(world.track()["file_path"])
+    b_path = Path(must(world.track())["file_path"])
     assert os.path.isfile(b_path), "track B's file is gone: the deletion of A took it"
     expected = world.writer.new_bytes if b_path == world.new else world.writer.old_bytes
     assert b_path.read_bytes() == expected
@@ -79,11 +80,11 @@ def test_deleting_a_track_never_takes_the_file_of_a_track_that_moved_to_its_path
     assert deletion.live(view, world.uuid)
 
 
-# --- the deletion's side: a file another track's row names is left alone ------------------------------
+# --- the deletion's side: a file another track's row names is left alone --------------------------
 
 
 @pytest.fixture
-def library(tmp_path):
+def library(tmp_path: Path) -> deletion.World:
     return deletion.build_world(tmp_path)
 
 
@@ -103,7 +104,9 @@ def _spelled(path: Path, spelling: str) -> str:
 @pytest.mark.parametrize(
     "spelling", ["the same spelling", "another letter case", "another Unicode form"]
 )
-def test_a_deletion_never_moves_a_file_another_tracks_row_names(library, spelling, sharer):
+def test_a_deletion_never_moves_a_file_another_tracks_row_names(
+    library: deletion.World, spelling: str, sharer: str
+) -> None:
     """Two rows name one file: A's own file is gone and B's file lies at the
     path A's row names (B's row spells it the same, in another letter case or
     in another Unicode form). Deleting A removes A's catalog entry, as for a
@@ -155,7 +158,7 @@ def _made(path: Path) -> Path:
     return path
 
 
-def test_a_track_alone_at_its_path_is_still_deleted_with_its_file(library):
+def test_a_track_alone_at_its_path_is_still_deleted_with_its_file(library: deletion.World) -> None:
     """The control: the same library without the second row. The file goes."""
     world = library
     a = deletion.add_master(world, REL, data=b"track A's audio")

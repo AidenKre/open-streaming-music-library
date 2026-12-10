@@ -3,7 +3,7 @@
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, Secret, SecretBytes, SecretStr, TypeAdapter
@@ -33,7 +33,7 @@ class OperationConflict(Exception):
     code = "operation_conflict"
 
 
-def _canonical(value):
+def _canonical(value: object) -> object:
     if isinstance(value, (Secret, SecretStr, SecretBytes)):
         raise TypeError("secrets must not enter an operation receipt hash")
     if isinstance(value, dict):
@@ -50,7 +50,7 @@ def _canonical(value):
     return _ANY.dump_python(value, mode="json")
 
 
-def _dumps(obj) -> str:
+def _dumps(obj: object) -> str:
     return json.dumps(
         obj,
         sort_keys=True,
@@ -60,7 +60,7 @@ def _dumps(obj) -> str:
     )
 
 
-def canonical_request_json(model) -> bytes:
+def canonical_request_json(model: object) -> bytes:
     """Canonical JSON bytes of a validated request model.
 
     Fields never set are omitted (exclude_unset); an explicitly set null is kept
@@ -74,5 +74,5 @@ def canonical_request_json(model) -> bytes:
     return _dumps(_canonical(data)).encode("utf-8")
 
 
-def request_hash(model) -> str:
+def request_hash(model: object) -> str:
     return hashlib.sha256(canonical_request_json(model)).hexdigest()

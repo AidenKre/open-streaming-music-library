@@ -13,6 +13,9 @@ import builtins
 import os
 import shutil
 import sqlite3
+from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
+from typing import IO, TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
@@ -20,6 +23,7 @@ from app.services.deletion_recovery import DeletionJanitor
 from tests.database_file_probes import log_bytes, setting_in_the_main_file_alone
 from tests.deletion_recovery_helpers import run_until_crash
 from tests.deletion_world import (
+    World,
     accept_job,
     add_master,
     drain,
@@ -32,9 +36,13 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.rows import must
+
+if TYPE_CHECKING:
+    from _typeshed import SupportsLenAndGetItem
 
 
-def holding(world) -> dict:
+def holding(world: World) -> dict:
     return files_under(world.music / ".deleting")
 
 
@@ -42,12 +50,12 @@ class DurablePointSpy:
     """Stands in for ``make_durable``: records what was on disk and in the
     caches at each call, then answers ``answer`` (or raises it)."""
 
-    def __init__(self, world, answer=True):
+    def __init__(self, world: World, answer: bool | BaseException = True) -> None:
         self.world = world
         self.answer = answer
         self.calls = []
 
-    def __call__(self, *args, **kwargs):
+    def __call__(self, *args: object, **kwargs: object) -> bool:
         self.calls.append(
             {
                 "holding": sorted(holding(self.world)),
@@ -64,7 +72,7 @@ class DurablePointSpy:
 # ── the durable point itself ────────────────────────────────────────────────
 
 
-def _commit_a_row(world):
+def _commit_a_row(world: World) -> None:
     conn = sqlite3.connect(world.db.context.database_path)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -75,7 +83,7 @@ def _commit_a_row(world):
         conn.close()
 
 
-def _rows_in_the_main_file_alone(world, tmp_path):
+def _rows_in_the_main_file_alone(world: World, tmp_path: Path) -> list[Any] | None:
     """Read a copy of the database file without its WAL: what a power cut
     that lost the WAL would leave."""
     copy = tmp_path / "main-file-only.sqlite"
@@ -90,7 +98,7 @@ def _rows_in_the_main_file_alone(world, tmp_path):
 
 
 @pytest.fixture
-def keeper(world):
+def keeper(world: World) -> Iterator[sqlite3.Connection]:
     """An idle second connection: without it the last connection to close
     would checkpoint the WAL by itself and hide what the durable point does."""
     conn = sqlite3.connect(world.db.context.database_path)
@@ -100,7 +108,9 @@ def keeper(world):
 
 
 @pytest.mark.real_sqlite_durability
-def test_after_the_durable_point_a_commit_is_in_the_database_file_itself(world, tmp_path, keeper):
+def test_after_the_durable_point_a_commit_is_in_the_database_file_itself(
+    world: World, tmp_path: Path, keeper: sqlite3.Connection
+) -> None:
     _commit_a_row(world)
     assert _rows_in_the_main_file_alone(world, tmp_path) is None  # only in the WAL so far
 
@@ -109,7 +119,9 @@ def test_after_the_durable_point_a_commit_is_in_the_database_file_itself(world, 
     assert _rows_in_the_main_file_alone(world, tmp_path) == [("committed before the point",)]
 
 
-def test_the_durable_point_works_in_an_ordinary_test_too(world, tmp_path, keeper):
+def test_the_durable_point_works_in_an_ordinary_test_too(
+    world: World, tmp_path: Path, keeper: sqlite3.Connection
+) -> None:
     _commit_a_row(world)
     assert _rows_in_the_main_file_alone(world, tmp_path) is None
     assert world.db.make_durable() is True
@@ -117,7 +129,7 @@ def test_the_durable_point_works_in_an_ordinary_test_too(world, tmp_path, keeper
 
 
 @pytest.mark.real_sqlite_durability
-def test_a_reader_on_an_older_snapshot_makes_the_point_fail(world):
+def test_a_reader_on_an_older_snapshot_makes_the_point_fail(world: World) -> None:
     _commit_a_row(world)
     reader = sqlite3.connect(world.db.context.database_path, isolation_level=None)
     try:
@@ -133,7 +145,7 @@ def test_a_reader_on_an_older_snapshot_makes_the_point_fail(world):
 
 
 @pytest.mark.real_sqlite_durability
-def test_a_writer_holding_the_lock_makes_a_point_without_a_wait_fail_at_once(world):
+def test_a_writer_holding_the_lock_makes_a_point_without_a_wait_fail_at_once(world: World) -> None:
     """``timeout=0`` (no busy handler) never waits for the write
     lock; the checkpoint reports busy, and busy alone must answer False (every
     committed frame may already be copied, so the frame counts match)."""
@@ -153,9 +165,11 @@ def test_a_writer_holding_the_lock_makes_a_point_without_a_wait_fail_at_once(wor
 class _RecordingConnection(sqlite3.Connection):
     """Records, at the checkpoint statement, the connection's own sync settings."""
 
-    seen: list = []
+    seen: ClassVar[list] = []
 
-    def execute(self, sql, *args):
+    def execute(
+        self, sql: str, *args: "SupportsLenAndGetItem[object] | Mapping[str, object]"
+    ) -> sqlite3.Cursor:
         if "wal_checkpoint" in sql:
             _RecordingConnection.seen.append(
                 {
@@ -168,16 +182,18 @@ class _RecordingConnection(sqlite3.Connection):
 
 
 @pytest.mark.real_sqlite_durability
-def test_the_checkpoint_syncs_with_fullfsync_and_never_with_sync_off(world, monkeypatch):
+def test_the_checkpoint_syncs_with_fullfsync_and_never_with_sync_off(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The guarantee rests on two settings of the checkpoint's connection: a
     synchronous level that is not OFF (SQLite's checkpoint syncs the WAL and
     the database file at NORMAL and above) and fullfsync (macOS F_FULLFSYNC).
     The product sets synchronous=FULL on every connection (pinned in
     test_database_durable_commits.py); this pins what the checkpoint runs with."""
-    real_connect = sqlite3.connect
+    real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
     _RecordingConnection.seen = []
 
-    def connect(*args, **kwargs):
+    def connect(*args: object, **kwargs: object) -> sqlite3.Connection:
         kwargs.setdefault("factory", _RecordingConnection)
         return real_connect(*args, **kwargs)
 
@@ -196,9 +212,9 @@ class _SettingsAtClose(sqlite3.Connection):
     """Records the connection's own sync settings when it closes (the close of
     the only connection is what checkpoints the log)."""
 
-    seen: list = []
+    seen: ClassVar[list] = []
 
-    def close(self):
+    def close(self) -> None:
         _SettingsAtClose.seen.append(
             {
                 "synchronous": super().execute("PRAGMA synchronous").fetchone()[0],
@@ -210,8 +226,8 @@ class _SettingsAtClose(sqlite3.Connection):
 
 @pytest.mark.real_sqlite_durability
 def test_an_already_checkpointed_database_was_flushed_by_the_checkpoint_that_emptied_its_log(
-    world, monkeypatch, tmp_path
-):
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """A database with nothing left to checkpoint: the durable point finds no
     work and SQLite issues no flush. What makes its True true is what happened
     before: the commit was flushed when it returned, and the checkpoint that
@@ -223,10 +239,10 @@ def test_an_already_checkpointed_database_was_flushed_by_the_checkpoint_that_emp
     The durable point must open nothing of its own on the database's files:
     closing a descriptor of the file beside SQLite drops the process's locks on
     it. This pins that as well as the earlier checkpoint's settings."""
-    real_connect = sqlite3.connect
+    real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
     _SettingsAtClose.seen = []
 
-    def connect(*args, **kwargs):
+    def connect(*args: object, **kwargs: object) -> sqlite3.Connection:
         kwargs.setdefault("factory", _SettingsAtClose)
         return real_connect(*args, **kwargs)
 
@@ -243,12 +259,17 @@ def test_an_already_checkpointed_database_was_flushed_by_the_checkpoint_that_emp
     opened_beside_sqlite = []
     real_os_open, real_open = os.open, builtins.open
 
-    def spy_os_open(file, *args, **kwargs):
+    def spy_os_open(file: str | os.PathLike[str], *args: int, **kwargs: int | None) -> int:
         if str(file) in database_files:
             opened_beside_sqlite.append(str(file))
         return real_os_open(file, *args, **kwargs)
 
-    def spy_open(file, *args, **kwargs):
+    def spy_open(
+        file: str | os.PathLike[str] | int,
+        # Reason: no one type fits every positional argument of open
+        *args,  # noqa: ANN002
+        **kwargs: object,
+    ) -> IO[Any]:
         if str(file) in database_files:
             opened_beside_sqlite.append(str(file))
         return real_open(file, *args, **kwargs)
@@ -264,7 +285,9 @@ def test_an_already_checkpointed_database_was_flushed_by_the_checkpoint_that_emp
 # ── the executor: one durable point per job, before any cleanup ─────────────
 
 
-def test_a_job_has_one_durable_point_and_nothing_is_cleaned_before_it(world, monkeypatch):
+def test_a_job_has_one_durable_point_and_nothing_is_cleaned_before_it(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuids = [add_master(world, f"A/{n}.flac") for n in ("one", "two", "three")]
     masters = [path_of(world, u) for u in uuids]
     op = accept_job(world, *[(u, revision(world, u)) for u in uuids])
@@ -285,7 +308,9 @@ def test_a_job_has_one_durable_point_and_nothing_is_cleaned_before_it(world, mon
     assert sorted(world.cache.evicted) == sorted(uuids)
 
 
-def test_two_jobs_have_one_durable_point_each(world, monkeypatch):
+def test_two_jobs_have_one_durable_point_each(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     first = add_master(world, "A/first.flac")
     second = add_master(world, "A/second.flac")
     accept_job(world, (first, revision(world, first)), now=1)
@@ -300,7 +325,9 @@ def test_two_jobs_have_one_durable_point_each(world, monkeypatch):
     assert holding(world) == {}
 
 
-def test_a_one_track_job_is_cleaned_within_its_own_step(world, monkeypatch):
+def test_a_one_track_job_is_cleaned_within_its_own_step(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id = add_master(world, "A/x.flac")
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     spy = DurablePointSpy(world)
@@ -315,7 +342,9 @@ def test_a_one_track_job_is_cleaned_within_its_own_step(world, monkeypatch):
 @pytest.mark.parametrize(
     "answer", [False, sqlite3.OperationalError("disk I/O error"), OSError("EIO")]
 )
-def test_a_failed_durable_point_removes_nothing_and_keeps_the_journal(world, monkeypatch, answer):
+def test_a_failed_durable_point_removes_nothing_and_keeps_the_journal(
+    world: World, monkeypatch: pytest.MonkeyPatch, answer: bool | BaseException
+) -> None:
     uuid_id = add_master(world, "A/x.flac")
     master = path_of(world, uuid_id)
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
@@ -326,7 +355,7 @@ def test_a_failed_durable_point_removes_nothing_and_keeps_the_journal(world, mon
     after = item(world, op, uuid_id)
     assert after["status"] == "deleted"
     assert "storage_cleanup_pending" in after["details"]  # the receipt claims nothing more
-    assert journal(world, uuid_id)["stage"] == "committed"
+    assert must(journal(world, uuid_id))["stage"] == "committed"
     assert len(holding(world)) == 1 and not master.exists()
     assert world.cache.evicted == []
     assert tombstone(world, uuid_id) is not None
@@ -344,19 +373,21 @@ def test_a_failed_durable_point_removes_nothing_and_keeps_the_journal(world, mon
 # ── the janitor: one durable point per pass ─────────────────────────────────
 
 
-def _two_committed_cleanups(world):
+def _two_committed_cleanups(world: World) -> list[str]:
     uuids = []
     for name in ("one", "two"):
         uuid_id = add_master(world, f"A/{name}.flac")
         accept_job(world, (uuid_id, revision(world, uuid_id)))
         run_until_crash(world, "after_commit")
-        assert journal(world, uuid_id)["stage"] == "committed"
+        assert must(journal(world, uuid_id))["stage"] == "committed"
         uuids.append(uuid_id)
     assert len(holding(world)) == 2
     return uuids
 
 
-def test_a_janitor_pass_has_one_durable_point_before_any_removal(world, monkeypatch):
+def test_a_janitor_pass_has_one_durable_point_before_any_removal(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuids = _two_committed_cleanups(world)
     spy = DurablePointSpy(world)
     monkeypatch.setattr(world.db, "make_durable", spy, raising=False)
@@ -371,7 +402,9 @@ def test_a_janitor_pass_has_one_durable_point_before_any_removal(world, monkeypa
     assert all(journal(world, u) is None for u in uuids)
 
 
-def test_a_janitor_pass_whose_durable_point_fails_keeps_every_journal(world, monkeypatch):
+def test_a_janitor_pass_whose_durable_point_fails_keeps_every_journal(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuids = _two_committed_cleanups(world)
     monkeypatch.setattr(world.db, "make_durable", DurablePointSpy(world, False), raising=False)
 
@@ -380,10 +413,12 @@ def test_a_janitor_pass_whose_durable_point_fails_keeps_every_journal(world, mon
     ).retry_cleanups()
 
     assert len(holding(world)) == 2
-    assert all(journal(world, u)["stage"] == "committed" for u in uuids)
+    assert all(must(journal(world, u))["stage"] == "committed" for u in uuids)
 
 
-def test_a_janitor_pass_with_nothing_to_clean_needs_no_durable_point(world, monkeypatch):
+def test_a_janitor_pass_with_nothing_to_clean_needs_no_durable_point(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     spy = DurablePointSpy(world)
     monkeypatch.setattr(world.db, "make_durable", spy, raising=False)
 

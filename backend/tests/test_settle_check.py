@@ -15,8 +15,10 @@ import logging
 import os
 import sqlite3
 import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NotRequired, TypedDict, Unpack
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -27,8 +29,9 @@ from app.services import audio_identity
 from app.services.audio_identity import KIND_PCM, ExactAudioHash
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.file_watcher import STABILITY_QUIET_WINDOW_S
-from app.services.import_outcome import ImportOutcome, file_signature
+from app.services.import_outcome import FileSignature, ImportOutcome, file_signature
 from app.services.metadata import probe_registration
+from app.services.organizer import Organizer
 from app.services.pipeline import make_pipeline
 from app.services.settle_check import (
     _POLL_S,
@@ -39,8 +42,9 @@ from app.services.settle_check import (
 )
 from app.services.track_locks import TrackLocks
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
-from app.services.work_pool import WorkLevel, WorkPool
+from app.services.work_pool import Slot, WorkLevel, WorkPool
 from app.services.worker_thread import WorkerThread
+from tests.database_fixtures import OwnedTestDatabase
 from tests.manual_clock import ManualClock
 from tests.owned_database import add_test_user
 from tests.pool_rig import spy_pool_condition
@@ -61,19 +65,21 @@ def _grow(path: Path, data: bytes = b" more") -> None:
 
 
 @pytest.fixture
-def setup(tmp_path):
+def setup(tmp_path: Path) -> tuple[SettleCheck, MagicMock, ManualClock, Path]:
     clock = ManualClock()
     refresh = MagicMock(return_value=Refresh.KEEP_CHECKING)
     check = SettleCheck(refresh=refresh, clock=clock, stop_event=threading.Event())
     return check, refresh, clock, tmp_path
 
 
-def test_the_settle_window_is_one_constant_much_longer_than_the_quiet_window():
+def test_the_settle_window_is_one_constant_much_longer_than_the_quiet_window() -> None:
     assert 20 <= SETTLE_WINDOW_S <= 60
     assert SETTLE_WINDOW_S >= 10 * STABILITY_QUIET_WINDOW_S
 
 
-def test_an_unchanged_file_is_dropped_after_one_window_without_a_refresh(setup):
+def test_an_unchanged_file_is_dropped_after_one_window_without_a_refresh(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path],
+) -> None:
     check, refresh, clock, tmp = setup
     path = _file(tmp)
     check.schedule("u1", 7, path, file_signature(path))
@@ -88,7 +94,9 @@ def test_an_unchanged_file_is_dropped_after_one_window_without_a_refresh(setup):
     assert check.pending() == []
 
 
-def test_a_file_that_changed_is_refreshed_and_checked_again_until_quiet(setup):
+def test_a_file_that_changed_is_refreshed_and_checked_again_until_quiet(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path],
+) -> None:
     check, refresh, clock, tmp = setup
     path = _file(tmp)
     check.schedule("u1", 7, path, file_signature(path))
@@ -111,7 +119,9 @@ def test_a_file_that_changed_is_refreshed_and_checked_again_until_quiet(setup):
     assert check.pending() == []
 
 
-def test_a_change_is_measured_against_the_signature_the_import_read(setup):
+def test_a_change_is_measured_against_the_signature_the_import_read(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path],
+) -> None:
     """The file grew between the read and the schedule: still a change."""
     check, refresh, clock, tmp = setup
     path = _file(tmp)
@@ -124,7 +134,9 @@ def test_a_change_is_measured_against_the_signature_the_import_read(setup):
     refresh.assert_called_once_with("u1", 7, path)
 
 
-def test_a_modification_time_change_alone_counts(setup):
+def test_a_modification_time_change_alone_counts(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path],
+) -> None:
     check, refresh, clock, tmp = setup
     path = _file(tmp)
     check.schedule("u1", 7, path, file_signature(path))
@@ -136,7 +148,9 @@ def test_a_modification_time_change_alone_counts(setup):
     refresh.assert_called_once()
 
 
-def test_a_file_gone_from_its_path_is_dropped_without_a_refresh(setup):
+def test_a_file_gone_from_its_path_is_dropped_without_a_refresh(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path],
+) -> None:
     """Deleted or re-organized (moved) meanwhile."""
     check, refresh, clock, tmp = setup
     path = _file(tmp)
@@ -149,7 +163,9 @@ def test_a_file_gone_from_its_path_is_dropped_without_a_refresh(setup):
     assert check.pending() == []
 
 
-def test_a_track_the_refresh_no_longer_finds_is_dropped(setup):
+def test_a_track_the_refresh_no_longer_finds_is_dropped(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path],
+) -> None:
     check, refresh, clock, tmp = setup
     refresh.return_value = Refresh.DONE  # the row is gone or points elsewhere
     path = _file(tmp)
@@ -162,7 +178,9 @@ def test_a_track_the_refresh_no_longer_finds_is_dropped(setup):
     assert check.pending() == []
 
 
-def test_a_refresh_that_raises_is_logged_and_the_check_goes_on(setup, caplog):
+def test_a_refresh_that_raises_is_logged_and_the_check_goes_on(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path], caplog: pytest.LogCaptureFixture
+) -> None:
     check, refresh, clock, tmp = setup
     refresh.side_effect = [OSError("disk"), Refresh.KEEP_CHECKING]
     a, b = _file(tmp), _file(tmp / "b")
@@ -177,7 +195,9 @@ def test_a_refresh_that_raises_is_logged_and_the_check_goes_on(setup, caplog):
     assert "ua" in caplog.text
 
 
-def test_refresh_exception_keeps_the_entry_and_retries(setup):
+def test_refresh_exception_keeps_the_entry_and_retries(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path],
+) -> None:
     """A refresh that raised (a busy database, a probe failure) refreshed
     nothing: the entry stays with its scheduled signature and is tried again
     after a back-off, so the track does not keep its half-written size."""
@@ -197,7 +217,9 @@ def test_refresh_exception_keeps_the_entry_and_retries(setup):
     assert check.pending() == []
 
 
-def test_a_refresh_that_always_raises_is_dropped_after_a_bounded_number_of_tries(setup):
+def test_a_refresh_that_always_raises_is_dropped_after_a_bounded_number_of_tries(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path],
+) -> None:
     check, refresh, clock, tmp = setup
     refresh.side_effect = OSError("disk")
     path = _file(tmp)
@@ -223,7 +245,7 @@ _FULL_LINE = (
 
 
 @pytest.fixture
-def waiting(tmp_path):
+def waiting(tmp_path: Path) -> tuple[SettleCheck, WaitingWork, MagicMock, ManualClock, Path]:
     clock = ManualClock()
     refresh = MagicMock(return_value=Refresh.KEEP_CHECKING)
     work = WaitingWork(clock=clock)
@@ -233,11 +255,14 @@ def waiting(tmp_path):
     return check, work, refresh, clock, tmp_path
 
 
-def _full_lines(caplog):
+def _full_lines(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if r.name == "uvicorn.error" and r.getMessage() == _FULL_LINE]
 
 
-def test_full_database_keeps_the_changed_import_due_for_a_room_check(waiting, caplog):
+def test_full_database_keeps_the_changed_import_due_for_a_room_check(
+    waiting: tuple[SettleCheck, WaitingWork, MagicMock, ManualClock, Path],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """A refresh the database refused (full) refreshed nothing: the entry keeps
     the signature the import read and waits on the list of waiting work, not on
     the check's own back-off. The list's look hands it back and the check's next
@@ -286,7 +311,10 @@ def test_full_database_keeps_the_changed_import_due_for_a_room_check(waiting, ca
     assert check.pending() == []
 
 
-def test_a_full_disk_error_of_the_refresh_waits_on_the_list_too(waiting, caplog):
+def test_a_full_disk_error_of_the_refresh_waits_on_the_list_too(
+    waiting: tuple[SettleCheck, WaitingWork, MagicMock, ManualClock, Path],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     check, work, refresh, clock, tmp = waiting
     refresh.side_effect = [OSError(errno.ENOSPC, "No space left on device"), Refresh.KEEP_CHECKING]
     path = _file(tmp)
@@ -306,7 +334,9 @@ def test_a_full_disk_error_of_the_refresh_waits_on_the_list_too(waiting, caplog)
     assert len(_full_lines(caplog)) == 1
 
 
-def test_a_newer_import_of_the_track_before_the_retry_ends_the_old_wait(waiting):
+def test_a_newer_import_of_the_track_before_the_retry_ends_the_old_wait(
+    waiting: tuple[SettleCheck, WaitingWork, MagicMock, ManualClock, Path],
+) -> None:
     """The track was imported again while its refresh waited: the newer entry,
     with what that import read, stands; the old wait's hand-back does not bring
     back the old signature."""
@@ -328,7 +358,9 @@ def test_a_newer_import_of_the_track_before_the_retry_ends_the_old_wait(waiting)
     assert check.pending() == []
 
 
-def test_entries_are_independent_and_rescheduling_replaces(setup):
+def test_entries_are_independent_and_rescheduling_replaces(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path],
+) -> None:
     check, _refresh, clock, tmp = setup
     a, b = _file(tmp), _file(tmp / "b")
     check.schedule("ua", 7, a, file_signature(a))
@@ -341,11 +373,13 @@ def test_entries_are_independent_and_rescheduling_replaces(setup):
     assert check.pending() == ["ub"]
 
 
-def _moved_while_refreshing(check, uuid_id, moved_to, result):
+def _moved_while_refreshing(
+    check: SettleCheck, uuid_id: str, moved_to: Path, result: Refresh
+) -> Callable[[str, int, Path], Refresh]:
     """A refresh during which the track is moved and scheduled again with no
     signature, as the size pass does."""
 
-    def refresh(u, owner_id, path):
+    def refresh(u: str, owner_id: int, path: Path) -> Refresh:
         if u == uuid_id and path != moved_to:
             check.schedule(uuid_id, owner_id, moved_to, None)
         return result
@@ -357,8 +391,8 @@ def _moved_while_refreshing(check, uuid_id, moved_to, result):
     "result", [Refresh.KEEP_CHECKING, Refresh.DONE, Refresh.DEFER, Refresh.FAILED]
 )
 def test_a_track_rescheduled_with_the_same_signature_during_its_refresh_keeps_the_new_entry(
-    setup, result
-):
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path], result: Refresh
+) -> None:
     check, refresh, clock, tmp = setup
     old, new = _file(tmp), _file(tmp / "moved")
     refresh.side_effect = _moved_while_refreshing(check, "u1", new, result)
@@ -373,12 +407,14 @@ def test_a_track_rescheduled_with_the_same_signature_during_its_refresh_keeps_th
     assert refresh.call_args.args == ("u1", 7, new)
 
 
-def test_a_track_rescheduled_with_the_same_signature_before_its_drop_keeps_the_new_entry(setup):
+def test_a_track_rescheduled_with_the_same_signature_before_its_drop_keeps_the_new_entry(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path],
+) -> None:
     check, refresh, clock, tmp = setup
     gone, new = tmp / "gone.flac", _file(tmp / "moved")
     check.schedule("u1", 7, gone, None)
 
-    def signature_then_reschedule(path):
+    def signature_then_reschedule(path: Path) -> FileSignature | None:
         if path == gone:
             check.schedule("u1", 7, new, None)
         return file_signature(path)
@@ -394,13 +430,15 @@ def test_a_track_rescheduled_with_the_same_signature_before_its_drop_keeps_the_n
     assert refresh.call_args.args == ("u1", 7, new)
 
 
-def test_scheduling_never_waits_for_a_running_check(setup):
+def test_scheduling_never_waits_for_a_running_check(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path],
+) -> None:
     """No lock is held while a refresh runs or while waiting."""
     check, refresh, clock, tmp = setup
     a, b = _file(tmp), _file(tmp / "b")
     entered, release = threading.Event(), threading.Event()
 
-    def slow_refresh(uuid_id, owner_id, path):
+    def slow_refresh(uuid_id: str, owner_id: int, path: Path) -> Refresh:
         entered.set()
         release.wait(5)
         return Refresh.KEEP_CHECKING
@@ -423,7 +461,7 @@ def test_scheduling_never_waits_for_a_running_check(setup):
     assert sorted(check.pending()) == ["ua", "ub"]
 
 
-def test_the_stop_flag_ends_the_background_check(tmp_path):
+def test_the_stop_flag_ends_the_background_check(tmp_path: Path) -> None:
     stop = threading.Event()
     refresh = MagicMock(return_value=Refresh.KEEP_CHECKING)
     check = SettleCheck(refresh=refresh, clock=ManualClock(), stop_event=stop)
@@ -438,7 +476,7 @@ def test_the_stop_flag_ends_the_background_check(tmp_path):
     refresh.assert_not_called()  # an entry pending at stop is lost, not run
 
 
-def test_the_settle_check_is_a_worker_thread_on_the_shared_stop_flag():
+def test_the_settle_check_is_a_worker_thread_on_the_shared_stop_flag() -> None:
     stop = threading.Event()
     check = SettleCheck(
         refresh=MagicMock(return_value=Refresh.KEEP_CHECKING), clock=ManualClock(), stop_event=stop
@@ -449,7 +487,7 @@ def test_the_settle_check_is_a_worker_thread_on_the_shared_stop_flag():
     assert check._stop is stop
 
 
-def test_a_set_stop_flag_ends_the_wait_of_the_worker_at_once(tmp_path):
+def test_a_set_stop_flag_ends_the_wait_of_the_worker_at_once(tmp_path: Path) -> None:
     stop = threading.Event()
     check = SettleCheck(
         refresh=MagicMock(return_value=Refresh.KEEP_CHECKING), clock=ManualClock(), stop_event=stop
@@ -463,7 +501,9 @@ def test_a_set_stop_flag_ends_the_wait_of_the_worker_at_once(tmp_path):
     assert not check.is_running()
 
 
-def test_run_step_runs_the_due_entries_and_returns_the_wait(setup):
+def test_run_step_runs_the_due_entries_and_returns_the_wait(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path],
+) -> None:
     check, refresh, clock, tmp_path = setup
     path = _file(tmp_path)
     check.schedule("u1", 7, path, file_signature(path))
@@ -481,7 +521,9 @@ def test_run_step_runs_the_due_entries_and_returns_the_wait(setup):
     )  # the kept entry is due a window later: capped by the poll
 
 
-def test_run_step_waits_only_until_the_soonest_entry_is_due(setup):
+def test_run_step_waits_only_until_the_soonest_entry_is_due(
+    setup: tuple[SettleCheck, MagicMock, ManualClock, Path],
+) -> None:
     check, _refresh, clock, tmp_path = setup
     path = _file(tmp_path)
     check.schedule("u1", 7, path, file_signature(path))
@@ -490,7 +532,7 @@ def test_run_step_waits_only_until_the_soonest_entry_is_due(setup):
     assert check.run_step() == pytest.approx(0.25)
 
 
-def test_the_entries_are_cleared_after_a_stop(tmp_path):
+def test_the_entries_are_cleared_after_a_stop(tmp_path: Path) -> None:
     stop = threading.Event()
     check = SettleCheck(
         refresh=MagicMock(return_value=Refresh.KEEP_CHECKING), clock=ManualClock(), stop_event=stop
@@ -513,7 +555,9 @@ _EXACT = ExactAudioHash(KIND_PCM, "ab" * 32, 44100, 2, 16)
 
 
 @pytest.fixture
-def pipeline_env(tmp_path, db, monkeypatch):
+def pipeline_env(
+    tmp_path: Path, db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch
+) -> tuple[OwnedTestDatabase, int, Organizer, MagicMock, Path]:
     monkeypatch.setattr(
         audio_identity,
         "compute_exact",
@@ -539,7 +583,9 @@ _META = TrackMetaData(
 )
 
 
-def test_an_organized_file_reports_its_track_owner_library_path_and_read_signature(pipeline_env):
+def test_an_organized_file_reports_its_track_owner_library_path_and_read_signature(
+    pipeline_env: tuple[OwnedTestDatabase, int, Organizer, MagicMock, Path],
+) -> None:
     db, sam, organizer, on_imported, tmp = pipeline_env
     source = tmp / "import" / "lucky.flac"
     source.parent.mkdir(parents=True)
@@ -557,8 +603,10 @@ def test_an_organized_file_reports_its_track_owner_library_path_and_read_signatu
     assert signature == read_at
 
 
-def test_a_file_that_is_not_imported_reports_nothing(pipeline_env):
-    db, _sam, organizer, on_imported, tmp = pipeline_env
+def test_a_file_that_is_not_imported_reports_nothing(
+    pipeline_env: tuple[OwnedTestDatabase, int, Organizer, MagicMock, Path],
+) -> None:
+    _, _sam, organizer, on_imported, tmp = pipeline_env
     source = tmp / "import" / "lucky.flac"
     source.parent.mkdir(parents=True)
     source.write_bytes(b"x")
@@ -575,25 +623,32 @@ def test_a_file_that_is_not_imported_reports_nothing(pipeline_env):
 class _RecordingLocks(TrackLocks):
     """Track locks that record each time a track lock is taken."""
 
-    def __init__(self, events):
+    def __init__(self, events: list[str]) -> None:
         super().__init__()
         self.events = events
 
-    def lock_for(self, key):
+    def lock_for(self, key: str) -> threading.Lock:
         self.events.append("track lock")
         return super().lock_for(key)
+
+
+class _AcquireOptions(TypedDict):
+    source: str
+    should_stop: Callable[[], bool]
+    slots: NotRequired[int]
+    timeout_s: NotRequired[float | None]
 
 
 class _RecordingPool:
     """A real pool whose requests are recorded, with the slots they answered."""
 
-    def __init__(self, pool, events):
+    def __init__(self, pool: WorkPool, events: list[str]) -> None:
         self.pool = pool
         self.events = events
         self.requests = []
         self.slots = []
 
-    def acquire(self, level, **kwargs):
+    def acquire(self, level: WorkLevel, **kwargs: Unpack[_AcquireOptions]) -> Slot | None:
         self.events.append("slot")
         self.requests.append((level, kwargs["source"]))
         slot = self.pool.acquire(level, **kwargs)
@@ -611,7 +666,7 @@ _REREAD = TrackMetaData(
 
 
 @pytest.fixture
-def refresh_env(tmp_path):
+def refresh_env(tmp_path: Path) -> Iterator[SimpleNamespace]:
     db = _db(tmp_path)
     path = _file(tmp_path)
     track = _add_track(db, path, "Lucky", "Radiohead")
@@ -647,11 +702,13 @@ def refresh_env(tmp_path):
     work_pool.close()
 
 
-def test_the_refresh_asks_for_its_bulk_slot_before_the_track_lock(refresh_env):
+def test_the_refresh_asks_for_its_bulk_slot_before_the_track_lock(
+    refresh_env: SimpleNamespace,
+) -> None:
     env = refresh_env
     seen = []
 
-    def probe(path):
+    def probe(path: Path) -> TrackMetaData:
         env.events.append("probe")
         with probe_registration() as options:
             seen.append((options.held, options.held.released))
@@ -669,7 +726,9 @@ def test_the_refresh_asks_for_its_bulk_slot_before_the_track_lock(refresh_env):
     assert env.work_pool.running == 0
 
 
-def test_at_budget_zero_the_refresh_waits_holding_no_lock_and_a_stop_defers_it(refresh_env):
+def test_at_budget_zero_the_refresh_waits_holding_no_lock_and_a_stop_defers_it(
+    refresh_env: SimpleNamespace,
+) -> None:
     env = refresh_env
     env.work_pool.set_budget(0)
     before = Library(env.db, env.owner).get_track_by_uuid(env.uuid)
@@ -682,7 +741,7 @@ def test_at_budget_zero_the_refresh_waits_holding_no_lock_and_a_stop_defers_it(r
     # An edit of the same track takes its lock while the refresh waits.
     edited = threading.Event()
 
-    def edit_track():
+    def edit_track() -> None:
         with env.locks.lock(env.uuid):
             edited.set()
 
@@ -722,7 +781,7 @@ def test_at_budget_zero_the_refresh_waits_holding_no_lock_and_a_stop_defers_it(r
                 thread.join(timeout=5)
 
 
-def test_the_slot_is_released_when_the_probe_raises(refresh_env):
+def test_the_slot_is_released_when_the_probe_raises(refresh_env: SimpleNamespace) -> None:
     env = refresh_env
 
     with (

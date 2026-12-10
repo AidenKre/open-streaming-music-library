@@ -10,7 +10,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
-from typing import Optional
+from typing import Protocol
 
 from app.services.transcoder import QUALITY_BITRATES_KBPS
 
@@ -23,8 +23,12 @@ class EncodedCacheContext:
     max_size_bytes: int
 
 
+class TrackCaches(Protocol):
+    def remove_all_for_uuid(self, uuid_id: str, /) -> None: ...
+
+
 class EncodedCache:
-    def __init__(self, ctx: EncodedCacheContext):
+    def __init__(self, ctx: EncodedCacheContext) -> None:
         self.ctx = ctx
         self.ctx.cache_dir.mkdir(parents=True, exist_ok=True)
         # Guards the generations and makes insert's check-and-replace atomic
@@ -164,10 +168,9 @@ class EncodedCache:
             total -= size
 
 
-def evict_track_caches(
-    uuid_id: str, cache: EncodedCache, default_cache: EncodedCache | None
-) -> None:
-    """Drop every encoded entry of a track whose master changed or is gone (conversion, settle refresh, deletion)."""
+def evict_track_caches(uuid_id: str, cache: TrackCaches, default_cache: TrackCaches | None) -> None:
+    """Drop every encoded entry of a track whose master changed
+    or is gone (conversion, settle refresh, deletion)."""
     cache.remove_all_for_uuid(uuid_id)
     if default_cache is not None:
         default_cache.remove_all_for_uuid(uuid_id)

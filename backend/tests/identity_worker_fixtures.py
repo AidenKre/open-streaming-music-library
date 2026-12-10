@@ -8,11 +8,14 @@ code under test.
 import sqlite3
 import uuid as uuid_mod
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
+
+from app.database.database import Database
 
 # Re-exported for the tests that import ``make_db`` from here.
 from tests.database_fixtures import make_db  # noqa: F401
 from tests.identity_rows import _identity
+from tests.owned_database import OwnedTestDatabase
 from tests.sqlite_helpers import sql_dicts
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
@@ -70,7 +73,8 @@ def _insert_track(
 
 
 def add_track(
-    db,
+    # Reason: callers pass both database kinds; the body reads owner_id unguarded
+    db,  # noqa: ANN001
     file_path: Path | str,
     *,
     codec: str | None = "flac",
@@ -90,18 +94,20 @@ def add_track(
     return uuid_id
 
 
-def identity(db, uuid_id: str) -> dict | None:
+def identity(db: Database, uuid_id: str) -> dict | None:
     return _identity(db, uuid_id)
 
 
-def set_identity(db, uuid_id: str, **values) -> None:
+def set_identity(db: Database, uuid_id: str, **values: object) -> None:
     sets = ", ".join(f"{k} = ?" for k in values)
     sql(
         db, f"UPDATE track_audio_identity SET {sets} WHERE uuid_id = ?", (*values.values(), uuid_id)
     )
 
 
-def add_journal(db, uuid_id: str, intent: str = "inplace", owner_id: int | None = None) -> int:
+def add_journal(
+    db: OwnedTestDatabase, uuid_id: str, intent: str = "inplace", owner_id: int | None = None
+) -> int | None:
     conn = sqlite3.connect(db.context.database_path)
     try:
         jid = conn.execute(
@@ -114,5 +120,5 @@ def add_journal(db, uuid_id: str, intent: str = "inplace", owner_id: int | None 
         conn.close()
 
 
-def delete_journal(db, journal_id: int) -> None:
+def delete_journal(db: Database, journal_id: int) -> None:
     sql(db, "DELETE FROM edit_journal WHERE id = ?", (journal_id,))

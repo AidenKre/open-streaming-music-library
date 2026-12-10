@@ -4,6 +4,10 @@ One part of ``Database`` (``app/database/database.py``). It imports the shared
 core and never another part.
 """
 
+import sqlite3
+from collections.abc import Callable
+
+from app.core.invariant import not_none
 from app.core.owner import _require_owner
 from app.core.storage_limit import StorageLimitKind
 from app.database.core import DatabaseCore
@@ -63,7 +67,7 @@ class UsersPart(DatabaseCore):
                 "VALUES (?, ?, ?, 1, 1, ?, ?)",
                 (username, username_key, password_hash, library_folder, created_at),
             )
-            return cursor.lastrowid
+            return not_none(cursor.lastrowid, "the user's id")
 
     def start_login_session(
         self,
@@ -117,7 +121,7 @@ class UsersPart(DatabaseCore):
                 (username, username_key, user_id),
             )
 
-    def check_signup(self, check) -> None:
+    def check_signup(self, check: Callable[[sqlite3.Connection], None]) -> None:
         """Run a caller's read-only ``check(conn)`` on a plain read connection:
         no write lock, no transaction held; what it raises passes through."""
         with self._connection() as conn:
@@ -132,8 +136,8 @@ class UsersPart(DatabaseCore):
         created_at: int,
         token_hash: str,
         media_hash: str,
-        check,
-        choose_folder,
+        check: Callable[[sqlite3.Connection], None],
+        choose_folder: Callable[[list[str]], str],
     ) -> dict:
         with self._connection(commit=True, immediate=True) as conn:
             check(conn)
@@ -149,7 +153,7 @@ class UsersPart(DatabaseCore):
                 "VALUES (?, ?, ?, 0, 0, ?, ?)",
                 (username, username_key, password_hash, folder, created_at),
             )
-            user_id = cursor.lastrowid
+            user_id = not_none(cursor.lastrowid, "the user's id")
             self._insert_auth_session_in(conn, token_hash, media_hash, user_id, created_at)
             return dict(conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone())
 
@@ -228,7 +232,8 @@ class UsersPart(DatabaseCore):
                 entry = REGISTRY[table]
                 if entry.fts_rowid:
                     continue
-                conn.execute(f"DELETE FROM {table} WHERE {owner_predicate(table)}", (user_id,))
+                # Reason: Table names come from the registry's own order; the user id is bound.
+                conn.execute(f"DELETE FROM {table} WHERE {owner_predicate(table)}", (user_id,))  # noqa: S608
             for (art_id,) in conn.execute(
                 "SELECT cover_art_id FROM user_delete_art_capture WHERE user_id = ?",
                 (user_id,),
@@ -242,7 +247,7 @@ class UsersPart(DatabaseCore):
 
     @staticmethod
     def _insert_auth_session_in(
-        conn, token_hash: str, media_hash: str, user_id: int, created_at: int
+        conn: sqlite3.Connection, token_hash: str, media_hash: str, user_id: int, created_at: int
     ) -> None:
         conn.execute(
             "INSERT INTO auth_sessions (token_hash, media_hash, user_id, created_at) "
@@ -255,7 +260,8 @@ class UsersPart(DatabaseCore):
             raise ValueError(f"unsupported session column: {column!r}")
         with self._connection() as conn:
             row = conn.execute(
-                "SELECT auth_sessions.token_hash AS session_hash, "
+                # Reason: The column is checked above against two literal names; the value is bound.
+                "SELECT auth_sessions.token_hash AS session_hash, "  # noqa: S608
                 "users.id AS user_id, users.is_admin, users.is_master_admin, "
                 "users.library_folder "
                 "FROM auth_sessions JOIN users ON users.id = auth_sessions.user_id "

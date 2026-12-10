@@ -11,13 +11,19 @@ its own, and touches no file. The product has no such method.
 """
 
 import sqlite3
-from typing import Optional
+from typing import TYPE_CHECKING
 
 from app.database.core import TrackAlreadyDeleted, TrackNotFound
 from app.library import Library
 
+if TYPE_CHECKING:
+    from app.database.database import Database
+    from tests.owned_database import OwnedTestDatabase
 
-def _database_and_owner(target, owner_id: int | None):
+
+def _database_and_owner(
+    target: "Library | OwnedTestDatabase", owner_id: int | None
+) -> "tuple[Database, int]":
     """``target`` is a ``Library`` (its owner) or a ``Database`` (``owner_id``,
     or the test adapter's own owner when none is given)."""
     if isinstance(target, Library):
@@ -27,7 +33,9 @@ def _database_and_owner(target, owner_id: int | None):
     return target, target.owner_id if owner_id is None else owner_id
 
 
-def tombstone_uuids(target, *, owner_id: int | None = None) -> list[str]:
+def tombstone_uuids(
+    target: "Library | OwnedTestDatabase", *, owner_id: int | None = None
+) -> list[str]:
     """The ids of the tracks the owner holds a tombstone for, read with plain
     SQL (clients learn of a deletion through ``get_changes``; the product has
     no other reader). ``target`` as for ``delete_track``."""
@@ -37,7 +45,8 @@ def tombstone_uuids(target, *, owner_id: int | None = None) -> list[str]:
         return [
             row[0]
             for row in conn.execute(
-                "SELECT uuid_id FROM track_tombstones WHERE owner_id = ? ORDER BY revision, uuid_id",
+                "SELECT uuid_id FROM track_tombstones WHERE owner_id = ? ORDER "
+                "BY revision, uuid_id",
                 (owner_id,),
             )
         ]
@@ -45,7 +54,13 @@ def tombstone_uuids(target, *, owner_id: int | None = None) -> list[str]:
         conn.close()
 
 
-def delete_track(target, uuid_id: str, *, owner_id: int | None = None, timeout: float = 5) -> bool:
+def delete_track(
+    target: "Library | OwnedTestDatabase",
+    uuid_id: str,
+    *,
+    owner_id: int | None = None,
+    timeout: float = 5,
+) -> bool:
     """``target`` is a ``Library`` (its owner's track) or a ``Database``
     (``owner_id``, or the test adapter's own owner when none is given).
 

@@ -4,12 +4,16 @@ and scans it."""
 import contextlib
 import errno
 import logging
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NoReturn
 
 import pytest
 
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
+from tests.conftest import AppClient, OpenAppClient
 from tests.import_startup_fixtures import (
     WATCH,
     _drain_imports,
@@ -23,20 +27,22 @@ pytestmark = pytest.mark.usefixtures("fast_stability_poll")
 PASSWORD = "correct horse battery"
 
 
-def _register(client, username):
+def _register(client: AppClient, username: str) -> int:
     response = client.post("/auth/register", json={"username": username, "password": PASSWORD})
     assert response.status_code == 201, response.text
     return response.json()["user"]["id"]
 
 
-def _register_and_wait_for_the_scan(client, username, monkeypatch):
+def _register_and_wait_for_the_scan(
+    client: AppClient, username: str, monkeypatch: pytest.MonkeyPatch
+) -> int:
     """Register, then wait for what the sign-up handed to the user watcher's
     executor (the later scan of the folder), so the test goes on after it."""
     executor = client.app.state.user_file_watcher.executor
     real_submit = executor.submit
     handed = []
 
-    def submit(fn, *args, **kwargs):
+    def submit(fn: Callable[..., object], *args: object, **kwargs: object) -> Future[object]:
         handed.append(real_submit(fn, *args, **kwargs))
         return handed[-1]
 
@@ -47,14 +53,16 @@ def _register_and_wait_for_the_scan(client, username, monkeypatch):
     return user_id
 
 
-def test_signup_creates_the_users_import_folder(app_client, tmp_path):
+def test_signup_creates_the_users_import_folder(app_client: AppClient, tmp_path: Path) -> None:
     _register(app_client, "alex")
 
     assert (tmp_path / "import-users" / "alex").is_dir()
 
 
 @requires_ffmpeg
-def test_signup_adopts_a_prestaged_folder_and_imports_it(open_app_client, tmp_path, monkeypatch):
+def test_signup_adopts_a_prestaged_folder_and_imports_it(
+    open_app_client: OpenAppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.library import Library
 
     _tone(tmp_path / "import-users" / "Sam" / "Airbag.mp3", "Airbag")
@@ -75,33 +83,35 @@ def test_signup_adopts_a_prestaged_folder_and_imports_it(open_app_client, tmp_pa
 class _InlineExecutor:
     """Runs a submitted task at once; with ``hold``, keeps it until ``run_held``."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.hold = False
         self.held = []
 
-    def submit(self, fn, *args):
+    def submit(self, fn: Callable[..., object], *args: object) -> None:
         if self.hold:
             self.held.append((fn, args))
         else:
             fn(*args)
 
-    def run_held(self):
+    def run_held(self) -> None:
         held, self.held = self.held, []
         for fn, args in held:
             fn(*args)
 
 
 class _RecordingWatcher:
-    def __init__(self):
+    def __init__(self) -> None:
         self.scanned = []
         self.executor = _InlineExecutor()
 
-    def scan_existing(self, directory=None):
+    def scan_existing(self, directory: Path | None = None) -> None:
         self.scanned.append(directory)
 
 
 @contextlib.contextmanager
-def _full_disk_at_signup(client, monkeypatch):
+def _full_disk_at_signup(
+    client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[SimpleNamespace]:
     """Signup's folder creation raises ENOSPC while ``failing`` holds; the app's
     list of waiting work is one with a fake clock and a fake free-space reader
     (its pass called directly) and the user watcher records its scans."""
@@ -112,13 +122,13 @@ def _full_disk_at_signup(client, monkeypatch):
         creates=[], asked=[], failing=True, free=0, now=[1000.0], watcher=_RecordingWatcher()
     )
 
-    def ensure(user_import_dir, folder):
+    def ensure(user_import_dir: Path, folder: str) -> Path:
         probe.creates.append(folder)
         if probe.failing:
             raise OSError(errno.ENOSPC, "No space left on device")
         return real_ensure(user_import_dir, folder)
 
-    def reader(directory):
+    def reader(directory: Path) -> SimpleNamespace:
         probe.asked.append(Path(directory))
         return SimpleNamespace(free=probe.free)
 
@@ -128,7 +138,7 @@ def _full_disk_at_signup(client, monkeypatch):
     probe.waiting = WaitingWork(clock=lambda: probe.now[0], reader=reader)
     state.waiting_work, state.user_file_watcher = probe.waiting, probe.watcher
 
-    def look():
+    def look() -> None:
         probe.now[0] += LOOK_INTERVAL_S
         probe.waiting.pass_due(probe.now[0])
 
@@ -139,13 +149,16 @@ def _full_disk_at_signup(client, monkeypatch):
         state.waiting_work, state.user_file_watcher = real_waiting, real_watcher
 
 
-def _waiting_lines(caplog):
+def _waiting_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if "could not be made now" in r.getMessage()]
 
 
 def test_signup_folder_full_disk_retries_setup_for_the_same_live_owner(
-    app_client, tmp_path, monkeypatch, caplog
-):
+    app_client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.WARNING)
     user_import_dir = tmp_path / "import-users"
     with _full_disk_at_signup(app_client, monkeypatch) as probe:
@@ -182,8 +195,8 @@ def test_signup_folder_full_disk_retries_setup_for_the_same_live_owner(
 
 @pytest.mark.parametrize("ends", ["deleting", "deleted", "folder_changed"])
 def test_signup_folder_wait_is_discarded_when_the_owner_is_no_longer_eligible(
-    app_client, tmp_path, monkeypatch, ends
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ends: str
+) -> None:
     database = app_client.app.state.database
     with _full_disk_at_signup(app_client, monkeypatch) as probe:
         sam_id = _register(app_client, "sam")
@@ -208,11 +221,13 @@ def test_signup_folder_wait_is_discarded_when_the_owner_is_no_longer_eligible(
     assert probe.watcher.scanned == []
 
 
-def test_signup_folder_other_failure_does_not_wait(app_client, tmp_path, monkeypatch):
+def test_signup_folder_other_failure_does_not_wait(
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with _full_disk_at_signup(app_client, monkeypatch) as probe:
         from app.services import import_folders
 
-        def denied(user_import_dir, folder):
+        def denied(user_import_dir: Path, folder: str) -> NoReturn:
             probe.creates.append(folder)
             raise PermissionError(errno.EACCES, "Permission denied")
 
@@ -225,8 +240,8 @@ def test_signup_folder_other_failure_does_not_wait(app_client, tmp_path, monkeyp
 
 
 def test_signup_folder_hand_back_only_submits_the_setup_to_the_watchers_executor(
-    app_client, tmp_path, monkeypatch
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     user_import_dir = tmp_path / "import-users"
     with _full_disk_at_signup(app_client, monkeypatch) as probe:
         _register(app_client, "alex")
@@ -249,8 +264,8 @@ def test_signup_folder_hand_back_only_submits_the_setup_to_the_watchers_executor
 
 @pytest.mark.parametrize("existed", [False, True])
 def test_signup_folder_made_for_an_owner_deleted_meanwhile_is_removed_again(
-    app_client, tmp_path, monkeypatch, existed
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existed: bool
+) -> None:
     from app.services import import_folders
 
     user_import_dir = tmp_path / "import-users"
@@ -259,7 +274,7 @@ def test_signup_folder_made_for_an_owner_deleted_meanwhile_is_removed_again(
         sam_id = _register(app_client, "sam")
         made_by_ensure = import_folders.ensure_user_import_folder
 
-        def ensure_then_deleted(user_import_dir, folder):
+        def ensure_then_deleted(user_import_dir: Path, folder: str) -> Path:
             made = made_by_ensure(user_import_dir, folder)
             database.mark_user_deleting(
                 sam_id, 1
