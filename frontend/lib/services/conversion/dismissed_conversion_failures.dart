@@ -23,7 +23,8 @@ class PrefsDismissedConversionFailures implements DismissedConversionFailures {
     final prefs = await _ref.read(sharedPreferencesProvider.future);
     return {
       for (final entry
-          in prefs.getStringList(dismissedConversionFailuresKey) ?? const [])
+          in prefs.getStringList(dismissedConversionFailuresKey) ??
+              const <String>[])
         if (int.tryParse(entry) case final id?) id,
     };
   }

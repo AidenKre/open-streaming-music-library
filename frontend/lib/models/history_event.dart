@@ -104,18 +104,18 @@ class HistoryEventPayload {
   String toString() => 'HistoryEventPayload(${toJson()})';
 }
 
-void _require(Map raw, String key) {
+void _require(Map<Object?, Object?> raw, String key) {
   if (!raw.containsKey(key)) throw FormatException('missing $key');
 }
 
-int _int(Map raw, String key) {
+int _int(Map<Object?, Object?> raw, String key) {
   _require(raw, key);
   final v = raw[key];
   if (v is! int) throw FormatException('$key is not an int');
   return v;
 }
 
-String _string(Map raw, String key) {
+String _string(Map<Object?, Object?> raw, String key) {
   _require(raw, key);
   final v = raw[key];
   if (v is! String) throw FormatException('$key is not a string');
@@ -123,7 +123,7 @@ String _string(Map raw, String key) {
 }
 
 /// A measure: a number (as double) or null; unknown is not zero.
-double? _measure(Map raw, String key) {
+double? _measure(Map<Object?, Object?> raw, String key) {
   _require(raw, key);
   final v = raw[key];
   if (v == null) return null;

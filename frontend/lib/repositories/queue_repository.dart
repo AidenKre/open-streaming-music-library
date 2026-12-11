@@ -169,7 +169,7 @@ class QueueRepository {
       _random = random ?? Random();
 
   /// The tables a [_trackEntrySelect] query reads (for its watchers).
-  Set<TableInfo> get _trackEntryTables => {
+  Set<TableInfo<Table, Object?>> get _trackEntryTables => {
     _db.queueSessionPlayOrder,
     _db.queueSessionItems,
     _db.trackmetadata,

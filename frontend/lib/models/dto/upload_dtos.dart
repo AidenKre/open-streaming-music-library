@@ -1027,7 +1027,7 @@ class UploadUsage {
     this.queuedBytes,
   });
 
-  factory UploadUsage.fromJson(Map json) {
+  factory UploadUsage.fromJson(Map<Object?, Object?> json) {
     final paused = json['background_paused'];
     return UploadUsage(
       libraryBytes: jsonCountOrNull(json, 'library_bytes'),

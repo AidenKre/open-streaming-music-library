@@ -70,7 +70,7 @@ class StampedServer {
       }
       if (req.method == 'GET' && segs.length == 1 && segs[0] == 'changes') {
         return _answer(200, {
-          'changes': [],
+          'changes': <dynamic>[],
           'latestRevision': 0,
           'nextCursor': null,
         });
@@ -87,7 +87,7 @@ class StampedServer {
           segs[0] == 'history' &&
           segs[1] == 'changes') {
         return _answer(200, {
-          'events': [],
+          'events': <dynamic>[],
           'nextCursor': null,
           'latestRevision': 0,
         });

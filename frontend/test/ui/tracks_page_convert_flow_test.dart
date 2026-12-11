@@ -805,7 +805,7 @@ void main() {
             );
           }
           return http.Response(
-            jsonEncode({'data': [], 'nextCursor': null}),
+            jsonEncode({'data': <dynamic>[], 'nextCursor': null}),
             200,
             headers: {'content-type': 'application/json'},
           );
@@ -918,7 +918,7 @@ void main() {
         }
         if (req.url.queryParameters['status'] == failedJobStatus) {
           return http.Response(
-            jsonEncode({'data': [], 'nextCursor': null}),
+            jsonEncode({'data': <dynamic>[], 'nextCursor': null}),
             200,
             headers: {'content-type': 'application/json'},
           );

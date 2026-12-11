@@ -4,6 +4,10 @@ formatter:
   page_width: 80
 
 analyzer:
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
   exclude:
     - test_shards/**
   errors:
@@ -11,6 +15,7 @@ analyzer:
 
 linter:
   rules:
+    - avoid_annotating_with_dynamic
     - directives_ordering
     - document_ignores
     - lines_longer_than_80_chars
