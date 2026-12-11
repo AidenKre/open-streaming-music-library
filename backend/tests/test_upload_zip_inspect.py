@@ -441,7 +441,11 @@ class _ReadFailsOnce(io.BufferedReader):
         return super().read(size)
 
 
-@pytest.mark.parametrize("err", [errno.EIO, errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN])
+@pytest.mark.parametrize(
+    "err",
+    [errno.EIO, errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN],
+    ids=["EIO", "EMFILE", "ENFILE", "ENOMEM", "EAGAIN"],
+)
 def test_a_passing_read_error_is_a_retryable_failure(tmp_path: Path, err: int) -> None:
     p = _zip(tmp_path, [Entry("a.flac", AUDIO)])
     fp = _ReadFailsOnce(p, err)

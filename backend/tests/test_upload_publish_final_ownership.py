@@ -480,7 +480,7 @@ def test_only_a_link_error_means_links_are_unsupported(
     assert [r for r in caplog.records if r.name == "uvicorn.error"] == []
 
 
-@pytest.mark.parametrize("err", [errno.EIO, errno.ENOTSUP])
+@pytest.mark.parametrize("err", [errno.EIO, errno.ENOTSUP], ids=["EIO", "ENOTSUP"])
 def test_each_folder_removed_after_a_failed_link_is_removed_under_its_own_lock(
     db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, err: int
 ) -> None:

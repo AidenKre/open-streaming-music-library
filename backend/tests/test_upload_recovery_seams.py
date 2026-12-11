@@ -174,6 +174,7 @@ def test_a_crash_before_the_insert_commit_leaves_a_moved_journal_and_no_track(
         (errno.ENOTSUP, ["after_place_record"]),
         (errno.EXDEV, ["after_place_record", "mid_copy", "after_copy", "after_temp_placed"]),
     ],
+    ids=["ENOTSUP", "EXDEV"],
 )
 def test_every_boundary_is_reached_in_order_on_a_fallback_import(
     db: OwnedTestDatabase,

@@ -17,7 +17,13 @@ import pytest
 from app.services import file_ops, organizer
 from tests.crash import Crash
 
-FALLBACK_RENAME = [errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EMLINK]
+# Named ids: the errno numbers differ by system, and so would the test ids.
+FALLBACK_RENAME = [
+    pytest.param(errno.EPERM, id="EPERM"),
+    pytest.param(errno.ENOTSUP, id="ENOTSUP"),
+    pytest.param(errno.EOPNOTSUPP, id="EOPNOTSUPP"),
+    pytest.param(errno.EMLINK, id="EMLINK"),
+]
 _real_link: Callable[..., None] = os.link
 _real_rename: Callable[..., None] = os.rename
 _Usage = namedtuple("_Usage", "total used free")
@@ -205,7 +211,7 @@ def test_a_copy_onto_a_filesystem_without_links_renames_the_temp(
     ]
 
 
-@pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EXDEV])
+@pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EXDEV], ids=["ENOTSUP", "EXDEV"])
 def test_an_existing_final_name_is_never_replaced(
     paths: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, err: int
 ) -> None:
@@ -254,7 +260,7 @@ def test_a_name_that_appears_during_the_copy_is_never_replaced(
     assert not os.path.lexists(organizer.temp_name_for(final))
 
 
-@pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EXDEV])
+@pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EXDEV], ids=["ENOTSUP", "EXDEV"])
 def test_a_name_a_track_uses_is_refused_before_the_hook(
     paths: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, err: int
 ) -> None:
@@ -482,7 +488,7 @@ def test_without_copies_allowed_a_link_across_filesystems_fails_with_nothing_pla
 # ── without copies (the deletion put-back) ─────────────────────────────────
 
 
-@pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EPERM])
+@pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EPERM], ids=["ENOTSUP", "EPERM"])
 def test_without_copies_a_refused_link_on_one_filesystem_still_renames(
     paths: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, err: int
 ) -> None:
