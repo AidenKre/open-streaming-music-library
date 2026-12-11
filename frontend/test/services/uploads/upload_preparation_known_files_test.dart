@@ -81,7 +81,8 @@ void main() {
   Future<Map<String, Object?>> onlyRun() async =>
       (await h.db
               .customSelect(
-                'SELECT already_on_server, left_out, files_prepared FROM upload_runs',
+                'SELECT already_on_server, left_out, files_prepared '
+                'FROM upload_runs',
               )
               .getSingle())
           .data;

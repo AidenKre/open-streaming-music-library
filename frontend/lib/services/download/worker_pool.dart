@@ -222,10 +222,10 @@ class WorkerPool {
     await _downloader.deleteDownloadsForReset();
   }
 
-  /// Synchronous teardown path used by DownloadManager.dispose(). It invalidates
-  /// workers before owned notifiers are disposed, then asks active streams to
-  /// cancel without waiting for them. Workers that finish later observe the
-  /// generation mismatch and skip queue/status updates.
+  /// Synchronous teardown path used by DownloadManager.dispose(). It
+  /// invalidates workers before owned notifiers are disposed, then asks active
+  /// streams to cancel without waiting for them. Workers that finish later
+  /// observe the generation mismatch and skip queue/status updates.
   void abort() {
     _resetGeneration++;
     final cancellers = _activeCancellers.values.toList(growable: false);

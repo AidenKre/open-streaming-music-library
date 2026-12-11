@@ -3,7 +3,8 @@
 // attention and review predicates. Pure model code: raw strings, no I/O,
 // nothing from ui/.
 
-/// The states of an upload run (`upload_runs.state`), exactly the schema's list.
+/// The states of an upload run (`upload_runs.state`), exactly the schema's
+/// list.
 abstract final class UploadRunState {
   static const preparing = 'preparing';
   static const needsFolder = 'needs_folder';

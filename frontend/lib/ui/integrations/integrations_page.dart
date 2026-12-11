@@ -167,7 +167,8 @@ class _IntegrationsPageState extends ConsumerState<IntegrationsPage> {
           'connecting.'
           // Only while the Start again button is shown: it is the way out
           // when the approval page is no longer open.
-          '${offer.canConnect && startsAgain ? ' If that page is no longer open, tap Start again.' : ''}',
+          '${offer.canConnect && startsAgain ? ' If that page is no longer '
+                    'open, tap Start again.' : ''}',
         ),
       if (status.isConnected) ...[
         Wrap(

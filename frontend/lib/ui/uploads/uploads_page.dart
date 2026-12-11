@@ -582,7 +582,8 @@ class _Header extends StatelessWidget {
                                   '${folderWalk!.folderName}…'
                             : 'Looking for audio files in '
                                   '${folderWalk!.folderName}: '
-                                  '${formatCount(folderWalk!.audioFound!)} found',
+                                  '${formatCount(folderWalk!.audioFound!)} '
+                                  'found',
                         key: const ValueKey('folder-walk-line'),
                         style: style,
                       ),

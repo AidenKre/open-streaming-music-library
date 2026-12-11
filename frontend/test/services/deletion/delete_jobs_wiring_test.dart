@@ -105,7 +105,8 @@ void main() {
       );
 
   Future<void> setState(String op, String state) => db.customStatement(
-    "UPDATE durable_submissions SET state = '$state' WHERE operation_uuid = '$op'",
+    "UPDATE durable_submissions SET state = '$state' "
+    "WHERE operation_uuid = '$op'",
   );
 
   RecoverableService member() => c

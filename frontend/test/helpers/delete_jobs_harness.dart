@@ -120,7 +120,8 @@ class DeleteJobsHarness {
     for (final r
         in await db
             .customSelect(
-              'SELECT operation_uuid, kind, local_binding_id, frozen_body_json, '
+              'SELECT operation_uuid, kind, local_binding_id, '
+              'frozen_body_json, '
               'state, receipt_json, error_code FROM durable_submissions '
               'ORDER BY created_at, operation_uuid',
             )
