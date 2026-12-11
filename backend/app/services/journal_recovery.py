@@ -67,7 +67,8 @@ def finish_track_journal_rows(
                 identity_signal,
                 pending_old_masters=pending_old_masters,
             )
-        except Exception as e:
+        # Reason: One kept journal entry that cannot be finished must not stop the others.
+        except Exception as e:  # noqa: BLE001
             logger.warning(
                 "could not finish kept journal entry %s: %s",
                 entry["id"],
@@ -82,7 +83,8 @@ def reached_durable_point(database: Database, *, wait: bool = True) -> bool:
         if not wait:
             return bool(database.make_durable(timeout=0))
         return bool(database.make_durable())
-    except Exception as e:
+    # Reason: A durable point that fails for any reason counts as not reached.
+    except Exception as e:  # noqa: BLE001
         logger.warning("durable point failed: %s", type(e).__name__)
         return False
 

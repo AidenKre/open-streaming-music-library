@@ -33,7 +33,8 @@ def on_history_events_inserted(conn: sqlite3.Connection, new_events: list[dict[s
         conn.execute(f"SAVEPOINT {savepoint}")
         try:
             hook(conn, new_events)
-        except Exception as exc:
+        # Reason: One subscriber's failure of any type is rolled back and recorded, never raised.
+        except Exception as exc:  # noqa: BLE001
             conn.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
             created_at = time_ns() // 1_000_000
             conn.executemany(

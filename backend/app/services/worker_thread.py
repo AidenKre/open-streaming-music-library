@@ -131,7 +131,8 @@ class WorkerThread:
     def _thread_main(self):
         try:
             self._run_loop()
-        except Exception as e:
+        # Reason: The thread's end is logged and its done future still set.
+        except Exception as e:  # noqa: BLE001
             log.error("%s stopped unexpectedly: %s", self.thread_name, type(e).__name__)
         finally:
             if not self.done.done():
@@ -306,7 +307,8 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         self._give_back_later = None
         try:
             claim = self.claim(level)
-        except Exception as e:
+        # Reason: A busy claim is given back; any other error is the hook's failure.
+        except Exception as e:  # noqa: BLE001
             if is_sqlite_busy(e):
                 self._busy = True
                 return StepOutcome.BUSY
@@ -318,7 +320,8 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         self._claimed = True
         try:
             outcome = self.run(claim, slot)
-        except Exception as e:
+        # Reason: A busy run is given back; any other error is the job's failure.
+        except Exception as e:  # noqa: BLE001
             if is_sqlite_busy(e):
                 self._give_back_after(claim, slot)
                 self._busy = True
@@ -328,7 +331,8 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
                 outcome = self.fail(claim, e)
                 self._hook_recovered("fail")
                 return outcome
-            except Exception as fail_error:
+            # Reason: A failure that cannot be written gives the item back, never left leased.
+            except Exception as fail_error:  # noqa: BLE001
                 self._hook_failed("fail", fail_error)
                 self._give_back_after(claim, slot)  # the item is not left leased
                 return StepOutcome.ERROR
@@ -376,7 +380,8 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
             try:
                 self.give_back(claim)
                 return
-            except Exception as e:
+            # Reason: Any failed give-back is retried, then waits on the list.
+            except Exception as e:  # noqa: BLE001
                 if not is_sqlite_busy(e):
                     if not logged:
                         self._hook_failed("give_back", e)
@@ -430,7 +435,8 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
             # One retry's error neither ends the worker nor loses the retries after it.
             try:
                 retry()
-            except Exception as e:
+            # Reason: One retry's error neither ends the worker nor loses the retries after it.
+            except Exception as e:  # noqa: BLE001
                 log.warning(
                     "%s: a handed-back retry failed (%s); it waits again",
                     self.thread_name,
@@ -444,7 +450,8 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         """Handed back: one more give-back; one that fails waits again."""
         try:
             self.give_back(claim)
-        except Exception:
+        # Reason: A give-back that fails for any reason waits again on the list.
+        except Exception:  # noqa: BLE001
             self._wait_on_list(key, (), functools.partial(self._give_back_late, key, claim))
             return
         self.waiting_work.forget(key)
@@ -538,7 +545,8 @@ class PoolClock(WorkerThread):
     def run_step(self):
         try:
             self._pool.tick()
-        except Exception as e:
+        # Reason: A failing tick never ends the clock, or the queues would stop draining.
+        except Exception as e:  # noqa: BLE001
             # A failing tick never ends the clock: the queues would stop draining. A
             # failure that repeats is logged once an hour.
             now = self._clock()

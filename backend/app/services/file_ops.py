@@ -18,7 +18,6 @@ import shutil
 import stat
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from app.core.disk_room import Room, room_for
 from app.core.durable_fs import fsync_dir, fsync_file
@@ -314,7 +313,9 @@ def place_no_replace(
                         return _made(
                             _rename_fallback(source, destination, before_fallback), created, made
                         )
-                    except Exception as fallback_error:
+                    # Reason: Any fallback failure, not the refused link, is the reason the move
+                    # failed.
+                    except Exception as fallback_error:  # noqa: BLE001
                         # The refused link is not why the move failed.
                         fallback_error.__context__ = None
                         failure = fallback_error
@@ -331,7 +332,8 @@ def place_no_replace(
                 created,
                 made,
             )
-        except Exception as copy_error:  # never BaseException: a kill keeps the temp
+        # Reason: Never BaseException, so a kill keeps the temp; any copy error is the failure.
+        except Exception as copy_error:  # noqa: BLE001
             failure = copy_error
     for directory in created:  # after the parent's lock: an ancestor may be in use
         with _directory_locks.lock(directory_lock_key(directory)):
