@@ -14,6 +14,7 @@ from app.database.identity_writes import IdentityWrites
 from app.database.revisions import Revisions
 from app.database.track_paths import TrackPathTaken, _is_taken_path, track_path_values
 from app.database.track_rows import _library_identity, _track_search_text
+from app.database.track_writes import SIZE_UNCHANGED, _SizeUnchanged, _with_path
 from app.models.track import Track
 
 
@@ -432,3 +433,64 @@ class LibraryWrites(IdentityWrites, Revisions):
         self._orphan_gc_album(conn, album_id)
         self._orphan_gc_artist(conn, artist_id)
         return revision
+
+    @staticmethod
+    def _set_track_path_in(
+        conn: Connection, uuid_id: str, path: str, *, file_size: int | None
+    ) -> None:
+        """The one statement that changes a track's path, its folded forms and its
+        file's size (None: unknown) with it. Raises ``TrackPathTaken`` when another
+        track's row names the path (any spelling of it); a new spelling of the
+        track's own path is fine."""
+        try:
+            conn.execute(
+                "UPDATE tracks SET file_path = ?, file_path_fold = ?, file_folder_fold = ?, "
+                "file_size = ? WHERE uuid_id = ?",
+                (*track_path_values(path), file_size, uuid_id),
+            )
+        except sqlite3.IntegrityError as e:
+            if _is_taken_path(e):
+                raise TrackPathTaken(uuid_id) from e
+            raise
+
+    def _apply_conversion_result(
+        self,
+        conn: Connection,
+        uuid_id: str,
+        codec: str | None,
+        bitrate_kbps: float | None,
+        sample_rate_hz: int | None,
+        channels: int | None,
+        file_path: str | None = None,
+        duration: float | None = None,
+        *,
+        file_size: "int | _SizeUnchanged | None",
+    ) -> int:
+        """Pure-DB sibling of ``_update_track_metadata``: writes only the
+        intrinsic audio fields a conversion (re)probed, plus ``file_path`` if
+        the extension changed. Shares ``_bump_track_revision`` but does no
+        artist/album reconciliation and no FTS update (codec/bitrate aren't
+        FTS-indexed) -- those columns are untouched by a conversion. These
+        columns are deliberately NOT part of ``EDITABLE_METADATA_COLUMNS``;
+        only ingestion or conversion may (re)write them."""
+        row = conn.execute(
+            "SELECT track_id FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
+        ).fetchone()
+        if row is None:
+            raise TrackNotFound(uuid_id)
+
+        conn.execute(
+            "UPDATE trackmetadata SET codec = ?, bitrate_kbps = ?, "
+            "sample_rate_hz = ?, channels = ? WHERE uuid_id = ?",
+            (codec, bitrate_kbps, sample_rate_hz, channels, uuid_id),
+        )
+        if duration is not None:
+            conn.execute(
+                "UPDATE trackmetadata SET duration = ? WHERE uuid_id = ?",
+                (duration, uuid_id),
+            )
+        if file_path is not None:
+            self._set_track_path_in(conn, uuid_id, file_path, file_size=_with_path(file_size))
+        elif file_size is not SIZE_UNCHANGED:
+            conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
+        return self._bump_track_revision(conn, uuid_id)

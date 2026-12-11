@@ -471,7 +471,7 @@ SETS = r"\b{}\b\"?\s*="
 # Every place a statement writes ``tracks.file_path``: (file, function).
 PATH_WRITERS = {
     ("app/database/library_writes.py", "_insert_track_in"),
-    ("app/database/tracks.py", "_set_track_path_in"),
+    ("app/database/library_writes.py", "_set_track_path_in"),
     ("scripts/identity_benchmark.py", "_build"),
 }
 FOLDED_COLUMNS = ("file_path_fold", "file_folder_fold")
@@ -482,9 +482,9 @@ SIZE_COLUMN = "file_size"
 SIZE_WRITERS = {
     ("app/database/library_writes.py", "_insert_track_in"),
     ("app/database/identity_writes.py", "_write_conversion_identity_in"),
-    ("app/database/tracks.py", "_set_track_path_in"),
+    ("app/database/library_writes.py", "_set_track_path_in"),
     ("app/database/tracks.py", "_update_track_metadata"),
-    ("app/database/tracks.py", "_apply_conversion_result"),
+    ("app/database/library_writes.py", "_apply_conversion_result"),
     ("app/database/size_pass_queries.py", "fill_track_sizes"),
     ("app/database/identity.py", "update_identity_if_unchanged"),
     ("scripts/identity_benchmark.py", "_build"),

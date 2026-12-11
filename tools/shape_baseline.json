@@ -24,6 +24,14 @@
    "function-lines": 81
   }
  },
+ "backend/app/database/conversion_jobs.py": {
+  "ConversionJobsPart.complete_conversion_job": {
+   "PLR0913": 13
+  },
+  "ConversionJobsPart.undo_inplace_conversion": {
+   "PLR0913": 11
+  }
+ },
  "backend/app/database/deletion.py": {
   "DeletionPart.begin_track_deletion": {
    "PLR0913": 11
@@ -51,6 +59,9 @@
   }
  },
  "backend/app/database/library_writes.py": {
+  "LibraryWrites._apply_conversion_result": {
+   "PLR0913": 9
+  },
   "LibraryWrites._insert_track_in": {
    "function-lines": 119
   }
@@ -66,26 +77,14 @@
   }
  },
  "backend/app/database/tracks.py": {
-  "<file>": {
-   "file-lines": 1076
-  },
-  "TracksPart._apply_conversion_result": {
-   "PLR0913": 9
-  },
   "TracksPart._update_track_metadata": {
    "function-lines": 124
   },
   "TracksPart.apply_track_metadata_edit": {
    "PLR0913": 9
   },
-  "TracksPart.complete_conversion_job": {
-   "PLR0913": 13
-  },
   "TracksPart.refresh_track_audio_properties": {
    "PLR0913": 9
-  },
-  "TracksPart.undo_inplace_conversion": {
-   "PLR0913": 11
   }
  },
  "backend/app/database/uploads.py": {
