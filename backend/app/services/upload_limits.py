@@ -1,9 +1,10 @@
 """Effective upload limits."""
 
+from app.config import Settings
 from app.models.api_return_models import UploadLimitsInfo
 
 
-def effective_upload_limits(settings) -> UploadLimitsInfo:
+def effective_upload_limits(settings: Settings) -> UploadLimitsInfo:
     """The upload limits as advertised and checked, read from the settings."""
     return UploadLimitsInfo(
         max_files_per_batch=settings.upload_max_files_per_batch,

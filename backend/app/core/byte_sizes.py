@@ -20,9 +20,9 @@ class SizeTooSmall(ValueError):
 
 def parse_size(text: str) -> int | None:
     """Plain bytes, or a number with an optional ``.`` fraction and an optional K, M, G
-    or T (powers of 1024), at most ``SQLITE_INTEGER_MAX`` bytes; any case, surrounding spaces ignored. ``none`` gives None.
-    The result is rounded down to whole bytes and is at least 1; anything else,
-    a trailing ``B`` or ``iB`` included, raises ValueError."""
+    or T (powers of 1024), at most ``SQLITE_INTEGER_MAX`` bytes; any case, surrounding spaces
+    ignored. ``none`` gives None. The result is rounded down to whole bytes and is at least 1;
+    anything else, a trailing ``B`` or ``iB`` included, raises ValueError."""
     cleaned = text.strip().upper()
     if cleaned == "NONE":
         return None

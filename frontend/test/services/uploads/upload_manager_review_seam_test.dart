@@ -80,7 +80,11 @@ void main() {
       'u-2',
       ReviewActionKind.commit,
       reviewVersion: 1,
-      body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+      body: {
+        'base_review_version': 1,
+        'edits': <dynamic, dynamic>{},
+        'write_tags': false,
+      },
     );
     await h.pump();
 
@@ -119,7 +123,11 @@ void main() {
           'no-such-item',
           kind,
           reviewVersion: 1,
-          body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+          body: {
+            'base_review_version': 1,
+            'edits': <dynamic, dynamic>{},
+            'write_tags': false,
+          },
         ),
         throwsA(isA<UploadIntentMissing>()),
       );
@@ -131,7 +139,7 @@ void main() {
 
   final plainBody = {
     'base_review_version': 1,
-    'edits': {},
+    'edits': <dynamic, dynamic>{},
     'write_tags': false,
   };
 
@@ -228,7 +236,11 @@ void main() {
       'a new review version gets a new one', () async {
     review.answer = (_) async =>
         throw NetworkException('lost', attemptsMade: 1);
-    final body = {'base_review_version': 1, 'edits': {}, 'write_tags': false};
+    final body = {
+      'base_review_version': 1,
+      'edits': <dynamic, dynamic>{},
+      'write_tags': false,
+    };
     await h.manager.submitReviewAction(
       'u-2',
       ReviewActionKind.commit,
@@ -257,7 +269,11 @@ void main() {
       'u-2',
       ReviewActionKind.commit,
       reviewVersion: 2,
-      body: {'base_review_version': 2, 'edits': {}, 'write_tags': true},
+      body: {
+        'base_review_version': 2,
+        'edits': <dynamic, dynamic>{},
+        'write_tags': true,
+      },
     );
     await h.pump();
     expect((await intent())['operation_uuid'], isNot(first));
@@ -276,7 +292,11 @@ void main() {
       'u-2',
       ReviewActionKind.commit,
       reviewVersion: 1,
-      body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+      body: {
+        'base_review_version': 1,
+        'edits': <dynamic, dynamic>{},
+        'write_tags': false,
+      },
     );
     await h.pump();
     final first = (await intent())['operation_uuid'] as String;
@@ -289,7 +309,11 @@ void main() {
       'u-2',
       ReviewActionKind.commit,
       reviewVersion: 2,
-      body: {'base_review_version': 2, 'edits': {}, 'write_tags': true},
+      body: {
+        'base_review_version': 2,
+        'edits': <dynamic, dynamic>{},
+        'write_tags': true,
+      },
     );
     final row = await intent();
     expect(row['operation_uuid'], isNot(first));
@@ -311,7 +335,11 @@ void main() {
       'u-2',
       ReviewActionKind.commit,
       reviewVersion: 1,
-      body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+      body: {
+        'base_review_version': 1,
+        'edits': <dynamic, dynamic>{},
+        'write_tags': false,
+      },
     );
     await h.pump();
     final first = (await intent())['operation_uuid'] as String;
@@ -319,7 +347,11 @@ void main() {
       'u-2',
       ReviewActionKind.commit,
       reviewVersion: 2,
-      body: {'base_review_version': 2, 'edits': {}, 'write_tags': true},
+      body: {
+        'base_review_version': 2,
+        'edits': <dynamic, dynamic>{},
+        'write_tags': true,
+      },
     );
     await h.pump();
     final second = (await intent())['operation_uuid'] as String;
@@ -408,7 +440,11 @@ void main() {
         'u-2',
         ReviewActionKind.commit,
         reviewVersion: 1,
-        body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+        body: {
+          'base_review_version': 1,
+          'edits': <dynamic, dynamic>{},
+          'write_tags': false,
+        },
       );
       await plain.pump();
 
@@ -450,7 +486,11 @@ void main() {
       'u-2',
       ReviewActionKind.commit,
       reviewVersion: 1,
-      body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+      body: {
+        'base_review_version': 1,
+        'edits': <dynamic, dynamic>{},
+        'write_tags': false,
+      },
     );
     await plain.pump();
 
@@ -522,7 +562,11 @@ void main() {
       'u-2',
       ReviewActionKind.commit,
       reviewVersion: 1,
-      body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+      body: {
+        'base_review_version': 1,
+        'edits': <dynamic, dynamic>{},
+        'write_tags': false,
+      },
     );
     await h.pump();
 

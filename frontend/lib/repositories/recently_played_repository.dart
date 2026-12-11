@@ -121,7 +121,7 @@ class RecentlyPlayedRepository {
   /// The one table list eligibility and hydration read (plus
   /// `server_binding` for catalog readiness). Both the SQL stage's
   /// `readsFrom` and the live stream's trigger use it.
-  Set<ResultSetImplementation> get _readsFrom => {
+  Set<ResultSetImplementation<Object?, Object?>> get _readsFrom => {
     _db.historyEvents,
     _db.tracks,
     _db.trackmetadata,

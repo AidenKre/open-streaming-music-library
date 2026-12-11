@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/listening_stats.dart';
+import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
@@ -131,7 +132,7 @@ class StatsPageHarness {
     WidgetTester tester,
     ListeningStatsState state, {
     StatsRange? range,
-    notice,
+    SnapshotStaleness? notice,
   }) async {
     if (notice == null) {
       fake.show(state, range: range);

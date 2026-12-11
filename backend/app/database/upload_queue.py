@@ -9,12 +9,14 @@ item is bulk. One predicate (``_check_queue_predicate``) says what is work.
 It imports the shared core and nothing from ``app.services``.
 """
 
+import sqlite3
 from collections.abc import Callable, Collection
 
 from app.core import job_runtime
 from app.database.core import DatabaseCore, _age
 
-# A user with this many reviewed items in review_ready gets their reviewed items checked at bulk level.
+# A user with this many reviewed items in review_ready
+# gets their reviewed items checked at bulk level.
 INTERACTIVE_READY_LIMIT = 20
 
 # The count of ``_at_ready_limit``.
@@ -54,7 +56,14 @@ def _check_queue_predicate(alias: str = "i") -> str:
     )
 
 
-def _probe(conn, *, boot_id: str, owner_id: int, auto_import: int, exclude: Collection[str] = ()):
+def _probe(
+    conn: sqlite3.Connection,
+    *,
+    boot_id: str,
+    owner_id: int,
+    auto_import: int,
+    exclude: Collection[str] = (),
+) -> sqlite3.Row | None:
     """The user's first work item with this ``auto_import``, in the index's order,
     passing over the items in ``exclude``."""
     columns = ", ".join(f"i.{c}" for c in _CLAIM_COLUMNS)
@@ -63,13 +72,14 @@ def _probe(conn, *, boot_id: str, owner_id: int, auto_import: int, exclude: Coll
     return conn.execute(
         # Reason: Module constants, the queue predicate and one ? per skipped item.
         f"SELECT {columns}, i.progress_at, i.member_order_key, i.lease_boot_id FROM upload_items i"  # noqa: S608
-        f" WHERE i.owner_id = ? AND i.auto_import = ? AND {_check_queue_predicate('i')}{passed_over}"
+        f" WHERE i.owner_id = ? AND i.auto_import = ?"
+        f" AND {_check_queue_predicate('i')}{passed_over}"
         " ORDER BY i.progress_at, i.member_order_key, i.item_uuid LIMIT 1",
         (owner_id, auto_import, boot_id, *skip),
     ).fetchone()
 
 
-def _at_ready_limit(conn, owner_id: int) -> bool:
+def _at_ready_limit(conn: sqlite3.Connection, owner_id: int) -> bool:
     """Whether the user has ``INTERACTIVE_READY_LIMIT`` or more of their reviewed items
     (``auto_import = 0``) in ``review_ready``; files held from a fast upload are not counted.
     Read through ``idx_upload_items_owner_state``, never more rows than the limit."""
@@ -77,11 +87,13 @@ def _at_ready_limit(conn, owner_id: int) -> bool:
     return count >= INTERACTIVE_READY_LIMIT
 
 
-def _order_key(row):
+def _order_key(row: sqlite3.Row) -> tuple[int, str, str]:
     return (row["progress_at"], row["member_order_key"], row["item_uuid"])
 
 
-def _owners_with_work(conn, *, boot_id: str, auto_import: int | None) -> list[int]:
+def _owners_with_work(
+    conn: sqlite3.Connection, *, boot_id: str, auto_import: int | None
+) -> list[int]:
     """The users with check work (with this ``auto_import``; None: either), in ID order:
     one statement whatever the number of users, each user one index search."""
     only = "" if auto_import is None else " AND i.auto_import = ?"
@@ -99,8 +111,13 @@ def _owners_with_work(conn, *, boot_id: str, auto_import: int | None) -> list[in
 
 
 def _next_row(
-    conn, *, boot_id: str, level: str | None, turns, exclude: Collection[tuple[int, str]] = ()
-):
+    conn: sqlite3.Connection,
+    *,
+    boot_id: str,
+    level: str | None,
+    turns: Callable[[list[int]], list[int]] | None,
+    exclude: Collection[tuple[int, str]] = (),
+) -> sqlite3.Row | None:
     """The row a claim at ``level`` (None: any) takes now, or None, passing over the items
     in ``exclude`` ((owner ID, item UUID) pairs). Only users with work are probed, so the
     cost does not grow with the users who have none."""
@@ -136,9 +153,9 @@ def _next_row(
 
 
 def _claim_upload_validation_in(
-    conn,
+    conn: sqlite3.Connection,
     *,
-    boot_id,
+    boot_id: str,
     level: str | None,
     turns: Callable[[list[int]], list[int]] | None,
     served: Callable[[int], None] | None = None,
@@ -153,7 +170,7 @@ def _claim_upload_validation_in(
         raise ValueError("served needs turns")
     columns = ", ".join(f"i.{c}" for c in _CLAIM_COLUMNS)
 
-    def reselect(conn, found):
+    def reselect(conn: sqlite3.Connection, found: sqlite3.Row) -> sqlite3.Row | None:
         return conn.execute(
             # Reason: Module constants and the queue predicate; values are bound.
             f"SELECT {columns} FROM upload_items i"  # noqa: S608
@@ -162,7 +179,7 @@ def _claim_upload_validation_in(
             (found["owner_id"], found["item_uuid"], found["lease_boot_id"], boot_id),
         ).fetchone()
 
-    def take(conn, row):
+    def take(conn: sqlite3.Connection, row: sqlite3.Row) -> dict | None:
         item_key = {"owner_id": row["owner_id"], "item_uuid": row["item_uuid"]}
         if not job_runtime.claim(
             conn,
@@ -249,7 +266,8 @@ class UploadQueuePart(DatabaseCore):
             for owner_id, auto_import, waiting, oldest in conn.execute(
                 self._UPLOAD_CHECK_BACKLOG_SQL, (boot_id,)
             ).fetchall():
-                # At the ready limit the queue checks reviewed files at bulk level, so they count as bulk.
+                # At the ready limit the queue checks reviewed
+                # files at bulk level, so they count as bulk.
                 bulk = bool(auto_import) or _at_ready_limit(conn, owner_id)
                 level = counted["bulk" if bulk else "interactive"]
                 level[0] += waiting

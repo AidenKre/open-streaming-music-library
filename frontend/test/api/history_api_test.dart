@@ -169,7 +169,11 @@ void main() {
 
     test('the default limit is 200; a null nextCursor parses', () async {
       serve(
-        (_) => json({'events': [], 'nextCursor': null, 'latestRevision': 0}),
+        (_) => json({
+          'events': <dynamic>[],
+          'nextCursor': null,
+          'latestRevision': 0,
+        }),
       );
       final page = await HistoryApi(api: client).changes(after: 0);
       expect(requests.single.url.queryParameters['limit'], '200');
@@ -180,9 +184,13 @@ void main() {
     for (final (label, body) in <(String, Object)>[
       (
         'events not a list',
-        {'events': {}, 'nextCursor': null, 'latestRevision': 0},
+        {
+          'events': <dynamic, dynamic>{},
+          'nextCursor': null,
+          'latestRevision': 0,
+        },
       ),
-      ('missing latestRevision', {'events': [], 'nextCursor': null}),
+      ('missing latestRevision', {'events': <dynamic>[], 'nextCursor': null}),
       (
         'an event missing a field',
         {

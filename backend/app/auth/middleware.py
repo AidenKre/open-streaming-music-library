@@ -4,7 +4,7 @@ from urllib.parse import parse_qs
 
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Match
-from starlette.types import Scope
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.auth.principal import Principal, auth_error
 from app.auth.sessions import (
@@ -13,6 +13,7 @@ from app.auth.sessions import (
     lookup_session,
 )
 from app.core.api_errors import database_busy_error
+from app.core.invariant import not_none
 from app.core.sqlite_busy import is_sqlite_busy
 
 MEDIA_ROUTE_NAMES = frozenset({"stream_track", "preview_upload_item"})
@@ -42,7 +43,7 @@ def _bearer_token(header: str) -> str | None:
     return token
 
 
-def _is_media_request(scope) -> bool:
+def _is_media_request(scope: Scope) -> bool:
     if scope["type"] != "http" or scope["method"] != "GET":
         return False
     # The router serves the first fully matching route; only that one counts.
@@ -52,13 +53,13 @@ def _is_media_request(scope) -> bool:
     return False
 
 
-def _media_token(scope) -> str | None:
+def _media_token(scope: Scope) -> str | None:
     query = parse_qs(scope["query_string"].decode("latin-1"), keep_blank_values=True)
     values = query.get("access_token")
     return values[0] if values else None
 
 
-async def _authenticate(scope) -> tuple[LiveSession | None, str | None]:
+async def _authenticate(scope: Scope) -> tuple[LiveSession | None, str | None]:
     """Return (session, None) or (None, error_code) for the request."""
     database = scope["app"].state.database
     for name, value in scope["headers"]:
@@ -76,7 +77,7 @@ async def _authenticate(scope) -> tuple[LiveSession | None, str | None]:
     return None, "auth_required"
 
 
-async def _reject(code, scope, receive, send):
+async def _reject(code: str, scope: Scope, receive: Receive, send: Send) -> None:
     if scope["type"] == "websocket":
         await send({"type": "websocket.close", "code": 1008})
         return
@@ -90,10 +91,10 @@ async def _reject(code, scope, receive, send):
 
 
 class AuthMiddleware:
-    def __init__(self, app):
+    def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
@@ -102,12 +103,12 @@ class AuthMiddleware:
             return
         await self._dispatch(scope, receive, send)
 
-    async def _call_stamped(self, scope, receive, send):
+    async def _call_stamped(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Stamp the server instance id on every HTTP response."""
         instance_id = getattr(scope["app"].state, "server_instance_id", None)
         started = False
 
-        async def stamped_send(message):
+        async def stamped_send(message: Message) -> None:
             nonlocal started
             if message["type"] == "http.response.start":
                 started = True
@@ -128,7 +129,7 @@ class AuthMiddleware:
                 )
             raise
 
-    async def _dispatch(self, scope, receive, send):
+    async def _dispatch(self, scope: Scope, receive: Receive, send: Send) -> None:
         if get_route_path(scope) in PUBLIC_PATHS:
             await self.app(scope, receive, send)
             return
@@ -143,8 +144,8 @@ class AuthMiddleware:
                 scope, receive, send
             )
             return
-        if error is not None:
-            await _reject(error, scope, receive, send)
+        if session is None:
+            await _reject(not_none(error, "the refusal code"), scope, receive, send)
             return
 
         principal = Principal(

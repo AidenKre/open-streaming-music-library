@@ -9,17 +9,19 @@ import os
 import threading
 import time
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from pathlib import Path
-from typing import NamedTuple
+from pathlib import Path, PurePath
+from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import is_internal_path
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import ENTER_FOLDER, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
+from app.database import Database
 from app.database.operation_receipts import OperationConflict
 from app.library import folder_entry_refusal, is_plain_folder_name
 from app.models.track_meta_data import TrackMetaData
@@ -33,7 +35,7 @@ from app.services import (
     upload_validation,
 )
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, identity_to_columns
-from app.services.ffmpeg_runner import ToolOptions
+from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.media_input import demuxer_for
 from app.services.path_sanitize import (
     PathEscapesRoot,
@@ -43,7 +45,7 @@ from app.services.path_sanitize import (
     sanitize_path_component,
     utf8_len,
 )
-from app.services.storage_ledger import UPLOAD_WORK_RESERVE, InsufficientStorage
+from app.services.storage_ledger import UPLOAD_WORK_RESERVE, InsufficientStorage, StorageLedger
 from app.services.upload_errors import (
     UploadError,
     commit_disk_full,
@@ -69,9 +71,11 @@ from app.services.upload_journal import (
 )
 from app.services.upload_receipt import ReceiptFiles, owner_dir, remove_verified
 from app.services.upload_validation import staged_identity_from_row
+from app.services.waiting_work import WaitingWork
 from app.services.work_pool import (
     BUSY_RETRY_S,
     WIDE_DECODE_SLOTS,
+    Slot,
     SourceLevel,
     UserTurns,
     WorkLevel,
@@ -80,6 +84,10 @@ from app.services.work_pool import (
     needs_wide_decode,
 )
 from app.services.worker_thread import PooledPollingWorker, StepOutcome
+
+if TYPE_CHECKING:
+    from app.library import Library
+    from app.services.cover_art_manager import CoverArtAddResult
 
 log = logging.getLogger(__name__)
 SEAM_POINTS = (
@@ -93,13 +101,13 @@ _ACTIVE_JOURNAL_STATES = ("committing", "prepared", "moved")
 
 
 def accept(
-    library,
+    library: "Library",
     request: CommitRequest,
     item_uuid: str,
     *,
-    uploads_root,
+    uploads_root: Path,
     now: int,
-    new_uuid=lambda: str(uuid.uuid4()),
+    new_uuid: Callable[[], str] = lambda: str(uuid.uuid4()),
 ) -> tuple[int, dict]:
     """Accept a commit: ``(status, item row)``. 202 for a running operation,
     200 for a repeated terminal one."""
@@ -132,7 +140,9 @@ def accept(
     try:
         outcome, row = library.accept_upload_commit(
             item_uuid,
-            request_model=CommitOperation(item_uuid=item_uuid, request=request),
+            request_model=CommitOperation.model_validate(
+                {"item_uuid": item_uuid, "request": request}
+            ),
             decide=decide,
             now=now,
         )
@@ -181,7 +191,14 @@ class LibraryFolderRefused(LibraryPathUnreadable):
     to a folder inside it on the way to the final name (``path``, looked at as
     ``attempt``)."""
 
-    def __init__(self, root, refusal, *, path=None, attempt=ENTER_FOLDER):
+    def __init__(
+        self,
+        root: Path,
+        refusal: PermissionError,
+        *,
+        path: PurePath | None = None,
+        attempt: str = ENTER_FOLDER,
+    ) -> None:
         super().__init__(str(refusal))
         self.root = root
         self.refusal = refusal
@@ -189,7 +206,7 @@ class LibraryFolderRefused(LibraryPathUnreadable):
         self.attempt = attempt
 
 
-def _library_path_unreadable(root) -> bool:
+def _library_path_unreadable(root: Path) -> bool:
     """Whether the library folder ``root`` is a link to nothing or a loop, or
     cannot be read. A folder not made yet is neither."""
     try:
@@ -213,7 +230,7 @@ def _library_path_unreadable(root) -> bool:
     return False
 
 
-def _failure_for(exc: Exception) -> tuple[UploadError, str]:
+def _failure_for(exc: BaseException) -> tuple[UploadError, str]:
     """The item error of a failed step and the item state it ends in."""
     if isinstance(exc, LibraryFolderRefused):
         return upload_permission_refused(), "review_ready"
@@ -241,8 +258,12 @@ def _failure_for(exc: Exception) -> tuple[UploadError, str]:
 
 _MAX_FILE_NAME = 200
 # The operator's one line when a failed import's record waits for the full database.
-_UNRECORDED_FAILURE_LINE = "An upload's failed import could not be recorded now (the disk is full); it is tried again later."
-# The operator's one line when an import's outcome could not be recorded; formatted with the owner's number.
+_UNRECORDED_FAILURE_LINE = (
+    "An upload's failed import could not be recorded now (the disk is full); "
+    "it is tried again later."
+)
+# The operator's one line when an import's outcome could
+# not be recorded; formatted with the owner's number.
 _UNFINISHED_IMPORT_LINE = (
     "An upload's import of user {} could not be finished now; it is tried again later."
 )
@@ -298,6 +319,12 @@ class _UnreleasedLease(NamedTuple):
 
 _ImportKey = tuple[int, str]  # (owner, operation)
 _ListKey = tuple[str, int, str]  # (kind, owner, operation) on the list of waiting work
+_Job = tuple[str, int, int]
+_ComputeExact = Callable[..., ExactAudioHash | audio_identity.ExactUnavailable]
+
+
+class _CoverArt(upload_recovery.CoverArt, Protocol):
+    def get_album_art(self, cover_art_id: int, /) -> Path | None: ...
 
 
 class _Art(NamedTuple):
@@ -325,7 +352,7 @@ class _ClaimState:
     failure: _ListKey | None = None  # a failure or a lease release handed back
 
 
-class UploadCommitWorker(PooledPollingWorker):
+class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
     """The commit worker: it claims an accepted commit, copies the staged
     source to a work file, re-probes it, builds the final catalog metadata,
     re-verifies the exact digest and journals ``prepared``. It never moves or
@@ -349,36 +376,40 @@ class UploadCommitWorker(PooledPollingWorker):
 
     def __init__(
         self,
-        database,
+        database: Database,
         *,
-        uploads_root,
-        music_library_dir,
-        boot_id,
-        ledger,
-        cover_art,
-        registry,
-        clock=time.time,
-        probe=upload_validation.probe_upload,
-        compute_exact=audio_identity.compute_exact,
-        write_tags=metadata.write_metadata_tags,
-        extract_art=metadata.extract_cover_art_bytes,
-        after_prepared=None,
-        idle_poll_s=5.0,
-        seam=None,
+        uploads_root: Path,
+        music_library_dir: Path,
+        boot_id: str,
+        ledger: StorageLedger,
+        cover_art: _CoverArt,
+        registry: FfmpegProcessRegistry,
+        clock: Callable[[], float] = time.time,
+        probe: Callable[..., dict] = upload_validation.probe_upload,
+        compute_exact: _ComputeExact = audio_identity.compute_exact,
+        write_tags: Callable[..., None] = metadata.write_metadata_tags,
+        extract_art: Callable[..., bytes | None] = metadata.extract_cover_art_bytes,
+        after_prepared: Callable[[dict], str] | None = None,
+        idle_poll_s: float = 5.0,
+        seam: Callable[[str], None] | None = None,
         pool: WorkPool | None = None,
         instance: int = 0,
         sources: Mapping[str, SourceLevel] | None = None,
         turns: UserTurns | None = None,
-        waiting_work=None,
+        waiting_work: WaitingWork | None = None,
         unusable_named: set[int] | None = None,
-    ):
-        if pool is not None and (sources is None or turns is None):
+    ) -> None:
+        if pool is None:
+            level = WorkLevel.BULK
+        elif sources is None or turns is None:
             raise ValueError("a pooled upload importer needs the shared sources and turns")
+        else:
+            level = sources["upload_import"]
         super().__init__(
             pool=pool,
             source=WorkSource.UPLOAD_IMPORT,
             instance=instance,
-            level=sources["upload_import"] if pool is not None else WorkLevel.BULK,
+            level=level,
             idle_poll_s=idle_poll_s,
             kill_registry=registry,
         )
@@ -437,7 +468,7 @@ class UploadCommitWorker(PooledPollingWorker):
     def _journal_level(claimed: dict) -> WorkLevel:
         return WorkLevel.BULK if claimed["decided_by"] == "server" else WorkLevel.INTERACTIVE
 
-    def claim(self, level: WorkLevel | None):
+    def claim(self, level: WorkLevel | None) -> "_ClaimState | None":
         """First an import this instance keeps (given back by the busy rule after
         its prepare, or its outcome unrecorded), once its time has come and when
         ``level`` is its journal's (None: any level). Else the next confirmed
@@ -476,7 +507,7 @@ class UploadCommitWorker(PooledPollingWorker):
             art=_Art(claimed["cover_art_id"], None if created is None else bool(created)),
         )
 
-    def give_back(self, state) -> None:
+    def give_back(self, state: _ClaimState) -> None:
         """No result was written (a busy database): release the work reservation
         and the lease; the base tries again while the database is busy. A
         prepared journal holds no lease and owns its work storage: nothing is
@@ -497,7 +528,7 @@ class UploadCommitWorker(PooledPollingWorker):
                     resume_at=self._clock() + BUSY_RETRY_S
                 )
             return
-        claimed = state.row
+        claimed = not_none(state.row, "the claimed journal")
         if state.prepared is not None:
             key = (claimed["owner_id"], claimed["operation_uuid"])
             self._resume_at[key] = _KeptImport(
@@ -517,11 +548,11 @@ class UploadCommitWorker(PooledPollingWorker):
             boot_id=self._boot_id,
         )
 
-    def fail(self, state, error: BaseException):
+    def fail(self, state: _ClaimState, error: BaseException) -> str:
         if state.resume is not None or state.failure is not None:
             log.warning("upload commit retry failed: %s", type(error).__name__)
             return "error"
-        return self._fail(state.row, error, state)
+        return self._fail(not_none(state.row, "the claimed journal"), error, state)
 
     def _needs_wide_decode(self, claimed: dict) -> bool:
         """Whether this import will decode a wide codec, from the codec the
@@ -531,7 +562,7 @@ class UploadCommitWorker(PooledPollingWorker):
             return False
         return needs_wide_decode(json.loads(claimed["detected_metadata"]).get("codec"))
 
-    def process_one(self, *, level=None, slot=None):
+    def process_one(self, *, level: WorkLevel | None = None, slot: Slot | None = None) -> object:
         outcome = super().process_one(level=level, slot=slot)
         # An import that was interrupted or whose outcome was not written is not work done.
         self._job_ended = self._job_ended and outcome not in (
@@ -543,7 +574,7 @@ class UploadCommitWorker(PooledPollingWorker):
         self._step_ran = outcome not in (StepOutcome.IDLE, StepOutcome.BUSY)
         return outcome
 
-    def run_step(self):
+    def run_step(self) -> None:
         self._step_ran = False
         wait_s = super().run_step()
         # After a step that claimed a journal, once the slot is released: what is left to import.
@@ -551,7 +582,7 @@ class UploadCommitWorker(PooledPollingWorker):
             self._refresh_own(self._sources["upload_import"])
         return wait_s
 
-    def run(self, state, slot):
+    def run(self, state: _ClaimState, slot: Slot | None) -> str:
         """One claimed import; raises only a busy database error (the base gives
         the claim back). Returns what ``process_one`` returns."""
         if state.resume is not None:
@@ -566,7 +597,7 @@ class UploadCommitWorker(PooledPollingWorker):
                 self._give_back(*release)
                 return "error"
             return "idle"
-        claimed = state.row
+        claimed = not_none(state.row, "the claimed journal")
         job_id = self.job_id(next(state.job_n))
         self._stop_hit_step = False
         prepared = None
@@ -616,19 +647,19 @@ class UploadCommitWorker(PooledPollingWorker):
             self._keep_unfinished(key, self._journal_level(claimed))
         return outcome
 
-    def _hand_over(self, prepared):
+    def _hand_over(self, prepared: dict) -> str:
         try:
             # The publisher re-reads the cover art; it runs registered in this
             # worker's registry so that shutdown ends it.
             with metadata.tool_options(ToolOptions(registry=self._registry, held=self.slot)):
-                return self._after_prepared(prepared)
+                return not_none(self._after_prepared, "the hand-over")(prepared)
         except Exception as e:
             if is_sqlite_busy(e):
                 raise
             log.warning("upload commit hand-over failed: %s", type(e).__name__)
             return "error"
 
-    def _retry_unrecorded(self, *, only):
+    def _retry_unrecorded(self, *, only: _ImportKey) -> str:
         """Continue the kept import ``only`` (given back by the busy rule after
         its prepare, or its outcome unrecorded), once its time has come: hand it
         back to the publisher from a fresh read of its journal. An outcome that
@@ -683,7 +714,7 @@ class UploadCommitWorker(PooledPollingWorker):
             self._keep_unfinished(key, level)
         return outcome
 
-    def _keep_unfinished(self, key, level) -> None:
+    def _keep_unfinished(self, key: _ImportKey, level: WorkLevel) -> None:
         """An import whose outcome could not be recorded is kept at ``level``.
         Without a list of waiting work it is tried again one ``idle_poll_s`` of
         the clock later; with one it waits on the list, which names it to the
@@ -700,7 +731,7 @@ class UploadCommitWorker(PooledPollingWorker):
             functools.partial(self._unfinished_due, key),
         )
 
-    def _unfinished_due(self, key) -> None:
+    def _unfinished_due(self, key: _ImportKey) -> None:
         """The list's hand-back of a kept import (on the list's own thread): it is
         due at its level from the next claim; a stop hands nothing back."""
         if self._stop.is_set():
@@ -714,7 +745,7 @@ class UploadCommitWorker(PooledPollingWorker):
         else:
             self.wake()
 
-    def _forget(self, key) -> None:
+    def _forget(self, key: _ImportKey) -> None:
         self._resume_at.pop(key, None)
         with self._failures_lock:
             self._unfinished_due_keys.discard(key)
@@ -722,7 +753,7 @@ class UploadCommitWorker(PooledPollingWorker):
             owner, operation = key
             self._waiting_work.forget(("upload commit hand-over", owner, operation))
 
-    def _fail(self, claimed, exc, state):
+    def _fail(self, claimed: dict, exc: BaseException, state: _ClaimState) -> str:
         """The one failure handler of steps 1-2: remove this operation's own work
         file (only a journaled path proven inside the owner's stage), end the
         journal ``failed`` and the item back at review (or ``failed`` when the
@@ -741,7 +772,15 @@ class UploadCommitWorker(PooledPollingWorker):
             log.warning("commit work copy not removed: %s", type(e).__name__)
         return self._record_failure(claimed, exc, error, item_state, removed, state)
 
-    def _record_failure(self, claimed, exc, error, item_state, removed, state):
+    def _record_failure(
+        self,
+        claimed: dict,
+        exc: BaseException,
+        error: UploadError,
+        item_state: str,
+        removed: bool,
+        state: _ClaimState,
+    ) -> str:
         """Writes the failure ``_fail`` decided. A write the full database refused
         keeps this boot's lease and the reservation, and waits on the list until
         the database lets it (the same failure again, never a new prepare), and
@@ -825,7 +864,7 @@ class UploadCommitWorker(PooledPollingWorker):
                 return
             self._unusable_named.add(owner_id)
         try:
-            folder = self._database.get_user(owner_id)["library_folder"]
+            folder = not_none(self._database.get_user(owner_id), "the user")["library_folder"]
         # Reason: A library folder that cannot be read is named by a placeholder.
         except Exception:  # noqa: BLE001
             folder = None
@@ -842,7 +881,7 @@ class UploadCommitWorker(PooledPollingWorker):
             shown,
         )
 
-    def _failure_due(self, key) -> None:
+    def _failure_due(self, key: _ListKey) -> None:
         """The list's hand-back (on the list's own thread): the failure is the
         next claim of this worker; a stop hands nothing back."""
         if self._stop.is_set():
@@ -852,16 +891,16 @@ class UploadCommitWorker(PooledPollingWorker):
                 self._failures_due.add(key)
         self.wake()
 
-    def _forget_failure(self, key) -> None:
+    def _forget_failure(self, key: _ListKey) -> None:
         with self._failures_lock:
             known = (self._failures.pop(key, None) is not None) | (
                 self._releases.pop(key, None) is not None
             )
             self._failures_due.discard(key)
         if known:
-            self._waiting_work.forget(key)
+            not_none(self._waiting_work, "the list of waiting work").forget(key)
 
-    def _give_back(self, claimed, state):
+    def _give_back(self, claimed: dict, state: _ClaimState) -> None:
         """No result was written: release the work reservation and the leases.
         A busy release is raised: the base keeps the claim and gives it back
         again after ``BUSY_RETRY_S`` until the lease is released. A release the
@@ -895,7 +934,7 @@ class UploadCommitWorker(PooledPollingWorker):
                 return
         self._forget_failure(key)
 
-    def _prepare(self, claimed, job_id, state):
+    def _prepare(self, claimed: dict, job_id: _Job, state: _ClaimState) -> dict | None:
         """Steps 1-2. Returns the prepared journal row, or None when stopped."""
         owner = claimed["owner_id"]
         stage = owner_dir(self._uploads_root, owner)
@@ -954,7 +993,7 @@ class UploadCommitWorker(PooledPollingWorker):
             final_metadata=json.dumps(final),
             identity_columns=identity_to_columns(identity),
             digest_check=digest_check,
-            reservation_id=state.reservation_id,
+            reservation_id=not_none(state.reservation_id, "the work reservation"),
             now=int(self._clock()),
         )
 
@@ -980,9 +1019,10 @@ class UploadCommitWorker(PooledPollingWorker):
         return final
 
     def _make_work_copy(
-        self, claimed, source: Path, work: Path, edits: dict, job_id, state
+        self, claimed: dict, source: Path, work: Path, edits: dict, job_id: _Job, state: _ClaimState
     ) -> str | None:
-        """Reserves, then writes the work file; returns the byte copy's SHA-256 (None when tagged)."""
+        """Reserves, then writes the work file; returns
+        the byte copy's SHA-256 (None when tagged)."""
         if os.path.lexists(work) and not remove_verified(ReceiptFiles(), work):
             raise OSError("stale work copy not removable")
         will_tag = bool(claimed["write_tags"] and edits)
@@ -1022,7 +1062,7 @@ class UploadCommitWorker(PooledPollingWorker):
         ReceiptFiles().sync_dir(work.parent)
         return None if copy_hash is None else copy_hash.hexdigest()
 
-    def _final_path(self, final: dict, name: str, root) -> Path:
+    def _final_path(self, final: dict, name: str, root: Path) -> Path:
         """Checked: a refusal on the way is the owner's folder's, never a generic failure."""
         final_path = organizer.sanitized_destination_path(
             name, TrackMetaData(**{k: v for k, v in final.items() if k != "v"}), root
@@ -1044,7 +1084,14 @@ class UploadCommitWorker(PooledPollingWorker):
             raise ValueError("final path is internal")
         return final_path
 
-    def _tool_step(self, fn, *args, job_id, low_priority=False, input_format=None):
+    def _tool_step[T](
+        self,
+        fn: Callable[..., T],
+        *args: object,
+        job_id: _Job,
+        low_priority: bool = False,
+        input_format: str | None = None,
+    ) -> T:
         """``fn(*args, options=...)`` as one process step: killable through this
         worker's registry under the step's job id."""
         return fn(
@@ -1059,11 +1106,11 @@ class UploadCommitWorker(PooledPollingWorker):
         )
 
     @staticmethod
-    def _input_format(claimed):
+    def _input_format(claimed: dict) -> str | None:
         """The demuxer the probe detected: staged bytes and the work copy open only their input."""
         return demuxer_for(json.loads(claimed["detected_metadata"]).get("container"))
 
-    def _register_art(self, claimed, work, state):
+    def _register_art(self, claimed: dict, work: Path, state: _ClaimState) -> int | None:
         """Register the work file's embedded art and journal it at once. Returns the cover art
         id, or None (no data, or not an image).
 
@@ -1125,7 +1172,9 @@ class UploadCommitWorker(PooledPollingWorker):
         state.art = _Art(result.cover_art_id, bool(created))
         return result.cover_art_id
 
-    def _give_back_unrecorded_art(self, result, owner, operation):
+    def _give_back_unrecorded_art(
+        self, result: "CoverArtAddResult", owner: int, operation: str
+    ) -> None:
         """An image this call created that the journal could not name: nothing
         else would ever give it back. Kept while another commit's journal
         names it (another importer found the same image meanwhile)."""
@@ -1139,7 +1188,9 @@ class UploadCommitWorker(PooledPollingWorker):
         except Exception as e:  # noqa: BLE001
             log.warning("unrecorded commit artwork not released: %s", type(e).__name__)
 
-    def _verify_digest(self, claimed, work, probed, job_id, *, copy_verified=False):
+    def _verify_digest(
+        self, claimed: dict, work: Path, probed: dict, job_id: _Job, *, copy_verified: bool = False
+    ) -> tuple[AudioIdentity, str]:
         """The prepared work file against the staged identity. Returns
         ``(identity to insert, digest_check)``. A byte copy whose SHA-256 equals
         the received bytes' carries the staged identity without a decode. An
@@ -1147,7 +1198,8 @@ class UploadCommitWorker(PooledPollingWorker):
         staged_row = claimed["identity"]
         staged = staged_identity_from_row(staged_row) if staged_row is not None else None
         if copy_verified:
-            return staged, "verified"
+            # A copy needs no decode only with a current staged hash.
+            return not_none(staged, "the staged identity"), "verified"
         work_hash = self._process_step(
             self._tool_step,
             self._compute_exact,

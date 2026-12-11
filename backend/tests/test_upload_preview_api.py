@@ -8,13 +8,17 @@ a download-safe audio response."""
 import contextlib
 import gc
 import os
+from collections.abc import Iterator
+from pathlib import Path
 
+import httpx
 import pytest
+from httpx import Response
 
 from tests.conftest import bearer, log_in
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
-from tests.shared_app import restored_after, start_shared_app
+from tests.shared_app import SharedApp, restored_after, start_shared_app
 from tests.upload_test_fixtures import UploadApi
 from tests.upload_validation_fixtures import FakeProbe, detected, make_worker, stage_item
 
@@ -23,29 +27,36 @@ UNKNOWN = "00000000-0000-4000-8000-0000000000ff"
 
 
 class Env(UploadApi):
-    def ready(self, owner_id=None, content=DATA, mime="audio/flac", codec="flac", container="flac"):
+    def ready(
+        self,
+        owner_id: int | None = None,
+        content: bytes = DATA,
+        mime: str = "audio/flac",
+        codec: str = "flac",
+        container: str = "flac",
+    ) -> dict:
         staged = stage_item(self.db, self.root, owner_id=owner_id or self.admin, content=content)
         probe = FakeProbe(detected(codec, mime=mime, container=container))
         make_worker(self.db, self.root, probe=probe).process_one()
         return staged
 
-    def preview(self, item_uuid, **kwargs):
+    def preview(self, item_uuid: object, **kwargs: object) -> Response:
         return self.client.get(f"/tracks/uploads/items/{item_uuid}/preview", **kwargs)
 
 
 @pytest.fixture(scope="module")
-def preview_app(tmp_path_factory):
+def preview_app(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SharedApp]:
     with contextlib.ExitStack() as stack:
         yield start_shared_app(stack, tmp_path_factory.mktemp("preview-app"))
 
 
 @pytest.fixture
-def env(preview_app):
+def env(preview_app: SharedApp) -> Iterator[Env]:
     with restored_after(preview_app) as client:
         yield Env(client)
 
 
-def test_the_owner_previews_a_review_ready_item(env):
+def test_the_owner_previews_a_review_ready_item(env: Env) -> None:
     staged = env.ready()
 
     response = env.preview(staged["item_uuid"])
@@ -68,7 +79,9 @@ def test_the_owner_previews_a_review_ready_item(env):
         ("audio/wav", "pcm_s16le", "wav"),
     ],
 )
-def test_the_content_type_is_the_servers_probe_never_the_clients_name(env, mime, codec, container):
+def test_the_content_type_is_the_servers_probe_never_the_clients_name(
+    env: Env, mime: str, codec: str, container: str
+) -> None:
     staged = env.ready(mime=mime, codec=codec, container=container)  # its filename says .flac
 
     assert env.preview(staged["item_uuid"]).headers["content-type"] == mime
@@ -89,7 +102,9 @@ def test_the_content_type_is_the_servers_probe_never_the_clients_name(env, mime,
         ("bytes=3-999999", 206, b"3456789", "bytes 3-9/10"),
     ],
 )
-def test_a_range_is_served_from_the_staged_file(env, header, status, body, content_range):
+def test_a_range_is_served_from_the_staged_file(
+    env: Env, header: str, status: int, body: bytes, content_range: str
+) -> None:
     staged = env.ready()
 
     response = env.preview(staged["item_uuid"], headers={"Range": header})
@@ -113,7 +128,7 @@ def test_a_range_is_served_from_the_staged_file(env, header, status, body, conte
         "nonsense",
     ],
 )
-def test_an_unsatisfiable_range_is_a_typed_416_that_echoes_nothing(env, header):
+def test_an_unsatisfiable_range_is_a_typed_416_that_echoes_nothing(env: Env, header: str) -> None:
     staged = env.ready()
 
     response = env.preview(staged["item_uuid"], headers={"Range": header})
@@ -126,7 +141,7 @@ def test_an_unsatisfiable_range_is_a_typed_416_that_echoes_nothing(env, header):
     assert response.headers.get("content-range") == f"bytes */{len(DATA)}"
 
 
-def _same_as_unknown(env, item_uuid):
+def _same_as_unknown(env: Env, item_uuid: str) -> None:
     mine, unknown = env.preview(item_uuid), env.preview(UNKNOWN)
     assert (mine.status_code, unknown.status_code) == (404, 404), mine.text
     assert mine.json() == unknown.json()
@@ -147,7 +162,7 @@ def _same_as_unknown(env, item_uuid):
         "expired",
     ],
 )
-def test_an_item_that_is_not_review_ready_has_no_preview(env, state):
+def test_an_item_that_is_not_review_ready_has_no_preview(env: Env, state: str) -> None:
     staged = env.ready()
     extra = ", error_code = 'x'" if state == "failed" else ""
     sql(
@@ -159,21 +174,21 @@ def test_an_item_that_is_not_review_ready_has_no_preview(env, state):
     _same_as_unknown(env, staged["item_uuid"])
 
 
-def test_another_users_review_ready_item_answers_like_an_unknown_one(env):
+def test_another_users_review_ready_item_answers_like_an_unknown_one(env: Env) -> None:
     sam = add_test_user(env.db, "sam")
     theirs = env.ready(owner_id=sam)
 
     _same_as_unknown(env, theirs["item_uuid"])
 
 
-def test_a_staged_file_that_is_gone_answers_like_an_unknown_item(env):
+def test_a_staged_file_that_is_gone_answers_like_an_unknown_item(env: Env) -> None:
     staged = env.ready()
     staged["source"].unlink()
 
     _same_as_unknown(env, staged["item_uuid"])
 
 
-def test_a_recorded_path_outside_the_uploads_tree_is_never_served(env, tmp_path):
+def test_a_recorded_path_outside_the_uploads_tree_is_never_served(env: Env, tmp_path: Path) -> None:
     staged = env.ready()
     outside = tmp_path / "secret.txt"
     outside.write_bytes(b"secret")
@@ -195,7 +210,7 @@ def _open_fds() -> int:
     [{}, {"Range": "bytes=2-5"}, {"Range": "bytes=50-"}],
     ids=["whole", "range", "bad-range"],
 )
-def test_the_file_handle_is_closed_on_every_exit(env, headers):
+def test_the_file_handle_is_closed_on_every_exit(env: Env, headers: dict[str, str]) -> None:
     staged = env.ready()
     env.preview(staged["item_uuid"], headers=headers)  # warm up any lazily opened handles
     gc.collect()  # close what earlier tests left behind before the count starts
@@ -211,13 +226,14 @@ def test_the_file_handle_is_closed_on_every_exit(env, headers):
 
 
 @pytest.fixture
-def tokens(env):
+def tokens(env: Env) -> dict:
+    assert isinstance(env.client, httpx.Client)
     tokens = log_in(env.client)
     env.client.headers.pop("Authorization")
     return tokens
 
 
-def test_the_media_token_alone_previews_the_owners_item(env, tokens):
+def test_the_media_token_alone_previews_the_owners_item(env: Env, tokens: dict) -> None:
     staged = env.ready()
 
     response = env.preview(staged["item_uuid"], params={"access_token": tokens["media_token"]})
@@ -225,7 +241,9 @@ def test_the_media_token_alone_previews_the_owners_item(env, tokens):
     assert (response.status_code, response.content) == (200, DATA)
 
 
-def test_the_media_token_is_not_accepted_next_to_an_authorization_header(env, tokens):
+def test_the_media_token_is_not_accepted_next_to_an_authorization_header(
+    env: Env, tokens: dict
+) -> None:
     staged = env.ready()
 
     response = env.preview(
@@ -237,7 +255,7 @@ def test_the_media_token_is_not_accepted_next_to_an_authorization_header(env, to
     assert response.status_code == 401
 
 
-def test_the_api_token_is_not_a_media_token(env, tokens):
+def test_the_api_token_is_not_a_media_token(env: Env, tokens: dict) -> None:
     staged = env.ready()
 
     response = env.preview(staged["item_uuid"], params={"access_token": tokens["token"]})
@@ -245,7 +263,7 @@ def test_the_api_token_is_not_a_media_token(env, tokens):
     assert response.status_code == 401
 
 
-def test_without_any_token_the_preview_needs_auth(env, tokens):
+def test_without_any_token_the_preview_needs_auth(env: Env, tokens: dict) -> None:
     staged = env.ready()
 
     response = env.preview(staged["item_uuid"])
@@ -253,7 +271,7 @@ def test_without_any_token_the_preview_needs_auth(env, tokens):
     assert (response.status_code, response.json()["detail"]["error"]) == (401, "auth_required")
 
 
-def test_another_users_media_token_finds_nothing(env, tokens):
+def test_another_users_media_token_finds_nothing(env: Env, tokens: dict) -> None:
     from tests.auth_helpers import create_session
 
     staged = env.ready()
@@ -265,7 +283,7 @@ def test_another_users_media_token_finds_nothing(env, tokens):
     assert response.status_code == 404
 
 
-def test_the_bearer_token_still_works(env, tokens):
+def test_the_bearer_token_still_works(env: Env, tokens: dict) -> None:
     staged = env.ready()
 
     response = env.preview(staged["item_uuid"], headers=bearer(tokens["token"]))
@@ -274,7 +292,9 @@ def test_the_bearer_token_still_works(env, tokens):
 
 
 @pytest.mark.parametrize("header", ["items=0-1", "Items=2-5"])
-def test_a_range_in_another_unit_is_ignored_and_the_whole_file_served(env, header):
+def test_a_range_in_another_unit_is_ignored_and_the_whole_file_served(
+    env: Env, header: str
+) -> None:
     """RFC 9110 §14.2: a Range header in a unit the server
     does not understand is ignored, here as on the track stream."""
     staged = env.ready()

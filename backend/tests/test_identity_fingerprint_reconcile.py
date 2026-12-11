@@ -15,11 +15,16 @@
 - Every transition is idempotent: a second run changes nothing.
 """
 
+from pathlib import Path
+from typing import NoReturn, TypedDict, Unpack
+
 import pytest
 
 from app.database import ANY_OWNER
 from app.services.identity_worker import reconcile_audio_identity
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
+from tests.rows import must
 
 TOOLS = "ffmpeg 9.0.2; fpcalc 1.6.2"
 ALG = "chromaprint-2"
@@ -32,7 +37,24 @@ EXACT_CURRENT = {
 }
 
 
-def _reconcile(db, *, present, algorithm=ALG, tools=TOOLS, **kwargs):
+class _Extra(TypedDict, total=False):
+    batch_size: int
+
+
+class _TwiceArgs(_Extra, total=False):
+    present: bool
+    algorithm: str
+    tools: str
+
+
+def _reconcile(
+    db: OwnedTestDatabase,
+    *,
+    present: bool,
+    algorithm: str = ALG,
+    tools: str = TOOLS,
+    **kwargs: Unpack[_Extra],
+) -> None:
     reconcile_audio_identity(
         db,
         tool_versions=tools,
@@ -42,11 +64,11 @@ def _reconcile(db, *, present, algorithm=ALG, tools=TOOLS, **kwargs):
     )
 
 
-def _table(db):
+def _table(db: OwnedTestDatabase) -> list[dict]:
     return sql(db, "SELECT * FROM track_audio_identity ORDER BY uuid_id")
 
 
-def _twice(db, **kwargs):
+def _twice(db: OwnedTestDatabase, **kwargs: Unpack[_TwiceArgs]) -> None:
     """Run the reconcile twice; the second run must change nothing."""
     _reconcile(db, **kwargs)
     once = _table(db)
@@ -54,15 +76,15 @@ def _twice(db, **kwargs):
     assert _table(db) == once
 
 
-def _cols(db, uuid_id, *names):
-    row = identity(db, uuid_id)
+def _cols(db: OwnedTestDatabase, uuid_id: str, *names: str) -> tuple:
+    row = must(identity(db, uuid_id))
     return tuple(row[n] for n in names)
 
 
-# --- tool appears / disappears ---------------------------------------------------------------------------
+# --- tool appears / disappears --------------------------------------------------------------------
 
 
-def test_a_fingerprinter_appearing_queues_every_unavailable_print(db):
+def test_a_fingerprinter_appearing_queues_every_unavailable_print(db: OwnedTestDatabase) -> None:
     settled = add_track(db, "/m/a.flac", identity={**EXACT_CURRENT, "fp_state": "unavailable"})
     hashing = add_track(
         db,
@@ -92,7 +114,7 @@ def test_a_fingerprinter_appearing_queues_every_unavailable_print(db):
     assert _cols(db, kept, "fp_state") == ("current",)
 
 
-def test_a_fingerprinter_disappearing_parks_every_pending_print(db):
+def test_a_fingerprinter_disappearing_parks_every_pending_print(db: OwnedTestDatabase) -> None:
     backing_off = add_track(
         db,
         "/m/a.flac",
@@ -156,10 +178,10 @@ def test_a_fingerprinter_disappearing_parks_every_pending_print(db):
         3,
         "decode_error",
     )
-    assert {s: identity(db, u)["fp_state"] for s, u in kept.items()} == {s: s for s in kept}
+    assert {s: must(identity(db, u))["fp_state"] for s, u in kept.items()} == {s: s for s in kept}
 
 
-def test_present_absent_present_does_not_flap_a_library(db):
+def test_present_absent_present_does_not_flap_a_library(db: OwnedTestDatabase) -> None:
     rows = {
         "pending": add_track(db, "/m/a.flac", identity={**EXACT_CURRENT, "fp_state": "pending"}),
         "current": add_track(
@@ -176,17 +198,17 @@ def test_present_absent_present_does_not_flap_a_library(db):
     _reconcile(db, present=True)
     assert _table(db) == start
     _reconcile(db, present=False)
-    assert identity(db, rows["pending"])["fp_state"] == "unavailable"
-    assert identity(db, rows["current"])["fp_state"] == "current"
+    assert must(identity(db, rows["pending"]))["fp_state"] == "unavailable"
+    assert must(identity(db, rows["current"]))["fp_state"] == "current"
     _reconcile(db, present=True)
     assert _table(db) == start
 
 
-# --- algorithm change --------------------------------------------------------------------------------------
+# --- algorithm change -----------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("state", ["current", "too_short", "low_information", "failed"])
-def test_a_new_algorithm_re_queues_every_settled_print(db, state):
+def test_a_new_algorithm_re_queues_every_settled_print(db: OwnedTestDatabase, state: str) -> None:
     uuid_id = add_track(
         db,
         "/m/a.flac",
@@ -208,21 +230,23 @@ def test_a_new_algorithm_re_queues_every_settled_print(db, state):
         None,
     )
     # Only a print leaving 'current' re-queues matching.
-    assert identity(db, uuid_id)["match_state"] == ("pending" if state == "current" else "current")
-    assert identity(db, uuid_id)["exact_state"] == "current"
+    assert must(identity(db, uuid_id))["match_state"] == (
+        "pending" if state == "current" else "current"
+    )
+    assert must(identity(db, uuid_id))["exact_state"] == "current"
 
 
-def test_a_settled_print_with_no_recorded_algorithm_is_re_queued(db):
+def test_a_settled_print_with_no_recorded_algorithm_is_re_queued(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(
         db,
         "/m/a.flac",
         identity={**EXACT_CURRENT, "fp_state": "low_information", "fp_algorithm": None},
     )
     _twice(db, present=True)
-    assert identity(db, uuid_id)["fp_state"] == "pending"
+    assert must(identity(db, uuid_id))["fp_state"] == "pending"
 
 
-def test_a_new_algorithm_keeps_the_exact_layers_attempts(db):
+def test_a_new_algorithm_keeps_the_exact_layers_attempts(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(
         db,
         "/m/a.flac",
@@ -245,7 +269,7 @@ def test_a_new_algorithm_keeps_the_exact_layers_attempts(db):
 
 
 @pytest.mark.parametrize("state", ["current", "too_short", "low_information"])
-def test_a_version_only_change_keeps_every_print(db, state):
+def test_a_version_only_change_keeps_every_print(db: OwnedTestDatabase, state: str) -> None:
     uuid_id = add_track(
         db,
         "/m/a.flac",
@@ -260,7 +284,7 @@ def test_a_version_only_change_keeps_every_print(db, state):
     assert _cols(db, uuid_id, "fp_state", "match_state") == (state, "current")
 
 
-def test_without_a_fingerprinter_no_algorithm_re_queues_anything(db):
+def test_without_a_fingerprinter_no_algorithm_re_queues_anything(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(
         db,
         "/m/a.flac",
@@ -270,10 +294,10 @@ def test_without_a_fingerprinter_no_algorithm_re_queues_anything(db):
     assert _cols(db, uuid_id, "fp_state", "match_state") == ("current", "current")
 
 
-# --- failed prints ------------------------------------------------------------------------------------------
+# --- failed prints --------------------------------------------------------------------------------
 
 
-def test_a_failed_print_is_retried_after_a_tool_version_change(db):
+def test_a_failed_print_is_retried_after_a_tool_version_change(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(
         db,
         "/m/a.flac",
@@ -292,7 +316,7 @@ def test_a_failed_print_is_retried_after_a_tool_version_change(db):
     ) == ("pending", 0, None, None, "current")
 
 
-def test_a_failed_print_with_the_same_tools_stays_failed(db):
+def test_a_failed_print_with_the_same_tools_stays_failed(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(
         db,
         "/m/a.flac",
@@ -308,7 +332,7 @@ def test_a_failed_print_with_the_same_tools_stays_failed(db):
     assert _cols(db, uuid_id, "fp_state", "attempts") == ("failed", 3)
 
 
-def test_without_a_fingerprinter_a_failed_print_stays_failed(db):
+def test_without_a_fingerprinter_a_failed_print_stays_failed(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(
         db,
         "/m/a.flac",
@@ -327,8 +351,8 @@ def test_without_a_fingerprinter_a_failed_print_stays_failed(db):
 
 @pytest.mark.parametrize("fp_state, attempts", [("failed", 3), ("pending", 2)])
 def test_a_print_that_failed_for_a_missing_master_is_retried_once_it_is_back(
-    db, music, fp_state, attempts
-):
+    db: OwnedTestDatabase, music: Path, fp_state: str, attempts: int
+) -> None:
     back = music / "back.flac"
     back.write_bytes(b"x")
     returned = add_track(
@@ -363,7 +387,7 @@ def test_a_print_that_failed_for_a_missing_master_is_retried_once_it_is_back(
     assert _cols(db, gone, "fp_state", "attempts") == (fp_state, attempts)
 
 
-def test_the_fingerprint_reconcile_primitives_take_any_owner_only(db):
+def test_the_fingerprint_reconcile_primitives_take_any_owner_only(db: OwnedTestDatabase) -> None:
     import inspect
 
     names = ["set_fingerprint_availability", "requeue_fingerprint_algorithm"]
@@ -380,10 +404,12 @@ def test_the_fingerprint_reconcile_primitives_take_any_owner_only(db):
     assert db.requeue_fingerprint_algorithm(ALG, owner_id=ANY_OWNER) == 0
 
 
-def test_a_failing_fingerprint_transition_never_stops_startup(db, monkeypatch, caplog):
+def test_a_failing_fingerprint_transition_never_stops_startup(
+    db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     uuid_id = add_track(db, "/m/a.flac", identity={"_none": True})
 
-    def boom(*args, **kwargs):
+    def boom(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("disk on fire")
 
     monkeypatch.setattr(db, "set_fingerprint_availability", boom)
@@ -392,7 +418,7 @@ def test_a_failing_fingerprint_transition_never_stops_startup(db, monkeypatch, c
     assert identity(db, uuid_id) is not None  # the other parts still ran
 
 
-# --- an unreadable file (exact layer failed) never strands its print as pending ---------------------------
+# --- an unreadable file (exact layer failed) never strands its print as pending -------------------
 
 
 UNREADABLE = {
@@ -404,7 +430,9 @@ UNREADABLE = {
 }
 
 
-def test_a_fingerprinter_appearing_fails_the_print_of_an_unreadable_file(db):
+def test_a_fingerprinter_appearing_fails_the_print_of_an_unreadable_file(
+    db: OwnedTestDatabase,
+) -> None:
     # The worker never fingerprints a file whose exact layer failed; 'pending'
     # would be work that never ends. It is retried when the exact layer is.
     uuid_id = add_track(db, "/m/a.flac", identity={**UNREADABLE, "fp_state": "unavailable"})
@@ -414,7 +442,9 @@ def test_a_fingerprinter_appearing_fails_the_print_of_an_unreadable_file(db):
     ) == ("failed", ALG, 3, "decode_error", "failed")
 
 
-def test_a_new_algorithm_keeps_the_print_of_an_unreadable_file_failed(db):
+def test_a_new_algorithm_keeps_the_print_of_an_unreadable_file_failed(
+    db: OwnedTestDatabase,
+) -> None:
     uuid_id = add_track(
         db,
         "/m/a.flac",
@@ -429,7 +459,9 @@ def test_a_new_algorithm_keeps_the_print_of_an_unreadable_file_failed(db):
     )
 
 
-def test_after_any_reconcile_no_print_waits_behind_a_failed_exact_layer(db):
+def test_after_any_reconcile_no_print_waits_behind_a_failed_exact_layer(
+    db: OwnedTestDatabase,
+) -> None:
     for i, fp_state in enumerate(["unavailable", "failed", "current", "too_short"]):
         add_track(
             db,
@@ -439,12 +471,15 @@ def test_after_any_reconcile_no_print_waits_behind_a_failed_exact_layer(db):
     _reconcile(db, present=True)
     stranded = sql(
         db,
-        "SELECT uuid_id FROM track_audio_identity WHERE exact_state = 'failed' AND fp_state = 'pending'",
+        "SELECT uuid_id FROM track_audio_identity WHERE exact_state = 'failed' AND "
+        "fp_state = 'pending'",
     )
     assert stranded == []
 
 
-def test_a_fingerprinter_appearing_fails_a_pending_print_stranded_behind_a_failed_exact_layer(db):
+def test_a_fingerprinter_appearing_fails_a_pending_print_stranded_behind_a_failed_exact_layer(
+    db: OwnedTestDatabase,
+) -> None:
     # e.g. an exact layer that finally failed while no fingerprinter ran sent
     # its print back to pending.
     uuid_id = add_track(db, "/m/a.flac", identity={**UNREADABLE, "fp_state": "pending"})
@@ -452,20 +487,20 @@ def test_a_fingerprinter_appearing_fails_a_pending_print_stranded_behind_a_faile
     assert _cols(db, uuid_id, "fp_state", "fp_algorithm", "attempts") == ("failed", ALG, 3)
 
 
-# --- a failed print and tool availability -------------------------------------------------------------------------------------------
+# --- a failed print and tool availability ---------------------------------------------------------
 
 
-def test_a_print_failed_with_its_unreadable_file_keeps_no_blob(db):
+def test_a_print_failed_with_its_unreadable_file_keeps_no_blob(db: OwnedTestDatabase) -> None:
     # The availability transition that fails a print removes its stored blob too.
     uuid_id = add_track(db, "/m/a.flac", identity={**UNREADABLE, "fp_state": "unavailable"})
     sql(
         db,
-        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-        "VALUES (?, 'fpcalc', 'chromaprint-2', 9.0, 1, x'00000000')",
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, "
+        "item_count, data) VALUES (?, 'fpcalc', 'chromaprint-2', 9.0, 1, x'00000000')",
         (uuid_id,),
     )
     _reconcile(db, present=True)
-    assert identity(db, uuid_id)["fp_state"] == "failed"
+    assert must(identity(db, uuid_id))["fp_state"] == "failed"
     assert sql(db, "SELECT 1 FROM track_audio_fingerprint WHERE uuid_id = ?", (uuid_id,)) == []
 
 
@@ -477,7 +512,9 @@ def test_a_print_failed_with_its_unreadable_file_keeps_no_blob(db):
         ("ffmpeg 9.0.2; fpcalc 1.5.0", "ffmpeg 9.0.2; fpcalc 1.6.2"),  # fpcalc upgraded
     ],
 )
-def test_a_failed_exact_layer_is_retried_only_when_ffmpeg_changed(db, stored, current):
+def test_a_failed_exact_layer_is_retried_only_when_ffmpeg_changed(
+    db: OwnedTestDatabase, stored: str, current: str
+) -> None:
     # fpcalc coming and going between starts never re-decodes exact failures.
     uuid_id = add_track(
         db,
@@ -497,7 +534,9 @@ def test_a_failed_exact_layer_is_retried_only_when_ffmpeg_changed(db, stored, cu
         (None, "ffmpeg 9.0.2"),
     ],
 )
-def test_a_failed_exact_layer_is_retried_when_ffmpeg_changed(db, stored, current):
+def test_a_failed_exact_layer_is_retried_when_ffmpeg_changed(
+    db: OwnedTestDatabase, stored: str | None, current: str
+) -> None:
     uuid_id = add_track(
         db, "/m/a.flac", identity={**UNREADABLE, "fp_state": "unavailable", "tool_versions": stored}
     )
@@ -515,8 +554,8 @@ def test_a_failed_exact_layer_is_retried_when_ffmpeg_changed(db, stored, current
     ],
 )
 def test_a_failed_print_is_retried_only_when_the_fingerprinter_changed(
-    db, stored, current, retried
-):
+    db: OwnedTestDatabase, stored: str, current: str, retried: bool
+) -> None:
     uuid_id = add_track(
         db,
         "/m/a.flac",
@@ -530,4 +569,4 @@ def test_a_failed_print_is_retried_only_when_the_fingerprinter_changed(
         },
     )
     _reconcile(db, present=True, tools=current)
-    assert identity(db, uuid_id)["fp_state"] == ("pending" if retried else "failed")
+    assert must(identity(db, uuid_id))["fp_state"] == ("pending" if retried else "failed")

@@ -36,7 +36,8 @@ class SuggestionFixture {
   /// Expected Rediscover pool, keyed by uuid:
   /// `(micros, qualifiedPlays, lastQualifiedAtMs, downloaded)`.
   Map<String, (int, int, int, bool)> get rediscover => {
-    for (final r in (_expected['rediscover']! as List).cast<Map>())
+    for (final r
+        in (_expected['rediscover']! as List).cast<Map<dynamic, dynamic>>())
       r['uuid'] as String: (
         r['micros'] as int,
         r['qualifiedPlays'] as int,
@@ -48,12 +49,14 @@ class SuggestionFixture {
   /// Expected artist pools, keyed by artist id:
   /// `(micros, qualifiedPlays, {uuid: (title, downloaded)})`.
   Map<int, (int, int, Map<String, (String?, bool)>)> get artists => {
-    for (final a in (_expected['artists']! as List).cast<Map>())
+    for (final a
+        in (_expected['artists']! as List).cast<Map<dynamic, dynamic>>())
       a['artistId'] as int: (
         a['micros'] as int,
         a['qualifiedPlays'] as int,
         {
-          for (final c in (a['candidates']! as List).cast<Map>())
+          for (final c
+              in (a['candidates']! as List).cast<Map<dynamic, dynamic>>())
             c['uuid'] as String: (
               c['title'] as String?,
               c['downloaded'] as bool,
@@ -76,7 +79,8 @@ class SuggestionFixture {
   /// Seeds the catalog and every event (local_id as listed) into [db].
   Future<void> seed(AppDatabase db) async {
     final seed = CatalogSeed(db);
-    for (final a in (_catalog['artists']! as List).cast<Map>()) {
+    for (final a
+        in (_catalog['artists']! as List).cast<Map<dynamic, dynamic>>()) {
       await seed.artist(a['id'] as int, a['name'] as String);
     }
     for (final t in tracks) {

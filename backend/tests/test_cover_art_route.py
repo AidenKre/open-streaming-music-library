@@ -4,28 +4,42 @@ the art, otherwise 404; the response is ``Cache-Control: private``.
 """
 
 import sqlite3
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from pathlib import Path
+from typing import TypedDict, Unpack
 
 import pytest
 
 from app.core.api_errors import database_busy_error
+from app.database.database import Database
 from app.library import Library
+from app.models import Track
+from tests.conftest import AppClient
 from tests.owned_database import add_test_user
 from tests.rows import track_of
 from tests.upload_recovery_fixtures import png
 
+Art = tuple[AppClient, dict[str, int]]
+
+
+class _ConnectionOptions(TypedDict, total=False):
+    commit: bool
+    timeout: float
+    immediate: bool
+
 
 @pytest.fixture(scope="module")
-def art_ids():
+def art_ids() -> dict[str, int]:
     """The seeded art ids by name, filled in once by ``module_app_seed``."""
     return {}
 
 
 @pytest.fixture(scope="module")
-def module_app_seed(art_ids):
+def module_app_seed(art_ids: dict[str, int]) -> Callable[[AppClient], None]:
     """mine: the admin's track; theirs: only sam's; shared: both; loose: none."""
 
-    def seed(client):
+    def seed(client: AppClient) -> None:
         state = client.app.state
         art_dir = state.cover_art_manager.ctx.cover_art_dir
         music = art_dir.parent.parent / "music"
@@ -40,7 +54,7 @@ def module_app_seed(art_ids):
                 sha256=name, phash=f"{i:016x}", phash_prefix=f"{i:02x}", file_path=str(path)
             )
 
-        def track(path, title, cover_art_id):
+        def track(path: Path, title: str, cover_art_id: int) -> Track:
             return track_of(path, title, has_album_art=True, cover_art_id=cover_art_id)
 
         assert state.admin_library.add_track(track(music / "admin" / "a.flac", "A", ids["mine"]))
@@ -53,12 +67,12 @@ def module_app_seed(art_ids):
 
 
 @pytest.fixture
-def art(module_app_client, art_ids):
+def art(module_app_client: AppClient, art_ids: dict[str, int]) -> Art:
     return module_app_client, art_ids
 
 
 @pytest.mark.parametrize("name", ["mine", "shared"])
-def test_art_the_caller_references_is_served_privately(art, name):
+def test_art_the_caller_references_is_served_privately(art: Art, name: str) -> None:
     client, ids = art
 
     r = client.get(f"/cover_art/{ids[name]}")
@@ -70,19 +84,19 @@ def test_art_the_caller_references_is_served_privately(art, name):
 
 
 @pytest.mark.parametrize("name", ["theirs", "loose"])
-def test_art_no_track_of_the_caller_references_is_404(art, name):
+def test_art_no_track_of_the_caller_references_is_404(art: Art, name: str) -> None:
     client, ids = art
 
     assert client.get(f"/cover_art/{ids[name]}").status_code == 404
 
 
-def test_an_unknown_id_is_404(art):
+def test_an_unknown_id_is_404(art: Art) -> None:
     client, _ = art
 
     assert client.get("/cover_art/999999").status_code == 404
 
 
-def test_owns_cover_art_is_per_owner(art):
+def test_owns_cover_art_is_per_owner(art: Art) -> None:
     client, ids = art
     admin = client.app.state.admin_library
 
@@ -103,24 +117,24 @@ class _BusyOn:
     """A connection whose statements containing ``fragment`` find the database
     locked (SQLite's own error); everything else runs normally."""
 
-    def __init__(self, conn, fragment):
+    def __init__(self, conn: sqlite3.Connection, fragment: str) -> None:
         self._conn = conn
         self._fragment = fragment
 
-    def execute(self, sql, *args):
+    def execute(self, sql: str, *args: Sequence[object] | Mapping[str, object]) -> sqlite3.Cursor:
         if self._fragment in sql:
             raise sqlite3.OperationalError("database is locked")
         return self._conn.execute(sql, *args)
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> object:
         return getattr(self._conn, name)
 
 
-def _busy_on(monkeypatch, database, fragment):
+def _busy_on(monkeypatch: pytest.MonkeyPatch, database: Database, fragment: str) -> None:
     real = type(database)._connection
 
     @contextmanager
-    def connection(self, **kwargs):
+    def connection(self: Database, **kwargs: Unpack[_ConnectionOptions]) -> Iterator[_BusyOn]:
         with real(self, **kwargs) as conn:
             yield _BusyOn(conn, fragment)
 
@@ -134,7 +148,9 @@ def _busy_on(monkeypatch, database, fragment):
         "tm.cover_art_id = ? AND t.owner_id",  # the ownership check
     ],
 )
-def test_a_busy_database_answers_503_not_404(art, monkeypatch, fragment):
+def test_a_busy_database_answers_503_not_404(
+    art: Art, monkeypatch: pytest.MonkeyPatch, fragment: str
+) -> None:
     client, ids = art
     _busy_on(monkeypatch, client.app.state.database, fragment)
 
@@ -145,7 +161,9 @@ def test_a_busy_database_answers_503_not_404(art, monkeypatch, fragment):
 
 
 @pytest.mark.parametrize("name", ["mine", "theirs", "loose", "unknown"])
-def test_a_busy_database_answers_every_id_alike(art, monkeypatch, name):
+def test_a_busy_database_answers_every_id_alike(
+    art: Art, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
     """Busy for every cover-art statement: an own, foreign, unreferenced or
     unknown id all get the same 503, so busy reveals nothing about ownership."""
     client, ids = art
@@ -158,7 +176,9 @@ def test_a_busy_database_answers_every_id_alike(art, monkeypatch, name):
 
 
 @pytest.mark.parametrize("name", ["theirs", "loose"])
-def test_a_busy_art_lookup_leaves_a_foreign_ids_answer_unchanged(art, monkeypatch, name):
+def test_a_busy_art_lookup_leaves_a_foreign_ids_answer_unchanged(
+    art: Art, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
     client, ids = art
     before = client.get(f"/cover_art/{ids[name]}")
     _busy_on(monkeypatch, client.app.state.database, "FROM cover_arts WHERE id")

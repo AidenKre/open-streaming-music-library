@@ -10,7 +10,6 @@ select = [
   "PERF", "RUF", "PGH", "ERA", "PLE", "PLW", "ANN", "EXE", "T20",
 ]
 ignore = [
-  "E501",           # the formatter owns line length
   "S603", "S607",   # the tools run git and the checkers by design
 ]
 

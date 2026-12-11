@@ -32,7 +32,7 @@ class _RecordingFiles extends RecapExportFiles {
   final _released = Completer<void>();
 
   /// How many releases were started.
-  var releases = 0;
+  int releases = 0;
 
   /// Completes when the real release (the removal of the held share folder)
   /// has finished.
@@ -157,7 +157,9 @@ void main() {
       File(target).readAsStringSync(),
       const RecapExportService().buildJson(controller.recap!),
     );
-    expect(jsonDecode(File(target).readAsStringSync())['year'], 2025);
+    final exported =
+        jsonDecode(File(target).readAsStringSync()) as Map<String, Object?>;
+    expect(exported['year'], 2025);
     expect(platform.saveRequests, [
       ('osml-year-in-music-2025.json', RecapExportType.json),
     ]);

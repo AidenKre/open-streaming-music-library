@@ -17,6 +17,7 @@ from app.services import deletion_recovery
 from tests.deletion_recovery_helpers import NEW_BOOT, run_until_crash
 from tests.deletion_world import (
     BOOT,
+    World,
     accept_job,
     add_master,
     drain,
@@ -28,9 +29,10 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.rows import must
 
 
-def job_status(world, op, owner=None):
+def job_status(world: World, op: str, owner: int | None = None) -> object:
     owner = world.owner if owner is None else owner
     return sql(
         world,
@@ -39,7 +41,7 @@ def job_status(world, op, owner=None):
     )[0][0]
 
 
-def test_a_running_item_without_a_journal_goes_back_to_pending(world):
+def test_a_running_item_without_a_journal_goes_back_to_pending(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     run_until_crash(world, "after_claim")
@@ -52,7 +54,7 @@ def test_a_running_item_without_a_journal_goes_back_to_pending(world):
     assert job_status(world, op) == "accepted"
 
 
-def test_reclaiming_twice_changes_nothing_more(world):
+def test_reclaiming_twice_changes_nothing_more(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     run_until_crash(world, "after_claim")
@@ -64,7 +66,7 @@ def test_reclaiming_twice_changes_nothing_more(world):
     assert item(world, op, uuid_id) == first
 
 
-def test_a_reclaimed_item_is_executed_by_the_next_worker_run(world):
+def test_a_reclaimed_item_is_executed_by_the_next_worker_run(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     master = path_of(world, uuid_id)
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
@@ -78,7 +80,7 @@ def test_a_reclaimed_item_is_executed_by_the_next_worker_run(world):
     assert job_status(world, op) == "completed"
 
 
-def test_a_running_item_backed_by_a_journal_waits_for_the_journal_step(world):
+def test_a_running_item_backed_by_a_journal_waits_for_the_journal_step(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     run_until_crash(world, "after_journal")
@@ -88,17 +90,17 @@ def test_a_running_item_backed_by_a_journal_waits_for_the_journal_step(world):
 
     after = item(world, op, uuid_id)
     assert after["status"] == "running" and after["lease"] == BOOT
-    assert journal(world, uuid_id)["stage"] == "intent"
+    assert must(journal(world, uuid_id))["stage"] == "intent"
 
 
-def test_terminal_and_pending_items_are_never_touched(world):
+def test_terminal_and_pending_items_are_never_touched(world: World) -> None:
     done = add_master(world, "A/done.flac")
     stale = add_master(world, "A/stale.flac")
     waiting = add_master(world, "A/waiting.flac")
     op = accept_job(
         world,
         (done, revision(world, done)),
-        (stale, revision(world, stale) + 7),  # conflict
+        (stale, must(revision(world, stale)) + 7),  # conflict
         (waiting, revision(world, waiting)),
     )
     executor = make_executor(world)
@@ -115,7 +117,7 @@ def test_terminal_and_pending_items_are_never_touched(world):
     assert {u: item(world, op, u) for u in (done, stale, waiting)} == before
 
 
-def test_items_of_every_owner_are_reclaimed_under_their_own_owner(world):
+def test_items_of_every_owner_are_reclaimed_under_their_own_owner(world: World) -> None:
     mine = add_master(world, "A/a.flac")
     theirs = add_master(world, "A/a.flac", owner=world.sam)
     op_me = accept_job(world, (mine, revision(world, mine)))
@@ -133,7 +135,7 @@ def test_items_of_every_owner_are_reclaimed_under_their_own_owner(world):
     ) == sorted([(world.owner, mine), (world.sam, theirs)])
 
 
-def test_an_item_leased_by_this_boot_is_not_reclaimed(world):
+def test_an_item_leased_by_this_boot_is_not_reclaimed(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     run_until_crash(world, "after_claim")
@@ -143,7 +145,7 @@ def test_an_item_leased_by_this_boot_is_not_reclaimed(world):
     assert item(world, op, uuid_id)["status"] == "running"
 
 
-def test_a_job_whose_items_are_all_terminal_is_completed(world):
+def test_a_job_whose_items_are_all_terminal_is_completed(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     other = add_master(world, "A/b.flac")
     open_op = accept_job(world, (other, revision(world, other)))

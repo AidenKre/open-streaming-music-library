@@ -62,7 +62,7 @@ class _Wire extends http.BaseClient {
               'failed': 0,
               'dropped': 0,
             },
-            'recent_problems': [],
+            'recent_problems': <dynamic>[],
           }),
         ),
       ),

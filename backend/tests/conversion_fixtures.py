@@ -5,9 +5,10 @@ encoder coordinator whose submitted job a test runs itself (synchronously)."""
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
-from app.database.database import Database, DatabaseContext
+from app.database.database import DatabaseContext
 from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
@@ -15,7 +16,9 @@ from app.services.conversion import ConversionOrchestrator
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.storage_ledger import StorageLedger
 from app.services.track_locks import TrackLocks
+from app.services.work_pool import Slot
 from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 
 _INIT_SQL = Path(__file__).parent.parent / "app" / "database" / "init.sql"
 _ALL_CODECS = frozenset({"aac", "alac", "flac", "mp3"})
@@ -26,7 +29,7 @@ def _ffmpeg(*args: str) -> None:
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args], check=True)
 
 
-def _make_audio(path: Path, codec: str = "flac", **tags) -> None:
+def _make_audio(path: Path, codec: str = "flac", **tags: object) -> None:
     """Generate a tiny real audio file with the given codec/tags via ffmpeg."""
     path.parent.mkdir(parents=True, exist_ok=True)
     codec_flags = {
@@ -40,7 +43,7 @@ def _make_audio(path: Path, codec: str = "flac", **tags) -> None:
     _ffmpeg(*cmd, str(path))
 
 
-def _db(tmp_path: Path) -> Database:
+def _db(tmp_path: Path) -> OwnedTestDatabase:
     db = OwnedTestDatabase(
         context=DatabaseContext(database_path=tmp_path / "database.db", init_sql_path=_INIT_SQL)
     )
@@ -49,13 +52,13 @@ def _db(tmp_path: Path) -> Database:
 
 
 def _add_track(
-    db: Database,
+    db: OwnedTestDatabase,
     file_path: Path,
     codec: str = "flac",
     bitrate_kbps: float = 1000.0,
     title: str = "T",
     artist: str = "Art",
-    **meta,
+    **meta: str | float | None,
 ) -> Track:
     fields = {
         "codec": codec,
@@ -79,7 +82,9 @@ def _root(tmp_path: Path) -> Path:
 
 def _lib(orch: ConversionOrchestrator) -> Library:
     """The test owner's Library (request-path services take one per call)."""
-    return Library(orch.database, orch.database.owner_id, root=_root(orch.music_library_dir))
+    db = orch.database
+    assert isinstance(db, OwnedTestDatabase)
+    return Library(db, db.owner_id, root=_root(orch.music_library_dir))
 
 
 class _FakeSlot:
@@ -92,14 +97,18 @@ class _FakeCoordinator:
     with real or faked internals as each test needs). Each call names no job
     and is recorded with the fake slot it is run with."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.submitted = []
 
-    def submit_conversion(self, fn):
+    def submit_conversion(self, fn: Callable[[Slot], None]) -> None:
         self.submitted.append((fn, (_FakeSlot(),), {}))
 
 
-def _make_orchestrator(tmp_path: Path, available_encoders=None, default_cache=_DEFAULT):
+def _make_orchestrator(
+    tmp_path: Path,
+    available_encoders: frozenset[str] | None = None,
+    default_cache: EncodedCache | object | None = _DEFAULT,
+) -> tuple[OwnedTestDatabase, ConversionOrchestrator, _FakeCoordinator]:
     db = _db(tmp_path)
     _root(tmp_path).mkdir(exist_ok=True)
     cache = EncodedCache(
@@ -138,8 +147,10 @@ def _staging_files(tmp_path: Path) -> list[str]:
     return sorted(p.name for p in staging.iterdir()) if staging.is_dir() else []
 
 
-def _assert_track_untouched(db: Database, before: Track, source: Path, original: bytes) -> None:
-    after = db.get_track_by_uuid(before.uuid_id)
+def _assert_track_untouched(
+    db: OwnedTestDatabase, before: Track, source: Path, original: bytes
+) -> None:
+    after = must(db.get_track_by_uuid(before.uuid_id))
     assert after.metadata.codec == before.metadata.codec
     assert str(after.file_path) == str(before.file_path)
     assert after.revision == before.revision

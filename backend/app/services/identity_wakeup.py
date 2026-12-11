@@ -1,6 +1,13 @@
 """The identity writers' post-commit wake-up signal."""
 
 import threading
+from typing import Protocol
+
+
+class Notifier(Protocol):
+    """Anything an identity writer wakes after its commit."""
+
+    def notify(self) -> None: ...
 
 
 class IdentityWakeup:

@@ -669,7 +669,7 @@ void main() {
 
       final result = await api.postJson(
         ['tracks', 'warm'],
-        body: {'track_uuids': []},
+        body: {'track_uuids': <dynamic>[]},
         retry: true,
       );
 
@@ -1273,7 +1273,7 @@ void main() {
 
         final result = await api.postJson(
           ['tracks', 'warm'],
-          body: {'track_uuids': []},
+          body: {'track_uuids': <dynamic>[]},
           retry: true,
         );
 

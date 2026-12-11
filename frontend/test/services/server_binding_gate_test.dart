@@ -73,8 +73,8 @@ void main() {
         http.Response(
           jsonEncode({
             'server': {'instance_id': 'inst-1'},
-            'entities': {},
-            'conversion': {},
+            'entities': <dynamic, dynamic>{},
+            'conversion': <dynamic, dynamic>{},
           }),
           200,
         ),
@@ -84,7 +84,7 @@ void main() {
 
     test('a server without the block is legacy (null id)', () async {
       final id = await fetchWith(
-        http.Response(jsonEncode({'entities': {}}), 200),
+        http.Response(jsonEncode({'entities': <dynamic, dynamic>{}}), 200),
       );
       expect(id.instanceId, isNull);
     });

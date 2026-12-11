@@ -4,14 +4,14 @@ library, a tiny real AAC file made by ffmpeg, and a catalog row for it."""
 import subprocess
 from pathlib import Path
 
-from app.database.database import Database
 from app.library import Library
 from app.models.track import Track
 from tests.database_fixtures import make_db
+from tests.owned_database import OwnedTestDatabase
 from tests.rows import track_of
 
 
-def _make_audio(path: Path, **tags) -> None:
+def _make_audio(path: Path, **tags: object) -> None:
     """Generate a tiny real AAC/m4a file with the given tags via ffmpeg."""
     path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
@@ -33,17 +33,23 @@ def _make_audio(path: Path, **tags) -> None:
     subprocess.run(cmd, check=True)
 
 
-def _lib(db: Database) -> Library:
+def _lib(db: OwnedTestDatabase) -> Library:
     """The test owner's Library (request-path services take one per call)."""
     root = db.context.database_path.parent / "music" / "owner"
     return Library(db, db.owner_id, root=root)
 
 
-def _db(tmp_path: Path) -> Database:
+def _db(tmp_path: Path) -> OwnedTestDatabase:
     return make_db(tmp_path, name="database.db")
 
 
-def _add_track(db: Database, file_path: Path, title, artist, album=None) -> Track:
+def _add_track(
+    db: OwnedTestDatabase,
+    file_path: Path,
+    title: str | None,
+    artist: str | None,
+    album: str | None = None,
+) -> Track:
     track = track_of(
         file_path,
         title,

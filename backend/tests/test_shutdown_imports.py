@@ -12,6 +12,9 @@ import logging
 import threading
 import time
 import zipfile
+from collections.abc import Iterable
+from concurrent.futures import Future
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -24,13 +27,19 @@ from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.file_watcher import FileWatcher, stop_watchers
 from app.services.import_outcome import ImportOutcome
 from app.services.pipeline import make_pipeline
-from tests.import_stand_ins import write_import_mp3
+from tests.conftest import ConfigureApp
+from tests.database_fixtures import OwnedTestDatabase
+from tests.import_stand_ins import ImportProbes, write_import_mp3
 from tests.import_startup_fixtures import WATCH
 from tests.manual_clock import ManualClock
+from tests.observer_stand_in import InertObserver
 from tests.owned_database import add_test_user
+from tests.rows import must
 
 
-def test_both_watchers_stop_accepting_work_before_either_is_drained(tmp_path, monkeypatch):
+def test_both_watchers_stop_accepting_work_before_either_is_drained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     clock = ManualClock(now=1000.0)
     monkeypatch.setattr(
         file_watcher, "time", SimpleNamespace(monotonic=clock.monotonic, sleep=time.sleep)
@@ -59,7 +68,9 @@ def test_both_watchers_stop_accepting_work_before_either_is_drained(tmp_path, mo
     users._futures.add(running[1])
     drains = []
 
-    def drain(futures, timeout):
+    def drain(
+        futures: Iterable[Future[object]], timeout: float | None
+    ) -> tuple[set[Future[object]], set[Future[object]]]:
         drains.append((set(futures), timeout))
         # At the moment of the (single) drain neither watcher takes new work.
         for watcher in (admin, users):
@@ -80,7 +91,7 @@ def test_both_watchers_stop_accepting_work_before_either_is_drained(tmp_path, mo
     assert not_done == set(running)
 
 
-def test_a_watcher_built_without_a_shared_flag_has_its_own(tmp_path):
+def test_a_watcher_built_without_a_shared_flag_has_its_own(tmp_path: Path) -> None:
     a = FileWatcher(
         tmp_path / "a",
         MagicMock(),
@@ -101,14 +112,18 @@ def test_a_watcher_built_without_a_shared_flag_has_its_own(tmp_path):
 
 
 @pytest.fixture
-def env(tmp_path, db, mp3_import_probes, mp3_import_exact):
+def env(
+    tmp_path: Path, db: OwnedTestDatabase, mp3_import_probes: ImportProbes, mp3_import_exact: list
+) -> tuple[OwnedTestDatabase, CoverArtManager, Path]:
     manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
     return db, manager, tmp_path
 
 
 def test_an_archive_ingest_stops_at_the_next_member_and_leaves_no_file_without_a_row(
-    env, mp3_import_probes, caplog
-):
+    env: tuple[OwnedTestDatabase, CoverArtManager, Path],
+    mp3_import_probes: ImportProbes,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     db, manager, tmp = env
     sam = add_test_user(db, "Sam")
     stop = threading.Event()
@@ -157,7 +172,10 @@ def test_an_archive_ingest_stops_at_the_next_member_and_leaves_no_file_without_a
     with caplog.at_level(logging.INFO):
         outcome = ingestor.ingest(archive, imported_dir=folder / ".imported")
     assert outcome is ImportOutcome.IMPORTED
-    assert sorted(t.metadata.title for t in db.get_tracks(owner_id=sam)) == ["Airbag", "Lucky"]
+    assert sorted(must(t.metadata.title) for t in db.get_tracks(owner_id=sam)) == [
+        "Airbag",
+        "Lucky",
+    ]
     assert len(db.get_tracks(owner_id=sam)) == 2
     # Airbag is already in the library behind a live track holding the same
     # bytes and Lucky is imported now, so every member is in and the archive is
@@ -165,11 +183,14 @@ def test_an_archive_ingest_stops_at_the_next_member_and_leaves_no_file_without_a
     assert not archive.exists()
     assert not (folder / ".imported").exists() or list((folder / ".imported").iterdir()) == []
     assert [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"] == [
-        f"An archive in an import folder of user {sam} was imported in full (2 audio files) and deleted."
+        (
+            f"An archive in an import folder of user {sam} was imported in full (2 audio "
+            "files) and deleted."
+        )
     ]
 
 
-def test_a_loose_file_is_not_organized_once_stopping(tmp_path):
+def test_a_loose_file_is_not_organized_once_stopping(tmp_path: Path) -> None:
     from app.services.ingestion import Ingestor, IngestorContext
 
     song = tmp_path / "import" / "song.mp3"
@@ -192,21 +213,27 @@ def test_a_loose_file_is_not_organized_once_stopping(tmp_path):
 
 
 def test_the_lock_is_kept_until_an_ingest_that_outlives_the_bound_ends(
-    configure_app, inert_observer, tmp_path, monkeypatch, caplog
-):
+    configure_app: ConfigureApp,
+    inert_observer: type[InertObserver],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     monkeypatch.setattr("app.services.audio_identity._tool_versions_cache", "ffmpeg 7.1")
     main = configure_app(encoders=(), env=WATCH)
     monkeypatch.setattr(main, "WATCHER_STOP_TIMEOUT_S", 0)
     started, release = threading.Event(), threading.Event()
     real_wait, drain_waits = file_watcher.wait, []
 
-    def recording_wait(pending, timeout=None):
+    def recording_wait(
+        pending: Iterable[Future[object]], timeout: float | None = None
+    ) -> tuple[set[Future[object]], set[Future[object]]]:
         drain_waits.append((set(pending), timeout))
         return real_wait(pending, timeout=timeout)
 
     monkeypatch.setattr(file_watcher, "wait", recording_wait)
 
-    def slow_ingest(path):
+    def slow_ingest(path: Path) -> bool:
         started.set()
         assert release.wait(10)
         return True

@@ -20,7 +20,7 @@ Map<String, dynamic> _appInfoJson(List<String> fieldKeys) => {
         for (final k in fieldKeys)
           {'key': k, 'label': k, 'valueType': 'text', 'editable': true},
       ],
-      'actions': [],
+      'actions': <dynamic>[],
     },
   },
 };
