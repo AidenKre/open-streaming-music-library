@@ -84,8 +84,8 @@ def jobs(db, owner: int, count: int) -> None:
     try:
         with conn:
             conn.executemany(
-                "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, status, owner_id)"
-                " VALUES (?, 'aac', 'm4a', 'queued', ?)",
+                "INSERT INTO conversion_jobs (uuid_id, target_codec, "
+                "target_container, status, owner_id) VALUES (?, 'aac', 'm4a', 'queued', ?)",
                 ((f"track-{next(_n):07d}", owner) for _ in range(count)),
             )
     finally:

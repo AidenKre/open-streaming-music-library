@@ -3,14 +3,16 @@
 Run it from ``backend/`` with made-up credentials, then point the backend's
 ``OSML_INSECURE_LASTFM_API_URL`` at the URL it prints::
 
-    SIMULATOR_API_KEY=... SIMULATOR_API_SECRET=... uv run python -m tests.lastfm_simulator --port 8765
+    SIMULATOR_API_KEY=... SIMULATOR_API_SECRET=... \
+        uv run python -m tests.lastfm_simulator --port 8765
 
 It binds loopback addresses only. Last.fm calls are ``POST /2.0/``. Control:
 
     POST /control/approve        token, account   approve a token for a simulated account
     POST /control/revoke         account          that account's session keys stop working (error 9)
     POST /control/fail           code and/or http_status   force the next answer to fail
-    POST /control/reject-title   title            a scrobble request with this title is refused (error 6)
+    POST /control/reject-title   title            a scrobble request with this title is
+                                                  refused (error 6)
     GET  /control/requests       JSON list of every recorded request form
     GET  /control/scrobbles      JSON dict: account -> accepted scrobbles
 
@@ -166,7 +168,8 @@ class Simulator:
         key = secrets.token_hex(16)
         self._sessions[key] = account
         return _ok(
-            f"<session><name>{escape(account)}</name><key>{key}</key><subscriber>0</subscriber></session>"
+            f"<session><name>{escape(account)}</name><key>{key}</key><subscriber>"
+            "0</subscriber></session>"
         )
 
     @staticmethod
@@ -179,7 +182,8 @@ class Simulator:
     def _now_playing(self, params: dict[str, str]) -> tuple[int, bytes]:
         code = 1 if params.get("artist") == "Unknown Artist" else 0
         return _ok(
-            f'<nowplaying>{self._echo(params)}<ignoredMessage code="{code}"></ignoredMessage></nowplaying>'
+            f"<nowplaying>{self._echo(params)}<ignoredMessage "
+            f'code="{code}"></ignoredMessage></nowplaying>'
         )
 
     def _scrobble(self, account: str, params: dict[str, str]) -> tuple[int, bytes]:
@@ -216,7 +220,8 @@ class Simulator:
                 f'<ignoredMessage code="{code}"></ignoredMessage></scrobble>'
             )
         return _ok(
-            f'<scrobbles accepted="{accepted}" ignored="{len(rows) - accepted}">{"".join(results)}</scrobbles>'
+            f'<scrobbles accepted="{accepted}" '
+            f'ignored="{len(rows) - accepted}">{"".join(results)}</scrobbles>'
         )
 
     def transport(self) -> httpx.MockTransport:

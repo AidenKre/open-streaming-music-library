@@ -74,7 +74,8 @@ def test_the_schema_refuses_a_track_both_marked_and_with_art(tmp_path):
     try:
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute(
-                "UPDATE trackmetadata SET cover_art_id = ?, cover_art_unusable = 1 WHERE uuid_id = ?",
+                "UPDATE trackmetadata SET cover_art_id = ?, cover_art_unusable = "
+                "1 WHERE uuid_id = ?",
                 (art_id, track.uuid_id),
             )
     finally:

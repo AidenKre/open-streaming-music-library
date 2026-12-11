@@ -37,7 +37,8 @@ def _add_track_without_identity(db_path, file_path, owner_id) -> str:
             (uuid_id, *path_values(file_path), owner_id),
         ).lastrowid
         conn.execute(
-            "INSERT INTO trackmetadata (track_id, uuid_id, codec, has_album_art) VALUES (?, ?, 'flac', 0)",
+            "INSERT INTO trackmetadata (track_id, uuid_id, codec, has_album_art) "
+            "VALUES (?, ?, 'flac', 0)",
             (track_id, uuid_id),
         )
         conn.commit()

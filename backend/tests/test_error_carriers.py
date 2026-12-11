@@ -424,7 +424,8 @@ UPLOAD_ROWS = [
         409,
         _env(
             "upload_archive_children_held",
-            "Some files from this archive are still held on the server. Cancel the archive, then add it again.",
+            "Some files from this archive are still held on the server. Cancel the archive, "
+            "then add it again.",
             False,
             state="failed",
         ),

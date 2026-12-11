@@ -167,8 +167,8 @@ def died_while_receiving(server, n, *, part=b"", source=None, reservation=True):
     if reservation:
         sql(
             server,
-            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, "
-            "created_at) VALUES (?, 'upload_receive', ?, ?, ?, 1)",
+            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, "
+            "bytes, lease_boot_id, created_at) VALUES (?, 'upload_receive', ?, ?, ?, 1)",
             (server.owner, it, len(CONTENTS[n]), DEAD),
         )
     return part_path

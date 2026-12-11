@@ -132,8 +132,8 @@ def test_a_too_short_print_stores_no_blob_and_is_final(db, music, result):
     uuid_id = _settled(db, _file(music))
     sql(
         db,
-        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-        "VALUES (?, 'fpcalc', 'chromaprint-1', 9.0, 1, x'00000000')",
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, "
+        "item_count, data) VALUES (?, 'fpcalc', 'chromaprint-1', 9.0, 1, x'00000000')",
         (uuid_id,),
     )
     fp = FakeFingerprinter()
@@ -200,7 +200,7 @@ def test_a_track_of_another_owner_is_fingerprinted_under_its_owner(db, music):
     assert _fingerprint_row(db, uuid_id) is not None
 
 
-# --- step order -------------------------------------------------------------------------------------
+# --- step order -----------------------------------------------------------------------------------
 
 
 def test_a_new_track_is_hashed_then_fingerprinted_then_matched_once(db, music):
@@ -251,7 +251,7 @@ def test_matching_does_not_wait_for_a_print_in_backoff(db, music):
     assert identity(db, uuid_id)["match_state"] == "current"
 
 
-# --- the CAS fences the fingerprint write -------------------------------------------------------------
+# --- the CAS fences the fingerprint write ---------------------------------------------------------
 
 
 def test_a_writer_mid_fingerprint_discards_the_print(db, music):

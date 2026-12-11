@@ -233,8 +233,8 @@ def test_a_batch_with_a_journal_row_left_is_kept(db, music):
         db,
         "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
         " base_review_version, reserved_track_uuid, edits, write_tags, acknowledged_duplicates,"
-        " source_path, work_path, created_at, updated_at) VALUES (?, ?, ?, 'imported', 0, 't', '{}', 0,"
-        " '{}', ?, ?, 0, 0)",
+        " source_path, work_path, created_at, updated_at) VALUES (?, ?, ?, "
+        "'imported', 0, 't', '{}', 0, '{}', ?, ?, 0, 0)",
         (staged["owner_id"], op, staged["item_uuid"], str(staged["source"]), str(work)),
     )
     work.write_bytes(b"?")
@@ -560,7 +560,8 @@ def _old_archive_batch(db, music, children=5):
     for number, kid in enumerate(kids):
         sql(
             db,
-            "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = ? WHERE item_uuid = ?",
+            "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = ? "
+            "WHERE item_uuid = ?",
             (parent["item_uuid"], f"k{number}", kid["item_uuid"]),
         )
     return parent
@@ -617,7 +618,8 @@ def test_a_prune_cut_between_chunks_leaves_only_ended_rows_and_the_next_pass_fin
     assert batch_rows(db, parent)
     left = sql(
         db,
-        "SELECT state, source_path, part_path FROM upload_items WHERE owner_id = ? AND batch_uuid = ?",
+        "SELECT state, source_path, part_path FROM upload_items WHERE owner_id = ? "
+        "AND batch_uuid = ?",
         (parent["owner_id"], parent["batch_uuid"]),
     )
     assert left and all(
@@ -647,7 +649,8 @@ def _whole_batch_checks(statements: list[str]) -> list[str]:
     ]
 
 
-def test_pruning_a_large_batch_checks_the_whole_batch_only_before_its_first_and_in_its_last_transaction(
+# Reason: the test name alone is over the line limit
+def test_pruning_a_large_batch_checks_the_whole_batch_only_before_its_first_and_in_its_last_transaction(  # noqa: E501
     db, music, monkeypatch
 ):
     monkeypatch.setattr("app.database.core.ROWS_PER_TRANSACTION", 2)
@@ -703,7 +706,8 @@ def test_a_child_made_live_between_chunks_stops_the_prune(db, music, monkeypatch
         live.append(child[0]["item_uuid"])
         sql(
             db,
-            "UPDATE upload_items SET state = 'validating', updated_at = ? WHERE owner_id = ? AND item_uuid = ?",
+            "UPDATE upload_items SET state = 'validating', updated_at = ? WHERE owner_id = "
+            "? AND item_uuid = ?",
             (NOW + 1, owner, live[0]),
         )
         sql(
@@ -751,8 +755,8 @@ def test_a_child_given_a_reservation_between_chunks_stops_the_prune_by_its_own_c
         reserved.append(child[0]["item_uuid"])
         sql(
             db,
-            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id,"
-            " created_at) VALUES (?, 'upload_source', ?, 5, NULL, 0)",
+            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, "
+            "bytes, lease_boot_id, created_at) VALUES (?, 'upload_source', ?, 5, NULL, 0)",
             (owner, reserved[0]),
         )
 

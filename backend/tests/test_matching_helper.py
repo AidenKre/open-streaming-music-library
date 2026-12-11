@@ -440,7 +440,7 @@ def test_a_request_past_the_time_out_restarts_the_helper_once_and_fails_as_retry
     ]
 
 
-# --- the child killed while a request runs ---------------------------------------------------------
+# --- the child killed while a request runs --------------------------------------------------------
 
 
 def test_a_child_killed_during_a_request_ends_it_as_retryable_and_the_helper_is_rebuilt_once(
@@ -497,7 +497,7 @@ def test_a_child_killed_during_a_request_ends_it_as_retryable_and_the_helper_is_
     assert [child.pid for child in pools.running()] == [new_pid]
 
 
-# --- a close or a dead child during a wait ----------------------------------------------------------
+# --- a close or a dead child during a wait --------------------------------------------------------
 
 # Long enough that a wait which did not notice the close or the death runs well
 # past the bound of one second.
@@ -593,7 +593,7 @@ def test_a_child_killed_during_the_restart_ping_ends_the_request_within_one_seco
     assert [bound for _, bound in child.joins] == [_REAP_WAIT_S]
 
 
-# --- a request while the helper is down or being rebuilt -------------------------------------------
+# --- a request while the helper is down or being rebuilt ------------------------------------------
 
 
 DOWN_HELPER_TIMEOUT_S = 5.0
@@ -811,7 +811,7 @@ def test_a_request_sent_during_another_senders_rebuild_waits_and_never_starts_a_
         assert pools.running() == []
 
 
-# --- a helper that cannot start at start-up ---------------------------------------------------------
+# --- a helper that cannot start at start-up -------------------------------------------------------
 
 SMALL_START_TIMEOUT_S = 0.2
 
@@ -920,7 +920,7 @@ def _infos(caplog):
     ]
 
 
-# --- a pause after a failure ------------------------------------------------------------------------
+# --- a pause after a failure ----------------------------------------------------------------------
 
 # The pause after each failure of one run: it doubles from a minute to a cap
 # of five minutes.
@@ -1050,8 +1050,9 @@ def test_a_child_never_reaped_after_its_kill_holds_neither_the_next_request_nor_
     tmp_path, started_helper, monkeypatch, caplog, pools
 ):
     """Stands for a child the operating system does not report as ended in
-    time (uninterruptible, or its end reported to another thread): its kill and one join with a bound end the request, the next child
-    is built at once, and the stop waits for neither."""
+    time (uninterruptible, or its end reported to another thread): its kill and
+    one join with a bound end the request, the next child is built at once, and
+    the stop waits for neither."""
     from app.services.matching_helper import MatchingUnavailable
 
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
@@ -1308,7 +1309,7 @@ def test_the_server_starts_and_answers_when_the_helper_never_answers_the_ping(
     assert [w for w in _warnings(caplog) if w == NOT_STARTED] == [NOT_STARTED]
 
 
-# --- a start that uses up the request's time --------------------------------------------------------
+# --- a start that uses up the request's time ------------------------------------------------------
 
 
 class _SteppedClock:
@@ -1399,7 +1400,7 @@ def test_a_start_that_uses_the_whole_deadline_does_not_rebuild(tmp_path, monkeyp
     assert answer == [2]
 
 
-# --- an exception raised inside the child ----------------------------------------------------------
+# --- an exception raised inside the child ---------------------------------------------------------
 
 
 def _raises_in_the_child(database_path, owner_id, subject_print, params, exclude, staged, **_):
@@ -1453,7 +1454,7 @@ def test_an_exception_raised_in_the_child_is_matching_unavailable_and_the_child_
     ]
 
 
-# --- an upload check whose match fails in the child ------------------------------------------------
+# --- an upload check whose match fails in the child -----------------------------------------------
 
 
 def _checker_world():
@@ -1472,7 +1473,8 @@ def upload_root(tmp_path, monkeypatch):
     return path
 
 
-def test_an_upload_check_whose_match_raises_in_the_child_stores_a_failed_layer_and_its_exact_matches(
+# Reason: the test name alone is over the line limit
+def test_an_upload_check_whose_match_raises_in_the_child_stores_a_failed_layer_and_its_exact_matches(  # noqa: E501
     db, upload_root, monkeypatch
 ):
     check = _checker_world()
@@ -1531,7 +1533,8 @@ def test_a_failed_layer_holds_no_fingerprint_match_after_the_second_look(
     assert [m for m in stored["matches"] if m["kind"] == "fingerprint"] == []
 
 
-def test_reviewed_files_checked_after_a_stopped_child_finish_with_the_failed_layer_and_free_the_token(
+# Reason: the test name alone is over the line limit
+def test_reviewed_files_checked_after_a_stopped_child_finish_with_the_failed_layer_and_free_the_token(  # noqa: E501
     db, upload_root, monkeypatch, pools
 ):
     check = _checker_world()

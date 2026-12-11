@@ -110,7 +110,7 @@ OPERATOR_LOGGER = "uvicorn.error"
 STARTUP_STEPS = ("edit journal", "conversion jobs", "storage reservations")
 
 
-# --- the fake media ---------------------------------------------------------------------------------
+# --- the fake media -------------------------------------------------------------------------------
 
 # audio -> (codec, bitrate kbps, sample rate): no two alike, so a catalog that
 # describes the wrong file is visible.
@@ -201,7 +201,7 @@ def fake_read(path) -> AudioReading:
     return AudioReading(PROBE_OK, _metadata_of(audio), _hash_of(audio))
 
 
-# --- the four writers -------------------------------------------------------------------------------
+# --- the four writers -----------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -286,7 +286,7 @@ BYSTANDERS = {
 }
 
 
-# --- recording, faults and kills --------------------------------------------------------------------
+# --- recording, faults and kills ------------------------------------------------------------------
 
 # Database methods that change the database (each call is a step) ...
 DB_WRITES = frozenset(
@@ -703,7 +703,7 @@ class _Coordinator:
         self.submitted.append((fn, (), {}))
 
 
-# --- the world --------------------------------------------------------------------------------------
+# --- the world ------------------------------------------------------------------------------------
 
 
 @dataclass
@@ -1375,7 +1375,7 @@ def replace_worlds(monkeypatch):
         yield lambda tmp_path, writer: build_world(tmp_path, monkeypatch, writer, cleanup=stack)
 
 
-# --- what a cell expects, and the checks every cell makes ---------------------------------------------
+# --- what a cell expects, and the checks every cell makes -----------------------------------------
 
 OLD = "old"  # the old file at the old path; the catalog as before
 NEW = "new"  # the new file at the new path; the catalog describes it
@@ -1591,7 +1591,7 @@ def check_settled(world: World, expect: Expect) -> None:
     assert again == [], again
 
 
-# --- the running server meets what an interrupted or failed writer left -------------------------------
+# --- the running server meets what an interrupted or failed writer left ---------------------------
 
 RUNTIME_PATHS = ("edit", "conversion", "idle")
 

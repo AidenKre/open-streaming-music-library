@@ -105,8 +105,8 @@ def stage_item(
     if record_source:
         sql(
             db,
-            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, "
-            "created_at) VALUES (?, ?, ?, ?, NULL, 0)",
+            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, "
+            "bytes, lease_boot_id, created_at) VALUES (?, ?, ?, ?, NULL, 0)",
             (owner, UPLOAD_SOURCE, item, len(content)),
         )
     return {"owner_id": owner, "item_uuid": item, "batch_uuid": batch, "source": source}

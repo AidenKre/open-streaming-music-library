@@ -284,7 +284,8 @@ def test_a_relocation_mid_compute_discards_the_result_and_recomputes(db, music):
     new = music / "new.flac"
     compute = FakeCompute()
 
-    def relocate():  # TrackEditor._relocate: journal -> move -> commit (bump) -> unlink -> journal delete
+    # TrackEditor._relocate: journal -> move -> commit (bump) -> unlink -> journal delete
+    def relocate():
         journal = db.insert_journal_entry("relocate", uuid_id, old_path=str(old), new_path=str(new))
         new.write_bytes(b"after the tag write")
         db.apply_track_metadata_edit(
@@ -316,7 +317,8 @@ def test_an_in_place_tag_write_mid_compute_discards_the_result_and_recomputes(db
     uuid_id = add_track(db, path)
     compute = FakeCompute()
 
-    def inplace():  # TrackEditor._inplace: commit -> journal -> os.replace -> mark -> journal delete
+    # TrackEditor._inplace: commit -> journal -> os.replace -> mark -> journal delete
+    def inplace():
         db.apply_track_metadata_edit(
             uuid_id, {"title": "New"}, _revision(db, uuid_id), file_size=SIZE_UNCHANGED
         )

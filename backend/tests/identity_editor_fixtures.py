@@ -27,10 +27,10 @@ def _settle(db, uuid_id):
     conn = sqlite3.connect(db.context.database_path)
     try:
         conn.execute(
-            "UPDATE track_audio_identity SET exact_state = 'current', exact_kind = 'packets_sha256', "
-            "exact_digest = ?, fp_state = 'current', fp_algorithm = 'chromaprint-2', "
-            "match_state = 'current', matcher_version = 'm1', priority = 1, generation = 3 "
-            "WHERE uuid_id = ?",
+            "UPDATE track_audio_identity SET exact_state = 'current', exact_kind = "
+            "'packets_sha256', exact_digest = ?, fp_state = 'current', fp_algorithm "
+            "= 'chromaprint-2', match_state = 'current', matcher_version = 'm1', priority = "
+            "1, generation = 3 WHERE uuid_id = ?",
             (DIGEST, uuid_id),
         )
         conn.commit()

@@ -541,7 +541,8 @@ def test_put_quality_ok(client, monkeypatch):
     r = client.put("/settings/quality", json={"quality": "192"})
 
     assert r.status_code == 200
-    # The master admin's default moved off "original" and the library has a track: a warm pass is submitted.
+    # The master admin's default moved off "original" and the library has a track:
+    # a warm pass is submitted.
     assert r.json() == {"quality": "192", "warming": True}
     assert submitted == [("uuid-a", "192")]
 

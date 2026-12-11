@@ -1,7 +1,8 @@
 """Link fallback: the one primitive "put a file at a library name without
-ever replacing anything, hard link first". Where the filesystem refuses the hard link it moves the file (same
-filesystem) or copies it through a temporary name in the destination folder
-(EXDEV), calling the caller's record hook before anything moves."""
+ever replacing anything, hard link first". Where the filesystem refuses the
+hard link it moves the file (same filesystem) or copies it through a
+temporary name in the destination folder (EXDEV), calling the caller's record
+hook before anything moves."""
 
 import errno
 import os

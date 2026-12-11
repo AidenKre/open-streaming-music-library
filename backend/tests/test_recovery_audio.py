@@ -78,7 +78,7 @@ REFUSED = _reading(probe=PROBE_REFUSED)
 UNKNOWN = _reading(probe=PROBE_UNKNOWN)
 
 
-# --- the content rule's decision table -------------------------------------------------------------
+# --- the content rule's decision table ------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -105,7 +105,7 @@ def test_the_content_rule_decides_from_both_readings(leftover, track, verdict):
     assert leftover_verdict(leftover, track) == verdict
 
 
-# --- read_audio: recorded tool answers --------------------------------------------------------------
+# --- read_audio: recorded tool answers ------------------------------------------------------------
 
 # One real ffprobe answer (-show_streams -show_format -of json) for a tagged FLAC,
 # recorded once; the tests feed it to our code in place of the tool.
@@ -264,7 +264,7 @@ def test_the_probe_timeout_is_bounded():
     assert 0 < RECOVERY_PROBE_TIMEOUT_S <= 60
 
 
-# --- ffprobe_for_metadata: always bounded; recovery passes its own bound ---------------------------
+# --- ffprobe_for_metadata: always bounded; recovery passes its own bound --------------------------
 
 
 def _capture_run(monkeypatch):
@@ -480,7 +480,7 @@ def test_a_probe_whose_answer_overflows_its_bound_reads_as_unknown_never_refused
     assert leftover_verdict(reading, OK_A) == LEAVE
 
 
-# --- a reading that did not finish says nothing about the leftover's content -----------------------
+# --- a reading that did not finish says nothing about the leftover's content ----------------------
 
 
 @pytest.mark.parametrize("reason", ["timeout", "killed", "tool_missing", "internal_error"])

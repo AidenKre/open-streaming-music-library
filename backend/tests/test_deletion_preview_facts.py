@@ -162,7 +162,8 @@ def test_another_users_busy_rows_do_not_make_my_track_busy(me, sam):
     uuid_id = _add(me, "Mine")
     sql_exec(
         me.unbound_database,
-        "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES ('relocate', ?, 0, ?)",
+        "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES "
+        "('relocate', ?, 0, ?)",
         (uuid_id, sam.owner_id),
     )
     sql_exec(

@@ -438,7 +438,8 @@ def test_runner_errors_become_typed_failures(runner, audio_file, error, reason):
         ),
         (
             2,
-            "ERROR: Error reading from the audio source (Invalid data found when processing input)\n"
+            "ERROR: Error reading from the audio source (Invalid data found when "
+            "processing input)\n"
             "ERROR: Empty fingerprint\n",
             REASON_DECODE_ERROR,
         ),

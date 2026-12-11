@@ -93,7 +93,8 @@ def scrobble_result(timestamp: int, ignored_code: int | str = 0, track: str = "T
     return (
         f'<scrobble><track corrected="0">{track}</track><artist corrected="0">A</artist>'
         '<album corrected="0"></album><albumArtist corrected="0"></albumArtist>'
-        f'<timestamp>{timestamp}</timestamp><ignoredMessage code="{ignored_code}"></ignoredMessage></scrobble>'
+        f"<timestamp>{timestamp}</timestamp><ignoredMessage "
+        f'code="{ignored_code}"></ignoredMessage></scrobble>'
     )
 
 
@@ -107,7 +108,8 @@ def ok_scrobbles(accepted: int, ignored: int, results: Iterable[str]) -> httpx.R
 
 def failed(code: int, status: int = 200, message: str = "Something failed") -> httpx.Response:
     return xml_reply(
-        f'<?xml version="1.0" encoding="utf-8"?>\n<lfm status="failed"><error code="{code}">{message}</error></lfm>',
+        '<?xml version="1.0" encoding="utf-8"?>\n<lfm status="failed"><error '
+        f'code="{code}">{message}</error></lfm>',
         status=status,
     )
 

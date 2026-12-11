@@ -100,7 +100,10 @@ NO_BODY_IDS = {
     (
         "POST",
         "/tracks/uploads/known-files",
-    ): "digests and lengths by value, not IDs of rows; changes nothing, and another user's digests read as unknown (tests/test_known_files_api.py)",
+    ): (
+        "digests and lengths by value, not IDs of rows; changes nothing, and another user's "
+        "digests read as unknown (tests/test_known_files_api.py)"
+    ),
 }
 CHANGING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 

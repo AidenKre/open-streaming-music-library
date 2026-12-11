@@ -900,7 +900,8 @@ def test_an_item_cancelled_while_its_checker_waits_for_the_token_runs_no_fingerp
     token.on_take = lambda: tokens.cancel(
         validation_token_key(staged["owner_id"], staged["item_uuid"])
     )
-    # A wait that ignores the cancel ends after an upper bound, so the test fails instead of hanging.
+    # A wait that ignores the cancel ends after an upper bound, so the
+    # test fails instead of hanging.
     bound = threading.Timer(WAIT_S, real.release)
     bound.start()
     before = item_row(db, staged)

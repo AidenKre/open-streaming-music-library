@@ -117,8 +117,8 @@ def import_item(
     for subject in acks_for:
         sql(
             db,
-            "INSERT INTO upload_item_acknowledgements (owner_id, item_uuid, subject_kind, subject_ref)"
-            " VALUES (?, ?, 'staged_item', ?)",
+            "INSERT INTO upload_item_acknowledgements (owner_id, item_uuid, "
+            "subject_kind, subject_ref) VALUES (?, ?, 'staged_item', ?)",
             (staged["owner_id"], staged["item_uuid"], subject),
         )
     return staged

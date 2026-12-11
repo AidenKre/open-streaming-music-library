@@ -52,8 +52,8 @@ def _commit(db, music, *, decided_by):
     commit["work"].write_bytes(commit["content"])
     sql(
         db,
-        "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, created_at)"
-        " VALUES (?, 'upload_work', ?, ?, NULL, 0)",
+        "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, "
+        "lease_boot_id, created_at) VALUES (?, 'upload_work', ?, ?, NULL, 0)",
         (owner, commit["op"], len(commit["content"])),
     )
     return commit

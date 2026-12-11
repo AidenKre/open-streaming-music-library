@@ -450,7 +450,7 @@ def test_finishing_a_committed_row_keeps_another_tracks_master_at_old_path(
     assert db.list_journal_entries() == []
 
 
-# --- a case-only move of the track itself ----------------------------------------------------------
+# --- a case-only move of the track itself ---------------------------------------------------------
 
 
 def _case_world(tmp_path, *, db_at):

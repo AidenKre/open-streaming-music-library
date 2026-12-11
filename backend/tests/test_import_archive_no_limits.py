@@ -280,8 +280,8 @@ def test_an_archive_that_would_go_below_the_floor_is_kept_and_leaves_nothing(
     )
     assert sql(db, "SELECT * FROM storage_reservations") == []
     assert [r.getMessage() for r in caplog.records if r.name == OPERATOR] == [
-        f"An archive in an import folder of user {owner} was not unpacked now (insufficient_storage);"
-        " it is tried again later."
+        f"An archive in an import folder of user {owner} was not unpacked now "
+        "(insufficient_storage); it is tried again later."
     ]
 
 
@@ -385,9 +385,9 @@ def test_no_warning_when_the_archive_is_set_aside_for_a_refused_track_only(
 
     assert (folder / ".imported" / "album.zip").exists()
     assert [r.getMessage() for r in caplog.records if r.name == OPERATOR] == [
-        f"An archive in an import folder of user {owner} was moved to .imported as .imported/album.zip"
-        " (it was album.zip): 0 imported, 1 refused for their own content (already in the library,"
-        " or not readable as audio)."
+        f"An archive in an import folder of user {owner} was moved to .imported as "
+        ".imported/album.zip (it was album.zip): 0 imported, 1 refused for their own content "
+        "(already in the library, or not readable as audio)."
     ]
 
 
@@ -501,7 +501,8 @@ def test_r2_4_at_most_two_archives_are_inspected_and_copied_at_once(
         ) as unpacked:
             copying.close()
             assert [f.read_bytes() for f in unpacked.files] == [b"a" * 100]
-            # The slot is free again once the copy is done: the import of the members runs outside it.
+            # The slot is free again once the copy is done: the import of the
+            # members runs outside it.
             with (
                 import_archive.unpack_slot(lambda: False),
                 unpacker.unpack(second, tmp_path / "ws", should_stop=lambda: False) as again,

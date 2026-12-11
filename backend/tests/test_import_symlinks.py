@@ -96,7 +96,7 @@ def server(tmp_path, db, mp3_import_probes, mp3_import_exact) -> Server:
     return Server(db, sam, alice, tmp_path / "music", root, dispatcher, tmp_path)
 
 
-# --- end to end: the real pipeline ------------------------------------------------------------------
+# --- end to end: the real pipeline ----------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -153,7 +153,7 @@ def test_a_linked_archive_in_an_import_folder_is_never_unpacked(server):
     assert link.is_symlink() and _same_file(pointed, *before)
 
 
-# --- the refusal comes before anything reads the link ------------------------------------------------
+# --- the refusal comes before anything reads the link ---------------------------------------------
 
 
 def _ingestor(tmp_path, organize):
@@ -194,7 +194,7 @@ def test_a_link_is_refused_before_anything_reads_it(tmp_path, monkeypatch, name)
     assert not (tmp_path / "workspace").exists()
 
 
-# --- a folder on the way to the file is a link --------------------------------------------------------
+# --- a folder on the way to the file is a link ----------------------------------------------------
 
 
 def test_a_file_reached_through_a_linked_folder_is_never_imported(server):
@@ -337,7 +337,7 @@ def test_an_archive_swapped_after_the_look_is_never_unpacked(tmp_path, monkeypat
     assert organized == [b"sam's own audio"]
 
 
-# --- the move itself --------------------------------------------------------------------------------
+# --- the move itself ------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("pointed_exists", [True, False])
@@ -397,7 +397,7 @@ def test_a_link_swapped_in_just_before_the_move_does_not_stay_in_the_library(tmp
     assert pointed.read_bytes() == b"someone else's audio"
 
 
-# --- the folder archives are set aside in -----------------------------------------------------------
+# --- the folder archives are set aside in ---------------------------------------------------------
 
 
 @pytest.mark.parametrize("pointed_exists", [True, False])
@@ -603,7 +603,7 @@ def test_an_archive_that_is_no_longer_the_file_that_was_read_is_not_set_aside(
     assert _entries(sams / ".imported") == []
 
 
-# --- what the scan reaches --------------------------------------------------------------------------
+# --- what the scan reaches ------------------------------------------------------------------------
 
 
 def test_the_scan_does_not_walk_into_a_linked_folder(tmp_path, monkeypatch):

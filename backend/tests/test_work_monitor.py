@@ -503,7 +503,8 @@ def test_too_old_fires_at_the_levels_threshold_and_not_a_second_before(
     source, level = ("upload_import", "bulk") if setting == "import" else ("upload_check", setting)
     assert line == (
         f"work backlog: source={source} level={level} reason=too_old waiting=1 "
-        f"oldest_age_s={threshold} change_24h=unknown finished_24h=0 budget_now=2 budget_zero_s_24h=0"
+        f"oldest_age_s={threshold} change_24h=unknown finished_24h=0 budget_now=2 "
+        "budget_zero_s_24h=0"
     )
 
 

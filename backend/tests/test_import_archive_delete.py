@@ -27,7 +27,10 @@ from tests.upload_zip_fixtures import tiny_limits
 
 OPERATOR = "uvicorn.error"
 OWNER = 7
-DELETED = f"An archive in an import folder of user {OWNER} was imported in full (2 audio files) and deleted."
+DELETED = (
+    f"An archive in an import folder of user {OWNER} was imported in full (2 audio "
+    "files) and deleted."
+)
 
 
 def _ingestor(tmp_path, organize=None):

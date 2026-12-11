@@ -1023,7 +1023,8 @@ def test_a_request_the_helper_cannot_serve_sets_the_row_aside_and_records_no_att
     worker.pool.matcher_token.release()
 
 
-def test_a_match_that_raised_releases_its_slot_unfinished_and_one_that_returned_releases_it_finished(
+# Reason: the test name alone is over the line limit
+def test_a_match_that_raised_releases_its_slot_unfinished_and_one_that_returned_releases_it_finished(  # noqa: E501
     db, tmp_path, monkeypatch
 ):
     pin_matcher_settings(monkeypatch)

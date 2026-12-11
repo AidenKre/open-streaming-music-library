@@ -56,8 +56,8 @@ def add_print(db, track_uuid, identity):
     cols = identity_to_columns(identity)
     sql(
         db,
-        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, "
+        "duration_s, item_count, data) VALUES (?, ?, ?, ?, ?, ?)",
         (
             track_uuid,
             cols["fp_backend"],
@@ -169,14 +169,16 @@ def _two_items(db, music, *, b_acks_a=True, zip_children=False):
         parent = stage_item(db, music / ".uploads", batch_uuid=batch, state="review_ready")
         sql(
             db,
-            "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = ? AND item_uuid = ?",
+            "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = "
+            "? AND item_uuid = ?",
             (parent["owner_id"], parent["item_uuid"]),
         )
         for n, item in enumerate(items):
             sql(
                 db,
-                "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = ?, expected_bytes = NULL,"
-                " expected_sha256 = NULL WHERE owner_id = ? AND item_uuid = ?",
+                "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = ?, "
+                "expected_bytes = NULL, expected_sha256 = NULL WHERE owner_id = "
+                "? AND item_uuid = ?",
                 (parent["item_uuid"], f"k{n}", item["owner_id"], item["item_uuid"]),
             )
     a_item, b_item = items
@@ -199,12 +201,14 @@ def test_import_both_is_symmetric_whichever_commits_first(db, music, zip_childre
         for commit, created in ((b, NOW), (a, NOW + 1)):
             sql(
                 db,
-                "UPDATE upload_commit_journal SET created_at = ? WHERE owner_id = ? AND operation_uuid = ?",
+                "UPDATE upload_commit_journal SET created_at = ? WHERE owner_id = ? AND "
+                "operation_uuid = ?",
                 (created, commit["owner_id"], commit["op"]),
             )
             sql(
                 db,
-                "UPDATE operation_receipts SET created_at = ? WHERE owner_id = ? AND operation_uuid = ?",
+                "UPDATE operation_receipts SET created_at = ? WHERE owner_id = ? AND "
+                "operation_uuid = ?",
                 (created, commit["owner_id"], commit["op"]),
             )
 
