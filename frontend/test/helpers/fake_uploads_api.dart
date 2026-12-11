@@ -266,19 +266,21 @@ class FakeUploadsApi implements UploadsApi {
   Future<T> _abortable<T>(Future<T> answer, Future<void>? abortTrigger) {
     if (abortTrigger == null) return answer;
     final out = Completer<T>();
-    answer.then(
-      (v) {
-        if (!out.isCompleted) out.complete(v);
-      },
-      onError: (Object e, StackTrace st) {
-        if (!out.isCompleted) out.completeError(e, st);
-      },
+    unawaited(
+      answer.then(
+        (v) {
+          if (!out.isCompleted) out.complete(v);
+        },
+        onError: (Object e, StackTrace st) {
+          if (!out.isCompleted) out.completeError(e, st);
+        },
+      ),
     );
     void abort(Object? _) {
       if (!out.isCompleted) out.completeError(const UploadTransferAborted());
     }
 
-    abortTrigger.then(abort, onError: abort);
+    unawaited(abortTrigger.then(abort, onError: abort));
     return out.future;
   }
 
@@ -454,15 +456,17 @@ class FakeUploadsApi implements UploadsApi {
     puts.add(put);
     _putMade();
     if (putsIgnoreAbort) return put._done.future;
-    abortTrigger?.then(
-      (_) {
-        put.aborted = true;
-        put.fail(const UploadTransferAborted());
-      },
-      onError: (Object _) {
-        put.aborted = true;
-        put.fail(const UploadTransferAborted());
-      },
+    unawaited(
+      abortTrigger?.then(
+        (_) {
+          put.aborted = true;
+          put.fail(const UploadTransferAborted());
+        },
+        onError: (Object _) {
+          put.aborted = true;
+          put.fail(const UploadTransferAborted());
+        },
+      ),
     );
     return put._done.future;
   }

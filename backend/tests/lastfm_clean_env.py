@@ -9,7 +9,7 @@ from tests.lastfm_routes import clean_env
 
 
 @pytest.fixture(autouse=True)
-def clean_lastfm_env(monkeypatch):
+def clean_lastfm_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every test of a module that imports this starts with no Last.fm variable
     in the process environment."""
     clean_env(monkeypatch)

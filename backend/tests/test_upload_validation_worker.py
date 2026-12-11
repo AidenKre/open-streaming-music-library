@@ -7,11 +7,16 @@ it to review_ready."""
 
 import json
 import threading
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Required, TypedDict, Unpack
 
 import pytest
 
 from app.core.job_runtime import CancelTokens
 from app.services import import_archive, upload_errors, upload_validation, upload_zip
+from app.services.duplicate_detection import LayerCoverage
+from app.services.ffmpeg_runner import ToolOptions
 from app.services.import_archive import ArchiveStopped
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_validation import (
@@ -21,11 +26,13 @@ from app.services.upload_validation import (
     staged_identity_columns,
     validation_token_key,
 )
-from app.services.work_pool import WorkLevel
+from app.services.work_pool import Between, Slot, Stop, WorkLevel, WorkPool
 from tests.conftest import acquire_on_own_thread
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.pool_rig import SourcePoolRig
+from tests.rows import must
 from tests.upload_validation_fixtures import (
     BOOT,
     DEAD_BOOT,
@@ -45,11 +52,13 @@ EMPTY_COVERAGE = {"library_pending": 0, "library_failed": 0, "library_not_compar
 
 
 @pytest.fixture
-def root(uploads_root):
+def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
-def test_an_item_waiting_for_validation_has_no_report_and_no_detected_metadata(db, root):
+def test_an_item_waiting_for_validation_has_no_report_and_no_detected_metadata(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root)
 
     row = item_row(db, staged)
@@ -61,7 +70,9 @@ def test_an_item_waiting_for_validation_has_no_report_and_no_detected_metadata(d
     assert identity_row(db, staged) is None
 
 
-def test_one_step_validates_the_next_item_into_review_ready(db, root):
+def test_one_step_validates_the_next_item_into_review_ready(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root, content=b"audio-A")
     compute = FakeCompute()
     worker = make_worker(db, root, compute=compute)
@@ -77,7 +88,7 @@ def test_one_step_validates_the_next_item_into_review_ready(db, root):
     assert json.loads(row["detected_metadata"]) == detected()
     # The stored identity is exactly the identity columns of what was computed.
     expected = staged_identity_columns(compute(staged["source"], "flac"))
-    stored = identity_row(db, staged)
+    stored = must(identity_row(db, staged))
     assert {k: stored[k] for k in expected} == expected
     assert report_of(db, staged) == {
         "v": 1,
@@ -88,7 +99,9 @@ def test_one_step_validates_the_next_item_into_review_ready(db, root):
     }
 
 
-def test_validation_leaves_the_source_and_its_quota_row_in_place(db, root):
+def test_validation_leaves_the_source_and_its_quota_row_in_place(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root, content=b"audio-A")
 
     make_worker(db, root).process_one()
@@ -98,14 +111,16 @@ def test_validation_leaves_the_source_and_its_quota_row_in_place(db, root):
     assert source_rows(db, staged) == [{"purpose": UPLOAD_SOURCE, "bytes": 7}]
 
 
-def test_a_probe_stopped_by_a_signal_keeps_the_source_for_a_retry(db, root):
+def test_a_probe_stopped_by_a_signal_keeps_the_source_for_a_retry(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     import signal
 
     from app.services.ffmpeg_runner import CaptureResult
 
     staged = stage_item(db, root, content=b"audio-A")
 
-    def probe(path, **kwargs):
+    def probe(path: Path, **kwargs: Unpack[_ProbeLimits]) -> dict:
         return upload_validation.probe_upload(
             path, run=lambda cmd, **kw: CaptureResult(-signal.SIGTERM, b"", ""), **kwargs
         )
@@ -122,8 +137,8 @@ def test_a_probe_stopped_by_a_signal_keeps_the_source_for_a_retry(db, root):
 
 
 def test_the_identity_is_computed_from_the_staged_source_with_the_probed_codec_and_duration(
-    db, root
-):
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root)
     compute = FakeCompute()
     worker = make_worker(
@@ -148,7 +163,9 @@ def test_the_identity_is_computed_from_the_staged_source_with_the_probed_codec_a
     assert call["low_priority"] is True
 
 
-def test_an_unknown_probed_duration_is_passed_as_unknown_never_zero(db, root):
+def test_an_unknown_probed_duration_is_passed_as_unknown_never_zero(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     stage_item(db, root)
     compute = FakeCompute()
 
@@ -157,7 +174,7 @@ def test_an_unknown_probed_duration_is_passed_as_unknown_never_zero(db, root):
     assert compute.calls[0]["known_duration_s"] is None
 
 
-def test_the_probe_reads_the_staged_source(db, root):
+def test_the_probe_reads_the_staged_source(db: OwnedTestDatabase, root: Path) -> None:
     staged = stage_item(db, root)
     probe = FakeProbe()
 
@@ -167,7 +184,9 @@ def test_the_probe_reads_the_staged_source(db, root):
     assert call["path"] == staged["source"]
 
 
-def test_with_nothing_to_validate_a_step_is_idle_and_changes_nothing(db, root):
+def test_with_nothing_to_validate_a_step_is_idle_and_changes_nothing(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root, state="review_ready")
     before = item_row(db, staged)
     probe = FakeProbe()
@@ -179,7 +198,7 @@ def test_with_nothing_to_validate_a_step_is_idle_and_changes_nothing(db, root):
     assert item_row(db, staged) == before
 
 
-def test_an_item_held_by_this_process_is_not_taken_again(db, root):
+def test_an_item_held_by_this_process_is_not_taken_again(db: OwnedTestDatabase, root: Path) -> None:
     stage_item(db, root, lease=BOOT)
     probe = FakeProbe()
 
@@ -187,7 +206,7 @@ def test_an_item_held_by_this_process_is_not_taken_again(db, root):
     assert probe.calls == []
 
 
-def test_an_item_left_by_a_dead_process_is_taken(db, root):
+def test_an_item_left_by_a_dead_process_is_taken(db: OwnedTestDatabase, root: Path) -> None:
     staged = stage_item(db, root, lease=DEAD_BOOT)
 
     make_worker(db, root).process_one()
@@ -195,7 +214,9 @@ def test_an_item_left_by_a_dead_process_is_taken(db, root):
     assert item_row(db, staged)["state"] == "review_ready"
 
 
-def test_items_are_validated_in_the_order_their_bytes_arrived(db, root):
+def test_items_are_validated_in_the_order_their_bytes_arrived(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     later = stage_item(db, root, content=b"later", progress_at=2000)
     first = stage_item(db, root, content=b"first", progress_at=1000)
     probe = FakeProbe()
@@ -210,7 +231,9 @@ def test_items_are_validated_in_the_order_their_bytes_arrived(db, root):
     assert [c["path"] for c in probe.calls] == [first["source"], later["source"]]
 
 
-def test_the_claim_stamps_this_process_while_the_item_is_worked_on(db, root):
+def test_the_claim_stamps_this_process_while_the_item_is_worked_on(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root)
     seen = []
     probe = FakeProbe()
@@ -227,7 +250,9 @@ def test_the_claim_stamps_this_process_while_the_item_is_worked_on(db, root):
     assert seen == [[{"state": "validating", "lease_boot_id": BOOT}]]
 
 
-def test_an_item_of_another_owner_is_validated_as_that_owners(db, root):
+def test_an_item_of_another_owner_is_validated_as_that_owners(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     from tests.owned_database import add_test_user
 
     sam = add_test_user(db, "sam")
@@ -236,10 +261,12 @@ def test_an_item_of_another_owner_is_validated_as_that_owners(db, root):
     make_worker(db, root).process_one()
 
     assert item_row(db, staged)["state"] == "review_ready"
-    assert identity_row(db, staged)["owner_id"] == sam
+    assert must(identity_row(db, staged))["owner_id"] == sam
 
 
-def test_a_checker_uses_the_matcher_parameters_of_the_settings_it_was_handed(db, root):
+def test_a_checker_uses_the_matcher_parameters_of_the_settings_it_was_handed(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     from app import config
     from app.services.duplicate_detection import MatcherParams
 
@@ -253,7 +280,7 @@ def test_a_checker_uses_the_matcher_parameters_of_the_settings_it_was_handed(db,
     assert worker._params == MatcherParams.from_settings(handed)
 
 
-def test_a_step_reports_its_result_as_a_check_outcome(db, root):
+def test_a_step_reports_its_result_as_a_check_outcome(db: OwnedTestDatabase, root: Path) -> None:
     stage_item(db, root, content=b"audio-A")
 
     outcome = make_worker(db, root).process_one()
@@ -282,17 +309,22 @@ ZIP_BYTES = b"PK\x03\x04 an uploaded archive"
 LOSSY = detected("mp3", mime="audio/mpeg", container="mp3")
 
 
+class _ProbeLimits(TypedDict, total=False):
+    timeout_s: float
+    options: Required[ToolOptions]
+
+
 class CountedSlots:
     """Stands in for the semaphore of ``upload_zip.unpack_slots``: counts what is held and the
     most held at once; ``on_wait`` runs once, the first time a blocking
     acquire finds no slot free."""
 
-    def __init__(self, count: int):
+    def __init__(self, count: int) -> None:
         self._free = count
         self._cond = threading.Condition()
         self.held = 0
         self.most = 0
-        self.on_wait = None
+        self.on_wait: Callable[[], object] | None = None
 
     def _take(self) -> bool:
         if self._free == 0:
@@ -302,7 +334,7 @@ class CountedSlots:
         self.most = max(self.most, self.held)
         return True
 
-    def acquire(self, blocking=True, timeout=None) -> bool:
+    def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
         with self._cond:
             if self._take():
                 return True
@@ -327,7 +359,7 @@ class ZipPool(SourcePoolRig):
     shared source level and turns, as the app makes them; the level's wake
     does nothing and workers are numbered from one."""
 
-    def __init__(self, db, *, hard_maximum: int, budget: int):
+    def __init__(self, db: OwnedTestDatabase, *, hard_maximum: int, budget: int) -> None:
         self.now = 1000.0
         super().__init__(
             db,
@@ -346,13 +378,20 @@ class Expansion:
     """The checker's ``zip_handler``: records what is held while it runs,
     waits for ``hold`` when given, then returns or raises ``result``."""
 
-    def __init__(self, pool, slots, result=CheckOutcome.EXPANDED, hold=None, during=None):
+    def __init__(
+        self,
+        pool: WorkPool,
+        slots: "CountedSlots | NoFreeUnpackSlot",
+        result: CheckOutcome | BaseException = CheckOutcome.EXPANDED,
+        hold: threading.Event | None = None,
+        during: Callable[[], object] | None = None,
+    ) -> None:
         self._pool, self._slots = pool, slots
         self.result, self.hold, self.during = result, hold, during
         self.seen: list = []
         self.order: list | None = None
 
-    def __call__(self, claimed, *, token, stopping):
+    def __call__(self, claimed: dict, *, token: object, stopping: object) -> CheckOutcome:
         running = self._pool.snapshot().running
         self.seen.append(
             (
@@ -373,25 +412,32 @@ class Expansion:
         return self.result
 
 
-def watch_zip_reweigh(pool, *, after_between=None, on_queued=None) -> dict:
+def watch_zip_reweigh(
+    pool: WorkPool,
+    *,
+    after_between: Callable[[bool], object] | None = None,
+    on_queued: Callable[[], object] | None = None,
+) -> dict:
     """Records every re-weigh (the level held, the slots and level asked);
     ``after_between`` runs once ``between`` answered, ``on_queued`` once the
     new request waits in the pool (its second stop check after ``between``)."""
-    real = pool._reweigh
+    real: Callable[..., bool] = pool._reweigh
     seen = {"asked": []}
 
-    def reweigh(slot, slots, should_stop, between, level):
+    def reweigh(
+        slot: Slot, slots: int, should_stop: Stop, between: Between, level: WorkLevel | None
+    ) -> bool:
         seen["asked"].append((slot.level, slots, level, between is not None))
         checks = []
 
-        def watched_between(stop):
-            took = between(stop)
+        def watched_between(stop: Stop) -> bool:
+            took = must(between)(stop)
             checks.append("between")
             if after_between is not None:
                 after_between(took)
             return took
 
-        def watched_stop():
+        def watched_stop() -> bool:
             if checks:
                 checks.append("stop")
                 if len(checks) == 3 and on_queued is not None:
@@ -405,7 +451,7 @@ def watch_zip_reweigh(pool, *, after_between=None, on_queued=None) -> dict:
 
 
 @pytest.fixture
-def slots(monkeypatch):
+def slots(monkeypatch: pytest.MonkeyPatch) -> CountedSlots:
     counted = CountedSlots(2)
     monkeypatch.setattr(upload_zip, "unpack_slots", upload_zip.UnpackSlots(counted))
     monkeypatch.setattr(import_archive, "_SLOT_POLL_S", 0.01)
@@ -413,10 +459,10 @@ def slots(monkeypatch):
 
 
 @pytest.fixture
-def zip_pools():
-    made = []
+def zip_pools() -> Iterator[Callable[..., ZipPool]]:
+    made: list[ZipPool] = []
 
-    def build(db, *, hard_maximum=2, budget=2):
+    def build(db: OwnedTestDatabase, *, hard_maximum: int = 2, budget: int = 2) -> ZipPool:
         setup = ZipPool(db, hard_maximum=hard_maximum, budget=budget)
         made.append(setup)
         return setup
@@ -426,7 +472,7 @@ def zip_pools():
         setup.close()
 
 
-def run_in_thread(fn) -> threading.Thread:
+def run_in_thread(fn: Callable[[], object]) -> threading.Thread:
     thread = threading.Thread(target=fn, daemon=True)
     thread.start()
     return thread
@@ -434,8 +480,12 @@ def run_in_thread(fn) -> threading.Thread:
 
 @pytest.mark.parametrize("hard_maximum", [2, 1], ids=["two cores", "one core"])
 def test_a_zip_waiting_for_an_unpack_slot_holds_no_pool_slot_and_another_checker_goes_on(
-    db, root, slots, zip_pools, hard_maximum
-):
+    db: OwnedTestDatabase,
+    root: Path,
+    slots: CountedSlots,
+    zip_pools: Callable[..., ZipPool],
+    hard_maximum: int,
+) -> None:
     setup = zip_pools(db, hard_maximum=hard_maximum, budget=hard_maximum)
     archive = stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
     audio = stage_item(db, root, content=b"audio-B", filename="b.mp3")
@@ -467,8 +517,8 @@ def test_a_zip_waiting_for_an_unpack_slot_holds_no_pool_slot_and_another_checker
 
 
 def test_a_zip_claimed_at_interactive_level_is_unpacked_at_the_head_of_the_bulk_level(
-    db, root, slots, zip_pools
-):
+    db: OwnedTestDatabase, root: Path, slots: CountedSlots, zip_pools: Callable[..., ZipPool]
+) -> None:
     setup = zip_pools(db, budget=1)
     stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
     setup.level.refresh()
@@ -479,14 +529,14 @@ def test_a_zip_claimed_at_interactive_level_is_unpacked_at_the_head_of_the_bulk_
     expand.order = order
     worker = setup.worker(db, root, zip_handler=expand)
 
-    other = setup.pool.acquire(WorkLevel.BULK, source="identity", should_stop=lambda: False)
+    other = must(setup.pool.acquire(WorkLevel.BULK, source="identity", should_stop=lambda: False))
 
-    def earlier_bulk_request():
-        def stop():
+    def earlier_bulk_request() -> None:
+        def stop() -> bool:
             earlier_queued.set()
             return False
 
-        granted = setup.pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=stop)
+        granted = must(setup.pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=stop))
         order.append("earlier")
         granted.release()
 
@@ -505,8 +555,8 @@ def test_a_zip_claimed_at_interactive_level_is_unpacked_at_the_head_of_the_bulk_
 
 
 def test_a_cancel_while_the_zip_waits_for_an_unpack_slot_gives_the_lease_back_and_writes_nothing(
-    db, root, slots, zip_pools
-):
+    db: OwnedTestDatabase, root: Path, slots: CountedSlots, zip_pools: Callable[..., ZipPool]
+) -> None:
     setup = zip_pools(db)
     archive = stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
     setup.level.refresh()
@@ -530,8 +580,8 @@ def test_a_cancel_while_the_zip_waits_for_an_unpack_slot_gives_the_lease_back_an
 
 
 def test_a_stop_while_waiting_for_the_pool_slot_releases_the_unpack_slot_taken(
-    db, root, slots, zip_pools
-):
+    db: OwnedTestDatabase, root: Path, slots: CountedSlots, zip_pools: Callable[..., ZipPool]
+) -> None:
     setup = zip_pools(db, budget=1)
     archive = stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
     setup.level.refresh()
@@ -540,7 +590,7 @@ def test_a_stop_while_waiting_for_the_pool_slot_releases_the_unpack_slot_taken(
     worker = setup.worker(db, root, zip_handler=expand)
     others, held_after_between = [], []
 
-    def take_the_pool_slot(took):
+    def take_the_pool_slot(took: object) -> None:
         held_after_between.append((took, slots.held))
         others.append(
             acquire_on_own_thread(
@@ -559,13 +609,15 @@ def test_a_stop_while_waiting_for_the_pool_slot_releases_the_unpack_slot_taken(
     others[0].release()
 
 
-def test_at_most_two_archives_of_either_kind_are_listed_at_once(db, root, slots, zip_pools):
+def test_at_most_two_archives_of_either_kind_are_listed_at_once(
+    db: OwnedTestDatabase, root: Path, slots: CountedSlots, zip_pools: Callable[..., ZipPool]
+) -> None:
     setup = zip_pools(db)
     stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
     setup.level.refresh()
     third = []
 
-    def a_third_archive():
+    def a_third_archive() -> None:
         try:
             with import_archive.unpack_slot(lambda: True):
                 third.append("listed")
@@ -584,7 +636,7 @@ def test_at_most_two_archives_of_either_kind_are_listed_at_once(db, root, slots,
 
 
 @pytest.fixture
-def fake_time(slots, monkeypatch):
+def fake_time(slots: CountedSlots, monkeypatch: pytest.MonkeyPatch) -> list[float]:
     now = [1000.0]
     monkeypatch.setattr(
         upload_zip, "unpack_slots", upload_zip.UnpackSlots(slots, clock=lambda: now[0])
@@ -599,7 +651,7 @@ class FolderArchiveWaiting:
     ``released`` was set, or once it entered. ``done`` stops its wait; the
     ``folder_archive`` fixture sets it when the test ends, however it ends."""
 
-    def __init__(self, slots):
+    def __init__(self, slots: CountedSlots) -> None:
         self.slots = slots
         self.entered, self.leave, self.done = (
             threading.Event(),
@@ -616,11 +668,11 @@ class FolderArchiveWaiting:
         assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
         assert not upload_zip.unpack_slots.take(1, "zip")
 
-    def start(self):
+    def start(self) -> None:
         self.thread = run_in_thread(self._run)
         assert self.waiting.wait(WAIT_S)
 
-    def _should_stop(self):
+    def _should_stop(self) -> bool:
         self.waiting.set()
         if self.released.is_set():
             self.after_release += 1
@@ -628,7 +680,7 @@ class FolderArchiveWaiting:
                 self.moved.set()
         return self.done.is_set()
 
-    def _run(self):
+    def _run(self) -> None:
         try:
             with import_archive.unpack_slot(self._should_stop):
                 self.entered.set()
@@ -637,7 +689,7 @@ class FolderArchiveWaiting:
         except ArchiveStopped:
             pass
 
-    def end(self):
+    def end(self) -> None:
         """Ends the thread with its test, so that it neither polls on nor
         releases a slot during a later test."""
         self.done.set()
@@ -645,20 +697,20 @@ class FolderArchiveWaiting:
         if self.thread is not None:
             self.thread.join(WAIT_S)
 
-    def release_one(self):
+    def release_one(self) -> None:
         upload_zip.unpack_slots.release()
         self.released.set()
         assert self.moved.wait(WAIT_S)
 
-    def finish(self):
+    def finish(self) -> None:
         self.leave.set()
-        self.thread.join(WAIT_S)
-        assert not self.thread.is_alive()
+        must(self.thread).join(WAIT_S)
+        assert not must(self.thread).is_alive()
         upload_zip.unpack_slots.release()  # the last slot the test holds
 
 
 @pytest.fixture
-def folder_archive(slots, fake_time):
+def folder_archive(slots: CountedSlots, fake_time: list[float]) -> Iterator[FolderArchiveWaiting]:
     folder = FolderArchiveWaiting(slots)
     try:
         folder.start()
@@ -668,8 +720,8 @@ def folder_archive(slots, fake_time):
 
 
 def test_a_freed_unpack_slot_goes_to_the_uploaded_zip_that_waited_before_an_import_folder_archive(
-    slots, fake_time, folder_archive
-):
+    slots: CountedSlots, fake_time: list[float], folder_archive: FolderArchiveWaiting
+) -> None:
     folder = folder_archive
 
     folder.release_one()
@@ -685,8 +737,8 @@ def test_a_freed_unpack_slot_goes_to_the_uploaded_zip_that_waited_before_an_impo
 
 
 def test_a_zip_that_never_comes_back_holds_the_import_folder_back_only_until_its_time_has_passed(
-    slots, fake_time, folder_archive
-):
+    slots: CountedSlots, fake_time: list[float], folder_archive: FolderArchiveWaiting
+) -> None:
     folder = folder_archive
 
     folder.release_one()
@@ -698,7 +750,9 @@ def test_a_zip_that_never_comes_back_holds_the_import_folder_back_only_until_its
     assert (slots.held, slots.most) == (0, 2)
 
 
-def test_a_stop_ends_an_import_folder_archives_wait_while_a_zip_goes_first(slots, fake_time):
+def test_a_stop_ends_an_import_folder_archives_wait_while_a_zip_goes_first(
+    slots: CountedSlots, fake_time: list[float]
+) -> None:
     assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
     assert not upload_zip.unpack_slots.take(1, "zip")
     upload_zip.unpack_slots.release()
@@ -711,8 +765,8 @@ def test_a_stop_ends_an_import_folder_archives_wait_while_a_zip_goes_first(slots
 
 
 def test_a_zip_entry_whose_time_has_passed_leaves_at_a_release_with_no_import_folder_archive_asking(
-    slots, fake_time
-):
+    slots: CountedSlots, fake_time: list[float]
+) -> None:
     assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
     assert not upload_zip.unpack_slots.take(1, "zip")
     upload_zip.unpack_slots.release()  # the ZIP's time starts; it never comes back
@@ -739,7 +793,13 @@ def test_a_zip_entry_whose_time_has_passed_leaves_at_a_release_with_no_import_fo
     ],
     ids=["success", "refusal", "staging failure", "stop"],
 )
-def test_the_unpack_slot_is_released_on_every_path_of_the_step(db, root, slots, zip_pools, result):
+def test_the_unpack_slot_is_released_on_every_path_of_the_step(
+    db: OwnedTestDatabase,
+    root: Path,
+    slots: CountedSlots,
+    zip_pools: Callable[..., ZipPool],
+    result: CheckOutcome | ValidationFailed | str,
+) -> None:
     setup = zip_pools(db)
     stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
     setup.level.refresh()
@@ -760,10 +820,11 @@ class NoFreeUnpackSlot:
     """Stands in for the semaphore of ``upload_zip.unpack_slots`` with no free
     place; ``release`` frees one."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.free = 0
+        self.held = 0
 
-    def acquire(self, blocking=True, timeout=None) -> bool:
+    def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
         if self.free:
             self.free -= 1
             return True
@@ -774,15 +835,18 @@ class NoFreeUnpackSlot:
 
 
 @pytest.fixture
-def no_free_unpack_slot(monkeypatch):
+def no_free_unpack_slot(monkeypatch: pytest.MonkeyPatch) -> NoFreeUnpackSlot:
     slots = NoFreeUnpackSlot()
     monkeypatch.setattr(upload_zip, "unpack_slots", upload_zip.UnpackSlots(slots))
     return slots
 
 
 def test_a_zip_waiting_for_an_unpack_slot_does_not_hold_back_another_users_bulk_audio(
-    db, root, no_free_unpack_slot, zip_pools
-):
+    db: OwnedTestDatabase,
+    root: Path,
+    no_free_unpack_slot: NoFreeUnpackSlot,
+    zip_pools: Callable[..., ZipPool],
+) -> None:
     setup = zip_pools(db)
     owner_b = add_test_user(db, "owner-b")
     stage_item(db, root, content=ZIP_BYTES, filename="album.zip", progress_at=1000)
@@ -803,14 +867,19 @@ def test_a_zip_waiting_for_an_unpack_slot_does_not_hold_back_another_users_bulk_
 
 
 def test_an_unpack_ending_while_the_zip_holds_its_lease_leaves_the_zip_claimable(
-    db, root, no_free_unpack_slot, zip_pools, monkeypatch
-):
+    db: OwnedTestDatabase,
+    root: Path,
+    no_free_unpack_slot: NoFreeUnpackSlot,
+    zip_pools: Callable[..., ZipPool],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     setup = zip_pools(db)
     stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
     setup.level.refresh()
-    real_release, ended = db.release_upload_validation_lease, []
+    real_release: Callable[..., bool] = db.release_upload_validation_lease
+    ended: list[bool] = []
 
-    def another_unpack_ends_first(**kwargs):
+    def another_unpack_ends_first(**kwargs: object) -> bool:
         if not ended:
             ended.append(True)
             upload_zip.unpack_slots.release()
@@ -828,15 +897,15 @@ def test_an_unpack_ending_while_the_zip_holds_its_lease_leaves_the_zip_claimable
 class CountingHelper:
     """A ``MatchingHelper`` stand-in that counts the requests it is sent."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls = 0
 
-    def match(self, **kwargs):
+    def match(self, **kwargs: object) -> list:
         self.calls += 1
         return []
 
 
-def _make_fast(db, staged):
+def _make_fast(db: OwnedTestDatabase, staged: dict) -> None:
     sql(
         db,
         "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
@@ -849,12 +918,13 @@ def _make_fast(db, staged):
     )
 
 
-def _counted_coverage(monkeypatch):
+def _counted_coverage(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     from app.services import upload_validation
 
-    real, calls = upload_validation.coverage, []
+    real: Callable[..., tuple[LayerCoverage, LayerCoverage]] = upload_validation.coverage
+    calls: list[int] = []
 
-    def counting(*args, **kwargs):
+    def counting(*args: object, **kwargs: object) -> tuple[LayerCoverage, LayerCoverage]:
         calls.append(1)
         return real(*args, **kwargs)
 
@@ -862,7 +932,9 @@ def _counted_coverage(monkeypatch):
     return calls
 
 
-def test_a_reviewed_item_runs_the_print_the_helper_request_and_the_coverage(db, root, monkeypatch):
+def test_a_reviewed_item_runs_the_print_the_helper_request_and_the_coverage(
+    db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = stage_item(db, root)
     compute, helper, coverage_calls = (
         FakeCompute(),
@@ -878,10 +950,12 @@ def test_a_reviewed_item_runs_the_print_the_helper_request_and_the_coverage(db, 
     assert compute.calls[0]["fingerprinter"] is FINGERPRINTER
     assert helper.calls == 1
     assert len(coverage_calls) == 1
-    assert report_of(db, staged)["fingerprint"]["library_pending"] == 0
+    assert must(report_of(db, staged))["fingerprint"]["library_pending"] == 0
 
 
-def test_a_fast_item_is_checked_on_its_exact_layer_only(db, root, monkeypatch):
+def test_a_fast_item_is_checked_on_its_exact_layer_only(
+    db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = stage_item(db, root)
     _make_fast(db, staged)
     compute, helper, coverage_calls = (
@@ -901,8 +975,8 @@ def test_a_fast_item_is_checked_on_its_exact_layer_only(db, root, monkeypatch):
 
 
 def test_with_the_identity_worker_off_a_fast_item_computes_the_print_and_the_coverage(
-    db, root, monkeypatch
-):
+    db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = stage_item(db, root)
     _make_fast(db, staged)
     compute, helper, coverage_calls = (
@@ -924,15 +998,15 @@ def test_with_the_identity_worker_off_a_fast_item_computes_the_print_and_the_cov
     assert compute.calls[0]["fingerprinter"] is FINGERPRINTER
     assert helper.calls == 1
     assert len(coverage_calls) == 1
-    report = report_of(db, staged)
+    report = must(report_of(db, staged))
     assert report["fingerprint"]["subject_state"] != "not_run"
     assert report["exact"]["library_pending"] == 0
     assert report["fingerprint"]["library_pending"] == 0
 
 
 def test_a_fast_items_stored_report_holds_unknown_counts_and_a_fingerprint_layer_that_did_not_run(
-    db, root
-):
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root)
     _make_fast(db, staged)
     worker = make_worker(db, root, fingerprinter=FINGERPRINTER)
@@ -940,7 +1014,7 @@ def test_a_fast_items_stored_report_holds_unknown_counts_and_a_fingerprint_layer
     worker.process_one()
 
     unknown = {"library_pending": None, "library_failed": None, "library_not_comparable": None}
-    report = report_of(db, staged)
+    report = must(report_of(db, staged))
     assert report["exact"] == {"subject_state": "current", **unknown}
     assert report["fingerprint"] == {"subject_state": "not_run", **unknown}
     assert report["matches"] == []

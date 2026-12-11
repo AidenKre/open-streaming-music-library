@@ -8,30 +8,33 @@
   server_instance_id}`` for the caller.
 """
 
+from pathlib import Path
+
+import httpx
 import pytest
 
 from app.library import Library
 from tests.auth_helpers import flac_track
-from tests.conftest import bearer, log_in
+from tests.conftest import AppClient, bearer, log_in
 from tests.sqlite_helpers import sql_rows
 
 PASSWORD = "correct horse battery"
 
 
-def _register(client, username):
+def _register(client: AppClient, username: str) -> dict:
     response = client.post("/auth/register", json={"username": username, "password": PASSWORD})
     assert response.status_code == 201, response.text
     return response.json()
 
 
-def _error(response):
+def _error(response: httpx.Response) -> tuple[int, str]:
     return response.status_code, response.json()["detail"]["error"]
 
 
 # ── logout ──────────────────────────────────────────────────────────────────
 
 
-def test_logout_answers_204_with_no_body(app_client):
+def test_logout_answers_204_with_no_body(app_client: AppClient) -> None:
     sam = _register(app_client, "Sam")
 
     response = app_client.post("/auth/logout", headers=bearer(sam["token"]))
@@ -40,7 +43,7 @@ def test_logout_answers_204_with_no_body(app_client):
     assert response.content == b""
 
 
-def test_logout_revokes_the_api_token_on_the_next_request(app_client):
+def test_logout_revokes_the_api_token_on_the_next_request(app_client: AppClient) -> None:
     sam = _register(app_client, "Sam")
     assert app_client.get("/tracks", headers=bearer(sam["token"])).status_code == 200
 
@@ -53,7 +56,7 @@ def test_logout_revokes_the_api_token_on_the_next_request(app_client):
     assert revoked_at is not None
 
 
-def test_logout_revokes_the_media_token_too(app_client, tmp_path):
+def test_logout_revokes_the_media_token_too(app_client: AppClient, tmp_path: Path) -> None:
     db = app_client.app.state.database
     sam = _register(app_client, "Sam")
     folder = db.get_user(sam["user"]["id"])["library_folder"]
@@ -69,7 +72,9 @@ def test_logout_revokes_the_media_token_too(app_client, tmp_path):
     assert _error(app_client.get(stream, params=params)) == (401, "invalid_token")
 
 
-def test_logout_leaves_the_users_other_sessions_and_other_users_alone(app_client):
+def test_logout_leaves_the_users_other_sessions_and_other_users_alone(
+    app_client: AppClient,
+) -> None:
     sam = _register(app_client, "Sam")
     second = log_in(app_client, "Sam", PASSWORD)
     alex = _register(app_client, "Alex")
@@ -81,7 +86,9 @@ def test_logout_leaves_the_users_other_sessions_and_other_users_alone(app_client
     assert app_client.get("/tracks").status_code == 200  # the fixture's admin
 
 
-def test_a_repeated_logout_is_refused_as_a_dead_token_and_changes_nothing(app_client):
+def test_a_repeated_logout_is_refused_as_a_dead_token_and_changes_nothing(
+    app_client: AppClient,
+) -> None:
     sam = _register(app_client, "Sam")
     app_client.post("/auth/logout", headers=bearer(sam["token"]))
     before = sql_rows(app_client, "SELECT * FROM auth_sessions ORDER BY token_hash")
@@ -92,13 +99,13 @@ def test_a_repeated_logout_is_refused_as_a_dead_token_and_changes_nothing(app_cl
     assert sql_rows(app_client, "SELECT * FROM auth_sessions ORDER BY token_hash") == before
 
 
-def test_logout_without_a_token_is_auth_required(app_client):
+def test_logout_without_a_token_is_auth_required(app_client: AppClient) -> None:
     app_client.headers.pop("Authorization")
 
     assert _error(app_client.post("/auth/logout")) == (401, "auth_required")
 
 
-def test_logout_needs_the_api_token_not_the_media_token(app_client):
+def test_logout_needs_the_api_token_not_the_media_token(app_client: AppClient) -> None:
     sam = _register(app_client, "Sam")
     app_client.headers.pop("Authorization")
 
@@ -108,7 +115,7 @@ def test_logout_needs_the_api_token_not_the_media_token(app_client):
     assert app_client.get("/tracks", headers=bearer(sam["token"])).status_code == 200
 
 
-def test_after_logout_the_user_can_log_in_again(app_client):
+def test_after_logout_the_user_can_log_in_again(app_client: AppClient) -> None:
     sam = _register(app_client, "Sam")
     app_client.post("/auth/logout", headers=bearer(sam["token"]))
 
@@ -120,7 +127,7 @@ def test_after_logout_the_user_can_log_in_again(app_client):
 # ── me ──────────────────────────────────────────────────────────────────────
 
 
-def test_me_describes_the_master_admin(app_client):
+def test_me_describes_the_master_admin(app_client: AppClient) -> None:
     info = app_client.get("/app/info").json()
 
     response = app_client.get("/auth/me")
@@ -137,7 +144,7 @@ def test_me_describes_the_master_admin(app_client):
     }
 
 
-def test_me_describes_the_caller_not_the_admin(app_client):
+def test_me_describes_the_caller_not_the_admin(app_client: AppClient) -> None:
     sam = _register(app_client, "Sam")
 
     response = app_client.get("/auth/me", headers=bearer(sam["token"]))
@@ -152,7 +159,7 @@ def test_me_describes_the_caller_not_the_admin(app_client):
     assert response.json()["server_instance_id"] == sam["server_instance_id"]
 
 
-def test_me_after_logout_is_refused(app_client):
+def test_me_after_logout_is_refused(app_client: AppClient) -> None:
     sam = _register(app_client, "Sam")
     app_client.post("/auth/logout", headers=bearer(sam["token"]))
 
@@ -163,9 +170,9 @@ def test_me_after_logout_is_refused(app_client):
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])
-def test_me_is_read_only(app_client, method):
+def test_me_is_read_only(app_client: AppClient, method: str) -> None:
     assert app_client.request(method, "/auth/me").status_code == 405
 
 
-def test_logout_is_post_only(app_client):
+def test_logout_is_post_only(app_client: AppClient) -> None:
     assert app_client.get("/auth/logout").status_code == 405

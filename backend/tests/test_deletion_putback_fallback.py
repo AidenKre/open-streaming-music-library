@@ -13,7 +13,9 @@ and no file is removed."""
 import errno
 import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
+from typing import NoReturn, TypedDict, Unpack
 
 import pytest
 
@@ -21,6 +23,7 @@ from app.services import deletion_worker, file_ops, organizer
 from app.services.deletion_recovery import DeletionJanitor
 from tests.deletion_recovery_helpers import crashed_at, disk, recover
 from tests.deletion_world import (
+    World,
     accept_job,
     add_master,
     files_under,
@@ -32,23 +35,30 @@ from tests.deletion_world import (
     revision,
     sql,
 )
+from tests.rows import must
 
 _real_rename = os.rename
 _real_lstat = os.lstat
 
 
-def _no_links(monkeypatch, err=errno.ENOTSUP):
-    def refuse(src, dst, *args, **kwargs):
+class _PlaceOptions(TypedDict):
+    in_use: Callable[[Path], bool]
+    allow_copy: bool
+    before_fallback: Callable[[str], None]
+
+
+def _no_links(monkeypatch: pytest.MonkeyPatch, err: int = errno.ENOTSUP) -> None:
+    def refuse(src: Path, dst: Path, *args: object, **kwargs: object) -> NoReturn:
         raise OSError(err, os.strerror(err))
 
     monkeypatch.setattr(organizer.os, "link", refuse)
 
 
-def _quarantine(world, uuid_id) -> Path:
-    return Path(os.fspath(journal(world, uuid_id)["quarantine_path"]))
+def _quarantine(world: World, uuid_id: str) -> Path:
+    return Path(os.fspath(must(journal(world, uuid_id))["quarantine_path"]))
 
 
-def _assert_kept(world, uuid_id, op, before_journal):
+def _assert_kept(world: World, uuid_id: str, op: str, before_journal: dict | None) -> None:
     assert journal(world, uuid_id) == before_journal
     assert not live(world, uuid_id)
     after = item(world, op, uuid_id)
@@ -58,8 +68,15 @@ def _assert_kept(world, uuid_id, op, before_journal):
 # ── recovery: every state of a put-back by rename ───────────────────────────
 
 
-@pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EPERM, errno.EOPNOTSUPP, errno.EMLINK])
-def test_quarantined_and_original_free_is_put_back_by_rename(world, monkeypatch, err):
+# Named ids: the errno numbers differ by system, and so would the test ids.
+@pytest.mark.parametrize(
+    "err",
+    [errno.ENOTSUP, errno.EPERM, errno.EOPNOTSUPP, errno.EMLINK],
+    ids=["ENOTSUP", "EPERM", "EOPNOTSUPP", "EMLINK"],
+)
+def test_quarantined_and_original_free_is_put_back_by_rename(
+    world: World, monkeypatch: pytest.MonkeyPatch, err: int
+) -> None:
     uuid_id, rev, _op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     q = _quarantine(world, uuid_id)
@@ -74,7 +91,9 @@ def test_quarantined_and_original_free_is_put_back_by_rename(world, monkeypatch,
     assert live(world, uuid_id) and revision(world, uuid_id) == rev
 
 
-def test_a_crash_right_after_the_put_back_rename_is_cleared(world, monkeypatch):
+def test_a_crash_right_after_the_put_back_rename_is_cleared(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The original is the journaled file again and the quarantine is free."""
     uuid_id, _rev, _op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
@@ -88,7 +107,9 @@ def test_a_crash_right_after_the_put_back_rename_is_cleared(world, monkeypatch):
     assert journal(world, uuid_id) is None and live(world, uuid_id)
 
 
-def test_both_names_present_but_not_one_file_keeps_everything(world, monkeypatch):
+def test_both_names_present_but_not_one_file_keeps_everything(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A rename never leaves both names; a copy at the original (another inode)
     is not the journaled file, so nothing is removed or replaced."""
     uuid_id, _rev, op = crashed_at(world, "after_rename")
@@ -103,12 +124,14 @@ def test_both_names_present_but_not_one_file_keeps_everything(world, monkeypatch
     assert disk(world) == files
 
 
-def test_a_refused_link_and_a_failing_rename_keep_the_journal_and_every_file(world, monkeypatch):
+def test_a_refused_link_and_a_failing_rename_keep_the_journal_and_every_file(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_rename")
     q = _quarantine(world, uuid_id)
     _no_links(monkeypatch)
 
-    def rename(src, dst, *args, **kwargs):
+    def rename(src: Path, dst: Path, *args: object, **kwargs: object) -> None:
         if Path(src) == q:
             raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
         return _real_rename(src, dst, *args, **kwargs)
@@ -122,7 +145,9 @@ def test_a_refused_link_and_a_failing_rename_keep_the_journal_and_every_file(wor
     assert disk(world) == files
 
 
-def test_a_quarantine_on_another_filesystem_is_never_copied_back(world, monkeypatch):
+def test_a_quarantine_on_another_filesystem_is_never_copied_back(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_rename")
     _no_links(monkeypatch, errno.EXDEV)
     before, files = journal(world, uuid_id), disk(world)
@@ -134,14 +159,16 @@ def test_a_quarantine_on_another_filesystem_is_never_copied_back(world, monkeypa
 
 
 def test_a_name_that_appears_at_the_original_just_before_the_rename_is_never_replaced(
-    world, monkeypatch
-):
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     q = _quarantine(world, uuid_id)
     data = q.read_bytes()
 
-    def refuse_after_another_program_writes(src, dst, *args, **kwargs):
+    def refuse_after_another_program_writes(
+        src: Path, dst: Path, *args: object, **kwargs: object
+    ) -> NoReturn:
         if Path(dst) == master:
             master.write_bytes(b"someone else's file")
         raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
@@ -156,18 +183,21 @@ def test_a_name_that_appears_at_the_original_just_before_the_rename_is_never_rep
     _assert_kept(world, uuid_id, op, before)
 
 
-def test_a_rename_whose_identity_changes_keeps_the_journal_and_removes_nothing(world, monkeypatch):
+def test_a_rename_whose_identity_changes_keeps_the_journal_and_removes_nothing(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A restored file whose inode number differs from the quarantine's (exFAT
     on macOS keeps numbers across a rename except an empty file's made-up one;
-    other filesystems were not measured) cannot be proven. The put-back answers False: the file stays at its original path, the
-    journal stays, the track stays hidden as recovery_required, and a later
-    pass still keeps it (never a deletion on a failed proof)."""
+    other filesystems were not measured) cannot be proven. The put-back answers
+    False: the file stays at its original path, the journal stays, the track
+    stays hidden as recovery_required, and a later pass still keeps it (never a
+    deletion on a failed proof)."""
     uuid_id, _rev, op = crashed_at(world, "after_rename", data=b"")
     master = path_of(world, uuid_id)
     q = _quarantine(world, uuid_id)
     _no_links(monkeypatch)
 
-    def lstat(path, *args, **kwargs):
+    def lstat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> os.stat_result:
         st = _real_lstat(path, *args, **kwargs)
         if Path(path) == master:  # the number the filesystem made up after the rename
             fields = list(st)
@@ -189,7 +219,9 @@ def test_a_rename_whose_identity_changes_keeps_the_journal_and_removes_nothing(w
 # ── the worker's own put-backs ──────────────────────────────────────────────
 
 
-def test_a_revision_changed_after_the_move_is_put_back_by_rename(world, monkeypatch):
+def test_a_revision_changed_after_the_move_is_put_back_by_rename(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """After a failed commit the restore is proven by the journaled identity."""
     uuid_id = add_master(world, "A/Album/a.flac")
     master = path_of(world, uuid_id)
@@ -198,7 +230,7 @@ def test_a_revision_changed_after_the_move_is_put_back_by_rename(world, monkeypa
     op = accept_job(world, (uuid_id, rev))
     _no_links(monkeypatch)
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_moved":
             sql(world, "UPDATE tracks SET revision = revision + 1000 WHERE uuid_id = ?", (uuid_id,))
 
@@ -211,7 +243,9 @@ def test_a_revision_changed_after_the_move_is_put_back_by_rename(world, monkeypa
     assert journal(world, uuid_id) is None and live(world, uuid_id)
 
 
-def test_a_file_replaced_right_after_the_move_is_put_back_by_rename(world, monkeypatch):
+def test_a_file_replaced_right_after_the_move_is_put_back_by_rename(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Right after its own move (another file now in quarantine) the worker puts
     back what it just moved, proven by the quarantine's identity taken just
     before the rename."""
@@ -221,7 +255,7 @@ def test_a_file_replaced_right_after_the_move_is_put_back_by_rename(world, monke
     op = accept_job(world, (uuid_id, rev))
     real_move = file_ops.move_file
 
-    def move(source, destination):
+    def move(source: Path, destination: Path) -> file_ops.MoveResult:
         moved = real_move(source, destination)
         if moved.moved and Path(source) == master:
             copy = Path(str(destination) + ".copy")
@@ -244,7 +278,9 @@ def test_a_file_replaced_right_after_the_move_is_put_back_by_rename(world, monke
 # ── the startup put-back of a holding file no journal names ─────────────────
 
 
-def test_an_unrecorded_holding_file_is_put_back_by_rename(world, monkeypatch):
+def test_an_unrecorded_holding_file_is_put_back_by_rename(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id = add_master(world, "Portishead/Dummy/01 Mysterons.flac")
     master = path_of(world, uuid_id)
     data, ino = master.read_bytes(), os.lstat(master).st_ino
@@ -273,11 +309,13 @@ def test_an_unrecorded_holding_file_is_put_back_by_rename(world, monkeypatch):
 # ── the primitive is the only link mechanism ────────────────────────────────
 
 
-def test_the_put_back_uses_the_shared_primitive_without_copies(world, monkeypatch, tmp_path):
+def test_the_put_back_uses_the_shared_primitive_without_copies(
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     calls = []
     real = file_ops.place_no_replace
 
-    def spy(source, destination, **kwargs):
+    def spy(source: Path, destination: Path, **kwargs: Unpack[_PlaceOptions]) -> str | None:
         calls.append(kwargs.get("allow_copy", True))
         return real(source, destination, **kwargs)
 
@@ -294,8 +332,8 @@ def test_the_put_back_uses_the_shared_primitive_without_copies(world, monkeypatc
 
 
 def test_without_a_journaled_identity_a_rename_is_proven_by_the_quarantines_own(
-    world, monkeypatch, tmp_path
-):
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """The worker's put-back right after its own move passes no journaled
     identity: the rename must still prove the restored file is the one it moved
     (same device and inode as the quarantine just before the rename)."""
@@ -305,7 +343,7 @@ def test_without_a_journaled_identity_a_rename_is_proven_by_the_quarantines_own(
     original = tmp_path / "lib" / "x.flac"
     _no_links(monkeypatch)
 
-    def lstat(path, *args, **kwargs):
+    def lstat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> os.stat_result:
         st = _real_lstat(path, *args, **kwargs)
         if Path(path) == original:  # another file than the one renamed
             fields = list(st)
@@ -321,8 +359,8 @@ def test_without_a_journaled_identity_a_rename_is_proven_by_the_quarantines_own(
 
 
 def test_a_put_back_whose_quarantine_vanishes_before_the_rename_keeps_everything(
-    world, monkeypatch, tmp_path
-):
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """The hook's look at the quarantine raises (the file vanished just before
     the rename): nothing is renamed, the folder made for it goes again, the
     journal stays."""
@@ -337,10 +375,10 @@ def test_a_put_back_whose_quarantine_vanishes_before_the_rename_keeps_everything
     real = file_ops.place_no_replace
     hooked = []
 
-    def place(source, destination, **kwargs):
+    def place(source: Path, destination: Path, **kwargs: Unpack[_PlaceOptions]) -> str | None:
         hook = kwargs["before_fallback"]
 
-        def vanish_then_hook(mode):
+        def vanish_then_hook(mode: str) -> None:
             hooked.append(mode)
             os.rename(q, elsewhere)  # another program takes it away
             return hook(mode)

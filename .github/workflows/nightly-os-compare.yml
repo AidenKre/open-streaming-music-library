@@ -1,0 +1,83 @@
+name: nightly-os-compare
+
+# Every server test on Linux and on macOS, once a day, and a list of the tests whose
+# outcome differs. The pull request jobs guess from the changed files which changes
+# need a Mac (tools/ci_scope.py); this run is the reference answer that guess is
+# measured against. It blocks nothing: a red run is the flag, and its summary names
+# the tests. No push or pull_request trigger, to leave the macOS runners to pull requests.
+on:
+  schedule:
+    - cron: "23 9 * * *" # 09:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-os-compare
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libarchive-dev libchromaprint-tools
+      - run: uv sync --locked
+      # A failing test must not stop the report from uploading; the compare job decides.
+      - run: uv run pytest -n 4 -rs -p no:cacheprovider --junitxml=linux.xml || echo "::warning::pytest exited with $?"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-linux
+          path: backend/linux.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    # macos-15 is pinned: a new image can change test outcomes with no code change
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # libarchive is the system's own; fpcalc comes with chromaprint.
+      - run: brew install ffmpeg chromaprint
+      - run: uv sync --locked
+      # 3 is the runner's core count.
+      - run: uv run pytest -n 3 -rs -p no:cacheprovider --junitxml=macos.xml || echo "::warning::pytest exited with $?"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-macos
+          path: backend/macos.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  # Red when a test passed on one system and failed or errored on the other, was
+  # collected on one only, or when a report is missing.
+  compare:
+    needs: [linux, macos]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A missing artifact is reported by the script, with the rest of the answer.
+      - continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-*
+          path: ${{ runner.temp }}/results
+          merge-multiple: true
+      - run: >-
+          python3 tools/os_compare.py "$RUNNER_TEMP/results/linux.xml"
+          "$RUNNER_TEMP/results/macos.xml" --summary "$GITHUB_STEP_SUMMARY"

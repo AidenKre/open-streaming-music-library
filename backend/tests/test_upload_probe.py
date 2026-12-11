@@ -8,7 +8,9 @@ null, never 0."""
 import json
 import signal
 import subprocess
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 
@@ -27,22 +29,28 @@ from app.services.upload_validation import (
     ValidationInterrupted,
     probe_upload,
 )
+from tests.rows import must
 from tests.tool_call_capture import tool_call
 
 SECRET = "secret-dir-name"
 
 
+class _ProbeJson(TypedDict):
+    streams: Sequence[Mapping[str, object]]
+    format: dict[str, object]
+
+
 def _probe_json(
     *,
-    format_name="flac",
-    codec="flac",
-    duration="12.5",
-    tags=None,
-    streams=None,
-    bit_rate="900000",
-    sample_rate="44100",
-    channels=2,
-):
+    format_name: str = "flac",
+    codec: str | None = "flac",
+    duration: str = "12.5",
+    tags: dict[str, str] | None = None,
+    streams: list[dict[str, str | dict[str, int]]] | None = None,
+    bit_rate: str | None = "900000",
+    sample_rate: str = "44100",
+    channels: int | None = 2,
+) -> _ProbeJson:
     audio = {
         "codec_type": "audio",
         "codec_name": codec,
@@ -60,29 +68,31 @@ def _probe_json(
 
 
 class FakeRun:
-    def __init__(self, *, result=None, raises=None):
+    def __init__(
+        self, *, result: CaptureResult | None = None, raises: BaseException | None = None
+    ) -> None:
         self.result, self.raises = result, raises
         self.calls = []
 
-    def __call__(self, cmd, **kwargs):
+    def __call__(self, cmd: list[str], **kwargs: object) -> CaptureResult:
         self.calls.append((cmd, tool_call(run_capture, cmd, **kwargs)))
         if self.raises is not None:
             raise self.raises
-        return self.result
+        return must(self.result)
 
 
-def _ok(payload) -> FakeRun:
+def _ok(payload: object) -> FakeRun:
     return FakeRun(result=CaptureResult(0, json.dumps(payload).encode(), ""))
 
 
-def _source(tmp_path) -> Path:
+def _source(tmp_path: Path) -> Path:
     path = tmp_path / SECRET / "source"
     path.parent.mkdir()
     path.write_bytes(b"x")
     return path
 
 
-def test_a_flac_upload_is_described_by_versioned_json(tmp_path):
+def test_a_flac_upload_is_described_by_versioned_json(tmp_path: Path) -> None:
     run = _ok(
         _probe_json(
             tags={
@@ -136,7 +146,9 @@ def test_a_flac_upload_is_described_by_versioned_json(tmp_path):
         ("mov,mp4,m4a,3gp,3g2,mj2", "alac", "audio/mp4"),
     ],
 )
-def test_the_mime_comes_from_the_probed_container_and_codec(tmp_path, format_name, codec, mime):
+def test_the_mime_comes_from_the_probed_container_and_codec(
+    tmp_path: Path, format_name: str, codec: str, mime: str
+) -> None:
     detected = probe_upload(
         _source(tmp_path), run=_ok(_probe_json(format_name=format_name, codec=codec))
     )
@@ -159,7 +171,9 @@ def test_the_mime_comes_from_the_probed_container_and_codec(tmp_path, format_nam
         ("flac", None),
     ],
 )
-def test_an_unsupported_container_or_codec_is_refused_for_good(tmp_path, format_name, codec):
+def test_an_unsupported_container_or_codec_is_refused_for_good(
+    tmp_path: Path, format_name: str, codec: str | None
+) -> None:
     with pytest.raises(ValidationFailed) as caught:
         probe_upload(_source(tmp_path), run=_ok(_probe_json(format_name=format_name, codec=codec)))
 
@@ -194,7 +208,9 @@ def test_an_unsupported_container_or_codec_is_refused_for_good(tmp_path, format_
     ],
     ids=["exit-1", "not-json", "not-an-object", "no-streams", "no-audio-stream"],
 )
-def test_something_that_is_not_audio_is_invalid_for_good(tmp_path, result):
+def test_something_that_is_not_audio_is_invalid_for_good(
+    tmp_path: Path, result: CaptureResult
+) -> None:
     with pytest.raises(ValidationFailed) as caught:
         probe_upload(_source(tmp_path), run=FakeRun(result=result))
 
@@ -217,8 +233,8 @@ def test_something_that_is_not_audio_is_invalid_for_good(tmp_path, result):
     ids=["ogg-opus", "aiff", "wavpack", "ape", "wma", "dsf"],
 )
 def test_a_known_audio_container_the_probe_opens_but_the_server_does_not_take_is_unsupported(
-    tmp_path, format_name, codec
-):
+    tmp_path: Path, format_name: str, codec: str
+) -> None:
     with pytest.raises(ValidationFailed) as caught:
         probe_upload(_source(tmp_path), run=_ok(_probe_json(format_name=format_name, codec=codec)))
 
@@ -228,7 +244,9 @@ def test_a_known_audio_container_the_probe_opens_but_the_server_does_not_take_is
     )
 
 
-def test_unknown_bytes_and_an_unreadable_file_stay_invalid_when_the_probe_fails(tmp_path):
+def test_unknown_bytes_and_an_unreadable_file_stay_invalid_when_the_probe_fails(
+    tmp_path: Path,
+) -> None:
     path = _source(tmp_path)
     path.write_bytes(b"\x01\x02random bytes here")
     failing = CaptureResult(1, b"", "Invalid data found when processing input")
@@ -242,7 +260,7 @@ def test_unknown_bytes_and_an_unreadable_file_stay_invalid_when_the_probe_fails(
     assert missing.value.error.code == "upload_invalid_audio"
 
 
-def test_a_probe_that_outlives_its_timeout_is_a_retryable_probe_timeout(tmp_path):
+def test_a_probe_that_outlives_its_timeout_is_a_retryable_probe_timeout(tmp_path: Path) -> None:
     run = FakeRun(raises=CaptureTimeout("ffprobe timed out"))
 
     with pytest.raises(ValidationFailed) as caught:
@@ -260,29 +278,33 @@ def test_a_probe_that_outlives_its_timeout_is_a_retryable_probe_timeout(tmp_path
     ],
     ids=["not-found", "exit-127", "exit-126"],
 )
-def test_a_probe_tool_that_cannot_run_is_retryable_and_not_the_files_fault(tmp_path, run):
+def test_a_probe_tool_that_cannot_run_is_retryable_and_not_the_files_fault(
+    tmp_path: Path, run: FakeRun
+) -> None:
     with pytest.raises(ValidationFailed) as caught:
         probe_upload(_source(tmp_path), run=run)
 
     assert (caught.value.error.code, caught.value.error.retryable) == ("probe_unavailable", True)
 
 
-def test_probe_output_over_its_bound_is_invalid_audio(tmp_path):
+def test_probe_output_over_its_bound_is_invalid_audio(tmp_path: Path) -> None:
     with pytest.raises(ValidationFailed) as caught:
         probe_upload(_source(tmp_path), run=FakeRun(raises=CaptureOverflow("too much")))
 
     assert caught.value.error.code == "upload_invalid_audio"
 
 
-def test_a_probe_killed_by_a_stop_or_cancel_is_an_interruption_not_a_verdict(tmp_path):
+def test_a_probe_killed_by_a_stop_or_cancel_is_an_interruption_not_a_verdict(
+    tmp_path: Path,
+) -> None:
     with pytest.raises(ValidationInterrupted):
         probe_upload(_source(tmp_path), run=FakeRun(result=CaptureResult(-signal.SIGKILL, b"", "")))
 
 
 @pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGSEGV], ids=["stopped", "crashed"])
 def test_a_probe_stopped_or_crashed_by_another_signal_is_retryable_and_not_the_files_fault(
-    tmp_path, sig
-):
+    tmp_path: Path, sig: signal.Signals
+) -> None:
     with pytest.raises(ValidationFailed) as caught:
         probe_upload(_source(tmp_path), run=FakeRun(result=CaptureResult(-sig, b"", "")))
 
@@ -292,7 +314,9 @@ def test_a_probe_stopped_or_crashed_by_another_signal_is_retryable_and_not_the_f
     )
 
 
-def test_the_probe_output_is_bounded_like_the_library_probe_of_the_same_file(tmp_path):
+def test_the_probe_output_is_bounded_like_the_library_probe_of_the_same_file(
+    tmp_path: Path,
+) -> None:
     run = _ok(_probe_json())
 
     probe_upload(_source(tmp_path), run=run)
@@ -301,7 +325,9 @@ def test_the_probe_output_is_bounded_like_the_library_probe_of_the_same_file(tmp
     assert kwargs["max_stdout_bytes"] == METADATA_PROBE_MAX_STDOUT_BYTES
 
 
-def test_the_probe_runs_once_through_the_runner_with_a_timeout_and_bounded_output(tmp_path):
+def test_the_probe_runs_once_through_the_runner_with_a_timeout_and_bounded_output(
+    tmp_path: Path,
+) -> None:
     source = _source(tmp_path)
     registry = object()
     run = _ok(_probe_json())
@@ -319,7 +345,7 @@ def test_the_probe_runs_once_through_the_runner_with_a_timeout_and_bounded_outpu
     assert 0 < kwargs["max_stdout_bytes"] <= 16 * 1024 * 1024
 
 
-def test_by_default_the_probe_runs_at_low_priority_with_no_registry(tmp_path):
+def test_by_default_the_probe_runs_at_low_priority_with_no_registry(tmp_path: Path) -> None:
     run = _ok(_probe_json())
 
     probe_upload(_source(tmp_path), run=run)
@@ -328,11 +354,11 @@ def test_by_default_the_probe_runs_at_low_priority_with_no_registry(tmp_path):
     assert (kwargs["low_priority"], kwargs["registry"], kwargs["job_id"]) == (True, None, None)
 
 
-def test_the_default_timeout_is_bounded():
+def test_the_default_timeout_is_bounded() -> None:
     assert 0 < PROBE_TIMEOUT_S <= 60
 
 
-def test_unknown_values_are_null_never_zero(tmp_path):
+def test_unknown_values_are_null_never_zero(tmp_path: Path) -> None:
     payload = _probe_json(duration="N/A", bit_rate=None, sample_rate="N/A", channels=None, tags={})
     payload["format"].pop("tags")
 
@@ -345,7 +371,7 @@ def test_unknown_values_are_null_never_zero(tmp_path):
     assert set(detected["tags"].values()) == {None}
 
 
-def test_no_failure_message_names_the_path(tmp_path):
+def test_no_failure_message_names_the_path(tmp_path: Path) -> None:
     for run in (
         FakeRun(result=CaptureResult(1, b"", f"/x/{SECRET}/source: Invalid data")),
         FakeRun(raises=CaptureTimeout(f"/x/{SECRET}/source")),
@@ -358,7 +384,7 @@ def test_no_failure_message_names_the_path(tmp_path):
         assert SECRET not in str(caught.value)
 
 
-def _source_once(tmp_path, run) -> Path:
+def _source_once(tmp_path: Path, run: FakeRun) -> Path:
     folder = tmp_path / f"{SECRET}-{id(run)}"
     folder.mkdir()
     path = folder / "source"
@@ -367,7 +393,7 @@ def _source_once(tmp_path, run) -> Path:
 
 
 @pytest.mark.requires_ffmpeg
-def test_a_real_flac_is_probed_by_the_real_tool(tmp_path):
+def test_a_real_flac_is_probed_by_the_real_tool(tmp_path: Path) -> None:
     path = tmp_path / "source"
     subprocess.run(
         [

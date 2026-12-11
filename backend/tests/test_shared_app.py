@@ -5,6 +5,7 @@ import contextlib
 import json
 import sqlite3
 import threading
+from collections.abc import Iterator
 
 import pytest
 
@@ -14,7 +15,7 @@ from tests import shared_app as shared_app_module
 from tests.auth_helpers import create_session
 from tests.conftest import bearer
 from tests.owned_database import add_test_user
-from tests.shared_app import restored_after, start_shared_app
+from tests.shared_app import SharedApp, restored_after, start_shared_app
 from tests.sqlite_helpers import database_path, sql_rows
 
 # How long the lock test holds the write lock at most: a put-back that waits on
@@ -23,16 +24,18 @@ PUT_BACK_HANG_BOUND_S = 10.0
 
 
 @pytest.fixture(scope="module")
-def shared(tmp_path_factory):
+def shared(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SharedApp]:
     with contextlib.ExitStack() as stack:
         yield start_shared_app(stack, tmp_path_factory.mktemp("shared-app"))
 
 
-def _an_override():
+def _an_override() -> None:
     return None
 
 
-def test_a_row_a_header_and_an_override_made_inside_one_test_are_gone_after_it(shared):
+def test_a_row_a_header_and_an_override_made_inside_one_test_are_gone_after_it(
+    shared: SharedApp,
+) -> None:
     header = shared.client.headers["Authorization"]
     overrides = dict(shared.client.app.dependency_overrides)
 
@@ -48,13 +51,13 @@ def test_a_row_a_header_and_an_override_made_inside_one_test_are_gone_after_it(s
         assert client.get("/settings/integrations/lastfm").status_code == 200
 
 
-def test_the_same_user_can_be_added_in_two_tests_in_a_row(shared):
+def test_the_same_user_can_be_added_in_two_tests_in_a_row(shared: SharedApp) -> None:
     for _ in range(2):
         with restored_after(shared) as client:
             add_test_user(client.app.state.database, "zed")
 
 
-def test_a_session_signed_in_inside_one_test_is_gone_after_it(shared):
+def test_a_session_signed_in_inside_one_test_is_gone_after_it(shared: SharedApp) -> None:
     with restored_after(shared) as client:
         uid = add_test_user(client.app.state.database, "zed")
         headers = bearer(create_session(client.app.state.database, uid).token)
@@ -64,7 +67,9 @@ def test_a_session_signed_in_inside_one_test_is_gone_after_it(shared):
         assert client.get("/settings/integrations/lastfm", headers=headers).status_code == 401
 
 
-def test_a_reservation_a_queued_job_and_a_cookie_made_inside_one_test_are_gone_after_it(shared):
+def test_a_reservation_a_queued_job_and_a_cookie_made_inside_one_test_are_gone_after_it(
+    shared: SharedApp,
+) -> None:
     with restored_after(shared) as client:
         library = client.app.state.admin_library
         client.app.state.storage_ledger.reserve(
@@ -80,11 +85,13 @@ def test_a_reservation_a_queued_job_and_a_cookie_made_inside_one_test_are_gone_a
     assert shared.client.cookies.get("left_behind") is None
 
 
-def test_a_lock_left_held_fails_the_put_back_with_a_clear_message(shared, monkeypatch):
+def test_a_lock_left_held_fails_the_put_back_with_a_clear_message(
+    shared: SharedApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(shared_app_module, "PUT_BACK_LOCK_WAIT_S", 0.05)
     held, release = threading.Event(), threading.Event()
 
-    def hold_the_write_lock():
+    def hold_the_write_lock() -> None:
         conn = sqlite3.connect(database_path(shared.client), isolation_level=None)
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -104,13 +111,16 @@ def test_a_lock_left_held_fails_the_put_back_with_a_clear_message(shared, monkey
         holder.join()
 
     assert str(failed.value) == (
-        "the shared app's database is still locked by the test that just ran: it left a transaction open"
+        "the shared app's database is still locked by the test that just ran: it left "
+        "a transaction open"
     )
     with restored_after(shared) as client:
         assert client.get("/settings/integrations/lastfm").status_code == 200
 
 
-def test_the_monitor_and_size_pass_threads_have_ended_and_the_work_status_is_stored(shared):
+def test_the_monitor_and_size_pass_threads_have_ended_and_the_work_status_is_stored(
+    shared: SharedApp,
+) -> None:
     state = shared.client.app.state
     assert not state.work_monitor.is_alive()
     assert not state.size_pass.is_alive()

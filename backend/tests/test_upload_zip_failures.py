@@ -8,14 +8,21 @@ staged child file, and carries no path or member name in its message."""
 import errno
 import stat
 import zipfile
+from collections.abc import Sequence
+from pathlib import Path
+from typing import IO, Unpack
 
 import pytest
 
+from app.services.storage_ledger import StorageLedger
+from app.services.upload_zip import ArchiveLimits
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.upload_validation_fixtures import item_row, source_rows
 from tests.upload_zip_fixtures import (
     Entry,
     FailingFiles,
+    ReserveArgs,
     children_of,
     corrupt_local_name,
     corrupt_member_data,
@@ -32,15 +39,17 @@ DATA = bytes(range(60))
 
 
 @pytest.fixture
-def root(uploads_root):
+def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
-def two(extra=()):
+def two(extra: Sequence[Entry] = ()) -> list[Entry]:
     return [Entry(ONE, DATA), Entry(TWO, DATA[::-1]), *extra]
 
 
-def expect_failed(db, root, tmp_path, staged, code, retryable):
+def expect_failed(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, staged: dict, code: str, retryable: bool
+) -> None:
     row = item_row(db, staged)
     assert (row["state"], row["error_code"], row["error_retryable"]) == (
         "failed",
@@ -63,8 +72,16 @@ def expect_failed(db, root, tmp_path, staged, code, retryable):
 
 
 def run(
-    db, root, tmp_path, staged_entries=None, *, limits=None, ledger=None, files=None, staged=None
-):
+    db: OwnedTestDatabase,
+    root: Path,
+    tmp_path: Path,
+    staged_entries: list[Entry] | None = None,
+    *,
+    limits: ArchiveLimits | None = None,
+    ledger: StorageLedger | None = None,
+    files: FailingFiles | None = None,
+    staged: dict | None = None,
+) -> dict:
     staged = staged or stage_zip(db, root, tmp_path, staged_entries)
     expander = make_expander(db, root, tmp_path, archive_limits=limits, ledger=ledger, files=files)
     zip_worker(db, root, tmp_path, expander=expander).process_one()
@@ -86,19 +103,23 @@ def run(
     ],
     ids=["traversal", "nested", "symlink", "encrypted", "duplicate", "too-many-entries"],
 )
-def test_inspection_rejections_end_to_end(db, root, tmp_path, entries, code):
+def test_inspection_rejections_end_to_end(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, entries: list[Entry], code: str
+) -> None:
     staged = run(db, root, tmp_path, entries)
     expect_failed(db, root, tmp_path, staged, code, False)
 
 
-def test_crc_failure_on_second_member(db, root, tmp_path):
+def test_crc_failure_on_second_member(db: OwnedTestDatabase, root: Path, tmp_path: Path) -> None:
     staged = stage_zip(db, root, tmp_path, two())
     corrupt_member_data(staged["source"], TWO)
     run(db, root, tmp_path, staged=staged)
     expect_failed(db, root, tmp_path, staged, "upload_archive_corrupt", False)
 
 
-def test_bad_zip_file_on_open_of_second_member(db, root, tmp_path):
+def test_bad_zip_file_on_open_of_second_member(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     staged = stage_zip(db, root, tmp_path, two())
     corrupt_local_name(staged["source"], TWO)
     with pytest.raises(zipfile.BadZipFile), zipfile.ZipFile(staged["source"]) as zf:
@@ -107,12 +128,12 @@ def test_bad_zip_file_on_open_of_second_member(db, root, tmp_path):
     expect_failed(db, root, tmp_path, staged, "upload_archive_corrupt", False)
 
 
-def test_insufficient_free_space(db, root, tmp_path):
+def test_insufficient_free_space(db: OwnedTestDatabase, root: Path, tmp_path: Path) -> None:
     staged = run(db, root, tmp_path, two(), ledger=make_ledger(db, tmp_path, free=10))
     expect_failed(db, root, tmp_path, staged, "insufficient_storage", True)
 
 
-def test_storage_limit(db, root, tmp_path):
+def test_storage_limit(db: OwnedTestDatabase, root: Path, tmp_path: Path) -> None:
     from app.core.storage_limit import StorageLimitKind
 
     staged = stage_zip(db, root, tmp_path, two())
@@ -132,12 +153,16 @@ def test_storage_limit(db, root, tmp_path):
     ],
     ids=["enospc", "edquot", "eio-rename", "runtime"],
 )
-def test_write_failures(db, root, tmp_path, op, exc, code):
+def test_write_failures(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, op: str, exc: BaseException, code: str
+) -> None:
     staged = run(db, root, tmp_path, two(), files=FailingFiles(op, exc))
     expect_failed(db, root, tmp_path, staged, code, True)
 
 
-def _two_archives(db, root, tmp_path, second):
+def _two_archives(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, second: list[Entry] | dict
+) -> tuple[dict, dict, list[dict], set[Path]]:
     batch = "c3000000-0000-4000-8000-000000000001"
     first = stage_zip(
         db,
@@ -168,7 +193,9 @@ def _two_archives(db, root, tmp_path, second):
     ],
     ids=["too-many-entries", "unsafe-path"],
 )
-def test_second_archive_fails_first_untouched(db, root, tmp_path, second, code):
+def test_second_archive_fails_first_untouched(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, second: list[Entry] | dict, code: str
+) -> None:
     first, second, kids, files_before = _two_archives(db, root, tmp_path, second)
     row = item_row(db, second)
     assert (row["state"], row["error_code"], row["error_retryable"]) == ("failed", code, 0)
@@ -182,14 +209,14 @@ def test_second_archive_fails_first_untouched(db, root, tmp_path, second, code):
 
 @pytest.mark.parametrize("outcome", ["stale", "raises"])
 def test_a_flip_that_does_not_land_leaves_no_staged_child_file(
-    db, root, tmp_path, monkeypatch, outcome
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
     """The children's files are only trusted while their rows say so: if the
     publishing transaction does not commit (guard lost, or the database
     fails), the staged files are removed before the step ends."""
     staged = stage_zip(db, root, tmp_path, two())
 
-    def flip(**kw):
+    def flip(**kw: object) -> bool:
         if outcome == "raises":
             raise RuntimeError("database is locked")
         return False
@@ -201,15 +228,15 @@ def test_a_flip_that_does_not_land_leaves_no_staged_child_file(
 
 
 def test_a_passing_read_error_while_inspecting_keeps_the_upload_for_a_retry(
-    db, root, tmp_path, monkeypatch
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """An I/O error while reading the archive's directory is not a
     refusal of the archive: the item fails retryable and keeps its staged copy."""
     staged = stage_zip(db, root, tmp_path, two())
     real = zipfile._EndRecData
     failed = []
 
-    def fails_once(fp):
+    def fails_once(fp: IO[bytes]) -> object:
         if not failed:
             failed.append(True)
             raise OSError(errno.EIO, "io")
@@ -222,7 +249,9 @@ def test_a_passing_read_error_while_inspecting_keeps_the_upload_for_a_retry(
     expect_failed(db, root, tmp_path, staged, "upload_validation_failed", True)
 
 
-def test_a_release_that_fails_still_releases_the_other_and_keeps_the_failure(db, root, tmp_path):
+def test_a_release_that_fails_still_releases_the_other_and_keeps_the_failure(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     """A busy database on the first release must not skip the second one or
     replace the ZIP's own content failure."""
     import sqlite3
@@ -230,17 +259,17 @@ def test_a_release_that_fails_still_releases_the_other_and_keeps_the_failure(db,
     from tests.upload_zip_fixtures import LedgerSpy
 
     class BusyFirstRelease(LedgerSpy):
-        def __init__(self, ledger):
+        def __init__(self, ledger: StorageLedger) -> None:
             super().__init__(ledger)
             self.released: list = []
             self.made: list = []
 
-        def reserve(self, **kw):
+        def reserve(self, **kw: Unpack[ReserveArgs]) -> int:
             made = super().reserve(**kw)
             self.made.append(made)
             return made
 
-        def release(self, reservation_id):
+        def release(self, reservation_id: int) -> bool:
             self.released.append(reservation_id)
             if len(self.released) == 1:
                 raise sqlite3.OperationalError("database is locked")

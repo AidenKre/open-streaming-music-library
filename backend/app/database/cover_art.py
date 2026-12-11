@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER, Owner, _and_owner, _require_owner
 from app.database.core import DatabaseCore, _row_to_track, _track_select_columns
@@ -67,7 +68,7 @@ class CoverArtPart(DatabaseCore):
                     "VALUES (?, ?, ?, ?)",
                     (sha256, phash, phash_prefix, file_path),
                 )
-                return cursor.lastrowid  # type: ignore[return-value]
+                return not_none(cursor.lastrowid, "the cover art's id")
         except Exception as e:
             operator_logger.error("Error inserting cover art: %s", e)
             raise
@@ -112,7 +113,8 @@ class CoverArtPart(DatabaseCore):
         with self._connection(commit=True, immediate=True) as conn:
             deleted = (
                 conn.execute(
-                    "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
+                    # Reason: spliced text is a fixed fragment chosen above; values are bound.
+                    "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "  # noqa: S608
                     "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?)" + journaled,
                     (cover_art_id, cover_art_id, *args),
                 ).rowcount
@@ -146,7 +148,8 @@ class CoverArtPart(DatabaseCore):
         suffix, params = _and_owner("t.owner_id", owner_id)
         with self._connection() as conn:
             rows = conn.execute(
-                f"SELECT {_track_select_columns()} "
+                # Reason: spliced text is a module constant and the owner suffix.
+                f"SELECT {_track_select_columns()} "  # noqa: S608
                 "FROM trackmetadata AS tm "
                 "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
                 "WHERE tm.has_album_art = 1 AND tm.cover_art_id IS NULL "
@@ -164,7 +167,8 @@ class CoverArtPart(DatabaseCore):
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection(commit=True) as conn:
             cursor = conn.execute(
-                "UPDATE trackmetadata SET cover_art_unusable = 1 WHERE uuid_id = ? "
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "UPDATE trackmetadata SET cover_art_unusable = 1 WHERE uuid_id = ? "  # noqa: S608
                 "AND cover_art_id IS NULL "
                 "AND uuid_id IN (SELECT uuid_id FROM live_tracks WHERE uuid_id = ?" + suffix + ")",
                 (uuid_id, uuid_id, *params),
@@ -186,7 +190,8 @@ class CoverArtPart(DatabaseCore):
         try:
             with self._connection(commit=True) as conn:
                 cursor = conn.execute(
-                    "UPDATE trackmetadata SET cover_art_id = ?, cover_art_unusable = 0 "
+                    # Reason: only the fixed owner suffix is spliced; values are bound.
+                    "UPDATE trackmetadata SET cover_art_id = ?, cover_art_unusable = 0 "  # noqa: S608
                     "WHERE uuid_id = ? "
                     "AND cover_art_id IS NULL AND EXISTS (SELECT 1 FROM cover_arts WHERE id = ?) "
                     "AND uuid_id IN (SELECT uuid_id FROM live_tracks WHERE uuid_id = ?"

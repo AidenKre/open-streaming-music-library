@@ -15,6 +15,8 @@ from app.auth.passwords import (
 )
 from app.auth.sessions import SessionTokens, new_session_tokens
 from app.auth.usernames import is_reserved_username, is_valid_username, username_key
+from app.config import Settings
+from app.database.database import Database
 from app.library_folders import FolderChoice, choose_library_folder
 
 
@@ -50,7 +52,7 @@ class AuthResult:
     folder_choice: FolderChoice | None
 
 
-def register(database, settings, username: str, password: str) -> AuthResult:
+def register(database: Database, settings: Settings, username: str, password: str) -> AuthResult:
     if not settings.osml_signup_enabled:
         raise signup_policy.SignupDisabled("signup is disabled")
     if not is_valid_username(username) or is_reserved_username(username):
@@ -86,7 +88,7 @@ def register(database, settings, username: str, password: str) -> AuthResult:
 
 
 def _after_a_concurrent_rehash(
-    database, settings, user: dict, password: str, session: dict
+    database: Database, settings: Settings, user: dict, password: str, session: dict
 ) -> bool:
     """The session insert was refused: another sign-in may have stored its own
     rehash of this same password between our verify and our insert (whether or
@@ -105,7 +107,7 @@ def _after_a_concurrent_rehash(
     )
 
 
-def login(database, settings, username: str, password: str) -> AuthResult:
+def login(database: Database, settings: Settings, username: str, password: str) -> AuthResult:
     """Exactly one argon2 verify on every path, so timing tells nothing; a
     second one only when another sign-in changed the stored hash meanwhile."""
     user = None

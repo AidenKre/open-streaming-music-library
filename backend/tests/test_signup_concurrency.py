@@ -8,6 +8,9 @@ last slot (two connections) let exactly one win.
 
 import sqlite3
 import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
 import pytest
 from argon2 import PasswordHasher
@@ -23,7 +26,7 @@ PASSWORD = "a long enough password"
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(tmp_path: Path) -> Database:
     database = Database(
         DatabaseContext(database_path=tmp_path / "database.db", init_sql_path=INIT_SQL)
     )
@@ -32,8 +35,8 @@ def db(tmp_path):
     return database
 
 
-def _settings(tmp_path, **overrides) -> Settings:
-    values = {
+def _settings(tmp_path: Path, **overrides: object) -> Settings:
+    values: dict[str, object] = {
         "osml_insecure_fast_password_hashing": True,
         "music_library_dir": tmp_path / "music",
         "user_import_dir": tmp_path / "import-users",
@@ -42,7 +45,7 @@ def _settings(tmp_path, **overrides) -> Settings:
     return Settings(_env_file=None, **values)
 
 
-def _user_keys(db):
+def _user_keys(db: Database) -> list[Any]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return [r[0] for r in conn.execute("SELECT username_key FROM users ORDER BY id")]
@@ -50,12 +53,14 @@ def _user_keys(db):
         conn.close()
 
 
-def test_the_hash_is_computed_before_the_write_lock_is_taken(db, tmp_path, monkeypatch):
+def test_the_hash_is_computed_before_the_write_lock_is_taken(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     settings = _settings(tmp_path)
     lock_free_while_hashing = []
-    real_hash = PasswordHasher.hash
+    real_hash: Callable[..., str] = PasswordHasher.hash
 
-    def probing_hash(hasher, *args, **kwargs):
+    def probing_hash(hasher: PasswordHasher, *args: object, **kwargs: object) -> str:
         # Another connection can take the write lock at once: register holds
         # no transaction while it hashes.
         probe = sqlite3.connect(db.context.database_path, timeout=0)
@@ -77,14 +82,16 @@ def test_the_hash_is_computed_before_the_write_lock_is_taken(db, tmp_path, monke
     assert _user_keys(db) == ["admin", "sam"]
 
 
-def test_two_concurrent_signups_for_the_last_slot_let_exactly_one_win(db, tmp_path, monkeypatch):
+def test_two_concurrent_signups_for_the_last_slot_let_exactly_one_win(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     settings = _settings(tmp_path, osml_max_users=2)  # the admin + one slot
     first_checked = threading.Event()
     release_first = threading.Event()
     real_check = signup_policy.check
     callers = []
 
-    def gated_check(conn, settings_):
+    def gated_check(conn: sqlite3.Connection, settings_: Settings) -> None:
         real_check(conn, settings_)
         if not conn.in_transaction:
             return  # the early read before the hash decides nothing
@@ -99,13 +106,13 @@ def test_two_concurrent_signups_for_the_last_slot_let_exactly_one_win(db, tmp_pa
 
     # The second signup's connection reports when it asks for the write lock.
     second_locking = threading.Event()
-    real_connect = sqlite3.connect
+    real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
 
-    def tracing_connect(*args, **kwargs):
+    def tracing_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
         conn = real_connect(*args, **kwargs)
         if threading.current_thread().name == "second":
 
-            def trace(statement):
+            def trace(statement: str) -> None:
                 if statement.lstrip().upper().startswith("BEGIN IMMEDIATE"):
                     second_locking.set()
 
@@ -115,7 +122,7 @@ def test_two_concurrent_signups_for_the_last_slot_let_exactly_one_win(db, tmp_pa
     monkeypatch.setattr(sqlite3, "connect", tracing_connect)
     outcomes = {}
 
-    def signup(name, username):
+    def signup(name: str, username: str) -> None:
         try:
             accounts.register(db, settings, username, PASSWORD)
             outcomes[name] = "won"
@@ -141,12 +148,14 @@ def test_two_concurrent_signups_for_the_last_slot_let_exactly_one_win(db, tmp_pa
     assert callers == ["first"]  # the second was refused by the check itself
 
 
-def test_the_policy_check_runs_inside_the_write_transaction(db, tmp_path, monkeypatch):
+def test_the_policy_check_runs_inside_the_write_transaction(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     settings = _settings(tmp_path)
     in_transaction = []
     real_check = signup_policy.check
 
-    def recording_check(conn, settings_):
+    def recording_check(conn: sqlite3.Connection, settings_: Settings) -> None:
         in_transaction.append(conn.in_transaction)
         if conn.in_transaction:
             probe = sqlite3.connect(db.context.database_path, timeout=0)

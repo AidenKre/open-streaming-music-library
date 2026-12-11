@@ -6,13 +6,17 @@ import json
 import os
 import sys
 import time
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Never, TextIO
 
 from app.auth.passwords import AuthBusy, WeakPassword, hash_password, validate_password
 from app.auth.usernames import username_key
+from app.config import Settings
 from app.core.byte_sizes import SizeTooSmall, format_bytes, parse_size
 from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
+from app.core.invariant import not_none
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.storage_limit import StorageLimitKind
 from app.database import DatabaseError
@@ -52,7 +56,7 @@ class _UsageError(Exception):
 
 
 class _Parser(argparse.ArgumentParser):
-    def error(self, message):
+    def error(self, message: str) -> Never:
         raise _UsageError(self.format_usage() + f"app.cli: error: {message}")
 
 
@@ -60,7 +64,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="app.cli", description="The OSML server's admin tool.")
     sub = parser.add_subparsers(dest="group", required=True, parser_class=_Parser)
 
-    def command(group, name, text):
+    def command(group: "argparse._SubParsersAction[_Parser]", name: str, text: str) -> _Parser:
         return group.add_parser(name, help=text, description=text)
 
     users = command(sub, "users", "Manage user accounts.")
@@ -134,7 +138,7 @@ _NOT_A_LIMIT = (
 _NO_PASSWORD = "No answer was read at the prompt; the password was not changed."  # noqa: S105
 
 
-def _ask(ask, text):
+def _ask(ask: Callable[[str], str], text: str) -> str | None:
     """The answer to one prompt, or None on Ctrl-C or end of input. Only around
     the prompts: every one comes before any write."""
     try:
@@ -143,13 +147,21 @@ def _ask(ask, text):
         return None
 
 
-def _iso(ts) -> str:
+def _iso(ts: int | None) -> str:
     if ts is None:
         return "-"
     return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _set_storage_limit(db: Database, user, value, settings, out, err, typed_name) -> int:
+def _set_storage_limit(
+    db: Database,
+    user: dict,
+    value: str,
+    settings: Settings,
+    out: TextIO,
+    err: TextIO,
+    typed_name: str,
+) -> int:
     """Store the user's own limit: a size, none, or default. Everything is checked
     before the write."""
     kind, nbytes = StorageLimitKind.BYTES, None
@@ -196,16 +208,17 @@ def _set_storage_limit(db: Database, user, value, settings, out, err, typed_name
     limit = "none" if usage.limit_bytes is None else format_bytes(usage.limit_bytes)
     if usage.limit_kind is StorageLimitKind.DEFAULT:
         limit += " (default)"
-    if usage.sizes_unknown > 0:
-        tracks = "1 track" if usage.sizes_unknown == 1 else f"{usage.sizes_unknown} tracks"
-        library = (
-            f"at least {format_bytes(usage.library_known)} in the library "
-            f"({tracks} of unknown size)"
-        )
+    # owner_usage always reads the three sums.
+    unknown = not_none(usage.sizes_unknown, "sizes_unknown")
+    known = not_none(usage.library_known, "library_known")
+    counted = not_none(usage.counted, "counted")
+    if unknown > 0:
+        tracks = "1 track" if unknown == 1 else f"{unknown} tracks"
+        library = f"at least {format_bytes(known)} in the library ({tracks} of unknown size)"
     else:
-        library = f"{format_bytes(usage.library_known)} in the library"
+        library = f"{format_bytes(known)} in the library"
     print(
-        f"{user['username']}: limit {limit}, {library}, {format_bytes(usage.counted)} waiting",
+        f"{user['username']}: limit {limit}, {library}, {format_bytes(counted)} waiting",
         file=out,
     )
     return 0
@@ -216,7 +229,7 @@ _NO_FIGURES = (
 )
 
 
-def _stored_work_status(db: Database, err):
+def _stored_work_status(db: Database, err: TextIO) -> tuple[dict | None, bool]:
     """The work monitor's stored value: (value, True), (None, True) when there is none
     (or it is of another format), (None, False) when it could not be read."""
     try:
@@ -238,11 +251,11 @@ def _stored_work_status(db: Database, err):
     return value, True
 
 
-def _or_unknown(value, fmt="{}") -> str:
+def _or_unknown(value: object, fmt: str = "{}") -> str:
     return "unknown" if value is None else fmt.format(value)
 
 
-def _work_status(db: Database, out, err) -> int:
+def _work_status(db: Database, out: TextIO, err: TextIO) -> int:
     status, readable = _stored_work_status(db, err)
     if not readable:
         return 1
@@ -293,7 +306,7 @@ def _work_status(db: Database, out, err) -> int:
     return 0
 
 
-def _list(db: Database, settings, out) -> int:
+def _list(db: Database, settings: Settings, out: TextIO) -> int:
     print(
         "id\tusername\trole\tfolder\tcreated\tdisabled\tdeleting\ttracks\tlibrary_bytes"
         "\tlibrary_sizes_unknown\twaiting_bytes\tlimit_bytes\tlimit_source",
@@ -331,25 +344,31 @@ def _list(db: Database, settings, out) -> int:
 
 
 def main(
-    argv=None, *, settings=None, out=None, err=None, prompt=getpass.getpass, confirm=input
+    argv: Sequence[str] | None = None,
+    *,
+    settings: Settings | None = None,
+    out: TextIO | None = None,
+    err: TextIO | None = None,
+    prompt: Callable[[str], str] = getpass.getpass,
+    confirm: Callable[[str], str] = input,
 ) -> int:
-    out = out if out is not None else sys.stdout
-    err = err if err is not None else sys.stderr
+    stdout: TextIO = out if out is not None else sys.stdout
+    stderr: TextIO = err if err is not None else sys.stderr
     try:
         args = _build_parser().parse_args(argv)
     except _UsageError as exc:
-        print(exc, file=err)
+        print(exc, file=stderr)
         return 2
     except SystemExit as exc:  # --help
         return exc.code if isinstance(exc.code, int) else 0
     if settings is None:
-        settings = _load_settings(err)
+        settings = _load_settings(stderr)
         if settings is None:
             return 2
     lock = None
     if (args.group, args.command) in _LOCKED_COMMANDS:
         # Read-only schema check first: nothing is created for a wrong data dir.
-        if not _schema_ok(server_database(settings.app_data_dir), err):
+        if not _schema_ok(server_database(settings.app_data_dir), stderr):
             return 1
         lock_path = Path(settings.app_data_dir).resolve() / "osml.lock"
         try:
@@ -360,17 +379,17 @@ def main(
                 "running server, or an admin command that is still working. Stop it or wait "
                 "for it to finish, then run the command again; nothing was "
                 f"{_LOCKED_COMMANDS[(args.group, args.command)]}.",
-                file=err,
+                file=stderr,
             )
             return 1
     try:
-        return _run(args, settings, out, err, prompt, confirm)
+        return _run(args, settings, stdout, stderr, prompt, confirm)
     finally:
         if lock is not None:
             lock.release()
 
 
-def _load_settings(err):
+def _load_settings(err: TextIO) -> Settings | None:
     """The server's settings, or None after one line naming each refused one."""
     from pydantic import ValidationError
 
@@ -390,7 +409,7 @@ def _load_settings(err):
         return None
 
 
-def _schema_ok(db: Database, err) -> bool:
+def _schema_ok(db: Database, err: TextIO) -> bool:
     try:
         db.require_current_schema()
     except (DatabaseMissing, SchemaVersionRefused, DatabaseUnreadable) as exc:
@@ -415,7 +434,9 @@ def _folder_bytes(folder: Path) -> int:
     return total
 
 
-def _roots_match_server(db: Database, settings, err, *, ending="nothing was deleted") -> bool:
+def _roots_match_server(
+    db: Database, settings: Settings, err: TextIO, *, ending: str = "nothing was deleted"
+) -> bool:
     """Fails closed: recorded roots that cannot be read or parsed refuse the
     delete. Nothing recorded at all (the server never started) proceeds."""
     for key in RECORDED_ROOT_KEYS:
@@ -451,7 +472,14 @@ def _roots_match_server(db: Database, settings, err, *, ending="nothing was dele
     return True
 
 
-def _delete(db: Database, user, settings, out, err, confirm) -> int:
+def _delete(
+    db: Database,
+    user: dict,
+    settings: Settings,
+    out: TextIO,
+    err: TextIO,
+    confirm: Callable[[str], str],
+) -> int:
     name = user["username"]
     if not _roots_match_server(db, settings, err):
         return 1
@@ -484,7 +512,7 @@ def _delete(db: Database, user, settings, out, err, confirm) -> int:
     return 0
 
 
-def _lastfm_purge(db: Database, out, err, confirm) -> int:
+def _lastfm_purge(db: Database, out: TextIO, err: TextIO, confirm: Callable[[str], str]) -> int:
     answer = _ask(
         confirm, "Type purge to delete every user's Last.fm connection and queued scrobbles: "
     )
@@ -519,7 +547,7 @@ def _lastfm_purge(db: Database, out, err, confirm) -> int:
     return 0
 
 
-def _library_check(db: Database, settings, name, out, err) -> int:
+def _library_check(db: Database, settings: Settings, name: str, out: TextIO, err: TextIO) -> int:
     """Read-only; runs beside the server. Findings are not an error; a user not
     checked in full (not checked, or something unreadable) is: exit 1. It
     never ends in a traceback: Ctrl-C, a database error and an output that
@@ -548,7 +576,9 @@ def _library_check(db: Database, settings, name, out, err) -> int:
         return 1
 
 
-def _check_users(db: Database, settings, name, out, err) -> int:
+def _check_users(
+    db: Database, settings: Settings, name: str, out: ReportOutput, err: TextIO
+) -> int:
     if name is None:
         everyone = db.list_user_folders()
         users = sorted(everyone, key=lambda u: u["id"])
@@ -579,7 +609,14 @@ def _check_users(db: Database, settings, name, out, err) -> int:
     return 0 if in_full else 1
 
 
-def _run(args, settings, out, err, prompt, confirm) -> int:
+def _run(
+    args: argparse.Namespace,
+    settings: Settings,
+    out: TextIO,
+    err: TextIO,
+    prompt: Callable[[str], str],
+    confirm: Callable[[str], str],
+) -> int:
     db = server_database(settings.app_data_dir)
     if not _schema_ok(db, err):
         return 1
@@ -612,7 +649,7 @@ def _run(args, settings, out, err, prompt, confirm) -> int:
     if args.command == "reset-password":
         password = _ask(prompt, "New password: ")
         repeated = None if password is None else _ask(prompt, "Repeat new password: ")
-        if repeated is None:
+        if password is None or repeated is None:
             print(_NO_PASSWORD, file=err)
             return 1
         if password != repeated:

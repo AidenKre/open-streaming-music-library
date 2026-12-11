@@ -15,11 +15,13 @@ oracle: a fresh database filled directly with the final values.
 
 import sqlite3
 import unicodedata
+from pathlib import Path
+from typing import Any
 
 from app.database.tracks import SIZE_UNCHANGED
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
-from tests.database_fixtures import make_db
+from tests.database_fixtures import OwnedTestDatabase, make_db
 
 TABLES = ("fts_tracks", "fts_artists", "fts_albums")
 
@@ -50,7 +52,16 @@ EDITS = [
 ]
 
 
-def _add(db, tmp_path, uuid_id, title, artist, album, album_artist, year):
+def _add(
+    db: OwnedTestDatabase,
+    tmp_path: Path,
+    uuid_id: str,
+    title: str,
+    artist: str | None,
+    album: str | None,
+    album_artist: str | None,
+    year: int | None,
+) -> None:
     metadata = TrackMetaData(
         codec="flac",
         duration=2.0,
@@ -68,12 +79,12 @@ def _add(db, tmp_path, uuid_id, title, artist, album, album_artist, year):
     assert db.add_track(track=track)
 
 
-def _edit(db, uuid_id, fields):
+def _edit(db: OwnedTestDatabase, uuid_id: str, fields: dict[str, str | None]) -> None:
     revision = _read(db, "SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,))[0][0]
     db.apply_track_metadata_edit(uuid_id, fields, revision, file_size=SIZE_UNCHANGED)
 
 
-def _read(db, query, params=()):
+def _read(db: OwnedTestDatabase, query: str, params: tuple[str, ...] = ()) -> list[Any]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return conn.execute(query, params).fetchall()
@@ -81,7 +92,7 @@ def _read(db, query, params=()):
         conn.close()
 
 
-def _terms(db, table):
+def _terms(db: OwnedTestDatabase, table: str) -> dict[Any, tuple[Any, Any]]:
     """{term: (rows holding it, occurrences)} straight from the FTS index."""
     conn = sqlite3.connect(db.context.database_path)
     try:
@@ -94,18 +105,18 @@ def _terms(db, table):
         conn.close()
 
 
-def _row_ids(db, table):
+def _row_ids(db: OwnedTestDatabase, table: str) -> list[Any]:
     return sorted(rowid for (rowid,) in _read(db, f"SELECT rowid FROM {table}"))
 
 
-def _library(db, tmp_path):
+def _library(db: OwnedTestDatabase, tmp_path: Path) -> None:
     for uuid_id, values in TRACKS.items():
         _add(db, tmp_path, uuid_id, *values)
     for uuid_id, fields in EDITS:
         _edit(db, uuid_id, fields)
 
 
-def _fresh_copy(db, tmp_path):
+def _fresh_copy(db: OwnedTestDatabase, tmp_path: Path) -> OwnedTestDatabase:
     """A new database filled directly with the tracks' current values."""
     fresh_dir = tmp_path / "fresh"
     fresh_dir.mkdir()
@@ -119,7 +130,9 @@ def _fresh_copy(db, tmp_path):
     return fresh
 
 
-def test_the_test_data_holds_decomposed_and_precomposed_names(db, tmp_path):
+def test_the_test_data_holds_decomposed_and_precomposed_names(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     _add(db, tmp_path, "t-cafe-nfd", *TRACKS["t-cafe-nfd"])
 
     stored = _read(db, "SELECT title, artist FROM trackmetadata")[0]
@@ -130,7 +143,9 @@ def test_the_test_data_holds_decomposed_and_precomposed_names(db, tmp_path):
     assert unicodedata.normalize("NFC", stored[1]) != stored[1]
 
 
-def test_after_inserts_and_edits_the_search_tables_hold_only_the_current_terms(db, tmp_path):
+def test_after_inserts_and_edits_the_search_tables_hold_only_the_current_terms(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     _library(db, tmp_path)
     fresh = _fresh_copy(db, tmp_path)
 
@@ -145,7 +160,9 @@ def test_after_inserts_and_edits_the_search_tables_hold_only_the_current_terms(d
     assert "ignored" in _terms(db, "fts_tracks")  # t-sigur's artist once its album artist went
 
 
-def test_after_inserts_edits_and_deletes_the_three_search_tables_are_empty(db, tmp_path):
+def test_after_inserts_edits_and_deletes_the_three_search_tables_are_empty(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     _library(db, tmp_path)
     assert all(_terms(db, table) for table in TABLES)
 
@@ -159,7 +176,9 @@ def test_after_inserts_edits_and_deletes_the_three_search_tables_are_empty(db, t
     assert _read(db, "SELECT count(*) FROM albums") == [(0,)]
 
 
-def test_deleting_every_track_without_edits_empties_the_search_tables(db, tmp_path):
+def test_deleting_every_track_without_edits_empties_the_search_tables(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     for uuid_id, values in TRACKS.items():
         _add(db, tmp_path, uuid_id, *values)
 

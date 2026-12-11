@@ -8,22 +8,27 @@ waits), so the order of the threads is fixed by events, not by timing.
 
 import os
 import threading
+from collections.abc import Callable, Generator
 from pathlib import Path
+from types import TracebackType
+
+import pytest
 
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 
 GATE_TIMEOUT_S = 10  # a safety bound only; every wait below is released by an event
 
 
-def gated_dir(path: Path):
-    """``path`` as a folder whose first ``iterdir`` signals ``entered`` and waits for ``release``."""
+def gated_dir(path: Path) -> tuple[Path, threading.Event, threading.Event]:
+    """``path`` as a folder whose first ``iterdir`` signals ``entered`` and
+    waits for ``release``."""
     entered = threading.Event()
     release = threading.Event()
 
     class GatedDir(type(path)):
         _gated = False
 
-        def iterdir(self):
+        def iterdir(self) -> Generator[Path, None, None]:
             if not GatedDir._gated:
                 GatedDir._gated = True
                 entered.set()
@@ -40,10 +45,10 @@ def write(path: Path, size: int, mtime: float | None = None) -> Path:
     return path
 
 
-def run(target) -> tuple[threading.Thread, dict]:
+def run(target: Callable[[], object]) -> tuple[threading.Thread, dict]:
     out: dict = {}
 
-    def body():
+    def body() -> None:
         try:
             out["value"] = target()
         # Reason: a thread's failure is surfaced by the test's asserts
@@ -55,7 +60,7 @@ def run(target) -> tuple[threading.Thread, dict]:
     return thread, out
 
 
-def test_generation_answers_while_an_insert_prunes(tmp_path):
+def test_generation_answers_while_an_insert_prunes(tmp_path: Path) -> None:
     folder, entered, release = gated_dir(tmp_path / "cache")
     cache = EncodedCache(EncodedCacheContext(cache_dir=folder, max_size_bytes=250))
     oldest = write(cache.path_for("old", "128"), 100, mtime=1_000)
@@ -83,22 +88,25 @@ def test_generation_answers_while_an_insert_prunes(tmp_path):
 class AcquireSignal:
     """Wraps a lock; sets ``second`` when a second ``with`` starts on it."""
 
-    def __init__(self, lock):
+    def __init__(self, lock: threading.Lock) -> None:
         self._lock = lock
         self._count = 0
         self.second = threading.Event()
 
-    def __enter__(self):
+    def __enter__(self) -> bool:
         self._count += 1
         if self._count == 2:
             self.second.set()
         return self._lock.__enter__()
 
-    def __exit__(self, *exc):
+    def __exit__(
+        self,
+        *exc: *tuple[type[BaseException] | None, BaseException | None, TracebackType | None],
+    ) -> None:
         return self._lock.__exit__(*exc)
 
 
-def test_a_file_inserted_while_another_insert_prunes_is_not_pruned_by_it(tmp_path):
+def test_a_file_inserted_while_another_insert_prunes_is_not_pruned_by_it(tmp_path: Path) -> None:
     # The second insert's file is the oldest by mtime (os.replace keeps the source's
     # mtime), so a prune that could see it would delete it first. Its insert must
     # still return a file that exists.
@@ -127,7 +135,7 @@ def test_a_file_inserted_while_another_insert_prunes_is_not_pruned_by_it(tmp_pat
     assert cache.path_for("b", "128").exists()  # the just-inserted file was not pruned
 
 
-def test_a_file_removed_beside_a_prune_counts_as_freed(tmp_path):
+def test_a_file_removed_beside_a_prune_counts_as_freed(tmp_path: Path) -> None:
     # remove_all_for_uuid no longer waits for a prune. A file it deletes after the
     # prune listed the folder has freed its space all the same: the prune must not
     # evict a further file for it.
@@ -137,7 +145,7 @@ def test_a_file_removed_beside_a_prune_counts_as_freed(tmp_path):
     class ListedDir(type(tmp_path)):
         _gated = False
 
-        def iterdir(self):
+        def iterdir(self) -> Generator[Path, None, None]:
             entries = list(super().iterdir())
             yield from entries
             if not ListedDir._gated:  # the prune has stat'ed every entry
@@ -170,7 +178,9 @@ def test_a_file_removed_beside_a_prune_counts_as_freed(tmp_path):
     assert kept.exists()  # 300 listed, 100 removed beside the prune: 200 fits the 250 budget
 
 
-def test_evicting_one_track_lists_no_folder_and_removes_its_four_encodes(tmp_path, monkeypatch):
+def test_evicting_one_track_lists_no_folder_and_removes_its_four_encodes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # remove_all_for_uuid runs under the lock every encode start takes. It
     # names the track's files instead of listing a folder of thousands.
     folder = tmp_path / "cache"
@@ -182,11 +192,11 @@ def test_evicting_one_track_lists_no_folder_and_removes_its_four_encodes(tmp_pat
     listed: list[str] = []
     real_listdir, real_scandir = os.listdir, os.scandir
 
-    def listdir(path="."):
+    def listdir(path: str | os.PathLike[str] = ".") -> list[str]:
         listed.append(os.fspath(path))
         return real_listdir(path)
 
-    def scandir(path="."):
+    def scandir(path: str | os.PathLike[str] = ".") -> "os._ScandirIterator[str]":
         listed.append(os.fspath(path))
         return real_scandir(path)
 

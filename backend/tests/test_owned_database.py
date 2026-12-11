@@ -6,5 +6,5 @@ from app.library import OWNED_METHODS
 from tests.owned_database import OWNER_METHODS
 
 
-def test_every_method_the_adapter_fills_an_owner_for_is_an_owned_method():
+def test_every_method_the_adapter_fills_an_owner_for_is_an_owned_method() -> None:
     assert set(OWNER_METHODS) - OWNED_METHODS == set()

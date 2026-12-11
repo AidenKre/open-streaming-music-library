@@ -7,25 +7,27 @@ advertises it as ``/app/info`` -> ``server: {instance_id}``.
 """
 
 import uuid
+from pathlib import Path
 
+from tests.conftest import OpenAppClient
 from tests.schema_fixtures import open_database
 
 
-def _assert_uuid4(value):
+def _assert_uuid4(value: object) -> None:
     assert isinstance(value, str)
     parsed = uuid.UUID(value)
     assert parsed.version == 4
     assert str(parsed) == value  # canonical lowercase hyphenated form
 
 
-def test_fresh_database_gets_an_instance_id(tmp_path):
+def test_fresh_database_gets_an_instance_id(tmp_path: Path) -> None:
     db = open_database(tmp_path / "database.db")
     instance_id = db.get_server_instance_id()
     _assert_uuid4(instance_id)
     assert db.get_setting("server_instance_id") == instance_id
 
 
-def test_instance_id_survives_restart_and_settings_writes(tmp_path):
+def test_instance_id_survives_restart_and_settings_writes(tmp_path: Path) -> None:
     path = tmp_path / "database.db"
     first = open_database(path).get_server_instance_id()
 
@@ -36,13 +38,13 @@ def test_instance_id_survives_restart_and_settings_writes(tmp_path):
     assert open_database(path).get_server_instance_id() == first
 
 
-def test_distinct_databases_have_distinct_ids(tmp_path):
+def test_distinct_databases_have_distinct_ids(tmp_path: Path) -> None:
     a = open_database(tmp_path / "a" / "database.db").get_server_instance_id()
     b = open_database(tmp_path / "b" / "database.db").get_server_instance_id()
     assert a != b
 
 
-def test_app_info_advertises_the_server_block(open_app_client):
+def test_app_info_advertises_the_server_block(open_app_client: OpenAppClient) -> None:
     with open_app_client(music_dir="data-music", import_dir="data-import") as client:
         info = client.get("/app/info").json()
         stored = client.app.state.database.get_server_instance_id()
@@ -53,7 +55,7 @@ def test_app_info_advertises_the_server_block(open_app_client):
     assert "conversion" in info
 
 
-def test_app_info_instance_id_is_stable_across_app_restarts(open_app_client):
+def test_app_info_instance_id_is_stable_across_app_restarts(open_app_client: OpenAppClient) -> None:
     with open_app_client(music_dir="data-music", import_dir="data-import") as client:
         first = client.get("/app/info").json()["server"]["instance_id"]
     with open_app_client(music_dir="data-music", import_dir="data-import") as client:
