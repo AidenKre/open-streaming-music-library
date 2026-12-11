@@ -25,6 +25,9 @@ CODEGEN_INPUTS = (
     "pubspec.lock",
     "pubspec_overrides.yaml",
     "analysis_options.yaml",
+    # the folders build.yaml names for drift's schema files and migration tests
+    "drift_schemas/",
+    "test/drift/",
 )
 GENERATED = "lib/database/database.g.dart"
 STAMP = ".dart_tool/osml-codegen-stamp"
