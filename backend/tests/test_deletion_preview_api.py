@@ -411,6 +411,9 @@ def test_the_preview_writes_nothing(
     gone = _add(me, tmp_path, "Gone")
     assert delete_track(me, gone.uuid_id)
     theirs = _add(sam, tmp_path, "Theirs")
+    # The app's own periodic writers must not commit between the two snapshots.
+    assert client.app.state.work_monitor.stop()
+    assert client.app.state.size_pass.stop()
     before = dump(me.unbound_database)
 
     response = _preview(
