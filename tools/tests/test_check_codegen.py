@@ -61,11 +61,43 @@ def test_codegen_fetches_missing_packages_builds_once_and_then_does_nothing(
     assert len(checkout.calls) == 2
 
 
+# A database library like the app's: one app file imported directly, one only through it.
+DATABASE = {
+    "frontend/lib/database/database.dart": (
+        "import 'package:frontend/models/dto/client_track_dto.dart';\n"
+        "import 'package:frontend/models/editable_fields.dart';\n"
+        "part 'database.g.dart';\n"
+        "@DriftDatabase(tables: [])\n"
+        "class AppDatabase {}\n"
+    ),
+    "frontend/lib/models/dto/client_track_dto.dart": (
+        "import 'package:frontend/services/local_resettable.dart';\n"
+    ),
+    "frontend/lib/models/editable_fields.dart": "class EditableFields {}\n",
+    "frontend/lib/services/local_resettable.dart": "class LocalResettable {}\n",
+}
+
+
 @pytest.mark.parametrize(
     "name",
-    [*check_codegen.CODEGEN_INPUTS[1:], "lib/database/tables.dart", "lib/database/new.dart"],
+    [
+        "lib/models/dto/client_track_dto.dart",
+        "lib/models/editable_fields.dart",
+        "lib/services/local_resettable.dart",
+        "build.yaml",
+        "pubspec.yaml",
+        "pubspec.lock",
+        "pubspec_overrides.yaml",
+        "analysis_options.yaml",
+        "drift_schemas/default/drift_schema_v1.json",
+        "test/drift/default/migration_test.dart",
+        "lib/database/tables.dart",
+        "lib/database/new.dart",
+    ],
 )
 def test_a_changed_input_makes_the_code_stale(checkout: Checkout, name: str) -> None:
+    for path, text in DATABASE.items():
+        checkout.write(path, text)
     checkout.generated()
     assert not stale(checkout)
     checkout.write(f"frontend/{name}")
@@ -87,7 +119,7 @@ def test_other_files_leave_the_code_current_but_a_missing_output_does_not(
     assert stale(checkout)
 
 
-def test_the_inputs_hold_every_app_file_the_database_library_reaches() -> None:
+def test_the_inputs_cover_what_the_database_library_imports() -> None:
     front = Path(__file__).resolve().parents[2] / "frontend"
     inputs = set(check_codegen.codegen_sources(front))
     assert front / "lib/database/database.dart" in inputs
