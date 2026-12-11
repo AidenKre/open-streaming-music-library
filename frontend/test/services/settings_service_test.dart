@@ -436,7 +436,8 @@ void main() {
         expect(container.read(streamQualityProvider), '256');
         expect(container.read(downloadQualityProvider), originalQuality);
 
-        // Release the GET; the reconcile then updates state to the backend value.
+        // Release the GET; the reconcile then updates state to the backend
+        // value.
         getCompleter.complete(qualityResponse('128'));
         await container.read(settingsProvider.notifier).debugBackendSyncDone;
         expect(container.read(settingsProvider).value!.streamQuality, '128');

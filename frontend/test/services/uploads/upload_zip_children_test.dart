@@ -242,7 +242,8 @@ void main() {
     expect(z(valid: 3).countsText, '3 valid · 0 failed');
     expect(
       z(valid: 1, checking: 2, cancelled: 1, skipped: 0).countsText,
-      '1 valid · 0 failed · 0 other files ignored · 2 still checking · 1 cancelled',
+      '1 valid · 0 failed · 0 other files ignored · 2 still checking '
+      '· 1 cancelled',
     );
     // Large counts carry their separators, as every count on the page.
     expect(

@@ -24,7 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/test_container.dart';
 
 const _blob = {
-  'entities': {},
+  'entities': <dynamic, dynamic>{},
   'history': {'version': 1},
   'uploads': {
     'version': 1,
@@ -153,7 +153,9 @@ void main() {
     final c = testContainer(
       overrides: [
         appInfoProvider.overrideWith(
-          (ref) async => AppInfo.fromJson({'entities': {}}).asBuiltInDefault(),
+          (ref) async => AppInfo.fromJson({
+            'entities': <dynamic, dynamic>{},
+          }).asBuiltInDefault(),
         ),
       ],
     );
@@ -175,7 +177,7 @@ void main() {
         offline: false,
         server: () => http.Response(
           jsonEncode({
-            'entities': {},
+            'entities': <dynamic, dynamic>{},
             'uploads': {'version': 1}, // no limits object
           }),
           200,
@@ -249,7 +251,7 @@ void main() {
           offline: false,
           server: () => http.Response(
             jsonEncode({
-              'entities': {},
+              'entities': <dynamic, dynamic>{},
               'history': {'version': 1},
               'library_tools': {'version': 1, 'server_delete': true},
             }),
@@ -297,7 +299,7 @@ void main() {
     test('a cached answer without the block stays absent after a failed '
         'read', () async {
       SharedPreferences.setMockInitialValues({
-        'appInfo.cache': jsonEncode({'entities': {}}),
+        'appInfo.cache': jsonEncode({'entities': <dynamic, dynamic>{}}),
       });
       final c = _container(
         offline: false,

@@ -14,7 +14,7 @@ int? _version(Object? block) {
 
 /// A limit kept only when it is an `int` >= 1 (the server never advertises
 /// 0); otherwise unknown (null).
-int? _limit(Map limits, String key) {
+int? _limit(Map<Object?, Object?> limits, String key) {
   final v = jsonCountOrNull(limits, key);
   return v != null && v >= 1 ? v : null;
 }
@@ -39,7 +39,7 @@ sealed class SizeLimit {
   /// The key present with null is no limit; an int of at least 1 is that
   /// many bytes; an absent key or anything else is unknown. Never read
   /// through the lenient count reader: there null means unknown.
-  static SizeLimit read(Map json, String key) {
+  static SizeLimit read(Map<Object?, Object?> json, String key) {
     if (!json.containsKey(key)) return const SizeLimitUnknown();
     final value = json[key];
     if (value == null) return const SizeLimitNone();
@@ -74,7 +74,7 @@ class UploadLimits {
     this.receivesPerDevice,
   });
 
-  factory UploadLimits.fromJson(Map limits) => UploadLimits(
+  factory UploadLimits.fromJson(Map<Object?, Object?> limits) => UploadLimits(
     maxFilesPerBatch: _limit(limits, 'max_files_per_batch'),
     maxFileBytes: SizeLimit.read(limits, 'max_file_bytes'),
     maxBatchBytes: _limit(limits, 'max_batch_bytes'),

@@ -6,7 +6,7 @@ import signal
 
 import pytest
 
-from tools import check
+from tools import check, check_session
 from tools.tests.conftest import Checkout
 
 FIX = ["ruff", "check", "--fix", "--unfixable", "F401"]
@@ -340,4 +340,4 @@ def test_stopping_check_py_stops_the_tool_it_runs(checkout: Checkout) -> None:
     checkout.write("tools/helper.py")
     assert run("fix", "--base", "HEAD") == 128 + signal.SIGTERM
     assert checkout.kills[0] == (checkout.tools[0].pid, signal.SIGTERM)
-    assert (len(checkout.calls), check._children) == (1, [])
+    assert (len(checkout.calls), check_session._children) == (1, [])

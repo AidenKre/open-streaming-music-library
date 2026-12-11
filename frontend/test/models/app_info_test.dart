@@ -22,7 +22,7 @@ void main() {
                 'editable': true,
               },
             ],
-            'actions': [],
+            'actions': <dynamic>[],
           },
         },
       });
@@ -37,7 +37,7 @@ void main() {
       final info = AppInfo.fromJson({
         'entities': {
           'track': {
-            'fields': [],
+            'fields': <dynamic>[],
             'actions': ['convert'],
           },
         },
@@ -57,7 +57,7 @@ void main() {
     });
 
     test('missing conversion block defaults to empty capabilities', () {
-      final info = AppInfo.fromJson({'entities': {}});
+      final info = AppInfo.fromJson({'entities': <dynamic, dynamic>{}});
       expect(info.conversion.targets, isEmpty);
       expect(info.conversion.bitratePresets, isEmpty);
     });
@@ -81,7 +81,7 @@ void main() {
         'drops conversion', () {
       final info = AppInfo.fromJson({
         'entities': {
-          'track': {'fields': [], 'actions': []},
+          'track': {'fields': <dynamic>[], 'actions': <dynamic>[]},
         },
         'conversion': {
           'targets': [
@@ -102,12 +102,12 @@ void main() {
         'blocks stay', () {
       final info = AppInfo.fromJson({
         'entities': {
-          'album': {'fields': 'title', 'actions': []},
+          'album': {'fields': 'title', 'actions': <dynamic>[]},
           'track': {
             'fields': [
               {'key': 'title', 'label': 'Title', 'valueType': 'text'},
             ],
-            'actions': [],
+            'actions': <dynamic>[],
           },
         },
         'history': {'version': 1},
@@ -200,7 +200,7 @@ void main() {
                 'editable': true,
               },
             ],
-            'actions': [],
+            'actions': <dynamic>[],
           },
         },
       });
@@ -219,7 +219,7 @@ void main() {
                 'editable': false,
               },
             ],
-            'actions': [],
+            'actions': <dynamic>[],
           },
         },
       });

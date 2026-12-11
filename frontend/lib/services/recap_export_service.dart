@@ -5,24 +5,36 @@ import 'package:frontend/models/annual_recap.dart';
 import 'package:frontend/models/listening_stats.dart';
 
 const _noteTimes =
-    "All times are UTC. A listen counts in the day, month and year in which it started.";
+    "All times are UTC. A listen counts in the day, "
+    "month and year in which it started.";
 
 const _noteListeningTime =
-    "Listening time is recorded playback time. Rewinding and playing on two devices at once both add time, and a listen cut short when the app was stopped may lose its last seconds.";
+    "Listening time is recorded playback time. "
+    "Rewinding and playing on two devices at once both "
+    "add time, and a listen cut short when the app was stopped may lose "
+    "its last seconds.";
 
 const _noteQualifiedPlay =
-    "A qualified play is a listen of at least 30 seconds, or of at least half the track when the track is shorter than a minute. This is OSML's own threshold.";
+    "A qualified play is a listen of at least 30 seconds, "
+    "or of at least half the track when the track is shorter than a minute. "
+    "This is OSML's own threshold.";
 
 const _noteNames =
-    "Names are the library's current metadata when the recap was generated, not the names at the time of listening.";
+    "Names are the library's current metadata when the recap "
+    "was generated, not the names at the time of listening.";
 
 /// Names the export's "unavailable" figures as the screens do ("Deleted or
 /// unknown tracks").
 const _noteUnavailable =
-    "The \"unavailable\" figures count listening to deleted or unknown tracks (tracks that were deleted or are not in this device's library). They are included in the totals but in no top list.";
+    "The \"unavailable\" figures count "
+    "listening to deleted or unknown tracks (tracks that were deleted "
+    "or are not in this device's library). They are included in the totals "
+    "but in no top list.";
 
 const _noteLocalHistory =
-    "Counted from the listening history on this device when the recap was generated. Listens from other devices that had not synced yet are not included.";
+    "Counted from the listening history on this device "
+    "when the recap was generated. Listens from other devices "
+    "that had not synced yet are not included.";
 
 const _noteYearSoFar =
     "Year so far: listens are counted up to the generated time.";

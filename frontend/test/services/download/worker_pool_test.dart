@@ -386,7 +386,7 @@ void main() {
       expect(row.filePath, isNull, reason: 'the late commit was recorded');
       final tracks = Directory('${tempDir.path}/tracks');
       expect(
-        tracks.existsSync() ? tracks.listSync() : const [],
+        tracks.existsSync() ? tracks.listSync() : const <FileSystemEntity>[],
         isEmpty,
         reason: 'the late commit left a file',
       );

@@ -36,8 +36,9 @@ final _badAccountChars = RegExp(
   unicode: true,
 );
 
-/// The account name when plausible: 1-64 characters (runes) with no control, format, surrogate or separator
-/// characters, and not `.` or `..`; otherwise null.
+/// The account name when plausible: 1-64 characters (runes) with no control,
+/// format, surrogate or separator characters, and not `.` or `..`; otherwise
+/// null.
 String? plausibleLastfmAccountName(Object? v) {
   if (v is! String) return null;
   final n = v.runes.length;
@@ -46,8 +47,9 @@ String? plausibleLastfmAccountName(Object? v) {
   return v;
 }
 
-/// The operator's registered application name when plausible: a trimmed string of 1-100 characters
-/// (runes) with no control, format, surrogate or line/paragraph separator characters; otherwise null.
+/// The operator's registered application name when plausible: a trimmed string
+/// of 1-100 characters (runes) with no control, format, surrogate or
+/// line/paragraph separator characters; otherwise null.
 String? plausibleLastfmAppName(Object? v) {
   if (v is! String) return null;
   final t = v.trim();

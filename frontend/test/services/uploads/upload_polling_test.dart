@@ -525,7 +525,8 @@ void main() {
           ),
           isTrue,
           reason:
-              'upload_intents is read through its run index by run id:\n$details',
+              'upload_intents is read through its run index '
+              'by run id:\n$details',
         );
         expect(
           details.where((d) => d.startsWith('SCAN upload_intents')),
@@ -827,7 +828,10 @@ void main() {
           'base_review_version': 1,
           'edits': <String, Object?>{},
           'write_tags': false,
-          'acknowledged_duplicates': {'library_tracks': [], 'staged_items': []},
+          'acknowledged_duplicates': {
+            'library_tracks': <dynamic>[],
+            'staged_items': <dynamic>[],
+          },
         },
       );
       await h.pump();
@@ -967,7 +971,10 @@ void main() {
           'base_review_version': 1,
           'edits': <String, Object?>{},
           'write_tags': false,
-          'acknowledged_duplicates': {'library_tracks': [], 'staged_items': []},
+          'acknowledged_duplicates': {
+            'library_tracks': <dynamic>[],
+            'staged_items': <dynamic>[],
+          },
         },
       );
       await h.pump();

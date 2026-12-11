@@ -285,7 +285,8 @@ void main() {
   test(
     'files come in name order, folders after their parent in name order',
     () async {
-      // A listing in reverse name order: the file system's order must not decide the order of selection, review and transfer.
+      // A listing in reverse name order: the file system's order must not
+      // decide the order of selection, review and transfer.
       await write('z/2.mp3', 1);
       await write('z/1.mp3', 1);
       await write('m/1.mp3', 1);

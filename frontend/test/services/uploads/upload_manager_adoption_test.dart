@@ -489,7 +489,11 @@ void main() {
       'x',
       ReviewActionKind.commit,
       reviewVersion: 1,
-      body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+      body: {
+        'base_review_version': 1,
+        'edits': <dynamic, dynamic>{},
+        'write_tags': false,
+      },
     );
     await h.pump();
 
@@ -668,8 +672,10 @@ void main() {
 
     // The server lists no batch u-1: it forgot it (retention).
     void forgotten() {
-      h.api.onListBatches = (after) async =>
-          UploadBatchPage.fromJson({'batches': [], 'next_after': null});
+      h.api.onListBatches = (after) async => UploadBatchPage.fromJson({
+        'batches': <dynamic>[],
+        'next_after': null,
+      });
       h.api.onGetBatch = (batch) async =>
           throw apiError(404, 'upload_batch_not_found', retryable: false);
     }
@@ -819,8 +825,10 @@ void main() {
         await h.pump();
         expect((await row('x'))!['last_state'], 'on_other_device');
         // The server forgot the batch: it lists it no more.
-        h.api.onListBatches = (after) async =>
-            UploadBatchPage.fromJson({'batches': [], 'next_after': null});
+        h.api.onListBatches = (after) async => UploadBatchPage.fromJson({
+          'batches': <dynamic>[],
+          'next_after': null,
+        });
         h.api.onListItems = (batch, after) async =>
             throw apiError(404, 'upload_batch_not_found', retryable: false);
         poll();
@@ -1001,7 +1009,11 @@ void main() {
         'u-2',
         ReviewActionKind.commit,
         reviewVersion: 1,
-        body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+        body: {
+          'base_review_version': 1,
+          'edits': <dynamic, dynamic>{},
+          'write_tags': false,
+        },
       );
       await h.pump();
 
