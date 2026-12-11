@@ -4,8 +4,9 @@ Usage: ci_scope.py --event NAME --base REF [--output FILE] [--summary FILE]
 
 Compares the merge base of REF and HEAD with HEAD and prints, and appends to
 --output (the step's GitHub outputs):
-  frontend=mac|contracts|none   the app job on a Mac; only the app tests that read
-                                server files, on Linux; or nothing
+  frontend=mac|contracts|none   the app's checks in full, on Linux, and its macOS
+                                build on a Mac; only the app tests that read server
+                                files, on Linux; or nothing
   backend_macos=mac|none        the server tests that need macOS
   contract_tests=PATHS          those app tests, from frontend/, space-separated
 --summary gets the same decision in Markdown. Anything it cannot read runs on the Mac.
@@ -208,7 +209,7 @@ def decide(event: str, changed: Sequence[str] | None, root: Path) -> Scope:
     app = [n for n in changed if n.startswith("frontend/")]
     if app:
         frontend = MAC
-        reasons.append(f"frontend on a Mac: {app[0]} changed")
+        reasons.append(f"frontend in full, with the macOS build: {app[0]} changed")
     elif any(n.startswith("backend/") for n in changed):
         tests = contract_tests(root)
         if tests and not any(re.search(r"\s", t) for t in tests):
@@ -220,7 +221,10 @@ def decide(event: str, changed: Sequence[str] | None, root: Path) -> Scope:
         else:
             frontend = MAC
             tests = []
-            reasons.append("frontend on a Mac: the app's tests that read server files not found")
+            reasons.append(
+                "frontend in full, with the macOS build: the app's tests that read"
+                " server files not found"
+            )
     else:
         frontend = NONE
         reasons.append("frontend without a Mac: neither the app nor the server changed")

@@ -82,28 +82,29 @@ jobs:
       - name: shape
         run: uv run --project backend --locked python tools/shape_check.py --base "$BASE"
 
-  # On Linux it runs only the app's tests that read server files, when the server
-  # changed, or nothing.
-  frontend:
+  # The app's checks on Linux: format, analysis, every test with coverage, and
+  # diff-cover. When only the server changed it runs only the app's tests that read
+  # server files; when neither did, nothing. The nightly reference run repeats every
+  # test on macOS.
+  frontend-linux:
     needs: scope
     if: ${{ !cancelled() }}
-    # macos-15 is pinned: a new image can break the macOS build with no code change
-    runs-on: ${{ contains(fromJSON('["contracts","none"]'), needs.scope.outputs.frontend) && 'ubuntu-latest' || 'macos-15' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      ON: ${{ contains(fromJSON('["contracts","none"]'), needs.scope.outputs.frontend) && needs.scope.outputs.frontend || 'mac' }}
+      ON: ${{ contains(fromJSON('["contracts","none"]'), needs.scope.outputs.frontend) && needs.scope.outputs.frontend || 'all' }}
       CONTRACT_TESTS: ${{ needs.scope.outputs.contract_tests }}
     defaults:
       run:
         working-directory: frontend
     steps:
-      - if: env.ON != 'mac'
+      - if: env.ON != 'all'
         working-directory: .
         run: |
           if [ "$ON" = contracts ]; then
-            say="No Mac used: only the app's tests that read server files ran, on Linux."
+            say="Only the app's tests that read server files ran."
           else
-            say="No Mac used: nothing the app job checks changed, so nothing ran."
+            say="Nothing the app job checks changed, so nothing ran."
           fi
           echo "::notice::$say"
           echo "$say" >>"$GITHUB_STEP_SUMMARY"
@@ -117,13 +118,17 @@ jobs:
           channel: stable
           flutter-version-file: frontend/pubspec.yaml
           cache: true
-      - if: env.ON == 'mac'
+      - if: env.ON == 'all'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # drift's tests open the system sqlite as libsqlite3.so, which only the
+      # development package provides.
+      - if: env.ON != 'none'
+        run: grep -q 'libsqlite3\.so ' <<<"$(ldconfig -p)" || { sudo apt-get update && sudo apt-get install -y libsqlite3-dev; }
       - if: env.ON != 'none'
         run: flutter pub get --enforce-lockfile
       # Tracked files only, before build_runner: the generated files follow the
       # generator's own formatter.
-      - if: env.ON == 'mac'
+      - if: env.ON == 'all'
         run: git ls-files -z '*.dart' | xargs -0 dart format --output=none --set-exit-if-changed
       - if: env.ON != 'none'
         uses: ./.github/actions/dart-codegen
@@ -132,31 +137,64 @@ jobs:
           read -ra files <<<"$CONTRACT_TESTS"
           if [ "${#files[@]}" -eq 0 ]; then echo "no test files given"; exit 1; fi
           flutter test --timeout 15s "${files[@]}"
-      - if: env.ON == 'mac'
+      - if: env.ON == 'all'
         run: flutter analyze --fatal-infos
       # The README's fast command, with one shard per runner core.
-      - if: env.ON == 'mac'
-        run: dart run tool/gen_test_shards.dart --shards 3
+      - if: env.ON == 'all'
+        run: dart run tool/gen_test_shards.dart --shards 4
       # A test that imports every file in lib/, so a file no test loads counts as
       # uncovered instead of missing from lcov.info.
-      - if: env.ON == 'mac' && github.event_name == 'pull_request'
+      - if: env.ON == 'all' && github.event_name == 'pull_request'
         working-directory: .
         run: python3 tools/check.py coverage-imports
-      - if: env.ON == 'mac'
+      - if: env.ON == 'all'
         run: |
           files=(test_shards/shard_*.dart)
           if [ -e test_shards/coverage_imports_test.dart ]; then files+=(test_shards/coverage_imports_test.dart); fi
-          flutter test --coverage --concurrency=3 --timeout 15s "${files[@]}"
-      - if: env.ON == 'mac'
+          flutter test --coverage --concurrency=4 --timeout 15s "${files[@]}"
+      - if: env.ON == 'all'
         run: if [ -s test_shards/excluded.txt ]; then flutter test --timeout 15s $(cat test_shards/excluded.txt); fi
       # coverage-assert rewrites lcov.info's paths to frontend/lib/..., as git names
       # them, so diff-cover runs from the root.
-      - if: env.ON == 'mac' && github.event_name == 'pull_request'
+      - if: env.ON == 'all' && github.event_name == 'pull_request'
         working-directory: .
         run: python3 tools/check.py coverage-assert --base "$BASE"
-      - if: env.ON == 'mac' && github.event_name == 'pull_request'
+      - if: env.ON == 'all' && github.event_name == 'pull_request'
         working-directory: .
         run: uv run --project backend --locked diff-cover frontend/coverage/lcov.info --compare-branch="$BASE" --fail-under=80
+
+  # What needs a Mac: the timing test, whose budget was set on one, and the macOS
+  # build. On Linux, when the app's checks do not run in full, it runs nothing.
+  frontend-macos:
+    needs: scope
+    if: ${{ !cancelled() }}
+    # macos-15 is pinned: a new image can break the macOS build with no code change
+    runs-on: ${{ contains(fromJSON('["contracts","none"]'), needs.scope.outputs.frontend) && 'ubuntu-latest' || 'macos-15' }}
+    timeout-minutes: 30
+    env:
+      ON: ${{ contains(fromJSON('["contracts","none"]'), needs.scope.outputs.frontend) && 'none' || 'mac' }}
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - if: env.ON != 'mac'
+        working-directory: .
+        run: |
+          say="No Mac used: the app's checks did not run in full, so nothing ran."
+          echo "::notice::$say"
+          echo "$say" >>"$GITHUB_STEP_SUMMARY"
+      - if: env.ON == 'mac'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: env.ON == 'mac'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version-file: frontend/pubspec.yaml
+          cache: true
+      - if: env.ON == 'mac'
+        run: flutter pub get --enforce-lockfile
+      - if: env.ON == 'mac'
+        uses: ./.github/actions/dart-codegen
       # A timing budget, so it runs by itself; the shards skip it.
       - if: env.ON == 'mac'
         run: flutter test --concurrency=1 --timeout 200s test/repositories/suggestion_pools_perf_test.dart
@@ -164,6 +202,21 @@ jobs:
           OSML_PERF_EVIDENCE: "1"
       - if: env.ON == 'mac'
         run: flutter build macos --debug
+
+  # The app's one check: it passes only when both app jobs above passed. A failed,
+  # cancelled or skipped job fails it.
+  frontend:
+    needs: [frontend-linux, frontend-macos]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          LINUX: ${{ needs.frontend-linux.result }}
+          MAC: ${{ needs.frontend-macos.result }}
+        run: |
+          echo "frontend-linux: ${LINUX:-unknown}, frontend-macos: ${MAC:-unknown}"
+          [ "$LINUX" = success ] && [ "$MAC" = success ]
 
   large-archive:
     runs-on: ubuntu-latest
