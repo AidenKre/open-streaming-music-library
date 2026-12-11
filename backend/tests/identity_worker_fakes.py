@@ -7,7 +7,7 @@ writer "mid-compute" (after the bytes were read, before the result returns).
 import hashlib
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from app import config
 from app.services.audio_identity import KIND_PCM, ExactAudioHash, ExactUnavailable

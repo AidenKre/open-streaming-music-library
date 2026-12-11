@@ -62,7 +62,8 @@ class LoadProbe:
     def _read(self) -> float | None:
         try:
             load = float(self._loadavg()[0])
-        except Exception:
+        # Reason: Any failure to read the load average marks the probe as not working.
+        except Exception:  # noqa: BLE001
             self.works = False
             return None
         self.works = True

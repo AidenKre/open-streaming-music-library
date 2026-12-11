@@ -558,7 +558,7 @@ def test_an_organized_file_reports_its_track_owner_library_path_and_read_signatu
 
 
 def test_a_file_that_is_not_imported_reports_nothing(pipeline_env):
-    db, _sam, organizer, on_imported, tmp = pipeline_env
+    _, _sam, organizer, on_imported, tmp = pipeline_env
     source = tmp / "import" / "lucky.flac"
     source.parent.mkdir(parents=True)
     source.write_bytes(b"x")

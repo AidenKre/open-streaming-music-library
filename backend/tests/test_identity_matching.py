@@ -13,7 +13,6 @@ from itertools import combinations
 import pytest
 
 from app.database.database import Database
-from app.services import identity_worker
 from tests.identity_matching_test_helpers import mark_stale
 from tests.identity_worker_fakes import T0, FakeClock, make_worker
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql

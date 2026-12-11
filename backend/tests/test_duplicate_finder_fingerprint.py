@@ -484,7 +484,7 @@ def test_the_helper_finder_gives_the_matches_of_the_in_process_finder_in_the_sam
     for i in range(5):
         fp_track(db, f"lib{i}", noisy(BASE, i % 4))
     fp_track(db, "unrelated", random_print(5))
-    for i, bits in enumerate((0, 2, 4, 3)):
+    for bits in (0, 2, 4, 3):
         waiting_print(db, tmp_path, noisy(BASE, bits))
     expected = _fingerprint_matches(
         conn, subject().fingerprint, db.owner_id, frozenset(), waiting_identities(db), EXPLICIT

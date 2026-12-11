@@ -8,7 +8,6 @@ pool's wait and wake it there, so a stop is proved without a poll's time."""
 
 import threading
 from collections.abc import Callable
-from typing import Optional
 
 from app.services.work_pool import SourceLevel, UserTurns, WorkLevel, WorkPool, base_budget
 

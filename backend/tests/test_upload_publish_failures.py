@@ -142,7 +142,7 @@ def test_an_unrelated_existing_file_is_never_replaced(db, music):
     assert run(db, music, before) == "failed"
 
     assert_failed(db, commit, version)
-    assert open(seen["final"], "rb").read() == b"someone else's file"
+    assert Path(seen["final"]).read_bytes() == b"someone else's file"
 
 
 def test_a_work_file_that_vanished_before_the_move_fails_cleanly(db, music):

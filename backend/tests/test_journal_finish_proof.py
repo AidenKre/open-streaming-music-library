@@ -16,6 +16,7 @@ unchanged: it still keeps an unproven row for startup. The audio is faked as in
 lives there.
 """
 
+import contextlib
 import logging
 
 import pytest
@@ -169,10 +170,8 @@ def test_runtime_recovery_never_deletes_the_staged_copy_of_a_move_that_did_not_l
     _journal(db, intent, track, old, new, temp)
     [entry] = db.list_journal_entries()
 
-    try:
+    with contextlib.suppress(Exception):  # a kept row may be signalled by raising
         reconcile_one(db, entry, tmp_path)
-    except Exception:  # noqa: BLE001 - a kept row may be signalled by raising
-        pass
 
     assert temp.read_bytes() == STAGED
     assert [e["intent"] for e in db.list_journal_entries()] == [intent]

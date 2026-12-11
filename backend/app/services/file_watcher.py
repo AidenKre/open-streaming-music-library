@@ -416,7 +416,8 @@ class FileWatcher(FileSystemEventHandler):
         look still runs."""
         try:
             return self.look_again()
-        except Exception as exc:
+        # Reason: A look that raises warns once per failure type, and the next look still runs.
+        except Exception as exc:  # noqa: BLE001
             kind = type(exc).__name__
             if kind not in self._look_failures:
                 self._look_failures.add(kind)
@@ -500,7 +501,8 @@ class FileWatcher(FileSystemEventHandler):
         self._record_taken_up(path)
         try:
             self.handle_new_file(path)
-        except Exception as exc:
+        # Reason: Any ingest error for a special entry is logged and the entry given up.
+        except Exception as exc:  # noqa: BLE001
             self._log_raised(path, exc)
             self._give_up(path)
             return False
@@ -590,7 +592,8 @@ class FileWatcher(FileSystemEventHandler):
             else:
                 with tool_options(ToolOptions(held=slot, low_priority=True)):
                     outcome = self.handle_new_file(path)
-        except Exception as exc:
+        # Reason: Any ingest error is logged and the file may be tried again later.
+        except Exception as exc:  # noqa: BLE001
             self._log_raised(path, exc)
             self._end_wait(path)
             self._after_attempt(path, None, note, None)
@@ -801,7 +804,8 @@ def can_open_for_read(path: Path) -> bool:
     try:
         with open_regular_file(path):
             return True
-    except Exception:
+    # Reason: A file that fails to open for any reason is not readable.
+    except Exception:  # noqa: BLE001
         return False
 
 

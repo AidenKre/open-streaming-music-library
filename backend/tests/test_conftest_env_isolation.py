@@ -179,13 +179,11 @@ def test_r1_a_refused_attempt_fails_the_test_even_when_the_code_swallowed_it(mon
     from tests import conftest
 
     _no_socket_may_open(monkeypatch)
-    with httpx.Client(transport=httpx.HTTPTransport()) as http:
-        try:
-            http.get("https://example.invalid/swallowed")
-        except Exception:  # noqa: BLE001 - swallowed on purpose, like a worker would
-            pass
+    # The refusal is swallowed on purpose, like a worker would.
+    with httpx.Client(transport=httpx.HTTPTransport()) as http, contextlib.suppress(Exception):
+        http.get("https://example.invalid/swallowed")
 
-    with pytest.raises(pytest.fail.Exception, match="example.invalid"):
+    with pytest.raises(pytest.fail.Exception, match=r"example.invalid"):
         conftest.check_no_refused_network()
     conftest.check_no_refused_network()  # consumed: a second check passes
 
@@ -198,9 +196,11 @@ def test_r1_loopback_requests_are_left_to_the_test(monkeypatch):
     from tests import conftest
 
     opened = _no_socket_may_open(monkeypatch)
-    with httpx.Client(transport=httpx.HTTPTransport()) as http:
-        with contextlib.suppress(httpx.HTTPError):
-            http.get("http://127.0.0.1:9/")
+    with (
+        httpx.Client(transport=httpx.HTTPTransport()) as http,
+        contextlib.suppress(httpx.HTTPError),
+    ):
+        http.get("http://127.0.0.1:9/")
 
     assert opened != []
     assert conftest.take_refused_hosts() == []
@@ -244,6 +244,7 @@ def test_r1_the_suites_first_settings_never_read_a_dotenv_in_the_launch_director
         capture_output=True,
         text=True,
         timeout=120,
+        check=False,
     )
 
     assert done.returncode == 0, done.stderr[-2000:]

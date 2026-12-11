@@ -9,6 +9,7 @@ so a regression fails instead of hanging the suite; the bound is far above
 what the code needs (it never waits), and a writer opened without blocking
 releases a thread that did block, so nothing outlives the test."""
 
+import contextlib
 import logging
 import os
 import threading
@@ -44,10 +45,8 @@ def _bounded(fifo: Path, call):
     thread.join(BOUND_S)
     returned = not thread.is_alive()
     while thread.is_alive():  # only after a regression: give the blocked open its writer
-        try:
+        with contextlib.suppress(OSError):  # no reader yet
             os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
-        except OSError:  # no reader yet
-            pass
         thread.join(0.05)
     return returned, result.get("value")
 
@@ -218,7 +217,7 @@ def _import_folder(tmp_path):
         IngestorContext(
             workspace_dir=tmp_path / "workspace" / f"u{OWNER}",
             organize_function=organize,
-            archives=ArchiveUnpacker(owner_id=OWNER, ledger=None, limits=lambda: tiny_limits()),
+            archives=ArchiveUnpacker(owner_id=OWNER, ledger=None, limits=tiny_limits),
         )
     )
     watcher = FileWatcher(

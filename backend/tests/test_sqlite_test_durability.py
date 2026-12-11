@@ -15,6 +15,7 @@ cases pin both sides on a connection the product itself opens:
 """
 
 import sqlite3
+from typing import ClassVar
 
 import pytest
 
@@ -79,7 +80,7 @@ def test_under_the_opt_out_the_rebuild_connect_keeps_the_products_full_sync(tmp_
 class _SettingsAtVacuum(sqlite3.Connection):
     """Records the connection's own sync settings when it runs ``VACUUM``."""
 
-    seen: list = []
+    seen: ClassVar[list] = []
 
     def execute(self, sql, *args):
         if sql == "VACUUM":

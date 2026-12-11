@@ -3,7 +3,6 @@
 import logging
 import sqlite3
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -745,9 +744,8 @@ class TestStartupQualityValidation:
         )
 
         app_main = self._boot_app(configure_app, env_quality="192")
-        with caplog.at_level(logging.DEBUG, logger="uvicorn.error"):
-            with TestClient(app_main.app) as c:
-                assert c.app.state.encoder_coordinator.default_quality == "192"
+        with caplog.at_level(logging.DEBUG, logger="uvicorn.error"), TestClient(app_main.app) as c:
+            assert c.app.state.encoder_coordinator.default_quality == "192"
         # The fallback is logged for the operator.
         assert any(
             "lossless-MQA" in r.getMessage() and r.levelno == logging.WARNING

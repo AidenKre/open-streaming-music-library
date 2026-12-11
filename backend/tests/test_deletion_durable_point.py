@@ -13,6 +13,7 @@ import builtins
 import os
 import shutil
 import sqlite3
+from typing import ClassVar
 
 import pytest
 
@@ -153,7 +154,7 @@ def test_a_writer_holding_the_lock_makes_a_point_without_a_wait_fail_at_once(wor
 class _RecordingConnection(sqlite3.Connection):
     """Records, at the checkpoint statement, the connection's own sync settings."""
 
-    seen: list = []
+    seen: ClassVar[list] = []
 
     def execute(self, sql, *args):
         if "wal_checkpoint" in sql:
@@ -196,7 +197,7 @@ class _SettingsAtClose(sqlite3.Connection):
     """Records the connection's own sync settings when it closes (the close of
     the only connection is what checkpoints the log)."""
 
-    seen: list = []
+    seen: ClassVar[list] = []
 
     def close(self):
         _SettingsAtClose.seen.append(

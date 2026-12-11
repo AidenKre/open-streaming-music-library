@@ -246,7 +246,8 @@ class WorkMonitor(WorkerThread):
     def run_step(self):
         try:
             self.measure()
-        except Exception as e:
+        # Reason: Busy or another error, the next interval measures again.
+        except Exception as e:  # noqa: BLE001
             # The database was busy, or another error: the next interval measures again. A
             # failure that repeats, busy or not, is logged once an hour.
             now = self._clock()

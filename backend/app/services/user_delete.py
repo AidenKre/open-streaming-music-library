@@ -211,7 +211,8 @@ def resume_user_deletes(db, paths):
             continue
         try:
             run_user_delete(db, user["id"], paths)
-        except Exception as exc:
+        # Reason: One user's interrupted delete must never block the boot.
+        except Exception as exc:  # noqa: BLE001
             logging.getLogger(__name__).error(
                 "Could not finish deleting user %s: %s", user["username"], exc
             )

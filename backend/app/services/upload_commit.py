@@ -318,7 +318,8 @@ class _ClaimState:
     row: dict | None = None
     reservation_id: int | None = None
     prepared: dict | None = None
-    art: _Art = _Art()
+    # Reason: _Art is an immutable named tuple, so one shared default is safe.
+    art: _Art = _Art()  # noqa: RUF009
     job_n: Iterator[int] = field(default_factory=lambda: itertools.count(1))
     resume: _ImportKey | None = None
     failure: _ListKey | None = None  # a failure or a lease release handed back
@@ -507,7 +508,8 @@ class UploadCommitWorker(PooledPollingWorker):
             try:
                 self._ledger.release(state.reservation_id)
                 state.reservation_id = None
-            except Exception as e:
+            # Reason: A reservation not released is logged; the lease is still given back.
+            except Exception as e:  # noqa: BLE001
                 log.warning("commit work reservation not released: %s", type(e).__name__)
         self._database.release_upload_commit_lease(
             owner_id=claimed["owner_id"],
@@ -734,7 +736,8 @@ class UploadCommitWorker(PooledPollingWorker):
             removed = remove_verified(ReceiptFiles(), work)
             if not removed:
                 log.warning("commit work copy not removed")
-        except Exception as e:
+        # Reason: A work copy not removed is logged and its reservation kept with the failure.
+        except Exception as e:  # noqa: BLE001
             log.warning("commit work copy not removed: %s", type(e).__name__)
         return self._record_failure(claimed, exc, error, item_state, removed, state)
 
@@ -761,7 +764,8 @@ class UploadCommitWorker(PooledPollingWorker):
                 retryable=error.retryable,
                 now=int(self._clock()),
             )
-        except Exception as e:
+        # Reason: Any failed write is sorted below: waited on, or logged and given back.
+        except Exception as e:  # noqa: BLE001
             if self._waiting_work is not None and (is_disk_full(e) or (late and is_sqlite_busy(e))):
                 with self._failures_lock:
                     self._failures[key] = _UnrecordedFailure(
@@ -805,7 +809,8 @@ class UploadCommitWorker(PooledPollingWorker):
                     owner_id=claimed["owner_id"],
                     operation_uuid=claimed["operation_uuid"],
                 )
-            except Exception as e:
+            # Reason: Artwork not released is logged; the failure is already recorded.
+            except Exception as e:  # noqa: BLE001
                 log.warning("commit artwork not released: %s", type(e).__name__)
         return "failed"
 
@@ -821,7 +826,8 @@ class UploadCommitWorker(PooledPollingWorker):
             self._unusable_named.add(owner_id)
         try:
             folder = self._database.get_user(owner_id)["library_folder"]
-        except Exception:
+        # Reason: A library folder that cannot be read is named by a placeholder.
+        except Exception:  # noqa: BLE001
             folder = None
         shown = (
             folder
@@ -864,7 +870,8 @@ class UploadCommitWorker(PooledPollingWorker):
         if state.reservation_id is not None:
             try:
                 self._ledger.release(state.reservation_id)
-            except Exception as e:
+            # Reason: A reservation not released is logged; the leases are still given back.
+            except Exception as e:  # noqa: BLE001
                 log.warning("commit work reservation not released: %s", type(e).__name__)
         key = ("upload commit lease", claimed["owner_id"], claimed["operation_uuid"])
         try:
@@ -1128,7 +1135,8 @@ class UploadCommitWorker(PooledPollingWorker):
             self._cover_art.release_for_commit(
                 result.cover_art_id, owner_id=owner, operation_uuid=operation
             )
-        except Exception as e:
+        # Reason: Artwork not released is logged and must not change the commit outcome.
+        except Exception as e:  # noqa: BLE001
             log.warning("unrecorded commit artwork not released: %s", type(e).__name__)
 
     def _verify_digest(self, claimed, work, probed, job_id, *, copy_verified=False):

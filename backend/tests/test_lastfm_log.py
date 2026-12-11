@@ -280,7 +280,7 @@ def _line_breaking(message: str) -> list[str]:
 
 def test_r1_control_characters_in_a_reply_are_escaped_not_logged(caplog):
     caplog.set_level(logging.DEBUG)
-    reply = "<lfm>bad\nERROR fake line\r\nWARNING other\x1b[31m  \x85\x00end</lfm>"
+    reply = "<lfm>bad\nERROR fake line\r\nWARNING other\x1b[31m\u2028\u2029\x85\x00end</lfm>"
 
     log_request_failure("track.scrobble", status=500, error_code=None, reply=reply, secrets=[])
 

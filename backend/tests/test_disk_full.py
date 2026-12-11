@@ -3,8 +3,7 @@ that read it: the staging error of a ZIP upload."""
 
 import errno
 import sqlite3
-
-import pytest
+from pathlib import Path
 
 from app.core import disk_full
 from app.core.disk_full import (
@@ -76,7 +75,7 @@ def test_output_says_disk_full_on_text_and_bytes():
 
 
 def test_module_imports_nothing_from_the_app():
-    source = open(disk_full.__file__, encoding="utf-8").read()
+    source = Path(disk_full.__file__).read_text(encoding="utf-8")
     assert "from app" not in source and "import app" not in source
 
 

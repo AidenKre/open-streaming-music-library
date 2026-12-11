@@ -42,8 +42,8 @@ def memory_status(db, monkeypatch):
     """This database's settings kept in a dictionary, for the tests of many measurements:
     the monitor still writes and reads its JSON value, only not through SQLite."""
     values: dict[str, str] = {}
-    monkeypatch.setattr(db, "get_setting", lambda key: values.get(key))
-    monkeypatch.setattr(db, "set_setting", lambda key, value: values.__setitem__(key, value))
+    monkeypatch.setattr(db, "get_setting", values.get)
+    monkeypatch.setattr(db, "set_setting", values.__setitem__)
     return values
 
 

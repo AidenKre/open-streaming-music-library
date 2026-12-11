@@ -68,7 +68,8 @@ _FAILED_UNEXPECTEDLY_LINE = (
 # A live pass that failed outside one track's work: some of the tracks it was
 # owed may have got their art before, so it gives no count.
 _PASS_FAILED_LINE = (
-    "A pass of cover art for the tracks that were owed failed unexpectedly (%s); "
+    # Reason: A log line about a cover art pass; the word pass is not a password.
+    "A pass of cover art for the tracks that were owed failed unexpectedly (%s); "  # noqa: S105
     "those still without art are read again at the next start."
 )
 # The start-up pass's own: the next start may meet the same error, so it
@@ -199,10 +200,10 @@ class CoverArtManager:
         for left in self.ctx.cover_art_dir.glob(f".*{_PARTIAL_SUFFIX}"):
             if not _OWN_TEMPORARY.match(left.name):
                 continue
-            try:
-                left.unlink(missing_ok=True)
-            except OSError:
-                pass  # Never read as an image; the next write of its name removes it.
+            with contextlib.suppress(OSError):
+                left.unlink(
+                    missing_ok=True
+                )  # Never read as an image; the next write of its name removes it.
         self._lock = Lock()
         # The list of waiting work and the pool, once given; what a pass before
         # them left owed.
@@ -231,7 +232,7 @@ class CoverArtManager:
                 )
             img.load()
         except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError) as e:
-            raise ValueError(f"Invalid image bytes: {e}")
+            raise ValueError(f"Invalid image bytes: {e}") from e
 
         # A JPEG with a multi-picture header opens as "MPO"; its first frame is a plain JPEG.
         image_format = "JPEG" if img.format == "MPO" else img.format
@@ -347,7 +348,8 @@ class CoverArtManager:
         the start-up pass, over every such track."""
         try:
             tracks = self.ctx.database.get_tracks_missing_cover_art(owner_id=ANY_OWNER)
-        except Exception as e:
+        # Reason: The start-up pass goes on with no tracks when the read fails for any reason.
+        except Exception as e:  # noqa: BLE001
             operator_logger.error("Failed to get tracks missing cover art: %s", e)
             tracks = []
         deleting = self.ctx.database.get_deleting_user_ids()
@@ -410,7 +412,8 @@ class CoverArtManager:
             self._backfill_one(i, total, track, owed, should_stop)
         except _Stopped:
             raise
-        except Exception as e:
+        # Reason: One track's unexpected error is counted and the pass goes on to the next.
+        except Exception as e:  # noqa: BLE001
             # Not done in this pass, and not owed: read again at the next start.
             owed.uuids.discard(track.uuid_id)
             # The pass's first one carries its traceback; later ones a line each.
@@ -439,7 +442,8 @@ class CoverArtManager:
                 if len(below.parts) > 1:
                     shown = "/".join(below.parts[1:])
             return f'"{escape_unprintable(shown)}" of user {track.owner_id}'
-        except Exception:
+        # Reason: A log line's track name falls back to the file name on any error.
+        except Exception:  # noqa: BLE001
             return f'"{escape_unprintable(str(track.file_path.name))}" of user {track.owner_id}'
 
     def _mark_unusable(self, track) -> str | None:
@@ -478,9 +482,9 @@ class CoverArtManager:
 
         try:
             art_bytes = extract_cover_art_bytes(track.file_path)
-        except CoverArtTooLarge:
+        except CoverArtTooLarge as e:
             if should_stop():
-                raise _Stopped
+                raise _Stopped from e
             ending = self._mark_unusable(track)
             if ending is not None:
                 operator_logger.warning(
@@ -534,9 +538,12 @@ class CoverArtManager:
                 # an image created for this track is released, never left
                 # without its track.
                 if result.was_created:
-                    try:
+                    # Reason: kept as a try so that its broad catch stays visible to the lint.
+                    try:  # noqa: SIM105
                         self.release_if_unreferenced(cover_art_id, keep_journaled=True)
-                    except Exception:
+                    # Reason: The pass is stopping; any release failure is left to the next start's
+                    # adoption.
+                    except Exception:  # noqa: BLE001, S110
                         pass  # Ending quietly: the next start adopts it by its hash.
                 raise _Stopped
             try:

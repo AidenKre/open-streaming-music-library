@@ -1270,6 +1270,6 @@ def test_a_new_changing_route_without_a_classification_fails(configure_app):
 # ── the matrix ──────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("probe", sorted(PROBES), ids=lambda p: " ".join(p))
+@pytest.mark.parametrize("probe", sorted(PROBES), ids=" ".join)
 def test_another_users_id_looks_absent(request, probe):
     PROBES[probe](request.getfixturevalue("shared_world" if probe in READ_ONLY else "world"))

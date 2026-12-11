@@ -30,14 +30,16 @@ def warn_other_filesystems(database, *, music_library_dir, import_dir, user_impo
     No path or name is logged. Never raises."""
     try:
         _warn(database, music_library_dir, import_dir, user_import_dir)
-    except Exception as e:  # a startup check never stops the server
+    # Reason: A start-up check never stops the server.
+    except Exception as e:  # noqa: BLE001
         operator_logger.warning("The filesystem check could not be completed (%s).", _reason(e))
 
 
 def _warn(database, music_library_dir, import_dir, user_import_dir) -> None:
     try:
         library_device = device_of(music_library_dir)
-    except Exception as e:
+    # Reason: A library folder that cannot be examined for any reason is logged and skipped.
+    except Exception as e:  # noqa: BLE001
         operator_logger.warning(
             "The music library directory could not be checked for its filesystem (%s).", _reason(e)
         )
@@ -53,13 +55,15 @@ def _warn(database, music_library_dir, import_dir, user_import_dir) -> None:
             return device_of(folder) != library_device
         except (FileNotFoundError, NotADirectoryError):
             return False
-        except Exception as e:
+        # Reason: A folder that cannot be examined logs the unknown line, never a warning.
+        except Exception as e:  # noqa: BLE001
             operator_logger.warning(unknown, *args, _reason(e))
             return False
 
     try:
         users = database.list_users()
-    except Exception as e:
+    # Reason: An unreadable user list ends the check with a line, never stops start-up.
+    except Exception as e:  # noqa: BLE001
         operator_logger.warning(
             "The folders could not be checked for their filesystem (%s).", _reason(e)
         )
@@ -68,7 +72,8 @@ def _warn(database, music_library_dir, import_dir, user_import_dir) -> None:
     unknown_root = "The music library of user %s could not be checked for its filesystem (%s)."
     unknown_import = "The import folder of user %s could not be checked for its filesystem (%s)."
     for user in users:
-        if elsewhere(lambda: library_root(music_library_dir, user), unknown_root, user["id"]):
+        # Reason: elsewhere() calls the lambda at once, inside this same iteration.
+        if elsewhere(lambda: library_root(music_library_dir, user), unknown_root, user["id"]):  # noqa: B023
             operator_logger.warning(
                 "The music library of user %s is on another filesystem than the music library"
                 " directory: only uploads work there; edits, conversions, deletions and"
@@ -77,11 +82,13 @@ def _warn(database, music_library_dir, import_dir, user_import_dir) -> None:
             )
         try:
             folders = matching_import_dirs(user_import_dir, user["library_folder"])
-        except Exception as e:
+        # Reason: Import folders that cannot be listed are logged as unknown and skipped.
+        except Exception as e:  # noqa: BLE001
             operator_logger.warning(unknown_import, user["id"], _reason(e))
             folders = []
         for folder in folders:
-            if elsewhere(lambda: folder, unknown_import, user["id"]):
+            # Reason: elsewhere() calls the lambda at once, inside this same iteration.
+            if elsewhere(lambda: folder, unknown_import, user["id"]):  # noqa: B023
                 operator_logger.warning(
                     "The import folder of user %s is on another filesystem than the music library"
                     " directory: files dropped there are not imported. This setup is not"

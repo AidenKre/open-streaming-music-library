@@ -233,7 +233,6 @@ def unpack_and_publish(db, root, tmp_path, count):
     folders = [p for p in batch.iterdir() if p.is_dir()]
     # The layout: one folder per child in the batch's folder (ext2 and ext3 hold
     # fewer than about 32,000), beside the ZIP's own folder.
-    print(f"layout: {len(folders)} folders in one batch folder for {count} entries")
     assert {p.name for p in folders} >= {k["item_uuid"] for k in kids}
     assert len(folders) - count in (0, 1)
 

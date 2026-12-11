@@ -26,7 +26,8 @@ class ScrobbleOutbox:
             event_uuid = event.get("event_uuid")
             try:
                 self._queue_one(conn, event)
-            except Exception as exc:
+            # Reason: A raise here would roll back the whole batch's history rows.
+            except Exception as exc:  # noqa: BLE001
                 operator_logger.error(
                     "Last.fm: could not queue the listen %s (%s)",
                     event_uuid,

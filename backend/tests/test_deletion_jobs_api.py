@@ -1,7 +1,7 @@
 """``POST /tracks/deletions``.
 
 ``{operation_uuid, targets: [{uuid_id, base_revision}], confirmed_count}``: the
-whole shape, the count (1–100 distinct) and ``confirmed_count`` are validated
+whole shape, the count (1-100 distinct) and ``confirmed_count`` are validated
 before anything is written; then the job is accepted durably and the route
 answers 202 with the job. An exact retry answers the same job and writes no
 second row; the same UUID with other targets or revisions answers 409

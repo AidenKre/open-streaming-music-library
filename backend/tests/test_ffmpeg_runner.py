@@ -7,7 +7,6 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Optional
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -24,7 +23,6 @@ from app.services.ffmpeg_runner import (
     run_capture,
     run_ffmpeg,
     scaled_timeout,
-    thread_args,
 )
 from tests import conftest as _conftest
 from tests.process_state import pid_alive
@@ -91,25 +89,28 @@ class TestRunFfmpeg:
     def test_run_ffmpeg__nonzero_exit__raises_and_cleans_up_output(self, tmp_path):
         output = tmp_path / "out.m4a"
         fake = _fake_popen_factory(returncode=1, stderr=b"boom", write_output=output)
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", fake):
-            with pytest.raises(FfmpegError) as exc_info:
-                run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
+        with (
+            patch("app.services.ffmpeg_runner.subprocess.Popen", fake),
+            pytest.raises(FfmpegError) as exc_info,
+        ):
+            run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
         assert "boom" in exc_info.value.stderr
         assert not output.exists()
 
     def test_run_ffmpeg__missing_binary__raises_ffmpeg_error(self, tmp_path):
         output = tmp_path / "out.m4a"
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=FileNotFoundError):
-            with pytest.raises(FfmpegError):
-                run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
+        with (
+            patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=FileNotFoundError),
+            pytest.raises(FfmpegError),
+        ):
+            run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
 
     def test_run_ffmpeg__empty_output__raises_ffmpeg_error(self, tmp_path):
         output = tmp_path / "out.m4a"
         # returncode 0 but nothing was actually written to output.
         fake = _fake_popen_factory(returncode=0)
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", fake):
-            with pytest.raises(FfmpegError):
-                run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
+        with patch("app.services.ffmpeg_runner.subprocess.Popen", fake), pytest.raises(FfmpegError):
+            run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
 
     def test_run_ffmpeg__timeout__kills_process_group_reaps_and_raises(self, tmp_path):
         # The whole group (pgid == pid) is killed, not the leader only.
@@ -129,9 +130,9 @@ class TestRunFfmpeg:
         with (
             patch("app.services.ffmpeg_runner.os.killpg") as killpg,
             patch("app.services.ffmpeg_runner.subprocess.Popen", ReapTrackingFakePopen),
+            pytest.raises(FfmpegError),
         ):
-            with pytest.raises(FfmpegError):
-                run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
+            run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
         killpg.assert_called_once_with(4242, signal.SIGKILL)
         assert reaped["after_kill"] is True
         assert not output.exists()
@@ -379,14 +380,16 @@ class TestFfmpegProcessRegistryRealProcesses:
                     raise exc_type("interrupted mid-communicate")
                 return super().communicate(*args, **kwargs)
 
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", RaisingPopen):
-            with pytest.raises(exc_type):
-                run_ffmpeg(
-                    _SLEEP,
-                    output,
-                    timeout=60,
-                    options=ToolOptions(registry=registry, job_id="job-1"),
-                )
+        with (
+            patch("app.services.ffmpeg_runner.subprocess.Popen", RaisingPopen),
+            pytest.raises(exc_type),
+        ):
+            run_ffmpeg(
+                _SLEEP,
+                output,
+                timeout=60,
+                options=ToolOptions(registry=registry, job_id="job-1"),
+            )
 
         (proc,) = spawned
         assert proc.returncode is not None  # reaped, not leaked

@@ -20,7 +20,6 @@ import uuid
 
 import pytest
 
-from app import config
 from app.models.history import HistoryEvent
 from app.services import upload_validation
 from app.services.audio_identity import FingerprintIdentity
@@ -205,7 +204,8 @@ def test_history_progress_and_durable_writes_finish_beside_a_full_set_of_checker
     def one_step(worker):
         try:
             steps.append(worker.run_step())
-        except BaseException as error:  # reported by the test thread
+        # Reason: a thread's failure is reported by the test thread
+        except BaseException as error:  # noqa: BLE001
             failures.append(error)
 
     threads = [threading.Thread(target=one_step, args=(w,), daemon=True) for w in workers]

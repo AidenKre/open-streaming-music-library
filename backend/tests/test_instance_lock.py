@@ -51,9 +51,8 @@ def test_a_start_refused_by_the_lock_logs_one_error_line(tmp_path, configure_app
     other_instance = acquire_instance_lock(data_dir)
     try:
         main = configure_app()
-        with caplog.at_level(logging.DEBUG), pytest.raises(InstanceLockHeld):
-            with TestClient(main.app):
-                pass
+        with caplog.at_level(logging.DEBUG), pytest.raises(InstanceLockHeld), TestClient(main.app):
+            pass
     finally:
         other_instance.release()
 
@@ -159,9 +158,8 @@ def test_a_start_refused_by_the_lock_says_another_process_is_using_the_data_fold
     other_instance = acquire_instance_lock(data_dir)
     try:
         main = configure_app()
-        with caplog.at_level(logging.DEBUG), pytest.raises(InstanceLockHeld):
-            with TestClient(main.app):
-                pass
+        with caplog.at_level(logging.DEBUG), pytest.raises(InstanceLockHeld), TestClient(main.app):
+            pass
     finally:
         other_instance.release()
 

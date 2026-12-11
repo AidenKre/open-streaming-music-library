@@ -810,8 +810,9 @@ def test_a_renamed_source_that_cannot_be_removed_stays_recorded_and_counted_unti
 def _lstat_answering(monkeypatch, path, error):
     """Every look at ``path`` (``os.lstat`` and ``os.stat``) raises ``error``."""
     for name in ("lstat", "stat"):
+        current = getattr(os, name)
 
-        def look(target, *args, _real=getattr(os, name), **kwargs):
+        def look(target, *args, _real=current, **kwargs):
             if str(target) == str(path):
                 raise error
             return _real(target, *args, **kwargs)

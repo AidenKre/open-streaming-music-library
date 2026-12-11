@@ -5,7 +5,6 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, replace
 from pathlib import Path
-from typing import Optional
 
 from app.database.tracks import year_from_date
 from app.models.edit_fields import EDIT_FIELD_SPECS
@@ -16,7 +15,6 @@ from app.services.ffmpeg_runner import (
     CaptureOverflow,
     CaptureTimeout,
     FfmpegError,
-    FfmpegProcessRegistry,
     ToolOptions,
     describe_tool_error,
     run_capture,

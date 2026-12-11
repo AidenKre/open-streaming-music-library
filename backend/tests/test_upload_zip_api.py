@@ -4,17 +4,15 @@ valid/invalid children report exact counts; a ZIP with more than 100 children
 lists them in complete deterministic item-keyset order, none duplicated or
 skipped."""
 
-import zipfile
-
 import pytest
 
 from app.services import upload_errors
 from app.services.upload_validation import ValidationFailed, probe_upload
-from tests.identity_worker_fixtures import make_db, sql
-from tests.test_uploads_api import allocate, batch, item
+from tests.identity_worker_fixtures import make_db
+from tests.test_uploads_api import batch, item
 from tests.tool_call_capture import tool_call
 from tests.upload_test_fixtures import UploadApi
-from tests.upload_validation_fixtures import FakeProbe, detected, item_row, make_worker, stage_item
+from tests.upload_validation_fixtures import FakeProbe, detected, item_row, stage_item
 from tests.upload_zip_fixtures import (
     Entry,
     children_of,
@@ -33,7 +31,9 @@ class ContentProbe(FakeProbe):
 
     def __call__(self, path, **kwargs):
         self.calls.append({**tool_call(probe_upload, path, **kwargs), "path": path})
-        if open(path, "rb").read(3) == b"BAD":
+        with open(path, "rb") as f:
+            head = f.read(3)
+        if head == b"BAD":
             raise ValidationFailed(upload_errors.upload_invalid_audio())
         return detected()
 

@@ -84,7 +84,7 @@ def _seed(db):
                         (
                             f"{owner:04d}0000-0000-4000-8000-{n:012d}",
                             owner,
-                            '{"artist": "A", "track": "T", "timestamp": %d}' % (LISTENED_S + n),
+                            f'{{"artist": "A", "track": "T", "timestamp": {LISTENED_S + n}}}',
                             LISTENED_S + n,
                             status,
                             code,

@@ -374,7 +374,8 @@ def _note_raw_database_open(event, args):
                 frame = frame.f_back
             if frame is not None and frame.f_code.co_filename.startswith(_APP_DIR):
                 _RAW_DATABASE_OPENS.append(os.path.join(os.path.dirname(main), name))
-    except Exception as error:  # a hook that raises would fail the open it was told of
+    # Reason: a hook that raises would fail the open it was told of
+    except Exception as error:  # noqa: BLE001
         _RAW_DATABASE_OPENS.append(
             f"(nothing known: the guard itself failed with {type(error).__name__})"
         )
@@ -656,7 +657,8 @@ def on_own_thread(take, *, timeout_s: float = 5.0):
     def run():
         try:
             answer["value"] = take()
-        except BaseException as exc:  # handed to the caller's thread
+        # Reason: handed to the caller's thread, which raises it again
+        except BaseException as exc:  # noqa: BLE001
             answer["error"] = exc
 
     thread = threading.Thread(target=run, name="pool-test-acquire", daemon=True)

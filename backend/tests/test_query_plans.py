@@ -977,7 +977,7 @@ def test_the_publish_runs_the_same_statements_through_indexes_in_a_small_and_a_l
     small = _publish_in_a_world(tmp_path, "small", tracks=5, items=3)
     large = _publish_in_a_world(tmp_path, "large", tracks=5_000, items=200)
 
-    for status, statements, steps, plans in (small, large):
+    for status, statements, _steps, plans in (small, large):
         assert status == "imported"
         assert "BEGIN IMMEDIATE" in statements
         assert any(line.startswith("SEARCH") for plan in plans.values() for line in plan), plans

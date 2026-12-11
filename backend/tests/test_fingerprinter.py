@@ -46,6 +46,7 @@ from app.services.fingerprinter import (
     probe_fpcalc_version,
     unpack_fingerprint,
 )
+from tests.tool_stand_ins import CaptureRunner
 
 U32_MAX = 0xFFFFFFFF
 
@@ -219,8 +220,6 @@ def test_min_diversity_comes_from_the_parameters():
 
 
 # --- FpcalcFingerprinter: parsing (process boundary mocked) ------------------
-
-from tests.tool_stand_ins import CaptureRunner
 
 EXE = "/opt/tools/fpcalc"
 

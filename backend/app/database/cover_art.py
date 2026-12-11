@@ -8,7 +8,7 @@ import sqlite3
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import List, Literal, Optional
+from typing import Literal
 
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER, Owner, _and_owner, _require_owner
@@ -198,6 +198,8 @@ class CoverArtPart(DatabaseCore):
         except sqlite3.OperationalError:
             # Refused (full, busy): rolled back; the caller counts it.
             raise
-        except Exception as e:
+        # Reason: Refusals were re-raised above; any other failure is logged and reported as not
+        # updated.
+        except Exception as e:  # noqa: BLE001
             operator_logger.error("Failed to update cover_art_id for track %s: %s", uuid_id, e)
             return False
