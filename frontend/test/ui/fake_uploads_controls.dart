@@ -59,7 +59,7 @@ class FakeUploadManager implements UploadManager {
     bytesFound: 0,
     otherFiles: 0,
   );
-  Object? walkError;
+  Exception? walkError;
   final walked = <String>[];
   final folderAdds =
       <({String path, FolderWalkResult walk, bool autoImport})>[];
@@ -95,7 +95,9 @@ class FakeUploadManager implements UploadManager {
     folderAdds.add((path: rootPath, walk: walk, autoImport: autoImport));
     if (storesRun) onRunStored?.call();
     await addGate?.future;
-    if (addError != null) throw addError!;
+    if (addError != null) {
+      Error.throwWithStackTrace(addError!, StackTrace.current);
+    }
     return addResult;
   }
 
@@ -132,7 +134,9 @@ class FakeUploadManager implements UploadManager {
   }) async {
     calls.add('retryFailedImports ${runId ?? batchUuid}');
     await retryGate?.future;
-    if (retryError != null) throw retryError!;
+    if (retryError != null) {
+      Error.throwWithStackTrace(retryError!, StackTrace.current);
+    }
     return (sent: retrySends, kept: retryKept);
   }
 
@@ -152,20 +156,26 @@ class FakeUploadManager implements UploadManager {
     added.add([for (final s in sources) s.displayName]);
     if (storesRun) onRunStored?.call();
     await addGate?.future;
-    if (addError != null) throw addError!;
+    if (addError != null) {
+      Error.throwWithStackTrace(addError!, StackTrace.current);
+    }
     return addResult;
   }
 
   @override
   Future<void> cancel(String itemUuid) async {
     calls.add('cancel $itemUuid');
-    if (cancelError != null) throw cancelError!;
+    if (cancelError != null) {
+      Error.throwWithStackTrace(cancelError!, StackTrace.current);
+    }
   }
 
   @override
   Future<void> cancelRun(String runId) async {
     calls.add('cancelRun $runId');
-    if (cancelError != null) throw cancelError!;
+    if (cancelError != null) {
+      Error.throwWithStackTrace(cancelError!, StackTrace.current);
+    }
   }
 
   @override
@@ -177,7 +187,9 @@ class FakeUploadManager implements UploadManager {
     FileUploadSource source,
   ) async {
     calls.add('reselect $itemUuid ${source.displayName}');
-    if (reselectError != null) throw reselectError!;
+    if (reselectError != null) {
+      Error.throwWithStackTrace(reselectError!, StackTrace.current);
+    }
     return reselectOutcome;
   }
 

@@ -58,7 +58,7 @@ UploadRow _row(
 
 class _Manager implements UploadManager {
   final calls = <String>[];
-  Object? error;
+  Exception? error;
   RetryOutcome outcome = RetryOutcome.accepted;
   Completer<void>? gate;
 

@@ -268,8 +268,8 @@ class PendingEdits extends Table {
 /// whenever a session URL exists; [id] is pinned to 1 so a second row can
 /// never be inserted.
 class ServerBinding extends Table {
-  // drift_dev reads the CHECK statically; the getter is never invoked.
   IntColumn get id =>
+      // Reason: drift_dev reads the CHECK statically; the getter never runs.
       // ignore: recursive_getters
       integer().withDefault(const Constant(1)).check(id.equals(1))();
 
@@ -364,6 +364,7 @@ class ActiveListens extends Table {
   IntColumn get accumulatedMicros => integer()();
   IntColumn get lastCheckpointAt => integer()();
   TextColumn get state =>
+      // Reason: drift_dev reads the CHECK statically; the getter never runs.
       // ignore: recursive_getters
       text().check(state.isIn(['accumulating', 'finalizing']))();
   TextColumn get finalPayloadJson => text().nullable()();

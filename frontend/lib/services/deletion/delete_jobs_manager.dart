@@ -539,8 +539,8 @@ class DeleteJobsManager {
         final SubmissionOutcome outcome;
         try {
           outcome = await _sendOne(op);
-        } on StatusQueryFailed catch (e) {
-          throw e.cause;
+        } on StatusQueryFailed catch (e, stackTrace) {
+          Error.throwWithStackTrace(e.cause, stackTrace);
         }
         switch (outcome) {
           case SubmissionAccepted(:final receipt):
