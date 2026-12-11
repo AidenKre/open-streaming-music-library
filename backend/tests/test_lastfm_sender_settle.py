@@ -10,28 +10,39 @@ error SQLite raises then, so nothing waits in real time."""
 import logging
 import sqlite3
 
+import pytest
+
 from app.services.lastfm_sender import MAX_AGE_S
 from tests.lastfm_fake import failed, ok_scrobbles, scrobble_result
 from tests.lastfm_sender_rig import (
     NOW_S,
     WALL_MS,
+    SenderRig,
     connect_user,
     execute,
     queue_row,
     row,
     sent,
 )
+from tests.rows import must
 
 T1, T2, T3 = NOW_S - 300, NOW_S - 200, NOW_S - 100
 
 
-def _lock_held(monkeypatch, rig, method, *, times, owner=None):
+def _lock_held(
+    monkeypatch: pytest.MonkeyPatch,
+    rig: SenderRig,
+    method: str,
+    *,
+    times: int,
+    owner: int | None = None,
+) -> dict[str, int]:
     """The next ``times`` calls of ``rig.db.<method>`` (for ``owner`` when given)
     fail as SQLite does when another writer holds the lock; later calls go through."""
     real = getattr(rig.db, method)
     failures = {"left": times}
 
-    def flaky(*args, **kwargs):
+    def flaky(*args: object, **kwargs: object) -> object:
         if failures["left"] > 0 and (owner is None or kwargs.get("owner_id") == owner):
             failures["left"] -= 1
             raise sqlite3.OperationalError("database is locked")
@@ -41,16 +52,16 @@ def _lock_held(monkeypatch, rig, method, *, times, owner=None):
     return failures
 
 
-def _status(rig, uuids):
-    return [(row(rig, u)["status"], row(rig, u)["result_code"]) for u in uuids]
+def _status(rig: SenderRig, uuids: list[str]) -> list[tuple[str, str | None]]:
+    return [(must(row(rig, u))["status"], must(row(rig, u))["result_code"]) for u in uuids]
 
 
 # ── an answered outcome is never lost and never resent ──────────────────────
 
 
 def test_an_accepted_batch_whose_settle_write_fails_is_settled_later_and_never_resent(
-    rig, ana, monkeypatch
-):
+    rig: SenderRig, ana: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuids = [queue_row(rig, ana, listened_at_s=t) for t in (T1, T2, T3)]
     rig.fake.queue(ok_scrobbles(3, 0, [scrobble_result(t) for t in (T1, T2, T3)]))
     _lock_held(monkeypatch, rig, "settle_lastfm_rows", times=1)
@@ -63,10 +74,12 @@ def test_an_accepted_batch_whose_settle_write_fails_is_settled_later_and_never_r
 
     assert len(rig.fake.requests) == 1
     assert _status(rig, uuids) == [("sent", None)] * 3
-    assert {row(rig, u)["done_at"] for u in uuids} == {WALL_MS}  # the time of the answer
+    assert {must(row(rig, u))["done_at"] for u in uuids} == {WALL_MS}  # the time of the answer
 
 
-def test_while_the_write_keeps_failing_that_user_is_not_served_again(rig, ana, monkeypatch):
+def test_while_the_write_keeps_failing_that_user_is_not_served_again(
+    rig: SenderRig, ana: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuids = [queue_row(rig, ana, listened_at_s=t) for t in (T1, T2)]
     rig.fake.queue(ok_scrobbles(2, 1, [scrobble_result(T1), scrobble_result(T2, 1)]))
     _lock_held(monkeypatch, rig, "settle_lastfm_rows", times=3)
@@ -82,7 +95,9 @@ def test_while_the_write_keeps_failing_that_user_is_not_served_again(rig, ana, m
     assert _status(rig, uuids) == [("sent", None), ("ignored", "1")]
 
 
-def test_a_rejected_batch_whose_alone_marks_fail_is_never_resent_as_a_batch(rig, ana, monkeypatch):
+def test_a_rejected_batch_whose_alone_marks_fail_is_never_resent_as_a_batch(
+    rig: SenderRig, ana: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuids = [queue_row(rig, ana, listened_at_s=t) for t in (T1, T2, T3)]
     rig.fake.queue(failed(13))
     _lock_held(monkeypatch, rig, "mark_lastfm_alone", times=1)
@@ -92,13 +107,13 @@ def test_a_rejected_batch_whose_alone_marks_fail_is_never_resent_as_a_batch(rig,
     rig.sender.run_pass()
 
     assert [s.timestamps for s in sent(rig)] == [[T1, T2, T3], [T1]]
-    assert [row(rig, u)["alone"] for u in uuids] == [1, 1, 1]
+    assert [must(row(rig, u))["alone"] for u in uuids] == [1, 1, 1]
     assert _status(rig, uuids) == [("sent", None), ("pending", None), ("pending", None)]
 
 
 def test_a_row_rejected_alone_whose_write_fails_is_failed_later_and_never_resent(
-    rig, ana, monkeypatch
-):
+    rig: SenderRig, ana: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     alone = queue_row(rig, ana, listened_at_s=T1, alone=True)
     rig.fake.queue(failed(13))
     _lock_held(monkeypatch, rig, "settle_lastfm_rows", times=1)
@@ -110,7 +125,9 @@ def test_a_row_rejected_alone_whose_write_fails_is_failed_later_and_never_resent
     assert _status(rig, [alone]) == [("failed", "13")]
 
 
-def test_other_users_are_still_served_while_one_users_outcome_waits(rig, ana, monkeypatch):
+def test_other_users_are_still_served_while_one_users_outcome_waits(
+    rig: SenderRig, ana: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     ben = connect_user(rig, "ben")
     ana_row = queue_row(rig, ana, listened_at_s=T1)
     queue_row(rig, ben, listened_at_s=T1)
@@ -139,7 +156,9 @@ def test_other_users_are_still_served_while_one_users_outcome_waits(rig, ana, mo
 # ── a row the client refuses locally is failed, the rest is sent ────────────
 
 
-def test_a_row_the_client_refuses_is_failed_and_the_rest_of_the_batch_is_sent(rig, ana):
+def test_a_row_the_client_refuses_is_failed_and_the_rest_of_the_batch_is_sent(
+    rig: SenderRig, ana: int
+) -> None:
     first = queue_row(rig, ana, listened_at_s=T1)
     refused = queue_row(rig, ana, listened_at_s=T2, extra={"mbid": "not-a-scrobble-field"})
     last = queue_row(rig, ana, listened_at_s=T3)
@@ -153,10 +172,12 @@ def test_a_row_the_client_refuses_is_failed_and_the_rest_of_the_batch_is_sent(ri
         ("failed", "invalid_row"),
         ("sent", None),
     ]
-    assert row(rig, refused)["done_at"] == WALL_MS
+    assert must(row(rig, refused))["done_at"] == WALL_MS
 
 
-def test_a_row_that_is_not_valid_text_is_failed_and_does_not_block_the_queue(rig, ana):
+def test_a_row_that_is_not_valid_text_is_failed_and_does_not_block_the_queue(
+    rig: SenderRig, ana: int
+) -> None:
     refused = "a0000000-0000-4000-8000-000000000001"
     execute(
         rig,
@@ -179,7 +200,7 @@ def test_a_row_that_is_not_valid_text_is_failed_and_does_not_block_the_queue(rig
     assert _status(rig, [refused, good]) == [("failed", "invalid_row"), ("sent", None)]
 
 
-def test_a_refused_row_alone_sends_nothing_and_is_not_a_rejection(rig, ana):
+def test_a_refused_row_alone_sends_nothing_and_is_not_a_rejection(rig: SenderRig, ana: int) -> None:
     refused = queue_row(rig, ana, listened_at_s=T1, alone=True, extra={"mbid": "x"})
 
     rig.sender.run_pass()
@@ -193,7 +214,9 @@ def test_a_refused_row_alone_sends_nothing_and_is_not_a_rejection(rig, ana):
 # ── the 14-day limit holds when the request goes out ────────────────────────
 
 
-def test_a_row_that_turns_14_days_old_while_the_sender_waits_is_not_sent(rig, ana):
+def test_a_row_that_turns_14_days_old_while_the_sender_waits_is_not_sent(
+    rig: SenderRig, ana: int
+) -> None:
     aging = queue_row(rig, ana, listened_at_s=NOW_S - MAX_AGE_S + 100)
     young = queue_row(rig, ana, listened_at_s=T1)
     rig.gate_clock.on_wait.append(lambda _timeout: rig.wall.advance_s(200))
@@ -208,7 +231,9 @@ def test_a_row_that_turns_14_days_old_while_the_sender_waits_is_not_sent(rig, an
     assert _status(rig, [aging]) == [("dropped", "too_old")]
 
 
-def test_a_row_sent_alone_that_turns_14_days_old_while_the_sender_waits_is_not_sent(rig, ana):
+def test_a_row_sent_alone_that_turns_14_days_old_while_the_sender_waits_is_not_sent(
+    rig: SenderRig, ana: int
+) -> None:
     aging = queue_row(rig, ana, listened_at_s=NOW_S - MAX_AGE_S + 100, alone=True)
     rig.gate_clock.on_wait.append(lambda _timeout: rig.wall.advance_s(200))
 
@@ -221,7 +246,9 @@ def test_a_row_sent_alone_that_turns_14_days_old_while_the_sender_waits_is_not_s
     assert rig.fake.requests == []
 
 
-def test_a_refused_listen_whose_write_fails_does_not_stop_the_send_beside_it(rig, ana, monkeypatch):
+def test_a_refused_listen_whose_write_fails_does_not_stop_the_send_beside_it(
+    rig: SenderRig, ana: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """In one pass a row is refused (its write fails) and the next row is sent
     and recorded; the refused outcome is written on the next pass, and nothing
     is sent twice."""
@@ -240,7 +267,9 @@ def test_a_refused_listen_whose_write_fails_does_not_stop_the_send_beside_it(rig
     assert len(rig.fake.requests) == 1
 
 
-def test_a_kept_outcome_is_written_when_the_sender_stops(rig, ana, monkeypatch):
+def test_a_kept_outcome_is_written_when_the_sender_stops(
+    rig: SenderRig, ana: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A clean stop (shutdown, restart) right after a failed settle write
     must not leave the accepted rows pending for the next process to
     resend."""
@@ -266,8 +295,8 @@ def test_a_kept_outcome_is_written_when_the_sender_stops(rig, ana, monkeypatch):
 
 
 def test_an_answer_still_unrecorded_at_stop_is_logged_once_as_an_error(
-    rig, ana, monkeypatch, caplog
-):
+    rig: SenderRig, ana: int, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     """When the stop-time replay cannot record a known answer either, the rows stay
     pending and the next process may send them again. That is accepted; it is said
     once at ERROR, with no user text."""
@@ -297,7 +326,9 @@ def test_an_answer_still_unrecorded_at_stop_is_logged_once_as_an_error(
     assert all(r.exc_info is None for r in caplog.records)
 
 
-def test_a_stop_with_every_answer_recorded_logs_no_error(rig, ana, monkeypatch, caplog):
+def test_a_stop_with_every_answer_recorded_logs_no_error(
+    rig: SenderRig, ana: int, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
     uuids = [queue_row(rig, ana, listened_at_s=T1)]
     rig.fake.queue(ok_scrobbles(1, 0, [scrobble_result(T1)]))
@@ -317,7 +348,9 @@ def test_a_stop_with_every_answer_recorded_logs_no_error(rig, ana, monkeypatch, 
     assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
 
 
-def test_a_held_answer_is_not_relabelled_too_old_by_the_prune(rig, ana, monkeypatch):
+def test_a_held_answer_is_not_relabelled_too_old_by_the_prune(
+    rig: SenderRig, ana: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A row Last.fm accepted in the last seconds before its 14-day mark, whose
     answer could not be written, keeps that answer: the prune leaves out the
     owner whose answer is held, so the retry still finds the row pending; other

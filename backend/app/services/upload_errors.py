@@ -1,8 +1,15 @@
 """Typed errors of the upload API. The one home for upload API errors."""
 
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
+
 from app.core.api_errors import ApiError
 from app.core.byte_sizes import format_bytes
+from app.core.invariant import not_none
 from app.core.permission_refusal import PERMISSION_REFUSED_MESSAGE
+
+if TYPE_CHECKING:
+    from app.services.storage_ledger import InsufficientStorage
 
 
 class UploadError(ApiError):
@@ -36,7 +43,9 @@ def upload_item_not_found() -> UploadError:
     return UploadError(404, "upload_item_not_found", "Upload item not found.", retryable=False)
 
 
-def upload_limit_exceeded(limit: str, limit_value: int, message: str, **extra) -> UploadError:
+def upload_limit_exceeded(
+    limit: str, limit_value: int, message: str, **extra: object
+) -> UploadError:
     return UploadError(
         413,
         "upload_limit_exceeded",
@@ -44,7 +53,8 @@ def upload_limit_exceeded(limit: str, limit_value: int, message: str, **extra) -
         retryable=False,
         limit=limit,
         limit_value=limit_value,
-        **extra,
+        # Reason: callers never pass headers in extra; pyright cannot see that.
+        **extra,  # pyright: ignore[reportArgumentType]
     )
 
 
@@ -74,7 +84,7 @@ def upload_item_not_receivable(state: str) -> UploadError:
     )
 
 
-def upload_storage_refused(exc) -> UploadError:
+def upload_storage_refused(exc: "InsufficientStorage") -> UploadError:
     """An InsufficientStorage from the ledger: 507 for disk, 413 for the caller's own
     storage limit. The disk refusals answer with a fixed message and only the caller's
     own size: remaining room would reveal other users' totals. The limit's refusal
@@ -101,21 +111,23 @@ def upload_storage_refused(exc) -> UploadError:
     raise ValueError(f"unknown storage refusal {exc.code}")
 
 
-def upload_archive_over_limit(exc, *, unpacked_bytes: int) -> UploadError:
+def upload_archive_over_limit(exc: "InsufficientStorage", *, unpacked_bytes: int) -> UploadError:
     """The ledger's storage_limit_exceeded for a received ZIP before it is unpacked. An
     item error stores no fields, so the message carries the caller's own byte counts."""
-    left = max(0, exc.limit - exc.used)
+    limit = not_none(exc.limit, "a storage limit refusal's limit")
+    used = not_none(exc.used, "a storage limit refusal's used bytes")
+    left = max(0, limit - used)
     return UploadError(
         413,
         "storage_limit_exceeded",
         "This archive would take your library past its storage limit "
         f"({format_bytes(unpacked_bytes)} unpacked, {format_bytes(left)} left of "
-        f"{format_bytes(exc.limit)}). Nothing was unpacked. Delete tracks or ask the "
+        f"{format_bytes(limit)}). Nothing was unpacked. Delete tracks or ask the "
         "server's admin to raise the limit.",
         retryable=False,
-        used_bytes=exc.used,
+        used_bytes=used,
         sizes_unknown=exc.sizes_unknown,
-        limit_bytes=exc.limit,
+        limit_bytes=limit,
         needed_bytes=exc.needed,
     )
 
@@ -262,7 +274,8 @@ def upload_source_missing(*, from_archive: bool = False) -> UploadError:
         return UploadError(
             409,
             "upload_source_missing",
-            "The server no longer has this file from the archive. Add the archive again to upload it.",
+            "The server no longer has this file from the archive. "
+            "Add the archive again to upload it.",
             retryable=False,
         )
     return UploadError(
@@ -317,14 +330,15 @@ def upload_archive_children_held(state: str) -> UploadError:
     return UploadError(
         409,
         "upload_archive_children_held",
-        "Some files from this archive are still held on the server. Cancel the archive, then add it again.",
+        "Some files from this archive are still held on the server. "
+        "Cancel the archive, then add it again.",
         retryable=False,
         state=state,
     )
 
 
 # The preview of a staged source.
-def range_not_satisfiable(headers: dict[str, str] | None = None) -> UploadError:
+def range_not_satisfiable(headers: Mapping[str, str] | None = None) -> UploadError:
     return UploadError(
         416,
         "range_not_satisfiable",

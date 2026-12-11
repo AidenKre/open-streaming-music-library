@@ -147,9 +147,10 @@ void main() {
           headers: json,
         );
       case 'POST /history':
-        final events = (jsonDecode(req.body)['events'] as List)
-            .map((e) => (e as Map)['event_uuid'] as String)
-            .toList();
+        final events =
+            ((jsonDecode(req.body) as Map<String, Object?>)['events'] as List)
+                .map((e) => (e as Map)['event_uuid'] as String)
+                .toList();
         return http.Response(
           jsonEncode({'acknowledged': events}),
           200,
@@ -157,7 +158,11 @@ void main() {
         );
       case 'GET /history/changes':
         return http.Response(
-          jsonEncode({'events': [], 'nextCursor': null, 'latestRevision': 0}),
+          jsonEncode({
+            'events': <dynamic>[],
+            'nextCursor': null,
+            'latestRevision': 0,
+          }),
           200,
           headers: json,
         );

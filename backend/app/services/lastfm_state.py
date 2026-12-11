@@ -4,6 +4,7 @@ import threading
 import time
 from enum import StrEnum
 
+from app.config import Settings
 from app.core.operator_log import operator_logger
 from app.services.lastfm_config import (
     LastfmConfig,
@@ -24,7 +25,7 @@ class LastfmService(StrEnum):
 
 
 class LastfmState:
-    def __init__(self, service: LastfmService, config: LastfmConfig | None):
+    def __init__(self, service: LastfmService, config: LastfmConfig | None) -> None:
         self._service = service
         self._config = config
         self._lock = threading.Lock()
@@ -58,7 +59,7 @@ class LastfmState:
         return f"LastfmState({self._service.value})"
 
 
-def start_lastfm(settings) -> LastfmState:
+def start_lastfm(settings: Settings) -> LastfmState:
     result = resolve_lastfm_config(settings)
     if isinstance(result, LastfmOff):
         if result.switch_unparseable:

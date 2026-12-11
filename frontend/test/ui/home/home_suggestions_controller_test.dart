@@ -57,6 +57,8 @@ class _Capture {
   final completer = Completer<SuggestionSnapshot>();
   final staleness = StreamController<SnapshotStaleness>.broadcast();
 
+  void close() => unawaited(staleness.close());
+
   late final snapshot = SuggestionSnapshot(
     token: HistorySnapshotToken(
       boundaryLocalId: n,
@@ -138,6 +140,7 @@ class _FakeService implements HomeSuggestionsService {
   Future<SuggestionSnapshot> capture() {
     final c = _Capture(captures.length + 1);
     captures.add(c);
+    addTearDown(c.close);
     return c.completer.future;
   }
 

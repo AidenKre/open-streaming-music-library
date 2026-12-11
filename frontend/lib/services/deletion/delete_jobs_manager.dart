@@ -644,7 +644,8 @@ class DeleteJobsManager {
   ) => _apply(token, () {
     final job = _jobFromServer(dto, targets);
     final before = {
-      for (final i in _jobs.value[dto.operationUuid]?.items ?? const [])
+      for (final i
+          in _jobs.value[dto.operationUuid]?.items ?? const <DeleteJobItem>[])
         i.uuid: i.isGone,
     };
     if (job.items.any((i) => i.isGone && before[i.uuid] != true)) {

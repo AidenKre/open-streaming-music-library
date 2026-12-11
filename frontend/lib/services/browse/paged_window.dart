@@ -100,7 +100,7 @@ class PagedWindow<T> extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _pageSub?.cancel();
+    unawaited(_pageSub?.cancel());
     _quietTimer?.cancel();
     _quietTimer = null;
     super.dispose();
@@ -114,7 +114,7 @@ class PagedWindow<T> extends ChangeNotifier {
   void suspend() {
     if (_disposed) return;
     _suspended = true;
-    _pageSub?.cancel();
+    unawaited(_pageSub?.cancel());
     _pageSub = null;
     _quietTimer?.cancel();
     _quietTimer = null;
@@ -170,7 +170,7 @@ class PagedWindow<T> extends ChangeNotifier {
   }
 
   void _subscribe() {
-    _pageSub?.cancel();
+    unawaited(_pageSub?.cancel());
     _pendingItems = null; // never deliver a stale window from the old query
     _failed = false;
     _pageSub = _watch(

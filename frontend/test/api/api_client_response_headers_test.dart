@@ -17,7 +17,7 @@ void main() {
       MockClient((req) async {
         seen = req;
         return Response(
-          jsonEncode({'changes': [], 'latestRevision': 3}),
+          jsonEncode({'changes': <dynamic>[], 'latestRevision': 3}),
           200,
           headers: {
             'x-server-instance-id': 'abc',
@@ -32,7 +32,7 @@ void main() {
       query: {'after_revision': '2'},
     );
 
-    expect(response.body, {'changes': [], 'latestRevision': 3});
+    expect(response.body, {'changes': <dynamic>[], 'latestRevision': 3});
     expect(response.headers['x-server-instance-id'], 'abc');
     expect(seen.method, 'GET');
     expect(

@@ -13,13 +13,17 @@ settled (current or unsupported) they are the fingerprint layer's. So:
 - matching is never held back by a fingerprint backoff.
 """
 
+from pathlib import Path
+
 import pytest
 
 from app.database import ANY_OWNER
 from app.services.fingerprinter import RawFingerprint, pack_fingerprint
+from tests.database_fixtures import OwnedTestDatabase
 from tests.fingerprint_fixtures import ALGO, BASE, noisy, pin_matcher_settings
 from tests.identity_worker_fakes import FakeFingerprinter, make_worker
 from tests.identity_worker_fixtures import add_journal, add_track, sql
+from tests.rows import must
 from tests.upload_commit_fixtures import make_commit_worker
 from tests.upload_publish_fixtures import identity_of, library_track, make_publisher
 from tests.upload_validation_fixtures import make_worker as make_checker
@@ -28,12 +32,20 @@ from tests.upload_validation_fixtures import stage_item
 NOW = 1_800_000_000
 
 
-def _next(db, now=NOW, *, fingerprint=True, skip=None):
+def _next(
+    db: OwnedTestDatabase,
+    now: int = NOW,
+    *,
+    fingerprint: bool = True,
+    skip: dict[str, int] | None = None,
+) -> str | None:
     return db.next_identity_work(now, skip=skip or {}, owner_id=ANY_OWNER, fingerprint=fingerprint)
 
 
 @pytest.mark.parametrize("exact", ["current", "unsupported"])
-def test_a_pending_fingerprint_of_a_settled_track_is_work_with_a_fingerprinter(db, exact):
+def test_a_pending_fingerprint_of_a_settled_track_is_work_with_a_fingerprinter(
+    db: OwnedTestDatabase, exact: str
+) -> None:
     uuid_id = add_track(
         db,
         "/m/1.flac",
@@ -42,7 +54,7 @@ def test_a_pending_fingerprint_of_a_settled_track_is_work_with_a_fingerprinter(d
     assert _next(db) == uuid_id
 
 
-def test_without_a_fingerprinter_a_pending_fingerprint_is_not_work(db):
+def test_without_a_fingerprinter_a_pending_fingerprint_is_not_work(db: OwnedTestDatabase) -> None:
     add_track(
         db,
         "/m/1.flac",
@@ -51,7 +63,9 @@ def test_without_a_fingerprinter_a_pending_fingerprint_is_not_work(db):
     assert _next(db, fingerprint=False) is None
 
 
-def test_a_pending_fingerprint_waits_for_its_exact_layer_to_be_settled(db):
+def test_a_pending_fingerprint_waits_for_its_exact_layer_to_be_settled(
+    db: OwnedTestDatabase,
+) -> None:
     add_track(
         db,
         "/m/1.flac",
@@ -66,7 +80,7 @@ def test_a_pending_fingerprint_waits_for_its_exact_layer_to_be_settled(db):
     assert _next(db) is None
 
 
-def test_a_failed_exact_layer_never_queues_its_fingerprint(db):
+def test_a_failed_exact_layer_never_queues_its_fingerprint(db: OwnedTestDatabase) -> None:
     add_track(
         db,
         "/m/1.flac",
@@ -82,7 +96,7 @@ def test_a_failed_exact_layer_never_queues_its_fingerprint(db):
     assert _next(db, NOW + 10**7) is None
 
 
-def test_a_fingerprint_in_backoff_waits_until_it_is_due(db):
+def test_a_fingerprint_in_backoff_waits_until_it_is_due(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(
         db,
         "/m/1.flac",
@@ -99,7 +113,9 @@ def test_a_fingerprint_in_backoff_waits_until_it_is_due(db):
 
 
 @pytest.mark.parametrize("fingerprint", [True, False])
-def test_a_fingerprint_backoff_never_holds_back_matching(db, fingerprint):
+def test_a_fingerprint_backoff_never_holds_back_matching(
+    db: OwnedTestDatabase, fingerprint: bool
+) -> None:
     uuid_id = add_track(
         db,
         "/m/1.flac",
@@ -114,7 +130,7 @@ def test_a_fingerprint_backoff_never_holds_back_matching(db, fingerprint):
     assert _next(db, fingerprint=fingerprint) == uuid_id
 
 
-def test_an_exact_backoff_still_holds_back_its_match(db):
+def test_an_exact_backoff_still_holds_back_its_match(db: OwnedTestDatabase) -> None:
     add_track(
         db,
         "/m/1.flac",
@@ -132,7 +148,7 @@ def test_an_exact_backoff_still_holds_back_its_match(db):
 @pytest.mark.parametrize(
     "fp_state", ["current", "too_short", "low_information", "failed", "unavailable"]
 )
-def test_a_settled_fingerprint_is_not_work(db, fp_state):
+def test_a_settled_fingerprint_is_not_work(db: OwnedTestDatabase, fp_state: str) -> None:
     add_track(
         db,
         "/m/1.flac",
@@ -141,7 +157,7 @@ def test_a_settled_fingerprint_is_not_work(db, fp_state):
     assert _next(db) is None
 
 
-def test_fingerprint_work_with_a_file_operation_in_flight_is_skipped(db):
+def test_fingerprint_work_with_a_file_operation_in_flight_is_skipped(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(
         db,
         "/m/1.flac",
@@ -151,7 +167,7 @@ def test_fingerprint_work_with_a_file_operation_in_flight_is_skipped(db):
     assert _next(db) is None
 
 
-def test_fingerprint_work_follows_priority_then_row_order(db):
+def test_fingerprint_work_follows_priority_then_row_order(db: OwnedTestDatabase) -> None:
     backfill = add_track(
         db,
         "/m/1.flac",
@@ -176,7 +192,9 @@ def test_fingerprint_work_follows_priority_then_row_order(db):
 # --- the subject read gives the fingerprint step what it needs ----------------------------------
 
 
-def test_the_subject_read_has_the_fingerprint_columns_and_the_known_duration(db):
+def test_the_subject_read_has_the_fingerprint_columns_and_the_known_duration(
+    db: OwnedTestDatabase,
+) -> None:
     uuid_id = add_track(
         db,
         "/m/1.flac",
@@ -188,7 +206,7 @@ def test_the_subject_read_has_the_fingerprint_columns_and_the_known_duration(db)
         },
     )
     sql(db, "UPDATE trackmetadata SET duration = 183.5 WHERE uuid_id = ?", (uuid_id,))
-    subject = db.get_identity_subject(uuid_id, owner_id=ANY_OWNER)
+    subject = must(db.get_identity_subject(uuid_id, owner_id=ANY_OWNER))
     assert (
         subject["fp_state"],
         subject["fp_algorithm"],
@@ -197,17 +215,17 @@ def test_the_subject_read_has_the_fingerprint_columns_and_the_known_duration(db)
     ) == ("pending", "chromaprint-1", NOW - 5, 183.5)
 
 
-def test_an_unknown_duration_reads_as_none(db):
+def test_an_unknown_duration_reads_as_none(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(db, "/m/1.flac")
-    assert db.get_identity_subject(uuid_id, owner_id=ANY_OWNER)["duration"] is None
+    assert must(db.get_identity_subject(uuid_id, owner_id=ANY_OWNER))["duration"] is None
 
 
-# --- a fast upload's near copy is found by the worker after the import -----------------------------
+# --- a fast upload's near copy is found by the worker after the import ----------------------------
 
 
 def test_the_worker_pairs_a_fast_imports_near_copy_with_the_library_track_after_the_import(
-    db, tmp_path, monkeypatch
-):
+    db: OwnedTestDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pin_matcher_settings(monkeypatch)
     music = tmp_path / "music"
     (music / ".uploads").mkdir(parents=True)
@@ -221,8 +239,8 @@ def test_the_worker_pairs_a_fast_imports_near_copy_with_the_library_track_after_
     )
     sql(
         db,
-        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data)"
-        " VALUES (?, 'fpcalc', ?, 200.0, ?, ?)",
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, "
+        "duration_s, item_count, data) VALUES (?, 'fpcalc', ?, 200.0, ?, ?)",
         (library, ALGO, len(BASE), pack_fingerprint(BASE)),
     )
     sql(

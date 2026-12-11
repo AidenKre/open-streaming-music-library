@@ -4,13 +4,16 @@ over, so other users' uploads go on being checked; once an unpack slot is
 released the ZIP is claimable again."""
 
 import uuid
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
 from app.database.core import open_connection
 from app.database.upload_queue import _next_row
 from app.services import upload_zip
-from app.services.upload_validation import CheckOutcome
+from app.services.upload_validation import CheckOutcome, UploadValidationWorker
+from tests.database_fixtures import OwnedTestDatabase
 from tests.owned_database import add_test_user
 from tests.upload_validation_fixtures import (
     BOOT,
@@ -25,7 +28,7 @@ ZIP_BYTES = b"PK\x03\x04 an uploaded archive"
 
 
 @pytest.fixture
-def root(uploads_root):
+def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
@@ -35,12 +38,12 @@ class FullSlots:
     waits for a place ends its wait, and a later waiting call raises.
     ``release`` frees one place."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls: list[dict] = []
         self.free = 0
-        self.on_second_call = None
+        self.on_second_call: Callable[[], object] | None = None
 
-    def acquire(self, blocking=True, timeout=None) -> bool:
+    def acquire(self, blocking: bool = True, timeout: object | None = None) -> bool:
         self.calls.append({"blocking": blocking, "timeout": timeout})
         if len(self.calls) == 2 and self.on_second_call is not None:
             self.on_second_call()
@@ -58,22 +61,24 @@ class FullSlots:
 class Expansion:
     """The checker's ``zip_handler`` stand-in: records the items it unpacks."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.items: list[str] = []
 
-    def __call__(self, claimed, *, token, stopping):
+    def __call__(self, claimed: dict, *, token: object, stopping: object) -> CheckOutcome:
         self.items.append(claimed["item_uuid"])
         return CheckOutcome.EXPANDED
 
 
 @pytest.fixture
-def full_slots(monkeypatch):
+def full_slots(monkeypatch: pytest.MonkeyPatch) -> FullSlots:
     slots = FullSlots()
     monkeypatch.setattr(upload_zip, "unpack_slots", upload_zip.UnpackSlots(slots))
     return slots
 
 
-def _queue(db, root):
+def _queue(
+    db: OwnedTestDatabase, root: Path
+) -> tuple[dict, dict, Expansion, UploadValidationWorker]:
     owner_b = add_test_user(db, "owner-b")
     archive = stage_item(db, root, content=ZIP_BYTES, filename="album.zip", progress_at=1000)
     audio = stage_item(
@@ -90,8 +95,8 @@ def _queue(db, root):
 
 
 def test_a_zip_with_no_free_unpack_slot_is_given_back_and_another_users_file_is_checked(
-    db, root, full_slots
-):
+    db: OwnedTestDatabase, root: Path, full_slots: FullSlots
+) -> None:
     archive, audio, expand, worker = _queue(db, root)
     full_slots.on_second_call = worker.request_stop
 
@@ -108,7 +113,9 @@ def test_a_zip_with_no_free_unpack_slot_is_given_back_and_another_users_file_is_
     assert item_row(db, archive)["state"] == "validating"
 
 
-def test_the_waiting_zip_is_claimed_again_once_an_unpack_slot_is_released(db, root, full_slots):
+def test_the_waiting_zip_is_claimed_again_once_an_unpack_slot_is_released(
+    db: OwnedTestDatabase, root: Path, full_slots: FullSlots
+) -> None:
     archive, audio, expand, worker = _queue(db, root)
     worker.process_one()
     worker.process_one()
@@ -121,7 +128,7 @@ def test_the_waiting_zip_is_claimed_again_once_an_unpack_slot_is_released(db, ro
     assert full_slots.free == 1  # the ZIP's own unpack slot was released when its step ended
 
 
-def _same_uuid_queue(db, root):
+def _same_uuid_queue(db: OwnedTestDatabase, root: Path) -> tuple[dict, dict]:
     owner_b = add_test_user(db, "owner-b")
     shared = str(uuid.uuid4())
     archive = stage_item(
@@ -140,8 +147,8 @@ def _same_uuid_queue(db, root):
 
 
 def test_a_waiting_zip_does_not_pass_over_another_users_item_with_the_same_uuid(
-    db, root, full_slots
-):
+    db: OwnedTestDatabase, root: Path, full_slots: FullSlots
+) -> None:
     archive, audio = _same_uuid_queue(db, root)
     worker = make_worker(
         db,
@@ -158,7 +165,9 @@ def test_a_waiting_zip_does_not_pass_over_another_users_item_with_the_same_uuid(
     assert item_row(db, archive)["state"] == "validating"
 
 
-def test_the_claim_passing_over_a_waiting_zip_stays_on_the_check_queue_index(db, root, full_slots):
+def test_the_claim_passing_over_a_waiting_zip_stays_on_the_check_queue_index(
+    db: OwnedTestDatabase, root: Path, full_slots: FullSlots
+) -> None:
     archive, _ = _same_uuid_queue(db, root)
     conn = open_connection(db.context.database_path)
     statements: list[str] = []

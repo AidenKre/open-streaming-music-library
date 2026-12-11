@@ -7,11 +7,20 @@ a path. Every call opens one connection, runs one statement, commits and closes.
 """
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
+from os import PathLike
 from pathlib import Path
 
+from fastapi.testclient import TestClient
 
-def database_path(target) -> Path:
+from app.database.core import DatabaseCore
+
+type DatabaseTarget = TestClient | DatabaseCore | str | PathLike[str]
+type SqlParams = Sequence[object] | Mapping[str, object]
+
+
+# Reason: dispatches with hasattr, which pyright cannot narrow on a typed union
+def database_path(target) -> Path:  # noqa: ANN001
     if hasattr(target, "app"):
         return Path(target.app.state.database.context.database_path)
     if hasattr(target, "context"):
@@ -19,7 +28,7 @@ def database_path(target) -> Path:
     return Path(target)
 
 
-def sql_rows(target, statement: str, params=()) -> list[tuple]:
+def sql_rows(target: DatabaseTarget, statement: str, params: SqlParams = ()) -> list[tuple]:
     """Every row as a tuple."""
     conn = sqlite3.connect(database_path(target))
     try:
@@ -30,7 +39,7 @@ def sql_rows(target, statement: str, params=()) -> list[tuple]:
         conn.close()
 
 
-def sql_dicts(target, statement: str, params=()) -> list[dict]:
+def sql_dicts(target: DatabaseTarget, statement: str, params: SqlParams = ()) -> list[dict]:
     """Every row as a dict of column name to value."""
     conn = sqlite3.connect(database_path(target))
     conn.row_factory = sqlite3.Row
@@ -42,7 +51,7 @@ def sql_dicts(target, statement: str, params=()) -> list[dict]:
         conn.close()
 
 
-def sql_exec(target, statement: str, params=()) -> None:
+def sql_exec(target: DatabaseTarget, statement: str, params: SqlParams = ()) -> None:
     """Run one statement that returns nothing a test reads."""
     conn = sqlite3.connect(database_path(target))
     try:
@@ -52,7 +61,7 @@ def sql_exec(target, statement: str, params=()) -> None:
         conn.close()
 
 
-def table_count(target, table: str) -> int:
+def table_count(target: DatabaseTarget, table: str) -> int:
     """The number of rows in ``table`` (a name the test itself writes)."""
     return sql_rows(target, f"SELECT count(*) FROM {table}")[0][0]
 
@@ -62,7 +71,7 @@ def trace_connections(connect: Callable, statements: list[str]) -> Callable:
     connection runs into ``statements`` and returns that same connection, which
     its caller closes as before."""
 
-    def traced_connect(*args, **kwargs):
+    def traced_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
         conn = connect(*args, **kwargs)
         conn.set_trace_callback(statements.append)
         return conn

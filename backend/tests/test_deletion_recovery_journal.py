@@ -19,6 +19,9 @@ connection, like a restarted process).
 """
 
 import os
+from typing import Unpack
+
+import pytest
 
 from app.database.database import Database
 from app.services import deletion_recovery
@@ -32,6 +35,8 @@ from tests.deletion_recovery_helpers import (
     run_until_crash,
 )
 from tests.deletion_world import (
+    MasterKeywords,
+    World,
     accept_job,
     add_master,
     drain,
@@ -44,19 +49,22 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.rows import must
 from tests.track_paths import set_track_path
 
 
-def crashed_after_journal(world, rel="Portishead/Dummy/01 Mysterons.flac", **kwargs):
+def crashed_after_journal(
+    world: World, rel: str = "Portishead/Dummy/01 Mysterons.flac", **kwargs: Unpack[MasterKeywords]
+) -> tuple[str, int | None, str]:
     uuid_id, rev, op = crashed_at(world, "after_journal", rel, **kwargs)
-    assert journal(world, uuid_id)["stage"] == "intent" and not live(world, uuid_id)
+    assert must(journal(world, uuid_id))["stage"] == "intent" and not live(world, uuid_id)
     return uuid_id, rev, op
 
 
 # ── pre-rename crash ────────────────────────────────────────────────────────
 
 
-def test_a_crash_before_the_rename_clears_the_journal_and_keeps_the_revision(world):
+def test_a_crash_before_the_rename_clears_the_journal_and_keeps_the_revision(world: World) -> None:
     uuid_id, rev, op = crashed_after_journal(world)
     master = path_of(world, uuid_id)
     before = disk(world)
@@ -71,7 +79,7 @@ def test_a_crash_before_the_rename_clears_the_journal_and_keeps_the_revision(wor
     assert item(world, op, uuid_id)["status"] == "running"
 
 
-def test_after_reclaim_the_cleared_item_is_deleted_by_the_next_worker_run(world):
+def test_after_reclaim_the_cleared_item_is_deleted_by_the_next_worker_run(world: World) -> None:
     uuid_id, _rev, op = crashed_after_journal(world)
     master = path_of(world, uuid_id)
     recover(world)
@@ -84,7 +92,7 @@ def test_after_reclaim_the_cleared_item_is_deleted_by_the_next_worker_run(world)
     assert not master.exists() and tombstone(world, uuid_id) is not None
 
 
-def test_recovering_twice_changes_nothing_more(world):
+def test_recovering_twice_changes_nothing_more(world: World) -> None:
     uuid_id, _rev, op = crashed_after_journal(world)
     recover(world)
     first = (
@@ -104,9 +112,9 @@ def test_recovering_twice_changes_nothing_more(world):
     ) == first
 
 
-def test_a_planned_catalog_only_deletion_is_cleared_for_revalidation(world):
+def test_a_planned_catalog_only_deletion_is_cleared_for_revalidation(world: World) -> None:
     uuid_id, rev, op = crashed_after_journal(world, create_file=False)
-    assert journal(world, uuid_id)["master_missing"] == 1
+    assert must(journal(world, uuid_id))["master_missing"] == 1
 
     recover(world)
 
@@ -118,7 +126,13 @@ def test_a_planned_catalog_only_deletion_is_cleared_for_revalidation(world):
 # ── ambiguous, never guessed ────────────────────────────────────────────────
 
 
-def _assert_kept(world, uuid_id, op, before_disk, journal_before):
+def _assert_kept(
+    world: World,
+    uuid_id: str,
+    op: str,
+    before_disk: dict[str, bytes],
+    journal_before: dict | None,
+) -> None:
     assert journal(world, uuid_id) == journal_before
     assert not live(world, uuid_id)
     assert disk(world) == before_disk
@@ -129,7 +143,7 @@ def _assert_kept(world, uuid_id, op, before_disk, journal_before):
     ]
 
 
-def test_a_journal_whose_track_row_is_gone_is_kept_and_reported(world):
+def test_a_journal_whose_track_row_is_gone_is_kept_and_reported(world: World) -> None:
     uuid_id, _rev, op = crashed_after_journal(world)
     sql(world, "DELETE FROM trackmetadata WHERE uuid_id = ?", (uuid_id,))
     sql(world, "DELETE FROM tracks WHERE uuid_id = ?", (uuid_id,))
@@ -140,7 +154,7 @@ def test_a_journal_whose_track_row_is_gone_is_kept_and_reported(world):
     _assert_kept(world, uuid_id, op, before, kept)
 
 
-def test_a_journal_whose_track_has_another_revision_is_kept(world):
+def test_a_journal_whose_track_has_another_revision_is_kept(world: World) -> None:
     uuid_id, _rev, op = crashed_after_journal(world)
     sql(world, "UPDATE tracks SET revision = revision + 5 WHERE uuid_id = ?", (uuid_id,))
     before, kept = disk(world), journal(world, uuid_id)
@@ -150,7 +164,7 @@ def test_a_journal_whose_track_has_another_revision_is_kept(world):
     _assert_kept(world, uuid_id, op, before, kept)
 
 
-def test_a_journal_whose_track_points_at_another_path_is_kept(world):
+def test_a_journal_whose_track_points_at_another_path_is_kept(world: World) -> None:
     uuid_id, _rev, op = crashed_after_journal(world)
     other = world.root(world.owner) / "Elsewhere" / "x.flac"
     set_track_path(world.db, uuid_id, other)
@@ -161,14 +175,15 @@ def test_a_journal_whose_track_points_at_another_path_is_kept(world):
     _assert_kept(world, uuid_id, op, before, kept)
 
 
-def test_a_journal_without_commit_evidence_but_with_a_tombstone_is_kept(world):
+def test_a_journal_without_commit_evidence_but_with_a_tombstone_is_kept(world: World) -> None:
     uuid_id, rev, op = crashed_after_journal(world)
     sql(world, "DELETE FROM trackmetadata WHERE uuid_id = ?", (uuid_id,))
     sql(world, "DELETE FROM tracks WHERE uuid_id = ?", (uuid_id,))
     sql(
         world,
-        "INSERT INTO track_tombstones (uuid_id, deleted_at, revision, owner_id) VALUES (?, 1, ?, ?)",
-        (uuid_id, rev + 1, world.owner),
+        "INSERT INTO track_tombstones (uuid_id, deleted_at, revision, owner_id) "
+        "VALUES (?, 1, ?, ?)",
+        (uuid_id, must(rev) + 1, world.owner),
     )
     before, kept = disk(world), journal(world, uuid_id)
 
@@ -177,7 +192,7 @@ def test_a_journal_without_commit_evidence_but_with_a_tombstone_is_kept(world):
     _assert_kept(world, uuid_id, op, before, kept)
 
 
-def test_an_ambiguous_journal_stays_put_on_a_second_restart(world):
+def test_an_ambiguous_journal_stays_put_on_a_second_restart(world: World) -> None:
     uuid_id, _rev, op = crashed_after_journal(world)
     sql(world, "UPDATE tracks SET revision = revision + 5 WHERE uuid_id = ?", (uuid_id,))
     recover(world)
@@ -188,7 +203,7 @@ def test_an_ambiguous_journal_stays_put_on_a_second_restart(world):
     assert (journal(world, uuid_id), item(world, op, uuid_id), disk(world)) == first
 
 
-def test_a_journal_of_a_user_being_deleted_is_left_for_users_delete(world):
+def test_a_journal_of_a_user_being_deleted_is_left_for_users_delete(world: World) -> None:
     uuid_id, _rev, op = crashed_after_journal(world)
     sql(world, "UPDATE users SET deleting_at = 1 WHERE id = ?", (world.owner,))
     before, kept, item_before = disk(world), journal(world, uuid_id), item(world, op, uuid_id)
@@ -207,12 +222,12 @@ def test_a_journal_of_a_user_being_deleted_is_left_for_users_delete(world):
 # ── what this step leaves alone ─────────────────────────────────────────────
 
 
-def test_a_committed_journal_is_left_to_the_janitor(world):
+def test_a_committed_journal_is_left_to_the_janitor(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     run_until_crash(world, "after_commit")
     before, kept, item_before = disk(world), journal(world, uuid_id), item(world, op, uuid_id)
-    assert kept["stage"] == "committed"
+    assert must(kept)["stage"] == "committed"
 
     recover(world)
 
@@ -220,7 +235,7 @@ def test_a_committed_journal_is_left_to_the_janitor(world):
     assert item(world, op, uuid_id) == item_before
 
 
-def test_a_terminal_item_keeps_its_outcome_when_its_journal_is_resolved(world):
+def test_a_terminal_item_keeps_its_outcome_when_its_journal_is_resolved(world: World) -> None:
     uuid_id, _rev, op = crashed_after_journal(world)
     sql(
         world,
@@ -236,13 +251,15 @@ def test_a_terminal_item_keeps_its_outcome_when_its_journal_is_resolved(world):
     assert item(world, op, uuid_id) == item_before
 
 
-def test_a_row_whose_check_raises_is_kept_and_the_others_are_still_resolved(world, monkeypatch):
+def test_a_row_whose_check_raises_is_kept_and_the_others_are_still_resolved(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     bad, _, bad_op = crashed_after_journal(world, "A/bad.flac")
     good, good_rev, _ = crashed_after_journal(world, "A/good.flac")
     database = restarted_db(world)
     real = Database.read_deletion_target
 
-    def flaky(self, uuid_id, *, owner_id):
+    def flaky(self: Database, uuid_id: str, *, owner_id: int) -> dict:
         if uuid_id == bad:
             raise OSError("database is locked")
         return real(self, uuid_id, owner_id=owner_id)
@@ -264,7 +281,7 @@ def test_a_row_whose_check_raises_is_kept_and_the_others_are_still_resolved(worl
     assert journal(world, good) is None and revision(world, good) == good_rev
 
 
-def test_a_track_lock_held_elsewhere_skips_the_row(world):
+def test_a_track_lock_held_elsewhere_skips_the_row(world: World) -> None:
     uuid_id, _rev, op = crashed_after_journal(world)
     locks = TrackLocks()
     lock = locks.lock_for(uuid_id)
@@ -281,7 +298,7 @@ def test_a_track_lock_held_elsewhere_skips_the_row(world):
     assert item(world, op, uuid_id)["error"] == "recovery_required"
 
 
-def test_items_of_other_journals_are_marked_under_their_own_owner(world):
+def test_items_of_other_journals_are_marked_under_their_own_owner(world: World) -> None:
     mine, _, op_me = crashed_after_journal(world, "A/a.flac")
     theirs = add_master(world, "A/a.flac", owner=world.sam)
     op_sam = accept_job(world, (theirs, revision(world, theirs)), owner=world.sam)

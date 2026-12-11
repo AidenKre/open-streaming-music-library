@@ -20,15 +20,18 @@ import fcntl
 import os
 import shutil
 import sqlite3
+from os import PathLike
 from pathlib import Path
 
+type FilePath = str | PathLike[str]
 
-def log_file(database_path) -> Path:
+
+def log_file(database_path: FilePath) -> Path:
     """The write-ahead log SQLite keeps beside the database file."""
     return Path(str(database_path) + "-wal")
 
 
-def log_bytes(database_path) -> int:
+def log_bytes(database_path: FilePath) -> int:
     """How much the log holds: 0 when it is empty or gone. (After the last
     connection's close SQLite deletes the log or leaves it empty, depending on
     its build (the one this Mac's Python links leaves an empty file); both mean
@@ -44,7 +47,7 @@ SQLITE_SHARED_FIRST = 0x40000002
 SQLITE_SHARED_SIZE = 510
 
 
-def another_process_holds_the_database(database_path) -> bool:
+def another_process_holds_the_database(database_path: FilePath) -> bool:
     """Whether a process other than this one holds SQLite's shared lock on the
     database file. Asks the kernel, not SQLite: an exclusive lock on the shared
     range, without waiting, is refused exactly while another process holds a
@@ -64,7 +67,7 @@ def another_process_holds_the_database(database_path) -> bool:
         os.close(fd)  # also releases the probe's own lock
 
 
-def file_identities(database_path) -> dict:
+def file_identities(database_path: FilePath) -> dict:
     """(device, inode) -> name for the database file and the two files SQLite
     keeps beside it, as far as they exist now."""
     found = {}
@@ -90,7 +93,7 @@ def open_in_this_process(identities: dict) -> list[str]:
     return sorted(held)
 
 
-def setting_in(database_file, key: str = "probe") -> str | None:
+def setting_in(database_file: FilePath, key: str = "probe") -> str | None:
     """The ``app_settings`` value in ``database_file``, read with a plain connection."""
     conn = sqlite3.connect(database_file)
     try:
@@ -100,7 +103,9 @@ def setting_in(database_file, key: str = "probe") -> str | None:
         conn.close()
 
 
-def setting_in_the_main_file_alone(database_path, scratch: Path, key: str = "probe") -> str | None:
+def setting_in_the_main_file_alone(
+    database_path: FilePath, scratch: Path, key: str = "probe"
+) -> str | None:
     """Read a copy of the database file without its log: what a checkpoint has
     put into the main file so far."""
     folder = scratch / "main-file-alone"
@@ -110,7 +115,9 @@ def setting_in_the_main_file_alone(database_path, scratch: Path, key: str = "pro
     return setting_in(folder / "copy.sqlite", key)
 
 
-def setting_in_a_copy_of_the_files(database_path, scratch: Path, key: str = "probe") -> str | None:
+def setting_in_a_copy_of_the_files(
+    database_path: FilePath, scratch: Path, key: str = "probe"
+) -> str | None:
     """Read a copy of the main file and its log, as they are on disk now."""
     folder = scratch / "files-as-they-are"
     shutil.rmtree(folder, ignore_errors=True)

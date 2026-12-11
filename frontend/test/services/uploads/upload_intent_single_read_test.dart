@@ -302,7 +302,10 @@ void main() {
       if (counter.recording) {
         counter.readsAtFirstItemPage ??= counter.reads.length;
       }
-      return UploadItemPage.fromJson({'items': [], 'next_after': null});
+      return UploadItemPage.fromJson({
+        'items': <dynamic>[],
+        'next_after': null,
+      });
     };
     await verify();
     // Entering the page lists the server's work once: not what is measured.
@@ -346,7 +349,10 @@ void main() {
         if (counter.recording) {
           counter.readsAtFirstItemPage ??= counter.reads.length;
         }
-        return UploadItemPage.fromJson({'items': [], 'next_after': null});
+        return UploadItemPage.fromJson({
+          'items': <dynamic>[],
+          'next_after': null,
+        });
       };
       await verify();
 
@@ -453,7 +459,7 @@ void main() {
       runId: run.runId,
     );
     h.api.onListItems = (batch, after) async =>
-        UploadItemPage.fromJson({'items': [], 'next_after': null});
+        UploadItemPage.fromJson({'items': <dynamic>[], 'next_after': null});
     Future<String> runState() async =>
         (await h.runs.forBinding(h.token)).single.state;
     await verify();
@@ -494,7 +500,7 @@ void main() {
     await insertMany(300, prefix: 'done', batch: 'b-done', state: 'imported');
     await insertMany(3, prefix: 'f', batch: 'b-gone', state: 'failed');
     h.api.onListItems = (batch, after) async =>
-        UploadItemPage.fromJson({'items': [], 'next_after': null});
+        UploadItemPage.fromJson({'items': <dynamic>[], 'next_after': null});
     await verify();
 
     counter.recording = true;

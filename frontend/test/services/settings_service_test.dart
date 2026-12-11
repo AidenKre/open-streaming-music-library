@@ -868,32 +868,34 @@ void main() {
       final errors = <Object>[];
       // Completed from the guarded zone on either outcome.
       final finished = Completer<void>();
-      runZonedGuarded(() async {
-        try {
-          late _BuildCapturingSettings notifier;
-          final container = _containerWith(
-            prefs,
-            disposeAtEnd: false,
-            extra: [
-              settingsProvider.overrideWith(
-                () => notifier = _BuildCapturingSettings(),
-              ),
-            ],
-          );
-          // The preferences are loaded already, so build only waits one turn
-          // and then starts the reconcile on a container that is gone.
-          await container.read(sharedPreferencesProvider.future);
-          container.read(settingsProvider.notifier);
-          final built = notifier.built!;
-          container.dispose();
-          await built;
-          await notifier.debugBackendSyncDone;
-        } catch (e) {
-          errors.add(e);
-        } finally {
-          finished.complete();
-        }
-      }, (e, _) => errors.add(e));
+      unawaited(
+        runZonedGuarded(() async {
+          try {
+            late _BuildCapturingSettings notifier;
+            final container = _containerWith(
+              prefs,
+              disposeAtEnd: false,
+              extra: [
+                settingsProvider.overrideWith(
+                  () => notifier = _BuildCapturingSettings(),
+                ),
+              ],
+            );
+            // The preferences are loaded already, so build only waits one turn
+            // and then starts the reconcile on a container that is gone.
+            await container.read(sharedPreferencesProvider.future);
+            container.read(settingsProvider.notifier);
+            final built = notifier.built!;
+            container.dispose();
+            await built;
+            await notifier.debugBackendSyncDone;
+          } catch (e) {
+            errors.add(e);
+          } finally {
+            finished.complete();
+          }
+        }, (e, _) => errors.add(e)),
+      );
       await finished.future;
       expect(errors, isEmpty);
     },

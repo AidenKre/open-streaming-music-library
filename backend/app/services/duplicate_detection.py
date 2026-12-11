@@ -12,10 +12,12 @@ import math
 import sqlite3
 import struct
 import urllib.parse
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from typing import Literal
 
+from app.config import Settings
+from app.core.invariant import not_none
 from app.core.owner import _require_owner
 from app.core.upload_states import STAGED_MATCH_STATES
 from app.services.audio_identity import (
@@ -59,7 +61,7 @@ class MatcherParams:
     duration_tolerance_frac: float
 
     @classmethod
-    def from_settings(cls, settings) -> MatcherParams:
+    def from_settings(cls, settings: Settings) -> MatcherParams:
         return cls(
             max_offset=settings.fp_max_offset,
             min_overlap=settings.fp_min_overlap,
@@ -72,12 +74,12 @@ class MatcherParams:
         )
 
 
-def _unique_coarse_keys(items) -> int:
+def _unique_coarse_keys(items: Sequence[int]) -> int:
     shift = 32 - COARSE_KEY_BITS
     return len({item >> shift for item in items})
 
 
-def _penalty_diversity(items) -> float:
+def _penalty_diversity(items: Sequence[int]) -> float:
     return min(
         1.0,
         (_unique_coarse_keys(items) + COMPARE2_DIVERSITY_SMOOTHING) / len(items)
@@ -85,7 +87,7 @@ def _penalty_diversity(items) -> float:
     )
 
 
-def coarse_diversity(items) -> float | None:
+def coarse_diversity(items: Sequence[int]) -> float | None:
     """Fraction of unique top-14-bit keys among the uint32 items.
 
     Returns None for an empty fingerprint (unknown, never 0). The
@@ -107,12 +109,12 @@ class FingerprintComparison:
     items_compared: int
 
 
-def _implied_offset(duration_a_s, duration_b_s) -> int | None:
+def _implied_offset(duration_a_s: float | None, duration_b_s: float | None) -> int | None:
     """Offset the length difference implies (b longer -> positive), or None if unknown."""
-    for d in (duration_a_s, duration_b_s):
-        if d is None or not math.isfinite(d) or d <= 0:
-            return None
-    return round((duration_b_s - duration_a_s) * FP_ITEMS_PER_SECOND)
+    a, b = duration_a_s, duration_b_s
+    if a is None or b is None or not (math.isfinite(a) and math.isfinite(b) and a > 0 and b > 0):
+        return None
+    return round((b - a) * FP_ITEMS_PER_SECOND)
 
 
 def _search_offsets(max_offset: int, implied: int | None) -> list[int]:
@@ -135,7 +137,7 @@ class PreparedFingerprint:
     diversity: float | None  # compare2 penalty diversity; None for an empty print
 
 
-def prepare_fingerprint(items) -> PreparedFingerprint:
+def prepare_fingerprint(items: Iterable[int]) -> PreparedFingerprint:
     items = tuple(items)
     return PreparedFingerprint(
         items=items,
@@ -145,12 +147,12 @@ def prepare_fingerprint(items) -> PreparedFingerprint:
 
 
 def compare_fingerprints(
-    a,
-    b,
+    a: PreparedFingerprint | Sequence[int],
+    b: bytes | Sequence[int],
     params: MatcherParams,
     *,
-    duration_a_s=None,
-    duration_b_s=None,
+    duration_a_s: float | None = None,
+    duration_b_s: float | None = None,
     below: float | None = None,
 ) -> FingerprintComparison | None:
     """Best alignment of two uint32 fingerprints by minimum bit error rate.
@@ -214,7 +216,8 @@ def compare_fingerprints(
         return None
     if items_b is None:
         items_b = struct.unpack(f"<{nb}I", pb)
-    diversity = min(prepared.diversity, _penalty_diversity(items_b))
+    # An alignment was found, so the prepared print is not empty.
+    diversity = min(not_none(prepared.diversity, "its diversity"), _penalty_diversity(items_b))
     if diversity < 1.0:
         score = score ** (8 - 7 * diversity)
     return FingerprintComparison(
@@ -308,7 +311,11 @@ class StagedIdentity:
 SEEDED_MATCHER_VERSION = "seeded"
 
 # Stored ``band_rank`` of a candidate row: lower sorts first.
-BAND_RANK: dict[str, int] = {"exact": 0, "strong": 1, "possible": 2}
+BAND_RANK: dict[Literal["exact", "strong", "possible"], int] = {
+    "exact": 0,
+    "strong": 1,
+    "possible": 2,
+}
 
 
 @dataclass(frozen=True)
@@ -345,7 +352,7 @@ class DuplicateReport:
     fingerprint: LayerCoverage
     matches: tuple[DuplicateMatch, ...]
 
-    def no_duplicates_found(self, *, layers) -> bool:
+    def no_duplicates_found(self, *, layers: Iterable[str]) -> bool:
         """The one rule: may a consumer say "no duplicates found"?
 
         True only when ``matches`` is empty and, for every named layer
@@ -374,7 +381,7 @@ class DuplicateReport:
 
 
 def coverage(
-    conn, identity: AudioIdentity, owner_id: int, exclude: frozenset[str]
+    conn: sqlite3.Connection, identity: AudioIdentity, owner_id: int, exclude: frozenset[str]
 ) -> tuple[LayerCoverage, LayerCoverage]:
     """Per-layer coverage of the owner's live tracks (minus ``exclude``), one query.
 
@@ -433,9 +440,9 @@ def within_duration_window(d1: float, d2: float, params: MatcherParams) -> bool:
 def _compare_prints(
     subject: FingerprintIdentity,
     prepared: PreparedFingerprint,
-    algorithm: str,
+    algorithm: str | None,
     duration_s: float,
-    items,
+    items: bytes | Sequence[int],
     params: MatcherParams,
 ) -> tuple[FingerprintBand, float] | None:
     """THE fingerprint match rule: same algorithm, inside the window, comparable, banded.
@@ -443,7 +450,8 @@ def _compare_prints(
     other print's items or its stored bytes."""
     if algorithm != subject.algorithm:
         return None
-    if not within_duration_window(subject.duration_s, duration_s, params):
+    subject_s = not_none(subject.duration_s, "a current print's duration")
+    if not within_duration_window(subject_s, duration_s, params):
         return None
     cmp = compare_fingerprints(
         prepared,
@@ -460,7 +468,7 @@ def _compare_prints(
 
 
 def _fingerprint_matches(
-    conn,
+    conn: sqlite3.Connection,
     subject: FingerprintIdentity | FingerprintUnavailable | None,
     owner: int,
     exclude: frozenset[str],
@@ -471,7 +479,7 @@ def _fingerprint_matches(
 
     if not isinstance(subject, FingerprintIdentity) or subject.state != "current":
         return []
-    lo, hi = duration_window(subject.duration_s, params)
+    lo, hi = duration_window(not_none(subject.duration_s, "a current print's duration"), params)
     rows = conn.execute(
         "SELECT f.uuid_id, f.algorithm, f.duration_s, f.data FROM track_audio_fingerprint f "
         "JOIN track_audio_identity i ON i.uuid_id = f.uuid_id "
@@ -495,9 +503,8 @@ def _fingerprint_matches(
         other = staged.identity.fingerprint
         if not isinstance(other, FingerprintIdentity) or other.state != "current":
             continue
-        hit = _compare_prints(
-            subject, prepared, other.algorithm, other.duration_s, other.items, params
-        )
+        other_s = not_none(other.duration_s, "a current print's duration")
+        hit = _compare_prints(subject, prepared, other.algorithm, other_s, other.items, params)
         if hit is not None:
             found.append(DuplicateMatch(staged.ref, "fingerprint", hit[0], hit[1]))
     return found
@@ -533,7 +540,8 @@ _WAITING_PRINTS_SQL = (
     # Reason: Constant SQL; only the count of ? placeholders comes from a constant tuple.
     "SELECT i.* FROM upload_item_audio_identity i JOIN upload_items u "  # noqa: S608
     "ON u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid "
-    "WHERE i.owner_id = ? AND i.item_uuid IS NOT ? AND i.fp_state = 'current' AND i.fp_algorithm = ? "
+    "WHERE i.owner_id = ? AND i.item_uuid IS NOT ? AND i.fp_state = 'current' "
+    "AND i.fp_algorithm = ? "
     "AND i.fp_duration_s BETWEEN ? AND ? "
     f"AND u.state IN ({', '.join('?' * len(STAGED_MATCH_STATES))}) ORDER BY i.item_uuid"
 )
@@ -562,7 +570,9 @@ def fingerprint_matches(
     conn = _helper_connection_to(database_path)
     if not include_waiting:
         return _fingerprint_matches(conn, subject_print, owner, exclude, (), params)
-    lo, hi = duration_window(subject_print.duration_s, params)
+    lo, hi = duration_window(
+        not_none(subject_print.duration_s, "a current print's duration"), params
+    )
     cursor = conn.execute(
         _WAITING_PRINTS_SQL, (owner, staged, subject_print.algorithm, lo, hi, *STAGED_MATCH_STATES)
     )
@@ -578,7 +588,7 @@ def fingerprint_matches(
     return _fingerprint_matches(conn, subject_print, owner, exclude, waiting, params)
 
 
-def _rank_key(m: DuplicateMatch):
+def _rank_key(m: DuplicateMatch) -> tuple[int, float, bool, str]:
     ref = m.subject
     is_staged = isinstance(ref, StagedRef)
     return (
@@ -589,7 +599,7 @@ def _rank_key(m: DuplicateMatch):
     )
 
 
-def _fingerprint_state(fp) -> str:
+def _fingerprint_state(fp: FingerprintIdentity | FingerprintUnavailable | None) -> str:
     if fp is None:
         return "unavailable"
     if isinstance(fp, FingerprintUnavailable):
@@ -598,13 +608,14 @@ def _fingerprint_state(fp) -> str:
 
 
 def exact_library_matches(
-    conn, exact: ExactAudioHash, owner_id: int, exclude: frozenset[str]
+    conn: sqlite3.Connection, exact: ExactAudioHash, owner_id: int, exclude: frozenset[str]
 ) -> tuple[str, ...]:
     """The owner's live track uuids whose exact hash matches ``exact``.
 
     One indexed equality lookup on (kind, digest); ``current`` rows and
     ``pending`` rows that still carry a digest. The rows carry sample rate,
-    channels and bit depth; ``exact_match`` decides. ``exclude`` is skipped. Ordered by uuid, as the finder ranks them.
+    channels and bit depth; ``exact_match`` decides. ``exclude``
+    is skipped. Ordered by uuid, as the finder ranks them.
     """
     owner = _require_owner(owner_id)
     rows = conn.execute(
@@ -630,14 +641,15 @@ _STAGED_EXACT_SQL = (
     "SELECT i.item_uuid, i.sample_rate_hz, i.channels, i.bits_per_sample "  # noqa: S608
     "FROM upload_item_audio_identity i JOIN upload_items u "
     "ON u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid "
-    "WHERE i.owner_id = ? AND i.exact_kind = ? AND i.exact_digest = ? AND i.exact_digest IS NOT NULL "
+    "WHERE i.owner_id = ? AND i.exact_kind = ? AND i.exact_digest = ? "
+    "AND i.exact_digest IS NOT NULL "
     "AND i.item_uuid IS NOT ? "
     f"AND u.state IN ({', '.join('?' * len(STAGED_MATCH_STATES))})"
 )
 
 
 def exact_staged_matches(
-    conn, exact: ExactAudioHash, owner_id: int, exclude_item: str | None
+    conn: sqlite3.Connection, exact: ExactAudioHash, owner_id: int, exclude_item: str | None
 ) -> tuple[str, ...]:
     """The owner's item uuids in the waiting states whose exact hash matches.
 
@@ -658,7 +670,7 @@ def exact_staged_matches(
 
 
 def exact_upload_matches(
-    conn, identity: AudioIdentity, owner_id: int, item_uuid: str
+    conn: sqlite3.Connection, identity: AudioIdentity, owner_id: int, item_uuid: str
 ) -> list[DuplicateMatch]:
     """An upload item's exact matches: the owner's library tracks, then the
     other waiting items."""
@@ -691,7 +703,7 @@ def merge_duplicate_report(
 
 
 def find_matches(
-    conn,
+    conn: sqlite3.Connection,
     identity: AudioIdentity,
     *,
     owner_id: int,
@@ -730,7 +742,7 @@ def find_matches(
 
 
 def find_duplicates(
-    conn,
+    conn: sqlite3.Connection,
     identity: AudioIdentity,
     *,
     owner_id: int,

@@ -12,7 +12,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple
 
 from app.core.media_types import is_lossless, is_lossy
 from app.services.ffmpeg_runner import (
@@ -41,7 +41,7 @@ from app.services.media_input import ffmpeg_input_args
 
 if TYPE_CHECKING:
     from app.services.duplicate_detection import MatcherParams
-    from app.services.fingerprinter import Fingerprinter
+    from app.services.fingerprinter import Fingerprinter, ToolIdentity
 
 # Re-exported: other modules import these from here.
 __all__ = ["REASON_KILLED", "REASON_TOOL_MISSING"]
@@ -65,7 +65,8 @@ HASH_MAX_STDOUT_BYTES = 4 * 1024
 # ffmpeg's exit when the decode error rate passes -max_error_rate (check_strict_decode).
 FFMPEG_ERROR_RATE_EXCEEDED_EXIT = 69
 DECODE_PROGRESS_MAX_STDOUT_BYTES = 1024 * 1024
-# Bump when the duration rule in compute_fingerprint changes, so prints that ended duration_unknown are retried.
+# Bump when the duration rule in compute_fingerprint changes,
+# so prints that ended duration_unknown are retried.
 FINGERPRINT_DURATION_RULE = "tool>track>decoded-1"
 
 _SHA256_RE = re.compile(r"SHA256=([0-9a-fA-F]{64})")
@@ -86,7 +87,7 @@ class ExactUnavailable:
     reason: str | None
 
 
-def _positive_int(value: Any) -> int | None:
+def _positive_int(value: object) -> int | None:
     """Robust int parse ("44100", 44100, "N/A", 0, None); non-positive or
     unparseable is None (unknown is not zero)."""
     if isinstance(value, bool):
@@ -361,14 +362,14 @@ _TRAILER_MAX_ROUNDS = 8
 _PADDING_CHUNK_BYTES = 64 * 1024
 
 
-def _id3v1_size(f: Any, end: int) -> int | None:
+def _id3v1_size(f: BinaryIO, end: int) -> int | None:
     if end < _ID3V1_SIZE:
         return None
     f.seek(end - _ID3V1_SIZE)
     return _ID3V1_SIZE if f.read(3) == b"TAG" else None
 
 
-def _apev2_size(f: Any, end: int) -> int | None:
+def _apev2_size(f: BinaryIO, end: int) -> int | None:
     if end < _APE_FOOTER_SIZE:
         return None
     f.seek(end - _APE_FOOTER_SIZE)
@@ -422,7 +423,7 @@ def _ape_items_parse(items: bytes, item_count: int) -> bool:
     return pos == len(items)
 
 
-def _zero_padding_size(f: Any, end: int) -> int | None:
+def _zero_padding_size(f: BinaryIO, end: int) -> int | None:
     """Length of the trailing run of zero bytes before ``end`` (0 when none),
     or None when the run is longer than ``TRAILING_PADDING_MAX_BYTES``."""
     run = 0
@@ -546,8 +547,8 @@ class FingerprintIdentity:
     too_short; items is () and duration_s None when too_short."""
 
     state: str
-    backend: str
-    algorithm: str
+    backend: str | None
+    algorithm: str | None
     duration_s: float | None
     items: tuple[int, ...]
 
@@ -652,21 +653,22 @@ def split_tool_versions(versions: str | None) -> tuple[str | None, str | None]:
     return head, (tail if sep else None)
 
 
-def tool_versions(*, fingerprinter: Any = None, options: ToolOptions = NO_OPTIONS) -> str | None:
-    """``"ffmpeg <ver>"`` from ``ffmpeg -version``, or None; with a
-    fingerprinter ``"; <name> <tool_version>"`` is appended (e.g.
-    ``"ffmpeg 8.1; fpcalc 1.6.2"``). The ffmpeg part is cached for the process
-    on success; a failure (missing tool, non-zero exit, odd output) is None
-    overall (a missing tool is not a version change) and not cached. A start
-    the runner refuses (``ToolNotHeld``: no slot or lane) is not a missing tool
-    and reaches the caller."""
+def tool_versions(
+    *, fingerprinter: ToolIdentity | None = None, options: ToolOptions = NO_OPTIONS
+) -> str | None:
+    """``"ffmpeg <ver>"`` from ``ffmpeg -version``, or None; with a fingerprinter
+    ``"; <name> <tool_version>"`` is appended (e.g. ``"ffmpeg 8.1; fpcalc 1.6.2"``). The
+    ffmpeg part is cached for the process on success; a failure (missing tool, non-zero exit,
+    odd output) is None overall (a missing tool is not a version change) and not cached. A start
+    the runner refuses (``ToolNotHeld``: no slot or lane) is not a missing tool and reaches
+    the caller."""
     ffmpeg = _ffmpeg_version(options)
     if ffmpeg is None or fingerprinter is None:
         return ffmpeg
     return f"{ffmpeg}; {fingerprinter.name} {fingerprinter.tool_version}"
 
 
-def cached_tool_versions(*, fingerprinter: Any = None) -> str | None:
+def cached_tool_versions(*, fingerprinter: ToolIdentity | None = None) -> str | None:
     """What ``tool_versions`` gave last, from the process cache, with the
     fingerprinter part appended; None when nothing is cached. Starts no process."""
     ffmpeg = _tool_versions_cache
@@ -702,11 +704,10 @@ def _ffmpeg_version(options: ToolOptions = NO_OPTIONS) -> str | None:
     return _tool_versions_cache
 
 
-def exact_match(a: Any, b: Any) -> bool:
-    """Two exact hashes match only when kind, digest and the kind's equality
-    parameters are equal: sample rate and channels (both known) for the PCM
-    kinds, nothing for packets. ``bits_per_sample`` is informational. A
-    lossy and a lossless hash never match (different kinds)."""
+def exact_match(a: object, b: object) -> bool:
+    """Two exact hashes match only when kind, digest and the kind's equality parameters are
+    equal: sample rate and channels (both known) for the PCM kinds, nothing for packets.
+    ``bits_per_sample`` is informational. Lossy and lossless hashes never match (other kinds)."""
     if not isinstance(a, ExactAudioHash) or not isinstance(b, ExactAudioHash):
         return False
     if a.kind != b.kind or a.digest != b.digest:
@@ -868,7 +869,7 @@ class StatSnapshot(NamedTuple):
     inode: int
 
 
-def stat_snapshot(path) -> StatSnapshot | None:
+def stat_snapshot(path: str | Path) -> StatSnapshot | None:
     """The snapshot of ``path``, or None when it cannot be read (missing or
     unreadable: unknown, never zero)."""
     try:

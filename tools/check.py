@@ -4,6 +4,7 @@
   fast (--base B | --staged)      format, lint, shape, types and floor guard on them
   tests --base B [--workers N]    the tests named after those files
   codegen                         regenerate the app's generated Dart code, if stale
+  codegen-key --versions FILE     the CI cache key of that code; FILE: `flutter --version --machine`
   coverage-imports                write a test that loads every library in lib/
   coverage-assert --base B        fail when a changed lib/ file has no coverage record
   enabled NAME                    exit 0 when that check is switched on, 1 when not
@@ -31,7 +32,7 @@ from typing import NamedTuple, NoReturn
 if not __package__:  # run as a script: `tools` is imported from the folder above
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.check_codegen import codegen_lock, generate, generated_code_ready
+from tools.check_codegen import cmd_codegen_key, codegen_lock, generate, generated_code_ready
 from tools.check_coverage import cmd_coverage_assert, cmd_coverage_imports
 from tools.check_git import (
     _names,
@@ -61,7 +62,16 @@ from tools.shape_check import measured_without_dart
 __all__ = ["MISSING", "OUT_OF_TIME"]
 
 # A check is added here in the same change that makes CI enforce it.
-ENABLED: list[str] = ["format", "floor-guard", "tests"]
+ENABLED: list[str] = [
+    "format",
+    "floor-guard",
+    "tests",
+    "lint",
+    "shape",
+    "types",
+    "annotations",
+    "coverage",
+]
 CHECKS = ("format", "floor-guard", "tests", "lint", "shape", "types", "annotations", "coverage")
 
 FULL_SUITE = "check: this change needs the full suite; CI runs it"
@@ -69,6 +79,7 @@ NO_TEST = "check: no test is named after {}; CI runs the suite"
 MAX_NOTES = 5
 FLOOR_GUARD = "tools/floor_guard.py"
 SHAPE_CHECK = "tools/shape_check.py"
+PYRIGHT_BASELINE = "tools/pyright_baseline.py"
 # `dart fix` takes one file a run, so it is limited; the analyzer reports the rest.
 MAX_DART_FIX = 20
 DART_FIX_BUDGET = 30.0
@@ -97,7 +108,10 @@ class PyGroup(NamedTuple):
         return self.own or "types" in ENABLED
 
     def pyright(self) -> list[str]:
-        return ["-p", "tools/pyrightconfig.json"] if self.own else []
+        """tools/ against its own settings, the server against its baseline."""
+        if self.own:
+            return [*self.uv, "pyright", "-p", "tools/pyrightconfig.json", *self.paths]
+        return [*self.uv, "python", f"../{PYRIGHT_BASELINE}", *self.paths]
 
 
 def python_file(path: str) -> bool:
@@ -251,7 +265,7 @@ def python_checks(session: Session, files: Sequence[str]) -> None:
             session.run("ruff check", lint, g.cwd)
     for g in groups:
         if g.types():
-            session.run("pyright", [*g.uv, "pyright", *g.pyright(), *g.paths], g.cwd)
+            session.run("pyright", g.pyright(), g.cwd, notes=not g.own)
 
 
 def guard_base(session: Session, args: argparse.Namespace) -> str:
@@ -398,6 +412,9 @@ def parse(argv: Sequence[str]) -> argparse.Namespace:
     tests.add_argument("--workers", type=int, default=2)
     tests.set_defaults(run=cmd_tests)
     sub.add_parser("codegen").set_defaults(run=cmd_codegen)
+    key = sub.add_parser("codegen-key")
+    key.add_argument("--versions", required=True)
+    key.set_defaults(run=cmd_codegen_key)
     sub.add_parser("coverage-imports").set_defaults(run=cmd_coverage_imports)
     assert_ = sub.add_parser("coverage-assert")
     assert_.add_argument("--base", required=True)

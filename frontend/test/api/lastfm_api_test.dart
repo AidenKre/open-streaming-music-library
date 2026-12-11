@@ -44,7 +44,7 @@ Map<String, dynamic> _statusJson() => {
   'connection_id': _conn,
   'approval_expires_at': null,
   'counts': {'pending': 1, 'sent': 2, 'ignored': 0, 'failed': 0, 'dropped': 0},
-  'recent_problems': [],
+  'recent_problems': <dynamic>[],
   'last_success_at': 1800000000000,
 };
 

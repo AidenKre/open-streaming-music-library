@@ -13,9 +13,11 @@ import errno
 import os
 import pathlib
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING, NoReturn
 from unittest.mock import MagicMock
 
 import pytest
@@ -25,12 +27,15 @@ from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.file_watcher import FileWatcher
 from app.services.import_archive import ArchiveUnpacker
 from app.services.import_folders import ImportDispatcher
-from app.services.import_outcome import ImportOutcome
+from app.services.import_outcome import FileSignature, ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
 from app.services.pipeline import make_pipeline
-from tests.import_stand_ins import write_import_mp3
+from tests.import_stand_ins import ImportProbes, write_import_mp3
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.upload_zip_fixtures import tiny_limits
+
+if TYPE_CHECKING:
+    from _typeshed import StrOrBytesPath, StrPath
 
 
 def _entries(folder: Path) -> list[str]:
@@ -73,7 +78,9 @@ class Server:
 
 
 @pytest.fixture
-def server(tmp_path, db, mp3_import_probes, mp3_import_exact) -> Server:
+def server(
+    tmp_path: Path, db: OwnedTestDatabase, mp3_import_probes: ImportProbes, mp3_import_exact: list
+) -> Server:
     """Two users and the real import pipeline over real files (marker files, read
     by the tool stand-ins)."""
     sam, alice = add_test_user(db, "sam"), add_test_user(db, "alice")
@@ -96,7 +103,7 @@ def server(tmp_path, db, mp3_import_probes, mp3_import_exact) -> Server:
     return Server(db, sam, alice, tmp_path / "music", root, dispatcher, tmp_path)
 
 
-# --- end to end: the real pipeline ------------------------------------------------------------------
+# --- end to end: the real pipeline ----------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -107,7 +114,7 @@ def server(tmp_path, db, mp3_import_probes, mp3_import_exact) -> Server:
         "nothing (a dangling link)",
     ],
 )
-def test_a_link_in_an_import_folder_is_never_imported(server, target):
+def test_a_link_in_an_import_folder_is_never_imported(server: Server, target: str) -> None:
     """Sam drops ``x.mp3``, a link. Sam gets no track, nothing appears in Sam's
     library, the link stays in his folder and what it points to is untouched."""
     if target == "another user's master":
@@ -132,7 +139,7 @@ def test_a_link_in_an_import_folder_is_never_imported(server, target):
         assert track.file_path == pointed
 
 
-def test_a_linked_archive_in_an_import_folder_is_never_unpacked(server):
+def test_a_linked_archive_in_an_import_folder_is_never_unpacked(server: Server) -> None:
     """The same for an archive: ``album.zip`` in Sam's folder is a link to an
     archive elsewhere. Nothing of it becomes Sam's track; the link stays where
     it is (it is not set aside either)."""
@@ -153,10 +160,10 @@ def test_a_linked_archive_in_an_import_folder_is_never_unpacked(server):
     assert link.is_symlink() and _same_file(pointed, *before)
 
 
-# --- the refusal comes before anything reads the link ------------------------------------------------
+# --- the refusal comes before anything reads the link ---------------------------------------------
 
 
-def _ingestor(tmp_path, organize):
+def _ingestor(tmp_path: Path, organize: Callable[[Path], ImportOutcome | bool]) -> Ingestor:
     return Ingestor(
         IngestorContext(
             workspace_dir=tmp_path / "workspace" / "u7",
@@ -167,7 +174,9 @@ def _ingestor(tmp_path, organize):
 
 
 @pytest.mark.parametrize("name", ["x.flac", "album.zip"])
-def test_a_link_is_refused_before_anything_reads_it(tmp_path, monkeypatch, name):
+def test_a_link_is_refused_before_anything_reads_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
     """Not probed, not unpacked, not handed to the organizer: the outcome is the
     one of a file that is no audio file, and the link is left in the folder."""
     quick_check = MagicMock(return_value=True)
@@ -194,10 +203,10 @@ def test_a_link_is_refused_before_anything_reads_it(tmp_path, monkeypatch, name)
     assert not (tmp_path / "workspace").exists()
 
 
-# --- a folder on the way to the file is a link --------------------------------------------------------
+# --- a folder on the way to the file is a link ----------------------------------------------------
 
 
-def test_a_file_reached_through_a_linked_folder_is_never_imported(server):
+def test_a_file_reached_through_a_linked_folder_is_never_imported(server: Server) -> None:
     """``sam/albums`` is a link to the folder that holds Alice's master. The
     file at ``sam/albums/<name>`` is a regular file, but it does not lie in
     Sam's import folder: it is Alice's master. It is not imported, and above
@@ -221,8 +230,8 @@ def test_a_file_reached_through_a_linked_folder_is_never_imported(server):
 @pytest.mark.parametrize("name", ["x.flac", "album.zip"])
 @pytest.mark.parametrize("depth", ["the file's own folder", "a folder further up"])
 def test_a_file_under_a_linked_folder_is_refused_before_anything_reads_it(
-    tmp_path, monkeypatch, name, depth
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, depth: str
+) -> None:
     quick_check = MagicMock(return_value=True)
     monkeypatch.setattr(ingestion, "does_music_pass_quick_check", quick_check)
     organize = MagicMock(return_value=ImportOutcome.IMPORTED)
@@ -252,7 +261,9 @@ def test_a_file_under_a_linked_folder_is_refused_before_anything_reads_it(
     assert not (tmp_path / "workspace").exists() and not (folder / ".imported").exists()
 
 
-def test_a_real_folder_below_the_import_folder_is_still_imported_from(tmp_path, monkeypatch):
+def test_a_real_folder_below_the_import_folder_is_still_imported_from(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The control: real folders, and an import folder that is itself reached
     through a link (an operator's choice), import as before."""
     monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
@@ -282,7 +293,9 @@ def _audio_zip(path: Path, member: bytes) -> Path:
 
 
 @pytest.mark.parametrize("swap", ["a link at the archive's name", "a link at its folder's name"])
-def test_an_archive_swapped_after_the_look_is_never_unpacked(tmp_path, monkeypatch, swap):
+def test_an_archive_swapped_after_the_look_is_never_unpacked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swap: str
+) -> None:
     """The archive was a regular file in a real folder when the import looked
     at it. Before it is opened, its name (or its folder's name) is swapped for
     a link that leads to another user's archive of the same size and time.
@@ -291,7 +304,7 @@ def test_an_archive_swapped_after_the_look_is_never_unpacked(tmp_path, monkeypat
     monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
     organized = []
 
-    def organize(path):
+    def organize(path: Path) -> ImportOutcome:
         organized.append(Path(path).read_bytes())
         return ImportOutcome.IMPORTED
 
@@ -302,9 +315,11 @@ def test_an_archive_swapped_after_the_look_is_never_unpacked(tmp_path, monkeypat
     os.utime(theirs, ns=(st.st_atime_ns, st.st_mtime_ns))
     assert (os.stat(theirs).st_size, os.stat(theirs).st_mtime_ns) == (st.st_size, st.st_mtime_ns)
     before = (os.lstat(theirs), theirs.read_bytes())
-    real_complete = ingestion.archive_is_complete
+    real_complete: Callable[..., bool] = ingestion.archive_is_complete
 
-    def complete_then_swapped(path, **kwargs):  # runs after the look, before the archive is opened
+    def complete_then_swapped(
+        path: Path, **kwargs: object
+    ) -> bool:  # runs after the look, before the archive is opened
         answer = real_complete(path, **kwargs)
         if swap == "a link at the archive's name":
             os.rename(archive, sams / "set-aside-by-sam.zip")
@@ -337,11 +352,13 @@ def test_an_archive_swapped_after_the_look_is_never_unpacked(tmp_path, monkeypat
     assert organized == [b"sam's own audio"]
 
 
-# --- the move itself --------------------------------------------------------------------------------
+# --- the move itself ------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("pointed_exists", [True, False])
-def test_move_file_never_moves_a_link(tmp_path, monkeypatch, pointed_exists):
+def test_move_file_never_moves_a_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pointed_exists: bool
+) -> None:
     """Not even for a moment: no rename is made at all."""
     pointed = tmp_path / "elsewhere" / "song.flac"
     pointed.parent.mkdir()
@@ -365,7 +382,9 @@ def test_move_file_never_moves_a_link(tmp_path, monkeypatch, pointed_exists):
     assert link.is_symlink() and not os.path.lexists(dest)
 
 
-def test_a_link_swapped_in_just_before_the_move_does_not_stay_in_the_library(tmp_path, monkeypatch):
+def test_a_link_swapped_in_just_before_the_move_does_not_stay_in_the_library(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The file was a regular file when it was looked at and is a link at the
     moment of the rename (someone keeps swapping it). The link that was moved
     is moved back and the move answers False: no link is left at the
@@ -380,7 +399,7 @@ def test_a_link_swapped_in_just_before_the_move_does_not_stay_in_the_library(tmp
     real_replace = pathlib.Path.replace
     swapped = []
 
-    def replace_after_the_swap(self, target):
+    def replace_after_the_swap(self: Path, target: "StrPath") -> Path:
         if not swapped:  # only the move itself, not the way back
             swapped.append(self)
             os.unlink(self)
@@ -397,13 +416,13 @@ def test_a_link_swapped_in_just_before_the_move_does_not_stay_in_the_library(tmp
     assert pointed.read_bytes() == b"someone else's audio"
 
 
-# --- the folder archives are set aside in -----------------------------------------------------------
+# --- the folder archives are set aside in ---------------------------------------------------------
 
 
 @pytest.mark.parametrize("pointed_exists", [True, False])
 def test_an_archive_is_never_set_aside_through_a_linked_imported_folder(
-    tmp_path, monkeypatch, pointed_exists
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pointed_exists: bool
+) -> None:
     """Sam's ``.imported`` is a link to another user's import folder. An archive
     the server would set aside there stays in Sam's folder; nothing is written
     where the link points. The outcome is the one of a failed move."""
@@ -428,7 +447,7 @@ def test_an_archive_is_never_set_aside_through_a_linked_imported_folder(
     assert (sams / ".imported").is_symlink()
 
 
-def _set_aside_world(tmp_path, monkeypatch):
+def _set_aside_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, Path]:
     """Sam's and Alice's import folders, and an archive of Sam's that the
     server sets aside (it holds no audio)."""
     monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
@@ -441,14 +460,16 @@ def _set_aside_world(tmp_path, monkeypatch):
     return sams, alices, archive
 
 
-def test_a_link_put_at_imported_right_after_the_look_is_not_written_through(tmp_path, monkeypatch):
+def test_a_link_put_at_imported_right_after_the_look_is_not_written_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Someone keeps swapping: ``.imported`` was not there when it was looked
     at and is a link to another user's folder a moment later. The folder is
     opened without following a link, so the archive stays where it is."""
     sams, alices, archive = _set_aside_world(tmp_path, monkeypatch)
     real_is_symlink = pathlib.Path.is_symlink
 
-    def is_symlink_then_the_link_appears(self):
+    def is_symlink_then_the_link_appears(self: Path) -> bool:
         answer = real_is_symlink(self)
         if self == sams / ".imported" and not os.path.lexists(self):
             os.symlink(alices, self, target_is_directory=True)
@@ -465,8 +486,8 @@ def test_a_link_put_at_imported_right_after_the_look_is_not_written_through(tmp_
 
 
 def test_an_archive_goes_into_the_folder_that_was_opened_not_where_its_name_points_later(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The real ``.imported`` folder was opened; then its name is swapped for a
     link to another user's folder. The archive is moved into the folder that
     was opened (wherever it is now), never through the name."""
@@ -476,7 +497,9 @@ def test_an_archive_goes_into_the_folder_that_was_opened_not_where_its_name_poin
     real_open = os.open
     swapped = []
 
-    def open_then_the_name_is_swapped(path, flags, *args, **kwargs):
+    def open_then_the_name_is_swapped(
+        path: "StrPath", flags: int, *args: int, **kwargs: int | None
+    ) -> int:
         fd = real_open(path, flags, *args, **kwargs)
         if not swapped and Path(os.fspath(path)) == sams / ".imported":
             swapped.append(path)
@@ -497,8 +520,8 @@ def test_an_archive_goes_into_the_folder_that_was_opened_not_where_its_name_poin
 
 
 def test_setting_aside_never_replaces_anything_in_imported_not_even_a_dangling_link(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     sams, _alices, archive = _set_aside_world(tmp_path, monkeypatch)
     (sams / ".imported").mkdir()
     (sams / ".imported" / "readme.zip").symlink_to(tmp_path / "nowhere")
@@ -513,12 +536,12 @@ def test_setting_aside_never_replaces_anything_in_imported_not_even_a_dangling_l
 
 
 def test_a_dangling_link_put_at_imported_right_after_the_look_is_a_failed_move(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     sams, _alices, archive = _set_aside_world(tmp_path, monkeypatch)
     real_is_symlink = pathlib.Path.is_symlink
 
-    def is_symlink_then_the_link_appears(self):
+    def is_symlink_then_the_link_appears(self: Path) -> bool:
         answer = real_is_symlink(self)
         if self == sams / ".imported" and not os.path.lexists(self):
             os.symlink(tmp_path / "nowhere", self)
@@ -535,15 +558,17 @@ def test_a_dangling_link_put_at_imported_right_after_the_look_is_a_failed_move(
 
 
 def test_an_imported_folder_on_another_filesystem_is_a_failed_move_not_a_copy(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The set-aside is a rename into the opened folder. Where that cannot be
     done because the folder is on another filesystem, the archive stays where
     it is (it is not copied by its name)."""
     sams, _alices, archive = _set_aside_world(tmp_path, monkeypatch)
     data = archive.read_bytes()
 
-    def other_filesystem(src, dst, **kwargs):
+    def other_filesystem(
+        src: "StrOrBytesPath", dst: "StrOrBytesPath", **kwargs: int | None
+    ) -> NoReturn:
         raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
 
     monkeypatch.setattr(ingestion.os, "rename", other_filesystem)
@@ -557,8 +582,8 @@ def test_an_imported_folder_on_another_filesystem_is_a_failed_move_not_a_copy(
 
 
 def test_an_archive_that_is_no_longer_the_file_that_was_read_is_not_set_aside(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """After the archive was unpacked (it holds no audio, so it is set aside),
     the folder it lies in is swapped for a link to another user's folder, where
     an archive of the same name, size and time lies. That file is not the one
@@ -580,7 +605,7 @@ def test_an_archive_that_is_no_longer_the_file_that_was_read_is_not_set_aside(
     real_signature = ingestion.file_signature
     looks = []
 
-    def signature_and_the_folder_is_swapped_after_the_unpack(path):
+    def signature_and_the_folder_is_swapped_after_the_unpack(path: Path) -> FileSignature | None:
         # The import reads the signature before the unpack, right after it and
         # once more before the archive leaves its folder: swap before that last one.
         looks.append(path)
@@ -603,10 +628,12 @@ def test_an_archive_that_is_no_longer_the_file_that_was_read_is_not_set_aside(
     assert _entries(sams / ".imported") == []
 
 
-# --- what the scan reaches --------------------------------------------------------------------------
+# --- what the scan reaches ------------------------------------------------------------------------
 
 
-def test_the_scan_does_not_walk_into_a_linked_folder(tmp_path, monkeypatch):
+def test_the_scan_does_not_walk_into_a_linked_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A folder link inside an import folder is not followed by the start-up
     scan, so no file of the folder it points to is ever offered for import
     (which would move that file away from where it is)."""

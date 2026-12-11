@@ -7,13 +7,18 @@ import os
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import NotRequired, TypedDict, Unpack
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.database.database import Database
 from app.services import upload_janitor
-from app.services.upload_janitor import UploadJanitorThread
+from app.services.upload_janitor import UploadJanitor, UploadJanitorThread
+from app.services.upload_recovery import CoverArt
+from tests.conftest import ConfigureApp, OpenAppClient
 from tests.identity_worker_fixtures import sql
 from tests.manual_clock import ManualClock
 from tests.sqlite_helpers import sql_rows
@@ -25,7 +30,23 @@ from tests.worker_app_fixtures import _lock_is_held
 DAY = 86_400
 
 
-def _seed_idle_item(db_path, owner, item="7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01"):
+class _JanitorOptions(TypedDict):
+    uploads_root: Path
+    music_library_dir: Path
+    cover_art: CoverArt | None
+    clock: NotRequired[Callable[[], float]]
+    expiry_s: NotRequired[int]
+    retention_s: NotRequired[int]
+    journal_grace_s: NotRequired[int]
+    interval_s: NotRequired[int]
+    continue_from: NotRequired[UploadJanitor | None]
+    expire: NotRequired[bool]
+    expiry_grace_s: NotRequired[int]
+
+
+def _seed_idle_item(
+    db_path: Path, owner: object, item: str = "7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01"
+) -> str:
     batch = "8b1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01"
     conn = sqlite3.connect(db_path)
     try:
@@ -36,9 +57,10 @@ def _seed_idle_item(db_path, owner, item="7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01")
                 (owner, batch),
             )
             conn.execute(
-                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index,"
-                " expected_bytes, expected_sha256, state, created_at, updated_at, progress_at)"
-                " VALUES (?, ?, ?, 'a.flac', 0, 1, ?, 'allocated', 1, 1, 1)",
+                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, "
+                "filename, selection_index, expected_bytes, expected_sha256, state, created_at, "
+                "updated_at, progress_at) VALUES (?, ?, ?, 'a.flac', 0, 1, ?, "
+                "'allocated', 1, 1, 1)",
                 (owner, item, batch, "0" * 64),
             )
     finally:
@@ -46,25 +68,27 @@ def _seed_idle_item(db_path, owner, item="7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01")
     return item
 
 
-def _state(db_path, item):
+def _state(db_path: Path, item: str) -> str:
     [(state,)] = sql_rows(db_path, "SELECT state FROM upload_items WHERE item_uuid = ?", (item,))
     return state
 
 
 @pytest.fixture
-def expiry_clock(monkeypatch):
+def expiry_clock(monkeypatch: pytest.MonkeyPatch) -> ManualClock:
     clock = ManualClock(now=8 * DAY + 1)
-    real_janitor = upload_janitor.UploadJanitor
+    real_janitor: Callable[..., UploadJanitor] = upload_janitor.UploadJanitor
 
-    def fixed_clock_janitor(*args, **kwargs):
+    def fixed_clock_janitor(database: Database, **kwargs: Unpack[_JanitorOptions]) -> UploadJanitor:
         kwargs["clock"] = clock
-        return real_janitor(*args, **kwargs)
+        return real_janitor(database, **kwargs)
 
     monkeypatch.setattr(upload_janitor, "UploadJanitor", fixed_clock_janitor)
     return clock
 
 
-def test_startup_does_not_expire_an_item_idle_for_seven_days(configure_app, expiry_clock):
+def test_startup_does_not_expire_an_item_idle_for_seven_days(
+    configure_app: ConfigureApp, expiry_clock: ManualClock
+) -> None:
     with TestClient(configure_app(encoders=()).app) as client:
         db_path = client.app.state.database.context.database_path
         owner = client.app.state.admin_user_id
@@ -76,7 +100,9 @@ def test_startup_does_not_expire_an_item_idle_for_seven_days(configure_app, expi
     assert _state(db_path, item) == "allocated"
 
 
-def test_the_expiry_window_and_its_grace_come_from_configuration(configure_app, expiry_clock):
+def test_the_expiry_window_and_its_grace_come_from_configuration(
+    configure_app: ConfigureApp, expiry_clock: ManualClock
+) -> None:
     env = {
         "ENABLE_UPLOAD_JANITOR": "true",
         "UPLOAD_STAGE_EXPIRY_S": "1234",
@@ -88,12 +114,14 @@ def test_the_expiry_window_and_its_grace_come_from_configuration(configure_app, 
         assert janitor._expiry_grace_s == 77
 
 
-def test_the_periodic_janitor_is_off_unless_enabled(configure_app):
+def test_the_periodic_janitor_is_off_unless_enabled(configure_app: ConfigureApp) -> None:
     with TestClient(configure_app(encoders=()).app) as client:
         assert client.app.state.upload_janitor_thread is None
 
 
-def test_the_enabled_periodic_janitor_runs_while_the_app_runs_and_stops_with_it(configure_app):
+def test_the_enabled_periodic_janitor_runs_while_the_app_runs_and_stops_with_it(
+    configure_app: ConfigureApp,
+) -> None:
     with TestClient(
         configure_app(encoders=(), env={"ENABLE_UPLOAD_JANITOR": "true"}).app
     ) as client:
@@ -108,14 +136,14 @@ def test_the_enabled_periodic_janitor_runs_while_the_app_runs_and_stops_with_it(
 
 
 class FakeJanitor:
-    def __init__(self, stop_after, raise_first=False):
+    def __init__(self, stop_after: int, raise_first: bool = False) -> None:
         self.calls = 0
         self.stop_after = stop_after
         self.raise_first = raise_first
         self.thread = None
         self.done = threading.Event()
 
-    def run_once(self):
+    def run_once(self) -> None:
         self.calls += 1
         if self.calls >= self.stop_after:
             self.thread.request_stop()
@@ -124,7 +152,7 @@ class FakeJanitor:
             raise RuntimeError("one bad pass")
 
 
-def test_the_thread_runs_the_janitor_each_interval_until_stopped():
+def test_the_thread_runs_the_janitor_each_interval_until_stopped() -> None:
     janitor = FakeJanitor(stop_after=3)
     thread = janitor.thread = UploadJanitorThread(janitor, interval_s=0)
 
@@ -134,7 +162,7 @@ def test_the_thread_runs_the_janitor_each_interval_until_stopped():
     assert janitor.calls == 3
 
 
-def test_a_failing_pass_does_not_end_the_thread():
+def test_a_failing_pass_does_not_end_the_thread() -> None:
     janitor = FakeJanitor(stop_after=2, raise_first=True)
     thread = janitor.thread = UploadJanitorThread(janitor, interval_s=0)
 
@@ -144,7 +172,7 @@ def test_a_failing_pass_does_not_end_the_thread():
     assert janitor.calls == 2
 
 
-def test_stop_ends_a_waiting_thread_at_once():
+def test_stop_ends_a_waiting_thread_at_once() -> None:
     janitor = FakeJanitor(stop_after=10**9)
     thread = janitor.thread = UploadJanitorThread(janitor, interval_s=10**6)
     thread.start()
@@ -160,13 +188,13 @@ class SignallingJanitor:
     """Counts its passes and signals each one's end; ``hold`` keeps the first
     pass running until it is set."""
 
-    def __init__(self, hold=None):
+    def __init__(self, hold: threading.Event | None = None) -> None:
         self.calls = 0
         self.entered = threading.Event()
         self.hold = hold
         self.ended = threading.Semaphore(0)
 
-    def run_once(self):
+    def run_once(self) -> None:
         self.calls += 1
         self.entered.set()
         if self.hold is not None and self.calls == 1:
@@ -178,17 +206,17 @@ class ParkingEvent(threading.Event):
     """The thread's wake-up event: ``parked`` is released each time the thread
     begins a wait with no wake pending, so it would sleep the whole interval."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.parked = threading.Semaphore(0)
 
-    def wait(self, timeout=None):
+    def wait(self, timeout: float | None = None) -> bool:
         if not self.is_set():
             self.parked.release()
         return super().wait(timeout)
 
 
-def waiting_thread(janitor) -> UploadJanitorThread:
+def waiting_thread(janitor: SignallingJanitor) -> UploadJanitorThread:
     thread = UploadJanitorThread(janitor, interval_s=10**6)
     thread._wake = ParkingEvent()
     thread.start()
@@ -196,7 +224,7 @@ def waiting_thread(janitor) -> UploadJanitorThread:
     return thread
 
 
-def test_a_wake_makes_the_waiting_janitor_run_one_pass_at_once():
+def test_a_wake_makes_the_waiting_janitor_run_one_pass_at_once() -> None:
     janitor = SignallingJanitor()
     thread = waiting_thread(janitor)
 
@@ -209,7 +237,7 @@ def test_a_wake_makes_the_waiting_janitor_run_one_pass_at_once():
     assert janitor.calls == 1
 
 
-def test_two_wakes_during_a_pass_give_one_more_pass_not_two():
+def test_two_wakes_during_a_pass_give_one_more_pass_not_two() -> None:
     hold = threading.Event()
     janitor = SignallingJanitor(hold=hold)
     thread = waiting_thread(janitor)
@@ -228,7 +256,7 @@ def test_two_wakes_during_a_pass_give_one_more_pass_not_two():
     assert janitor.calls == 2
 
 
-def test_a_thread_never_started_stops_cleanly():
+def test_a_thread_never_started_stops_cleanly() -> None:
     thread = UploadJanitorThread(FakeJanitor(stop_after=1), interval_s=1)
 
     assert thread.stop(timeout=1)
@@ -239,16 +267,16 @@ def test_a_thread_never_started_stops_cleanly():
 
 
 class BlockingJanitor:
-    def __init__(self):
+    def __init__(self) -> None:
         self.entered = threading.Event()
         self.release = threading.Event()
 
-    def run_once(self):
+    def run_once(self) -> None:
         self.entered.set()
         self.release.wait(10)
 
 
-def test_done_resolves_only_when_the_thread_has_ended():
+def test_done_resolves_only_when_the_thread_has_ended() -> None:
     janitor = BlockingJanitor()
     thread = UploadJanitorThread(janitor, interval_s=0)
     thread.start()
@@ -262,7 +290,7 @@ def test_done_resolves_only_when_the_thread_has_ended():
     assert not thread.is_alive()
 
 
-def test_a_never_started_thread_is_done():
+def test_a_never_started_thread_is_done() -> None:
     thread = UploadJanitorThread(BlockingJanitor(), interval_s=1)
 
     assert thread.join(timeout=0)
@@ -270,8 +298,8 @@ def test_a_never_started_thread_is_done():
 
 
 def test_shutdown_keeps_the_instance_lock_while_a_janitor_pass_runs(
-    configure_app, tmp_path, monkeypatch
-):
+    configure_app: ConfigureApp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app(
         encoders=(), env={"ENABLE_UPLOAD_JANITOR": "true", "UPLOAD_JANITOR_INTERVAL_S": "1"}
     )
@@ -299,8 +327,8 @@ def test_shutdown_keeps_the_instance_lock_while_a_janitor_pass_runs(
 
 
 def test_cancelling_an_expanded_archive_wakes_the_running_janitor(
-    open_app_client, tmp_path, monkeypatch
-):
+    open_app_client: OpenAppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with open_app_client(encoders=(), env={"ENABLE_UPLOAD_JANITOR": "true"}) as client:
         state = client.app.state
         root = state.upload_receipt.uploads_root
@@ -326,7 +354,9 @@ def test_cancelling_an_expanded_archive_wakes_the_running_janitor(
 # ── the hourly janitor carries on from the start-up pass ──────────────────
 
 
-def test_the_hourly_janitor_starts_from_the_start_up_pass(configure_app, tmp_path, monkeypatch):
+def test_the_hourly_janitor_starts_from_the_start_up_pass(
+    configure_app: ConfigureApp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uploads_root = tmp_path / "music" / ".uploads"
     env = {"ENABLE_UPLOAD_JANITOR": "true"}
     with TestClient(configure_app(encoders=(), env=env).app) as client:
@@ -347,9 +377,9 @@ def test_the_hourly_janitor_starts_from_the_start_up_pass(configure_app, tmp_pat
     assert folder.is_dir()
 
     tried: list[Path] = []
-    real_rmdir = os.rmdir
+    real_rmdir: Callable[..., None] = os.rmdir
 
-    def rmdir(path, *args, **kw):
+    def rmdir(path: str | os.PathLike[str], *args: object, **kw: object) -> None:
         tried.append(Path(path))
         return real_rmdir(path, *args, **kw)
 
