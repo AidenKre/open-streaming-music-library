@@ -1,7 +1,8 @@
 """The layout of the database package.
 
 ``Database`` is composed from one part per domain (``app/database/<domain>.py``)
-over a shared core (``app/database/core.py``). These rules keep that shape:
+over a shared core (``app/database/core.py`` and the bases it is composed from). These
+rules keep that shape:
 
 - a member of ``Database`` is defined in exactly one class;
 - a part's code uses only its own members and the core's, and the core only
@@ -28,7 +29,12 @@ from tests.app_source import clear_source_cache, source_and_tree
 
 APP = Path(__file__).resolve().parents[1] / "app"
 
-PART_CLASSES = [cls for cls in Database.__mro__[1:] if cls not in (DatabaseCore, object)]
+# The core is ``DatabaseCore`` and the bases it is composed from, each in a module of its own.
+CORE_CLASSES = [cls for cls in DatabaseCore.__mro__ if cls is not object]
+CORE_MODULES = {cls.__module__ for cls in CORE_CLASSES}
+PART_CLASSES = [
+    cls for cls in Database.__mro__[1:] if cls not in CORE_CLASSES and cls is not object
+]
 PART_MODULES = {cls.__module__ for cls in PART_CLASSES}
 
 
@@ -92,7 +98,7 @@ def test_database_is_composed_from_its_parts_over_the_core() -> None:
 
 def test_every_member_is_defined_in_exactly_one_class() -> None:
     defined: dict[str, list[str]] = {}
-    for cls in (Database, *PART_CLASSES, DatabaseCore):
+    for cls in (Database, *PART_CLASSES, *CORE_CLASSES):
         for name in vars(cls):
             if name.startswith("__") and name != "__init__":
                 continue
@@ -112,9 +118,13 @@ def test_a_part_imports_no_other_part_and_not_the_composed_class() -> None:
 
 
 def test_the_core_imports_no_part_and_not_the_composed_class() -> None:
-    imported = _imports(APP / "database" / "core.py", top_level_only=False)
+    for module in sorted(CORE_MODULES):
+        path = APP / "database" / (module.rsplit(".", 1)[1] + ".py")
+        imported = _imports(path, top_level_only=False)
 
-    assert imported & (PART_MODULES | {"app.database.database", "app.database"}) == set()
+        assert imported & (PART_MODULES | {"app.database.database", "app.database"}) == set(), (
+            module
+        )
 
 
 def test_no_module_of_the_package_imports_the_services_at_its_top() -> None:
@@ -171,10 +181,12 @@ def test_a_part_uses_only_its_own_members_and_the_cores() -> None:
 
 
 def test_the_core_uses_only_its_own_members() -> None:
-    used, mentioned = _members_used(APP / "database" / "core.py", "DatabaseCore")
+    for cls in CORE_CLASSES:
+        path = APP / "database" / (cls.__module__.rsplit(".", 1)[1] + ".py")
+        used, mentioned = _members_used(path, cls.__name__)
 
-    assert used - set(dir(DatabaseCore)) - _CORE_INSTANCE_ATTRIBUTES == set()
-    assert mentioned == set()
+        assert used - set(dir(cls)) - _CORE_INSTANCE_ATTRIBUTES == set(), cls.__name__
+        assert mentioned == set(), cls.__name__
 
 
 def test_no_code_outside_the_database_layer_calls_its_private_connection() -> None:

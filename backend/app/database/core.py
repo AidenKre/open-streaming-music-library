@@ -28,24 +28,21 @@ importing its modules when it loads (it imports modules that import the
 database).
 """
 
-import itertools
 import os
 import sqlite3
 import uuid
 import weakref
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from sqlite3 import Connection
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
 from app.core.invariant import not_none
 from app.core.owner import _require_owner
-from app.core.storage_limit import StorageLimitKind, effective_limit_bytes
-from app.core.storage_purposes import COUNTED_FOR_OWNER, ON_DISK
 from app.database.errors import (
     CoverArtGone,
     DatabaseConstraintError,
@@ -62,6 +59,7 @@ from app.database.identity_states import (
     IDENTITY_COLUMNS,
     STALE_REASONS,
 )
+from app.database.identity_writes import IdentityWrites
 from app.database.operation_receipts import (
     New as OpNew,
 )
@@ -72,6 +70,7 @@ from app.database.operation_receipts import (
 from app.database.operation_receipts import (
     Replay as OpReplay,
 )
+from app.database.storage_rows import StorageRows
 from app.database.track_paths import (
     TrackPathTaken,
     _fold_path,
@@ -120,7 +119,7 @@ __all__ = [
 ]
 
 if TYPE_CHECKING:
-    from app.models.identity_types import AudioIdentity
+    pass
 
 # The rows one write transaction of a long run writes (a ZIP's manifest, its
 # publication, an archive's cancel), so that none holds the write lock long.
@@ -191,7 +190,7 @@ def _age(now: int, oldest: int | None) -> int | None:
     return None if oldest is None else max(0, now - oldest)
 
 
-class DatabaseCore:
+class DatabaseCore(StorageRows, IdentityWrites):
     """What every part of ``Database`` shares. See the module docstring."""
 
     def __init__(self, context: DatabaseContext) -> None:
@@ -342,150 +341,6 @@ class DatabaseCore:
         )
 
     @staticmethod
-    def _storage_totals_in(
-        conn: Connection,
-        owner_id: int,
-        *,
-        with_owner: bool,
-        default_limit_bytes: int | None,
-        on_disk_purposes: Iterable[str] = ON_DISK,
-        minus: tuple[str, tuple[object, ...]] = ("", ()),
-    ) -> StorageTotals:
-        """The ledger's totals inside the caller's transaction, from indexed sums.
-
-        ``reserved`` leaves out the on-disk purposes (their bytes are already off the free
-        count): the ranges of purpose names between the on-disk ones, read through
-        ``idx_storage_reservations_purpose``. With ``with_owner`` the owner's usage is read
-        too (``_owner_usage_in``); without it nothing about the owner is read. ``minus`` (a
-        SQL term and its values) is subtracted from ``reserved`` in the same statement."""
-        names = sorted(set(on_disk_purposes))
-        if names:
-            terms = ["purpose < ?"]
-            args = [names[0]]
-            for low, high in itertools.pairwise(names):
-                terms.append("(purpose > ? AND purpose < ?)")
-                args += [low, high]
-            terms.append("purpose > ?")
-            args.append(names[-1])
-            where = " WHERE " + " OR ".join(terms)
-        else:
-            where, args = "", []
-        reserved = conn.execute(
-            # Reason: minus is a SQL term passed by a caller in code, not checked here; values are
-            # bound.
-            "SELECT COALESCE(SUM(bytes), 0)" + minus[0] + " FROM storage_reservations" + where,  # noqa: S608
-            [*minus[1], *args],
-        ).fetchone()[0]
-        owner = (
-            DatabaseCore._owner_usage_in(
-                conn, owner_id, default_limit_bytes=default_limit_bytes, sums_when_unlimited=False
-            )
-            if with_owner
-            else None
-        )
-        return StorageTotals(reserved=reserved, owner=owner)
-
-    @staticmethod
-    def _owner_usage_in(
-        conn: Connection,
-        owner_id: int,
-        *,
-        default_limit_bytes: int | None,
-        sums_when_unlimited: bool = True,
-    ) -> OwnerUsage:
-        """One user's usage inside the caller's transaction: the known track sizes and the
-        number of unknown ones through ``idx_tracks_owner_size``, and the counted ledger rows
-        through ``idx_storage_reservations_owner``; the user's own limit from the two
-        columns of ``users`` (a missing row reads as the default kind). The user's limit is
-        read first: with ``sums_when_unlimited`` False and no limit, the three sums are not
-        read and stay None (an admission never uses them for a user without a limit)."""
-        row = conn.execute(
-            "SELECT storage_limit_kind, storage_limit_bytes FROM users WHERE id = ?",
-            (owner_id,),
-        ).fetchone()
-        if row is None:
-            kind, stored_bytes = StorageLimitKind.DEFAULT, None
-        else:
-            kind, stored_bytes = StorageLimitKind(row[0]), row[1]
-        limit = effective_limit_bytes(kind, stored_bytes, default_limit_bytes)
-        if limit is None and not sums_when_unlimited:
-            return OwnerUsage(
-                library_known=None,
-                sizes_unknown=None,
-                counted=None,
-                limit_bytes=None,
-                limit_kind=kind,
-            )
-        known, unknown = conn.execute(
-            "SELECT COALESCE(SUM(file_size), 0), COUNT(*) - COUNT(file_size)"
-            " FROM tracks WHERE owner_id = ?",
-            (owner_id,),
-        ).fetchone()
-        marks = ",".join("?" * len(COUNTED_FOR_OWNER))
-        counted = conn.execute(
-            # Reason: Constant SQL and one ? per counted purpose; the purposes are bound.
-            "SELECT COALESCE(SUM(bytes), 0) FROM storage_reservations"  # noqa: S608
-            f" WHERE owner_id = ? AND purpose IN ({marks})",
-            (owner_id, *COUNTED_FOR_OWNER),
-        ).fetchone()[0]
-        return OwnerUsage(
-            library_known=known,
-            sizes_unknown=unknown,
-            counted=counted,
-            limit_bytes=limit,
-            limit_kind=kind,
-        )
-
-    @staticmethod
-    def _announced_bytes_in(conn: Connection, owner_id: int) -> int:
-        """The summed ``expected_bytes`` of the owner's ``allocated`` upload items, inside
-        the caller's transaction."""
-        return conn.execute(
-            "SELECT COALESCE(SUM(expected_bytes), 0) FROM upload_items"
-            " WHERE owner_id = ? AND state = 'allocated'",
-            (owner_id,),
-        ).fetchone()[0]
-
-    @staticmethod
-    def _insert_reservation_in(
-        conn: Connection,
-        *,
-        owner_id: int,
-        purpose: str,
-        subject_ref: str | None,
-        nbytes: int,
-        lease_boot_id: str | None,
-    ) -> int:
-        """Insert one reservation row inside the caller's transaction; its id."""
-        cursor = conn.execute(
-            "INSERT INTO storage_reservations"
-            " (owner_id, purpose, subject_ref, bytes, lease_boot_id, created_at)"
-            " VALUES (?, ?, ?, ?, ?, unixepoch())",
-            (owner_id, purpose, subject_ref, nbytes, lease_boot_id),
-        )
-        return not_none(cursor.lastrowid, "the new reservation's id")
-
-    @staticmethod
-    def _settle_reservation_in(conn: Connection, reservation_id: int, *, purpose: str) -> bool:
-        """Make a reservation a durable (unleased) row of ``purpose`` inside the caller's
-        transaction. False when nothing changed (unknown id, already settled)."""
-        cursor = conn.execute(
-            "UPDATE storage_reservations SET purpose = ?, lease_boot_id = NULL"
-            " WHERE id = ? AND (purpose <> ? OR lease_boot_id IS NOT NULL)",
-            (purpose, reservation_id, purpose),
-        )
-        return cursor.rowcount > 0
-
-    @staticmethod
-    def _delete_reservations_in(conn: Connection, *, where: str, args: tuple) -> int:
-        """Delete the reservation rows matching ``where`` inside the caller's transaction;
-        the number deleted."""
-        # Reason: where is a SQL condition passed by callers in code, not checked here; args are
-        # bound.
-        cursor = conn.execute(f"DELETE FROM storage_reservations WHERE {where}", args)  # noqa: S608
-        return cursor.rowcount
-
-    @staticmethod
     def _next_revision(conn: Connection) -> int:
         """Allocate the next monotonic revision on ``conn``'s open transaction.
 
@@ -506,238 +361,6 @@ class DatabaseCore:
             (revision, uuid_id),
         )
         return revision
-
-    @staticmethod
-    def _identity_column_values(identity: "AudioIdentity | None") -> dict[str, Any]:
-        """Identity -> ``track_audio_identity`` value columns. A computed ``failed``
-        hash and a missing identity are both ``exact_state='pending'`` with every
-        identity value NULL (unknown, not failed). Only ``IDENTITY_COLUMNS`` are
-        returned: a carried fingerprint (fp_* keys) is never an identity-table value."""
-        # app.services imports this module
-        from app.services.audio_identity import ExactUnavailable, identity_to_columns
-
-        if identity is None or (
-            isinstance(identity.exact, ExactUnavailable) and identity.exact.state == "failed"
-        ):
-            values: dict[str, Any] = dict.fromkeys(IDENTITY_COLUMNS)
-            values["exact_state"] = "pending"
-            return values
-        columns = identity_to_columns(identity)
-        return {name: columns[name] for name in IDENTITY_COLUMNS}
-
-    @staticmethod
-    def _drop_open_pairs_in(conn: Connection, uuid_id: str, kind: str) -> None:
-        """Delete the track's ``open`` duplicate pairs of ``kind`` ('exact' or
-        'fingerprint'), scoped to the track's owner, on the caller's connection
-        (never commits). Dismissed pairs are never touched: they record the
-        user's decision."""
-        conn.execute(
-            "DELETE FROM track_duplicate_candidates WHERE (uuid_a = ? OR uuid_b = ?) "
-            "AND kind = ? AND status = 'open' "
-            "AND owner_id = (SELECT owner_id FROM tracks WHERE uuid_id = ?)",
-            (uuid_id, uuid_id, kind, uuid_id),
-        )
-
-    @staticmethod
-    def _stat_columns(exact_state: str, stat: tuple[int, int, int] | None) -> dict[str, Any]:
-        """The stat columns to store with an identity: the snapshot only when an
-        identity value is written (exact state not 'pending'), else all NULL."""
-        columns = ("stat_size", "stat_mtime_ns", "stat_inode")
-        if stat is None or exact_state == "pending":
-            return dict.fromkeys(columns)
-        return dict(zip(columns, stat, strict=False))
-
-    @staticmethod
-    def _insert_audio_identity_in(
-        conn: Connection,
-        uuid_id: str,
-        identity: "AudioIdentity | None",
-        *,
-        fingerprinter_present: bool,
-        stat: tuple[int, int, int] | None = None,
-    ) -> None:
-        """Transaction primitive: (re)write a track's audio-identity row on the caller's
-        connection (never opens, commits or closes one). A computed ``failed`` hash
-        and a missing identity are both stored as ``exact_state='pending'`` with
-        every identity value NULL (unknown, not failed); the worker retries. A
-        precomputed print (``identity.fingerprint`` is a ``FingerprintIdentity``,
-        e.g. an upload's staged identity) is stored in the same transaction through
-        ``_write_fingerprint_in``; otherwise fp_state is 'pending' with a
-        fingerprinter, else 'unavailable'. match_state is 'pending' either way.
-        A track written as exact 'unsupported' loses its open exact pairs in the
-        same transaction (it can no longer be compared; dismissed pairs stay).
-        ``stat`` (size, mtime_ns, inode of the master the identity describes) is
-        stored only when an identity value is written; otherwise, or when None,
-        the stat columns are NULL (unknown)."""
-        # app.services imports this module
-        from app.services.audio_identity import FingerprintIdentity, fingerprint_to_columns
-
-        values = DatabaseCore._identity_column_values(identity)
-        values["fp_state"] = "pending" if fingerprinter_present else "unavailable"
-        values["fp_algorithm"] = None
-        values.update(match_state="pending", priority=0, attempts=0, next_attempt_at=None)
-        values.update(DatabaseCore._stat_columns(values["exact_state"], stat))
-        names = list(values)
-        conn.execute(
-            # Reason: Column names are the keys of the identity column dict built in code; values
-            # are bound.
-            f"INSERT INTO track_audio_identity (uuid_id, generation, {', '.join(names)}) "  # noqa: S608
-            f"VALUES (?, 1, {', '.join('?' * len(names))}) "
-            f"ON CONFLICT(uuid_id) DO UPDATE SET generation = generation + 1, "
-            f"{', '.join(f'{n} = excluded.{n}' for n in names)}",
-            (uuid_id, *values.values()),
-        )
-        if values["exact_state"] in EXACT_NOT_COMPARABLE_STATES:
-            DatabaseCore._drop_open_pairs_in(conn, uuid_id, "exact")
-        if identity is not None and isinstance(identity.fingerprint, FingerprintIdentity):
-            DatabaseCore._write_fingerprint_in(
-                conn, uuid_id, fingerprint_to_columns(identity.fingerprint)
-            )
-
-    @staticmethod
-    def _mark_audio_identity_stale_in(conn: Connection, uuid_id: str, reason: str) -> bool:
-        """Transaction primitive: the audio bytes changed, so bump ``generation`` and
-        send the exact layer and the match back to pending. The exact digest is
-        kept only for 'tag_write' (the audio did not change). For 'conversion'
-        / 'settle' the audio changed, so the digest is cleared (unknown until
-        recomputed, never a wrong exact match), open exact pairs are dropped,
-        and the fingerprint is re-pended unless it is 'unavailable' (a mark
-        never claims a fingerprinter exists). Returns whether a row existed;
-        never inserts one."""
-        if reason not in STALE_REASONS:
-            raise ValueError(f"unknown audio identity stale reason {reason!r}")
-        fp_state = (
-            "fp_state"
-            if reason == "tag_write"
-            else "CASE WHEN fp_state = 'unavailable' THEN fp_state ELSE 'pending' END"
-        )
-        clear_digest = "" if reason == "tag_write" else "exact_kind = NULL, exact_digest = NULL, "
-        cursor = conn.execute(
-            # Reason: Both fragments are chosen between literals by the reason, which is checked
-            # above.
-            "UPDATE track_audio_identity SET generation = generation + 1, "  # noqa: S608
-            "exact_state = 'pending', match_state = 'pending', priority = 0, "
-            "attempts = 0, next_attempt_at = NULL, failure_reason = NULL, "
-            f"{clear_digest}fp_state = {fp_state} WHERE uuid_id = ?",
-            (uuid_id,),
-        )
-        if cursor.rowcount > 0 and reason != "tag_write":
-            DatabaseCore._drop_open_pairs_in(conn, uuid_id, "exact")
-        return cursor.rowcount > 0
-
-    @staticmethod
-    def _write_conversion_identity_in(
-        conn: Connection,
-        uuid_id: str,
-        identity: "AudioIdentity | None",
-        *,
-        audio_unchanged: bool,
-        stat: tuple[int, int, int] | None = None,
-    ) -> bool:
-        """Transaction primitive: store the identity a conversion computed. UPDATE only
-        (False if there is no row). Bumps ``generation``, keeps the fingerprint
-        when the audio is unchanged (except a print failed only with the exact
-        hash, which is re-pended), else re-pends it unless 'unavailable'; and
-        sends the match back to pending. A fingerprint carried by ``identity`` is
-        ignored (``_identity_column_values`` returns identity columns only). When
-        the stored exact state is 'unsupported' the track's open exact pairs are
-        removed in the same transaction (dismissed pairs stay). The old stat
-        snapshot described the old master: it is replaced by ``stat`` (the new
-        master's, stored only when an identity value is written), else NULL.
-        The track's ``file_size`` is written from ``stat`` too (NULL without one):
-        the size of the placed file, never the old master's."""
-        conn.execute(
-            "UPDATE tracks SET file_size = ? WHERE uuid_id = ?",
-            (None if stat is None else stat[0], uuid_id),
-        )
-        values = DatabaseCore._identity_column_values(identity)
-        values.update(match_state="pending", priority=0, attempts=0, next_attempt_at=None)
-        values.update(DatabaseCore._stat_columns(values["exact_state"], stat))
-        sets = [f"{n} = ?" for n in values]
-        if not audio_unchanged:
-            sets.append(
-                "fp_state = CASE WHEN fp_state = 'unavailable' THEN fp_state ELSE 'pending' END"
-            )
-        else:
-            # A print failed only because the exact hash could not be made
-            # (stored exact 'failed', or 'pending' again after a tag-edit mark) is retried
-            # now that a current exact hash is written, as the worker's own exact compute
-            # would (``_fp_after_exact``). SET reads the old row, so exact_state is the
-            # stored one. A print that failed on its own (exact 'current') is kept.
-            sets.append(
-                "fp_state = CASE WHEN fp_state = 'failed' AND exact_state IN ('failed', 'pending') "
-                "THEN 'pending' ELSE fp_state END"
-            )
-        cursor = conn.execute(
-            # Reason: Column names are the keys of the identity column dict built in code; values
-            # are bound.
-            f"UPDATE track_audio_identity SET generation = generation + 1, {', '.join(sets)} "  # noqa: S608
-            "WHERE uuid_id = ?",
-            (*values.values(), uuid_id),
-        )
-        if cursor.rowcount > 0 and values["exact_state"] in EXACT_NOT_COMPARABLE_STATES:
-            DatabaseCore._drop_open_pairs_in(conn, uuid_id, "exact")
-        return cursor.rowcount > 0
-
-    _FINGERPRINT_WRITE_STATES = frozenset({"current", "low_information", "too_short", "failed"})
-
-    @classmethod
-    def _check_fingerprint(cls, fp: Mapping[str, Any]) -> None:
-        """ValueError unless ``fp`` is a writable fingerprint-layer result."""
-        state = fp.get("fp_state")
-        if state not in cls._FINGERPRINT_WRITE_STATES:
-            raise ValueError(f"fp_state not writable: {state!r}")
-        if not fp.get("fp_algorithm"):
-            raise ValueError("fingerprint needs fp_algorithm")
-        if state in ("current", "low_information"):
-            duration = fp.get("fp_duration_s")
-            if (
-                not fp.get("fp_backend")
-                or not isinstance(fp.get("fp_data"), (bytes, bytearray))
-                or fp.get("fp_item_count") is None
-                or isinstance(duration, bool)
-                or not isinstance(duration, (int, float))
-                or not duration > 0
-            ):
-                raise ValueError("malformed fingerprint")
-
-    @classmethod
-    def _write_fingerprint_in(cls, conn: Connection, uuid_id: str, fp: Mapping[str, Any]) -> None:
-        """Validate, then write the identity row's fp_state/fp_algorithm (and
-        match_state = 'pending' when the state is 'current') and the
-        track_audio_fingerprint row, on ``conn`` (the caller's transaction). A
-        state of too_short or low_information also removes the track's open
-        fingerprint pairs; a failed print (unknown) keeps them. Dismissed pairs
-        stay, and matching recreates open ones if the print becomes current again."""
-        cls._check_fingerprint(fp)
-        state = fp["fp_state"]
-        conn.execute(
-            "UPDATE track_audio_identity SET fp_state = ?, fp_algorithm = ?, "
-            "match_state = CASE WHEN ? = 'current' THEN 'pending' ELSE match_state END "
-            "WHERE uuid_id = ?",
-            (state, fp["fp_algorithm"], state, uuid_id),
-        )
-        if state in ("current", "low_information"):
-            conn.execute(
-                "INSERT INTO track_audio_fingerprint "
-                "(uuid_id, backend, algorithm, duration_s, item_count, data) "
-                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(uuid_id) DO UPDATE SET "
-                "backend = excluded.backend, "
-                "algorithm = excluded.algorithm, duration_s = excluded.duration_s, "
-                "item_count = excluded.item_count, data = excluded.data",
-                (
-                    uuid_id,
-                    fp["fp_backend"],
-                    fp["fp_algorithm"],
-                    float(fp["fp_duration_s"]),
-                    fp["fp_item_count"],
-                    bytes(fp["fp_data"]),
-                ),
-            )
-        else:
-            conn.execute("DELETE FROM track_audio_fingerprint WHERE uuid_id = ?", (uuid_id,))
-        if state in FINGERPRINT_NOT_COMPARABLE_STATES:
-            cls._drop_open_pairs_in(conn, uuid_id, "fingerprint")
 
     @staticmethod
     def _delete_cover_art_if_unreferenced_in(conn: Connection, cover_art_id: int) -> bool:
