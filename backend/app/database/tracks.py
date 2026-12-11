@@ -8,8 +8,9 @@ import re
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
-from typing import Any, Literal, NamedTuple, cast
+from typing import Any, Literal, NamedTuple
 
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import Owner, _and_owner, _owner_predicate, _require_owner
 from app.database.core import (
@@ -47,6 +48,13 @@ class _SizeUnchanged:
 
 
 SIZE_UNCHANGED = _SizeUnchanged()
+
+
+def _with_path(file_size: "int | _SizeUnchanged | None") -> int | None:
+    """The size written with a new path: a path change always has its file's size."""
+    if isinstance(file_size, _SizeUnchanged):
+        raise TypeError("a new path is written with its file's size")
+    return file_size
 
 
 class EditApplied(NamedTuple):
@@ -322,7 +330,7 @@ class TracksPart(DatabaseCore):
         )
 
         if new_file_path is not None:
-            self._set_track_path_in(conn, uuid_id, new_file_path, file_size=file_size)
+            self._set_track_path_in(conn, uuid_id, new_file_path, file_size=_with_path(file_size))
         elif file_size is not SIZE_UNCHANGED:
             conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
 
@@ -440,7 +448,7 @@ class TracksPart(DatabaseCore):
             "VALUES (?, ?, ?, ?, ?, unixepoch(), ?)",
             (intent, uuid_id, old_path, new_path, temp_path, owner_id),
         )
-        return cursor.lastrowid
+        return not_none(cursor.lastrowid, "the journal row's id")
 
     def list_journal_entries(self, *, owner_id: Owner) -> list[dict]:
         """All outstanding journal rows, oldest first. Read once at startup by
@@ -640,7 +648,7 @@ class TracksPart(DatabaseCore):
                     owner_id,
                 ),
             )
-            return cast(int, cursor.lastrowid)
+            return not_none(cursor.lastrowid, "the conversion job's id")
 
     def get_conversion_job(self, job_id: int, *, owner_id: Owner) -> dict | None:
         suffix, params = _and_owner("owner_id", owner_id)
@@ -951,7 +959,7 @@ class TracksPart(DatabaseCore):
         self,
         conn,
         uuid_id: str,
-        codec: str,
+        codec: str | None,
         bitrate_kbps: float | None,
         sample_rate_hz: int | None,
         channels: int | None,
@@ -984,7 +992,7 @@ class TracksPart(DatabaseCore):
                 (duration, uuid_id),
             )
         if file_path is not None:
-            self._set_track_path_in(conn, uuid_id, file_path, file_size=file_size)
+            self._set_track_path_in(conn, uuid_id, file_path, file_size=_with_path(file_size))
         elif file_size is not SIZE_UNCHANGED:
             conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
         return self._bump_track_revision(conn, uuid_id)
