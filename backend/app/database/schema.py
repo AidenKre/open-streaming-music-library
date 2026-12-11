@@ -258,7 +258,8 @@ class SchemaPart(DatabaseCore):
     def get_setting(self, key: str) -> str | None:
         try:
             return self.read_setting(key)
-        except Exception as e:
+        # Reason: A setting that cannot be read for any reason is logged and read as absent.
+        except Exception as e:  # noqa: BLE001
             operator_logger.error("Error reading setting %r: %s", key, e)
             return None
 
