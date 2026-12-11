@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -17,11 +19,13 @@ import 'package:frontend/ui/tracks_page.dart';
 
 /// An artist's album grid, pushed on the caller's navigator.
 void openArtistDetail(BuildContext context, ArtistUI artist) {
-  Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => Scaffold(
-        appBar: AppBar(title: Text(artist.name)),
-        body: AlbumsPage(artistId: artist.id),
+  unawaited(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text(artist.name)),
+          body: AlbumsPage(artistId: artist.id),
+        ),
       ),
     ),
   );
@@ -36,12 +40,14 @@ String albumDetailTitle(AlbumUI album) => album.isSingleGrouping
 /// An album's track list. Carries both the album id and its artist id (the
 /// track query requires the artist with an album).
 void openAlbumDetail(BuildContext context, AlbumUI album) {
-  Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => Scaffold(
-        appBar: AppBar(title: Text(albumDetailTitle(album))),
-        body: TracksPage.album(
-          AlbumScope(artistId: album.artistId, albumId: album.id),
+  unawaited(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text(albumDetailTitle(album))),
+          body: TracksPage.album(
+            AlbumScope(artistId: album.artistId, albumId: album.id),
+          ),
         ),
       ),
     ),
@@ -50,9 +56,11 @@ void openAlbumDetail(BuildContext context, AlbumUI album) {
 
 /// The Get info inspector for [track].
 void openTrackInfo(BuildContext context, TrackUI track) {
-  Navigator.of(
-    context,
-  ).push(MaterialPageRoute<void>(builder: (_) => GetInfoPage(track: track)));
+  unawaited(
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => GetInfoPage(track: track))),
+  );
 }
 
 /// Home's entry-point destinations, opened on Home's navigator.
@@ -68,7 +76,9 @@ void openBrowse(BuildContext context, BrowseDestination destination) {
     BrowseDestination.downloaded => const DownloadedTracksPage(),
     BrowseDestination.listeningStats => const ListeningStatsPage(),
   };
-  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  unawaited(
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page)),
+  );
 }
 
 /// See all recently played, on the caller's (tab) navigator, starting from
