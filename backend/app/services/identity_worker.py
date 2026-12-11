@@ -528,7 +528,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             AudioIdentity(exact=exact, tool_versions=self._versions(), computed_at=now)
         )
         if stat1 is not None:
-            values.update(zip(("stat_size", "stat_mtime_ns", "stat_inode"), stat1))
+            values.update(zip(("stat_size", "stat_mtime_ns", "stat_inode"), stat1, strict=False))
         values.update(attempts=0, next_attempt_at=None, failure_reason=None)
         values.update(
             self._fp_after_exact(

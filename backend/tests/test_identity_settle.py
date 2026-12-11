@@ -150,7 +150,7 @@ def test_the_settle_refresh_signals_after_its_commit(tmp_path):
 
 
 def test_a_skipped_settle_refresh_never_signals(tmp_path):
-    db, path, track, before = _world(tmp_path)
+    db, _path, track, before = _world(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
     moved = tmp_path / "elsewhere.flac"
 

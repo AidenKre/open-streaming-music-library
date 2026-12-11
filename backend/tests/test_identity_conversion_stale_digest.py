@@ -28,7 +28,7 @@ STALE = "f" * 64
 
 def test_a_correct_conversion_passes_over_a_stale_stored_digest(tmp_path, tools):
     expected = EXACT["flac24.flac"].digest
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, _orch, coordinator, track, _source, _before, spy, _wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=STALE
     )
 
@@ -44,7 +44,7 @@ def test_a_correct_conversion_passes_over_a_stale_stored_digest(tmp_path, tools)
 
 
 def test_a_real_mismatch_over_a_stale_digest_still_fails_and_marks_the_row_stale(tmp_path, tools):
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, _orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=STALE
     )
     spy.rewrite_temp = _mismatched
@@ -69,7 +69,7 @@ def test_a_real_mismatch_over_a_stale_digest_still_fails_and_marks_the_row_stale
 
 
 def test_a_mismatch_over_a_correct_stored_digest_fails_and_leaves_the_row(tmp_path, tools):
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, _orch, coordinator, track, _source, before, spy, wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest
     )
     spy.rewrite_temp = _mismatched
@@ -86,7 +86,7 @@ def test_a_mismatch_over_a_correct_stored_digest_fails_and_leaves_the_row(tmp_pa
 def test_a_track_change_during_the_re_hash_is_a_track_change_not_absorbed(tmp_path, tools):
     """Another writer bumps the generation while the source is hashed again: the
     job must not adopt that generation as its own."""
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, orch, coordinator, track, source, _before, spy, _wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=STALE
     )
     real = spy.__call__
@@ -173,7 +173,7 @@ def test_a_re_hash_that_cannot_run_after_a_mismatch_fails_the_job_unverified(
 def test_a_killed_re_hash_stops_the_job_and_keeps_the_original(tmp_path, tools):
     """A re-hash killed (shutdown or cancel) after a stored-digest mismatch stops
     the job with the "check stopped" text; the master is untouched."""
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, orch, coordinator, track, source, _before, spy, _wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=STALE
     )
     orch.compute_identity = _failing_source_rehash(spy, "killed")
@@ -205,7 +205,7 @@ def test_stored_parameters_that_differ_from_the_output_are_checked_against_a_fre
     """The stored row is not trusted for its parameters either: the source is hashed
     again, the conversion is verified against that, and the row is marked stale."""
     expected = EXACT["flac24.flac"].digest
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, _orch, coordinator, track, _source, before, spy, wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=STALE
     )
     _stale_parameters(db, track.uuid_id)
@@ -221,7 +221,7 @@ def test_stored_parameters_that_differ_from_the_output_are_checked_against_a_fre
 
 
 def test_a_real_mismatch_behind_stale_stored_parameters_still_fails(tmp_path, tools):
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, _orch, coordinator, track, source, _before, spy, _wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=STALE
     )
     _stale_parameters(db, track.uuid_id)
@@ -236,7 +236,7 @@ def test_a_real_mismatch_behind_stale_stored_parameters_still_fails(tmp_path, to
 
 
 def test_stale_stored_parameters_with_a_re_hash_that_cannot_run_fail_unverified(tmp_path, tools):
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, orch, coordinator, track, source, _before, spy, _wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=STALE
     )
     _stale_parameters(db, track.uuid_id)
@@ -258,7 +258,7 @@ def test_a_correct_stored_digest_with_wrong_stored_parameters_is_still_marked_st
 ):
     """The stored digest is right but its sample rate is not: the row did not describe
     the file, so it is marked stale even though the fresh digest equals the stored one."""
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, _orch, coordinator, track, _source, before, spy, wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest
     )
     sql_dicts(
@@ -293,7 +293,7 @@ def test_a_real_parameter_change_behind_a_stale_stored_digest_skips_the_check(
             computed_at=identity.computed_at,
         )
 
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, _orch, coordinator, _track, _source, _before, spy, _wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=STALE
     )
     spy.rewrite_temp = other_rate
@@ -308,7 +308,7 @@ def test_a_real_parameter_change_behind_a_stale_stored_digest_skips_the_check(
 
 def test_the_fresh_re_hash_runs_under_the_jobs_registry_and_job_id(tmp_path, tools):
     """A cancel during the re-hash must reach its ffmpeg."""
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, orch, coordinator, _track, _source, _before, spy, _wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=STALE
     )
 

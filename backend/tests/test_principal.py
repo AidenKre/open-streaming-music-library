@@ -23,7 +23,7 @@ def _request(state=None) -> Request:
 
 
 def _principal(**overrides) -> Principal:
-    values = dict(user_id=3, is_admin=False, is_master_admin=False, session_hash="ab" * 32)
+    values = {"user_id": 3, "is_admin": False, "is_master_admin": False, "session_hash": "ab" * 32}
     values.update(overrides)
     return Principal(**values)
 

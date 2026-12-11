@@ -17,7 +17,9 @@ says what is real and what is faked.
 """
 
 import errno
+import functools
 import logging
+import operator
 import os
 import sqlite3
 import sys
@@ -1894,7 +1896,9 @@ def test_a_rename_that_differs_only_in_case_is_an_edit_in_place(tmp_path, replac
             world.recorder.begin("start")
             world.start_up()
 
-        assert "fs.unlink O" not in sum(world.recorder.phases.values(), [])
+        assert "fs.unlink O" not in functools.reduce(
+            operator.iadd, world.recorder.phases.values(), []
+        )
         check_settled(world, E_NEW)
     finally:
         world.recorder.thaw()

@@ -909,7 +909,7 @@ def acquire_for(
     )
 
 
-def submit_for(
+def submit_for[T](
     pool: WorkPool,
     kind: WorkSource | str,
     fn: Callable[..., T],

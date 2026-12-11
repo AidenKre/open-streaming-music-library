@@ -2,6 +2,7 @@
 one terminal handler."""
 
 import asyncio
+import contextlib
 import errno
 import functools
 import hashlib
@@ -137,10 +138,8 @@ class ReceiptFiles:
         fsync_dir(path)
 
     def remove(self, path: Path) -> None:
-        try:
+        with contextlib.suppress(FileNotFoundError):
             os.unlink(path)
-        except FileNotFoundError:
-            pass
 
 
 def remove_verified(files: ReceiptFiles, path: Path) -> bool:
@@ -341,6 +340,7 @@ def _retried_while_busy(function):
                 if not is_sqlite_busy(exc) or attempt == COMPLETE_RECEIPT_TRIES - 1:
                     raise
             time.sleep(COMPLETE_RECEIPT_RETRY_S)
+        return None
 
     return run
 

@@ -366,7 +366,7 @@ def test_a_print_that_failed_for_a_missing_master_is_retried_once_it_is_back(
 def test_the_fingerprint_reconcile_primitives_take_any_owner_only(db):
     import inspect
 
-    names = [n for n in ("set_fingerprint_availability", "requeue_fingerprint_algorithm")]
+    names = ["set_fingerprint_availability", "requeue_fingerprint_algorithm"]
     for name in names:
         method = getattr(db, name)
         assert (

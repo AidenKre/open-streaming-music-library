@@ -130,7 +130,7 @@ def test_a_file_edit_after_a_database_only_case_fix_is_written_in_place(ci_tmp):
 
 @requires_ffmpeg
 def test_a_case_change_with_a_real_album_rename_moves_the_master(ci_tmp):
-    library, audio, db, track = _world(ci_tmp, "metallica", "Old", ("metallica", "Old"))
+    library, _audio, db, track = _world(ci_tmp, "metallica", "Old", ("metallica", "Old"))
 
     _edit(db, library, track.uuid_id, {"artist": "Metallica", "album": "New"})
 
@@ -154,7 +154,7 @@ def test_a_forced_case_only_relocate_never_deletes_the_new_master(ci_tmp, monkey
     """The guarantee behind the fix: even if the in-place decision missed a
     case-only spelling and the move were allowed, the committed relocate must not
     unlink the source when it is the same file as the new master."""
-    library, audio, db, track = _world(ci_tmp, "metallica", "Album", ("metallica", "Album"))
+    library, _audio, db, track = _world(ci_tmp, "metallica", "Album", ("metallica", "Album"))
     monkeypatch.setattr(track_editor_mod, "_another_spelling_of", lambda dest, source: False)
 
     def unchecked_move(file_path, destination_path):

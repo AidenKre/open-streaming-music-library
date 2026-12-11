@@ -358,7 +358,7 @@ def test_the_app_runs_its_checkers_on_one_shared_source_and_turns(configure_app)
         assert isinstance(sources["upload_check"], SourceLevel)
         assert sources["upload_check"] in state.work_pool._source_levels
         assert all(w._sources is sources for w in workers)
-        [turns] = {id(w._turns) for w in workers}
+        [_turns] = {id(w._turns) for w in workers}
         assert isinstance(workers[0]._turns, UserTurns)
         assert workers[0].job_id(1) != workers[1].job_id(1)
         assert [w.level for w in workers] == [sources["upload_check"]] * 2
@@ -757,7 +757,7 @@ def test_a_cancel_during_the_reweigh_releases_the_lease_and_writes_nothing(db, r
 
 
 def test_a_stop_while_the_reweigh_waits_releases_the_lease_and_writes_nothing(db, root, pools):
-    setup, other, staged, tokens, compute, worker = waiting_reweigh(db, root, pools)
+    setup, other, staged, _tokens, compute, worker = waiting_reweigh(db, root, pools)
     before = item_row(db, staged)
     seen = watch_reweigh(setup.pool, on_wait=worker.request_stop)
 
@@ -771,7 +771,7 @@ def test_a_stop_while_the_reweigh_waits_releases_the_lease_and_writes_nothing(db
 
 
 def test_a_kill_between_release_and_grant_is_recovered_by_the_lease_rule(db, root, pools):
-    setup, other, staged, tokens, compute, worker = waiting_reweigh(
+    setup, other, staged, _tokens, compute, worker = waiting_reweigh(
         db, root, pools, boot_id=DEAD_BOOT
     )
     mid = []

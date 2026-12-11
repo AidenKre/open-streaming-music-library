@@ -52,15 +52,15 @@ def test_the_guard_sees_a_print_call(tmp_path):
 
 
 def _metadata(**fields) -> TrackMetaData:
-    values = dict(
-        title="Hidden Song",
-        artist="Secret Artist",
-        album="Secret Album",
-        codec="flac",
-        duration=1.0,
-        track_number=1,
-        disc_number=1,
-    )
+    values = {
+        "title": "Hidden Song",
+        "artist": "Secret Artist",
+        "album": "Secret Album",
+        "codec": "flac",
+        "duration": 1.0,
+        "track_number": 1,
+        "disc_number": 1,
+    }
     values.update(fields)
     return TrackMetaData(**values)
 

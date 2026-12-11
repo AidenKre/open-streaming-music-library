@@ -803,7 +803,7 @@ class ConversionOrchestrator:
             return True
         if isinstance(e, InsufficientDiskSpace):
             return True
-        if isinstance(
+        return not isinstance(
             e,
             (
                 TrackPendingDeletion,
@@ -812,9 +812,7 @@ class ConversionOrchestrator:
                 TargetPathTaken,
                 NoOpConversion,
             ),
-        ):
-            return False
-        return True
+        )
 
     def _claim_and_run(self, slot: Slot) -> None:
         """The call ``submit_conversion`` submits, naming no job: once granted,

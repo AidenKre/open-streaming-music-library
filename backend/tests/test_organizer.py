@@ -326,10 +326,7 @@ class TestOrganizer:
 
             assert result is True
 
-            if expected_subdir:
-                organized_dir = music_dir / expected_subdir
-            else:
-                organized_dir = music_dir
+            organized_dir = music_dir / expected_subdir if expected_subdir else music_dir
 
             assert Path(organized_dir).is_dir()
             organized_file_path = Path(organized_dir / "file.mp3")
@@ -826,7 +823,7 @@ class TestOrganizeFileHostileNames:
         assert not source.exists()
         # Nothing was created anywhere except the one file in the library.
         assert _files_under(tmp_path) == {expected}
-        assert {p for p in tmp_path.iterdir()} == {music_dir, tmp_path / "import"}
+        assert set(tmp_path.iterdir()) == {music_dir, tmp_path / "import"}
         _assert_portable(expected.relative_to(music_dir))
         # The DB row points at the placed file; the tags stay raw.
         assert len(added) == 1
@@ -1727,7 +1724,7 @@ class TestTheSameBytesCountAsInOnlyForALiveTrack:
             ),
         )
 
-        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+        _archive, _imported_dir = self._ingest_archive(rig, monkeypatch)
 
         assert rig.track_names() == ["a.flac"]
         assert calls[:2] == [("fsync_file", leftover), ("flush_move", leftover)]

@@ -1480,7 +1480,9 @@ def test_an_upload_check_whose_match_raises_in_the_child_stores_a_failed_layer_a
     )
     assert helper.start() is True
     try:
-        worker, staged, exact_copy, print_copy = check._helper_world(db, upload_root, setup, helper)
+        worker, staged, exact_copy, _print_copy = check._helper_world(
+            db, upload_root, setup, helper
+        )
         assert db.owner_id == 1  # the child's stand-in raises a database error for owner 1
 
         assert check._checked_in_a_slot(worker, setup.pool) == "review_ready"
@@ -1540,7 +1542,9 @@ def test_reviewed_files_checked_after_a_stopped_child_finish_with_the_failed_lay
     assert helper.start() is True
     pools.children()[0].never_reaped = True
     try:
-        worker, first, exact_copy, print_copy = check._helper_world(db, upload_root, setup, helper)
+        worker, first, _exact_copy, _print_copy = check._helper_world(
+            db, upload_root, setup, helper
+        )
         worker._compute_identity.prints[b"second"] = check.print_of(random_print(13), 200.0)
         second = check.stage_item(db, upload_root, content=b"second", progress_at=3000)
 

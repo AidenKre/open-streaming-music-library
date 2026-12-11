@@ -125,7 +125,7 @@ def test_each_target_outcome_is_answered(client):
 )
 def test_the_aggregate_is_derived_from_the_items(client, outcomes, aggregate):
     _create(_me(client))
-    for uuid_id, status in zip(TARGETS, outcomes):
+    for uuid_id, status in zip(TARGETS, outcomes, strict=False):
         _set(
             client,
             uuid_id,

@@ -128,7 +128,7 @@ def test_a_row_without_a_recorded_temp_leaves_a_file_nothing_can_read_and_the_ro
     """M4: with no recorded temp the file at new_path goes to the content rule;
     here neither it nor the track's own file is audio, so nothing proves
     anything: the file stays, the row goes."""
-    db, root, staging, old, track = _world(tmp_path)
+    db, root, _staging, old, track = _world(tmp_path)
     new = root / "song.m4a"
     new.write_bytes(b"a file that is not a track")
     db.insert_journal_entry(intent, track.uuid_id, str(old), str(new), None)
@@ -250,7 +250,7 @@ def test_a_conversion_whose_commit_failed_never_costs_a_file_that_appears_later(
     fails: a file that later lands at the destination is not the row's."""
     import sqlite3
 
-    db, orch, coordinator, track, source, job_id = _conversion_world(tmp_path, media_tools)
+    db, _orch, coordinator, track, source, job_id = _conversion_world(tmp_path, media_tools)
     dest = source.with_suffix(".m4a")
 
     def commit_fails(*args, **kwargs):
@@ -287,7 +287,7 @@ def test_a_master_edit_whose_commit_failed_never_costs_a_file_that_appears_later
     from tests.track_editor_fixtures import _lib
 
     install_media_tools(media_tools)
-    library, audio, db, track, before = _world(
+    library, audio, db, track, _before = _world(
         tmp_path,
         write_audio=lambda path, title, artist: write_master(
             path, "aac_edit_source", title=title, artist=artist
@@ -335,7 +335,7 @@ def test_a_later_edit_of_the_same_track_never_consumes_a_kept_rows_temp(
     from tests.track_editor_fixtures import _lib
 
     install_media_tools(media_tools)
-    library, audio, db, track, before = _world(
+    library, audio, db, track, _before = _world(
         tmp_path,
         write_audio=lambda path, title, artist: write_master(
             path, "aac_edit_source", title=title, artist=artist
@@ -614,7 +614,7 @@ def test_a_kept_committed_edit_row_never_deletes_a_master_at_a_unicode_variant(
     from tests.track_editor_fixtures import _lib
 
     install_media_tools(media_tools)
-    library, audio, db, track, before = _editor_world(
+    library, _audio, db, track, _before = _editor_world(
         tmp_path,
         write_audio=lambda path, title, artist: write_master(
             path, "aac_edit_source", title=title, artist=artist
@@ -871,7 +871,7 @@ def test_the_idle_check_of_a_kept_conversion_row_is_one_lstat_and_one_track_read
 
     from app.services import journal_recovery
 
-    db, master, track = _converted_columns_over_the_original(tmp_path, 1)
+    db, master, _track = _converted_columns_over_the_original(tmp_path, 1)
     lstats = []
     counting_os = types.SimpleNamespace(**vars(os))
     counting_os.lstat = lambda path, *a, **k: lstats.append(str(path)) or os.lstat(path, *a, **k)
@@ -888,7 +888,7 @@ def test_the_idle_check_of_a_kept_conversion_row_is_one_lstat_and_one_track_read
 def test_the_idle_check_of_a_conversion_row_whose_track_is_gone_is_one_track_read(
     tmp_path, caplog, monkeypatch
 ):
-    db, master, track = _converted_columns_over_the_original(tmp_path, 1)
+    db, _master, track = _converted_columns_over_the_original(tmp_path, 1)
     with db._connection(commit=True) as conn:
         db._delete_track_in(conn, track.uuid_id, owner_id=db.owner_id)
     track_reads = _counted_track_reads(db, monkeypatch)
@@ -900,7 +900,7 @@ def test_the_idle_check_of_a_conversion_row_whose_track_is_gone_is_one_track_rea
 
 
 def test_the_idle_finisher_settles_a_conversion_whose_recorded_size_is_the_files(tmp_path, caplog):
-    db, master, track = _converted_columns_over_the_original(tmp_path, "the file's")
+    db, master, _track = _converted_columns_over_the_original(tmp_path, "the file's")
 
     finished, warnings = _finisher_passes(db, tmp_path, caplog, passes=1)
 

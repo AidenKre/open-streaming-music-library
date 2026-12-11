@@ -1298,7 +1298,7 @@ class TestRelocationOntoAnotherTracksName:
         from app.database.core import TrackPathTaken
         from app.services.track_editor import NameInUse
 
-        library, audio, taken, db, track, other = self._world(tmp_path)
+        library, audio, taken, db, track, _other = self._world(tmp_path)
         # The question finds nothing; the database refuses at the commit.
         monkeypatch.setattr(db, "track_path_in_use", lambda *a, **k: False)
 

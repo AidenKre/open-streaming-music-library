@@ -234,7 +234,7 @@ def _three_due_users_and_a_listener(rig, tmp_path):
 
 
 def test_notices_arriving_while_users_are_served_go_out_between_scrobble_requests(rig, tmp_path):
-    users, dee, track = _three_due_users_and_a_listener(rig, tmp_path)
+    _users, dee, track = _three_due_users_and_a_listener(rig, tmp_path)
     rig.sender.notices.put(dee, track)
 
     def new_notice_while_a_scrobble_waits(timeout):
@@ -253,7 +253,7 @@ def test_notices_arriving_while_users_are_served_go_out_between_scrobble_request
 
 
 def test_a_user_sending_notices_all_the_time_cannot_hold_back_scrobbles(rig, tmp_path):
-    users, dee, track = _three_due_users_and_a_listener(rig, tmp_path)
+    _users, dee, track = _three_due_users_and_a_listener(rig, tmp_path)
     rig.sender.notices.put(dee, track)
     rig.gate_clock.on_wait.append(lambda timeout: rig.sender.notices.put(dee, track))
     rig.fake.queue(*[_answer] * 10)

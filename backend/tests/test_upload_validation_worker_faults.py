@@ -602,7 +602,7 @@ def test_an_owed_check_failure_found_stale_gives_its_own_claims_lease_back(env, 
     staged = env.stage()
     probe = FakeProbe(ValidationFailed(probe_timeout()))
     now = [0.0]
-    waiting, worker, woken = _waiting_worker(env, probe, now)
+    waiting, worker, _woken = _waiting_worker(env, probe, now)
     reason = ["database or disk is full"]
     written = _outcome_refused(env, monkeypatch, reason)
     assert worker.process_one() == "error"
@@ -697,7 +697,7 @@ def test_a_check_failure_found_before_the_probe_waits_for_the_full_database_too(
         staged["source"].unlink()
     probe = FakeProbe()
     now = [0.0]
-    waiting, worker, woken = _waiting_worker(env, probe, now)
+    waiting, worker, _woken = _waiting_worker(env, probe, now)
     reason = ["database or disk is full"]
     written = _outcome_refused(env, monkeypatch, reason)
 

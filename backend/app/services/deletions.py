@@ -27,23 +27,23 @@ def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse
     uuids = [str(t.uuid_id) for t in request.targets]
     facts = library.get_deletion_preview_facts(uuids)
     rows = []
-    for uuid_id, target in zip(uuids, request.targets):
-        row = dict(
-            uuid_id=uuid_id,
-            base_revision=target.base_revision,
-            revision=None,
-            title=None,
-            artist=None,
-            album=None,
-            master_exists=None,
-            master_size=None,
-            unknown=False,
-            already_deleted=False,
-            missing_master=False,
-            conflict=False,
-            busy=False,
-            master_error=None,
-        )
+    for uuid_id, target in zip(uuids, request.targets, strict=False):
+        row = {
+            "uuid_id": uuid_id,
+            "base_revision": target.base_revision,
+            "revision": None,
+            "title": None,
+            "artist": None,
+            "album": None,
+            "master_exists": None,
+            "master_size": None,
+            "unknown": False,
+            "already_deleted": False,
+            "missing_master": False,
+            "conflict": False,
+            "busy": False,
+            "master_error": None,
+        }
         fact = facts.get(uuid_id)
         if fact is None:
             row["unknown"] = True

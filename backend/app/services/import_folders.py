@@ -143,10 +143,8 @@ def _scan_later(watcher, folder: Path, name: str) -> None:
         except Exception:
             logger.exception("could not prepare import folder for %s", name)
 
-    try:
+    with contextlib.suppress(RuntimeError):
         watcher.executor.submit(scan)
-    except RuntimeError:
-        pass
 
 
 def _still_owns(database, owner_id, folder) -> bool:

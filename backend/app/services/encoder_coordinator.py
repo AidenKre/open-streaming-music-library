@@ -25,6 +25,7 @@ New encodes always land in the cache that matches the quality:
 (``default_cache`` only ever holds admin entries, so lookups stay owner-free.)
 """
 
+import contextlib
 import enum
 import logging
 import os
@@ -318,10 +319,8 @@ class EncoderCoordinator:
         """
         if self._scratch_dir.exists():
             for f in self._scratch_dir.iterdir():
-                try:
+                with contextlib.suppress(OSError):
                     f.unlink(missing_ok=True)
-                except OSError:
-                    pass
 
         default_quality, default_cache, gen = self._snapshot_default_state()
 

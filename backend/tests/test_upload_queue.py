@@ -393,7 +393,7 @@ def test_the_ready_count_reads_the_widened_index(db):
     item(db, sam)
     item(db, sam, state="review_ready")
 
-    got, statements = _traced_claim(db, level="interactive", turns=None)
+    _got, statements = _traced_claim(db, level="interactive", turns=None)
 
     counts = [s for s in statements if "state = 'review_ready'" in s]
     assert counts, statements

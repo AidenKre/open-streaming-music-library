@@ -1814,7 +1814,9 @@ class TestAFolderSwappedForALinkBeforeTheMoveBack:
                 raise TrackPathTaken()
             return True
 
-        folder, other, library, org = self._arrange(tmp_path, MagicMock(side_effect=add_once_taken))
+        folder, other, _library, org = self._arrange(
+            tmp_path, MagicMock(side_effect=add_once_taken)
+        )
 
         outcome = self._import(tmp_path, folder, org)
 

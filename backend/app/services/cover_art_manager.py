@@ -438,12 +438,9 @@ class CoverArtManager:
                     below = PurePath(path.resolve()).relative_to(root.resolve())
                 if len(below.parts) > 1:
                     shown = "/".join(below.parts[1:])
-            return '"%s" of user %s' % (escape_unprintable(shown), track.owner_id)
+            return f'"{escape_unprintable(shown)}" of user {track.owner_id}'
         except Exception:
-            return '"%s" of user %s' % (
-                escape_unprintable(str(track.file_path.name)),
-                track.owner_id,
-            )
+            return f'"{escape_unprintable(str(track.file_path.name))}" of user {track.owner_id}'
 
     def _mark_unusable(self, track) -> str | None:
         """Mark the track's art unusable; the end of its line, None when there was

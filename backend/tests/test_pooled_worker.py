@@ -303,7 +303,7 @@ def test_a_raising_run_frees_the_slot_and_fails_the_claim(hard_maximum):
 
     worker = _CheckerShape(items, pool=pool, level=WorkLevel.BULK, run=run)
     worker.run_step()
-    claimed, slot = worker.runs[0]
+    _claimed, slot = worker.runs[0]
     assert worker.failed == [("a", error)]
     assert slot.released
     assert pool.running == 0
@@ -545,7 +545,7 @@ def test_a_busy_run_gives_the_claim_back_instead_of_failing_it(hard_maximum):
     assert worker.failed == []
     assert worker.given_back == ["a"]
     assert worker.idle_waits == [BUSY_RETRY_S]
-    claimed, slot = worker.runs[0]
+    _claimed, slot = worker.runs[0]
     assert slot.released
     assert pool.running == 0
     assert pool._finished["upload_check"] == 0  # a give-back is not a job that ended

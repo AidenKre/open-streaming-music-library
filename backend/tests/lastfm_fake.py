@@ -18,13 +18,13 @@ Reply = httpx.Response | BaseException | Callable[[httpx.Request], httpx.Respons
 
 
 def make_config(**overrides) -> LastfmConfig:
-    values = dict(
-        api_key=SecretStr(planted.API_KEY),
-        api_secret=SecretStr(planted.API_SECRET),
-        credential_key=SecretStr(planted.CREDENTIAL_KEY),
-        settle_delay_s=60,
-        min_request_gap_s=5,
-    )
+    values = {
+        "api_key": SecretStr(planted.API_KEY),
+        "api_secret": SecretStr(planted.API_SECRET),
+        "credential_key": SecretStr(planted.CREDENTIAL_KEY),
+        "settle_delay_s": 60,
+        "min_request_gap_s": 5,
+    }
     values.update(overrides)
     return LastfmConfig(**values)
 

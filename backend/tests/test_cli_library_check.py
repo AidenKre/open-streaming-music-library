@@ -131,7 +131,7 @@ def _tree(root: Path) -> dict:
 
 
 def test_it_lists_the_files_no_track_names_relative_to_the_folder(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     sam_root = _folder(settings, "Sam")
     _put(sam_root / "Radiohead" / "OK Computer" / "notes.txt")
     _put(sam_root / "stray.flac")
@@ -163,7 +163,7 @@ def test_it_lists_the_files_no_track_names_relative_to_the_folder(lib, tmp_path)
 def test_a_name_with_control_characters_cannot_forge_an_output_line(lib, tmp_path):
     # A newline, a tab or a terminal escape in a file name is written escaped,
     # so one finding is always one line of three fields.
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     _put(_folder(settings, "Sam") / "evil\nSam\tmissing\tforged.flac")
     _put(_folder(settings, "Sam") / "bell\x1b[2Jback\\slash.txt")
 
@@ -180,7 +180,7 @@ def test_a_name_with_control_characters_cannot_forge_an_output_line(lib, tmp_pat
 
 
 def test_it_lists_the_tracks_whose_file_is_missing(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, db, sam, _alex = lib
     add_track(db, settings, sam, title="Airbag", track_number=2)
     (_folder(settings, "Sam") / "Radiohead" / "OK Computer" / "02 Airbag.flac").unlink()
 
@@ -194,7 +194,7 @@ def test_it_lists_the_tracks_whose_file_is_missing(lib, tmp_path):
 
 def test_a_track_being_deleted_is_not_reported_missing(lib, tmp_path):
     # Its file has been moved out of the library by the deletion in progress.
-    settings, db, sam, alex = lib
+    settings, db, sam, _alex = lib
     track = add_track(db, settings, sam, title="Airbag", track_number=2)
     sql(
         db,
@@ -212,7 +212,7 @@ def test_a_track_being_deleted_is_not_reported_missing(lib, tmp_path):
 
 
 def test_without_a_name_it_checks_every_user(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     _put(_folder(settings, "Sam") / "sam-stray.txt")
     _put(_folder(settings, "Alex") / "Some" / "alex-stray.txt")
 
@@ -229,7 +229,7 @@ def test_without_a_name_it_checks_every_user(lib, tmp_path):
 
 @pytest.mark.requires_chmod_denial
 def test_a_folder_it_cannot_read_is_counted_not_skipped_silently(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     locked = _put(_folder(settings, "Sam") / "Locked" / "inside.txt").parent
     locked.chmod(0)
     try:
@@ -245,7 +245,7 @@ def test_a_folder_it_cannot_read_is_counted_not_skipped_silently(lib, tmp_path):
 @pytest.mark.requires_chmod_denial
 def test_a_library_folder_it_cannot_list_is_not_checked(lib, tmp_path):
     # Nothing in it was looked at: no count may read as "none".
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     root = _folder(settings, "Sam")  # Lucky's file lies inside
     root.chmod(0)
     try:
@@ -262,7 +262,7 @@ def test_a_library_folder_it_cannot_list_is_not_checked(lib, tmp_path):
 
 
 def test_one_user_not_checked_makes_the_exit_code_1_and_the_others_are_checked(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, db, _sam, alex = lib
     _put(_folder(settings, "Sam") / "sam-stray.txt")
     sql(db, "UPDATE users SET deleting_at = 1 WHERE id = ?", (alex,))
 
@@ -275,7 +275,7 @@ def test_one_user_not_checked_makes_the_exit_code_1_and_the_others_are_checked(l
 
 
 def test_an_unknown_user_is_refused(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
 
     result = _check(settings, tmp_path, "Zed")
 
@@ -288,7 +288,7 @@ def test_an_unknown_user_is_refused(lib, tmp_path):
 
 
 def test_it_runs_while_the_server_holds_the_lock(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     lock = acquire_instance_lock(settings.app_data_dir)
     try:
         result = _check(settings, tmp_path, "Sam")
@@ -299,7 +299,7 @@ def test_it_runs_while_the_server_holds_the_lock(lib, tmp_path):
 
 
 def test_it_changes_nothing(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, db, sam, _alex = lib
     sam_root = _folder(settings, "Sam")
     _put(sam_root / "stray.flac")
     _put(sam_root / "Empty" / "Nested" / "x.txt").unlink()  # empty folders stay
@@ -315,7 +315,7 @@ def test_it_changes_nothing(lib, tmp_path):
 
 
 def test_it_follows_no_symbolic_link_and_never_calls_one_unused(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     outside = tmp_path / "outside"
     _put(outside / "behind-the-link.flac")
     sam_root = _folder(settings, "Sam")
@@ -345,7 +345,7 @@ def _move_behind_a_link(settings, tmp_path, relative):
 def test_a_linked_folder_that_holds_tracks_is_not_reported_unused(lib, tmp_path):
     # An operator moved an artist's folder to another disk and linked it back:
     # deleting the link would lose every track stored through it.
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     _move_behind_a_link(settings, tmp_path, "Radiohead")
 
     result = _check(settings, tmp_path, "Sam")
@@ -361,7 +361,7 @@ def test_a_linked_folder_that_holds_tracks_is_not_reported_unused(lib, tmp_path)
 
 
 def test_a_linked_file_a_track_names_is_not_reported_unused_or_missing(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     _move_behind_a_link(settings, tmp_path, LUCKY)
 
     result = _check(settings, tmp_path, "Sam")
@@ -374,7 +374,7 @@ def test_a_linked_file_a_track_names_is_not_reported_unused_or_missing(lib, tmp_
 
 
 def test_a_dangling_link_is_listed_as_a_link(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     (_folder(settings, "Sam") / "dangling").symlink_to(tmp_path / "nowhere")
 
     result = _check(settings, tmp_path, "Sam")
@@ -386,7 +386,7 @@ def test_a_dangling_link_is_listed_as_a_link(lib, tmp_path):
 
 def test_a_link_back_into_the_users_own_folder_is_not_walked(lib, tmp_path):
     # A loop: walking it would never end.
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     (_folder(settings, "Sam") / "loop").symlink_to(
         _folder(settings, "Sam"), target_is_directory=True
     )
@@ -406,7 +406,7 @@ NOT_CHECKED_LINK = (
 
 
 def test_a_library_folder_that_links_outside_the_music_folder_is_not_checked(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     elsewhere = tmp_path / "elsewhere"
     _put(elsewhere / "behind-the-link.flac")
     _folder(settings, "Alex").symlink_to(elsewhere, target_is_directory=True)
@@ -418,7 +418,7 @@ def test_a_library_folder_that_links_outside_the_music_folder_is_not_checked(lib
 
 
 def test_a_library_folder_that_links_to_another_users_folder_is_not_checked(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     _put(_folder(settings, "Sam") / "sam-stray.txt")
     _folder(settings, "Alex").symlink_to(_folder(settings, "Sam"), target_is_directory=True)
 
@@ -430,7 +430,7 @@ def test_a_library_folder_that_links_to_another_users_folder_is_not_checked(lib,
 
 def test_a_user_being_deleted_is_not_checked(lib, tmp_path):
     # An interrupted delete has removed some of the user's files already.
-    settings, db, sam, alex = lib
+    settings, db, sam, _alex = lib
     sql(db, "UPDATE users SET deleting_at = 1 WHERE id = ?", (sam,))
     (_folder(settings, "Sam") / LUCKY).unlink()
 
@@ -442,7 +442,7 @@ def test_a_user_being_deleted_is_not_checked(lib, tmp_path):
 
 def test_a_user_with_no_music_yet_has_no_folder_and_no_findings(lib, tmp_path):
     # A library folder is made when the user's first file is placed.
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     assert not os.path.lexists(_folder(settings, "Alex"))
 
     result = _check(settings, tmp_path, "Alex")
@@ -459,7 +459,7 @@ def test_a_user_with_no_music_yet_has_no_folder_and_no_findings(lib, tmp_path):
 
 
 def test_it_refuses_a_music_folder_other_than_the_servers(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, db, _sam, _alex = lib
     for key in ("music_library_dir", "import_dir", "user_import_dir"):
         db.set_setting(key, str(getattr(settings, key).resolve()))
     db.set_setting("music_library_dir", str(tmp_path / "elsewhere"))
@@ -476,7 +476,7 @@ def test_it_refuses_a_music_folder_other_than_the_servers(lib, tmp_path):
 
 def test_a_copy_temporary_next_to_a_track_name_is_not_reported(lib, tmp_path):
     # A copy into the library is written under a hidden temporary name first.
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     album = _folder(settings, "Sam") / "Radiohead" / "OK Computer"
     _put(temp_name_for(album / "02 Airbag.flac"))
     lookalike = _put(album / ".not-a-copy-temporary.osml-part")
@@ -492,7 +492,7 @@ def test_a_copy_temporary_next_to_a_track_name_is_not_reported(lib, tmp_path):
 def test_the_internal_folders_and_the_data_folder_are_not_walked(lib, tmp_path):
     # Staging, uploads and deletions in progress live in hidden folders at the
     # top of the music folder; cover art and caches live in the data folder.
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     for internal in (".staging", ".uploads", ".deleting"):
         _put(settings.music_library_dir / internal / "Sam" / "kept-by-the-server.flac")
     for kept in ("cover_art/abc.jpg", "encoded_cache/x__q1.m4a", "default_cache/y__q2.m4a"):
@@ -512,7 +512,7 @@ def test_the_internal_folders_and_the_data_folder_are_not_walked(lib, tmp_path):
 def test_a_database_that_cannot_be_read_mid_check_ends_in_one_line(
     lib, tmp_path, monkeypatch, failing
 ):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     from app.database.database import Database
 
     def locked(self, *args, **kwargs):
@@ -533,7 +533,7 @@ def test_a_database_that_cannot_be_read_mid_check_ends_in_one_line(
 
 @pytest.mark.requires_chmod_denial
 def test_a_track_inside_an_unreadable_folder_is_counted_once(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     album = _folder(settings, "Sam") / "Radiohead" / "OK Computer"  # holds Lucky's file
     album.chmod(0)
     try:
@@ -555,7 +555,7 @@ def _drop_settings(db):
 
 @pytest.mark.parametrize("broken", ["unreadable", "relative"])
 def test_a_refusal_over_the_recorded_folders_says_nothing_was_checked(lib, tmp_path, broken):
-    settings, db, sam, alex = lib
+    settings, db, _sam, _alex = lib
     if broken == "unreadable":
         _drop_settings(db)
     else:
@@ -586,7 +586,7 @@ def _checkpoint(db) -> int:
 
 
 def test_reading_the_track_paths_holds_no_transaction_between_pages(lib, tmp_path, monkeypatch):
-    settings, db, sam, alex = lib
+    settings, db, sam, _alex = lib
     for n in range(2, 7):
         add_track(db, settings, sam, title=f"Song {n}", track_number=n)
     from app.database import tracks as tracks_part
@@ -603,7 +603,7 @@ def test_reading_the_track_paths_holds_no_transaction_between_pages(lib, tmp_pat
 
 
 def test_a_checkpoint_completes_while_the_check_reads_files(lib, tmp_path, monkeypatch):
-    settings, db, sam, alex = lib
+    settings, db, sam, _alex = lib
     for n in range(2, 6):  # rows still to read when Lucky's file is checked
         add_track(db, settings, sam, title=f"Song {n}", track_number=n)
     real_lstat = os.lstat
@@ -651,7 +651,7 @@ class _FailingOutput:
 
 
 def test_ctrl_c_during_the_check_ends_in_one_line(lib, tmp_path, monkeypatch):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     from app.database.database import Database
 
     def interrupted(self, *args, **kwargs):
@@ -665,7 +665,7 @@ def test_ctrl_c_during_the_check_ends_in_one_line(lib, tmp_path, monkeypatch):
 
 
 def test_a_closed_output_ends_quietly(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     _put(_folder(settings, "Sam") / "stray.txt")
     out, err = _FailingOutput(BrokenPipeError(errno.EPIPE, "Broken pipe")), io.StringIO()
 
@@ -675,7 +675,7 @@ def test_a_closed_output_ends_quietly(lib, tmp_path):
 
 
 def test_a_failed_write_is_not_counted_as_an_unreadable_folder(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     _put(_folder(settings, "Sam") / "stray.txt")
     out, err = _FailingOutput(OSError(errno.ENOSPC, "No space left on device")), io.StringIO()
 
@@ -697,7 +697,7 @@ def test_a_failed_write_is_not_counted_as_an_unreadable_folder(lib, tmp_path):
 def test_a_database_error_in_the_user_lookup_ends_in_one_line(
     lib, tmp_path, monkeypatch, lookup, argv
 ):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     from app.database.database import Database
 
     def locked(self, *args, **kwargs):
@@ -714,7 +714,7 @@ def test_a_database_error_in_the_user_lookup_ends_in_one_line(
 
 
 def test_a_library_folder_that_links_to_itself_is_not_checked(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     _folder(settings, "Alex").symlink_to(_folder(settings, "Alex"), target_is_directory=True)
 
     result = _check(settings, tmp_path, "Alex")
@@ -729,7 +729,7 @@ def test_a_reader_that_stops_early_gets_no_traceback(lib, tmp_path, interpreter_
     import subprocess
     import sys
 
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     for n in range(200):
         _put(_folder(settings, "Sam") / f"stray-{n:03}.txt")
 
@@ -756,7 +756,7 @@ def test_a_reader_that_stops_early_gets_no_traceback(lib, tmp_path, interpreter_
 def test_a_file_reached_through_a_link_inside_the_folder_is_not_listed_unused(lib, tmp_path):
     # Radiohead moved into Archive/ with a link left in its place; Lucky is still
     # stored through the link, so its real file must not be called unused.
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     sam_root = _folder(settings, "Sam")
     (sam_root / "Archive").mkdir()
     (sam_root / "Radiohead").rename(sam_root / "Archive" / "Radiohead")
@@ -780,7 +780,7 @@ def test_tracks_stored_through_a_moved_music_folder_do_not_make_their_files_unus
 ):
     # The music folder moved to a bigger disk and a link was left at the old
     # place: the tracks keep their old paths, the server reads them through it.
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     moved = tmp_path / "bigger-disk" / "music"
     moved.parent.mkdir()
     settings.music_library_dir.rename(moved)
@@ -801,7 +801,7 @@ def test_tracks_stored_through_a_moved_music_folder_do_not_make_their_files_unus
 def test_a_user_whose_unused_list_is_not_made_has_no_recent_files_count(lib, tmp_path, monkeypatch):
     # The walk reads no change time when the unused list is not made, so the
     # summary must not show a count of recent files as 0.
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     moved = tmp_path / "bigger-disk" / "music"
     moved.parent.mkdir()
     settings.music_library_dir.rename(moved)
@@ -818,7 +818,7 @@ def test_a_user_whose_unused_list_is_not_made_has_no_recent_files_count(lib, tmp
 def test_a_folder_name_that_is_not_text_cannot_be_a_tracks_folder(lib, tmp_path, monkeypatch):
     # On Linux a folder's name may be bytes that are not UTF-8: the database
     # cannot be asked about it (no track can be stored there), and that is no error.
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     from app.database.database import Database
 
     odd = _put(_folder(settings, "Sam") / "Odd" / "inside.txt").parent
@@ -843,7 +843,7 @@ def test_a_track_behind_a_folder_that_cannot_be_searched_keeps_the_unused_list_o
     # may point at must not be called unused.
     from app.database.core import track_path_values
 
-    settings, db, sam, alex = lib
+    settings, db, sam, _alex = lib
     sam_root = _folder(settings, "Sam")
     (sam_root / "Archive").mkdir()
     (sam_root / "Radiohead").rename(sam_root / "Archive" / "Radiohead")
@@ -893,7 +893,7 @@ def _refusing_scandir(monkeypatch, refused: Path):
 def test_a_library_folder_that_refuses_listing_is_not_checked_without_chmod(
     lib, tmp_path, monkeypatch
 ):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     with _refusing_scandir(monkeypatch, _folder(settings, "Sam")):
         result = _check(settings, tmp_path, "Sam")
 
@@ -908,7 +908,7 @@ def test_a_library_folder_that_refuses_listing_is_not_checked_without_chmod(
 def test_a_folder_that_refuses_listing_makes_the_counts_lower_bounds_without_chmod(
     lib, tmp_path, monkeypatch
 ):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     locked = _put(_folder(settings, "Sam") / "Locked" / "inside.txt").parent
     with _refusing_scandir(monkeypatch, locked):
         result = _check(settings, tmp_path, "Sam")
@@ -926,7 +926,7 @@ def test_a_file_another_users_track_reaches_through_their_linked_folder_is_not_u
 ):
     # Alex's library folder is a link to Sam's: Alex's imports land in Sam's
     # folder, stored under Alex's spelling of the path.
-    settings, db, sam, alex = lib
+    settings, db, _sam, alex = lib
     _folder(settings, "Alex").symlink_to(_folder(settings, "Sam"), target_is_directory=True)
     add_track(db, settings, alex, title="Creep", album="Pablo Honey", track_number=2)
     _put(_folder(settings, "Sam") / "stray.txt")
@@ -959,7 +959,7 @@ def test_a_file_another_users_track_reaches_through_a_link_inside_their_folder_i
 ):
     # The operator shares an artist: Alex's Radiohead moved into Sam's folder,
     # a link left in Alex's folder; Alex's tracks still play through it.
-    settings, db, sam, alex = lib
+    settings, db, _sam, alex = lib
     radiohead = _alex_lucky(db, settings, alex)
     radiohead.rename(_folder(settings, "Sam") / "Shared")
     radiohead.symlink_to(_folder(settings, "Sam") / "Shared", target_is_directory=True)
@@ -973,7 +973,7 @@ def test_a_file_another_users_track_reaches_through_a_link_inside_their_folder_i
 
 def test_the_mirror_a_link_in_the_checked_users_folder_into_the_other_users(lib, tmp_path):
     # Sam's own link into Alex's folder: Sam's track there uses Alex's file.
-    settings, db, sam, alex = lib
+    settings, db, sam, _alex = lib
     shared = _folder(settings, "Alex") / "Shared"
     shared.mkdir(parents=True)
     (_folder(settings, "Sam") / "L").symlink_to(shared, target_is_directory=True)
@@ -987,7 +987,7 @@ def test_the_mirror_a_link_in_the_checked_users_folder_into_the_other_users(lib,
 
 
 def test_a_link_two_levels_down_in_the_other_users_folder(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, db, _sam, alex = lib
     radiohead = _alex_lucky(db, settings, alex)
     deep = _folder(settings, "Sam") / "Deep"
     deep.mkdir()
@@ -1001,7 +1001,7 @@ def test_a_link_two_levels_down_in_the_other_users_folder(lib, tmp_path):
 
 
 def test_a_chain_of_two_links(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, db, _sam, alex = lib
     radiohead = _alex_lucky(db, settings, alex)
     radiohead.rename(_folder(settings, "Sam") / "Shared")
     hop = _folder(settings, "Alex") / "Hop"
@@ -1015,7 +1015,7 @@ def test_a_chain_of_two_links(lib, tmp_path):
 
 
 def test_a_link_to_a_single_file_in_the_other_users_folder(lib, tmp_path):
-    settings, db, sam, alex = lib
+    settings, db, _sam, alex = lib
     radiohead = _alex_lucky(db, settings, alex)
     lucky = radiohead / "OK Computer" / "01 Lucky.flac"
     lucky.rename(_folder(settings, "Sam") / "Single.flac")
@@ -1029,7 +1029,7 @@ def test_a_link_to_a_single_file_in_the_other_users_folder(lib, tmp_path):
 
 def test_a_dangling_link_among_another_users_tracks_reaches_no_file(lib, tmp_path):
     # It points at nothing that exists, so no file can depend on it: the list is made.
-    settings, db, sam, alex = lib
+    settings, db, _sam, alex = lib
     radiohead = _alex_lucky(db, settings, alex)
     import shutil
 
@@ -1044,7 +1044,7 @@ def test_a_dangling_link_among_another_users_tracks_reaches_no_file(lib, tmp_pat
 
 def test_a_link_loop_among_another_users_tracks_turns_the_unused_list_off(lib, tmp_path):
     # Where that track leads cannot be known: unknown is never "unused".
-    settings, db, sam, alex = lib
+    settings, db, _sam, alex = lib
     radiohead = _alex_lucky(db, settings, alex)
     import shutil
 
@@ -1060,8 +1060,8 @@ def test_a_link_loop_among_another_users_tracks_turns_the_unused_list_off(lib, t
 
 
 def test_three_users_a_links_into_b_and_b_into_c(lib, tmp_path):
-    settings, db, sam, alex = lib
-    cleo = add_user(db, "Cleo")
+    settings, db, _sam, alex = lib
+    add_user(db, "Cleo")
     real = _folder(settings, "Cleo") / "X"
     real.mkdir(parents=True)
     (_folder(settings, "Sam") / "X").symlink_to(real, target_is_directory=True)
@@ -1081,7 +1081,7 @@ def test_three_users_a_links_into_b_and_b_into_c(lib, tmp_path):
 def test_the_check_reads_in_pages_not_once_per_file(lib, tmp_path, monkeypatch):
     # Three users, 40 tracks behind links: the reads grow with pages and
     # folders, never with the number of files.
-    settings, db, sam, alex = lib
+    settings, db, _sam, alex = lib
     from app.database import core
 
     radiohead = _alex_lucky(db, settings, alex)
@@ -1117,7 +1117,7 @@ def test_another_users_folder_that_cannot_be_searched_turns_the_unused_list_off(
     # Whether Alex's track runs through a link into Sam's folder cannot be seen.
     import errno
 
-    settings, db, sam, alex = lib
+    settings, db, _sam, alex = lib
     radiohead = _alex_lucky(db, settings, alex)
     _put(_folder(settings, "Sam") / "stray.txt")
     real_lstat = os.lstat
@@ -1140,7 +1140,7 @@ def test_another_users_folder_that_cannot_be_searched_turns_the_unused_list_off(
 def test_one_users_link_loop_turns_every_users_unused_list_off_and_says_why(lib, tmp_path):
     import shutil
 
-    settings, db, sam, alex = lib
+    settings, db, _sam, alex = lib
     radiohead = _alex_lucky(db, settings, alex)
     shutil.rmtree(radiohead)
     radiohead.symlink_to(radiohead, target_is_directory=True)
@@ -1158,7 +1158,7 @@ def test_a_hard_link_to_another_users_track_file_is_not_unused(lib, tmp_path):
     # The same file under a second name (a hard link, as a bind mount or a
     # second mount point shows it): deleting it as unused would not free it,
     # and deleting the original through it would break Alex's track.
-    settings, db, sam, alex = lib
+    settings, db, _sam, alex = lib
     radiohead = _alex_lucky(db, settings, alex)
     lucky = radiohead / "OK Computer" / "01 Lucky.flac"
     second = _folder(settings, "Sam") / "Lucky again.flac"
@@ -1177,7 +1177,7 @@ def test_a_hard_link_to_the_file_of_a_track_stored_behind_a_link_is_not_unused(l
     # Alex's artist folder was moved to another disk and linked back: his track
     # reaches its file through the link. A second name for that same file in
     # Sam's folder is not unused either (the file's identity, not its path).
-    settings, db, sam, alex = lib
+    settings, db, _sam, alex = lib
     radiohead = _alex_lucky(db, settings, alex)
     outside = tmp_path / "external" / "Radiohead"
     outside.parent.mkdir(parents=True)
@@ -1247,7 +1247,7 @@ def _entry_stat_fails(monkeypatch, name, error):
 def test_a_file_gone_before_its_stat_is_not_reported(lib, tmp_path, monkeypatch):
     # Listed by the folder walk, deleted before the check looked at it: it is
     # simply gone, so it is neither an unused file nor an unreadable one.
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     _put(_folder(settings, "Sam") / "stray.txt")
     with _entry_stat_fails(
         monkeypatch, "stray.txt", FileNotFoundError(errno.ENOENT, "No such file")
@@ -1261,7 +1261,7 @@ def test_a_file_gone_before_its_stat_is_not_reported(lib, tmp_path, monkeypatch)
 
 
 def test_a_file_whose_stat_is_refused_is_reported_unreadable(lib, tmp_path, monkeypatch):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     _put(_folder(settings, "Sam") / "stray.txt")
     with _entry_stat_fails(
         monkeypatch, "stray.txt", PermissionError(errno.EACCES, "Permission denied")
@@ -1280,7 +1280,7 @@ def test_a_file_whose_stat_is_refused_is_reported_unreadable(lib, tmp_path, monk
 def _check_library_at(lib, now):
     from app.services.library_check import TrackReach, check_library
 
-    settings, db, sam, alex = lib
+    settings, db, _sam, _alex = lib
     out = io.StringIO()
     user = db.get_user_by_username_key("sam")
     in_full = check_library(
@@ -1290,7 +1290,7 @@ def _check_library_at(lib, now):
 
 
 def test_a_file_changed_in_the_last_minute_is_counted_not_listed_as_unused(lib):
-    settings, db, sam, alex = lib
+    settings, _db, _sam, _alex = lib
     stray = _put(_folder(settings, "Sam") / "stray.flac")
     changed = os.lstat(stray).st_ctime  # a moved-in file keeps its old mtime: ctime is read
 

@@ -190,7 +190,7 @@ class TestCacheContents:
         assert _uuids_in(client.app.state.encoded_cache, "192") == {sam_track}
 
     def test_a_friends_warm_at_the_admins_quality_goes_to_the_stream_cache(self, client, two_users):
-        sam, admin_track, sam_track = two_users
+        sam, _admin_track, sam_track = two_users
 
         response = client.post(
             "/tracks/warm",
@@ -204,7 +204,7 @@ class TestCacheContents:
         assert sam_track not in _uuids_in(client.app.state.default_cache, "192")
 
     def test_an_admin_quality_change_rewarms_only_the_admins_tracks(self, client, two_users):
-        sam, admin_track, sam_track = two_users
+        _sam, admin_track, _sam_track = two_users
         assert _uuids_in(client.app.state.default_cache, "192") == {admin_track}
 
         assert client.put("/settings/quality", json={"quality": "256"}).json()["warming"]
@@ -215,7 +215,7 @@ class TestCacheContents:
         assert _uuids_in(client.app.state.encoded_cache, "256") == set()
 
     def test_a_friends_quality_change_touches_neither_tier(self, client, two_users):
-        sam, admin_track, sam_track = two_users
+        sam, _admin_track, sam_track = two_users
         client.get(f"/tracks/{sam_track}/stream?quality=192", headers=sam)
         default_before = _cache_files(client.app.state.default_cache)
         stream_before = _cache_files(client.app.state.encoded_cache)

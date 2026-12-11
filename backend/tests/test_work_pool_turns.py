@@ -649,7 +649,7 @@ def test_an_aged_turn_due_with_no_maintenance_waiter_goes_to_bulk_and_ends_agein
 
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_a_reweighs_second_grant_does_not_count_toward_the_turn(hard_max):
-    pool, clock, holder, groups = _aged_pool(hard_max=hard_max)
+    pool, _clock, holder, groups = _aged_pool(hard_max=hard_max)
     holder.release()
     assert _held(groups) == "M"
     assert _turns(groups, 1) == ["B"]

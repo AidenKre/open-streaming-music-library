@@ -80,7 +80,7 @@ def test_a_user_who_never_connected_has_no_connection(sam):
 
 
 def test_the_connection_reads_back_every_field_with_the_ciphertext_as_stored(db, sam):
-    token_enc, key_enc = _bound(sam)
+    _token_enc, key_enc = _bound(sam)
     new_token = _enc(TOKEN)
     sam.store_lastfm_pending_token(new_token, EXPIRES + 1, LATER)
 

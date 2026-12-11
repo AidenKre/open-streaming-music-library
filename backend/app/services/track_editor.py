@@ -470,7 +470,10 @@ def _another_spelling_of(dest: Path, source: Path) -> bool:
     """Whether ``dest`` is a different spelling (case/Unicode form) of ``source``."""
     if str(dest) == str(source):
         return False
-    fold = lambda p: unicodedata.normalize("NFC", str(p)).casefold()
+
+    def fold(p):
+        return unicodedata.normalize("NFC", str(p)).casefold()
+
     if fold(dest) != fold(source):
         return False
     try:

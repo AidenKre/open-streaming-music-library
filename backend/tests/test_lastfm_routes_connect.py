@@ -136,9 +136,8 @@ def test_the_database_file_holds_no_plaintext_token(lastfm_apps):
 
         path = Path(rig.db.context.database_path)
         for candidate in (path, path.with_name(path.name + "-wal")):
-            if candidate.exists():
-                if planted.TOKEN.encode() in candidate.read_bytes():
-                    raise AssertionError("plaintext token in the db file")
+            if candidate.exists() and planted.TOKEN.encode() in candidate.read_bytes():
+                raise AssertionError("plaintext token in the db file")
 
 
 def test_a_new_connect_replaces_the_earlier_token(lastfm_apps):

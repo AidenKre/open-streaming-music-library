@@ -18,6 +18,7 @@ Every case also runs on a library that refuses hard links (``no-links``); the
 put-back then renames the file back.
 """
 
+import contextlib
 import errno
 import os
 
@@ -131,7 +132,7 @@ def test_an_uncommitted_deletion_is_rolled_back_and_requeued(world, point):
 
 @pytest.mark.parametrize("point", COMMITTED)
 def test_a_committed_deletion_is_never_resurrected_and_its_cleanup_finishes(world, point):
-    uuid_id, rev, op, master, original = crash(world, point)
+    uuid_id, _rev, op, master, _original = crash(world, point)
     tomb = tombstone(world, uuid_id)
 
     restart(world)
@@ -288,10 +289,8 @@ def run_with_lost_commits(world, monkeypatch, *, take_at, stop_at):
     with monkeypatch.context() as patch:  # only the killed run stops there
         if stop_at == DURABLE:
             patch.setattr(world.db, "make_durable", _stop_at_the_durable_point, raising=False)
-        try:
+        with contextlib.suppress(SimulatedCrash):
             executor.run_one()
-        except SimulatedCrash:
-            pass
     snapshot.restore()
 
 
@@ -365,10 +364,8 @@ def test_a_restart_cut_at_its_durable_point_never_loses_the_master(world, monkey
 
     with monkeypatch.context() as patch:
         patch.setattr(Database, "make_durable", _stop_at_the_durable_point, raising=False)
-        try:
+        with contextlib.suppress(SimulatedCrash):
             restart(world)
-        except SimulatedCrash:
-            pass
     snapshot.restore()
     restart(world)
     first = state(world, op, uuid_id)
@@ -391,10 +388,8 @@ def test_the_boot_of_a_lost_claim_does_not_matter(world, monkeypatch):
     snapshot.take()  # before the claim
     with monkeypatch.context() as patch:
         patch.setattr(world.db, "make_durable", _stop_at_the_durable_point, raising=False)
-        try:
+        with contextlib.suppress(SimulatedCrash):
             make_executor(world).run_one()
-        except SimulatedCrash:
-            pass
     snapshot.restore()
     assert item(world, op, uuid_id)["status"] == "pending"
 

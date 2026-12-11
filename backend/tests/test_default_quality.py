@@ -63,7 +63,6 @@ def _install_fake_coordinator(client, payload=b"encoded" * 10):
         dst.write_bytes(payload)
         return True
 
-    database = client.app.state.database
     coordinator = EncoderCoordinator(
         cache=new_stream_cache,
         source_lookup=client.app.state.encoder_coordinator.source_lookup,
@@ -136,7 +135,7 @@ class TestTwoTierCache:
     def test_default_quality_writes_to_default_cache(self, tmp_path):
         source = tmp_path / "t.mp3"
         source.write_bytes(b"audio" * 100)
-        c, calls = self._make_coordinator(tmp_path, source, default_quality="192")
+        c, _calls = self._make_coordinator(tmp_path, source, default_quality="192")
 
         result = c.encode_for_stream(
             "uuid-a",

@@ -109,7 +109,7 @@ def _rows(db):
 
 def _unpack_folders(tmp_path):
     root = tmp_path / "workspace"
-    return [p for p in root.rglob("unpack-*")] if root.exists() else []
+    return list(root.rglob("unpack-*")) if root.exists() else []
 
 
 # --- each class of refusal reaches the import-folder outcome once ---------------

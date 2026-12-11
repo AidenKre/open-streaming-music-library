@@ -100,7 +100,7 @@ def _points(guide: str) -> dict[int, str]:
     lines = guide.splitlines()
     starts = [lines.index(h) for h in HEADINGS]
     assert starts == sorted(starts), "the eight points are in order"
-    bounds = starts + [len(lines)]
+    bounds = [*starts, len(lines)]
     return {i + 1: "\n".join(lines[bounds[i] : bounds[i + 1]]) for i in range(8)}
 
 

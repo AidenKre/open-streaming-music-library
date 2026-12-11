@@ -338,7 +338,7 @@ def test_a_websocket_never_accepts_the_media_token(db):
 def test_public_paths_are_matched_under_a_root_path(toy, path):
     # uvicorn --root-path /api puts the prefix in scope["path"]; the router
     # strips it, so the allow-list must compare the route path too.
-    receives, sent = _call(
+    _receives, sent = _call(
         toy.app,
         {"method": "GET", "root_path": "/api", "path": path, "raw_path": path.encode()},
         body=b"",

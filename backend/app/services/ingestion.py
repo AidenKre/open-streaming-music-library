@@ -211,8 +211,7 @@ class Ingestor:
                 note = attempt_note.get()
                 if note is not None and outcome in _LOOSE_TRIED_AGAIN:
                     note.promise(
-                        "A file in an import folder of user %s was not imported now (%s); it is tried again later."
-                        % (owner, outcome.value)
+                        f"A file in an import folder of user {owner} was not imported now ({outcome.value}); it is tried again later."
                     )
                 if note is not None and outcome is ImportOutcome.TOOL_UNAVAILABLE:
                     note.promise(TOOL_UNAVAILABLE_LINE)
@@ -488,8 +487,8 @@ class Ingestor:
             else:
                 if note is not None:  # the watcher's list tries the move again by itself
                     note.promise(
-                        "An archive in an import folder of user %s could not be set aside in .imported (%s);"
-                        " moving it aside is tried again later." % (owner, e.reason)
+                        f"An archive in an import folder of user {owner} could not be set aside in .imported ({e.reason});"
+                        " moving it aside is tried again later."
                     )
                 else:
                     operator_logger.warning(line, owner, e.reason)

@@ -207,13 +207,13 @@ def filter_for_cursor(
                 final_part = f'{alias}."{col}" IS NOT NULL'
             else:
                 continue
-            all_parts = equality_parts + [final_part]
+            all_parts = [*equality_parts, final_part]
             all_values = equality_values
         else:
             op = ">" if order_parameters[depth].isAscending else "<"
             final_part = f'{alias}."{col}" {op} ?'
-            all_parts = equality_parts + [final_part]
-            all_values = equality_values + [cursor_value]
+            all_parts = [*equality_parts, final_part]
+            all_values = [*equality_values, cursor_value]
 
         if len(all_parts) == 1:
             constraints.append(all_parts[0])
@@ -297,19 +297,19 @@ def filter_for_album_cursor(
             else:
                 # DESC with NULLs first: nothing is "less than" NULL
                 continue
-            all_parts = equality_parts + [final_part]
+            all_parts = [*equality_parts, final_part]
             all_values = equality_values
         else:
             op = ">" if order_parameters[depth].isAscending else "<"
             if nulls_last:
                 # Non-NULL cursor with nullsLast: greater values OR NULLs come after
                 final_part = f"({col_ref}{collate} {op} {param} OR {col_ref} IS NULL)"
-                all_parts = equality_parts + [final_part]
-                all_values = equality_values + [cursor_value]
+                all_parts = [*equality_parts, final_part]
+                all_values = [*equality_values, cursor_value]
             else:
                 final_part = f"{col_ref}{collate} {op} {param}"
-                all_parts = equality_parts + [final_part]
-                all_values = equality_values + [cursor_value]
+                all_parts = [*equality_parts, final_part]
+                all_values = [*equality_values, cursor_value]
 
         if len(all_parts) == 1:
             constraints.append(all_parts[0])
@@ -370,13 +370,13 @@ def filter_for_artist_cursor(
                 final_part = f'"{col}" IS NOT NULL'
             else:
                 continue
-            all_parts = equality_parts + [final_part]
+            all_parts = [*equality_parts, final_part]
             all_values = equality_values
         else:
             op = ">" if order_parameters[depth].isAscending else "<"
             final_part = f'"{col}"{collate} {op} ?'
-            all_parts = equality_parts + [final_part]
-            all_values = equality_values + [cursor_value]
+            all_parts = [*equality_parts, final_part]
+            all_values = [*equality_values, cursor_value]
 
         if len(all_parts) == 1:
             constraints.append(all_parts[0])
@@ -425,8 +425,8 @@ class BrowsePart(DatabaseCore):
             raise ValueError
 
         allowed_columns = set(ALLOWED_TRACK_COLUMNS + ALLOWED_METADATA_COLUMNS)
-        search_columns = set([param.column for param in search_parameters])
-        order_columns = set([order.column for order in order_parameters])
+        search_columns = {param.column for param in search_parameters}
+        order_columns = {order.column for order in order_parameters}
         invalid_search_columns = search_columns - allowed_columns
         invalid_order_columns = order_columns - allowed_columns
 
@@ -664,8 +664,7 @@ class BrowsePart(DatabaseCore):
             search_query += " WHERE " + " AND ".join(search_clauses)
 
         with self._connection(timeout=timeout) as conn:
-            count = int(conn.cursor().execute(search_query, tuple(search_values)).fetchone()[0])
-        return count
+            return int(conn.cursor().execute(search_query, tuple(search_values)).fetchone()[0])
 
     def get_artists(
         self,
@@ -754,8 +753,7 @@ class BrowsePart(DatabaseCore):
             query += "WHERE " + " AND ".join(where_clauses) + " "
 
         with self._connection(timeout=timeout) as conn:
-            artist_count = int(conn.cursor().execute(query, tuple(parameters)).fetchone()[0])
-        return artist_count
+            return int(conn.cursor().execute(query, tuple(parameters)).fetchone()[0])
 
     def get_albums(
         self,
@@ -875,8 +873,7 @@ class BrowsePart(DatabaseCore):
             query += " WHERE " + " AND ".join(where_clauses)
 
         with self._connection(timeout=timeout) as conn:
-            album_count = int(conn.cursor().execute(query, tuple(parameters)).fetchone()[0])
-        return album_count
+            return int(conn.cursor().execute(query, tuple(parameters)).fetchone()[0])
 
     def get_search_results(
         self,

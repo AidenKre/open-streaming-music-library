@@ -634,7 +634,7 @@ class UploadCommitWorker(PooledPollingWorker):
         tried once more one ``idle_poll_s`` of the clock later, or with a list of
         waiting work when the list hands it back; it is never given up."""
         key = only
-        owner, operation = key
+        owner, _operation = key
         try:
             row = next(
                 (

@@ -256,7 +256,7 @@ class ScrobbleSender(WorkerThread):
 
     def _settle_ok(self, owner: int, uuids, outcomes) -> None:
         results = []
-        for event_uuid, outcome in zip(uuids, outcomes):
+        for event_uuid, outcome in zip(uuids, outcomes, strict=False):
             if outcome.status == "ignored":
                 code = _code_text(outcome.code)
             elif outcome.status == "dropped":

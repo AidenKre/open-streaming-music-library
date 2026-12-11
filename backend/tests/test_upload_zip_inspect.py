@@ -385,7 +385,7 @@ def test_more_audio_files_than_the_old_cap_are_listed(tmp_path):
 def test_audio_entries_count_only_toward_the_entry_cap(tmp_path):
     eight = [Entry(f"{i}.flac", AUDIO) for i in range(8)]
     assert len(inspect_archive(_zip(tmp_path, eight), tiny_limits()).members) == 8
-    p = build_zip(tmp_path / "b.zip", eight + [Entry("8.flac", AUDIO)])
+    p = build_zip(tmp_path / "b.zip", [*eight, Entry("8.flac", AUDIO)])
     _fail(p, "upload_archive_too_many_members", tmp_path)
 
 
@@ -551,7 +551,7 @@ def test_a_member_whose_central_directory_size_is_wrong_is_refused_as_corrupt(db
     plan = inspect_archive(FIXTURES / name, tiny_limits())
     assert plan.members == (Member(0, FIXTURE_MEMBER, 20, 80),)
 
-    staged, root, spy, files, result = _unpack_fixture(db, tmp_path, name)
+    staged, root, _spy, files, _result = _unpack_fixture(db, tmp_path, name)
 
     row = item_row(db, staged)
     assert (row["state"], row["error_code"], row["error_retryable"]) == (

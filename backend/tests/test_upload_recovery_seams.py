@@ -63,7 +63,7 @@ def _run(db, music, seam):
 
 def test_every_boundary_is_reached_in_order_on_an_import(db, music):
     seam = RecordingSeam()
-    commit, worker = _run(db, music, seam)
+    _commit, worker = _run(db, music, seam)
 
     assert worker.process_one() == "imported"
 
@@ -163,7 +163,7 @@ def test_every_boundary_is_reached_in_order_on_a_fallback_import(
 
     monkeypatch.setattr(organizer.os, "link", refuse)
     seam = RecordingSeam()
-    commit, worker = _run(db, music, seam)
+    _commit, worker = _run(db, music, seam)
 
     assert worker.process_one() == "imported"
 

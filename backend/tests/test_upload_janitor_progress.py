@@ -190,7 +190,7 @@ def operator_lines(caplog):
 def test_the_janitor_tells_the_operator_once_a_day_what_it_could_not_give_back(
     env, monkeypatch, caplog
 ):
-    client, db, root, owner = env
+    _client, db, root, owner = env
     first = ended_with_stage(db, root, owner)
     second = ended_with_stage(db, root, owner)
     ended_without_stage(db, root, owner)
@@ -254,7 +254,7 @@ def test_the_janitor_line_names_only_the_part_that_is_stuck(env, monkeypatch, ca
 
 
 def test_the_janitor_line_states_the_configured_interval(env, monkeypatch, caplog):
-    client, db, root, owner = env
+    _client, db, root, owner = env
     ended_with_stage(db, root, owner)
     janitor_ = UploadJanitor(
         db,

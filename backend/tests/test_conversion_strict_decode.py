@@ -406,7 +406,7 @@ def _assert_nothing_changed(db, track, source, original, before, tmp_path):
 def test_a_damaged_original_refuses_a_lossless_conversion_before_any_work(
     tmp_path, monkeypatch, audio
 ):
-    db, orch, coordinator, track, source, before, order, job_id = _world(
+    db, _orch, coordinator, track, source, before, order, job_id = _world(
         tmp_path, monkeypatch, audio["damaged"], "flac", "alac"
     )
     original = source.read_bytes()
@@ -423,7 +423,7 @@ def test_a_damaged_original_refuses_a_lossless_conversion_before_any_work(
 def test_a_healthy_original_is_decoded_strictly_once_before_the_hash_and_the_transcode(
     tmp_path, monkeypatch, audio
 ):
-    db, orch, coordinator, track, source, before, order, job_id = _world(
+    db, orch, coordinator, track, source, _before, order, job_id = _world(
         tmp_path, monkeypatch, audio["good"], "flac", "alac"
     )
 
@@ -453,7 +453,7 @@ def test_a_healthy_original_is_decoded_strictly_once_before_the_hash_and_the_tra
 def test_a_conversion_outside_the_lossless_check_never_decodes_strictly(
     tmp_path, monkeypatch, audio, name, codec, target, bitrate
 ):
-    db, orch, coordinator, track, source, before, order, job_id = _world(
+    db, _orch, coordinator, _track, _source, _before, order, job_id = _world(
         tmp_path, monkeypatch, audio[name], codec, target, bitrate
     )
 
@@ -468,7 +468,7 @@ def test_a_strict_decode_that_cannot_run_lets_the_checked_conversion_go_ahead(
     tmp_path, monkeypatch, audio, caplog, reason
 ):
     caplog.set_level("INFO", logger=LOGGER)
-    db, orch, coordinator, track, source, before, order, job_id = _world(
+    db, _orch, coordinator, track, _source, _before, order, job_id = _world(
         tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=lambda p, k: reason
     )
 
@@ -490,7 +490,7 @@ def test_a_strict_decode_that_cannot_run_lets_the_checked_conversion_go_ahead(
 
 
 def test_a_killed_strict_decode_stops_the_job_and_keeps_the_original(tmp_path, monkeypatch, audio):
-    db, orch, coordinator, track, source, before, order, job_id = _world(
+    db, _orch, coordinator, track, source, before, order, job_id = _world(
         tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=lambda p, k: "killed"
     )
     original = source.read_bytes()
@@ -680,7 +680,7 @@ def test_the_strict_decode_of_the_audio_before_the_trailer(trailed, tools, name,
 def test_a_healthy_flac_with_a_trailing_tag_or_padding_converts(
     tmp_path, monkeypatch, trailed, name
 ):
-    db, orch, coordinator, track, source, before, order, job_id = _world(
+    db, _orch, coordinator, track, source, _before, order, job_id = _world(
         tmp_path, monkeypatch, trailed[name], "flac", "alac"
     )
     original = source.read_bytes()
@@ -710,7 +710,7 @@ def test_a_healthy_flac_with_a_trailing_tag_or_padding_converts(
 def test_damaged_audio_or_an_unknown_trailer_is_still_refused(
     tmp_path, monkeypatch, trailed, name, strict_runs
 ):
-    db, orch, coordinator, track, source, before, order, job_id = _world(
+    db, _orch, coordinator, track, source, before, order, job_id = _world(
         tmp_path, monkeypatch, trailed[name], "flac", "alac"
     )
     original = source.read_bytes()
@@ -727,7 +727,7 @@ def test_a_wav_cut_mid_sample_is_refused_as_damaged(tmp_path, monkeypatch, trail
     """An incomplete last sample is no trailer; the file is incomplete, so it
     stays refused. No retry runs for a WAV (its data chunk bounds the audio; a WAV
     with an ID3v1 after it already passes)."""
-    db, orch, coordinator, track, source, before, order, job_id = _world(
+    db, _orch, coordinator, track, source, before, order, job_id = _world(
         tmp_path, monkeypatch, trailed["wav_cut_mid_sample"], "pcm_s16le", "flac"
     )
     original = source.read_bytes()
@@ -769,7 +769,7 @@ def test_a_retry_that_cannot_run_keeps_the_first_verdict(
     def verdict(path, call):
         return second if call["audio_end"] == trailed["good_size"] else "decode_error"
 
-    db, orch, coordinator, track, source, before, order, job_id = _world(
+    db, _orch, coordinator, _track, _source, _before, order, job_id = _world(
         tmp_path, monkeypatch, trailed["id3v1"], "flac", "alac", strict=verdict
     )
 
@@ -898,7 +898,7 @@ def test_the_retry_compares_the_decoded_length_with_the_header(
 
     assert check_strict_decode(path, audio_end=3000) == verdict
 
-    [(cmd, kwargs)] = fake.calls
+    [(cmd, _kwargs)] = fake.calls
     assert cmd[cmd.index("-progress") + 1] == "pipe:1"
 
 
@@ -941,7 +941,7 @@ def test_the_built_flac_is_healthy_and_its_last_crc_byte_is_zero(zero_crc, tools
 def test_a_healthy_flac_whose_last_crc_byte_is_zero_converts_with_a_trailer(
     tmp_path, monkeypatch, zero_crc, name
 ):
-    db, orch, coordinator, track, source, before, order, job_id = _world(
+    db, _orch, coordinator, track, _source, _before, order, job_id = _world(
         tmp_path, monkeypatch, zero_crc[name], "flac", "alac"
     )
 
@@ -956,7 +956,7 @@ def test_a_healthy_flac_whose_last_crc_byte_is_zero_converts_with_a_trailer(
 def test_damaged_audio_whose_last_crc_byte_is_zero_is_still_refused(
     tmp_path, monkeypatch, zero_crc
 ):
-    db, orch, coordinator, track, source, before, order, job_id = _world(
+    db, _orch, coordinator, track, source, before, _order, job_id = _world(
         tmp_path, monkeypatch, zero_crc["damaged_id3v1"], "flac", "alac"
     )
     original = source.read_bytes()

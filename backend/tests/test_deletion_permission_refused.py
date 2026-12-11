@@ -228,7 +228,7 @@ def test_a_move_that_raises_a_permission_error_stays_rename(
     uuid_id = add_master(world, REL)
     _move_answers(monkeypatch, raises)
 
-    op, rev = _delete_with_move(world, uuid_id, caplog)
+    op, _rev = _delete_with_move(world, uuid_id, caplog)
 
     assert item(world, op, uuid_id)["error"] == "rename"
     assert _lines(caplog) == []

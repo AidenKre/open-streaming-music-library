@@ -194,6 +194,7 @@ def item(server, n):
                 "lease_boot_id",
             ),
             row,
+            strict=False,
         )
     )
 

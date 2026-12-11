@@ -276,7 +276,7 @@ def test_a_symlink_at_the_final_name_is_not_ours_and_not_followed(world, db, mus
 
 def test_a_final_name_outside_the_owners_root_is_never_opened(world, db, music, tmp_path):
     outside = tmp_path / "elsewhere" / "Airbag.flac"
-    commit, final = _hp(db, music, final=outside)
+    commit, _final = _hp(db, music, final=outside)
     exact = FakeExact()
 
     world.recover(compute_exact=exact)

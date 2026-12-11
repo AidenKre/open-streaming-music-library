@@ -5,6 +5,7 @@ file's mtime so it bubbles up the LRU. When the directory exceeds the size
 budget, oldest files (by mtime) are evicted.
 """
 
+import contextlib
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,10 +55,8 @@ class EncodedCache:
         if not path.exists():
             return None
         # Touch atime+mtime so this entry becomes the most-recently-used.
-        try:
+        with contextlib.suppress(OSError):
             os.utime(path, None)
-        except OSError:
-            pass
         return path
 
     def has(self, uuid_id: str, quality: str) -> bool:

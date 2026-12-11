@@ -255,7 +255,7 @@ def test_the_synthetic_flag_labels_the_output(capsys, corpus):
 
 
 def test_an_unknown_label_is_refused(capsys, tmp_path, corpus):
-    root, labels = corpus
+    _root, labels = corpus
     labels.write_text("file_a,file_b,label\nzq_a.flac,zq_a_320.mp3,probably_same\n")
 
     code, _ = run(capsys, corpus)

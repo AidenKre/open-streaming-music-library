@@ -89,7 +89,7 @@ def test_a_foreign_file_at_the_temp_name_survives_the_failure_and_the_clean_up(
 
 
 def test_a_rename_records_no_temp_and_its_clean_up_removes_none(db, music, monkeypatch):
-    commit, _work, root, final = _prepared_in_library(db, music)
+    commit, _work, _root, final = _prepared_in_library(db, music)
     _refuse(monkeypatch, errno.ENOTSUP)
     temp = organizer.temp_name_for(final)
 
@@ -149,7 +149,7 @@ def test_a_retry_removes_the_earlier_temp_durably_before_its_new_record(
 def test_a_record_whose_final_is_a_symlink_from_outside_removes_nothing_outside(
     db, music, tmp_path
 ):
-    commit, work, root, final = _prepared_in_library(db, music)
+    commit, _work, root, final = _prepared_in_library(db, music)
     upload_placement.write_record(
         journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=True
     )
@@ -252,7 +252,7 @@ def test_a_temp_name_too_long_to_exist_does_not_keep_the_row(db, music, monkeypa
 def test_a_rename_that_happened_but_reported_an_error_is_removed_with_the_failure(
     db, music, monkeypatch
 ):
-    commit, work, _root, final = _prepared_in_library(db, music)
+    commit, _work, _root, final = _prepared_in_library(db, music)
     _refuse(monkeypatch, errno.ENOTSUP)
 
     def rename(src, dst, *args, **kwargs):

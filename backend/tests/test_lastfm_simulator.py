@@ -209,7 +209,7 @@ def test_more_than_fifty_rows_is_refused():
         form.update({f"artist[{i}]": "A", f"track[{i}]": "T", f"timestamp[{i}]": str(NOW)})
     form["api_sig"] = "0" * 32
 
-    status, body = sim.handle(list(form.items()))
+    _status, body = sim.handle(list(form.items()))
 
     assert b'status="failed"' in body
 

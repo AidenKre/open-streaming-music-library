@@ -199,7 +199,7 @@ def test_a_journal_naming_the_earlier_art_while_the_rerun_releases_it_keeps_it(
 ):
     """No other journal names A when the art step starts; one does by the time
     the delete runs. The check inside the delete's transaction sees it."""
-    world, commit, earlier, path = _earlier_art_of_a_crashed_commit(db, music)
+    world, _commit, earlier, path = _earlier_art_of_a_crashed_commit(db, music)
     other = world.commit(created_at=NOW + 60)
     real = Database.delete_cover_art
 

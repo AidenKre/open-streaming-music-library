@@ -1,5 +1,6 @@
 """Server deletion: the deletion worker and the execution of one target."""
 
+import contextlib
 import enum
 import logging
 import os
@@ -181,11 +182,11 @@ class DeletionExecutor:
         # Deferred: deletion_recovery imports this module.
         from app.services.deletion_recovery import settle_uncommitted_journal
 
-        key = dict(
-            owner_id=item["owner_id"],
-            operation_uuid=item["operation_uuid"],
-            uuid_id=item["uuid_id"],
-        )
+        key = {
+            "owner_id": item["owner_id"],
+            "operation_uuid": item["operation_uuid"],
+            "uuid_id": item["uuid_id"],
+        }
         row = self._database.get_deletion_journal(**key)
         if row is None:
             return self._requeue(item, cause)
@@ -344,11 +345,11 @@ class DeletionExecutor:
             except PathEscapesRoot:
                 return self._finish(item, "failed", error="path_rejected"), None
             identity = (verdict.st.st_dev, verdict.st.st_ino, verdict.st.st_size)
-        key = dict(
-            owner_id=owner,
-            operation_uuid=item["operation_uuid"],
-            uuid_id=item["uuid_id"],
-        )
+        key = {
+            "owner_id": owner,
+            "operation_uuid": item["operation_uuid"],
+            "uuid_id": item["uuid_id"],
+        }
         deletion = _Deletion(
             item=item, key=key, original=original, quarantine=quarantine, identity=identity
         )
@@ -462,15 +463,14 @@ class DeletionExecutor:
         cleared = False
         try:
             state = quarantine_state(deletion.quarantine, deletion.identity)
-            if state in ("free", "other") and is_journaled_file(
-                deletion.original, deletion.identity
+            if (
+                state in ("free", "other")
+                and is_journaled_file(deletion.original, deletion.identity)
+                and self._clear_journal(deletion.key)
             ):
-                if self._clear_journal(deletion.key):
-                    cleared = True
-                    try:
-                        os.rmdir(deletion.quarantine.parent)
-                    except OSError:
-                        pass
+                cleared = True
+                with contextlib.suppress(OSError):
+                    os.rmdir(deletion.quarantine.parent)
         except Exception as exc:
             logger.warning("deletion rename recovery failed: %s", type(exc).__name__)
         if not cleared:
@@ -539,11 +539,11 @@ class DeletionExecutor:
         recovery). The caller has already checked the row's paths; ``_cleanup``
         keeps its own identity proof before the unlink."""
         missing = row["master_missing"] == 1
-        key = dict(
-            owner_id=row["owner_id"],
-            operation_uuid=row["operation_uuid"],
-            uuid_id=row["uuid_id"],
-        )
+        key = {
+            "owner_id": row["owner_id"],
+            "operation_uuid": row["operation_uuid"],
+            "uuid_id": row["uuid_id"],
+        }
         identity = (
             None if row["src_dev"] is None else (row["src_dev"], row["src_ino"], row["src_size"])
         )
@@ -581,10 +581,8 @@ class DeletionExecutor:
             root = library_root(self._music_library_dir, user)
             file_ops.prune_empty_dirs(deletion.original.parent, root)
             if quarantine is not None:
-                try:
+                with contextlib.suppress(OSError):
                     os.rmdir(quarantine.parent)
-                except OSError:
-                    pass
             self._database.finish_deletion_cleanup(**deletion.key, details=final_details)
         except Exception as exc:
             logger.warning("deletion storage cleanup incomplete: %s", type(exc).__name__)

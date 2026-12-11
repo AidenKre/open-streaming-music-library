@@ -105,7 +105,7 @@ def test_leftover_parts_and_stale_source_are_overwritten(db, root, tmp_path, sto
 
 
 def test_children_are_never_claimed_before_the_parent_expands(db, root, tmp_path, stopped):
-    staged, kids = stopped
+    staged, _kids = stopped
     sql(
         db,
         "UPDATE upload_items SET progress_at = 0 WHERE parent_item_uuid = ?",

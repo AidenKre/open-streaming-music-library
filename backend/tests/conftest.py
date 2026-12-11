@@ -120,10 +120,8 @@ def _connect_without_sync(*args, **kwargs):
     conn = _REAL_SQLITE_CONNECT(*args, **kwargs)
     if not _SYNC_OFF["enabled"]:
         return conn
-    try:
+    with contextlib.suppress(sqlite3.DatabaseError):
         conn.execute("PRAGMA synchronous=OFF")
-    except sqlite3.DatabaseError:
-        pass
     return conn
 
 
@@ -562,6 +560,7 @@ def _guarded_slot_release(self, *args, **kwargs):
         guard.counted_slots.discard(self)
     if counted:
         guard.gave_back(_SLOT)
+    return None
 
 
 @functools.wraps(_REAL_TAKE)
@@ -593,6 +592,7 @@ def _guarded_token_release(self):
         return _REAL_TOKEN_RELEASE(self)
     _REAL_TOKEN_RELEASE(self)
     guard.gave_back(_MATCHER_TOKEN)
+    return None
 
 
 @functools.wraps(_REAL_LOCK_FOR)

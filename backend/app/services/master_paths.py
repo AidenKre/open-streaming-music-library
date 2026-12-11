@@ -8,6 +8,7 @@ quarantined file to its original path without replacing anything.
 ``deletion_worker.py`` also exports the judgements and ``put_back_file``.
 """
 
+import contextlib
 import os
 import stat
 from dataclasses import dataclass, replace
@@ -204,8 +205,6 @@ def put_back_file(original, quarantine, *, prove_identity, in_use=None) -> bool:
         fsync_dir(quarantine.parent)
     else:
         return False
-    try:
+    with contextlib.suppress(OSError):
         os.rmdir(quarantine.parent)
-    except OSError:
-        pass
     return True

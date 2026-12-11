@@ -345,7 +345,7 @@ def test_busy_at_the_second_chunk_keeps_and_republishes_only_the_second_member(
         2
     ]["last"] is True
     assert len(calls) == 3
-    assert [c["source_path"] for c in children_of(db, staged)][0] == first["source_path"]
+    assert next(c["source_path"] for c in children_of(db, staged)) == first["source_path"]
     assert item_row(db, staged)["state"] == "expanded"
 
 

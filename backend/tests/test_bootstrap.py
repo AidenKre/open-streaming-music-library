@@ -41,11 +41,11 @@ def _no_admin_env(monkeypatch):
 
 
 def _settings(**overrides) -> Settings:
-    values = dict(
-        osml_admin_username="Admin",
-        osml_admin_password=PASSWORD,
-        osml_insecure_fast_password_hashing=True,
-    )
+    values = {
+        "osml_admin_username": "Admin",
+        "osml_admin_password": PASSWORD,
+        "osml_insecure_fast_password_hashing": True,
+    }
     values.update(overrides)
     return Settings(_env_file=None, **values)
 

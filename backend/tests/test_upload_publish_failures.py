@@ -526,7 +526,7 @@ def test_the_cross_filesystem_copy_leaves_the_folder_free_for_other_moves(
 def test_a_publish_syncs_only_the_folders_it_made(db, music, monkeypatch, album_exists):
     """The final name's folder, and for each folder the placement made the
     folder that holds it; all of them before the journal says moved."""
-    commit, _ = setup(db, music)
+    _commit, _ = setup(db, music)
     events, expected = [], set()
     real_sync = ReceiptFiles.sync_dir
     real_moved = db.mark_upload_commit_moved
@@ -597,7 +597,7 @@ def _placing_refused(monkeypatch, name):
 def test_a_placing_the_system_refuses_by_permission_gives_the_sentence(
     db, music, monkeypatch, caplog, fresh_names
 ):
-    commit, version = setup(db, music)
+    commit, _version = setup(db, music)
     seen = {}
     refuse = _placing_refused(monkeypatch, "final_path")
 
@@ -630,7 +630,7 @@ def test_a_refused_album_folder_make_is_named_as_that_step(
 ):
     from app.services import upload_publish
 
-    commit, version = setup(db, music)
+    commit, _version = setup(db, music)
     seen = {}
 
     def before(prepared):
@@ -695,7 +695,7 @@ def album_folder_closed_after_prepare():
 def test_an_album_folder_closed_after_preparing_gives_the_sentence(
     db, music, caplog, fresh_names, album_folder_closed_after_prepare
 ):
-    commit, version = setup(db, music)
+    commit, _version = setup(db, music)
     before, seen = album_folder_closed_after_prepare
 
     with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -760,7 +760,7 @@ def test_a_move_that_fails_after_a_refused_link_is_not_a_permission_refusal(
 def test_a_move_refused_by_permission_after_a_refused_link_gives_the_sentence(
     db, music, monkeypatch, caplog, fresh_names
 ):
-    commit, version = setup(db, music)
+    commit, _version = setup(db, music)
     before = _link_refused_then_rename_fails(
         monkeypatch,
         lambda src, dst: PermissionError(errno.EACCES, "Permission denied", src, None, dst),
@@ -834,7 +834,7 @@ def test_a_moved_journal_resumed_with_its_album_folder_refused_gives_the_sentenc
 def test_the_first_look_at_the_album_folder_decides_whether_it_was_a_refusal(
     db, music, monkeypatch, fresh_names, answers, error_code
 ):
-    commit, version = setup(db, music)
+    commit, _version = setup(db, music)
 
     def before(prepared):
         folder = Path(prepared["final_path"]).parent

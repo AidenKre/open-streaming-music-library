@@ -45,7 +45,7 @@ def decode_cursor(text: str, kinds: tuple[str, ...]) -> tuple:
     if not isinstance(key, list) or len(key) != len(kinds):
         raise invalid_cursor()
     out = []
-    for value, kind in zip(key, kinds):
+    for value, kind in zip(key, kinds, strict=False):
         if (
             kind == "int"
             and type(value) is int

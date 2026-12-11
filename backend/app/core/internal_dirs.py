@@ -64,7 +64,7 @@ def ensure_internal_dirs(music_library_dir, *, import_trees) -> tuple[Path, ...]
     refusal happens before any write. Each import tree is a path or a
     (setting_name, path) pair; the setting name is what a refusal reports."""
     dirs = internal_dirs(music_library_dir)
-    for name, path in zip(INTERNAL_DIRS, dirs):
+    for name, path in zip(INTERNAL_DIRS, dirs, strict=False):
         if not os.path.lexists(path):
             continue
         if not path.is_dir():
@@ -76,7 +76,7 @@ def ensure_internal_dirs(music_library_dir, *, import_trees) -> tuple[Path, ...]
                 _refuse(
                     f"{name} must not overlap an import tree" + (f" ({setting})" if setting else "")
                 )
-        for other_name, other in zip(INTERNAL_DIRS, dirs):
+        for other_name, other in zip(INTERNAL_DIRS, dirs, strict=False):
             if other_name != name and (is_or_inside(path, other) or is_or_inside(other, path)):
                 _refuse(f"{name} must not overlap {other_name}")
         if filesystem_id(path) != filesystem_id(music_library_dir):

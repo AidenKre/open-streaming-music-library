@@ -304,6 +304,7 @@ class UploadPublisher:
                 if attempt == 2:
                     raise
                 track = self._track(prepared, final, self._reregister_art(prepared, final))
+        return None
 
     def _reregister_art(self, prepared: dict, final: Path):
         """The new cover art id (journaled), or None when the file has no usable art."""

@@ -108,7 +108,7 @@ def test_a_refused_edit_leaves_identity_untouched(tmp_path):
 
 
 def test_a_relocating_edit_marks_after_the_move_and_signals_after_commit(tmp_path, fake_masters):
-    library, audio, db, track, _ = fake_masters(tmp_path)
+    library, _audio, db, track, _ = fake_masters(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
 
     _editor(library, wakeup).apply_edit(
@@ -123,7 +123,7 @@ def test_a_relocating_edit_marks_after_the_move_and_signals_after_commit(tmp_pat
 def test_a_relocation_whose_commit_fails_leaves_identity_untouched(
     tmp_path, fake_masters, monkeypatch
 ):
-    library, audio, db, track, before = fake_masters(tmp_path)
+    library, _audio, db, track, before = fake_masters(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
 
     def boom(*args, **kwargs):
@@ -143,7 +143,7 @@ def test_a_relocation_whose_commit_fails_leaves_identity_untouched(
 
 
 def test_a_db_only_edit_leaves_identity_byte_identical(tmp_path, fake_masters):
-    library, audio, db, track, before = fake_masters(tmp_path)
+    library, _audio, db, track, before = fake_masters(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
 
     _editor(library, wakeup).apply_edit(
@@ -195,7 +195,7 @@ def test_a_missing_master_edit_leaves_identity_byte_identical(tmp_path):
 def test_an_in_place_edit_marks_after_the_replace_and_before_the_journal_delete(
     tmp_path, fake_masters, monkeypatch
 ):
-    library, audio, db, track, before = fake_masters(tmp_path)
+    library, audio, db, track, _before = fake_masters(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
     at_replace, at_journal_delete = [], []
     real_replace, real_delete = os.replace, db.delete_journal_entry
@@ -225,7 +225,7 @@ def test_a_failed_replace_leaves_identity_untouched_and_the_journal_for_recovery
     tmp_path, fake_masters, monkeypatch
 ):
     """Fault injection between the commit and os.replace: nothing is marked."""
-    library, audio, db, track, before = fake_masters(tmp_path)
+    library, _audio, db, track, before = fake_masters(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
 
     def replace(src, dst):
@@ -376,7 +376,7 @@ class JournalSpyWakeup:
 def test_a_relocating_edit_signals_only_after_its_journal_row_is_gone(tmp_path, fake_masters):
     """The wake-up comes after the journal delete, so the worker
     never wakes to a uuid it must skip."""
-    library, audio, db, track, _ = fake_masters(tmp_path)
+    library, _audio, db, track, _ = fake_masters(tmp_path)
     wakeup = JournalSpyWakeup(db)
 
     _editor(library, wakeup).apply_edit(
@@ -392,7 +392,7 @@ def test_an_in_place_edit_whose_mark_fails_still_succeeds_and_recovery_marks(
     """The edit and the new bytes are both committed when the mark runs, so a
     locked database there must not fail the edit (a retry would 409). The
     journal row stays, nothing is signalled, and recovery marks."""
-    library, audio, db, track, before = fake_masters(tmp_path)
+    library, _audio, db, track, before = fake_masters(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
 
     def locked(*args, **kwargs):

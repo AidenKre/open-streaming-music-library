@@ -477,14 +477,14 @@ def _writer_world(tmp_path, tools, codec, target, bitrate):
         bitrate,
         make_audio=lambda path, codec: _plant(path, f"sine.{codec}"),
     )
-    db, orch, coordinator, track, source, before, wakeup, job_id = world
+    _db, orch, _coordinator, track, _source, _before, _wakeup, job_id = world
     orch.compute_identity = tools.compute
     tools.attach(orch, track, job_id, f"sine.{codec}", target, bitrate)
     return world
 
 
 def test_a_relocating_conversion_stores_the_new_files_identity_and_signals_after(tmp_path, tools):
-    db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
+    db, _orch, coordinator, track, _source, before, wakeup, job_id = _writer_world(
         tmp_path, tools, "flac", "aac", 256
     )
 
@@ -508,7 +508,7 @@ def test_a_relocating_conversion_stores_the_new_files_identity_and_signals_after
 def test_an_in_place_conversion_stores_the_identity_after_the_replace_and_signals_after(
     tmp_path, monkeypatch, tools
 ):
-    db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
+    db, _orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
         tmp_path, tools, "mp3", "mp3", 128
     )
     original = source.read_bytes()
@@ -543,7 +543,7 @@ def test_an_in_place_conversion_stores_the_identity_after_the_replace_and_signal
 def test_an_in_place_identity_write_that_fails_keeps_the_job_done_and_recovery_marks(
     tmp_path, monkeypatch, tools
 ):
-    db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
+    db, _orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
         tmp_path, tools, "mp3", "mp3", 128
     )
     original = source.read_bytes()
@@ -590,7 +590,7 @@ def test_an_in_place_conversion_whose_identity_write_fails_is_no_exact_copy_of_t
 ):
     # The file now holds other audio; an upload of the original
     # must not be refused against it, nor the finder call it an exact copy.
-    db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
+    db, _orch, coordinator, track, _source, before, _wakeup, job_id = _writer_world(
         tmp_path, tools, "mp3", "mp3", 128
     )
     original = AudioIdentity(
@@ -628,7 +628,7 @@ def test_an_in_place_conversion_whose_identity_write_fails_is_no_exact_copy_of_t
 def test_a_crash_between_the_replace_and_the_identity_write_converges_through_recovery(
     tmp_path, monkeypatch, tools
 ):
-    db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
+    db, _orch, coordinator, track, source, before, _wakeup, _job_id = _writer_world(
         tmp_path, tools, "mp3", "mp3", 128
     )
     original = source.read_bytes()
@@ -665,14 +665,14 @@ def test_a_crash_between_the_replace_and_the_identity_write_converges_through_re
 def test_a_crash_after_the_relocating_commit_converges_through_recovery(
     tmp_path, monkeypatch, tools
 ):
-    db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
+    db, _orch, coordinator, track, _source, before, wakeup, _job_id = _writer_world(
         tmp_path, tools, "flac", "aac", 256
     )
     real_complete = db.complete_conversion_job
     snap = {}
 
     def commit_then_crash(*args, **kwargs):
-        result = real_complete(*args, **kwargs)
+        real_complete(*args, **kwargs)
         snap["committed"] = _identity(db, track.uuid_id)
         reconcile_journal(db, tmp_path, read_audio=tools.read_audio)
         snap["recovered"] = _identity(db, track.uuid_id)
@@ -761,7 +761,7 @@ def _recorded_world(tmp_path, tools, name, target, *, stored=None):
     world = _lossless_world(
         tmp_path, tools.fixture(name), target, stored=stored, compute=tools.compute
     )
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = world
+    _db, orch, _coordinator, track, _source, _before, _spy, _wakeup, job_id = world
     tools.attach(orch, track, job_id, name, target)
     return world
 
@@ -777,7 +777,7 @@ def test_a_lossless_conversion_passes_and_keeps_the_digest_and_fingerprint(
     """Over the whole lossless fixture set: no false mismatch from
     stream selection, padding/priming or bit depth (16-bit into a 24-bit container)."""
     expected = EXACT[name].digest
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, _orch, coordinator, track, _source, before, _spy, wakeup, job_id = _recorded_world(
         tmp_path, tools, name, target
     )
 
@@ -803,7 +803,7 @@ def test_a_lossless_conversion_passes_and_keeps_the_digest_and_fingerprint(
 
 
 def test_the_stored_digest_is_used_when_current_for_the_source_generation(tmp_path, tools):
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, orch, coordinator, track, _source, _before, spy, _wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest
     )
 
@@ -818,7 +818,7 @@ def test_the_stored_digest_is_used_when_current_for_the_source_generation(tmp_pa
 
 
 def test_the_source_digest_is_computed_when_the_stored_one_is_not_current(tmp_path, tools):
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, _orch, coordinator, track, _source, _before, spy, _wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac"
     )  # stored digest pending (stale)
 
@@ -844,7 +844,7 @@ def _mismatched(identity):
 def test_a_mismatch_fails_the_job_and_leaves_everything_as_it_was(tmp_path, tools):
     """Master bytes, track row, revision, journal and identity untouched;
     ``error_text`` carries the human message with the stable code verbatim."""
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, _orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac"
     )
     spy.rewrite_temp = _mismatched
@@ -870,7 +870,7 @@ def test_a_source_change_during_the_job_is_a_track_change_not_a_mismatch(
 ):
     """A writer bumped the identity generation while the job transcoded: the source
     digest no longer describes the master the job read, so it is never compared."""
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, _orch, coordinator, track, _source, _before, spy, _wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest
     )
     spy.rewrite_temp = _mismatched
@@ -957,7 +957,7 @@ def test_a_conversion_the_check_does_not_apply_to_skips_with_a_log(
     tmp_path, tools, caplog, name, target, bitrate, reason, params
 ):
     caplog.set_level("INFO", logger=LOGGER)
-    db, track, source, before, spy, job = _run_case(tmp_path, tools, name, target, bitrate)
+    db, track, _source, before, spy, job = _run_case(tmp_path, tools, name, target, bitrate)
 
     assert (job["status"], job["error_text"]) == ("done", None)
     assert _skip_logged(caplog, reason)
@@ -987,7 +987,7 @@ def test_a_parameter_change_skips_with_a_log(tmp_path, tools, caplog):
             computed_at=identity.computed_at,
         )
 
-    db, track, source, before, spy, job = _run_case(
+    db, track, _source, _before, _spy, job = _run_case(
         tmp_path,
         tools,
         "flac24.flac",
@@ -1007,7 +1007,7 @@ def test_a_multi_stream_source_skips_rather_than_failing_falsely(tmp_path, tools
     converts the 5.1 stream down to stereo, so a ``0:a:0`` comparison would fail falsely)."""
     caplog.set_level("INFO", logger=LOGGER)
 
-    db, track, source, before, spy, job = _run_case(tmp_path, tools, "two.m4a", "flac")
+    _db, track, _source, _before, _spy, job = _run_case(tmp_path, tools, "two.m4a", "flac")
 
     assert (job["status"], job["error_text"]) == ("done", None)
     assert _skip_logged(caplog, "multiple audio streams")
@@ -1029,7 +1029,7 @@ def test_a_hash_that_cannot_run_is_not_a_mismatch_and_the_job_proceeds(
     tmp_path, tools, caplog, reason
 ):
     caplog.set_level("INFO", logger=LOGGER)
-    db, track, source, before, spy, job = _run_case(
+    db, track, _source, before, _spy, job = _run_case(
         tmp_path,
         tools,
         "flac24.flac",
@@ -1072,7 +1072,7 @@ def test_a_source_hash_that_cannot_run_lets_the_job_proceed(tmp_path, tools, cap
                 )
             return super().__call__(path, codec_hint, **kwargs)
 
-    db, track, source, before, spy, job = _run_case(
+    db, track, _source, _before, _spy, job = _run_case(
         tmp_path, tools, "flac24.flac", "alac", spy=SourceFails(compute=tools.compute)
     )
 
@@ -1144,7 +1144,7 @@ def test_a_source_change_after_the_check_and_before_the_commit_is_a_track_change
 ):
     """A writer that bumps the identity generation without a revision (the
     settle check's unreadable branch) between the check and the lock."""
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+    db, orch, coordinator, track, source, _before, _spy, _wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest
     )
     original = source.read_bytes()

@@ -476,9 +476,9 @@ def test_a_staged_file_that_changed_after_it_was_received_names_the_user_to_the_
         if r.name == "uvicorn.error" and "changed on the server's disk" in r.getMessage()
     ]
     assert lines == [
-        "A staged upload file of user %s changed on the server's disk after it was received, so"
+        "A staged upload file of user {} changed on the server's disk after it was received, so"
         " it was not imported. Check the disk and anything else that writes to the uploads"
-        " folder." % commit["owner_id"]
+        " folder.".format(commit["owner_id"])
     ]
     assert str(music) not in caplog.text
 
@@ -541,7 +541,7 @@ def test_a_failed_automatic_import_that_ends_failed_has_no_hold_reason(db, music
     )
 
 
-_WIRE_NAME = re.compile(r"\b(?:%s)\b" % "|".join(reason.value for reason in HoldReason))
+_WIRE_NAME = re.compile(r"\b(?:{})\b".format("|".join(reason.value for reason in HoldReason)))
 _APP = Path(__file__).resolve().parents[1] / "app"
 _THE_TWO_HOMES = {_APP / "core" / "upload_states.py", _APP / "database" / "init.sql"}
 
@@ -752,7 +752,7 @@ def test_a_late_record_of_a_work_copy_not_removed_keeps_its_quota(db, music, mon
     from app.services import upload_commit
 
     monkeypatch.setattr(upload_commit, "remove_verified", lambda files, path: False)
-    commit, _, waiting, worker, look = _waiting_failure(db, music, monkeypatch)
+    commit, _, _waiting, worker, look = _waiting_failure(db, music, monkeypatch)
 
     look()
     assert worker.process_one() == "failed"
@@ -765,7 +765,7 @@ def test_a_late_record_of_a_work_copy_not_removed_keeps_its_quota(db, music, mon
 
 
 def test_a_stopped_worker_takes_no_waiting_record_back(db, music, monkeypatch):
-    commit, _, waiting, worker, look = _waiting_failure(db, music, monkeypatch)
+    commit, _, _waiting, worker, look = _waiting_failure(db, music, monkeypatch)
     worker.request_stop()
 
     look()
