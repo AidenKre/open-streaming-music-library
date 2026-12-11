@@ -111,7 +111,9 @@ void main() {
         expect(triggers.foreground, [state == AppLifecycleState.resumed]);
         expect(
           recovery.runs,
-          state == AppLifecycleState.resumed ? [RecoveryTrigger.appResume] : [],
+          state == AppLifecycleState.resumed
+              ? [RecoveryTrigger.appResume]
+              : <RecoveryTrigger>[],
         );
         expect(recorder.states, [state]);
       });
@@ -141,7 +143,9 @@ void main() {
         // Recovery still runs only on a real resume (focus regained).
         expect(
           recovery.runs,
-          state == AppLifecycleState.resumed ? [RecoveryTrigger.appResume] : [],
+          state == AppLifecycleState.resumed
+              ? [RecoveryTrigger.appResume]
+              : <RecoveryTrigger>[],
         );
         expect(recorder.states, [state]);
       });

@@ -9,8 +9,10 @@ import logging
 import sqlite3
 import threading
 import uuid
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NoReturn, TypedDict, Unpack
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,12 +26,17 @@ from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from app.services.work_pool import (
     BUSY_RETRY_S,
     WIDE_DECODE_SLOTS,
+    Slot,
     SourceLevel,
     UserTurns,
     WorkLevel,
+    WorkPool,
 )
+from tests.conftest import ConfigureApp, OpenAppClient
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.pool_rig import spy_pool_condition
+from tests.rows import must
 from tests.upload_commit_fixtures import (
     NOW,
     CommitPool,
@@ -40,16 +47,37 @@ from tests.upload_commit_fixtures import (
     reservations,
 )
 from tests.upload_publish_fixtures import make_publisher
-from tests.upload_validation_fixtures import BOOT, FakeProbe, detected, item_row
+from tests.upload_validation_fixtures import BOOT, FakeProbe, ProbeKwargs, detected, item_row
 
 WAIT_S = 10  # an upper bound only; every wait ends on an event
 
 
-@pytest.fixture
-def pools():
-    made = []
+class _BudgetOptions(TypedDict, total=False):
+    hard_maximum: int
+    budget: int | None
+    boot_id: str
 
-    def build(db, **kwargs):
+
+class _PoolOptions(_BudgetOptions, total=False):
+    query: Callable[[], WorkLevel | None] | None
+
+
+class _AcceptOptions(TypedDict, total=False):
+    edits: dict | None
+    write_tags: bool
+    acks: str
+    op: str | None
+    track: str | None
+    ext: str
+    created_at: int
+    lease: str | None
+
+
+@pytest.fixture
+def pools() -> Iterator[Callable[..., CommitPool]]:
+    made: list[CommitPool] = []
+
+    def build(db: OwnedTestDatabase, **kwargs: Unpack[_PoolOptions]) -> CommitPool:
         setup = CommitPool(db, **kwargs)
         made.append(setup)
         return setup
@@ -63,7 +91,14 @@ LOSSY = detected("mp3", mime="audio/mpeg", container="mp3")
 
 
 def commit_of(
-    db, music, *, bulk=False, content=b"audio-A", meta=None, identity=None, **accepted
+    db: OwnedTestDatabase,
+    music: Path,
+    *,
+    bulk: bool = False,
+    content: bytes = b"audio-A",
+    meta: dict | None = None,
+    identity: AudioIdentity | None = None,
+    **accepted: Unpack[_AcceptOptions],
 ) -> dict:
     """An accepted commit: a user's (interactive) or a server-made (bulk) one."""
     commit = accept(
@@ -84,9 +119,9 @@ def commit_of(
 class Prepared:
     """Signals each completed prepare write and counts calls for ``all_done``."""
 
-    def __init__(self, db, count: int):
+    def __init__(self, db: OwnedTestDatabase, count: int) -> None:
         self._db = db
-        self._real = db.prepare_upload_commit
+        self._real: Callable[..., dict | None] = db.prepare_upload_commit
         self._count = count
         self._lock = threading.Lock()
         self._operations: dict[tuple[int, str], threading.Event] = {}
@@ -98,14 +133,14 @@ class Prepared:
         with self._lock:
             return self._operations.setdefault((owner_id, operation_uuid), threading.Event())
 
-    def restore(self):
+    def restore(self) -> None:
         self._db.prepare_upload_commit = self._real
 
-    def __call__(self, **kwargs):
+    def __call__(self, *, owner_id: int, operation_uuid: str, **kwargs: object) -> dict | None:
         try:
-            row = self._real(**kwargs)
+            row = self._real(owner_id=owner_id, operation_uuid=operation_uuid, **kwargs)
             if row is not None:
-                self.event_for(kwargs["owner_id"], kwargs["operation_uuid"]).set()
+                self.event_for(owner_id, operation_uuid).set()
             return row
         finally:
             with self._lock:
@@ -114,12 +149,12 @@ class Prepared:
                     self.all_done.set()
 
 
-def claims_of(db) -> list:
+def claims_of(db: OwnedTestDatabase) -> list:
     """Records the level of every claim, then claims for real."""
-    real = db.claim_upload_commit
+    real: Callable[..., dict | None] = db.claim_upload_commit
     levels: list = []
 
-    def claim(**kwargs):
+    def claim(**kwargs: object) -> dict | None:
         levels.append(kwargs.get("level"))
         return real(**kwargs)
 
@@ -130,7 +165,9 @@ def claims_of(db) -> list:
 # ── the constructor ──────────────────────────────────────────────────────
 
 
-def test_a_pooled_importer_needs_the_shared_sources_and_turns(db, music, pools):
+def test_a_pooled_importer_needs_the_shared_sources_and_turns(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = pools(db)
 
     with pytest.raises(ValueError):
@@ -139,7 +176,9 @@ def test_a_pooled_importer_needs_the_shared_sources_and_turns(db, music, pools):
         make_commit_worker(db, music, pool=setup.pool, sources=setup.sources)
 
 
-def test_two_instances_sharing_one_kill_registry_never_share_a_job_id(db, music, pools):
+def test_two_instances_sharing_one_kill_registry_never_share_a_job_id(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = pools(db)
     registry = FfmpegProcessRegistry()
     probe = FakeProbe()
@@ -159,7 +198,9 @@ def test_two_instances_sharing_one_kill_registry_never_share_a_job_id(db, music,
 # ── one step ─────────────────────────────────────────────────────────────
 
 
-def test_a_stopping_importer_releases_its_slot_without_claiming(db, music, pools):
+def test_a_stopping_importer_releases_its_slot_without_claiming(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = pools(db)
     commit = commit_of(db, music)
     setup.level.refresh()
@@ -175,7 +216,9 @@ def test_a_stopping_importer_releases_its_slot_without_claiming(db, music, pools
     assert journal(db, commit)["lease_boot_id"] is None
 
 
-def test_a_stop_while_an_importer_waits_for_a_slot_ends_it_with_nothing_claimed(db, music, pools):
+def test_a_stop_while_an_importer_waits_for_a_slot_ends_it_with_nothing_claimed(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = pools(db, hard_maximum=1)
     waits = spy_pool_condition(setup.pool)
     commit = commit_of(db, music, bulk=True)
@@ -204,8 +247,8 @@ def test_a_stop_while_an_importer_waits_for_a_slot_ends_it_with_nothing_claimed(
 
 
 def test_an_interactive_slot_whose_claim_finds_nothing_is_never_used_for_a_bulk_journal(
-    db, music, pools
-):
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     answers = iter([WorkLevel.INTERACTIVE])
     setup = pools(db, query=lambda: next(answers, None) or setup.database_level())
     commit = commit_of(db, music, bulk=True)
@@ -231,8 +274,8 @@ def test_an_interactive_slot_whose_claim_finds_nothing_is_never_used_for_a_bulk_
 
 
 def test_a_bare_process_one_imports_the_oldest_journal_of_any_owner_and_leaves_the_turns_alone(
-    db, music, pools
-):
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = pools(db)
     sql(
         db,
@@ -260,13 +303,13 @@ def test_a_bare_process_one_imports_the_oldest_journal_of_any_owner_and_leaves_t
 
 
 def test_a_finished_import_releases_the_slot_as_finished_then_refreshes_the_source(
-    db, music, pools
-):
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = pools(db)
     seen: list[int] = []
 
     class Recording(SourceLevel):
-        def refresh(self):
+        def refresh(self) -> None:
             seen.append(setup.pool.running)
             super().refresh()
 
@@ -279,9 +322,7 @@ def test_a_finished_import_releases_the_slot_as_finished_then_refreshes_the_sour
     setup.sources["upload_import"] = level
     commit = commit_of(db, music)
     level.refresh()
-    worker = setup.worker(db, music)
-
-    worker.run_step()
+    setup.worker(db, music).run_step()
 
     assert journal(db, commit)["state"] == "prepared"
     assert setup.pool.snapshot().finished.get("upload_import") == 1
@@ -289,14 +330,16 @@ def test_a_finished_import_releases_the_slot_as_finished_then_refreshes_the_sour
     assert level.current() is None
 
 
-def test_every_tool_step_of_a_claim_holds_the_importers_slot(db, music, pools):
+def test_every_tool_step_of_a_claim_holds_the_importers_slot(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = pools(db)
     commit_of(db, music)
     setup.level.refresh()
     held = []
 
     class SeeSlot(FakeProbe):
-        def __call__(self, path, **kwargs):
+        def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
             held.append((kwargs["options"].held, worker.slot))
             return super().__call__(path, **kwargs)
 
@@ -313,12 +356,12 @@ def test_every_tool_step_of_a_claim_holds_the_importers_slot(db, music, pools):
 class SeePool(FakeProbe):
     """Records the slots the pool holds while the import's probe runs."""
 
-    def __init__(self, pool):
+    def __init__(self, pool: WorkPool) -> None:
         super().__init__()
         self._pool = pool
         self.running: list[int] = []
 
-    def __call__(self, path, **kwargs):
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         self.running.append(self._pool.running)
         return super().__call__(path, **kwargs)
 
@@ -331,8 +374,12 @@ NOT_CURRENT = AudioIdentity(
 
 @pytest.mark.parametrize("meta, slots", [(None, WIDE_DECODE_SLOTS), (LOSSY, 1)])
 def test_a_flac_import_asks_for_three_slots_after_its_claim_and_an_mp3_import_for_one(
-    db, music, pools, meta, slots
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    pools: Callable[..., CommitPool],
+    meta: dict | None,
+    slots: int,
+) -> None:
     setup = pools(db, hard_maximum=4)
     probe = SeePool(setup.pool)
     commit = commit_of(db, music, bulk=True, meta=meta, identity=NOT_CURRENT)
@@ -354,7 +401,9 @@ def test_a_flac_import_asks_for_three_slots_after_its_claim_and_an_mp3_import_fo
         ("a staged hash not current", WIDE_DECODE_SLOTS),
     ],
 )
-def test_a_flac_import_asks_for_three_slots_only_when_it_decodes(db, music, pools, case, slots):
+def test_a_flac_import_asks_for_three_slots_only_when_it_decodes(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool], case: str, slots: int
+) -> None:
     setup = pools(db, hard_maximum=4)
     probe = SeePool(setup.pool)
     kwargs = {
@@ -373,7 +422,9 @@ def test_a_flac_import_asks_for_three_slots_only_when_it_decodes(db, music, pool
 
 
 @contextmanager
-def hold_one_slot_and_start(db, music, setup, commit, arrived):
+def hold_one_slot_and_start(
+    db: OwnedTestDatabase, music: Path, setup: CommitPool, commit: dict, arrived: threading.Event
+) -> Iterator[tuple[Slot, UploadCommitWorker]]:
     """A busy pool: another source holds one of three slots, so a wide import's
     three do not fit; the import is claimed and waits for them."""
     held = setup.pool.acquire(WorkLevel.BULK, source="identity", should_stop=lambda: False)
@@ -392,8 +443,8 @@ def hold_one_slot_and_start(db, music, setup, commit, arrived):
 
 
 def test_a_wide_import_waiting_for_its_three_slots_holds_no_slot_and_keeps_its_claim(
-    db, music, pools
-):
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = pools(db, hard_maximum=4)
     assert setup.pool.budget == 3
     waits = spy_pool_condition(setup.pool)
@@ -412,7 +463,9 @@ def test_a_wide_import_waiting_for_its_three_slots_holds_no_slot_and_keeps_its_c
         prepared.restore()
 
 
-def test_a_stop_while_a_wide_import_waits_for_its_slots_gives_the_claim_back(db, music, pools):
+def test_a_stop_while_a_wide_import_waits_for_its_slots_gives_the_claim_back(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = pools(db, hard_maximum=4)
     waits = spy_pool_condition(setup.pool)
     commit = commit_of(db, music, bulk=True, identity=NOT_CURRENT)
@@ -434,7 +487,7 @@ FAILED_MESSAGE = "The import could not be prepared. Try again."
 
 
 @pytest.fixture
-def short_busy_wait(monkeypatch):
+def short_busy_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """A locked database answers at once instead of after five seconds."""
     real = core.open_connection
     monkeypatch.setattr(
@@ -447,14 +500,14 @@ class HeldLock:
     holds the write lock (``BEGIN IMMEDIATE``). A read takes no lock beside a
     writer, so for a read the busy answer SQLite gives a writer is raised."""
 
-    def __init__(self, db, name: str, *, reads: bool = False):
+    def __init__(self, db: OwnedTestDatabase, name: str, *, reads: bool = False) -> None:
         self._db = db
         self._real = getattr(db, name)
         self._reads = reads
         self.calls = 0
         setattr(db, name, self)
 
-    def __call__(self, **kwargs):
+    def __call__(self, **kwargs: object) -> object:
         self.calls += 1
         if self.calls > 1:
             return self._real(**kwargs)
@@ -469,13 +522,15 @@ class HeldLock:
             other.close()
 
 
-def failures_of(db) -> list:
+def failures_of(db: OwnedTestDatabase) -> list:
     """Records every failure the commit or the publish writes, then writes it."""
     written: list = []
     for name in ("fail_upload_commit", "fail_upload_publish"):
         real = getattr(db, name)
 
-        def record(real=real, name=name, **kwargs):
+        def record(
+            real: Callable[..., object] = real, name: str = name, **kwargs: object
+        ) -> object:
             written.append(name)
             return real(**kwargs)
 
@@ -483,10 +538,14 @@ def failures_of(db) -> list:
     return written
 
 
-def waits_of(worker) -> list:
+def waits_of(worker: UploadCommitWorker) -> list:
     """The worker's waits, recorded instead of waited."""
-    waited: list = []
-    worker._wait = waited.append
+    waited: list[float | None] = []
+
+    def record(timeout: float | None) -> None:
+        waited.append(timeout)
+
+    worker._wait = record
     return waited
 
 
@@ -500,8 +559,13 @@ def waits_of(worker) -> list:
     ],
 )
 def test_a_busy_database_in_the_prepare_or_the_publish_gives_the_claim_back_and_imports_later(
-    db, music, pools, short_busy_wait, point, journal_state
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    pools: Callable[..., CommitPool],
+    short_busy_wait: None,
+    point: str,
+    journal_state: str,
+) -> None:
     setup = pools(db)
     commit = commit_of(db, music, meta=LOSSY)
     setup.level.refresh()
@@ -544,18 +608,24 @@ def test_a_busy_database_in_the_prepare_or_the_publish_gives_the_claim_back_and_
     assert worker.process_one() == "idle"
 
 
-def with_unrecorded(pools, db):
-    """The app's import source: the highest of the database's level and the levels the importers hold."""
+def with_unrecorded(pools: Callable[..., CommitPool], db: OwnedTestDatabase) -> CommitPool:
+    """The app's import source: the highest of the database's level and the
+    levels the importers hold."""
     return held_level(pools, db)
 
 
-def unrecorded_import(db, music, setup, worker):
+def unrecorded_import(
+    db: OwnedTestDatabase, music: Path, setup: CommitPool, worker: UploadCommitWorker
+) -> dict:
     """A prepared import whose outcome this instance could not record: kept in its map."""
     commit = commit_of(db, music, meta=LOSSY)
     setup.level.refresh()
-    real, answered = db.upload_commit_preflight, []
+    real: Callable[..., list[str] | None] = db.upload_commit_preflight
+    answered: list[dict[str, object]] = []
 
-    def preflight(**kwargs):  # its first answer is unknown: the publisher records nothing
+    def preflight(
+        **kwargs: object,
+    ) -> list[str] | None:  # its first answer is unknown: the publisher records nothing
         answered.append(kwargs)
         return None if len(answered) == 1 else real(**kwargs)
 
@@ -567,12 +637,12 @@ def unrecorded_import(db, music, setup, worker):
     return commit
 
 
-def retries_of(worker) -> list:
+def retries_of(worker: UploadCommitWorker) -> list:
     """The slot each retry of unrecorded outcomes ran under, then the retry."""
-    real = worker._retry_unrecorded
+    real: Callable[..., str] = worker._retry_unrecorded
     slots: list = []
 
-    def retry(**kwargs):
+    def retry(**kwargs: object) -> str:
         slots.append((worker.slot.level, worker.slot.count) if worker.slot is not None else None)
         return real(**kwargs)
 
@@ -580,7 +650,9 @@ def retries_of(worker) -> list:
     return slots
 
 
-def test_an_unrecorded_outcome_is_retried_under_an_interactive_slot(db, music, pools):
+def test_an_unrecorded_outcome_is_retried_under_an_interactive_slot(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = with_unrecorded(pools, db)
     now = [float(NOW + 5)]
     worker = setup.worker(db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music))
@@ -601,19 +673,25 @@ def test_an_unrecorded_outcome_is_retried_under_an_interactive_slot(db, music, p
     assert setup.level.current() is None
 
 
-def test_an_unrecorded_outcome_waits_between_its_tries_and_is_never_given_up(db, music, pools):
+def test_an_unrecorded_outcome_waits_between_its_tries_and_is_never_given_up(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = with_unrecorded(pools, db)
     commit = commit_of(db, music, meta=LOSSY)
     setup.level.refresh()  # before the importer exists: it is not woken by this one
 
-    def publisher(prepared):  # an error that is not a busy database: nothing is recorded
+    def publisher(
+        prepared: object,
+    ) -> NoReturn:  # an error that is not a busy database: nothing is recorded
         raise RuntimeError("the publish broke")
 
     now = [float(NOW + 5)]
     worker = setup.worker(db, music, clock=lambda: now[0], after_prepared=publisher)
     waits = []
 
-    def wait(timeout):  # what the real wait would see at its start; then taken out, as it does
+    def wait(
+        timeout: object,
+    ) -> None:  # what the real wait would see at its start; then taken out, as it does
         waits.append((timeout, worker._wake.is_set()))
         worker._wake.clear()
 
@@ -635,14 +713,18 @@ def test_an_unrecorded_outcome_waits_between_its_tries_and_is_never_given_up(db,
     assert setup.pool.running == 0
 
 
-def test_a_second_importers_empty_steps_do_not_add_tries_of_an_unrecorded_outcome(db, music, pools):
+def test_a_second_importers_empty_steps_do_not_add_tries_of_an_unrecorded_outcome(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = with_unrecorded(pools, db)
     commit = commit_of(db, music, meta=LOSSY)
     setup.level.refresh()
     now = [float(NOW + 5)]
     handed: list = []
 
-    def publisher(prepared):  # an error that is not a busy database: nothing is recorded
+    def publisher(
+        prepared: dict,
+    ) -> NoReturn:  # an error that is not a busy database: nothing is recorded
         handed.append(prepared["operation_uuid"])
         raise RuntimeError("the publish broke")
 
@@ -682,15 +764,17 @@ def test_a_second_importers_empty_steps_do_not_add_tries_of_an_unrecorded_outcom
 
 
 def test_the_first_try_of_an_unrecorded_outcome_waits_its_interval_like_the_others(
-    db, music, pools
-):
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = with_unrecorded(pools, db)
     commit = commit_of(db, music, meta=LOSSY)
     setup.level.refresh()
     now = [float(NOW + 5)]
     handed: list = []
 
-    def publisher(prepared):  # an error that is not a busy database: nothing is recorded
+    def publisher(
+        prepared: dict,
+    ) -> NoReturn:  # an error that is not a busy database: nothing is recorded
         handed.append(prepared["operation_uuid"])
         raise RuntimeError("the publish broke")
 
@@ -727,16 +811,18 @@ def test_the_first_try_of_an_unrecorded_outcome_waits_its_interval_like_the_othe
     assert setup.pool.running == 0
 
 
-def test_with_nothing_unrecorded_and_nothing_claimable_no_slot_is_taken(db, music, pools):
+def test_with_nothing_unrecorded_and_nothing_claimable_no_slot_is_taken(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = with_unrecorded(pools, db)
     worker = setup.worker(db, music)
     slots = retries_of(worker)
     levels = claims_of(db)
     setup.level.refresh()
     asked = []
-    real_acquire = setup.pool.acquire
+    real_acquire: Callable[..., Slot | None] = setup.pool.acquire
 
-    def acquire(level, **kwargs):
+    def acquire(level: object, **kwargs: object) -> Slot | None:
         asked.append(level() if callable(level) else level)
         return real_acquire(level, **kwargs)
 
@@ -749,7 +835,9 @@ def test_with_nothing_unrecorded_and_nothing_claimable_no_slot_is_taken(db, musi
     assert asked == [None] and levels == [] and slots == []
 
 
-def test_an_interactive_slot_never_continues_a_server_made_import(db, music, pools):
+def test_an_interactive_slot_never_continues_a_server_made_import(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     answers = iter([WorkLevel.INTERACTIVE])
     setup = pools(db, query=lambda: next(answers, None) or setup.database_level())
     worker = setup.worker(db, music, after_prepared=make_publisher(db, music))
@@ -767,7 +855,9 @@ def test_an_interactive_slot_never_continues_a_server_made_import(db, music, poo
     assert worker.held_work_level() == "bulk"
 
 
-def test_each_importer_retries_only_its_own_unrecorded_outcomes(db, music, pools):
+def test_each_importer_retries_only_its_own_unrecorded_outcomes(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = with_unrecorded(pools, db)
     now = [float(NOW + 5)]
     first = setup.worker(db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music))
@@ -790,7 +880,9 @@ def test_each_importer_retries_only_its_own_unrecorded_outcomes(db, music, pools
     assert item_row(db, commit)["state"] == "imported"
 
 
-def test_the_import_source_answers_the_level_of_a_kept_server_made_import(configure_app):
+def test_the_import_source_answers_the_level_of_a_kept_server_made_import(
+    configure_app: ConfigureApp,
+) -> None:
     env = {"ENABLE_UPLOAD_COMMIT_WORKER": "true", "WORK_POOL_MAX_SLOTS": "1"}
     with TestClient(configure_app(env=env).app) as c:
         state = c.app.state
@@ -812,10 +904,13 @@ def test_the_import_source_answers_the_level_of_a_kept_server_made_import(config
         assert level.current() is None
 
 
-def held_level(pools, db, **kwargs):
-    """The app's import source: the highest of the database's level and the levels the importers hold."""
+def held_level(
+    pools: Callable[..., CommitPool], db: OwnedTestDatabase, **kwargs: Unpack[_BudgetOptions]
+) -> CommitPool:
+    """The app's import source: the highest of the database's level and the
+    levels the importers hold."""
 
-    def query():
+    def query() -> WorkLevel | None:
         levels = [setup.database_level()] + [w.held_work_level() for w in setup.workers]
         return next(
             (level for level in (WorkLevel.INTERACTIVE, WorkLevel.BULK) if level in levels), None
@@ -825,23 +920,23 @@ def held_level(pools, db, **kwargs):
     return setup
 
 
-def server_queue(db, music, count: int) -> list:
+def server_queue(db: OwnedTestDatabase, music: Path, count: int) -> list:
     return [
         commit_of(db, music, bulk=True, content=f"queued-{n}".encode(), meta=LOSSY)
         for n in range(count)
     ]
 
 
-def still_waiting(db, commits) -> int:
+def still_waiting(db: OwnedTestDatabase, commits: list[dict]) -> int:
     return sum(journal(db, c)["state"] == "committing" for c in commits)
 
 
-def continuations_of(worker) -> list:
+def continuations_of(worker: UploadCommitWorker) -> list:
     """Records the continued operation and its slot before continuing it."""
-    real = worker._retry_unrecorded
+    real: Callable[..., str] = worker._retry_unrecorded
     slots: list = []
 
-    def retry(**kwargs):
+    def retry(**kwargs: object) -> str:
         if (operation := kwargs.get("only")) is not None:
             slot = worker.slot
             slots.append((operation, (slot.level, slot.count) if slot is not None else None))
@@ -851,7 +946,7 @@ def continuations_of(worker) -> list:
     return slots
 
 
-def failed_messages(db) -> list:
+def failed_messages(db: OwnedTestDatabase) -> list:
     return [
         r
         for r in sql(db, "SELECT error_message FROM upload_items")
@@ -861,9 +956,15 @@ def failed_messages(db) -> list:
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 @pytest.mark.parametrize("point", ["publish_upload_commit", "mark_upload_commit_moved"])
-def test_a_confirmed_import_that_met_a_busy_publish_is_imported_after_the_retry_time_ahead_of_a_long_queue(
-    db, music, pools, short_busy_wait, point, hard_maximum
-):
+# Reason: the test name alone is over the line limit
+def test_a_confirmed_import_that_met_a_busy_publish_is_imported_after_the_retry_time_ahead_of_a_long_queue(  # noqa: E501
+    db: OwnedTestDatabase,
+    music: Path,
+    pools: Callable[..., CommitPool],
+    short_busy_wait: None,
+    point: str,
+    hard_maximum: int,
+) -> None:
     setup = held_level(pools, db, hard_maximum=hard_maximum)
     queued = server_queue(db, music, 12)
     mine = commit_of(db, music, content=b"confirmed", meta=LOSSY)
@@ -904,8 +1005,8 @@ def test_a_confirmed_import_that_met_a_busy_publish_is_imported_after_the_retry_
 
 
 def test_a_server_made_import_given_back_by_a_busy_publish_is_continued_under_a_bulk_slot(
-    db, music, pools, short_busy_wait
-):
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool], short_busy_wait: None
+) -> None:
     setup = held_level(pools, db)
     theirs = commit_of(db, music, bulk=True, content=b"server-made", meta=LOSSY)
     now = [float(NOW + 5)]
@@ -937,15 +1038,15 @@ def test_a_server_made_import_given_back_by_a_busy_publish_is_continued_under_a_
 
 
 def test_a_persons_unrecorded_import_is_retried_at_interactive_level_ahead_of_server_made_imports(
-    db, music, pools
-):
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = held_level(pools, db)
     queued = server_queue(db, music, 12)
     mine = commit_of(db, music, content=b"confirmed", meta=LOSSY)
     publish = make_publisher(db, music)
     handed: list = []
 
-    def publisher(prepared):  # mine's first hand-over cannot record its outcome
+    def publisher(prepared: dict) -> str:  # mine's first hand-over cannot record its outcome
         first = prepared["operation_uuid"] == mine["op"] and mine["op"] not in handed
         handed.append(prepared["operation_uuid"])
         return "error" if first else publish(prepared)
@@ -971,17 +1072,19 @@ def test_a_persons_unrecorded_import_is_retried_at_interactive_level_ahead_of_se
     assert not worker.held_work_level()
 
 
-def _no_room_question(path):
+def _no_room_question(path: object) -> NoReturn:
     raise AssertionError("an unfinished import asks no room question")
 
 
-def test_a_handed_back_import_raises_the_import_source_to_its_level(db, music, pools):
+def test_a_handed_back_import_raises_the_import_source_to_its_level(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = held_level(pools, db)
     mine = commit_of(db, music, content=b"confirmed", meta=LOSSY)
     publish = make_publisher(db, music)
     handed: list = []
 
-    def publisher(prepared):  # its first hand-over cannot record its outcome
+    def publisher(prepared: dict) -> str:  # its first hand-over cannot record its outcome
         handed.append(prepared["operation_uuid"])
         return "error" if len(handed) == 1 else publish(prepared)
 
@@ -1008,11 +1111,12 @@ def test_a_handed_back_import_raises_the_import_source_to_its_level(db, music, p
     assert continuations == [((mine["owner_id"], mine["op"]), (WorkLevel.INTERACTIVE, 1))]
 
 
-def failing_lookups(db) -> list:
-    """The kept import's lookup raises an error that is not a busy database; each call is counted."""
+def failing_lookups(db: OwnedTestDatabase) -> list:
+    """The kept import's lookup raises an error that is not a busy database;
+    each call is counted."""
     calls: list = []
 
-    def lookup(*args, **kwargs):
+    def lookup(*args: object, **kwargs: object) -> NoReturn:
         calls.append(args)
         raise sqlite3.OperationalError("disk I/O error")
 
@@ -1020,7 +1124,9 @@ def failing_lookups(db) -> list:
     return calls
 
 
-def test_a_kept_import_whose_lookup_fails_waits_before_its_next_try(db, music):
+def test_a_kept_import_whose_lookup_fails_waits_before_its_next_try(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     mine = commit_of(db, music, meta=LOSSY)
     now = [float(NOW + 5)]
     worker = make_commit_worker(
@@ -1033,7 +1139,7 @@ def test_a_kept_import_whose_lookup_fails_waits_before_its_next_try(db, music):
 
     first = worker.process_one()
     assert len(lookups) == 1
-    assert worker._resume_at[key].resume_at > now[0]  # not due again before an interval
+    assert must(worker._resume_at[key].resume_at) > now[0]  # not due again before an interval
     second = worker.process_one()
 
     assert len(lookups) == 1  # no second lookup with the clock unmoved
@@ -1042,7 +1148,9 @@ def test_a_kept_import_whose_lookup_fails_waits_before_its_next_try(db, music):
     assert item_row(db, mine)["state"] == "committing"
 
 
-def test_a_kept_import_whose_lookup_fails_waits_on_the_list_again_untold(db, music, caplog):
+def test_a_kept_import_whose_lookup_fails_waits_on_the_list_again_untold(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     mine = commit_of(db, music, meta=LOSSY)
     waiting = WaitingWork(clock=lambda: 0.0, reader=_no_room_question)
     worker = make_commit_worker(
@@ -1085,14 +1193,16 @@ class LastingLock:
     ``free()``. While it holds it, the named reads answer as a busy database
     (a read takes no lock beside a writer, so SQLite's busy answer is raised)."""
 
-    def __init__(self, db, *, reads=()):
+    def __init__(self, db: OwnedTestDatabase, *, reads: tuple[str, ...] = ()) -> None:
         self._other = sqlite3.connect(db.context.database_path, isolation_level=None, timeout=0)
         self._other.execute("BEGIN IMMEDIATE")
         self.held = True
         for name in reads:
             current = getattr(db, name)
 
-            def read(*args, real=current, **kwargs):
+            def read(
+                *args: object, real: Callable[..., object] = current, **kwargs: object
+            ) -> object:
                 if self.held:
                     raise sqlite3.OperationalError("database is locked")
                 return real(*args, **kwargs)
@@ -1106,12 +1216,12 @@ class LastingLock:
             self._other.close()
 
 
-def grants_of(pool) -> list:
+def grants_of(pool: WorkPool) -> list:
     """The level and size of every slot the pool grants, then the slot."""
-    real = pool.acquire
+    real: Callable[..., Slot | None] = pool.acquire
     granted: list = []
 
-    def acquire(level, **kwargs):
+    def acquire(level: object, **kwargs: object) -> Slot | None:
         slot = real(level, **kwargs)
         if slot is not None:
             granted.append((slot.level, slot.count))
@@ -1121,12 +1231,13 @@ def grants_of(pool) -> list:
     return granted
 
 
-def generic_retries_of(worker) -> list:
-    """The slot each retry of unrecorded outcomes (not a continued import) ran under, then the retry."""
-    real = worker._retry_unrecorded
+def generic_retries_of(worker: UploadCommitWorker) -> list:
+    """The slot each retry of unrecorded outcomes (not a continued import) ran
+    under, then the retry."""
+    real: Callable[..., str] = worker._retry_unrecorded
     slots: list = []
 
-    def retry(**kwargs):
+    def retry(**kwargs: object) -> str:
         if kwargs.get("only") is None:
             slots.append(
                 (worker.slot.level, worker.slot.count) if worker.slot is not None else None
@@ -1140,8 +1251,13 @@ def generic_retries_of(worker) -> list:
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 @pytest.mark.parametrize("busy", ["lookup", "write"])
 def test_a_kept_import_under_a_lasting_lock_is_tried_once_per_retry_time(
-    db, music, pools, short_busy_wait, busy, hard_maximum
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    pools: Callable[..., CommitPool],
+    short_busy_wait: None,
+    busy: str,
+    hard_maximum: int,
+) -> None:
     setup = held_level(pools, db, hard_maximum=hard_maximum)
     mine = commit_of(db, music, content=b"confirmed", meta=LOSSY)
     now = [float(NOW + 5)]
@@ -1183,8 +1299,12 @@ def test_a_kept_import_under_a_lasting_lock_is_tried_once_per_retry_time(
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_before_its_retry_time_no_other_path_continues_a_kept_import(
-    db, music, pools, short_busy_wait, hard_maximum
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    pools: Callable[..., CommitPool],
+    short_busy_wait: None,
+    hard_maximum: int,
+) -> None:
     setup = held_level(pools, db, hard_maximum=hard_maximum)
     theirs = commit_of(db, music, bulk=True, content=b"server-made", meta=LOSSY)
     now = [float(NOW + 5)]
@@ -1212,7 +1332,9 @@ def test_before_its_retry_time_no_other_path_continues_a_kept_import(
     assert held.calls == 2
 
 
-def test_the_import_source_answers_the_level_of_an_import_an_importer_holds(configure_app):
+def test_the_import_source_answers_the_level_of_an_import_an_importer_holds(
+    configure_app: ConfigureApp,
+) -> None:
     env = {"ENABLE_UPLOAD_COMMIT_WORKER": "true", "WORK_POOL_MAX_SLOTS": "1"}
     with TestClient(configure_app(env=env).app) as c:
         state = c.app.state
@@ -1231,12 +1353,14 @@ def test_the_import_source_answers_the_level_of_an_import_an_importer_holds(conf
 
 
 @pytest.mark.parametrize("point", ["prepare_upload_commit", "mark_upload_commit_moved"])
-def test_an_error_that_is_not_busy_still_fails_the_import(db, music, pools, point):
+def test_an_error_that_is_not_busy_still_fails_the_import(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool], point: str
+) -> None:
     setup = pools(db)
     commit = commit_of(db, music, meta=LOSSY)
     setup.level.refresh()
 
-    def broken(**kwargs):
+    def broken(**kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("disk I/O error")
 
     setattr(db, point, broken)
@@ -1251,13 +1375,15 @@ def test_an_error_that_is_not_busy_still_fails_the_import(db, music, pools, poin
     assert (item["state"], item["error_message"]) == ("review_ready", FAILED_MESSAGE)
 
 
-def attempts_of(db, *names) -> dict:
+def attempts_of(db: OwnedTestDatabase, *names: str) -> dict:
     """Counts every call of the named database methods, then makes the call."""
     counted = dict.fromkeys(names, 0)
     for name in names:
         current = getattr(db, name)
 
-        def count(*args, real=current, name=name, **kwargs):
+        def count(
+            *args: object, real: Callable[..., object] = current, name: str = name, **kwargs: object
+        ) -> object:
             counted[name] += 1
             return real(*args, **kwargs)
 
@@ -1265,15 +1391,18 @@ def attempts_of(db, *names) -> dict:
     return counted
 
 
-def test_a_failed_prepare_with_a_busy_failure_write_and_a_busy_release_frees_the_lease_after_the_retry_time(
-    db, music, pools, short_busy_wait
-):
+# Reason: the test name alone is over the line limit
+def test_a_failed_prepare_with_a_busy_failure_write_and_a_busy_release_frees_the_lease_after_the_retry_time(  # noqa: E501
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool], short_busy_wait: None
+) -> None:
     setup = pools(db)
     commit = commit_of(db, music, meta=LOSSY)
     setup.level.refresh()
     locks: list = []
 
-    def broken(**kwargs):  # the prepare fails; its failure write and the release then meet a lock
+    def broken(
+        **kwargs: object,
+    ) -> NoReturn:  # the prepare fails; its failure write and the release then meet a lock
         if not locks:
             locks.append(LastingLock(db))
         raise sqlite3.OperationalError("disk I/O error")
@@ -1285,7 +1414,7 @@ def test_a_failed_prepare_with_a_busy_failure_write_and_a_busy_release_frees_the
     worker = setup.worker(db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music))
     waited: list = []
 
-    def wait(seconds):
+    def wait(seconds: float) -> None:
         waited.append(seconds)
         if seconds == BUSY_RETRY_S and len(waited) == 2:  # the lock goes, the retry time passes
             locks[0].free()
@@ -1326,7 +1455,7 @@ def test_a_failed_prepare_with_a_busy_failure_write_and_a_busy_release_frees_the
 class GatedProbe(FakeProbe):
     """Counts the probes running at once; the first ``parties`` of them wait for each other."""
 
-    def __init__(self, parties: int):
+    def __init__(self, parties: int) -> None:
         super().__init__()
         self._lock = threading.Lock()
         self.active = 0
@@ -1336,7 +1465,7 @@ class GatedProbe(FakeProbe):
             parties, timeout=WAIT_S, action=lambda: setattr(self, "opened", True)
         )
 
-    def __call__(self, path, **kwargs):
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         with self._lock:
             self.active += 1
             self.most = max(self.most, self.active)
@@ -1350,7 +1479,9 @@ class GatedProbe(FakeProbe):
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_never_more_slots_held_than_the_budget_across_instances(db, music, pools, hard_maximum):
+def test_never_more_slots_held_than_the_budget_across_instances(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool], hard_maximum: int
+) -> None:
     setup = pools(db, hard_maximum=hard_maximum)
     budget = setup.pool.budget
     count = budget + 3
@@ -1377,7 +1508,7 @@ class OneCoreProbe(FakeProbe):
     """The bulk imports are held inside their probe; counts them inside at once;
     the interactive import records the slots the pool held beside it."""
 
-    def __init__(self, pool, bulk_folders: set[Path], first: Path):
+    def __init__(self, pool: WorkPool, bulk_folders: set[Path], first: Path) -> None:
         super().__init__()
         self._pool, self._bulk, self._first = pool, bulk_folders, first
         self._lock = threading.Lock()
@@ -1387,7 +1518,7 @@ class OneCoreProbe(FakeProbe):
         self.release_bulk = threading.Event()
         self.held_beside_interactive: list[int] = []
 
-    def __call__(self, path, **kwargs):
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         if Path(path).parent not in self._bulk:
             self.held_beside_interactive.append(self._pool.running)
             return super().__call__(path, **kwargs)
@@ -1404,7 +1535,9 @@ class OneCoreProbe(FakeProbe):
                 self.background -= 1
 
 
-def test_at_one_core_a_confirmed_import_runs_beside_a_lone_bulk_job(db, music, pools):
+def test_at_one_core_a_confirmed_import_runs_beside_a_lone_bulk_job(
+    db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
+) -> None:
     setup = pools(db, hard_maximum=1)
     assert (setup.pool.hard_maximum, setup.pool.budget) == (1, 1)
     bulk = commit_of(db, music, bulk=True, content=b"bulk-1", meta=LOSSY)
@@ -1438,7 +1571,9 @@ def test_at_one_core_a_confirmed_import_runs_beside_a_lone_bulk_job(db, music, p
 # ── the app ──────────────────────────────────────────────────────────────
 
 
-def test_the_app_runs_its_importers_on_one_shared_source_and_turns(configure_app):
+def test_the_app_runs_its_importers_on_one_shared_source_and_turns(
+    configure_app: ConfigureApp,
+) -> None:
     env = {"ENABLE_UPLOAD_COMMIT_WORKER": "true", "WORK_POOL_MAX_SLOTS": "1"}
     with TestClient(configure_app(env=env).app) as c:
         state = c.app.state
@@ -1477,7 +1612,7 @@ def test_the_app_runs_its_importers_on_one_shared_source_and_turns(configure_app
         assert level.current() is WorkLevel.BULK
 
 
-def test_a_commit_routes_refresh_wakes_an_importer(open_app_client):
+def test_a_commit_routes_refresh_wakes_an_importer(open_app_client: OpenAppClient) -> None:
     env = {"ENABLE_UPLOAD_COMMIT_WORKER": "true", "WORK_POOL_MAX_SLOTS": "1"}
     with open_app_client(env=env) as c:
         state = c.app.state

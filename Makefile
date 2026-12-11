@@ -28,7 +28,7 @@ BACK       := cd backend && uv run --locked
 FRONT      := cd frontend &&
 
 .PHONY: format fix check-fast check check-full full-tools full-backend full-frontend \
-	full-secrets codegen hooks
+	full-shape full-secrets codegen hooks
 
 format:
 	python3 tools/check.py fix --base $(BASE) --format-only
@@ -42,7 +42,7 @@ check-fast:
 check: check-fast
 	python3 tools/check.py tests --base $(BASE) --workers $(WORKERS)
 
-check-full: full-tools full-backend full-frontend full-secrets
+check-full: full-tools full-backend full-frontend full-shape full-secrets
 
 # CI's Tools step: under Python 3.9, the Mac's system python3, with the server's
 # pinned ruff and pyright and the settings files in tools/.
@@ -56,7 +56,7 @@ full-backend:
 	if $(ON) floor-guard; then python3 tools/floor_guard.py --base $(BASE); fi
 	if $(ON) format; then $(BACK) ruff format --check .; fi
 	if $(ON) lint; then $(BACK) ruff check .; fi
-	if $(ON) types; then $(BACK) pyright; fi
+	if $(ON) types; then $(BACK) python ../tools/pyright_baseline.py; fi
 	cd backend && OSML_LARGE_ARCHIVE=1 uv run --locked pytest -n $(WORKERS) -rs --cov=app --cov-report=xml:coverage.xml
 	if $(ON) coverage; then $(BACK) diff-cover coverage.xml --compare-branch=$(BASE) --fail-under=80; fi
 
@@ -74,6 +74,11 @@ full-frontend:
 	$(FRONT) if [ -s test_shards/excluded.txt ]; then flutter test --timeout 15s $$(cat test_shards/excluded.txt); fi
 	if $(ON) coverage; then python3 tools/check.py coverage-assert --base $(BASE); fi
 	if $(ON) coverage; then uv run --project backend --locked diff-cover frontend/coverage/lcov.info --compare-branch=$(BASE) --fail-under=80; fi
+
+# The size and complexity limits, against tools/shape_baseline.json; the app's
+# packages come from full-frontend.
+full-shape:
+	if $(ON) shape; then uv run --project backend --locked python tools/shape_check.py --base $(BASE); fi
 
 # Each commit of this branch, then each first-parent change, which shows what a merge
 # commit added. gitleaks reports no leaks for a range it cannot read, so a base this

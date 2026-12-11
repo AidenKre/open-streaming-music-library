@@ -6,6 +6,7 @@ core and never another part.
 
 import json
 import sqlite3
+from collections.abc import Iterable
 
 import app.database.core as database_core
 from app.core.owner import _require_owner
@@ -40,7 +41,7 @@ def _problem_fields(raw: bytes) -> tuple[str | None, str | None]:
     if not isinstance(payload, dict):
         return None, None
 
-    def text(value):
+    def text(value: object) -> str | None:
         if not isinstance(value, str):
             return None
         try:
@@ -58,14 +59,14 @@ class LastfmPart(DatabaseCore):
 
     # --- Last.fm connection rows --------------------------------------------------
 
-    def get_lastfm_connection(self, *, owner_id) -> dict | None:
+    def get_lastfm_connection(self, *, owner_id: int) -> dict | None:
         """The caller's connection row as stored (ciphertext as given), or None."""
         owner = _require_owner(owner_id)
         with self._connection() as conn:
             return self._lastfm_row(conn, owner)
 
     @staticmethod
-    def _lastfm_row(conn, owner) -> dict | None:
+    def _lastfm_row(conn: sqlite3.Connection, owner: int) -> dict | None:
         row = conn.execute(
             "SELECT connection_id, account_name, session_key_enc, opted_in, needs_reconnect,"
             " pending_token_enc, pending_token_expires_at, created_at, updated_at"
@@ -79,20 +80,23 @@ class LastfmPart(DatabaseCore):
         found["needs_reconnect"] = bool(found["needs_reconnect"])
         return found
 
-    def store_lastfm_pending_token(self, token_enc, expires_at, now, *, owner_id) -> None:
+    def store_lastfm_pending_token(
+        self, token_enc: str, expires_at: int, now: int, *, owner_id: int
+    ) -> None:
         """One upsert: records the pending token; any binding and opt-in are untouched."""
         owner = _require_owner(owner_id)
         with self._connection(commit=True) as conn:
             conn.execute(
                 "INSERT INTO lastfm_connections (owner_id, pending_token_enc,"
                 " pending_token_expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
-                " ON CONFLICT(owner_id) DO UPDATE SET pending_token_enc = excluded.pending_token_enc,"
+                " ON CONFLICT(owner_id) DO UPDATE SET"
+                " pending_token_enc = excluded.pending_token_enc,"
                 " pending_token_expires_at = excluded.pending_token_expires_at,"
                 " updated_at = excluded.updated_at",
                 (owner, token_enc, expires_at, now, now),
             )
 
-    def clear_lastfm_pending_token(self, token_enc, now, *, owner_id) -> bool:
+    def clear_lastfm_pending_token(self, token_enc: str, now: int, *, owner_id: int) -> bool:
         """Clears the token only while the caller's row still holds it; True iff cleared."""
         owner = _require_owner(owner_id)
         with self._connection(commit=True) as conn:
@@ -105,7 +109,14 @@ class LastfmPart(DatabaseCore):
             return cursor.rowcount > 0
 
     def bind_lastfm_session(
-        self, token_enc, *, account_name, session_key_enc, new_connection_id, now, owner_id
+        self,
+        token_enc: str | None,
+        *,
+        account_name: str,
+        session_key_enc: str,
+        new_connection_id: str,
+        now: int,
+        owner_id: int,
     ) -> BindResult:
         """Applies a completed authorisation in one transaction, only if the caller's
         row still holds the token that was sent; otherwise binds nothing."""
@@ -150,7 +161,9 @@ class LastfmPart(DatabaseCore):
                 return BindResult(BindOutcome.TOKEN_CHANGED)
             return BindResult(BindOutcome.ACCOUNT_MISMATCH, stored_account=row["account_name"])
 
-    def enable_lastfm_scrobbling(self, connection_id, now, *, owner_id) -> EnableOutcome:
+    def enable_lastfm_scrobbling(
+        self, connection_id: str, now: int, *, owner_id: int
+    ) -> EnableOutcome:
         """Opts in the caller's current connection; harmless when repeated."""
         owner = _require_owner(owner_id)
         with self._connection(commit=True, immediate=True) as conn:
@@ -170,7 +183,7 @@ class LastfmPart(DatabaseCore):
             return EnableOutcome.ENABLED
 
     @staticmethod
-    def _lastfm_scrobbling_on_in(conn, *, owner_id) -> bool:
+    def _lastfm_scrobbling_on_in(conn: sqlite3.Connection, *, owner_id: int) -> bool:
         """True when the owner has opted in on a usable connection (hook-safe: conn only)."""
         return (
             conn.execute(
@@ -182,7 +195,9 @@ class LastfmPart(DatabaseCore):
         )
 
     @staticmethod
-    def _lastfm_track_fields_in(conn, uuid_id, *, owner_id) -> dict | None:
+    def _lastfm_track_fields_in(
+        conn: sqlite3.Connection, uuid_id: str, *, owner_id: int
+    ) -> dict | None:
         """The owner's live track's scrobble fields, or None (hook-safe: conn only)."""
         row = conn.execute(
             "SELECT m.title, m.artist, m.album, m.album_artist, m.duration"
@@ -194,7 +209,13 @@ class LastfmPart(DatabaseCore):
 
     @staticmethod
     def _queue_scrobble_in(
-        conn, *, owner_id, event_uuid, payload: dict, listened_at_s, now
+        conn: sqlite3.Connection,
+        *,
+        owner_id: int,
+        event_uuid: str,
+        payload: dict,
+        listened_at_s: int,
+        now: int,
     ) -> None:
         """Adds one pending outbox row (hook-safe: conn only)."""
         conn.execute(
@@ -209,14 +230,14 @@ class LastfmPart(DatabaseCore):
             ),
         )
 
-    def disconnect_lastfm(self, *, owner_id) -> None:
+    def disconnect_lastfm(self, *, owner_id: int) -> None:
         """Deletes the caller's connection row and all of their outbox rows together."""
         owner = _require_owner(owner_id)
         with self._connection(commit=True, immediate=True) as conn:
             conn.execute("DELETE FROM scrobble_outbox WHERE owner_id = ?", (owner,))
             conn.execute("DELETE FROM lastfm_connections WHERE owner_id = ?", (owner,))
 
-    def list_due_lastfm_owners(self, *, listened_by_s, queued_by) -> list[int]:
+    def list_due_lastfm_owners(self, *, listened_by_s: int, queued_by: int) -> list[int]:
         """Server-wide by design: the owners the sender should serve now. An
         owner is due when opted in, not needing reconnect, not disabled or being
         deleted, with pending rows whose listen time has arrived, the earliest-queued
@@ -239,7 +260,7 @@ class LastfmPart(DatabaseCore):
             ]
 
     @staticmethod
-    def _lastfm_sendable_connection_in(conn, owner):
+    def _lastfm_sendable_connection_in(conn: sqlite3.Connection, owner: int) -> sqlite3.Row | None:
         """The owner's connection_id/session_key_enc row when Last.fm may be sent for them
         (opted in, no reconnect needed, has a key, not disabled or being deleted), else None."""
         return conn.execute(
@@ -251,7 +272,9 @@ class LastfmPart(DatabaseCore):
             (owner,),
         ).fetchone()
 
-    def read_lastfm_batch(self, *, owner_id, listened_by_s, listened_since_s, limit) -> dict | None:
+    def read_lastfm_batch(
+        self, *, owner_id: int, listened_by_s: int, listened_since_s: int, limit: int
+    ) -> dict | None:
         """The rows to send next for one owner, read in one transaction: one 'alone' row
         if they have any, else up to limit of the oldest. None when the owner may not
         be sent for (disabled, being deleted, not opted in, needs reconnect, no key)
@@ -265,14 +288,16 @@ class LastfmPart(DatabaseCore):
                 return None
             order = " ORDER BY listened_at_s, created_at, event_uuid"
             rows = conn.execute(
-                "SELECT event_uuid, CAST(payload AS BLOB) AS payload FROM scrobble_outbox WHERE owner_id = ?"
+                "SELECT event_uuid, CAST(payload AS BLOB) AS payload FROM scrobble_outbox"
+                " WHERE owner_id = ?"
                 " AND status = 'pending' AND alone = 1 AND listened_at_s <= ?"
                 " AND listened_at_s >= ?" + order + " LIMIT 1",
                 (owner, listened_by_s, listened_since_s),
             ).fetchall()
             if not rows:
                 rows = conn.execute(
-                    "SELECT event_uuid, CAST(payload AS BLOB) AS payload FROM scrobble_outbox WHERE owner_id = ?"
+                    "SELECT event_uuid, CAST(payload AS BLOB) AS payload FROM scrobble_outbox"
+                    " WHERE owner_id = ?"
                     " AND status = 'pending' AND alone = 0 AND listened_at_s <= ?"
                     " AND listened_at_s >= ?" + order + " LIMIT ?",
                     (owner, listened_by_s, listened_since_s, limit),
@@ -285,7 +310,7 @@ class LastfmPart(DatabaseCore):
                 "rows": [(r["event_uuid"], r["payload"]) for r in rows],
             }
 
-    def read_lastfm_now_playing(self, *, owner_id, track_uuid) -> dict | None:
+    def read_lastfm_now_playing(self, *, owner_id: int, track_uuid: str) -> dict | None:
         """The owner's sendable connection and the owner's live track's scrobble fields,
         read in one connection. None when the owner may not be sent for or lacks the track."""
         owner = _require_owner(owner_id)
@@ -303,7 +328,9 @@ class LastfmPart(DatabaseCore):
                 "track": track,
             }
 
-    def settle_lastfm_rows(self, results, now, *, owner_id) -> None:
+    def settle_lastfm_rows(
+        self, results: Iterable[tuple[str, str, str | int | None]], now: int, *, owner_id: int
+    ) -> None:
         """Writes each (event_uuid, status, result_code) outcome to the owner's row, only
         if it still exists and is still pending (a late answer after a disconnect
         changes nothing)."""
@@ -316,7 +343,9 @@ class LastfmPart(DatabaseCore):
                     (status, result_code, now, event_uuid, owner),
                 )
 
-    def prune_lastfm_outbox(self, now, *, keep_done_ms, max_age_s, skip_owners=()) -> None:
+    def prune_lastfm_outbox(
+        self, now: int, *, keep_done_ms: int, max_age_s: int, skip_owners: Iterable[int] = ()
+    ) -> None:
         """Server-wide by design (the sender's retention step): deletes terminal rows done
         more than keep_done_ms ago and drops pending rows whose listen time is more than
         max_age_s ago (too_old), except those of skip_owners. One write transaction."""
@@ -334,7 +363,9 @@ class LastfmPart(DatabaseCore):
                 (now, now // 1000 - max_age_s, *owners),
             )
 
-    def count_lastfm_try(self, event_uuids, now, *, max_tries, owner_id) -> None:
+    def count_lastfm_try(
+        self, event_uuids: Iterable[str], now: int, *, max_tries: int, owner_id: int
+    ) -> None:
         """Adds one attempt to each still-pending row of the owner; a row reaching
         max_tries is dropped (too_many_tries)."""
         owner = _require_owner(owner_id)
@@ -350,9 +381,12 @@ class LastfmPart(DatabaseCore):
                     (max_tries, max_tries, max_tries, now, event_uuid, owner),
                 )
 
-    def mark_lastfm_needs_reconnect(self, connection_id, session_key_enc, now, *, owner_id) -> None:
+    def mark_lastfm_needs_reconnect(
+        self, connection_id: str, session_key_enc: str, now: int, *, owner_id: int
+    ) -> None:
         """Sets needs_reconnect on the owner's connection, only if it is still the same
-        connection holding the same stored key (a replaced or repaired one is untouched). opted_in never changes."""
+        connection holding the same stored key (a replaced or
+        repaired one is untouched). opted_in never changes."""
         owner = _require_owner(owner_id)
         with self._connection(commit=True, immediate=True) as conn:
             conn.execute(
@@ -361,7 +395,7 @@ class LastfmPart(DatabaseCore):
                 (now, owner, connection_id, session_key_enc),
             )
 
-    def mark_lastfm_alone(self, event_uuids, *, owner_id) -> None:
+    def mark_lastfm_alone(self, event_uuids: Iterable[str], *, owner_id: int) -> None:
         """Marks the owner's still-pending rows alone: each is then sent as a request of
         its own. Attempts are unchanged."""
         owner = _require_owner(owner_id)
@@ -409,7 +443,9 @@ class LastfmPart(DatabaseCore):
             ) from None
         return connections, outbox
 
-    def get_lastfm_outbox_summary(self, done_since, *, owner_id, problem_limit=20) -> dict:
+    def get_lastfm_outbox_summary(
+        self, done_since: int, *, owner_id: int, problem_limit: int = 20
+    ) -> dict:
         """The caller's outbox facts, read consistently: per-status counts (pending rows
         plus terminal rows done at or after done_since, 0 when none), the newest problem
         rows, and the newest sent time (None when nothing was sent)."""
@@ -427,7 +463,8 @@ class LastfmPart(DatabaseCore):
                 counts[status] = n  # noqa: PERF403
             problems = []
             for row in conn.execute(
-                "SELECT CAST(payload AS BLOB) AS payload, listened_at_s, status, result_code FROM scrobble_outbox"
+                "SELECT CAST(payload AS BLOB) AS payload, listened_at_s, status, result_code"
+                " FROM scrobble_outbox"
                 " WHERE owner_id = ? AND status IN ('ignored','failed','dropped')"
                 " AND done_at >= ? ORDER BY done_at DESC, listened_at_s DESC, event_uuid LIMIT ?",
                 (owner, done_since, problem_limit),

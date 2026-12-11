@@ -13,18 +13,35 @@ import logging
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
 from app.core.disk_full import is_disk_full
 from app.core.operator_log import operator_logger
 from app.database import DatabaseError
-from app.library_folders import matching_import_dirs
+from app.database.database import Database
+from app.library_folders import FolderChoice, matching_import_dirs
 from app.services.file_watcher import under_dot_folder
 from app.services.import_outcome import ImportOutcome, tell_operator
 from app.services.ingestion import IMPORTED_DIR_NAME, Ingestor
 from app.services.organizer import Organizer
-from app.services.waiting_work import RoomNeeded
+from app.services.waiting_work import RoomNeeded, WaitingWork
 
 logger = logging.getLogger(__name__)
+
+
+class _UserFolders(Protocol):
+    def list_user_folders(self) -> list[dict]: ...
+
+
+class _Executor(Protocol):
+    def submit(self, fn: Callable[..., object], /, *args: object) -> object: ...
+
+
+class _Watcher(Protocol):
+    @property
+    def executor(self) -> _Executor: ...
+
+    def scan_existing(self, directory: Path | None = None) -> object: ...
 
 
 def ensure_user_import_folder(user_import_dir: Path, folder: str) -> Path:
@@ -55,7 +72,9 @@ def ensure_user_import_folders(user_import_dir: Path, users: list[dict]) -> list
                 "The import folder of user %s could not be made (%s); files for that user"
                 " are not imported until it exists.",
                 user.get("id"),
-                errno.errorcode.get(exc.errno, type(exc).__name__),
+                type(exc).__name__
+                if exc.errno is None
+                else errno.errorcode.get(exc.errno, type(exc).__name__),
             )
             if is_disk_full(exc):
                 disk_full.append(user)
@@ -70,12 +89,12 @@ _FOLDER_WAITS_LINE = (
 
 def prepare_signup_import_folder(
     user_import_dir: Path,
-    folder_choice,
-    watcher,
+    folder_choice: FolderChoice,
+    watcher: _Watcher | None,
     *,
-    owner_id,
-    database,
-    waiting_work,
+    owner_id: int,
+    database: Database,
+    waiting_work: WaitingWork,
     floor: int,
 ) -> None:
     """At signup: create the user's import folder (or adopt the pre-staged
@@ -105,7 +124,14 @@ def prepare_signup_import_folder(
 
 
 def _waits_for_room(
-    exc: OSError, user_import_dir, folder, watcher, owner_id, database, waiting_work, floor
+    exc: OSError,
+    user_import_dir: Path,
+    folder: str,
+    watcher: _Watcher | None,
+    owner_id: int,
+    database: Database,
+    waiting_work: WaitingWork,
+    floor: int,
 ) -> bool:
     """For a full disk, the setup waits on the list, whose hand-back submits
     ``_prepare_again`` to the user watcher's executor (a restart forgets it: the
@@ -132,7 +158,7 @@ def _waits_for_room(
     return True
 
 
-def _scan_later(watcher, folder: Path, name: str) -> None:
+def _scan_later(watcher: _Watcher, folder: Path, name: str) -> None:
     """Hand the walk of the folder to the watcher's executor, so the sign-up
     answers at once however many files were pre-staged. An executor already shut
     down skips it: the start-up scan and the minutely look take the folder up."""
@@ -147,13 +173,19 @@ def _scan_later(watcher, folder: Path, name: str) -> None:
         watcher.executor.submit(scan)
 
 
-def _still_owns(database, owner_id, folder) -> bool:
+def _still_owns(database: Database, owner_id: int, folder: str) -> bool:
     user = database.get_user(owner_id)
     return user is not None and user.get("deleting_at") is None and user["library_folder"] == folder
 
 
 def _prepare_again(
-    user_import_dir, folder, watcher, owner_id, database, waiting_work, floor
+    user_import_dir: Path,
+    folder: str,
+    watcher: _Watcher,
+    owner_id: int,
+    database: Database,
+    waiting_work: WaitingWork,
+    floor: int,
 ) -> None:
     """What the list hands back, on the user watcher's executor (never on the
     list's thread): the setup again, only for the same owner, still live and
@@ -209,9 +241,9 @@ class ImportDispatcher:
         self,
         *,
         user_import_dir: Path,
-        database,
+        database: _UserFolders,
         make_pipeline: Callable[[dict], tuple[Organizer, Ingestor]],
-    ):
+    ) -> None:
         self.user_import_dir = Path(user_import_dir)
         self.database = database
         self.make_pipeline = make_pipeline
@@ -219,7 +251,7 @@ class ImportDispatcher:
         self._lock = threading.Lock()
         self._warned: set[tuple] = set()
 
-    def _warn_once(self, key: tuple, fmt: str, *args) -> None:
+    def _warn_once(self, key: tuple, fmt: str, *args: object) -> None:
         """One operator WARNING per ``key`` per run (the per-file INFO stays)."""
         with self._lock:
             if key in self._warned or len(self._warned) >= WARNED_FOLDERS_MAX:
@@ -254,7 +286,7 @@ class ImportDispatcher:
         except DatabaseError:
             return None
 
-    def dispatch(self, path) -> ImportOutcome | None:
+    def dispatch(self, path: Path | str) -> ImportOutcome | None:
         """What ``ingestor.ingest`` answered, or None for a path ignored here."""
         path = Path(path)
         rel = self._relative(path)
@@ -278,7 +310,8 @@ class ImportDispatcher:
             users = self.database.list_user_folders()
         except DatabaseError:
             tell_operator(
-                "A file in a user import folder was not imported now (%s); it is tried again later.",
+                "A file in a user import folder was not imported now (%s); "
+                "it is tried again later.",
                 ImportOutcome.DATABASE_ERROR.value,
                 promise=True,
             )

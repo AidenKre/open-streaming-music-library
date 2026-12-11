@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -69,9 +71,11 @@ class PendingEditsBanner extends ConsumerWidget {
   }
 
   void _openIssues(BuildContext context, WidgetRef ref) {
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => const _OutboxIssuesList(),
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        builder: (ctx) => const _OutboxIssuesList(),
+      ),
     );
   }
 }

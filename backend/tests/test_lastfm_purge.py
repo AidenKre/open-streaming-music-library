@@ -11,25 +11,36 @@ All data lives under ``tmp_path``; every Last.fm value is made up.
 """
 
 import os
+import sqlite3
+from collections.abc import Iterator
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 import pytest
 
+from app.config import Settings
 from app.core.instance_lock import acquire_instance_lock
 from app.services.lastfm_crypto import encrypt
-from tests.cli_fixtures import cli_settings, run_cli, sql
+from tests.cli_fixtures import CliResult, cli_settings, run_cli, sql
 from tests.lastfm_secrets import ALL, CREDENTIAL_KEY, SESSION_KEY, TOKEN, assert_no_secret
-from tests.user_delete_world import build_world, dump
+from tests.user_delete_world import World, build_world, dump
 
 LASTFM_TABLES = ("lastfm_connections", "scrobble_outbox")
 # A track name that exists only inside one queued scrobble's frozen payload.
 OUTBOX_ONLY = "Zzqxvbn outbox-only title"
 
 
+@dataclass
+class LastfmWorld(World):
+    session_enc: str = ""
+    token_enc: str = ""
+
+
 @pytest.fixture
-def world(tmp_path, monkeypatch):
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LastfmWorld:
     monkeypatch.chdir(tmp_path)
-    world = build_world(cli_settings(tmp_path))
+    built = build_world(cli_settings(tmp_path))
+    world = LastfmWorld(**{f.name: getattr(built, f.name) for f in fields(built)})
     # Real Fernet ciphertext (under a made-up key) for Sam's key and token.
     world.session_enc = encrypt(CREDENTIAL_KEY, SESSION_KEY)
     world.token_enc = encrypt(CREDENTIAL_KEY, TOKEN)
@@ -48,7 +59,7 @@ def world(tmp_path, monkeypatch):
     return world
 
 
-def _files(world) -> list[Path]:
+def _files(world: World) -> list[Path]:
     path = Path(world.db.context.database_path)
     return [
         p
@@ -57,23 +68,25 @@ def _files(world) -> list[Path]:
     ]
 
 
-def _in_files(world, value: str) -> bool:
+def _in_files(world: World, value: str) -> bool:
     needle = value.encode("utf-8")
     return any(needle in p.read_bytes() for p in _files(world))
 
 
-def _count(world, table) -> int:
+def _count(world: World, table: str) -> int:
     return sql(world.db, f'SELECT count(*) FROM "{table}"')[0][0]
 
 
-def _others(world) -> dict:
+def _others(world: World) -> dict:
     return {t: rows for t, rows in dump(world.db).items() if t not in LASTFM_TABLES}
 
 
-def _purge(world, tmp_path, *, answer="purge", settings=None):
-    asked = []
+def _purge(
+    world: LastfmWorld, tmp_path: Path, *, answer: str = "purge", settings: Settings | None = None
+) -> CliResult:
+    asked: list[str] = []
 
-    def confirm(text):
+    def confirm(text: str) -> str:
         asked.append(text)
         return answer
 
@@ -82,7 +95,7 @@ def _purge(world, tmp_path, *, answer="purge", settings=None):
     return result
 
 
-def _lock_is_free(world) -> bool:
+def _lock_is_free(world: World) -> bool:
     lock = acquire_instance_lock(world.settings.app_data_dir)
     lock.release()
     return True
@@ -91,13 +104,15 @@ def _lock_is_free(world) -> bool:
 # --- the Database method ----------------------------------------------------------------------
 
 
-def test_the_purge_empties_both_tables_for_every_user_and_reports_the_counts(world):
+def test_the_purge_empties_both_tables_for_every_user_and_reports_the_counts(
+    world: LastfmWorld,
+) -> None:
     assert world.db.purge_lastfm_data() == (2, 7)
 
     assert [_count(world, t) for t in LASTFM_TABLES] == [0, 0]
 
 
-def test_the_purge_leaves_history_and_every_other_table_unchanged(world):
+def test_the_purge_leaves_history_and_every_other_table_unchanged(world: LastfmWorld) -> None:
     before = _others(world)
     history = _count(world, "history_events")
 
@@ -107,7 +122,7 @@ def test_the_purge_leaves_history_and_every_other_table_unchanged(world):
     assert _others(world) == before
 
 
-def test_after_the_purge_no_deleted_value_is_left_in_the_database_files(world):
+def test_after_the_purge_no_deleted_value_is_left_in_the_database_files(world: LastfmWorld) -> None:
     for value in (world.session_enc, world.token_enc, OUTBOX_ONLY):
         assert _in_files(world, value), "the planted value must be findable before"
 
@@ -119,7 +134,7 @@ def test_after_the_purge_no_deleted_value_is_left_in_the_database_files(world):
         assert not _in_files(world, secret), f"secret #{index} is in the file"
 
 
-def test_a_purge_of_an_empty_database_is_harmless(world):
+def test_a_purge_of_an_empty_database_is_harmless(world: LastfmWorld) -> None:
     world.db.purge_lastfm_data()
     assert world.db.purge_lastfm_data() == (0, 0)
 
@@ -127,7 +142,9 @@ def test_a_purge_of_an_empty_database_is_harmless(world):
 # --- the CLI command --------------------------------------------------------------------------
 
 
-def test_the_cli_purge_asks_then_deletes_both_tables_and_vacuums(world, tmp_path):
+def test_the_cli_purge_asks_then_deletes_both_tables_and_vacuums(
+    world: LastfmWorld, tmp_path: Path
+) -> None:
     before = _others(world)
 
     result = _purge(world, tmp_path)
@@ -141,7 +158,7 @@ def test_the_cli_purge_asks_then_deletes_both_tables_and_vacuums(world, tmp_path
     assert _lock_is_free(world)
 
 
-def test_the_cli_purge_prints_no_stored_value(world, tmp_path):
+def test_the_cli_purge_prints_no_stored_value(world: LastfmWorld, tmp_path: Path) -> None:
     result = _purge(world, tmp_path)
 
     for text, where in ((result.out, "stdout"), (result.err, "stderr")):
@@ -159,7 +176,7 @@ def test_the_cli_purge_prints_no_stored_value(world, tmp_path):
         )
 
 
-def test_a_wrong_confirmation_deletes_nothing(world, tmp_path):
+def test_a_wrong_confirmation_deletes_nothing(world: LastfmWorld, tmp_path: Path) -> None:
     before = dump(world.db)
 
     result = _purge(world, tmp_path, answer="yes")
@@ -169,7 +186,9 @@ def test_a_wrong_confirmation_deletes_nothing(world, tmp_path):
     assert _lock_is_free(world)
 
 
-def test_the_cli_purge_refuses_while_the_server_holds_the_flock(world, tmp_path):
+def test_the_cli_purge_refuses_while_the_server_holds_the_flock(
+    world: LastfmWorld, tmp_path: Path
+) -> None:
     before = dump(world.db)
     lock = acquire_instance_lock(world.settings.app_data_dir)
     try:
@@ -203,7 +222,9 @@ def test_the_cli_purge_refuses_while_the_server_holds_the_flock(world, tmp_path)
     ],
     ids=["no_settings", "broken_settings", "valid_settings"],
 )
-def test_the_cli_purge_works_with_or_without_lastfm_settings(world, tmp_path, lastfm, monkeypatch):
+def test_the_cli_purge_works_with_or_without_lastfm_settings(
+    world: LastfmWorld, tmp_path: Path, lastfm: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     # "Without settings" must mean none, also from the shell's environment.
     for name in list(os.environ):
         if name.startswith(("LASTFM_", "OSML_INSECURE_LASTFM_")):
@@ -216,7 +237,7 @@ def test_the_cli_purge_works_with_or_without_lastfm_settings(world, tmp_path, la
     assert [_count(world, t) for t in LASTFM_TABLES] == [0, 0]
 
 
-def test_the_purge_is_listed_in_the_cli_usage(world, tmp_path):
+def test_the_purge_is_listed_in_the_cli_usage(world: LastfmWorld, tmp_path: Path) -> None:
     result = run_cli(world.settings, tmp_path, "lastfm", "unpurge")
 
     assert result.code == 2
@@ -227,7 +248,7 @@ def test_the_purge_is_listed_in_the_cli_usage(world, tmp_path):
 
 
 @pytest.fixture
-def reader(world, monkeypatch):
+def reader(world: LastfmWorld, monkeypatch: pytest.MonkeyPatch) -> Iterator[sqlite3.Connection]:
     """Another program (a backup tool, a sqlite3 shell) with an open read
     snapshot: the WAL cannot be truncated while it lasts."""
     import sqlite3
@@ -242,7 +263,9 @@ def reader(world, monkeypatch):
     conn.close()
 
 
-def test_a_purge_that_cannot_compact_the_files_says_so(world, reader):
+def test_a_purge_that_cannot_compact_the_files_says_so(
+    world: LastfmWorld, reader: sqlite3.Connection
+) -> None:
     from app.database.lastfm import LastfmPurgeIncomplete
 
     with pytest.raises(LastfmPurgeIncomplete) as raised:
@@ -256,7 +279,9 @@ def test_a_purge_that_cannot_compact_the_files_says_so(world, reader):
     assert not _in_files(world, OUTBOX_ONLY)
 
 
-def test_the_cli_reports_an_incomplete_purge_and_asks_for_a_rerun(world, tmp_path, reader):
+def test_the_cli_reports_an_incomplete_purge_and_asks_for_a_rerun(
+    world: LastfmWorld, tmp_path: Path, reader: sqlite3.Connection
+) -> None:
     result = _purge(world, tmp_path)
 
     assert result.code == 1
@@ -269,7 +294,7 @@ def test_the_cli_reports_an_incomplete_purge_and_asks_for_a_rerun(world, tmp_pat
     assert _lock_is_free(world)
 
 
-def test_the_purge_compacts_the_file_and_empties_the_wal(world):
+def test_the_purge_compacts_the_file_and_empties_the_wal(world: LastfmWorld) -> None:
     """SQLite builds that zero deleted cells (``secure_delete``) hide a missing
     VACUUM from the byte scan; free pages and the WAL do not."""
     import sqlite3
@@ -296,7 +321,7 @@ def test_the_purge_compacts_the_file_and_empties_the_wal(world):
 
 
 @pytest.fixture
-def writer(world, monkeypatch):
+def writer(world: LastfmWorld, monkeypatch: pytest.MonkeyPatch) -> Iterator[sqlite3.Connection]:
     """Another program holding the write lock."""
     import sqlite3
 
@@ -310,7 +335,9 @@ def writer(world, monkeypatch):
     conn.close()
 
 
-def test_review_r1_f3_a_purge_blocked_by_a_writer_deletes_nothing_and_says_so(world, writer):
+def test_review_r1_f3_a_purge_blocked_by_a_writer_deletes_nothing_and_says_so(
+    world: LastfmWorld, writer: sqlite3.Connection
+) -> None:
     from app.database.lastfm import LastfmPurgeBusy
 
     with pytest.raises(LastfmPurgeBusy):
@@ -320,7 +347,9 @@ def test_review_r1_f3_a_purge_blocked_by_a_writer_deletes_nothing_and_says_so(wo
     assert _count(world, "lastfm_connections") == 2
 
 
-def test_review_r1_f3_the_cli_reports_a_blocked_purge_without_a_traceback(world, tmp_path, writer):
+def test_review_r1_f3_the_cli_reports_a_blocked_purge_without_a_traceback(
+    world: LastfmWorld, tmp_path: Path, writer: sqlite3.Connection
+) -> None:
     before = dump(world.db)
 
     result = _purge(world, tmp_path)

@@ -15,14 +15,17 @@ run in an open registry, a killed exit for a run registered in a closed one
 
 import json
 import signal
+from pathlib import Path
 
 import pytest
 
 from app.database import ANY_OWNER
 from app.services import metadata
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
-from app.services.ffmpeg_runner import CaptureResult, FfmpegProcessRegistry
+from app.services.ffmpeg_runner import CaptureResult, FfmpegProcessRegistry, ToolOptions
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.upload_commit_fixtures import (
     FakeArt,
     FakeCoverArt,
@@ -41,10 +44,12 @@ class _ToolRecorder:
     """``run_capture`` stand-in for the cover extraction: records each request
     and answers the 16x16 picture, or a killed exit when the run's registry is closed."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls = []
 
-    def __call__(self, cmd, *, timeout_s, max_stdout_bytes, options):
+    def __call__(
+        self, cmd: object, *, timeout_s: object, max_stdout_bytes: object, options: ToolOptions
+    ) -> CaptureResult:
         self.calls.append({"cmd": cmd, "options": options})
         if options.registry is not None and options.registry.closed:
             return CaptureResult(returncode=-signal.SIGKILL, stdout=b"", stderr="")
@@ -52,13 +57,15 @@ class _ToolRecorder:
 
 
 @pytest.fixture
-def tool(monkeypatch):
+def tool(monkeypatch: pytest.MonkeyPatch) -> _ToolRecorder:
     recorder = _ToolRecorder()
     monkeypatch.setattr(metadata, "run_capture", recorder)
     return recorder
 
 
-def _assert_one_request(tool, path, registry):
+def _assert_one_request(
+    tool: _ToolRecorder, path: Path | str, registry: FfmpegProcessRegistry
+) -> None:
     [call] = tool.calls
     cmd = call["cmd"]
     assert cmd[cmd.index("-i") + 1] == str(path)
@@ -67,31 +74,33 @@ def _assert_one_request(tool, path, registry):
     assert call["options"].job_id is not None  # registered, so the close reaches it
 
 
-def _extract(path, **kwargs):
+def _extract(path: Path, **kwargs: object) -> bytes | None:
     return metadata.extract_cover_art_bytes(path, input_format="mov")
 
 
-def _with_art():
+def _with_art() -> FakeProbe:
     meta = detected()
     meta["has_album_art"] = True
     return FakeProbe(meta)
 
 
-def _commit(db, music):
+def _commit(db: OwnedTestDatabase, music: Path) -> dict:
     return accept(db, ready_item(db, music / ".uploads"))
 
 
 # --- the commit worker's art step ----------------------------------------------------------------
 
 
-def _commit_run(db, music, *, shutdown):
+def _commit_run(
+    db: OwnedTestDatabase, music: Path, *, shutdown: bool
+) -> tuple[object, FakeCoverArt, FfmpegProcessRegistry]:
     registry = FfmpegProcessRegistry()
     covers = FakeCoverArt()
     worker = None
 
-    def extract(path, **kwargs):
+    def extract(path: Path, **kwargs: object) -> bytes | None:
         if shutdown:  # the shutdown arrives while the art is being read
-            worker.request_stop()
+            must(worker).request_stop()
             registry.close()
         return _extract(path, **kwargs)
 
@@ -101,7 +110,9 @@ def _commit_run(db, music, *, shutdown):
     return worker.process_one(), covers, registry
 
 
-def test_without_a_shutdown_the_commit_reads_the_cover(db, music, tool):
+def test_without_a_shutdown_the_commit_reads_the_cover(
+    db: OwnedTestDatabase, music: Path, tool: _ToolRecorder
+) -> None:
     commit = _commit(db, music)
 
     outcome, covers, registry = _commit_run(db, music, shutdown=False)
@@ -112,7 +123,9 @@ def test_without_a_shutdown_the_commit_reads_the_cover(db, music, tool):
     _assert_one_request(tool, commit["work"], registry)
 
 
-def test_a_shutdown_ends_the_commits_cover_extraction(db, music, tool):
+def test_a_shutdown_ends_the_commits_cover_extraction(
+    db: OwnedTestDatabase, music: Path, tool: _ToolRecorder
+) -> None:
     commit = _commit(db, music)
 
     outcome, covers, registry = _commit_run(db, music, shutdown=True)
@@ -126,17 +139,19 @@ def test_a_shutdown_ends_the_commits_cover_extraction(db, music, tool):
 # --- the publisher's re-registration of art that vanished ----------------------------------------
 
 
-def _publish_run(db, music, tmp_path, *, shutdown):
+def _publish_run(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, *, shutdown: bool
+) -> tuple[object, dict, dict, FfmpegProcessRegistry]:
     manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
     commit = _commit(db, music)
     registry = FfmpegProcessRegistry()
     worker = None
     publisher = make_publisher(db, music, cover_art=manager, extract_art=_extract)
 
-    def after_prepared(prepared):
+    def after_prepared(prepared: dict) -> str:
         sql(db, "DELETE FROM cover_arts WHERE id = ?", (journal(db, commit)["cover_art_id"],))
         if shutdown:  # the shutdown arrives before the publisher reads the art again
-            worker.request_stop()
+            must(worker).request_stop()
             registry.close()
         return publisher(prepared)
 
@@ -158,7 +173,9 @@ def _publish_run(db, music, tmp_path, *, shutdown):
     return outcome, commit, row, registry
 
 
-def test_without_a_shutdown_the_publisher_reads_the_cover_again(db, music, tmp_path, tool):
+def test_without_a_shutdown_the_publisher_reads_the_cover_again(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, tool: _ToolRecorder
+) -> None:
     outcome, commit, row, registry = _publish_run(db, music, tmp_path, shutdown=False)
 
     assert outcome == "imported"
@@ -166,7 +183,9 @@ def test_without_a_shutdown_the_publisher_reads_the_cover_again(db, music, tmp_p
     _assert_one_request(tool, journal(db, commit)["final_path"], registry)
 
 
-def test_a_shutdown_ends_the_publishers_cover_extraction(db, music, tmp_path, tool):
+def test_a_shutdown_ends_the_publishers_cover_extraction(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, tool: _ToolRecorder
+) -> None:
     outcome, commit, row, registry = _publish_run(db, music, tmp_path, shutdown=True)
 
     assert outcome == "imported"

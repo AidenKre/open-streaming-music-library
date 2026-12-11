@@ -180,7 +180,7 @@ void main() {
       final unknown = reviewItem(
         'i-2',
         check: duplicateCheckJson(matches: [libraryMatchJson('t-1')]),
-        detected: {'v': 1, 'tags': {}},
+        detected: {'v': 1, 'tags': <dynamic, dynamic>{}},
       );
       expect(DuplicateBanners.of(unknown).thisFile, isNull);
     });

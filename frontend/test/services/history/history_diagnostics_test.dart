@@ -308,7 +308,7 @@ void main() {
       MockClient((req) async {
         if (req.method == 'POST') {
           return http.Response(
-            jsonEncode({'acknowledged': []}),
+            jsonEncode({'acknowledged': <dynamic>[]}),
             200,
             headers: {'content-type': 'application/json'},
           );

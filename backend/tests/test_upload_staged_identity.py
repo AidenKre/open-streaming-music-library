@@ -5,6 +5,8 @@ before use, and the duplicate report is stored as versioned JSON of refs
 only."""
 
 import json
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -30,7 +32,9 @@ from app.services.upload_validation import (
     staged_identity_columns,
     staged_identity_from_row,
 )
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.upload_validation_fixtures import (
     BOOT,
     detected,
@@ -47,13 +51,16 @@ EXACT = ExactAudioHash("pcm_sha256", "ab" * 32, 44100, 2, 16)
 PRINT = FingerprintIdentity("current", "fpcalc", "chromaprint-2", 31.5, (1, 2, 3, 2**32 - 1))
 
 
-def _identity(exact=EXACT, fingerprint=None):
+def _identity(
+    exact: ExactAudioHash | ExactUnavailable = EXACT,
+    fingerprint: FingerprintUnavailable | FingerprintIdentity | None = None,
+) -> AudioIdentity:
     return AudioIdentity(
         exact=exact, tool_versions="ffmpeg 8.1", computed_at=1700, fingerprint=fingerprint
     )
 
 
-def test_without_a_fingerprinter_the_print_layer_is_stored_unavailable():
+def test_without_a_fingerprinter_the_print_layer_is_stored_unavailable() -> None:
     columns = staged_identity_columns(_identity())
 
     assert set(columns) == ALL_COLUMNS
@@ -66,14 +73,14 @@ def test_without_a_fingerprinter_the_print_layer_is_stored_unavailable():
     assert columns["fp_failure_reason"] is None
 
 
-def test_a_print_that_could_not_be_made_is_stored_failed_with_its_reason():
+def test_a_print_that_could_not_be_made_is_stored_failed_with_its_reason() -> None:
     columns = staged_identity_columns(_identity(fingerprint=FingerprintUnavailable("timeout")))
 
     assert (columns["fp_state"], columns["fp_failure_reason"]) == ("failed", "timeout")
     assert columns["fp_data"] is None
 
 
-def test_a_computed_print_is_stored_with_its_blob():
+def test_a_computed_print_is_stored_with_its_blob() -> None:
     columns = staged_identity_columns(_identity(fingerprint=PRINT))
 
     assert columns["fp_state"] == "current"
@@ -105,17 +112,19 @@ def test_a_computed_print_is_stored_with_its_blob():
     ],
     ids=["current", "exact-failed", "unsupported", "too-short", "low-information"],
 )
-def test_the_stored_columns_read_back_to_the_same_identity(identity, present):
+def test_the_stored_columns_read_back_to_the_same_identity(
+    identity: AudioIdentity, present: bool
+) -> None:
     assert staged_identity_from_row(staged_identity_columns(identity)) == identity
 
 
-def test_a_stored_failed_print_reads_back_as_failed_not_unavailable():
+def test_a_stored_failed_print_reads_back_as_failed_not_unavailable() -> None:
     row = staged_identity_columns(_identity(fingerprint=FingerprintUnavailable("killed")))
 
     assert staged_identity_from_row(row).fingerprint == FingerprintUnavailable("killed")
 
 
-def test_a_stored_unavailable_print_reads_back_as_not_computed():
+def test_a_stored_unavailable_print_reads_back_as_not_computed() -> None:
     row = staged_identity_columns(_identity())
 
     assert staged_identity_from_row(row).fingerprint is None
@@ -131,7 +140,9 @@ def test_a_stored_unavailable_print_reads_back_as_not_computed():
     ],
     ids=["bad-blob", "no-duration", "zero-duration", "no-backend"],
 )
-def test_a_malformed_stored_print_reads_back_as_a_failed_print_not_an_error(damage):
+def test_a_malformed_stored_print_reads_back_as_a_failed_print_not_an_error(
+    damage: dict[str, object],
+) -> None:
     row = {**staged_identity_columns(_identity(fingerprint=PRINT)), **damage}
 
     identity = staged_identity_from_row(row)
@@ -140,14 +151,14 @@ def test_a_malformed_stored_print_reads_back_as_a_failed_print_not_an_error(dama
     assert identity.fingerprint == FingerprintUnavailable("output_error")
 
 
-def test_a_malformed_exact_layer_is_an_error_the_caller_must_handle():
+def test_a_malformed_exact_layer_is_an_error_the_caller_must_handle() -> None:
     row = {**staged_identity_columns(_identity()), "exact_digest": None}
 
     with pytest.raises(ValueError):
         staged_identity_from_row(row)
 
 
-def _report():
+def _report() -> DuplicateReport:
     return DuplicateReport(
         exact=LayerCoverage("current", 2, 1, 3),
         fingerprint=LayerCoverage("unavailable", 0, 0, 0),
@@ -162,7 +173,7 @@ def _report():
     )
 
 
-def test_the_report_is_stored_as_versioned_json_of_refs_only():
+def test_the_report_is_stored_as_versioned_json_of_refs_only() -> None:
     stored = json.loads(duplicate_report_to_json(_report()))
 
     assert stored == {
@@ -199,11 +210,11 @@ def test_the_report_is_stored_as_versioned_json_of_refs_only():
     }
 
 
-def test_the_stored_report_reads_back_to_the_same_report():
+def test_the_stored_report_reads_back_to_the_same_report() -> None:
     assert duplicate_report_from_json(duplicate_report_to_json(_report())) == _report()
 
 
-def test_a_check_that_failed_is_stored_as_failed_and_reads_back_as_none():
+def test_a_check_that_failed_is_stored_as_failed_and_reads_back_as_none() -> None:
     stored = duplicate_report_to_json(None)
 
     assert json.loads(stored) == {
@@ -216,7 +227,7 @@ def test_a_check_that_failed_is_stored_as_failed_and_reads_back_as_none():
     assert duplicate_report_from_json(stored) is None
 
 
-def _stored(**changes):
+def _stored(**changes: object) -> str:
     return json.dumps({**json.loads(duplicate_report_to_json(_report())), **changes})
 
 
@@ -234,7 +245,7 @@ def _stored(**changes):
     ],
     ids=["not-json", "unknown-version", "unknown-ref", "unknown-status"],
 )
-def test_a_report_in_an_unknown_shape_is_refused(make_text):
+def test_a_report_in_an_unknown_shape_is_refused(make_text: Callable[[], str]) -> None:
     text = make_text()
     with pytest.raises(ValueError):
         duplicate_report_from_json(text)
@@ -249,26 +260,25 @@ REPORT = '{"v":1,"status":"failed","exact":null,"fingerprint":null,"matches":[]}
 ROW_COLUMNS = {"exact_state": "failed", "computed_at": 1, "fp_state": "unavailable"}
 
 
-def _plant_identity(db, staged, rowid):
+def _plant_identity(db: OwnedTestDatabase, staged: dict, rowid: int) -> None:
     sql(
         db,
-        "INSERT INTO upload_item_audio_identity (rowid, owner_id, item_uuid, exact_state, computed_at,"
-        " fp_state) VALUES (?, ?, ?, 'failed', 1, 'unavailable')",
+        "INSERT INTO upload_item_audio_identity (rowid, owner_id, item_uuid, "
+        "exact_state, computed_at, fp_state) VALUES (?, ?, ?, 'failed', 1, 'unavailable')",
         (rowid, staged["owner_id"], staged["item_uuid"]),
     )
 
 
 @pytest.mark.parametrize("source_present", [True, False])
 def test_retrying_a_failed_item_that_holds_the_newest_identity_row_keeps_the_watermark(
-    db, music, source_present
-):
+    db: OwnedTestDatabase, music: Path, source_present: bool
+) -> None:
     conflict = stage_item(db, music / ".uploads", state="duplicate_conflict")
     failed = stage_item(db, music / ".uploads", state="validating")
     sql(
         db,
-        "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', error_message = 'x',"
-        " error_retryable = 1"
-        " WHERE owner_id = ? AND item_uuid = ?",
+        "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', "
+        "error_message = 'x', error_retryable = 1 WHERE owner_id = ? AND item_uuid = ?",
         (failed["owner_id"], failed["item_uuid"]),
     )
     _plant_identity(db, conflict, 50)
@@ -287,25 +297,25 @@ def test_retrying_a_failed_item_that_holds_the_newest_identity_row_keeps_the_wat
     assert db.upload_identity_watermark() >= 100
 
 
-def _retryable_failed_item(db, music):
+def _retryable_failed_item(db: OwnedTestDatabase, music: Path) -> dict:
     failed = stage_item(db, music / ".uploads", state="validating")
     sql(
         db,
-        "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', error_message = 'x',"
-        " error_retryable = 1"
-        " WHERE owner_id = ? AND item_uuid = ?",
+        "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', "
+        "error_message = 'x', error_retryable = 1 WHERE owner_id = ? AND item_uuid = ?",
         (failed["owner_id"], failed["item_uuid"]),
     )
     return failed
 
 
-def _plant_exact_identity(db, staged, rowid, content):
+def _plant_exact_identity(db: OwnedTestDatabase, staged: dict, rowid: int, content: bytes) -> None:
     exact = exact_for(content)
     sql(
         db,
-        "INSERT INTO upload_item_audio_identity (rowid, owner_id, item_uuid, exact_state, exact_kind,"
-        " exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, tool_versions, fp_state)"
-        " VALUES (?, ?, ?, 'current', ?, ?, ?, ?, ?, 1, 'ffmpeg 8.1', 'unavailable')",
+        "INSERT INTO upload_item_audio_identity (rowid, owner_id, item_uuid, "
+        "exact_state, exact_kind, exact_digest, sample_rate_hz, channels, bits_per_sample, "
+        "computed_at, tool_versions, fp_state) VALUES (?, ?, ?, 'current', ?, ?, ?, ?, ?, 1, "
+        "'ffmpeg 8.1', 'unavailable')",
         (
             rowid,
             staged["owner_id"],
@@ -323,8 +333,8 @@ def _plant_exact_identity(db, staged, rowid, content):
     "source_present, retried_state", [(True, "validating"), (False, "allocated")]
 )
 def test_the_kept_identity_row_of_a_retried_item_is_never_a_match_for_another_check(
-    db, music, source_present, retried_state
-):
+    db: OwnedTestDatabase, music: Path, source_present: bool, retried_state: str
+) -> None:
     waiting = stage_item(db, music / ".uploads", state="review_ready")
     checked = stage_item(db, music / ".uploads", state="validating")
     retried = _retryable_failed_item(db, music)
@@ -344,11 +354,13 @@ def test_the_kept_identity_row_of_a_retried_item_is_never_a_match_for_another_ch
     make_worker(db, music / ".uploads").process_one()
 
     assert item_row(db, checked)["state"] == "review_ready"
-    staged = [m["id"] for m in report_of(db, checked)["matches"] if m["ref"] == "staged_item"]
+    staged = [m["id"] for m in must(report_of(db, checked))["matches"] if m["ref"] == "staged_item"]
     assert staged == [waiting["item_uuid"]]
 
 
-def test_a_retry_with_no_look_at_the_file_of_a_failed_item_is_a_conflict(db, music):
+def test_a_retry_with_no_look_at_the_file_of_a_failed_item_is_a_conflict(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     failed = _retryable_failed_item(db, music)
 
     outcome, _ = db.retry_upload_item(
@@ -364,7 +376,7 @@ def test_a_retry_with_no_look_at_the_file_of_a_failed_item_is_a_conflict(db, mus
     assert (row["state"], row["review_version"]) == ("failed", 0)
 
 
-def _old_ended_item(db, music):
+def _old_ended_item(db: OwnedTestDatabase, music: Path) -> dict:
     staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=0)
     owner, item = staged["owner_id"], staged["item_uuid"]
     staged["source"].unlink()
@@ -387,8 +399,8 @@ def _old_ended_item(db, music):
 
 
 def test_a_batch_holding_the_newest_identity_row_is_pruned_only_after_a_later_check_finishes(
-    db, music
-):
+    db: OwnedTestDatabase, music: Path
+) -> None:
     waiting = stage_item(db, music / ".uploads", state="review_ready")
     ended = _old_ended_item(db, music)
     _plant_identity(db, waiting, 50)

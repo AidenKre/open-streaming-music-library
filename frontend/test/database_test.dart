@@ -80,7 +80,7 @@ void main() {
 
       final companion = tracksCompanionFromDto(dto);
 
-      expect(companion.filePath, const Value.absent());
+      expect(companion.filePath, const Value<String?>.absent());
     });
   });
 

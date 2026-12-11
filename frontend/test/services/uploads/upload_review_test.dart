@@ -317,8 +317,8 @@ void main() {
       expect(body['edits'], {'album': null, 'title': 'New'});
       expect(body['write_tags'], isTrue);
       expect(body['acknowledged_duplicates'], {
-        'library_tracks': [],
-        'staged_items': [],
+        'library_tracks': <dynamic>[],
+        'staged_items': <dynamic>[],
       });
       expect(body['operation_uuid'], isA<String>());
     });
@@ -394,7 +394,7 @@ void main() {
 
       expect(transport.sent.single.$3['acknowledged_duplicates'], {
         'library_tracks': [for (var i = 1; i <= 7; i++) 't-$i'],
-        'staged_items': [],
+        'staged_items': <dynamic>[],
       });
     });
 

@@ -2,10 +2,10 @@
 
 The marker is a ``deletion_journal`` row: ``live_tracks`` hides any track
 that has one (schema v16). These helpers plant and remove a real journal row
-in plain SQL, as the deletion worker will: an ``operation_receipts`` row, a ``deletion_jobs`` row, a running
-``deletion_job_items`` row and the journal row at stage ``intent``. The
-journal's insert trigger requires the track row to exist, so mark a track
-pending while it is still in ``tracks``.
+in plain SQL, as the deletion worker will: an ``operation_receipts`` row, a
+``deletion_jobs`` row, a running ``deletion_job_items`` row and the journal row
+at stage ``intent``. The journal's insert trigger requires the track row to
+exist, so mark a track pending while it is still in ``tracks``.
 """
 
 import sqlite3
@@ -13,13 +13,13 @@ import uuid as uuidlib
 from pathlib import Path
 
 
-def _connect(database_path) -> sqlite3.Connection:
+def _connect(database_path: Path | str) -> sqlite3.Connection:
     conn = sqlite3.connect(Path(database_path))
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
 
-def mark_pending_deletion(database_path, uuid_id: str) -> None:
+def mark_pending_deletion(database_path: Path | str, uuid_id: str) -> None:
     """Make ``uuid_id`` pending deletion for its owner (a stage-``intent``
     journal row naming the track's current path)."""
     conn = _connect(database_path)
@@ -61,7 +61,7 @@ def mark_pending_deletion(database_path, uuid_id: str) -> None:
         conn.close()
 
 
-def clear_pending_deletion(database_path, uuid_id: str) -> None:
+def clear_pending_deletion(database_path: Path | str, uuid_id: str) -> None:
     """A rolled-back deletion: the journal row goes, the job rows stay."""
     conn = _connect(database_path)
     try:
