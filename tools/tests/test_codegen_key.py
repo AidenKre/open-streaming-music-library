@@ -68,6 +68,8 @@ def key(front: Path, versions: str = VERSIONS) -> str | None:
         "pubspec_overrides.yaml",
         "build.yaml",
         "analysis_options.yaml",
+        "drift_schemas/default/drift_schema_v1.json",
+        "test/drift/default/migration_test.dart",
     ],
 )
 def test_a_changed_or_added_input_changes_the_key(front: Path, name: str) -> None:

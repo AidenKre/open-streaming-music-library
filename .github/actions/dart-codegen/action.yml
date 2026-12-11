@@ -34,6 +34,9 @@ runs:
             echo "::notice::The generated Dart code came from the cache."
             exit 0
           fi
+          # built as on a miss; the entry under this key stays as it is
+          echo "::warning::A file is missing from the cached generated code, so it is built instead."
+          HIT=incomplete
         fi
         if [ "$HIT" = true ]; then
           for p in "${paths[@]}"; do
@@ -43,12 +46,14 @@ runs:
         (cd frontend && dart run build_runner build --delete-conflicting-outputs)
         if [ "$HIT" = true ]; then
           for p in "${paths[@]}"; do
-            if ! cmp -s "$p" "$RUNNER_TEMP/cached/$p"; then
+            if [ ! -f "$RUNNER_TEMP/cached/$p" ]; then
+              echo "::warning::The cache held no $p to compare."
+            elif ! cmp -s "$p" "$RUNNER_TEMP/cached/$p"; then
               echo "::error::The cached $p differs from a fresh build: the cache key misses an input."
               exit 1
             fi
           done
-        else
+        elif [ "$HIT" != incomplete ]; then
           echo "built=true" >>"$GITHUB_OUTPUT"
         fi
     - if: steps.generate.outputs.built == 'true' && steps.codegen.outputs.key != ''
