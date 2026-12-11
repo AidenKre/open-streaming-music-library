@@ -432,7 +432,7 @@ def test_check_gives_tools_fixture_scripts_and_sql_to_the_shape_script(
     checkout: Checkout,
 ) -> None:
     checkout.enable("shape")
-    names = ["backend/app/init.sql", "frontend/test/make.py", "tools/helper.py"]
+    names = ["backend/app/init.sql", "frontend/test/fixtures/make.py", "tools/helper.py"]
     for name in names:
         checkout.write(name)
     run("fast", "--base", "HEAD")
