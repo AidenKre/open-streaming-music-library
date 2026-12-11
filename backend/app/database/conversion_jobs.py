@@ -72,7 +72,8 @@ class ConversionJobsPart(DatabaseCore):
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection() as conn:
             row = conn.execute(
-                f"SELECT {CONVERSION_JOB_COLUMNS} FROM conversion_jobs WHERE id = ?" + suffix,
+                # Reason: spliced text is a module constant and the owner suffix; values are bound.
+                f"SELECT {CONVERSION_JOB_COLUMNS} FROM conversion_jobs WHERE id = ?" + suffix,  # noqa: S608
                 (job_id, *params),
             ).fetchone()
             return dict(row) if row is not None else None
@@ -84,7 +85,8 @@ class ConversionJobsPart(DatabaseCore):
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection() as conn:
             rows = conn.execute(
-                f"SELECT {CONVERSION_JOB_COLUMNS} FROM conversion_jobs "
+                # Reason: spliced text is a module constant and the owner suffix; values are bound.
+                f"SELECT {CONVERSION_JOB_COLUMNS} FROM conversion_jobs "  # noqa: S608
                 "WHERE status = ?" + suffix + " ORDER BY id",
                 (status, *params),
             ).fetchall()
@@ -122,7 +124,9 @@ class ConversionJobsPart(DatabaseCore):
         where = " AND ".join(clauses)
         with self._connection() as conn:
             rows = conn.execute(
-                f"SELECT {CONVERSION_JOB_COLUMNS} FROM conversion_jobs "
+                # Reason: spliced text is a module constant and where-clauses built from fixed
+                # fragments; values are bound.
+                f"SELECT {CONVERSION_JOB_COLUMNS} FROM conversion_jobs "  # noqa: S608
                 f"WHERE {where} ORDER BY id ASC LIMIT ?",
                 (*params, limit),
             ).fetchall()
@@ -137,7 +141,8 @@ class ConversionJobsPart(DatabaseCore):
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection(commit=True) as conn:
             cursor = conn.execute(
-                "UPDATE conversion_jobs SET status = 'running', "
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "UPDATE conversion_jobs SET status = 'running', "  # noqa: S608
                 "updated_at = unixepoch() WHERE id = ? AND status = 'queued'" + suffix,
                 (job_id, *params),
             )
@@ -170,7 +175,9 @@ class ConversionJobsPart(DatabaseCore):
         status_clause = _FAILED_FROM[expect]
         with self._connection(commit=True) as conn:
             cursor = conn.execute(
-                "UPDATE conversion_jobs SET status = 'failed', "
+                # Reason: spliced text is a fixed status clause from a literal table and the
+                # owner suffix; values are bound.
+                "UPDATE conversion_jobs SET status = 'failed', "  # noqa: S608
                 "error_text = ?, retryable = ?, updated_at = unixepoch() "
                 "WHERE id = ? AND " + status_clause + suffix,
                 (error_text, retryable, job_id, *params),
@@ -252,7 +259,8 @@ class ConversionJobsPart(DatabaseCore):
         status = "done" if error_text is None else "failed"
         with self._connection(commit=True) as conn:
             cursor = conn.execute(
-                "UPDATE conversion_jobs SET status = ?, error_text = ?, retryable = ?, "
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "UPDATE conversion_jobs SET status = ?, error_text = ?, retryable = ?, "  # noqa: S608
                 "updated_at = unixepoch() "
                 "WHERE id = ? AND uuid_id = ? AND status IN ('failed', 'done')" + suffix,
                 (
@@ -273,7 +281,8 @@ class ConversionJobsPart(DatabaseCore):
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection(commit=True) as conn:
             cursor = conn.execute(
-                "UPDATE conversion_jobs SET status = 'cancelled', "
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "UPDATE conversion_jobs SET status = 'cancelled', "  # noqa: S608
                 "updated_at = unixepoch() "
                 "WHERE id = ? AND status IN ('queued', 'running')" + suffix,
                 (job_id, *params),
@@ -319,7 +328,8 @@ class ConversionJobsPart(DatabaseCore):
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection(commit=True) as conn:
             cursor = conn.execute(
-                "UPDATE conversion_jobs SET status = 'done', "
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "UPDATE conversion_jobs SET status = 'done', "  # noqa: S608
                 "updated_at = unixepoch() WHERE id = ? AND status = 'running'" + suffix,
                 (job_id, *params),
             )

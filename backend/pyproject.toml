@@ -48,8 +48,6 @@ ignore = []
 extend-immutable-calls = ["fastapi.Depends", "app.core.bounded_body.json_body"]
 
 [tool.ruff.lint.per-file-ignores]
-"app/database/conversion_jobs.py" = ["S608"]
-"app/database/tracks.py" = ["S608"]
 "app/services/journal_settle.py" = ["E741"]
 "scripts/*.py" = ["T201"]
 "tests/**" = ["S101", "S103", "S104", "S105", "S106", "S108", "S301", "S311", "S603", "S607", "S608"]

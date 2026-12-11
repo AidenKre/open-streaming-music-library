@@ -345,7 +345,8 @@ class TracksPart(DatabaseCore):
         with self._connection(commit=True, timeout=timeout, immediate=True) as conn:
             suffix, params = _and_owner("owner_id", owner_id)
             row = conn.execute(
-                "SELECT revision FROM tracks WHERE uuid_id = ?" + suffix,
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "SELECT revision FROM tracks WHERE uuid_id = ?" + suffix,  # noqa: S608
                 (uuid_id, *params),
             ).fetchone()
             if row is None:
@@ -412,7 +413,8 @@ class TracksPart(DatabaseCore):
         clause, params = _owner_predicate("owner_id", owner_id)
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT id, intent, uuid_id, old_path, new_path, temp_path, "
+                # Reason: only the fixed owner clause is spliced; values are bound.
+                "SELECT id, intent, uuid_id, old_path, new_path, temp_path, "  # noqa: S608
                 "created_at, owner_id FROM edit_journal"
                 + (f" WHERE {clause}" if clause else "")
                 + " ORDER BY id",
@@ -427,7 +429,8 @@ class TracksPart(DatabaseCore):
         with self._connection() as conn:
             return (
                 conn.execute(
-                    "SELECT 1 FROM edit_journal WHERE uuid_id = ?" + suffix + " LIMIT 1",
+                    # Reason: only the fixed owner suffix is spliced; values are bound.
+                    "SELECT 1 FROM edit_journal WHERE uuid_id = ?" + suffix + " LIMIT 1",  # noqa: S608
                     (uuid_id, *params),
                 ).fetchone()
                 is not None
@@ -448,7 +451,8 @@ class TracksPart(DatabaseCore):
         owner_clause, owner_values = _and_owner("t.owner_id", owner_id)
         with self._connection(timeout=5) as conn:
             row = conn.execute(
-                f"SELECT {_track_select_columns()} "
+                # Reason: spliced text is a module constant and the owner clause; values are bound.
+                f"SELECT {_track_select_columns()} "  # noqa: S608
                 "FROM trackmetadata AS tm "
                 "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
                 f"WHERE t.uuid_id = ?{owner_clause}",
@@ -462,7 +466,8 @@ class TracksPart(DatabaseCore):
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection() as conn:
             row = conn.execute(
-                "SELECT file_path, file_size FROM tracks WHERE uuid_id = ?" + suffix,
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "SELECT file_path, file_size FROM tracks WHERE uuid_id = ?" + suffix,  # noqa: S608
                 (uuid_id, *params),
             ).fetchone()
         return TrackFile(path=row["file_path"], size=row["file_size"]) if row is not None else None
@@ -489,7 +494,8 @@ class TracksPart(DatabaseCore):
         with self._connection() as conn:
             return (
                 conn.execute(
-                    "SELECT 1 FROM tracks WHERE file_path_fold = ?" + suffix + " LIMIT 1",
+                    # Reason: only the fixed owner suffix is spliced; values are bound.
+                    "SELECT 1 FROM tracks WHERE file_path_fold = ?" + suffix + " LIMIT 1",  # noqa: S608
                     (_fold_path(path), *params),
                 ).fetchone()
                 is not None
@@ -507,7 +513,8 @@ class TracksPart(DatabaseCore):
         wanted = _fold_path(path)
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT final_path FROM upload_commit_journal WHERE final_path IS NOT NULL"
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "SELECT final_path FROM upload_commit_journal WHERE final_path IS NOT NULL"  # noqa: S608
                 + suffix
                 + " UNION ALL SELECT old_path FROM edit_journal WHERE old_path IS NOT NULL"
                 + suffix
@@ -553,7 +560,8 @@ class TracksPart(DatabaseCore):
         while True:
             with self._connection() as conn:
                 rows = conn.execute(
-                    "SELECT id, file_path FROM live_tracks"
+                    # Reason: only the fixed owner suffix is spliced; values are bound.
+                    "SELECT id, file_path FROM live_tracks"  # noqa: S608
                     " WHERE file_path IS NOT NULL AND id > ?" + suffix + " ORDER BY id LIMIT ?",
                     (after, *params, TRACK_PATH_PAGE),
                 ).fetchall()
@@ -634,7 +642,8 @@ class TracksPart(DatabaseCore):
         placeholders = ",".join("?" * len(uuid_ids))
         with self._connection() as conn:
             rows = conn.execute(
-                f"SELECT uuid_id FROM tracks WHERE owner_id = ? AND uuid_id IN ({placeholders})",
+                # Reason: only a list of placeholders is spliced; values are bound.
+                f"SELECT uuid_id FROM tracks WHERE owner_id = ? AND uuid_id IN ({placeholders})",  # noqa: S608
                 [owner_id, *uuid_ids],
             ).fetchall()
         owned = {row[0] for row in rows}
@@ -645,6 +654,8 @@ class TracksPart(DatabaseCore):
         # A database error raises: an unknown list is not an empty library.
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT uuid_id FROM tracks WHERE 1 = 1" + suffix, params
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "SELECT uuid_id FROM tracks WHERE 1 = 1" + suffix,  # noqa: S608
+                params,
             ).fetchall()
             return [row[0] for row in rows]
