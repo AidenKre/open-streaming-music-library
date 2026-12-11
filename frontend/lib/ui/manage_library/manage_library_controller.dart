@@ -194,8 +194,8 @@ class ManageLibraryController extends ChangeNotifier
         (_, _) => _poke(),
       ),
     );
-    _onSelection();
-    _onJobs();
+    unawaited(_onSelection());
+    unawaited(_onJobs());
   }
 
   final Ref _ref;

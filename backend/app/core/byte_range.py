@@ -2,6 +2,8 @@
 200 or 206 streaming response. Shared by the track stream and the upload preview."""
 
 import os
+from collections.abc import Iterator
+from typing import BinaryIO
 
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
@@ -67,7 +69,7 @@ def parse_byte_range(range_header: str, file_size: int) -> tuple[int, int]:
 
 
 def ranged_file_response(
-    handle, *, media_type: str, range_header: str | None, headers: dict, chunk_size: int
+    handle: BinaryIO, *, media_type: str, range_header: str | None, headers: dict, chunk_size: int
 ) -> StreamingResponse:
     """Serve the open ``handle``. Takes ownership: the handle is closed after the
     body is streamed, and on any exception raised before the response is returned
@@ -83,7 +85,7 @@ def ranged_file_response(
 
         if not range_header:
 
-            def iterfile(h):
+            def iterfile(h: BinaryIO) -> Iterator[bytes]:
                 try:
                     while chunk := h.read(chunk_size):
                         yield chunk
@@ -111,7 +113,7 @@ def ranged_file_response(
         content_length = end - start + 1
         f.seek(start)
 
-        def iter_range(h, remaining_bytes):
+        def iter_range(h: BinaryIO, remaining_bytes: int) -> Iterator[bytes]:
             try:
                 while remaining_bytes:
                     chunk = h.read(min(chunk_size, remaining_bytes))

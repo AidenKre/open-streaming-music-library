@@ -2,16 +2,24 @@
 around the identity computer, and a lossless conversion job ready to run."""
 
 import shutil
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import tests.conversion_fixtures as conv
-from app.services.audio_identity import compute_identity
+from app.database.database import Database
+from app.models.track import Track
+from app.services.audio_identity import AudioIdentity, compute_identity
+from app.services.conversion import ConversionOrchestrator
+from tests.audio_fixtures import Fixture
 from tests.identity_rows import DIGEST, _identity
+from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 from tests.sqlite_helpers import sql_dicts
 from tests.tool_call_capture import tool_call
 
 
-def _settled(db, uuid_id, *, fp_state="current"):
+def _settled(db: Database, uuid_id: str, *, fp_state: str = "current") -> dict | None:
     """The worker's finished state for a track: every layer current, generation 3."""
     sql_dicts(
         db,
@@ -30,10 +38,15 @@ class _ComputeSpy:
     (file name, codec hint, kwargs) and can rewrite the result for the converted temp
     (the test seam for a mismatch)."""
 
-    def __init__(self, rewrite_temp=None, *, compute=compute_identity):
+    def __init__(
+        self,
+        rewrite_temp: Callable[[AudioIdentity], AudioIdentity] | None = None,
+        *,
+        compute: Callable[..., AudioIdentity] = compute_identity,
+    ) -> None:
         self.calls, self.rewrite_temp, self.compute = [], rewrite_temp, compute
 
-    def __call__(self, path, codec_hint, **kwargs):
+    def __call__(self, path: Path, codec_hint: str | None, **kwargs: object) -> AudioIdentity:
         self.calls.append(
             (Path(path).name, codec_hint, tool_call(compute_identity, path, codec_hint, **kwargs))
         )
@@ -42,23 +55,43 @@ class _ComputeSpy:
             identity = self.rewrite_temp(identity)
         return identity
 
-    def computed_source(self):
+    def computed_source(self) -> list[tuple[str, str | None, dict[str, Any]]]:
         return [c for c in self.calls if ".tagged." not in c[0]]
 
 
 class _JobWakeup:
     """Records, at each notify, the committed generation and the journal rows left."""
 
-    def __init__(self, db, uuid_id):
+    def __init__(self, db: OwnedTestDatabase, uuid_id: str) -> None:
         self.db, self.uuid_id, self.seen = db, uuid_id, []
 
-    def notify(self):
+    def notify(self) -> None:
         self.seen.append(
-            (_identity(self.db, self.uuid_id)["generation"], len(self.db.list_journal_entries()))
+            (
+                must(_identity(self.db, self.uuid_id))["generation"],
+                len(self.db.list_journal_entries()),
+            )
         )
 
 
-def _lossless_world(tmp_path, fixture, target, *, stored=None, compute=compute_identity):
+def _lossless_world(
+    tmp_path: Path,
+    fixture: Fixture,
+    target: str,
+    *,
+    stored: str | None = None,
+    compute: Callable[..., AudioIdentity] = compute_identity,
+) -> tuple[
+    OwnedTestDatabase,
+    ConversionOrchestrator,
+    conv._FakeCoordinator,
+    Track,
+    Path,
+    dict | None,
+    _ComputeSpy,
+    _JobWakeup,
+    int,
+]:
     """A track whose master is a copy of ``fixture``; its identity row carries a
     current fingerprint and either the given stored exact layer or a stale pending one.
     The job's identity computer is a spy around ``compute``."""

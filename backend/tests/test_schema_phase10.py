@@ -5,27 +5,31 @@ the pieces that use it.
 """
 
 import sqlite3
+from pathlib import Path
+from typing import Any
 
 import pytest
 
 from app.database.database import Database, DatabaseContext
 from tests.schema_fixtures import INIT_SQL, schema_connection
 
+_Conn = sqlite3.Connection
+
 
 @pytest.fixture
-def conn(schema_conn):
+def conn(schema_conn: sqlite3.Connection) -> sqlite3.Connection:
     return schema_conn
 
 
-def _columns(conn, table):
+def _columns(conn: sqlite3.Connection, table: str) -> dict[Any, Any]:
     return {row[1]: row for row in conn.execute(f"PRAGMA table_info({table})")}
 
 
-def _index_columns(conn, index):
+def _index_columns(conn: sqlite3.Connection, index: str) -> list[Any]:
     return [row[2] for row in conn.execute(f"PRAGMA index_info({index})")]
 
 
-def _index_sql(conn, index):
+def _index_sql(conn: sqlite3.Connection, index: str) -> str:
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?", (index,)
     ).fetchone()
@@ -33,16 +37,16 @@ def _index_sql(conn, index):
     return " ".join(row[0].split())
 
 
-def _table_sql(conn, table):
+def _table_sql(conn: sqlite3.Connection, table: str) -> str:
     sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()[0]
     return " ".join(sql.replace('"', "").split())
 
 
-def _is_unique(conn, table, index):
+def _is_unique(conn: sqlite3.Connection, table: str, index: str) -> bool:
     return any(row[1] == index and row[2] for row in conn.execute(f"PRAGMA index_list({table})"))
 
 
-def test_every_phase10_object_is_in_a_fresh_database(conn, tmp_path):
+def test_every_phase10_object_is_in_a_fresh_database(conn: _Conn, tmp_path: Path) -> None:
     # 1: track sizes
     size = _columns(conn, "tracks")["file_size"]
     assert size[2] == "INTEGER" and size[3] == 0 and size[4] is None
@@ -172,7 +176,9 @@ def test_every_phase10_object_is_in_a_fresh_database(conn, tmp_path):
     assert _schema_objects(tmp_path / "db.sqlite") == objects
 
 
-def test_the_copied_schema_holds_the_same_objects_as_a_freshly_initialised_one(conn):
+def test_the_copied_schema_holds_the_same_objects_as_a_freshly_initialised_one(
+    conn: sqlite3.Connection,
+) -> None:
     fresh = sqlite3.connect(":memory:")
     try:
         fresh.executescript(INIT_SQL.read_text())
@@ -186,7 +192,9 @@ def test_the_copied_schema_holds_the_same_objects_as_a_freshly_initialised_one(c
         fresh.close()
 
 
-def test_a_copy_enforces_foreign_keys_and_isolation_only_when_asked(schema_template):
+def test_a_copy_enforces_foreign_keys_and_isolation_only_when_asked(
+    schema_template: sqlite3.Connection,
+) -> None:
     child = "INSERT INTO user_settings (user_id, key, value) VALUES (99, 'k', 'v')"
     with schema_connection(schema_template) as plain:
         assert plain.execute("PRAGMA foreign_keys").fetchone() == (0,)
@@ -203,7 +211,7 @@ def test_a_copy_enforces_foreign_keys_and_isolation_only_when_asked(schema_templ
         assert not strict.in_transaction
 
 
-def _schema_objects(path):
+def _schema_objects(path: Path) -> list[Any]:
     connection = sqlite3.connect(path)
     try:
         return connection.execute(
@@ -214,23 +222,30 @@ def _schema_objects(path):
 
 
 @pytest.mark.parametrize("intent", ["x", "", "Relocate", "recovery"])
-def test_the_journal_refuses_an_intent_nothing_writes(conn, intent):
+def test_the_journal_refuses_an_intent_nothing_writes(
+    conn: sqlite3.Connection, intent: str
+) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
-            "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES (?, 'u', 0, 1)",
+            "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) "
+            "VALUES (?, 'u', 0, 1)",
             (intent,),
         )
 
 
 @pytest.mark.parametrize("intent", ["relocate", "inplace", "convert"])
-def test_the_journal_takes_the_three_intents_that_are_written(conn, intent):
+def test_the_journal_takes_the_three_intents_that_are_written(
+    conn: sqlite3.Connection, intent: str
+) -> None:
     conn.execute(
         "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES (?, 'u', 0, 1)",
         (intent,),
     )
 
 
-def test_the_users_table_stores_the_storage_limit_as_two_typed_columns(conn):
+def test_the_users_table_stores_the_storage_limit_as_two_typed_columns(
+    conn: sqlite3.Connection,
+) -> None:
     kind = _columns(conn, "users")["storage_limit_kind"]
     assert (kind[2], kind[3], kind[4]) == ("TEXT", 1, "'default'")
     nbytes = _columns(conn, "users")["storage_limit_bytes"]
@@ -260,7 +275,9 @@ DROPPED_METADATA_INDEXES = (
 )
 
 
-def test_trackmetadata_keeps_three_indexes_and_the_art_backfills_partial_one(conn):
+def test_trackmetadata_keeps_three_indexes_and_the_art_backfills_partial_one(
+    conn: sqlite3.Connection,
+) -> None:
     names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
     assert not names.intersection(DROPPED_METADATA_INDEXES)
     for kept in ("idx_tm_artist_id", "idx_tm_album_id", "idx_tm_cover_art_id"):

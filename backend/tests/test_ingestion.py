@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import logging
 import os
@@ -8,31 +9,48 @@ import sqlite3
 import tarfile
 import threading
 import zipfile
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import ClassVar
+from types import ModuleType
+from typing import TYPE_CHECKING, ClassVar, Self
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 import app.services.ingestion as ingestion
 from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS
+from app.models.track import Track
+from app.models.track_meta_data import TrackMetaData
 from app.services import import_archive, upload_zip
-from app.services.ffmpeg_runner import CaptureResult
+from app.services.ffmpeg_runner import CaptureResult, FfmpegProcessRegistry, ToolOptions
 from app.services.import_outcome import AttemptNote, ImportOutcome, attempt_note, file_identity
+from app.services.ingestion import Ingestor
+from app.services.organizer import Organizer
 from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent
+from app.services.upload_zip import ArchiveLimits, ArchivePlan
+from app.services.work_pool import Slot, WorkPool
+from tests.archive_builders import Members
 from tests.archive_builders import rar4 as _rar4
 from tests.archive_builders import rar5 as _rar5
 from tests.archive_builders import rar_vint as _rar_vint
 from tests.conftest import acquire_on_own_thread
+from tests.database_fixtures import OwnedTestDatabase
+from tests.rows import must
 from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
+from tests.tool_stand_ins import CaptureRunner
 from tests.upload_zip_fixtures import tiny_limits
+
+if TYPE_CHECKING:
+    from _typeshed import StrOrBytesPath, StrPath
+
+    from tests.name_clash_rig import Rig
 
 # Every pool test runs on one core and on a large server.
 POOL_SIZES = [1, 12]
 
 
 class TestDoesMusicPassQuickCheck:
-    def test_does_music_pass_quick_check__audio_stream_present__returns_true(self):
+    def test_does_music_pass_quick_check__audio_stream_present__returns_true(self) -> None:
         with patch("app.services.ingestion.run_capture", autospec=True) as run:
             run.return_value = CaptureResult(
                 returncode=0,
@@ -42,7 +60,7 @@ class TestDoesMusicPassQuickCheck:
 
             assert ingestion.does_music_pass_quick_check(Path("song.mp3")) is True
 
-    def test_does_music_pass_quick_check__ffprobe_nonzero_exit__returns_false(self):
+    def test_does_music_pass_quick_check__ffprobe_nonzero_exit__returns_false(self) -> None:
         with patch("app.services.ingestion.run_capture", autospec=True) as run:
             run.return_value = CaptureResult(
                 returncode=1,
@@ -52,7 +70,7 @@ class TestDoesMusicPassQuickCheck:
 
             assert ingestion.does_music_pass_quick_check(Path("song.mp3")) is False
 
-    def test_does_music_pass_quick_check__no_audio_streams__returns_false(self):
+    def test_does_music_pass_quick_check__no_audio_streams__returns_false(self) -> None:
         with patch("app.services.ingestion.run_capture", autospec=True) as run:
             run.return_value = CaptureResult(
                 returncode=0,
@@ -62,7 +80,7 @@ class TestDoesMusicPassQuickCheck:
 
             assert ingestion.does_music_pass_quick_check(Path("video_only.mp4")) is False
 
-    def test_does_music_pass_quick_check__ffprobe_missing__raises_probe_unavailable(self):
+    def test_does_music_pass_quick_check__ffprobe_missing__raises_probe_unavailable(self) -> None:
         # ffprobe that cannot run is environmental, not a verdict on the file.
         with (
             patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=FileNotFoundError),
@@ -70,7 +88,7 @@ class TestDoesMusicPassQuickCheck:
         ):
             ingestion.does_music_pass_quick_check(Path("song.mp3"))
 
-    def test_does_music_pass_quick_check__invalid_json__returns_false(self):
+    def test_does_music_pass_quick_check__invalid_json__returns_false(self) -> None:
         with patch("app.services.ingestion.run_capture", autospec=True) as run:
             run.return_value = CaptureResult(
                 returncode=0,
@@ -80,7 +98,7 @@ class TestDoesMusicPassQuickCheck:
 
             assert ingestion.does_music_pass_quick_check(Path("song.mp3")) is False
 
-    def test_does_music_pass_quick_check__json_not_an_object__returns_false(self):
+    def test_does_music_pass_quick_check__json_not_an_object__returns_false(self) -> None:
         with patch("app.services.ingestion.run_capture", autospec=True) as run:
             run.return_value = CaptureResult(
                 returncode=0,
@@ -90,7 +108,7 @@ class TestDoesMusicPassQuickCheck:
 
             assert ingestion.does_music_pass_quick_check(Path("song.mp3")) is False
 
-    def test_does_music_pass_quick_check__json_missing_streams_key__returns_false(self):
+    def test_does_music_pass_quick_check__json_missing_streams_key__returns_false(self) -> None:
         with patch("app.services.ingestion.run_capture", autospec=True) as run:
             run.return_value = CaptureResult(
                 returncode=0,
@@ -100,7 +118,7 @@ class TestDoesMusicPassQuickCheck:
 
             assert ingestion.does_music_pass_quick_check(Path("song.mp3")) is False
 
-    def test_does_music_pass_quick_check__streams_is_none__returns_false(self):
+    def test_does_music_pass_quick_check__streams_is_none__returns_false(self) -> None:
         with patch("app.services.ingestion.run_capture", autospec=True) as run:
             run.return_value = CaptureResult(
                 returncode=0,
@@ -110,7 +128,7 @@ class TestDoesMusicPassQuickCheck:
 
             assert ingestion.does_music_pass_quick_check(Path("song.mp3")) is False
 
-    def test_does_music_pass_quick_check__streams_empty__returns_false(self):
+    def test_does_music_pass_quick_check__streams_empty__returns_false(self) -> None:
         with patch("app.services.ingestion.run_capture", autospec=True) as run:
             run.return_value = CaptureResult(
                 returncode=0,
@@ -120,7 +138,9 @@ class TestDoesMusicPassQuickCheck:
 
             assert ingestion.does_music_pass_quick_check(Path("song.mp3")) is False
 
-    def test_does_music_pass_quick_check__non_dict_stream_entries_ignored__still_finds_audio(self):
+    def test_does_music_pass_quick_check__non_dict_stream_entries_ignored__still_finds_audio(
+        self,
+    ) -> None:
         with patch("app.services.ingestion.run_capture", autospec=True) as run:
             run.return_value = CaptureResult(
                 returncode=0,
@@ -139,7 +159,7 @@ class TestTheQuickCheckReadsExitsLikeTheSharedRule:
     is the file's own answer, as in identity_reasons.reason_for_exit. An OSError
     while starting the probe is "cannot run now"."""
 
-    def test_a_sigkill_is_unavailable_for_now(self):
+    def test_a_sigkill_is_unavailable_for_now(self) -> None:
         import signal
 
         with (
@@ -153,7 +173,7 @@ class TestTheQuickCheckReadsExitsLikeTheSharedRule:
             ingestion.does_music_pass_quick_check(Path("song.mp3"))
 
     @pytest.mark.parametrize("sig", ["SIGSEGV", "SIGABRT", "SIGTERM"])
-    def test_another_signal_is_the_files_own_answer(self, sig):
+    def test_another_signal_is_the_files_own_answer(self, sig: str) -> None:
         import signal
 
         with patch(
@@ -163,7 +183,7 @@ class TestTheQuickCheckReadsExitsLikeTheSharedRule:
         ):
             assert ingestion.does_music_pass_quick_check(Path("song.mp3")) is False
 
-    def test_an_oserror_while_starting_is_unavailable_for_now(self):
+    def test_an_oserror_while_starting_is_unavailable_for_now(self) -> None:
         import errno
 
         with (
@@ -179,38 +199,40 @@ class TestTheQuickCheckReadsExitsLikeTheSharedRule:
 
 class TestIsMusicFile:
     @pytest.mark.parametrize("ext", sorted(AUDIO_EXTENSIONS))
-    def test_is_music_file__supported_extension__returns_true(self, ext: str):
+    def test_is_music_file__supported_extension__returns_true(self, ext: str) -> None:
         assert ingestion.is_music_file(Path(f"song{ext}")) is True
 
     @pytest.mark.parametrize("ext", sorted(AUDIO_EXTENSIONS))
-    def test_is_music_file__supported_extension_uppercase__returns_true(self, ext: str):
+    def test_is_music_file__supported_extension_uppercase__returns_true(self, ext: str) -> None:
         assert ingestion.is_music_file(Path(f"song{ext.upper()}")) is True
 
-    def test_is_music_file__no_extension__returns_false(self):
+    def test_is_music_file__no_extension__returns_false(self) -> None:
         assert ingestion.is_music_file(Path("song")) is False
 
-    def test_is_music_file__unsupported_extension__returns_false(self):
+    def test_is_music_file__unsupported_extension__returns_false(self) -> None:
         assert ingestion.is_music_file(Path("song.txt")) is False
 
 
 class TestIsArchive:
     @pytest.mark.parametrize("ext", sorted(ARCHIVE_EXTENSIONS, key=lambda e: (len(e), e)))
-    def test_is_archive__supported_extension__returns_true(self, ext: str):
+    def test_is_archive__supported_extension__returns_true(self, ext: str) -> None:
         assert ingestion.is_archive(Path(f"archive{ext}")) is True
 
-    def test_is_archive__supported_extension_with_extra_dots__returns_true(self):
+    def test_is_archive__supported_extension_with_extra_dots__returns_true(self) -> None:
         assert ingestion.is_archive(Path("my.album.v1.zip")) is True
         assert ingestion.is_archive(Path("backup.2025.12.tar.gz")) is True
 
-    def test_is_archive__no_extension__returns_false(self):
+    def test_is_archive__no_extension__returns_false(self) -> None:
         assert ingestion.is_archive(Path("archive")) is False
 
-    def test_is_archive__unsupported_extension__returns_false(self):
+    def test_is_archive__unsupported_extension__returns_false(self) -> None:
         assert ingestion.is_archive(Path("archive.gz")) is False
 
 
 class TestIngestionServiceIngestFile:
-    def test_ingest_file__valid_music_file__organizes_and_returns_true(self, tmp_path: Path):
+    def test_ingest_file__valid_music_file__organizes_and_returns_true(
+        self, tmp_path: Path
+    ) -> None:
         music_path = tmp_path / "song.mp3"
         music_path.write_bytes(b"fake")
 
@@ -228,8 +250,8 @@ class TestIngestionServiceIngestFile:
             organize_function.assert_called_once_with(music_path)
 
     def test_a_loose_file_whose_import_raises_writes_one_not_imported_line(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder = tmp_path / "import"
         folder.mkdir()
         music_path = folder / "song.mp3"
@@ -259,8 +281,8 @@ class TestIngestionServiceIngestFile:
 
     @pytest.mark.parametrize("error", [PathEscapesRoot("outside"), UnsafePathComponent("empty")])
     def test_a_loose_file_whose_place_leads_outside_the_music_folder_is_final_and_promises_no_retry(
-        self, tmp_path: Path, caplog, error
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, error: Exception
+    ) -> None:
         folder = tmp_path / "import"
         folder.mkdir()
         music_path = folder / "song.mp3"
@@ -284,8 +306,8 @@ class TestIngestionServiceIngestFile:
         assert outcome is ImportOutcome.FAILS_CHECK
         assert note.promises == []
         assert (
-            "A file in an import folder of user None was not imported: its place in the music library "
-            "leads outside the user's music folder."
+            "A file in an import folder of user None was not imported: its place in "
+            "the music library leads outside the user's music folder."
         ) in note.lines
         assert any(
             type(error).__name__ in r.getMessage()
@@ -294,8 +316,8 @@ class TestIngestionServiceIngestFile:
         )
 
     def test_a_loose_file_whose_import_raises_an_unexpected_error_names_its_type_at_warning(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder = tmp_path / "import"
         folder.mkdir()
         music_path = folder / "song.mp3"
@@ -328,8 +350,12 @@ class TestIngestionServiceIngestFile:
         ],
     )
     def test_a_loose_file_whose_import_raises_is_a_database_error_only_for_a_database_error(
-        self, tmp_path: Path, caplog, error, expected
-    ):
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        error: Exception,
+        expected: ImportOutcome,
+    ) -> None:
         folder = tmp_path / "import"
         folder.mkdir()
         music_path = folder / "song.mp3"
@@ -365,8 +391,8 @@ class TestIngestionServiceIngestFile:
         ],
     )
     def test_an_archive_member_whose_import_raises_is_a_database_error_only_for_a_database_error(
-        self, tmp_path: Path, error, expected
-    ):
+        self, tmp_path: Path, error: Exception, expected: ImportOutcome
+    ) -> None:
         folder = tmp_path / "import"
         archive = TestHandledArchiveIsSetAside._zip(folder / "album.zip", **{"a.mp3": "a"})
         svc = TestHandledArchiveIsSetAside._ingestor(
@@ -380,7 +406,7 @@ class TestIngestionServiceIngestFile:
 
     def test_ingest_file__unsupported_extension__returns_false_and_does_not_organize(
         self, tmp_path: Path
-    ):
+    ) -> None:
         path = tmp_path / "note.txt"
         path.write_text("hello")
 
@@ -402,7 +428,7 @@ class TestIngestionServiceIngestFile:
 
     def test_ingest_file__music_file_fails_quick_check__returns_false_and_does_not_organize(
         self, tmp_path: Path
-    ):
+    ) -> None:
         music_path = tmp_path / "song.mp3"
         music_path.write_bytes(b"fake")
 
@@ -421,7 +447,7 @@ class TestIngestionServiceIngestFile:
 
     def test_ingest_file__invalid_archive__returns_false_and_does_not_organize(
         self, tmp_path: Path
-    ):
+    ) -> None:
         archive_path = tmp_path / "bad.zip"
         archive_path.write_bytes(b"not a zip")
 
@@ -439,7 +465,7 @@ class TestIngestionServiceIngestFile:
 
     def test_ingest_file__archive_with_music_and_non_music__organizes_only_music(
         self, tmp_path: Path
-    ):
+    ) -> None:
         archive_path = tmp_path / "complex.zip"
         workspace_dir = tmp_path / "workspace"
 
@@ -472,7 +498,7 @@ class TestIngestionServiceIngestFile:
 
     def test_ingest_file__archive_name_with_extra_dots__still_detected_as_archive(
         self, tmp_path: Path
-    ):
+    ) -> None:
         archive_path = tmp_path / "my.album.v1.zip"
         workspace_dir = tmp_path / "workspace"
 
@@ -496,7 +522,9 @@ class TestIngestionServiceIngestFile:
             for call in organize_function.call_args_list
         )
 
-    def test_ingest_file__archive_music_fails_quick_check__skips_bad_tracks(self, tmp_path: Path):
+    def test_ingest_file__archive_music_fails_quick_check__skips_bad_tracks(
+        self, tmp_path: Path
+    ) -> None:
         archive_path = tmp_path / "mix.zip"
         workspace_dir = tmp_path / "workspace"
 
@@ -527,7 +555,7 @@ class TestIngestionServiceIngestFile:
 
     def test_ingest_file__archive_with_no_music_files__returns_true_and_organizes_nothing(
         self, tmp_path: Path
-    ):
+    ) -> None:
         archive_path = tmp_path / "no_music.zip"
         workspace_dir = tmp_path / "workspace"
 
@@ -551,7 +579,7 @@ class TestIngestionServiceIngestFile:
         quick_check.assert_not_called()
 
 
-def test_ingestor_has_one_entry_point():
+def test_ingestor_has_one_entry_point() -> None:
     assert not hasattr(ingestion.Ingestor, "ingest_file")
     assert callable(ingestion.Ingestor.ingest)
 
@@ -561,7 +589,7 @@ class TestTheImportFolderIsAlwaysNamed:
     handled archive, so the archive would stay and be unpacked again at every
     start. A caller must say which folder the file lies in."""
 
-    def test_a_call_without_the_imported_folder_is_refused(self, tmp_path: Path):
+    def test_a_call_without_the_imported_folder_is_refused(self, tmp_path: Path) -> None:
         folder = tmp_path / "import"
         folder.mkdir()
         archive = folder / "album.zip"
@@ -601,14 +629,18 @@ class TestHandledArchiveIsSetAside:
         return path
 
     @staticmethod
-    def _ingestor(workspace: Path, organize=None) -> ingestion.Ingestor:
+    def _ingestor(
+        workspace: Path, organize: Callable[[Path], ImportOutcome | bool] | None = None
+    ) -> ingestion.Ingestor:
         return ingestion.Ingestor(
             ingestion.IngestorContext(
                 workspace_dir=workspace, organize_function=organize or MagicMock()
             )
         )
 
-    def test_a_handled_archive_moves_to_imported_and_leaves_no_workspace_copy(self, tmp_path: Path):
+    def test_a_handled_archive_moves_to_imported_and_leaves_no_workspace_copy(
+        self, tmp_path: Path
+    ) -> None:
         folder = tmp_path / "import-users" / "sam"
         archive = self._zip(
             folder / "Albums" / "album.zip", **{"song.mp3": "a", "dup.mp3": "d", "notes.txt": "b"}
@@ -638,7 +670,7 @@ class TestHandledArchiveIsSetAside:
         ]
         assert list(workspace.iterdir()) == []
 
-    def test_an_archive_with_nothing_importable_is_still_set_aside(self, tmp_path: Path):
+    def test_an_archive_with_nothing_importable_is_still_set_aside(self, tmp_path: Path) -> None:
         folder = tmp_path / "import"
         archive = self._zip(folder / "readme.zip", **{"readme.txt": "no songs"})
         workspace = tmp_path / "workspace"
@@ -652,8 +684,8 @@ class TestHandledArchiveIsSetAside:
         assert list(workspace.iterdir()) == []
 
     def test_an_archive_without_audio_moved_to_imported_is_logged_as_holding_none(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder = tmp_path / "import-users" / "sam"
         archive = self._zip(folder / "Albums" / "scans.zip", **{"cover.jpg": "img"})
 
@@ -672,8 +704,8 @@ class TestHandledArchiveIsSetAside:
         assert str(tmp_path) not in lines[0]
 
     def test_an_archive_moved_to_imported_is_logged_with_what_was_imported_and_refused(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder = tmp_path / "import-users" / "sam"
         archive = self._zip(folder / "album.zip", **{"song.mp3": "a", "dup.mp3": "d"})
         organize = MagicMock(
@@ -697,8 +729,8 @@ class TestHandledArchiveIsSetAside:
         assert str(tmp_path) not in lines[0]
 
     def test_a_member_in_the_library_from_an_earlier_attempt_counts_as_imported_in_the_line(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder = tmp_path / "import-users" / "sam"
         archive = self._zip(folder / "album.zip", **{"a.mp3": "a", "song.mp3": "s", "dup.mp3": "d"})
         answers = {
@@ -720,7 +752,7 @@ class TestHandledArchiveIsSetAside:
         assert len(lines) == 1
         assert "2 imported, 1 refused" in lines[0]
 
-    def test_a_name_clash_in_imported_keeps_both_archives(self, tmp_path: Path):
+    def test_a_name_clash_in_imported_keeps_both_archives(self, tmp_path: Path) -> None:
         folder = tmp_path / "import"
         earlier = self._zip(folder / ".imported" / "album.zip", **{"old.mp3": "old"})
         earlier_bytes = earlier.read_bytes()
@@ -743,7 +775,7 @@ class TestHandledArchiveIsSetAside:
         assert moved.name.startswith("album") and ingestion.is_archive(moved)
         assert zipfile.ZipFile(moved).namelist() == ["new.mp3"]
 
-    def test_an_archive_that_fails_to_extract_stays_where_it_is(self, tmp_path: Path):
+    def test_an_archive_that_fails_to_extract_stays_where_it_is(self, tmp_path: Path) -> None:
         folder = tmp_path / "import"
         folder.mkdir()
         archive = folder / "broken.zip"
@@ -760,7 +792,7 @@ class TestHandledArchiveIsSetAside:
 
     def test_an_archive_whose_handling_raises_stays_and_its_extraction_is_removed(
         self, tmp_path: Path
-    ):
+    ) -> None:
         folder = tmp_path / "import"
         archive = self._zip(folder / "album.zip", **{"song.mp3": "a"})
         workspace = tmp_path / "workspace"
@@ -790,11 +822,11 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
     _ingestor = staticmethod(TestHandledArchiveIsSetAside._ingestor)
 
     @staticmethod
-    def _organize_by_name(outcomes: dict[str, ImportOutcome]):
+    def _organize_by_name(outcomes: dict[str, ImportOutcome]) -> MagicMock:
         return MagicMock(side_effect=lambda p: outcomes[Path(p).name])
 
     @staticmethod
-    def _archive_warnings(caplog, name):
+    def _archive_warnings(caplog: pytest.LogCaptureFixture, name: str) -> list[logging.LogRecord]:
         return [
             r for r in caplog.records if r.levelno >= logging.WARNING and name in r.getMessage()
         ]
@@ -804,8 +836,8 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
         [ImportOutcome.DATABASE_ERROR, ImportOutcome.MOVE_FAILED, ImportOutcome.TOOL_UNAVAILABLE],
     )
     def test_an_environmental_member_failure_keeps_the_archive(
-        self, tmp_path: Path, caplog, failure
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, failure: ImportOutcome
+    ) -> None:
         folder = tmp_path / "import"
         archive = self._zip(folder / "album.zip", **{"a.mp3": "a", "b.mp3": "b"})
         before = archive.read_bytes()
@@ -828,15 +860,15 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
         assert failure.value in warning.getMessage()
 
     def test_a_member_that_raises_does_not_stop_the_others_and_the_archive_is_kept(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder = tmp_path / "import"
         archive = self._zip(folder / "album.zip", **{"a.mp3": "a", "b.mp3": "b", "c.mp3": "c"})
         before = archive.read_bytes()
         workspace = tmp_path / "workspace"
         organized: list[str] = []
 
-        def organize(path):
+        def organize(path: Path) -> ImportOutcome:
             organized.append(Path(path).name)
             if Path(path).name == "b.mp3":
                 raise OSError("disk full")
@@ -864,8 +896,8 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
         assert str(tmp_path) not in "\n".join(r.getMessage() for r in caplog.records)
 
     def test_a_member_whose_quick_check_cannot_answer_now_does_not_stop_the_others(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         """A quick check that times out on one member is that member's
         environmental outcome, like a metadata-probe time-out; the members after
         it are still tried and the archive is kept."""
@@ -874,7 +906,7 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
         before = archive.read_bytes()
         organize = self._organize_by_name({"b.mp3": ImportOutcome.IMPORTED})
 
-        def quick_check(path):
+        def quick_check(path: Path) -> bool:
             if Path(path).name == "a.mp3":
                 raise ingestion.ProbeUnavailable("ffprobe timed out")
             return True
@@ -894,7 +926,7 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
 
     def test_members_refused_for_their_own_reasons_still_set_the_archive_aside(
         self, tmp_path: Path
-    ):
+    ) -> None:
         folder = tmp_path / "import"
         archive = self._zip(folder / "album.zip", **{"a.mp3": "a", "b.mp3": "b", "c.mp3": "c"})
         organize = self._organize_by_name(
@@ -917,7 +949,9 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
         assert [p.name for p in (folder / ".imported").iterdir()] == ["album.zip"]
 
     @pytest.mark.parametrize("error", [FileNotFoundError, PermissionError, BlockingIOError])
-    def test_ffprobe_that_cannot_run_keeps_the_archive(self, tmp_path: Path, caplog, error):
+    def test_ffprobe_that_cannot_run_keeps_the_archive(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, error: type[Exception]
+    ) -> None:
         folder = tmp_path / "import"
         archive = self._zip(folder / "album.zip", **{"a.mp3": "a"})
         organize = MagicMock(return_value=ImportOutcome.IMPORTED)
@@ -937,7 +971,9 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
         (warning,) = self._archive_warnings(caplog, "album.zip")
         assert ImportOutcome.TOOL_UNAVAILABLE.value in warning.getMessage()
 
-    def test_a_loose_file_is_left_when_ffprobe_cannot_run(self, tmp_path: Path, caplog):
+    def test_a_loose_file_is_left_when_ffprobe_cannot_run(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         song = tmp_path / "import" / "song.mp3"
         song.parent.mkdir(parents=True)
         song.write_bytes(b"audio")
@@ -969,7 +1005,7 @@ class TestAnArchiveThatChangesIsNotSetAside:
     _ingestor = staticmethod(TestHandledArchiveIsSetAside._ingestor)
 
     @staticmethod
-    def _tar_bytes(tmp_path: Path, names):
+    def _tar_bytes(tmp_path: Path, names: Sequence[str]) -> tuple[bytes, int]:
         src = tmp_path / "tar-src"
         src.mkdir()
         path = tmp_path / "full.tar"
@@ -982,7 +1018,9 @@ class TestAnArchiveThatChangesIsNotSetAside:
             boundary = tar.getmembers()[1].offset
         return path.read_bytes(), boundary
 
-    def test_a_tar_still_being_copied_is_neither_imported_from_nor_set_aside(self, tmp_path: Path):
+    def test_a_tar_still_being_copied_is_neither_imported_from_nor_set_aside(
+        self, tmp_path: Path
+    ) -> None:
         data, boundary = self._tar_bytes(tmp_path, ["a.mp3", "b.mp3", "c.mp3"])
         folder = tmp_path / "import"
         folder.mkdir()
@@ -990,9 +1028,11 @@ class TestAnArchiveThatChangesIsNotSetAside:
         archive.write_bytes(data[:boundary])
         workspace = tmp_path / "ws"
         organize = MagicMock(return_value=ImportOutcome.IMPORTED)
-        real_inspect = import_archive.inspect
+        real_inspect: Callable[..., ArchivePlan] = import_archive.inspect
 
-        def inspect_while_the_copy_goes_on(source, limits, **kw):
+        def inspect_while_the_copy_goes_on(
+            source: str | os.PathLike[str], limits: ArchiveLimits, **kw: object
+        ) -> ArchivePlan:
             plan = real_inspect(source, limits, **kw)
             with open(archive, "ab") as f:  # the writer appends the rest
                 f.write(data[boundary:])
@@ -1031,11 +1071,11 @@ class TestAnArchiveThatChangesIsNotSetAside:
         ]
         assert not archive.exists() and not (folder / ".imported").exists()  # all imported: deleted
 
-    def test_an_archive_that_changes_before_it_is_set_aside_stays(self, tmp_path: Path):
+    def test_an_archive_that_changes_before_it_is_set_aside_stays(self, tmp_path: Path) -> None:
         folder = tmp_path / "import"
         archive = TestHandledArchiveIsSetAside._zip(folder / "album.zip", **{"a.mp3": "a"})
 
-        def organize_while_the_archive_is_touched(path):
+        def organize_while_the_archive_is_touched(path: Path) -> ImportOutcome:
             with open(archive, "ab") as f:
                 f.write(b"more")
             return ImportOutcome.IMPORTED
@@ -1050,7 +1090,7 @@ class TestAnArchiveThatChangesIsNotSetAside:
         assert not (folder / ".imported").exists()
 
 
-def test_two_same_named_archives_set_aside_at_once_are_both_kept(tmp_path: Path):
+def test_two_same_named_archives_set_aside_at_once_are_both_kept(tmp_path: Path) -> None:
     """``Sam/A/album.zip`` and ``Sam/B/album.zip`` finish
     on two workers together. The probe for a free name and the move are one
     step, so neither replaces the other ("nothing is ever deleted")."""
@@ -1067,16 +1107,18 @@ def test_two_same_named_archives_set_aside_at_once_are_both_kept(tmp_path: Path)
     real_lock = ingestion._imported_lock
 
     class SpyLock:
-        def __enter__(self):
+        def __enter__(self) -> Self:
             if not real_lock.acquire(blocking=False):
                 both_probed.abort()  # contended: serialized, release the holder
                 real_lock.acquire()
             return self
 
-        def __exit__(self, *exc):
+        def __exit__(self, *exc: object) -> None:
             real_lock.release()
 
-    def move_after_both_probed(src, dst, **kwargs):
+    def move_after_both_probed(
+        src: StrOrBytesPath, dst: StrOrBytesPath, **kwargs: int | None
+    ) -> None:
         # Broken when serialized: the other set-aside waits for this one.
         with contextlib.suppress(threading.BrokenBarrierError):
             both_probed.wait()
@@ -1109,7 +1151,7 @@ class TestTheNumberedSetAsideNameFits:
 
     def test_a_numbered_name_that_would_be_too_long_is_cut_on_a_character_boundary(
         self, tmp_path: Path
-    ):
+    ) -> None:
         name = "\u00e9" * 125 + ".zip"  # 254 bytes: the name itself fits, "-2" added would not
         assert len(name.encode()) == 254
         imported = tmp_path / ".imported"
@@ -1125,7 +1167,7 @@ class TestTheNumberedSetAsideNameFits:
         assert target.exists() and not archive.exists()
         assert (imported / name).read_bytes() == b"first"
 
-    def test_a_name_too_long_for_the_filesystem_needs_the_operator(self):
+    def test_a_name_too_long_for_the_filesystem_needs_the_operator(self) -> None:
         assert "ENAMETOOLONG" in ingestion._SET_ASIDE_NEEDS_THE_OPERATOR
 
 
@@ -1140,7 +1182,7 @@ class TestAnIncompleteArchiveIsKept:
     _ingestor = staticmethod(TestHandledArchiveIsSetAside._ingestor)
 
     @staticmethod
-    def _tar(tmp_path: Path, names):
+    def _tar(tmp_path: Path, names: Sequence[str]) -> tuple[bytes, int]:
         """(bytes of a complete tar, offset of the second member's header)."""
         import io
 
@@ -1156,10 +1198,12 @@ class TestAnIncompleteArchiveIsKept:
         return path.read_bytes(), boundary
 
     @staticmethod
-    def _members_seen(organize):
+    def _members_seen(organize: MagicMock) -> list[str]:
         return sorted(Path(c.args[0]).name for c in organize.call_args_list)
 
-    def _attempt(self, archive: Path, workspace: Path, organize, caplog):
+    def _attempt(
+        self, archive: Path, workspace: Path, organize: MagicMock, caplog: pytest.LogCaptureFixture
+    ) -> ImportOutcome:
         with (
             patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
             caplog.at_level(logging.INFO),
@@ -1173,8 +1217,8 @@ class TestAnIncompleteArchiveIsKept:
         ["at_entry_boundary", "after_one_end_block", "mid_header", "mid_data"],
     )
     def test_a_tar_without_its_end_marker_is_kept_and_later_imported_whole(
-        self, tmp_path: Path, caplog, cut
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, cut: str
+    ) -> None:
         data, boundary = self._tar(tmp_path, ["a.mp3", "b.mp3"])
         end = len(data.rstrip(b"\0"))
         end += -end % 512  # first end-of-archive block
@@ -1215,8 +1259,8 @@ class TestAnIncompleteArchiveIsKept:
         assert not archive.exists() and not (folder / ".imported").exists()  # all imported: deleted
 
     def test_a_tar_with_its_end_marker_but_no_record_padding_is_complete(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         data, _ = self._tar(tmp_path, ["a.mp3", "b.mp3"])
         end = len(data.rstrip(b"\0"))
         end += -end % 512
@@ -1229,7 +1273,9 @@ class TestAnIncompleteArchiveIsKept:
         assert self._attempt(archive, tmp_path / "ws", organize, caplog) is ImportOutcome.IMPORTED
         assert self._members_seen(organize) == ["a.mp3", "b.mp3"]
 
-    def test_a_gzip_of_a_tar_cut_at_an_entry_boundary_is_kept(self, tmp_path: Path, caplog):
+    def test_a_gzip_of_a_tar_cut_at_an_entry_boundary_is_kept(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         import gzip
 
         data, boundary = self._tar(tmp_path, ["a.mp3", "b.mp3"])
@@ -1247,7 +1293,7 @@ class TestAnIncompleteArchiveIsKept:
         assert self._attempt(archive, tmp_path / "ws", organize, caplog) is ImportOutcome.IMPORTED
         assert self._members_seen(organize) == ["a.mp3", "b.mp3"]
 
-    def test_a_truncated_gzip_fails_on_its_trailer(self, tmp_path: Path):
+    def test_a_truncated_gzip_fails_on_its_trailer(self, tmp_path: Path) -> None:
         """Why a cut .tar.gz copy can't pass as complete: the gzip stream
         itself is short (no trailer), so libarchive refuses it."""
         import gzip
@@ -1268,7 +1314,7 @@ class TestAnIncompleteArchiveIsKept:
 
     def test_a_zip_cut_at_a_member_boundary_fails_without_its_central_directory(
         self, tmp_path: Path
-    ):
+    ) -> None:
         """Why a cut .zip copy can't pass as complete: libarchive reads a zip
         through its central directory, written last; without it the zip fails
         to extract (refused, kept). A zip whose central directory is whole
@@ -1310,8 +1356,12 @@ class TestAnIncompleteRarIsKept:
     @pytest.mark.parametrize("build", [_rar5, _rar4], ids=["rar5", "rar4"])
     @pytest.mark.parametrize("cut", ["at_member_boundary", "without_end_header", "mid_member"])
     def test_a_rar_without_its_end_header_is_kept_and_later_imported_whole(
-        self, tmp_path: Path, caplog, build, cut
-    ):
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        build: Callable[[Members], tuple[bytes, list[int], int]],
+        cut: str,
+    ) -> None:
         data, offsets, end = build(self._MEMBERS)
         offset = {
             "at_member_boundary": offsets[1],
@@ -1340,7 +1390,9 @@ class TestAnIncompleteRarIsKept:
         assert self._members_seen(organize) == ["a.mp3", "b.mp3"]
         assert not archive.exists() and not (folder / ".imported").exists()  # all imported: deleted
 
-    def test_a_file_named_rar_that_is_not_one_is_refused(self, tmp_path: Path, caplog):
+    def test_a_file_named_rar_that_is_not_one_is_refused(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder = tmp_path / "import"
         folder.mkdir()
         archive = folder / "album.rar"
@@ -1374,7 +1426,9 @@ class TestAHugeRarCompletenessCheckIsBounded:
         [_rar5_without_end_header.__func__, _rar4_without_end_header.__func__],
         ids=["rar5", "rar4"],
     )
-    def test_a_stop_request_ends_the_walk_as_incomplete(self, tmp_path: Path, build):
+    def test_a_stop_request_ends_the_walk_as_incomplete(
+        self, tmp_path: Path, build: Callable[[int], bytes]
+    ) -> None:
         archive = tmp_path / "huge.rar"
         archive.write_bytes(build(self._HEADERS))
         calls: list[int] = []
@@ -1392,7 +1446,9 @@ class TestAHugeRarCompletenessCheckIsBounded:
         [_rar5_without_end_header.__func__, _rar4_without_end_header.__func__],
         ids=["rar5", "rar4"],
     )
-    def test_past_the_header_cap_the_archive_counts_as_complete(self, tmp_path: Path, build):
+    def test_past_the_header_cap_the_archive_counts_as_complete(
+        self, tmp_path: Path, build: Callable[[int], bytes]
+    ) -> None:
         archive = tmp_path / "huge.rar"
         archive.write_bytes(build(self._HEADERS))
 
@@ -1415,14 +1471,14 @@ class TestTheCompletenessCheckOnMalformedArchives:
         return b"Rar!\x1a\x07\x01\x00" + b"\0\0\0\0" + size_vint
 
     @staticmethod
-    def _assert_kept(archive: Path, before: bytes, outcome: ImportOutcome):
+    def _assert_kept(archive: Path, before: bytes, outcome: ImportOutcome) -> None:
         assert outcome is not ImportOutcome.IMPORTED
         assert archive.read_bytes() == before
         assert not (archive.parent / ".imported").exists()
 
     def test_a_rar_header_claiming_a_huge_size_is_not_read_into_memory(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         import tracemalloc
 
         claimed = 64 * 1024 * 1024
@@ -1448,7 +1504,9 @@ class TestTheCompletenessCheckOnMalformedArchives:
         assert archive.exists()
         assert not (folder / ".imported").exists()
 
-    def test_a_rar_header_size_beyond_any_integer_does_not_raise(self, tmp_path: Path, caplog):
+    def test_a_rar_header_size_beyond_any_integer_does_not_raise(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder = tmp_path / "import"
         folder.mkdir()
         archive = folder / "vint.rar"
@@ -1463,7 +1521,9 @@ class TestTheCompletenessCheckOnMalformedArchives:
         organize.assert_not_called()
 
     @pytest.mark.parametrize("flip", [20, 25, 30, 35])
-    def test_a_gzip_with_corrupt_data_does_not_raise(self, tmp_path: Path, caplog, flip):
+    def test_a_gzip_with_corrupt_data_does_not_raise(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, flip: int
+    ) -> None:
         import gzip
         import io
 
@@ -1487,7 +1547,7 @@ class TestTheCompletenessCheckOnMalformedArchives:
         )
         organize.assert_not_called()
 
-    def test_any_error_while_walking_the_archive_is_not_raised(self, tmp_path: Path):
+    def test_any_error_while_walking_the_archive_is_not_raised(self, tmp_path: Path) -> None:
         archive = tmp_path / "odd.tar"
         archive.write_bytes(bytes(1024))
         with patch.object(ingestion, "_tar_is_complete", side_effect=ValueError("odd")):
@@ -1504,7 +1564,7 @@ class TestMetadataProbeThatCannotStart:
     _ingestor = staticmethod(TestHandledArchiveIsSetAside._ingestor)
 
     @staticmethod
-    def _organizer(library: Path):
+    def _organizer(library: Path) -> tuple[Organizer, MagicMock]:
         from app.services import organizer
 
         add = MagicMock(return_value=True)
@@ -1518,7 +1578,9 @@ class TestMetadataProbeThatCannotStart:
         ), add
 
     @pytest.mark.parametrize("error", [BlockingIOError, PermissionError, FileNotFoundError])
-    def test_the_organizer_reports_tool_unavailable(self, tmp_path: Path, error):
+    def test_the_organizer_reports_tool_unavailable(
+        self, tmp_path: Path, error: type[Exception]
+    ) -> None:
         song = tmp_path / "import" / "song.mp3"
         song.parent.mkdir(parents=True)
         song.write_bytes(b"audio")
@@ -1531,7 +1593,9 @@ class TestMetadataProbeThatCannotStart:
         assert song.read_bytes() == b"audio"
         add.assert_not_called()
 
-    def test_an_archive_whose_member_cannot_be_probed_is_kept(self, tmp_path: Path, caplog):
+    def test_an_archive_whose_member_cannot_be_probed_is_kept(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder = tmp_path / "import"
         archive = self._zip(folder / "album.zip", **{"a.mp3": "a"})
         before = archive.read_bytes()
@@ -1560,7 +1624,7 @@ class TestAFolderSwappedForALinkDuringTheImport:
     their own import folder). The import moves only the file that was checked,
     never the one the link leads to, which may be another user's file."""
 
-    def test_the_file_the_link_leads_to_is_not_moved(self, tmp_path: Path):
+    def test_the_file_the_link_leads_to_is_not_moved(self, tmp_path: Path) -> None:
         import shutil
 
         from app.models.track_meta_data import TrackMetaData
@@ -1588,7 +1652,7 @@ class TestAFolderSwappedForALinkDuringTheImport:
         )
         swaps = []
 
-        def probe(file_path):
+        def probe(file_path: Path) -> TrackMetaData:
             if not swaps:  # on its first call, after the check: a/x becomes a link to other/x
                 swaps.append(file_path)
                 shutil.rmtree(folder / "a" / "x")
@@ -1611,8 +1675,8 @@ class TestAFolderSwappedForALinkDuringTheImport:
 
     @pytest.mark.parametrize("swapped_by", ["probe", "hash"])
     def test_a_folder_renamed_and_replaced_by_a_link_is_not_imported(
-        self, tmp_path: Path, swapped_by
-    ):
+        self, tmp_path: Path, swapped_by: str
+    ) -> None:
         """The user's folder is kept whole under another name, so the file the
         ingest opened is still there; the path now leads to another file."""
         from app.models.track_meta_data import TrackMetaData
@@ -1629,20 +1693,20 @@ class TestAFolderSwappedForALinkDuringTheImport:
         library.mkdir()
         swaps = []
 
-        def swap():
+        def swap() -> None:
             if not swaps:  # a/x is renamed to a/y, and a/x becomes a link to other/x
                 swaps.append(True)
                 (folder / "a" / "x").rename(folder / "a" / "y")
                 (folder / "a" / "x").symlink_to(theirs.parent, target_is_directory=True)
 
-        def probe(file_path):
+        def probe(file_path: Path) -> TrackMetaData:
             if swapped_by == "probe":
                 swap()
             return TrackMetaData(duration=1.0, artist="artist")
 
         hashed = []
 
-        def compute_identity(path, codec):
+        def compute_identity(path: Path, codec: str | None) -> None:
             hashed.append(path)
             if swapped_by == "hash":
                 swap()
@@ -1678,7 +1742,7 @@ class TestAFolderSwappedForALinkDuringTheImport:
 
     def test_a_folder_that_cannot_be_opened_for_lack_of_permission_is_tried_again(
         self, tmp_path: Path
-    ):
+    ) -> None:
         import errno
 
         folder = tmp_path / "import"
@@ -1711,8 +1775,8 @@ class TestAnArchiveFolderSwappedForALinkDuringTheImport:
 
     @pytest.mark.parametrize("member_imports", [True, False])
     def test_the_archive_the_link_leads_to_is_not_read_or_removed(
-        self, tmp_path: Path, member_imports
-    ):
+        self, tmp_path: Path, member_imports: bool
+    ) -> None:
         from app.models.track_meta_data import TrackMetaData
         from app.services import organizer
 
@@ -1739,7 +1803,7 @@ class TestAnArchiveFolderSwappedForALinkDuringTheImport:
         real_check = ingestion._under_a_linked_folder
         swaps = []
 
-        def check_then_swap(path, import_folder):
+        def check_then_swap(path: Path, import_folder: Path) -> Path | None:
             answer = real_check(path, import_folder)
             if not swaps:  # after the check: a/x becomes a/y, and a/x a link to other/x
                 swaps.append(True)
@@ -1774,7 +1838,7 @@ class TestAFolderSwappedForALinkBeforeTheMoveBack:
     folder, whose watcher would import it)."""
 
     @staticmethod
-    def _arrange(tmp_path: Path, add):
+    def _arrange(tmp_path: Path, add: MagicMock) -> tuple[Path, Path, Path, Organizer]:
         from app.services import organizer
 
         folder = tmp_path / "import"
@@ -1801,7 +1865,7 @@ class TestAFolderSwappedForALinkBeforeTheMoveBack:
         (folder / "a" / "x").symlink_to(other, target_is_directory=True)
 
     @staticmethod
-    def _import(tmp_path: Path, folder: Path, org):
+    def _import(tmp_path: Path, folder: Path, org: Organizer) -> ImportOutcome:
         from app.models.track_meta_data import TrackMetaData
 
         with (
@@ -1815,7 +1879,7 @@ class TestAFolderSwappedForALinkBeforeTheMoveBack:
                 folder / "a" / "x" / "song.flac", imported_dir=folder / ".imported"
             )
 
-    def test_a_row_not_added_puts_the_file_back_into_its_own_folder(self, tmp_path: Path):
+    def test_a_row_not_added_puts_the_file_back_into_its_own_folder(self, tmp_path: Path) -> None:
         add = MagicMock(return_value=False)
         folder, other, library, org = self._arrange(tmp_path, add)
         add.side_effect = lambda track: (self._swap(folder, other), False)[1]
@@ -1828,12 +1892,14 @@ class TestAFolderSwappedForALinkBeforeTheMoveBack:
         assert (folder / "a" / "y" / "song.flac").read_bytes() == b"mine!"
         assert [p for p in library.rglob("*") if p.is_file()] == []
 
-    def test_a_path_taken_puts_the_file_back_into_its_own_folder_and_stops(self, tmp_path: Path):
+    def test_a_path_taken_puts_the_file_back_into_its_own_folder_and_stops(
+        self, tmp_path: Path
+    ) -> None:
         from app.database.core import TrackPathTaken
 
         calls = []
 
-        def add_once_taken(track):
+        def add_once_taken(track: Track) -> bool:
             calls.append(track)
             if len(calls) == 1:
                 self._swap(folder, other)
@@ -1864,38 +1930,38 @@ class TestTheCompletenessCheckIsBounded:
         data = info.tobuf(format=tarfile.USTAR_FORMAT) + bytes(size) + bytes(-size % 512)
         return data + (bytes(1024) if end_marker else b"")
 
-    class _Counting:
-        def __init__(self, data: bytes):
-            import io
-
-            self._f = io.BytesIO(data)
+    class _Counting(io.BytesIO):
+        def __init__(self, data: bytes) -> None:
+            super().__init__(data)
             self.read_bytes = 0
 
-        def read(self, n=-1):
-            block = self._f.read(n)
+        def read(self, n: int | None = -1, /) -> bytes:
+            block = super().read(n)
             self.read_bytes += len(block)
             return block
 
-    def test_the_walk_stops_at_the_byte_budget_and_lets_the_inspection_decide(self):
+    def test_the_walk_stops_at_the_byte_budget_and_lets_the_inspection_decide(self) -> None:
         f = self._Counting(self._tar_of_zeros(8 * 1024 * 1024, end_marker=False))
 
         assert ingestion._tar_is_complete(f, max_bytes=1024 * 1024) is True
         assert f.read_bytes <= 2 * 1024 * 1024 + 512
 
-    def test_without_a_budget_the_walk_reads_to_the_end(self):
+    def test_without_a_budget_the_walk_reads_to_the_end(self) -> None:
         f = self._Counting(self._tar_of_zeros(3 * 1024 * 1024, end_marker=False))
 
         assert ingestion._tar_is_complete(f) is False
         assert f.read_bytes >= 3 * 1024 * 1024
 
-    def test_the_walk_stops_when_the_server_stops(self):
+    def test_the_walk_stops_when_the_server_stops(self) -> None:
         f = self._Counting(self._tar_of_zeros(8 * 1024 * 1024, end_marker=True))
 
         assert ingestion._tar_is_complete(f, should_stop=lambda: True) is False
         assert f.read_bytes <= 1024 * 1024 + 512
 
     @staticmethod
-    def _ingestor(workspace: Path, organize=None):
+    def _ingestor(
+        workspace: Path, organize: Callable[[Path], ImportOutcome | bool] | None = None
+    ) -> Ingestor:
         from app.services.import_archive import ArchiveUnpacker
 
         return ingestion.Ingestor(
@@ -1906,7 +1972,7 @@ class TestTheCompletenessCheckIsBounded:
             )
         )
 
-    def test_a_gzip_bomb_still_being_copied_is_refused_by_its_ratio(self, tmp_path: Path):
+    def test_a_gzip_bomb_still_being_copied_is_refused_by_its_ratio(self, tmp_path: Path) -> None:
         """Without the budget the walk would inflate it all and call it
         incomplete (kept, and inflated again at every start)."""
         import gzip
@@ -1923,7 +1989,7 @@ class TestTheCompletenessCheckIsBounded:
 
     def test_an_unchanged_refused_archive_is_not_checked_for_completeness_again(
         self, tmp_path: Path
-    ):
+    ) -> None:
         folder = tmp_path / "import"
         folder.mkdir()
         archive = folder / "five.tar"
@@ -1948,7 +2014,7 @@ class TestTheCompletenessCheckIsBounded:
         assert check.call_count == 1
 
 
-def test_the_completeness_walk_caps_the_number_of_headers():
+def test_the_completeness_walk_caps_the_number_of_headers() -> None:
     """Without the cap, 2M empty headers took 7.8 s."""
     raw = b"".join(
         tarfile.TarInfo(f"{i}.txt").tobuf(format=tarfile.USTAR_FORMAT) for i in range(100)
@@ -1974,13 +2040,15 @@ class TestTheIngestProbesAreBounded:
     SHARED_BOUND_S = 0.417
 
     @pytest.fixture(autouse=True)
-    def _song(self, monkeypatch, tmp_path):
+    def _song(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         self.monkeypatch = monkeypatch
         self.song = tmp_path / "import" / "song.mp3"
         self.song.parent.mkdir(parents=True)
         self.song.write_bytes(b"audio")
 
-    def _pipeline(self, tmp_path, db, registry=None):
+    def _pipeline(
+        self, tmp_path: Path, db: OwnedTestDatabase, registry: FfmpegProcessRegistry | None = None
+    ) -> tuple[Organizer, Ingestor]:
         from app.services.cover_art_manager import CoverArtContext, CoverArtManager
         from app.services.pipeline import make_pipeline
 
@@ -1995,7 +2063,7 @@ class TestTheIngestProbesAreBounded:
         )
         return organizer, ingestor
 
-    def _timing_out(self, module):
+    def _timing_out(self, module: ModuleType) -> CaptureRunner:
         from app.services import audio_identity
         from app.services.ffmpeg_runner import CaptureTimeout
         from tests.tool_stand_ins import CaptureRunner
@@ -2005,7 +2073,9 @@ class TestTheIngestProbesAreBounded:
         self.monkeypatch.setattr(module, "run_capture", runner)
         return runner
 
-    def _killed_on_arrival(self, module, registry):
+    def _killed_on_arrival(
+        self, module: ModuleType, registry: FfmpegProcessRegistry
+    ) -> CaptureRunner:
         """The probe as a closed registry ends it: the child it starts is
         registered under the probe's job id and killed on arrival."""
         import signal
@@ -2020,13 +2090,14 @@ class TestTheIngestProbesAreBounded:
             ffmpeg_runner.os, "killpg", lambda pid, sig: kills.append((pid, sig))
         )
 
-        def run(cmd, **kwargs):
+        def run(cmd: list[str], **kwargs: ToolOptions) -> CaptureResult:
             options = kwargs["options"]
             assert options.registry is registry
             assert options.job_id is not None
             child = types.SimpleNamespace(pid=48151)
             try:
-                registry.register(options.job_id, child)
+                # Reason: a stand-in child is registered where a real Popen is expected
+                registry.register(options.job_id, child)  # pyright: ignore[reportArgumentType]
                 assert kills == [(48151, signal.SIGKILL)]
             finally:
                 registry.discard(options.job_id)
@@ -2035,7 +2106,7 @@ class TestTheIngestProbesAreBounded:
         self.monkeypatch.setattr(module, "run_capture", run)
         return runner
 
-    def test_a_hung_quick_check_is_unavailable_for_now_within_the_bound(self):
+    def test_a_hung_quick_check_is_unavailable_for_now_within_the_bound(self) -> None:
         runner = self._timing_out(ingestion)
         with pytest.raises(ingestion.ProbeUnavailable) as raised:
             ingestion.does_music_pass_quick_check(self.song)
@@ -2043,7 +2114,9 @@ class TestTheIngestProbesAreBounded:
         assert [call["timeout_s"] for _, call in runner.calls] == [self.SHARED_BOUND_S]
         assert "not found" not in str(raised.value)
 
-    def test_a_hung_metadata_probe_leaves_the_file_for_the_next_scan(self, tmp_path, db):
+    def test_a_hung_metadata_probe_leaves_the_file_for_the_next_scan(
+        self, tmp_path: Path, db: OwnedTestDatabase
+    ) -> None:
         from app.services import metadata
 
         runner = self._timing_out(metadata)
@@ -2056,8 +2129,8 @@ class TestTheIngestProbesAreBounded:
         assert db.get_tracks(owner_id=db.owner_id) == []
 
     def test_a_closed_registry_ends_the_quick_check_without_waiting_out_the_bound(
-        self, tmp_path, db
-    ):
+        self, tmp_path: Path, db: OwnedTestDatabase
+    ) -> None:
         from app.services.ffmpeg_runner import FfmpegProcessRegistry
 
         registry = FfmpegProcessRegistry()
@@ -2071,8 +2144,8 @@ class TestTheIngestProbesAreBounded:
         assert self.song.read_bytes() == b"audio"
 
     def test_a_closed_registry_ends_the_metadata_probe_without_waiting_out_the_bound(
-        self, tmp_path, db
-    ):
+        self, tmp_path: Path, db: OwnedTestDatabase
+    ) -> None:
         from app.services import metadata
         from app.services.ffmpeg_runner import FfmpegProcessRegistry
 
@@ -2094,17 +2167,17 @@ class TestTheIngestProbesAreBounded:
 class _CountedSlots(threading.BoundedSemaphore):
     """The semaphore of the shared unpack slots, counting how many are held."""
 
-    def __init__(self, n):
+    def __init__(self, n: int) -> None:
         super().__init__(n)
         self.held = 0
 
-    def acquire(self, *args, **kwargs):
-        got = super().acquire(*args, **kwargs)
+    def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
+        got = super().acquire(blocking, timeout)
         if got:
             self.held += 1
         return got
 
-    def release(self, n=1):
+    def release(self, n: int = 1) -> None:
         self.held -= n
         super().release(n)
 
@@ -2115,14 +2188,21 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
     archive reserves nothing and unpacks nothing."""
 
     @pytest.fixture(autouse=True)
-    def _slots(self, monkeypatch):
+    def _slots(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.unpack_slots = _CountedSlots(upload_zip.CONCURRENT_UNPACKS)
         monkeypatch.setattr(upload_zip, "unpack_slots", upload_zip.UnpackSlots(self.unpack_slots))
         monkeypatch.setattr(import_archive, "_SLOT_POLL_S", 0.01)
         monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
         self.monkeypatch = monkeypatch
 
-    def _ingestor(self, db, tmp_path, pool, organize, should_stop=lambda: False):
+    def _ingestor(
+        self,
+        db: OwnedTestDatabase,
+        tmp_path: Path,
+        pool: WorkPool | None,
+        organize: Callable[[Path], ImportOutcome | bool],
+        should_stop: Callable[[], bool] = lambda: False,
+    ) -> Ingestor:
         from tests.owned_database import add_test_user
         from tests.upload_zip_fixtures import LedgerSpy, make_ledger
 
@@ -2143,7 +2223,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         )
 
     @staticmethod
-    def _archive(tmp_path, *names):
+    def _archive(tmp_path: Path, *names: str) -> Path:
         folder = tmp_path / "import"
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / "album.zip"
@@ -2152,12 +2232,12 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
                 z.writestr(name, f"audio of {name}")
         return path
 
-    def _reservations(self):
+    def _reservations(self) -> list[dict]:
         from tests.identity_worker_fixtures import sql
 
         return sql(self.db, "SELECT owner_id, purpose, bytes FROM storage_reservations")
 
-    def _left_untouched(self, archive, before, organize):
+    def _left_untouched(self, archive: Path, before: bytes, organize: MagicMock) -> None:
         assert archive.read_bytes() == before
         assert not (archive.parent / ".imported").exists()
         organize.assert_not_called()
@@ -2165,13 +2245,13 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         assert self.ledger.reserves == [] and self._reservations() == []
         assert self.unpack_slots.held == 0
 
-    def _reweighs(self):
+    def _reweighs(self) -> list[int]:
         from app.services import work_pool
 
         asked = []
-        real = work_pool.Slot.reweigh
+        real: Callable[..., bool] = work_pool.Slot.reweigh
 
-        def reweigh(slot, slots, **kwargs):
+        def reweigh(slot: Slot, slots: int, **kwargs: object) -> bool:
             asked.append(slots)
             return real(slot, slots, **kwargs)
 
@@ -2180,14 +2260,14 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
 
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     def test_the_unpack_slot_comes_first_and_the_pool_slot_lasts_to_the_last_member(
-        self, db, tmp_path, hard_max
-    ):
+        self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
+    ) -> None:
         from app.services.work_pool import WorkPool
 
         pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
         seen = []
 
-        def note(what):
+        def note(what: str) -> None:
             seen.append((what, self.unpack_slots.held, pool.running))
 
         real_complete, real_inspect = ingestion.archive_is_complete, import_archive.inspect
@@ -2216,8 +2296,8 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
 
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     def test_a_third_archive_holds_no_pool_slot_while_both_unpack_slots_are_taken(
-        self, db, tmp_path, hard_max
-    ):
+        self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
+    ) -> None:
         from app.services.work_pool import WorkPool
 
         pool = WorkPool(
@@ -2225,7 +2305,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         )
         waits = []
 
-        def should_stop():
+        def should_stop() -> bool:
             waits.append((pool.running, len(self.ledger.reserves)))
             return len(waits) >= 3
 
@@ -2248,8 +2328,8 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
 
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     def test_a_stop_while_waiting_for_the_pool_slot_leaves_the_archive_with_nothing_reserved(
-        self, db, tmp_path, hard_max
-    ):
+        self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
+    ) -> None:
         from app.services.work_pool import WorkLevel, WorkPool
 
         # A budget of one, so the other job's slot leaves none, at either hard maximum.
@@ -2259,7 +2339,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         )
         waits = []
 
-        def should_stop():
+        def should_stop() -> bool:
             waits.append((self.unpack_slots.held, len(self.ledger.reserves)))
             return len(waits) >= 3
 
@@ -2279,7 +2359,9 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
 
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     @pytest.mark.parametrize("wide", ["b.flac", "b.m4a"])
-    def test_a_wide_member_reweighs_the_slot_once_to_three(self, db, tmp_path, wide, hard_max):
+    def test_a_wide_member_reweighs_the_slot_once_to_three(
+        self, db: OwnedTestDatabase, tmp_path: Path, wide: str, hard_max: int
+    ) -> None:
         from app.services.work_pool import WIDE_DECODE_SLOTS, WorkPool
 
         asked = self._reweighs()
@@ -2303,8 +2385,8 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
 
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     def test_a_stop_between_members_leaves_the_archive_and_the_next_attempt_unpacks_it_again(
-        self, db, tmp_path, hard_max
-    ):
+        self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
+    ) -> None:
         from app.services.work_pool import WorkPool
 
         pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
@@ -2315,7 +2397,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
             import_archive, "inspect", lambda *a, **k: inspected.append(1) or real_inspect(*a, **k)
         )
 
-        def organize(path):
+        def organize(path: Path) -> ImportOutcome:
             if not inspected[1:]:  # the first attempt stops after its first member
                 stop.append(True)
             return ImportOutcome.IMPORTED
@@ -2348,15 +2430,15 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
 
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     def test_a_members_probes_run_under_the_archives_slot_at_low_priority(
-        self, db, tmp_path, hard_max
-    ):
+        self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
+    ) -> None:
         from app.services import metadata
         from app.services.work_pool import WorkLevel, WorkPool
 
         pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
         seen = []
 
-        def record(what):
+        def record(what: str) -> None:
             with metadata.probe_registration() as options:
                 seen.append((what, options.held, options.low_priority))
 
@@ -2383,8 +2465,8 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
 
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     def test_through_a_pooled_watcher_the_unpack_slot_is_taken_with_no_slot_of_the_archive_held(
-        self, db, tmp_path, hard_max
-    ):
+        self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
+    ) -> None:
         from app.services import file_watcher
         from app.services.work_pool import WorkPool
 
@@ -2423,21 +2505,22 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     @pytest.mark.parametrize("wide", ["b.flac", "b.m4a"])
     def test_a_wide_member_reweighs_once_after_the_inspection_and_before_the_reservation(
-        self, db, tmp_path, wide, hard_max
-    ):
+        self, db: OwnedTestDatabase, tmp_path: Path, wide: str, hard_max: int
+    ) -> None:
         from app.services import work_pool
         from app.services.work_pool import WIDE_DECODE_SLOTS, WorkPool
 
         pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
         seen = []
-        real_inspect, real_reweigh = import_archive.inspect, work_pool.Slot.reweigh
+        real_inspect = import_archive.inspect
+        real_reweigh: Callable[..., bool] = work_pool.Slot.reweigh
         self.monkeypatch.setattr(
             import_archive,
             "inspect",
             lambda *a, **k: seen.append("inspect") or real_inspect(*a, **k),
         )
 
-        def reweigh(slot, slots, **kwargs):
+        def reweigh(slot: Slot, slots: int, **kwargs: object) -> bool:
             seen.append(("reweigh", slots, len(self.ledger.reserves)))
             return real_reweigh(slot, slots, **kwargs)
 
@@ -2467,8 +2550,8 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
 
     @pytest.mark.parametrize("hard_max", [4, 12])
     def test_a_stopped_reweigh_leaves_no_slot_of_the_archive_and_counts_no_finished_job(
-        self, db, tmp_path, hard_max
-    ):
+        self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
+    ) -> None:
         from app.services import work_pool
         from app.services.work_pool import WorkLevel, WorkPool
 
@@ -2478,9 +2561,9 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
             pool, WorkLevel.BULK, source="upload_check", slots=2, should_stop=lambda: False
         )
         waiting = []
-        real_reweigh = work_pool.Slot.reweigh
+        real_reweigh: Callable[..., bool] = work_pool.Slot.reweigh
 
-        def reweigh(slot, slots, **kwargs):
+        def reweigh(slot: Slot, slots: int, **kwargs: object) -> bool:
             waiting.append(slots)  # three cannot be granted beside the other job's two: it waits
             return real_reweigh(slot, slots, **kwargs)
 
@@ -2502,8 +2585,8 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
 
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     def test_a_stopped_archive_counts_no_finished_job_and_an_imported_one_counts_one(
-        self, db, tmp_path, hard_max
-    ):
+        self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
+    ) -> None:
         from app.services.work_pool import WorkPool
 
         pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
@@ -2536,8 +2619,8 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
 @pytest.mark.parametrize("hard_max", POOL_SIZES)
 @pytest.mark.parametrize("change", ["size", "mtime"])
 def test_a_file_changed_while_it_waited_for_its_slot_goes_through_the_quiet_window_again(
-    tmp_path: Path, change, hard_max
-):
+    tmp_path: Path, change: str, hard_max: int
+) -> None:
     """The file is compared, after the grant, with what its quiet window ended
     on. A difference gives the slot back and sends the file through the quiet
     window again; nothing of it is imported before."""
@@ -2550,9 +2633,9 @@ def test_a_file_changed_while_it_waited_for_its_slot_goes_through_the_quiet_wind
     song.write_bytes(b"first copy")
     pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
     grants = []
-    real_acquire = pool.acquire
+    real_acquire: Callable[..., Slot | None] = pool.acquire
 
-    def acquire(*args, **kwargs):
+    def acquire(*args: object, **kwargs: object) -> Slot | None:
         grants.append(pool.running)
         if len(grants) == 1:  # the file changes while this request waits
             if change == "size":
@@ -2565,7 +2648,7 @@ def test_a_file_changed_while_it_waited_for_its_slot_goes_through_the_quiet_wind
     pool.acquire = acquire
     handed = []
 
-    def on_file(path):
+    def on_file(path: Path) -> ImportOutcome:
         handed.append((len(grants), path.read_bytes(), pool.running))
         return ImportOutcome.IMPORTED
 
@@ -2590,7 +2673,9 @@ class TestALeftBehindFileSaysItIsTriedAgain:
     OWNER = 7
 
     @classmethod
-    def _ingestor(cls, tmp_path: Path, organize) -> ingestion.Ingestor:
+    def _ingestor(
+        cls, tmp_path: Path, organize: Callable[[Path], ImportOutcome | bool]
+    ) -> ingestion.Ingestor:
         return ingestion.Ingestor(
             ingestion.IngestorContext(
                 workspace_dir=tmp_path / "workspace",
@@ -2602,7 +2687,9 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         )
 
     @staticmethod
-    def _under_a_note(ingestor, path: Path, imported_dir: Path):
+    def _under_a_note(
+        ingestor: Ingestor, path: Path, imported_dir: Path
+    ) -> tuple[ImportOutcome, AttemptNote]:
         from app.services.import_outcome import AttemptNote, attempt_note
 
         note = AttemptNote()
@@ -2613,7 +2700,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
             attempt_note.reset(token)
 
     @staticmethod
-    def _operator_lines(caplog):
+    def _operator_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
         return [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
 
     @pytest.mark.parametrize(
@@ -2624,8 +2711,12 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         ],
     )
     def test_a_loose_file_left_behind_gets_one_line_in_its_note(
-        self, tmp_path: Path, caplog, error, expected
-    ):
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        error: Exception,
+        expected: ImportOutcome,
+    ) -> None:
         folder = tmp_path / "import"
         folder.mkdir()
         music_path = folder / "song.mp3"
@@ -2640,14 +2731,14 @@ class TestALeftBehindFileSaysItIsTriedAgain:
 
         assert outcome is expected
         assert note.lines == [
-            f"A file in an import folder of user {self.OWNER} was not imported now ({expected.value});"
-            " it is tried again later."
+            f"A file in an import folder of user {self.OWNER} was not imported now "
+            f"({expected.value}); it is tried again later."
         ]
         assert self._operator_lines(caplog) == []  # the watcher's list writes it, once
 
     def test_the_promise_of_a_later_try_is_kept_apart_from_the_note_s_other_lines(
         self, tmp_path: Path
-    ):
+    ) -> None:
         folder = tmp_path / "import"
         folder.mkdir()
         music_path = folder / "song.mp3"
@@ -2660,12 +2751,12 @@ class TestALeftBehindFileSaysItIsTriedAgain:
             _outcome, note = self._under_a_note(svc, music_path, folder / ".imported")
 
         assert note.promises == [
-            f"A file in an import folder of user {self.OWNER} was not imported now (database_error);"
-            " it is tried again later."
+            f"A file in an import folder of user {self.OWNER} was not imported "
+            "now (database_error); it is tried again later."
         ]
         assert note.kept_lines() == []
 
-    def test_an_operator_line_told_as_a_promise_is_kept_in_the_promises_too(self):
+    def test_an_operator_line_told_as_a_promise_is_kept_in_the_promises_too(self) -> None:
         from app.services.import_outcome import AttemptNote, attempt_note, tell_operator
 
         note = AttemptNote()
@@ -2679,10 +2770,12 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         assert (note.lines, note.promises) == (["a diagnostic 1", "a promise 2"], ["a promise 2"])
 
     @staticmethod
-    def _own_lines(note):
+    def _own_lines(note: AttemptNote) -> list[tuple[str, str]]:
         return [(own.name, line) for own, line in note.logged_lines]
 
-    def test_a_loose_file_without_its_tool_writes_nothing_at_once(self, tmp_path: Path, caplog):
+    def test_a_loose_file_without_its_tool_writes_nothing_at_once(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder = tmp_path / "import"
         folder.mkdir()
         music_path = folder / "song.flac"
@@ -2709,8 +2802,8 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         ]
 
     def test_an_archive_kept_for_a_missing_tool_writes_nothing_at_once(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder = tmp_path / "import"
         archive = TestHandledArchiveIsSetAside._zip(folder / "album.zip", **{"a.mp3": "a" * 40})
         svc = self._ingestor(tmp_path, MagicMock())
@@ -2733,7 +2826,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
             )
         ]
 
-    def test_ffprobe_not_found_goes_into_the_note(self, caplog):
+    def test_ffprobe_not_found_goes_into_the_note(self, caplog: pytest.LogCaptureFixture) -> None:
         from app.services.import_outcome import AttemptNote, attempt_note
 
         note = AttemptNote()
@@ -2749,11 +2842,16 @@ class TestALeftBehindFileSaysItIsTriedAgain:
             attempt_note.reset(token)
 
         assert note.lines == [
-            "ffprobe was not found on the server's PATH: install ffmpeg so that files can be imported."
+            (
+                "ffprobe was not found on the server's PATH: install ffmpeg so that "
+                "files can be imported."
+            )
         ]
         assert caplog.records == []
 
-    def test_ffprobe_unavailable_for_a_file_goes_into_the_note(self, tmp_path: Path, caplog):
+    def test_ffprobe_unavailable_for_a_file_goes_into_the_note(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from app.services.import_outcome import AttemptNote, attempt_note
         from app.services.organizer import Organizer, OrganizerContext
 
@@ -2787,8 +2885,8 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         assert caplog.records == []
 
     def test_a_file_with_no_readable_tags_says_so_without_an_internal_name(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from app.services.organizer import Organizer, OrganizerContext
 
         music_path = tmp_path / "song.flac"
@@ -2811,13 +2909,16 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         assert outcome is ImportOutcome.FAILS_CHECK
         lines = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
         assert lines == [
-            f"song.flac of user {self.OWNER} was not imported: its tags and audio details could not be read."
+            (
+                f"song.flac of user {self.OWNER} was not imported: its tags and audio details "
+                "could not be read."
+            )
         ]
         assert "TrackMetaData" not in lines[0]
 
     def test_a_file_removed_during_its_tag_read_is_a_changed_attempt_with_no_unreadable_line(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from app.services.organizer import Organizer, OrganizerContext
 
         music_path = tmp_path / "song.flac"
@@ -2844,8 +2945,8 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == []
 
     def test_a_file_whose_folder_was_moved_away_during_its_tag_read_is_a_changed_attempt(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from app.services import file_ops
         from app.services.organizer import Organizer, OrganizerContext
 
@@ -2865,11 +2966,11 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         fd = os.open(folder, os.O_RDONLY)
         token = file_ops.opened_source.set(
             file_ops.OpenedSource(
-                music_path, fd, "song.flac", file_identity("song.flac", dir_fd=fd)
+                music_path, fd, "song.flac", must(file_identity("song.flac", dir_fd=fd))
             )
         )
 
-        def move_the_folder_away(**kw):
+        def move_the_folder_away(**kw: object) -> None:
             os.rename(folder, tmp_path / "away")
 
         try:
@@ -2887,12 +2988,14 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         assert outcome is ImportOutcome.CHANGED
         assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == []
 
-    def test_the_tool_unavailable_line_states_the_look_interval_the_waiting_list_uses(self):
+    def test_the_tool_unavailable_line_states_the_look_interval_the_waiting_list_uses(self) -> None:
         from app.services.waiting_work import LOOK_INTERVAL_S
 
         assert f"every {LOOK_INTERVAL_S // 60} minutes" in ingestion.TOOL_UNAVAILABLE_LINE
 
-    def test_a_loose_file_refused_for_its_own_reason_gets_no_such_line(self, tmp_path: Path):
+    def test_a_loose_file_refused_for_its_own_reason_gets_no_such_line(
+        self, tmp_path: Path
+    ) -> None:
         folder = tmp_path / "import"
         folder.mkdir()
         music_path = folder / "song.mp3"
@@ -2904,7 +3007,9 @@ class TestALeftBehindFileSaysItIsTriedAgain:
 
         assert (outcome, note.lines) == (ImportOutcome.DUPLICATE, [])
 
-    def _refused_set_aside(self, tmp_path: Path, monkeypatch):
+    def _refused_set_aside(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> tuple[Path, Path, Ingestor, MagicMock, ImportOutcome, AttemptNote]:
         folder = tmp_path / "import"
         archive = TestHandledArchiveIsSetAside._zip(
             folder / "album.zip", **{"a.mp3": "a", "dup.mp3": "d"}
@@ -2917,7 +3022,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         real_rename = os.rename
         refused = []
 
-        def refuse_once(src, dst, **kwargs):
+        def refuse_once(src: StrOrBytesPath, dst: StrOrBytesPath, **kwargs: int | None) -> None:
             if not refused:
                 refused.append(src)
                 raise OSError(13, os.strerror(13))  # EACCES: it may pass
@@ -2930,33 +3035,33 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         return folder, archive, svc, organize, first, note
 
     def test_a_set_aside_that_may_pass_says_moving_it_aside_is_tried_again(
-        self, tmp_path: Path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         _folder, _archive, _svc, _organize, first, note = self._refused_set_aside(
             tmp_path, monkeypatch
         )
 
         assert (first, note.retry) == (ImportOutcome.MOVE_FAILED, True)
         assert note.lines == [
-            f"An archive in an import folder of user {self.OWNER} could not be set aside in .imported"
-            " (EACCES); moving it aside is tried again later."
+            f"An archive in an import folder of user {self.OWNER} could not be set "
+            "aside in .imported (EACCES); moving it aside is tried again later."
         ]
 
     def test_the_set_aside_promise_is_kept_apart_from_the_note_s_other_lines(
-        self, tmp_path: Path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         _folder, _archive, _svc, _organize, _first, note = self._refused_set_aside(
             tmp_path, monkeypatch
         )
 
         assert note.promises == [
-            f"An archive in an import folder of user {self.OWNER} could not be set aside in .imported"
-            " (EACCES); moving it aside is tried again later."
+            f"An archive in an import folder of user {self.OWNER} could not be set "
+            "aside in .imported (EACCES); moving it aside is tried again later."
         ]
 
     def test_the_retried_set_aside_repeats_the_count_with_members_already_in_the_library(
-        self, tmp_path: Path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder = tmp_path / "import"
         archive = TestHandledArchiveIsSetAside._zip(
             folder / "album.zip", **{"a.mp3": "a", "song.mp3": "s", "dup.mp3": "d"}
@@ -2970,7 +3075,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         real_rename = os.rename
         refused = []
 
-        def refuse_once(src, dst, **kwargs):
+        def refuse_once(src: StrOrBytesPath, dst: StrOrBytesPath, **kwargs: int | None) -> None:
             if not refused:
                 refused.append(src)
                 raise OSError(13, os.strerror(13))
@@ -2991,8 +3096,8 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         assert len(lines) == 1 and "2 imported, 1 refused" in lines[0]
 
     def test_a_replaced_archive_is_not_moved_aside_by_the_old_ones_retry(
-        self, tmp_path: Path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         folder, archive, svc, organize, first, _ = self._refused_set_aside(tmp_path, monkeypatch)
         assert first is ImportOutcome.MOVE_FAILED
         other = TestHandledArchiveIsSetAside._zip(
@@ -3018,14 +3123,14 @@ class TestARerunArchiveMeetsItsOwnEarlierImports:
     the archive aside, as before."""
 
     @pytest.fixture
-    def rig(self, tmp_path, monkeypatch):
+    def rig(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
         from tests.name_clash_rig import Rig
 
         monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
         return Rig(tmp_path, monkeypatch)
 
     @staticmethod
-    def _archive(rig) -> tuple[Path, Path]:
+    def _archive(rig: Rig) -> tuple[Path, Path]:
         folder = rig.tmp / "import-folder"
         archive = TestHandledArchiveIsSetAside._zip(
             folder / "a.zip", **{"a.flac": "one|tags", "b.flac": "two|tags"}
@@ -3033,10 +3138,12 @@ class TestARerunArchiveMeetsItsOwnEarlierImports:
         return archive, folder / ".imported"
 
     @staticmethod
-    def _ingest(rig, archive: Path, imported_dir: Path, *, unavailable: str | None = None):
+    def _ingest(
+        rig: Rig, archive: Path, imported_dir: Path, *, unavailable: str | None = None
+    ) -> tuple[ImportOutcome, AttemptNote]:
         from tests.name_clash_rig import META
 
-        def metadata(file_path):
+        def metadata(file_path: Path) -> TrackMetaData:
             if Path(file_path).name == unavailable:
                 raise ingestion.ProbeUnavailable("ffprobe did not finish")
             return META
@@ -3049,7 +3156,7 @@ class TestARerunArchiveMeetsItsOwnEarlierImports:
                 rig.ingestor, archive, imported_dir
             )
 
-    def test_an_archive_whose_every_track_is_in_after_a_retry_is_deleted(self, rig):
+    def test_an_archive_whose_every_track_is_in_after_a_retry_is_deleted(self, rig: Rig) -> None:
         archive, imported_dir = self._archive(rig)
         first, _ = self._ingest(rig, archive, imported_dir, unavailable="b.flac")
         assert first is ImportOutcome.TOOL_UNAVAILABLE
@@ -3063,7 +3170,7 @@ class TestARerunArchiveMeetsItsOwnEarlierImports:
         assert not archive.exists()
         assert not (imported_dir / "a.zip").exists()
 
-    def test_a_library_copy_with_other_bytes_still_sets_the_archive_aside(self, rig):
+    def test_a_library_copy_with_other_bytes_still_sets_the_archive_aside(self, rig: Rig) -> None:
         archive, imported_dir = self._archive(rig)
         rig.seed_track("a.flac", b"one|other tags")
 
@@ -3075,7 +3182,7 @@ class TestARerunArchiveMeetsItsOwnEarlierImports:
         assert not archive.exists()
         assert (imported_dir / "a.zip").exists()
 
-    def test_a_loose_file_with_the_same_bytes_in_the_library_is_a_duplicate(self, rig):
+    def test_a_loose_file_with_the_same_bytes_in_the_library_is_a_duplicate(self, rig: Rig) -> None:
         from tests.name_clash_rig import META
 
         rig.seed_track("a.flac", b"one|tags")
@@ -3099,8 +3206,8 @@ class TestAnArchiveMemberIsOnDiskBeforeTheArchiveGoes:
     folder flushed, row committed, archive removed."""
 
     def test_the_member_is_flushed_before_its_row_and_the_row_before_the_archive_is_removed(
-        self, tmp_path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from app.core import durable_fs
         from app.services import file_ops
         from tests.name_clash_rig import Rig
@@ -3109,7 +3216,7 @@ class TestAnArchiveMemberIsOnDiskBeforeTheArchiveGoes:
         rig = Rig(tmp_path, monkeypatch)
         events = []
 
-        def where(path):
+        def where(path: Path | str) -> str:
             path = Path(path)
             if rig.tmp / "workspace" in path.parents:
                 return "workspace"
@@ -3122,19 +3229,19 @@ class TestAnArchiveMemberIsOnDiskBeforeTheArchiveGoes:
         )
         real_add_track = rig.db.add_track
 
-        def fsync_file(path):
+        def fsync_file(path: Path) -> None:
             events.append(("fsync_file", Path(path).name))
             return real_fsync_file(path)
 
-        def fsync_dir(path):
+        def fsync_dir(path: Path) -> None:
             events.append(("fsync_dir", where(path)))
             return real_fsync_dir(path)
 
-        def add_track(track, *args, **kwargs):
+        def add_track(track: Track, *args: object, **kwargs: object) -> bool:
             events.append(("add_track", Path(track.file_path).name))
             return real_add_track(track, *args, **kwargs)
 
-        def unlink(path, *args, **kwargs):
+        def unlink(path: StrPath, *args: int, **kwargs: int | None) -> None:
             if str(path).endswith("a.zip"):
                 events.append(("unlink", Path(path).name))
             return real_unlink(path, *args, **kwargs)
@@ -3184,14 +3291,16 @@ class TestALinkedFolderThatIsNotFollowedIsNamedOnce:
         return folder, folder / "Album" / "a.flac"
 
     @staticmethod
-    def _lines(caplog) -> list[str]:
+    def _lines(caplog: pytest.LogCaptureFixture) -> list[str]:
         return [
             r.getMessage()
             for r in caplog.records
             if r.levelno >= logging.WARNING and "Album" in r.getMessage()
         ]
 
-    def test_the_look_names_a_linked_folder_once_per_version(self, tmp_path: Path, caplog):
+    def test_the_look_names_a_linked_folder_once_per_version(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from app.services.file_watcher import FileWatcher
 
         folder, _ = self._linked_album(tmp_path)
@@ -3220,7 +3329,9 @@ class TestALinkedFolderThatIsNotFollowedIsNamedOnce:
         finally:
             watcher.executor.shutdown(wait=True)
 
-    def test_a_file_under_a_linked_folder_is_not_called_not_audio(self, tmp_path: Path, caplog):
+    def test_a_file_under_a_linked_folder_is_not_called_not_audio(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder, path = self._linked_album(tmp_path)
         organize = MagicMock(return_value=ImportOutcome.IMPORTED)
         svc = ingestion.Ingestor(
@@ -3243,7 +3354,9 @@ class TestALinkedFolderThatIsNotFollowedIsNamedOnce:
         assert self._lines(caplog) == [self.SENTENCE.replace("Album is", "sam/Album is")]
         organize.assert_not_called()
 
-    def test_one_link_is_named_once_across_a_look_and_an_ingest(self, tmp_path: Path, caplog):
+    def test_one_link_is_named_once_across_a_look_and_an_ingest(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from app.services.file_watcher import FileWatcher
 
         folder, path = self._linked_album(tmp_path)
@@ -3284,7 +3397,9 @@ class TestARefusedLooseFileIsSetAside:
     OWNER = 7
 
     @classmethod
-    def _ingestor(cls, tmp_path: Path, organize) -> ingestion.Ingestor:
+    def _ingestor(
+        cls, tmp_path: Path, organize: Callable[[Path], ImportOutcome | bool]
+    ) -> ingestion.Ingestor:
         return ingestion.Ingestor(
             ingestion.IngestorContext(
                 workspace_dir=tmp_path / "workspace",
@@ -3312,8 +3427,13 @@ class TestARefusedLooseFileIsSetAside:
         ],
     )
     def test_a_refused_loose_file_moves_to_imported_and_says_so(
-        self, tmp_path: Path, caplog, passes_check, organized, expected
-    ):
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        passes_check: bool,
+        organized: ImportOutcome,
+        expected: ImportOutcome,
+    ) -> None:
         folder, song = self._song(tmp_path)
         imported_dir = folder / ".imported"
         svc = self._ingestor(tmp_path, MagicMock(return_value=organized))
@@ -3329,17 +3449,20 @@ class TestARefusedLooseFileIsSetAside:
         assert not song.exists()
         lines = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
         assert lines == [
-            f"a.flac of user {self.OWNER} was not imported ({expected.value}) and was moved to .imported/."
+            (
+                f"a.flac of user {self.OWNER} was not imported ({expected.value}) and was "
+                "moved to .imported/."
+            )
         ]
 
     def test_a_loose_file_whose_folder_was_moved_away_during_its_quick_check_is_not_set_aside(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder, song = self._song(tmp_path)
         organize = MagicMock()
         svc = self._ingestor(tmp_path, organize)
 
-        def move_the_folder_away(path):
+        def move_the_folder_away(path: Path) -> bool:
             os.rename(folder, tmp_path / "away")
             return False
 
@@ -3361,7 +3484,9 @@ class TestARefusedLooseFileIsSetAside:
         assert lines == [f"import failed: a.flac of user {self.OWNER} (changed)"]
         assert not any("fails_check" in line for line in lines)
 
-    def test_a_fresh_watcher_hands_the_moved_file_to_no_one(self, tmp_path: Path, monkeypatch):
+    def test_a_fresh_watcher_hands_the_moved_file_to_no_one(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from app.services import file_watcher
 
         folder, song = self._song(tmp_path)
@@ -3382,7 +3507,7 @@ class TestARefusedLooseFileIsSetAside:
         assert watcher.processed == set()
         on_file.assert_not_called()
 
-    def test_a_name_taken_in_imported_keeps_the_audio_extension_last(self, tmp_path: Path):
+    def test_a_name_taken_in_imported_keeps_the_audio_extension_last(self, tmp_path: Path) -> None:
         folder, song = self._song(tmp_path)
         imported_dir = folder / ".imported"
         imported_dir.mkdir()
@@ -3396,8 +3521,8 @@ class TestARefusedLooseFileIsSetAside:
         assert (imported_dir / "a.flac").read_bytes() == b"an earlier one"
 
     def test_a_loose_file_that_cannot_be_set_aside_stays_with_the_import_failed_line(
-        self, tmp_path: Path, caplog
-    ):
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         folder, song = self._song(tmp_path)
         (folder / ".imported").symlink_to(tmp_path, target_is_directory=True)
         svc = self._ingestor(tmp_path, MagicMock(return_value=ImportOutcome.DUPLICATE))
@@ -3413,7 +3538,7 @@ class TestARefusedLooseFileIsSetAside:
         lines = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
         assert lines == [f"import failed: a.flac of user {self.OWNER} (duplicate)"]
 
-    def test_a_loose_file_left_for_a_passing_reason_is_not_moved(self, tmp_path: Path):
+    def test_a_loose_file_left_for_a_passing_reason_is_not_moved(self, tmp_path: Path) -> None:
         folder, song = self._song(tmp_path)
         svc = self._ingestor(
             tmp_path, MagicMock(side_effect=sqlite3.OperationalError("database is locked"))

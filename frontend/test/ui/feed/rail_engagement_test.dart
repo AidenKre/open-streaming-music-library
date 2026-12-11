@@ -4,6 +4,8 @@
 // floats over the rail without moving anything, and a caption sits under
 // the title. The recents rail passes none of these and is unchanged (its
 // own tests).
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -229,10 +231,12 @@ void main() {
       await tester.pump();
       final before = reports.length;
       expect(reports.last.atStart, isFalse);
-      rail(tester).animateTo(
-        500,
-        duration: const Duration(milliseconds: 100),
-        curve: Curves.linear,
+      unawaited(
+        rail(tester).animateTo(
+          500,
+          duration: const Duration(milliseconds: 100),
+          curve: Curves.linear,
+        ),
       );
       await tester.pumpAndSettle();
       expect(reports.length, greaterThan(before));

@@ -6,12 +6,19 @@ mode, so each read route gets the error injected into the read it makes.
 Anything that is not a busy database stays a 500.
 """
 
+import os
 import sqlite3
+from collections.abc import Callable, Iterator
+from typing import NoReturn, Unpack
 
+import httpx
 import pytest
+from fastapi.testclient import TestClient
 
 from app.database import core as database_core
 from app.database.database import Database
+from app.models.track import Track
+from tests.conftest import AppClient, _OpenOptions
 from tests.jobs_api_fixtures import _post_job
 from tests.rows import MARKER, library_track
 
@@ -35,19 +42,23 @@ LISTEN_EVENT = {
 }
 
 
-def assert_busy(response):
+def assert_busy(response: httpx.Response) -> None:
     assert response.status_code == 503
     assert response.headers["Retry-After"] == "1"
     assert response.json() == BUSY_BODY
 
 
 @pytest.fixture
-def write_lock_held(module_app_client, monkeypatch):
+def write_lock_held(
+    module_app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
     """Another connection holds the write lock, and a server connection gives
     up on it at once instead of after five seconds."""
     real_open = database_core.open_connection
 
-    def short_wait(path, **kwargs):
+    def short_wait(
+        path: str | os.PathLike[str], **kwargs: Unpack[_OpenOptions]
+    ) -> sqlite3.Connection:
         kwargs["timeout"] = 0.0
         return real_open(path, **kwargs)
 
@@ -60,14 +71,14 @@ def write_lock_held(module_app_client, monkeypatch):
 
 
 @pytest.fixture(scope="module")
-def seeded():
+def seeded() -> dict[str, Track]:
     """The track the module app is seeded with."""
     return {}
 
 
 @pytest.fixture(scope="module")
-def module_app_seed(seeded):
-    def seed(client):
+def module_app_seed(seeded: dict[str, Track]) -> Callable[[AppClient], None]:
+    def seed(client: AppClient) -> None:
         library = client.app.state.admin_library
         seeded["track"] = library_track(
             library, library.root / "Radiohead" / "Airbag.flac", title="Airbag", write=MARKER
@@ -77,20 +88,22 @@ def module_app_seed(seeded):
 
 
 @pytest.fixture
-def track(module_app_client, seeded):
+def track(module_app_client: AppClient, seeded: dict[str, Track]) -> Track:
     return seeded["track"]
 
 
-def _fail_with(monkeypatch, method, message="database is locked"):
-    def fail(self, *args, **kwargs):
+def _fail_with(
+    monkeypatch: pytest.MonkeyPatch, method: str, message: str = "database is locked"
+) -> None:
+    def fail(self: Database, *args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError(message)
 
     monkeypatch.setattr(Database, method, fail)
 
 
 def test_a_track_edit_with_the_write_lock_held_answers_database_busy(
-    module_app_client, track, write_lock_held
-):
+    module_app_client: AppClient, track: Track, write_lock_held: None
+) -> None:
     response = module_app_client.patch(
         f"/tracks/{track.uuid_id}",
         json={"title": "New", "base_revision": track.revision, "write_mode": "db_only"},
@@ -100,8 +113,8 @@ def test_a_track_edit_with_the_write_lock_held_answers_database_busy(
 
 
 def test_a_history_write_with_the_write_lock_held_answers_database_busy(
-    module_app_client, write_lock_held
-):
+    module_app_client: AppClient, write_lock_held: None
+) -> None:
     assert_busy(module_app_client.post("/history", json={"events": [LISTEN_EVENT]}))
 
 
@@ -119,19 +132,19 @@ def test_a_history_write_with_the_write_lock_held_answers_database_busy(
     ],
 )
 def test_a_read_that_meets_a_busy_database_answers_database_busy(
-    module_app_client, monkeypatch, method, path
-):
+    module_app_client: AppClient, monkeypatch: pytest.MonkeyPatch, method: str, path: str
+) -> None:
     _fail_with(monkeypatch, method)
 
     assert_busy(module_app_client.get(path))
 
 
 def test_a_job_request_that_meets_a_busy_database_answers_database_busy(
-    module_app_client, monkeypatch
-):
+    module_app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.services.conversion import ConversionOrchestrator
 
-    def fail(*args, **kwargs):
+    def fail(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(ConversionOrchestrator, "enqueue", fail)
@@ -143,8 +156,8 @@ def test_a_job_request_that_meets_a_busy_database_answers_database_busy(
 
 
 def test_a_sign_in_check_that_meets_a_busy_database_answers_database_busy(
-    module_app_client, monkeypatch
-):
+    module_app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _fail_with(monkeypatch, "get_live_session")
 
     response = module_app_client.get("/artists")
@@ -156,8 +169,8 @@ def test_a_sign_in_check_that_meets_a_busy_database_answers_database_busy(
 
 
 def test_a_sign_in_check_fault_that_is_not_busy_is_not_answered_as_busy(
-    module_app_client, monkeypatch
-):
+    module_app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _fail_with(monkeypatch, "get_live_session", "database disk image is malformed")
 
     with pytest.raises(sqlite3.OperationalError, match="malformed"):
@@ -165,15 +178,15 @@ def test_a_sign_in_check_fault_that_is_not_busy_is_not_answered_as_busy(
 
 
 def test_a_busy_error_from_the_route_behind_the_sign_in_check_still_reaches_the_handler(
-    module_app_client, monkeypatch
-):
+    module_app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _fail_with(monkeypatch, "get_artists_count")
     reached = []
     from app.core import api_errors
 
     real = api_errors.is_sqlite_busy
 
-    def spy(exc):
+    def spy(exc: BaseException) -> bool:
         reached.append(exc)
         return real(exc)
 
@@ -189,7 +202,7 @@ def test_a_busy_error_from_the_route_behind_the_sign_in_check_still_reaches_the_
 
 
 @pytest.fixture
-def lenient_client(module_app_client):
+def lenient_client(module_app_client: AppClient) -> TestClient:
     """The signed-in client, but one that turns a fault the server re-raises
     into the plain 500 a real client receives."""
     from fastapi.testclient import TestClient
@@ -206,8 +219,11 @@ def lenient_client(module_app_client):
     ["database disk image is malformed", "no such table: tracks", "disk I/O error"],
 )
 def test_a_database_fault_that_is_not_busy_answers_a_plain_500_and_reaches_the_server(
-    module_app_client, lenient_client, monkeypatch, message
-):
+    module_app_client: AppClient,
+    lenient_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    message: str,
+) -> None:
     _fail_with(monkeypatch, "get_artists_count", message)
 
     response = lenient_client.get("/artists")
@@ -227,8 +243,11 @@ def test_a_database_fault_that_is_not_busy_answers_a_plain_500_and_reaches_the_s
     ],
 )
 def test_a_history_route_answers_500_for_a_fault_that_is_not_busy(
-    lenient_client, monkeypatch, method, request_args
-):
+    lenient_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    request_args: tuple[str, str, dict[str, object]],
+) -> None:
     _fail_with(monkeypatch, method, "database disk image is malformed")
     verb, path, kwargs = request_args
 
@@ -240,11 +259,11 @@ def test_a_history_route_answers_500_for_a_fault_that_is_not_busy(
 
 
 def test_the_tag_edit_pending_swap_answer_is_not_a_busy_answer(
-    module_app_client, track, monkeypatch
-):
+    module_app_client: AppClient, track: Track, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.services.track_editor import MasterSwapPending, TrackEditor
 
-    def fail(*args, **kwargs):
+    def fail(*args: object, **kwargs: object) -> NoReturn:
         raise MasterSwapPending(track.revision + 1)
 
     monkeypatch.setattr(TrackEditor, "apply_edit", fail)

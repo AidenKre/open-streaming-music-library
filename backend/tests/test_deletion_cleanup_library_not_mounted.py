@@ -7,12 +7,13 @@ the clean-up."""
 import os
 
 from tests.deletion_recovery_helpers import crashed_at, janitor
-from tests.deletion_world import item, journal
+from tests.deletion_world import World, item, journal
+from tests.rows import must
 
 
-def test_a_committed_cleanup_with_the_library_not_mounted_keeps_its_journal(world):
+def test_a_committed_cleanup_with_the_library_not_mounted_keeps_its_journal(world: World) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_commit")
-    q = journal(world, uuid_id)["quarantine_path"]
+    q = must(journal(world, uuid_id))["quarantine_path"]
     kept = journal(world, uuid_id)
     mounted = world.tmp / "volume"
     os.rename(world.music, mounted)

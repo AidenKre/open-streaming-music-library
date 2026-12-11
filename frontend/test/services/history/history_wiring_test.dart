@@ -44,7 +44,7 @@ class _RecordingRunner extends SingleFlightRunner {
         backoff: BackoffSchedule(),
       );
   final requests = <(String, bool)>[];
-  var quiesced = 0;
+  int quiesced = 0;
   @override
   void request(String reason, {bool bypassBackoff = false}) =>
       requests.add((reason, bypassBackoff));
@@ -54,7 +54,7 @@ class _RecordingRunner extends SingleFlightRunner {
 
 class _InsertTriggers extends HistorySyncTriggers {
   _InsertTriggers() : super(request: (_) {});
-  var inserts = 0;
+  int inserts = 0;
   @override
   void localInsert() => inserts++;
 }
@@ -236,9 +236,11 @@ void main() {
         'http://test',
         MockClient((req) async {
           if (req.method == 'POST' && req.url.path == '/history') {
-            final events = (jsonDecode(req.body)['events'] as List)
-                .map((e) => (e as Map)['event_uuid'] as String)
-                .toList();
+            final events =
+                ((jsonDecode(req.body) as Map<String, Object?>)['events']
+                        as List)
+                    .map((e) => (e as Map)['event_uuid'] as String)
+                    .toList();
             posted.add(events);
             return http.Response(
               jsonEncode({'acknowledged': events}),
@@ -249,7 +251,7 @@ void main() {
           if (req.url.path == '/history/changes') {
             return http.Response(
               jsonEncode({
-                'events': [],
+                'events': <dynamic>[],
                 'nextCursor': null,
                 'latestRevision': 0,
               }),

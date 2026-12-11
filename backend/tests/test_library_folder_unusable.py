@@ -13,13 +13,17 @@ import logging
 import os
 import shutil
 import uuid
+from collections.abc import Iterator
+from pathlib import Path
+from typing import TypedDict
 
+import httpx
 import pytest
 
 from app.core import permission_refusal
 from app.library import Library
 from app.models import Track, TrackMetaData
-from tests.conftest import bearer, log_in
+from tests.conftest import AppClient, bearer, log_in
 
 PASSWORD = "correct horse battery"
 UNUSABLE = (
@@ -30,14 +34,24 @@ REFUSED = (
 )
 
 
+class _Sam(TypedDict):
+    revision: int
+    id: int
+    folder: str
+    token: str
+    media: str
+    track: str
+    root: Path
+
+
 @pytest.fixture
-def fresh_names(monkeypatch):
+def fresh_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """A fresh record of the paths already named, so a test counts its own lines."""
     monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
 
 
 @pytest.fixture
-def sam(app_client, tmp_path):
+def sam(app_client: AppClient, tmp_path: Path) -> _Sam:
     """Sam, signed up and holding one track in their library."""
     db = app_client.app.state.database
     body = app_client.post("/auth/register", json={"username": "Sam", "password": PASSWORD}).json()
@@ -74,13 +88,13 @@ def sam(app_client, tmp_path):
     }
 
 
-def _relink(sam, target):
+def _relink(sam: _Sam, target: Path) -> None:
     """Move Sam's library folder to ``target`` and leave a link in its place."""
     sam["root"].rename(target)
     sam["root"].symlink_to(target, target_is_directory=True)
 
 
-def _requests(app_client, sam):
+def _requests(app_client: AppClient, sam: _Sam) -> dict[str, httpx.Response]:
     headers = bearer(sam["token"])
     item = str(uuid.uuid4())
     admin = app_client.headers.pop("Authorization", None)  # a stream signs in by its URL
@@ -114,8 +128,8 @@ def _requests(app_client, sam):
 
 
 def test_a_library_folder_linked_outside_the_music_folder_answers_one_typed_error(
-    app_client, sam, tmp_path, caplog
-):
+    app_client: AppClient, sam: _Sam, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     _relink(sam, tmp_path / "outside")
 
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
@@ -141,7 +155,9 @@ def test_a_library_folder_linked_outside_the_music_folder_answers_one_typed_erro
     assert not any(r.exc_info for r in caplog.records)  # no traceback anywhere
 
 
-def test_signing_in_and_the_account_routes_keep_working(app_client, sam, tmp_path):
+def test_signing_in_and_the_account_routes_keep_working(
+    app_client: AppClient, sam: _Sam, tmp_path: Path
+) -> None:
     _relink(sam, tmp_path / "outside")
     app_client.headers.pop("Authorization")
 
@@ -152,7 +168,9 @@ def test_signing_in_and_the_account_routes_keep_working(app_client, sam, tmp_pat
     assert app_client.get("/app/info", headers=headers).status_code == 200
 
 
-def test_a_library_folder_linked_inside_the_music_folder_works_as_before(app_client, sam, tmp_path):
+def test_a_library_folder_linked_inside_the_music_folder_works_as_before(
+    app_client: AppClient, sam: _Sam, tmp_path: Path
+) -> None:
     _relink(sam, tmp_path / "music" / "zz-real-sam")
 
     answers = _requests(app_client, sam)
@@ -164,8 +182,8 @@ def test_a_library_folder_linked_inside_the_music_folder_works_as_before(app_cli
 
 
 def test_a_library_folder_that_is_a_link_loop_answers_the_same_typed_error(
-    app_client, sam, tmp_path, caplog
-):
+    app_client: AppClient, sam: _Sam, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     sam["root"].rename(tmp_path / "moved")
     other = tmp_path / "music" / "zz-loop"
     sam["root"].symlink_to(other, target_is_directory=True)
@@ -194,7 +212,7 @@ def test_a_library_folder_that_is_a_link_loop_answers_the_same_typed_error(
 
 
 @contextlib.contextmanager
-def _mode_000(path):
+def _mode_000(path: Path) -> Iterator[None]:
     """``path`` at mode 000, its mode given back before the test ends."""
     if os.geteuid() == 0:
         pytest.skip("root is not stopped by a folder's mode")
@@ -206,7 +224,7 @@ def _mode_000(path):
         path.chmod(original)
 
 
-def _post_job(app_client, sam):
+def _post_job(app_client: AppClient, sam: _Sam) -> httpx.Response:
     return app_client.post(
         "/jobs",
         headers=bearer(sam["token"]),
@@ -220,8 +238,12 @@ def _post_job(app_client, sam):
 
 
 def test_a_library_folder_at_mode_000_answers_the_permission_sentence_on_every_route(
-    app_client, sam, tmp_path, caplog, fresh_names
-):
+    app_client: AppClient,
+    sam: _Sam,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+) -> None:
     with _mode_000(sam["root"]), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         answers = _requests(app_client, sam)
         answers["job"] = _post_job(app_client, sam)
@@ -245,16 +267,21 @@ def test_a_library_folder_at_mode_000_answers_the_permission_sentence_on_every_r
 
 
 def test_an_unusable_library_folder_is_reported_once_for_each_reason(
-    app_client, sam, tmp_path, monkeypatch, caplog, fresh_names
-):
+    app_client: AppClient,
+    sam: _Sam,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+) -> None:
     probe = os.path.join(os.fspath(sam["root"]), ".")
     real_lstat = os.lstat
     headers = bearer(sam["token"])
 
-    def lstat(path, *args, **kwargs):
+    def lstat(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> os.stat_result:
         if os.fspath(path) == probe:
             raise PermissionError(errno.EACCES, "Permission denied")
-        return real_lstat(path, *args, **kwargs)
+        return real_lstat(path, dir_fd=dir_fd)
 
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         with monkeypatch.context() as denied:
@@ -287,14 +314,16 @@ def test_an_unusable_library_folder_is_reported_once_for_each_reason(
     assert "loop of symbolic links" in lines[0]
 
 
-def test_a_library_folder_not_made_yet_browses(app_client, sam):
+def test_a_library_folder_not_made_yet_browses(app_client: AppClient, sam: _Sam) -> None:
     shutil.rmtree(sam["root"])
 
     assert not sam["root"].exists()
     assert app_client.get("/changes", headers=bearer(sam["token"])).status_code == 200
 
 
-def test_a_sub_folder_at_mode_000_inside_a_usable_folder_still_browses(app_client, sam):
+def test_a_sub_folder_at_mode_000_inside_a_usable_folder_still_browses(
+    app_client: AppClient, sam: _Sam
+) -> None:
     with _mode_000(sam["root"] / "Radiohead"):
         response = app_client.get("/changes", headers=bearer(sam["token"]))
 
@@ -311,15 +340,19 @@ def test_a_sub_folder_at_mode_000_inside_a_usable_folder_still_browses(app_clien
     ids=["not a folder", "io fault", "stale handle"],
 )
 def test_only_a_refused_look_makes_the_library_folder_unusable(
-    app_client, sam, monkeypatch, caplog, fault
-):
+    app_client: AppClient,
+    sam: _Sam,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fault: OSError,
+) -> None:
     probe = os.path.join(os.fspath(sam["root"]), ".")
     real_lstat = os.lstat
 
-    def lstat(path, *args, **kwargs):
+    def lstat(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> os.stat_result:
         if os.fspath(path) == probe:
             raise fault
-        return real_lstat(path, *args, **kwargs)
+        return real_lstat(path, dir_fd=dir_fd)
 
     monkeypatch.setattr(os, "lstat", lstat)
 

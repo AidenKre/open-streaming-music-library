@@ -6,6 +6,8 @@ core and never another part. The sums themselves are the core's
 reads them in its own write transaction.
 """
 
+import sqlite3
+
 from app.core.owner import _require_owner
 from app.core.upload_states import TALLY_GROUPS
 from app.database.core import DatabaseCore, OwnerUsage
@@ -22,13 +24,14 @@ class StorageUsagePart(DatabaseCore):
             return self._owner_usage_in(conn, owner, default_limit_bytes=default_limit_bytes)
 
     @staticmethod
-    def _waiting_to_check_in(conn, owner_id: int) -> int:
+    def _waiting_to_check_in(conn: sqlite3.Connection, owner_id: int) -> int:
         """The owner's upload items in a state of the tally's ``waiting_to_check`` group,
         through ``idx_upload_items_owner_state``, inside the caller's transaction."""
         states = sorted(TALLY_GROUPS["waiting_to_check"])
         marks = ",".join("?" * len(states))
         return conn.execute(
-            f"SELECT COUNT(*) FROM upload_items WHERE owner_id = ? AND state IN ({marks})",
+            # Reason: only a list of placeholders is spliced; values are bound.
+            f"SELECT COUNT(*) FROM upload_items WHERE owner_id = ? AND state IN ({marks})",  # noqa: S608
             (owner_id, *states),
         ).fetchone()[0]
 

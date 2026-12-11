@@ -96,7 +96,7 @@ void main() {
             (monthLabel(m.startUtcMs), m.listeningSeconds),
         ],
         [
-          for (final m in (e['months']! as List).cast<Map>())
+          for (final m in (e['months']! as List).cast<Map<dynamic, dynamic>>())
             (m['month'], m['seconds']),
         ],
       );
@@ -108,7 +108,7 @@ void main() {
       );
 
       List<(Object, double, int)> ranked(String key) => [
-        for (final r in (e[key]! as List).cast<Map>())
+        for (final r in (e[key]! as List).cast<Map<dynamic, dynamic>>())
           (
             r['id'] as Object,
             (r['seconds'] as num).toDouble(),

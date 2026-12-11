@@ -7,19 +7,27 @@ import os
 import re
 import stat
 import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Protocol
 
 from app.core.durable_fs import fsync_dir
+from app.core.invariant import not_none
 from app.core.owner import ANY_OWNER
 from app.core.permission_refusal import OPEN_FOR_WRITING, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
+from app.database.database import Database
 from app.database.deletion import DeletionRecheckFailed
 from app.library import Library, library_root
 from app.services import file_ops
-from app.services.encoded_cache import evict_track_caches
-from app.services.journal_recovery import finish_track_journal_rows, reached_durable_point
+from app.services.encoded_cache import TrackCaches, evict_track_caches
+from app.services.identity_wakeup import Notifier
+from app.services.journal_recovery import (
+    PendingOldMasters,
+    finish_track_journal_rows,
+    reached_durable_point,
+)
 
 # The master-path judgements live in master_paths.py, re-exported here.
 from app.services.master_paths import (  # noqa: F401
@@ -32,6 +40,7 @@ from app.services.master_paths import (  # noqa: F401
     quarantine_state,
 )
 from app.services.path_sanitize import PathEscapesRoot, assert_within
+from app.services.track_locks import TrackLocks
 from app.services.worker_thread import PollingWorkerThread
 
 logger = logging.getLogger(__name__)
@@ -49,8 +58,12 @@ _UNDONE_OUTCOME = {
 }
 
 
-def _key(item) -> tuple:
+def _key(item: dict) -> tuple:
     return item["owner_id"], item["operation_uuid"], item["uuid_id"]
+
+
+class ArtRelease(Protocol):
+    def release_if_unreferenced(self, cover_art_id: int, /) -> bool: ...
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -81,20 +94,20 @@ class RunResult(enum.Enum):
 class DeletionExecutor:
     def __init__(
         self,
-        database,
+        database: Database,
         *,
-        music_library_dir,
-        track_locks,
-        cover_art,
-        cache,
-        default_cache,
-        boot_id,
-        lock_timeout_s=2.0,
-        clock=time.time,
-        seam=None,
-        pending_old_masters=None,
-        identity_signal=None,
-    ):
+        music_library_dir: Path,
+        track_locks: TrackLocks,
+        cover_art: ArtRelease,
+        cache: TrackCaches,
+        default_cache: TrackCaches | None,
+        boot_id: str,
+        lock_timeout_s: float = 2.0,
+        clock: Callable[[], float] = time.time,
+        seam: Callable[[str], object] | None = None,
+        pending_old_masters: PendingOldMasters | None = None,
+        identity_signal: Notifier | None = None,
+    ) -> None:
         self._database = database
         self._music_library_dir = music_library_dir
         self._track_locks = track_locks
@@ -115,10 +128,10 @@ class DeletionExecutor:
         # key -> (item, the error that led to its failed release)
         self._unreleased: dict[tuple, tuple[dict, Exception]] = {}
         # (job key, cleanup closure) of committed deletions waiting for a durable point.
-        self._deferred: list[tuple[tuple, object]] = []
+        self._deferred: list[tuple[tuple, Callable[[], object]]] = []
 
     @property
-    def track_locks(self):
+    def track_locks(self) -> TrackLocks:
         return self._track_locks
 
     def durable_point(self) -> bool:
@@ -176,7 +189,7 @@ class DeletionExecutor:
             return RunResult.RELEASED  # the worker backs off before re-claiming
         return RunResult.DONE
 
-    def _release(self, item, *, held: bool, cause: Exception | None = None) -> str:
+    def _release(self, item: dict, *, held: bool, cause: Exception | None = None) -> str:
         """The one release rule, deciding from persisted state only: no journal
         -> requeue; committed -> nothing; an uncommitted journal -> the startup
         verdict (cleared -> requeue, else failed:recovery_required). ``cause``
@@ -211,7 +224,7 @@ class DeletionExecutor:
             return self._requeue(item, cause)
         return self._finish(item, "failed", error="recovery_required")
 
-    def _requeue(self, item, cause: Exception | None) -> str:
+    def _requeue(self, item: dict, cause: Exception | None) -> str:
         """Back to pending, at most ``_MAX_RELEASES`` times in one run (never a
         hot loop). Then the last release's error decides: ``busy`` only for a
         busy database, otherwise ``failed:internal_error``."""
@@ -298,7 +311,7 @@ class DeletionExecutor:
             facts = self._database.read_deletion_target(uuid_id, owner_id=owner)
         return facts
 
-    def _execute_locked(self, item: dict):
+    def _execute_locked(self, item: dict) -> tuple[str, Callable[[], None] | None]:
         uuid_id, owner = item["uuid_id"], item["owner_id"]
         facts = self._read_target(uuid_id, owner)
         if facts["state"] == "tombstone":
@@ -311,7 +324,7 @@ class DeletionExecutor:
             return self._finish(item, "busy", error="busy"), None
         return self._delete_live(item, facts)
 
-    def _delete_live(self, item: dict, facts: dict):
+    def _delete_live(self, item: dict, facts: dict) -> tuple[str, Callable[[], None] | None]:
         owner = item["owner_id"]
         user = self._database.get_user(owner)
         verdict = check_master_path(self._music_library_dir, user, facts["file_path"])
@@ -339,16 +352,17 @@ class DeletionExecutor:
         original = Path(facts["file_path"])
         owner_quarantine = quarantine_dir(self._music_library_dir, owner)
         suffix = original.suffix if _EXTENSION.match(original.suffix) else ""
-        quarantine = owner_quarantine / item["operation_uuid"] / f"{item['uuid_id']}{suffix}"
+        target = owner_quarantine / item["operation_uuid"] / f"{item['uuid_id']}{suffix}"
         identity = None
-        if missing:
-            quarantine = None  # no file to move: the journal names no quarantine
-        else:
+        quarantine = None  # missing: no file to move, the journal names no quarantine
+        if not missing:
             try:
-                assert_within(quarantine, owner_quarantine)
+                assert_within(target, owner_quarantine)
             except PathEscapesRoot:
                 return self._finish(item, "failed", error="path_rejected"), None
-            identity = (verdict.st.st_dev, verdict.st.st_ino, verdict.st.st_size)
+            st = not_none(verdict.st, "an OK master's stat")
+            identity = (st.st_dev, st.st_ino, st.st_size)
+            quarantine = target
         key = {
             "owner_id": owner,
             "operation_uuid": item["operation_uuid"],
@@ -377,7 +391,7 @@ class DeletionExecutor:
         try:
             if not missing:
                 try:
-                    move = file_ops.move_file(original, quarantine)
+                    move = file_ops.move_file(original, target)
                 # Reason: A raise while moving, such as EACCES on the paths, is a failed move.
                 except Exception as exc:  # noqa: BLE001
                     # A raise (e.g. EACCES while looking at the paths) is a failed move.
@@ -387,11 +401,11 @@ class DeletionExecutor:
                     if move.refusal is not None:
                         self._report_refused_move(owner, user, move.refusal, original)
                     return self._rename_failed(deletion, refused=move.refusal is not None), None
-                if not is_journaled_file(quarantine, identity):
+                if not is_journaled_file(target, not_none(identity, "the master's identity")):
                     # Replaced by an outside rename after our lstat: commit
                     # nothing and put back what this call just moved.
                     return self._put_back(deletion, "conflict", prove_identity=None), None
-                fsync_dir(quarantine.parent)
+                fsync_dir(target.parent)
                 fsync_dir(original.parent)
                 self._at("after_rename")
                 try:
@@ -425,12 +439,12 @@ class DeletionExecutor:
             return self._release_held(item, cause=exc), None
         self._at("after_commit")
 
-        def cleanup():
+        def cleanup() -> None:
             self._cleanup(deletion, facts["cover_art_id"], user, final_details)
 
         return "deleted", cleanup
 
-    def _clear_journal(self, key) -> bool:
+    def _clear_journal(self, key: dict) -> bool:
         try:
             return bool(self._database.clear_deletion_journal(**key))
         # Reason: A journal that could not be cleared for any reason counts as not cleared.
@@ -438,7 +452,7 @@ class DeletionExecutor:
             logger.warning("deletion journal clear failed: %s", type(exc).__name__)
             return False
 
-    def _release_held(self, item, cause: Exception | None = None):
+    def _release_held(self, item: dict, cause: Exception | None = None) -> str:
         """A designed keep site (the track lock is held): the one release rule,
         so the item is requeued, left deleted, or ended
         ``failed:recovery_required``, as ``_release`` decides. ``cause`` is the
@@ -446,7 +460,9 @@ class DeletionExecutor:
         ``run_one``."""
         return self._release(item, held=True, cause=cause)
 
-    def _report_refused_move(self, owner, user, refusal, original: Path) -> None:
+    def _report_refused_move(
+        self, owner: int, user: dict | None, refusal: OSError, original: Path
+    ) -> None:
         """The operator's line for a move the system refused by permission: the
         path the error names when it is inside the music folder (the holding
         folder is), else the master's own path."""
@@ -472,15 +488,17 @@ class DeletionExecutor:
         path is proven not to hold it. Unknown is never "not ours"."""
         cleared = False
         try:
-            state = quarantine_state(deletion.quarantine, deletion.identity)
+            quarantine = not_none(deletion.quarantine, "the quarantine path")
+            identity = not_none(deletion.identity, "the master's identity")
+            state = quarantine_state(quarantine, identity)
             if (
                 state in ("free", "other")
-                and is_journaled_file(deletion.original, deletion.identity)
+                and is_journaled_file(deletion.original, identity)
                 and self._clear_journal(deletion.key)
             ):
                 cleared = True
                 with contextlib.suppress(OSError):
-                    os.rmdir(deletion.quarantine.parent)
+                    os.rmdir(quarantine.parent)
         # Reason: Any recovery error leaves the journal uncleared and the item is released held.
         except Exception as exc:  # noqa: BLE001
             logger.warning("deletion rename recovery failed: %s", type(exc).__name__)
@@ -491,7 +509,7 @@ class DeletionExecutor:
             deletion.item, "failed", error="permission_refused" if refused else "rename"
         )
 
-    def _after_failed_commit(self, deletion: _Deletion, reason) -> str:
+    def _after_failed_commit(self, deletion: _Deletion, reason: str) -> str:
         """The commit raised ``deletion.cause``. It may still have landed:
         re-read first, and only a track that is still live may be restored. A
         keep site on this path releases with that cause (or a newer error it
@@ -514,7 +532,7 @@ class DeletionExecutor:
             logger.warning("deletion restore failed: %s", type(exc).__name__)
             return self._release_held(item, cause=exc)
 
-    def _restore_after_failed_commit(self, deletion: _Deletion, reason) -> str:
+    def _restore_after_failed_commit(self, deletion: _Deletion, reason: str) -> str:
         """Put the same file back, never replacing anything at the original path,
         and only when the quarantined file is the journaled one. Otherwise keep
         the journal (the track stays hidden)."""
@@ -526,7 +544,9 @@ class DeletionExecutor:
             return self._release_held(deletion.item, cause=deletion.cause)
         return self._put_back(deletion, reason, prove_identity=deletion.identity)
 
-    def _put_back(self, deletion: _Deletion, reason, *, prove_identity) -> str:
+    def _put_back(
+        self, deletion: _Deletion, reason: str, *, prove_identity: Sequence[int] | None
+    ) -> str:
         """The one link-back: return the quarantined file to the original path
         without replacing anything. After a failed commit the quarantined file
         and the restored one must both be the journaled identity
@@ -534,20 +554,21 @@ class DeletionExecutor:
         requirement, because the file is the one this call just moved.
         ``deletion.cause`` is the error that led here (None: none), for a
         keep site."""
-        if not put_back_file(deletion.original, deletion.quarantine, prove_identity=prove_identity):
+        quarantine = not_none(deletion.quarantine, "the quarantine path")
+        if not put_back_file(deletion.original, quarantine, prove_identity=prove_identity):
             return self._release_held(deletion.item, cause=deletion.cause)
         if not self._clear_journal(deletion.key):
             return self._release_held(deletion.item, cause=deletion.cause)
         self._at("after_journal_clear")
         return self._finish_undone(deletion.item, reason)
 
-    def _finish_undone(self, item, reason) -> str:
+    def _finish_undone(self, item: dict, reason: str) -> str:
         """End a target whose deletion did not happen, by ``reason`` (one of
         ``_UNDONE_OUTCOME``)."""
         status, error = _UNDONE_OUTCOME[reason]
         return self._finish(item, status, error=error)
 
-    def finish_committed(self, row, user) -> None:
+    def finish_committed(self, row: dict, user: dict | None) -> None:
         """Finish the post-commit cleanup of a committed journal row (startup
         recovery). The caller has already checked the row's paths; ``_cleanup``
         keeps its own identity proof before the unlink."""
@@ -569,7 +590,13 @@ class DeletionExecutor:
         )
         self._cleanup(deletion, row["cover_art_id"], user, ["master_missing"] if missing else [])
 
-    def _cleanup(self, deletion: _Deletion, cover_art_id, user, final_details):
+    def _cleanup(
+        self,
+        deletion: _Deletion,
+        cover_art_id: int | None,
+        user: dict | None,
+        final_details: list[str],
+    ) -> None:
         """Post-commit storage cleanup. A failure leaves the committed journal
         for a retry; the deletion stays logically committed."""
         quarantine = deletion.quarantine
@@ -586,7 +613,8 @@ class DeletionExecutor:
                 else:
                     if (
                         not stat.S_ISREG(st.st_mode)
-                        or (st.st_dev, st.st_ino, st.st_size) != deletion.identity[:3]
+                        or (st.st_dev, st.st_ino, st.st_size)
+                        != not_none(deletion.identity, "the master's identity")[:3]
                     ):
                         return
                     os.unlink(quarantine)
@@ -601,7 +629,15 @@ class DeletionExecutor:
         except Exception as exc:  # noqa: BLE001
             logger.warning("deletion storage cleanup incomplete: %s", type(exc).__name__)
 
-    def _finish(self, item, status, *, error=None, tombstone_revision=None, details=()):
+    def _finish(
+        self,
+        item: dict,
+        status: str,
+        *,
+        error: str | None = None,
+        tombstone_revision: int | None = None,
+        details: Sequence[str] = (),
+    ) -> str:
         self._database.finish_deletion_item(
             owner_id=item["owner_id"],
             operation_uuid=item["operation_uuid"],
@@ -615,21 +651,39 @@ class DeletionExecutor:
         return status
 
 
+class _Steps(Protocol):
+    def run_one(self) -> RunResult: ...
+
+
+class _Janitor(Protocol):
+    def retry_cleanups(self) -> None: ...
+
+
 class DeletionWorker(PollingWorkerThread):
     """Executes accepted deletion jobs, one target per step, until stopped."""
 
     thread_name = "deletion worker"
 
     def __init__(
-        self, executor, *, idle_poll_s, janitor=None, janitor_interval_s=None, clock=time.monotonic
-    ):
+        self,
+        executor: _Steps,
+        *,
+        idle_poll_s: float,
+        janitor: _Janitor | None = None,
+        janitor_interval_s: float | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         super().__init__(idle_poll_s=idle_poll_s)
         self._executor = executor
         self._janitor = janitor
         self._janitor_interval_s = janitor_interval_s
         self._clock = clock
         # Startup already ran a pass, so the first periodic one is an interval away.
-        self._janitor_due = clock() + janitor_interval_s if janitor is not None else None
+        self._janitor_due = (
+            clock() + not_none(janitor_interval_s, "the janitor interval")
+            if janitor is not None
+            else None
+        )
 
     # What the shared polling base is told for each result of a step: it waits
     # its idle interval after "idle" and "error".
@@ -639,7 +693,7 @@ class DeletionWorker(PollingWorkerThread):
         RunResult.RELEASED: "error",
     }
 
-    def process_one(self):
+    def process_one(self) -> str:
         try:
             outcome = self._OUTCOME[self._executor.run_one()]
         # Reason: One escaping error would end the thread; the item's own state says why.
@@ -655,10 +709,14 @@ class DeletionWorker(PollingWorkerThread):
         return outcome
 
     def _run_due_pass(self) -> None:
-        if self._janitor is not None and self._clock() >= self._janitor_due:
+        if self._janitor is not None and self._clock() >= not_none(
+            self._janitor_due, "the next pass"
+        ):
             try:
                 self._janitor.retry_cleanups()
             # Reason: A failed janitor pass must not end the worker thread; it runs again when due.
             except Exception as exc:  # noqa: BLE001
                 logger.warning("deletion janitor pass failed: %s", type(exc).__name__)
-            self._janitor_due = self._clock() + self._janitor_interval_s
+            self._janitor_due = self._clock() + not_none(
+                self._janitor_interval_s, "the janitor interval"
+            )

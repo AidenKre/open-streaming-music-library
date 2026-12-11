@@ -4,11 +4,12 @@ no state, so the scrobble outbox and Now Playing share them without importing
 the database (``lastfm_outbox.py`` re-exports the public names)."""
 
 import unicodedata
+from collections.abc import Mapping
 
 MAX_FIELD_LENGTH = 1024
 
 
-def long_enough_to_scrobble(seconds_played, track_length) -> bool:
+def long_enough_to_scrobble(seconds_played: float | None, track_length: float | None) -> bool:
     """Last.fm's rule; an unknown seconds_played never qualifies."""
     if seconds_played is None:
         return False
@@ -17,7 +18,7 @@ def long_enough_to_scrobble(seconds_played, track_length) -> bool:
     return track_length > 30 and seconds_played >= min(track_length / 2, 240)
 
 
-def _trim(value) -> str:
+def _trim(value: str | None) -> str:
     return value.strip() if value else ""
 
 
@@ -32,7 +33,7 @@ def _clean(value: str) -> bool:
     )
 
 
-def lastfm_track_fields(fields) -> dict | None:
+def lastfm_track_fields(fields: Mapping[str, str | None]) -> dict | None:
     """The sendable artist/track/album/albumArtist of a track, or None.
 
     Nothing is derived from a filename or replaced by a placeholder."""

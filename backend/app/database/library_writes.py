@@ -1,0 +1,434 @@
+"""A track's rows and the rows around it, inside a caller's transaction.
+
+A base of ``DatabaseCore`` (``app/database/core.py``). It imports no part and
+nothing from ``app.services`` at its top.
+"""
+
+import sqlite3
+from sqlite3 import Connection
+
+from app.core.invariant import not_none
+from app.core.owner import _require_owner
+from app.database.errors import CoverArtGone, OwnerMismatch, TrackAlreadyDeleted, TrackNotFound
+from app.database.identity_writes import IdentityWrites
+from app.database.revisions import Revisions
+from app.database.track_paths import TrackPathTaken, _is_taken_path, track_path_values
+from app.database.track_rows import _library_identity, _track_search_text
+from app.models.track import Track
+
+
+class LibraryWrites(IdentityWrites, Revisions):
+    """The track insert and delete and the rows around a track: transaction primitives of
+    ``DatabaseCore``."""
+
+    @staticmethod
+    def _delete_cover_art_if_unreferenced_in(conn: Connection, cover_art_id: int) -> bool:
+        cursor = conn.execute(
+            "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
+            "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?)",
+            (cover_art_id, cover_art_id),
+        )
+        return cursor.rowcount > 0
+
+    def _insert_track_in(
+        self,
+        conn: Connection,
+        track: Track,
+        *,
+        owner_id: int,
+        fingerprinter_present: bool,
+        stat: tuple[int, int, int] | None,
+        file_size: int | None,
+    ) -> int:
+        """Insert a track and its dependent rows inside the caller's transaction.
+
+        Never opens, commits, rolls back or closes a connection; raises on any
+        failure. Returns the allocated revision.
+        """
+        _require_owner(owner_id)
+        metadata = track.metadata
+
+        artist_id, album_id = self._upsert_identity(
+            conn,
+            owner_id,
+            metadata.artist,
+            metadata.album,
+            metadata.album_artist,
+            metadata.year,
+        )
+        self._assert_parents_owned(conn, owner_id, artist_id, album_id)
+
+        # Clear the owner's own stale tombstone so a re-added uuid is not also
+        # streamed as a delete. Never another user's tombstone: that one is theirs.
+        conn.execute(
+            "DELETE FROM track_tombstones WHERE uuid_id = ? AND owner_id = ?",
+            (track.uuid_id, owner_id),
+        )
+
+        revision = self._next_revision(conn)
+        track.revision = revision
+        track.owner_id = owner_id
+        tracks_entry = (
+            track.uuid_id,
+            *track_path_values(track.file_path),
+            track.created_at,
+            track.last_updated,
+            revision,
+            owner_id,
+            file_size,
+        )
+        tracks_sql_query = (
+            "INSERT INTO tracks "
+            "(uuid_id, file_path, file_path_fold, file_folder_fold, created_at, last_updated, "
+            "revision, owner_id, file_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+        try:
+            temp = conn.cursor().execute(tracks_sql_query, tracks_entry)
+        except sqlite3.IntegrityError as e:
+            if _is_taken_path(e):
+                raise TrackPathTaken(track.uuid_id) from e
+            raise
+        track_db_id = not_none(temp.lastrowid, "the new track's id")
+
+        # The write lock is held now: the art row cannot vanish between
+        # this check and the commit.
+        if (
+            metadata.cover_art_id is not None
+            and conn.execute(
+                "SELECT 1 FROM cover_arts WHERE id = ?", (metadata.cover_art_id,)
+            ).fetchone()
+            is None
+        ):
+            raise CoverArtGone(metadata.cover_art_id)
+
+        trackmetadata_entry = (
+            track_db_id,
+            track.uuid_id,
+            metadata.title,
+            metadata.artist,
+            metadata.album,
+            metadata.album_artist,
+            artist_id,
+            album_id,
+            metadata.year,
+            metadata.date,
+            metadata.genre,
+            metadata.track_number,
+            metadata.disc_number,
+            metadata.codec,
+            metadata.duration,
+            metadata.bitrate_kbps,
+            metadata.sample_rate_hz,
+            metadata.channels,
+            metadata.has_album_art,
+            metadata.cover_art_id,
+        )
+        trackmetadata_sql_query = (
+            "INSERT INTO trackmetadata (track_id, uuid_id, title, artist, album, album_artist, "
+            'artist_id, album_id, "year", "date", genre, track_number, disc_number, codec, '
+            "duration, "
+            "bitrate_kbps, sample_rate_hz, channels, has_album_art, cover_art_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+        conn.cursor().execute(trackmetadata_sql_query, trackmetadata_entry)
+
+        self._fts_add_track_in(
+            conn,
+            track_db_id,
+            metadata.title,
+            metadata.artist,
+            metadata.album,
+            metadata.album_artist,
+        )
+
+        self._insert_audio_identity_in(
+            conn,
+            track.uuid_id,
+            track.audio_identity,
+            fingerprinter_present=fingerprinter_present,
+            stat=stat,
+        )
+        return revision
+
+    @staticmethod
+    def _assert_parents_owned(
+        conn: Connection, owner_id: int, artist_id: int | None, album_id: int | None
+    ) -> None:
+        """Raise OwnerMismatch unless the linked artist/album belong to owner_id."""
+        if (
+            artist_id is not None
+            and conn.execute(
+                "SELECT 1 FROM artists WHERE id = ? AND owner_id = ?",
+                (artist_id, owner_id),
+            ).fetchone()
+            is None
+        ):
+            raise OwnerMismatch(f"artist {artist_id} is not owned by {owner_id}")
+        if (
+            album_id is not None
+            and conn.execute(
+                "SELECT 1 FROM albums JOIN artists ON artists.id = albums.artist_id "
+                "WHERE albums.id = ? AND artists.owner_id = ?",
+                (album_id, owner_id),
+            ).fetchone()
+            is None
+        ):
+            raise OwnerMismatch(f"album {album_id} is not owned by {owner_id}")
+
+    def _upsert_identity(
+        self,
+        conn: Connection,
+        owner_id: int,
+        artist: str | None,
+        album: str | None,
+        album_artist: str | None,
+        year: int | None,
+    ) -> tuple[int | None, int | None]:
+        """The ids of the artist and album rows a track with these tags belongs
+        to, each created when new. Both None when the track has no artist (an
+        album row requires one)."""
+        effective, album_name = _library_identity(artist, album, album_artist)
+        if effective is None:
+            return None, None
+        artist_id = self._upsert_artist(conn, effective, owner_id)
+        album_id = self._upsert_album(conn, album_name, artist_id, year, effective)
+        return artist_id, album_id
+
+    def _upsert_artist(self, conn: Connection, effective_artist: str, owner_id: int) -> int:
+        conn.execute(
+            'INSERT OR IGNORE INTO artists ("name", "owner_id") VALUES (?, ?)',
+            (effective_artist, owner_id),
+        )
+        was_new_artist = conn.execute("SELECT changes()").fetchone()[0] > 0
+        row = conn.execute(
+            "SELECT id FROM artists WHERE owner_id = ? AND name_lower = LOWER(?)",
+            (owner_id, effective_artist),
+        ).fetchone()
+        artist_id = row["id"]
+
+        if was_new_artist:
+            conn.execute(
+                "INSERT INTO fts_artists(rowid, name) VALUES (?, ?)",
+                (artist_id, effective_artist),
+            )
+
+        return artist_id
+
+    def _upsert_album(
+        self,
+        conn: Connection,
+        album_name: str | None,
+        artist_id: int,
+        year: int | None,
+        effective_artist: str,
+    ) -> int:
+        if album_name is not None:
+            conn.execute(
+                'INSERT OR IGNORE INTO albums ("name", "artist_id", "year", "is_single_grouping") '
+                "VALUES (?, ?, ?, 0)",
+                (album_name, artist_id, year),
+            )
+            was_new_album = conn.execute("SELECT changes()").fetchone()[0] > 0
+            conn.execute(
+                "UPDATE albums SET year = ? "
+                "WHERE name_lower = LOWER(?) AND artist_id = ? AND is_single_grouping = 0 "
+                "AND (year IS NULL OR year < ?)",
+                (year, album_name, artist_id, year),
+            )
+            row = conn.execute(
+                "SELECT id FROM albums WHERE name_lower = LOWER(?) AND artist_id = ? "
+                "AND is_single_grouping = 0",
+                (album_name, artist_id),
+            ).fetchone()
+            album_id = row["id"]
+
+            if was_new_album:
+                conn.execute(
+                    "INSERT INTO fts_albums(rowid, name, artist_name) VALUES (?, ?, ?)",
+                    (album_id, album_name, effective_artist),
+                )
+        else:
+            conn.execute(
+                'INSERT OR IGNORE INTO albums ("name", "artist_id", "year", "is_single_grouping") '
+                "VALUES (NULL, ?, ?, 1)",
+                (artist_id, year),
+            )
+            was_new_album = conn.execute("SELECT changes()").fetchone()[0] > 0
+            row = conn.execute(
+                "SELECT id FROM albums WHERE artist_id = ? "
+                "AND COALESCE(year, -1) = COALESCE(?, -1) AND is_single_grouping = 1",
+                (artist_id, year),
+            ).fetchone()
+            album_id = row["id"]
+
+            if was_new_album:
+                conn.execute(
+                    "INSERT INTO fts_albums(rowid, name, artist_name) VALUES (?, ?, ?)",
+                    (album_id, "", effective_artist),
+                )
+
+        return album_id
+
+    @staticmethod
+    def _recompute_named_album_year(conn: Connection, album_id: int | None) -> None:
+        """Reset a *named* album's year to MAX over its remaining members.
+        ``_upsert_album`` only ever raises an album's year, so a downward edit
+        (a member lowering/clearing its year, or leaving the album) needs this.
+        Single-grouping albums carry year as identity and are reconciled by the
+        normal upsert path, so they are excluded."""
+        if album_id is None:
+            return
+        conn.execute(
+            'UPDATE albums SET "year" = '
+            '(SELECT MAX("year") FROM trackmetadata WHERE album_id = ?) '
+            "WHERE id = ? AND is_single_grouping = 0",
+            (album_id, album_id),
+        )
+
+    @staticmethod
+    def _orphan_gc_album(conn: Connection, album_id: int | None) -> None:
+        """Delete ``album_id`` and its FTS row iff no trackmetadata references
+        it. The FTS ``'delete'`` values are derived from the album's own
+        artist join, so they always match what ``_upsert_album`` inserted."""
+        if album_id is None:
+            return
+        remaining = conn.execute(
+            "SELECT COUNT(*) FROM trackmetadata WHERE album_id = ?", (album_id,)
+        ).fetchone()[0]
+        if remaining != 0:
+            return
+        LibraryWrites._fts_delete_album_in(conn, album_id)
+        conn.execute("DELETE FROM albums WHERE id = ?", (album_id,))
+
+    @staticmethod
+    def _fts_delete_album_in(conn: Connection, album_id: int) -> None:
+        row = conn.execute(
+            "SELECT a.name AS album_name, ar.name AS artist_name "
+            "FROM albums a JOIN artists ar ON ar.id = a.artist_id "
+            "WHERE a.id = ?",
+            (album_id,),
+        ).fetchone()
+        album_name = (row["album_name"] or "") if row else ""
+        artist_name = (row["artist_name"] or "") if row else ""
+        conn.execute(
+            "INSERT INTO fts_albums(fts_albums, rowid, name, artist_name) "
+            "VALUES('delete', ?, ?, ?)",
+            (album_id, album_name, artist_name),
+        )
+
+    @staticmethod
+    def _orphan_gc_artist(conn: Connection, artist_id: int | None) -> None:
+        """Delete ``artist_id`` and its FTS row iff no trackmetadata references
+        it. Call after ``_orphan_gc_album`` — an album row references an artist."""
+        if artist_id is None:
+            return
+        remaining = conn.execute(
+            "SELECT COUNT(*) FROM trackmetadata WHERE artist_id = ?", (artist_id,)
+        ).fetchone()[0]
+        if remaining != 0:
+            return
+        LibraryWrites._fts_delete_artist_in(conn, artist_id)
+        conn.execute("DELETE FROM artists WHERE id = ?", (artist_id,))
+
+    @staticmethod
+    def _fts_delete_artist_in(conn: Connection, artist_id: int) -> None:
+        row = conn.execute("SELECT name FROM artists WHERE id = ?", (artist_id,)).fetchone()
+        artist_name = (row["name"] or "") if row else ""
+        conn.execute(
+            "INSERT INTO fts_artists(fts_artists, rowid, name) VALUES('delete', ?, ?)",
+            (artist_id, artist_name),
+        )
+
+    @staticmethod
+    def _fts_add_track_in(
+        conn: Connection,
+        track_db_id: int,
+        title: str | None,
+        artist: str | None,
+        album: str | None,
+        album_artist: str | None,
+    ) -> None:
+        conn.execute(
+            "INSERT INTO fts_tracks(rowid, title, artist_name, album_name) VALUES (?, ?, ?, ?)",
+            (track_db_id, *_track_search_text(title, artist, album, album_artist)),
+        )
+
+    @staticmethod
+    def _fts_delete_track_in(conn: Connection, meta_row: sqlite3.Row) -> None:
+        """Remove a track's ``fts_tracks`` row. ``meta_row`` holds the stored
+        track_id, title, artist, album and album_artist."""
+        conn.execute(
+            "INSERT INTO fts_tracks(fts_tracks, rowid, title, artist_name, album_name) "
+            "VALUES('delete', ?, ?, ?, ?)",
+            (
+                meta_row["track_id"],
+                *_track_search_text(
+                    meta_row["title"],
+                    meta_row["artist"],
+                    meta_row["album"],
+                    meta_row["album_artist"],
+                ),
+            ),
+        )
+
+    def _delete_track_in(self, conn: Connection, uuid_id: str, *, owner_id: int) -> int:
+        """Delete the owner's track inside the caller's transaction.
+
+        Runs inside the caller's ``BEGIN IMMEDIATE``; never opens, commits,
+        rolls back or closes a connection. Records a tombstone (a plain INSERT,
+        never a replace, so an existing tombstone is not re-bumped), deletes
+        trackmetadata/tracks/FTS rows and prunes orphaned album/artist parents.
+        Returns the tombstone revision. Does not touch ``deletion_journal``.
+
+        Raises ``TrackAlreadyDeleted(uuid, revision)`` when the owner's own
+        tombstone exists for the uuid, and ``TrackNotFound`` otherwise when no
+        live track of this owner has it (an unknown uuid, another user's live
+        track and another user's tombstone are indistinguishable). Nothing is
+        written in either case.
+
+        The deletion worker must hold the track's ``TrackLocks`` lock (lock
+        order: track -> directory -> DB).
+        """
+        _require_owner(owner_id)
+        # Fetch metadata before deletion for FTS cleanup
+        meta_row = conn.execute(
+            "SELECT tm.track_id, tm.artist_id, tm.album_id, tm.title, "
+            "tm.artist, tm.album, tm.album_artist "
+            "FROM trackmetadata tm JOIN tracks t ON t.uuid_id = tm.uuid_id "
+            "WHERE tm.uuid_id = ? AND t.owner_id = ?",
+            (uuid_id, owner_id),
+        ).fetchone()
+
+        if meta_row is None:
+            tomb = conn.execute(
+                "SELECT revision FROM track_tombstones WHERE uuid_id = ? AND owner_id = ?",
+                (uuid_id, owner_id),
+            ).fetchone()
+            if tomb is not None:
+                raise TrackAlreadyDeleted(uuid_id, tomb["revision"])
+            raise TrackNotFound(uuid_id)
+
+        artist_id = meta_row["artist_id"]
+        album_id = meta_row["album_id"]
+
+        # The tombstone is the sync clients' only sign that the track is gone.
+        revision = self._next_revision(conn)
+        conn.execute(
+            "INSERT INTO track_tombstones "
+            "(uuid_id, deleted_at, revision, owner_id) "
+            "VALUES (?, unixepoch(), ?, ?)",
+            (uuid_id, revision, owner_id),
+        )
+
+        conn.execute("DELETE FROM trackmetadata WHERE uuid_id = ?", (uuid_id,))
+        conn.execute("DELETE FROM tracks WHERE uuid_id = ?", (uuid_id,))
+
+        self._fts_delete_track_in(conn, meta_row)
+
+        # The album lost a member: a named album's year may have to come down.
+        self._recompute_named_album_year(conn, album_id)
+        # Cleanup now-orphaned parents (album before artist — an album
+        # row references an artist).
+        self._orphan_gc_album(conn, album_id)
+        self._orphan_gc_artist(conn, artist_id)
+        return revision
