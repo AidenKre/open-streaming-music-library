@@ -30,7 +30,8 @@ class StorageUsagePart(DatabaseCore):
         states = sorted(TALLY_GROUPS["waiting_to_check"])
         marks = ",".join("?" * len(states))
         return conn.execute(
-            f"SELECT COUNT(*) FROM upload_items WHERE owner_id = ? AND state IN ({marks})",
+            # Reason: only a list of placeholders is spliced; values are bound.
+            f"SELECT COUNT(*) FROM upload_items WHERE owner_id = ? AND state IN ({marks})",  # noqa: S608
             (owner_id, *states),
         ).fetchone()[0]
 

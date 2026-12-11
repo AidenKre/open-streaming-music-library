@@ -95,7 +95,8 @@ class DeletionPart(DatabaseCore):
                 chunk = uuid_ids[start : start + 500]
                 marks = ",".join("?" * len(chunk))
                 for r in conn.execute(
-                    "SELECT t.uuid_id, t.revision, t.file_path, m.title, m.artist, m.album"
+                    # Reason: only a list of placeholders is spliced; values are bound.
+                    "SELECT t.uuid_id, t.revision, t.file_path, m.title, m.artist, m.album"  # noqa: S608
                     " FROM tracks t LEFT JOIN trackmetadata m ON m.uuid_id = t.uuid_id"
                     f" WHERE t.owner_id = ? AND t.uuid_id IN ({marks})",
                     (owner, *chunk),
@@ -110,7 +111,8 @@ class DeletionPart(DatabaseCore):
                         "busy": self._deletion_busy_in(conn, r["uuid_id"], owner),
                     }
                 for r in conn.execute(
-                    "SELECT uuid_id, revision FROM track_tombstones"
+                    # Reason: only a list of placeholders is spliced; values are bound.
+                    "SELECT uuid_id, revision FROM track_tombstones"  # noqa: S608
                     f" WHERE owner_id = ? AND uuid_id IN ({marks})",
                     (owner, *chunk),
                 ):
@@ -513,7 +515,8 @@ class DeletionPart(DatabaseCore):
         marks = ",".join("?" for _ in stages)
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT * FROM deletion_journal WHERE stage IN (" + marks + ")"
+                # Reason: only a list of placeholders is spliced; values are bound.
+                "SELECT * FROM deletion_journal WHERE stage IN (" + marks + ")"  # noqa: S608
                 " ORDER BY owner_id, operation_uuid, uuid_id",
                 stages,
             ).fetchall()
@@ -593,7 +596,8 @@ class DeletionPart(DatabaseCore):
             if jobs:
                 marks = ",".join("?" for _ in jobs)
                 for row in conn.execute(
-                    "SELECT operation_uuid, status, count(*) FROM deletion_job_items"
+                    # Reason: only a list of placeholders is spliced; values are bound.
+                    "SELECT operation_uuid, status, count(*) FROM deletion_job_items"  # noqa: S608
                     f" WHERE owner_id = ? AND operation_uuid IN ({marks})"
                     " GROUP BY operation_uuid, status",
                     (owner, *[j["operation_uuid"] for j in jobs]),
