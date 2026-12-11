@@ -83,6 +83,8 @@ class _DrivenRepo extends BrowseRepository {
   _DrivenRepo(super.db);
   final controller = StreamController<List<TrackUI>>.broadcast();
 
+  Future<void> close() => controller.close();
+
   @override
   Stream<List<TrackUI>> watchTracks({
     AlbumScope? album,
@@ -194,7 +196,7 @@ void main() {
     testWidgets('a failure after rows loaded keeps them and offers Retry '
         '(no silent cut-off)', (tester) async {
       final driven = _DrivenRepo(db);
-      addTearDown(driven.controller.close);
+      addTearDown(driven.close);
       await pump(
         tester,
         const TracksPage(browseAll: true),
@@ -218,7 +220,7 @@ void main() {
     tester,
   ) async {
     final driven = _DrivenRepo(db);
-    addTearDown(driven.controller.close);
+    addTearDown(driven.close);
     await pump(
       tester,
       const TracksPage(browseAll: true),

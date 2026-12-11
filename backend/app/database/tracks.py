@@ -7,25 +7,38 @@ core and never another part.
 import re
 import sqlite3
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any, Literal, NamedTuple
+from sqlite3 import Connection
+from typing import TYPE_CHECKING, Any, NamedTuple
 
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import Owner, _and_owner, _owner_predicate, _require_owner
 from app.database.core import (
-    CONVERSION_JOB_COLUMNS,
     CoverArtGone,
     DatabaseCore,
     TrackNotFound,
     TrackPathTaken,
     _fold_path,
-    _is_taken_path,
     _row_to_track,
     _track_select_columns,
-    track_path_values,
+)
+from app.database.track_writes import (
+    SIZE_UNCHANGED,
+    ConversionJobActive,
+    ConversionJobNotRunning,
+    _SizeUnchanged,
+    _with_path,
 )
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track import Track
+
+# Importers take these two from here.
+__all__ = ["ConversionJobActive", "ConversionJobNotRunning"]
+
+if TYPE_CHECKING:
+    pass
 
 # Track tag fields a user may edit via Get Info / PATCH — derived from the
 # single field-spec table (see app/models/edit_fields.py). Deliberately NOT
@@ -36,17 +49,6 @@ EDITABLE_METADATA_COLUMNS = [spec.key for spec in EDIT_FIELD_SPECS]
 
 # Rows per read of ``live_track_paths``: each page is its own short read.
 TRACK_PATH_PAGE = 2000
-
-
-class _SizeUnchanged:
-    """Sentinel for ``apply_track_metadata_edit(file_size=...)``: the edit changes
-    no file, so the stored size is left as it is (None would mean "unknown")."""
-
-    def __repr__(self) -> str:
-        return "SIZE_UNCHANGED"
-
-
-SIZE_UNCHANGED = _SizeUnchanged()
 
 
 class EditApplied(NamedTuple):
@@ -73,26 +75,13 @@ class RevisionConflict(Exception):
     """Raised when an edit's ``base_revision`` no longer matches the stored
     revision — the row moved on under the editor (Option A 409)."""
 
-    def __init__(self, uuid_id: str, base_revision: int | None, current_revision: int):
+    def __init__(self, uuid_id: str, base_revision: int | None, current_revision: int) -> None:
         self.uuid_id = uuid_id
         self.base_revision = base_revision
         self.current_revision = current_revision
         super().__init__(
             f"revision conflict on {uuid_id}: base={base_revision} current={current_revision}"
         )
-
-
-class ConversionJobActive(Exception):
-    """A conversion is already queued or running for this uuid."""
-
-    def __init__(self, uuid_id: str, job_id: int):
-        self.uuid_id = uuid_id
-        self.job_id = job_id
-        super().__init__(f"conversion job {job_id} already active for {uuid_id}")
-
-
-class ConversionJobNotRunning(Exception):
-    """The job left 'running' (e.g. cancelled) before its result committed."""
 
 
 # Leading 4-digit year prefix of a `date` string (e.g. "2019-05-01" -> "2019").
@@ -138,14 +127,6 @@ def normalize_edit_fields(fields: dict) -> dict:
         y = out["year"]
         out["date"] = str(y) if y is not None else None
     return out
-
-
-# The status clause of ``mark_conversion_job_failed`` per ``expect``.
-_FAILED_FROM = {
-    "unfinished": "status IN ('queued', 'running')",
-    "running": "status = 'running'",
-    "done": "status = 'done'",
-}
 
 
 class TracksPart(DatabaseCore):
@@ -205,7 +186,7 @@ class TracksPart(DatabaseCore):
 
     def _update_track_metadata(
         self,
-        conn,
+        conn: Connection,
         uuid_id: str,
         fields: dict,
         new_file_path: str | None = None,
@@ -238,10 +219,10 @@ class TracksPart(DatabaseCore):
         # Merge present edits over current values, then NFC-normalize the
         # identity strings before they reach the LOWER()-keyed upsert
         # (otherwise canonically-equivalent spellings won't dedup).
-        def pick(col):
+        def pick(col: str) -> object:
             return fields[col] if col in fields else cur[col]
 
-        new = {col: pick(col) for col in EDITABLE_METADATA_COLUMNS}
+        new: dict[str, Any] = {col: pick(col) for col in EDITABLE_METADATA_COLUMNS}
         for col in ("artist", "album", "album_artist"):
             if isinstance(new[col], str):
                 new[col] = unicodedata.normalize("NFC", new[col])
@@ -251,7 +232,7 @@ class TracksPart(DatabaseCore):
         # long as some identity survives. album_artist counts: effective_artist
         # prefers it over artist, so a compilation track whose album_artist
         # remains keeps full library identity.
-        def _blank(v):
+        def _blank(v: object) -> bool:
             return v is None or (isinstance(v, str) and not v.strip())
 
         if (
@@ -322,28 +303,11 @@ class TracksPart(DatabaseCore):
         )
 
         if new_file_path is not None:
-            self._set_track_path_in(conn, uuid_id, new_file_path, file_size=file_size)
+            self._set_track_path_in(conn, uuid_id, new_file_path, file_size=_with_path(file_size))
         elif file_size is not SIZE_UNCHANGED:
             conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
 
         return self._bump_track_revision(conn, uuid_id)
-
-    @staticmethod
-    def _set_track_path_in(conn, uuid_id: str, path: str, *, file_size: int | None) -> None:
-        """The one statement that changes a track's path, its folded forms and its
-        file's size (None: unknown) with it. Raises ``TrackPathTaken`` when another
-        track's row names the path (any spelling of it); a new spelling of the
-        track's own path is fine."""
-        try:
-            conn.execute(
-                "UPDATE tracks SET file_path = ?, file_path_fold = ?, file_folder_fold = ?, "
-                "file_size = ? WHERE uuid_id = ?",
-                (*track_path_values(path), file_size, uuid_id),
-            )
-        except sqlite3.IntegrityError as e:
-            if _is_taken_path(e):
-                raise TrackPathTaken(uuid_id) from e
-            raise
 
     def apply_track_metadata_edit(
         self,
@@ -381,7 +345,8 @@ class TracksPart(DatabaseCore):
         with self._connection(commit=True, timeout=timeout, immediate=True) as conn:
             suffix, params = _and_owner("owner_id", owner_id)
             row = conn.execute(
-                "SELECT revision FROM tracks WHERE uuid_id = ?" + suffix,
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "SELECT revision FROM tracks WHERE uuid_id = ?" + suffix,  # noqa: S608
                 (uuid_id, *params),
             ).fetchone()
             if row is None:
@@ -424,7 +389,7 @@ class TracksPart(DatabaseCore):
 
     @staticmethod
     def _insert_journal_row_in(
-        conn,
+        conn: Connection,
         intent: str,
         uuid_id: str,
         old_path: str | None,
@@ -440,7 +405,7 @@ class TracksPart(DatabaseCore):
             "VALUES (?, ?, ?, ?, ?, unixepoch(), ?)",
             (intent, uuid_id, old_path, new_path, temp_path, owner_id),
         )
-        return cursor.lastrowid  # type: ignore[return-value]
+        return not_none(cursor.lastrowid, "the journal row's id")
 
     def list_journal_entries(self, *, owner_id: Owner) -> list[dict]:
         """All outstanding journal rows, oldest first. Read once at startup by
@@ -448,7 +413,8 @@ class TracksPart(DatabaseCore):
         clause, params = _owner_predicate("owner_id", owner_id)
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT id, intent, uuid_id, old_path, new_path, temp_path, "
+                # Reason: only the fixed owner clause is spliced; values are bound.
+                "SELECT id, intent, uuid_id, old_path, new_path, temp_path, "  # noqa: S608
                 "created_at, owner_id FROM edit_journal"
                 + (f" WHERE {clause}" if clause else "")
                 + " ORDER BY id",
@@ -463,7 +429,8 @@ class TracksPart(DatabaseCore):
         with self._connection() as conn:
             return (
                 conn.execute(
-                    "SELECT 1 FROM edit_journal WHERE uuid_id = ?" + suffix + " LIMIT 1",
+                    # Reason: only the fixed owner suffix is spliced; values are bound.
+                    "SELECT 1 FROM edit_journal WHERE uuid_id = ?" + suffix + " LIMIT 1",  # noqa: S608
                     (uuid_id, *params),
                 ).fetchone()
                 is not None
@@ -484,7 +451,8 @@ class TracksPart(DatabaseCore):
         owner_clause, owner_values = _and_owner("t.owner_id", owner_id)
         with self._connection(timeout=5) as conn:
             row = conn.execute(
-                f"SELECT {_track_select_columns()} "
+                # Reason: spliced text is a module constant and the owner clause; values are bound.
+                f"SELECT {_track_select_columns()} "  # noqa: S608
                 "FROM trackmetadata AS tm "
                 "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
                 f"WHERE t.uuid_id = ?{owner_clause}",
@@ -498,7 +466,8 @@ class TracksPart(DatabaseCore):
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection() as conn:
             row = conn.execute(
-                "SELECT file_path, file_size FROM tracks WHERE uuid_id = ?" + suffix,
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "SELECT file_path, file_size FROM tracks WHERE uuid_id = ?" + suffix,  # noqa: S608
                 (uuid_id, *params),
             ).fetchone()
         return TrackFile(path=row["file_path"], size=row["file_size"]) if row is not None else None
@@ -525,7 +494,8 @@ class TracksPart(DatabaseCore):
         with self._connection() as conn:
             return (
                 conn.execute(
-                    "SELECT 1 FROM tracks WHERE file_path_fold = ?" + suffix + " LIMIT 1",
+                    # Reason: only the fixed owner suffix is spliced; values are bound.
+                    "SELECT 1 FROM tracks WHERE file_path_fold = ?" + suffix + " LIMIT 1",  # noqa: S608
                     (_fold_path(path), *params),
                 ).fetchone()
                 is not None
@@ -543,7 +513,8 @@ class TracksPart(DatabaseCore):
         wanted = _fold_path(path)
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT final_path FROM upload_commit_journal WHERE final_path IS NOT NULL"
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "SELECT final_path FROM upload_commit_journal WHERE final_path IS NOT NULL"  # noqa: S608
                 + suffix
                 + " UNION ALL SELECT old_path FROM edit_journal WHERE old_path IS NOT NULL"
                 + suffix
@@ -577,7 +548,7 @@ class TracksPart(DatabaseCore):
             ).fetchall()
             return [dict(row) for row in rows]
 
-    def live_track_paths(self, *, owner_id: Owner):
+    def live_track_paths(self, *, owner_id: Owner) -> Iterator[str]:
         """The master file paths of the owner's tracks (of any owner with
         ``ANY_OWNER``), read from ``live_tracks`` so a track whose deletion is in
         progress is left out. Read in pages of ``TRACK_PATH_PAGE`` by id, each on
@@ -589,7 +560,8 @@ class TracksPart(DatabaseCore):
         while True:
             with self._connection() as conn:
                 rows = conn.execute(
-                    "SELECT id, file_path FROM live_tracks"
+                    # Reason: only the fixed owner suffix is spliced; values are bound.
+                    "SELECT id, file_path FROM live_tracks"  # noqa: S608
                     " WHERE file_path IS NOT NULL AND id > ?" + suffix + " ORDER BY id LIMIT ?",
                     (after, *params, TRACK_PATH_PAGE),
                 ).fetchall()
@@ -598,247 +570,6 @@ class TracksPart(DatabaseCore):
             after = rows[-1]["id"]
             for row in rows:
                 yield row["file_path"]
-
-    # ── Conversion jobs (master-type conversion) ─────────────────────
-
-    def insert_conversion_job(
-        self,
-        uuid_id: str,
-        target_codec: str,
-        target_container: str,
-        target_bitrate: int | None,
-        base_revision: int | None = None,
-        *,
-        owner_id: int,
-    ) -> int:
-        """Persist a new queued conversion job. Returns its id. Raises
-        ``ConversionJobActive`` instead if the uuid already has a queued or
-        running job -- checked in the same write transaction, so two racing
-        POSTs can't both get in."""
-        _require_owner(owner_id)
-        # TODO(bulk-jobs): a bulk conversion enqueue sets batch_id here (uploads
-        # are not jobs: /tracks/uploads).
-        with self._connection(commit=True, immediate=True) as conn:
-            active = conn.execute(
-                "SELECT id FROM conversion_jobs WHERE uuid_id = ? "
-                "AND status IN ('queued', 'running') ORDER BY id LIMIT 1",
-                (uuid_id,),
-            ).fetchone()
-            if active is not None:
-                raise ConversionJobActive(uuid_id, active["id"])
-            cursor = conn.execute(
-                "INSERT INTO conversion_jobs "
-                "(uuid_id, target_codec, target_container, target_bitrate, "
-                "base_revision, status, created_at, updated_at, owner_id) "
-                "VALUES (?, ?, ?, ?, ?, 'queued', unixepoch(), unixepoch(), ?)",
-                (
-                    uuid_id,
-                    target_codec,
-                    target_container,
-                    target_bitrate,
-                    base_revision,
-                    owner_id,
-                ),
-            )
-            return cursor.lastrowid  # type: ignore[return-value]
-
-    def get_conversion_job(self, job_id: int, *, owner_id: Owner) -> dict | None:
-        suffix, params = _and_owner("owner_id", owner_id)
-        with self._connection() as conn:
-            row = conn.execute(
-                f"SELECT {CONVERSION_JOB_COLUMNS} FROM conversion_jobs WHERE id = ?" + suffix,
-                (job_id, *params),
-            ).fetchone()
-            return dict(row) if row is not None else None
-
-    def list_conversion_jobs_with_status(self, status: str, *, owner_id: Owner) -> list[dict]:
-        """Every job in ``status``, oldest first -- read once at startup to
-        fail orphaned ``running`` rows and resubmit ``queued`` ones (no
-        worker thread or in-memory queue survives a restart)."""
-        suffix, params = _and_owner("owner_id", owner_id)
-        with self._connection() as conn:
-            rows = conn.execute(
-                f"SELECT {CONVERSION_JOB_COLUMNS} FROM conversion_jobs "
-                "WHERE status = ?" + suffix + " ORDER BY id",
-                (status, *params),
-            ).fetchall()
-            return [dict(row) for row in rows]
-
-    def list_conversion_jobs(
-        self,
-        *,
-        uuid_id: str | None = None,
-        statuses: list[str] | None = None,
-        batch_id: str | None = None,
-        after_id: int = 0,
-        limit: int = 50,
-        owner_id: Owner,
-    ) -> tuple[list[dict], int | None]:
-        """Jobs with id > after_id (ascending), optionally filtered. Returns
-        (jobs, next_cursor) -- next_cursor is the highest id consumed when the
-        page filled exactly `limit` (more rows may exist), else None. Mirrors
-        get_changes' "page-fullness implies more" cursor convention."""
-        clauses = ["id > ?"]
-        params: list[Any] = [after_id]
-        if uuid_id is not None:
-            clauses.append("uuid_id = ?")
-            params.append(uuid_id)
-        if statuses:
-            clauses.append(f"status IN ({', '.join('?' for _ in statuses)})")
-            params.extend(statuses)
-        if batch_id is not None:
-            clauses.append("batch_id = ?")
-            params.append(batch_id)
-        owner_clause, owner_params = _owner_predicate("owner_id", owner_id)
-        if owner_clause:
-            clauses.append(owner_clause)
-            params.extend(owner_params)
-        where = " AND ".join(clauses)
-        with self._connection() as conn:
-            rows = conn.execute(
-                f"SELECT {CONVERSION_JOB_COLUMNS} FROM conversion_jobs "
-                f"WHERE {where} ORDER BY id ASC LIMIT ?",
-                (*params, limit),
-            ).fetchall()
-        jobs = [dict(row) for row in rows]
-        next_cursor = jobs[-1]["id"] if len(jobs) == limit else None
-        return jobs, next_cursor
-
-    def mark_conversion_job_running(self, job_id: int, *, owner_id: int) -> bool:
-        """Transition queued->running. Returns False if the job already lost
-        a race (e.g. cancelled while queued) -- the caller should no-op."""
-        _require_owner(owner_id)
-        suffix, params = _and_owner("owner_id", owner_id)
-        with self._connection(commit=True) as conn:
-            cursor = conn.execute(
-                "UPDATE conversion_jobs SET status = 'running', "
-                "updated_at = unixepoch() WHERE id = ? AND status = 'queued'" + suffix,
-                (job_id, *params),
-            )
-            return cursor.rowcount > 0
-
-    def mark_conversion_job_failed(
-        self,
-        job_id: int,
-        error_text: str,
-        *,
-        owner_id: int,
-        expect: Literal["unfinished", "running", "done"] = "unfinished",
-        retryable: bool | None = None,
-    ) -> bool:
-        """Transition the job to failed from the status ``expect`` names.
-
-        ``unfinished``: queued or running (queued: the worker died before it
-        could even claim the job). Never touches a terminal job, so one already
-        cancelled by an external request is never clobbered.
-
-        ``running``: the worker's own failure of a job it ran, which must never
-        undo the stop's ``queued``.
-
-        ``done``: a same-file conversion that committed, whose final file swap
-        was refused and could not be taken back (``undo_inplace_conversion``):
-        the next start checks the track and settles the job from what it finds,
-        or keeps the row."""
-        _require_owner(owner_id)
-        suffix, params = _and_owner("owner_id", owner_id)
-        status_clause = _FAILED_FROM[expect]
-        with self._connection(commit=True) as conn:
-            cursor = conn.execute(
-                "UPDATE conversion_jobs SET status = 'failed', "
-                "error_text = ?, retryable = ?, updated_at = unixepoch() "
-                "WHERE id = ? AND " + status_clause + suffix,
-                (error_text, retryable, job_id, *params),
-            )
-            return cursor.rowcount > 0
-
-    def undo_inplace_conversion(
-        self,
-        job_id: int,
-        uuid_id: str,
-        journal_id: int,
-        error_text: str,
-        *,
-        codec: str | None,
-        bitrate_kbps: float | None,
-        sample_rate_hz: int | None,
-        channels: int | None,
-        owner_id: int,
-        file_size: int | None,
-        retryable: bool | None = None,
-    ) -> int | None:
-        """One transaction that takes back an in-place ``complete_conversion_job``
-        whose final file swap was refused (the original is still the track's
-        file): the four intrinsic fields are written back as given (what they
-        were before that commit; ``file_path`` never changed), ``file_size`` is
-        the original's size (None when it could not be read), the revision is
-        bumped (a client that read the committed row reads the track again), the
-        journal row is deleted and the job goes done -> failed with
-        ``error_text``. The audio identity stays marked stale from the commit:
-        the worker hashes the file again.
-
-        Only a conversion still as its commit left it is undone: the owner's
-        job ``done`` and its own ``convert`` journal row still there. Otherwise
-        nothing changes and None is returned. Returns the new revision."""
-        _require_owner(owner_id)
-        with self._connection(commit=True, immediate=True) as conn:
-            pending = conn.execute(
-                "SELECT 1 FROM conversion_jobs j "
-                "JOIN tracks t ON t.uuid_id = j.uuid_id AND t.owner_id = j.owner_id "
-                "JOIN edit_journal e ON e.uuid_id = j.uuid_id AND e.owner_id = j.owner_id "
-                "WHERE j.id = ? AND j.uuid_id = ? AND j.owner_id = ? AND j.status = 'done' "
-                "AND e.id = ? AND e.intent = 'convert'",
-                (job_id, uuid_id, owner_id, journal_id),
-            ).fetchone()
-            if pending is None:
-                return None
-            revision = self._apply_conversion_result(
-                conn,
-                uuid_id,
-                codec,
-                bitrate_kbps,
-                sample_rate_hz,
-                channels,
-                file_size=file_size,
-            )
-            conn.execute("DELETE FROM edit_journal WHERE id = ?", (journal_id,))
-            conn.execute(
-                "UPDATE conversion_jobs SET status = 'failed', error_text = ?, "
-                "retryable = ?, updated_at = unixepoch() WHERE id = ?",
-                (error_text, retryable, job_id),
-            )
-            return revision
-
-    def settle_swapped_conversion_job(
-        self,
-        job_id: int,
-        uuid_id: str,
-        *,
-        owner_id: int,
-        error_text: str | None = None,
-        retryable: bool | None = None,
-    ) -> bool:
-        """Settle a same-file conversion job whose swap startup recovery finished:
-        done (text cleared) when ``error_text`` is None, else failed with that
-        text. Only a failed or done job of ``uuid_id`` moves. Returns whether a
-        row moved."""
-        _require_owner(owner_id)
-        suffix, params = _and_owner("owner_id", owner_id)
-        status = "done" if error_text is None else "failed"
-        with self._connection(commit=True) as conn:
-            cursor = conn.execute(
-                "UPDATE conversion_jobs SET status = ?, error_text = ?, retryable = ?, "
-                "updated_at = unixepoch() "
-                "WHERE id = ? AND uuid_id = ? AND status IN ('failed', 'done')" + suffix,
-                (
-                    status,
-                    error_text,
-                    None if error_text is None else retryable,
-                    job_id,
-                    uuid_id,
-                    *params,
-                ),
-            )
-            return cursor.rowcount > 0
 
     def bump_track_revision(self, uuid_id: str, *, owner_id: int) -> int | None:
         """Bump an owned track to the next revision in one transaction (its file's
@@ -854,140 +585,6 @@ class TracksPart(DatabaseCore):
             if owned is None:
                 return None
             return self._bump_track_revision(conn, uuid_id)
-
-    def mark_conversion_job_cancelled(self, job_id: int, *, owner_id: int) -> bool:
-        """Transition queued or running -> cancelled. Returns False if the
-        job was already terminal (done/failed/cancelled)."""
-        _require_owner(owner_id)
-        suffix, params = _and_owner("owner_id", owner_id)
-        with self._connection(commit=True) as conn:
-            cursor = conn.execute(
-                "UPDATE conversion_jobs SET status = 'cancelled', "
-                "updated_at = unixepoch() "
-                "WHERE id = ? AND status IN ('queued', 'running')" + suffix,
-                (job_id, *params),
-            )
-            return cursor.rowcount > 0
-
-    def complete_conversion_job(
-        self,
-        job_id: int,
-        uuid_id: str,
-        codec: str,
-        bitrate_kbps: float | None,
-        sample_rate_hz: int | None,
-        channels: int | None,
-        file_path: str | None = None,
-        inplace_journal: tuple[str, str] | None = None,
-        *,
-        owner_id: int,
-        identity=None,
-        audio_unchanged: bool = False,
-        stat: tuple[int, int, int] | None = None,
-        file_size: int | None,
-    ) -> tuple[int, int | None]:
-        """One transaction: mark the job done and write the probed intrinsic
-        fields (+ file_path if the path changed). Raises
-        ``ConversionJobNotRunning`` -- rolling back, so the track is untouched
-        -- when the job is no longer 'running' (cancelled out-of-band), so a
-        cancel the client saw succeed can never be followed by the conversion
-        landing anyway.
-
-        ``inplace_journal=(old_path, temp_path)`` also writes the same-path
-        "convert" journal row on this commit, so for that case a journal row
-        exists iff the DB advanced -- the invariant start-up recovery
-        (``journal_settle``) relies on to redo the pending replace. That commit
-        also marks the identity stale ('conversion', old digest cleared), so it
-        never leaves the old digest ``current``. A non-None ``identity`` is written
-        in the same transaction (None leaves it untouched) with ``stat``, the
-        new master's snapshot (None stores NULL). ``file_size`` is the size of
-        the file that becomes the master (the moved file, or the staged copy
-        of an in-place swap), None when it cannot be read. Returns
-        ``(revision, journal_id)``."""
-        _require_owner(owner_id)
-        suffix, params = _and_owner("owner_id", owner_id)
-        with self._connection(commit=True) as conn:
-            cursor = conn.execute(
-                "UPDATE conversion_jobs SET status = 'done', "
-                "updated_at = unixepoch() WHERE id = ? AND status = 'running'" + suffix,
-                (job_id, *params),
-            )
-            if cursor.rowcount == 0:
-                raise ConversionJobNotRunning(job_id)
-            revision = self._apply_conversion_result(
-                conn,
-                uuid_id,
-                codec,
-                bitrate_kbps,
-                sample_rate_hz,
-                channels,
-                file_path,
-                file_size=file_size,
-            )
-            # The original's bytes are no longer stored: adding that file again uploads it.
-            conn.execute(
-                "DELETE FROM uploaded_files WHERE owner_id = ? AND track_uuid = ?",
-                (owner_id, uuid_id),
-            )
-            if identity is not None:
-                self._write_conversion_identity_in(
-                    conn, uuid_id, identity, audio_unchanged=audio_unchanged, stat=stat
-                )
-            journal_id = None
-            if inplace_journal is not None:
-                old_path, temp_path = inplace_journal
-                journal_id = conn.execute(
-                    "INSERT INTO edit_journal "
-                    "(intent, uuid_id, old_path, new_path, temp_path, created_at, "
-                    "owner_id) "
-                    "SELECT 'convert', ?, ?, NULL, ?, unixepoch(), owner_id "
-                    "FROM conversion_jobs WHERE id = ?",
-                    (uuid_id, old_path, temp_path, job_id),
-                ).lastrowid
-                self._mark_audio_identity_stale_in(conn, uuid_id, "conversion")
-            return revision, journal_id
-
-    def _apply_conversion_result(
-        self,
-        conn,
-        uuid_id: str,
-        codec: str,
-        bitrate_kbps: float | None,
-        sample_rate_hz: int | None,
-        channels: int | None,
-        file_path: str | None = None,
-        duration: float | None = None,
-        *,
-        file_size: "int | _SizeUnchanged | None",
-    ) -> int:
-        """Pure-DB sibling of ``_update_track_metadata``: writes only the
-        intrinsic audio fields a conversion (re)probed, plus ``file_path`` if
-        the extension changed. Shares ``_bump_track_revision`` but does no
-        artist/album reconciliation and no FTS update (codec/bitrate aren't
-        FTS-indexed) -- those columns are untouched by a conversion. These
-        columns are deliberately NOT part of ``EDITABLE_METADATA_COLUMNS``;
-        only ingestion or conversion may (re)write them."""
-        row = conn.execute(
-            "SELECT track_id FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
-        ).fetchone()
-        if row is None:
-            raise TrackNotFound(uuid_id)
-
-        conn.execute(
-            "UPDATE trackmetadata SET codec = ?, bitrate_kbps = ?, "
-            "sample_rate_hz = ?, channels = ? WHERE uuid_id = ?",
-            (codec, bitrate_kbps, sample_rate_hz, channels, uuid_id),
-        )
-        if duration is not None:
-            conn.execute(
-                "UPDATE trackmetadata SET duration = ? WHERE uuid_id = ?",
-                (duration, uuid_id),
-            )
-        if file_path is not None:
-            self._set_track_path_in(conn, uuid_id, file_path, file_size=file_size)
-        elif file_size is not SIZE_UNCHANGED:
-            conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
-        return self._bump_track_revision(conn, uuid_id)
 
     def refresh_track_audio_properties(
         self,
@@ -1045,7 +642,8 @@ class TracksPart(DatabaseCore):
         placeholders = ",".join("?" * len(uuid_ids))
         with self._connection() as conn:
             rows = conn.execute(
-                f"SELECT uuid_id FROM tracks WHERE owner_id = ? AND uuid_id IN ({placeholders})",
+                # Reason: only a list of placeholders is spliced; values are bound.
+                f"SELECT uuid_id FROM tracks WHERE owner_id = ? AND uuid_id IN ({placeholders})",  # noqa: S608
                 [owner_id, *uuid_ids],
             ).fetchall()
         owned = {row[0] for row in rows}
@@ -1056,6 +654,8 @@ class TracksPart(DatabaseCore):
         # A database error raises: an unknown list is not an empty library.
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT uuid_id FROM tracks WHERE 1 = 1" + suffix, params
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "SELECT uuid_id FROM tracks WHERE 1 = 1" + suffix,  # noqa: S608
+                params,
             ).fetchall()
             return [row[0] for row in rows]

@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, Request, Response
+from collections.abc import Callable
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from app.auth import accounts
 from app.auth.passwords import (
@@ -10,8 +12,11 @@ from app.auth.passwords import (
 from app.auth.principal import Principal, auth_error, current_principal
 from app.auth.sessions import revoke_session_hash
 from app.auth.signup_policy import SignupDisabled, UserLimitReached
+from app.config import Settings
 from app.core.api_errors import api_error
 from app.core.bounded_body import json_body
+from app.core.invariant import not_none
+from app.database.database import Database
 from app.database.users import UsernameTaken
 from app.models.auth import AuthResponse, AuthUser, Credentials, MeResponse
 from app.services.import_folders import prepare_signup_import_folder
@@ -35,7 +40,7 @@ _REFUSALS = {
 }
 
 
-def _refusal(exc: Exception):
+def _refusal(exc: Exception) -> HTTPException:
     status, code, message, retryable = next(
         refusal for kind, refusal in _REFUSALS.items() if isinstance(exc, kind)
     )
@@ -45,7 +50,7 @@ def _refusal(exc: Exception):
 _credentials = json_body(Credentials, 16 * 1024)
 
 
-def _auth_user(user) -> AuthUser:
+def _auth_user(user: accounts.AccountUser) -> AuthUser:
     return AuthUser(
         id=user.id,
         username=user.username,
@@ -54,7 +59,7 @@ def _auth_user(user) -> AuthUser:
     )
 
 
-def _auth_response(database, result: accounts.AuthResult) -> AuthResponse:
+def _auth_response(database: Database, result: accounts.AuthResult) -> AuthResponse:
     return AuthResponse(
         token=result.tokens.token,
         media_token=result.tokens.media_token,
@@ -63,7 +68,13 @@ def _auth_response(database, result: accounts.AuthResult) -> AuthResponse:
     )
 
 
-def _run(database, settings, credentials: Credentials, action, after=None) -> AuthResponse:
+def _run(
+    database: Database,
+    settings: Settings,
+    credentials: Credentials,
+    action: Callable[[Database, Settings, str, str], accounts.AuthResult],
+    after: Callable[[accounts.AuthResult], None] | None = None,
+) -> AuthResponse:
     try:
         result = action(database, settings, credentials.username, credentials.password)
     except tuple(_REFUSALS) as exc:
@@ -74,14 +85,14 @@ def _run(database, settings, credentials: Credentials, action, after=None) -> Au
 
 
 @router.post("/register", status_code=201, response_model=AuthResponse)
-def register(request: Request, credentials: Credentials = Depends(_credentials)):
+def register(request: Request, credentials: Credentials = Depends(_credentials)) -> AuthResponse:
     database = request.app.state.database
     state = request.app.state
 
     def prepare_import_folder(result: accounts.AuthResult) -> None:
         prepare_signup_import_folder(
             state.settings.user_import_dir,
-            result.folder_choice,
+            not_none(result.folder_choice, "the signup folder choice"),
             state.user_file_watcher,
             owner_id=result.user.id,
             database=database,
@@ -93,19 +104,19 @@ def register(request: Request, credentials: Credentials = Depends(_credentials))
 
 
 @router.post("/login", response_model=AuthResponse)
-def login(request: Request, credentials: Credentials = Depends(_credentials)):
+def login(request: Request, credentials: Credentials = Depends(_credentials)) -> AuthResponse:
     database = request.app.state.database
     return _run(database, request.app.state.settings, credentials, accounts.login)
 
 
 @router.post("/logout", status_code=204)
-def logout(request: Request, principal: Principal = Depends(current_principal)):
+def logout(request: Request, principal: Principal = Depends(current_principal)) -> Response:
     revoke_session_hash(request.app.state.database, principal.session_hash)
     return Response(status_code=204)
 
 
 @router.get("/me", response_model=MeResponse)
-def me(request: Request, principal: Principal = Depends(current_principal)):
+def me(request: Request, principal: Principal = Depends(current_principal)) -> MeResponse:
     database = request.app.state.database
     row = database.get_user(principal.user_id)
     if row is None:

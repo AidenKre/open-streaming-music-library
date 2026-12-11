@@ -11,6 +11,7 @@ the numbering of a taken name, the refusals and ``.imported/`` are the same."""
 import contextlib
 import shutil
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,6 +22,8 @@ from app.models import TrackMetaData
 from app.services import ingestion
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.import_outcome import ImportOutcome
+from app.services.ingestion import Ingestor
+from app.services.organizer import Organizer
 from app.services.pipeline import make_pipeline
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.schema_fixtures import INIT_SQL
@@ -33,7 +36,7 @@ TAGS = {
 }
 
 
-def _env(root: Path):
+def _env(root: Path) -> tuple[OwnedTestDatabase, int, Organizer, Ingestor]:
     root.mkdir(parents=True, exist_ok=True)
     db = OwnedTestDatabase(
         DatabaseContext(database_path=root / "db.sqlite", init_sql_path=INIT_SQL)
@@ -52,8 +55,8 @@ def _env(root: Path):
 
 
 @contextlib.contextmanager
-def _tags_by_name(names_to_tags):
-    def metadata(file_path):
+def _tags_by_name(names_to_tags: dict[str, TrackMetaData]) -> Iterator[None]:
+    def metadata(file_path: Path) -> TrackMetaData | None:
         return names_to_tags.get(Path(file_path).name)
 
     with (
@@ -64,7 +67,7 @@ def _tags_by_name(names_to_tags):
         yield
 
 
-def _library(root: Path):
+def _library(root: Path) -> list[str]:
     music = root / "music"
     return (
         sorted(str(p.relative_to(music)) for p in music.rglob("*") if p.is_file())
@@ -85,8 +88,8 @@ def _library(root: Path):
     ],
 )
 def test_the_library_result_does_not_depend_on_the_unpack_folder(
-    tmp_path, old_layout, new_layout, expected
-):
+    tmp_path: Path, old_layout: str, new_layout: str, expected: tuple[ImportOutcome, list[str]]
+) -> None:
     """The same member at its old place and at its new place: same outcome,
     same library path (tagged), same refusal (untagged)."""
     results = []
@@ -103,7 +106,7 @@ def test_the_library_result_does_not_depend_on_the_unpack_folder(
     assert results[0] == results[1] == expected
 
 
-def test_an_archive_imports_by_tags_and_file_names_only(tmp_path):
+def test_an_archive_imports_by_tags_and_file_names_only(tmp_path: Path) -> None:
     """Two discs of one album in two folders of the archive, a cover file and
     a cue sheet beside them, a macOS helper, and an untagged file."""
     db, sam, _, ingestor = _env(tmp_path)
@@ -125,7 +128,7 @@ def test_an_archive_imports_by_tags_and_file_names_only(tmp_path):
     with _tags_by_name(disc_tags):
         real = ingestor._ingest_member
 
-        def member(path, *, in_archive=False):
+        def member(path: Path, *, in_archive: bool = False) -> ImportOutcome:
             seen.append(path.name)
             return real(path, in_archive=in_archive)
 

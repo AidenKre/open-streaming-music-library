@@ -6,7 +6,10 @@ import io
 import struct
 import tarfile
 import zlib
+from collections.abc import Callable, Iterable
 from pathlib import Path
+
+Members = Iterable[tuple[str, bytes]]
 
 
 def rar_vint(n: int) -> bytes:
@@ -18,7 +21,7 @@ def rar_vint(n: int) -> bytes:
             return bytes(out)
 
 
-def rar5(members) -> tuple[bytes, list[int], int]:
+def rar5(members: Members) -> tuple[bytes, list[int], int]:
     """A stored RAR5 archive: (bytes, offset of each member's header, offset
     of the end header)."""
 
@@ -50,7 +53,7 @@ def rar5(members) -> tuple[bytes, list[int], int]:
     return out + header(v(5) + v(0) + v(0)), offsets, end
 
 
-def rar4(members) -> tuple[bytes, list[int], int]:
+def rar4(members: Members) -> tuple[bytes, list[int], int]:
     """A stored RAR 2.9-4.x archive, same shape as ``rar5``."""
 
     def block(kind: int, flags: int, rest: bytes) -> bytes:
@@ -82,7 +85,9 @@ def rar4(members) -> tuple[bytes, list[int], int]:
     return out + block(0x7B, 0x4000, b""), offsets, end
 
 
-def tar_info(name: str, data: bytes = b"", *, kind=tarfile.REGTYPE, linkname: str = "") -> tuple:
+def tar_info(
+    name: str, data: bytes = b"", *, kind: bytes = tarfile.REGTYPE, linkname: str = ""
+) -> tuple[tarfile.TarInfo, bytes]:
     info = tarfile.TarInfo(name)
     info.type = kind
     info.linkname = linkname
@@ -90,7 +95,7 @@ def tar_info(name: str, data: bytes = b"", *, kind=tarfile.REGTYPE, linkname: st
     return info, data
 
 
-def write_tar(path: Path, entries, *, mode: str = "w") -> Path:
+def write_tar(path: Path, entries: Iterable[tuple], *, mode: str = "w") -> Path:
     """``entries``: (name, data) pairs or ``tar_info`` tuples; ``mode`` is the
     tarfile mode ("w", "w:gz", "w:xz", "w:bz2")."""
     path = Path(path)
@@ -102,7 +107,12 @@ def write_tar(path: Path, entries, *, mode: str = "w") -> Path:
     return path
 
 
-def write_rar(path: Path, members, *, build=rar5) -> Path:
+def write_rar(
+    path: Path,
+    members: Members,
+    *,
+    build: Callable[[Members], tuple[bytes, list[int], int]] = rar5,
+) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(build(members)[0])

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 import anyio.to_thread
 
+from app.database.database import Database
+
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -51,16 +53,16 @@ def _live_session_from_row(row: dict | None) -> LiveSession | None:
     )
 
 
-async def lookup_session(database, token: str) -> LiveSession | None:
+async def lookup_session(database: Database, token: str) -> LiveSession | None:
     row = await anyio.to_thread.run_sync(database.get_live_session, hash_token(token))
     return _live_session_from_row(row)
 
 
-def revoke_session_hash(database, session_hash: str) -> None:
+def revoke_session_hash(database: Database, session_hash: str) -> None:
     database.revoke_auth_session(session_hash, int(time.time()))
 
 
-async def lookup_media_session(database, media_token: str) -> LiveSession | None:
+async def lookup_media_session(database: Database, media_token: str) -> LiveSession | None:
     row = await anyio.to_thread.run_sync(
         database.get_live_session_by_media_hash, hash_token(media_token)
     )

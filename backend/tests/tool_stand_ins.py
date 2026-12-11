@@ -17,6 +17,7 @@ pass ``ingestion.does_music_pass_quick_check``; a module imports it to use it.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -32,11 +33,11 @@ class CaptureRunner:
     ``answers`` (a ``CaptureResult`` is returned, an exception raised), recording
     every call as ``(command, bound arguments)``."""
 
-    def __init__(self, answers: dict[str, CaptureResult | BaseException]):
+    def __init__(self, answers: dict[str, CaptureResult | BaseException]) -> None:
         self.answers = dict(answers)
         self.calls: list[tuple[list[str], dict]] = []
 
-    def __call__(self, cmd, **kwargs):
+    def __call__(self, cmd: list[str], **kwargs: object) -> CaptureResult:
         self.calls.append((list(cmd), tool_call(run_capture, cmd, **kwargs)))
         tool = cmd[0]
         if tool not in self.answers:
@@ -46,19 +47,23 @@ class CaptureRunner:
             raise answer
         return answer
 
-    def ffmpeg_cmds(self):
+    def ffmpeg_cmds(self) -> list[list[str]]:
         return [cmd for cmd, _ in self.calls if cmd[0] == "ffmpeg"]
 
 
-def copying_transcode(source, dest, *args, **kwargs):
+def copying_transcode(
+    source: Path | str, dest: Path | str, *args: object, **kwargs: object
+) -> TranscodeResult:
     Path(dest).write_bytes(Path(source).read_bytes())
     return TranscodeResult(ok=True, stderr="")
 
 
-def copying_tags(source, dest, tags, **kwargs):
+def copying_tags(
+    source: Path | str, dest: Path | str, tags: Mapping[str, str | None], **kwargs: object
+) -> None:
     Path(dest).write_bytes(Path(source).read_bytes())
 
 
 @pytest.fixture(autouse=True)
-def quick_check_passes(monkeypatch):
+def quick_check_passes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)

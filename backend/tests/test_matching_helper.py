@@ -9,12 +9,19 @@ import logging
 import multiprocessing
 import os
 import threading
+import types
+from collections.abc import Callable, Iterator, Sequence
+from pathlib import Path
+from typing import NoReturn, NotRequired, Protocol, TypedDict, Unpack
 
 import pytest
 
 import app.services.matching_helper as helper_module
 from app.services import duplicate_detection
+from app.services.audio_identity import FingerprintIdentity
 from app.services.duplicate_detection import (
+    DuplicateMatch,
+    MatcherParams,
     StagedRef,
     TrackRef,
     _close_helper_connection,
@@ -25,22 +32,30 @@ from app.services.matching_helper import (
     _REAP_WAIT_S,
     MATCH_PAUSE_FIRST_S,
     MatchingHelper,
+    MatchingUnavailable,
 )
 from app.services.work_pool import MatcherToken
+from tests.conftest import OpenAppClient
+from tests.database_fixtures import OwnedTestDatabase
 from tests.fake_matching_pool import (
     GATE_WAIT_S,
     STARTING_NICENESS,
     AnswerAt,
+    FakeCall,
+    FakeChild,
     FakeMatchingPoolFactory,
+    Gate,
     NoAnswer,
 )
 from tests.fingerprint_fixtures import BASE, EXPLICIT, fp_track, noisy, random_print
 from tests.manual_clock import ManualClock
+from tests.matching_helper_stand_in import MatchingHelperStandIn
+from tests.rows import must
 from tests.test_duplicate_finder_fingerprint import subject, waiting_print
 
 
 @pytest.fixture(autouse=True)
-def pools(monkeypatch):
+def pools(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeMatchingPoolFactory]:
     factory = FakeMatchingPoolFactory(ManualClock()).install(monkeypatch, helper_module)
     try:
         yield factory
@@ -51,40 +66,68 @@ def pools(monkeypatch):
         _close_helper_connection()
 
 
-def _child(pools, pid):
+class _HelperOptions(TypedDict):
+    database_path: str
+    token: MatcherToken
+    timeout_s: NotRequired[float]
+
+
+class _StartHelper(Protocol):
+    def __call__(self, **kwargs: Unpack[_HelperOptions]) -> MatchingHelper: ...
+
+
+class _MatchOptions(TypedDict, total=False):
+    subject_print: FingerprintIdentity
+    params: MatcherParams
+    exclude: frozenset[str]
+    staged: str | None
+    include_waiting: bool
+
+
+def _child(pools: FakeMatchingPoolFactory, pid: int) -> FakeChild:
     """The fake child with process id ``pid``."""
     [child] = [child for child in pools.children() if child.pid == pid]
     return child
 
 
-def _answers_its_owner(database_path, owner_id, subject_print, params, exclude, staged, **_):
+def _answers_its_owner(
+    database_path: str,
+    owner_id: int,
+    subject_print: FingerprintIdentity,
+    params: MatcherParams,
+    exclude: frozenset[str],
+    staged: str | None,
+    **_: object,
+) -> list[int]:
     """Runs in the child in place of the finder: answers with the owner it was
     asked for; how long it takes is what the test scripts."""
     return [owner_id]
 
 
-def _owner_of(call):
+def _owner_of(call: FakeCall) -> int | None:
     """The owner a request to ``_answers_its_owner`` was sent for; None for a
     ping or any other call."""
     return call.args[1] if call.func is _answers_its_owner else None
 
 
-def _child_of(helper) -> tuple[int, int]:
+def _child_of(helper: MatchingHelper) -> tuple[int, int]:
     """The child's process id and niceness, asked of the helper's child."""
     from app.services import matching_helper
 
-    return helper._child.apply_async(matching_helper._ping_child).get(
-        timeout=matching_helper.HELPER_START_TIMEOUT_S
+    return (
+        must(helper._child)
+        .apply_async(matching_helper._ping_child)
+        .get(timeout=matching_helper.HELPER_START_TIMEOUT_S)
     )
 
 
-def _has_child(helper) -> bool:
+def _has_child(helper: MatchingHelper) -> bool:
     return helper._child is not None
 
 
 def test_the_server_starts_the_helper_and_stops_it_with_the_server(
-    open_app_client, real_matching_helper, pools
-):
+    open_app_client: OpenAppClient, real_matching_helper: None, pools: FakeMatchingPoolFactory
+) -> None:
     with open_app_client() as client:
         helper = client.app.state.matching_helper
         assert isinstance(helper, MatchingHelper)
@@ -106,7 +149,9 @@ def test_the_server_starts_the_helper_and_stops_it_with_the_server(
     assert len(child.kills) == 1 and len(child.joins) == 1
 
 
-def test_start_returns_true_after_one_ping_and_close_twice_raises_nothing(tmp_path, pools):
+def test_start_returns_true_after_one_ping_and_close_twice_raises_nothing(
+    tmp_path: Path, pools: FakeMatchingPoolFactory
+) -> None:
     helper = MatchingHelper(database_path=str(tmp_path / "x.db"), token=MatcherToken())
     try:
         assert helper.start() is True
@@ -124,7 +169,9 @@ def test_start_returns_true_after_one_ping_and_close_twice_raises_nothing(tmp_pa
 # --- the stand-in app tests get by default --------------------------------------------------------
 
 
-def test_an_app_test_gets_the_in_process_stand_in_and_starts_no_child(open_app_client):
+def test_an_app_test_gets_the_in_process_stand_in_and_starts_no_child(
+    open_app_client: OpenAppClient,
+) -> None:
     import multiprocessing
 
     from tests.matching_helper_stand_in import MatchingHelperStandIn
@@ -137,8 +184,8 @@ def test_an_app_test_gets_the_in_process_stand_in_and_starts_no_child(open_app_c
 
 
 def test_the_stand_in_and_the_real_helper_answer_alike_and_both_refuse_a_caller_without_the_token(
-    db, tmp_path, started_helper
-):
+    db: OwnedTestDatabase, tmp_path: Path, started_helper: _StartHelper
+) -> None:
     from tests.matching_helper_stand_in import MatchingHelperStandIn
 
     for i in range(3):
@@ -151,6 +198,7 @@ def test_the_stand_in_and_the_real_helper_answer_alike_and_both_refuse_a_caller_
     stand_in = MatchingHelperStandIn(database_path=path, token=token)
     assert stand_in.start() is True
     no_match = subject(random_print(9)).fingerprint
+    assert isinstance(no_match, FingerprintIdentity)
 
     for helper in (real, stand_in):
         with pytest.raises(RuntimeError, match="the matcher token is not held"):
@@ -175,8 +223,11 @@ def test_the_stand_in_and_the_real_helper_answer_alike_and_both_refuse_a_caller_
 
 
 def test_a_helper_that_cannot_answer_in_time_logs_the_one_warning_and_start_is_false(
-    tmp_path, monkeypatch, caplog, pools
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     import app.services.matching_helper as module
 
     monkeypatch.setattr(module, "HELPER_START_TIMEOUT_S", 0.0)
@@ -201,31 +252,43 @@ SMALL_TIMEOUT_S = 1.5
 
 
 @pytest.fixture
-def started_helper(tmp_path):
-    def start(**kwargs):
+def started_helper(tmp_path: Path) -> Iterator[_StartHelper]:
+    def start(**kwargs: Unpack[_HelperOptions]) -> MatchingHelper:
         helper = MatchingHelper(**kwargs)
         assert helper.start() is True
         helpers.append(helper)
         return helper
 
-    helpers = []
+    helpers: list[MatchingHelper] = []
     yield start
     for helper in helpers:
         helper.close()
 
 
-def _request(helper, owner_id=1, **kwargs):
+def _a_print() -> FingerprintIdentity:
+    found = subject().fingerprint
+    assert isinstance(found, FingerprintIdentity)
+    return found
+
+
+def _request(
+    helper: MatchingHelper | MatchingHelperStandIn,
+    owner_id: int = 1,
+    **kwargs: Unpack[_MatchOptions],
+) -> list[DuplicateMatch]:
     return helper.match(
         owner_id=owner_id,
-        subject_print=kwargs.pop("subject_print", subject().fingerprint),
+        subject_print=kwargs.pop("subject_print", _a_print()),
         params=kwargs.pop("params", EXPLICIT),
         exclude=kwargs.pop("exclude", frozenset()),
         staged=kwargs.pop("staged", None),
-        **kwargs,
+        include_waiting=kwargs.pop("include_waiting", True),
     )
 
 
-def test_a_request_without_the_matcher_token_held_raises(tmp_path, started_helper):
+def test_a_request_without_the_matcher_token_held_raises(
+    tmp_path: Path, started_helper: _StartHelper
+) -> None:
     helper = started_helper(database_path=str(tmp_path / "x.db"), token=MatcherToken())
 
     with pytest.raises(RuntimeError, match="the matcher token is not held"):
@@ -233,8 +296,11 @@ def test_a_request_without_the_matcher_token_held_raises(tmp_path, started_helpe
 
 
 def test_two_senders_holding_the_token_in_turn_both_succeed_without_a_kill(
-    tmp_path, started_helper, monkeypatch, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
     token = MatcherToken()
     helper = started_helper(
@@ -244,7 +310,7 @@ def test_two_senders_holding_the_token_in_turn_both_succeed_without_a_kill(
     kills = _child(pools, child_pid).kills
     first_in_child = pools.gate()
 
-    def respond(call):
+    def respond(call: FakeCall) -> Gate | AnswerAt | None:
         if _owner_of(call) is None:
             return None
         answered = AnswerAt(pools.clock.now + 0.8 * SMALL_TIMEOUT_S)
@@ -256,7 +322,7 @@ def test_two_senders_holding_the_token_in_turn_both_succeed_without_a_kill(
     pools.respond = respond
     answers, failures, second_found_it_taken = {}, [], []
 
-    def send(owner_id):
+    def send(owner_id: int) -> None:
         try:
             if owner_id == 2:
                 # The first request is in the child, its sender holds the token.
@@ -293,8 +359,8 @@ def test_two_senders_holding_the_token_in_turn_both_succeed_without_a_kill(
 
 
 def test_a_request_through_the_helper_gives_the_matches_of_the_finder_in_this_process(
-    db, tmp_path, started_helper
-):
+    db: OwnedTestDatabase, tmp_path: Path, started_helper: _StartHelper
+) -> None:
     for i in range(5):
         fp_track(db, f"lib{i}", noisy(BASE, i % 4))
     fp_track(db, "unrelated", random_print(5))
@@ -302,7 +368,7 @@ def test_a_request_through_the_helper_gives_the_matches_of_the_finder_in_this_pr
     path = str(db.context.database_path)
     try:
         expected = fingerprint_matches(
-            path, db.owner_id, subject().fingerprint, EXPLICIT, frozenset(), staged[0]
+            path, db.owner_id, _a_print(), EXPLICIT, frozenset(), staged[0]
         )
     finally:
         _close_helper_connection()
@@ -319,7 +385,9 @@ def test_a_request_through_the_helper_gives_the_matches_of_the_finder_in_this_pr
     assert found == expected
 
 
-def test_a_request_without_waiting_prints_gives_the_library_matches_only(db, tmp_path):
+def test_a_request_without_waiting_prints_gives_the_library_matches_only(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     from tests.matching_helper_stand_in import MatchingHelperStandIn
 
     for i in range(3):
@@ -327,9 +395,7 @@ def test_a_request_without_waiting_prints_gives_the_library_matches_only(db, tmp
     staged = [waiting_print(db, tmp_path, noisy(BASE, bits)) for bits in (0, 2)]
     path = str(db.context.database_path)
     try:
-        expected = fingerprint_matches(
-            path, db.owner_id, subject().fingerprint, EXPLICIT, frozenset(), None
-        )
+        expected = fingerprint_matches(path, db.owner_id, _a_print(), EXPLICIT, frozenset(), None)
     finally:
         _close_helper_connection()
     token = MatcherToken()
@@ -353,8 +419,8 @@ def test_a_request_without_waiting_prints_gives_the_library_matches_only(db, tmp
 
 
 def test_an_upload_check_through_the_helper_still_finds_a_waiting_upload_with_a_close_print(
-    db, tmp_path
-):
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     from tests.test_upload_report_outside_lock import _checked_in_a_slot, _helper_world
     from tests.upload_validation_fixtures import CheckPool, report_of
 
@@ -373,7 +439,7 @@ def test_an_upload_check_through_the_helper_still_finds_a_waiting_upload_with_a_
         helper.close()
         setup.close()
 
-    matches = [(m["ref"], m["id"], m["kind"]) for m in report_of(db, staged)["matches"]]
+    matches = [(m["ref"], m["id"], m["kind"]) for m in must(report_of(db, staged))["matches"]]
     assert ("staged_item", waiting, "fingerprint") in matches
 
 
@@ -381,20 +447,22 @@ def test_an_upload_check_through_the_helper_still_finds_a_waiting_upload_with_a_
 
 SHORT_TIMEOUT_S = 0.5
 
-# The time-out of a request that is meant to be answered by a child built just
-# before it.
+# The time-out of a request that is meant to be answered by a child built just before it.
 ANSWERED_TIMEOUT_S = 10.0
 
 
-def _rebuilds(pools):
+def _rebuilds(pools: FakeMatchingPoolFactory) -> list[int]:
     """The unreaped children found at each build after the first: a rebuild
     that waited for the old child to end finds none."""
     return pools.attempts[1:]
 
 
 def test_a_request_past_the_time_out_restarts_the_helper_once_and_fails_as_retryable(
-    tmp_path, started_helper, monkeypatch, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     from app.services.matching_helper import MatchingUnavailable
 
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
@@ -444,8 +512,11 @@ def test_a_request_past_the_time_out_restarts_the_helper_once_and_fails_as_retry
 
 
 def test_a_child_killed_during_a_request_ends_it_as_retryable_and_the_helper_is_rebuilt_once(
-    tmp_path, started_helper, monkeypatch, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     from app.services.matching_helper import MatchingUnavailable
 
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
@@ -459,7 +530,7 @@ def test_a_child_killed_during_a_request_ends_it_as_retryable_and_the_helper_is_
     kills = old.kills
     killed = threading.Event()
 
-    def kill_the_child_once_it_runs():
+    def kill_the_child_once_it_runs() -> None:
         try:
             if running.entered.wait(GATE_WAIT_S):
                 old.kill()
@@ -504,15 +575,19 @@ def test_a_child_killed_during_a_request_ends_it_as_retryable_and_the_helper_is_
 LONG_WAIT_S = 5.0
 
 
-def _request_while(pools, helper, token, gate, act):
+def _request_while(
+    pools: FakeMatchingPoolFactory,
+    helper: MatchingHelper,
+    token: MatcherToken,
+    gate: Gate,
+    act: Callable[[], object],
+) -> tuple[float, MatchingUnavailable]:
     """Sends owner 1's request while another thread waits for the gated call to
     reach the child and then acts; returns the clock's time from the act to the
     request's end, and the request's exception."""
-    from app.services.matching_helper import MatchingUnavailable
-
     acted_at = []
 
-    def wait_and_act():
+    def wait_and_act() -> None:
         try:
             if gate.entered.wait(GATE_WAIT_S):
                 acted_at.append(pools.clock.now)
@@ -536,13 +611,15 @@ def _request_while(pools, helper, token, gate, act):
     return ended - acted_at[0], failed.value
 
 
-def _ping_gate(pools):
+def _ping_gate(pools: FakeMatchingPoolFactory) -> Gate:
     gate = pools.gate()
     pools.respond = lambda call: gate if call.func is helper_module._ping_child else None
     return gate
 
 
-def test_a_close_during_the_restart_ping_ends_the_request_within_one_second(tmp_path, pools):
+def test_a_close_during_the_restart_ping_ends_the_request_within_one_second(
+    tmp_path: Path, pools: FakeMatchingPoolFactory
+) -> None:
     token = MatcherToken()
     helper = MatchingHelper(database_path=str(tmp_path / "x.db"), token=token)
 
@@ -556,8 +633,11 @@ def test_a_close_during_the_restart_ping_ends_the_request_within_one_second(tmp_
 
 
 def test_a_close_during_a_request_ends_it_within_one_second(
-    tmp_path, started_helper, monkeypatch, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
     running = pools.gate()
     pools.respond = lambda call: running if _owner_of(call) == 1 else None
@@ -575,11 +655,13 @@ def test_a_close_during_a_request_ends_it_within_one_second(
     assert len(child.kills) == 1 and len(child.joins) == 1
 
 
-def test_a_child_killed_during_the_restart_ping_ends_the_request_within_one_second(tmp_path, pools):
+def test_a_child_killed_during_the_restart_ping_ends_the_request_within_one_second(
+    tmp_path: Path, pools: FakeMatchingPoolFactory
+) -> None:
     token = MatcherToken()
     helper = MatchingHelper(database_path=str(tmp_path / "x.db"), token=token)
 
-    def kill_the_newest_child():
+    def kill_the_newest_child() -> None:
         pools.children()[-1].kill()
 
     took, failed = _request_while(pools, helper, token, _ping_gate(pools), kill_the_newest_child)
@@ -609,8 +691,8 @@ BUILD_S = 0.25
 
 
 def test_with_the_helper_down_a_late_ping_and_a_hung_request_end_within_the_time_out(
-    tmp_path, monkeypatch, pools
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pools: FakeMatchingPoolFactory
+) -> None:
     import app.services.matching_helper as module
     from app.services.matching_helper import MatchingUnavailable
 
@@ -647,8 +729,8 @@ def test_with_the_helper_down_a_late_ping_and_a_hung_request_end_within_the_time
 
 
 def test_with_the_helper_down_a_ping_that_never_answers_waits_the_requests_time_out_not_the_starts(
-    tmp_path, monkeypatch, pools
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pools: FakeMatchingPoolFactory
+) -> None:
     import app.services.matching_helper as module
     from app.services.matching_helper import MatchingUnavailable
 
@@ -684,8 +766,11 @@ class _Refused(OSError):
 
 
 def test_a_refused_rebuild_fails_the_request_and_one_start_is_tried_per_pause(
-    tmp_path, started_helper, monkeypatch, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     from app.services.matching_helper import MatchingUnavailable
 
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
@@ -739,8 +824,12 @@ def test_a_refused_rebuild_fails_the_request_and_one_start_is_tried_per_pause(
 
 @pytest.mark.parametrize("rebuild_works", [True, False], ids=["rebuilt", "refused"])
 def test_a_request_sent_during_another_senders_rebuild_waits_and_never_starts_a_second_child(
-    tmp_path, started_helper, monkeypatch, rebuild_works, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    rebuild_works: bool,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     from app.services.matching_helper import MatchingUnavailable
 
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
@@ -752,7 +841,7 @@ def test_a_request_sent_during_another_senders_rebuild_waits_and_never_starts_a_
     rebuild_under_way, let_rebuild_finish = threading.Event(), threading.Event()
     children_at_build = []
 
-    def slow_build():
+    def slow_build() -> None:
         children_at_build.append(len(pools.unreaped()))
         rebuild_under_way.set()
         assert let_rebuild_finish.wait(10)
@@ -763,7 +852,7 @@ def test_a_request_sent_during_another_senders_rebuild_waits_and_never_starts_a_
     builds = pools.pools[1:]
     outcomes, second_found_it_taken = {}, []
 
-    def send(owner_id):
+    def send(owner_id: int) -> None:
         try:
             if owner_id == 2:
                 assert rebuild_under_way.wait(10)
@@ -818,13 +907,16 @@ SMALL_START_TIMEOUT_S = 0.2
 NOT_STARTED = "the matching helper did not start; possible duplicates are not being matched"
 
 
-def _warnings(caplog):
+def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
 
 
 def test_a_helper_that_never_answers_the_ping_is_logged_once_and_one_start_is_tried_per_pause(
-    tmp_path, monkeypatch, caplog, pools
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     import app.services.matching_helper as module
     from app.services.matching_helper import MatchingUnavailable
 
@@ -879,8 +971,11 @@ ANSWERS_AGAIN = "the matching helper answers again; possible duplicates are bein
 
 
 def test_a_running_helper_that_stops_answering_is_logged_once_and_again_when_it_answers(
-    tmp_path, monkeypatch, caplog, pools
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     from app.services.matching_helper import MatchingUnavailable
 
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
@@ -912,7 +1007,7 @@ def test_a_running_helper_that_stops_answering_is_logged_once_and_again_when_it_
     assert _infos(caplog) == [ANSWERS_AGAIN]
 
 
-def _infos(caplog):
+def _infos(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records
@@ -929,7 +1024,9 @@ PAUSES_S = (60.0, 120.0, 240.0, 300.0, 300.0)
 PAUSED = "the matching helper is paused after a failure"
 
 
-def _fails_at_once(pools, helper, owner_id=1):
+def _fails_at_once(
+    pools: FakeMatchingPoolFactory, helper: MatchingHelper, owner_id: int = 1
+) -> None:
     """A request that fails with no send and no time on the clock."""
     from app.services.matching_helper import MatchingUnavailable
 
@@ -943,8 +1040,12 @@ def _fails_at_once(pools, helper, owner_id=1):
 
 
 def test_after_a_time_out_requests_fail_at_once_for_a_pause_that_doubles_to_five_minutes(
-    tmp_path, started_helper, monkeypatch, caplog, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     from app.services.matching_helper import MatchingUnavailable
 
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
@@ -979,7 +1080,12 @@ def test_after_a_time_out_requests_fail_at_once_for_a_pause_that_doubles_to_five
     assert _warnings(caplog) == [STOPPED_ANSWERING]
 
 
-def test_the_first_answer_ends_the_pause(tmp_path, started_helper, monkeypatch, pools):
+def test_the_first_answer_ends_the_pause(
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     from app.services.matching_helper import MatchingUnavailable
 
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
@@ -1015,7 +1121,9 @@ def test_the_first_answer_ends_the_pause(tmp_path, started_helper, monkeypatch, 
     assert len(pools.calls_of(_answers_its_owner)) == sends + 1
 
 
-def test_a_failed_start_pauses_the_requests_after_it(tmp_path, monkeypatch, pools):
+def test_a_failed_start_pauses_the_requests_after_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pools: FakeMatchingPoolFactory
+) -> None:
     import app.services.matching_helper as module
     from app.services.matching_helper import MatchingUnavailable
 
@@ -1047,8 +1155,12 @@ NOT_REAPED = "matching helper child did not end within 2 s of its kill"
 
 
 def test_a_child_never_reaped_after_its_kill_holds_neither_the_next_request_nor_the_stop(
-    tmp_path, started_helper, monkeypatch, caplog, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     """Stands for a child the operating system does not report as ended in
     time (uninterruptible, or its end reported to another thread): its kill and
     one join with a bound end the request, the next child is built at once, and
@@ -1102,8 +1214,12 @@ def test_a_child_never_reaped_after_its_kill_holds_neither_the_next_request_nor_
 
 
 def test_a_child_that_died_while_idle_fails_the_next_request_at_once_and_opens_the_pause(
-    tmp_path, started_helper, monkeypatch, caplog, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     """A child that died with no request running: the next request fails
     at once, not after the time-out, and the pause follows."""
     from app.services.matching_helper import MatchingUnavailable
@@ -1142,8 +1258,12 @@ def test_a_child_that_died_while_idle_fails_the_next_request_at_once_and_opens_t
 
 
 def test_a_child_lost_during_a_request_opens_the_pause_and_is_replaced_once(
-    tmp_path, started_helper, monkeypatch, caplog, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     """The real child's pipe reports its death at once: the request ends with
     no wait on the clock, the one operator line is written, the pause opens
     and one new child is built."""
@@ -1158,7 +1278,7 @@ def test_a_child_lost_during_a_request_opens_the_pause_and_is_replaced_once(
     )
     [old] = pools.children()
 
-    def kill_the_child_once_it_runs():
+    def kill_the_child_once_it_runs() -> None:
         try:
             if running.entered.wait(GATE_WAIT_S):
                 old.kill()
@@ -1199,8 +1319,12 @@ def test_a_child_lost_during_a_request_opens_the_pause_and_is_replaced_once(
 
 
 def test_a_child_lost_after_close_is_not_running_and_nothing_is_rebuilt(
-    tmp_path, started_helper, monkeypatch, caplog, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
     running = pools.gate()
     pools.respond = lambda call: running if _owner_of(call) == 1 else None
@@ -1221,8 +1345,12 @@ def test_a_child_lost_after_close_is_not_running_and_nothing_is_rebuilt(
 
 
 def test_a_death_the_pipe_does_not_show_is_found_through_the_exit_code(
-    tmp_path, started_helper, monkeypatch, caplog, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     from app.services.matching_helper import MatchingUnavailable
 
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
@@ -1253,8 +1381,12 @@ def test_a_death_the_pipe_does_not_show_is_found_through_the_exit_code(
 
 
 def test_a_request_whose_thread_cannot_start_fails_without_a_pause_or_a_rebuild(
-    tmp_path, started_helper, monkeypatch, caplog, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     from app.services.matching_helper import MatchingUnavailable
 
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
@@ -1265,7 +1397,7 @@ def test_a_request_whose_thread_cannot_start_fails_without_a_pause_or_a_rebuild(
     [built] = pools.pools
     refused = RuntimeError("can't start new thread")
 
-    def refuse_once(*args, **kwargs):
+    def refuse_once(*args: object, **kwargs: object) -> NoReturn:
         del built.apply_async
         raise refused
 
@@ -1290,8 +1422,12 @@ def test_a_request_whose_thread_cannot_start_fails_without_a_pause_or_a_rebuild(
 
 
 def test_the_server_starts_and_answers_when_the_helper_never_answers_the_ping(
-    open_app_client, monkeypatch, caplog, real_matching_helper, pools
-):
+    open_app_client: OpenAppClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    real_matching_helper: None,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     import app.services.matching_helper as module
 
     monkeypatch.setattr(module, "HELPER_START_TIMEOUT_S", SMALL_START_TIMEOUT_S)
@@ -1316,7 +1452,7 @@ class _SteppedClock:
     """Stands in for the helper's ``time``: ``monotonic`` reads ``now``, which
     only the fake pool's answers move."""
 
-    def __init__(self, now: float):
+    def __init__(self, now: float) -> None:
         self.now = now
 
     def monotonic(self) -> float:
@@ -1327,10 +1463,10 @@ class _Answer:
     """A pool's result that answers once the clock has reached ``ready_at``; a
     wait that ends before then moves the clock to its end and times out."""
 
-    def __init__(self, clock, value, ready_at):
+    def __init__(self, clock: _SteppedClock, value: object, ready_at: float) -> None:
         self._clock, self._value, self._ready_at = clock, value, ready_at
 
-    def get(self, timeout):
+    def get(self, timeout: float) -> object:
         import multiprocessing
 
         if self._clock.now + timeout < self._ready_at:
@@ -1346,13 +1482,20 @@ class _SlowStartChild:
 
     exitcode = None
 
-    def __init__(self, clock, built, ping_answers_at):
+    def __init__(
+        self, clock: _SteppedClock, built: list["_SlowStartChild"], ping_answers_at: float | None
+    ) -> None:
         self.killed = False
-        self.requests = []
+        self.requests: list[object] = []
         self._clock, self._ping_answers_at = clock, ping_answers_at
         built.append(self)
 
-    def apply_async(self, func, args=(), kwds=None):
+    def apply_async(
+        self,
+        func: Callable[..., object],
+        args: Sequence[object] = (),
+        kwds: dict[str, object] | None = None,
+    ) -> _Answer:
         import app.services.matching_helper as module
 
         if func is module._ping_child:
@@ -1362,14 +1505,16 @@ class _SlowStartChild:
         self.requests.append(args[1])
         return _Answer(self._clock, [args[1]], self._clock.now + 0.05)
 
-    def kill(self):
+    def kill(self) -> None:
         self.killed = True
 
-    def join(self, timeout):
+    def join(self, timeout: float | None) -> bool:
         return True
 
 
-def test_a_start_that_uses_the_whole_deadline_does_not_rebuild(tmp_path, monkeypatch):
+def test_a_start_that_uses_the_whole_deadline_does_not_rebuild(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import app.services.matching_helper as module
     from app.services.matching_helper import MatchingUnavailable
 
@@ -1403,7 +1548,15 @@ def test_a_start_that_uses_the_whole_deadline_does_not_rebuild(tmp_path, monkeyp
 # --- an exception raised inside the child ---------------------------------------------------------
 
 
-def _raises_in_the_child(database_path, owner_id, subject_print, params, exclude, staged, **_):
+def _raises_in_the_child(
+    database_path: str,
+    owner_id: int,
+    subject_print: FingerprintIdentity,
+    params: MatcherParams,
+    exclude: frozenset[str],
+    staged: str | None,
+    **_: object,
+) -> list[int]:
     """Runs in the child in place of the finder: owner 1's request meets a
     database error, owner 2's a damaged print; any other owner's is answered."""
     import sqlite3
@@ -1417,8 +1570,12 @@ def _raises_in_the_child(database_path, owner_id, subject_print, params, exclude
 
 
 def test_an_exception_raised_in_the_child_is_matching_unavailable_and_the_child_goes_on(
-    tmp_path, started_helper, monkeypatch, caplog, pools
-):
+    tmp_path: Path,
+    started_helper: _StartHelper,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     import sqlite3
     import struct
 
@@ -1457,14 +1614,14 @@ def test_an_exception_raised_in_the_child_is_matching_unavailable_and_the_child_
 # --- an upload check whose match fails in the child -----------------------------------------------
 
 
-def _checker_world():
+def _checker_world() -> types.ModuleType:
     from tests import test_upload_report_outside_lock as check
 
     return check
 
 
 @pytest.fixture
-def upload_root(tmp_path, monkeypatch):
+def upload_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     from tests.fingerprint_fixtures import pin_matcher_settings
 
     pin_matcher_settings(monkeypatch)
@@ -1475,8 +1632,8 @@ def upload_root(tmp_path, monkeypatch):
 
 # Reason: the test name alone is over the line limit
 def test_an_upload_check_whose_match_raises_in_the_child_stores_a_failed_layer_and_its_exact_matches(  # noqa: E501
-    db, upload_root, monkeypatch
-):
+    db: OwnedTestDatabase, upload_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     check = _checker_world()
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _raises_in_the_child)
     setup = check.CheckPool(db, hard_maximum=2)
@@ -1502,8 +1659,8 @@ def test_an_upload_check_whose_match_raises_in_the_child_stores_a_failed_layer_a
 
 
 def test_a_failed_layer_holds_no_fingerprint_match_after_the_second_look(
-    db, upload_root, monkeypatch
-):
+    db: OwnedTestDatabase, upload_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     check = _checker_world()
     setup = check.CheckPool(db, hard_maximum=2)
     helper = check._FakeHelper(
@@ -1528,15 +1685,18 @@ def test_a_failed_layer_holds_no_fingerprint_match_after_the_second_look(
         setup.close()
 
     assert check.item_row(db, b)["state"] == "review_ready"
-    stored = check.report_of(db, a)
+    stored = must(check.report_of(db, a))
     assert stored["fingerprint"]["subject_state"] == "failed"
     assert [m for m in stored["matches"] if m["kind"] == "fingerprint"] == []
 
 
 # Reason: the test name alone is over the line limit
 def test_reviewed_files_checked_after_a_stopped_child_finish_with_the_failed_layer_and_free_the_token(  # noqa: E501
-    db, upload_root, monkeypatch, pools
-):
+    db: OwnedTestDatabase,
+    upload_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pools: FakeMatchingPoolFactory,
+) -> None:
     check = _checker_world()
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
     pools.respond = lambda call: NoAnswer() if call.func is _answers_its_owner else None
@@ -1564,6 +1724,6 @@ def test_reviewed_files_checked_after_a_stopped_child_finish_with_the_failed_lay
 
     for staged in (first, second):
         assert check.item_row(db, staged)["state"] == "review_ready"
-        assert check.report_of(db, staged)["fingerprint"]["subject_state"] == "failed"
+        assert must(check.report_of(db, staged))["fingerprint"]["subject_state"] == "failed"
     # The second request was refused by the pause, before any send.
     assert len(pools.calls_of(_answers_its_owner)) == 1

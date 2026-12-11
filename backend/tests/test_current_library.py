@@ -1,10 +1,11 @@
 """``current_library()`` binds the request principal's ``Library``, not the master
 admin's."""
 
-from typing import Annotated
+from pathlib import Path
+from typing import Annotated, NoReturn
 
 import pytest
-from fastapi import Depends, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
@@ -12,11 +13,11 @@ from app.auth.principal import Principal
 from app.database.database import Database
 from app.library import Library, current_library
 from tests.auth_helpers import flac_track
-from tests.conftest import bearer
+from tests.conftest import AppClient, bearer
 from tests.sqlite_helpers import sql_rows
 
 
-def _register(client, username):
+def _register(client: AppClient, username: str) -> dict:
     response = client.post(
         "/auth/register", json={"username": username, "password": "correct horse battery"}
     )
@@ -24,7 +25,7 @@ def _register(client, username):
     return response.json()
 
 
-def _request_as(client, user_id):
+def _request_as(client: AppClient, user_id: int) -> Request:
     """A request as the auth middleware leaves it: the principal, and beside it
     the library folder its session read found."""
     principal = Principal(
@@ -40,7 +41,9 @@ def _request_as(client, user_id):
     )
 
 
-def test_the_library_is_the_principals_with_the_principals_root(app_client, tmp_path):
+def test_the_library_is_the_principals_with_the_principals_root(
+    app_client: AppClient, tmp_path: Path
+) -> None:
     sam = _register(app_client, "Sam")["user"]["id"]
 
     library = current_library(_request_as(app_client, sam))
@@ -51,7 +54,7 @@ def test_the_library_is_the_principals_with_the_principals_root(app_client, tmp_
     assert library.root == tmp_path / "music" / folder
 
 
-def test_the_master_admin_gets_the_admins_library(app_client, tmp_path):
+def test_the_master_admin_gets_the_admins_library(app_client: AppClient, tmp_path: Path) -> None:
     admin = app_client.app.state.admin_user_id
 
     library = current_library(_request_as(app_client, admin))
@@ -60,7 +63,7 @@ def test_the_master_admin_gets_the_admins_library(app_client, tmp_path):
     assert library.root == app_client.app.state.admin_library.root
 
 
-def test_each_caller_browses_only_their_own_tracks(app_client, tmp_path):
+def test_each_caller_browses_only_their_own_tracks(app_client: AppClient, tmp_path: Path) -> None:
     db = app_client.app.state.database
     body = _register(app_client, "Sam")
     sam = body["user"]["id"]
@@ -81,19 +84,19 @@ def test_each_caller_browses_only_their_own_tracks(app_client, tmp_path):
 # library folder travels with the session instead of a second read.
 
 
-def _add_root_route(app):
+def _add_root_route(app: FastAPI) -> None:
     """A route that reports the Library its request got, through the real
     auth middleware and the real ``current_library`` dependency."""
 
     @app.get("/test-only/library")
-    def library_seen(library: Annotated[Library, Depends(current_library)]):
+    def library_seen(library: Annotated[Library, Depends(current_library)]) -> dict[str, object]:
         return {"owner_id": library.owner_id, "root": str(library.root)}
 
 
-def _no_user_reads(monkeypatch):
+def _no_user_reads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     calls = []
 
-    def refuse(self, user_id):
+    def refuse(self: Database, user_id: int) -> NoReturn:
         calls.append(user_id)
         raise AssertionError("current_library read the user row a second time")
 
@@ -101,7 +104,9 @@ def _no_user_reads(monkeypatch):
     return calls
 
 
-def test_a_signed_in_request_reads_the_user_row_once(app_client, tmp_path, monkeypatch):
+def test_a_signed_in_request_reads_the_user_row_once(
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     body = _register(app_client, "Sam")
     sam = body["user"]["id"]
     folder = app_client.app.state.database.get_user(sam)["library_folder"]
@@ -116,8 +121,8 @@ def test_a_signed_in_request_reads_the_user_row_once(app_client, tmp_path, monke
 
 
 def test_a_media_token_request_gets_its_folder_from_the_same_read(
-    app_client, tmp_path, monkeypatch
-):
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     body = _register(app_client, "Sam")
     sam = body["user"]["id"]
     db = app_client.app.state.database
@@ -140,7 +145,9 @@ def test_a_media_token_request_gets_its_folder_from_the_same_read(
     assert calls == []
 
 
-def test_the_folder_is_the_one_the_users_row_names_at_each_request(app_client, tmp_path):
+def test_the_folder_is_the_one_the_users_row_names_at_each_request(
+    app_client: AppClient, tmp_path: Path
+) -> None:
     body = _register(app_client, "Sam")
     sam = body["user"]["id"]
     _add_root_route(app_client.app)
@@ -154,7 +161,9 @@ def test_the_folder_is_the_one_the_users_row_names_at_each_request(app_client, t
 
 
 @pytest.mark.parametrize("folder", ["..", ".", "a/b", "/abs"])
-def test_a_user_whose_folder_name_is_invalid_is_still_refused(app_client, folder, caplog):
+def test_a_user_whose_folder_name_is_invalid_is_still_refused(
+    app_client: AppClient, folder: str, caplog: pytest.LogCaptureFixture
+) -> None:
     """Refused as a typed answer (the account's music folder is not usable),
     never a crash; the operator line never repeats a stored name that is not a
     plain folder name (it could be an absolute path)."""
@@ -176,7 +185,7 @@ def test_a_user_whose_folder_name_is_invalid_is_still_refused(app_client, folder
     assert f"({folder} in the music folder)" not in line
 
 
-def test_a_principal_without_a_session_folder_is_refused(app_client):
+def test_a_principal_without_a_session_folder_is_refused(app_client: AppClient) -> None:
     principal = Principal(
         user_id=app_client.app.state.admin_user_id,
         is_admin=True,

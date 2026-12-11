@@ -8,6 +8,9 @@ that are never reused, the owner-leading indexes, and the removed
 """
 
 import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -47,7 +50,7 @@ REQUIRED_INDEXES = {
 
 
 @pytest.fixture(scope="module")
-def conn(tmp_path_factory):
+def conn(tmp_path_factory: pytest.TempPathFactory) -> Iterator[sqlite3.Connection]:
     path = tmp_path_factory.mktemp("v14") / "database.db"
     open_database(path)
     conn = sqlite3.connect(path)
@@ -55,17 +58,17 @@ def conn(tmp_path_factory):
     conn.close()
 
 
-def _columns(conn, table):
+def _columns(conn: sqlite3.Connection, table: str) -> dict[Any, Any]:
     return {row[1]: row for row in conn.execute(f"PRAGMA table_info({table})")}
 
 
-def _table_sql(conn, table):
+def _table_sql(conn: sqlite3.Connection, table: str) -> str:
     return conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
     ).fetchone()[0]
 
 
-def _indexes(conn):
+def _indexes(conn: sqlite3.Connection) -> set[tuple[str, tuple[str, ...]]]:
     found = set()
     tables = [
         r[0]
@@ -82,7 +85,9 @@ def _indexes(conn):
 
 
 @pytest.mark.parametrize("table", OWNED_TABLES)
-def test_owned_tables_have_a_required_owner_without_default(conn, table):
+def test_owned_tables_have_a_required_owner_without_default(
+    conn: sqlite3.Connection, table: str
+) -> None:
     _, _, col_type, notnull, default, _ = _columns(conn, table)["owner_id"]
     assert (col_type.upper(), notnull, default) == ("INTEGER", 1, None)
     fks = [(r[2], r[3], r[4]) for r in conn.execute(f"PRAGMA foreign_key_list({table})")]
@@ -90,26 +95,26 @@ def test_owned_tables_have_a_required_owner_without_default(conn, table):
 
 
 @pytest.mark.parametrize("table", USER_ID_TABLES)
-def test_user_tables_reference_users_without_default(conn, table):
+def test_user_tables_reference_users_without_default(conn: sqlite3.Connection, table: str) -> None:
     _, _, col_type, notnull, default, _ = _columns(conn, table)["user_id"]
     assert (col_type.upper(), notnull, default) == ("INTEGER", 1, None)
     fks = [(r[2], r[3], r[4]) for r in conn.execute(f"PRAGMA foreign_key_list({table})")]
     assert fks == [("users", "user_id", "id")]
 
 
-def test_no_column_anywhere_defaults_an_owner(conn):
+def test_no_column_anywhere_defaults_an_owner(conn: sqlite3.Connection) -> None:
     for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
         for name, row in _columns(conn, table).items():
             if name in ("owner_id", "user_id"):
                 assert row[4] is None, (table, name)
 
 
-def test_albums_inherit_ownership_through_a_required_artist(conn):
+def test_albums_inherit_ownership_through_a_required_artist(conn: sqlite3.Connection) -> None:
     assert "owner_id" not in _columns(conn, "albums")
     assert _columns(conn, "albums")["artist_id"][3] == 1
 
 
-def test_artist_names_are_unique_per_owner(conn):
+def test_artist_names_are_unique_per_owner(conn: sqlite3.Connection) -> None:
     uniques = set()
     for _, name, unique, *_ in conn.execute("PRAGMA index_list(artists)"):
         if unique:
@@ -119,15 +124,17 @@ def test_artist_names_are_unique_per_owner(conn):
 
 
 @pytest.mark.parametrize("table", AUTOINCREMENT_TABLES)
-def test_ids_are_autoincrement(conn, table):
+def test_ids_are_autoincrement(conn: sqlite3.Connection, table: str) -> None:
     assert "AUTOINCREMENT" in " ".join(_table_sql(conn, table).upper().split())
 
 
-def test_required_indexes_exist(conn):
+def test_required_indexes_exist(conn: sqlite3.Connection) -> None:
     assert _indexes(conn) >= REQUIRED_INDEXES
 
 
-def test_artists_tracks_and_tombstones_carry_only_the_indexes_their_reads_use(conn):
+def test_artists_tracks_and_tombstones_carry_only_the_indexes_their_reads_use(
+    conn: sqlite3.Connection,
+) -> None:
     # Every read of these tables is owner-scoped or by uuid:
     # an index on revision, deleted_at or name_lower alone is only write cost.
     # The one on the folded path is unique (no two tracks name one file) and is
@@ -150,7 +157,7 @@ def test_artists_tracks_and_tombstones_carry_only_the_indexes_their_reads_use(co
     }
 
 
-def test_one_master_admin_is_a_partial_unique_index(conn):
+def test_one_master_admin_is_a_partial_unique_index(conn: sqlite3.Connection) -> None:
     sql = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'one_master_admin'"
     ).fetchone()[0]
@@ -159,16 +166,16 @@ def test_one_master_admin_is_a_partial_unique_index(conn):
     )
 
 
-def test_removed_schema_is_gone(conn):
+def test_removed_schema_is_gone(conn: sqlite3.Connection) -> None:
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert "queue_sync_state" not in tables
     assert "file_hash" not in _columns(conn, "tracks")
 
 
-def test_a_deleted_tracks_id_is_never_reused(tmp_path):
+def test_a_deleted_tracks_id_is_never_reused(tmp_path: Path) -> None:
     db = open_database(tmp_path / "database.db")
 
-    def add(title):
+    def add(title: str) -> str:
         track = Track(
             file_path=tmp_path / f"{title}.flac",
             metadata=TrackMetaData(title=title, artist="A", codec="flac"),
@@ -176,7 +183,7 @@ def test_a_deleted_tracks_id_is_never_reused(tmp_path):
         assert db.add_track(track)
         return track.uuid_id
 
-    def ids():
+    def ids() -> list[Any]:
         conn = sqlite3.connect(db.context.database_path)
         try:
             return [r[0] for r in conn.execute("SELECT id FROM tracks ORDER BY id")]
@@ -191,7 +198,9 @@ def test_a_deleted_tracks_id_is_never_reused(tmp_path):
     assert ids()[-1] > highest
 
 
-def test_user_delete_art_capture_keys_art_per_user_without_an_art_fk(conn):
+def test_user_delete_art_capture_keys_art_per_user_without_an_art_fk(
+    conn: sqlite3.Connection,
+) -> None:
     """The CLI delete's art capture. No FK to cover_arts,
     so a captured id survives the art row's removal during a resumed delete."""
     cols = _columns(conn, "user_delete_art_capture")
@@ -206,7 +215,7 @@ def test_user_delete_art_capture_keys_art_per_user_without_an_art_fk(conn):
 # --- audio identity tables ----------------------------------------------------------
 
 
-def _identity_world(conn):
+def _identity_world(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute(
         "INSERT INTO users (id, username, username_key, password_hash, library_folder, "
@@ -223,7 +232,7 @@ def _identity_world(conn):
     )
 
 
-def test_a_fingerprint_needs_a_known_positive_duration(tmp_path):
+def test_a_fingerprint_needs_a_known_positive_duration(tmp_path: Path) -> None:
     """Unknown is never stored as 0: the duration is the tool's measurement."""
     path = tmp_path / "database.db"
     open_database(path)
@@ -245,7 +254,7 @@ def test_a_fingerprint_needs_a_known_positive_duration(tmp_path):
         conn.close()
 
 
-def test_a_fingerprint_goes_with_its_track(tmp_path):
+def test_a_fingerprint_goes_with_its_track(tmp_path: Path) -> None:
     path = tmp_path / "database.db"
     open_database(path)
     conn = sqlite3.connect(path)
@@ -262,14 +271,14 @@ def test_a_fingerprint_goes_with_its_track(tmp_path):
         conn.close()
 
 
-def test_the_fingerprint_duration_is_indexed(conn):
+def test_the_fingerprint_duration_is_indexed(conn: sqlite3.Connection) -> None:
     assert ("track_audio_fingerprint", ("duration_s",)) in _indexes(conn)
 
 
 # --- the candidate store -------------------------------------------------------------
 
 
-def _two_owner_tracks(conn):
+def _two_owner_tracks(conn: sqlite3.Connection) -> None:
     """Sam owns s1 and s2, Alex owns a1."""
     conn.execute("PRAGMA foreign_keys=ON")
     for uid, name in ((911, "sam"), (912, "alex")):
@@ -286,7 +295,16 @@ def _two_owner_tracks(conn):
         )
 
 
-def _candidate(conn, owner, uuid_a, uuid_b, *, status="open", band_rank=0, score=1.0):
+def _candidate(
+    conn: sqlite3.Connection,
+    owner: int,
+    uuid_a: str,
+    uuid_b: str,
+    *,
+    status: str = "open",
+    band_rank: int = 0,
+    score: float = 1.0,
+) -> None:
     conn.execute(
         "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
         "sort_score, matcher_version, detected_at, status) VALUES (?, ?, ?, 'exact', ?, ?, "
@@ -296,7 +314,7 @@ def _candidate(conn, owner, uuid_a, uuid_b, *, status="open", band_rank=0, score
 
 
 @pytest.fixture
-def store(tmp_path):
+def store(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     path = tmp_path / "database.db"
     open_database(path)
     connection = sqlite3.connect(path)
@@ -307,7 +325,7 @@ def store(tmp_path):
         connection.close()
 
 
-def test_a_pair_of_one_owners_tracks_is_stored(store):
+def test_a_pair_of_one_owners_tracks_is_stored(store: sqlite3.Connection) -> None:
     _candidate(store, 911, "s1", "s2")
     assert store.execute(
         "SELECT owner_id, uuid_a, uuid_b, status FROM track_duplicate_candidates"
@@ -322,12 +340,14 @@ def test_a_pair_of_one_owners_tracks_is_stored(store):
         (911, "s1", "nope"),  # no such track
     ],
 )
-def test_a_cross_owner_or_dangling_pair_cannot_be_stored(store, owner, uuid_a, uuid_b):
+def test_a_cross_owner_or_dangling_pair_cannot_be_stored(
+    store: sqlite3.Connection, owner: int, uuid_a: str, uuid_b: str
+) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _candidate(store, owner, uuid_a, uuid_b)
 
 
-def test_pairs_are_canonical(store):
+def test_pairs_are_canonical(store: sqlite3.Connection) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _candidate(store, 911, "s2", "s1")
     with pytest.raises(sqlite3.IntegrityError):
@@ -338,19 +358,21 @@ def test_pairs_are_canonical(store):
     "column, value",
     [("kind", "acoustic"), ("band_rank", 3), ("status", "closed"), ("sort_score", None)],
 )
-def test_candidate_columns_are_constrained(store, column, value):
+def test_candidate_columns_are_constrained(
+    store: sqlite3.Connection, column: str, value: int | str | None
+) -> None:
     _candidate(store, 911, "s1", "s2")
     with pytest.raises(sqlite3.IntegrityError):
         store.execute(f"UPDATE track_duplicate_candidates SET {column} = ?", (value,))
 
 
-def test_a_pair_goes_when_either_track_goes(store):
+def test_a_pair_goes_when_either_track_goes(store: sqlite3.Connection) -> None:
     _candidate(store, 911, "s1", "s2")
     store.execute("DELETE FROM tracks WHERE uuid_id = 's2'")
     assert store.execute("SELECT count(*) FROM track_duplicate_candidates").fetchone()[0] == 0
 
 
-def test_a_track_uuid_is_unique_per_owner_pair(conn):
+def test_a_track_uuid_is_unique_per_owner_pair(conn: sqlite3.Connection) -> None:
     uniques = set()
     for _, name, unique, *_ in conn.execute("PRAGMA index_list(tracks)"):
         if unique:
@@ -358,7 +380,7 @@ def test_a_track_uuid_is_unique_per_owner_pair(conn):
     assert ("uuid_id", "owner_id") in uniques
 
 
-def test_candidate_indexes_lead_with_the_owner_for_the_list(conn):
+def test_candidate_indexes_lead_with_the_owner_for_the_list(conn: sqlite3.Connection) -> None:
     indexes = _indexes(conn)
     assert (
         "track_duplicate_candidates",
@@ -377,13 +399,15 @@ KEYSET_PAGE = (
 KEYSET_ARGS = (911, "open", 0, 0, 1.0, 1.0, "", "")
 
 
-def test_the_phase_8_keyset_page_uses_the_list_index_without_a_temp_b_tree(store):
+def test_the_phase_8_keyset_page_uses_the_list_index_without_a_temp_b_tree(
+    store: sqlite3.Connection,
+) -> None:
     plan = [row[3] for row in store.execute("EXPLAIN QUERY PLAN " + KEYSET_PAGE, KEYSET_ARGS)]
     assert any("idx_tdc_list" in step for step in plan), plan
     assert not any("TEMP B-TREE" in step for step in plan), plan
 
 
-def test_the_keyset_walks_every_pair_once_in_order(store):
+def test_the_keyset_walks_every_pair_once_in_order(store: sqlite3.Connection) -> None:
     for uid, uuid, owner in ((914, "s3", 911), (915, "s4", 911)):
         store.execute(
             f"INSERT INTO tracks (id, uuid_id, {PATH_COLUMNS}, owner_id) "
@@ -411,7 +435,7 @@ def test_the_keyset_walks_every_pair_once_in_order(store):
     assert seen == [("s1", "s2"), ("s1", "s3"), ("s3", "s4"), ("s2", "s4")]
 
 
-def test_live_tracks_is_every_track_with_its_owner(store):
+def test_live_tracks_is_every_track_with_its_owner(store: sqlite3.Connection) -> None:
     """The view carries the pending-deletion marker; consumers never write their
     own predicate."""
     columns = [row[1] for row in store.execute("PRAGMA table_info(live_tracks)")]

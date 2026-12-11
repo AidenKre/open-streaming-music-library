@@ -97,7 +97,7 @@ def _environment(folder: Path) -> dict[str, str]:
     return env
 
 
-def import_failures(modules, folder: Path) -> dict[str, str]:
+def import_failures(modules: list[str], folder: Path) -> dict[str, str]:
     """``{module: the end of its stderr}`` for each module whose import, as the
     first import of a new interpreter started in ``folder``, failed."""
     env = _environment(folder)
@@ -132,7 +132,7 @@ def import_failures(modules, folder: Path) -> dict[str, str]:
 
 
 @pytest.mark.integration
-def test_each_module_imports_first_in_a_new_interpreter(tmp_path):
+def test_each_module_imports_first_in_a_new_interpreter(tmp_path: Path) -> None:
     # The derived parts of the list found what they are for.
     assert {
         "app.database.core",
@@ -148,14 +148,14 @@ def test_each_module_imports_first_in_a_new_interpreter(tmp_path):
 
 
 @pytest.mark.integration
-def test_a_module_that_cannot_be_imported_is_reported(tmp_path):
+def test_a_module_that_cannot_be_imported_is_reported(tmp_path: Path) -> None:
     failures = import_failures(["app.no_such_module", "app.version"], tmp_path)
 
     assert list(failures) == ["app.no_such_module"]
     assert "ModuleNotFoundError" in failures["app.no_such_module"]
 
 
-def test_the_publisher_module_imports_the_library_root_at_its_top():
+def test_the_publisher_module_imports_the_library_root_at_its_top() -> None:
     """``upload_publish`` has no import inside a function: the library root
     comes in at the module's top, as in ``filesystem_check``."""
     tree = ast.parse((APP / "services" / "upload_publish.py").read_text())
@@ -203,7 +203,7 @@ print(
 
 
 @pytest.mark.integration
-def test_both_job_tables_can_be_claimed_with_only_the_runtime_imported(tmp_path):
+def test_both_job_tables_can_be_claimed_with_only_the_runtime_imported(tmp_path: Path) -> None:
     """The two claimable tables are registered with the runtime itself, not by
     a service module's import or by the first call of one database method."""
     done = subprocess.run(

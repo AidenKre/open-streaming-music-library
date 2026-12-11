@@ -10,7 +10,9 @@ A method added later must be classified here; an unclassified one fails.
 
 import ast
 import inspect
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -20,8 +22,10 @@ from app.database.database import Database
 from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.history import HistoryEvent
+from app.models.track import Track
 from tests.app_source import source_and_tree
-from tests.database_fixtures import make_db
+from tests.conftest import ConfigureApp
+from tests.database_fixtures import OwnedTestDatabase, make_db
 from tests.rows import track_of
 
 APP_DIR = Path(__file__).resolve().parents[1] / "app"
@@ -458,7 +462,7 @@ def _public_methods() -> set[str]:
     }
 
 
-def test_every_public_database_method_is_classified():
+def test_every_public_database_method_is_classified() -> None:
     groups = [
         OWNED,
         SERVER_WIDE,
@@ -480,7 +484,7 @@ def test_every_public_database_method_is_classified():
 
 
 @pytest.fixture(scope="module")
-def owner_db(tmp_path_factory):
+def owner_db(tmp_path_factory: pytest.TempPathFactory) -> Iterator[OwnedTestDatabase]:
     """One database for the tests that only call a method that must reject the
     call before it writes."""
     database = make_db(tmp_path_factory.mktemp("owner_db"))
@@ -491,7 +495,7 @@ def owner_db(tmp_path_factory):
 
 
 @pytest.mark.parametrize("name", sorted(OWNED))
-def test_an_owned_method_takes_a_required_keyword_only_owner(name):
+def test_an_owned_method_takes_a_required_keyword_only_owner(name: str) -> None:
     parameter = inspect.signature(getattr(Database, name)).parameters["owner_id"]
 
     assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
@@ -499,7 +503,9 @@ def test_an_owned_method_takes_a_required_keyword_only_owner(name):
 
 
 @pytest.mark.parametrize("name", sorted(OWNED))
-def test_calling_an_owned_method_without_an_owner_is_a_type_error(owner_db, name):
+def test_calling_an_owned_method_without_an_owner_is_a_type_error(
+    owner_db: OwnedTestDatabase, name: str
+) -> None:
     method = getattr(Database, name)
     required = [
         p
@@ -513,7 +519,7 @@ def test_calling_an_owned_method_without_an_owner_is_a_type_error(owner_db, name
         method(owner_db, *[None] * len(required))
 
 
-def test_a_library_exposes_exactly_the_owned_methods(db):
+def test_a_library_exposes_exactly_the_owned_methods(db: OwnedTestDatabase) -> None:
     """All of them but the ones named in ``OWNED_NOT_ON_A_LIBRARY``."""
     library = Library(db, db.owner_id)
 
@@ -525,14 +531,14 @@ def test_a_library_exposes_exactly_the_owned_methods(db):
             getattr(library, name)
 
 
-def test_the_librarys_allow_list_names_only_methods_the_database_has():
+def test_the_librarys_allow_list_names_only_methods_the_database_has() -> None:
     """A name left on the list after its method is gone would hide that."""
     from app.library import OWNED_METHODS
 
     assert OWNED_METHODS == OWNED - OWNED_NOT_ON_A_LIBRARY
 
 
-def _track():
+def _track() -> Track:
     return track_of(
         Path("/music/a.flac"),
         "a",
@@ -546,7 +552,7 @@ def _track():
     )
 
 
-def _event():
+def _event() -> HistoryEvent:
     return HistoryEvent(
         event_uuid="00000000-0000-4000-8000-000000000001",
         kind="listen",
@@ -578,19 +584,25 @@ def _event():
     ],
 )
 @pytest.mark.parametrize("owner", [ANY_OWNER, None, True, "1"])
-def test_an_owned_insert_needs_a_real_owner(owner_db, call, owner):
+def test_an_owned_insert_needs_a_real_owner(
+    owner_db: OwnedTestDatabase, call: Callable[[OwnedTestDatabase, object], object], owner: object
+) -> None:
     with pytest.raises(TypeError):
         call(owner_db, owner)
+
+
+# Typed Any: the writes below are handed the read-only sentinel on purpose.
+_ANY_OWNER_AS_ANY: Any = ANY_OWNER
 
 
 @pytest.mark.parametrize(
     "call",
     [
-        lambda db: Database.mark_conversion_job_running(db, 1, owner_id=ANY_OWNER),
-        lambda db: Database.mark_conversion_job_failed(db, 1, "x", owner_id=ANY_OWNER),
-        lambda db: Database.mark_conversion_job_cancelled(db, 1, owner_id=ANY_OWNER),
+        lambda db: Database.mark_conversion_job_running(db, 1, owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.mark_conversion_job_failed(db, 1, "x", owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.mark_conversion_job_cancelled(db, 1, owner_id=_ANY_OWNER_AS_ANY),
         lambda db: Database.complete_conversion_job(
-            db, 1, "u", "aac", 1.0, 1, 1, owner_id=ANY_OWNER, file_size=None
+            db, 1, "u", "aac", 1.0, 1, 1, owner_id=_ANY_OWNER_AS_ANY, file_size=None
         ),
         lambda db: Database.undo_inplace_conversion(
             db,
@@ -602,19 +614,21 @@ def test_an_owned_insert_needs_a_real_owner(owner_db, call, owner):
             bitrate_kbps=1.0,
             sample_rate_hz=1,
             channels=1,
-            owner_id=ANY_OWNER,
+            owner_id=_ANY_OWNER_AS_ANY,
             file_size=None,
         ),
-        lambda db: Database.settle_swapped_conversion_job(db, 1, "u", owner_id=ANY_OWNER),
-        lambda db: Database.bump_track_revision(db, "u", owner_id=ANY_OWNER),
+        lambda db: Database.settle_swapped_conversion_job(db, 1, "u", owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.bump_track_revision(db, "u", owner_id=_ANY_OWNER_AS_ANY),
         lambda db: Database.apply_track_metadata_edit(
-            db, "u", {}, 1, owner_id=ANY_OWNER, file_size=SIZE_UNCHANGED
+            db, "u", {}, 1, owner_id=_ANY_OWNER_AS_ANY, file_size=SIZE_UNCHANGED
         ),
-        lambda db: Database.update_track_cover_art_id(db, "u", 1, owner_id=ANY_OWNER),
-        lambda db: Database.mark_cover_art_unusable(db, "u", owner_id=ANY_OWNER),
-        lambda db: Database.delete_journal_entry(db, 1, owner_id=ANY_OWNER),
-        lambda db: Database.set_user_setting(db, "k", "v", owner_id=ANY_OWNER),
-        lambda db: Database.set_storage_limit(db, StorageLimitKind.NONE, owner_id=ANY_OWNER),
+        lambda db: Database.update_track_cover_art_id(db, "u", 1, owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.mark_cover_art_unusable(db, "u", owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.delete_journal_entry(db, 1, owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.set_user_setting(db, "k", "v", owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.set_storage_limit(
+            db, StorageLimitKind.NONE, owner_id=_ANY_OWNER_AS_ANY
+        ),
         lambda db: Database.refresh_track_audio_properties(
             db,
             "u",
@@ -623,7 +637,7 @@ def test_an_owned_insert_needs_a_real_owner(owner_db, call, owner):
             sample_rate_hz=1,
             channels=1,
             duration=1.0,
-            owner_id=ANY_OWNER,
+            owner_id=_ANY_OWNER_AS_ANY,
             file_size=None,
         ),
     ],
@@ -644,7 +658,9 @@ def test_an_owned_insert_needs_a_real_owner(owner_db, call, owner):
         "refresh_audio",
     ],
 )
-def test_an_owned_write_never_accepts_any_owner(owner_db, call):
+def test_an_owned_write_never_accepts_any_owner(
+    owner_db: OwnedTestDatabase, call: Callable[[OwnedTestDatabase], object]
+) -> None:
     """ANY_OWNER is for by-id reads in workers only; every write names its owner."""
     with pytest.raises(TypeError):
         call(owner_db)
@@ -678,7 +694,7 @@ def _any_owner_sites() -> set[tuple[str, str]]:
             continue  # the definition, the class that applies it, a re-export
         _, tree = source_and_tree(path)
 
-        def visit(node, scope, relative=relative):
+        def visit(node: ast.AST, scope: str, relative: str = relative) -> None:
             for child in ast.iter_child_nodes(node):
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     visit(child, f"{scope}.{child.name}" if scope else child.name)
@@ -696,7 +712,7 @@ def _any_owner_sites() -> set[tuple[str, str]]:
     return sites
 
 
-def test_any_owner_appears_only_at_the_documented_sites():
+def test_any_owner_appears_only_at_the_documented_sites() -> None:
     assert _any_owner_sites() == ANY_OWNER_SITES
 
 
@@ -724,7 +740,7 @@ def _attribute_sites(*names: str) -> set[tuple[str, str]]:
     for path in sorted(APP_DIR.rglob("*.py")):
         relative = path.relative_to(APP_DIR).as_posix()
 
-        def visit(node, scope, relative=relative):
+        def visit(node: ast.AST, scope: str, relative: str = relative) -> None:
             for child in ast.iter_child_nodes(node):
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     if isinstance(child, ast.FunctionDef) and child.name in names:
@@ -741,7 +757,7 @@ def _attribute_sites(*names: str) -> set[tuple[str, str]]:
     return sites
 
 
-def test_the_unbound_database_is_taken_from_a_library_only_at_the_documented_sites():
+def test_the_unbound_database_is_taken_from_a_library_only_at_the_documented_sites() -> None:
     """A Library binds every call to its owner; ``unbound_database`` is the one
     way around that. The route guard below reads only an endpoint's own source,
     so a helper could hand a request's Library on: this test reads every module
@@ -749,7 +765,7 @@ def test_the_unbound_database_is_taken_from_a_library_only_at_the_documented_sit
     assert _attribute_sites("unbound_database") == UNBOUND_DATABASE_SITES
 
 
-def test_nothing_outside_the_library_reads_its_private_database():
+def test_nothing_outside_the_library_reads_its_private_database() -> None:
     assert {site for site in _attribute_sites("_db") if site[0] != "library.py"} == set()
 
 
@@ -761,7 +777,7 @@ def test_nothing_outside_the_library_reads_its_private_database():
 DATABASE_ROUTES = {"register", "login", "logout", "me"}
 
 
-def test_no_route_reaches_the_database_directly(configure_app):
+def test_no_route_reaches_the_database_directly(configure_app: ConfigureApp) -> None:
     """No endpoint calls owned Database methods directly. Every
     route reaches owned data through its ``Library``; the raw ``Database`` is
     read only by the routes listed above, for server-wide facts."""

@@ -77,14 +77,22 @@ class SizePassQueriesPart(DatabaseCore):
             for owner in owners:
                 wanted = limit - len(found)
                 after_id = None if resume is None else resume.get(owner)
-                rows = conn.execute(
-                    "SELECT t.id, t.uuid_id, t.file_path, t.revision FROM tracks t "
-                    "WHERE t.owner_id = ? AND t.file_size IS NULL "
-                    + ("" if after_id is None else "AND t.id > ? ")
-                    + "AND t.uuid_id NOT IN (SELECT uuid_id FROM edit_journal) "
-                    "ORDER BY t.id LIMIT ?",
-                    (owner, wanted) if after_id is None else (owner, after_id, wanted),
-                ).fetchall()
+                if after_id is None:
+                    rows = conn.execute(
+                        "SELECT t.id, t.uuid_id, t.file_path, t.revision FROM tracks t "
+                        "WHERE t.owner_id = ? AND t.file_size IS NULL "
+                        "AND t.uuid_id NOT IN (SELECT uuid_id FROM edit_journal) "
+                        "ORDER BY t.id LIMIT ?",
+                        (owner, wanted),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT t.id, t.uuid_id, t.file_path, t.revision FROM tracks t "
+                        "WHERE t.owner_id = ? AND t.file_size IS NULL AND t.id > ? "
+                        "AND t.uuid_id NOT IN (SELECT uuid_id FROM edit_journal) "
+                        "ORDER BY t.id LIMIT ?",
+                        (owner, after_id, wanted),
+                    ).fetchall()
                 if resume is not None:
                     if len(rows) == wanted:
                         resume[owner] = rows[-1][0]

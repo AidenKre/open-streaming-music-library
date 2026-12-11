@@ -13,7 +13,10 @@ import functools
 import json
 import sqlite3
 import uuid
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from typing import Any, Protocol
 
 import pytest
 
@@ -26,21 +29,29 @@ from app.services.lastfm_outbox import install_scrobble_outbox
 from app.services.user_cooldown import UserCooldown
 from tests import lastfm_secrets as planted
 from tests.auth_helpers import create_session
-from tests.conftest import bearer
+from tests.conftest import AppClient, bearer
 from tests.lastfm_fake import FakeClock, FakeLastfm
 from tests.lastfm_secrets import LASTFM_ENV, valid_env
-from tests.lastfm_sender_rig import WallClock, execute
+from tests.lastfm_sender_rig import DatabaseRig, WallClock, execute
 from tests.owned_database import add_test_user
-from tests.shared_app import restored_after, start_shared_app
+from tests.shared_app import SharedApp, restored_after, start_shared_app
 
 BASE = "/settings/integrations/lastfm"
 DAY_MS = 86_400_000
 TOKEN_LIFETIME_MS = 600_000
 
+OpenAppClient = Callable[..., AbstractContextManager[AppClient]]
+
+
+class AppsByState(Protocol):
+    def __call__(self, server_state: str) -> SharedApp: ...
+
+    def drop(self, server_state: str) -> None: ...
+
 
 @dataclass
 class Rig:
-    client: object
+    client: AppClient
     fake: FakeLastfm
     gate_clock: FakeClock
     cooldown_clock: FakeClock
@@ -50,11 +61,13 @@ class Rig:
     noticed: list = field(default_factory=list)  # (owner, track_uuid) per Now Playing put
 
     @property
-    def db(self):
+    # Reason: callers index optional rows of this unchecked; typing needs must() there
+    def db(self):  # noqa: ANN201
         return self.client.app.state.database
 
     @property
-    def state(self):
+    # Reason: callers read optional config fields of this unchecked; typing needs must()
+    def state(self):  # noqa: ANN201
         return self.client.app.state.lastfm
 
 
@@ -64,23 +77,25 @@ class RecordingNotices:
 
     attached = True
 
-    def __init__(self, dropped: list, noticed: list):
+    def __init__(self, dropped: list, noticed: list) -> None:
         self.dropped, self.noticed = dropped, noticed
 
-    def put(self, owner_id, track_uuid) -> None:
+    def put(self, owner_id: int, track_uuid: str) -> None:
         self.noticed.append((owner_id, track_uuid))
 
-    def drop(self, owner_id) -> None:
+    def drop(self, owner_id: int) -> None:
         self.dropped.append(owner_id)
 
 
-def clean_env(monkeypatch):
+def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in LASTFM_ENV:
         monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture
-def lastfm_app_client(open_app_client, monkeypatch):
+def lastfm_app_client(
+    open_app_client: OpenAppClient, monkeypatch: pytest.MonkeyPatch
+) -> OpenAppClient:
     """``open_app_client`` for a test of the Last.fm routes: no encoder is
     probed (nothing here converts) and the tool versions the identity code reads
     are fixed, so no start looks for ffmpeg. Same keyword overrides; each caller
@@ -98,7 +113,7 @@ ENVS = {
 }
 
 
-def install(client, fake: FakeLastfm | None = None) -> Rig:
+def install(client: AppClient, fake: FakeLastfm | None = None) -> Rig:
     fake = fake or FakeLastfm()
     state = client.app.state.lastfm
     config = state.config
@@ -129,13 +144,16 @@ def install(client, fake: FakeLastfm | None = None) -> Rig:
 
 
 @contextlib.contextmanager
-def open_rig(open_app_client, server_state: str = "running", fake: FakeLastfm | None = None):
+def open_rig(
+    open_app_client: OpenAppClient, server_state: str = "running", fake: FakeLastfm | None = None
+) -> Iterator[Rig]:
     with open_app_client(env=ENVS[server_state]) as client:
         yield install(client, fake)
 
 
 @pytest.fixture(scope="module")
-def lastfm_apps(tmp_path_factory):
+# Reason: yields a function with an added drop attribute, which no annotation accepts
+def lastfm_apps(tmp_path_factory: pytest.TempPathFactory):  # noqa: ANN201
     """``app_for(server_state)``: one started app per server state of ``ENVS``
     for the module, started the first time a state is asked for; all of them
     are shut down at the module's end. ``app_for.drop(server_state)`` shuts one
@@ -148,7 +166,7 @@ def lastfm_apps(tmp_path_factory):
     with contextlib.ExitStack() as module_stack:
         apps = {}
 
-        def app_for(server_state: str):
+        def app_for(server_state: str) -> SharedApp:
             if server_state not in apps:
                 app_stack = contextlib.ExitStack()
                 module_stack.callback(app_stack.close)
@@ -172,7 +190,9 @@ def lastfm_apps(tmp_path_factory):
 
 
 @contextlib.contextmanager
-def shared_rig(lastfm_apps, server_state: str = "running", fake: FakeLastfm | None = None):
+def shared_rig(
+    lastfm_apps: AppsByState, server_state: str = "running", fake: FakeLastfm | None = None
+) -> Iterator[Rig]:
     """``open_rig`` on the module's shared app of ``server_state``: the database,
     headers, cookies and overrides are put back after the test and ``install``
     builds the accounts afresh. The scrobble outbox's history hook is installed
@@ -217,7 +237,7 @@ def second_user(rig: Rig, username: str = "bea") -> tuple[int, dict]:
     return uid, bearer(create_session(rig.db, uid).token)
 
 
-def rows(rig: Rig, sql: str, params=()) -> list:
+def rows(rig: DatabaseRig, sql: str, params: Sequence[object] = ()) -> list:
     conn = sqlite3.connect(rig.db.context.database_path)
     try:
         return conn.execute(sql, params).fetchall()
@@ -225,7 +245,7 @@ def rows(rig: Rig, sql: str, params=()) -> list:
         conn.close()
 
 
-def _one(rig, sql, params=()):
+def _one(rig: Rig, sql: str, params: Sequence[object] = ()) -> tuple[Any, ...]:
     [row] = rows(rig, sql, params)
     return row
 
@@ -234,8 +254,14 @@ def enc(value: str) -> str:
     return encrypt(planted.CREDENTIAL_KEY, value)
 
 
+class SeedRig(DatabaseRig, Protocol):
+    """A rig with a database and a wall clock: the routes' rig or the sender's."""
+
+    wall: WallClock
+
+
 def seed_token(
-    rig: Rig, owner: int, *, token: str = planted.TOKEN, expires_at: int | None = None
+    rig: SeedRig, owner: int, *, token: str = planted.TOKEN, expires_at: int | None = None
 ) -> str:
     """Store a pending token for ``owner``; returns its ciphertext."""
     token_enc = enc(token)
@@ -245,7 +271,7 @@ def seed_token(
 
 
 def seed_connection(
-    rig: Rig,
+    rig: SeedRig,
     owner: int,
     *,
     account: str = "alpha",

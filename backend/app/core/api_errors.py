@@ -1,7 +1,7 @@
 """Typed API error envelope, and the error carrier the services raise."""
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 
 from fastapi import HTTPException, Request, Response
@@ -10,7 +10,9 @@ from fastapi.exception_handlers import http_exception_handler
 from app.core.sqlite_busy import is_sqlite_busy
 
 
-def api_error(status: int, code: str, message: str, *, retryable: bool, **extra) -> HTTPException:
+def api_error(
+    status: int, code: str, message: str, *, retryable: bool, **extra: object
+) -> HTTPException:
     if re.fullmatch(r"[a-z][a-z0-9_]*", code) is None:
         raise ValueError("Error code must be lowercase snake_case")
     if {"error", "message", "retryable"}.intersection(extra):
@@ -26,7 +28,16 @@ class ApiError(Exception):
     (UploadError, DeletionError, LastfmError) and its own codes; a route turns
     it into its HTTP answer with ``to_http()``, usually through ``answer_errors``."""
 
-    def __init__(self, status, code, message, *, retryable, headers=None, **extra):
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        *,
+        retryable: bool,
+        headers: Mapping[str, str] | None = None,
+        **extra: object,
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.code = code

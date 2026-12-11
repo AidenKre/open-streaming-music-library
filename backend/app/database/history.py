@@ -13,7 +13,7 @@ from app.models.history import HistoryEvent
 
 
 class HistoryEventConflict(Exception):
-    def __init__(self, event_uuids: list[str]):
+    def __init__(self, event_uuids: list[str]) -> None:
         self.event_uuids = event_uuids
         super().__init__("History event payload conflict")
 
@@ -64,7 +64,8 @@ class HistoryPart(DatabaseCore):
             existing = {}
             existing_owner = {}
             for row in conn.execute(
-                f"SELECT {', '.join(columns)}, owner_id FROM history_events "
+                # Reason: column names come from the model's fields, not from a request.
+                f"SELECT {', '.join(columns)}, owner_id FROM history_events "  # noqa: S608
                 f"WHERE event_uuid IN ({placeholders})",
                 tuple(payloads),
             ):
@@ -89,7 +90,8 @@ class HistoryPart(DatabaseCore):
                     "owner_id": owner_id,
                 }
                 conn.execute(
-                    f"INSERT INTO history_events ({', '.join(row)}) "
+                    # Reason: column names are fixed model fields and keys; values are bound.
+                    f"INSERT INTO history_events ({', '.join(row)}) "  # noqa: S608
                     f"VALUES ({', '.join('?' for _ in row)})",
                     tuple(row.values()),
                 )

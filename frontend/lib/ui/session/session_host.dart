@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -98,7 +100,7 @@ class SessionHost extends ConsumerStatefulWidget {
 
 /// Opens a session destination from anywhere below the session host.
 void openSession(BuildContext context, SessionDestination destination) {
-  SessionHost.open(context, destination);
+  unawaited(SessionHost.open(context, destination));
 }
 
 class _SessionHostState extends ConsumerState<SessionHost> {
@@ -109,9 +111,13 @@ class _SessionHostState extends ConsumerState<SessionHost> {
     super.initState();
     // One named step of the session host: the initial sync. After
     // this build (the sync publishes provider state immediately).
-    Future.microtask(() {
-      if (mounted) ref.read(sessionControlsProvider).onSessionActivated();
-    });
+    unawaited(
+      Future.microtask(() {
+        if (mounted) {
+          unawaited(ref.read(sessionControlsProvider).onSessionActivated());
+        }
+      }),
+    );
   }
 
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
@@ -140,7 +146,7 @@ class _SessionHostState extends ConsumerState<SessionHost> {
         return KeyEventResult.ignored;
       }
     }
-    _navigatorKey.currentState?.maybePop();
+    unawaited(_navigatorKey.currentState?.maybePop());
     return KeyEventResult.handled;
   }
 
@@ -183,7 +189,7 @@ class _SessionHostState extends ConsumerState<SessionHost> {
         child: PopScope<Object?>(
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) _navigatorKey.currentState?.maybePop();
+            if (!didPop) unawaited(_navigatorKey.currentState?.maybePop());
           },
           child: Navigator(
             key: _navigatorKey,
