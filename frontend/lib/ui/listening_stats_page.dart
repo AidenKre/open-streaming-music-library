@@ -288,7 +288,8 @@ class _Content extends ConsumerWidget {
           KeyedSubtree(
             key: const ValueKey('stats-unavailable'),
             child: Text(
-              'Unavailable history: ${formatListeningTime(u.listeningSeconds)}, '
+              'Unavailable history: '
+              '${formatListeningTime(u.listeningSeconds)}, '
               '${u.qualifiedPlays} qualified '
               '${u.qualifiedPlays == 1 ? 'play' : 'plays'} '
               '(deleted or unknown tracks; included in the totals above).',
@@ -400,8 +401,8 @@ class _SyncIndicator extends ConsumerWidget {
             'device’s listens are shown.'
       else if (note.syncProblem)
         note.refusal ??
-            'History sync has a problem; listens from your other devices may be '
-                'missing.',
+            'History sync has a problem; listens from your other devices '
+                'may be missing.',
       if (note.pendingListens > 0)
         'Includes ${note.pendingListens} '
             '${note.pendingListens == 1 ? 'listen' : 'listens'} from this '

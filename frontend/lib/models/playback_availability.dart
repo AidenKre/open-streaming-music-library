@@ -102,6 +102,7 @@ final class PlaybackAvailability {
 
   @override
   String toString() =>
-      'PlaybackAvailability(offline: $offline, coverage: ${coverage?.name ?? 'unknown'}'
+      'PlaybackAvailability(offline: $offline, '
+      'coverage: ${coverage?.name ?? 'unknown'}'
       '${hasUndecodable ? ', undecodable downloads' : ''})';
 }

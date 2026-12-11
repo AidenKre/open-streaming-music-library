@@ -137,7 +137,8 @@ void main() {
         ); // same payload
         await SyncCursorStore(db).write(SyncStream.catalog, 42);
         await db.customInsert(
-          "INSERT INTO local_counters (key, value) VALUES ('catalog_attribution', 9)",
+          "INSERT INTO local_counters (key, value) "
+          "VALUES ('catalog_attribution', 9)",
           updates: {db.localCounters},
         );
         await pumpEventQueue();
@@ -145,9 +146,11 @@ void main() {
       },
     );
 
-    test('a carried catalogAttributionVersion change is history changed', () async {
+    test('a carried catalogAttributionVersion change is '
+        'history changed', () async {
       await db.customStatement(
-        "INSERT INTO local_counters (key, value) VALUES ('catalog_attribution', 3)",
+        "INSERT INTO local_counters (key, value) "
+        "VALUES ('catalog_attribution', 3)",
       );
       final c = await service.capture('k');
       final seen = await watching(

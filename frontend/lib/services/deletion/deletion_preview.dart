@@ -50,8 +50,8 @@ enum PreviewVerdict {
   /// shown as "ready" or as "missing".
   fileStatusUnknown,
 
-  /// The server may not read the track's file (a permission refusal): confirmable;
-  /// the job's item then fails with the server's one sentence.
+  /// The server may not read the track's file (a permission refusal):
+  /// confirmable; the job's item then fails with the server's one sentence.
   filePermissionDenied,
 
   /// Confirmable.

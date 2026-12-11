@@ -135,7 +135,8 @@ class _JobCard extends StatelessWidget {
                   children: [
                     Text(trackTitleOrUnknown(t.title)),
                     if (t.artist != null) Text(t.artist!),
-                    // A refused job never processed its targets: no per-target outcome.
+                    // A refused job never processed its targets: no per-target
+                    // outcome.
                     if (job.phase != DeleteJobPhase.rejected) Text(t.outcome),
                   ],
                 ),

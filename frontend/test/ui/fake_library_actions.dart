@@ -50,7 +50,8 @@ class FakeLibraryActions implements LibraryActionControls {
     required String source,
   }) async {
     calls.add(
-      'playFromList ${tracks.map((t) => t.uuidId).join(',')} @$startIndex $source',
+      'playFromList ${tracks.map((t) => t.uuidId).join(',')} '
+      '@$startIndex $source',
     );
     return playOutcome;
   }

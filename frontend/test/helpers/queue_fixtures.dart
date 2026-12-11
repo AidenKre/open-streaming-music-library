@@ -6,7 +6,8 @@ import 'package:frontend/database/database.dart';
 Future<int> playOrderCount(AppDatabase db, int sessionId) async {
   final row = await db
       .customSelect(
-        'SELECT COUNT(*) AS c FROM queue_session_play_order WHERE session_id = ?',
+        'SELECT COUNT(*) AS c FROM queue_session_play_order '
+        'WHERE session_id = ?',
         variables: [Variable.withInt(sessionId)],
       )
       .getSingle();

@@ -77,7 +77,8 @@ mixin _SearchIndex on _$AppDatabase {
     );
     await customStatement(
       "INSERT INTO fts_tracks(rowid, title, artist_name, album_name) "
-      "SELECT rowid, COALESCE(title, ''), COALESCE(artist, ''), COALESCE(album, '') "
+      "SELECT rowid, COALESCE(title, ''), COALESCE(artist, ''), "
+      "COALESCE(album, '') "
       "FROM trackmetadata",
     );
   });
@@ -134,7 +135,8 @@ mixin _SearchIndex on _$AppDatabase {
     final after = await readTrackFtsEntry(uuidId);
     if (before != null) {
       await customStatement(
-        "INSERT INTO fts_tracks(fts_tracks, rowid, title, artist_name, album_name) "
+        "INSERT INTO fts_tracks(fts_tracks, rowid, title, "
+        "artist_name, album_name) "
         "VALUES('delete', ?, ?, ?, ?)",
         [before.rowid, before.title, before.artist, before.album],
       );

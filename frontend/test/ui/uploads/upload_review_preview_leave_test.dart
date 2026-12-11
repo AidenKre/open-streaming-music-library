@@ -529,7 +529,8 @@ void main() {
     await leaveThePage(
       tester,
       meanwhile: () async {
-        // The pause's report arrives now, and then the preview's load completes.
+        // The pause's report arrives now, and then the preview's load
+        // completes.
         if (!library.wantsPlaying) {
           library.emitPlayerState(
             const EngineTransportState(false, EngineProcessingState.ready),
