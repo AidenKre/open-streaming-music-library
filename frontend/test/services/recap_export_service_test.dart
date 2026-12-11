@@ -71,15 +71,18 @@ void main() {
     final allowedStrings = <String>{
       'osml-annual-recap',
       'UTC',
-      for (final t in (catalog['tracks']! as List).cast<Map>()) ...[
+      for (final t
+          in (catalog['tracks']! as List).cast<Map<dynamic, dynamic>>()) ...[
         t['uuid'] as String,
         t['title'] as String,
         t['artistName'] as String,
         t['albumName'] as String,
       ],
-      for (final a in (catalog['artists']! as List).cast<Map>())
+      for (final a
+          in (catalog['artists']! as List).cast<Map<dynamic, dynamic>>())
         a['name'] as String,
-      for (final a in (catalog['albums']! as List).cast<Map>())
+      for (final a
+          in (catalog['albums']! as List).cast<Map<dynamic, dynamic>>())
         a['name'] as String,
     };
     final timestamp = RegExp(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$');

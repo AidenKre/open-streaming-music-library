@@ -227,7 +227,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
           perAttemptTimeout: backendSyncTimeout,
         ),
       );
-      final quality = data['quality'];
+      final quality = data['quality'] as String?;
       if (!isValidQuality(quality)) return local;
       if (!ref.mounted ||
           ref.read(localResetServiceProvider).generation != generation ||

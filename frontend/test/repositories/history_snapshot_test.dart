@@ -84,7 +84,8 @@ void main() {
 
     test('a catalog_attribution row is not read into the token', () async {
       await db.customStatement(
-        "INSERT INTO local_counters (key, value) VALUES ('catalog_attribution', 7)",
+        "INSERT INTO local_counters (key, value) "
+        "VALUES ('catalog_attribution', 7)",
       );
       final t = await service.capture('k');
       expect(t.catalogAttributionVersion, isNull);
@@ -179,7 +180,8 @@ void main() {
       await catalogWrite('u1');
       await catalogWrite('u2');
       await db.customStatement(
-        "UPDATE local_counters SET value = 41 WHERE key = 'catalog_attribution'",
+        "UPDATE local_counters SET value = 41 "
+        "WHERE key = 'catalog_attribution'",
       );
       final t = await service.capture('k', attribution: true);
       expect(t.catalogAttributionVersion, 41);

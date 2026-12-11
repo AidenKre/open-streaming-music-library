@@ -62,7 +62,8 @@ class HistorySnapshotToken {
       'now: $capturedNowUtcMs, filter: $filterKey)';
 }
 
-/// The outcome of one snapshot page read: a [SnapshotPage] or [SnapshotExpired].
+/// The outcome of one snapshot page read: a [SnapshotPage] or
+/// [SnapshotExpired].
 sealed class SnapshotPageResult<T, K> {
   const SnapshotPageResult();
 }

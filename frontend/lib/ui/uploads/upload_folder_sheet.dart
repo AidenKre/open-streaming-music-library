@@ -51,7 +51,9 @@ class UploadFolderSheet extends StatelessWidget {
           children: [
             if (notThisUploadsFolder) ...[
               const Text(
-                "This isn't the folder this upload was added from. Uploading it starts a new upload, and the waiting upload stays as it is.",
+                "This isn't the folder this upload was added from. "
+                "Uploading it starts a new upload, and the "
+                "waiting upload stays as it is.",
                 key: ValueKey('folder-sheet-not-this-uploads-folder'),
               ),
               const SizedBox(height: 4),
@@ -61,8 +63,11 @@ class UploadFolderSheet extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 folders == 1
-                    ? "1 folder couldn't be read in full, so not all of its files are included."
-                    : "${formatCount(folders)} folders couldn't be read in full, so not all of their files are included.",
+                    ? "1 folder couldn't be read in full, "
+                          "so not all of its files are included."
+                    : "${formatCount(folders)} folders couldn't be read "
+                          "in full, so not all of their "
+                          "files are included.",
                 key: const ValueKey('folder-sheet-unreadable-folders'),
               ),
             ],
@@ -71,7 +76,8 @@ class UploadFolderSheet extends StatelessWidget {
               Text(
                 audioFiles == 1
                     ? "1 audio file couldn't be read and is not included."
-                    : "${formatCount(audioFiles)} audio files couldn't be read and are not included.",
+                    : "${formatCount(audioFiles)} audio files couldn't be read "
+                          "and are not included.",
                 key: const ValueKey('folder-sheet-unreadable-audio'),
               ),
             ],
@@ -80,7 +86,8 @@ class UploadFolderSheet extends StatelessWidget {
               Text(
                 links == 1
                     ? '1 linked folder or file is not included.'
-                    : '${formatCount(links)} linked folders or files are not included.',
+                    : '${formatCount(links)} linked folders or files '
+                          'are not included.',
                 key: const ValueKey('folder-sheet-links'),
               ),
             ],

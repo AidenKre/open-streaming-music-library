@@ -316,8 +316,8 @@ void main() {
         band: 'exact',
         score: null,
       );
-      // 1.0 > 0.5, so the unscored pair comes first despite its later uuid order
-      // being irrelevant here.
+      // 1.0 > 0.5, so the unscored pair comes first despite its later uuid
+      // order being irrelevant here.
       expect(compareDuplicatePairs(unscored, scored), lessThan(0));
     });
 

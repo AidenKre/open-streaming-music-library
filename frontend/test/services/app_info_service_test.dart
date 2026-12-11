@@ -20,7 +20,7 @@ Map<String, dynamic> _appInfoJson(List<String> fieldKeys) => {
         for (final k in fieldKeys)
           {'key': k, 'label': k, 'valueType': 'text', 'editable': true},
       ],
-      'actions': [],
+      'actions': <dynamic>[],
     },
   },
 };
@@ -168,75 +168,67 @@ void main() {
   // Which answers keep the good cache and which take the defaults: a
   // malformed part of a live answer is a failed refresh; an absent part is
   // not malformed.
-  test(
-    'a malformed conversion target is left out of a live answer, and the good cache stays',
-    () async {
-      final good = jsonEncode(_appInfoJson(['title']));
-      SharedPreferences.setMockInitialValues({'appInfo.cache': good});
-      api = testApiClient(
-        'http://localhost:8000',
-        MockClient(
-          (req) async => http.Response(
-            jsonEncode({
-              ..._appInfoJson(['artist']),
-              'conversion': {
-                'targets': [
-                  {'codec': 'mp3', 'is_lossless': 'no'},
-                ],
-              },
-            }),
-            200,
-            headers: {'content-type': 'application/json'},
-          ),
+  test('a malformed conversion target is left out of a live answer, '
+      'and the good cache stays', () async {
+    final good = jsonEncode(_appInfoJson(['title']));
+    SharedPreferences.setMockInitialValues({'appInfo.cache': good});
+    api = testApiClient(
+      'http://localhost:8000',
+      MockClient(
+        (req) async => http.Response(
+          jsonEncode({
+            ..._appInfoJson(['artist']),
+            'conversion': {
+              'targets': [
+                {'codec': 'mp3', 'is_lossless': 'no'},
+              ],
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
         ),
-      );
+      ),
+    );
 
-      final info = await _container(
-        offline: false,
-      ).read(appInfoProvider.future);
-      expect(info.fromCache, isFalse);
-      expect(info.entity('track')!.fields.map((f) => f.key), ['artist']);
-      expect(info.conversion.targets, isEmpty);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('appInfo.cache'), good);
-    },
-  );
+    final info = await _container(offline: false).read(appInfoProvider.future);
+    expect(info.fromCache, isFalse);
+    expect(info.entity('track')!.fields.map((f) => f.key), ['artist']);
+    expect(info.conversion.targets, isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('appInfo.cache'), good);
+  });
 
-  test(
-    'an answer with an unreadable part is used live with its readable parts and is not saved',
-    () async {
-      final good = jsonEncode(_appInfoJson(['title']));
-      SharedPreferences.setMockInitialValues({'appInfo.cache': good});
-      api = testApiClient(
-        'http://localhost:8000',
-        MockClient(
-          (req) async => http.Response(
-            jsonEncode({
-              ..._appInfoJson(['artist']),
-              'conversion': {
-                'targets': [
-                  {'codec': 'mp3', 'is_lossless': 'no'},
-                ],
-              },
-              'history': {'version': 1},
-            }),
-            200,
-            headers: {'content-type': 'application/json'},
-          ),
+  test('an answer with an unreadable part is used live with its readable parts '
+      'and is not saved', () async {
+    final good = jsonEncode(_appInfoJson(['title']));
+    SharedPreferences.setMockInitialValues({'appInfo.cache': good});
+    api = testApiClient(
+      'http://localhost:8000',
+      MockClient(
+        (req) async => http.Response(
+          jsonEncode({
+            ..._appInfoJson(['artist']),
+            'conversion': {
+              'targets': [
+                {'codec': 'mp3', 'is_lossless': 'no'},
+              ],
+            },
+            'history': {'version': 1},
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
         ),
-      );
+      ),
+    );
 
-      final info = await _container(
-        offline: false,
-      ).read(appInfoProvider.future);
-      expect(info.fromCache, isFalse);
-      expect(info.entity('track')!.fields.map((f) => f.key), ['artist']);
-      expect(info.conversion.targets, isEmpty);
-      expect(info.features.history, isNotNull);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('appInfo.cache'), good);
-    },
-  );
+    final info = await _container(offline: false).read(appInfoProvider.future);
+    expect(info.fromCache, isFalse);
+    expect(info.entity('track')!.fields.map((f) => f.key), ['artist']);
+    expect(info.conversion.targets, isEmpty);
+    expect(info.features.history, isNotNull);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('appInfo.cache'), good);
+  });
 
   test(
     'an answer with no entities and no conversion is accepted and cached',
@@ -264,31 +256,27 @@ void main() {
     },
   );
 
-  test(
-    'entities that are not an object read as none, live, and the good cache stays',
-    () async {
-      final good = jsonEncode(_appInfoJson(['title']));
-      SharedPreferences.setMockInitialValues({'appInfo.cache': good});
-      api = testApiClient(
-        'http://localhost:8000',
-        MockClient(
-          (req) async => http.Response(
-            jsonEncode({'entities': 'nope'}),
-            200,
-            headers: {'content-type': 'application/json'},
-          ),
+  test('entities that are not an object read as none, live, '
+      'and the good cache stays', () async {
+    final good = jsonEncode(_appInfoJson(['title']));
+    SharedPreferences.setMockInitialValues({'appInfo.cache': good});
+    api = testApiClient(
+      'http://localhost:8000',
+      MockClient(
+        (req) async => http.Response(
+          jsonEncode({'entities': 'nope'}),
+          200,
+          headers: {'content-type': 'application/json'},
         ),
-      );
+      ),
+    );
 
-      final info = await _container(
-        offline: false,
-      ).read(appInfoProvider.future);
-      expect(info.fromCache, isFalse);
-      expect(info.entities, isEmpty);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('appInfo.cache'), good);
-    },
-  );
+    final info = await _container(offline: false).read(appInfoProvider.future);
+    expect(info.fromCache, isFalse);
+    expect(info.entities, isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('appInfo.cache'), good);
+  });
 
   test('cold offline with no cache: conservative built-in default', () async {
     SharedPreferences.setMockInitialValues({});

@@ -112,9 +112,9 @@ class QueueWarmService {
   }
 
   /// Directly warm [trackUuids] at [quality] without going through the queue.
-  /// Used by the download manager to pre-transcode queued downloads on the server.
-  /// Debounced — rapid calls within the window accumulate (per quality) so no
-  /// earlier batch is dropped.
+  /// Used by the download manager to pre-transcode queued downloads on the
+  /// server. Debounced — rapid calls within the window accumulate (per quality)
+  /// so no earlier batch is dropped.
   void scheduleWarmUuids(List<String> trackUuids, {required String quality}) {
     if (_quiesced || trackUuids.isEmpty) return;
     _pendingWarmUuids.putIfAbsent(quality, () => <String>{}).addAll(trackUuids);

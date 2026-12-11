@@ -198,7 +198,8 @@ class _GetInfoPageState extends ConsumerState<GetInfoPage> {
               contentPadding: EdgeInsets.zero,
               title: const Text('Update master file on server'),
               subtitle: const Text(
-                'Rewrites tags on the backend server’s disk; may move the file.',
+                'Rewrites tags on the backend server’s disk; '
+                'may move the file.',
               ),
               value: _writeToFile,
               onChanged: (v) => setState(() => _writeToFile = v),

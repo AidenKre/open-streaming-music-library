@@ -296,22 +296,20 @@ void main() {
     },
   );
 
-  testWidgets(
-    'no downloaded badge when availability is not full, whatever the counts say',
-    (tester) async {
-      await tester.pumpWidget(
-        _harness(
-          child: LibraryCard(
-            cover: const SizedBox(),
-            title: 'T',
-            onTap: () {},
-            isDownloading: false,
-            downloadCounts: const AsyncData((downloaded: 2, total: 2)),
-            availability: const PlaybackAvailability.unknown(offline: false),
-          ),
+  testWidgets('no downloaded badge when availability is not full, '
+      'whatever the counts say', (tester) async {
+    await tester.pumpWidget(
+      _harness(
+        child: LibraryCard(
+          cover: const SizedBox(),
+          title: 'T',
+          onTap: () {},
+          isDownloading: false,
+          downloadCounts: const AsyncData((downloaded: 2, total: 2)),
+          availability: const PlaybackAvailability.unknown(offline: false),
         ),
-      );
-      expect(find.byType(DownloadedBadge), findsNothing);
-    },
-  );
+      ),
+    );
+    expect(find.byType(DownloadedBadge), findsNothing);
+  });
 }
