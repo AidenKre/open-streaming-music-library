@@ -6,11 +6,12 @@ holder's exit paths try."""
 import threading
 
 from app.services.transfer_count import TransferCount
+from tests.rows import must
 
 ONE, OTHER = "a" * 64, "b" * 64
 
 
-def places_held(count, session_hash=None):
+def places_held(count: TransferCount, session_hash: str | None = None) -> int:
     """How many places the count has handed out, for one sign-in or all. The
     product only ever takes and gives back a place, so a test that needs the
     number reads the count's own table."""
@@ -20,7 +21,7 @@ def places_held(count, session_hash=None):
     return held.get(session_hash, 0)
 
 
-def test_one_sign_in_gets_four_places_then_none():
+def test_one_sign_in_gets_four_places_then_none() -> None:
     count = TransferCount(per_sign_in=4)
 
     places = [count.try_acquire(ONE) for _ in range(4)]
@@ -30,7 +31,7 @@ def test_one_sign_in_gets_four_places_then_none():
     assert places_held(count, ONE) == 4
 
 
-def test_another_sign_in_still_gets_its_own_four():
+def test_another_sign_in_still_gets_its_own_four() -> None:
     count = TransferCount(per_sign_in=4)
     for _ in range(4):
         assert count.try_acquire(ONE) is not None
@@ -42,9 +43,9 @@ def test_another_sign_in_still_gets_its_own_four():
     assert count.try_acquire(ONE) is None
 
 
-def test_a_released_place_can_be_taken_again():
+def test_a_released_place_can_be_taken_again() -> None:
     count = TransferCount(per_sign_in=1)
-    place = count.try_acquire(ONE)
+    place = must(count.try_acquire(ONE))
 
     assert place.release() is True
 
@@ -52,10 +53,10 @@ def test_a_released_place_can_be_taken_again():
     assert count.try_acquire(ONE) is not None
 
 
-def test_a_place_is_given_back_exactly_once():
+def test_a_place_is_given_back_exactly_once() -> None:
     count = TransferCount(per_sign_in=2)
-    place = count.try_acquire(ONE)
-    other = count.try_acquire(ONE)
+    place = must(count.try_acquire(ONE))
+    other = must(count.try_acquire(ONE))
 
     assert place.release() is True
     assert place.release() is False
@@ -68,18 +69,18 @@ def test_a_place_is_given_back_exactly_once():
     assert other.release() is True
 
 
-def test_a_place_knows_its_session_hash():
+def test_a_place_knows_its_session_hash() -> None:
     count = TransferCount(per_sign_in=1)
 
-    assert count.try_acquire(ONE).session_hash == ONE
+    assert must(count.try_acquire(ONE)).session_hash == ONE
 
 
-def test_concurrent_takers_never_get_more_than_four_for_one_sign_in():
+def test_concurrent_takers_never_get_more_than_four_for_one_sign_in() -> None:
     count = TransferCount(per_sign_in=4)
     start = threading.Barrier(16, timeout=10)
     got = []
 
-    def take():
+    def take() -> None:
         start.wait()
         place = count.try_acquire(ONE)
         if place is not None:
@@ -96,7 +97,7 @@ def test_concurrent_takers_never_get_more_than_four_for_one_sign_in():
     assert places_held(count, ONE) == 4
 
 
-def test_in_use_counts_one_sign_in_or_all_of_them():
+def test_in_use_counts_one_sign_in_or_all_of_them() -> None:
     count = TransferCount(per_sign_in=4)
     count.try_acquire(ONE)
     count.try_acquire(ONE)

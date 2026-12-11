@@ -50,7 +50,11 @@ void main() {
       'http://s',
       MockClient(
         (req) async => http.Response(
-          jsonEncode({'changes': [], 'latestRevision': 0, 'nextCursor': null}),
+          jsonEncode({
+            'changes': <dynamic>[],
+            'latestRevision': 0,
+            'nextCursor': null,
+          }),
           200,
           headers: {
             'content-type': 'application/json',

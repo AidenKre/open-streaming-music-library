@@ -33,7 +33,7 @@ def _body() -> dict[str, str]:
     }
 
 
-def _encoded_forms(secrets):
+def _encoded_forms(secrets: tuple[str, str, str, str, str, str]) -> list[str]:
     forms = []
     for s in secrets:
         forms += [s, quote_plus(s), quote(s, safe="")]
@@ -43,7 +43,7 @@ def _encoded_forms(secrets):
 # ── request_secrets ─────────────────────────────────────────────────────────
 
 
-def test_the_request_secrets_are_the_config_secrets_and_the_body_credentials():
+def test_the_request_secrets_are_the_config_secrets_and_the_body_credentials() -> None:
     secrets = set(request_secrets(make_config(), _body()))
     missing = [i for i, s in enumerate(planted.ALL) if s not in secrets]
     assert missing == [], f"planted secrets #{missing} are not listed"
@@ -51,7 +51,7 @@ def test_the_request_secrets_are_the_config_secrets_and_the_body_credentials():
     assert "track.scrobble" not in secrets
 
 
-def test_request_secrets_works_without_a_body():
+def test_request_secrets_works_without_a_body() -> None:
     secrets = set(request_secrets(make_config(), None))
     expected = (planted.API_KEY, planted.API_SECRET, planted.CREDENTIAL_KEY)
     assert all(s in secrets for s in expected), "a config secret is not listed"
@@ -60,7 +60,7 @@ def test_request_secrets_works_without_a_body():
 # ── redact ──────────────────────────────────────────────────────────────────
 
 
-def test_every_secret_is_blanked_wherever_it_appears():
+def test_every_secret_is_blanked_wherever_it_appears() -> None:
     text = " | ".join(
         [
             f"sk={planted.SESSION_KEY}&sk={planted.SESSION_KEY}{planted.SESSION_KEY}",
@@ -80,7 +80,7 @@ def test_every_secret_is_blanked_wherever_it_appears():
     assert "[redacted]" in out
 
 
-def test_form_encoded_secrets_are_blanked_too():
+def test_form_encoded_secrets_are_blanked_too() -> None:
     body = "&".join(f"{quote_plus(k)}={quote_plus(v)}" for k, v in _body().items())
     body += f"&secret={quote_plus(planted.API_SECRET)}&pct={quote(planted.SESSION_KEY, safe='')}"
 
@@ -100,21 +100,21 @@ def test_form_encoded_secrets_are_blanked_too():
         "$&",
     ],
 )
-def test_regex_and_format_characters_are_matched_literally(secret):
+def test_regex_and_format_characters_are_matched_literally(secret: str) -> None:
     text = f"a {secret} b {secret}"
     out = redact(text, [secret])
     assert_no_secret(out, "redacted text", secrets=[secret])
     assert out.startswith("a ") and " b " in out
 
 
-def test_a_secret_inside_a_longer_one_does_not_expose_the_longer_one():
+def test_a_secret_inside_a_longer_one_does_not_expose_the_longer_one() -> None:
     long, short = "planted-outer-SECRET-value", "SECRET"
     out = redact(f"x {long} y {short} z", [short, long])
     assert_no_secret(out, "redacted text", secrets=[long, short, "planted-outer", "-value"])
 
 
 @pytest.mark.parametrize("empty", [None, ""])
-def test_empty_or_missing_secrets_are_ignored(empty):
+def test_empty_or_missing_secrets_are_ignored(empty: str | None) -> None:
     assert redact("plain text", [empty, planted.TOKEN]) == "plain text"
 
 
@@ -130,7 +130,9 @@ def _reply_with_every_secret(padding: int = 0) -> str:
     )
 
 
-def test_a_failed_request_is_logged_redacted_with_status_and_code(caplog):
+def test_a_failed_request_is_logged_redacted_with_status_and_code(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.DEBUG)
 
     log_request_failure(
@@ -153,7 +155,7 @@ def test_a_failed_request_is_logged_redacted_with_status_and_code(caplog):
     assert_no_secret(caplog.text, "captured logs", secrets=_encoded_forms(planted.ALL))
 
 
-def test_the_reply_excerpt_is_at_most_4_kib(caplog):
+def test_the_reply_excerpt_is_at_most_4_kib(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     reply = "<lfm>" + "é" * 20_000 + "MARKER-AT-THE-END</lfm>"
 
@@ -165,7 +167,9 @@ def test_the_reply_excerpt_is_at_most_4_kib(caplog):
     assert len(message.encode("utf-8")) < 4096 + 512
 
 
-def test_a_secret_cut_by_the_4_kib_limit_is_not_partly_shown(caplog):
+def test_a_secret_cut_by_the_4_kib_limit_is_not_partly_shown(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.DEBUG)
     # Every secret of the reply straddles the 4 KiB cut for some padding.
     for padding in range(3700, 4100):
@@ -181,7 +185,7 @@ def test_a_secret_cut_by_the_4_kib_limit_is_not_partly_shown(caplog):
         assert_no_secret(caplog.text, f"captured logs (padding {padding})", secrets=prefixes)
 
 
-def test_a_bytes_reply_that_is_not_utf8_is_still_redacted(caplog):
+def test_a_bytes_reply_that_is_not_utf8_is_still_redacted(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     reply = b"\xff\xfe" + _reply_with_every_secret().encode("utf-8") + b"\xc3"
 
@@ -198,9 +202,12 @@ def test_a_bytes_reply_that_is_not_utf8_is_still_redacted(caplog):
 
 
 @pytest.mark.parametrize("method", ["auth.getToken", "auth.getSession", "AUTH.getSession"])
-def test_an_auth_reply_body_is_never_logged(caplog, method):
+def test_an_auth_reply_body_is_never_logged(caplog: pytest.LogCaptureFixture, method: str) -> None:
     caplog.set_level(logging.DEBUG)
-    reply = "<lfm status='ok'><session><name>planted-account</name><key>NOT-A-LISTED-SECRET-123</key></session></lfm>"
+    reply = (
+        "<lfm status='ok'><session><name>planted-account</name><key>"
+        "NOT-A-LISTED-SECRET-123</key></session></lfm>"
+    )
 
     log_request_failure(method, status=200, error_code=None, reply=reply, secrets=[])
 
@@ -211,7 +218,7 @@ def test_an_auth_reply_body_is_never_logged(caplog, method):
     )
 
 
-def test_no_reply_logs_without_an_excerpt(caplog):
+def test_no_reply_logs_without_an_excerpt(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     log_request_failure("track.scrobble", status=None, error_code=None, reply=None, secrets=[])
     assert len(caplog.records) == 1
@@ -225,7 +232,7 @@ class PlantedTransportError(Exception):
     pass
 
 
-def test_an_http_exception_is_logged_by_its_class_only(caplog):
+def test_an_http_exception_is_logged_by_its_class_only(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     url = f"https://ws.audioscrobbler.com/2.0/?api_key={planted.API_KEY}&sk={planted.SESSION_KEY}"
     try:
@@ -264,7 +271,7 @@ AWKWARD = "planted-SESSION key/+&<x>=ab\"'%"
         "planted-SESSION key/+&amp;&lt;x&gt;=ab\"'%",
     ],
 )
-def test_redact_blanks_partly_encoded_lowercase_and_xml_escaped_forms(form):
+def test_redact_blanks_partly_encoded_lowercase_and_xml_escaped_forms(form: str) -> None:
     out = redact(f"<lfm>{form}</lfm>", [AWKWARD])
     assert_no_secret(out, "redacted text", secrets=[form])
 
@@ -278,7 +285,9 @@ def _line_breaking(message: str) -> list[str]:
     return [c for c in message if unicodedata.category(c) in ("Cc", "Zl", "Zp")]
 
 
-def test_r1_control_characters_in_a_reply_are_escaped_not_logged(caplog):
+def test_r1_control_characters_in_a_reply_are_escaped_not_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.DEBUG)
     reply = "<lfm>bad\nERROR fake line\r\nWARNING other\x1b[31m\u2028\u2029\x85\x00end</lfm>"
 
@@ -289,7 +298,9 @@ def test_r1_control_characters_in_a_reply_are_escaped_not_logged(caplog):
     assert "ERROR fake line" in message and "end</lfm>" in message
 
 
-def test_r1_an_escaped_excerpt_still_respects_the_4_kib_limit(caplog):
+def test_r1_an_escaped_excerpt_still_respects_the_4_kib_limit(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.DEBUG)
 
     log_request_failure(
@@ -301,7 +312,9 @@ def test_r1_an_escaped_excerpt_still_respects_the_4_kib_limit(caplog):
     assert len(message.encode("utf-8")) < 4096 + 512
 
 
-def test_r1_secrets_next_to_control_characters_are_still_redacted(caplog):
+def test_r1_secrets_next_to_control_characters_are_still_redacted(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.DEBUG)
     reply = f"<lfm>{planted.SESSION_KEY}\n{planted.API_KEY}</lfm>"
 

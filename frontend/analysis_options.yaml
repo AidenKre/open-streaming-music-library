@@ -4,6 +4,10 @@ formatter:
   page_width: 80
 
 analyzer:
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
   exclude:
     - test_shards/**
   errors:
@@ -11,11 +15,20 @@ analyzer:
 
 linter:
   rules:
+    - always_declare_return_types
+    - avoid_annotating_with_dynamic
+    - avoid_dynamic_calls
+    - avoid_void_async
+    - cancel_subscriptions
+    - close_sinks
     - directives_ordering
+    - discarded_futures
     - document_ignores
     - lines_longer_than_80_chars
     - only_throw_errors
     - prefer_final_locals
+    - type_annotate_public_apis
+    - unawaited_futures
     - unnecessary_ignore
     - unnecessary_lambdas
 

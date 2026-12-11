@@ -18,6 +18,7 @@ from app.database.operation_receipts import request_hash
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.uploads import CommitOperation, CommitRequest, StagedEdits
 from app.services.upload_journal import tag_write_supported, validated_extension
+from tests.conftest import AppClient
 from tests.upload_validation_fixtures import FakeProbe, detected, make_worker, stage_item
 
 OP = "11111111-1111-4111-8111-111111111111"
@@ -28,7 +29,7 @@ T2 = "aaaaaaaa-0000-4000-8000-000000000002"
 S1 = "bbbbbbbb-0000-4000-8000-000000000001"
 
 
-def body(**overrides):
+def body(**overrides: object) -> dict[str, object]:
     data = {
         "operation_uuid": OP,
         "base_review_version": 0,
@@ -40,18 +41,18 @@ def body(**overrides):
     return data
 
 
-def parse(data) -> CommitRequest:
+def parse(data: dict[str, object]) -> CommitRequest:
     return CommitRequest.model_validate_json(json.dumps(data))
 
 
-def hashed(data, item=ITEM) -> str:
+def hashed(data: dict[str, object], item: str = ITEM) -> str:
     return request_hash(CommitOperation(item_uuid=item, request=parse(data)))
 
 
 # ── the request model ───────────────────────────────────────────────────────
 
 
-def test_a_skip_commit_parses():
+def test_a_skip_commit_parses() -> None:
     request = parse(body())
     assert request.write_tags is False
     assert request.edits.edit_fields() == {}
@@ -62,7 +63,7 @@ def test_a_skip_commit_parses():
     "field",
     ["operation_uuid", "base_review_version", "edits", "write_tags", "acknowledged_duplicates"],
 )
-def test_every_top_level_field_is_required(field):
+def test_every_top_level_field_is_required(field: str) -> None:
     data = body()
     del data[field]
     with pytest.raises(ValidationError):
@@ -70,7 +71,7 @@ def test_every_top_level_field_is_required(field):
 
 
 @pytest.mark.parametrize("field", ["library_tracks", "staged_items"])
-def test_both_acknowledgement_sets_are_required(field):
+def test_both_acknowledgement_sets_are_required(field: str) -> None:
     acks = {"library_tracks": [], "staged_items": []}
     del acks[field]
     with pytest.raises(ValidationError):
@@ -99,21 +100,21 @@ def test_both_acknowledgement_sets_are_required(field):
         {"edits": []},
     ],
 )
-def test_an_invalid_commit_body_is_rejected(overrides):
+def test_an_invalid_commit_body_is_rejected(overrides: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         parse(body(**overrides))
 
 
-def test_the_staged_edits_accept_exactly_the_shared_editable_fields():
+def test_the_staged_edits_accept_exactly_the_shared_editable_fields() -> None:
     assert set(StagedEdits.model_fields) == {spec.key for spec in EDIT_FIELD_SPECS}
 
 
-def test_a_missing_edit_is_untouched_and_an_explicit_null_clears():
+def test_a_missing_edit_is_untouched_and_an_explicit_null_clears() -> None:
     request = parse(body(edits={"title": "New", "album": None, "year": 1997}))
     assert request.edits.edit_fields() == {"title": "New", "album": None, "year": 1997}
 
 
-def test_acknowledgements_are_sets():
+def test_acknowledgements_are_sets() -> None:
     request = parse(
         body(acknowledged_duplicates={"library_tracks": [T2, T1, T2], "staged_items": [S1]})
     )
@@ -126,13 +127,13 @@ def test_acknowledgements_are_sets():
 # ── the receipt hash ────────────────────────────────────────────────────────
 
 
-def test_the_hash_ignores_acknowledgement_order_and_repeats():
+def test_the_hash_ignores_acknowledgement_order_and_repeats() -> None:
     a = body(acknowledged_duplicates={"library_tracks": [T1, T2], "staged_items": [S1]})
     b = body(acknowledged_duplicates={"library_tracks": [T2, T1, T1], "staged_items": [S1]})
     assert hashed(a) == hashed(b)
 
 
-def test_the_hash_binds_the_path_item():
+def test_the_hash_binds_the_path_item() -> None:
     assert hashed(body(), item=ITEM) != hashed(body(), item=OTHER_ITEM)
 
 
@@ -147,11 +148,11 @@ def test_the_hash_binds_the_path_item():
         body(acknowledged_duplicates={"library_tracks": [], "staged_items": [T1]}),
     ],
 )
-def test_every_choice_changes_the_hash(other):
+def test_every_choice_changes_the_hash(other: dict[str, object]) -> None:
     assert hashed(other) != hashed(body())
 
 
-def test_an_explicit_null_edit_hashes_unlike_an_absent_one():
+def test_an_explicit_null_edit_hashes_unlike_an_absent_one() -> None:
     assert hashed(body(edits={"genre": None})) != hashed(body(edits={}))
 
 
@@ -169,18 +170,20 @@ def test_an_explicit_null_edit_hashes_unlike_an_absent_one():
         ("wav", "pcm_f32le", ".wav", False),
     ],
 )
-def test_the_probed_container_gives_the_extension_and_tag_support(container, codec, ext, supported):
+def test_the_probed_container_gives_the_extension_and_tag_support(
+    container: str, codec: str, ext: str, supported: bool
+) -> None:
     meta = detected(codec=codec, container=container)
     assert validated_extension(meta) == ext
     assert tag_write_supported(meta) is supported
 
 
-def test_before_validation_tag_support_is_unknown():
+def test_before_validation_tag_support_is_unknown() -> None:
     assert validated_extension(None) is None
     assert tag_write_supported(None) is None
 
 
-def test_an_unknown_container_has_no_extension_and_unknown_support():
+def test_an_unknown_container_has_no_extension_and_unknown_support() -> None:
     meta = detected(codec="vorbis", container="ogg")
     assert validated_extension(meta) is None
     assert tag_write_supported(meta) is None
@@ -189,7 +192,7 @@ def test_an_unknown_container_has_no_extension_and_unknown_support():
 # ── the item DTO ────────────────────────────────────────────────────────────
 
 
-def _validated(client, meta):
+def _validated(client: AppClient, meta: dict | None) -> dict:
     db = client.app.state.database
     root = client.app.state.upload_receipt.uploads_root
     root.mkdir(parents=True, exist_ok=True)
@@ -199,16 +202,16 @@ def _validated(client, meta):
     return client.get(f"/tracks/uploads/items/{staged['item_uuid']}").json()
 
 
-def test_the_item_says_a_flac_can_take_tags(client):
+def test_the_item_says_a_flac_can_take_tags(client: AppClient) -> None:
     assert _validated(client, detected())["tag_write_supported"] is True
 
 
-def test_the_item_says_a_wav_cannot_take_tags(client):
+def test_the_item_says_a_wav_cannot_take_tags(client: AppClient) -> None:
     meta = detected(codec="pcm_s16le", container="wav", mime="audio/wav")
     assert _validated(client, meta)["tag_write_supported"] is False
 
 
-def test_an_item_not_yet_validated_has_unknown_tag_support(client):
+def test_an_item_not_yet_validated_has_unknown_tag_support(client: AppClient) -> None:
     item = _validated(client, None)
     assert item["state"] == "validating"
     assert item["tag_write_supported"] is None

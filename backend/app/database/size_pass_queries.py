@@ -61,7 +61,8 @@ class SizePassQueriesPart(DatabaseCore):
             owners = [
                 row[0]
                 for row in conn.execute(
-                    "SELECT id FROM users u WHERE u.deleting_at IS NULL AND EXISTS (SELECT 1 FROM tracks t"
+                    "SELECT id FROM users u WHERE u.deleting_at IS NULL"
+                    " AND EXISTS (SELECT 1 FROM tracks t"
                     " WHERE t.owner_id = u.id AND t.file_size IS NULL) ORDER BY u.id"
                 )
             ]
@@ -76,14 +77,22 @@ class SizePassQueriesPart(DatabaseCore):
             for owner in owners:
                 wanted = limit - len(found)
                 after_id = None if resume is None else resume.get(owner)
-                rows = conn.execute(
-                    "SELECT t.id, t.uuid_id, t.file_path, t.revision FROM tracks t "
-                    "WHERE t.owner_id = ? AND t.file_size IS NULL "
-                    + ("" if after_id is None else "AND t.id > ? ")
-                    + "AND t.uuid_id NOT IN (SELECT uuid_id FROM edit_journal) "
-                    "ORDER BY t.id LIMIT ?",
-                    (owner, wanted) if after_id is None else (owner, after_id, wanted),
-                ).fetchall()
+                if after_id is None:
+                    rows = conn.execute(
+                        "SELECT t.id, t.uuid_id, t.file_path, t.revision FROM tracks t "
+                        "WHERE t.owner_id = ? AND t.file_size IS NULL "
+                        "AND t.uuid_id NOT IN (SELECT uuid_id FROM edit_journal) "
+                        "ORDER BY t.id LIMIT ?",
+                        (owner, wanted),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT t.id, t.uuid_id, t.file_path, t.revision FROM tracks t "
+                        "WHERE t.owner_id = ? AND t.file_size IS NULL AND t.id > ? "
+                        "AND t.uuid_id NOT IN (SELECT uuid_id FROM edit_journal) "
+                        "ORDER BY t.id LIMIT ?",
+                        (owner, after_id, wanted),
+                    ).fetchall()
                 if resume is not None:
                     if len(rows) == wanted:
                         resume[owner] = rows[-1][0]
@@ -99,20 +108,22 @@ class SizePassQueriesPart(DatabaseCore):
 
     def fill_track_sizes(self, rows: list[FoundSize]) -> int:
         """Write the sizes in one short transaction, each only where the track's ``file_path``
-        is still the path the file was read at, its revision is still the one read with it (an in-place write between the read and this write
-        bumps it, and the size it left, even an unknown one, is newer than the one measured)
-        and its size is still unknown, and no ``edit_journal`` row names it (an edit that began
-        after the read may swap the file at any moment: such a track is left for a later pass).
-        Returns how many rows were written."""
+        is still the path the file was read at, its revision is still the one read with it (an
+        in-place write between the read and this write bumps it, and the size it left, even an
+        unknown one, is newer than the one measured) and its size is still unknown, and no
+        ``edit_journal`` row names it (an edit that began after the read may swap the file at any
+        moment: such a track is left for a later pass). Returns how many rows were written."""
         if not rows:
             return 0
         written = 0
         with self._connection(commit=True) as conn:
             for uuid_id, path, revision, size in rows:
                 written += conn.execute(
-                    "UPDATE tracks SET file_size = ? WHERE uuid_id = ? AND file_path = ? AND revision = ? "
+                    "UPDATE tracks SET file_size = ? "
+                    "WHERE uuid_id = ? AND file_path = ? AND revision = ? "
                     "AND file_size IS NULL AND NOT EXISTS (SELECT 1 FROM edit_journal "
-                    "WHERE edit_journal.uuid_id = tracks.uuid_id AND edit_journal.owner_id = tracks.owner_id)",
+                    "WHERE edit_journal.uuid_id = tracks.uuid_id "
+                    "AND edit_journal.owner_id = tracks.owner_id)",
                     (size, uuid_id, path, revision),
                 ).rowcount
         return written
@@ -124,7 +135,8 @@ class SizePassQueriesPart(DatabaseCore):
             return [
                 KnownSize(*row)
                 for row in conn.execute(
-                    "SELECT t.id, t.owner_id, t.uuid_id, t.file_path, t.revision, t.file_size FROM tracks t "
+                    "SELECT t.id, t.owner_id, t.uuid_id, t.file_path, t.revision, t.file_size "
+                    "FROM tracks t "
                     "WHERE t.id > ? AND t.file_size IS NOT NULL "
                     "AND t.uuid_id NOT IN (SELECT uuid_id FROM edit_journal) "
                     "ORDER BY t.id LIMIT ?",
@@ -134,8 +146,9 @@ class SizePassQueriesPart(DatabaseCore):
 
     def changed_tracks_still_as_read(self, rows: list[ChangedSize]) -> list[str]:
         """The uuids of the rows whose track's path, revision and recorded size are still the
-        ones read and that no ``edit_journal`` row names, in input order. Writes nothing: the check hands these tracks to the settle
-        check, whose refresh records the size, the revision and the identity in one go."""
+        ones read and that no ``edit_journal`` row names, in input order.
+        Writes nothing: the check hands these tracks to the settle check, whose
+        refresh records the size, the revision and the identity in one go."""
         if not rows:
             return []
         with self._connection() as conn:
@@ -145,7 +158,8 @@ class SizePassQueriesPart(DatabaseCore):
                 if conn.execute(
                     "SELECT 1 FROM tracks WHERE uuid_id = ? AND file_path = ? AND revision = ? "
                     "AND file_size = ? AND NOT EXISTS (SELECT 1 FROM edit_journal "
-                    "WHERE edit_journal.uuid_id = tracks.uuid_id AND edit_journal.owner_id = tracks.owner_id)",
+                    "WHERE edit_journal.uuid_id = tracks.uuid_id "
+                    "AND edit_journal.owner_id = tracks.owner_id)",
                     (uuid_id, path, revision, recorded_size),
                 ).fetchone()
                 is not None

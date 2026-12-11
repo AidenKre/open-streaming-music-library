@@ -3,6 +3,8 @@ the owner's library root, ``Library(db, owner).add_track`` and a workspace
 ``workspace/u<user_id>/``.
 """
 
+from pathlib import Path
+from typing import TypedDict, Unpack
 from unittest.mock import patch
 
 import pytest
@@ -11,14 +13,18 @@ from app.database import DatabaseContext
 from app.models import TrackMetaData
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.import_outcome import ImportOutcome
+from app.services.ingestion import Ingestor
+from app.services.organizer import Organizer
 from app.services.pipeline import make_pipeline
+from app.services.work_pool import WorkPool
+from tests.conftest import ConfigureApp
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import track_of
 from tests.schema_fixtures import INIT_SQL
 
 
 @pytest.fixture
-def env(tmp_path):
+def env(tmp_path: Path) -> tuple[OwnedTestDatabase, CoverArtManager, Path]:
     db = OwnedTestDatabase(
         DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL)
     )
@@ -27,7 +33,16 @@ def env(tmp_path):
     return db, manager, tmp_path
 
 
-def _pipeline(env, user_id, **more):
+class _PipelineOptions(TypedDict, total=False):
+    pool: WorkPool | None
+    name_attempts: int | None
+
+
+def _pipeline(
+    env: tuple[OwnedTestDatabase, CoverArtManager, Path],
+    user_id: int,
+    **more: Unpack[_PipelineOptions],
+) -> tuple[Organizer, Ingestor]:
     db, manager, tmp = env
     return make_pipeline(
         db.get_user(user_id),
@@ -39,7 +54,9 @@ def _pipeline(env, user_id, **more):
     )
 
 
-def test_the_pipeline_uses_the_owners_root_and_numeric_workspace(env):
+def test_the_pipeline_uses_the_owners_root_and_numeric_workspace(
+    env: tuple[OwnedTestDatabase, CoverArtManager, Path],
+) -> None:
     db, _, tmp = env
     sam = add_test_user(db, "Sam")
 
@@ -49,9 +66,11 @@ def test_the_pipeline_uses_the_owners_root_and_numeric_workspace(env):
     assert ingestor.ctx.workspace_dir == tmp / "data" / "workspace" / f"u{sam}"
 
 
-def test_a_pipeline_made_with_a_pool_gives_it_to_the_ingestor_only(env):
+def test_a_pipeline_made_with_a_pool_gives_it_to_the_ingestor_only(
+    env: tuple[OwnedTestDatabase, CoverArtManager, Path],
+) -> None:
     sam = add_test_user(env[0], "Sam")
-    pool = object()
+    pool = WorkPool(hard_maximum=1, base_budget=1)
 
     organizer, ingestor = _pipeline(env, sam, pool=pool, name_attempts=24)
 
@@ -60,7 +79,9 @@ def test_a_pipeline_made_with_a_pool_gives_it_to_the_ingestor_only(env):
     assert organizer.ctx.name_attempts == 24
 
 
-def test_a_pipeline_made_without_a_pool_gives_its_ingestor_none(env):
+def test_a_pipeline_made_without_a_pool_gives_its_ingestor_none(
+    env: tuple[OwnedTestDatabase, CoverArtManager, Path],
+) -> None:
     sam = add_test_user(env[0], "Sam")
 
     organizer, ingestor = _pipeline(env, sam)
@@ -69,7 +90,7 @@ def test_a_pipeline_made_without_a_pool_gives_its_ingestor_none(env):
     assert organizer.ctx.name_attempts == 16
 
 
-def _organize(organizer, tmp, name):
+def _organize(organizer: Organizer, tmp: Path, name: str) -> bool:
     source = tmp / "import" / name
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(b"audio")
@@ -85,7 +106,9 @@ def _organize(organizer, tmp, name):
         return organizer.organize(file_path=source) is ImportOutcome.IMPORTED
 
 
-def test_an_ingested_file_lands_in_the_owners_library_and_root(env):
+def test_an_ingested_file_lands_in_the_owners_library_and_root(
+    env: tuple[OwnedTestDatabase, CoverArtManager, Path],
+) -> None:
     db, _, tmp = env
     sam = add_test_user(db, "Sam")
     organizer, _ = _pipeline(env, sam)
@@ -98,7 +121,9 @@ def test_an_ingested_file_lands_in_the_owners_library_and_root(env):
     assert db.get_tracks(owner_id=db.owner_id) == []
 
 
-def test_two_owners_pipelines_stay_apart(env):
+def test_two_owners_pipelines_stay_apart(
+    env: tuple[OwnedTestDatabase, CoverArtManager, Path],
+) -> None:
     db, _, tmp = env
     sam = add_test_user(db, "Sam")
     sam_organizer, _ = _pipeline(env, sam)
@@ -112,7 +137,9 @@ def test_two_owners_pipelines_stay_apart(env):
     assert (tmp / "music" / "owner" / "Radiohead" / "b.mp3").is_file()
 
 
-def test_the_server_builds_the_admins_pipeline_for_the_import_dir(configure_app, tmp_path):
+def test_the_server_builds_the_admins_pipeline_for_the_import_dir(
+    configure_app: ConfigureApp, tmp_path: Path
+) -> None:
     from fastapi.testclient import TestClient
 
     main = configure_app(env={"ENABLE_FILE_WATCHER": "true"})

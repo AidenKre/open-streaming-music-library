@@ -269,14 +269,15 @@ class HistorySyncService {
             final indices = <int>{};
             for (final error in e.validationErrors ?? const []) {
               final loc = error is Map ? error['loc'] : null;
-              if (loc is List &&
-                  loc.length >= 3 &&
-                  loc[0] == 'body' &&
-                  loc[1] == 'events' &&
-                  loc[2] is int &&
-                  loc[2] >= 0 &&
-                  loc[2] < batch.events.length) {
-                indices.add(loc[2] as int);
+              if (loc is List && loc.length >= 3) {
+                final index = loc[2];
+                if (loc[0] == 'body' &&
+                    loc[1] == 'events' &&
+                    index is int &&
+                    index >= 0 &&
+                    index < batch.events.length) {
+                  indices.add(index);
+                }
               }
             }
             if (indices.isEmpty && batch.events.length > 1) {

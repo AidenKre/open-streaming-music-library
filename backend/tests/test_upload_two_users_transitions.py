@@ -6,12 +6,14 @@ transition, not only for cancel."""
 
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 
 from app.library import Library
 from app.models.uploads import CommitRequest, ResolveDuplicateOperation, ResolveDuplicateRequest
 from app.services import upload_commit
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import journal, library_root, ready_item
@@ -24,7 +26,7 @@ NOW = 1_700_000_000
 
 
 @pytest.fixture
-def pair(db, music):
+def pair(db: OwnedTestDatabase, music: Path) -> list[dict]:
     """Alice (the admin) and Sam each with a review_ready item of the same uuids."""
     sam = add_test_user(db, "sam")
     return [  # alice's, sam's
@@ -33,7 +35,7 @@ def pair(db, music):
     ]
 
 
-def _set(db, staged, state, **fields):
+def _set(db: OwnedTestDatabase, staged: dict, state: object, **fields: object) -> None:
     extra = "".join(f", {k} = ?" for k in fields)
     sql(
         db,
@@ -42,18 +44,18 @@ def _set(db, staged, state, **fields):
     )
 
 
-def _both(db, pair, state, **fields):
+def _both(db: OwnedTestDatabase, pair: list[dict], state: str, **fields: object) -> None:
     for staged in pair:
         _set(db, staged, state, **fields)
 
 
-def _cancel(db, music, mine):
+def _cancel(db: OwnedTestDatabase, music: object, mine: dict) -> bool:
     return db.cancel_upload_item(
         ITEM, owner_id=mine["owner_id"], from_states=["review_ready"], now=NOW
     )[0]
 
 
-def _transition(db, music, mine):
+def _transition(db: OwnedTestDatabase, music: object, mine: dict) -> bool:
     # The central compare-and-swap itself, as every public transition calls it.
     with db._connection(commit=True, immediate=True) as conn:
         return db._transition_upload_item_in(
@@ -67,13 +69,13 @@ def _transition(db, music, mine):
         )
 
 
-def _expire(db, music, mine):
+def _expire(db: OwnedTestDatabase, music: object, mine: dict) -> bool:
     return db.expire_upload_item(
         ITEM, owner_id=mine["owner_id"], from_state="review_ready", progress_before=NOW * 2, now=NOW
     )
 
 
-def _retry(db, music, mine):
+def _retry(db: OwnedTestDatabase, music: object, mine: dict) -> bool:
     return (
         db.retry_upload_item(
             ITEM,
@@ -86,7 +88,7 @@ def _retry(db, music, mine):
     )
 
 
-def _accept_commit(db, music, mine):
+def _accept_commit(db: OwnedTestDatabase, music: Path, mine: dict) -> bool:
     request = CommitRequest.model_validate(
         {
             "operation_uuid": str(uuid.uuid4()),
@@ -102,7 +104,7 @@ def _accept_commit(db, music, mine):
     return status == 202
 
 
-def _resolve(db, music, mine):
+def _resolve(db: OwnedTestDatabase, music: Path, mine: dict) -> bool:
     track = library_track(db, music, owner_id=mine["owner_id"])
     request = ResolveDuplicateRequest(
         operation_uuid=uuid.uuid4(), expected_review_version=0, existing_track_uuid=uuid.UUID(track)
@@ -128,7 +130,9 @@ CASES = {
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_an_item_transition_touches_only_the_callers_row(db, music, pair, case):
+def test_an_item_transition_touches_only_the_callers_row(
+    db: OwnedTestDatabase, music: Path, pair: list[dict], case: str
+) -> None:
     state, fields, run = CASES[case]
     _both(db, pair, state, **fields)
     mine, theirs = pair
@@ -144,7 +148,7 @@ def test_an_item_transition_touches_only_the_callers_row(db, music, pair, case):
 
 
 @pytest.fixture
-def committing(db, music, pair):
+def committing(db: OwnedTestDatabase, music: Path, pair: list[dict]) -> list[dict]:
     """Both users' items committing, each with a prepared journal of its own."""
     commits = [prepared_commit(db, music, staged=s) for s in pair]
     for c in commits:
@@ -156,13 +160,14 @@ def committing(db, music, pair):
         final = library_root(db, music, c["owner_id"]) / f"{c['track']}.flac"
         sql(
             db,
-            "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
+            "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND "
+            "operation_uuid = ?",
             (str(final), c["owner_id"], c["op"]),
         )
     return commits
 
 
-def _record_conflict(db, music, mine):
+def _record_conflict(db: OwnedTestDatabase, music: object, mine: dict) -> str | None:
     return db.record_upload_commit_conflict(
         owner_id=mine["owner_id"],
         operation_uuid=mine["op"],
@@ -171,7 +176,7 @@ def _record_conflict(db, music, mine):
     )
 
 
-def _fail_publish(db, music, mine):
+def _fail_publish(db: OwnedTestDatabase, music: object, mine: dict) -> bool:
     return db.fail_upload_publish(
         owner_id=mine["owner_id"],
         operation_uuid=mine["op"],
@@ -181,7 +186,7 @@ def _fail_publish(db, music, mine):
     )
 
 
-def _publish(db, music, mine):
+def _publish(db: OwnedTestDatabase, music: Path, mine: dict) -> bool:
     mine["work"].write_bytes(mine["source"].read_bytes())
     outcome = make_publisher(db, music)(journal(db, mine))
     assert outcome == "imported", (outcome, item_row(db, mine)["error_code"])
@@ -196,7 +201,9 @@ JOURNAL_CASES = {
 
 
 @pytest.mark.parametrize("case", sorted(JOURNAL_CASES))
-def test_a_commit_transition_touches_only_the_callers_row(db, music, committing, case):
+def test_a_commit_transition_touches_only_the_callers_row(
+    db: OwnedTestDatabase, music: Path, committing: list[dict], case: str
+) -> None:
     mine, theirs = committing
     before = (item_row(db, theirs), journal(db, theirs))
 

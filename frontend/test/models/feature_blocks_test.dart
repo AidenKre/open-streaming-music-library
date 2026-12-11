@@ -224,7 +224,7 @@ void main() {
             'uploads': {'version': 1},
           }, // no limits object
           {
-            'uploads': {'version': 1, 'limits': []},
+            'uploads': {'version': 1, 'limits': <dynamic>[]},
           },
           {
             'uploads': {'version': 1, 'limits': 5},
@@ -332,7 +332,7 @@ void main() {
   group('AppInfo', () {
     test('carries the parsed blocks; unknown blocks are ignored', () {
       final info = AppInfo.fromJson({
-        'entities': {},
+        'entities': <dynamic, dynamic>{},
         'history': {'version': 1},
         'uploads': _uploads(),
         'library_tools': {'version': 1, 'server_delete': true},
@@ -345,7 +345,7 @@ void main() {
     });
 
     test('an old server without the blocks has no features', () {
-      final info = AppInfo.fromJson({'entities': {}});
+      final info = AppInfo.fromJson({'entities': <dynamic, dynamic>{}});
       expect(info.features.history, isNull);
       expect(info.features.uploads, isNull);
       expect(info.supportsHistory, isFalse);

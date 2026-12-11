@@ -51,7 +51,10 @@ class OwnedPathLocks {
         return await body();
       } finally {
         release.complete();
-        if (identical(_tails[path], mine)) _tails.remove(path);
+        if (identical(_tails[path], mine)) {
+          // Only drops the entry: the removed future is not waited for.
+          unawaited(_tails.remove(path));
+        }
       }
     });
   }

@@ -129,7 +129,7 @@ def _runs_into_link_loop(path: Path) -> bool:
     return False
 
 
-def assert_within(path, root) -> None:
+def assert_within(path: str | os.PathLike[str], root: str | os.PathLike[str]) -> None:
     """Raise PathEscapesRoot unless ``path`` is strictly inside ``root`` once
     both are resolved. Explicit raise (not assert) so it holds under -O.
     A loop of symbolic links on either side resolves to nowhere: refused too,
@@ -155,7 +155,7 @@ def assert_within(path, root) -> None:
         raise PathEscapesRoot(f"{path} is not strictly inside {root}")
 
 
-def assert_name_within(path, root) -> None:
+def assert_name_within(path: Path | str, root: Path | str) -> None:
     """Like ``assert_within`` for the directory entry ``path`` names, not for what
     a symlink there points to: only the parent is resolved. For a caller that
     never follows that entry (it lstats it, and only unlinks a link itself)."""

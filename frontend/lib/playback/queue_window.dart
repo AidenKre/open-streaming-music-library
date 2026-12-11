@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:math';
 
@@ -126,17 +127,19 @@ class QueueWindow {
     }
     final future = _hydrateForwardChunk(request);
     _hydrateFuture = future;
-    future.then((applied) {
-      if (identical(_hydrateFuture, future)) _hydrateFuture = null;
-      if (_disposed) return;
-      final pending = _pending;
-      _pending = null;
-      if (pending != null) {
-        _startChunk(pending);
-      } else if (applied) {
-        _startChunk(request);
-      }
-    });
+    unawaited(
+      future.then((applied) {
+        if (identical(_hydrateFuture, future)) _hydrateFuture = null;
+        if (_disposed) return;
+        final pending = _pending;
+        _pending = null;
+        if (pending != null) {
+          _startChunk(pending);
+        } else if (applied) {
+          _startChunk(request);
+        }
+      }),
+    );
   }
 
   Future<bool> _hydrateForwardChunk(_HydrationRequest request) async {

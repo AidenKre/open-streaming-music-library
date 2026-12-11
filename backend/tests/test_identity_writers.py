@@ -5,9 +5,11 @@ The post-commit wake-up signal, the two transaction primitives
 ``add_track`` insertion path. Rows are read back with plain SQL.
 """
 
+import sqlite3
 import threading
 import uuid
 from pathlib import Path
+from typing import NoReturn, NotRequired, TypedDict, Unpack
 
 import pytest
 
@@ -23,12 +25,19 @@ from app.services.audio_identity import (
     ExactUnavailable,
 )
 from app.services.identity_wakeup import IdentityWakeup
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_rows import DIGEST, _identity
+from tests.rows import must
 from tests.sqlite_helpers import sql_dicts
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
 
-def _bare_track(db, owner_id=None) -> str:
+class _InsertKeywords(TypedDict):
+    fingerprinter_present: bool
+    stat: NotRequired[tuple[int, int, int] | None]
+
+
+def _bare_track(db: OwnedTestDatabase, owner_id: int | None = None) -> str:
     """A tracks row with no identity row (plain SQL, no writer involved)."""
     uuid_id = str(uuid.uuid4())
     sql_dicts(
@@ -39,7 +48,7 @@ def _bare_track(db, owner_id=None) -> str:
     return uuid_id
 
 
-def _current(tool="ffmpeg 9.0.2", computed_at=1_700_000_000):
+def _current(tool: str = "ffmpeg 9.0.2", computed_at: int = 1_700_000_000) -> AudioIdentity:
     return AudioIdentity(
         exact=ExactAudioHash(KIND_PCM, DIGEST, 44100, 2, 24),
         tool_versions=tool,
@@ -47,7 +56,14 @@ def _current(tool="ffmpeg 9.0.2", computed_at=1_700_000_000):
     )
 
 
-def _insert(db, uuid_id, identity, *, fingerprinter_present=False, commit=True):
+def _insert(
+    db: OwnedTestDatabase,
+    uuid_id: str,
+    identity: AudioIdentity | None,
+    *,
+    fingerprinter_present: bool = False,
+    commit: bool = True,
+) -> None:
     with db._connection(commit=commit) as conn:
         Database._insert_audio_identity_in(
             conn, uuid_id, identity, fingerprinter_present=fingerprinter_present
@@ -57,11 +73,11 @@ def _insert(db, uuid_id, identity, *, fingerprinter_present=False, commit=True):
 # --- the wake-up signal ---------------------------------------------------------------
 
 
-def test_a_wait_without_a_notify_times_out():
+def test_a_wait_without_a_notify_times_out() -> None:
     assert IdentityWakeup().wait(0) is False
 
 
-def test_a_notify_wakes_the_next_wait_once():
+def test_a_notify_wakes_the_next_wait_once() -> None:
     wakeup = IdentityWakeup()
     wakeup.notify()
     wakeup.notify()  # several writers before the worker looks: one wake-up
@@ -70,7 +86,7 @@ def test_a_notify_wakes_the_next_wait_once():
     assert wakeup.wait(0) is False
 
 
-def test_a_notify_from_another_thread_ends_a_blocked_wait():
+def test_a_notify_from_another_thread_ends_a_blocked_wait() -> None:
     wakeup = IdentityWakeup()
     woke = []
     waiter = threading.Thread(target=lambda: woke.append(wakeup.wait(10)))
@@ -86,11 +102,11 @@ def test_a_notify_from_another_thread_ends_a_blocked_wait():
 LIFECYCLE = {"match_state": "pending", "priority": 0, "attempts": 0, "next_attempt_at": None}
 
 
-def test_a_computed_exact_layer_is_written_current(db):
+def test_a_computed_exact_layer_is_written_current(db: OwnedTestDatabase) -> None:
     uuid_id = _bare_track(db)
     _insert(db, uuid_id, _current())
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     assert {
         k: row[k]
         for k in (
@@ -125,16 +141,18 @@ def test_a_computed_exact_layer_is_written_current(db):
     }
 
 
-def test_the_fingerprint_layer_is_pending_only_when_a_fingerprinter_is_present(db):
+def test_the_fingerprint_layer_is_pending_only_when_a_fingerprinter_is_present(
+    db: OwnedTestDatabase,
+) -> None:
     with_tool, without = _bare_track(db), _bare_track(db)
     _insert(db, with_tool, _current(), fingerprinter_present=True)
     _insert(db, without, _current(), fingerprinter_present=False)
 
-    assert _identity(db, with_tool)["fp_state"] == "pending"
-    assert _identity(db, without)["fp_state"] == "unavailable"
+    assert must(_identity(db, with_tool))["fp_state"] == "pending"
+    assert must(_identity(db, without))["fp_state"] == "unavailable"
 
 
-def test_a_failed_hash_is_stored_pending_never_failed(db):
+def test_a_failed_hash_is_stored_pending_never_failed(db: OwnedTestDatabase) -> None:
     """A compute failure at ingest (ffmpeg missing, timeout, kill)
     leaves the exact layer pending for the worker; unknown, not failed."""
     uuid_id = _bare_track(db)
@@ -148,7 +166,7 @@ def test_a_failed_hash_is_stored_pending_never_failed(db):
         ),
     )
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     assert (row["exact_state"], row["exact_kind"], row["exact_digest"], row["failure_reason"]) == (
         "pending",
         None,
@@ -158,7 +176,7 @@ def test_a_failed_hash_is_stored_pending_never_failed(db):
     assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
 
 
-def test_an_unsupported_codec_is_stored_unsupported(db):
+def test_an_unsupported_codec_is_stored_unsupported(db: OwnedTestDatabase) -> None:
     uuid_id = _bare_track(db)
     _insert(
         db,
@@ -170,15 +188,15 @@ def test_an_unsupported_codec_is_stored_unsupported(db):
         ),
     )
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     assert (row["exact_state"], row["exact_digest"]) == ("unsupported", None)
 
 
-def test_no_identity_writes_a_pending_row(db):
+def test_no_identity_writes_a_pending_row(db: OwnedTestDatabase) -> None:
     uuid_id = _bare_track(db)
     _insert(db, uuid_id, None)
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     assert (row["exact_state"], row["exact_digest"], row["computed_at"], row["tool_versions"]) == (
         "pending",
         None,
@@ -189,7 +207,9 @@ def test_no_identity_writes_a_pending_row(db):
     assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
 
 
-def test_a_second_insert_bumps_the_generation_and_replaces_the_values(db):
+def test_a_second_insert_bumps_the_generation_and_replaces_the_values(
+    db: OwnedTestDatabase,
+) -> None:
     uuid_id = _bare_track(db)
     _insert(db, uuid_id, None)
     sql_dicts(
@@ -200,12 +220,12 @@ def test_a_second_insert_bumps_the_generation_and_replaces_the_values(db):
     )
     _insert(db, uuid_id, _current())
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     assert (row["generation"], row["exact_state"], row["exact_digest"]) == (2, "current", DIGEST)
     assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
 
 
-def test_the_insert_primitive_never_commits(db):
+def test_the_insert_primitive_never_commits(db: OwnedTestDatabase) -> None:
     """``_<verb>_in`` never opens, commits or closes a connection."""
     uuid_id = _bare_track(db)
     _insert(db, uuid_id, _current(), commit=False)
@@ -216,7 +236,7 @@ def test_the_insert_primitive_never_commits(db):
 # --- add_track: the one insertion path writes the identity in its transaction ------
 
 
-def _new_track(title="Lucky", identity=None):
+def _new_track(title: str = "Lucky", identity: AudioIdentity | None = None) -> Track:
     track = Track(
         file_path=Path(f"/m/{title}.flac"),
         metadata=TrackMetaData(title=title, artist="Radiohead", codec="flac", duration=1.0),
@@ -226,20 +246,22 @@ def _new_track(title="Lucky", identity=None):
     return track
 
 
-def test_add_track_writes_a_pending_identity_row_when_nothing_was_computed(db):
+def test_add_track_writes_a_pending_identity_row_when_nothing_was_computed(
+    db: OwnedTestDatabase,
+) -> None:
     track = _new_track()
     assert db.add_track(track)
 
-    row = _identity(db, track.uuid_id)
+    row = must(_identity(db, track.uuid_id))
     assert (row["exact_state"], row["fp_state"], row["generation"]) == ("pending", "unavailable", 1)
     assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
 
 
-def test_add_track_writes_the_computed_exact_layer_current(db):
+def test_add_track_writes_the_computed_exact_layer_current(db: OwnedTestDatabase) -> None:
     track = _new_track(identity=_current())
     assert db.add_track(track)
 
-    row = _identity(db, track.uuid_id)
+    row = must(_identity(db, track.uuid_id))
     assert (row["exact_state"], row["exact_kind"], row["exact_digest"]) == (
         "current",
         "pcm_sha256",
@@ -248,19 +270,28 @@ def test_add_track_writes_the_computed_exact_layer_current(db):
     assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
 
 
-def test_the_owners_library_passes_the_fingerprinter_flag(db):
+def test_the_owners_library_passes_the_fingerprinter_flag(db: OwnedTestDatabase) -> None:
     track = _new_track()
     assert Library(db, db.owner_id).add_track(track, fingerprinter_present=True)
 
-    assert _identity(db, track.uuid_id)["fp_state"] == "pending"
+    assert must(_identity(db, track.uuid_id))["fp_state"] == "pending"
 
 
-def test_a_failure_before_commit_leaves_neither_the_track_nor_its_identity(db, monkeypatch):
+def test_a_failure_before_commit_leaves_neither_the_track_nor_its_identity(
+    db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Identity and track commit together or not at all."""
     real = Database._insert_audio_identity_in
     crashed = []
 
-    def insert_then_crash(conn, uuid_id, identity, *, fingerprinter_present, stat=None):
+    def insert_then_crash(
+        conn: sqlite3.Connection,
+        uuid_id: str,
+        identity: AudioIdentity,
+        *,
+        fingerprinter_present: bool,
+        stat: tuple[int, int, int] | None = None,
+    ) -> NoReturn:
         real(conn, uuid_id, identity, fingerprinter_present=fingerprinter_present, stat=stat)
         crashed.append(uuid_id)
         raise RuntimeError("crash before commit")
@@ -274,12 +305,19 @@ def test_a_failure_before_commit_leaves_neither_the_track_nor_its_identity(db, m
     assert _identity(db, track.uuid_id) is None
 
 
-def test_the_identity_is_written_last_in_the_insert_transaction(db, monkeypatch):
+def test_the_identity_is_written_last_in_the_insert_transaction(
+    db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The identity insert sees the track row it references (same transaction)."""
     seen = []
     real = Database._insert_audio_identity_in
 
-    def spy(conn, uuid_id, identity, **kwargs):
+    def spy(
+        conn: sqlite3.Connection,
+        uuid_id: str,
+        identity: AudioIdentity,
+        **kwargs: Unpack[_InsertKeywords],
+    ) -> None:
         seen.append(
             conn.execute(
                 "SELECT count(*) FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
@@ -293,7 +331,7 @@ def test_the_identity_is_written_last_in_the_insert_transaction(db, monkeypatch)
     assert seen == [1]
 
 
-def test_the_carried_identity_never_reaches_a_serialized_track():
+def test_the_carried_identity_never_reaches_a_serialized_track() -> None:
     track = _new_track(identity=_current())
     assert "audio_identity" not in track.model_dump()
     assert "audio_identity" not in track.model_dump_json()
@@ -302,7 +340,9 @@ def test_the_carried_identity_never_reaches_a_serialized_track():
 # --- _mark_audio_identity_stale_in -----------------------------------------------
 
 
-def _settled_row(db, fp_state="current", owner_id=None):
+def _settled_row(
+    db: OwnedTestDatabase, fp_state: str = "current", owner_id: int | None = None
+) -> str:
     """A track whose identity the worker has fully computed and matched."""
     uuid_id = _bare_track(db, owner_id)
     _insert(db, uuid_id, _current())
@@ -317,7 +357,7 @@ def _settled_row(db, fp_state="current", owner_id=None):
     return uuid_id
 
 
-def _mark(db, uuid_id, reason, *, commit=True):
+def _mark(db: OwnedTestDatabase, uuid_id: str, reason: str, *, commit: bool = True) -> bool:
     with db._connection(commit=commit) as conn:
         return Database._mark_audio_identity_stale_in(conn, uuid_id, reason)
 
@@ -341,12 +381,14 @@ KEPT = {
 }
 
 
-def test_a_tag_write_marks_the_exact_layer_pending_and_keeps_digest_and_fingerprint(db):
+def test_a_tag_write_marks_the_exact_layer_pending_and_keeps_digest_and_fingerprint(
+    db: OwnedTestDatabase,
+) -> None:
     uuid_id = _settled_row(db)
 
     assert _mark(db, uuid_id, "tag_write") is True
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     assert {k: row[k] for k in (*STALE, *KEPT, "fp_state")} == {
         **STALE,
         **KEPT,
@@ -358,12 +400,14 @@ def test_a_tag_write_marks_the_exact_layer_pending_and_keeps_digest_and_fingerpr
 @pytest.mark.parametrize(
     "fp_before", ["current", "too_short", "low_information", "failed", "pending"]
 )
-def test_a_conversion_or_settle_marks_every_layer_pending(db, reason, fp_before):
+def test_a_conversion_or_settle_marks_every_layer_pending(
+    db: OwnedTestDatabase, reason: str, fp_before: str
+) -> None:
     uuid_id = _settled_row(db, fp_state=fp_before)
 
     assert _mark(db, uuid_id, reason) is True
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     # The audio changed, so the old digest is dropped (unknown until
     # recomputed), never left to match as an exact copy.
     assert {k: row[k] for k in (*STALE, *KEPT, "fp_state")} == {
@@ -376,17 +420,17 @@ def test_a_conversion_or_settle_marks_every_layer_pending(db, reason, fp_before)
 
 
 @pytest.mark.parametrize("reason", ["tag_write", "conversion", "settle"])
-def test_a_mark_never_claims_a_fingerprinter_exists(db, reason):
+def test_a_mark_never_claims_a_fingerprinter_exists(db: OwnedTestDatabase, reason: str) -> None:
     """A row written without a fingerprinter stays ``unavailable``; only the
     startup reconcile turns it pending when a tool appears."""
     uuid_id = _settled_row(db, fp_state="unavailable")
 
     _mark(db, uuid_id, reason)
 
-    assert _identity(db, uuid_id)["fp_state"] == "unavailable"
+    assert must(_identity(db, uuid_id))["fp_state"] == "unavailable"
 
 
-def test_an_unknown_reason_is_refused_and_changes_nothing(db):
+def test_an_unknown_reason_is_refused_and_changes_nothing(db: OwnedTestDatabase) -> None:
     uuid_id = _settled_row(db)
     before = _identity(db, uuid_id)
 
@@ -396,14 +440,14 @@ def test_an_unknown_reason_is_refused_and_changes_nothing(db):
     assert _identity(db, uuid_id) == before
 
 
-def test_marking_a_track_with_no_identity_row_changes_nothing(db):
+def test_marking_a_track_with_no_identity_row_changes_nothing(db: OwnedTestDatabase) -> None:
     uuid_id = _bare_track(db)
 
     assert _mark(db, uuid_id, "tag_write") is False
     assert _identity(db, uuid_id) is None
 
 
-def test_the_mark_primitive_never_commits(db):
+def test_the_mark_primitive_never_commits(db: OwnedTestDatabase) -> None:
     uuid_id = _settled_row(db)
     before = _identity(db, uuid_id)
 
@@ -415,14 +459,14 @@ def test_the_mark_primitive_never_commits(db):
 # --- the owned public mark (reached only through the owner's track) -----------------
 
 
-def test_the_owner_marks_its_own_track_through_its_library(db):
+def test_the_owner_marks_its_own_track_through_its_library(db: OwnedTestDatabase) -> None:
     uuid_id = _settled_row(db)
 
     assert Library(db, db.owner_id).mark_audio_identity_stale(uuid_id, "tag_write") is True
-    assert _identity(db, uuid_id)["generation"] == 8
+    assert must(_identity(db, uuid_id))["generation"] == 8
 
 
-def test_another_owner_can_never_mark_a_foreign_track(db):
+def test_another_owner_can_never_mark_a_foreign_track(db: OwnedTestDatabase) -> None:
     from tests.owned_database import add_test_user
 
     alex = add_test_user(db, "Alex")
@@ -436,7 +480,9 @@ def test_another_owner_can_never_mark_a_foreign_track(db):
 # --- no public wrapper (no second connection) inside a writer transaction ---
 
 
-def test_no_identity_writer_opens_a_connection_inside_its_transaction(db, connection_depth):
+def test_no_identity_writer_opens_a_connection_inside_its_transaction(
+    db: OwnedTestDatabase, connection_depth: dict[str, int]
+) -> None:
     track = _new_track(identity=_current())
     assert db.add_track(track, fingerprinter_present=True)
     db.apply_track_metadata_edit(
@@ -461,16 +507,18 @@ def test_no_identity_writer_opens_a_connection_inside_its_transaction(db, connec
         is not None
     )
 
-    assert _identity(db, track.uuid_id)["generation"] == 4
+    assert must(_identity(db, track.uuid_id))["generation"] == 4
     assert connection_depth["max"] == 1
 
 
-def test_6_5a2d_the_worker_cas_write_opens_no_second_connection(db, connection_depth):
+def test_6_5a2d_the_worker_cas_write_opens_no_second_connection(
+    db: OwnedTestDatabase, connection_depth: dict[str, int]
+) -> None:
     """The worker's write (and its in-transaction stat check) never opens a
     nested connection."""
     track = _new_track(identity=_current())
     assert db.add_track(track, fingerprinter_present=False)
-    generation = _identity(db, track.uuid_id)["generation"]
+    generation = must(_identity(db, track.uuid_id))["generation"]
     assert (
         db.update_identity_if_unchanged(
             track.uuid_id,

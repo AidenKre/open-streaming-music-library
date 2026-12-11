@@ -1,6 +1,7 @@
 import json
 import logging
 import math
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, replace
@@ -145,8 +146,10 @@ def write_metadata_tags(
         raise TagReadbackError("re-probe of written file failed")
 
 
-# TODO: Handle non printable characters in metadata (remember the UniBe@t thingy where there were windows /r/n invisible characters...)
-# TODO: possible search database to see if artist/album already exists? and match capitalization? might be confusing...
+# TODO: Handle non printable characters in metadata (remember the
+# UniBe@t thingy where there were windows /r/n invisible characters...)
+# TODO: possible search database to see if artist/album already
+# exists? and match capitalization? might be confusing...
 
 
 class ProbeUnavailable(RuntimeError):
@@ -158,7 +161,7 @@ _raise_if_unavailable: ContextVar[bool] = ContextVar("raise_if_unavailable", def
 
 
 @contextmanager
-def probe_unavailable_raises():
+def probe_unavailable_raises() -> Iterator[None]:
     """Within this block ffprobe_for_metadata (so get_track_metadata) raises
     ProbeUnavailable when ffprobe cannot start, instead of returning None:
     environmental, not the file's own refusal."""
@@ -184,7 +187,7 @@ def _merged(outer: ToolOptions, inner: ToolOptions) -> ToolOptions:
 
 
 @contextmanager
-def tool_options(options: ToolOptions):
+def tool_options(options: ToolOptions) -> Iterator[None]:
     """Within this block the probes below (ffprobe_for_metadata, the ingest
     quick check, extract_cover_art_bytes) run with ``options``: their ``held``,
     their kill registry (closing it at shutdown ends a probe without waiting
@@ -199,7 +202,7 @@ def tool_options(options: ToolOptions):
 
 
 @contextmanager
-def probe_registration():
+def probe_registration() -> Iterator[ToolOptions]:
     """The ``ToolOptions`` for one probe's ``run_capture``: the value set by
     ``tool_options`` under a fresh job id, forgotten afterwards; ``NO_OPTIONS``
     outside such a block."""
@@ -454,7 +457,8 @@ def extract_cover_art_bytes(file_path: Path, input_format: str | None = None) ->
 
 def _parse_float(value: object) -> float | None:
     try:
-        parsed = float(value)  # type: ignore[arg-type]
+        # Reason: any value is tried; a TypeError for one float() refuses is caught below.
+        parsed = float(value)  # pyright: ignore[reportArgumentType]
     except (TypeError, ValueError, OverflowError):
         return None
     return parsed if math.isfinite(parsed) else None
@@ -462,7 +466,8 @@ def _parse_float(value: object) -> float | None:
 
 def _parse_int(value: object) -> int | None:
     try:
-        return int(value)  # type: ignore[arg-type]
+        # Reason: any value is tried; a TypeError for one int() refuses is caught below.
+        return int(value)  # pyright: ignore[reportArgumentType]
     except (TypeError, ValueError, OverflowError):
         return None
 
@@ -471,7 +476,8 @@ def _bitrate_kbps(bit_rate: object) -> float | None:
     """ffprobe's bit_rate (bits/s, usually a string; may be missing or "N/A")
     in kbps, or None when it isn't reported or can't be parsed."""
     try:
-        value = float(bit_rate)  # type: ignore[arg-type]
+        # Reason: any value is tried; a TypeError for one float() refuses is caught below.
+        value = float(bit_rate)  # pyright: ignore[reportArgumentType]
     except (TypeError, ValueError):
         return None
     return value / 1000.0 if value >= 0 else None

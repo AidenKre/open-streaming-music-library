@@ -16,17 +16,21 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.models.track import Track
 from app.services import audio_identity, ffmpeg_runner, upload_validation
 from app.services.ffmpeg_runner import CaptureResult, ToolLane, ToolNotHeld, ToolOptions
 from app.services.file_watcher import FileWatcher
 from app.services.settle_check import Refresh, SettleCheck
 from app.services.transcoder import probe_available_encoders as REAL_PROBE
+from tests.conftest import ConfigureApp, OpenAppClient
 from tests.identity_worker_fixtures import sql
 from tests.rows import track_of
 from tests.tool_call_capture import tool_call
@@ -48,7 +52,7 @@ ENV = {
 }
 
 
-def _track(path, content, *, art=False):
+def _track(path: Path, content: bytes, *, art: bool = False) -> Track:
     """A track at ``path`` whose file holds only ``content``."""
     return track_of(
         path,
@@ -67,17 +71,19 @@ def _track(path, content, *, art=False):
     )
 
 
-def _answers(files, *, fpcalc=None):
+def _answers(
+    files: dict[str, dict[str, str | bool]], *, fpcalc: Path | None = None
+) -> Callable[[list[str]], CaptureResult]:
     """The recorded answer to a tool start. ``files`` maps each file's path to
     its answers by kind (``metadata``, ``streams``, ``hash``, ``picture``); a
     start without a recorded answer fails the test instead of running a tool."""
 
-    def ok(stdout):
+    def ok(stdout: str | bytes) -> CaptureResult:
         return CaptureResult(
             returncode=0, stdout=stdout.encode() if isinstance(stdout, str) else stdout, stderr=""
         )
 
-    def answer(cmd):
+    def answer(cmd: list[str]) -> CaptureResult:
         if cmd == ["ffmpeg", "-version"]:
             return ok(ANSWERS["ffmpeg_version"])
         if fpcalc is not None and cmd == [str(fpcalc), "-version"]:
@@ -102,15 +108,17 @@ def _answers(files, *, fpcalc=None):
     return answer
 
 
-def _record_tool_starts(monkeypatch, answer):
+def _record_tool_starts(
+    monkeypatch: pytest.MonkeyPatch, answer: Callable[[list[str]], CaptureResult]
+) -> list[tuple[list[str], object]]:
     """Stand in for ``run_capture`` and ``run_ffmpeg`` wherever ``app`` imported
     them (and for ``probe_upload``'s default runner): each start is bound to the
     real runner's signature, recorded as ``(command, held)`` and answered by
     ``answer(command)``."""
     starts = []
 
-    def recording(real):
-        def run(*args, **kwargs):
+    def recording(real: Callable[..., object]) -> Callable[..., CaptureResult]:
+        def run(*args: object, **kwargs: object) -> CaptureResult:
             call = tool_call(real, *args, **kwargs)
             cmd = [str(arg) for arg in call["cmd"]]
             starts.append((cmd, call["held"]))
@@ -131,7 +139,13 @@ def _record_tool_starts(monkeypatch, answer):
     return starts
 
 
-def _starts_on(starts, path, *, tool=None, flag=None):
+def _starts_on(
+    starts: list[tuple[list[str], object]],
+    path: Path,
+    *,
+    tool: str | None = None,
+    flag: str | None = None,
+) -> list[object]:
     return [
         held
         for cmd, held in starts
@@ -140,8 +154,11 @@ def _starts_on(starts, path, *, tool=None, flag=None):
 
 
 def test_every_start_up_tool_call_names_the_startup_lane(
-    tmp_path, monkeypatch, open_app_client, configure_app
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    open_app_client: OpenAppClient,
+    configure_app: ConfigureApp,
+) -> None:
     monkeypatch.chdir(tmp_path)
     # An executable file at the configured path, so the start asks it its
     # version; the recorded answer replies.
@@ -155,7 +172,7 @@ def test_every_start_up_tool_call_names_the_startup_lane(
     uncovered = music / "admin" / "Cover" / "cover.m4a"
     final = None
 
-    def answer(cmd):
+    def answer(cmd: list[str]) -> CaptureResult:
         return _answers(
             {
                 str(edited): {"metadata": "plain", "streams": "aac", "hash": "edited"},
@@ -231,8 +248,8 @@ def test_every_start_up_tool_call_names_the_startup_lane(
 
 
 def test_a_settle_refresh_in_a_started_server_probes_under_its_bulk_slot(
-    tmp_path, monkeypatch, open_app_client
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
+) -> None:
     """The settle check runs after start-up, outside the start-up lane: with
     the rule on, its probe runs under the slot the refresh takes."""
     # The test drives the check itself; no watcher observes the folders.
@@ -263,7 +280,7 @@ def test_a_settle_refresh_in_a_started_server_probes_under_its_bulk_slot(
 class _ExitedChild:
     """A child that has already exited 0: both pipes at end of file."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.stdout = self.stderr = None
         pipes = []
         try:
@@ -283,18 +300,18 @@ class _ExitedChild:
         self.stdout, self.stderr = pipes
         self.returncode = 0
 
-    def poll(self):
+    def poll(self) -> int:
         return self.returncode
 
-    def wait(self, timeout=None):
+    def wait(self, timeout: float | None = None) -> int:
         return self.returncode
 
 
-def _start(held, children):
+def _start(held: ToolLane | None, children: list[list[str]]) -> CaptureResult:
     """One tool start under ``held`` through the real runner; the child it
     makes is an ``_ExitedChild``, noted in ``children``, on a clock that stands still."""
 
-    def popen(argv, **kwargs):
+    def popen(argv: list[str], **kwargs: object) -> _ExitedChild:
         child = _ExitedChild()
         children.append(argv)
         return child
@@ -312,7 +329,7 @@ def _start(held, children):
         )
 
 
-def _rule_off_and_lane_open():
+def _rule_off_and_lane_open() -> None:
     # The switch off: a start without a slot or lane runs; the lane open: a
     # start on it runs, also once the switch is on again.
     children = []
@@ -323,7 +340,9 @@ def _rule_off_and_lane_open():
     assert len(children) == 3
 
 
-def test_a_server_started_has_the_switch_on_and_the_startup_lane_closed(configure_app, monkeypatch):
+def test_a_server_started_has_the_switch_on_and_the_startup_lane_closed(
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", SEED_VERSIONS)
     main = configure_app(encoders=())
     children = []
@@ -339,8 +358,8 @@ def test_a_server_started_has_the_switch_on_and_the_startup_lane_closed(configur
 
 
 def test_a_server_started_and_stopped_leaves_the_switch_off_and_the_lane_open(
-    configure_app, monkeypatch
-):
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", SEED_VERSIONS)
     main = configure_app(encoders=())
 
@@ -351,12 +370,12 @@ def test_a_server_started_and_stopped_leaves_the_switch_off_and_the_lane_open(
 
 
 def test_a_start_up_that_fails_part_way_leaves_the_switch_off_and_the_lane_open(
-    configure_app, monkeypatch
-):
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", SEED_VERSIONS)
     main = configure_app(encoders=())
 
-    def fails(*args, **kwargs):
+    def fails(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("a start-up step failed")
 
     monkeypatch.setattr(main, "_build_matching_helper", fails)

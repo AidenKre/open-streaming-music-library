@@ -147,7 +147,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     // fallback while the backend sync is in flight. The backend remains
     // the source of truth for stream quality and is reconciled below.
     _syncDone = Completer<void>();
-    Future.microtask(() => _reconcileFromBackend(prefs, local));
+    unawaited(Future.microtask(() => _reconcileFromBackend(prefs, local)));
     return local;
   }
 
@@ -227,7 +227,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
           perAttemptTimeout: backendSyncTimeout,
         ),
       );
-      final quality = data['quality'];
+      final quality = data['quality'] as String?;
       if (!isValidQuality(quality)) return local;
       if (!ref.mounted ||
           ref.read(localResetServiceProvider).generation != generation ||

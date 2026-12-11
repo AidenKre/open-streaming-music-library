@@ -8,6 +8,7 @@ bulk (``'server'``). The claim takes users in turn and, for each, the first row 
 It imports the shared core and nothing from ``app.services``.
 """
 
+import sqlite3
 from collections.abc import Callable
 
 from app.core import job_runtime
@@ -35,7 +36,9 @@ _SELECT = (
 )
 
 
-def _probe(conn, *, boot_id: str, owner_id: int, decided_by: str):
+def _probe(
+    conn: sqlite3.Connection, *, boot_id: str, owner_id: int, decided_by: str
+) -> sqlite3.Row | None:
     """The user's first claimable journal made by ``decided_by``, in the index's order."""
     return conn.execute(
         f"{_SELECT} WHERE j.owner_id = ? AND j.decided_by = ? AND {_claimable()}"
@@ -44,18 +47,21 @@ def _probe(conn, *, boot_id: str, owner_id: int, decided_by: str):
     ).fetchone()
 
 
-def _order_key(row):
+def _order_key(row: sqlite3.Row) -> tuple[int, str]:
     return (row["created_at"], row["operation_uuid"])
 
 
-def _owners_with_work(conn, *, boot_id: str, decided_by: tuple[str, ...]) -> list[int]:
+def _owners_with_work(
+    conn: sqlite3.Connection, *, boot_id: str, decided_by: tuple[str, ...]
+) -> list[int]:
     """The users with a claimable journal made by one of ``decided_by``, in ID order: one
     statement whatever the number of users, each user one index search."""
     marks = ", ".join("?" for _ in decided_by)
     return [
         r[0]
         for r in conn.execute(
-            "SELECT id FROM users WHERE deleting_at IS NULL AND EXISTS (SELECT 1"
+            # Reason: spliced text is the fixed claim predicate and placeholders.
+            "SELECT id FROM users WHERE deleting_at IS NULL AND EXISTS (SELECT 1"  # noqa: S608
             " FROM upload_commit_journal j JOIN upload_items i"
             " ON i.owner_id = j.owner_id AND i.item_uuid = j.item_uuid"
             f" WHERE j.owner_id = users.id AND j.decided_by IN ({marks}) AND {_claimable()})"
@@ -65,7 +71,13 @@ def _owners_with_work(conn, *, boot_id: str, decided_by: tuple[str, ...]) -> lis
     ]
 
 
-def _next_row(conn, *, boot_id: str, level: str | None, turns):
+def _next_row(
+    conn: sqlite3.Connection,
+    *,
+    boot_id: str,
+    level: str | None,
+    turns: Callable[[list[int]], list[int]] | None,
+) -> sqlite3.Row | None:
     """The journal a claim at ``level`` (None: any) takes now, or None. With no level and no
     turns it is the oldest claimable journal of any owner. Only users with work are probed,
     so the cost does not grow with the users who have none."""
@@ -94,9 +106,9 @@ def _next_row(conn, *, boot_id: str, level: str | None, turns):
 
 
 def _claim_upload_commit_in(
-    conn,
+    conn: sqlite3.Connection,
     *,
-    boot_id,
+    boot_id: str,
     level: str | None,
     turns: Callable[[list[int]], list[int]] | None,
     served: Callable[[int], None] | None = None,
@@ -108,14 +120,14 @@ def _claim_upload_commit_in(
     if served is not None and turns is None:
         raise ValueError("served needs turns")
 
-    def reselect(conn, found):
+    def reselect(conn: sqlite3.Connection, found: sqlite3.Row) -> sqlite3.Row | None:
         return conn.execute(
             f"{_SELECT} WHERE j.owner_id = ? AND j.operation_uuid = ? AND j.lease_boot_id IS ?"
             f" AND {_claimable()}",
             (found["owner_id"], found["operation_uuid"], found["lease_boot_id"], boot_id),
         ).fetchone()
 
-    def take(conn, row):
+    def take(conn: sqlite3.Connection, row: sqlite3.Row) -> dict | None:
         owner, item = row["owner_id"], row["item_uuid"]
         if not job_runtime.claim(
             conn,
@@ -154,7 +166,8 @@ class ImportQueuePart(DatabaseCore):
     # The claim's own predicate at every decided_by. INDEXED BY: a plan that leaves the
     # queue's index is an error, not a slow scan.
     _UPLOAD_IMPORT_BACKLOG_SQL = (
-        "SELECT COUNT(*), MIN(j.created_at) FROM upload_commit_journal j"
+        # Reason: spliced text is the fixed claim predicate from _claimable.
+        "SELECT COUNT(*), MIN(j.created_at) FROM upload_commit_journal j"  # noqa: S608
         " INDEXED BY idx_upload_journal_queue JOIN upload_items i"
         " ON i.owner_id = j.owner_id AND i.item_uuid = j.item_uuid"
         f" WHERE {_claimable()}"
