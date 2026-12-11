@@ -614,7 +614,8 @@ class ApiClient {
         }
         // Method and path only: query strings may carry a token.
         _log(
-          '${response.statusCode} (streamed) ${request.method} ${request.url.path}',
+          '${response.statusCode} (streamed) ${request.method} '
+          '${request.url.path}',
         );
         if (_isSuccess(response.statusCode)) {
           return response;
@@ -1005,9 +1006,9 @@ class ApiClient {
   /// backoff (honoring `Retry-After` up to `policy.maxRetryAfter`).
   ///
   /// Retries on:
-  ///   - HTTP codes in `policy.retryableStatusCodes` (via [_HttpFailureSignal]),
-  ///     except that an answer whose body says `retryable: false` is final at
-  ///     once, for every status of that set
+  ///   - HTTP codes in `policy.retryableStatusCodes` (via
+  ///     [_HttpFailureSignal]), except that an answer whose body says
+  ///     `retryable: false` is final at once, for every status of that set
   ///   - SocketException, OSError, TimeoutException, http.ClientException
   ///   - ArgumentError (treated as a transport failure — typically a
   ///     malformed URL caused by an empty/invalid baseUrl)
@@ -1065,7 +1066,8 @@ class ApiClient {
         }
         final delay = _delayForRetry(attemptNumber, status.headers, policy);
         _log(
-          '$label HTTP ${status.statusCode} — retrying in ${delay.inMilliseconds}ms',
+          '$label HTTP ${status.statusCode} — retrying in '
+          '${delay.inMilliseconds}ms',
         );
         await _delay(delay);
         continue;
@@ -1111,8 +1113,9 @@ class ApiClient {
   }
 
   /// Returns the wait time before the next attempt. If the response carried
-  /// a parseable Retry-After header, that wins (clamped to policy.maxRetryAfter).
-  /// Otherwise: full-jitter exponential backoff anchored on policy.baseDelay.
+  /// a parseable Retry-After header, that wins (clamped to
+  /// policy.maxRetryAfter). Otherwise: full-jitter exponential backoff anchored
+  /// on policy.baseDelay.
   Duration _delayForRetry(
     int attemptNumber,
     Map<String, String> headers,

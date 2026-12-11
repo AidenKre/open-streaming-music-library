@@ -53,9 +53,9 @@ class HistorySyncStatus {
 /// connection edge requests it again. Upload failures don't stop the pull;
 /// a 409 or 413/422 quarantines the affected events (retained, never
 /// rewritten) and the healthy ones continue; a refusal that names no event
-/// halves the batch until the refused event stands alone. A fenced write (a reset) ends
-/// the pass quietly. A page or an upload response stamped by another server
-/// instance is not applied: the pass reports it through
+/// halves the batch until the refused event stands alone. A fenced write (a
+/// reset) ends the pass quietly. A page or an upload response stamped by
+/// another server instance is not applied: the pass reports it through
 /// `onServerInstanceChanged`, sends nothing further (no next batch, no pull)
 /// and fails with the offline wait.
 class HistorySyncService {

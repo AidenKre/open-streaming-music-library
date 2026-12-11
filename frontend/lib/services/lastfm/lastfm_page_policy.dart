@@ -28,8 +28,8 @@ class LastfmPageOffer {
   final bool canFinish;
 
   /// The opt-in confirmation (`enable`): connected but not opted in, no
-  /// repair needed, a connection ID and an account name known, `available`, the server
-  /// `running` or `stopped`, online.
+  /// repair needed, a connection ID and an account name known, `available`, the
+  /// server `running` or `stopped`, online.
   final bool canOptIn;
 
   /// Disconnect: anything is stored (any state but not connected), online.

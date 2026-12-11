@@ -733,7 +733,8 @@ void main() {
       final waitingItem =
           (await h.db
                       .customSelect(
-                        'SELECT item_uuid FROM upload_intents WHERE batch_uuid = ?',
+                        'SELECT item_uuid FROM upload_intents '
+                        'WHERE batch_uuid = ?',
                         variables: [Variable(r.batches.first)],
                       )
                       .getSingle())
@@ -787,7 +788,8 @@ void main() {
       Future<int> intents() async =>
           (await h.db
                       .customSelect(
-                        'SELECT COUNT(*) AS n FROM upload_intents WHERE run_id = ?',
+                        'SELECT COUNT(*) AS n FROM upload_intents '
+                        'WHERE run_id = ?',
                         variables: [Variable(r.runId)],
                       )
                       .getSingle())

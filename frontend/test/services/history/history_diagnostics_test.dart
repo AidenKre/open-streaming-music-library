@@ -186,56 +186,52 @@ void main() {
   });
 
   for (final disposeWhilePending in [false, true]) {
-    test(
-      'late conflict lookup cannot publish after ${disposeWhilePending ? 'dispose' : 'resolution'}',
-      () async {
-        final repository = _GatedPayloadRepository(db);
-        await repository.insertLocal(token, _event('mine'));
-        final service = _StatusService(db);
-        // This case disposes the scope itself while a lookup is held.
-        final c = testContainer(
-          disposeAtEnd: false,
-          overrides: [
-            historyRepositoryProvider.overrideWithValue(repository),
-            historySyncServiceProvider.overrideWithValue(service),
-          ],
-        );
-        addTearDown(c.dispose);
-        addTearDown(service.current.dispose);
-        final seen = <HistoryDiagnostics>[];
-        c.listen(historyDiagnosticsProvider, (_, value) {
-          if (value.value != null) seen.add(value.value!);
-        });
-        await next(c, (d) => d.pending == 1);
-        service.current.value = HistorySyncStatus(
-          blockedConflicts: [
-            HistoryServerEvent(
-              payload: _event('mine', seconds: 99),
-              revision: 5,
-              receivedAt: 7,
-            ),
-          ],
-        );
-        await repository.entered.future;
-        if (disposeWhilePending) {
-          c.dispose();
-        } else {
-          service.current.value = const HistorySyncStatus(
-            lastError: 'resolved',
-          );
-          await next(c, (d) => d.lastError == 'resolved');
-        }
-        final beforeRelease = seen.length;
-        repository.release.complete();
-        await pumpEventQueue();
-        expect(
-          seen.length,
-          beforeRelease,
-          reason: 'stale lookup must not publish',
-        );
-        expect(seen.every((d) => d.conflicts.isEmpty), isTrue);
-      },
-    );
+    test('late conflict lookup cannot publish after '
+        '${disposeWhilePending ? 'dispose' : 'resolution'}', () async {
+      final repository = _GatedPayloadRepository(db);
+      await repository.insertLocal(token, _event('mine'));
+      final service = _StatusService(db);
+      // This case disposes the scope itself while a lookup is held.
+      final c = testContainer(
+        disposeAtEnd: false,
+        overrides: [
+          historyRepositoryProvider.overrideWithValue(repository),
+          historySyncServiceProvider.overrideWithValue(service),
+        ],
+      );
+      addTearDown(c.dispose);
+      addTearDown(service.current.dispose);
+      final seen = <HistoryDiagnostics>[];
+      c.listen(historyDiagnosticsProvider, (_, value) {
+        if (value.value != null) seen.add(value.value!);
+      });
+      await next(c, (d) => d.pending == 1);
+      service.current.value = HistorySyncStatus(
+        blockedConflicts: [
+          HistoryServerEvent(
+            payload: _event('mine', seconds: 99),
+            revision: 5,
+            receivedAt: 7,
+          ),
+        ],
+      );
+      await repository.entered.future;
+      if (disposeWhilePending) {
+        c.dispose();
+      } else {
+        service.current.value = const HistorySyncStatus(lastError: 'resolved');
+        await next(c, (d) => d.lastError == 'resolved');
+      }
+      final beforeRelease = seen.length;
+      repository.release.complete();
+      await pumpEventQueue();
+      expect(
+        seen.length,
+        beforeRelease,
+        reason: 'stale lookup must not publish',
+      );
+      expect(seen.every((d) => d.conflicts.isEmpty), isTrue);
+    });
   }
 
   // A conflict card names its track the way a person knows it (title and artist
@@ -389,7 +385,8 @@ void main() {
     await c.read(historyDiagnosticsActionsProvider).keepServerVersion(server);
     final row = await db
         .customSelect(
-          "SELECT seconds_played, pending_upload FROM history_events WHERE event_uuid='mine'",
+          "SELECT seconds_played, pending_upload "
+          "FROM history_events WHERE event_uuid='mine'",
         )
         .getSingle();
     expect(row.data, {'seconds_played': 99.0, 'pending_upload': 0});

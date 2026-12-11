@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// A minimal FIFO async mutex (we only need this one place). Serializes the
 /// outbox's local **optimistic write** and its **flush** against the `/changes`
-/// **pull**, so a pull's blind full-row upsert can never clobber an edit that is
-/// being applied or flushed, and vice versa.
+/// **pull**, so a pull's blind full-row upsert can never clobber an edit that
+/// is being applied or flushed, and vice versa.
 class AsyncMutex {
   Future<void> _tail = Future.value();
 
