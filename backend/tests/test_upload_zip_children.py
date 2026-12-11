@@ -11,9 +11,9 @@ import pytest
 
 import app.database.core as database_core
 from tests.identity_worker_fixtures import make_db, sql
-from tests.upload_validation_fixtures import FakeProbe, item_row, new_uuid, source_rows, stage_item
 from tests.upload_stream import put
 from tests.upload_test_fixtures import UploadApi, Wakes
+from tests.upload_validation_fixtures import FakeProbe, item_row, new_uuid, source_rows, stage_item
 from tests.upload_zip_fixtures import (
     CallbackFiles,
     Entry,
@@ -184,8 +184,8 @@ def test_a_retry_after_busy_is_admitted_with_headroom_one_and_a_half_times_and_c
     tmp_path, monkeypatch
 ):
     """The kept members already took their disk space: the retry does not ask for it a second time."""
-    from app.services import upload_zip
     from app.core.disk_blocks import block_size, disk_cost
+    from app.services import upload_zip
     from app.services.upload_receipt import owner_dir
 
     monkeypatch.setattr(upload_zip, "kept_members", upload_zip.KeptMembers())

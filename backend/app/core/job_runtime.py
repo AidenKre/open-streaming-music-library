@@ -22,7 +22,8 @@ import logging
 import re
 import sqlite3
 import threading
-from typing import Callable, Hashable, Mapping, TypeVar
+from collections.abc import Callable, Hashable, Mapping
+from typing import TypeVar
 
 from app.core.deletion_states import DELETION_ITEM_TERMINAL_STATES
 from app.core.upload_states import ENDED_STATES

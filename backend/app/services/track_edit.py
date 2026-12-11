@@ -29,26 +29,26 @@ class EditableFields(BaseModel):
     fields are changed; an explicit ``null`` clears; a missing field is
     untouched."""
 
-    title: Optional[str] = None
-    artist: Optional[str] = None
-    album: Optional[str] = None
-    album_artist: Optional[str] = None
-    year: Optional[int] = None
-    date: Optional[str] = None
-    genre: Optional[str] = None
-    track_number: Optional[int] = None
-    disc_number: Optional[int] = None
+    title: str | None = None
+    artist: str | None = None
+    album: str | None = None
+    album_artist: str | None = None
+    year: int | None = None
+    date: str | None = None
+    genre: str | None = None
+    track_number: int | None = None
+    disc_number: int | None = None
 
     @field_validator("year")
     @classmethod
-    def _year_in_range(cls, v: Optional[int]) -> Optional[int]:
+    def _year_in_range(cls, v: int | None) -> int | None:
         if v is not None and not (0 <= v <= 9999):
             raise ValueError("year must be between 0 and 9999")
         return v
 
     @field_validator("track_number", "disc_number")
     @classmethod
-    def _non_negative(cls, v: Optional[int]) -> Optional[int]:
+    def _non_negative(cls, v: int | None) -> int | None:
         if v is not None and v < 0:
             raise ValueError("must be non-negative")
         return v
@@ -78,7 +78,7 @@ class TrackPatchRequest(EditableFields):
     # 409 conflict prompt — NOT a 422, which the client outbox treats as a
     # permanent rejection and silently discards. A *missing* field is still a
     # 422 (malformed request, not an unknown base).
-    base_revision: Optional[int] = Field(...)
+    base_revision: int | None = Field(...)
     write_mode: WriteMode = WriteMode.db_only
 
 

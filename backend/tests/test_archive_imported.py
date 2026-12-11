@@ -20,21 +20,19 @@ import pathlib
 import sqlite3
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.database.database import Database
 from app.library import Library
-from tests.owned_database import add_test_user
 from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
     WATCH,
     _drain_imports,
     import_marker_media,
     zip_of_marker,
 )
+from tests.owned_database import add_test_user
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
-
-
-import pytest
 
 pytestmark = pytest.mark.usefixtures("import_marker_media")
 

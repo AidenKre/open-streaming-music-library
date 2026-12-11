@@ -13,13 +13,13 @@ from app.auth.passwords import (
     validate_password,
     verify_password,
 )
+from app.auth.usernames import is_valid_username, username_key
 from app.core.secret_file import (
     SecretFileUnreadable,
     read_secret_file,
     warn_if_group_or_world_readable,
 )
 from app.database import UsernameTaken
-from app.auth.usernames import is_valid_username, username_key
 from app.library_folders import choose_library_folder
 
 logger = logging.getLogger(__name__)

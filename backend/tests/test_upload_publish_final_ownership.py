@@ -13,6 +13,7 @@ from app.services import file_ops, organizer, upload_placement, upload_recovery
 from app.services.upload_publish import SimulatedCrash, _MoveFailed
 from app.services.work_pool import BUSY_RETRY_S
 from tests.identity_worker_fixtures import sql
+from tests.track_paths import set_track_path
 from tests.upload_commit_fixtures import (
     NOW,
     FakeCoverArt,
@@ -29,7 +30,6 @@ from tests.upload_publish_fixtures import (
     prepared_commit,
 )
 from tests.upload_validation_fixtures import item_row
-from tests.track_paths import set_track_path
 
 
 @pytest.fixture

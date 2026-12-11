@@ -228,15 +228,15 @@ class PoolSnapshot:
 
 class _Request:
     __slots__ = (
+        "count",
+        "job",
         "level",
         "level_of",
-        "source",
-        "count",
+        "reweigh_of",
         "seq",
         "slot",
+        "source",
         "withdrawn",
-        "reweigh_of",
-        "job",
     )
 
     def __init__(self, level, level_of, source, count, seq):
@@ -283,7 +283,7 @@ class WorkPool:
         self._queues = {level: {source: deque() for source in SOURCES} for level in WorkLevel}
         self._running = 0
         self._playback = 0  # stream and prefetch transcodes running now
-        self._running_by_level: dict[WorkLevel, int] = {level: 0 for level in WorkLevel}
+        self._running_by_level: dict[WorkLevel, int] = dict.fromkeys(WorkLevel, 0)
         self._interactive_running = 0
         # Seconds spent at budget 0, counted up to the last budget change, and
         # when the present stretch at 0 began (None while the budget is above 0).
@@ -291,7 +291,7 @@ class WorkPool:
         self._zero_since: float | None = clock() if base_budget == 0 else None
         self._seq = 0
         self._following: list[_Request] = []  # waiting requests whose level is a callable
-        self._finished: dict[str, int] = {source: 0 for source in SOURCES}
+        self._finished: dict[str, int] = dict.fromkeys(SOURCES, 0)
         self._finished_by_level: dict[str, int] = {
             f"{source}/{level.value}": 0 for source in SOURCES for level in WorkLevel
         }

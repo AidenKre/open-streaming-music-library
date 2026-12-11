@@ -29,7 +29,9 @@ from app.services.ffmpeg_runner import (
 )
 from app.services.import_outcome import ImportOutcome
 from app.services.pipeline import make_pipeline
-from tests.schema_fixtures import INIT_SQL  # noqa: F401  (test_tool_call_capture imports it from here)
+from tests.schema_fixtures import (
+    INIT_SQL,  # noqa: F401  (test_tool_call_capture imports it from here)
+)
 from tests.tool_stand_ins import CaptureRunner
 
 IDENTITY = AudioIdentity(

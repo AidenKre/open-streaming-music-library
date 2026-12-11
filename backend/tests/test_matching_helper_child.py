@@ -19,9 +19,9 @@ import pytest
 from app.services import matching_helper
 from app.services.matching_helper import (
     _REAP_WAIT_S,
+    _child_main,
     _ChildFailure,
     _ChildLost,
-    _child_main,
     _HelperChild,
 )
 from tests.fake_matching_pool import GATE_WAIT_S

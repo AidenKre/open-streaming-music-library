@@ -9,8 +9,7 @@ import sqlite3
 import pytest
 
 from app.database.database import Database, DatabaseContext
-from tests.schema_fixtures import INIT_SQL
-from tests.schema_fixtures import schema_connection
+from tests.schema_fixtures import INIT_SQL, schema_connection
 
 
 @pytest.fixture

@@ -17,7 +17,6 @@ from app.services import identity_worker as identity_worker_mod
 from app.services import upload_validation as upload_validation_mod
 from app.services.upload_validation import UploadValidationWorker, reconcile_upload_validation
 from tests.recovery_steps import capture_steps, named
-from tests.worker_app_fixtures import _lock_is_held
 from tests.upload_validation_fixtures import (
     BOOT,
     DEAD_BOOT,
@@ -28,6 +27,7 @@ from tests.upload_validation_fixtures import (
     make_worker,
     stage_item,
 )
+from tests.worker_app_fixtures import _lock_is_held
 
 WAIT_S = 10  # an upper bound only; every wait ends on an event
 ON = {"ENABLE_UPLOAD_VALIDATION_WORKER": "true"}
@@ -354,9 +354,8 @@ def test_with_the_identity_worker_off_start_up_warns_once_and_the_checker_knows(
 ):
     main = configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "false"})
 
-    with caplog.at_level(logging.DEBUG):
-        with TestClient(main.app):
-            kwargs = [worker.kwargs for worker in fake_validation.instances]
+    with caplog.at_level(logging.DEBUG), TestClient(main.app):
+        kwargs = [worker.kwargs for worker in fake_validation.instances]
 
     assert [(r.name, r.levelno) for r in _identity_off_lines(caplog)] == [
         ("uvicorn.error", logging.WARNING)
@@ -369,9 +368,8 @@ def test_with_the_identity_worker_on_start_up_does_not_warn_and_the_checker_know
 ):
     main = configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"})
 
-    with caplog.at_level(logging.DEBUG):
-        with TestClient(main.app):
-            kwargs = [worker.kwargs for worker in fake_validation.instances]
+    with caplog.at_level(logging.DEBUG), TestClient(main.app):
+        kwargs = [worker.kwargs for worker in fake_validation.instances]
 
     assert _identity_off_lines(caplog) == []
     assert kwargs and all(k["identity_worker_enabled"] is True for k in kwargs)

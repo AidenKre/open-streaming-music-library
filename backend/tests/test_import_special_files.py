@@ -9,14 +9,13 @@ so a regression fails instead of hanging the suite; the bound is far above
 what the code needs (it never waits), and a writer opened without blocking
 releases a thread that did block, so nothing outlives the test."""
 
+import logging
 import os
 import threading
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-
-import logging
 
 from app.services import file_watcher, import_outcome, ingestion
 from app.services.file_watcher import FileWatcher

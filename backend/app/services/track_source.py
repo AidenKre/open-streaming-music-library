@@ -8,7 +8,6 @@ from typing import BinaryIO, Optional
 
 from fastapi import HTTPException
 
-from app.database import ANY_OWNER
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import (
     ENTER_FOLDER,
@@ -18,6 +17,7 @@ from app.core.permission_refusal import (
     permission_refused_error,
     report_permission_refusal,
 )
+from app.database import ANY_OWNER
 from app.library import folder_entry_refusal, permission_folder_error
 from app.models import Track
 from app.services.deletion_errors import track_pending_deletion_error
@@ -178,7 +178,7 @@ def _error_after_failed_open(
 
 def _attempt(
     library, uuid_id: str, quality: str, coordinator, *, final: bool
-) -> Optional[OpenedTrackSource]:
+) -> OpenedTrackSource | None:
     """One full open. None means the master changed underneath it: retry."""
     # Captured before the row is read: an eviction after this point
     # makes the encode's insert drop instead of caching a replaced master.
@@ -190,7 +190,7 @@ def _attempt(
         int(track.metadata.bitrate_kbps) if track.metadata.bitrate_kbps is not None else None
     )
 
-    def failed(error: TrackSourceError) -> Optional[OpenedTrackSource]:
+    def failed(error: TrackSourceError) -> OpenedTrackSource | None:
         # Re-read first: a gone or pending track answers 404/410, not 500.
         if _changed(library, uuid_id, track, token) and not final:
             return None
@@ -262,7 +262,7 @@ def open_track_source(library, uuid_id: str, quality: str, *, coordinator) -> Op
     return opened
 
 
-def _live_track_any_owner(database, uuid_id: str) -> Optional[Track]:
+def _live_track_any_owner(database, uuid_id: str) -> Track | None:
     """The track row for a uuid across owners, or None when absent or pending deletion."""
     track = database.get_track_by_uuid(uuid_id, owner_id=ANY_OWNER)
     if track is None or database.is_pending_deletion(uuid_id, owner_id=track.owner_id):
@@ -270,7 +270,7 @@ def _live_track_any_owner(database, uuid_id: str) -> Optional[Track]:
     return track
 
 
-def live_track_owner(database, uuid_id: str) -> Optional[int]:
+def live_track_owner(database, uuid_id: str) -> int | None:
     """Background encoder owner lookup, answered only for a live track.
 
     Queued prefetch / warm work skips a uuid that is no longer live at task
@@ -279,7 +279,7 @@ def live_track_owner(database, uuid_id: str) -> Optional[int]:
     return track.owner_id if track is not None else None
 
 
-def live_source_path(database, uuid_id: str) -> Optional[Path]:
+def live_source_path(database, uuid_id: str) -> Path | None:
     """Background encoder source lookup, answered only for a live track."""
     track = _live_track_any_owner(database, uuid_id)
     return track.file_path if track is not None else None

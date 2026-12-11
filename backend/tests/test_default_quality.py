@@ -16,8 +16,8 @@ from app.services.ffmpeg_runner import ToolLane
 from app.services.transcoder import ORIGINAL_QUALITY
 from app.services.work_pool import WorkLevel, WorkPool
 from tests.conftest import acquire_on_own_thread
-from tests.owned_database import add_test_user
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.owned_database import add_test_user
 from tests.quality_fixtures import _store_quality
 
 # The master admin's id: only its tracks are routed to default_cache.

@@ -16,8 +16,6 @@ import logging
 import pytest
 
 from app.services import upload_commit, upload_recovery
-from app.services.upload_publish import SimulatedCrash
-
 from app.services.audio_identity import (
     AudioIdentity,
     ExactUnavailable,
@@ -25,6 +23,7 @@ from app.services.audio_identity import (
     FingerprintUnavailable,
     identity_from_columns,
 )
+from app.services.upload_publish import SimulatedCrash
 from app.services.upload_validation import staged_identity_columns
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import (

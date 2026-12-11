@@ -264,9 +264,8 @@ def test_a_second_release_is_harmless(hard_max):
 def test_a_job_raising_inside_its_slot_frees_the_slot(hard_max):
     pool = _pool(hard_max)
     slot = pool.acquire(WorkLevel.BULK, source="warmup", should_stop=_never)
-    with pytest.raises(RuntimeError):
-        with slot:
-            raise RuntimeError("the job failed")
+    with pytest.raises(RuntimeError), slot:
+        raise RuntimeError("the job failed")
     assert slot.released is True
     assert pool.running == 0
     again = pool.acquire(WorkLevel.BULK, source="warmup", should_stop=_never)

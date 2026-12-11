@@ -995,6 +995,5 @@ def test_answer_errors_turns_its_kind_into_the_http_answer(keep_cause):
 def test_answer_errors_lets_other_errors_through():
     from app.core.api_errors import answer_errors
 
-    with pytest.raises(UploadError):
-        with answer_errors(LastfmError):
-            raise upload_errors.upload_item_not_found()
+    with pytest.raises(UploadError), answer_errors(LastfmError):
+        raise upload_errors.upload_item_not_found()

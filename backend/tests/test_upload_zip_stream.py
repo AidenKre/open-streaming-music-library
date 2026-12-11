@@ -4,8 +4,8 @@ actual counters. ``copy_member`` counts the bytes it actually reads, never a
 declared size."""
 
 import hashlib
-import zlib
 import zipfile
+import zlib
 
 import pytest
 
@@ -132,9 +132,8 @@ def test_real_crc_failure(tmp_path):
     corrupt_member_data(p, "a.flac")
     with zipfile.ZipFile(p) as zf:
         info = zf.getinfo("a.flac")
-        with zf.open(info) as h:
-            with pytest.raises(ValidationFailed) as ei:
-                _run(h.read, compressed_bytes=info.compress_size, ratio=10, chunk_size=16)
+        with zf.open(info) as h, pytest.raises(ValidationFailed) as ei:
+            _run(h.read, compressed_bytes=info.compress_size, ratio=10, chunk_size=16)
     assert ei.value.error.code == "upload_archive_corrupt"
 
 

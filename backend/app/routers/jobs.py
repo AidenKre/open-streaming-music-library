@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.core.api_errors import api_error
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
+from app.core.permission_refusal import permission_refused_error
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN
 from app.database import (
     ConversionJobActive,
@@ -13,7 +14,6 @@ from app.database import (
     TrackNotFound,
     TrackPendingDeletion,
 )
-from app.core.permission_refusal import permission_refused_error
 from app.library import Library, current_library, permission_folder_error
 from app.models import DeleteJobResponse, GetJobsResponse, JobResponse
 from app.services.conversion import (
@@ -126,10 +126,10 @@ def post_job(
 
 @router.get("/jobs", response_model=GetJobsResponse)
 def get_jobs(
-    uuid_id: Optional[str] = None,
-    status: Optional[str] = None,
-    type: Optional[str] = None,
-    batch_id: Optional[str] = None,
+    uuid_id: str | None = None,
+    status: str | None = None,
+    type: str | None = None,
+    batch_id: str | None = None,
     cursor: int = Query(0, ge=0, le=SQLITE_INTEGER_MAX),
     limit: int = Query(50, ge=1, le=200),
     library: Library = Depends(current_library),
@@ -144,7 +144,7 @@ def get_jobs(
     # progress. Uploads never appear here (they are /tracks/uploads).
     if type is not None and type != "conversion":
         raise HTTPException(status_code=422, detail=f"unsupported job type: {type}")
-    statuses: Optional[List[str]] = None
+    statuses: list[str] | None = None
     if status is not None:
         statuses = [s.strip() for s in status.split(",") if s.strip()]
         valid = {s.value for s in ConversionJobStatus}

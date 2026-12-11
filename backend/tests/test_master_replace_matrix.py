@@ -278,7 +278,7 @@ class Cell:
     kill: Expect
     held: bool = False
     nth: int = 1
-    survived: Optional[Expect] = None
+    survived: Expect | None = None
     # The step is a later flush of the same move or replace: a stop before it
     # leaves exactly what a stop before the first flush leaves (a flush changes
     # nothing a process can read, and no handler sits between two flushes). It

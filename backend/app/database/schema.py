@@ -9,9 +9,9 @@ import shutil
 import sqlite3
 import tempfile
 import uuid
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
-from typing import Callable
 from urllib.parse import quote
 
 from app.core.operator_log import operator_logger
@@ -188,7 +188,7 @@ class SchemaPart(DatabaseCore):
     def initialize(self) -> bool:
         version = self._existing_schema_version()
         if version is None:
-            with open(self.context.init_sql_path, "r") as f:
+            with open(self.context.init_sql_path) as f:
                 init_script = f.read()
             with self._connection(commit=True) as conn:
                 conn.executescript(init_script)

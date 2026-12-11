@@ -11,13 +11,13 @@ import random
 import pytest
 
 from app.services import duplicate_detection
+from app.services.audio_identity import FingerprintIdentity
 from app.services.duplicate_detection import (
     _fingerprint_matches,
     band_for,
     compare_fingerprints,
     prepare_fingerprint,
 )
-from app.services.audio_identity import FingerprintIdentity
 from app.services.fingerprinter import pack_fingerprint
 from tests.fingerprint_fixtures import ALGO, BASE, EXPLICIT, fp_track, noisy, random_print
 

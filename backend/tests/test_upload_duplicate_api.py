@@ -16,6 +16,10 @@ from tests.fingerprint_fixtures import random_print
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
+from tests.track_removal import delete_track
+from tests.upload_commit_fixtures import make_commit_worker
+from tests.upload_publish_fixtures import make_publisher
+from tests.upload_test_fixtures import UploadApi
 from tests.upload_validation_fixtures import (
     FINGERPRINTER,
     FakeCompute,
@@ -25,10 +29,6 @@ from tests.upload_validation_fixtures import (
     print_of,
     stage_item,
 )
-from tests.track_removal import delete_track
-from tests.upload_commit_fixtures import make_commit_worker
-from tests.upload_publish_fixtures import make_publisher
-from tests.upload_test_fixtures import UploadApi
 
 EMPTY = {"library_pending": 0, "library_failed": 0, "library_not_comparable": 0}
 

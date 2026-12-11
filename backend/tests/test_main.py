@@ -11,13 +11,13 @@ from fastapi.testclient import TestClient
 
 from app.library import Library
 from app.services.user_delete import DeletePaths
-from tests.owned_database import add_test_user
 from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
     WATCH,
     _drain_imports,
     import_marker_media,
     zip_of_marker,
 )
+from tests.owned_database import add_test_user
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 
 pytestmark = pytest.mark.usefixtures("import_marker_media")

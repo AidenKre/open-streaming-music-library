@@ -5,7 +5,6 @@ import logging
 import os
 import sqlite3
 import stat
-
 import threading
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -13,11 +12,11 @@ from unittest.mock import Mock, patch
 import pytest
 
 import app.services.organizer as organizer
+from app.models.track_meta_data import TrackMetaData
 from app.services import file_ops
 from app.services.cover_art_manager import CoverArtAddResult, CoverArtTooManyPixels
 from app.services.import_outcome import ImportOutcome
 from app.services.keyed_locks import KeyedLocks
-from app.models.track_meta_data import TrackMetaData
 from app.services.path_sanitize import PathEscapesRoot
 
 
@@ -1071,6 +1070,7 @@ class TestADifferentTrackGetsANumberedName:
 
     def test_a_different_track_on_a_taken_name_is_imported_under_a_numbered_name(self, rig, caplog):
         import logging
+
         from app.services.import_outcome import ImportOutcome
 
         first = rig.source("a", "song.flac", b"one|tags")
@@ -1093,6 +1093,7 @@ class TestADifferentTrackGetsANumberedName:
 
     def test_the_same_audio_under_other_tags_stays_a_duplicate(self, rig, caplog):
         import logging
+
         from app.services.import_outcome import ImportOutcome
 
         rig.seed_track("song.flac", b"one|old tags")
@@ -1215,6 +1216,7 @@ class TestADifferentTrackGetsANumberedName:
         """Both choose the free name; the folder lock lets one move win, the
         other's move is refused and it chooses again: never a replaced file."""
         import threading
+
         from app.services.import_outcome import ImportOutcome
 
         a = rig.source("a", "song.flac", b"one|t")
@@ -2109,6 +2111,7 @@ class TestAHashFailureOnATakenNameReviewR1:
 
     def test_a_library_name_that_cannot_be_examined_now_is_retried(self, rig, monkeypatch):
         import pathlib
+
         from app.services.import_outcome import ImportOutcome
 
         existing = self._untracked(rig, "song.flac", b"one|untracked")

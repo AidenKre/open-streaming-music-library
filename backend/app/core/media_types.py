@@ -1,6 +1,6 @@
 from typing import FrozenSet
 
-AUDIO_EXTENSIONS: FrozenSet[str] = frozenset(
+AUDIO_EXTENSIONS: frozenset[str] = frozenset(
     {
         ".mp3",
         ".wav",
@@ -10,7 +10,7 @@ AUDIO_EXTENSIONS: FrozenSet[str] = frozenset(
 )
 
 # Audio the server does not import yet; an import-folder archive holding any is never deleted.
-OTHER_AUDIO_EXTENSIONS: FrozenSet[str] = frozenset(
+OTHER_AUDIO_EXTENSIONS: frozenset[str] = frozenset(
     {
         ".ogg",
         ".oga",
@@ -50,7 +50,7 @@ OTHER_AUDIO_EXTENSIONS: FrozenSet[str] = frozenset(
     }
 )
 
-ARCHIVE_EXTENSIONS: FrozenSet[str] = frozenset(
+ARCHIVE_EXTENSIONS: frozenset[str] = frozenset(
     {
         ".zip",
         ".rar",
@@ -97,7 +97,7 @@ MIME_EXTENSION: dict[str, str] = {
     "audio/x-wav": "wav",
 }
 
-LOSSLESS_CODECS: FrozenSet[str] = frozenset(
+LOSSLESS_CODECS: frozenset[str] = frozenset(
     {
         "flac",
         "alac",
@@ -108,7 +108,7 @@ LOSSLESS_CODECS: FrozenSet[str] = frozenset(
     }
 )
 
-LOSSY_CODECS: FrozenSet[str] = frozenset(
+LOSSY_CODECS: frozenset[str] = frozenset(
     {
         "aac",
         "mp3",

@@ -83,9 +83,8 @@ def test_a_failed_startup_closes_it(configure_app, monkeypatch, database_path):
 
     monkeypatch.setattr(main, "_startup_locked", startup_then_fail)
 
-    with pytest.raises(StartupFailed):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(StartupFailed), TestClient(main.app):
+        pass
 
     assert "database.db" in seen["held"]
     assert open_in_this_process(seen["files"]) == []

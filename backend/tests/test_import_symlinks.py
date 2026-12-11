@@ -20,9 +20,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.services import file_ops, ingestion
+from app.services import file_ops, file_watcher, ingestion
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
-from app.services import file_watcher
 from app.services.file_watcher import FileWatcher
 from app.services.import_archive import ArchiveUnpacker
 from app.services.import_folders import ImportDispatcher

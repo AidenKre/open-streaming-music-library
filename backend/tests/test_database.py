@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
+from app.database import ANY_OWNER
 from app.database.browse import (
     ALLOWED_METADATA_COLUMNS,
     AlbumOrderParameter,
@@ -26,14 +27,6 @@ from app.database.database import (
     DatabaseContext,
 )
 from app.database.schema import SchemaVersionRefused
-from tests.database_fixtures import make_db
-from tests.owned_database import OwnedTestDatabase
-from tests.track_removal import tombstone_uuids
-from app.database import ANY_OWNER
-from app.models.album import Album
-from app.models.artist import Artist
-from app.models.track import Track
-from app.models.track_meta_data import TrackMetaData
 from app.database.tracks import (
     SIZE_UNCHANGED,
     ConversionJobActive,
@@ -42,6 +35,13 @@ from app.database.tracks import (
     EmptyTrackEdit,
     RevisionConflict,
 )
+from app.models.album import Album
+from app.models.artist import Artist
+from app.models.track import Track
+from app.models.track_meta_data import TrackMetaData
+from tests.database_fixtures import make_db
+from tests.owned_database import OwnedTestDatabase
+from tests.track_removal import tombstone_uuids
 
 
 def set_up_database(database_path: Path):
@@ -792,13 +792,13 @@ class TestDatabaseGetTracks:
 
         assert database.initialize()
 
-        expected_tracks: List[Track] = []
+        expected_tracks: list[Track] = []
         for i in range(5):
             track = create_track(tmp_path / f"track_{i}.mp3", f"title_{i}", "artist")
             assert database.add_track(track=track, timeout=1)
             expected_tracks.append(track)
 
-        returned_tracks: List[Track] = []
+        returned_tracks: list[Track] = []
         for i in range(5):
             returned_track = database.get_tracks(limit=1, offset=i)
             assert len(returned_track) == 1
@@ -845,7 +845,7 @@ class TestDatabaseGetTracks:
         assert database.initialize()
 
         now = int(datetime.now(UTC).timestamp())
-        expected_tracks: List[Track] = []
+        expected_tracks: list[Track] = []
         for i in range(5):
             track = create_track(tmp_path / f"track_{i}.mp3", f"title_{i}", "artist")
             track.created_at = now
@@ -879,7 +879,7 @@ class TestDatabaseGetTracks:
                     track.metadata.album = album
                     assert database.add_track(track=track)
 
-        columns: List[str] = [
+        columns: list[str] = [
             "artist",
             "album",
             "disc_number",
@@ -887,7 +887,7 @@ class TestDatabaseGetTracks:
             "uuid_id",
         ]
 
-        order_parameters: List[OrderParameter] = []
+        order_parameters: list[OrderParameter] = []
         for column in columns:
             order_parameters.append(OrderParameter(column=column, isAscending=True))
 
@@ -897,7 +897,7 @@ class TestDatabaseGetTracks:
         all_returned_uuids.update([track.uuid_id for track in returned_tracks])
 
         last_track = returned_tracks[-1]
-        row_filter_parameters: List[RowFilterParameter] = []
+        row_filter_parameters: list[RowFilterParameter] = []
         for column in columns:
             if column in ALLOWED_METADATA_COLUMNS:
                 raw = getattr(last_track.metadata, column)
@@ -1067,14 +1067,14 @@ class TestGetTracksCount:
             assert database.add_track(track=track, timeout=1)
 
         expected_count = 5
-        search_parameters: List[SearchParameter] = [
+        search_parameters: list[SearchParameter] = [
             SearchParameter(column="artist", operator="=", value="artist_1")
         ]
 
         returned_count = database.get_tracks_count(search_parameters=search_parameters)
         assert returned_count == expected_count
 
-        search_parameters: List[SearchParameter] = [
+        search_parameters: list[SearchParameter] = [
             SearchParameter(column="artist", operator="=", value="artist_2")
         ]
 
@@ -3524,11 +3524,10 @@ class TestConversionJobs:
 
     def test_apply_conversion_result__unknown_uuid__raises_track_not_found(self, tmp_path):
         database = self._db(tmp_path)
-        with pytest.raises(TrackNotFound):
-            with database._connection(commit=True) as conn:
-                database._apply_conversion_result(
-                    conn, "no-such-uuid", "aac", 192.0, 44100, 2, file_size=None
-                )
+        with pytest.raises(TrackNotFound), database._connection(commit=True) as conn:
+            database._apply_conversion_result(
+                conn, "no-such-uuid", "aac", 192.0, 44100, 2, file_size=None
+            )
 
     def test_conversion_jobs_table__is_created_at_latest_schema_version(self, tmp_path):
         database = self._db(tmp_path)

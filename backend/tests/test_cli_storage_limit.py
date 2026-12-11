@@ -6,10 +6,17 @@ import sqlite3
 
 import pytest
 
-from app.core.instance_lock import acquire_instance_lock
 from app.core.byte_sizes import SizeTooLarge, format_bytes, parse_size
-from tests.cli_fixtures import ADMIN, add_track, add_user, cli_settings, run_cli, sql
-from tests.cli_fixtures import cli_test_settings  # noqa: F401
+from app.core.instance_lock import acquire_instance_lock
+from tests.cli_fixtures import (
+    ADMIN,
+    add_track,
+    add_user,
+    cli_settings,
+    cli_test_settings,  # noqa: F401
+    run_cli,
+    sql,
+)
 
 GIB = 1024**3
 DEFAULT = 100 * GIB

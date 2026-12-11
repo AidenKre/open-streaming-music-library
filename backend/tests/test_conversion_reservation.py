@@ -15,13 +15,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services import file_ops, master_replace
 import app.services.conversion as conv_mod
 import tests.conversion_fixtures as conv
-from app.services.conversion import TRACK_CHANGED_ERROR
-from tests.owned_database import OwnedTestDatabase
-from tests.test_conversion import _cancel_race_setup
+from app.database.tracks import SIZE_UNCHANGED
+from app.services import file_ops, master_replace
 from app.services.audio_identity import compute_identity
+from app.services.conversion import TRACK_CHANGED_ERROR
 from app.services.metadata import TagWriteError, write_metadata_tags
 from app.services.storage_ledger import (
     CONVERSION,
@@ -29,11 +28,12 @@ from app.services.storage_ledger import (
     StorageLedger,
 )
 from app.services.transcoder import TranscodeResult, transcode
+from tests.owned_database import OwnedTestDatabase
 from tests.sqlite_helpers import sql_rows
+from tests.test_conversion import _cancel_race_setup
 from tests.test_identity_conversion import _failed, _mismatched, _recorded_world
 from tests.test_identity_conversion_stale_digest import STALE, _failing_source_rehash
 from tests.tool_call_capture import bound_to
-from app.database.tracks import SIZE_UNCHANGED
 
 BOOT = "boot-now"
 MIB = 1024 * 1024

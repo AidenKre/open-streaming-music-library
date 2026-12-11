@@ -312,8 +312,8 @@ from app.services.audio_identity import (  # noqa: E402
     identity_to_columns,
 )
 from app.services.ffmpeg_runner import CaptureResult, FfmpegError, run_capture  # noqa: E402
-from tests.tool_call_capture import tool_call  # noqa: E402
 from app.services.fingerprinter import FpcalcFingerprinter  # noqa: E402
+from tests.tool_call_capture import tool_call  # noqa: E402
 
 EXACT = ExactAudioHash(KIND_PCM, "ab" * 32, 44100, 2, 16)
 
@@ -412,7 +412,7 @@ def _identity(fingerprint):
 
 
 def test_the_fingerprint_columns_cover_the_spec_columns():
-    assert SC25_FP_COLUMNS <= set(FINGERPRINT_COLUMNS)
+    assert set(FINGERPRINT_COLUMNS) >= SC25_FP_COLUMNS
     # The fingerprint-table columns appear as fp_<name> (one flat column set).
     assert {f"fp_{c}" for c in SC25_FINGERPRINT_TABLE - {"algorithm"}} <= set(FINGERPRINT_COLUMNS)
     assert not set(FINGERPRINT_COLUMNS) & set(IDENTITY_COLUMNS)

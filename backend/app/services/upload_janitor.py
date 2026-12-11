@@ -9,12 +9,11 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from app.core.operator_log import operator_logger
 import app.database.core as database_core
+from app.core.operator_log import operator_logger
 from app.database import DatabaseError
 from app.services import upload_recovery
 from app.services.path_sanitize import assert_within
-from app.services.worker_thread import WorkerThread
 from app.services.upload_receipt import (
     ReceiptFiles,
     _item_dir,
@@ -24,6 +23,7 @@ from app.services.upload_receipt import (
     remove_then_release,
     remove_verified,
 )
+from app.services.worker_thread import WorkerThread
 
 log = logging.getLogger(__name__)
 

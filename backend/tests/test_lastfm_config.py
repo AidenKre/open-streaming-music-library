@@ -132,7 +132,7 @@ def test_serialising_the_config_shows_no_secret(settings_from_env):
 
 
 def test_garbage_in_every_lastfm_setting_still_builds_settings(settings_from_env):
-    env = {name: "garbage \x7f value" for name in LASTFM_ENV}
+    env = dict.fromkeys(LASTFM_ENV, "garbage \x7f value")
     settings = settings_from_env(env)
     assert settings is not None
 
@@ -566,7 +566,7 @@ def test_an_app_name_is_kept_trimmed(settings_from_env, value, expected):
         "OSML\nHome",
         "OSML\x01",
         "OSML\x7f",
-        "OSML​Home",  # zero-width space (format)
+        "OSML\u200bHome",  # zero-width space (format)
         "OSML‮emoH",  # right-to-left override (format)
         "OSML Home",  # line separator
         "OSML Home",  # paragraph separator

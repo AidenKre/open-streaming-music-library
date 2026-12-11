@@ -15,13 +15,12 @@ from pathlib import Path
 import pytest
 
 import tests.conversion_fixtures as conv
-from app.services.conversion import TRACK_CHANGED_ERROR
 from app.core.media_types import CODEC_TO_EXT
-from app.services import conversion as conversion_module
 from app.core.owner import ANY_OWNER
 from app.database.database import Database
 from app.database.tracks import ConversionJobNotRunning
 from app.library import Library
+from app.services import conversion as conversion_module
 from app.services.audio_identity import (
     KIND_PACKETS,
     AudioIdentity,
@@ -29,23 +28,24 @@ from app.services.audio_identity import (
     ExactUnavailable,
     compute_identity,
 )
+from app.services.conversion import TRACK_CHANGED_ERROR
+from app.services.duplicate_detection import find_duplicates
+from app.services.track_editor import reconcile_journal
 from app.services.transcoder import SourceAudioParams
 from tests.crash import Crash
-from tests.recorded_conversion_tools import EXACT, _label_of, _plant
 from tests.identity_conversion_fixtures import (
     _ComputeSpy,
     _JobWakeup,
     _lossless_world,
     _settled,
 )
-from tests.tool_call_capture import tool_call
-from app.services.duplicate_detection import find_duplicates
-from app.services.track_editor import reconcile_journal
+from tests.identity_rows import DIGEST, _identity
 from tests.owned_database import add_test_user
+from tests.recorded_conversion_tools import EXACT, _label_of, _plant
 from tests.rows import running_conversion_job
 from tests.sqlite_helpers import sql_dicts
-from tests.identity_rows import DIGEST, _identity
 from tests.test_identity_writers import _bare_track, _current, _new_track
+from tests.tool_call_capture import tool_call
 
 NEW_DIGEST = "cd" * 32
 

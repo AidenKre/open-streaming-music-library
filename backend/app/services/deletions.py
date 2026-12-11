@@ -2,12 +2,10 @@
 
 import json
 
-from app.core.keyset_cursor import decode_cursor, page_rows
-from app.database.operation_receipts import OperationConflict
 from app.core.deletion_states import ITEM_DETAIL_CODES, ITEM_ERROR_CODES
-from app.services.deletion_errors import deletion_job_not_found, operation_conflict
+from app.core.keyset_cursor import decode_cursor, page_rows
 from app.core.permission_refusal import report_permission_refusal
-from app.services.master_paths import check_master_in_root
+from app.database.operation_receipts import OperationConflict
 from app.models.deletions import (
     DeletionJobItemOut,
     DeletionJobOut,
@@ -17,6 +15,8 @@ from app.models.deletions import (
     DeletionPreviewResponse,
     DeletionPreviewTarget,
 )
+from app.services.deletion_errors import deletion_job_not_found, operation_conflict
+from app.services.master_paths import check_master_in_root
 
 
 def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse:

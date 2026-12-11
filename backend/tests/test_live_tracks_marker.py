@@ -21,9 +21,9 @@ from pydantic import BaseModel
 from app.database import ANY_OWNER
 from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash, FingerprintIdentity
 from app.services.duplicate_detection import DuplicateMatch, TrackRef, find_duplicates
-from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
 from tests.fingerprint_fixtures import ALGO, BASE, fp_track
 from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track, sql
+from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
 
 NOW = 1_800_000_000
 

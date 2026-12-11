@@ -10,4 +10,4 @@ def test_the_version_constant_equals_the_project_version():
     pyproject = tomllib.loads(
         (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
     )
-    assert OSML_VERSION == pyproject["project"]["version"]
+    assert pyproject["project"]["version"] == OSML_VERSION

@@ -24,7 +24,6 @@ from tests.crash import Crash
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.replace_matrix_rig import fake_read, fake_write_metadata_tags, master
 
-
 ENV = {
     "MUSIC_LIBRARY_DIR": "music",
     "APP_DATA_DIR": "data",

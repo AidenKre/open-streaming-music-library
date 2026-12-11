@@ -13,11 +13,11 @@ from typing import Literal, Optional, TypeVar
 
 from pydantic import BaseModel
 
+import app.database.core as database_core
 from app.core import job_runtime
 from app.core.fast_upload import ExactMatchTags, FastDecision
 from app.core.owner import _require_owner
 from app.core.storage_purposes import ALL_PURPOSES, UPLOAD_RECEIVE, UPLOAD_SOURCE, UPLOAD_WORK
-import app.database.core as database_core
 from app.core.upload_states import (
     CANCELLABLE,
     ENDED_STATES,
@@ -179,8 +179,8 @@ class UploadsPart(DatabaseCore):
         check,
         watermark: int,
         now: int,
-        decide: Optional[Callable[[Sequence[ExactMatchTags], str], FastDecision]] = None,
-        commit_fields: Optional[Callable[[dict, str, str], dict]] = None,
+        decide: Callable[[Sequence[ExactMatchTags], str], FastDecision] | None = None,
+        commit_fields: Callable[[dict, str, str], dict] | None = None,
     ) -> bool | FastDecision | None:
         """validating -> review_ready in one transaction, guarded by this boot's
         lease and the claimed review_version (False, nothing written, when it no

@@ -1,6 +1,7 @@
 import threading
+from collections.abc import Hashable
 from contextlib import contextmanager
-from typing import Dict, Generic, Hashable, TypeVar
+from typing import Dict, Generic, TypeVar
 
 K = TypeVar("K", bound=Hashable)
 
@@ -14,7 +15,7 @@ class KeyedLocks(Generic[K]):
     ``(uuid, quality)`` encode locks."""
 
     def __init__(self):
-        self._locks: Dict[K, threading.Lock] = {}
+        self._locks: dict[K, threading.Lock] = {}
         self._guard = threading.Lock()
 
     def lock_for(self, key: K) -> threading.Lock:

@@ -13,7 +13,6 @@ from tests.lastfm_fake import failed, ok_scrobbles, scrobble_result, xml_reply
 from tests.lastfm_sender_rig import NOW_S, connect_user, queue_row, session_key_for
 from tests.lastfm_sender_rig import echo_secrets as _echo
 
-
 ANSWERS = {
     "rejected echoing secrets": lambda: failed(13, message=_echo("bad sig ")),
     "reconnect echoing secrets": lambda: failed(9, message=_echo("bad session ")),

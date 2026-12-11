@@ -11,11 +11,10 @@ import json
 import logging
 import os
 import uuid
-from pathlib import Path
 from dataclasses import asdict
+from pathlib import Path
 
 from app.core.byte_sizes import format_bytes, over_by
-from app.core.sqlite_busy import is_sqlite_busy
 from app.core.keyset_cursor import (
     MAX_CURSOR_CHARS,
     decode_cursor,
@@ -23,20 +22,10 @@ from app.core.keyset_cursor import (
     invalid_cursor,
     page_rows,
 )
+from app.core.sqlite_busy import is_sqlite_busy
 from app.core.upload_states import CANCELLABLE, STAGED_MATCH_STATES, tally
-from app.database.uploads import UploadItemsInUse
-from app.services.duplicate_detection import DuplicateReport, TrackRef
-from app.services.path_sanitize import assert_within
-from app.services.storage_ledger import InsufficientStorage
-from app.services import upload_commit, upload_journal, upload_zip
-from app.services.upload_receipt import (
-    ReceiptFiles,
-    owner_dir,
-    release_staged_source,
-    remove_verified,
-)
-from app.services.upload_validation import duplicate_report_from_json, validation_token_key
 from app.database.operation_receipts import OperationConflict
+from app.database.uploads import UploadItemsInUse
 from app.models.uploads import (
     AllocationRequest,
     AllocationResponse,
@@ -54,21 +43,32 @@ from app.models.uploads import (
     UploadTallyOut,
     UploadUsageOut,
 )
+from app.services import upload_commit, upload_journal, upload_zip
+from app.services.duplicate_detection import DuplicateReport, TrackRef
+from app.services.path_sanitize import assert_within
+from app.services.storage_ledger import InsufficientStorage
 from app.services.upload_errors import (
-    operation_conflict,
     UploadError,
+    operation_conflict,
+    upload_archive_children_held,
     upload_batch_expired,
     upload_batch_not_found,
     upload_duplicate_match_unavailable,
     upload_item_not_cancellable,
+    upload_item_not_found,
     upload_item_not_resolvable,
     upload_item_not_retryable,
-    upload_archive_children_held,
-    upload_review_version_conflict,
-    upload_item_not_found,
     upload_limit_exceeded,
+    upload_review_version_conflict,
     upload_storage_refused,
 )
+from app.services.upload_receipt import (
+    ReceiptFiles,
+    owner_dir,
+    release_staged_source,
+    remove_verified,
+)
+from app.services.upload_validation import duplicate_report_from_json, validation_token_key
 
 logger = logging.getLogger(__name__)
 
@@ -561,7 +561,7 @@ def resolve_duplicate(library, request, item_uuid: str, *, now: int, uploads_roo
                     kinds[track] = m.kind
         retained = _stored_conflicts(row)
         if retained is not None:
-            kinds.update({u: "exact" for u in retained})  # exact wins
+            kinds.update(dict.fromkeys(retained, "exact"))  # exact wins
         if chosen not in kinds or not is_live(chosen):
             raise upload_duplicate_match_unavailable()
         return chosen, kinds[chosen]

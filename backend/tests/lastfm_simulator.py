@@ -279,10 +279,10 @@ def make_server(simulator, host: str = "127.0.0.1", port: int = 0) -> ThreadingH
             self.end_headers()
             self.wfile.write(reply)
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             self._serve("POST")
 
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             self._serve("GET")
 
         def log_message(self, *args) -> None:

@@ -190,7 +190,7 @@ def test_a_tar_gz_expanding_beyond_the_ratio_is_refused(tmp_path):
     path = write_tar(
         tmp_path / "a.tar.gz", [("a.flac", AUDIO), ("zeros.txt", bytes(100_000))], mode="w:gz"
     )
-    assert 300 + 100_000 > 10 * path.stat().st_size
+    assert 10 * path.stat().st_size < 300 + 100_000
 
     _fail(path, "upload_archive_ratio_exceeded")
 
@@ -389,7 +389,7 @@ def test_r2_2_header_bytes_count_toward_the_ratio(tmp_path, monkeypatch):
     path = tmp_path / "a.tar.gz"
     path.write_bytes(gzip.compress(_empty_headers(30) + bytes(1024)))
     _no_libarchive(monkeypatch)
-    assert 30 * 512 > 2 * path.stat().st_size
+    assert 2 * path.stat().st_size < 30 * 512
 
     _fail(path, "upload_archive_ratio_exceeded", max_compression_ratio=2, max_archive_entries=100)
 

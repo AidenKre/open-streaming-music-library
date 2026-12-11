@@ -4,9 +4,9 @@ gate and applies Last.fm's answers to the rows that are still pending."""
 
 import json
 
-from app.services.lastfm_client import AnswerKind, RowRefused, check_scrobble_row
 from app.core.operator_log import operator_logger
 from app.models.lastfm import RESULT_INVALID_ROW
+from app.services.lastfm_client import AnswerKind, RowRefused, check_scrobble_row
 from app.services.lastfm_crypto import CredentialUndecryptable, decrypt
 from app.services.lastfm_gate import GateBusy, GateCancelled, GateStopped
 from app.services.lastfm_now_playing import now_playing_track

@@ -21,8 +21,8 @@ import pytest
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.track_locks import TrackLocks
-from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
 from tests.owned_database import add_test_user
+from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
 from tests.test_jobs_api import _make_audio
 
 WAIT_S = 10  # bounded waits on events and joins; never a sleep
