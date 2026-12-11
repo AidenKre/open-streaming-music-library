@@ -10,13 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from tools import check
+from tools import check, check_codegen, check_coverage
 from tools.tests.conftest import Checkout, Rule
 from tools.tests.test_check_core import run
 
 PUB_GET = ["flutter", "pub", "get"]
 BUILD = ["dart", "run", "build_runner", "build", "--delete-conflicting-outputs"]
-BUILDS: Rule = {"when": "build_runner", "creates": check.GENERATED}
+BUILDS: Rule = {"when": "build_runner", "creates": check_codegen.GENERATED}
 FAILS: Rule = {"when": "build_runner", "exit": 1, "say": "conflict\n"}
 FIX = ["dart", "fix", "--apply", "lib/util.dart"]
 FORMAT = ["dart", "format", "lib/util.dart"]
@@ -29,13 +29,13 @@ def ran(checkout: Checkout) -> list[list[str]]:
 
 
 def stale(checkout: Checkout) -> bool:
-    return check.codegen_stale(checkout.repo / "frontend")
+    return check_codegen.codegen_stale(checkout.repo / "frontend")
 
 
 @contextmanager
 def held(checkout: Checkout, mode: int) -> Iterator[None]:
     """Another run holding the generated-code lock."""
-    path = checkout.repo / "frontend" / check.CODEGEN_LOCK
+    path = checkout.repo / "frontend" / check_codegen.CODEGEN_LOCK
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as lock:
         fcntl.flock(lock, mode)
@@ -62,7 +62,7 @@ def test_codegen_fetches_missing_packages_builds_once_and_then_does_nothing(
 
 @pytest.mark.parametrize(
     "name",
-    [*check.CODEGEN_INPUTS[1:], "lib/database/tables.dart", "lib/database/new.dart"],
+    [*check_codegen.CODEGEN_INPUTS[1:], "lib/database/tables.dart", "lib/database/new.dart"],
 )
 def test_a_changed_input_makes_the_code_stale(checkout: Checkout, name: str) -> None:
     checkout.generated()
@@ -82,7 +82,7 @@ def test_other_files_leave_the_code_current_but_a_missing_output_does_not(
     checkout.write("frontend/lib/util.dart")
     checkout.write("frontend/lib/database/other.g.dart")
     assert not stale(checkout)
-    (checkout.repo / "frontend" / check.GENERATED).unlink()
+    (checkout.repo / "frontend" / check_codegen.GENERATED).unlink()
     assert stale(checkout)
 
 
@@ -91,7 +91,7 @@ def test_the_inputs_cover_what_the_database_library_imports() -> None:
     text = (front / "lib/database/database.dart").read_text(encoding="utf-8")
     imported = re.findall(r"^import 'package:frontend/([^']+)'", text, re.M)
     assert imported
-    assert {f"lib/{path}" for path in imported} <= set(check.CODEGEN_INPUTS)
+    assert {f"lib/{path}" for path in imported} <= set(check_codegen.CODEGEN_INPUTS)
 
 
 @pytest.mark.parametrize("failing", ["pub get", "build_runner"])
@@ -128,7 +128,7 @@ def test_codegen_waits_for_readers_until_the_deadline(
 def test_what_another_run_generated_meanwhile_is_not_built_again(checkout: Checkout) -> None:
     checkout.generated()
     checkout.write("frontend/build.yaml")
-    path = checkout.repo / "frontend" / check.CODEGEN_LOCK
+    path = checkout.repo / "frontend" / check_codegen.CODEGEN_LOCK
     with path.open("a") as other:
         fcntl.flock(other, fcntl.LOCK_EX)
 
@@ -157,7 +157,7 @@ def test_stale_code_is_regenerated_before_a_step_that_reads_it(
 ) -> None:
     checkout.enable("lint", "tests")
     checkout.generated()
-    (checkout.repo / "frontend" / check.GENERATED).unlink()
+    (checkout.repo / "frontend" / check_codegen.GENERATED).unlink()
     checkout.write("frontend/lib/util.dart")
     # the test named after it, for `tests` to select
     (checkout.repo / "frontend/test").mkdir()
@@ -271,7 +271,7 @@ def test_coverage_assert_names_the_changed_files_without_a_record(
 def test_coverage_assert_passes_the_files_that_hold_only_declarations(
     checkout: Checkout, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    for name in (*check.DECLARATION_ONLY, "frontend/lib/new.dart"):
+    for name in (*check_coverage.DECLARATION_ONLY, "frontend/lib/new.dart"):
         checkout.write(name)
     lcov(checkout)
     assert run("coverage-assert", "--base", "main") == check.PROBLEMS
