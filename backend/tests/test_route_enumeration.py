@@ -31,8 +31,7 @@ def _probes(app):
         # The probe reaches the route it was made for, so its 401 comes from
         # the token rule and not from a path no route serves.
         assert route.path_regex.match(path), (route.path, path)
-        for method in sorted(methods):
-            probes.append((method, route.path, path))
+        probes.extend((method, route.path, path) for method in sorted(methods))
     return probes
 
 
@@ -131,7 +130,8 @@ def _expected(method, code):
 def _code(response):
     try:
         return response.json()["detail"]["error"]
-    except Exception:
+    # Reason: any body without an error code counts as none
+    except Exception:  # noqa: BLE001
         return None
 
 

@@ -29,7 +29,7 @@ PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 def _calls(client: LastfmClient):
     """Each of the four calls, with a matching ok reply."""
     return [
-        (lambda: client.get_token(), ok_token("tok")),
+        (client.get_token, ok_token("tok")),
         (lambda: client.get_session(planted.TOKEN), ok_session("someone", "k")),
         (
             lambda: client.scrobble(

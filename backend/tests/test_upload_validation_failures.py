@@ -18,7 +18,6 @@ from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed, ValidationInterrupted
 from tests.identity_worker_fixtures import add_track, sql
 from tests.upload_validation_fixtures import (
-    BOOT,
     FINGERPRINTER,
     FakeCompute,
     FakeProbe,

@@ -319,7 +319,11 @@ def test_a_stop_mid_step_writes_nothing_further(db, music):
     commit = accept(db, _ready(db, music))
     worker = None
     probe = FakeProbe()
-    probe.mid = lambda: worker.request_stop()
+
+    def stop_the_worker():  # the worker is built after the probe it is given
+        worker.request_stop()
+
+    probe.mid = stop_the_worker
     worker = make_commit_worker(db, music, probe=probe)
 
     assert worker.process_one() == "interrupted"
@@ -333,7 +337,11 @@ def test_the_next_boot_finishes_what_a_stop_interrupted(db, music):
     commit = accept(db, _ready(db, music, content=b"audio-A"))
     worker = None
     probe = FakeProbe()
-    probe.mid = lambda: worker.request_stop()
+
+    def stop_the_worker():  # the worker is built after the probe it is given
+        worker.request_stop()
+
+    probe.mid = stop_the_worker
     worker = make_commit_worker(db, music, probe=probe)
     worker.process_one()
 

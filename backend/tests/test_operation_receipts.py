@@ -9,7 +9,6 @@ owner's receipt.
 
 import hashlib
 import sqlite3
-from typing import Optional, Union
 from uuid import UUID
 
 import pytest

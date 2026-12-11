@@ -8,6 +8,7 @@ longer running.
 """
 
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -94,7 +95,7 @@ def test_the_publisher_answers_error_and_touches_nothing_outside_prepared_and_mo
 
     assert journal(db, commit) == before
     assert item_row(db, commit) == item_before
-    assert open(work, "rb").read() == b"audio-A"
+    assert Path(work).read_bytes() == b"audio-A"
     assert final.read_bytes() == b"audio-A"
     assert commit["source"].read_bytes() == b"audio-A"
     assert track_row(db, commit["track"]) is None

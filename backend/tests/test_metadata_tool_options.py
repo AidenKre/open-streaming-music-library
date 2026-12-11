@@ -23,9 +23,11 @@ class TestToolOptions:
 
     def test_a_registry_inside_a_held_value__the_probe_sees_both(self):
         slot, registry = _Slot(), FfmpegProcessRegistry()
-        with metadata.tool_options(ToolOptions(held=slot)):
-            with metadata.tool_options(ToolOptions(registry=registry)):
-                seen = _seen()
+        with (
+            metadata.tool_options(ToolOptions(held=slot)),
+            metadata.tool_options(ToolOptions(registry=registry)),
+        ):
+            seen = _seen()
         assert seen.held is slot
         assert seen.registry is registry
         assert seen.job_id is not None

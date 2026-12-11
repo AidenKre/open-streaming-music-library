@@ -205,9 +205,11 @@ def _unreadable_lines(caplog):
 
 
 def _refused_as_unknown(db, ledger, caplog):
-    with caplog.at_level(logging.WARNING, logger="app.services.storage_ledger"):
-        with pytest.raises(InsufficientStorage) as refused:
-            ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=1, subject_ref="1")
+    with (
+        caplog.at_level(logging.WARNING, logger="app.services.storage_ledger"),
+        pytest.raises(InsufficientStorage) as refused,
+    ):
+        ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=1, subject_ref="1")
     assert (refused.value.code, refused.value.needed, refused.value.available) == (
         "free_space_unknown",
         1,

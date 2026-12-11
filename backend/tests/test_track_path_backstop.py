@@ -131,7 +131,7 @@ def test_a_leftover_file_whose_row_the_database_refuses_does_not_become_a_track(
             music_library_dir=rig.root,
             should_organize_files=True,
             should_copy_files=False,
-            add_to_database=lambda track: rig.db.add_track(track),
+            add_to_database=rig.db.add_track,
             add_cover_art=lambda image, owner: CoverArtAddResult(cover_art_id=7, was_created=True),
             release_cover_art=lambda art_id: released.append(art_id) or True,
             path_in_use=lambda path: False,  # asked before the other row was committed

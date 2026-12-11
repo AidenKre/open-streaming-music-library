@@ -649,7 +649,7 @@ def test_an_aged_turn_due_with_no_maintenance_waiter_goes_to_bulk_and_ends_agein
 
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_a_reweighs_second_grant_does_not_count_toward_the_turn(hard_max):
-    pool, _clock, holder, groups = _aged_pool(hard_max=hard_max)
+    _, _clock, holder, groups = _aged_pool(hard_max=hard_max)
     holder.release()
     assert _held(groups) == "M"
     assert _turns(groups, 1) == ["B"]
@@ -861,14 +861,11 @@ def test_close_cancels_the_queued_submitted_jobs_and_not_the_running_one():
 
     running = pool.submit(WorkLevel.BULK, long_job, source="warmup")
     assert started.wait(5)
-    queued = [
-        pool.submit(WorkLevel.BULK, lambda slot: called.append(slot), source="conversion")
-        for _ in range(2)
-    ]
+    queued = [pool.submit(WorkLevel.BULK, called.append, source="conversion") for _ in range(2)]
     pool.close()
     assert all(future.cancelled() for future in queued)
     assert not running.cancelled()
-    late = pool.submit(WorkLevel.BULK, lambda slot: called.append(slot), source="warmup")
+    late = pool.submit(WorkLevel.BULK, called.append, source="warmup")
     assert late.cancelled()
     let_go.set()
     assert running.result(timeout=5) == "done"

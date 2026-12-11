@@ -379,9 +379,7 @@ def test_a_cache_hit_and_direct_play_of_a_file_the_server_may_not_open_make_no_n
     from app.services import encoder_coordinator as encoder_module
 
     looks = []
-    monkeypatch.setattr(
-        encoder_module, "read_refusal", lambda path: looks.append(path), raising=False
-    )
+    monkeypatch.setattr(encoder_module, "read_refusal", looks.append, raising=False)
 
     with _mode_000(song):
         cached = _encode(coordinator, song, hint=900)
