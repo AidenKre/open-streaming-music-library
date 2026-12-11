@@ -1,0 +1,58 @@
+name: dart-codegen
+description: >-
+  The app's generated Dart code, after flutter pub get. It comes from the cache
+  only on an exact key match: the key covers every file build_runner reads and the
+  Flutter and Dart versions, and an empty key means it cannot be cached. A push to
+  main always builds the code and fails when the cached copy differs.
+
+runs:
+  using: composite
+  steps:
+    - id: codegen
+      shell: bash
+      run: |
+        flutter --version --machine >"$RUNNER_TEMP/flutter-version.json"
+        python3 tools/check.py codegen-key --versions "$RUNNER_TEMP/flutter-version.json" >>"$GITHUB_OUTPUT"
+    - if: steps.codegen.outputs.key != ''
+      id: cached
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.codegen.outputs.key }}
+        path: ${{ steps.codegen.outputs.paths }}
+    - id: generate
+      shell: bash
+      env:
+        HIT: ${{ steps.cached.outputs.cache-hit }}
+        PATHS: ${{ steps.codegen.outputs.paths }}
+      run: |
+        paths=()
+        while IFS= read -r p; do [ -n "$p" ] && paths+=("$p"); done <<<"$PATHS"
+        if [ "$HIT" = true ] && [ "$GITHUB_EVENT_NAME" != push ]; then
+          missing=0
+          for p in "${paths[@]}"; do [ -f "$p" ] || missing=1; done
+          if [ "$missing" = 0 ]; then
+            echo "::notice::The generated Dart code came from the cache."
+            exit 0
+          fi
+        fi
+        if [ "$HIT" = true ]; then
+          for p in "${paths[@]}"; do
+            if [ -f "$p" ]; then mkdir -p "$RUNNER_TEMP/cached/$(dirname "$p")" && mv "$p" "$RUNNER_TEMP/cached/$p"; fi
+          done
+        fi
+        (cd frontend && dart run build_runner build --delete-conflicting-outputs)
+        if [ "$HIT" = true ]; then
+          for p in "${paths[@]}"; do
+            if ! cmp -s "$p" "$RUNNER_TEMP/cached/$p"; then
+              echo "::error::The cached $p differs from a fresh build: the cache key misses an input."
+              exit 1
+            fi
+          done
+        else
+          echo "built=true" >>"$GITHUB_OUTPUT"
+        fi
+    - if: steps.generate.outputs.built == 'true' && steps.codegen.outputs.key != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.codegen.outputs.key }}
+        path: ${{ steps.codegen.outputs.paths }}

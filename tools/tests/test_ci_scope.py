@@ -76,6 +76,18 @@ def test_a_change_to_the_checks_themselves_checks_everything(root: Path, name: s
     assert (found.frontend, found.backend_macos) == ("mac", "mac")
 
 
+def test_a_change_to_an_action_of_the_workflows_checks_everything(root: Path) -> None:
+    found = run(root, "README.md", ".github/actions/dart-codegen/action.yml")
+    assert (found.frontend, found.backend_macos) == ("mac", "mac")
+
+
+def test_every_local_action_the_checks_use_is_under_the_listed_folders() -> None:
+    workflow = (REPO / ".github/workflows/checks.yml").read_text()
+    used = re.findall(r"uses: \./(\S+)", workflow)
+    assert used
+    assert all(f"{name}/".startswith(ci_scope.RUN_ALL_DIRS) for name in used)
+
+
 def test_every_module_of_the_check_script_is_one_of_the_checks_themselves() -> None:
     modules = {f"tools/{path.name}" for path in (REPO / "tools").glob("check_*.py")}
     assert modules

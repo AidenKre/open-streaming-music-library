@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import os
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -86,12 +87,21 @@ def test_other_files_leave_the_code_current_but_a_missing_output_does_not(
     assert stale(checkout)
 
 
-def test_the_inputs_cover_what_the_database_library_imports() -> None:
+def test_the_inputs_hold_every_app_file_the_database_library_reaches() -> None:
     front = Path(__file__).resolve().parents[2] / "frontend"
-    text = (front / "lib/database/database.dart").read_text(encoding="utf-8")
-    imported = re.findall(r"^import 'package:frontend/([^']+)'", text, re.M)
-    assert imported
-    assert {f"lib/{path}" for path in imported} <= set(check_codegen.CODEGEN_INPUTS)
+    inputs = set(check_codegen.codegen_sources(front))
+    assert front / "lib/database/database.dart" in inputs
+    # reached only through the files database.dart imports
+    assert front / "lib/models/dto/track_metadata_dto.dart" in inputs
+    assert inputs != set(check_codegen._sources(front)), "fell back to every source"
+    for path in inputs:
+        if path.suffix != ".dart" or not path.is_file() or path.name.endswith(".g.dart"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for name in re.findall(r"^import 'package:frontend/([^']+)'", text, re.M):
+            assert front / "lib" / name in inputs, (path, name)
+        for name in re.findall(r"^(?:import|export|part) '([^':]+)'", text, re.M):
+            assert Path(os.path.normpath(path.parent / name)) in inputs, (path, name)
 
 
 @pytest.mark.parametrize("failing", ["pub get", "build_runner"])
