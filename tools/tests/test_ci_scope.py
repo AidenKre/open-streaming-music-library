@@ -96,8 +96,8 @@ def test_every_module_of_the_check_script_is_one_of_the_checks_themselves() -> N
 
 def test_a_change_outside_the_app_and_the_server_needs_no_mac(root: Path) -> None:
     found = run(root, "README.md", "tools/floor_guard.py", ".github/workflows/guard.yml")
-    assert found == ci_scope.Scope("none", "none", (), found.reasons)
-    assert all("without a Mac" in r for r in found.reasons)
+    assert found == ci_scope.Scope("none", "none", (), found.reasons, "run")
+    assert all("without a Mac" in r for r in found.reasons if "macos" in r or "frontend" in r)
 
 
 def test_an_app_change_runs_the_app_job_on_a_mac(root: Path) -> None:
@@ -169,6 +169,7 @@ def test_main_appends_the_outputs_and_the_summary(
     assert (root / "out").read_text() == (
         "before=1\nfrontend=contracts\nbackend_macos=none\n"
         "contract_tests=test/models/keys_test.dart test/sql_test.dart\n"
+        "server=run\n"
     )
     assert "without a Mac" in (root / "sum").read_text()
     assert "frontend=contracts" in capsys.readouterr().out
@@ -185,3 +186,120 @@ def test_the_list_holds_every_test_file_backend_macos_runs() -> None:
     runs = {f"backend/{name}" for name in re.findall(r"tests/test_\w+\.py", job)}
     assert runs
     assert runs <= ci_scope.MAC_SERVER
+
+
+# --- the server jobs on documentation-only pull requests ----------------------------
+
+# Every server, tool and workflow file that names a .md file, and the file it reads
+# from the repository; None: it names one only in a scratch tree or as a changed path.
+MD_READERS: dict[str, str | None] = {
+    "backend/pyproject.toml": "backend/README.md",
+    "backend/tests/test_readme_lastfm_guide.py": "backend/README.md",
+    "backend/tests/test_readme_settings_table.py": "backend/README.md",
+    "tools/ci_scope.py": "CONSTRAINTS.md",
+    "tools/floor_guard.py": "CONSTRAINTS.md",
+    "tools/tests/conftest.py": None,
+    "tools/tests/test_check_core.py": None,
+    "tools/tests/test_check_fast.py": None,
+    "tools/tests/test_check_tests.py": None,
+    "tools/tests/test_ci_scope.py": None,
+    "tools/tests/test_floor_guard_ratchets.py": None,
+    "tools/tests/test_shape_check.py": None,
+}
+MD_NAME = re.compile(r"""["']([^"'\s]*\.md)["']""", re.IGNORECASE)
+
+
+def server_and_tool_files() -> list[Path]:
+    found = [REPO / "Makefile"]
+    for top in ("backend", "tools", ".github", ".githooks"):
+        for path in (REPO / top).rglob("*"):
+            parts = path.relative_to(REPO / top).parts
+            if any(p.startswith(".") or p == "__pycache__" for p in parts):
+                continue
+            if path.is_file():
+                found.append(path)
+    return found
+
+
+def test_every_file_that_names_a_markdown_file_is_listed() -> None:
+    naming: set[str] = set()
+    for path in server_and_tool_files():
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        if MD_NAME.search(text):
+            naming.add(path.relative_to(REPO).as_posix())
+    assert naming == set(MD_READERS)
+
+
+@pytest.mark.parametrize("reader", sorted(n for n, read in MD_READERS.items() if read))
+def test_a_markdown_file_a_check_reads_is_not_documentation(reader: str) -> None:
+    read = MD_READERS[reader]
+    assert read is not None
+    assert (REPO / read).is_file()
+    assert not ci_scope.is_documentation(read)
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        ["README.md"],
+        ["README.md", "frontend/README.md"],
+        ["docs/guide.md"],
+        ["old-notes.md", "notes.md"],  # a rename, by both paths
+    ],
+)
+def test_documentation_alone_runs_no_server_job(root: Path, changed: list[str]) -> None:
+    found = run(root, *changed)
+    assert found.server == "none"
+    assert any("every changed file is documentation" in r for r in found.reasons)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "backend/README.md",
+        "CONSTRAINTS.md",
+        "tools/notes.md",
+        ".github/notes.md",
+        ".githooks/notes.md",
+        "README.MD",
+        "README.markdown",
+        "README.txt",
+        "docs/guide.rst",
+        "README",
+        "frontend/lib/main.dart",
+        SERVER_ONLY,
+    ],
+)
+def test_anything_else_runs_the_server_jobs(root: Path, name: str) -> None:
+    found = run(root, "README.md", name)
+    assert found.server == "run"
+    assert any(f"{name} is not documentation" in r for r in found.reasons)
+
+
+def test_a_rename_from_documentation_to_code_runs_the_server_jobs(root: Path) -> None:
+    assert run(root, "notes.md", "backend/app/notes.py").server == "run"
+
+
+@pytest.mark.parametrize("changed", [None, []], ids=["git-failed", "nothing-changed"])
+def test_a_diff_it_cannot_use_runs_the_server_jobs(root: Path, changed: list[str] | None) -> None:
+    assert ci_scope.scope("pull_request", "origin/main", root, FakeGit(changed)).server == "run"
+
+
+def test_a_push_runs_the_server_jobs(root: Path) -> None:
+    assert run(root, "README.md", event="push").server == "run"
+
+
+def test_a_change_to_the_checks_runs_the_server_jobs(root: Path) -> None:
+    assert run(root, "README.md", ".github/workflows/checks.yml").server == "run"
+
+
+def test_main_prints_server_none_for_documentation(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(ci_scope, "run_git", FakeGit(["README.md"]))
+    ci_scope.main(["--event", "pull_request", "--base", "origin/main", "--output", "out"])
+    assert "server=none\n" in (root / "out").read_text()
