@@ -14,10 +14,12 @@ from PIL import Image, UnidentifiedImageError
 
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_dir, fsync_file
+from app.core.invariant import not_none
 from app.core.log_text import escape_unprintable
 from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER, DatabaseConstraintError, DatabaseError, DatabaseRefused
 from app.database.database import Database
+from app.models.track import Track
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.metadata import (
     COVER_ART_MAX_PIXELS,
@@ -55,6 +57,7 @@ class CoverArtAddResult:
 # The one key the backfill waits under: one entry for the whole pass, not one
 # per track (the pass run again works on the tracks owed when it was registered).
 BACKFILL_WAIT_KEY = ("cover_art", "backfill")
+_OWNER = "the owner of a stored track"
 
 _NOT_STORED_LINE = (
     "Cover art for %d %s could not be stored (no room on the disk, "
@@ -120,7 +123,7 @@ class _RunningPass:
     the instance lock is kept while it runs. The import stop flag, set before
     any worker is asked to stop, is what stops it."""
 
-    def __init__(self, manager: "CoverArtManager"):
+    def __init__(self, manager: "CoverArtManager") -> None:
         self._manager = manager
 
     @property
@@ -193,7 +196,7 @@ def _no_room_or_refused(error: Exception) -> bool:
 
 
 class CoverArtManager:
-    def __init__(self, ctx: CoverArtContext):
+    def __init__(self, ctx: CoverArtContext) -> None:
         self.ctx = ctx
         self.ctx.cover_art_dir.mkdir(parents=True, exist_ok=True)
         # A temporary file a killed run left is never an image: removed.
@@ -402,7 +405,7 @@ class CoverArtManager:
         self,
         i: int,
         total: int,
-        track,
+        track: Track,
         owed: _Owed,
         failed: list[str],
         should_stop: Callable[[], bool] = _never,
@@ -427,7 +430,7 @@ class CoverArtManager:
             )
             failed.append(type(e).__name__)
 
-    def _track_name(self, track) -> str:
+    def _track_name(self, track: Track) -> str:
         """A track as an operator line names it: its path inside its owner's
         library folder (the file name when that cannot be told) and its owner.
         Never raises: it is used while an error is being handled."""
@@ -447,13 +450,13 @@ class CoverArtManager:
         except Exception:  # noqa: BLE001
             return f'"{escape_unprintable(str(track.file_path.name))}" of user {track.owner_id}'
 
-    def _mark_unusable(self, track) -> str | None:
+    def _mark_unusable(self, track: Track) -> str | None:
         """Mark the track's art unusable; the end of its line, None when there was
         nothing to mark (the track got art or is gone). A failed mark is logged and
         the track is read again at the next start."""
         try:
             marked = self.ctx.database.mark_cover_art_unusable(
-                track.uuid_id, owner_id=track.owner_id
+                track.uuid_id, owner_id=not_none(track.owner_id, _OWNER)
             )
         except DatabaseError as e:
             operator_logger.error(
@@ -463,13 +466,20 @@ class CoverArtManager:
         return "not read again" if marked else None
 
     def _backfill_one(
-        self, i: int, total: int, track, owed: _Owed, should_stop: Callable[[], bool] = _never
+        self,
+        i: int,
+        total: int,
+        track: Track,
+        owed: _Owed,
+        should_stop: Callable[[], bool] = _never,
     ) -> None:
         art_bytes = self._extract(i, total, track, should_stop)
         if art_bytes is not None:
             self._store_and_assign(i, total, track, owed, should_stop, art_bytes)
 
-    def _extract(self, i: int, total: int, track, should_stop: Callable[[], bool]) -> bytes | None:
+    def _extract(
+        self, i: int, total: int, track: Track, should_stop: Callable[[], bool]
+    ) -> bytes | None:
         """The track's embedded picture; None when there is none to store now (the
         track's line written, an unusable picture marked)."""
         if not track.file_path.exists():
@@ -526,18 +536,18 @@ class CoverArtManager:
         self,
         i: int,
         total: int,
-        track,
+        track: Track,
         owed: _Owed,
         should_stop: Callable[[], bool],
         art_bytes: bytes,
     ) -> None:
+        owner = not_none(track.owner_id, _OWNER)
         try:
-            result = self.add_album_art_with_status(art_bytes, owner_id=track.owner_id)
+            result = self.add_album_art_with_status(art_bytes, owner_id=owner)
             cover_art_id = result.cover_art_id
             if should_stop():
-                # Stored, not yet assigned, and the database may be closing:
-                # an image created for this track is released, never left
-                # without its track.
+                # Stored, not yet assigned, and the database may be closing: an image created
+                # for this track is released, never left without its track.
                 if result.was_created:
                     # Reason: kept as a try so that its broad catch stays visible to the lint.
                     try:  # noqa: SIM105
@@ -549,7 +559,7 @@ class CoverArtManager:
                 raise _Stopped
             try:
                 updated = self.ctx.database.update_track_cover_art_id(
-                    track.uuid_id, cover_art_id, owner_id=track.owner_id
+                    track.uuid_id, cover_art_id, owner_id=owner
                 )
             except DatabaseRefused:
                 # Refused (full, busy): not marked, read again by the next pass.
@@ -650,7 +660,7 @@ class CoverArtManager:
         self._wait(owed)
 
     def _wait(self, owed: _Owed, *, announced: bool = False) -> None:
-        waiting = self._waiting
+        waiting = not_none(self._waiting, "the list of waiting work")
         room = None
         if owed.largest_without_room is not None:
             room = RoomNeeded(self.ctx.cover_art_dir, owed.largest_without_room, waiting.floor)
@@ -671,7 +681,7 @@ class CoverArtManager:
         return _NOT_STORED_LINE % (owed.count, "track" if owed.count == 1 else "tracks", again)
 
     def _hand_back(self) -> None:
-        waiting = self._waiting
+        waiting = not_none(self._waiting, "the list of waiting work")
         # The pool may start the job before its submit returns: the pass counts as
         # running for the teardown from here, and ends when the job has ended.
         running = self._running_pass = Future()
@@ -681,7 +691,7 @@ class CoverArtManager:
             running.set_result(None)
             raise
 
-        def refused(job) -> None:
+        def refused(job: Future[None]) -> None:
             # A pool that refused the job (closed) cancels it, and one whose thread could
             # not start fails it: the art waits on, as it was. Cancelled is asked first,
             # because a cancelled job's exception() raises.
@@ -699,7 +709,7 @@ class CoverArtManager:
         checked before each track and before its write."""
         # The job's own slot only starts the pass; each track's work takes one of its own.
         slot.release()
-        waiting = self._waiting
+        waiting = not_none(self._waiting, "the list of waiting work")
         should_stop = waiting.should_stop
         owed_ids = self._owed_ids
         try:

@@ -10,13 +10,17 @@ carries no ``requires_ffmpeg`` marker.
 
 import signal
 import subprocess
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.conftest import ConfigureApp
+
 
 @pytest.fixture
-def orphan(tmp_path):
+def orphan(tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
     """A long-lived "ffmpeg" whose command line writes into the library's
     ``.staging``, like a conversion ffmpeg left by a hard-killed server.
     ``; :`` stops sh from exec-ing sleep, which would replace the command line."""
@@ -39,7 +43,9 @@ def _wait_dead(proc: subprocess.Popen, timeout: float = 5.0) -> bool:
 
 
 @pytest.mark.integration
-def test_a_real_start_up_kills_an_orphaned_ffmpeg_in_its_staging_dir(configure_app, orphan):
+def test_a_real_start_up_kills_an_orphaned_ffmpeg_in_its_staging_dir(
+    configure_app: ConfigureApp, orphan: subprocess.Popen[bytes]
+) -> None:
     main = configure_app(real_process_list=True)
 
     with TestClient(main.app):
@@ -49,7 +55,9 @@ def test_a_real_start_up_kills_an_orphaned_ffmpeg_in_its_staging_dir(configure_a
     assert orphan.returncode == -signal.SIGKILL
 
 
-def test_by_default_a_start_up_sees_no_foreign_processes(configure_app, orphan):
+def test_by_default_a_start_up_sees_no_foreign_processes(
+    configure_app: ConfigureApp, orphan: subprocess.Popen[bytes]
+) -> None:
     main = configure_app()
 
     with TestClient(main.app):

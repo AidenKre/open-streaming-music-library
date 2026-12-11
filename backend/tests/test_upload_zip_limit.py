@@ -5,6 +5,8 @@ fit fails before its manifest is written, not retryable, with its fixed
 sentence and its source given back."""
 
 import errno
+from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -18,9 +20,13 @@ from app.library import Library
 from app.services.storage_ledger import InsufficientStorage, StorageLedger
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_receipt import owner_dir
+from app.services.upload_validation import UploadValidationWorker
+from app.services.upload_zip import ArchiveLimits
 from app.services.uploads import cancel
+from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.upload_validation_fixtures import BOOT, item_row, source_rows
 from tests.upload_zip_fixtures import (
     CallbackFiles,
@@ -44,30 +50,39 @@ LIBRARY = 100 * 1024
 
 
 @pytest.fixture
-def root(uploads_root):
+def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
-def roomy():
+def roomy() -> ArchiveLimits:
     return tiny_limits()
 
 
-def two():
+def two() -> list[Entry]:
     return [Entry("one.flac", b"\x01" * MEMBER), Entry("two.flac", b"\x02" * MEMBER)]
 
 
-def run(db, root, tmp_path, staged, *, ledger=None):
+def run(
+    db: OwnedTestDatabase,
+    root: Path,
+    tmp_path: Path,
+    staged: object,
+    *,
+    ledger: StorageLedger | None = None,
+) -> LedgerSpy:
     spy = LedgerSpy(ledger or make_ledger(db, tmp_path))
     expander = make_expander(db, root, tmp_path, archive_limits=roomy(), ledger=spy)
     zip_worker(db, root, tmp_path, expander=expander).process_one()
     return spy
 
 
-def no_expand_rows(db):
+def no_expand_rows(db: OwnedTestDatabase) -> bool:
     return sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
 
 
-def test_a_zip_that_does_not_fit_fails_before_its_manifest(db, root, tmp_path):
+def test_a_zip_that_does_not_fit_fails_before_its_manifest(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     staged = stage_zip(db, root, tmp_path, two())
     source_bytes = staged["source"].stat().st_size
     fill_user(db, owner_id=db.owner_id, tracks=1, size=LIBRARY)
@@ -101,7 +116,9 @@ def test_a_zip_that_does_not_fit_fails_before_its_manifest(db, root, tmp_path):
     assert row["source_path"] is None and source_rows(db, staged) == []
 
 
-def test_a_zip_that_fits_only_because_its_source_is_credited_unpacks(db, root, tmp_path):
+def test_a_zip_that_fits_only_because_its_source_is_credited_unpacks(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     staged = stage_zip(db, root, tmp_path, two())
     source_bytes = staged["source"].stat().st_size
     assert UNPACKED <= LIMIT < UNPACKED + source_bytes
@@ -114,7 +131,9 @@ def test_a_zip_that_fits_only_because_its_source_is_credited_unpacks(db, root, t
     assert len(children_of(db, staged)) == 2
 
 
-def test_a_zip_refused_for_free_disk_space_keeps_todays_answer(db, root, tmp_path):
+def test_a_zip_refused_for_free_disk_space_keeps_todays_answer(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     staged = stage_zip(db, root, tmp_path, two())
 
     run(db, root, tmp_path, staged, ledger=make_ledger(db, tmp_path, free=10))
@@ -131,7 +150,9 @@ def test_a_zip_refused_for_free_disk_space_keeps_todays_answer(db, root, tmp_pat
     assert [r["purpose"] for r in source_rows(db, staged)] == ["upload_source"]
 
 
-def test_a_cancelled_zips_children_hold_no_counted_bytes(db, root, tmp_path):
+def test_a_cancelled_zips_children_hold_no_counted_bytes(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     staged = stage_zip(db, root, tmp_path, two())
     db.set_storage_limit(StorageLimitKind.BYTES, LIMIT, owner_id=db.owner_id)
     run(db, root, tmp_path, staged)
@@ -160,11 +181,11 @@ SMALL = 100
 ENTRIES = 40
 
 
-def small_entries():
+def small_entries() -> list[Entry]:
     return [Entry(f"{i:02d}.flac", bytes([i + 1]) * SMALL) for i in range(ENTRIES)]
 
 
-def disk_of(root, staged, entries):
+def disk_of(root: Path, staged: dict, entries: list[Entry]) -> int:
     block = block_size(owner_dir(root, staged["owner_id"]))
     return sum(disk_cost(len(e.data), block) for e in entries)
 
@@ -172,14 +193,16 @@ def disk_of(root, staged, entries):
 class Disk:
     """A fake disk whose free space the test sets."""
 
-    def __init__(self, free=10**12):
+    def __init__(self, free: int = 10**12) -> None:
         self.free = free
 
-    def usage(self, path):
+    def usage(self, path: object) -> SimpleNamespace:
         return SimpleNamespace(free=self.free)
 
 
-def ledger_on(db, tmp_path, disk, *, boot_id=BOOT):
+def ledger_on(
+    db: OwnedTestDatabase, tmp_path: Path, disk: Disk, *, boot_id: str = BOOT
+) -> StorageLedger:
     return StorageLedger(
         db,
         path=tmp_path,
@@ -190,7 +213,7 @@ def ledger_on(db, tmp_path, disk, *, boot_id=BOOT):
     )
 
 
-def unpack_rows(db):
+def unpack_rows(db: OwnedTestDatabase) -> list[dict]:
     return sql(
         db,
         "SELECT purpose, bytes, lease_boot_id FROM storage_reservations"
@@ -198,12 +221,21 @@ def unpack_rows(db):
     )
 
 
-def counted(db):
+def counted(db: OwnedTestDatabase) -> int:
     usage = db.owner_usage(owner_id=db.owner_id, default_limit_bytes=None)
-    return usage.library_known + usage.counted
+    return must(usage.library_known) + must(usage.counted)
 
 
-def held_run(db, root, tmp_path, at_first_member, *, ledger, tokens=None, files=None):
+def held_run(
+    db: OwnedTestDatabase,
+    root: Path,
+    tmp_path: Path,
+    at_first_member: Callable[[UploadValidationWorker], object] | None,
+    *,
+    ledger: StorageLedger,
+    tokens: CancelTokens | None = None,
+    files: FailingFiles | None = None,
+) -> object:
     """One worker step on the queued ZIP; ``at_first_member(worker)`` runs at the
     first write of its first member, while the unpack holds its reservations."""
     seam = files or CallbackFiles(nth=1)
@@ -217,11 +249,14 @@ def held_run(db, root, tmp_path, at_first_member, *, ledger, tokens=None, files=
     )
     worker = zip_worker(db, root, tmp_path, expander=expander, tokens=tokens)
     if at_first_member is not None:
+        assert isinstance(seam, CallbackFiles)
         seam.callback = lambda: at_first_member(worker)
     return worker.process_one()
 
 
-def test_an_unpacking_zip_counts_its_declared_bytes_and_reserves_its_disk_cost(db, root, tmp_path):
+def test_an_unpacking_zip_counts_its_declared_bytes_and_reserves_its_disk_cost(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     entries = small_entries()
     staged = stage_zip(db, root, tmp_path, entries)
     fill_user(db, owner_id=db.owner_id, tracks=1, size=LIBRARY)
@@ -233,7 +268,7 @@ def test_an_unpacking_zip_counts_its_declared_bytes_and_reserves_its_disk_cost(d
     ledger = ledger_on(db, tmp_path, disk)
     seen = {}
 
-    def at_first_member(worker):
+    def at_first_member(worker: object) -> None:
         seen["counted"] = counted(db)
         seen["reserved"] = db.storage_totals(owner_id=db.owner_id).reserved
         late = stage_zip(db, root, tmp_path, [Entry("late.flac", b"\x07" * SMALL)])
@@ -273,7 +308,9 @@ def test_an_unpacking_zip_counts_its_declared_bytes_and_reserves_its_disk_cost(d
 
 
 @pytest.mark.parametrize("why", ["limit", "disk"])
-def test_a_refused_unpack_leaves_no_reservation_of_either_kind(db, root, tmp_path, why):
+def test_a_refused_unpack_leaves_no_reservation_of_either_kind(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, why: str
+) -> None:
     entries = small_entries()
     staged = stage_zip(db, root, tmp_path, entries)
     if why == "limit":
@@ -288,7 +325,9 @@ def test_a_refused_unpack_leaves_no_reservation_of_either_kind(db, root, tmp_pat
     assert unpack_rows(db) == []
 
 
-def test_a_failed_unpack_leaves_no_reservation_of_either_kind(db, root, tmp_path):
+def test_a_failed_unpack_leaves_no_reservation_of_either_kind(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     stage_zip(db, root, tmp_path, small_entries())
     broken = FailingFiles("write_block", OSError(errno.EIO, "I/O error"), nth=1)
 
@@ -300,13 +339,15 @@ def test_a_failed_unpack_leaves_no_reservation_of_either_kind(db, root, tmp_path
     assert unpack_rows(db) == []
 
 
-def test_a_cancelled_unpack_leaves_no_reservation_of_either_kind(db, root, tmp_path):
+def test_a_cancelled_unpack_leaves_no_reservation_of_either_kind(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     staged = stage_zip(db, root, tmp_path, small_entries())
     tokens = CancelTokens()
 
     held = []
 
-    def at_first_member(worker):
+    def at_first_member(worker: object) -> None:
         held.extend(r["purpose"] for r in unpack_rows(db))
         cancel(
             Library(db, staged["owner_id"]),
@@ -332,11 +373,13 @@ def test_a_cancelled_unpack_leaves_no_reservation_of_either_kind(db, root, tmp_p
     assert unpack_rows(db) == []
 
 
-def test_a_dead_boots_unpack_reservations_are_released_at_the_next_start(db, root, tmp_path):
+def test_a_dead_boots_unpack_reservations_are_released_at_the_next_start(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     staged = stage_zip(db, root, tmp_path, small_entries())
     seen = {}
 
-    def at_first_member(worker):
+    def at_first_member(worker: object) -> None:
         # What a server that dies here leaves: both rows leased by its boot.
         seen["held"] = unpack_rows(db)
         ledger_on(db, tmp_path, Disk(), boot_id="boot-next").reconcile()

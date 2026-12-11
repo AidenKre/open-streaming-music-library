@@ -2,34 +2,61 @@ import logging
 import sqlite3
 import threading
 import time
+from collections.abc import Callable, Hashable, Iterable
+from pathlib import Path
+from typing import NoReturn, NotRequired, TypedDict, Unpack
 
 import pytest
 
-from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
-from app.services.work_pool import BUSY_RETRY_S, SourceLevel, WorkLevel, WorkPool
+from app.services.waiting_work import LOOK_INTERVAL_S, RoomNeeded, WaitingWork
+from app.services.work_pool import (
+    BUSY_RETRY_S,
+    Slot,
+    SourceLevel,
+    TickedWorker,
+    WorkLevel,
+    WorkPool,
+)
 from app.services.worker_thread import (
     GIVE_BACK_TRIES,
     PollingWorkerThread,
     PooledPollingWorker,
     PooledWorker,
 )
+from tests.conftest import ConfigureApp
+from tests.rows import must
 
 WAIT_S = 5.0
+
+type _Claim = str | tuple[str, str]
+
+
+class _PooledArgs(TypedDict):
+    pool: WorkPool | None
+    source: str
+    instance: int
+
+
+class _AcquireArgs(TypedDict):
+    source: str
+    should_stop: Callable[[], bool]
+    slots: NotRequired[int]
+    timeout_s: NotRequired[float | None]
 
 
 class _FakeKillRegistry:
     """Records kills; a running tool ends once its own job id is killed."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._lock = threading.Lock()
-        self.kills = []
-        self._ended = {}
+        self.kills: list[Hashable] = []
+        self._ended: dict[Hashable, threading.Event] = {}
 
-    def ended(self, job_id):
+    def ended(self, job_id: Hashable) -> threading.Event:
         with self._lock:
             return self._ended.setdefault(job_id, threading.Event())
 
-    def kill(self, job_id):
+    def kill(self, job_id: Hashable, /) -> None:
         with self._lock:
             self.kills.append(job_id)
         self.ended(job_id).set()
@@ -41,18 +68,18 @@ class _ToolWorker(PooledWorker, PollingWorkerThread):
     thread_name = "fake-tool-worker"
     job_kind = "fake-tool"
 
-    def __init__(self, *, registry, **kw):
+    def __init__(self, *, registry: _FakeKillRegistry, **kw: Unpack[_PooledArgs]) -> None:
         super().__init__(idle_poll_s=0.01, kill_registry=registry, **kw)
         self._registry = registry
-        self.job_ids = []
+        self.job_ids: list[tuple[str, int, int]] = []
         self.in_tool = threading.Event()
 
-    def _tool(self, *, job_id):
+    def _tool(self, *, job_id: Hashable) -> str:
         self.in_tool.set()
         self._registry.ended(job_id).wait(WAIT_S)
         return "done"
 
-    def process_one(self):
+    def process_one(self) -> str:
         job_id = self.job_id(len(self.job_ids) + 1)
         self.job_ids.append(job_id)
         return self._process_step(self._tool, job_id=job_id)
@@ -62,23 +89,23 @@ class _WaitingWorker(PooledWorker, PollingWorkerThread):
     thread_name = "fake-waiting-worker"
     job_kind = "fake-waiting"
 
-    def __init__(self, **kw):
+    def __init__(self, **kw: Unpack[_PooledArgs]) -> None:
         super().__init__(idle_poll_s=WAIT_S, **kw)
         self.steps = 0
         self.second_step = threading.Event()
 
-    def process_one(self):
+    def process_one(self) -> str:
         self.steps += 1
         if self.steps >= 2:
             self.second_step.set()
         return "idle"
 
 
-def _pool(hard_maximum=2):
+def _pool(hard_maximum: int = 2) -> WorkPool:
     return WorkPool(hard_maximum=hard_maximum, base_budget=hard_maximum)
 
 
-def test_instances_sharing_a_kill_registry_never_share_a_job_id():
+def test_instances_sharing_a_kill_registry_never_share_a_job_id() -> None:
     registry = _FakeKillRegistry()
     first = _ToolWorker(registry=registry, pool=None, source="upload_check", instance=0)
     second = _ToolWorker(registry=registry, pool=None, source="upload_check", instance=1)
@@ -89,7 +116,7 @@ def test_instances_sharing_a_kill_registry_never_share_a_job_id():
     assert second.job_id(3) == ("fake-tool", 1, 3)
 
 
-def test_the_thread_name_carries_the_instance_number():
+def test_the_thread_name_carries_the_instance_number() -> None:
     first = _WaitingWorker(pool=None, source="upload_check", instance=0)
     second = _WaitingWorker(pool=None, source="upload_check", instance=1)
     assert first.thread_name != second.thread_name
@@ -97,7 +124,7 @@ def test_the_thread_name_carries_the_instance_number():
     assert second.thread_name.endswith("1")
 
 
-def test_a_stop_kills_only_the_tool_of_its_own_instance():
+def test_a_stop_kills_only_the_tool_of_its_own_instance() -> None:
     registry = _FakeKillRegistry()
     first = _ToolWorker(registry=registry, pool=None, source="upload_check", instance=0)
     second = _ToolWorker(registry=registry, pool=None, source="upload_check", instance=1)
@@ -117,7 +144,7 @@ def test_a_stop_kills_only_the_tool_of_its_own_instance():
     assert first.job_ids[0] != second.job_ids[0]
 
 
-def test_on_tick_ends_the_wait_of_a_worker():
+def test_on_tick_ends_the_wait_of_a_worker() -> None:
     worker = _WaitingWorker(pool=None, source="identity", instance=0)
     worker.start()
     try:
@@ -128,12 +155,12 @@ def test_on_tick_ends_the_wait_of_a_worker():
         assert worker.stop(WAIT_S)
 
 
-def test_a_worker_built_with_a_pool_registers_once():
+def test_a_worker_built_with_a_pool_registers_once() -> None:
     pool = _pool()
-    calls = []
+    calls: list[TickedWorker] = []
     real_register = pool.register_worker
 
-    def counting_register(worker):
+    def counting_register(worker: TickedWorker) -> None:
         calls.append(worker)
         real_register(worker)
 
@@ -147,21 +174,21 @@ def test_a_worker_built_with_a_pool_registers_once():
     assert worker.slot is None
 
 
-def test_a_worker_built_without_a_pool_registers_nowhere():
+def test_a_worker_built_without_a_pool_registers_nowhere() -> None:
     pool = _pool()
     worker = _WaitingWorker(pool=None, source="identity", instance=0)
     assert worker.pool is None
     assert pool._workers == []
 
 
-def test_register_worker_keeps_every_worker_in_order():
+def test_register_worker_keeps_every_worker_in_order() -> None:
     pool = _pool()
     first = _WaitingWorker(pool=pool, source="identity", instance=0)
     second = _WaitingWorker(pool=pool, source="identity", instance=1)
     assert pool._workers == [first, second]
 
 
-def _until(condition, timeout=WAIT_S):
+def _until(condition: Callable[[], object], timeout: float = WAIT_S) -> object:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if condition():
@@ -173,24 +200,31 @@ def _until(condition, timeout=WAIT_S):
 class _Items:
     """Claimable items by level; ``take(None)`` takes the best level."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._items = {level: [] for level in WorkLevel}
+        self._items: dict[WorkLevel, list[_Claim]] = {level: [] for level in WorkLevel}
 
-    def add(self, level, item):
+    def add(self, level: WorkLevel, item: _Claim) -> None:
         with self._lock:
             self._items[level].append(item)
 
-    def best(self):
+    def best(self) -> WorkLevel | None:
         with self._lock:
             return next((level for level in WorkLevel if self._items[level]), None)
 
-    def take(self, level):
+    def take(self, level: WorkLevel | None) -> _Claim | None:
         with self._lock:
             for at in WorkLevel if level is None else (level,):
                 if self._items[at]:
                     return self._items[at].pop(0)
             return None
+
+
+class _ShapeArgs(TypedDict):
+    pool: WorkPool | None
+    level: WorkLevel | SourceLevel
+    instance: NotRequired[int]
+    run: NotRequired[Callable[[_Claim, Slot | None], object]]
 
 
 class _CheckerShape(PooledPollingWorker):
@@ -199,49 +233,63 @@ class _CheckerShape(PooledPollingWorker):
     thread_name = "fake-checker"
     job_kind = "fake-checker"
 
-    def __init__(self, items, *, pool, level, instance=0, source="upload_check", run=None):
+    def __init__(
+        self,
+        items: _Items,
+        *,
+        pool: WorkPool | None,
+        level: WorkLevel | SourceLevel,
+        instance: int = 0,
+        source: str = "upload_check",
+        run: Callable[[_Claim, Slot | None], object] | None = None,
+    ) -> None:
         super().__init__(
             pool=pool, source=source, instance=instance, level=level, idle_poll_s=WAIT_S
         )
         self.items = items
         self._run = run
-        self.claims = []  # (level asked, slot held at the claim)
-        self.runs = []  # (claim, slot)
-        self.failed = []
-        self.given_back = []
-        self.idle_waits = []
+        self.claims: list[tuple[WorkLevel | None, Slot | None]] = []  # (level asked, slot held)
+        self.runs: list[tuple[_Claim, Slot | None]] = []  # (claim, slot)
+        self.failed: list[tuple[_Claim, BaseException]] = []
+        self.given_back: list[_Claim] = []
+        self.idle_waits: list[float | None] = []
         self.waiting = threading.Event()
 
-    def claim(self, level):
+    def claim(self, level: WorkLevel | None) -> _Claim | None:
         self.claims.append((level, self.slot))
         return self.items.take(level)
 
-    def run(self, claim, slot):
+    def run(self, claim: _Claim, slot: Slot | None) -> object:
         self.runs.append((claim, slot))
         if self._run is not None:
             return self._run(claim, slot)
         return "done"
 
-    def give_back(self, claim):
+    def give_back(self, claim: _Claim) -> None:
         self.given_back.append(claim)
 
-    def fail(self, claim, error):
+    def fail(self, claim: _Claim, error: BaseException) -> None:
         self.failed.append((claim, error))
 
-    def _wait(self, timeout):
+    def _wait(self, timeout: float | None) -> None:
         self.idle_waits.append(timeout)
         self.waiting.set()
         super()._wait(timeout)
 
 
-def _source_level(items, pool, workers, query=None):
+def _source_level(
+    items: _Items,
+    pool: WorkPool,
+    workers: list[_CheckerShape],
+    query: Callable[[], WorkLevel | None] | None = None,
+) -> SourceLevel:
     return SourceLevel(
         "upload_check", query or items.best, pool=pool, wake=lambda: [w.wake() for w in workers]
     )
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_the_slot_is_taken_before_the_claim(hard_maximum):
+def test_the_slot_is_taken_before_the_claim(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
@@ -262,13 +310,13 @@ def test_the_slot_is_taken_before_the_claim(hard_maximum):
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_an_empty_interactive_claim_releases_refreshes_and_asks_again(hard_maximum):
+def test_an_empty_interactive_claim_releases_refreshes_and_asks_again(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "bulk item")
     answers = [WorkLevel.INTERACTIVE]  # the first answer is out of date
 
-    def query():
+    def query() -> WorkLevel | None:
         return answers.pop(0) if answers else items.best()
 
     workers = []
@@ -280,57 +328,59 @@ def test_an_empty_interactive_claim_releases_refreshes_and_asks_again(hard_maxim
     try:
         assert _until(lambda: worker.runs)
         (first_asked, first_slot), (second_asked, second_slot) = worker.claims[:2]
-        assert first_asked is first_slot.level is WorkLevel.INTERACTIVE
-        assert first_slot.released
-        assert second_asked is second_slot.level is WorkLevel.BULK
+        assert first_asked is must(first_slot).level is WorkLevel.INTERACTIVE
+        assert must(first_slot).released
+        assert second_asked is must(second_slot).level is WorkLevel.BULK
         assert second_slot is not first_slot
         # The interactive slot never claimed a bulk item.
-        assert all(asked is slot.level for asked, slot in worker.claims)
+        assert all(asked is must(slot).level for asked, slot in worker.claims)
         assert worker.runs == [("bulk item", second_slot)]
     finally:
         assert worker.stop(WAIT_S)
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_raising_run_frees_the_slot_and_fails_the_claim(hard_maximum):
+def test_a_raising_run_frees_the_slot_and_fails_the_claim(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
     error = RuntimeError("the step broke")
 
-    def run(claim, slot):
+    def run(claim: _Claim, slot: Slot | None) -> NoReturn:
         raise error
 
     worker = _CheckerShape(items, pool=pool, level=WorkLevel.BULK, run=run)
     worker.run_step()
     _claimed, slot = worker.runs[0]
     assert worker.failed == [("a", error)]
-    assert slot.released
+    assert must(slot).released
     assert pool.running == 0
     assert pool._finished["upload_check"] == 1
     assert worker.slot is None
 
 
-class _StopOnGrant:
+class _StopOnGrant(WorkPool):
     """A pool whose grant is followed at once by a stop of the worker."""
 
-    def __init__(self, pool):
+    def __init__(self, pool: WorkPool) -> None:
         self.pool = pool
-        self.worker = None
-        self.slots = []
+        self.worker: _CheckerShape | None = None
+        self.slots: list[Slot | None] = []
 
-    def register_worker(self, worker):
+    def register_worker(self, worker: TickedWorker) -> None:
         self.pool.register_worker(worker)
 
-    def acquire(self, level, **kw):
+    def acquire(
+        self, level: WorkLevel | Callable[[], WorkLevel | None], **kw: Unpack[_AcquireArgs]
+    ) -> Slot | None:
         slot = self.pool.acquire(level, **kw)
         self.slots.append(slot)
-        self.worker.request_stop()
+        must(self.worker).request_stop()
         return slot
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_stop_between_grant_and_claim_claims_nothing_and_releases(hard_maximum):
+def test_a_stop_between_grant_and_claim_claims_nothing_and_releases(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     stopping = _StopOnGrant(pool)
     items = _Items()
@@ -346,7 +396,7 @@ def test_a_stop_between_grant_and_claim_claims_nothing_and_releases(hard_maximum
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_after_a_stop_nothing_is_claimed(hard_maximum):
+def test_after_a_stop_nothing_is_claimed(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
@@ -362,7 +412,7 @@ def test_after_a_stop_nothing_is_claimed(hard_maximum):
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_withdrawal_waits_with_no_poll_until_a_refresh_wakes_it(hard_maximum):
+def test_a_withdrawal_waits_with_no_poll_until_a_refresh_wakes_it(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     workers = []
@@ -385,14 +435,14 @@ def test_a_withdrawal_waits_with_no_poll_until_a_refresh_wakes_it(hard_maximum):
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_only_a_job_that_ended_counts_as_finished(hard_maximum):
+def test_only_a_job_that_ended_counts_as_finished(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     worker = _CheckerShape(items, pool=pool, level=WorkLevel.BULK)
     worker.start()
     try:
         assert worker.waiting.wait(WAIT_S)
-        assert worker.claims and worker.claims[0][1].released
+        assert worker.claims and must(worker.claims[0][1]).released
         assert worker.idle_waits == [None]
         assert pool._finished["upload_check"] == 0
         items.add(WorkLevel.BULK, "a")
@@ -410,11 +460,11 @@ class _ImporterShape(_CheckerShape):
     thread_name = "fake-importer"
     job_kind = "fake-importer"
 
-    def __init__(self, items, **kw):
+    def __init__(self, items: _Items, **kw: Unpack[_ShapeArgs]) -> None:
         super().__init__(items, source="upload_import", **kw)
-        self.unrecorded = []
+        self.unrecorded: list[str] = []
 
-    def claim(self, level):
+    def claim(self, level: WorkLevel | None) -> _Claim | None:
         claimed = super().claim(level)
         if claimed is None and level in (None, WorkLevel.BULK) and self.unrecorded:
             return ("retry", self.unrecorded.pop(0))
@@ -422,12 +472,12 @@ class _ImporterShape(_CheckerShape):
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_the_importer_shape_retries_unrecorded_work_in_one_bulk_slot(hard_maximum):
+def test_the_importer_shape_retries_unrecorded_work_in_one_bulk_slot(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     workers = []
 
-    def query():
+    def query() -> WorkLevel | None:
         if any(w.unrecorded for w in workers):
             return items.best() or WorkLevel.BULK
         return items.best()
@@ -445,20 +495,20 @@ def test_the_importer_shape_retries_unrecorded_work_in_one_bulk_slot(hard_maximu
         assert _until(lambda: worker.runs)
         claimed, slot = worker.runs[0]
         assert claimed == ("retry", "operation")
-        assert slot.level is WorkLevel.BULK and slot.count == 1
+        assert must(slot).level is WorkLevel.BULK and must(slot).count == 1
         assert _until(lambda: pool._finished["upload_import"] == 1)
     finally:
         assert worker.stop(WAIT_S)
 
 
-def test_at_a_hard_maximum_of_one_an_interactive_claim_runs_beside_a_long_bulk_step():
+def test_at_a_hard_maximum_of_one_an_interactive_claim_runs_beside_a_long_bulk_step() -> None:
     pool = WorkPool(hard_maximum=1, base_budget=1)
     items = _Items()
     items.add(WorkLevel.BULK, "long bulk")
     in_bulk = threading.Event()
     bulk_may_end = threading.Event()
 
-    def run(claim, slot):
+    def run(claim: _Claim, slot: Slot | None) -> str:
         if claim == "long bulk":
             in_bulk.set()
             bulk_may_end.wait(WAIT_S)
@@ -479,9 +529,9 @@ def test_at_a_hard_maximum_of_one_an_interactive_claim_runs_beside_a_long_bulk_s
         assert _until(lambda: second.runs)
         claimed, slot = second.runs[0]
         assert claimed == "interactive"
-        assert slot.level is WorkLevel.INTERACTIVE
+        assert must(slot).level is WorkLevel.INTERACTIVE
         assert not bulk_may_end.is_set() and first.runs[0][0] == "long bulk"
-        assert not first.runs[0][1].released
+        assert not must(first.runs[0][1]).released
     finally:
         bulk_may_end.set()
         first.request_stop()
@@ -490,7 +540,7 @@ def test_at_a_hard_maximum_of_one_an_interactive_claim_runs_beside_a_long_bulk_s
         assert second.join(WAIT_S)
 
 
-def _busy():
+def _busy() -> sqlite3.OperationalError:
     return sqlite3.OperationalError("database is locked")
 
 
@@ -499,8 +549,15 @@ class _BusyShape(_CheckerShape):
     only records the timeout (and runs ``on_wait``), so no test waits for real."""
 
     def __init__(
-        self, items, *, claim_errors=(), give_back_errors=(), fail_errors=(), on_wait=None, **kw
-    ):
+        self,
+        items: _Items,
+        *,
+        claim_errors: Iterable[BaseException] = (),
+        give_back_errors: Iterable[BaseException] = (),
+        fail_errors: Iterable[BaseException] = (),
+        on_wait: Callable[["_BusyShape"], None] | None = None,
+        **kw: Unpack[_ShapeArgs],
+    ) -> None:
         super().__init__(items, **kw)
         self._claim_errors = list(claim_errors)
         self._give_back_errors = list(give_back_errors)
@@ -508,35 +565,35 @@ class _BusyShape(_CheckerShape):
         self._on_wait = on_wait
         self.give_back_tries = 0
 
-    def claim(self, level):
+    def claim(self, level: WorkLevel | None) -> _Claim | None:
         if self._claim_errors:
             self.claims.append((level, self.slot))
             raise self._claim_errors.pop(0)
         return super().claim(level)
 
-    def give_back(self, claim):
+    def give_back(self, claim: _Claim) -> None:
         self.give_back_tries += 1
         if self._give_back_errors:
             raise self._give_back_errors.pop(0)
         super().give_back(claim)
 
-    def fail(self, claim, error):
+    def fail(self, claim: _Claim, error: BaseException) -> None:
         if self._fail_errors:
             raise self._fail_errors.pop(0)
         super().fail(claim, error)
 
-    def _wait(self, timeout):
+    def _wait(self, timeout: float | None) -> None:
         self.idle_waits.append(timeout)
         if self._on_wait is not None:
             self._on_wait(self)
 
 
-def _raise_busy(claim, slot):
+def _raise_busy(claim: _Claim, slot: Slot | None) -> NoReturn:
     raise _busy()
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_busy_run_gives_the_claim_back_instead_of_failing_it(hard_maximum):
+def test_a_busy_run_gives_the_claim_back_instead_of_failing_it(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
@@ -546,14 +603,14 @@ def test_a_busy_run_gives_the_claim_back_instead_of_failing_it(hard_maximum):
     assert worker.given_back == ["a"]
     assert worker.idle_waits == [BUSY_RETRY_S]
     _claimed, slot = worker.runs[0]
-    assert slot.released
+    assert must(slot).released
     assert pool.running == 0
     assert pool._finished["upload_check"] == 0  # a give-back is not a job that ended
     assert worker.slot is None
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_busy_claim_gives_nothing_back_and_waits_before_asking_again(hard_maximum):
+def test_a_busy_claim_gives_nothing_back_and_waits_before_asking_again(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
@@ -564,14 +621,14 @@ def test_a_busy_claim_gives_nothing_back_and_waits_before_asking_again(hard_maxi
     assert worker.give_back_tries == 0
     assert worker.runs == []
     assert worker.idle_waits == [BUSY_RETRY_S]
-    assert worker.claims[0][1].released
+    assert must(worker.claims[0][1]).released
     assert pool.running == 0
     worker.run_step()
     assert worker.runs[0][0] == "a"
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_busy_give_back_is_tried_again_until_it_lands(hard_maximum):
+def test_a_busy_give_back_is_tried_again_until_it_lands(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
@@ -587,7 +644,9 @@ def test_a_busy_give_back_is_tried_again_until_it_lands(hard_maximum):
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_level_that_stays_while_the_claim_finds_nothing_waits_once_per_step(hard_maximum):
+def test_a_level_that_stays_while_the_claim_finds_nothing_waits_once_per_step(
+    hard_maximum: int,
+) -> None:
     pool = _pool(hard_maximum)
     items = _Items()  # nothing claimable, yet the query keeps answering a level
     workers = []
@@ -603,12 +662,12 @@ def test_a_level_that_stays_while_the_claim_finds_nothing_waits_once_per_step(ha
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_level_that_goes_away_after_an_empty_claim_adds_no_idle_wait(hard_maximum):
+def test_a_level_that_goes_away_after_an_empty_claim_adds_no_idle_wait(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     answers = [WorkLevel.BULK]  # then None: the refresh after the empty claim withdraws
 
-    def query():
+    def query() -> WorkLevel | None:
         return answers.pop(0) if answers else None
 
     workers = []
@@ -624,7 +683,7 @@ def test_a_level_that_goes_away_after_an_empty_claim_adds_no_idle_wait(hard_maxi
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_workers_own_refresh_does_not_end_its_idle_wait(hard_maximum):
+def test_a_workers_own_refresh_does_not_end_its_idle_wait(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()  # nothing claimable, yet the level stays bulk
     workers = []
@@ -634,7 +693,9 @@ def test_a_workers_own_refresh_does_not_end_its_idle_wait(hard_maximum):
     workers.append(worker)  # from now on the source's refresh wakes it, as the app's sources do
     wake_set_at_wait = []
 
-    def wait(timeout):  # what the real wait would see at its start; then taken out, as it does
+    def wait(
+        timeout: float | None,
+    ) -> None:  # what the real wait would see at its start; then taken out, as it does
         wake_set_at_wait.append(worker._wake.is_set())
         worker._wake.clear()
 
@@ -649,7 +710,9 @@ def test_a_workers_own_refresh_does_not_end_its_idle_wait(hard_maximum):
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_an_empty_claim_at_a_level_that_stays_does_not_wake_the_other_workers(hard_maximum):
+def test_an_empty_claim_at_a_level_that_stays_does_not_wake_the_other_workers(
+    hard_maximum: int,
+) -> None:
     pool = _pool(hard_maximum)
     items = _Items()  # nothing claimable, yet the level stays bulk
     answer = [WorkLevel.BULK]
@@ -675,7 +738,7 @@ def test_an_empty_claim_at_a_level_that_stays_does_not_wake_the_other_workers(ha
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_busy_wait_holds_no_slot(hard_maximum):
+def test_a_busy_wait_holds_no_slot(hard_maximum: int) -> None:
     pool = WorkPool(hard_maximum=hard_maximum, base_budget=hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
@@ -683,13 +746,13 @@ def test_a_busy_wait_holds_no_slot(hard_maximum):
     may_go_on = threading.Event()
     at_waits = []  # (timeout, give_back tries, slots running, run's slot released)
 
-    def on_wait(worker):
+    def on_wait(worker: _BusyShape) -> None:
         at_waits.append(
             (
                 worker.idle_waits[-1],
                 worker.give_back_tries,
                 pool.running,
-                worker.runs[0][1].released,
+                must(worker.runs[0][1]).released,
             )
         )
         if len(at_waits) == 1:
@@ -735,7 +798,7 @@ def test_a_busy_wait_holds_no_slot(hard_maximum):
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_stop_during_the_give_back_retries_ends_the_loop(hard_maximum):
+def test_a_stop_during_the_give_back_retries_ends_the_loop(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
@@ -758,13 +821,13 @@ def test_a_stop_during_the_give_back_retries_ends_the_loop(hard_maximum):
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_an_operational_error_that_is_not_busy_fails_the_claim(hard_maximum):
+def test_an_operational_error_that_is_not_busy_fails_the_claim(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
     error = sqlite3.OperationalError("no such table: upload_items")
 
-    def run(claim, slot):
+    def run(claim: _Claim, slot: Slot | None) -> NoReturn:
         raise error
 
     worker = _BusyShape(items, pool=pool, level=WorkLevel.BULK, run=run)
@@ -775,7 +838,7 @@ def test_an_operational_error_that_is_not_busy_fails_the_claim(hard_maximum):
     assert pool._finished["upload_check"] == 1
 
 
-def _disk_error():
+def _disk_error() -> sqlite3.OperationalError:
     return sqlite3.OperationalError("disk I/O error")
 
 
@@ -786,13 +849,15 @@ CLAIM_FAILED_LINE = (
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_claim_error_is_logged_and_the_worker_goes_on(hard_maximum, caplog):
+def test_a_claim_error_is_logged_and_the_worker_goes_on(
+    hard_maximum: int, caplog: pytest.LogCaptureFixture
+) -> None:
     pool = WorkPool(hard_maximum=hard_maximum, base_budget=hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
     alive_at_wait = []
 
-    def on_wait(worker):
+    def on_wait(worker: _BusyShape) -> None:
         alive_at_wait.append(worker.is_alive())
         if worker.runs:
             worker.request_stop()
@@ -813,7 +878,7 @@ def test_a_claim_error_is_logged_and_the_worker_goes_on(hard_maximum, caplog):
     assert worker.idle_waits[0] == WAIT_S
     assert alive_at_wait[0] is True
     claimed, slot = worker.runs[0]
-    assert claimed == "a" and slot.released
+    assert claimed == "a" and must(slot).released
     assert pool.running == 0
     lines = [r.getMessage() for r in caplog.records]
     assert lines.count(CLAIM_FAILED_LINE) == 1
@@ -821,11 +886,13 @@ def test_a_claim_error_is_logged_and_the_worker_goes_on(hard_maximum, caplog):
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_claim_error_that_repeats_every_step_is_logged_once(hard_maximum, caplog):
+def test_a_claim_error_that_repeats_every_step_is_logged_once(
+    hard_maximum: int, caplog: pytest.LogCaptureFixture
+) -> None:
     pool = WorkPool(hard_maximum=hard_maximum, base_budget=hard_maximum)
     steps = 50
 
-    def on_wait(worker):
+    def on_wait(worker: _BusyShape) -> None:
         if len(worker.idle_waits) >= steps:
             worker.request_stop()
 
@@ -845,8 +912,8 @@ def test_a_claim_error_that_repeats_every_step_is_logged_once(hard_maximum, capl
 
 
 def test_a_repeating_claim_error_is_logged_again_after_an_hour_and_after_a_claim_that_returned(
-    caplog,
-):
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     now = {"t": 1000.0}
     items = _Items()
     worker = _BusyShape(
@@ -870,12 +937,14 @@ def test_a_repeating_claim_error_is_logged_again_after_an_hour_and_after_a_claim
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_failed_fail_gives_the_item_back_and_the_worker_goes_on(hard_maximum, caplog):
+def test_a_failed_fail_gives_the_item_back_and_the_worker_goes_on(
+    hard_maximum: int, caplog: pytest.LogCaptureFixture
+) -> None:
     pool = WorkPool(hard_maximum=hard_maximum, base_budget=hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
 
-    def run(claim, slot):
+    def run(claim: _Claim, slot: Slot | None) -> str:
         if claim == "a":
             raise RuntimeError("the step broke")
         return "done"
@@ -901,13 +970,13 @@ def test_a_failed_fail_gives_the_item_back_and_the_worker_goes_on(hard_maximum, 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_a_give_back_error_that_is_not_busy_is_logged_once_and_tried_again_until_it_lands(
-    hard_maximum, caplog
-):
+    hard_maximum: int, caplog: pytest.LogCaptureFixture
+) -> None:
     pool = WorkPool(hard_maximum=hard_maximum, base_budget=hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
 
-    def run(claim, slot):
+    def run(claim: _Claim, slot: Slot | None) -> str:
         if claim == "a":
             raise _busy()
         return "done"
@@ -936,13 +1005,13 @@ def test_a_give_back_error_that_is_not_busy_is_logged_once_and_tried_again_until
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_a_give_back_that_keeps_failing_waits_on_the_list_after_a_bound_with_one_warning(
-    hard_maximum, caplog
-):
+    hard_maximum: int, caplog: pytest.LogCaptureFixture
+) -> None:
     pool = WorkPool(hard_maximum=hard_maximum, base_budget=hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
 
-    def run(claim, slot):
+    def run(claim: _Claim, slot: Slot | None) -> str:
         if claim == "a":
             raise _busy()
         return "done"
@@ -982,7 +1051,9 @@ def test_a_give_back_that_keeps_failing_waits_on_the_list_after_a_bound_with_one
     assert worker.give_back_tries == GIVE_BACK_TRIES + 1
 
 
-def test_without_the_list_a_give_back_that_keeps_failing_is_given_up_with_one_warning(caplog):
+def test_without_the_list_a_give_back_that_keeps_failing_is_given_up_with_one_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     worker = _BusyShape(
         _Items(),
         pool=_pool(1),
@@ -997,7 +1068,7 @@ def test_without_the_list_a_give_back_that_keeps_failing_is_given_up_with_one_wa
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_busy_give_back_is_tried_again_beyond_the_bound(hard_maximum):
+def test_a_busy_give_back_is_tried_again_beyond_the_bound(hard_maximum: int) -> None:
     pool = WorkPool(hard_maximum=hard_maximum, base_budget=hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
@@ -1015,8 +1086,8 @@ def test_a_busy_give_back_is_tried_again_beyond_the_bound(hard_maximum):
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_a_give_back_in_the_loop_that_is_not_busy_is_tried_again_after_the_slot_is_released(
-    hard_maximum,
-):
+    hard_maximum: int,
+) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
@@ -1032,16 +1103,16 @@ def test_a_give_back_in_the_loop_that_is_not_busy_is_tried_again_after_the_slot_
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_claimed_step_that_ends_in_error_waits_before_the_next_claim(hard_maximum):
+def test_a_claimed_step_that_ends_in_error_waits_before_the_next_claim(hard_maximum: int) -> None:
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
     worker = None
 
-    def run(claim, slot):
-        if claim == "a" and not worker.given_back:
+    def run(claim: _Claim, slot: Slot | None) -> str:
+        if claim == "a" and not must(worker).given_back:
             # Its result could not be written: given back once the slot is released.
-            worker._give_back_later = claim
+            must(worker)._give_back_later = claim
             return "error"
         return "done"
 
@@ -1064,7 +1135,7 @@ def test_a_claimed_step_that_ends_in_error_waits_before_the_next_claim(hard_maxi
     assert pool.running == 0
 
 
-def _queue_statements(tmp_path, monkeypatch, *, users: int) -> dict:
+def _queue_statements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, users: int) -> dict:
     """The statements each claim and each level read of the check queue and the import
     queue runs, with ``users`` users of whom only the last has work."""
     from pathlib import Path
@@ -1108,8 +1179,8 @@ def _queue_statements(tmp_path, monkeypatch, *, users: int) -> dict:
 
 
 def test_a_claim_and_a_level_read_run_as_many_statements_with_fifty_users_as_with_one(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     one, one_owner = _queue_statements(tmp_path, monkeypatch, users=1)
     fifty, fifty_owner = _queue_statements(tmp_path, monkeypatch, users=50)
 
@@ -1132,7 +1203,7 @@ def test_a_claim_and_a_level_read_run_as_many_statements_with_fifty_users_as_wit
     assert {name: n for name, (n, _) in fifty.items()} == {name: n for name, (n, _) in one.items()}
 
 
-def test_process_one_with_no_arguments_claims_at_any_level_without_a_slot():
+def test_process_one_with_no_arguments_claims_at_any_level_without_a_slot() -> None:
     items = _Items()
     items.add(WorkLevel.MAINTENANCE, "m")
     items.add(WorkLevel.INTERACTIVE, "i")
@@ -1146,7 +1217,7 @@ def test_process_one_with_no_arguments_claims_at_any_level_without_a_slot():
     assert worker.process_one() == "idle"
 
 
-def test_a_worker_without_a_pool_never_starts_a_loop():
+def test_a_worker_without_a_pool_never_starts_a_loop() -> None:
     items = _Items()
     items.add(WorkLevel.BULK, "a")
     worker = _CheckerShape(items, pool=None, level=WorkLevel.BULK)
@@ -1164,8 +1235,8 @@ def test_a_worker_without_a_pool_never_starts_a_loop():
 
 
 def test_a_teardown_ends_workers_waiting_for_a_slot_within_the_one_deadline(
-    configure_app, monkeypatch
-):
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The shutdown half of the crash case: workers blocked in ``acquire`` end
     when the teardown closes the pool, within the one join deadline, and none
     of them holds or leaves a leased item."""
@@ -1197,7 +1268,7 @@ def test_a_teardown_ends_workers_waiting_for_a_slot_within_the_one_deadline(
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_a_late_give_back_that_fails_again_waits_on_the_list_again(hard_maximum):
+def test_a_late_give_back_that_fails_again_waits_on_the_list_again(hard_maximum: int) -> None:
     worker = _BusyShape(
         _Items(),
         pool=_pool(hard_maximum),
@@ -1220,24 +1291,28 @@ def test_a_late_give_back_that_fails_again_waits_on_the_list_again(hard_maximum)
     assert worker.given_back == ["a"]
 
 
-class _OrderedPool:
+class _OrderedPool(WorkPool):
     """A pool that records each request in ``order``; ``during`` runs while a
     request waits (before its grant)."""
 
-    def __init__(self, pool, order, during=None):
+    def __init__(
+        self, pool: WorkPool, order: list[str], during: Callable[[], object] | None = None
+    ) -> None:
         self.pool, self.order, self.during = pool, order, during
 
-    def register_worker(self, worker):
+    def register_worker(self, worker: TickedWorker) -> None:
         self.pool.register_worker(worker)
 
-    def acquire(self, level, **kw):
+    def acquire(
+        self, level: WorkLevel | Callable[[], WorkLevel | None], **kw: Unpack[_AcquireArgs]
+    ) -> Slot | None:
         self.order.append("acquire")
         if self.during is not None:
             self.during()
         return self.pool.acquire(level, **kw)
 
 
-def _owed_work(worker, order, now):
+def _owed_work(worker: _CheckerShape, order: list[str], now: list[float]) -> None:
     """One owed write waiting on the worker's list, due at the next look."""
     worker.waiting_work = WaitingWork(clock=lambda: now[0])
     worker._wait_on_list(("owed",), (), lambda: order.append("owed"))
@@ -1245,14 +1320,14 @@ def _owed_work(worker, order, now):
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_owed_work_handed_back_runs_before_a_slot_is_asked_for(hard_maximum):
+def test_owed_work_handed_back_runs_before_a_slot_is_asked_for(hard_maximum: int) -> None:
     order, now = [], [0.0]
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
     worker = _CheckerShape(items, pool=_OrderedPool(pool, order), level=WorkLevel.BULK)
     _owed_work(worker, order, now)
-    worker.waiting_work.pass_due(now[0])
+    must(worker.waiting_work).pass_due(now[0])
 
     worker.run_step()
 
@@ -1261,7 +1336,9 @@ def test_owed_work_handed_back_runs_before_a_slot_is_asked_for(hard_maximum):
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_owed_work_handed_back_while_a_slot_is_awaited_runs_before_a_new_check(hard_maximum):
+def test_owed_work_handed_back_while_a_slot_is_awaited_runs_before_a_new_check(
+    hard_maximum: int,
+) -> None:
     order, now = [], [0.0]
     pool = _pool(hard_maximum)
     items = _Items()
@@ -1289,7 +1366,9 @@ def test_owed_work_handed_back_while_a_slot_is_awaited_runs_before_a_new_check(h
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_owed_work_handed_back_while_a_slot_is_awaited_runs_holding_no_slot(hard_maximum):
+def test_owed_work_handed_back_while_a_slot_is_awaited_runs_holding_no_slot(
+    hard_maximum: int,
+) -> None:
     order, now = [], [0.0]
     pool = _pool(hard_maximum)
     items = _Items()
@@ -1317,19 +1396,29 @@ def test_owed_work_handed_back_while_a_slot_is_awaited_runs_holding_no_slot(hard
 class _RecordingList:
     """A fake waiting list that records the keys it is asked to wait on."""
 
-    def __init__(self):
-        self.waits = []
+    def __init__(self) -> None:
+        self.waits: list[Hashable] = []
 
-    def wait(self, key, version, reason, hand_back, room=None, own=None):
+    def wait(
+        self,
+        key: Hashable,
+        version: Hashable,
+        reason: str | Iterable[str] | None,
+        hand_back: Callable[[], object],
+        room: RoomNeeded | None = None,
+        own: str | tuple[str, ...] | None = None,
+    ) -> None:
         self.waits.append(key)
 
 
-def test_a_failed_handed_back_retry_waits_again_and_the_next_one_still_runs(caplog):
+def test_a_failed_handed_back_retry_waits_again_and_the_next_one_still_runs(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     worker = _CheckerShape(_Items(), pool=_pool(1), level=WorkLevel.BULK)
     worker.waiting_work = _RecordingList()
     ran = []
 
-    def failing():
+    def failing() -> NoReturn:
         raise RuntimeError("the late write failed")
 
     worker._handed_back = {("first",): failing, ("second",): lambda: ran.append("second")}
@@ -1338,7 +1427,7 @@ def test_a_failed_handed_back_retry_waits_again_and_the_next_one_still_runs(capl
         worker.run_step()
 
     assert ran == ["second"]
-    assert worker.waiting_work.waits == [("first",)]
+    assert must(worker.waiting_work).waits == [("first",)]
     assert f"{worker.thread_name}: a handed-back retry failed (RuntimeError); it waits again" in [
         r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
     ]

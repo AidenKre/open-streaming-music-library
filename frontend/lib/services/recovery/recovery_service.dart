@@ -62,18 +62,20 @@ class RecoveryService {
     _inFlight[trigger] = done.future;
     void release() {
       if (identical(_inFlight[trigger], done.future)) {
-        _inFlight.remove(trigger);
+        unawaited(_inFlight.remove(trigger));
       }
     }
 
-    _run(trigger, release)
-        .catchError((Object e, StackTrace st) {
-          developer.log('recovery run failed', name: 'recovery', error: e);
-        })
-        .whenComplete(() {
-          release();
-          done.complete();
-        });
+    unawaited(
+      _run(trigger, release)
+          .catchError((Object e, StackTrace st) {
+            developer.log('recovery run failed', name: 'recovery', error: e);
+          })
+          .whenComplete(() {
+            release();
+            done.complete();
+          }),
+    );
     return done.future;
   }
 
@@ -106,7 +108,7 @@ class RecoveryService {
     // future itself, and whenComplete would then wait on it (self-deadlock).
     await (_networkPhase[trigger] ??= _runNetworked(trigger, gate, networked)
         .whenComplete(() {
-          _networkPhase.remove(trigger);
+          unawaited(_networkPhase.remove(trigger));
         }));
   }
 

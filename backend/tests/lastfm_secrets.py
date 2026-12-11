@@ -30,7 +30,7 @@ def assert_no_secret(text: str, where: str, secrets: Iterable[str] = ALL) -> Non
             raise AssertionError(f"secret #{index} leaked into {where}")
 
 
-def assert_secret_equal(actual, expected: str, what: str) -> None:
+def assert_secret_equal(actual: object, expected: str, what: str) -> None:
     """Equality without pytest's diff, which would print both values."""
     __tracebackhide__ = True
     if actual != expected:

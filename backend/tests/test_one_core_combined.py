@@ -13,8 +13,10 @@ and fails with a message, never hangs.
 import threading
 import time
 import zipfile
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, TypedDict, Unpack
 from unittest.mock import MagicMock
 from uuid import UUID
 
@@ -22,6 +24,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.library import Library
+from app.models.api_return_models import PatchTrackResponse
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.routers import tracks as tracks_router
@@ -38,13 +41,18 @@ from app.services import (
     transcoder,
     upload_zip,
 )
-from app.services.ffmpeg_runner import NO_OPTIONS, ToolLane
+from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
+from app.services.duplicate_detection import DuplicateMatch
+from app.services.ffmpeg_runner import NO_OPTIONS, ToolLane, ToolOptions
 from app.services.file_watcher import FileWatcher
-from app.services.identity_worker import IdentityWorkerShared
+from app.services.fingerprinter import Fingerprinter
+from app.services.identity_worker import AudioIdentityWorker, IdentityWorkerShared
 from app.services.import_outcome import ImportOutcome, file_signature
 from app.services.settle_check import SETTLE_WINDOW_S, SettleCheck, make_settle_refresh
 from app.services.track_edit import TrackPatchRequest
 from app.services.track_locks import TrackLocks
+from app.services.upload_commit import UploadCommitWorker
+from app.services.upload_validation import UploadValidationWorker
 from app.services.work_pool import (
     AGEING_S,
     TICK_S,
@@ -59,12 +67,15 @@ from app.services.work_pool import (
     hard_maximum,
 )
 from tests import identity_worker_fakes, tool_call_capture
+from tests.conftest import LockOrderGuard
+from tests.database_fixtures import OwnedTestDatabase
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
 from tests.identity_worker_fakes import FakeClock, FakeFingerprinter
 from tests.identity_worker_fakes import FakeCompute as FakeHash
 from tests.identity_worker_fakes import make_worker as make_identity_worker
 from tests.identity_worker_fixtures import add_track as add_identity_track
 from tests.identity_worker_fixtures import identity
+from tests.rows import must
 from tests.test_encoder_coordinator import ADMIN_OWNER, _make_coordinator
 from tests.test_identity_worker_pool import _bulk_holding, _bulk_waiters, _match_only
 from tests.test_tag_edit_slot import BUSY_BODY
@@ -79,6 +90,7 @@ from tests.upload_validation_fixtures import (
     FINGERPRINTER,
     FakeCompute,
     FakeProbe,
+    ProbeKwargs,
     detected,
     item_row,
     stage_item,
@@ -94,29 +106,47 @@ ALL_GRANTS = 60  # the same bound for the case with every kind of work at once
 # ── the rig ──────────────────────────────────────────────────────────────
 
 
+_Worker = UploadValidationWorker | UploadCommitWorker | AudioIdentityWorker
+
+
 class _RecordingPool(WorkPool):
     """The work pool; records every request on entry, with the asking thread."""
 
-    def __init__(self, events, **kwargs):
+    matcher_token: "_WatchedToken"
+
+    # Reason: the stand-in load probe is not the product's LoadProbe class
+    def __init__(self, events: list[tuple], **kwargs) -> None:  # noqa: ANN003
         super().__init__(**kwargs)
         self._events = events
 
-    def acquire(self, level, *, source, should_stop, slots=1, timeout_s=None):
+    def acquire(
+        self,
+        level: WorkLevel | Callable[[], WorkLevel | None],
+        *,
+        source: str,
+        should_stop: Callable[[], bool],
+        slots: int = 1,
+        timeout_s: float | None = None,
+    ) -> Slot | None:
         self._events.append(("pool slot", threading.current_thread().name, source))
         return super().acquire(
             level, source=source, should_stop=should_stop, slots=slots, timeout_s=timeout_s
         )
 
 
+class _TokenOptions(TypedDict, total=False):
+    stop_poll_s: float
+
+
 class _WatchedToken(MatcherToken):
     """The matcher token; counts the takers waiting for it now."""
 
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs: Unpack[_TokenOptions]) -> None:
         super().__init__(**kwargs)
         self._count_lock = threading.Lock()
         self.waiting = 0
 
-    def take(self, should_stop):
+    def take(self, should_stop: Callable[[], bool]) -> bool:
         with self._count_lock:
             self.waiting += 1
         try:
@@ -130,12 +160,12 @@ class _UnpackSlots(threading.BoundedSemaphore):
     """The semaphore of the archive unpack slots; records every slot taken,
     with the taking thread."""
 
-    def __init__(self, value, events):
+    def __init__(self, value: int, events: list[tuple]) -> None:
         super().__init__(value)
         self._events = events
 
-    def acquire(self, *args, **kwargs):
-        taken = super().acquire(*args, **kwargs)
+    def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
+        taken = super().acquire(blocking, timeout)
         if taken:
             self._events.append(("unpack slot", threading.current_thread().name))
         return taken
@@ -145,15 +175,17 @@ class Playback:
     """A prefetch through the encoder, counted as playback while its transcode
     runs; the transcode runs from ``start()`` until ``end()``."""
 
-    def __init__(self, rig, tmp_path: Path):
+    def __init__(self, rig: "OneCore", tmp_path: Path) -> None:
         self._rig = rig
         self._began = threading.Event()
         self._end = threading.Event()
-        self._thread = None
+        self._thread: threading.Thread | None = None
         self.seen: list[tuple] = []  # (playback, budget, held) inside each transcode
 
         @bound_to(transcoder.transcode_to_aac_m4a)
-        def transcode(source, dest, bitrate_kbps, options=NO_OPTIONS):
+        def transcode(
+            source: Path, dest: Path, bitrate_kbps: int, options: ToolOptions = NO_OPTIONS
+        ) -> bool:
             self.seen.append((rig.pool.playback, rig.pool.budget, options.held))
             self._began.set()
             self._end.wait(WAIT_S)
@@ -188,8 +220,8 @@ class Playback:
         """End the transcode; the budget rises back to 1 only after two ticks."""
         pool = self._rig.pool
         self._end.set()
-        self._thread.join(WAIT_S)
-        assert not self._thread.is_alive(), "the playback transcode did not end"
+        must(self._thread).join(WAIT_S)
+        assert not must(self._thread).is_alive(), "the playback transcode did not end"
         assert (pool.playback, pool.budget) == (0, 0), "a rise of the budget waits for two ticks"
         self._rig.tick()
         assert pool.budget == 0, "one tick does not raise the budget"
@@ -212,7 +244,9 @@ class OneCore:
     needs; the tool rule is on and the startup lane closed, as in a serving
     server."""
 
-    def __init__(self, db, tmp_path: Path, monkeypatch):
+    def __init__(
+        self, db: OwnedTestDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         self.db = db
         self.tmp_path = tmp_path
         self.monkeypatch = monkeypatch
@@ -234,7 +268,7 @@ class OneCore:
         self.pool.matcher_token = _WatchedToken(stop_poll_s=0.01)
         self.import_stop = threading.Event()
         self.upload_sources: dict[str, SourceLevel] = {}
-        self.workers: list = []
+        self.workers: list[_Worker] = []
         self.watchers: list[FileWatcher] = []
         self.playback = Playback(self, tmp_path / "encoder")
         ffmpeg_runner.require_held(True)
@@ -242,7 +276,13 @@ class OneCore:
 
     # -- the workers -------------------------------------------------------------------
 
-    def checkers(self, *, probe, compute, fingerprinter=None) -> list:
+    def checkers(
+        self,
+        *,
+        probe: Callable[..., dict] | None,
+        compute: Callable[..., AudioIdentity] | None,
+        fingerprinter: Fingerprinter | None = None,
+    ) -> list[UploadValidationWorker]:
         """The upload checkers on the ``upload_check`` source, not started."""
         db, turns, built = self.db, UserTurns(), []
         level = SourceLevel(
@@ -271,11 +311,16 @@ class OneCore:
         self.workers.extend(built)
         return built
 
-    def importers(self, *, probe=None, exact=None) -> list:
+    def importers(
+        self,
+        *,
+        probe: Callable[..., dict] | None = None,
+        exact: Callable[..., ExactAudioHash | ExactUnavailable] | None = None,
+    ) -> list[UploadCommitWorker]:
         """The upload importers on the ``upload_import`` source, publishing, not started."""
         db, turns, built = self.db, UserTurns(), []
 
-        def import_query():
+        def import_query() -> WorkLevel | None:
             # The highest of the queue's level and the levels the importers hold.
             held = [db.import_queue_level(boot_id=BOOT)] + [w.held_work_level() for w in built]
             return next((lv for lv in (WorkLevel.INTERACTIVE, WorkLevel.BULK) if lv in held), None)
@@ -303,7 +348,12 @@ class OneCore:
         self.workers.extend(built)
         return built
 
-    def identity_workers(self, *, compute=None, fingerprinter=None) -> list:
+    def identity_workers(
+        self,
+        *,
+        compute: Callable[..., ExactAudioHash | ExactUnavailable] | None = None,
+        fingerprinter: Fingerprinter | None = None,
+    ) -> list[AudioIdentityWorker]:
         """One identity worker per slot, on one shared state object, not started."""
         shared = IdentityWorkerShared()
         built = [
@@ -321,7 +371,7 @@ class OneCore:
         self.workers.extend(built)
         return built
 
-    def watcher(self, organize) -> tuple[FileWatcher, Path]:
+    def watcher(self, organize: Callable[[Path], ImportOutcome]) -> tuple[FileWatcher, Path]:
         """The import-folder watcher and its ingest on the pool, with ``organize``
         for the organizer; the folder it watches."""
         monkeypatch = self.monkeypatch
@@ -370,7 +420,7 @@ class OneCore:
     def waiting(self, level: WorkLevel, source: str) -> int:
         return self.pool.snapshot().waiting.get((level, source), 0)
 
-    def until(self, condition, what: str, *, grants: int = GRANTS) -> None:
+    def until(self, condition: Callable[[], object], what: str, *, grants: int = GRANTS) -> None:
         """Wait until ``condition()`` holds; fail, naming ``what``, once more
         than ``grants`` grants were made or ``WAIT_S`` passed first."""
         gap = threading.Event()
@@ -405,13 +455,15 @@ class OneCore:
 
 
 @pytest.fixture
-def one_core(db, tmp_path, monkeypatch):
+def one_core(
+    db: OwnedTestDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[OneCore]:
     rig = OneCore(db, tmp_path, monkeypatch)
     yield rig
     rig.close()
 
 
-def start(workers) -> None:
+def start(workers: Iterable[_Worker]) -> None:
     for worker in workers:
         worker.start()
 
@@ -423,12 +475,12 @@ class ByPathProbe(FakeProbe):
     """``probe_upload`` stand-in answering per file; ``mids[path]`` runs once
     inside that file's probe."""
 
-    def __init__(self, results: dict, default):
+    def __init__(self, results: dict[Path, dict], default: dict | BaseException | None) -> None:
         super().__init__(default)
         self.results = results
-        self.mids: dict = {}
+        self.mids: dict[Path, Callable[[], object]] = {}
 
-    def __call__(self, path, **kwargs):
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         mid = self.mids.pop(Path(path), None)
         if mid is not None:
             mid()
@@ -439,12 +491,12 @@ class ByPathProbe(FakeProbe):
 class SeeRunning(FakeCompute):
     """``compute_identity`` stand-in recording the slots the pool held during each file's decode."""
 
-    def __init__(self, pool):
+    def __init__(self, pool: WorkPool) -> None:
         super().__init__()
         self._pool = pool
         self.running: dict[Path, int] = {}
 
-    def __call__(self, path, codec_hint, **kwargs):
+    def __call__(self, path: Path, codec_hint: str | None, **kwargs: object) -> AudioIdentity:
         self.running[Path(path)] = self._pool.running
         return super().__call__(path, codec_hint, **kwargs)
 
@@ -455,7 +507,7 @@ class TagEdit:
     that records the slot it was handed, that slot's grant number and the
     budget, and writes the new file."""
 
-    def __init__(self, rig, monkeypatch):
+    def __init__(self, rig: OneCore, monkeypatch: pytest.MonkeyPatch) -> None:
         self._rig = rig
         root = rig.music / "owner"
         self.library = Library(rig.db, rig.db.owner_id, root=root)
@@ -486,7 +538,13 @@ class TagEdit:
         )
 
         @bound_to(metadata.write_metadata_tags)
-        def write(source, dest, tags, *, options=NO_OPTIONS):
+        def write(
+            source: Path,
+            dest: Path,
+            tags: dict[str, str | None],
+            *,
+            options: ToolOptions = NO_OPTIONS,
+        ) -> None:
             pool = rig.pool
             self.writes.append(
                 (options.held, pool._granted_at[WorkLevel.INTERACTIVE].get("tag_edit"), pool.budget)
@@ -496,9 +554,9 @@ class TagEdit:
         monkeypatch.setattr(track_editor, "write_metadata_tags", write)
 
     def track(self) -> Track:
-        return self._rig.db.get_track_by_uuid(self.uuid_id)
+        return must(self._rig.db.get_track_by_uuid(self.uuid_id))
 
-    def send(self, title: str):
+    def send(self, title: str) -> PatchTrackResponse | HTTPException:
         """One edit of the title: the route's answer, or the HTTPException it raised."""
         request = TrackPatchRequest(
             base_revision=self.track().revision, write_mode="db_and_master", title=title
@@ -524,11 +582,11 @@ class TagEdit:
         return answer
 
 
-def convert(rig, ran: list, gate: threading.Event | None = None) -> None:
+def convert(rig: OneCore, ran: list, gate: threading.Event | None = None) -> None:
     """One conversion call through the encoder's ``submit_conversion``: it
     records its slot and the budget, then runs until ``gate`` is set."""
 
-    def conversion(slot):
+    def conversion(slot: Slot) -> None:
         ran.append((slot.level, slot.source, slot.count, rig.pool.budget))
         if gate is not None:
             gate.wait(WAIT_S)
@@ -541,7 +599,7 @@ def edited(answer: dict) -> bool:
     return getattr(answer.get("answer"), "master_written", None) is True
 
 
-def tag_edit_slot(held) -> bool:
+def tag_edit_slot(held: object) -> bool:
     return isinstance(held, Slot) and (held.level, held.source, held.count) == (
         WorkLevel.INTERACTIVE,
         "tag_edit",
@@ -559,7 +617,7 @@ class Settle:
     pool and the import stop flag. The probe is a fake that records what it ran
     under: (the probe's held, that slot released, the budget, the track lock taken)."""
 
-    def __init__(self, rig, monkeypatch):
+    def __init__(self, rig: OneCore, monkeypatch: pytest.MonkeyPatch) -> None:
         self._rig = rig
         self.path = rig.music / "owner" / "Settle" / "settle.flac"
         self.path.parent.mkdir(parents=True)
@@ -594,7 +652,7 @@ class Settle:
             stop_event=rig.import_stop,
         )
 
-        def probe(file_path, timeout=None):
+        def probe(file_path: Path, timeout: float | None = None) -> TrackMetaData:
             with metadata.probe_registration() as options:
                 held = options.held
                 self.probes.append(
@@ -624,11 +682,11 @@ class Settle:
 
     def refreshed(self) -> bool:
         """The re-read audio properties are written to the track."""
-        meta = self._rig.db.get_track_by_uuid(self.uuid_id).metadata
+        meta = must(self._rig.db.get_track_by_uuid(self.uuid_id)).metadata
         return (meta.sample_rate_hz, meta.bitrate_kbps) == (48000, 1000.0)
 
 
-def settle_slot(held) -> bool:
+def settle_slot(held: object) -> bool:
     return isinstance(held, Slot) and (held.level, held.source, held.count) == (
         WorkLevel.BULK,
         "settle_check",
@@ -641,19 +699,19 @@ class HeldSeen:
     one funnel the fakes share (the options' fields): each call's ``held``, and
     the calls the tool rule (switched on, the start-up lane closed) refuses."""
 
-    def __init__(self, monkeypatch):
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.held: list = []
         self.refused: list = []
         real = tool_call_capture.option_fields
 
-        def fields(options):
+        def fields(options: ToolOptions) -> dict[str, Any]:
             self.saw(options)
             return real(options)
 
         monkeypatch.setattr(tool_call_capture, "option_fields", fields)
         monkeypatch.setattr(identity_worker_fakes, "option_fields", fields)
 
-    def saw(self, options) -> None:
+    def saw(self, options: ToolOptions) -> None:
         self.held.append(options.held)
         try:
             ffmpeg_runner._check_held(options)
@@ -664,7 +722,9 @@ class HeldSeen:
 # ── the cases ────────────────────────────────────────────────────────────
 
 
-def test_an_interactive_check_and_a_lone_bulk_flac_check_both_finish_around_playback(db, one_core):
+def test_an_interactive_check_and_a_lone_bulk_flac_check_both_finish_around_playback(
+    db: OwnedTestDatabase, one_core: OneCore
+) -> None:
     rig = one_core
     assert (rig.pool.hard_maximum, rig.pool.budget) == (1, 1)
     bulk = stage_bulk(db, rig.uploads_root, content=b"fast-upload-flac")
@@ -703,15 +763,15 @@ def test_an_interactive_check_and_a_lone_bulk_flac_check_both_finish_around_play
 
 
 def test_a_server_made_and_a_confirmed_import_both_finish_the_confirmed_one_first_around_playback(
-    db, one_core
-):
+    db: OwnedTestDatabase, one_core: OneCore
+) -> None:
     rig = one_core
     server_made = commit_of(
         db, rig.music, bulk=True, content=b"server-made-flac", identity=NOT_CURRENT
     )
-    real_claim = db.claim_upload_commit
+    real_claim: Callable[..., dict | None] = db.claim_upload_commit
 
-    def claim(**kwargs):
+    def claim(**kwargs: object) -> dict | None:
         claimed = real_claim(**kwargs)
         if claimed is not None and not rig.playback.started:
             rig.playback.start()  # the playback begins once the server-made import is claimed
@@ -747,12 +807,14 @@ def test_a_server_made_and_a_confirmed_import_both_finish_the_confirmed_one_firs
     rig.until(lambda: rig.pool.running == 0, "every slot given back")
 
 
-def test_an_import_folder_file_and_an_archive_both_finish_around_playback(one_core):
+def test_an_import_folder_file_and_an_archive_both_finish_around_playback(
+    one_core: OneCore,
+) -> None:
     rig = one_core
     organized: list[tuple[str, int]] = []
     in_song, song_go = threading.Event(), threading.Event()
 
-    def organize(path):
+    def organize(path: Path) -> ImportOutcome:
         organized.append((Path(path).name, rig.pool.running))
         if Path(path).name == "song.mp3":
             in_song.set()
@@ -768,7 +830,7 @@ def test_an_import_folder_file_and_an_archive_both_finish_around_playback(one_co
             z.writestr(member, f"audio of {member}")
     results: dict[str, bool] = {}
 
-    def run(name, path):
+    def run(name: str, path: Path) -> threading.Thread:
         thread = threading.Thread(
             target=lambda: results.__setitem__(name, watcher.process_file_after_stable(path)),
             name=name,
@@ -805,8 +867,8 @@ def test_an_import_folder_file_and_an_archive_both_finish_around_playback(one_co
 
 
 def test_a_checker_waiting_for_the_token_on_the_only_slot_and_a_match_step_both_finish(
-    db, tmp_path, one_core
-):
+    db: OwnedTestDatabase, tmp_path: Path, one_core: OneCore
+) -> None:
     rig = one_core
     token = rig.pool.matcher_token
     assert token.try_take()  # an earlier lookup holds the token
@@ -834,12 +896,12 @@ def test_a_checker_waiting_for_the_token_on_the_only_slot_and_a_match_step_both_
     token.release()  # the earlier lookup ends
     rig.until(lambda: item_row(db, reviewed)["state"] == "review_ready", "the checker")
     assert (
-        identity(db, match_id)["match_state"] == "pending"
+        must(identity(db, match_id))["match_state"] == "pending"
     )  # budget 0: the match step still waits
 
     rig.playback.end()
     rig.until(
-        lambda: identity(db, match_id)["match_state"] == "current",
+        lambda: must(identity(db, match_id))["match_state"] == "current",
         "the match step after the playback",
     )
     rig.until(
@@ -848,8 +910,8 @@ def test_a_checker_waiting_for_the_token_on_the_only_slot_and_a_match_step_both_
 
 
 def test_a_conversion_and_a_tag_edit_with_a_file_write_both_finish_around_playback(
-    one_core, monkeypatch
-):
+    one_core: OneCore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     rig = one_core
     edit = TagEdit(rig, monkeypatch)
     ran: list[tuple] = []
@@ -881,8 +943,8 @@ def test_a_conversion_and_a_tag_edit_with_a_file_write_both_finish_around_playba
 
 
 def test_behind_twenty_queued_conversions_a_tag_edit_is_granted_after_at_most_one(
-    one_core, monkeypatch
-):
+    one_core: OneCore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     rig = one_core
     edit = TagEdit(rig, monkeypatch)
     ran: list[tuple] = []
@@ -930,8 +992,8 @@ def test_behind_twenty_queued_conversions_a_tag_edit_is_granted_after_at_most_on
 
 
 def test_a_tag_edit_without_its_slot_in_time_answers_busy_and_changes_nothing_then_succeeds(
-    one_core, monkeypatch
-):
+    one_core: OneCore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     rig = one_core
     edit = TagEdit(rig, monkeypatch)
     before = edit.track()
@@ -978,8 +1040,8 @@ def test_a_tag_edit_without_its_slot_in_time_answers_busy_and_changes_nothing_th
 
 
 def test_library_warm_up_advances_at_maintenance_and_never_keeps_an_interactive_request_waiting(
-    one_core, monkeypatch
-):
+    one_core: OneCore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     rig = one_core
     coordinator = rig.playback.coordinator
     playback_transcode = coordinator.transcode_fn
@@ -988,7 +1050,9 @@ def test_library_warm_up_advances_at_maintenance_and_never_keeps_an_interactive_
     warm_go = threading.Event()
 
     @bound_to(transcoder.transcode_to_aac_m4a)
-    def transcode(source, dest, bitrate_kbps, options=NO_OPTIONS):
+    def transcode(
+        source: Path, dest: Path, bitrate_kbps: int, options: ToolOptions = NO_OPTIONS
+    ) -> bool:
         if options.held is ToolLane.PLAYBACK:
             return playback_transcode(source, dest, bitrate_kbps, options=options)
         held = options.held
@@ -999,7 +1063,9 @@ def test_library_warm_up_advances_at_maintenance_and_never_keeps_an_interactive_
         return True
 
     @bound_to(metadata.get_audio_bitrate_kbps)
-    def bitrate(path, timeout=None, *, options=NO_OPTIONS):
+    def bitrate(
+        path: Path, timeout: float | None = None, *, options: ToolOptions = NO_OPTIONS
+    ) -> int:
         probed.append(options.held)
         return 1000
 
@@ -1052,8 +1118,8 @@ def test_library_warm_up_advances_at_maintenance_and_never_keeps_an_interactive_
 
 
 def test_under_endless_bulk_work_a_hash_a_fingerprint_and_a_match_each_come_through_the_ageing_turn(
-    db, tmp_path, one_core, monkeypatch
-):
+    db: OwnedTestDatabase, tmp_path: Path, one_core: OneCore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     rig = one_core
     pool = rig.pool
     file = tmp_path / "identity" / "a.mp3"
@@ -1067,8 +1133,8 @@ def test_under_endless_bulk_work_a_hash_a_fingerprint_and_a_match_each_come_thro
     steps: list[tuple] = []  # (step, slots running, bulk jobs holding a slot) inside each step
     in_step, step_go = threading.Event(), threading.Event()
 
-    def holding(step):
-        def mid():
+    def holding(step: str) -> Callable[[], None]:
+        def mid() -> None:
             steps.append((step, pool.running, len(_bulk_holding(bulk))))
             in_step.set()
             step_go.wait(WAIT_S)
@@ -1077,9 +1143,9 @@ def test_under_endless_bulk_work_a_hash_a_fingerprint_and_a_match_each_come_thro
 
     compute, prints = FakeHash(), FakeFingerprinter()
     compute.mid, prints.mid = holding("hash"), holding("fingerprint")
-    real_find = db.find_duplicates_for_track
+    real_find: Callable[..., tuple[DuplicateMatch, ...]] = db.find_duplicates_for_track
 
-    def find(*args, **kwargs):
+    def find(*args: object, **kwargs: object) -> tuple[DuplicateMatch, ...]:
         holding("match")()
         return real_find(*args, **kwargs)
 
@@ -1090,7 +1156,7 @@ def test_under_endless_bulk_work_a_hash_a_fingerprint_and_a_match_each_come_thro
         """End the bulk job holding the slot, with the next bulk request already
         waiting, so bulk work never leaves a gap; the level granted next."""
         bulk.extend(_bulk_waiters(pool, 1))
-        _bulk_holding(bulk)[0].slot.release(finished=True)
+        must(_bulk_holding(bulk)[0].slot).release(finished=True)
         level = "B" if _bulk_holding(bulk) else "M"
         order.append(level)
         return level
@@ -1131,7 +1197,9 @@ def test_under_endless_bulk_work_a_hash_a_fingerprint_and_a_match_each_come_thro
                 grants=60,
             )
     rig.until(
-        lambda: identity(db, uuid_id)["match_state"] == "current", "the match written", grants=60
+        lambda: must(identity(db, uuid_id))["match_state"] == "current",
+        "the match written",
+        grants=60,
     )
     for _ in range(4):
         next_grant()
@@ -1145,20 +1213,20 @@ def test_under_endless_bulk_work_a_hash_a_fingerprint_and_a_match_each_come_thro
             WorkLevel.MAINTENANCE,
             "identity",
         )
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["fp_state"], row["match_state"]) == (
         "current",
         "current",
         "current",
     )
-    _bulk_holding(bulk)[0].slot.release(finished=True)
+    must(_bulk_holding(bulk)[0].slot).release(finished=True)
     assert pool.running == 0
     assert pool.snapshot().finished["identity"] == 3
 
 
 def test_a_settled_file_is_probed_under_a_bulk_slot_and_its_refresh_is_written(
-    one_core, monkeypatch
-):
+    one_core: OneCore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     rig = one_core
     settle = Settle(rig, monkeypatch)
     settle.changed()
@@ -1176,8 +1244,8 @@ def test_a_settled_file_is_probed_under_a_bulk_slot_and_its_refresh_is_written(
 
 
 def test_at_budget_zero_the_settle_check_waits_holding_no_lock_and_no_slot_then_goes_on(
-    one_core, monkeypatch, _lock_order_guard
-):
+    one_core: OneCore, monkeypatch: pytest.MonkeyPatch, _lock_order_guard: LockOrderGuard
+) -> None:
     rig = one_core
     settle = Settle(rig, monkeypatch)
     rig.playback.start()
@@ -1204,8 +1272,8 @@ def test_at_budget_zero_the_settle_check_waits_holding_no_lock_and_no_slot_then_
 
 
 def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no_tool_refused(
-    db, tmp_path, one_core, monkeypatch
-):
+    db: OwnedTestDatabase, tmp_path: Path, one_core: OneCore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     rig = one_core
     seen = HeldSeen(monkeypatch)
     # The first playback runs while everything is queued: the budget is 0.
@@ -1237,7 +1305,7 @@ def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no
     # The import folder: a loose file and an archive.
     organized: list[str] = []
 
-    def organize(path):
+    def organize(path: Path) -> ImportOutcome:
         with metadata.probe_registration() as options:
             seen.saw(options)
         organized.append(Path(path).name)
@@ -1252,7 +1320,7 @@ def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no
             z.writestr(member, f"audio of {member}")
     watched: dict[str, bool] = {}
 
-    def watch(name, path):
+    def watch(name: str, path: Path) -> None:
         threading.Thread(
             target=lambda: watched.__setitem__(name, watcher.process_file_after_stable(path)),
             name=name,
@@ -1265,7 +1333,9 @@ def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no
     warmed: list = []
 
     @bound_to(transcoder.transcode_to_aac_m4a)
-    def transcode(source, dest, bitrate_kbps, options=NO_OPTIONS):
+    def transcode(
+        source: Path, dest: Path, bitrate_kbps: int, options: ToolOptions = NO_OPTIONS
+    ) -> bool:
         if options.held is ToolLane.PLAYBACK:
             return playback_transcode(source, dest, bitrate_kbps, options=options)
         warmed.append(options.held)
@@ -1274,7 +1344,9 @@ def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no
         return True
 
     @bound_to(metadata.get_audio_bitrate_kbps)
-    def bitrate(path, timeout=None, *, options=NO_OPTIONS):
+    def bitrate(
+        path: Path, timeout: float | None = None, *, options: ToolOptions = NO_OPTIONS
+    ) -> int:
         return 1000
 
     coordinator.transcode_fn = transcode
@@ -1320,7 +1392,7 @@ def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no
     rig.playback.end()
 
     def finished() -> bool:
-        row = identity(db, hashed)
+        row = must(identity(db, hashed))
         return (
             item_row(db, bulk)["state"] == "imported"
             and item_row(db, server_made)["state"] == "imported"

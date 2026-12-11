@@ -296,17 +296,19 @@ void main() {
     StackTrace? stack;
     // Completed as [work] ends; made in the real zone, so runAsync sees it.
     final ended = realZone.run(Completer<void>.new);
-    work.then(
-      (_) {
-        done = true;
-        ended.complete();
-      },
-      onError: (Object e, StackTrace s) {
-        error = e;
-        stack = s;
-        done = true;
-        ended.complete();
-      },
+    unawaited(
+      work.then(
+        (_) {
+          done = true;
+          ended.complete();
+        },
+        onError: (Object e, StackTrace s) {
+          error = e;
+          stack = s;
+          done = true;
+          ended.complete();
+        },
+      ),
     );
     await tester.pump();
     if (!done) {

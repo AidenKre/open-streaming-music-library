@@ -12,6 +12,7 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS
 from app.core.operator_log import operator_logger
@@ -32,11 +33,14 @@ from app.services.import_archive import (
     ArchiveStopped,
     ArchiveUnpacker,
     ArchiveWriteFailed,
+    Unpacked,
     default_limits,
     unpack_slot,
 )
 from app.services.import_outcome import (
     EntryMemory,
+    FileIdentity,
+    FileSignature,
     ImportOutcome,
     attempt_note,
     entry_key,
@@ -55,10 +59,15 @@ from app.services.metadata import (
     tool_options,
 )
 from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent, cut_to_bytes, utf8_len
+from app.services.upload_zip import ArchivePlan
 from app.services.waiting_work import LOOK_INTERVAL_S
-from app.services.work_pool import WIDE_DECODE_SLOTS, WorkPool, WorkSource, acquire_for
+from app.services.work_pool import WIDE_DECODE_SLOTS, Slot, WorkPool, WorkSource, acquire_for
 
 logger = logging.getLogger(__name__)
+
+_Identity = FileIdentity | None
+_Sig = FileSignature | None
+_Stop = Callable[[], bool] | None
 
 IMPORTED_DIR_NAME = ".imported"
 
@@ -96,7 +105,7 @@ LINK_NOT_FOLLOWED_LINE = (
 )
 
 
-def _tell_not_imported(fmt: str, name: str, owner, outcome: ImportOutcome) -> None:
+def _tell_not_imported(fmt: str, name: str, owner: int | None, outcome: ImportOutcome) -> None:
     """The not-imported line, on this module's logger. A file waiting for a tool
     keeps it in the watcher's note, which writes it once per version of the file
     while it waits; every other outcome writes it now."""
@@ -134,7 +143,7 @@ def _outcome_for_unopenable_folder(e: OSError) -> ImportOutcome:
     return ImportOutcome.CHANGED
 
 
-def _identity_in_own_folder(file_path: Path, import_folder: Path):
+def _identity_in_own_folder(file_path: Path, import_folder: Path) -> FileIdentity | None:
     """``file_identity`` taken in the file's own opened
     folder; ``OSError`` when it cannot be opened."""
     folder = _open_own_folder(file_path, import_folder)
@@ -167,7 +176,7 @@ class _SkippedEntry(Exception):
 
 
 class Ingestor:
-    def __init__(self, ctx: IngestorContext):
+    def __init__(self, ctx: IngestorContext) -> None:
         self.ctx = ctx
         self.organize_function = ctx.organize_function
         self._archives = ctx.archives or ArchiveUnpacker(
@@ -224,7 +233,7 @@ class Ingestor:
         return outcome
 
     @staticmethod
-    def _set_aside_loose(file_path: Path, imported_dir: Path, identity) -> bool:
+    def _set_aside_loose(file_path: Path, imported_dir: Path, identity: _Identity) -> bool:
         """True when the refused loose file was moved to ``imported_dir``; a move
         that is refused, or a file that changed, leaves it where it is."""
         try:
@@ -333,7 +342,7 @@ class Ingestor:
         return None
 
     def _copy_and_import(
-        self, file_path: Path, before, identity, tally: _ArchiveTally
+        self, file_path: Path, before: _Sig, identity: _Identity, tally: _ArchiveTally
     ) -> ImportOutcome | None:
         """Copies the archive's audio files out under an unpack slot, then imports
         them into ``tally`` under the job's pool slot; an outcome when it ends early."""
@@ -385,7 +394,7 @@ class Ingestor:
                     slot.release(finished=not stopped)
         return None
 
-    def _import_members(self, unpacked, slot, tally: _ArchiveTally) -> bool:
+    def _import_members(self, unpacked: Unpacked, slot: Slot | None, tally: _ArchiveTally) -> bool:
         """Imports each copied audio file, counted in ``tally``; True when a stop ended it."""
         with ExitStack() as members:
             if slot is not None:
@@ -438,7 +447,12 @@ class Ingestor:
         return ImportOutcome.CHANGED
 
     def _finish_archive(
-        self, file_path: Path, imported_dir: Path, before, identity, tally: _ArchiveTally
+        self,
+        file_path: Path,
+        imported_dir: Path,
+        before: _Sig,
+        identity: _Identity,
+        tally: _ArchiveTally,
     ) -> ImportOutcome:
         if tally.kept is not None:
             tell_operator(
@@ -470,7 +484,7 @@ class Ingestor:
         self,
         file_path: Path,
         imported_dir: Path,
-        identity,
+        identity: _Identity,
         in_library: int,
         other_audio: int,
         planned: int,
@@ -542,7 +556,7 @@ class Ingestor:
             )
         return ImportOutcome.IMPORTED
 
-    def _wide_enough(self, slot, plan) -> None:
+    def _wide_enough(self, slot: Slot | None, plan: ArchivePlan) -> None:
         """After the inspection and before the reservation: when a planned
         member is a ``.flac`` or ``.m4a``, the job's slot asks for
         ``WIDE_DECODE_SLOTS`` once and keeps them for the rest of the job.
@@ -555,7 +569,7 @@ class Ingestor:
             raise ArchiveStopped()
 
     def _delete_archive(
-        self, file_path: Path, import_folder: Path, identity, imported: int
+        self, file_path: Path, import_folder: Path, identity: _Identity, imported: int
     ) -> ImportOutcome:
         """Removes exactly this one file, and only if it is still the file
         that was imported. A failed removal keeps it: its
@@ -756,7 +770,7 @@ class SetAsideRefused(Exception):
     system refused (no permission, read-only, no space). Nothing was moved.
     ``reason`` is short: an errno name."""
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
 
@@ -768,17 +782,17 @@ class SetAsideChanged(Exception):
 
 
 def _errno_name(e: OSError) -> str:
-    return errno.errorcode.get(e.errno) or type(e).__name__
+    return (None if e.errno is None else errno.errorcode.get(e.errno)) or type(e).__name__
 
 
-def move_to_imported(archive_path: Path, imported_dir: Path, expected) -> Path:
+def move_to_imported(archive_path: Path, imported_dir: Path, expected: _Identity) -> Path:
     """Move a handled archive into imported_dir without overwriting anything,
     only if it is still the file of identity ``expected``."""
     with _imported_lock:
         return _move_to_imported(archive_path, imported_dir, expected)
 
 
-def _move_to_imported(archive_path: Path, imported_dir: Path, expected) -> Path:
+def _move_to_imported(archive_path: Path, imported_dir: Path, expected: _Identity) -> Path:
     # The archive is taken from its folder opened once (a link there is
     # followed: the identity proves the entry), so a folder on the way swapped
     # for a link later cannot hand over another file of the same name.
@@ -792,7 +806,7 @@ def _move_to_imported(archive_path: Path, imported_dir: Path, expected) -> Path:
         os.close(source)
 
 
-def _move_from_folder(source: int, name: str, imported_dir: Path, expected) -> Path:
+def _move_from_folder(source: int, name: str, imported_dir: Path, expected: _Identity) -> Path:
     if imported_dir.is_symlink():
         raise SetAsideRefused("ELOOP")
     try:
@@ -932,9 +946,9 @@ def archive_is_complete(
     path: Path,
     *,
     max_bytes: int | None = None,
-    should_stop=None,
+    should_stop: _Stop = None,
     max_headers: int | None = None,
-    tar_gz=None,
+    tar_gz: Callable[..., bool] | None = None,
 ) -> bool:
     """Whether an archive that may still be being copied has all its bytes.
 
@@ -977,10 +991,10 @@ def archive_is_complete(
 
 
 def _tar_is_complete(
-    f,
+    f: BinaryIO | gzip.GzipFile,
     *,
     max_bytes: int | None = None,
-    should_stop=None,
+    should_stop: _Stop = None,
     max_headers: int | None = None,
     seek_over_data: bool = False,
 ) -> bool:
@@ -1044,7 +1058,9 @@ _RAR5_MAX_HEADER = 2 * 1024 * 1024  # the format caps a header at 2 MB
 _RAR_STOP_CHECK_EVERY = 1024  # headers between two asks of should_stop
 
 
-def _rar_is_complete(f, *, should_stop=None, max_headers: int | None = None) -> bool:
+def _rar_is_complete(
+    f: BinaryIO, *, should_stop: _Stop = None, max_headers: int | None = None
+) -> bool:
     size = os.fstat(f.fileno()).st_size
     sig = f.read(8)
     if sig == b"Rar!\x1a\x07\x01\x00":
@@ -1054,7 +1070,7 @@ def _rar_is_complete(f, *, should_stop=None, max_headers: int | None = None) -> 
     return True
 
 
-def _rar5_is_complete(f, size: int, should_stop, max_headers: int | None) -> bool:
+def _rar5_is_complete(f: BinaryIO, size: int, should_stop: _Stop, max_headers: int | None) -> bool:
     pos = 8
     headers = 0
     while pos < size:
@@ -1103,7 +1119,7 @@ def _rar5_is_complete(f, size: int, should_stop, max_headers: int | None) -> boo
     return False
 
 
-def _rar4_is_complete(f, size: int, should_stop, max_headers: int | None) -> bool:
+def _rar4_is_complete(f: BinaryIO, size: int, should_stop: _Stop, max_headers: int | None) -> bool:
     pos = 7
     headers = 0
     while pos < size:

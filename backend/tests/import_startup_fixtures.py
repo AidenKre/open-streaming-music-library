@@ -14,14 +14,19 @@ import hashlib
 import inspect
 import subprocess
 import zipfile
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 from app.models import TrackMetaData
 from app.services import audio_identity, ffmpeg_runner, file_watcher, metadata, organizer
 from app.services.audio_identity import KIND_PACKETS, AudioIdentity, ExactAudioHash
+from app.services.ffmpeg_runner import ToolOptions
+from app.services.import_outcome import FileSignature
+from tests.rows import must
 from tests.tool_call_capture import tool_call
 
 # Registered marker: tests/conftest.py skips without ffmpeg/ffprobe.
@@ -32,7 +37,7 @@ WATCH = {"ENABLE_FILE_WATCHER": "true"}
 _MARKER = b"OSML-TEST-MP3:"
 
 
-def zip_of_marker(path, title, *, notes=False):
+def zip_of_marker(path: Path, title: str, *, notes: bool = False) -> Path:
     """A real ZIP at ``path`` holding ``<title>.mp3`` (marker bytes carrying the
     title) and, with ``notes``, the liner notes ``notes.txt``."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -43,20 +48,22 @@ def zip_of_marker(path, title, *, notes=False):
     return path
 
 
-def _marker_title(path) -> str | None:
+def _marker_title(path: Path) -> str | None:
     data = Path(path).read_bytes()
     return data[len(_MARKER) :].decode() if data.startswith(_MARKER) else None
 
 
 @pytest.fixture
-def import_marker_media(monkeypatch, virtual_stability):
+def import_marker_media(
+    monkeypatch: pytest.MonkeyPatch, virtual_stability: Callable[..., FileSignature | None]
+) -> Iterator[None]:
     """Marker members import with no tool (see the module's docstring). Each
     stability wait, the scan's included, is on virtual time with no wall clock,
     so a freshly planted marker always waits out the quiet window."""
     unexpected: list = []
     real_identity = audio_identity.compute_identity
 
-    def marker_metadata(file_path, timeout=None):
+    def marker_metadata(file_path: Path, timeout: float | None = None) -> TrackMetaData | None:
         inspect.signature(metadata.get_track_metadata).bind(file_path, timeout)
         title = _marker_title(file_path)
         if title is None:
@@ -71,20 +78,20 @@ def import_marker_media(monkeypatch, virtual_stability):
             has_album_art=False,
         )
 
-    def no_cover(file_path, input_format=None):
+    def no_cover(file_path: Path, input_format: str | None = None) -> bytes:
         inspect.signature(metadata.extract_cover_art_bytes).bind(file_path, input_format)
         return b""
 
-    def packet_identity(path, codec_hint, **kwargs):
+    def packet_identity(path: Path, codec_hint: str | None, **kwargs: object) -> AudioIdentity:
         tool_call(real_identity, path, codec_hint, **kwargs)
-        digest = hashlib.sha256(_marker_title(path).encode()).hexdigest()
+        digest = hashlib.sha256(must(_marker_title(path)).encode()).hexdigest()
         return AudioIdentity(
             exact=ExactAudioHash(KIND_PACKETS, digest, 44100, 1, None),
             tool_versions="ffmpeg test",
             computed_at=0,
         )
 
-    def no_media_runner(options):
+    def no_media_runner(options: ToolOptions) -> NoReturn:
         unexpected.append(options)
         raise AssertionError("unexpected media runner call")
 
@@ -105,7 +112,7 @@ def import_marker_media(monkeypatch, virtual_stability):
     assert unexpected == [], "a media runner was called"
 
 
-def _tone(path, title):
+def _tone(path: Path, title: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [
@@ -129,7 +136,8 @@ def _tone(path, title):
     )
 
 
-def _drain_imports(client):
+# Reason: callers hand a plain TestClient, whose typed app has no state attribute
+def _drain_imports(client) -> None:  # noqa: ANN001
     """Wait for every import the startup (or a signup) submitted, then give
     each watcher a fresh executor so later submissions still run."""
     for name in ("file_watcher", "user_file_watcher"):

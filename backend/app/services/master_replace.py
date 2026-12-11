@@ -74,7 +74,7 @@ class MoveRefused(Exception):
     PATH_RECORDED = "path_recorded"
     NOT_PLACED = "not_placed"
 
-    def __init__(self, reason: str, *, refusal: PermissionError | None = None):
+    def __init__(self, reason: str, *, refusal: PermissionError | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
         self.refusal = refusal

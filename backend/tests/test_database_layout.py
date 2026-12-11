@@ -1,7 +1,8 @@
 """The layout of the database package.
 
 ``Database`` is composed from one part per domain (``app/database/<domain>.py``)
-over a shared core (``app/database/core.py``). These rules keep that shape:
+over a shared core (``app/database/core.py`` and the bases it is composed from). These
+rules keep that shape:
 
 - a member of ``Database`` is defined in exactly one class;
 - a part's code uses only its own members and the core's, and the core only
@@ -17,7 +18,10 @@ over a shared core (``app/database/core.py``). These rules keep that shape:
 """
 
 import ast
+from collections.abc import Iterator
 from pathlib import Path
+
+import pytest
 
 from app.database.core import DatabaseCore
 from app.database.database import Database
@@ -25,11 +29,16 @@ from tests.app_source import clear_source_cache, source_and_tree
 
 APP = Path(__file__).resolve().parents[1] / "app"
 
-PART_CLASSES = [cls for cls in Database.__mro__[1:] if cls not in (DatabaseCore, object)]
+# The core is ``DatabaseCore`` and the bases it is composed from, each in a module of its own.
+CORE_CLASSES = [cls for cls in DatabaseCore.__mro__ if cls is not object]
+CORE_MODULES = {cls.__module__ for cls in CORE_CLASSES}
+PART_CLASSES = [
+    cls for cls in Database.__mro__[1:] if cls not in CORE_CLASSES and cls is not object
+]
 PART_MODULES = {cls.__module__ for cls in PART_CLASSES}
 
 
-def _outside_functions(node):
+def _outside_functions(node: ast.AST) -> Iterator[ast.AST]:
     """Every node that runs when the module is imported (also inside ``if``,
     ``try`` and class bodies), not the bodies of functions."""
     for child in ast.iter_child_nodes(node):
@@ -73,6 +82,7 @@ EXPECTED_PARTS = [
     "IdentityPart",
     "CoverArtPart",
     "TracksPart",
+    "ConversionJobsPart",
     "ConversionQueuePart",
     "SizePassQueriesPart",
     "DeletionPart",
@@ -80,16 +90,16 @@ EXPECTED_PARTS = [
 ]
 
 
-def test_database_is_composed_from_its_parts_over_the_core():
+def test_database_is_composed_from_its_parts_over_the_core() -> None:
     assert [cls.__name__ for cls in PART_CLASSES] == EXPECTED_PARTS
     assert all(issubclass(cls, DatabaseCore) for cls in PART_CLASSES)
     assert all(cls.__bases__ == (DatabaseCore,) for cls in PART_CLASSES)
     assert all(module.startswith("app.database.") for module in PART_MODULES)
 
 
-def test_every_member_is_defined_in_exactly_one_class():
+def test_every_member_is_defined_in_exactly_one_class() -> None:
     defined: dict[str, list[str]] = {}
-    for cls in (Database, *PART_CLASSES, DatabaseCore):
+    for cls in (Database, *PART_CLASSES, *CORE_CLASSES):
         for name in vars(cls):
             if name.startswith("__") and name != "__init__":
                 continue
@@ -98,7 +108,7 @@ def test_every_member_is_defined_in_exactly_one_class():
     assert {name: classes for name, classes in defined.items() if len(classes) > 1} == {}
 
 
-def test_a_part_imports_no_other_part_and_not_the_composed_class():
+def test_a_part_imports_no_other_part_and_not_the_composed_class() -> None:
     for module in sorted(PART_MODULES):
         path = APP / "database" / (module.rsplit(".", 1)[1] + ".py")
         imported = _imports(path, top_level_only=False)
@@ -108,20 +118,24 @@ def test_a_part_imports_no_other_part_and_not_the_composed_class():
         assert not any(name == "app.database" for name in imported), module
 
 
-def test_the_core_imports_no_part_and_not_the_composed_class():
-    imported = _imports(APP / "database" / "core.py", top_level_only=False)
+def test_the_core_imports_no_part_and_not_the_composed_class() -> None:
+    for module in sorted(CORE_MODULES):
+        path = APP / "database" / (module.rsplit(".", 1)[1] + ".py")
+        imported = _imports(path, top_level_only=False)
 
-    assert imported & (PART_MODULES | {"app.database.database", "app.database"}) == set()
+        assert imported & (PART_MODULES | {"app.database.database", "app.database"}) == set(), (
+            module
+        )
 
 
-def test_no_module_of_the_package_imports_the_services_at_its_top():
+def test_no_module_of_the_package_imports_the_services_at_its_top() -> None:
     for path in sorted((APP / "database").glob("*.py")):
         imported = _imports(path, top_level_only=True)
 
         assert not any(name.startswith("app.services") for name in imported), path.name
 
 
-def test_the_core_leaves_import_nothing_from_the_database_or_the_services():
+def test_the_core_leaves_import_nothing_from_the_database_or_the_services() -> None:
     for path in sorted((APP / "core").glob("*.py")):
         imported = _imports(path, top_level_only=False)
 
@@ -157,7 +171,7 @@ def _members_used(path: Path, class_name: str) -> tuple[set[str], set[str]]:
     return used, mentioned
 
 
-def test_a_part_uses_only_its_own_members_and_the_cores():
+def test_a_part_uses_only_its_own_members_and_the_cores() -> None:
     core = set(dir(DatabaseCore)) | _CORE_INSTANCE_ATTRIBUTES
     for cls in PART_CLASSES:
         path = APP / "database" / (cls.__module__.rsplit(".", 1)[1] + ".py")
@@ -167,14 +181,16 @@ def test_a_part_uses_only_its_own_members_and_the_cores():
         assert mentioned == set(), cls.__name__
 
 
-def test_the_core_uses_only_its_own_members():
-    used, mentioned = _members_used(APP / "database" / "core.py", "DatabaseCore")
+def test_the_core_uses_only_its_own_members() -> None:
+    for cls in CORE_CLASSES:
+        path = APP / "database" / (cls.__module__.rsplit(".", 1)[1] + ".py")
+        used, mentioned = _members_used(path, cls.__name__)
 
-    assert used - set(dir(DatabaseCore)) - _CORE_INSTANCE_ATTRIBUTES == set()
-    assert mentioned == set()
+        assert used - set(dir(cls)) - _CORE_INSTANCE_ATTRIBUTES == set(), cls.__name__
+        assert mentioned == set(), cls.__name__
 
 
-def test_no_code_outside_the_database_layer_calls_its_private_connection():
+def test_no_code_outside_the_database_layer_calls_its_private_connection() -> None:
     """Callers use the database's public methods only: ``_connection(`` is the
     layer's own way to open the file."""
     callers = []
@@ -192,7 +208,7 @@ def test_no_code_outside_the_database_layer_calls_its_private_connection():
     assert callers == []
 
 
-def test_the_log_names_are_the_ones_from_before_the_split():
+def test_the_log_names_are_the_ones_from_before_the_split() -> None:
     """An operator filters on these names. The core has no logger; one added
     there takes the name ``app.database.database``, as the identity part's has."""
     import app.core.job_runtime
@@ -204,7 +220,9 @@ def test_the_log_names_are_the_ones_from_before_the_split():
     assert app.core.job_runtime.logger.name == "app.services.job_runtime"
 
 
-def test_a_forbidden_import_planted_in_a_database_part_is_seen_from_its_tree(tmp_path, monkeypatch):
+def test_a_forbidden_import_planted_in_a_database_part_is_seen_from_its_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     planted = tmp_path / "app" / "database"
     planted.mkdir(parents=True)
     part = planted / "planted_part.py"

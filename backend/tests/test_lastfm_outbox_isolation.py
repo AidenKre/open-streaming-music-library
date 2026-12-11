@@ -9,6 +9,9 @@ event's UUID makes that event's insert hit the primary key."""
 
 import json
 import logging
+from pathlib import Path
+
+import pytest
 
 from tests import lastfm_secrets as planted
 from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
@@ -22,15 +25,16 @@ from tests.lastfm_outbox_helpers import (
     post,
 )
 from tests.lastfm_routes import (
+    OpenAppClient,
     admin_id,
     seed_connection,
 )
-from tests.lastfm_sender_rig import execute
+from tests.lastfm_sender_rig import DatabaseRig, execute
 
 ORPHAN_PAYLOAD = {"artist": "Orphan", "track": "Row", "timestamp": 1}
 
 
-def _plant_orphan(rig, owner, event_uuid):
+def _plant_orphan(rig: DatabaseRig, owner: int, event_uuid: str) -> None:
     execute(
         rig,
         "INSERT INTO scrobble_outbox (event_uuid, owner_id, payload, listened_at_s, "
@@ -39,11 +43,13 @@ def _plant_orphan(rig, owner, event_uuid):
     )
 
 
-def _errors(caplog):
+def _errors(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
-def test_one_failing_event_in_three_loses_only_its_own_row(lastfm_app_client, tmp_path, caplog):
+def test_one_failing_event_in_three_loses_only_its_own_row(
+    lastfm_app_client: OpenAppClient, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
     with outbox_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
@@ -81,8 +87,8 @@ def test_one_failing_event_in_three_loses_only_its_own_row(lastfm_app_client, tm
 
 
 def test_every_failing_event_logs_once_and_the_batch_still_commits(
-    lastfm_app_client, tmp_path, caplog
-):
+    lastfm_app_client: OpenAppClient, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
     with outbox_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)

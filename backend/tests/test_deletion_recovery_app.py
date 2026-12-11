@@ -11,6 +11,8 @@
 """
 
 import sqlite3
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,13 +26,22 @@ from app.models.track_meta_data import TrackMetaData
 from app.services import deletion_recovery
 from app.services.deletion_worker import DeletionExecutor
 from app.services.track_locks import TrackLocks
+from app.services.upload_janitor import UploadJanitor
 from app.services.upload_publish import SimulatedCrash
+from tests.conftest import ConfigureApp
 from tests.deletion_world import SpyCache
 from tests.recovery_steps import capture_steps, named
 from tests.schema_fixtures import INIT_SQL
 
 
-def test_the_deletion_steps_sit_in_the_registry_in_their_stated_order(configure_app, monkeypatch):
+class _NoArt:
+    def release_if_unreferenced(self, cover_art_id: int) -> bool:
+        raise AssertionError("no cover art is released here")
+
+
+def test_the_deletion_steps_sit_in_the_registry_in_their_stated_order(
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app()
     captured = capture_steps(main, monkeypatch)
 
@@ -56,7 +67,7 @@ def test_the_deletion_steps_sit_in_the_registry_in_their_stated_order(configure_
     assert names[-1] == ("deletion janitor", False)
 
 
-def test_the_factory_gives_the_three_steps_in_order(tmp_path):
+def test_the_factory_gives_the_three_steps_in_order(tmp_path: Path) -> None:
     database = Database(
         DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL)
     )
@@ -66,7 +77,7 @@ def test_the_factory_gives_the_three_steps_in_order(tmp_path):
         database,
         music_library_dir=tmp_path / "music",
         track_locks=TrackLocks(),
-        cover_art=None,
+        cover_art=_NoArt(),
         cache=SpyCache(),
         default_cache=SpyCache(),
         boot_id="boot",
@@ -88,19 +99,19 @@ def test_the_factory_gives_the_three_steps_in_order(tmp_path):
     ],
 )
 def test_a_failing_deletion_step_never_stops_the_start_or_the_later_steps(
-    configure_app, monkeypatch, target
-):
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch, target: tuple[object, str]
+) -> None:
     main = configure_app()
     captured = capture_steps(main, monkeypatch)
     ran = []
 
-    def boom(*args, **kwargs):
+    def boom(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("/music/owner/secret.flac")
 
     monkeypatch.setattr(*target, boom)
     real_janitor = main.upload_janitor.UploadJanitor.run_once
 
-    def upload_janitor_ran(self):
+    def upload_janitor_ran(self: UploadJanitor) -> None:
         ran.append("upload janitor")
         return real_janitor(self)
 
@@ -112,7 +123,9 @@ def test_a_failing_deletion_step_never_stops_the_start_or_the_later_steps(
     assert captured and ran == ["upload janitor"]
 
 
-def _plant_crashed_deletion(db_path, owner, root, music):
+def _plant_crashed_deletion(
+    db_path: Path, owner: int, root: Path, music: Path
+) -> tuple[str, Path, int]:
     database = Database(DatabaseContext(database_path=db_path, init_sql_path=INIT_SQL))
     master = root / "Portishead" / "Dummy" / "01 Mysterons.flac"
     master.parent.mkdir(parents=True)
@@ -142,7 +155,7 @@ def _plant_crashed_deletion(db_path, owner, root, music):
         now=1,
     )
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_moved":
             raise SimulatedCrash(name)
 
@@ -150,7 +163,7 @@ def _plant_crashed_deletion(db_path, owner, root, music):
         database,
         music_library_dir=music,
         track_locks=TrackLocks(),
-        cover_art=None,
+        cover_art=_NoArt(),
         cache=SpyCache(),
         default_cache=SpyCache(),
         boot_id="dead-boot",
@@ -163,8 +176,8 @@ def _plant_crashed_deletion(db_path, owner, root, music):
 
 
 def test_a_deletion_a_dead_server_left_in_quarantine_is_put_back_at_the_next_start(
-    configure_app, tmp_path
-):
+    configure_app: ConfigureApp, tmp_path: Path
+) -> None:
     main = configure_app()
     with TestClient(main.app):
         db_path = main.app.state.database.context.database_path

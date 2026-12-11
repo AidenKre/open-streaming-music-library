@@ -32,7 +32,9 @@ class RebuildBackupExists(FileExistsError):
     with this error. Its text names the file relative to the database's folder,
     never by its full path; ``backup_path`` has the path itself."""
 
-    def __init__(self, db_path, backup_path):
+    def __init__(
+        self, db_path: str | os.PathLike[str], backup_path: str | os.PathLike[str]
+    ) -> None:
         self.backup_path = Path(backup_path)
         name = os.path.relpath(backup_path, Path(db_path).parent)
         super().__init__(
@@ -101,7 +103,9 @@ def _keep_sequences(conn: sqlite3.Connection, before: dict[str, int]) -> None:
             conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", (table, floor))
 
 
-def _connect(database_path, *, isolation_level=None) -> sqlite3.Connection:
+def _connect(
+    database_path: str | os.PathLike[str], *, isolation_level: str | None = None
+) -> sqlite3.Connection:
     """The product's opener, looked up in its module at call time."""
     return database_core.open_connection(database_path, isolation_level=isolation_level)
 

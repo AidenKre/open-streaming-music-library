@@ -10,8 +10,11 @@ import contextlib
 import json
 import sqlite3
 import uuid
+from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import Any
 
+import httpx
 import pytest
 
 from app.models import Track, TrackMetaData
@@ -19,8 +22,8 @@ from app.models.history import HistoryEvent
 from app.services import history_hooks
 from app.services.lastfm_outbox import HOOK_NAME, install_scrobble_outbox, uninstall_scrobble_outbox
 from tests.database_fixtures import make_db
-from tests.lastfm_routes import admin_id, open_rig, rows, seed_connection
-from tests.lastfm_sender_rig import make_rig
+from tests.lastfm_routes import OpenAppClient, Rig, admin_id, open_rig, rows, seed_connection
+from tests.lastfm_sender_rig import DatabaseRig, SenderRig, make_rig
 from tests.sqlite_helpers import sql_exec
 
 OCCURRED_AT = 1_799_999_000_000  # 1_000 s before the rig's wall clock
@@ -41,14 +44,14 @@ OUTBOX_COLUMNS = (
 
 
 @contextlib.contextmanager
-def outbox_rig(open_app_client, server_state: str = "running"):
+def outbox_rig(open_app_client: OpenAppClient, server_state: str = "running") -> Iterator[Rig]:
     with open_rig(open_app_client, server_state) as rig:
         install_scrobble_outbox(rig.state, now_ms=rig.wall)
         yield rig
 
 
 @contextlib.contextmanager
-def direct_outbox_rig(tmp_path):
+def direct_outbox_rig(tmp_path: Path) -> Iterator[SenderRig]:
     """A sender rig over a held database with the subscriber installed on the
     rig's fixed wall clock; listens go in through the database (no HTTP). The
     rig never starts its sender. The hook, the rig's client and the database
@@ -70,7 +73,7 @@ def direct_outbox_rig(tmp_path):
 
 
 @pytest.fixture(scope="module")
-def direct_matrix(tmp_path_factory):
+def direct_matrix(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SenderRig]:
     """One direct rig for a module of matrix cases, with one opted-in owner;
     ``queue_direct`` clears the rows between cases."""
     with direct_outbox_rig(tmp_path_factory.mktemp("lastfm-matrix")) as rig:
@@ -78,13 +81,13 @@ def direct_matrix(tmp_path_factory):
         yield rig
 
 
-def insert_listens(rig, events, *, owner):
+def insert_listens(rig: DatabaseRig, events: list[dict[str, Any]], *, owner: int) -> list[str]:
     """Store ``events`` (dicts of ``listen``) for ``owner`` through the database,
     as ``POST /history`` does after its validation."""
     return rig.db.insert_history_events([HistoryEvent(**event) for event in events], owner_id=owner)
 
 
-def add_catalog_track(rig, folder: Path, owner: int, **tags) -> str:
+def add_catalog_track(rig: DatabaseRig, folder: Path, owner: int, **tags: str | None) -> str:
     """A track of ``owner`` through the real ``add_track``, then its four
     Last.fm-relevant tags set to exactly the given values (None, "", spaces
     and all). Defaults: a real song with every tag present."""
@@ -131,7 +134,7 @@ def add_catalog_track(rig, folder: Path, owner: int, **tags) -> str:
     return track.uuid_id
 
 
-def listen(track_uuid: str, occurred_at: int, **overrides) -> dict:
+def listen(track_uuid: str, occurred_at: int, **overrides: object) -> dict:
     """A qualifying Last.fm listen by default: 200 of 284 seconds played."""
     event = {
         "event_uuid": str(uuid.uuid4()),
@@ -146,13 +149,13 @@ def listen(track_uuid: str, occurred_at: int, **overrides) -> dict:
     return event
 
 
-def post(rig, events, headers=None):
+def post(rig: Rig, events: list[dict], headers: dict[str, str] | None = None) -> httpx.Response:
     response = rig.client.post("/history", json={"events": events}, headers=headers)
     assert response.status_code == 200, response.text
     return response
 
 
-def outbox(rig, owner: int | None = None) -> list[dict]:
+def outbox(rig: DatabaseRig, owner: int | None = None) -> list[dict]:
     sql = f"SELECT {', '.join(OUTBOX_COLUMNS)} FROM scrobble_outbox"
     params = ()
     if owner is not None:
@@ -167,15 +170,22 @@ def outbox(rig, owner: int | None = None) -> list[dict]:
     return found
 
 
-def history_uuids(rig) -> set[str]:
+def history_uuids(rig: DatabaseRig) -> set[str]:
     return {uid for (uid,) in rows(rig, "SELECT event_uuid FROM history_events")}
 
 
-def hook_failures(rig) -> list:
+def hook_failures(rig: DatabaseRig) -> list:
     return rows(rig, "SELECT subscriber, event_uuid FROM history_hook_failures")
 
 
-def queue(open_app_client, tmp_path, *, tags=None, occurred_at=OCCURRED_AT, **event):
+def queue(
+    open_app_client: OpenAppClient,
+    tmp_path: Path,
+    *,
+    tags: Mapping[str, str | None] | None = None,
+    occurred_at: int = OCCURRED_AT,
+    **event: object,
+) -> dict[str, Any] | None:
     """Posts one listen of a fresh track with ``tags``; returns its payload, or
     None when no row was made (the history row is always stored)."""
     with outbox_rig(open_app_client) as rig:
@@ -192,7 +202,14 @@ def queue(open_app_client, tmp_path, *, tags=None, occurred_at=OCCURRED_AT, **ev
         return found[0]["payload"] if found else None
 
 
-def queue_direct(rig, tmp_path, *, tags=None, occurred_at=OCCURRED_AT, **event):
+def queue_direct(
+    rig: SenderRig,
+    tmp_path: Path,
+    *,
+    tags: Mapping[str, str | None] | None = None,
+    occurred_at: int = OCCURRED_AT,
+    **event: object,
+) -> dict[str, Any] | None:
     """``queue`` without HTTP, on a ``direct_matrix`` rig: clears the last case's
     rows, stores one listen of a fresh track with ``tags`` for the rig's owner and
     returns the one outbox payload, or None when no row was made (the history row

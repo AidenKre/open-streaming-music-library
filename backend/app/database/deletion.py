@@ -5,7 +5,9 @@ core and never another part.
 """
 
 import json
+import sqlite3
 import uuid
+from collections.abc import Iterable
 
 from app.core import job_runtime
 from app.core.deletion_states import (
@@ -16,6 +18,7 @@ from app.core.deletion_states import (
 from app.core.owner import _require_owner
 from app.database.core import DatabaseCore
 from app.database.operation_receipts import Replay as OpReplay
+from app.models.deletions import DeletionJobRequest
 
 
 class DeletionRecheckFailed(Exception):
@@ -28,7 +31,7 @@ class TrackPendingDeletion(Exception):
     under the track lock. Retryable: a rolled-back deletion leaves a healthy
     track."""
 
-    def __init__(self, uuid_id: str):
+    def __init__(self, uuid_id: str) -> None:
         self.uuid_id = uuid_id
         super().__init__(f"track {uuid_id} is pending deletion")
 
@@ -39,7 +42,7 @@ class DeletionPart(DatabaseCore):
     start-up recovery, the job reads."""
 
     @staticmethod
-    def _is_pending_deletion_in(conn, uuid_id: str, owner: int) -> bool:
+    def _is_pending_deletion_in(conn: sqlite3.Connection, uuid_id: str, owner: int) -> bool:
         row = conn.execute(
             "SELECT EXISTS(SELECT 1 FROM tracks WHERE uuid_id = ? AND owner_id = ?)"
             " AND NOT EXISTS(SELECT 1 FROM live_tracks WHERE uuid_id = ? AND owner_id = ?)",
@@ -58,7 +61,7 @@ class DeletionPart(DatabaseCore):
             return self._is_pending_deletion_in(conn, uuid_id, owner_id)
 
     @staticmethod
-    def _deletion_busy_in(conn, uuid_id: str, owner: int) -> bool:
+    def _deletion_busy_in(conn: sqlite3.Connection, uuid_id: str, owner: int) -> bool:
         """True when the owner's track is mid-operation and must not be deleted
         now: an active conversion, an edit journal row, a non-terminal upload
         commit journal row naming it, or a pending deletion. Owner-scoped."""
@@ -92,7 +95,8 @@ class DeletionPart(DatabaseCore):
                 chunk = uuid_ids[start : start + 500]
                 marks = ",".join("?" * len(chunk))
                 for r in conn.execute(
-                    "SELECT t.uuid_id, t.revision, t.file_path, m.title, m.artist, m.album"
+                    # Reason: only a list of placeholders is spliced; values are bound.
+                    "SELECT t.uuid_id, t.revision, t.file_path, m.title, m.artist, m.album"  # noqa: S608
                     " FROM tracks t LEFT JOIN trackmetadata m ON m.uuid_id = t.uuid_id"
                     f" WHERE t.owner_id = ? AND t.uuid_id IN ({marks})",
                     (owner, *chunk),
@@ -107,7 +111,8 @@ class DeletionPart(DatabaseCore):
                         "busy": self._deletion_busy_in(conn, r["uuid_id"], owner),
                     }
                 for r in conn.execute(
-                    "SELECT uuid_id, revision FROM track_tombstones"
+                    # Reason: only a list of placeholders is spliced; values are bound.
+                    "SELECT uuid_id, revision FROM track_tombstones"  # noqa: S608
                     f" WHERE owner_id = ? AND uuid_id IN ({marks})",
                     (owner, *chunk),
                 ):
@@ -144,7 +149,7 @@ class DeletionPart(DatabaseCore):
                 return {"state": "tombstone", "revision": tomb["revision"]}
         return {"state": "absent"}
 
-    def create_deletion_job(self, request, *, owner_id: int, now: int) -> bool:
+    def create_deletion_job(self, request: DeletionJobRequest, *, owner_id: int, now: int) -> bool:
         """True for a new job, False for an exact replay. The operation hash is
         order-normalised; the job keeps the request order. Targets are
         stored as given, each with the title, artist and album the caller's own
@@ -228,7 +233,7 @@ class DeletionPart(DatabaseCore):
         status: str,
         error_code: str | None = None,
         tombstone_revision: int | None = None,
-        details=(),
+        details: Iterable[str] = (),
     ) -> bool:
         """Terminalize a running item this boot leased; True iff the row changed.
         The job completes once none of its items is non-terminal."""
@@ -262,7 +267,9 @@ class DeletionPart(DatabaseCore):
             return True
 
     @staticmethod
-    def _complete_deletion_job_if_done_in(conn, owner: int, operation_uuid: str) -> None:
+    def _complete_deletion_job_if_done_in(
+        conn: sqlite3.Connection, owner: int, operation_uuid: str
+    ) -> None:
         open_items = conn.execute(
             "SELECT 1 FROM deletion_job_items WHERE owner_id = ?"
             " AND operation_uuid = ? AND status IN ('pending','running') LIMIT 1",
@@ -277,7 +284,7 @@ class DeletionPart(DatabaseCore):
 
     @staticmethod
     def _track_unchanged_in(
-        conn, uuid_id: str, owner: int, base_revision: int, original_path: str
+        conn: sqlite3.Connection, uuid_id: str, owner: int, base_revision: int, original_path: str
     ) -> bool:
         """The deletion's recheck: the owner's track still exists at the revision
         and the path the deletion was planned against."""
@@ -301,7 +308,7 @@ class DeletionPart(DatabaseCore):
         base_revision: int,
         original_path: str,
         quarantine_path: str | None,
-        identity,
+        identity: tuple[int, int, int] | None,
         cover_art_id: int | None,
         master_missing: bool,
         now: int,
@@ -366,7 +373,7 @@ class DeletionPart(DatabaseCore):
         boot_id: str,
         base_revision: int,
         original_path: str,
-        details,
+        details: Iterable[str],
         now: int,
     ) -> int:
         """The one transaction of a deletion: recheck, tombstone and delete the
@@ -443,7 +450,7 @@ class DeletionPart(DatabaseCore):
             return cursor.rowcount == 1
 
     def finish_deletion_cleanup(
-        self, *, owner_id: int, operation_uuid: str, uuid_id: str, details
+        self, *, owner_id: int, operation_uuid: str, uuid_id: str, details: Iterable[str]
     ) -> None:
         """After storage cleanup: drop the committed journal row and set the
         item's final details."""
@@ -497,7 +504,7 @@ class DeletionPart(DatabaseCore):
             )
             return requeued
 
-    def list_deletion_journals(self, *, stages) -> list[dict]:
+    def list_deletion_journals(self, *, stages: Iterable[str]) -> list[dict]:
         """Every deletion journal row (all owners) whose stage is in ``stages``,
         ordered by owner, operation and track. Writes nothing."""
         stages = tuple(stages)
@@ -508,7 +515,8 @@ class DeletionPart(DatabaseCore):
         marks = ",".join("?" for _ in stages)
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT * FROM deletion_journal WHERE stage IN (" + marks + ")"
+                # Reason: only a list of placeholders is spliced; values are bound.
+                "SELECT * FROM deletion_journal WHERE stage IN (" + marks + ")"  # noqa: S608
                 " ORDER BY owner_id, operation_uuid, uuid_id",
                 stages,
             ).fetchall()
@@ -536,7 +544,7 @@ class DeletionPart(DatabaseCore):
             self._complete_deletion_job_if_done_in(conn, owner, operation_uuid)
             return True
 
-    def get_deletion_job(self, operation_uuid, *, owner_id: int) -> dict | None:
+    def get_deletion_job(self, operation_uuid: str | uuid.UUID, *, owner_id: int) -> dict | None:
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(operation_uuid)))
         with self._connection() as conn:
@@ -588,7 +596,8 @@ class DeletionPart(DatabaseCore):
             if jobs:
                 marks = ",".join("?" for _ in jobs)
                 for row in conn.execute(
-                    "SELECT operation_uuid, status, count(*) FROM deletion_job_items"
+                    # Reason: only a list of placeholders is spliced; values are bound.
+                    "SELECT operation_uuid, status, count(*) FROM deletion_job_items"  # noqa: S608
                     f" WHERE owner_id = ? AND operation_uuid IN ({marks})"
                     " GROUP BY operation_uuid, status",
                     (owner, *[j["operation_uuid"] for j in jobs]),

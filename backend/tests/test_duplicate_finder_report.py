@@ -14,6 +14,11 @@ Prints: see ``test_duplicate_finder_fingerprint`` (k flipped low bits per
 item gives a score of exactly 1 - k/32).
 """
 
+import sqlite3
+from collections.abc import Iterable, Sequence
+from types import EllipsisType
+from typing import TypedDict, Unpack
+
 import pytest
 
 from app.services.audio_identity import (
@@ -25,11 +30,14 @@ from app.services.audio_identity import (
 )
 from app.services.duplicate_detection import (
     DuplicateMatch,
+    DuplicateReport,
+    MatcherParams,
     StagedIdentity,
     StagedRef,
     TrackRef,
     find_duplicates,
 )
+from tests.database_fixtures import OwnedTestDatabase
 from tests.fingerprint_fixtures import ALGO, BASE, EXPLICIT, fp_track, noisy, random_print
 from tests.identity_worker_fixtures import add_track
 
@@ -38,17 +46,31 @@ SUBJECT_DIGEST = "ee" * 32
 
 
 @pytest.fixture
-def conn(db_conn):
+def conn(db_conn: sqlite3.Connection) -> sqlite3.Connection:
     return db_conn
 
 
-def print_of(items=BASE, *, state="current", duration=200.0, algorithm=ALGO):
+_Print = FingerprintIdentity | FingerprintUnavailable | None
+
+
+class _FindKeywords(TypedDict, total=False):
+    extra_subjects: Sequence[StagedIdentity]
+    params: MatcherParams
+
+
+def print_of(
+    items: Iterable[int] = BASE,
+    *,
+    state: str = "current",
+    duration: float = 200.0,
+    algorithm: str = ALGO,
+) -> FingerprintIdentity:
     if state == "too_short":
         return FingerprintIdentity(state, "fpcalc", algorithm, None, ())
     return FingerprintIdentity(state, "fpcalc", algorithm, duration, tuple(items))
 
 
-def ident(fingerprint=..., digest=SUBJECT_DIGEST) -> AudioIdentity:
+def ident(fingerprint: _Print | EllipsisType = ..., digest: str = SUBJECT_DIGEST) -> AudioIdentity:
     if fingerprint is ...:
         fingerprint = print_of()
     return AudioIdentity(
@@ -59,14 +81,21 @@ def ident(fingerprint=..., digest=SUBJECT_DIGEST) -> AudioIdentity:
     )
 
 
-def staged(item_uuid, fingerprint=..., digest=None) -> StagedIdentity:
+def staged(
+    item_uuid: str, fingerprint: _Print | EllipsisType = ..., digest: str | None = None
+) -> StagedIdentity:
     return StagedIdentity(
         ref=StagedRef(item_uuid),
         identity=ident(fingerprint, digest or (item_uuid.encode().hex() * 64)[:64]),
     )
 
 
-def find(db, conn, identity=None, **kwargs):
+def find(
+    db: OwnedTestDatabase,
+    conn: sqlite3.Connection,
+    identity: AudioIdentity | None = None,
+    **kwargs: Unpack[_FindKeywords],
+) -> DuplicateReport:
     # Explicit matcher settings, not the defaults (see fingerprint_fixtures.EXPLICIT).
     kwargs.setdefault("params", EXPLICIT)
     return find_duplicates(conn, identity or ident(), owner_id=db.owner_id, **kwargs)
@@ -75,13 +104,17 @@ def find(db, conn, identity=None, **kwargs):
 # --- dedupe per subject ------------------------------------------------------------------------
 
 
-def test_a_track_matching_on_both_layers_is_reported_once_as_exact(db, conn):
+def test_a_track_matching_on_both_layers_is_reported_once_as_exact(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     both = fp_track(db, "both", digest=SUBJECT_DIGEST)
 
     assert find(db, conn).matches == (DuplicateMatch(TrackRef(both), "exact", "exact", None),)
 
 
-def test_a_staged_item_matching_on_both_layers_is_reported_once_as_exact(db, conn):
+def test_a_staged_item_matching_on_both_layers_is_reported_once_as_exact(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     report = find(db, conn, extra_subjects=(staged("item-1", digest=SUBJECT_DIGEST),))
 
     assert report.matches == (DuplicateMatch(StagedRef("item-1"), "exact", "exact", None),)
@@ -90,7 +123,9 @@ def test_a_staged_item_matching_on_both_layers_is_reported_once_as_exact(db, con
 # --- ranking -----------------------------------------------------------------------------------
 
 
-def test_matches_are_ranked_by_band_then_score_then_library_first_then_id(db, conn):
+def test_matches_are_ranked_by_band_then_score_then_library_first_then_id(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     exact_tracks = sorted(fp_track(db, f"e{i}", digest=SUBJECT_DIGEST) for i in range(2))
     strong_1 = fp_track(db, "s1", noisy(BASE, 1))  # 0.96875
     strong_2 = sorted(fp_track(db, f"s2{i}", noisy(BASE, 2)) for i in range(2))  # 0.9375 each
@@ -121,7 +156,9 @@ def test_matches_are_ranked_by_band_then_score_then_library_first_then_id(db, co
 # --- extra_subjects through the same fingerprint code ------------------------------------------
 
 
-def test_a_staged_item_with_a_longer_lead_in_is_found_like_a_library_track(db, conn):
+def test_a_staged_item_with_a_longer_lead_in_is_found_like_a_library_track(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     # 30 extra items of lead-in (30 * 1365 / 11025 s longer).
     print_ = print_of(random_print(78, 30) + BASE, duration=200.0 + 30 * 1365 / 11025)
 
@@ -130,7 +167,9 @@ def test_a_staged_item_with_a_longer_lead_in_is_found_like_a_library_track(db, c
     assert report.matches == (DuplicateMatch(StagedRef("item-1"), "fingerprint", "strong", 1.0),)
 
 
-def test_a_staged_item_with_a_close_print_is_a_fingerprint_match(db, conn):
+def test_a_staged_item_with_a_close_print_is_a_fingerprint_match(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     report = find(db, conn, extra_subjects=(staged("item-1", print_of(noisy(BASE, 4))),))
 
     assert report.matches == (
@@ -150,20 +189,26 @@ def test_a_staged_item_with_a_close_print_is_a_fingerprint_match(db, conn):
         None,
     ],
 )
-def test_a_staged_item_is_held_to_the_same_rules_as_a_library_track(db, conn, fingerprint):
+def test_a_staged_item_is_held_to_the_same_rules_as_a_library_track(
+    db: OwnedTestDatabase, conn: sqlite3.Connection, fingerprint: _Print
+) -> None:
     report = find(db, conn, extra_subjects=(staged("item-1", fingerprint),))
 
     assert report.matches == ()
 
 
-def test_a_staged_item_inside_the_symmetric_window_matches(db, conn):
+def test_a_staged_item_inside_the_symmetric_window_matches(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     # 4.05 s apart: within 2% of the longer (204.05) though not of the shorter.
     report = find(db, conn, extra_subjects=(staged("item-1", print_of(duration=204.05)),))
 
     assert [m.subject for m in report.matches] == [StagedRef("item-1")]
 
 
-def test_staged_items_match_nothing_when_the_subject_has_no_current_print(db, conn):
+def test_staged_items_match_nothing_when_the_subject_has_no_current_print(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     report = find(
         db, conn, ident(print_of(state="low_information")), extra_subjects=(staged("item-1"),)
     )
@@ -185,12 +230,14 @@ def test_staged_items_match_nothing_when_the_subject_has_no_current_print(db, co
     ],
 )
 def test_the_fingerprint_subject_state_is_the_subjects_own_print_state(
-    db, conn, fingerprint, state
-):
+    db: OwnedTestDatabase, conn: sqlite3.Connection, fingerprint: _Print, state: str
+) -> None:
     assert find(db, conn, ident(fingerprint)).fingerprint.subject_state == state
 
 
-def test_no_fingerprint_duplicates_can_be_claimed_over_a_converged_library(db, conn):
+def test_no_fingerprint_duplicates_can_be_claimed_over_a_converged_library(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     fp_track(db, "unrelated", random_print(3))
     fp_track(db, "drone", state="low_information")
     fp_track(db, "short", items=None, state="too_short")
@@ -201,7 +248,9 @@ def test_no_fingerprint_duplicates_can_be_claimed_over_a_converged_library(db, c
     assert report.no_duplicates_found(layers=("exact", "fingerprint")) is True
 
 
-def test_a_failed_library_print_blocks_the_fingerprint_claim(db, conn):
+def test_a_failed_library_print_blocks_the_fingerprint_claim(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     fp_track(db, "unrelated", random_print(3))
     add_track(
         db,
@@ -229,7 +278,9 @@ def test_a_failed_library_print_blocks_the_fingerprint_claim(db, conn):
 # writes both in one transaction.)
 
 
-def test_a_current_print_of_another_algorithm_counts_as_pending(db, conn):
+def test_a_current_print_of_another_algorithm_counts_as_pending(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     fp_track(db, "unrelated", random_print(3))
     fp_track(db, "old_algo", algorithm="chromaprint-1")
 
@@ -239,7 +290,9 @@ def test_a_current_print_of_another_algorithm_counts_as_pending(db, conn):
     assert report.no_duplicates_found(layers=("fingerprint",)) is False
 
 
-def test_comparable_current_prints_are_not_pending(db, conn):
+def test_comparable_current_prints_are_not_pending(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     fp_track(db, "unrelated", random_print(3))
     fp_track(db, "far", duration=400.0)  # compared through the window, never pending
 
