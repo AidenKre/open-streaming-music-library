@@ -1037,6 +1037,10 @@ def test_a_teardown_cut_short_before_the_joins_keeps_the_lock_while_a_worker_liv
         main.app.state.encoder_coordinator.shutdown()
         main.app.state.conversion_orchestrator.shutdown()
         main.app.state.work_monitor.stop()
+        # The interrupted teardown never joined the real workers; the lock
+        # goes when the last of them ends, so wait for each before looking.
+        for worker, _ in main._background_workers(main.app.state):
+            worker.join(timeout=5)
     assert not _lock_is_held(tmp_path / "data")
 
 
