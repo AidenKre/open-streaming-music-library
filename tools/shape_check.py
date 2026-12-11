@@ -1,12 +1,14 @@
 """Code-shape limits, held by a baseline.
 
-  uv run --project backend python tools/shape_check.py [PATH ...]
+  uv run --project backend python tools/shape_check.py [--base B] [PATH ...]
   uv run --project backend python tools/shape_check.py --write-baseline
 
-Measures the server's Python and the app's Dart: the given files, named from the
-repository root, or all of them. A function or file over a limit fails unless
-tools/shape_baseline.json records it at that size or larger. --write-baseline records
-everything that is over a limit now.
+Measures the Python in backend/, tools/ and frontend/test/fixtures/, the app's Dart, and the
+length of SQL files: the given files, named from the repository root, or all of them.
+A function or file over a limit fails unless tools/shape_baseline.json records it at
+that size or larger. With --base, a file in tools/ over the file limit also fails,
+recorded or not, when it has more lines of code (not blank, not only a comment) than
+at the merge base with B. --write-baseline records everything that is over a limit now.
 
 Run it with the server's Python: an older one cannot parse all of backend/. Exits 0
 clean, 2 something to fix or the measuring failed, 69 a tool is missing.
@@ -32,7 +34,8 @@ MISSING = 69
 
 BASELINE = "tools/shape_baseline.json"
 RUFF_CONFIG = "tools/ruff_shape.toml"
-TESTS = ("backend/tests/", "frontend/test/")
+PYTHON = ("backend/", "tools/", "frontend/test/fixtures/")
+TESTS = ("backend/tests/", "frontend/test/", "tools/tests/")
 
 # (limit, limit in tests); None: not checked there
 FUNCTION_LINES = (80, 120)
@@ -84,21 +87,27 @@ def run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         raise Failed(f"missing tool: {argv[0]}", MISSING) from None
 
 
-def source_files(root: Path, paths: Sequence[str]) -> tuple[list[str], list[str]]:
-    """The Python and the Dart files to measure, from the root."""
+def measured_without_dart(path: str) -> bool:
+    return path.endswith(".sql") or (path.endswith(".py") and path.startswith(PYTHON))
+
+
+def source_files(root: Path, paths: Sequence[str]) -> tuple[list[str], list[str], list[str]]:
+    """The Python, the Dart and the SQL files to measure, from the root."""
     if not paths:
         listed = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], root)
         if listed.returncode != 0:
             raise Failed(f"git ls-files failed: {listed.stderr.strip()}")
         paths = listed.stdout.split("\0")
     found = sorted({p for p in paths if p and (root / p).is_file()})
-    python = [p for p in found if p.startswith("backend/") and p.endswith(".py")]
+    plain = [p for p in found if measured_without_dart(p)]
+    python = [p for p in plain if p.endswith(".py")]
+    sql = [p for p in plain if p.endswith(".sql")]
     dart = [
         p
         for p in found
         if p.startswith("frontend/") and p.endswith(".dart") and not p.endswith(".g.dart")
     ]
-    return python, dart
+    return python, dart, sql
 
 
 def file_length(path: str, text: str) -> list[Finding]:
@@ -246,17 +255,41 @@ def read_baseline(root: Path) -> Baseline:
         raise Failed(f"{BASELINE} is not valid JSON: {error}") from None
 
 
-def report_over(found: Sequence[Finding], baseline: Baseline) -> int:
+def code_lines(path: str, text: str) -> int:
+    """The lines that are neither blank nor only a comment."""
+    comment = "--" if path.endswith(".sql") else "#"
+    stripped = (line.strip() for line in text.splitlines())
+    return sum(1 for line in stripped if line and not line.startswith(comment))
+
+
+def gained_code(root: Path, base: str, paths: Iterable[str]) -> set[str]:
+    """The paths with more lines of code than at the merge base with base."""
+    fork = run(["git", "merge-base", base, "HEAD"], root)
+    if fork.returncode != 0:
+        raise Failed(f"git merge-base {base} failed: {fork.stderr.strip()}")
+    out: set[str] = set()
+    for path in paths:
+        old = run(["git", "show", f"{fork.stdout.strip()}:{path}"], root)
+        # a failure means the file is not at the base: all of its code is new
+        was = code_lines(path, old.stdout) if old.returncode == 0 else 0
+        if code_lines(path, (root / path).read_text(encoding="utf-8")) > was:
+            out.add(path)
+    return out
+
+
+def report_over(found: Sequence[Finding], baseline: Baseline, gained: set[str]) -> int:
     code = OK
     for item in sorted(found, key=lambda f: (f.path, f.line, f.rule)):
         was = baseline.get(item.path, {}).get(item.name, {}).get(item.rule, 0)
-        if item.value <= was:
+        split = item.rule == "file-lines" and item.path in gained
+        if item.value <= was and not split:
             continue
         code = PROBLEMS
         recorded = f", baseline {was}" if was else ""
+        advice = "; this change adds code to it, so split it" if split else ""
         sys.stdout.write(
             f"{item.path}:{item.line}: {item.name}: {item.rule} is {item.value}, "
-            f"limit {item.limit}{recorded}\n"
+            f"limit {item.limit}{recorded}{advice}\n"
         )
     return code
 
@@ -280,19 +313,24 @@ def write_baseline(root: Path, found: Sequence[Finding]) -> None:
 def main(argv: Sequence[str], root: Path | None = None) -> int:
     parser = argparse.ArgumentParser(prog="shape_check.py")
     parser.add_argument("--write-baseline", action="store_true")
+    parser.add_argument("--base")
     parser.add_argument("paths", nargs="*")
     args = parser.parse_args(argv)
     if args.write_baseline and args.paths:
         parser.error("--write-baseline measures everything; give no paths")
     root = root or Path(__file__).resolve().parent.parent
     try:
-        python, dart = source_files(root, args.paths)
+        python, dart, sql = source_files(root, args.paths)
         found = measure_python(root, python)
         found += measure_dart(root, dart, everything=not args.paths)
+        for path in sql:
+            found += file_length(path, (root / path).read_text(encoding="utf-8"))
         if args.write_baseline:
             write_baseline(root, found)
             return OK
-        return report_over(found, read_baseline(root))
+        long = [f.path for f in found if f.rule == "file-lines" and f.path.startswith("tools/")]
+        gained = gained_code(root, args.base, long) if args.base else set()
+        return report_over(found, read_baseline(root), gained)
     except Failed as failure:
         sys.stdout.write(f"{failure}\n")
         return failure.code

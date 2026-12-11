@@ -55,6 +55,7 @@ from tools.check_session import (
     _forward,
     _seconds,
 )
+from tools.shape_check import measured_without_dart
 
 # the exit codes it does not return itself are still read from here
 __all__ = ["MISSING", "OUT_OF_TIME"]
@@ -299,11 +300,11 @@ def packages_fetched(session: Session) -> bool:
     )
 
 
-def shape_checks(session: Session, files: Sequence[str]) -> None:
+def shape_checks(session: Session, args: argparse.Namespace, files: Sequence[str]) -> None:
     """The size and complexity limits, which tools/shape_check.py measures."""
     if "shape" not in ENABLED:
         return
-    paths = [f for f in files if f.startswith("backend/") and f.endswith(".py")]
+    paths = [f for f in files if measured_without_dart(f)]
     dart = [f"frontend/{f}" for f in dart_files(files)]
     # the script runs under the server's Python, which can parse the server's code
     if not (paths or dart) or not session.have("uv"):
@@ -312,7 +313,8 @@ def shape_checks(session: Session, files: Sequence[str]) -> None:
         paths += dart
     if paths:
         argv = ["uv", "run", "--project", "backend", "--frozen", "python", SHAPE_CHECK]
-        session.run("shape", [*argv, "--", *paths], session.root)
+        argv += ["--base", guard_base(session, args), "--", *paths]
+        session.run("shape", argv, session.root)
 
 
 def cmd_fast(session: Session, args: argparse.Namespace) -> None:
@@ -320,7 +322,7 @@ def cmd_fast(session: Session, args: argparse.Namespace) -> None:
 
     def checks() -> None:
         python_checks(session, files)
-        shape_checks(session, files)
+        shape_checks(session, args, files)
         floor_guard(session, args, files)
         dart_checks(session, files, args.staged)
 

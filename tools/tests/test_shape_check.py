@@ -24,6 +24,9 @@ class Tree:
         self.ruff: list[dict] = []
         self.dart: dict[str, dict] = {}
         self.dart_exit = 0
+        # the files as they were at the merge base, and what `git merge-base` answers
+        self.at_base: dict[str, str] = {}
+        self.base_exit = 0
         self.calls: list[list[str]] = []
         (self.root / "tools").mkdir()
         monkeypatch.setattr(
@@ -74,7 +77,13 @@ class Tree:
     def _run(self, argv: list[str], cwd: Path, **_: object) -> SimpleNamespace:
         self.calls.append(argv)
         code, out = 0, ""
-        if argv[0] == "git":
+        if argv[:2] == ["git", "merge-base"]:
+            code, out = self.base_exit, "fork\n"
+        elif argv[:2] == ["git", "show"]:
+            fork, path = argv[2].split(":", 1)
+            assert fork == "fork"
+            code, out = (0, self.at_base[path]) if path in self.at_base else (128, "")
+        elif argv[0] == "git":
             names = (p.relative_to(self.root).as_posix() for p in self.root.rglob("*"))
             out = "".join(f"{name}\0" for name in names)
         elif argv[0] == "dart":
@@ -169,8 +178,8 @@ def test_ruff_findings_in_tests(
 
 def test_ruff_gets_the_shape_settings_and_no_noqa(tree: Tree) -> None:
     path = tree.write("backend/app/a.py")
-    tree.write("tools/b.py", "x = 1\n" * 900)
-    assert tree.check(path, "tools/b.py", "backend/app/gone.py") == shape_check.OK
+    tree.write("frontend/b.py", "x = 1\n" * 900)
+    assert tree.check(path, "frontend/b.py", "backend/app/gone.py") == shape_check.OK
     (argv,) = tree.calls
     assert argv[1:5] == ["-m", "ruff", "check", "--config"]
     assert argv[5] == shape_check.RUFF_CONFIG
@@ -187,6 +196,84 @@ def test_a_file_that_does_not_parse_fails(tree: Tree, capsys: pytest.CaptureFixt
     tree.write("backend/app/a.py", "def (:\n")
     assert tree.check() == shape_check.PROBLEMS
     assert capsys.readouterr().out == "backend/app/a.py:1: does not parse\n"
+
+
+# --- tools/, the fixture scripts and SQL --------------------------------------------
+
+
+def test_tools_and_fixture_scripts_are_measured(tree: Tree) -> None:
+    script = "frontend/test/fixtures/make.py"
+    tree.write("tools/a.py", long_function("fits", 80) + long_function("long", 81))
+    tree.write("tools/tests/test_a.py", long_function("fits", 120) + long_function("long", 121))
+    tree.write(script, long_function("fits", 120) + long_function("long", 121))
+    tree.finding("tools/a.py", 1, "C901", 16, 15)
+    assert written(tree) == {
+        script: {"long": {"function-lines": 121}},
+        "tools/a.py": {"fits": {"C901": 16}, "long": {"function-lines": 81}},
+        "tools/tests/test_a.py": {"long": {"function-lines": 121}},
+    }
+
+
+def test_sql_files_are_held_for_their_length_only(tree: Tree) -> None:
+    tree.write("backend/app/init.sql", "x\n" * 801)
+    tree.write("backend/tests/fixtures/old.sql", "x\n" * 1500)
+    tree.write("new/def.sql", "def (:\n")
+    assert written(tree) == {"backend/app/init.sql": {"<file>": {"file-lines": 801}}}
+    assert [argv[0] for argv in tree.calls] == ["git"]
+
+
+# --- the split rule -----------------------------------------------------------------
+
+
+def source(code: int, comments: int = 0, value: int = 1) -> str:
+    return f"x = {value}\n" * code + "# note\n" * comments
+
+
+@pytest.mark.parametrize(
+    ("path", "before", "after", "code"),
+    [
+        pytest.param("tools/a.py", source(900), source(900, value=2), 0, id="changed lines only"),
+        pytest.param("tools/a.py", source(900), source(899), 0, id="code removed"),
+        pytest.param("tools/a.py", source(900), source(900, 40) + "\n" * 9, 0, id="comments added"),
+        pytest.param("tools/a.py", source(899, 1), source(900), 2, id="a comment traded for code"),
+        pytest.param("tools/a.py", source(900), source(901), 2, id="code added"),
+        pytest.param("tools/a.py", None, source(900), 2, id="not at the base"),
+        pytest.param("tools/a.py", source(700, 200), source(800), 0, id="ends under the limit"),
+        pytest.param("tools/tests/test_a.py", source(1500, 1), source(1501), 2, id="tools test"),
+        pytest.param("tools/tests/test_a.py", source(1400), source(1500), 0, id="under test limit"),
+        pytest.param("backend/app/a.py", source(899), source(900), 0, id="outside tools"),
+    ],
+)
+def test_an_over_limit_tools_file_must_be_split_to_be_added_to(
+    tree: Tree, path: str, before: str | None, after: str, code: int
+) -> None:
+    tree.write(path, after)
+    tree.baseline({path: {"<file>": {"file-lines": len(after.splitlines())}}})
+    if before is not None:
+        tree.at_base[path] = before
+    assert tree.check("--base", "main", path) == code
+    (asked,) = [argv for argv in tree.calls if argv[:2] == ["git", "merge-base"]]
+    assert asked[2:] == ["main", "HEAD"]
+
+
+def test_the_split_rule_says_what_to_do_and_needs_a_base(
+    tree: Tree, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tree.write("tools/a.py", source(900))
+    tree.baseline({path: {"<file>": {"file-lines": 950}}})
+    tree.at_base[path] = source(897, 3)
+    assert tree.check(path) == shape_check.OK
+    assert tree.check("--base", "main", path) == shape_check.PROBLEMS
+    assert capsys.readouterr().out == (
+        "tools/a.py:1: <file>: file-lines is 900, limit 800, baseline 950; "
+        "this change adds code to it, so split it\n"
+    )
+
+
+def test_a_base_git_cannot_diff_fails(tree: Tree) -> None:
+    path = tree.write("tools/a.py")
+    tree.base_exit = 128
+    assert tree.check("--base", "nowhere", path) == shape_check.PROBLEMS
 
 
 # --- Dart ---------------------------------------------------------------------------
@@ -308,7 +395,8 @@ def test_a_missing_tool_is_told_apart(tree: Tree, monkeypatch: pytest.MonkeyPatc
 
 # --- check.py -----------------------------------------------------------------------
 
-SHAPE = ["uv", "run", "--project", "backend", "--frozen", "python", "tools/shape_check.py", "--"]
+SCRIPT = ["uv", "run", "--project", "backend", "--frozen", "python", "tools/shape_check.py"]
+SHAPE = [*SCRIPT, "--base", "HEAD", "--"]
 
 
 def test_check_gives_the_changed_files_to_the_shape_script(checkout: Checkout) -> None:
@@ -338,3 +426,25 @@ def test_without_dart_the_python_files_are_still_measured(checkout: Checkout) ->
     checkout.write("frontend/lib/util.dart")
     assert run("fast", "--base", "HEAD") == check.MISSING
     assert [c.argv for c in checkout.calls] == [[*SHAPE, "backend/app/models.py"]]
+
+
+def test_check_gives_tools_fixture_scripts_and_sql_to_the_shape_script(
+    checkout: Checkout,
+) -> None:
+    checkout.enable("shape")
+    names = ["backend/app/init.sql", "frontend/test/fixtures/make.py", "tools/helper.py"]
+    for name in names:
+        checkout.write(name)
+    run("fast", "--base", "HEAD")
+    assert [c.argv for c in checkout.calls if "tools/shape_check.py" in c.argv] == [
+        [*SHAPE, *names]
+    ]
+
+
+def test_a_commit_is_measured_from_where_the_branch_left_main(checkout: Checkout) -> None:
+    checkout.enable("shape")
+    checkout.stage("backend/app/models.py")
+    assert run("fast", "--staged") == check.OK
+    assert [c.argv for c in checkout.calls] == [
+        [*SCRIPT, "--base", "HEAD-and-main", "--", "backend/app/models.py"]
+    ]
