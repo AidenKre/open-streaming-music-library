@@ -24,7 +24,7 @@ from app.services.lastfm_sender import ScrobbleSender
 from app.services.lastfm_state import LastfmService, LastfmState
 from tests import lastfm_secrets as planted
 from tests.lastfm_fake import FakeClock, FakeLastfm, make_config
-from tests.owned_database import add_test_user
+from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.schema_fixtures import open_database
 
 WALL_MS = 1_800_000_000_000
@@ -48,7 +48,7 @@ class WallClock:
 
 @dataclass
 class SenderRig:
-    db: object
+    db: OwnedTestDatabase
     state: LastfmState
     fake: FakeLastfm
     gate_clock: FakeClock

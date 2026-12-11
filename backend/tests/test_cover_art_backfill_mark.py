@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from app.database.database import Database, DatabaseContext
+from app.database.database import DatabaseContext
 from app.database.tracks import SIZE_UNCHANGED
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
@@ -59,7 +59,7 @@ def _setup(tmp_path: Path, name: str = "a.mp3"):
     return db, manager, track
 
 
-def _unusable(db: Database, uuid_id: str) -> int:
+def _unusable(db: OwnedTestDatabase, uuid_id: str) -> int:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return conn.execute(
