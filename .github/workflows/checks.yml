@@ -99,6 +99,8 @@ jobs:
           path: ${{ runner.temp }}/halves/
           if-no-files-found: error
           retention-days: 3
+          # a re-run of the job uploads again under the same name
+          overwrite: true
 
   # The server's one check: it passes only when both halves passed, their test
   # files add up to the whole suite with none in both, and the changed lines of
