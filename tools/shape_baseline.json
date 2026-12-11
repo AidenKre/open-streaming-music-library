@@ -24,14 +24,6 @@
    "function-lines": 81
   }
  },
- "backend/app/database/core.py": {
-  "<file>": {
-   "file-lines": 801
-  },
-  "DatabaseCore._insert_track_in": {
-   "function-lines": 119
-  }
- },
  "backend/app/database/deletion.py": {
   "DeletionPart.begin_track_deletion": {
    "PLR0913": 11
@@ -56,6 +48,11 @@
   "IdentityPart.store_duplicate_candidates": {
    "PLR0913": 8,
    "function-lines": 120
+  }
+ },
+ "backend/app/database/library_writes.py": {
+  "LibraryWrites._insert_track_in": {
+   "function-lines": 119
   }
  },
  "backend/app/database/storage.py": {

@@ -1,7 +1,7 @@
 """The storage ledger's rows and the owner's usage sums, inside a caller's transaction.
 
 A base of ``DatabaseCore`` (``app/database/core.py``). It imports no part and
-nothing from ``app.services``.
+nothing from ``app.services`` at its top.
 """
 
 import itertools

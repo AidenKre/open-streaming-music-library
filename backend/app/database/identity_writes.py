@@ -1,7 +1,7 @@
 """The audio-identity row writers, inside a caller's transaction.
 
 A base of ``DatabaseCore`` (``app/database/core.py``). It imports no part and
-nothing from ``app.services``.
+nothing from ``app.services`` at its top.
 """
 
 from collections.abc import Mapping
