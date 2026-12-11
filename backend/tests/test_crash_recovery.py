@@ -156,7 +156,7 @@ def test_a_second_users_committed_conversion_survives_a_kill_before_the_journal_
         monkeypatch.setattr(
             orchestrator.encoder_coordinator,
             "submit_conversion",
-            lambda fn: submitted.append(fn),
+            submitted.append,
         )
         orchestrator.enqueue(library, track.uuid_id, "aac", 192, revision)
         assert submitted == [orchestrator._claim_and_run]

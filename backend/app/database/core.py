@@ -35,7 +35,7 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from app.core.owner import _require_owner
 from app.core.storage_limit import StorageLimitKind, effective_limit_bytes
@@ -522,7 +522,9 @@ class DatabaseCore:
         else:
             where, args = "", []
         reserved = conn.execute(
-            "SELECT COALESCE(SUM(bytes), 0)" + minus[0] + " FROM storage_reservations" + where,
+            # Reason: minus is a SQL term passed by a caller in code, not checked here; values are
+            # bound.
+            "SELECT COALESCE(SUM(bytes), 0)" + minus[0] + " FROM storage_reservations" + where,  # noqa: S608
             [*minus[1], *args],
         ).fetchone()[0]
         owner = (
@@ -568,7 +570,8 @@ class DatabaseCore:
         ).fetchone()
         marks = ",".join("?" * len(COUNTED_FOR_OWNER))
         counted = conn.execute(
-            "SELECT COALESCE(SUM(bytes), 0) FROM storage_reservations"
+            # Reason: Constant SQL and one ? per counted purpose; the purposes are bound.
+            "SELECT COALESCE(SUM(bytes), 0) FROM storage_reservations"  # noqa: S608
             f" WHERE owner_id = ? AND purpose IN ({marks})",
             (owner_id, *COUNTED_FOR_OWNER),
         ).fetchone()[0]
@@ -618,7 +621,9 @@ class DatabaseCore:
     def _delete_reservations_in(conn, *, where: str, args: tuple) -> int:
         """Delete the reservation rows matching ``where`` inside the caller's transaction;
         the number deleted."""
-        cursor = conn.execute(f"DELETE FROM storage_reservations WHERE {where}", args)
+        # Reason: where is a SQL condition passed by callers in code, not checked here; args are
+        # bound.
+        cursor = conn.execute(f"DELETE FROM storage_reservations WHERE {where}", args)  # noqa: S608
         return cursor.rowcount
 
     @staticmethod
@@ -714,7 +719,9 @@ class DatabaseCore:
         values.update(DatabaseCore._stat_columns(values["exact_state"], stat))
         names = list(values)
         conn.execute(
-            f"INSERT INTO track_audio_identity (uuid_id, generation, {', '.join(names)}) "
+            # Reason: Column names are the keys of the identity column dict built in code; values
+            # are bound.
+            f"INSERT INTO track_audio_identity (uuid_id, generation, {', '.join(names)}) "  # noqa: S608
             f"VALUES (?, 1, {', '.join('?' * len(names))}) "
             f"ON CONFLICT(uuid_id) DO UPDATE SET generation = generation + 1, "
             f"{', '.join(f'{n} = excluded.{n}' for n in names)}",
@@ -746,7 +753,9 @@ class DatabaseCore:
         )
         clear_digest = "" if reason == "tag_write" else "exact_kind = NULL, exact_digest = NULL, "
         cursor = conn.execute(
-            "UPDATE track_audio_identity SET generation = generation + 1, "
+            # Reason: Both fragments are chosen between literals by the reason, which is checked
+            # above.
+            "UPDATE track_audio_identity SET generation = generation + 1, "  # noqa: S608
             "exact_state = 'pending', match_state = 'pending', priority = 0, "
             "attempts = 0, next_attempt_at = NULL, failure_reason = NULL, "
             f"{clear_digest}fp_state = {fp_state} WHERE uuid_id = ?",
@@ -800,7 +809,9 @@ class DatabaseCore:
                 "THEN 'pending' ELSE fp_state END"
             )
         cursor = conn.execute(
-            f"UPDATE track_audio_identity SET generation = generation + 1, {', '.join(sets)} "
+            # Reason: Column names are the keys of the identity column dict built in code; values
+            # are bound.
+            f"UPDATE track_audio_identity SET generation = generation + 1, {', '.join(sets)} "  # noqa: S608
             "WHERE uuid_id = ?",
             (*values.values(), uuid_id),
         )

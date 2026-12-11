@@ -308,7 +308,8 @@ class Organizer:
             return None
         try:
             return ctx.compute_identity(file_path, codec)
-        except Exception as e:
+        # Reason: The identity never changes the import outcome; a failure leaves it pending.
+        except Exception as e:  # noqa: BLE001
             logger.warning("audio identity compute failed at ingest: %s", type(e).__name__)
             return None
 
@@ -319,7 +320,7 @@ class Organizer:
         if self.ctx.should_copy_files:
             raise NotImplementedError("Organizer does not support copying yet")
 
-        # Case: Organizing and Moving (not copying)
+        # The case of organizing and moving (not copying).
         # A loose import file is looked at and moved inside its folder, opened once by the ingest.
         source = opened_source.get()
         if source is not None and source.path != file_path:
@@ -682,7 +683,8 @@ class Organizer:
                     return self.ctx.add_to_database(track)
                 except CoverArtGone:
                     pass
-                except Exception as e:
+                # Reason: Any failure of the retry ends as not added, with a line for the operator.
+                except Exception as e:  # noqa: BLE001
                     operator_logger.warning(
                         "Retry after vanished cover art failed for %s: %s",
                         track.file_path.name,

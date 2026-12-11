@@ -174,8 +174,9 @@ Future<T> _withHeldExists<T>(
 }
 
 /// Counts every UPDATE that sets a non-null `tracks.file_path` (a recorded
-/// download; inserts are not counted) from now on, so a test can show a worker never recorded its
-/// file even when a later clean-up step cleared the row again.
+/// download; inserts are not counted) from now on, so a test can show a worker
+/// never recorded its file even when a later clean-up step cleared the row
+/// again.
 Future<Future<int> Function()> _countFilePathWrites(AppDatabase db) async {
   await db.customStatement(
     'CREATE TEMP TABLE file_path_writes (uuid_id TEXT NOT NULL)',

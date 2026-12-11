@@ -297,7 +297,8 @@ def test_a_request_that_does_not_pickle_is_the_calls_failure_and_the_child_goes_
     unpicklable = lambda: 0  # noqa: E731
     try:
         pickle.dumps((_double, (unpicklable,), {}))
-    except Exception as e:
+    # Reason: pickling may raise several types; the test keeps which
+    except Exception as e:  # noqa: BLE001
         pickling_error = type(e)
     else:  # pragma: no cover - the test's own premise
         pytest.fail("a lambda pickled")

@@ -70,7 +70,7 @@ def test_a_batch_of_tricky_rows_is_accepted_and_recorded_exactly():
     client = _client(sim)
     key = _connect(sim, client)
     names = [
-        ("Guns N’ Roses", "Sweet Child O’ Mine"),
+        ("Guns N\u2019 Roses", "Sweet Child O\u2019 Mine"),
         ("Simon & Garfunkel", "a=b&c=d"),
         ("C+C Music Factory", "100% [live]"),
         ("Sigur Rós", "Hoppípolla"),

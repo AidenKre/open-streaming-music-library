@@ -181,13 +181,13 @@ def test_no_code_outside_the_database_layer_calls_its_private_connection():
     for path in sorted(APP.rglob("*.py")):
         if "database" in path.relative_to(APP).parts[:1]:
             continue
-        for node in ast.walk(source_and_tree(path)[1]):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "_connection"
-            ):
-                callers.append(f"{path.relative_to(APP)}:{node.lineno}")
+        callers.extend(
+            f"{path.relative_to(APP)}:{node.lineno}"
+            for node in ast.walk(source_and_tree(path)[1])
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "_connection"
+        )
 
     assert callers == []
 

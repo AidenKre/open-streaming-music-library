@@ -28,14 +28,27 @@ New encodes always land in the cache that matches the quality:
 import contextlib
 import enum
 import logging
-import os
 import queue as _queue
 import threading
 import uuid as uuid_lib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
+
+from app.core.operator_log import operator_logger
+from app.core.permission_refusal import read_refusal
+from app.services.encoded_cache import CACHE_FILE_SUFFIX, EncodedCache
+from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolLane, ToolOptions
+from app.services.import_outcome import file_signature
+from app.services.keyed_locks import KeyedLocks
+from app.services.metadata import get_audio_bitrate_kbps
+from app.services.transcoder import (
+    ORIGINAL_QUALITY,
+    QUALITY_BITRATES_KBPS,
+    transcode_to_aac_m4a,
+)
+from app.services.work_pool import Slot, WorkLevel, WorkPool, WorkSource, submit_for
 
 
 class EncodeCause(enum.Enum):
@@ -60,20 +73,6 @@ class PrefetchOutcome(enum.Enum):
     SKIPPED_ORIGINAL = "skipped_original"
     INVALID = "invalid"
 
-
-from app.core.operator_log import operator_logger
-from app.core.permission_refusal import read_refusal
-from app.services.encoded_cache import CACHE_FILE_SUFFIX, EncodedCache
-from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolLane, ToolOptions
-from app.services.import_outcome import file_signature
-from app.services.keyed_locks import KeyedLocks
-from app.services.metadata import get_audio_bitrate_kbps
-from app.services.transcoder import (
-    ORIGINAL_QUALITY,
-    QUALITY_BITRATES_KBPS,
-    transcode_to_aac_m4a,
-)
-from app.services.work_pool import Slot, WorkLevel, WorkPool, WorkSource, submit_for
 
 logger = logging.getLogger(__name__)
 
@@ -218,7 +217,9 @@ class _PriorityPool:
                 return
             try:
                 task.fn(*task.args, **task.kwargs)
-            except Exception as e:  # the type only: its text may name a file
+            # Reason: One failed task must not end the pool thread; only the type is logged, as the
+            # text may name a file.
+            except Exception as e:  # noqa: BLE001
                 logger.warning("encoder pool task failed: %s", type(e).__name__)
 
     def shutdown(self, wait: bool = True, *, cancel_pending: bool = False) -> None:
@@ -402,9 +403,12 @@ class EncoderCoordinator:
 
     def _has_cached(self, uuid_id: str, quality: str) -> bool:
         default_quality, default_cache, _ = self._snapshot_default_state()
-        if default_cache is not None and quality == default_quality:
-            if default_cache.has(uuid_id, quality):
-                return True
+        if (
+            default_cache is not None
+            and quality == default_quality
+            and default_cache.has(uuid_id, quality)
+        ):
+            return True
         return self.cache.has(uuid_id, quality)
 
     def capture_generation(self, uuid_id: str, quality: str, *, owner_id: int) -> GenerationToken:
@@ -687,7 +691,8 @@ class EncoderCoordinator:
                 cause=EncodeCause.PREFETCH,
                 held=ToolLane.PLAYBACK,
             )
-        except Exception as e:
+        # Reason: A background prefetch must never propagate into the caller.
+        except Exception as e:  # noqa: BLE001
             # Background prefetches must never propagate.
             logger.warning("prefetch failed: %s", type(e).__name__)
             return
@@ -715,7 +720,8 @@ class EncoderCoordinator:
                     entry.unlink()
                 except OSError:
                     continue
-        except Exception as e:
+        # Reason: A failed default-cache clean-up is logged and must not stop the caller.
+        except Exception as e:  # noqa: BLE001
             logger.warning("default cache clean-up failed: %s", type(e).__name__)
 
     def _submit_warm_tasks(self, quality: str, generation: int) -> bool:
@@ -738,7 +744,8 @@ class EncoderCoordinator:
         library cannot be read."""
         try:
             return list(self.all_uuids_fn())
-        except Exception as e:
+        # Reason: Any library read failure skips the warming with a line for the operator.
+        except Exception as e:  # noqa: BLE001
             operator_logger.warning(
                 "default-quality warming skipped: the library could not be read (%s)",
                 type(e).__name__,
@@ -770,5 +777,6 @@ class EncoderCoordinator:
                 cause=EncodeCause.WARMUP,
                 held=slot,
             )
-        except Exception as e:
+        # Reason: One track's failed warm-up encode is only logged; it must not reach the pool.
+        except Exception as e:  # noqa: BLE001
             logger.debug("warm-up encode failed: %s", type(e).__name__)

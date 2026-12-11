@@ -4,8 +4,6 @@ system error, never with a path (the person's answer is unchanged)."""
 import errno
 import logging
 
-import pytest
-
 from tests.test_upload_receipt_api import (
     DATA,
     FaultyFiles,

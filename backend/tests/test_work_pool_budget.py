@@ -439,12 +439,11 @@ def _failing_load_average():
 def test_a_server_with_a_working_probe_logs_that_it_adapts_to_playback_and_load(
     open_app_client, caplog
 ):
-    with caplog.at_level(logging.INFO):
-        with open_app_client(env={"WORK_POOL_MAX_SLOTS": "1"}) as client:
-            main = client.app.state
-            assert main.work_pool.snapshot().base_budget == 1
-            if not main.work_pool._load_probe.works:
-                pytest.skip("this system has no load average")
+    with caplog.at_level(logging.INFO), open_app_client(env={"WORK_POOL_MAX_SLOTS": "1"}) as client:
+        main = client.app.state
+        assert main.work_pool.snapshot().base_budget == 1
+        if not main.work_pool._load_probe.works:
+            pytest.skip("this system has no load average")
     assert _work_pool_lines(caplog) == [
         "Work pool: 1 slots at most, 1 by default; adapts to playback and load"
     ]
@@ -489,9 +488,11 @@ def test_a_failing_probe_at_start_logs_the_one_info_line_and_the_next_failing_re
 
 
 def test_a_server_with_the_setting_off_logs_that_the_pool_is_fixed(open_app_client, caplog):
-    with caplog.at_level(logging.INFO):
-        with open_app_client(env={"WORK_POOL_MAX_SLOTS": "1", "WORK_POOL_ADAPTIVE": "false"}):
-            pass
+    with (
+        caplog.at_level(logging.INFO),
+        open_app_client(env={"WORK_POOL_MAX_SLOTS": "1", "WORK_POOL_ADAPTIVE": "false"}),
+    ):
+        pass
     assert _work_pool_lines(caplog) == [
         "Work pool: 1 slots at most, 1 by default; fixed (WORK_POOL_ADAPTIVE=false)"
     ]

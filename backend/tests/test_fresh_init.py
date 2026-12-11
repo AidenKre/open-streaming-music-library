@@ -82,6 +82,7 @@ def test_crash_during_first_init_leaves_a_file_that_initializes_later(tmp_path):
         cwd=BACKEND,
         capture_output=True,
         text=True,
+        check=False,
     )
     assert crashed.returncode == 17, crashed.stderr  # killed mid-script
 

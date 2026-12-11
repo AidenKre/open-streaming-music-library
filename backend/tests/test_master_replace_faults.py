@@ -25,7 +25,6 @@ import sqlite3
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Optional
 
 import pytest
 

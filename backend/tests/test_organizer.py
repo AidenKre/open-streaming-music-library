@@ -7,6 +7,7 @@ import sqlite3
 import stat
 import threading
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import Mock, patch
 
 import pytest
@@ -279,16 +280,18 @@ class TestOrganizer:
         file_path.touch()
         file_path.write_bytes(b"dataaaaa")
 
-        with patch("app.services.organizer.get_track_metadata") as get_track_metadata:
-            with patch.object(TrackMetaData, "is_empty", return_value=True):
-                trackmetadata = TrackMetaData()
-                get_track_metadata.return_value = trackmetadata
+        with (
+            patch("app.services.organizer.get_track_metadata") as get_track_metadata,
+            patch.object(TrackMetaData, "is_empty", return_value=True),
+        ):
+            trackmetadata = TrackMetaData()
+            get_track_metadata.return_value = trackmetadata
 
-                result = organize.organize(file_path=file_path) is ImportOutcome.IMPORTED
+            result = organize.organize(file_path=file_path) is ImportOutcome.IMPORTED
 
-                assert result is False
-                assert not music_dir.exists()
-                assert not Path(music_dir / "file.mp3").exists()
+            assert result is False
+            assert not music_dir.exists()
+            assert not Path(music_dir / "file.mp3").exists()
 
     @pytest.mark.parametrize(
         "trackmeta_kwargs, expected_subdir",
@@ -1777,7 +1780,7 @@ class TestAHashFailureOnATakenNameIsRetried:
     identity code classes as unreadable for good (identity_reasons.is_content_failure, an unsupported
     codec, ffprobe refusing it) still lets the bytes decide."""
 
-    OUTSIDE = ["tool_missing", "timeout", "killed", "internal_error", None]
+    OUTSIDE: ClassVar = ["tool_missing", "timeout", "killed", "internal_error", None]
 
     @pytest.fixture
     def rig(self, tmp_path, monkeypatch):

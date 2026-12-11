@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+from typing import ClassVar
 
 import pytest
 
@@ -617,7 +618,7 @@ class TestLowPriority:
 
     # A tiny real program: what is under test is the argv and how often the
     # check runs, not the tool, so no interpreter is started for it.
-    _TOOL = [shutil.which("echo") or "/bin/echo", "ran"]
+    _TOOL: ClassVar = [shutil.which("echo") or "/bin/echo", "ran"]
 
     @classmethod
     def _low_priority_run(cls):
@@ -664,7 +665,7 @@ class TestLowPriority:
     # case makes the first check end one way, lets later checks start the fake
     # ionice for real (which answers the check without starting an
     # interpreter), and counts the checks.
-    _FIRST_CHECK = {
+    _FIRST_CHECK: ClassVar = {
         "timed-out": subprocess.TimeoutExpired(["ionice"], 10),
         "EAGAIN": OSError(errno.EAGAIN, "Resource temporarily unavailable"),
         "EMFILE": OSError(errno.EMFILE, "Too many open files"),

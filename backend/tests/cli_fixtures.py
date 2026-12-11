@@ -76,6 +76,7 @@ def interpreter_noise(tmp_path_factory) -> str:
         capture_output=True,
         text=True,
         timeout=60,
+        check=False,
     ).stderr
 
 

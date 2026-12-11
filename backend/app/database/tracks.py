@@ -8,7 +8,7 @@ import re
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
-from typing import Any, List, Literal, NamedTuple, Optional
+from typing import Any, Literal, NamedTuple
 
 from app.core.operator_log import operator_logger
 from app.core.owner import Owner, _and_owner, _owner_predicate, _require_owner
@@ -190,7 +190,9 @@ class TracksPart(DatabaseCore):
             # The caller has an answer of its own for each: register the art
             # again; choose another name for the file.
             raise
-        except Exception as e:
+        # Reason: The two errors with an answer were re-raised above; any other is logged as not
+        # added.
+        except Exception as e:  # noqa: BLE001
             operator_logger.error(
                 "Failed to add track %s: %s",
                 track.uuid_id,

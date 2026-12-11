@@ -3,7 +3,6 @@ import os
 import unicodedata
 import uuid
 from pathlib import Path
-from typing import Optional
 
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_file
@@ -288,7 +287,8 @@ class TrackEditor:
     def _release(self, reservation: int) -> None:
         try:
             self._ledger.release(reservation)
-        except Exception as e:
+        # Reason: Never replaces the edit's outcome; the next start's reconcile releases the lease.
+        except Exception as e:  # noqa: BLE001
             # Never replaces the edit's outcome; the next start's reconcile
             # releases the lease of this server run.
             logger.warning("tag edit storage release failed (%s)", type(e).__name__)
@@ -355,7 +355,8 @@ class TrackEditor:
             # short txn (the edit committed before the replace).
             try:
                 library.mark_audio_identity_stale(uuid_id, "tag_write")
-            except Exception as e:
+            # Reason: The edit is complete; the kept journal row is settled later.
+            except Exception as e:  # noqa: BLE001
                 # Complete; the kept journal row is settled later by the identity worker or start-up.
                 logger.warning(
                     "identity mark failed after tag write for %s: %s",

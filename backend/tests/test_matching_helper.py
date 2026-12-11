@@ -270,7 +270,8 @@ def test_two_senders_holding_the_token_in_turn_both_succeed_without_a_kill(
                 answers[owner_id] = _request(helper, owner_id)
             finally:
                 token.release()
-        except Exception as e:
+        # Reason: a thread's failure is kept for the test thread
+        except Exception as e:  # noqa: BLE001
             failures.append(e)
 
     senders = [threading.Thread(target=send, args=(owner,)) for owner in (1, 2)]
@@ -578,9 +579,10 @@ def test_a_child_killed_during_the_restart_ping_ends_the_request_within_one_seco
     token = MatcherToken()
     helper = MatchingHelper(database_path=str(tmp_path / "x.db"), token=token)
 
-    took, failed = _request_while(
-        pools, helper, token, _ping_gate(pools), lambda: pools.children()[-1].kill()
-    )
+    def kill_the_newest_child():
+        pools.children()[-1].kill()
+
+    took, failed = _request_while(pools, helper, token, _ping_gate(pools), kill_the_newest_child)
 
     assert took < 1.0
     assert pools.running() == []
@@ -776,7 +778,8 @@ def test_a_request_sent_during_another_senders_rebuild_waits_and_never_starts_a_
                 outcomes[owner_id] = _request(helper, owner_id)
             finally:
                 token.release()
-        except Exception as e:
+        # Reason: a thread's failure is kept for the test thread
+        except Exception as e:  # noqa: BLE001
             outcomes[owner_id] = e
 
     first = threading.Thread(target=send, args=(1,))
@@ -891,7 +894,7 @@ def test_a_running_helper_that_stops_answering_is_logged_once_and_again_when_it_
             pools.respond = lambda call: NoAnswer() if _owner_of(call) is not None else None
             assert token.try_take()
             try:
-                for request in range(3):
+                for _ in range(3):
                     with pytest.raises(MatchingUnavailable):
                         _request(helper, 1)
                     assert _warnings(caplog) == [STOPPED_ANSWERING]

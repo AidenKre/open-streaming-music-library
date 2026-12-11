@@ -10,6 +10,7 @@ import sqlite3
 import uuid
 from concurrent.futures import Future
 from dataclasses import dataclass
+from typing import ClassVar
 from urllib.parse import parse_qsl
 
 import pytest
@@ -354,7 +355,7 @@ def sk(rig, index=-1) -> str:
 
 
 class FakeSender:
-    instances: list["FakeSender"] = []
+    instances: ClassVar[list["FakeSender"]] = []
 
     def __init__(self, database, state, *, client, gate, notices, settle_delay_s, **kwargs):
         self.database, self.state, self.client, self.gate = database, state, client, gate

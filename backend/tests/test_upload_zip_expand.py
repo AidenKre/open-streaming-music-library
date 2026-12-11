@@ -8,7 +8,6 @@ output before starting."""
 
 import hashlib
 import uuid
-import zipfile
 from pathlib import Path
 
 import pytest
@@ -320,9 +319,7 @@ def test_both_kinds_reach_the_copy_through_the_one_function_that_computes_the_ca
 
     (tmp_path / "in").mkdir()
     archive = build_zip(tmp_path / "in" / "album.zip", album())
-    unpacker = ArchiveUnpacker(
-        owner_id=None, ledger=None, limits=lambda: tiny_limits(), chunk_size=7
-    )
+    unpacker = ArchiveUnpacker(owner_id=None, ledger=None, limits=tiny_limits, chunk_size=7)
     with unpacker.unpack(archive, tmp_path / "workspace", should_stop=lambda: False):
         pass
     assert [name for name, _, _ in seen["import"]] == ["disc2/01.flac", "disc1/02.flac"]

@@ -271,7 +271,8 @@ class _ExitedChild:
                 read, write = os.pipe()
                 try:
                     os.close(write)
-                    pipes.append(open(read, "rb", buffering=0))
+                    # Reason: the stand-in hands out open pipes, as Popen does
+                    pipes.append(open(read, "rb", buffering=0))  # noqa: SIM115
                 except BaseException:
                     os.close(read)
                     raise

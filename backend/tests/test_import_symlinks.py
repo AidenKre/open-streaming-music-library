@@ -161,7 +161,7 @@ def _ingestor(tmp_path, organize):
         IngestorContext(
             workspace_dir=tmp_path / "workspace" / "u7",
             organize_function=organize,
-            archives=ArchiveUnpacker(owner_id=7, ledger=None, limits=lambda: tiny_limits()),
+            archives=ArchiveUnpacker(owner_id=7, ledger=None, limits=tiny_limits),
         )
     )
 

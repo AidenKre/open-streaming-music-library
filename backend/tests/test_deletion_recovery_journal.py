@@ -20,8 +20,6 @@ connection, like a restarted process).
 
 import os
 
-import pytest
-
 from app.database.database import Database
 from app.services import deletion_recovery
 from app.services.track_locks import TrackLocks

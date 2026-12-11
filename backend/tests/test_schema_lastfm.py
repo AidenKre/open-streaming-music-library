@@ -307,7 +307,7 @@ def test_the_payload_is_a_stored_json_object(fresh, payload):
 def test_the_frozen_payload_is_kept_exactly(fresh):
     """The sender sends what was stored: no column links a row to the track
     it came from, so a later rename cannot change it."""
-    payload = '{"track":"Café ’&+%=[]","artist":"レディオヘッド \U0001f3b5","timestamp":1}'
+    payload = '{"track":"Café \u2019&+%=[]","artist":"レディオヘッド \U0001f3b5","timestamp":1}'
     conn = connect(fresh)
     try:
         _outbox(conn, 1, payload=payload)

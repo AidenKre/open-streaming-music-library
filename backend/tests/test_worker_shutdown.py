@@ -115,9 +115,11 @@ def test_a_failing_startup_keeps_the_lock_until_the_last_started_worker_ends(
     monkeypatch.setattr(FakeWorker, "start", failing_start)
     data_dir = tmp_path / "data"
 
-    with pytest.raises(RuntimeError, match="could not start"):
-        with TestClient(configure_app(env=ALL_ON).app):
-            pass
+    with (
+        pytest.raises(RuntimeError, match="could not start"),
+        TestClient(configure_app(env=ALL_ON).app),
+    ):
+        pass
 
     commit = FakeCommit.instances[0]
     validation = FakeValidation.instances[0]
@@ -174,9 +176,11 @@ def test_a_failing_startup_asks_a_worker_to_stop_before_closing_its_registry(
     monkeypatch.setattr(FfmpegProcessRegistry, "close", close)
     monkeypatch.setattr(FakeWorker, "start", failing_start)
 
-    with pytest.raises(RuntimeError, match="could not start"):
-        with TestClient(configure_app(env=ALL_ON).app):
-            pass
+    with (
+        pytest.raises(RuntimeError, match="could not start"),
+        TestClient(configure_app(env=ALL_ON).app),
+    ):
+        pass
 
     events = FakeCommit.events
     assert "registry close" in events

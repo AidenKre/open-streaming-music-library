@@ -220,7 +220,7 @@ def _inplace_row(tmp_path, intent):
 @pytest.mark.parametrize("intent", ["inplace", "convert"])
 def test_recovery_flushes_the_staged_copy_before_replaying_it(tmp_path, monkeypatch, intent):
     db, target, temp = _inplace_row(tmp_path, intent)
-    calls = _spy(monkeypatch, lambda: target.read_bytes())
+    calls = _spy(monkeypatch, target.read_bytes)
 
     reconcile_journal(db, tmp_path)
 

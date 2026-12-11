@@ -42,8 +42,9 @@ class ConversionsReadNotifier extends Notifier<ConversionsRead> {
 /// The comma-separated active-status filter `GET /jobs` accepts.
 const activeJobStatuses = 'queued,running';
 
-/// The status filter of the failure lookup a [ConversionJobsNotifier.refreshAll]
-/// makes once: a job that failed while the app was closed is shown.
+/// The status filter of the failure lookup a
+/// [ConversionJobsNotifier.refreshAll] makes once: a job that failed while the
+/// app was closed is shown.
 const failedJobStatus = 'failed';
 
 class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {

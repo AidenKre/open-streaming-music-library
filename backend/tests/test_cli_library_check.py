@@ -630,7 +630,8 @@ def _main_with(settings, out, err, *argv):
 
     try:
         return main(["library", "check", *argv], settings=settings, out=out, err=err)
-    except BaseException as exc:  # would end the tool with a traceback
+    # Reason: records what would end the tool with a traceback
+    except BaseException as exc:  # noqa: BLE001
         pytest.fail(f"{type(exc).__name__} escaped the tool")
 
 

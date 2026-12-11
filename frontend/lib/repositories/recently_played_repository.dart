@@ -238,8 +238,8 @@ class RecentlyPlayedRepository {
   /// Emits on listen and after every change of the tables eligibility reads.
   /// A ref that no longer passes the SQL eligibility rule (the one
   /// [eligibleRefs] applies, restricted to these refs) or whose collection ref
-  /// fails the Dart re-check is dropped, and a dropped ref stays dropped for the life
-  /// of this stream: newly eligible rows wait for an explicit Refresh.
+  /// fails the Dart re-check is dropped, and a dropped ref stays dropped for
+  /// the life of this stream: newly eligible rows wait for an explicit Refresh.
   Stream<List<ResolvedRecent>> watchResolved(
     List<RecentRef> refs, {
     bool downloadedOnly = false,

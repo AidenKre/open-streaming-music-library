@@ -1,6 +1,6 @@
 """The password rules in ``app/auth/passwords.py``.
 
-Passwords are NFC-normalized, and the 8–1024 length rule counts characters of
+Passwords are NFC-normalized, and the 8-1024 length rule counts characters of
 the normalized form. A composed and a decomposed spelling of one password
 verify alike.
 """

@@ -77,10 +77,12 @@ def test_a_symlinked_internal_dir_on_the_library_filesystem_still_starts(configu
 
 
 def _refuses_before_any_write(main, tmp_path, caplog, match):
-    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
-        with pytest.raises(RuntimeError, match=match):
-            with TestClient(main.app):
-                pass
+    with (
+        caplog.at_level(logging.INFO, logger="uvicorn.error"),
+        pytest.raises(RuntimeError, match=match),
+        TestClient(main.app),
+    ):
+        pass
     # Nothing was written: no database, no other internal dir created.
     assert not (tmp_path / "data" / "database" / "database.db").exists()
     assert not os.path.lexists(tmp_path / "music" / ".staging")
@@ -139,10 +141,12 @@ def test_internal_dirs_overlapping_each_other_refuse_to_start(configure_app, tmp
     _uploads(tmp_path).symlink_to(staging, target_is_directory=True)
     main = configure_app()
 
-    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
-        with pytest.raises(RuntimeError, match=r"\.uploads.*\.staging|\.staging.*\.uploads"):
-            with TestClient(main.app):
-                pass
+    with (
+        caplog.at_level(logging.INFO, logger="uvicorn.error"),
+        pytest.raises(RuntimeError, match=r"\.uploads.*\.staging|\.staging.*\.uploads"),
+        TestClient(main.app),
+    ):
+        pass
     assert not (tmp_path / "data" / "database" / "database.db").exists()
 
 

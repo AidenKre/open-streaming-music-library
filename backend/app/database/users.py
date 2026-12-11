@@ -228,7 +228,8 @@ class UsersPart(DatabaseCore):
                 entry = REGISTRY[table]
                 if entry.fts_rowid:
                     continue
-                conn.execute(f"DELETE FROM {table} WHERE {owner_predicate(table)}", (user_id,))
+                # Reason: Table names come from the registry's own order; the user id is bound.
+                conn.execute(f"DELETE FROM {table} WHERE {owner_predicate(table)}", (user_id,))  # noqa: S608
             for (art_id,) in conn.execute(
                 "SELECT cover_art_id FROM user_delete_art_capture WHERE user_id = ?",
                 (user_id,),
@@ -255,7 +256,8 @@ class UsersPart(DatabaseCore):
             raise ValueError(f"unsupported session column: {column!r}")
         with self._connection() as conn:
             row = conn.execute(
-                "SELECT auth_sessions.token_hash AS session_hash, "
+                # Reason: The column is checked above against two literal names; the value is bound.
+                "SELECT auth_sessions.token_hash AS session_hash, "  # noqa: S608
                 "users.id AS user_id, users.is_admin, users.is_master_admin, "
                 "users.library_folder "
                 "FROM auth_sessions JOIN users ON users.id = auth_sessions.user_id "

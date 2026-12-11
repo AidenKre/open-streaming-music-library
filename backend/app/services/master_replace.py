@@ -234,7 +234,8 @@ def settle_old_master(
         row = next((e for e in library.list_journal_entries() if e["id"] == entry_id), None)
         if row is not None:
             pending_old_masters.remember(row, source)
-    except Exception as e:
+    # Reason: The old file waits for a flush either way; a failed remember is only logged.
+    except Exception as e:  # noqa: BLE001
         logger.warning("could not remember the old file of %s: %s", uuid_id, type(e).__name__)
     operator_logger.warning(
         "journal entry %s for track %s: the old file waits for a database flush",

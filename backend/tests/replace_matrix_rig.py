@@ -65,7 +65,7 @@ from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import pytest
 
@@ -1451,7 +1451,7 @@ def _check_safe(world: World, titles) -> None:
     identity = world.identity()
     if identity["exact_state"] == "current" and identity != world.identity0:
         assert identity["exact_digest"] == digest_of(audio_of(data)), identity
-    for level, text in world.recorder.operator_lines:
+    for _level, text in world.recorder.operator_lines:
         # The unsettled-swap line names its file and user and no other line names a file.
         named = re.sub(
             r'^conversion of "song\.\w+" of user \d+: the swap of its new file', "", text

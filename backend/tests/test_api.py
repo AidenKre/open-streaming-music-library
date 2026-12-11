@@ -1,7 +1,6 @@
 import json
 from itertools import count
 from pathlib import Path
-from typing import List, Optional, Set
 
 import pytest
 

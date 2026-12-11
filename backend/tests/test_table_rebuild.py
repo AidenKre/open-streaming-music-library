@@ -9,6 +9,7 @@ and skip if already migrated; create-copy-drop-rename (caller's callback);
 
 import functools
 import sqlite3
+from typing import ClassVar
 
 import pytest
 
@@ -23,7 +24,7 @@ class _RecordingConnection(sqlite3.Connection):
     """Records the connection's FK mode at close time (the helper's own,
     dedicated connection is otherwise invisible to the test)."""
 
-    closed_fk_states: list = []
+    closed_fk_states: ClassVar[list] = []
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

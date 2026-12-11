@@ -1188,8 +1188,9 @@ void main() {
         },
       );
 
-      // Offline, a failed stream is treated like an unavailable item and playback
-      // moves on to the next downloaded one. Online behaviour is unchanged.
+      // Offline, a failed stream is treated like an unavailable item and
+      // playback moves on to the next downloaded one. Online behaviour is
+      // unchanged.
       Future<(ProviderContainer, TestOffline)> streamingOnline() async {
         await fixture.insertSingles(['a', 'b', 'c']);
         await markDownloaded('c', '/dl/c');
@@ -2885,354 +2886,184 @@ void main() {
     });
   });
 
-  group(
-    'no-session Enqueues, the startup prune, a failed first start and a superseded request',
-    () {
-      test('a no-session Enqueue never supersedes a newer tap', () async {
-        await fixture.insertSingles(['a', 'b', 'x']);
-        final c = createContainer();
-        final requests = c.read(playbackRequestsProvider);
-        final r0 = requests.submit(const PlayList(['a'], 0, ListSource('s')));
-        final e1 = requests.submit(const Enqueue(['x'], EnqueuePosition.end));
-        final p1 = requests.submit(const PlayList(['b'], 0, ListSource('s')));
-        expect(await r0, isA<Superseded>());
-        expect(await e1, isA<Superseded>());
-        expect(await p1, isA<Accepted>());
-        expect(
-          c.read(currentTrackProvider)?.uuidId,
-          'b',
-          reason: 'the last tap wins',
-        );
-      });
-
-      test('a failed startup prune is skipped, not remembered', () async {
-        await fixture.insertSingles(['a']);
-        repo.pruneError = StateError('db busy');
-        final c = createContainer();
-        c.read(queuePlayerProvider.notifier);
-        await repo.pruneFailed.future; // the restore's prune failed
-        expect(repo.prunes, 1);
-        final stale = await repo.createSessionFromExplicitList(
-          sourceType: 'search',
-          trackUuids: const ['a'],
-          activate: false,
-        );
-        expect(
-          await c
-              .read(playbackRequestsProvider)
-              .submit(const PlayList(['a'], 0, ListSource('s'))),
-          isA<Accepted>(),
-        );
-        expect(repo.prunes, 2, reason: 'the request retried the prune');
-        expect(
-          await repo.getSessionSnapshot(stale),
-          isNull,
-          reason: 'the skipped prune is retried by the next request',
-        );
-      });
-
-      // The startup prune swallows every failure, a refusal by the reset
-      // fence included (it is housekeeping): the restore goes on to read the
-      // saved queue.
-      test('a startup prune refused by the reset fence does not stop the '
-          'restore: the saved queue comes back', () async {
-        await fixture.insertSingles(['a']);
-        final saved = await repo.createSessionFromExplicitList(
-          sourceType: 'search',
-          trackUuids: const ['a'],
-        );
-        repo.pruneError = BindingFencedException('<no binding>');
-        final tasks = _TaskWatch();
-        final startup = tasks.next('startup restore');
-        final c = createContainer(extraOverrides: [tasks.override]);
-        c.read(queuePlayerProvider.notifier);
-        await repo.pruneFailed.future; // the restore's prune was refused
-        // The restore read the saved queue after the refused prune.
-        await repo.startupRead.future;
-        await startup;
-        expect(c.read(queuePlayerProvider).queue.sessionId, saved);
-        expect(c.read(currentTrackProvider)?.uuidId, 'a');
-      });
-
-      test(
-        'a first start that fails leaves no active session behind',
-        () async {
-          await fixture.insertSingles(['a']);
-          final c = createContainer();
-          await repo.startupRead.future;
-          repo.getTrackForItemError = StateError('db gone');
-          final outcome = await c
-              .read(playbackRequestsProvider)
-              .submit(const PlayList(['a'], 0, ListSource('s')));
-          expect(outcome, isA<Failed>());
-          expect(await repo.getActiveSession(), isNull);
-          repo.getTrackForItemError = null;
-          expect(
-            await repo.pruneInactiveSessions(),
-            0,
-            reason: 'the prepared session was discarded too',
-          );
-        },
+  group('no-session Enqueues, the startup prune, a failed first start '
+      'and a superseded request', () {
+    test('a no-session Enqueue never supersedes a newer tap', () async {
+      await fixture.insertSingles(['a', 'b', 'x']);
+      final c = createContainer();
+      final requests = c.read(playbackRequestsProvider);
+      final r0 = requests.submit(const PlayList(['a'], 0, ListSource('s')));
+      final e1 = requests.submit(const Enqueue(['x'], EnqueuePosition.end));
+      final p1 = requests.submit(const PlayList(['b'], 0, ListSource('s')));
+      expect(await r0, isA<Superseded>());
+      expect(await e1, isA<Superseded>());
+      expect(await p1, isA<Accepted>());
+      expect(
+        c.read(currentTrackProvider)?.uuidId,
+        'b',
+        reason: 'the last tap wins',
       );
+    });
 
-      test(
-        'a request superseded while resolving publishes no issues',
-        () async {
-          await fixture.insertSingles(['a', 'b']);
-          await (db.update(db.tracks)..where((t) => t.uuidId.equals('a')))
-              .write(const TracksCompanion(filePath: Value('/dl/a')));
-          final c = createContainer();
-          final issues = <PlaybackIssue>[];
-          c.read(playbackIssueBusProvider).issues.listen(issues.add);
-          final requests = c.read(playbackRequestsProvider);
-          final gate = fileGate = Completer<void>(); // a's stat is slow
-          final first = requests.submit(
-            const PlayList(['a'], 0, ListSource('s')),
-          );
-          await pumpEventQueue(); // a is resolving (its file check is pending)
-          final second = requests.submit(
-            const PlayList(['b'], 0, ListSource('s')),
-          );
-          await pumpEventQueue();
-          fileGate = null;
-          gate.complete();
-          expect(await first, isA<Superseded>());
-          await second;
-          expect(
-            issues,
-            isEmpty,
-            reason: 'nothing is reported for a dropped play',
-          );
-          // The missing download is still a catalog fact.
-          final a = await (db.select(
-            db.tracks,
-          )..where((t) => t.uuidId.equals('a'))).getSingle();
-          expect(
-            a.filePath,
-            isNull,
-            reason: 'reconciled even though the request was dropped',
-          );
-        },
+    test('a failed startup prune is skipped, not remembered', () async {
+      await fixture.insertSingles(['a']);
+      repo.pruneError = StateError('db busy');
+      final c = createContainer();
+      c.read(queuePlayerProvider.notifier);
+      await repo.pruneFailed.future; // the restore's prune failed
+      expect(repo.prunes, 1);
+      final stale = await repo.createSessionFromExplicitList(
+        sourceType: 'search',
+        trackUuids: const ['a'],
+        activate: false,
       );
-
-      test('a no-session Enqueue honours sticky shuffle', () async {
-        await fixture.insertSingles(['a', 'b', 'c']);
-        final c = createContainer();
-        await c.read(queuePlayerProvider.notifier).toggleShuffle();
-        final outcome = await c
+      expect(
+        await c
             .read(playbackRequestsProvider)
-            .submit(const Enqueue(['a', 'b', 'c'], EnqueuePosition.end));
-        final snapshot = await repo.getSessionSnapshot(
-          (outcome as Accepted).sessionId,
-        );
-        expect(snapshot?.session.shuffleEnabled, isTrue);
-        expect(c.read(shuffleProvider), isTrue);
-      });
-    },
-  );
-
-  group(
-    'stale chunks, an all-gone queue, queue warm, the OS now-playing and the cursor throttle',
-    () {
-      test(
-        'a same-session chunk that a lane edit made stale is not applied',
-        () async {
-          final uuids = List.generate(100, (i) => 'w$i');
-          await fixture.insertSingles(uuids);
-          final c = createContainer();
-          await repo.startupRead.future;
-          final notifier = c.read(queuePlayerProvider.notifier);
-          await playFromTrackList(
-            c,
-            uuids,
-            await fixture.track('w0'),
-            sourceType: 'test',
-          );
-          await pumpEventQueue();
-          final tracks = await sessionTracksOf(c);
-          final read = repo.hydrationGate = Completer<void>();
-          await notifier.skipToTrack(tracks[40].itemId);
-          await repo.hydrationEntered.future;
-          repo.hydrationGate = null;
-          final removeGate = repo.removeGate = Completer<void>();
-          final removing = notifier.removeFromQueue(tracks[5].itemId);
-          await repo.removeEntered.future;
-          read.complete(); // the chunk was read before the positions shifted
-          await pumpEventQueue();
-          removeGate.complete();
-          await removing;
-          await pumpEventQueue();
-          final positions = fakePlayer.loadedPlayPositions;
-          for (var i = 1; i < positions.length; i++) {
-            expect(positions[i], positions[i - 1] + 1, reason: 'contiguous');
-          }
-          expect(
-            c.read(queueWindowProvider).nextForwardHydrationPlayPosition,
-            positions.last + 1,
-          );
-        },
+            .submit(const PlayList(['a'], 0, ListSource('s'))),
+        isA<Accepted>(),
       );
-
-      test(
-        'an all-gone queue over a partial window stops after one cycle',
-        () async {
-          final uuids = List.generate(62, (i) => 'g$i');
-          await fixture.insertSingles(uuids);
-          for (final uuid in uuids) {
-            trackStatuses[uuid] = 410;
-          }
-          final c = createContainer();
-          final issues = <PlaybackIssue>[];
-          c.read(playbackIssueBusProvider).issues.listen(issues.add);
-          final notifier = c.read(queuePlayerProvider.notifier);
-          await playFromTrackList(
-            c,
-            uuids,
-            await fixture.track('g61'),
-            sourceType: 'test',
-          );
-          await notifier.cycleQueueRepeatMode();
-          for (var i = 0; i < 70; i++) {
-            fakePlayer.emitSourceFailure();
-            await pumpEventQueue();
-          }
-          expect(fakePlayer.stopCalls, 1);
-          expect(c.read(queuePlayerProvider).playback.playWhenReady, isFalse);
-          expect(
-            issues.whereType<PlaybackSourceFailed>().map((i) => i.trackUuid),
-            unorderedEquals(uuids),
-            reason: 'every item is tried once across rebases, none twice',
-          );
-        },
+      expect(repo.prunes, 2, reason: 'the request retried the prune');
+      expect(
+        await repo.getSessionSnapshot(stale),
+        isNull,
+        reason: 'the skipped prune is retried by the next request',
       );
+    });
 
-      test('queue warm follows quality changes and queue edits', () async {
-        await fixture.insertSingles(['a', 'b', 'x']);
-        final c = createContainer(controllableQuality: true);
-        c.read(queuePlayerProvider.notifier);
-        await playFromTrackList(
-          c,
-          const ['a', 'b'],
-          await fixture.track('a'),
-          sourceType: 'test',
-        );
-        await pumpEventQueue();
-        final before = warm.calls.length;
-        c.read(_testQuality.notifier).set('low');
-        await pumpEventQueue();
-        expect(warm.qualities.last, 'low');
-        expect(warm.calls.length, before + 1);
-        await addToQueue(c, [await fixture.track('x')]);
-        await pumpEventQueue();
-        expect(
-          warm.calls.length,
-          greaterThan(before + 1),
-          reason: 'a queue edit (same position) warms again',
-        );
-      });
+    // The startup prune swallows every failure, a refusal by the reset
+    // fence included (it is housekeeping): the restore goes on to read the
+    // saved queue.
+    test('a startup prune refused by the reset fence does not stop the '
+        'restore: the saved queue comes back', () async {
+      await fixture.insertSingles(['a']);
+      final saved = await repo.createSessionFromExplicitList(
+        sourceType: 'search',
+        trackUuids: const ['a'],
+      );
+      repo.pruneError = BindingFencedException('<no binding>');
+      final tasks = _TaskWatch();
+      final startup = tasks.next('startup restore');
+      final c = createContainer(extraOverrides: [tasks.override]);
+      c.read(queuePlayerProvider.notifier);
+      await repo.pruneFailed.future; // the restore's prune was refused
+      // The restore read the saved queue after the refused prune.
+      await repo.startupRead.future;
+      await startup;
+      expect(c.read(queuePlayerProvider).queue.sessionId, saved);
+      expect(c.read(currentTrackProvider)?.uuidId, 'a');
+    });
 
-      test('disposing the publisher clears the OS now-playing', () async {
-        await fixture.insertSingles(['a']);
+    test('a first start that fails leaves no active session behind', () async {
+      await fixture.insertSingles(['a']);
+      final c = createContainer();
+      await repo.startupRead.future;
+      repo.getTrackForItemError = StateError('db gone');
+      final outcome = await c
+          .read(playbackRequestsProvider)
+          .submit(const PlayList(['a'], 0, ListSource('s')));
+      expect(outcome, isA<Failed>());
+      expect(await repo.getActiveSession(), isNull);
+      repo.getTrackForItemError = null;
+      expect(
+        await repo.pruneInactiveSessions(),
+        0,
+        reason: 'the prepared session was discarded too',
+      );
+    });
+
+    test('a request superseded while resolving publishes no issues', () async {
+      await fixture.insertSingles(['a', 'b']);
+      await (db.update(db.tracks)..where((t) => t.uuidId.equals('a'))).write(
+        const TracksCompanion(filePath: Value('/dl/a')),
+      );
+      final c = createContainer();
+      final issues = <PlaybackIssue>[];
+      c.read(playbackIssueBusProvider).issues.listen(issues.add);
+      final requests = c.read(playbackRequestsProvider);
+      final gate = fileGate = Completer<void>(); // a's stat is slow
+      final first = requests.submit(const PlayList(['a'], 0, ListSource('s')));
+      await pumpEventQueue(); // a is resolving (its file check is pending)
+      final second = requests.submit(const PlayList(['b'], 0, ListSource('s')));
+      await pumpEventQueue();
+      fileGate = null;
+      gate.complete();
+      expect(await first, isA<Superseded>());
+      await second;
+      expect(issues, isEmpty, reason: 'nothing is reported for a dropped play');
+      // The missing download is still a catalog fact.
+      final a = await (db.select(
+        db.tracks,
+      )..where((t) => t.uuidId.equals('a'))).getSingle();
+      expect(
+        a.filePath,
+        isNull,
+        reason: 'reconciled even though the request was dropped',
+      );
+    });
+
+    test('a no-session Enqueue honours sticky shuffle', () async {
+      await fixture.insertSingles(['a', 'b', 'c']);
+      final c = createContainer();
+      await c.read(queuePlayerProvider.notifier).toggleShuffle();
+      final outcome = await c
+          .read(playbackRequestsProvider)
+          .submit(const Enqueue(['a', 'b', 'c'], EnqueuePosition.end));
+      final snapshot = await repo.getSessionSnapshot(
+        (outcome as Accepted).sessionId,
+      );
+      expect(snapshot?.session.shuffleEnabled, isTrue);
+      expect(c.read(shuffleProvider), isTrue);
+    });
+  });
+
+  group('stale chunks, an all-gone queue, queue warm, the OS now-playing '
+      'and the cursor throttle', () {
+    test(
+      'a same-session chunk that a lane edit made stale is not applied',
+      () async {
+        final uuids = List.generate(100, (i) => 'w$i');
+        await fixture.insertSingles(uuids);
         final c = createContainer();
-        await repo.startupRead.future; // startup loads done before dispose
-        await playFromTrackList(
-          c,
-          const ['a'],
-          await fixture.track('a'),
-          sourceType: 'test',
-        );
-        await pumpEventQueue();
-        expect(bridge.mediaItemEvents.last?.id, 'a');
-        c.dispose();
-        container = null;
-        await pumpEventQueue();
-        expect(bridge.mediaItemEvents.last, isNull);
-      });
-
-      test('the cursor throttle ignores wall-clock jumps', () async {
-        await fixture.insertSingles(['a']);
-        final clock = FakeClock();
-        final c = createContainer(clock: clock);
-        await playFromTrackList(
-          c,
-          const ['a'],
-          await fixture.track('a'),
-          sourceType: 'test',
-        );
-        await pumpEventQueue();
-        repo.cursorSaves.clear();
-        fakePlayer.emitPosition(const Duration(seconds: 1));
-        await pumpEventQueue();
-        clock.jumpWallClock(const Duration(hours: 1));
-        fakePlayer.emitPosition(const Duration(seconds: 2));
-        await pumpEventQueue();
-        expect(repo.cursorSaves, [1000], reason: 'monotonic time, not wall');
-      });
-    },
-  );
-
-  group(
-    'native looping, late load failures, failure runs, the OS now-playing, startup restore and quality rebuilds',
-    () {
-      test('a queue edit decides native looping from the new total', () async {
-        final uuids = List.generate(30, (i) => 'q$i');
-        await fixture.insertSingles([
-          ...uuids,
-          ...List.generate(30, (i) => 'r$i'),
-        ]);
-        final c = createContainer();
+        await repo.startupRead.future;
         final notifier = c.read(queuePlayerProvider.notifier);
         await playFromTrackList(
           c,
           uuids,
-          await fixture.track('q0'),
+          await fixture.track('w0'),
           sourceType: 'test',
         );
-        await notifier.cycleQueueRepeatMode();
+        await pumpEventQueue();
+        final tracks = await sessionTracksOf(c);
+        final read = repo.hydrationGate = Completer<void>();
+        await notifier.skipToTrack(tracks[40].itemId);
+        await repo.hydrationEntered.future;
+        repo.hydrationGate = null;
+        final removeGate = repo.removeGate = Completer<void>();
+        final removing = notifier.removeFromQueue(tracks[5].itemId);
+        await repo.removeEntered.future;
+        read.complete(); // the chunk was read before the positions shifted
+        await pumpEventQueue();
+        removeGate.complete();
+        await removing;
+        await pumpEventQueue();
+        final positions = fakePlayer.loadedPlayPositions;
+        for (var i = 1; i < positions.length; i++) {
+          expect(positions[i], positions[i - 1] + 1, reason: 'contiguous');
+        }
         expect(
-          fakePlayer.lastLoopMode,
-          EngineLoopMode.all,
-          reason: 'the window holds the whole 30-track queue',
+          c.read(queueWindowProvider).nextForwardHydrationPlayPosition,
+          positions.last + 1,
         );
-        await addToQueue(c, [
-          for (var i = 0; i < 30; i++) await fixture.track('r$i'),
-        ]);
-        expect(c.read(queuePlayerProvider).queue.totalCount, 60);
-        expect(
-          fakePlayer.lastLoopMode,
-          EngineLoopMode.off,
-          reason: 'the window no longer holds the 60-track queue',
-        );
-      });
+      },
+    );
 
-      test(
-        "a seed's failed load is handled after a later revision bump",
-        () async {
-          await fixture.insertSingles(['a', 'b']);
-          trackStatuses['a'] = 404;
-          final c = createContainer();
-          await playFromTrackList(
-            c,
-            const ['a', 'b'],
-            await fixture.track('a'),
-            sourceType: 'test',
-          );
-          final seedRevision = fakePlayer.playlistRevision;
-          fakePlayer.playlistRevision++; // a download refresh since
-          fakePlayer.emitLoadEvent(
-            EngineLoadEvent(
-              playlistRevision: seedRevision,
-              outcome: EngineLoadOutcome.failed,
-            ),
-          );
-          await pumpEventQueue();
-          expect(c.read(currentTrackProvider)?.uuidId, 'b');
-        },
-      );
-
-      test('after exhaustion, a user skip starts a new failure run', () async {
-        await fixture.insertSingles(['a', 'b', 'c']);
-        for (final uuid in ['a', 'b', 'c']) {
+    test(
+      'an all-gone queue over a partial window stops after one cycle',
+      () async {
+        final uuids = List.generate(62, (i) => 'g$i');
+        await fixture.insertSingles(uuids);
+        for (final uuid in uuids) {
           trackStatuses[uuid] = 410;
         }
         final c = createContainer();
@@ -3241,110 +3072,259 @@ void main() {
         final notifier = c.read(queuePlayerProvider.notifier);
         await playFromTrackList(
           c,
-          const ['a', 'b', 'c'],
-          await fixture.track('a'),
+          uuids,
+          await fixture.track('g61'),
           sourceType: 'test',
         );
         await notifier.cycleQueueRepeatMode();
-        for (var i = 0; i < 3; i++) {
+        for (var i = 0; i < 70; i++) {
           fakePlayer.emitSourceFailure();
           await pumpEventQueue();
         }
-        expect(fakePlayer.stopCalls, 1, reason: 'the failure run stopped');
-        final failures = issues.whereType<PlaybackSourceFailed>().length;
-        await notifier.skipToTrack((await sessionTracksOf(c))[1].itemId);
-        fakePlayer.emitSourceFailure(sourceId: 4242);
-        await pumpEventQueue();
+        expect(fakePlayer.stopCalls, 1);
+        expect(c.read(queuePlayerProvider).playback.playWhenReady, isFalse);
         expect(
-          issues.whereType<PlaybackSourceFailed>().length,
-          failures + 1,
-          reason: 'the new failure is classified, not dropped',
+          issues.whereType<PlaybackSourceFailed>().map((i) => i.trackUuid),
+          unorderedEquals(uuids),
+          reason: 'every item is tried once across rebases, none twice',
         );
-      });
+      },
+    );
 
-      test('quiesce clears the OS now-playing', () async {
-        await fixture.insertSingles(['a']);
-        final c = createContainer();
-        final notifier = c.read(queuePlayerProvider.notifier);
-        await playFromTrackList(
-          c,
-          const ['a'],
-          await fixture.track('a'),
-          sourceType: 'test',
-        );
-        await pumpEventQueue();
-        expect(bridge.mediaItemEvents.last?.id, 'a');
-        await notifier.quiesce();
-        await pumpEventQueue();
-        expect(bridge.mediaItemEvents.last, isNull);
-      });
+    test('queue warm follows quality changes and queue edits', () async {
+      await fixture.insertSingles(['a', 'b', 'x']);
+      final c = createContainer(controllableQuality: true);
+      c.read(queuePlayerProvider.notifier);
+      await playFromTrackList(
+        c,
+        const ['a', 'b'],
+        await fixture.track('a'),
+        sourceType: 'test',
+      );
+      await pumpEventQueue();
+      final before = warm.calls.length;
+      c.read(_testQuality.notifier).set('low');
+      await pumpEventQueue();
+      expect(warm.qualities.last, 'low');
+      expect(warm.calls.length, before + 1);
+      await addToQueue(c, [await fixture.track('x')]);
+      await pumpEventQueue();
+      expect(
+        warm.calls.length,
+        greaterThan(before + 1),
+        reason: 'a queue edit (same position) warms again',
+      );
+    });
 
-      test('changed metadata of the current item is republished', () async {
+    test('disposing the publisher clears the OS now-playing', () async {
+      await fixture.insertSingles(['a']);
+      final c = createContainer();
+      await repo.startupRead.future; // startup loads done before dispose
+      await playFromTrackList(
+        c,
+        const ['a'],
+        await fixture.track('a'),
+        sourceType: 'test',
+      );
+      await pumpEventQueue();
+      expect(bridge.mediaItemEvents.last?.id, 'a');
+      c.dispose();
+      container = null;
+      await pumpEventQueue();
+      expect(bridge.mediaItemEvents.last, isNull);
+    });
+
+    test('the cursor throttle ignores wall-clock jumps', () async {
+      await fixture.insertSingles(['a']);
+      final clock = FakeClock();
+      final c = createContainer(clock: clock);
+      await playFromTrackList(
+        c,
+        const ['a'],
+        await fixture.track('a'),
+        sourceType: 'test',
+      );
+      await pumpEventQueue();
+      repo.cursorSaves.clear();
+      fakePlayer.emitPosition(const Duration(seconds: 1));
+      await pumpEventQueue();
+      clock.jumpWallClock(const Duration(hours: 1));
+      fakePlayer.emitPosition(const Duration(seconds: 2));
+      await pumpEventQueue();
+      expect(repo.cursorSaves, [1000], reason: 'monotonic time, not wall');
+    });
+  });
+
+  group('native looping, late load failures, failure runs, '
+      'the OS now-playing, startup restore '
+      'and quality rebuilds', () {
+    test('a queue edit decides native looping from the new total', () async {
+      final uuids = List.generate(30, (i) => 'q$i');
+      await fixture.insertSingles([
+        ...uuids,
+        ...List.generate(30, (i) => 'r$i'),
+      ]);
+      final c = createContainer();
+      final notifier = c.read(queuePlayerProvider.notifier);
+      await playFromTrackList(
+        c,
+        uuids,
+        await fixture.track('q0'),
+        sourceType: 'test',
+      );
+      await notifier.cycleQueueRepeatMode();
+      expect(
+        fakePlayer.lastLoopMode,
+        EngineLoopMode.all,
+        reason: 'the window holds the whole 30-track queue',
+      );
+      await addToQueue(c, [
+        for (var i = 0; i < 30; i++) await fixture.track('r$i'),
+      ]);
+      expect(c.read(queuePlayerProvider).queue.totalCount, 60);
+      expect(
+        fakePlayer.lastLoopMode,
+        EngineLoopMode.off,
+        reason: 'the window no longer holds the 60-track queue',
+      );
+    });
+
+    test(
+      "a seed's failed load is handled after a later revision bump",
+      () async {
         await fixture.insertSingles(['a', 'b']);
+        trackStatuses['a'] = 404;
         final c = createContainer();
-        final notifier = c.read(queuePlayerProvider.notifier);
         await playFromTrackList(
           c,
           const ['a', 'b'],
           await fixture.track('a'),
           sourceType: 'test',
         );
+        final seedRevision = fakePlayer.playlistRevision;
+        fakePlayer.playlistRevision++; // a download refresh since
+        fakePlayer.emitLoadEvent(
+          EngineLoadEvent(
+            playlistRevision: seedRevision,
+            outcome: EngineLoadOutcome.failed,
+          ),
+        );
         await pumpEventQueue();
-        await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('a')))
-            .write(const TrackmetadataCompanion(title: Value('Renamed')));
-        await repo.removeTrackUuidsFromQueues(const ['b']);
-        await notifier.reconcileAfterSyncQueueMutation({
-          c.read(queuePlayerProvider).queue.sessionId!,
-        });
-        await pumpEventQueue();
-        expect(bridge.mediaItemEvents.last?.title, 'Renamed');
-      });
+        expect(c.read(currentTrackProvider)?.uuidId, 'b');
+      },
+    );
 
-      test('a failed startup restore reports a diagnostic', () async {
-        repo.activeSnapshotError = StateError('db gone');
-        final c = createContainer();
-        final issues = <PlaybackIssue>[];
-        c.read(playbackIssueBusProvider).issues.listen(issues.add);
-        await repo.startupRead.future;
-        await pumpEventQueue();
-        expect(issues.whereType<PlaybackTaskFailed>(), isNotEmpty);
-      });
-
-      test(
-        'a quality rebuild runs in the lane, at the position then',
-        () async {
-          await fixture.insertSingles(['a', 'b']);
-          final c = createContainer(controllableQuality: true);
-          final notifier = c.read(queuePlayerProvider.notifier);
-          await playFromTrackList(
-            c,
-            const ['a', 'b'],
-            await fixture.track('a'),
-            sourceType: 'test',
-          );
-          await pumpEventQueue();
-          final gate = repo.deactivateGate = Completer<void>();
-          final stopping = notifier.stop();
-          await repo.deactivateEntered.future;
-          c.read(_testQuality.notifier).set('low');
-          await pumpEventQueue();
-          expect(
-            fakePlayer.rebuilds,
-            isEmpty,
-            reason: 'it waits for the stop already in the lane',
-          );
-          gate.complete();
-          await stopping;
-          await pumpEventQueue();
-          expect(
-            fakePlayer.rebuilds,
-            isEmpty,
-            reason: 'it ran after the stop, when no session is left',
-          );
-        },
+    test('after exhaustion, a user skip starts a new failure run', () async {
+      await fixture.insertSingles(['a', 'b', 'c']);
+      for (final uuid in ['a', 'b', 'c']) {
+        trackStatuses[uuid] = 410;
+      }
+      final c = createContainer();
+      final issues = <PlaybackIssue>[];
+      c.read(playbackIssueBusProvider).issues.listen(issues.add);
+      final notifier = c.read(queuePlayerProvider.notifier);
+      await playFromTrackList(
+        c,
+        const ['a', 'b', 'c'],
+        await fixture.track('a'),
+        sourceType: 'test',
       );
-    },
-  );
+      await notifier.cycleQueueRepeatMode();
+      for (var i = 0; i < 3; i++) {
+        fakePlayer.emitSourceFailure();
+        await pumpEventQueue();
+      }
+      expect(fakePlayer.stopCalls, 1, reason: 'the failure run stopped');
+      final failures = issues.whereType<PlaybackSourceFailed>().length;
+      await notifier.skipToTrack((await sessionTracksOf(c))[1].itemId);
+      fakePlayer.emitSourceFailure(sourceId: 4242);
+      await pumpEventQueue();
+      expect(
+        issues.whereType<PlaybackSourceFailed>().length,
+        failures + 1,
+        reason: 'the new failure is classified, not dropped',
+      );
+    });
+
+    test('quiesce clears the OS now-playing', () async {
+      await fixture.insertSingles(['a']);
+      final c = createContainer();
+      final notifier = c.read(queuePlayerProvider.notifier);
+      await playFromTrackList(
+        c,
+        const ['a'],
+        await fixture.track('a'),
+        sourceType: 'test',
+      );
+      await pumpEventQueue();
+      expect(bridge.mediaItemEvents.last?.id, 'a');
+      await notifier.quiesce();
+      await pumpEventQueue();
+      expect(bridge.mediaItemEvents.last, isNull);
+    });
+
+    test('changed metadata of the current item is republished', () async {
+      await fixture.insertSingles(['a', 'b']);
+      final c = createContainer();
+      final notifier = c.read(queuePlayerProvider.notifier);
+      await playFromTrackList(
+        c,
+        const ['a', 'b'],
+        await fixture.track('a'),
+        sourceType: 'test',
+      );
+      await pumpEventQueue();
+      await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('a')))
+          .write(const TrackmetadataCompanion(title: Value('Renamed')));
+      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await notifier.reconcileAfterSyncQueueMutation({
+        c.read(queuePlayerProvider).queue.sessionId!,
+      });
+      await pumpEventQueue();
+      expect(bridge.mediaItemEvents.last?.title, 'Renamed');
+    });
+
+    test('a failed startup restore reports a diagnostic', () async {
+      repo.activeSnapshotError = StateError('db gone');
+      final c = createContainer();
+      final issues = <PlaybackIssue>[];
+      c.read(playbackIssueBusProvider).issues.listen(issues.add);
+      await repo.startupRead.future;
+      await pumpEventQueue();
+      expect(issues.whereType<PlaybackTaskFailed>(), isNotEmpty);
+    });
+
+    test('a quality rebuild runs in the lane, at the position then', () async {
+      await fixture.insertSingles(['a', 'b']);
+      final c = createContainer(controllableQuality: true);
+      final notifier = c.read(queuePlayerProvider.notifier);
+      await playFromTrackList(
+        c,
+        const ['a', 'b'],
+        await fixture.track('a'),
+        sourceType: 'test',
+      );
+      await pumpEventQueue();
+      final gate = repo.deactivateGate = Completer<void>();
+      final stopping = notifier.stop();
+      await repo.deactivateEntered.future;
+      c.read(_testQuality.notifier).set('low');
+      await pumpEventQueue();
+      expect(
+        fakePlayer.rebuilds,
+        isEmpty,
+        reason: 'it waits for the stop already in the lane',
+      );
+      gate.complete();
+      await stopping;
+      await pumpEventQueue();
+      expect(
+        fakePlayer.rebuilds,
+        isEmpty,
+        reason: 'it ran after the stop, when no session is left',
+      );
+    });
+  });
 
   group('5B.0d: cursor saves go through the lane', () {
     test('a position save never interleaves a lane operation', () async {
@@ -3788,7 +3768,8 @@ void main() {
         expect(notifier.lifecycle, PlaybackLifecycle.active);
         final quiescing = notifier.quiesce();
         expect(notifier.lifecycle, PlaybackLifecycle.stopping);
-        // A command issued in the same turn, before quiesce settles, is refused.
+        // A command issued in the same turn, before quiesce settles, is
+        // refused.
         final sessionsBefore = await sessionCount();
         await playFromQueue(
           c,
@@ -4643,8 +4624,9 @@ void main() {
   test(
     'queue restore waits for the session to be ready, with offline known',
     () async {
-      // An offline cold start: the wiring and queue player exist before the gate has
-      // health-checked. Restore must not seed a streaming entry meanwhile.
+      // An offline cold start: the wiring and queue player exist before the
+      // gate has health-checked. Restore must not seed a streaming entry
+      // meanwhile.
       await fixture.insertSingles(['a', 'b']);
       await markDownloaded('b', '/dl/b');
       final sessionId = await repo.createSessionFromExplicitList(
@@ -5240,104 +5222,100 @@ void main() {
       expect(c.read(currentTrackProvider), isNull);
     });
 
-    test(
-      'hydrated stream rebuilds to file when download lands, then advances offline',
-      () async {
-        await fixture.insertSingles(['a', 'b', 'c']);
-        await markDownloaded('a', '/dl/a');
+    test('hydrated stream rebuilds to file when download lands, '
+        'then advances offline', () async {
+      await fixture.insertSingles(['a', 'b', 'c']);
+      await markDownloaded('a', '/dl/a');
 
-        final c = createContainer(offline: true);
-        final notifier = c.read(queuePlayerProvider.notifier);
-        final startTrack = await fixture.track('a');
-        await playFromTrackList(
-          c,
-          const ['a', 'b', 'c'],
-          startTrack,
-          sourceType: 'search',
-        );
-        await Future<void>.delayed(Duration.zero);
+      final c = createContainer(offline: true);
+      final notifier = c.read(queuePlayerProvider.notifier);
+      final startTrack = await fixture.track('a');
+      await playFromTrackList(
+        c,
+        const ['a', 'b', 'c'],
+        startTrack,
+        sourceType: 'search',
+      );
+      await Future<void>.delayed(Duration.zero);
 
-        // 'b' is currently a streaming-only entry hydrated into the player.
-        final bEntryBefore = fakePlayer.loadedItemIds.contains(
-          (await repo.getPlaybackEntries(
-            c.read(queuePlayerProvider).queue.sessionId!,
-          )).firstWhere((e) => e.uuidId == 'b').itemId,
-        );
-        expect(bEntryBefore, isTrue);
+      // 'b' is currently a streaming-only entry hydrated into the player.
+      final bEntryBefore = fakePlayer.loadedItemIds.contains(
+        (await repo.getPlaybackEntries(
+          c.read(queuePlayerProvider).queue.sessionId!,
+        )).firstWhere((e) => e.uuidId == 'b').itemId,
+      );
+      expect(bEntryBefore, isTrue);
 
-        // Seed the version stream with a baseline so the next emission is a
-        // genuine prev→next transition (the queue player suppresses the
-        // synthetic loading→initial hop).
-        downloadStatusController.add(0);
-        await Future<void>.delayed(Duration.zero);
+      // Seed the version stream with a baseline so the next emission is a
+      // genuine prev→next transition (the queue player suppresses the
+      // synthetic loading→initial hop).
+      downloadStatusController.add(0);
+      await Future<void>.delayed(Duration.zero);
 
-        // 'b' is downloaded mid-playback; download-status bump must rebuild
-        // the in-flight source so the offline rescue picks 'b' next.
-        await markDownloaded('b', '/dl/b');
-        downloadStatusController.add(1);
-        await Future<void>.delayed(Duration.zero);
-        await Future<void>.delayed(Duration.zero);
+      // 'b' is downloaded mid-playback; download-status bump must rebuild
+      // the in-flight source so the offline rescue picks 'b' next.
+      await markDownloaded('b', '/dl/b');
+      downloadStatusController.add(1);
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
 
-        expect(
-          fakePlayer.refreshedSources.any((r) => !r.oldHadFile && r.newHasFile),
-          isTrue,
-          reason: 'refresh should report b flipping stream → file',
-        );
+      expect(
+        fakePlayer.refreshedSources.any((r) => !r.oldHadFile && r.newHasFile),
+        isTrue,
+        reason: 'refresh should report b flipping stream → file',
+      );
 
-        await notifier.skipNext();
-        await Future<void>.delayed(Duration.zero);
+      await notifier.skipNext();
+      await Future<void>.delayed(Duration.zero);
 
-        expect(c.read(currentTrackProvider)?.uuidId, 'b');
-      },
-    );
+      expect(c.read(currentTrackProvider)?.uuidId, 'b');
+    });
 
-    test(
-      'hydrated file rescues via UnavailableAdvance when current download is deleted',
-      () async {
-        await fixture.insertSingles(['a', 'b', 'c']);
-        await markDownloaded('a', '/dl/a');
-        await markDownloaded('c', '/dl/c');
+    test('hydrated file rescues via UnavailableAdvance when current '
+        'download is deleted', () async {
+      await fixture.insertSingles(['a', 'b', 'c']);
+      await markDownloaded('a', '/dl/a');
+      await markDownloaded('c', '/dl/c');
 
-        final c = createContainer(offline: true);
-        c.read(queuePlayerProvider.notifier);
-        final startTrack = await fixture.track('a');
-        await playFromTrackList(
-          c,
-          const ['a', 'b', 'c'],
-          startTrack,
-          sourceType: 'search',
-        );
-        await Future<void>.delayed(Duration.zero);
+      final c = createContainer(offline: true);
+      c.read(queuePlayerProvider.notifier);
+      final startTrack = await fixture.track('a');
+      await playFromTrackList(
+        c,
+        const ['a', 'b', 'c'],
+        startTrack,
+        sourceType: 'search',
+      );
+      await Future<void>.delayed(Duration.zero);
 
-        expect(c.read(currentTrackProvider)?.uuidId, 'a');
+      expect(c.read(currentTrackProvider)?.uuidId, 'a');
 
-        downloadStatusController.add(0);
-        await Future<void>.delayed(Duration.zero);
+      downloadStatusController.add(0);
+      await Future<void>.delayed(Duration.zero);
 
-        // Tell the fake to treat the next file→null transition on the
-        // current item as an offline rescue.
-        fakePlayer.offlineForRefresh = true;
-        final plays = fakePlayer.playCalls;
-        await markDeleted('a', '/dl/a');
-        downloadStatusController.add(1);
-        await Future<void>.delayed(Duration.zero);
-        await Future<void>.delayed(Duration.zero);
-        await Future<void>.delayed(Duration.zero);
+      // Tell the fake to treat the next file→null transition on the
+      // current item as an offline rescue.
+      fakePlayer.offlineForRefresh = true;
+      final plays = fakePlayer.playCalls;
+      await markDeleted('a', '/dl/a');
+      downloadStatusController.add(1);
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
 
-        expect(
-          fakePlayer.refreshedSources.any((r) => r.oldHadFile && !r.newHasFile),
-          isTrue,
-          reason: 'refresh should report a flipping file → stream',
-        );
-        expect(c.read(currentTrackProvider)?.uuidId, 'c');
-        expect(
-          fakePlayer.playCalls,
-          plays + 1,
-          reason: 'it was playing: the next downloaded track plays',
-        );
-        expect(c.read(audioPlayWhenReadyProvider), isTrue);
-      },
-    );
+      expect(
+        fakePlayer.refreshedSources.any((r) => r.oldHadFile && !r.newHasFile),
+        isTrue,
+        reason: 'refresh should report a flipping file → stream',
+      );
+      expect(c.read(currentTrackProvider)?.uuidId, 'c');
+      expect(
+        fakePlayer.playCalls,
+        plays + 1,
+        reason: 'it was playing: the next downloaded track plays',
+      );
+      expect(c.read(audioPlayWhenReadyProvider), isTrue);
+    });
 
     // A paused queue lands paused also when the current track's download goes
     // away offline.
@@ -5426,33 +5404,31 @@ void main() {
       },
     );
 
-    test(
-      'offline skipToTrack on an unavailable entry redirects to nearest downloaded',
-      () async {
-        await fixture.insertSingles(['a', 'b', 'c', 'd']);
-        await markDownloaded('a', '/dl/a');
-        await markDownloaded('d', '/dl/d');
+    test('offline skipToTrack on an unavailable entry redirects to '
+        'nearest downloaded', () async {
+      await fixture.insertSingles(['a', 'b', 'c', 'd']);
+      await markDownloaded('a', '/dl/a');
+      await markDownloaded('d', '/dl/d');
 
-        final c = createContainer(offline: true);
-        final notifier = c.read(queuePlayerProvider.notifier);
-        final startTrack = await fixture.track('a');
-        await playFromTrackList(
-          c,
-          const ['a', 'b', 'c', 'd'],
-          startTrack,
-          sourceType: 'search',
-        );
-        await Future<void>.delayed(Duration.zero);
+      final c = createContainer(offline: true);
+      final notifier = c.read(queuePlayerProvider.notifier);
+      final startTrack = await fixture.track('a');
+      await playFromTrackList(
+        c,
+        const ['a', 'b', 'c', 'd'],
+        startTrack,
+        sourceType: 'search',
+      );
+      await Future<void>.delayed(Duration.zero);
 
-        final entries = await sessionTracksOf(c);
-        final unavailable = entries.firstWhere((e) => e.uuidId == 'b');
+      final entries = await sessionTracksOf(c);
+      final unavailable = entries.firstWhere((e) => e.uuidId == 'b');
 
-        await notifier.skipToTrack(unavailable.itemId);
-        await Future<void>.delayed(Duration.zero);
+      await notifier.skipToTrack(unavailable.itemId);
+      await Future<void>.delayed(Duration.zero);
 
-        expect(c.read(currentTrackProvider)?.uuidId, 'd');
-      },
-    );
+      expect(c.read(currentTrackProvider)?.uuidId, 'd');
+    });
   });
 
   test('seek persists playback cursor immediately', () async {
@@ -10124,250 +10100,239 @@ void main() {
     );
   });
 
-  group(
-    'an untrusted engine: rebuilds onto settled items, failed pauses and reseeds',
-    () {
-      Future<QueuePlayer> started(ProviderContainer c) async {
-        await fixture.insertSingles(['a', 'b', 'c']);
-        await playFromTrackList(
-          c,
-          ['a', 'b', 'c'],
-          await fixture.track('a'),
-          sourceType: 'search',
-        );
-        fakePlayer.emitPlayerState(
-          const EngineTransportState(true, EngineProcessingState.ready),
-        );
-        await pumpEventQueue();
-        return c.read(queuePlayerProvider.notifier);
-      }
-
-      int itemOf(ProviderContainer c) =>
-          c.read(queuePlayerProvider).queue.currentItemId!;
-
-      void fail(
-        EngineCommand command, {
-        EngineCommandFailureReason reason = EngineCommandFailureReason.failed,
-        int? itemId,
-        Duration? position,
-        PlaybackTransitionCause? cause,
-      }) {
-        fakePlayer.emitCommandFailure(
-          EngineCommandFailure(
-            runtimeId: fakePlayer.runtimeId,
-            seedRevision: fakePlayer.seedRevision,
-            playlistRevision: fakePlayer.playlistRevision,
-            command: command,
-            reason: reason,
-            diverged: true,
-            target: itemId == null
-                ? null
-                : EngineCommandTarget(
-                    itemId: itemId,
-                    trackUuid: 'x',
-                    sourceKind: PlaybackSourceKind.remote,
-                  ),
-            position: position,
-            cause: cause,
-          ),
-        );
-      }
-
-      test('R1-01: a rebuild onto an item the engine never settled on starts '
-          'it from zero, not at the old track\'s position', () async {
-        final c = createContainer();
-        await started(c);
-        final first = itemOf(c);
-        fakePlayer.emitObservation(playing: true); // settled on a
-        fakePlayer.emitPosition(const Duration(seconds: 170));
-        await pumpEventQueue();
-        // The core moved the engine to c (a wrap target); natively it never got
-        // there before the reseat's insert failed.
-        fakePlayer.commitSilently(first + 2);
-        fail(
-          EngineCommand.insert,
-          itemId: first + 1,
-          cause: PlaybackTransitionCause.queueEdit,
-        );
-        await pumpEventQueue();
-        final seed = fakePlayer.seedCalls.last;
-        expect(seed.currentItemId, first + 2);
-        expect(seed.initialPosition, Duration.zero);
-      });
-
-      test('R1-01: a dropped seek on one item, then a skip, starts the next '
-          'item from zero', () async {
-        final c = createContainer();
-        final notifier = await started(c);
-        final a = itemOf(c);
-        fakePlayer.emitObservation(playing: true);
-        await pumpEventQueue();
-        await notifier.skipNext(); // b
-        fail(
-          EngineCommand.seek,
-          reason: EngineCommandFailureReason.dropped,
-          itemId: a,
-          position: const Duration(seconds: 30),
-          cause: PlaybackTransitionCause.userSeek,
-        );
-        await pumpEventQueue();
-        final seed = fakePlayer.seedCalls.last;
-        expect(seed.currentItemId, a + 1);
-        expect(seed.initialPosition, Duration.zero);
-      });
-
-      test('R1-01: the same settled item keeps its engine position', () async {
-        final c = createContainer();
-        await started(c);
-        fakePlayer.emitObservation(playing: true);
-        fakePlayer.emitPosition(const Duration(seconds: 42));
-        await pumpEventQueue();
-        fail(
-          EngineCommand.insert,
-          itemId: itemOf(c) + 1,
-          cause: PlaybackTransitionCause.queueEdit,
-        );
-        await pumpEventQueue();
-        expect(
-          fakePlayer.seedCalls.last.initialPosition,
-          const Duration(seconds: 42),
-        );
-      });
-
-      test(
-        'R1-02/R2-01: a failed pause is rebuilt paused without a full stop '
-        '(the engine resets its plugin at that seed; the listen is not split)',
-        () async {
-          final c = createContainer();
-          final notifier = await started(c);
-          await notifier.pause();
-          final stops = fakePlayer.stopCalls;
-          final seeds = fakePlayer.seedCalls.length;
-          fail(EngineCommand.pause, itemId: itemOf(c));
-          await pumpEventQueue();
-          expect(fakePlayer.stopCalls, stops, reason: 'no stop observation');
-          expect(fakePlayer.seedCalls, hasLength(seeds + 1));
-          expect(
-            fakePlayer.seedCalls.last.cause,
-            PlaybackTransitionCause.reconcileContinuation,
-          );
-        },
+  group('an untrusted engine: rebuilds onto settled items, failed pauses '
+      'and reseeds', () {
+    Future<QueuePlayer> started(ProviderContainer c) async {
+      await fixture.insertSingles(['a', 'b', 'c']);
+      await playFromTrackList(
+        c,
+        ['a', 'b', 'c'],
+        await fixture.track('a'),
+        sourceType: 'search',
       );
-
-      test(
-        'R2-n2: a resume that reseeds an untrusted engine starts an item the '
-        'engine never settled on from zero',
-        () async {
-          final c = createContainer();
-          final notifier = await started(c);
-          final first = itemOf(c);
-          fakePlayer.emitObservation(playing: true);
-          fakePlayer.emitPosition(const Duration(seconds: 100));
-          await pumpEventQueue();
-          for (var i = 0; i < 4; i++) {
-            fail(
-              EngineCommand.insert,
-              cause: PlaybackTransitionCause.queueEdit,
-            );
-            await pumpEventQueue();
-          }
-          fakePlayer.commitSilently(first + 2);
-          await notifier.resume();
-          await pumpEventQueue();
-          expect(fakePlayer.seedCalls.last.currentItemId, first + 2);
-          expect(fakePlayer.seedCalls.last.initialPosition, Duration.zero);
-        },
+      fakePlayer.emitPlayerState(
+        const EngineTransportState(true, EngineProcessingState.ready),
       );
+      await pumpEventQueue();
+      return c.read(queuePlayerProvider.notifier);
+    }
 
-      test(
-        'R1-04: a rebuild that could not finish leaves the engine untrusted: '
-        'the next resume reseeds',
-        () async {
-          final c = createContainer();
-          final notifier = await started(c);
-          await notifier.pause();
-          fakePlayer.beforeSeed = (_) async => throw StateError('db gone');
-          fail(EngineCommand.insert, itemId: itemOf(c) + 1);
-          await pumpEventQueue();
-          fakePlayer.beforeSeed = null;
-          final seeds = fakePlayer.seedCalls.length;
-          await notifier.resume();
-          await pumpEventQueue();
-          expect(fakePlayer.seedCalls, hasLength(seeds + 1));
-        },
+    int itemOf(ProviderContainer c) =>
+        c.read(queuePlayerProvider).queue.currentItemId!;
+
+    void fail(
+      EngineCommand command, {
+      EngineCommandFailureReason reason = EngineCommandFailureReason.failed,
+      int? itemId,
+      Duration? position,
+      PlaybackTransitionCause? cause,
+    }) {
+      fakePlayer.emitCommandFailure(
+        EngineCommandFailure(
+          runtimeId: fakePlayer.runtimeId,
+          seedRevision: fakePlayer.seedRevision,
+          playlistRevision: fakePlayer.playlistRevision,
+          command: command,
+          reason: reason,
+          diverged: true,
+          target: itemId == null
+              ? null
+              : EngineCommandTarget(
+                  itemId: itemId,
+                  trackUuid: 'x',
+                  sourceKind: PlaybackSourceKind.remote,
+                ),
+          position: position,
+          cause: cause,
+        ),
       );
+    }
 
-      test('R1-08: a seek after the engine diverged reseeds at the asked '
-          'position', () async {
+    test('R1-01: a rebuild onto an item the engine never settled on starts '
+        'it from zero, not at the old track\'s position', () async {
+      final c = createContainer();
+      await started(c);
+      final first = itemOf(c);
+      fakePlayer.emitObservation(playing: true); // settled on a
+      fakePlayer.emitPosition(const Duration(seconds: 170));
+      await pumpEventQueue();
+      // The core moved the engine to c (a wrap target); natively it never got
+      // there before the reseat's insert failed.
+      fakePlayer.commitSilently(first + 2);
+      fail(
+        EngineCommand.insert,
+        itemId: first + 1,
+        cause: PlaybackTransitionCause.queueEdit,
+      );
+      await pumpEventQueue();
+      final seed = fakePlayer.seedCalls.last;
+      expect(seed.currentItemId, first + 2);
+      expect(seed.initialPosition, Duration.zero);
+    });
+
+    test('R1-01: a dropped seek on one item, then a skip, starts the next '
+        'item from zero', () async {
+      final c = createContainer();
+      final notifier = await started(c);
+      final a = itemOf(c);
+      fakePlayer.emitObservation(playing: true);
+      await pumpEventQueue();
+      await notifier.skipNext(); // b
+      fail(
+        EngineCommand.seek,
+        reason: EngineCommandFailureReason.dropped,
+        itemId: a,
+        position: const Duration(seconds: 30),
+        cause: PlaybackTransitionCause.userSeek,
+      );
+      await pumpEventQueue();
+      final seed = fakePlayer.seedCalls.last;
+      expect(seed.currentItemId, a + 1);
+      expect(seed.initialPosition, Duration.zero);
+    });
+
+    test('R1-01: the same settled item keeps its engine position', () async {
+      final c = createContainer();
+      await started(c);
+      fakePlayer.emitObservation(playing: true);
+      fakePlayer.emitPosition(const Duration(seconds: 42));
+      await pumpEventQueue();
+      fail(
+        EngineCommand.insert,
+        itemId: itemOf(c) + 1,
+        cause: PlaybackTransitionCause.queueEdit,
+      );
+      await pumpEventQueue();
+      expect(
+        fakePlayer.seedCalls.last.initialPosition,
+        const Duration(seconds: 42),
+      );
+    });
+
+    test(
+      'R1-02/R2-01: a failed pause is rebuilt paused without a full stop '
+      '(the engine resets its plugin at that seed; the listen is not split)',
+      () async {
         final c = createContainer();
         final notifier = await started(c);
-        fakePlayer.beforeSeed = (_) async => throw StateError('db gone');
-        fail(EngineCommand.insert, itemId: itemOf(c) + 1);
-        await pumpEventQueue();
-        fakePlayer.beforeSeed = null;
-        await notifier.seek(const Duration(seconds: 120));
-        await pumpEventQueue();
-        expect(
-          fakePlayer.seedCalls.last.initialPosition,
-          const Duration(seconds: 120),
-        );
-      });
-
-      Future<void> exhaust() async {
-        for (var i = 0; i < 4; i++) {
-          fail(EngineCommand.insert, cause: PlaybackTransitionCause.queueEdit);
-          await pumpEventQueue();
-        }
-      }
-
-      test('R1-05: after the bound, repeat-one Next reseeds instead of seeking '
-          'the untrusted engine', () async {
-        final c = createContainer();
-        final notifier = await started(c);
-        await notifier.cycleQueueRepeatMode(); // all
-        await notifier.cycleQueueRepeatMode(); // one
-        await exhaust();
-        final seeds = fakePlayer.seedCalls.length;
-        await notifier.skipNext();
-        await pumpEventQueue();
-        expect(fakePlayer.seedCalls, hasLength(seeds + 1));
-        expect(fakePlayer.seedCalls.last.initialPosition, Duration.zero);
-      });
-
-      test('R1-05: after the bound, Previous late in a track reseeds at its '
-          'start', () async {
-        final c = createContainer();
-        final notifier = await started(c);
-        await exhaust();
-        fakePlayer.emitPosition(const Duration(seconds: 50));
-        await pumpEventQueue();
-        final seeds = fakePlayer.seedCalls.length;
-        await notifier.skipPrevious();
-        await pumpEventQueue();
-        expect(fakePlayer.seedCalls, hasLength(seeds + 1));
-        expect(fakePlayer.seedCalls.last.initialPosition, Duration.zero);
-      });
-
-      test('R1-09: an automatic resume (a natural end) does not start a new '
-          'rebuild run', () async {
-        final c = createContainer();
-        await started(c);
-        for (var i = 0; i < 3; i++) {
-          fail(EngineCommand.insert, cause: PlaybackTransitionCause.queueEdit);
-          await pumpEventQueue();
-        }
-        fakePlayer.emitPlayerState(
-          const EngineTransportState(false, EngineProcessingState.completed),
-        );
-        await pumpEventQueue();
+        await notifier.pause();
         final stops = fakePlayer.stopCalls;
+        final seeds = fakePlayer.seedCalls.length;
+        fail(EngineCommand.pause, itemId: itemOf(c));
+        await pumpEventQueue();
+        expect(fakePlayer.stopCalls, stops, reason: 'no stop observation');
+        expect(fakePlayer.seedCalls, hasLength(seeds + 1));
+        expect(
+          fakePlayer.seedCalls.last.cause,
+          PlaybackTransitionCause.reconcileContinuation,
+        );
+      },
+    );
+
+    test('R2-n2: a resume that reseeds an untrusted engine starts an item the '
+        'engine never settled on from zero', () async {
+      final c = createContainer();
+      final notifier = await started(c);
+      final first = itemOf(c);
+      fakePlayer.emitObservation(playing: true);
+      fakePlayer.emitPosition(const Duration(seconds: 100));
+      await pumpEventQueue();
+      for (var i = 0; i < 4; i++) {
         fail(EngineCommand.insert, cause: PlaybackTransitionCause.queueEdit);
         await pumpEventQueue();
-        expect(fakePlayer.stopCalls, stops + 1, reason: 'the 4th in the run');
-        expect(c.read(audioPlayWhenReadyProvider), isFalse);
-      });
-    },
-  );
+      }
+      fakePlayer.commitSilently(first + 2);
+      await notifier.resume();
+      await pumpEventQueue();
+      expect(fakePlayer.seedCalls.last.currentItemId, first + 2);
+      expect(fakePlayer.seedCalls.last.initialPosition, Duration.zero);
+    });
+
+    test('R1-04: a rebuild that could not finish leaves the engine untrusted: '
+        'the next resume reseeds', () async {
+      final c = createContainer();
+      final notifier = await started(c);
+      await notifier.pause();
+      fakePlayer.beforeSeed = (_) async => throw StateError('db gone');
+      fail(EngineCommand.insert, itemId: itemOf(c) + 1);
+      await pumpEventQueue();
+      fakePlayer.beforeSeed = null;
+      final seeds = fakePlayer.seedCalls.length;
+      await notifier.resume();
+      await pumpEventQueue();
+      expect(fakePlayer.seedCalls, hasLength(seeds + 1));
+    });
+
+    test('R1-08: a seek after the engine diverged reseeds at the asked '
+        'position', () async {
+      final c = createContainer();
+      final notifier = await started(c);
+      fakePlayer.beforeSeed = (_) async => throw StateError('db gone');
+      fail(EngineCommand.insert, itemId: itemOf(c) + 1);
+      await pumpEventQueue();
+      fakePlayer.beforeSeed = null;
+      await notifier.seek(const Duration(seconds: 120));
+      await pumpEventQueue();
+      expect(
+        fakePlayer.seedCalls.last.initialPosition,
+        const Duration(seconds: 120),
+      );
+    });
+
+    Future<void> exhaust() async {
+      for (var i = 0; i < 4; i++) {
+        fail(EngineCommand.insert, cause: PlaybackTransitionCause.queueEdit);
+        await pumpEventQueue();
+      }
+    }
+
+    test('R1-05: after the bound, repeat-one Next reseeds instead of seeking '
+        'the untrusted engine', () async {
+      final c = createContainer();
+      final notifier = await started(c);
+      await notifier.cycleQueueRepeatMode(); // all
+      await notifier.cycleQueueRepeatMode(); // one
+      await exhaust();
+      final seeds = fakePlayer.seedCalls.length;
+      await notifier.skipNext();
+      await pumpEventQueue();
+      expect(fakePlayer.seedCalls, hasLength(seeds + 1));
+      expect(fakePlayer.seedCalls.last.initialPosition, Duration.zero);
+    });
+
+    test('R1-05: after the bound, Previous late in a track reseeds at its '
+        'start', () async {
+      final c = createContainer();
+      final notifier = await started(c);
+      await exhaust();
+      fakePlayer.emitPosition(const Duration(seconds: 50));
+      await pumpEventQueue();
+      final seeds = fakePlayer.seedCalls.length;
+      await notifier.skipPrevious();
+      await pumpEventQueue();
+      expect(fakePlayer.seedCalls, hasLength(seeds + 1));
+      expect(fakePlayer.seedCalls.last.initialPosition, Duration.zero);
+    });
+
+    test('R1-09: an automatic resume (a natural end) does not start a new '
+        'rebuild run', () async {
+      final c = createContainer();
+      await started(c);
+      for (var i = 0; i < 3; i++) {
+        fail(EngineCommand.insert, cause: PlaybackTransitionCause.queueEdit);
+        await pumpEventQueue();
+      }
+      fakePlayer.emitPlayerState(
+        const EngineTransportState(false, EngineProcessingState.completed),
+      );
+      await pumpEventQueue();
+      final stops = fakePlayer.stopCalls;
+      fail(EngineCommand.insert, cause: PlaybackTransitionCause.queueEdit);
+      await pumpEventQueue();
+      expect(fakePlayer.stopCalls, stops + 1, reason: 'the 4th in the run');
+      expect(c.read(audioPlayWhenReadyProvider), isFalse);
+    });
+  });
 
   // While the server check failed a stream behaves like a non-downloaded
   // item offline, and the gate's verdicts reach the engine through the queue

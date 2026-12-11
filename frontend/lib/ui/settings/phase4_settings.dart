@@ -157,9 +157,9 @@ class _StreamQualityRow extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Persists across restarts and tells the server to pre-transcode '
-                'all tracks. Playback may experience brief startup delays until '
-                'the server finishes.',
+                'Persists across restarts and tells the server to '
+                'pre-transcode all tracks. Playback may experience brief '
+                'startup delays until the server finishes.',
                 style: TextStyle(fontSize: 12),
               ),
               const SizedBox(height: 12),

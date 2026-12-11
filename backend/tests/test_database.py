@@ -3,7 +3,6 @@ import threading
 import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import List
 from unittest.mock import patch
 
 import pytest
@@ -35,8 +34,6 @@ from app.database.tracks import (
     EmptyTrackEdit,
     RevisionConflict,
 )
-from app.models.album import Album
-from app.models.artist import Artist
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from tests.database_fixtures import make_db
@@ -198,7 +195,6 @@ class TestDatabaseAddTrack:
         database.initialize()
 
         track_added = database.add_track(track=empty_track, timeout=0.1)
-        print(empty_track.metadata)
         assert not track_added
 
         conn = sqlite3.connect(database_path)
@@ -882,9 +878,7 @@ class TestDatabaseGetTracks:
             "uuid_id",
         ]
 
-        order_parameters: list[OrderParameter] = []
-        for column in columns:
-            order_parameters.append(OrderParameter(column=column, isAscending=True))
+        order_parameters = [OrderParameter(column=column, isAscending=True) for column in columns]
 
         returned_tracks = database.get_tracks(order_parameters=order_parameters, limit=4)
 
@@ -2918,7 +2912,7 @@ class TestDatabaseCoverArtCrud:
             sha256="dup", phash="aaaa", phash_prefix="aa", file_path="/tmp/1.png"
         )
 
-        with pytest.raises(Exception):
+        with pytest.raises(sqlite3.IntegrityError):
             database.insert_cover_art(
                 sha256="dup", phash="bbbb", phash_prefix="bb", file_path="/tmp/2.png"
             )

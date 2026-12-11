@@ -269,7 +269,8 @@ void main() {
       for (final r
           in await db
               .customSelect(
-                'SELECT source_path, byte_length, mtime_ms FROM upload_digest_cache '
+                'SELECT source_path, byte_length, mtime_ms '
+                'FROM upload_digest_cache '
                 'ORDER BY source_path',
               )
               .get())
@@ -433,8 +434,10 @@ void main() {
     Future<Map<String, Object?>> row(String item) async =>
         (await db
                 .customSelect(
-                  'SELECT source_path, source_mtime_ms, last_state, last_error_code, '
-                  'transfer_operation_uuid FROM upload_intents WHERE item_uuid = ?',
+                  'SELECT source_path, source_mtime_ms, last_state, '
+                  'last_error_code, '
+                  'transfer_operation_uuid FROM upload_intents '
+                  'WHERE item_uuid = ?',
                   variables: [Variable.withString(item)],
                 )
                 .getSingle())
@@ -443,7 +446,8 @@ void main() {
     Future<int> allocations() async =>
         (await db
                 .customSelect(
-                  "SELECT COUNT(*) AS n FROM durable_submissions WHERE kind = 'upload_allocation'",
+                  "SELECT COUNT(*) AS n FROM durable_submissions "
+                  "WHERE kind = 'upload_allocation'",
                 )
                 .getSingle())
             .read<int>('n');

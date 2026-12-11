@@ -7,6 +7,7 @@ instead of reading its own link as a collision."""
 
 import os
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -49,7 +50,7 @@ def test_an_unrelated_file_at_the_final_path_is_still_a_collision_after_a_crash(
 
     assert make_publisher(db, music)(journal(db, commit)) == "failed"
 
-    assert open(final, "rb").read() == b"someone else's file"
+    assert Path(final).read_bytes() == b"someone else's file"
     assert track_row(db, commit["track"]) is None
 
 

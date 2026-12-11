@@ -12,7 +12,7 @@ import itertools
 import json
 import uuid as uuid_mod
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from app import config
 from app.core.job_runtime import CancelTokens

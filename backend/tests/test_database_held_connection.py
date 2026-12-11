@@ -120,6 +120,7 @@ def test_another_process_reading_the_file_read_only_sees_the_commit(db, tmp_path
         text=True,
         timeout=30,
         cwd=tmp_path,
+        check=False,
     )
 
     assert seen.stdout.strip() == "written", seen.stderr
@@ -296,7 +297,8 @@ def test_it_can_be_closed_from_another_thread(db):
     def close():
         try:
             db.close()
-        except Exception as e:  # reported by the assertion below
+        # Reason: a thread's failure is reported by the assertion below
+        except Exception as e:  # noqa: BLE001
             errors.append(e)
 
     thread = threading.Thread(target=close)

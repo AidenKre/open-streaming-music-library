@@ -9,7 +9,6 @@ import logging
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import FrozenSet, Optional
 
 from app.core.operator_log import operator_logger
 from app.services.ffmpeg_runner import (

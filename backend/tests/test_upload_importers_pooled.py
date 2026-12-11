@@ -1090,8 +1090,9 @@ class LastingLock:
         self._other.execute("BEGIN IMMEDIATE")
         self.held = True
         for name in reads:
+            current = getattr(db, name)
 
-            def read(*args, real=getattr(db, name), **kwargs):
+            def read(*args, real=current, **kwargs):
                 if self.held:
                     raise sqlite3.OperationalError("database is locked")
                 return real(*args, **kwargs)
@@ -1254,8 +1255,9 @@ def attempts_of(db, *names) -> dict:
     """Counts every call of the named database methods, then makes the call."""
     counted = dict.fromkeys(names, 0)
     for name in names:
+        current = getattr(db, name)
 
-        def count(*args, real=getattr(db, name), name=name, **kwargs):
+        def count(*args, real=current, name=name, **kwargs):
             counted[name] += 1
             return real(*args, **kwargs)
 

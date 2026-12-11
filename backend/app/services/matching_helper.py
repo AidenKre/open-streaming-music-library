@@ -98,19 +98,23 @@ def _child_main(conn, initializer) -> None:
             request = conn.recv()
         except (EOFError, OSError):
             return
-        except Exception as e:  # read whole, but does not unpickle here
+        # Reason: A request read whole that fails to unpickle is answered as a failure, never fatal
+        # to the child.
+        except Exception as e:  # noqa: BLE001
             outcome = (False, _ChildFailure(type(e).__name__))
         else:
             func, args, kwds = request
             try:
                 outcome = (True, func(*args, **kwds))
-            except Exception as e:
+            # Reason: Any error of the requested call is sent back to the server as its answer.
+            except Exception as e:  # noqa: BLE001
                 outcome = (False, e)
         try:
             conn.send(outcome)
         except OSError:
             return
-        except Exception:
+        # Reason: An answer that fails to pickle writes no byte; a stand-in failure is sent.
+        except Exception:  # noqa: BLE001
             # Pickled before any byte is written: nothing half-sent is left.
             try:
                 conn.send((False, _ChildFailure(type(outcome[1]).__name__)))
@@ -199,7 +203,8 @@ class _HelperChild:
         except OSError as e:  # the child is gone
             reply._set("lost", e)
             return
-        except Exception as e:  # does not pickle: nothing was written, the child goes on
+        # Reason: A request that does not pickle writes nothing and the child goes on.
+        except Exception as e:  # noqa: BLE001
             reply._set("raised", e)
             return
         try:
@@ -207,7 +212,9 @@ class _HelperChild:
         except (EOFError, OSError) as e:
             reply._set("lost", e)
             return
-        except Exception as e:  # read whole but does not unpickle here: the child goes on
+        # Reason: An answer read whole that fails to unpickle is raised to the caller; the child
+        # goes on.
+        except Exception as e:  # noqa: BLE001
             reply._set("raised", e)
             return
         reply._set("answer" if ok else "raised", value)
@@ -403,7 +410,9 @@ class MatchingHelper:
             if not self._closed and self._child is None:
                 try:
                     self._child = self._build_child()
-                except Exception as e:  # the first request after each pause tries one start
+                # Reason: A failed rebuild leaves no child; the first request after a pause tries
+                # one start.
+                except Exception as e:  # noqa: BLE001
                     log.warning("matching helper rebuild failed: %s", type(e).__name__)
 
     def _try_start(self, timeout_s: float):
@@ -416,13 +425,15 @@ class MatchingHelper:
             if self._child is None:
                 try:
                     self._child = self._build_child()
-                except Exception as e:
+                # Reason: A child that cannot be built for any reason means no helper for now.
+                except Exception as e:  # noqa: BLE001
                     log.warning("matching helper start failed: %s", type(e).__name__)
                     return None
             child = self._child
         try:
             self._wait_for(child, child.apply_async(_ping_child), timeout_s)
-        except Exception:
+        # Reason: A child that does not answer the ping for any reason is abandoned.
+        except Exception:  # noqa: BLE001
             self._abandon(child)
             return None
         return child
@@ -456,7 +467,8 @@ class MatchingHelper:
         if mine:
             try:
                 child.kill()
-            except Exception as e:  # the child may already be gone
+            # Reason: The child may already be gone; the reap below decides what is kept.
+            except Exception as e:  # noqa: BLE001
                 log.warning("matching helper kill failed: %s", type(e).__name__)
             if not self._reap(child, _REAP_WAIT_S):
                 log.warning(
@@ -471,7 +483,8 @@ class MatchingHelper:
     def _reap(child, timeout_s: float) -> bool:
         try:
             return child.join(timeout_s)
-        except Exception as e:
+        # Reason: A failed join for any reason counts as a child not yet ended.
+        except Exception as e:  # noqa: BLE001
             log.warning("matching helper join failed: %s", type(e).__name__)
             return False
 

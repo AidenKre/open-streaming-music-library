@@ -1089,7 +1089,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             monkeypatch.setattr(w.db, "_bump_track_revision", refused)
             w.manager.backfill_cover_art()
             asked_for_room = []
-            w.waiting._reader = lambda d: asked_for_room.append(d)
+            w.waiting._reader = asked_for_room.append
             self._look(w)
 
             assert asked_for_room == []

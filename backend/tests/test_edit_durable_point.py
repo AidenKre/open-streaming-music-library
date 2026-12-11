@@ -162,7 +162,7 @@ def test_the_next_edit_of_the_track_deletes_the_old_master_once_a_flush_succeeds
 
 
 def test_an_old_master_that_vanished_meanwhile_lets_the_row_go(tmp_path, monkeypatch):
-    library, audio, _original, dest, db, _track, pending, editor, _ = _flush_failed_edit(
+    library, audio, _original, dest, db, _track, pending, _, _ = _flush_failed_edit(
         tmp_path, monkeypatch
     )
     audio.unlink()
@@ -227,7 +227,7 @@ def test_a_file_at_the_old_path_that_is_no_longer_the_same_file_is_never_deleted
 def test_an_unregistered_row_of_the_same_shape_still_waits_for_startup(tmp_path, monkeypatch):
     """Guard: only this process's own remembered rows are settled at runtime; a
     finisher that does not know the row (another process left it) defers it."""
-    library, audio, original, _dest, db, _track, _pending, editor, _ = _flush_failed_edit(
+    library, audio, original, _dest, db, _track, _pending, _, _ = _flush_failed_edit(
         tmp_path, monkeypatch
     )
     _durable(monkeypatch, db, [True])

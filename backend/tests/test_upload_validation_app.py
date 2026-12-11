@@ -9,6 +9,7 @@ No sleeps: a thread test waits on an event the fake probe sets (bounded)."""
 import logging
 import threading
 from concurrent.futures import Future
+from typing import ClassVar
 
 import pytest
 from fastapi.testclient import TestClient
@@ -189,8 +190,8 @@ def test_the_reclaim_step_runs_after_the_receipts_and_before_the_reservations(
 
 
 class FakeValidation:
-    instances: list["FakeValidation"] = []
-    events: list[str] = []
+    instances: ClassVar[list["FakeValidation"]] = []
+    events: ClassVar[list[str]] = []
 
     def __init__(self, database, **kwargs):
         self.kwargs = kwargs
@@ -298,9 +299,11 @@ def test_a_failing_startup_after_the_worker_started_stops_it_and_frees_the_lock(
 
     monkeypatch.setattr(identity_worker_mod.AudioIdentityWorker, "start", failing_start)
 
-    with pytest.raises(RuntimeError):
-        with TestClient(configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"}).app):
-            pass
+    with (
+        pytest.raises(RuntimeError),
+        TestClient(configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"}).app),
+    ):
+        pass
 
     assert "validation join" in fake_validation.events
     assert not any(worker.is_alive() for worker in fake_validation.instances)
