@@ -3,6 +3,7 @@ instance lock is held, and the stand-in commit worker with its ``fake_commit``
 fixture."""
 
 from concurrent.futures import Future
+from typing import ClassVar
 
 import pytest
 
@@ -19,8 +20,8 @@ def _lock_is_held(data_dir) -> bool:
 
 
 class FakeCommit:
-    instances: list["FakeCommit"] = []
-    events: list[str] = []
+    instances: ClassVar[list["FakeCommit"]] = []
+    events: ClassVar[list[str]] = []
 
     def __init__(self, database, **kwargs):
         self.kwargs = kwargs

@@ -145,10 +145,12 @@ def test_two_unpacks_of_one_archive_use_different_folders(db, tmp_path, owner):
     unpacker = _unpacker(db, tmp_path, owner)
     workspace = tmp_path / "ws"
 
-    with unpacker.unpack(archive, workspace, should_stop=_never) as first:
-        with unpacker.unpack(archive, workspace, should_stop=_never) as second:
-            assert first.folder != second.folder
-            assert first.files[0].read_bytes() == second.files[0].read_bytes() == A
+    with (
+        unpacker.unpack(archive, workspace, should_stop=_never) as first,
+        unpacker.unpack(archive, workspace, should_stop=_never) as second,
+    ):
+        assert first.folder != second.folder
+        assert first.files[0].read_bytes() == second.files[0].read_bytes() == A
 
 
 # --- the reservation -----------------------------------------------------------
@@ -185,11 +187,13 @@ def test_the_ledger_is_the_one_the_unpacker_was_given(db, tmp_path, owner):
     pipeline built for it (here a fake disk one byte short)."""
     archive = _album_zip(tmp_path / "a.zip")
 
-    with pytest.raises(ArchiveNoSpace) as ei:
-        with _unpacker(db, tmp_path, owner, free=_disk_cost(len(A), len(B)) - 1).unpack(
+    with (
+        pytest.raises(ArchiveNoSpace) as ei,
+        _unpacker(db, tmp_path, owner, free=_disk_cost(len(A), len(B)) - 1).unpack(
             archive, tmp_path / "ws", should_stop=_never
-        ):
-            pytest.fail("unpacked without space")
+        ),
+    ):
+        pytest.fail("unpacked without space")
 
     assert ei.value.code == "insufficient_storage"
     assert _rows(db) == []
@@ -206,9 +210,11 @@ def test_two_archives_whose_reservations_exceed_the_free_space_do_not_both_unpac
 
     def second_while_the_first_copies():
         if not during_copy:
-            with pytest.raises(ArchiveNoSpace):
-                with unpacker.unpack(second, tmp_path / "ws", should_stop=_never):
-                    pytest.fail("both unpacked")
+            with (
+                pytest.raises(ArchiveNoSpace),
+                unpacker.unpack(second, tmp_path / "ws", should_stop=_never),
+            ):
+                pytest.fail("both unpacked")
             during_copy.append(len(_rows(db)))
         return False
 
@@ -271,9 +277,11 @@ def test_a_copy_never_writes_more_than_was_reserved(db, tmp_path, owner, monkeyp
         "inspect",
         lambda path, limits, **kw: ArchivePlan((Member(0, "a.flac", 10, len(A)),), 0),
     )
-    with pytest.raises(ArchiveRefused) as ei:
-        with _unpacker(db, tmp_path, owner).unpack(archive, tmp_path / "ws", should_stop=_never):
-            pytest.fail("unpacked beyond the reservation")
+    with (
+        pytest.raises(ArchiveRefused) as ei,
+        _unpacker(db, tmp_path, owner).unpack(archive, tmp_path / "ws", should_stop=_never),
+    ):
+        pytest.fail("unpacked beyond the reservation")
 
     assert ei.value.code == "corrupt"
     assert _rows(db) == []
@@ -287,9 +295,11 @@ def test_an_inspection_refusal_creates_nothing_and_reserves_nothing(db, tmp_path
     archive = tmp_path / "a.zip"
     archive.write_bytes(b"not a zip")
 
-    with pytest.raises(ArchiveRefused) as ei:
-        with _unpacker(db, tmp_path, owner).unpack(archive, tmp_path / "ws", should_stop=_never):
-            pytest.fail("unpacked a refused archive")
+    with (
+        pytest.raises(ArchiveRefused) as ei,
+        _unpacker(db, tmp_path, owner).unpack(archive, tmp_path / "ws", should_stop=_never),
+    ):
+        pytest.fail("unpacked a refused archive")
 
     assert ei.value.code == "invalid" and ei.value.code in REFUSAL_CODES
     assert not ei.value.remembered
@@ -334,14 +344,16 @@ def test_after_the_inspection_is_not_called_when_the_inspection_refuses(
     archive.write_bytes(b"not a zip")
     order = []
 
-    with pytest.raises(ArchiveRefused):
-        with _ordered_unpacker(db, tmp_path, owner, monkeypatch, order).unpack(
+    with (
+        pytest.raises(ArchiveRefused),
+        _ordered_unpacker(db, tmp_path, owner, monkeypatch, order).unpack(
             archive,
             tmp_path / "ws",
             should_stop=_never,
             after_inspection=lambda plan: order.append("after"),
-        ):
-            pytest.fail("unpacked a refused archive")
+        ),
+    ):
+        pytest.fail("unpacked a refused archive")
 
     assert order == ["inspect"]
 
@@ -355,11 +367,13 @@ def test_a_raise_after_the_inspection_reserves_nothing_and_unpacks_nothing(
     def after(plan):
         raise ArchiveStopped()
 
-    with pytest.raises(ArchiveStopped):
-        with _ordered_unpacker(db, tmp_path, owner, monkeypatch, order).unpack(
+    with (
+        pytest.raises(ArchiveStopped),
+        _ordered_unpacker(db, tmp_path, owner, monkeypatch, order).unpack(
             archive, tmp_path / "ws", should_stop=_never, after_inspection=after
-        ):
-            pytest.fail("unpacked after the caller ended it")
+        ),
+    ):
+        pytest.fail("unpacked after the caller ended it")
 
     assert order == ["inspect"]
     assert _rows(db) == []
@@ -370,9 +384,11 @@ def test_a_copy_time_refusal_removes_the_folder_and_releases(db, tmp_path, owner
     archive = build_zip(tmp_path / "a.zip", [Entry("a.flac", A), Entry("b.flac", B)])
     corrupt_member_data(archive, "b.flac")
 
-    with pytest.raises(ArchiveRefused) as ei:
-        with _unpacker(db, tmp_path, owner).unpack(archive, tmp_path / "ws", should_stop=_never):
-            pytest.fail("unpacked a corrupt archive")
+    with (
+        pytest.raises(ArchiveRefused) as ei,
+        _unpacker(db, tmp_path, owner).unpack(archive, tmp_path / "ws", should_stop=_never),
+    ):
+        pytest.fail("unpacked a corrupt archive")
 
     assert ei.value.code == "corrupt"
     assert _rows(db) == []
@@ -429,9 +445,11 @@ def _spy_inspect(monkeypatch):
 
 
 def _refused(unpacker, archive, tmp_path):
-    with pytest.raises(ArchiveRefused) as ei:
-        with unpacker.unpack(archive, tmp_path / "ws", should_stop=_never):
-            pytest.fail("unpacked")
+    with (
+        pytest.raises(ArchiveRefused) as ei,
+        unpacker.unpack(archive, tmp_path / "ws", should_stop=_never),
+    ):
+        pytest.fail("unpacked")
     return ei.value
 
 
@@ -483,9 +501,11 @@ def test_no_space_is_not_remembered(db, tmp_path, owner, monkeypatch):
     calls = _spy_inspect(monkeypatch)
     unpacker = _unpacker(db, tmp_path, owner, free=10)
     for _ in range(2):
-        with pytest.raises(ArchiveNoSpace):
-            with unpacker.unpack(archive, tmp_path / "ws", should_stop=_never):
-                pass
+        with (
+            pytest.raises(ArchiveNoSpace),
+            unpacker.unpack(archive, tmp_path / "ws", should_stop=_never),
+        ):
+            pass
 
     assert calls == [archive, archive]
 
@@ -633,9 +653,11 @@ def test_r1_8_a_planned_entry_the_copy_never_reaches_is_a_refusal(db, tmp_path, 
         ),
     )
 
-    with pytest.raises(ArchiveRefused) as ei:
-        with _unpacker(db, tmp_path, owner).unpack(archive, tmp_path / "ws", should_stop=_never):
-            pytest.fail("a planned entry was never written")
+    with (
+        pytest.raises(ArchiveRefused) as ei,
+        _unpacker(db, tmp_path, owner).unpack(archive, tmp_path / "ws", should_stop=_never),
+    ):
+        pytest.fail("a planned entry was never written")
 
     assert ei.value.code == "corrupt"
     assert _rows(db) == []
@@ -649,9 +671,11 @@ def test_r1_10_a_failed_release_does_not_replace_the_outcome(db, tmp_path, owner
         raise RuntimeError("database is locked")
 
     unpacker._ledger.release = release
-    with caplog.at_level(logging.INFO):
-        with unpacker.unpack(archive, tmp_path / "ws", should_stop=_never) as unpacked:
-            files = unpacked.files
+    with (
+        caplog.at_level(logging.INFO),
+        unpacker.unpack(archive, tmp_path / "ws", should_stop=_never) as unpacked,
+    ):
+        files = unpacked.files
 
     assert len(files) == 2
     assert any(
@@ -688,9 +712,11 @@ def test_a_passing_read_error_while_inspecting_is_tried_again(
         failed = _fails_once(monkeypatch, import_archive, "_list", errno.EIO)
     unpacker = _unpacker(db, tmp_path, owner)
 
-    with pytest.raises(ArchiveWriteFailed):
-        with unpacker.unpack(archive, tmp_path / "ws", should_stop=_never):
-            pytest.fail("unpacked")
+    with (
+        pytest.raises(ArchiveWriteFailed),
+        unpacker.unpack(archive, tmp_path / "ws", should_stop=_never),
+    ):
+        pytest.fail("unpacked")
 
     assert failed
     assert not unpacker.remembered(archive)
@@ -705,9 +731,11 @@ def test_a_passing_error_opening_the_archive_is_tried_again(db, tmp_path, owner,
     failed = _fails_once(monkeypatch, import_archive, "open", err)
     unpacker = _unpacker(db, tmp_path, owner)
 
-    with pytest.raises(ArchiveWriteFailed):
-        with unpacker.unpack(archive, tmp_path / "ws", should_stop=_never):
-            pytest.fail("unpacked")
+    with (
+        pytest.raises(ArchiveWriteFailed),
+        unpacker.unpack(archive, tmp_path / "ws", should_stop=_never),
+    ):
+        pytest.fail("unpacked")
 
     assert failed
     assert not unpacker.remembered(archive)
@@ -735,9 +763,11 @@ def test_a_passing_read_error_reported_by_libarchive_is_tried_again(
     monkeypatch.setattr(import_archive, "_list", fails_once)
     unpacker = _unpacker(db, tmp_path, owner)
 
-    with pytest.raises(ArchiveWriteFailed):
-        with unpacker.unpack(archive, tmp_path / "ws", should_stop=_never):
-            pytest.fail("unpacked")
+    with (
+        pytest.raises(ArchiveWriteFailed),
+        unpacker.unpack(archive, tmp_path / "ws", should_stop=_never),
+    ):
+        pytest.fail("unpacked")
 
     assert failed
     assert not unpacker.remembered(archive)

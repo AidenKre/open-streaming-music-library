@@ -105,7 +105,7 @@ class TestDefaultStateLocking:
             total_distinct_calls += len(qualities)
             barrier = threading.Barrier(len(qualities))
 
-            def worker(q: str) -> None:
+            def worker(q: str, barrier=barrier) -> None:
                 barrier.wait()
                 c.set_default_quality(q)
 
@@ -239,7 +239,7 @@ class TestKeyLockDedup:
 
     def test_lock_entry_persists_after_encode(self, tmp_path):
         """The map keeps the lock alive after the encode finishes; it is
-        bounded by (track count × quality count).
+        bounded by (track count x quality count).
         """
         c = _make_coordinator(tmp_path, default_quality="192")
         c.encode_for_stream(
@@ -458,7 +458,7 @@ class TestPersistAndSetDefaultQuality:
         c.all_uuids_fn = list
         persisted: list[str] = []
 
-        changed, warming = c.persist_and_set_default_quality("192", lambda q: persisted.append(q))
+        changed, warming = c.persist_and_set_default_quality("192", persisted.append)
 
         assert changed is False
         assert warming is False
@@ -1265,14 +1265,14 @@ class TestWithoutAWorkPool:
         c = _make_coordinator(tmp_path)
         c.pool = None
 
-        with pytest.raises(RuntimeError, match="^the encoder has no work pool$"):
+        with pytest.raises(RuntimeError, match=r"^the encoder has no work pool$"):
             c.submit_conversion(lambda slot: None)
 
     def test_a_warm_up_without_a_pool_raises_a_clear_error(self, tmp_path):
         c = _make_coordinator(tmp_path)
         c.pool = None
 
-        with pytest.raises(RuntimeError, match="^the encoder has no work pool$"):
+        with pytest.raises(RuntimeError, match=r"^the encoder has no work pool$"):
             c.warm_imported("u1", ADMIN_OWNER)
 
     def test_a_library_warm_up_without_a_pool_is_logged_at_error_once(self, tmp_path, caplog):

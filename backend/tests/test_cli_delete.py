@@ -41,7 +41,7 @@ def _lock_is_free(world):
 
 def _folder_bytes(root):
     total = 0
-    for directory, dirs, files in os.walk(root, followlinks=False):
+    for directory, _dirs, files in os.walk(root, followlinks=False):
         for name in files:
             path = os.path.join(directory, name)
             if not os.path.islink(path):

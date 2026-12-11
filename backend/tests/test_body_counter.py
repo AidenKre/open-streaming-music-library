@@ -18,7 +18,8 @@ def _collect(chunks, max_bytes):
 
     async def run():
         async for chunk in capped_chunks(chunks, max_bytes):
-            seen.append(chunk)
+            # Reason: the chunks before a refusal must stay in the list
+            seen.append(chunk)  # noqa: PERF401
 
     return seen, run
 

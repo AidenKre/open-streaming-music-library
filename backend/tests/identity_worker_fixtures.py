@@ -8,7 +8,7 @@ code under test.
 import sqlite3
 import uuid as uuid_mod
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 # Re-exported for the tests that import ``make_db`` from here.
 from tests.database_fixtures import make_db  # noqa: F401

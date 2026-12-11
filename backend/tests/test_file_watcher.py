@@ -627,7 +627,8 @@ class TestWaitingCount:
             while not done.is_set():
                 try:
                     watcher.waiting_count()
-                except Exception as exc:  # the test's finding, not a failure of the thread
+                # Reason: the exception is the test's finding, not the thread's
+                except Exception as exc:  # noqa: BLE001
                     raised.append(exc)
                     return
 
@@ -706,9 +707,11 @@ class TestHandleNewFileReturnsTheOutcome:
             poll_s=0.2,
         )
 
-        with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-            with caplog.at_level(logging.DEBUG):
-                outcome = watcher.handle_new_file(path)
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+            caplog.at_level(logging.DEBUG),
+        ):
+            outcome = watcher.handle_new_file(path)
 
         assert outcome is ImportOutcome.DUPLICATE
         lines = [r for r in caplog.records if r.levelno >= logging.INFO]
@@ -1816,7 +1819,7 @@ class TestAnArchiveFromAPooledWatcherTakesNoWatcherSlot:
                 organize_function=organize,
                 should_stop=stop.is_set,
                 archives=import_archive.ArchiveUnpacker(
-                    owner_id=None, ledger=None, limits=lambda: tiny_limits()
+                    owner_id=None, ledger=None, limits=tiny_limits
                 ),
                 pool=pool,
             )

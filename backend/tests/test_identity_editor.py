@@ -14,7 +14,7 @@ import sqlite3
 import pytest
 
 import app.services.track_editor as track_editor_mod
-from app.database.tracks import SIZE_UNCHANGED
+from app.database.tracks import SIZE_UNCHANGED, RevisionConflict
 from app.services.metadata import write_metadata_tags
 from app.services.track_edit import WriteMode
 from app.services.track_editor import reconcile_journal
@@ -92,7 +92,7 @@ def test_a_rewritten_master_marks_the_exact_layer_stale_in_the_edit_commit(tmp_p
 def test_a_refused_edit_leaves_identity_untouched(tmp_path):
     db, track, before = _plain_track(tmp_path)
 
-    with pytest.raises(Exception):
+    with pytest.raises(RevisionConflict):
         db.apply_track_metadata_edit(
             track.uuid_id,
             {"title": "New"},

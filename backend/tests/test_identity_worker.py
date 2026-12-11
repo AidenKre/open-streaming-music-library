@@ -35,7 +35,6 @@ from tests.identity_worker_fixtures import (
     DIGEST_A,
     add_track,
     identity,
-    set_identity,
     sql,
 )
 
