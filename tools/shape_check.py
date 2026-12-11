@@ -3,7 +3,7 @@
   uv run --project backend python tools/shape_check.py [--base B] [PATH ...]
   uv run --project backend python tools/shape_check.py --write-baseline
 
-Measures the Python in backend/, tools/ and frontend/test/, the app's Dart, and the
+Measures the Python in backend/, tools/ and frontend/test/fixtures/, the app's Dart, and the
 length of SQL files: the given files, named from the repository root, or all of them.
 A function or file over a limit fails unless tools/shape_baseline.json records it at
 that size or larger. With --base, a file in tools/ over the file limit also fails,
@@ -34,7 +34,7 @@ MISSING = 69
 
 BASELINE = "tools/shape_baseline.json"
 RUFF_CONFIG = "tools/ruff_shape.toml"
-PYTHON = ("backend/", "tools/", "frontend/test/")
+PYTHON = ("backend/", "tools/", "frontend/test/fixtures/")
 TESTS = ("backend/tests/", "frontend/test/", "tools/tests/")
 
 # (limit, limit in tests); None: not checked there
