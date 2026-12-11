@@ -18,7 +18,8 @@ Future<List<int>> _hits(AppDatabase db, String term) async => [
   for (final r
       in await db
           .customSelect(
-            'SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH ? ORDER BY rowid',
+            'SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH ? '
+            'ORDER BY rowid',
             variables: [Variable.withString(term)],
           )
           .get())

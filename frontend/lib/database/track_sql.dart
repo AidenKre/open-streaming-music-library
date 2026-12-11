@@ -7,10 +7,12 @@ const trackSelectColumns =
     'tm.artist_id, tm.album_id, '
     'tm.year, tm.date, tm.genre, tm.track_number, tm.disc_number, '
     'tm.codec, tm.duration, tm.bitrate_kbps, tm.sample_rate_hz, '
-    'tm.channels, tm.has_album_art, tm.cover_art_id, t.file_path, t.created_at, t.last_updated, '
+    'tm.channels, tm.has_album_art, tm.cover_art_id, t.file_path, '
+    't.created_at, t.last_updated, '
     't.revision, '
     't.downloaded_bitrate_kbps, t.file_size_bytes, t.downloaded_quality, '
-    't.downloaded_at_revision, t.downloaded_codec, t.stale_dismissed_at_revision, '
+    't.downloaded_at_revision, t.downloaded_codec, '
+    't.stale_dismissed_at_revision, '
     't.damaged_file_path';
 
 /// SQL test, over a `tracks` row aliased `t`, for a download the app can
@@ -70,17 +72,26 @@ String _coverArtSubquery(
 String _albumProjection({required bool downloadedOnly}) =>
     'SELECT a.id, a.name, ar.name AS artist, a.artist_id, '
     'a."year", a.is_single_grouping, '
-    '(${_coverArtSubquery('album_id', 'a.id', downloadedOnly: downloadedOnly)}) AS cover_art_id '
+    '('
+    '${_coverArtSubquery('album_id', 'a.id', downloadedOnly: downloadedOnly)}'
+    ') AS cover_art_id '
     'FROM albums a '
     'JOIN artists ar ON a.artist_id = ar.id';
 
 /// The one artist display projection. Rows come from `artists`.
-String _artistProjection({required bool downloadedOnly}) =>
-    'SELECT id, name, '
-    '(${_coverArtSubquery('artist_id', 'artists.id', downloadedOnly: downloadedOnly)}) AS cover_art_id '
-    'FROM artists';
+String _artistProjection({required bool downloadedOnly}) {
+  final coverArt = _coverArtSubquery(
+    'artist_id',
+    'artists.id',
+    downloadedOnly: downloadedOnly,
+  );
+  return 'SELECT id, name, '
+      '($coverArt) AS cover_art_id '
+      'FROM artists';
+}
 
-/// FTS-relevant values of one trackmetadata row (see [AppDatabase.readTrackFtsEntry]).
+/// FTS-relevant values of one trackmetadata row (see
+/// [AppDatabase.readTrackFtsEntry]).
 typedef TrackFtsEntry = ({
   int rowid,
   String title,

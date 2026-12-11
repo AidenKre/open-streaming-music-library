@@ -525,7 +525,8 @@ void main() {
           ),
           isTrue,
           reason:
-              'upload_intents is read through its run index by run id:\n$details',
+              'upload_intents is read through its run index '
+              'by run id:\n$details',
         );
         expect(
           details.where((d) => d.startsWith('SCAN upload_intents')),

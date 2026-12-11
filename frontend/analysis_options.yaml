@@ -13,6 +13,7 @@ linter:
   rules:
     - directives_ordering
     - document_ignores
+    - lines_longer_than_80_chars
     - only_throw_errors
     - prefer_final_locals
     - unnecessary_ignore
