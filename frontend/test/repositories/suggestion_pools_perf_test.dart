@@ -271,13 +271,14 @@ void main() {
       print('PERF pools load (median of 3, ms) ${ms[1]} (runs $ms)');
 
       if (_env['OSML_PERF_LEGACY'] == '1') {
+        final vars = [for (final v in legacyVars(boundary, perfNowMs)) v.value];
         final t = Stopwatch()..start();
         await legacyArtistPools(db, boundary, perfNowMs);
         // Reason: the measurements are the evidence this test reports.
         // ignore: avoid_print
         print(
           'PERF legacy artist pools (once, ms) ${t.elapsedMilliseconds}\n  '
-          '${_render(await _plan(db, legacyArtistCandidatesSql, [for (final v in legacyVars(boundary, perfNowMs)) v.value]))}',
+          '${_render(await _plan(db, legacyArtistCandidatesSql, vars))}',
         );
       }
       // A late Recently played keyset page (print only, no budget).

@@ -112,27 +112,25 @@ void main() {
   Future<void> verify() =>
       verifyGate(h.gate, url: 'http://test', instanceId: h.instanceId);
 
-  test(
-    "Cancel on one item of 100 reads that item's row twice (before and after its write) and no other row",
-    () async {
-      await harness();
-      h.offline = true; // no pass reads anything
-      await insertHundred();
-      // The pruning pass at start reads the ids the intents reference; it
-      // has ended before the Cancel is counted (the harness waits for it).
-      counter.counting = true;
-      try {
-        await h.manager.cancel('i-50');
-      } finally {
-        counter.counting = false;
-      }
-      // The read before the write and the read-back after it (the read-back
-      // decides whether the file stays marked as cancel-requested).
-      expect(counter.rows, 2);
-      expect((await h.states())['i-50'], 'cancelling');
-      expect((await h.states())['i-49'], 'allocated');
-    },
-  );
+  test("Cancel on one item of 100 reads that item's row twice (before "
+      "and after its write) and no other row", () async {
+    await harness();
+    h.offline = true; // no pass reads anything
+    await insertHundred();
+    // The pruning pass at start reads the ids the intents reference; it
+    // has ended before the Cancel is counted (the harness waits for it).
+    counter.counting = true;
+    try {
+      await h.manager.cancel('i-50');
+    } finally {
+      counter.counting = false;
+    }
+    // The read before the write and the read-back after it (the read-back
+    // decides whether the file stays marked as cancel-requested).
+    expect(counter.rows, 2);
+    expect((await h.states())['i-50'], 'cancelling');
+    expect((await h.states())['i-49'], 'allocated');
+  });
 
   test("the review's draft of one item of 100 reads one intent row", () async {
     await harness();

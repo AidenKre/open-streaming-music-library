@@ -303,7 +303,8 @@ void main() {
         (s) => s.sql.contains('history_events'),
       )) {
         final plan = await planOf(s);
-        // Reason: plans and statement counts are the evidence this test reports.
+        // Reason: plans and statement counts are the evidence this test
+        // reports.
         // ignore: avoid_print
         print('PLAN [$name] ${s.sql}\n  ${plan.join('\n  ')}');
         expect(
