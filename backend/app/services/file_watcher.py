@@ -57,7 +57,8 @@ _WAITS = frozenset(
 # The import-folder look walks each watcher's folder again this often: the system can deliver
 # no file event for minutes.
 RESCAN_INTERVAL_S = 60
-# A look leaves out a file changed this recently: it is still being copied or its event is on its way.
+# A look leaves out a file changed this recently: it
+# is still being copied or its event is on its way.
 RESCAN_MIN_AGE_S = 5
 # ``_queue`` without a key read beforehand reads it itself.
 _UNREAD = object()
@@ -121,7 +122,8 @@ class FileWatcher(FileSystemEventHandler):
         owned_folders: Callable[[], set[str] | None] | None = None,
     ):
         self.import_dir = import_dir
-        # True for the user import folders: a link at the first level is a user's folder kept elsewhere.
+        # True for the user import folders: a link at the
+        # first level is a user's folder kept elsewhere.
         self._follow_folder_links = follow_folder_links
         # The user watcher's answer to "which first-level names are a user's folder" (case-folded);
         # None from it, or no callable, means every link is followed.
@@ -148,7 +150,8 @@ class FileWatcher(FileSystemEventHandler):
         self._waiting_lock = threading.Lock()
         # Entries that are no regular file, handed over once (by their entry_key).
         self._skipped = EntryMemory()
-        # The application's list of waiting work (None: a file left behind waits for a change or a scan).
+        # The application's list of waiting work (None: a
+        # file left behind waits for a change or a scan).
         self._waiting_work = waiting_work
         # path -> look_signature of the version an attempt took up (or refused) in this run:
         # the regular look leaves it alone until it changes (pruned to what is in the folder).
@@ -582,7 +585,8 @@ class FileWatcher(FileSystemEventHandler):
     def _attempt(
         self, path: Path, slot: Slot | None
     ) -> tuple[ImportOutcome | None, AttemptNote] | None:
-        """One import of ``path``, with what it noted; None when it raised (the path is given up)."""
+        """One import of ``path``, with what it noted;
+        None when it raised (the path is given up)."""
         outcome = None
         note = AttemptNote()
         token = attempt_note.set(note)
@@ -815,10 +819,10 @@ class ImportFolderLook(WorkerThread):
     first, then the folder of the users' import folders.
 
     A look that raises is warned about by its watcher (one warning per kind) and the next
-    watcher's look still runs. A stop ends the wait at once, and a look between two entries of its walk
-    (each look reads the shared import stop flag). A walk that hangs on a dead mount holds
-    up the other folder's look too until it returns, and the stop cannot end it.
-    Its join is the application's one deadline for its workers."""
+    watcher's look still runs. A stop ends the wait at once, and a look between two entries of its
+    walk (each look reads the shared import stop flag). A walk that hangs on a dead mount holds up
+    the other folder's look too until it returns, and the stop cannot end it. Its join is the
+    application's one deadline for its workers."""
 
     thread_name = "import-folder-look"
 

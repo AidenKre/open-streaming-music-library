@@ -513,10 +513,10 @@ class TracksPart(DatabaseCore):
     ) -> bool:
         """True when a track (of ``owner_id``, or of any owner with ``ANY_OWNER``)
         other than ``exclude_uuid`` has ``path`` as its master file. Paths compare
-        by canonical caseless form (NFD, casefold, NFD): APFS folds Unicode case and ignores the NFC/NFD
-        difference (SQLite's NOCASE folds ASCII only), and ingest paths are not
-        NFC-normalised, so two spellings can be the same file. Answering "in use"
-        too often is the safe side. One probe of the unique index on the stored
+        by canonical caseless form (NFD, casefold, NFD): APFS folds Unicode case and
+        ignores the NFC/NFD difference (SQLite's NOCASE folds ASCII only), and ingest
+        paths are not NFC-normalised, so two spellings can be the same file. Answering
+        "in use" too often is the safe side. One probe of the unique index on the stored
         folded path (at most one row has it), whatever the size of the library."""
         suffix, params = _and_owner("owner_id", owner_id)
         if exclude_uuid is not None:

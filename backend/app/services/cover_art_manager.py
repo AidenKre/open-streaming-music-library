@@ -257,7 +257,8 @@ class CoverArtManager:
             created_file = False
             try:
                 if not _is_whole(file_path, image_bytes):
-                    # A file here that is not whole (a killed run's) is replaced. It is ours from here on: a failure below removes it.
+                    # A file here that is not whole (a killed run's) is replaced.
+                    # It is ours from here on: a failure below removes it.
                     created_file = True
                     _write_whole(file_path, image_bytes)
 
@@ -581,7 +582,8 @@ class CoverArtManager:
                         # Refused too (full, busy): the track is already
                         # counted once for the pass's line.
                         operator_logger.warning(
-                            "  [%d/%d] Cover art stored for %s could not be removed after it was not assigned (%s)",
+                            "  [%d/%d] Cover art stored for %s could not be removed after it was "
+                            "not assigned (%s)",
                             i,
                             total,
                             self._track_name(track),
@@ -622,7 +624,8 @@ class CoverArtManager:
                     owed.largest_without_room = max(owed.largest_without_room or 0, len(art_bytes))
                 return
             operator_logger.warning(
-                "  [%d/%d] Cover art of %s was not stored (%s); it is tried again at the next start",
+                "  [%d/%d] Cover art of %s was not stored (%s); "
+                "it is tried again at the next start",
                 i,
                 total,
                 self._track_name(track),

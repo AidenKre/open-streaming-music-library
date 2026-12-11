@@ -202,7 +202,8 @@ def filter_for_cursor(
         cursor_value = row_filter_list[depth].value
 
         if cursor_value is None:
-            # NULL: for ASC, any non-null value comes after NULL; for DESC, nothing is less than NULL
+            # NULL: for ASC, any non-null value comes after
+            # NULL; for DESC, nothing is less than NULL
             if order_parameters[depth].isAscending:
                 final_part = f'{alias}."{col}" IS NOT NULL'
             else:

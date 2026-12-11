@@ -423,7 +423,8 @@ class DeletionJanitor:
             count += 1
         if restored:
             operator_logger.info(
-                "%d file(s) in the deletion quarantine had no journal record and were put back at their tracks.",
+                "%d file(s) in the deletion quarantine had no journal record and were put back "
+                "at their tracks.",
                 restored,
             )
         if count > 0:

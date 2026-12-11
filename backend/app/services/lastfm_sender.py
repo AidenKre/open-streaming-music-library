@@ -57,7 +57,8 @@ class ScrobbleSender(WorkerThread):
         self._last_prune_ms: int | None = None
         self._rejected_in_a_row = 0
         self._turns = UserTurns()
-        # answered scrobble outcomes whose write failed (not the reconnect mark), per owner, retried oldest first; memory only
+        # answered scrobble outcomes whose write failed (not the
+        # reconnect mark), per owner, retried oldest first; memory only
         self._unrecorded: dict[int, list] = {}
 
     def _record(self, owner: int, write) -> None:

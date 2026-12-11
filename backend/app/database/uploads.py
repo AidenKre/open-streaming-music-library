@@ -98,11 +98,13 @@ _PRUNE_KEPT_PREDICATE = (
     f" state NOT IN ({_ENDED_MARKS})"  # noqa: S608
     " OR updated_at > ? OR source_path IS NOT NULL OR part_path IS NOT NULL"
     " OR EXISTS (SELECT 1 FROM storage_reservations r WHERE r.owner_id = upload_items.owner_id"
-    f"            AND r.purpose IN ({_ALL_PURPOSE_MARKS}) AND r.subject_ref = upload_items.item_uuid)"
+    "            AND r.purpose IN "
+    f"({_ALL_PURPOSE_MARKS}) AND r.subject_ref = upload_items.item_uuid)"
     " OR EXISTS (SELECT 1 FROM upload_commit_journal j WHERE j.owner_id = upload_items.owner_id"
     "            AND j.item_uuid = upload_items.item_uuid)"
     # Never the table's newest identity row: its cascade would lower a running check's watermark.
-    " OR EXISTS (SELECT 1 FROM upload_item_audio_identity i WHERE i.owner_id = upload_items.owner_id"
+    " OR EXISTS (SELECT 1 FROM upload_item_audio_identity i"
+    " WHERE i.owner_id = upload_items.owner_id"
     "            AND i.item_uuid = upload_items.item_uuid"
     "            AND i.rowid = (SELECT MAX(rowid) FROM upload_item_audio_identity))"
 )
@@ -351,7 +353,8 @@ class UploadsPart(DatabaseCore):
         operation, new_track = str(uuid.uuid4()), str(uuid.uuid4())
         item = self._upload_item_in(conn, owner_id=owner, item_uuid=key)
         private = conn.execute(
-            "SELECT source_path, detected_metadata FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
+            "SELECT source_path, detected_metadata FROM upload_items"
+            " WHERE owner_id = ? AND item_uuid = ?",
             (owner, key),
         ).fetchone()
         self._with_operation_in(
@@ -469,7 +472,8 @@ class UploadsPart(DatabaseCore):
                     children = [
                         dict(r)
                         for r in conn.execute(
-                            "SELECT item_uuid, batch_uuid, source_path FROM upload_items WHERE owner_id = ?"
+                            "SELECT item_uuid, batch_uuid, source_path FROM upload_items"
+                            " WHERE owner_id = ?"
                             " AND batch_uuid = ? AND parent_item_uuid = ?",
                             (owner, batch, key),
                         )
@@ -513,19 +517,23 @@ class UploadsPart(DatabaseCore):
                 published = [c["item_uuid"] for c in children if c["source_path"] is not None]
                 if published:
                     conn.execute(
-                        "UPDATE upload_items SET state = 'failed', error_code = ?, error_message = ?,"
-                        " error_retryable = 0, lease_boot_id = NULL, updated_at = ?, progress_at = ?"
+                        "UPDATE upload_items SET state = 'failed', error_code = ?,"
+                        " error_message = ?,"
+                        " error_retryable = 0, lease_boot_id = NULL, updated_at = ?,"
+                        " progress_at = ?"
                         " WHERE owner_id = ? AND state = 'validating'"
                         " AND item_uuid IN (SELECT value FROM json_each(?))",
                         (error_code, error_message, now, now, owner, json.dumps(published)),
                     )
                 conn.execute(
-                    "DELETE FROM upload_items WHERE owner_id = ? AND batch_uuid = ? AND parent_item_uuid = ?"
+                    "DELETE FROM upload_items"
+                    " WHERE owner_id = ? AND batch_uuid = ? AND parent_item_uuid = ?"
                     " AND source_path IS NULL",
                     (owner, batch, key),
                 )
                 conn.execute(
-                    "UPDATE upload_items SET skipped_members = NULL WHERE owner_id = ? AND item_uuid = ?",
+                    "UPDATE upload_items SET skipped_members = NULL"
+                    " WHERE owner_id = ? AND item_uuid = ?",
                     (owner, key),
                 )
                 self._touch_upload_batch_in(conn, owner, key, now)
@@ -599,7 +607,8 @@ class UploadsPart(DatabaseCore):
         with self._connection(commit=True, immediate=True) as conn:
             cur = conn.execute(
                 "UPDATE upload_items SET state = 'allocated', error_code = ?, error_message = ?,"
-                " error_retryable = 1, received_bytes = 0, received_sha256 = NULL, part_path = NULL,"
+                " error_retryable = 1, received_bytes = 0, received_sha256 = NULL,"
+                " part_path = NULL,"
                 " source_path = NULL, lease_boot_id = NULL, updated_at = ?"
                 " WHERE owner_id = ? AND item_uuid = ? AND state = 'receiving'"
                 " AND (lease_boot_id IS NULL OR lease_boot_id <> ?)",
@@ -651,7 +660,8 @@ class UploadsPart(DatabaseCore):
         """A part left on disk stays counted: its receive reservation loses its
         lease, so the start-up reconcile of other boots' leases keeps it."""
         rows = conn.execute(
-            "SELECT id FROM storage_reservations WHERE owner_id = ? AND subject_ref = ? AND purpose = ?",
+            "SELECT id FROM storage_reservations"
+            " WHERE owner_id = ? AND subject_ref = ? AND purpose = ?",
             (owner, item_uuid, UPLOAD_RECEIVE),
         ).fetchall()
         for row in rows:
@@ -670,7 +680,9 @@ class UploadsPart(DatabaseCore):
             if cur.rowcount == 1:
                 self._delete_reservations_in(
                     conn,
-                    where="owner_id = ? AND subject_ref = ? AND purpose = ? AND lease_boot_id IS NULL",
+                    where=(
+                        "owner_id = ? AND subject_ref = ? AND purpose = ? AND lease_boot_id IS NULL"
+                    ),
                     args=(owner, item_uuid, UPLOAD_RECEIVE),
                 )
 
@@ -679,9 +691,11 @@ class UploadsPart(DatabaseCore):
         source path (None when the item does not exist)."""
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT r.id AS id, r.owner_id AS owner_id, i.state AS state, i.source_path AS source_path"
+                "SELECT r.id AS id, r.owner_id AS owner_id, i.state AS state,"
+                " i.source_path AS source_path"
                 " FROM storage_reservations r"
-                " LEFT JOIN upload_items i ON i.owner_id = r.owner_id AND i.item_uuid = r.subject_ref"
+                " LEFT JOIN upload_items i"
+                " ON i.owner_id = r.owner_id AND i.item_uuid = r.subject_ref"
                 " WHERE r.purpose = ? ORDER BY r.id",
                 (purpose,),
             ).fetchall()
@@ -962,7 +976,8 @@ class UploadsPart(DatabaseCore):
         if not states:
             return False
         key = str(uuid.UUID(str(item_uuid)))
-        # Leaving review_ready clears hold_reason; leaving duplicate_conflict clears the conflict list.
+        # Leaving review_ready clears hold_reason; leaving
+        # duplicate_conflict clears the conflict list.
         values = {"hold_reason": None}
         if to_state != "duplicate_conflict":
             values["conflict_track_uuids"] = None
@@ -1066,7 +1081,8 @@ class UploadsPart(DatabaseCore):
                     )
                 )
                 if row["state"] == "expanded" and children:
-                    # The flag takes the files out of the check queue at once; checks in flight are cancelled here.
+                    # The flag takes the files out of the check queue
+                    # at once; checks in flight are cancelled here.
                     conn.execute(
                         "UPDATE upload_items SET cancel_requested = 1"
                         " WHERE owner_id = ? AND item_uuid = ? AND state = 'expanded'",
@@ -1075,7 +1091,8 @@ class UploadsPart(DatabaseCore):
                     in_flight = [
                         r[0]
                         for r in conn.execute(
-                            "SELECT item_uuid FROM upload_items WHERE owner_id = ? AND batch_uuid = ?"
+                            "SELECT item_uuid FROM upload_items"
+                            " WHERE owner_id = ? AND batch_uuid = ?"
                             " AND parent_item_uuid = ? AND state IN ('receiving', 'validating')"
                             " AND lease_boot_id IS NOT NULL",
                             (owner, row["batch_uuid"], row["item_uuid"]),
@@ -1135,10 +1152,12 @@ class UploadsPart(DatabaseCore):
                 # Reason: Constant SQL and one ? per state; the states are bound.
                 "SELECT c.owner_id, c.batch_uuid, c.parent_item_uuid, c.item_uuid"  # noqa: S608
                 " FROM upload_items c"
-                f" WHERE c.parent_item_uuid IS NOT NULL AND c.state IN ({','.join('?' for _ in states)})"
+                " WHERE c.parent_item_uuid IS NOT NULL"
+                f" AND c.state IN ({','.join('?' for _ in states)})"
                 " AND EXISTS (SELECT 1 FROM upload_items p WHERE p.owner_id = c.owner_id"
                 " AND p.batch_uuid = c.batch_uuid AND p.item_uuid = c.parent_item_uuid"
-                " AND (p.state = 'cancelled' OR (p.state = 'expanded' AND p.cancel_requested = 1)))",
+                " AND (p.state = 'cancelled'"
+                " OR (p.state = 'expanded' AND p.cancel_requested = 1)))",
                 states,
             ).fetchall()
         return [dict(row) for row in rows]
@@ -1153,7 +1172,8 @@ class UploadsPart(DatabaseCore):
         with self._connection(commit=True, immediate=True) as conn:
             if (
                 conn.execute(
-                    "SELECT 1 FROM upload_items WHERE owner_id = ? AND batch_uuid = ? AND item_uuid = ?"
+                    "SELECT 1 FROM upload_items"
+                    " WHERE owner_id = ? AND batch_uuid = ? AND item_uuid = ?"
                     " AND (state = 'cancelled' OR (state = 'expanded' AND cancel_requested = 1))",
                     (owner_id, batch_uuid, parent_item_uuid),
                 ).fetchone()
@@ -1368,7 +1388,8 @@ class UploadsPart(DatabaseCore):
             )
             if isinstance(outcome, OpReplay):
                 journal = conn.execute(
-                    "SELECT state FROM upload_commit_journal WHERE owner_id = ? AND operation_uuid = ?",
+                    "SELECT state FROM upload_commit_journal"
+                    " WHERE owner_id = ? AND operation_uuid = ?",
                     (owner, operation),
                 ).fetchone()
                 return "replay", {
@@ -1469,8 +1490,8 @@ class UploadsPart(DatabaseCore):
         either raises to refuse (rolling everything back, so no receipt is written)
         or returns ``(existing_track_uuid, duplicate_kind)``; ``is_live(uuid)`` is
         true for one of the owner's live tracks; ``imported_track_of(item_uuid)``
-        is the track an owner's imported item became, else None. Tracks, metadata, identity and the commit
-        journal are never touched. ``OperationConflict`` propagates."""
+        is the track an owner's imported item became, else None. Tracks, metadata, identity and the
+        commit journal are never touched. ``OperationConflict`` propagates."""
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(item_uuid)))
         operation = str(request_model.request.operation_uuid)
@@ -1531,7 +1552,8 @@ class UploadsPart(DatabaseCore):
         key = str(uuid.UUID(str(operation_uuid)))
         with self._connection(commit=True, immediate=True) as conn:
             conn.execute(
-                "UPDATE upload_items SET lease_boot_id = NULL WHERE owner_id = ? AND lease_boot_id = ?"
+                "UPDATE upload_items SET lease_boot_id = NULL"
+                " WHERE owner_id = ? AND lease_boot_id = ?"
                 " AND item_uuid = (SELECT item_uuid FROM upload_commit_journal"
                 " WHERE owner_id = ? AND operation_uuid = ? AND state = 'committing')",
                 (owner, boot_id, owner, key),
@@ -1575,14 +1597,16 @@ class UploadsPart(DatabaseCore):
         review version and the error (retryable unless ``retryable`` is False:
         a refusal every retry would meet again); the work reservation row is
         deleted, or, with ``keep_reservation`` (the work copy could not be removed),
-        settled into the durable ``upload_work`` row so it stays counted. The staged source and its quota row are never touched."""
+        settled into the durable ``upload_work`` row so it stays counted.
+        The staged source and its quota row are never touched."""
         if item_state not in ("review_ready", "failed"):
             raise ValueError("item_state must be review_ready or failed")
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(operation_uuid)))
         with self._connection(commit=True, immediate=True) as conn:
             held = conn.execute(
-                "SELECT item_uuid FROM upload_commit_journal WHERE owner_id = ? AND operation_uuid = ?"
+                "SELECT item_uuid FROM upload_commit_journal"
+                " WHERE owner_id = ? AND operation_uuid = ?"
                 " AND state = 'committing' AND lease_boot_id = ?",
                 (owner, key, boot_id),
             ).fetchone()
@@ -1601,7 +1625,8 @@ class UploadsPart(DatabaseCore):
             )
             cursor = conn.execute(
                 "UPDATE upload_items SET state = ?, review_version = review_version + 1,"
-                " error_code = ?, error_message = ?, error_retryable = ?, hold_reason = ?, lease_boot_id = NULL,"
+                " error_code = ?, error_message = ?, error_retryable = ?, hold_reason = ?,"
+                " lease_boot_id = NULL,"
                 " updated_at = ?, progress_at = ?"
                 " WHERE owner_id = ? AND item_uuid = ? AND state = 'committing'",
                 (
@@ -1874,9 +1899,9 @@ class UploadsPart(DatabaseCore):
         """Step 3: a ``prepared`` (or ``moved``) commit with unacknowledged exact
         matches ends ``duplicate_conflict`` in one transaction, or is skipped as
         ``duplicate`` (``_record_upload_conflict_in``). None when the journal is
-        in neither state or the item is not ``committing``. ``final_path`` is kept when ``moved`` or when
-        ``placed`` (a prepared journal whose final name is the work file's own link). The work reservation stays until
-        ``release_upload_work``."""
+        in neither state or the item is not ``committing``. ``final_path`` is kept when ``moved`` or
+        when ``placed`` (a prepared journal whose final name is the work file's own link). The work
+        reservation stays until ``release_upload_work``."""
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(operation_uuid)))
         with self._connection(commit=True, immediate=True) as conn:
@@ -1923,9 +1948,9 @@ class UploadsPart(DatabaseCore):
         """A commit that failed in steps 3-5 (not a duplicate conflict) ends in
         one transaction guarded on journal state ``prepared`` or ``moved`` (False,
         nothing written, otherwise): journal ``failed`` (``final_path`` NULL unless this
-        operation placed a file there: ``placed``, or a ``moved`` journal), item back to ``review_ready``
-        with a new review version and the error (retryable unless ``retryable`` is False). Reservations, the
-        source and its quota row are untouched."""
+        operation placed a file there: ``placed``, or a ``moved`` journal), item back to
+        ``review_ready`` with a new review version and the error (retryable unless ``retryable`` is
+        False). Reservations, the source and its quota row are untouched."""
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(operation_uuid)))
         with self._connection(commit=True, immediate=True) as conn:
@@ -1944,8 +1969,10 @@ class UploadsPart(DatabaseCore):
                 (error_code, now, owner, key),
             )
             cursor = conn.execute(
-                "UPDATE upload_items SET state = 'review_ready', review_version = review_version + 1,"
-                " error_code = ?, error_message = ?, error_retryable = ?, hold_reason = ?, lease_boot_id = NULL,"
+                "UPDATE upload_items SET state = 'review_ready',"
+                " review_version = review_version + 1,"
+                " error_code = ?, error_message = ?, error_retryable = ?, hold_reason = ?,"
+                " lease_boot_id = NULL,"
                 " updated_at = ?, progress_at = ?"
                 " WHERE owner_id = ? AND item_uuid = ? AND state = 'committing'",
                 (
@@ -2050,7 +2077,8 @@ class UploadsPart(DatabaseCore):
                     raise RuntimeError("upload item is not committing")
                 if status == "duplicate":
                     skipped = conn.execute(
-                        "SELECT result_track_uuid FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
+                        "SELECT result_track_uuid FROM upload_items"
+                        " WHERE owner_id = ? AND item_uuid = ?",
                         (owner, row["item_uuid"]),
                     ).fetchone()
                     return "duplicate", skipped["result_track_uuid"]
@@ -2139,7 +2167,8 @@ class UploadsPart(DatabaseCore):
         names = sorted(values)
         with self._connection(commit=True, immediate=True) as conn:
             held = conn.execute(
-                "SELECT item_uuid FROM upload_commit_journal WHERE owner_id = ? AND operation_uuid = ?"
+                "SELECT item_uuid FROM upload_commit_journal"
+                " WHERE owner_id = ? AND operation_uuid = ?"
                 " AND state = 'committing' AND lease_boot_id = ?",
                 (owner, key, boot_id),
             ).fetchone()
@@ -2268,7 +2297,8 @@ class UploadsPart(DatabaseCore):
             with self._connection(commit=True, immediate=True) as conn:
                 parent = conn.execute(
                     "SELECT batch_uuid, selection_index, auto_import, kind FROM upload_items"
-                    " WHERE owner_id = ? AND item_uuid = ? AND state = 'validating' AND lease_boot_id = ?"
+                    " WHERE owner_id = ? AND item_uuid = ? AND state = 'validating'"
+                    " AND lease_boot_id = ?"
                     " AND review_version = ?",
                     (owner, key, boot_id, review_version),
                 ).fetchone()
@@ -2293,7 +2323,8 @@ class UploadsPart(DatabaseCore):
                         ):
                             raise RuntimeError("an archive child still holds its file")
                         cur = conn.execute(
-                            "DELETE FROM upload_items WHERE rowid IN (SELECT rowid FROM upload_items"
+                            "DELETE FROM upload_items"
+                            " WHERE rowid IN (SELECT rowid FROM upload_items"
                             " WHERE owner_id = ? AND batch_uuid = ? AND parent_item_uuid = ?"
                             " AND source_path IS NULL LIMIT ?)",
                             (owner, parent["batch_uuid"], key, database_core.ROWS_PER_TRANSACTION),
@@ -2302,12 +2333,14 @@ class UploadsPart(DatabaseCore):
                             continue  # a chunk per transaction; the next one deletes on
                     if parent["kind"] is not None and end < len(members):
                         conn.execute(
-                            "UPDATE upload_items SET kind = NULL WHERE owner_id = ? AND item_uuid = ?",
+                            "UPDATE upload_items SET kind = NULL"
+                            " WHERE owner_id = ? AND item_uuid = ?",
                             (owner, key),
                         )
                 for name, declared in members[start:end]:
                     conn.execute(
-                        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, parent_item_uuid,"
+                        "INSERT INTO upload_items"
+                        " (owner_id, item_uuid, batch_uuid, parent_item_uuid,"
                         " filename, selection_index, member_order_key, expected_bytes, state,"
                         " created_at, updated_at, progress_at, auto_import)"
                         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'validating', ?, ?, ?, ?)",
@@ -2382,7 +2415,8 @@ class UploadsPart(DatabaseCore):
             published = set()
             for child, source_path, nbytes, sha256 in staged:
                 cur = conn.execute(
-                    "UPDATE upload_items SET source_path = ?, received_bytes = ?, received_sha256 = ?,"
+                    "UPDATE upload_items SET source_path = ?, received_bytes = ?,"
+                    " received_sha256 = ?,"
                     " progress_at = ?, updated_at = ? WHERE owner_id = ? AND item_uuid = ?"
                     " AND parent_item_uuid = ? AND state = 'validating' AND source_path IS NULL",
                     (source_path, nbytes, sha256, now, now, owner, child, key),
@@ -2414,7 +2448,8 @@ class UploadsPart(DatabaseCore):
             if overhead_id is not None:
                 self._delete_reservations_in(conn, where="id = ?", args=(overhead_id,))
             conn.execute(
-                "UPDATE upload_items SET state = 'expanded', lease_boot_id = NULL, error_code = NULL,"
+                "UPDATE upload_items SET state = 'expanded', lease_boot_id = NULL,"
+                " error_code = NULL,"
                 " error_message = NULL, error_retryable = NULL, updated_at = ?"
                 " WHERE owner_id = ? AND item_uuid = ?",
                 (now, owner, key),
@@ -2429,7 +2464,8 @@ class UploadsPart(DatabaseCore):
         with self._connection() as conn:
             # The parent's batch (a missing parent has no children: NULL matches nothing).
             rows = conn.execute(
-                "SELECT item_uuid, batch_uuid, member_order_key, state, source_path FROM upload_items"
+                "SELECT item_uuid, batch_uuid, member_order_key, state, source_path"
+                " FROM upload_items"
                 " WHERE owner_id = ? AND batch_uuid = (SELECT batch_uuid FROM upload_items"
                 " WHERE owner_id = ? AND item_uuid = ?) AND parent_item_uuid = ?"
                 " ORDER BY member_order_key",
@@ -2602,7 +2638,8 @@ class UploadsPart(DatabaseCore):
         A candidate list only; ``prune_upload_batch`` decides."""
         with self._connection() as conn:
             batches = conn.execute(
-                "SELECT owner_id, batch_uuid FROM upload_batches INDEXED BY idx_upload_batches_updated"
+                "SELECT owner_id, batch_uuid"
+                " FROM upload_batches INDEXED BY idx_upload_batches_updated"
                 " WHERE updated_at <= ?"
                 " ORDER BY owner_id, batch_uuid",
                 (updated_before,),
@@ -2643,7 +2680,8 @@ class UploadsPart(DatabaseCore):
                             # Reason: The clause is one of the two literals of the loop; values are
                             # bound.
                             "SELECT rowid FROM upload_items"  # noqa: S608
-                            f" WHERE owner_id = ? AND batch_uuid = ? AND parent_item_uuid {parent_clause}"
+                            " WHERE owner_id = ? AND batch_uuid = ?"
+                            f" AND parent_item_uuid {parent_clause}"
                             " LIMIT ?",
                             (owner, key, database_core.ROWS_PER_TRANSACTION),
                         )
@@ -2993,7 +3031,8 @@ class UploadsPart(DatabaseCore):
         for partner in sorted(set(partner_uuids) - {uuid_id}):
             uuid_a, uuid_b = min(uuid_id, partner), max(uuid_id, partner)
             changed += conn.execute(
-                "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
+                "INSERT INTO track_duplicate_candidates "
+                "(owner_id, uuid_a, uuid_b, kind, band_rank, "
                 "sort_score, matcher_version, detected_at, status, status_changed_at) "
                 "SELECT ?, ?, ?, 'exact', 0, 1.0, ?, unixepoch(), 'dismissed', unixepoch() "
                 "WHERE EXISTS (SELECT 1 FROM live_tracks WHERE uuid_id = ? AND owner_id = ?) "

@@ -299,7 +299,8 @@ def _reconcile_relocate(
                 _defer_unlink(new_path, current, entry)
             else:
                 raise JournalOwnershipUnproven(
-                    f"cannot show that the file at the new location is the output of journal entry {entry['id']}"
+                    "cannot show that the file at the new location is the output of "
+                    f"journal entry {entry['id']}"
                 )
     # A folder the operation left with nothing in it goes (the old master's, when
     # an interrupted finish removed the file and not the folder; the new path's,

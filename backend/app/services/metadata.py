@@ -145,8 +145,10 @@ def write_metadata_tags(
         raise TagReadbackError("re-probe of written file failed")
 
 
-# TODO: Handle non printable characters in metadata (remember the UniBe@t thingy where there were windows /r/n invisible characters...)
-# TODO: possible search database to see if artist/album already exists? and match capitalization? might be confusing...
+# TODO: Handle non printable characters in metadata (remember the
+# UniBe@t thingy where there were windows /r/n invisible characters...)
+# TODO: possible search database to see if artist/album already
+# exists? and match capitalization? might be confusing...
 
 
 class ProbeUnavailable(RuntimeError):

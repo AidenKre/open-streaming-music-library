@@ -212,7 +212,8 @@ def _bounded_zip(fp, limits) -> zipfile.ZipFile:
     the limits' ``central_directory_bytes_per_member``."""
     cap = limits.max_archive_entries
     fp.seek(0)
-    # Private helper, but it bounds ZipFile's in-memory parse of the central directory before it happens.
+    # Private helper, but it bounds ZipFile's in-memory
+    # parse of the central directory before it happens.
     endrec = zipfile._EndRecData(fp)
     if endrec is None:
         raise ValidationFailed(errors.upload_archive_invalid())
@@ -255,7 +256,8 @@ def inspect_archive(path, limits) -> ArchivePlan:
 
 
 def plan_zip(zf, fp, limits) -> ArchivePlan:
-    """The plan of the archive ``zf`` is open on, read from ``fp``; one parse of the central directory."""
+    """The plan of the archive ``zf`` is open on, read
+    from ``fp``; one parse of the central directory."""
     cap = limits.max_archive_entries
     with _zip_read_errors():
         infos = zf.infolist()
@@ -318,7 +320,8 @@ def check_member(
     uploads and import folders). Raises ``ValidationFailed``
     for an unsafe path, a case-insensitive duplicate (``seen`` collects the
     folded names), a nested archive, or an audio member over the ratio cap. Returns the
-    normalized name of an audio candidate, or None for a directory or a skipped entry (the caller counts the skipped ones).
+    normalized name of an audio candidate, or None for a directory
+    or a skipped entry (the caller counts the skipped ones).
 
     ``refused`` is the format's own refusal for this entry (an UploadError),
     raised after the path checks so every format reports in the same order.
@@ -643,7 +646,8 @@ class ZipExpander:
                 counts=unpacked,
                 credit=path.stat().st_size,
             )
-            # The overhead uses import_unpack: the same flags (floor only, not counted); its subject is the upload item.
+            # The overhead uses import_unpack: the same flags (floor
+            # only, not counted); its subject is the upload item.
             run.overhead = self._ledger.reserve(
                 owner_id=run.owner,
                 purpose=IMPORT_UNPACK,
@@ -683,7 +687,8 @@ class ZipExpander:
         return children
 
     def _publish(self, run, children, by_name, block) -> bool:
-        """Publishes the staged children in chunks, into ``run.published``; False when the run is stale."""
+        """Publishes the staged children in chunks, into
+        ``run.published``; False when the run is stale."""
         costs = {c["item_uuid"]: by_name[c["member_order_key"]].declared_bytes for c in children}
         overheads = {
             c["item_uuid"]: disk_cost(by_name[c["member_order_key"]].declared_bytes, block)
@@ -715,7 +720,8 @@ class ZipExpander:
         return True
 
     def _after_publish(self, run, children, path) -> None:
-        try:  # past the flip nothing may reach the failure handler (it would discard published files)
+        # past the flip nothing may reach the failure handler (it would discard published files)
+        try:
             # A child cancelled while it was being staged is not published; its file goes.
             self._discard_children(run.owner, _unpublished(children, run.published))
             release_staged_source(  # the path was checked inside the owner's stage above
@@ -742,7 +748,8 @@ class ZipExpander:
                 raise  # noqa: PLE0704
             raise ValidationInterrupted() from exc
         if is_sqlite_busy(exc):
-            # The run is given back and tried again: what it staged and did not publish waits for it.
+            # The run is given back and tried again: what
+            # it staged and did not publish waits for it.
             kept_members.keep(
                 run.kept_key,
                 [

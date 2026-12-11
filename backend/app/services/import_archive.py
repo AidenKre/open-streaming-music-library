@@ -476,7 +476,8 @@ class ArchiveUnpacker:
         self._limits = limits
         self._chunk_size = chunk_size
         self._refused: dict = {}  # archive path -> (identity, limits, code)
-        self._walks: dict = {}  # archive path -> _TarWalk, from its completeness check to its inspection
+        # archive path -> _TarWalk, from its completeness check to its inspection
+        self._walks: dict = {}
 
     @property
     def owner_id(self):
@@ -794,6 +795,7 @@ def sweep_workspace(root: Path) -> None:
         operator_logger.warning("The import workspace was not swept: %s", type(exc).__name__)
     if foreign:
         operator_logger.warning(
-            "The import workspace holds %d entries the server did not make; they were left in place.",
+            "The import workspace holds %d entries the server did not make; "
+            "they were left in place.",
             foreign,
         )

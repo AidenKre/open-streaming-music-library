@@ -49,7 +49,8 @@ class Refresh(Enum):
 
     KEEP_CHECKING = "keep_checking"
     DONE = "done"
-    # For a track pending deletion: its entry waits again, the gap doubling each time up to _MAX_DEFER_DOUBLINGS.
+    # For a track pending deletion: its entry waits again,
+    # the gap doubling each time up to _MAX_DEFER_DOUBLINGS.
     DEFER = "defer"
     # The database refused the refresh for a full disk: the entry waits on the waiting-work list.
     FULL = "full"

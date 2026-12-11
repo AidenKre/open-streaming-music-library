@@ -231,7 +231,8 @@ class TrackEditor:
                 exc=refused,
             )
             raise MasterFileRefused() from refused
-        # Released however the edit ends; a staged copy a kept journal row owns needs no reservation.
+        # Released however the edit ends; a staged copy
+        # a kept journal row owns needs no reservation.
         try:
             reservation = self._reserve(library, uuid_id, source)
         except FileNotFoundError:
@@ -357,7 +358,8 @@ class TrackEditor:
                 library.mark_audio_identity_stale(uuid_id, "tag_write")
             # Reason: The edit is complete; the kept journal row is settled later.
             except Exception as e:  # noqa: BLE001
-                # Complete; the kept journal row is settled later by the identity worker or start-up.
+                # Complete; the kept journal row is settled
+                # later by the identity worker or start-up.
                 logger.warning(
                     "identity mark failed after tag write for %s: %s",
                     uuid_id,

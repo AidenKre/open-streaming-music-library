@@ -500,7 +500,9 @@ def _validate_request(
     if target_codec not in SUPPORTED_TARGET_CODECS or target_codec not in available_encoders:
         raise ConversionRequestInvalid(
             f"unsupported or unavailable target codec: {target_codec}",
-            job_text=f"The server cannot convert to {target_codec}, so the track was not converted.",
+            job_text=(
+                f"The server cannot convert to {target_codec}, so the track was not converted."
+            ),
         )
     if is_lossy(target_codec):
         if target_bitrate_kbps not in LOSSY_BITRATE_PRESETS_KBPS:
@@ -823,7 +825,8 @@ class ConversionOrchestrator:
         ``running`` in the claim) and runs it under ``slot``. It handles its own
         errors: the pool keeps a raised exception in a future nobody reads."""
         if self._registry.closed:
-            return  # shutting down: the job stays queued; resume_queued submits it at the next start
+            # shutting down: the job stays queued; resume_queued submits it at the next start
+            return
         try:
             job = self.database.claim_next_conversion(
                 order=self._turns.order, served=self._turns.served, now=int(time.time())
