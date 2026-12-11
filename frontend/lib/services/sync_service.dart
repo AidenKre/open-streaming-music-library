@@ -495,7 +495,7 @@ class _SyncEffects {
 
   /// Artist and album rows the orphan prune removed: the page's parent search
   /// indexes must be rebuilt. Not merged into the committed effects.
-  var parentRowsPruned = 0;
+  int parentRowsPruned = 0;
 
   /// The one rule for ended sessions: a session that re-landed is no longer
   /// ended; one that ended (later) is.

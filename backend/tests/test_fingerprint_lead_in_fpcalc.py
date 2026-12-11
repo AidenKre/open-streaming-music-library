@@ -26,10 +26,19 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+from pathlib import Path
+from typing import Any
 
 import pytest
 
-from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash, compute_fingerprint
+from app.services.audio_identity import (
+    KIND_PCM,
+    AudioIdentity,
+    ExactAudioHash,
+    FingerprintIdentity,
+    FingerprintUnavailable,
+    compute_fingerprint,
+)
 from app.services.duplicate_detection import (
     MatcherParams,
     StagedIdentity,
@@ -41,6 +50,7 @@ from app.services.duplicate_detection import (
 from app.services.fingerprinter import FpcalcFingerprinter, probe_fpcalc_version
 from tests.audio_fixtures import _ff
 from tests.identity_worker_fixtures import make_db
+from tests.rows import must
 
 pytestmark = [pytest.mark.requires_fpcalc, pytest.mark.requires_ffmpeg]
 
@@ -63,7 +73,9 @@ TONES = (
 
 
 @pytest.fixture(scope="module")
-def prints(tmp_path_factory):
+def prints(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> dict[str, FingerprintIdentity | FingerprintUnavailable]:
     root = tmp_path_factory.mktemp("lead-in")
     _ff("-f", "lavfi", "-i", TONES, "-c:a", "flac", str(root / "plain.flac"))
     for ms in LEAD_INS_MS:
@@ -84,7 +96,9 @@ def prints(tmp_path_factory):
     }
 
 
-def _identity(fingerprint, digest):
+def _identity(
+    fingerprint: FingerprintIdentity | FingerprintUnavailable, digest: str
+) -> AudioIdentity:
     return AudioIdentity(
         exact=ExactAudioHash(KIND_PCM, digest, 11025, 1, 16),
         tool_versions="test",
@@ -93,7 +107,7 @@ def _identity(fingerprint, digest):
     )
 
 
-def test_the_prints_are_current_and_carry_the_measured_lengths(prints):
+def test_the_prints_are_current_and_carry_the_measured_lengths(prints: dict[str, Any]) -> None:
     assert {name: fp.state for name, fp in prints.items()} == dict.fromkeys(prints, "current")
     assert prints["plain"].duration_s == pytest.approx(200.0, abs=0.05)
     assert prints["lead3500"].duration_s == pytest.approx(203.5, abs=0.05)
@@ -102,8 +116,8 @@ def test_the_prints_are_current_and_carry_the_measured_lengths(prints):
 
 
 def test_copies_with_3_5_to_6_s_more_lead_in_are_suggested_and_7_5_s_is_not_compared(
-    prints, tmp_path
-):
+    prints: dict[str, FingerprintIdentity | FingerprintUnavailable], tmp_path: Path
+) -> None:
     db = make_db(tmp_path)
     conn = sqlite3.connect(db.context.database_path)
     try:
@@ -126,19 +140,29 @@ def test_copies_with_3_5_to_6_s_more_lead_in_are_suggested_and_7_5_s_is_not_comp
     # 7.5 s is beyond max(7 s, 2% of 207.5 s): never compared.
     assert set(found) == {"lead3500", "lead4000", "lead5000", "lead6000"}
     assert found["lead3500"] == found["lead4000"] == ("fingerprint", "strong")  # 0.951, 0.944
-    assert all(m.kind == "fingerprint" and m.score >= 0.85 for m in report.matches)  # 0.930, 0.917
+    assert all(
+        m.kind == "fingerprint" and must(m.score) >= 0.85 for m in report.matches
+    )  # 0.930, 0.917
 
 
 @pytest.mark.parametrize(
     "name, items", [("lead3500", 28), ("lead4000", 32), ("lead5000", 40), ("lead6000", 48)]
 )
-def test_the_best_alignment_is_where_the_lengths_point(prints, name, items):
+def test_the_best_alignment_is_where_the_lengths_point(
+    prints: dict[str, Any], name: str, items: int
+) -> None:
     plain, copy = prints["plain"], prints[name]
 
-    result = compare_fingerprints(
-        plain.items, copy.items, PARAMS, duration_a_s=plain.duration_s, duration_b_s=copy.duration_s
+    result = must(
+        compare_fingerprints(
+            plain.items,
+            copy.items,
+            PARAMS,
+            duration_a_s=plain.duration_s,
+            duration_b_s=copy.duration_s,
+        )
     )
-    without_lengths = compare_fingerprints(plain.items, copy.items, PARAMS)
+    without_lengths = must(compare_fingerprints(plain.items, copy.items, PARAMS))
 
     assert abs(result.offset - items) <= 1
     # The search around 0 alone does not see it as the same recording.

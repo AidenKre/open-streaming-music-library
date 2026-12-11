@@ -19,8 +19,6 @@ concurrency:
 env:
   BASE: origin/${{ github.base_ref || 'main' }}
 
-# continue-on-error marks the checks that report without blocking until the code
-# passes them.
 jobs:
   # Which macOS jobs a pull request needs. A job that does not need its Mac runs
   # on Linux instead, so its check still reports; without an answer from here
@@ -51,44 +49,81 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libarchive-dev libchromaprint-tools
-      - run: uv sync --locked
+      # Every changed file is documentation: nothing to run. The answer is worked
+      # out here, not in the scope job, so this job does not wait for that one.
+      - id: scope
+        working-directory: .
+        run: python3 tools/ci_scope.py --event "$GITHUB_EVENT_NAME" --base "$BASE" --output "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.server == 'none'
+        working-directory: .
+        run: |
+          say="Every changed file is documentation, so nothing ran."
+          echo "::notice::$say"
+          echo "$say" >>"$GITHUB_STEP_SUMMARY"
+      - if: steps.scope.outputs.server != 'none'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: steps.scope.outputs.server != 'none'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libarchive-dev libchromaprint-tools
+      - if: steps.scope.outputs.server != 'none'
+        run: uv sync --locked
       - name: Tools
+        if: steps.scope.outputs.server != 'none'
         working-directory: .
         run: make full-tools
-      - run: uv run --locked ruff format --check .
-      - run: uv run --locked ruff check --output-format=github .
-        continue-on-error: true
-      - run: uv run --locked pyright
-        continue-on-error: true
-      - run: uv run pytest -n 4 -rs --cov=app --cov-report=xml
-      - if: github.event_name == 'pull_request'
+      - if: steps.scope.outputs.server != 'none'
+        run: uv run --locked ruff format --check .
+      - if: steps.scope.outputs.server != 'none'
+        run: uv run --locked ruff check --output-format=github .
+      - if: steps.scope.outputs.server != 'none'
+        run: uv run --locked python ../tools/pyright_baseline.py
+      - if: steps.scope.outputs.server != 'none'
+        run: uv run pytest -n 4 -rs --cov=app --cov-report=xml
+      - if: steps.scope.outputs.server != 'none' && github.event_name == 'pull_request'
         run: uv run --locked diff-cover coverage.xml --compare-branch="$BASE" --fail-under=80
-        continue-on-error: true
 
-  # On Linux it runs only the app's tests that read server files, when the server
-  # changed, or nothing.
-  frontend:
+  # The size and complexity limits of the server, the tools and the app, against
+  # the baseline in tools/shape_baseline.json.
+  shape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version-file: frontend/pubspec.yaml
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+        working-directory: frontend
+      - name: shape
+        run: uv run --project backend --locked python tools/shape_check.py --base "$BASE"
+
+  # The app's checks on Linux: format, analysis, every test with coverage, and
+  # diff-cover. When only the server changed it runs only the app's tests that read
+  # server files; when neither did, nothing. The nightly reference run repeats every
+  # test on macOS.
+  frontend-linux:
     needs: scope
     if: ${{ !cancelled() }}
-    # macos-15 is pinned: a new image can break the macOS build with no code change
-    runs-on: ${{ contains(fromJSON('["contracts","none"]'), needs.scope.outputs.frontend) && 'ubuntu-latest' || 'macos-15' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      ON: ${{ contains(fromJSON('["contracts","none"]'), needs.scope.outputs.frontend) && needs.scope.outputs.frontend || 'mac' }}
+      ON: ${{ contains(fromJSON('["contracts","none"]'), needs.scope.outputs.frontend) && needs.scope.outputs.frontend || 'all' }}
       CONTRACT_TESTS: ${{ needs.scope.outputs.contract_tests }}
     defaults:
       run:
         working-directory: frontend
     steps:
-      - if: env.ON != 'mac'
+      - if: env.ON != 'all'
         working-directory: .
         run: |
           if [ "$ON" = contracts ]; then
-            say="No Mac used: only the app's tests that read server files ran, on Linux."
+            say="Only the app's tests that read server files ran."
           else
-            say="No Mac used: nothing the app job checks changed, so nothing ran."
+            say="Nothing the app job checks changed, so nothing ran."
           fi
           echo "::notice::$say"
           echo "$say" >>"$GITHUB_STEP_SUMMARY"
@@ -102,50 +137,83 @@ jobs:
           channel: stable
           flutter-version-file: frontend/pubspec.yaml
           cache: true
-      - if: env.ON == 'mac'
+      - if: env.ON == 'all'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # drift's tests open the system sqlite as libsqlite3.so, which only the
+      # development package provides.
+      - if: env.ON != 'none'
+        run: grep -q 'libsqlite3\.so ' <<<"$(ldconfig -p)" || { sudo apt-get update && sudo apt-get install -y libsqlite3-dev; }
       - if: env.ON != 'none'
         run: flutter pub get --enforce-lockfile
       # Tracked files only, before build_runner: the generated files follow the
       # generator's own formatter.
-      - if: env.ON == 'mac'
+      - if: env.ON == 'all'
         run: git ls-files -z '*.dart' | xargs -0 dart format --output=none --set-exit-if-changed
       - if: env.ON != 'none'
-        run: dart run build_runner build --delete-conflicting-outputs
+        uses: ./.github/actions/dart-codegen
       - if: env.ON == 'contracts'
         run: |
           read -ra files <<<"$CONTRACT_TESTS"
           if [ "${#files[@]}" -eq 0 ]; then echo "no test files given"; exit 1; fi
           flutter test --timeout 15s "${files[@]}"
-      - if: env.ON == 'mac'
+      - if: env.ON == 'all'
         run: flutter analyze --fatal-infos
-        continue-on-error: true
       # The README's fast command, with one shard per runner core.
-      - if: env.ON == 'mac'
-        run: dart run tool/gen_test_shards.dart --shards 3
+      - if: env.ON == 'all'
+        run: dart run tool/gen_test_shards.dart --shards 4
       # A test that imports every file in lib/, so a file no test loads counts as
       # uncovered instead of missing from lcov.info.
-      - if: env.ON == 'mac' && github.event_name == 'pull_request'
+      - if: env.ON == 'all' && github.event_name == 'pull_request'
         working-directory: .
         run: python3 tools/check.py coverage-imports
-        continue-on-error: true
-      - if: env.ON == 'mac'
+      - if: env.ON == 'all'
         run: |
           files=(test_shards/shard_*.dart)
           if [ -e test_shards/coverage_imports_test.dart ]; then files+=(test_shards/coverage_imports_test.dart); fi
-          flutter test --coverage --concurrency=3 --timeout 15s "${files[@]}"
-      - if: env.ON == 'mac'
+          flutter test --coverage --concurrency=4 --timeout 15s "${files[@]}"
+      - if: env.ON == 'all'
         run: if [ -s test_shards/excluded.txt ]; then flutter test --timeout 15s $(cat test_shards/excluded.txt); fi
       # coverage-assert rewrites lcov.info's paths to frontend/lib/..., as git names
       # them, so diff-cover runs from the root.
-      - if: env.ON == 'mac' && github.event_name == 'pull_request'
+      - if: env.ON == 'all' && github.event_name == 'pull_request'
         working-directory: .
         run: python3 tools/check.py coverage-assert --base "$BASE"
-        continue-on-error: true
-      - if: env.ON == 'mac' && github.event_name == 'pull_request'
+      - if: env.ON == 'all' && github.event_name == 'pull_request'
         working-directory: .
         run: uv run --project backend --locked diff-cover frontend/coverage/lcov.info --compare-branch="$BASE" --fail-under=80
-        continue-on-error: true
+
+  # What needs a Mac: the timing test, whose budget was set on one, and the macOS
+  # build. On Linux, when the app's checks do not run in full, it runs nothing.
+  frontend-macos:
+    needs: scope
+    if: ${{ !cancelled() }}
+    # macos-15 is pinned: a new image can break the macOS build with no code change
+    runs-on: ${{ contains(fromJSON('["contracts","none"]'), needs.scope.outputs.frontend) && 'ubuntu-latest' || 'macos-15' }}
+    timeout-minutes: 30
+    env:
+      ON: ${{ contains(fromJSON('["contracts","none"]'), needs.scope.outputs.frontend) && 'none' || 'mac' }}
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - if: env.ON != 'mac'
+        working-directory: .
+        run: |
+          say="No Mac used: the app's checks did not run in full, so nothing ran."
+          echo "::notice::$say"
+          echo "$say" >>"$GITHUB_STEP_SUMMARY"
+      - if: env.ON == 'mac'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: env.ON == 'mac'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version-file: frontend/pubspec.yaml
+          cache: true
+      - if: env.ON == 'mac'
+        run: flutter pub get --enforce-lockfile
+      - if: env.ON == 'mac'
+        uses: ./.github/actions/dart-codegen
       # A timing budget, so it runs by itself; the shards skip it.
       - if: env.ON == 'mac'
         run: flutter test --concurrency=1 --timeout 200s test/repositories/suggestion_pools_perf_test.dart
@@ -153,6 +221,21 @@ jobs:
           OSML_PERF_EVIDENCE: "1"
       - if: env.ON == 'mac'
         run: flutter build macos --debug
+
+  # The app's one check: it passes only when both app jobs above passed. A failed,
+  # cancelled or skipped job fails it.
+  frontend:
+    needs: [frontend-linux, frontend-macos]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          LINUX: ${{ needs.frontend-linux.result }}
+          MAC: ${{ needs.frontend-macos.result }}
+        run: |
+          echo "frontend-linux: ${LINUX:-unknown}, frontend-macos: ${MAC:-unknown}"
+          [ "$LINUX" = success ] && [ "$MAC" = success ]
 
   large-archive:
     runs-on: ubuntu-latest
@@ -162,11 +245,28 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libarchive-dev libchromaprint-tools
-      - run: uv sync --locked
+        with:
+          fetch-depth: 0
+      # Every changed file is documentation: nothing to run. The answer is worked
+      # out here, not in the scope job, so this job does not wait for that one.
+      - id: scope
+        working-directory: .
+        run: python3 tools/ci_scope.py --event "$GITHUB_EVENT_NAME" --base "$BASE" --output "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.server == 'none'
+        working-directory: .
+        run: |
+          say="Every changed file is documentation, so nothing ran."
+          echo "::notice::$say"
+          echo "$say" >>"$GITHUB_STEP_SUMMARY"
+      - if: steps.scope.outputs.server != 'none'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: steps.scope.outputs.server != 'none'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libarchive-dev libchromaprint-tools
+      - if: steps.scope.outputs.server != 'none'
+        run: uv sync --locked
       # The archives of 100,000 entries, which the backend job leaves out.
-      - run: uv run pytest -n 4 -rs -m large_archive
+      - if: steps.scope.outputs.server != 'none'
+        run: uv run pytest -n 4 -rs -m large_archive
         env:
           OSML_LARGE_ARCHIVE: "1"
 

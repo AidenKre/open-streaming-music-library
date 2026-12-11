@@ -7,12 +7,16 @@ writer "mid-compute" (after the bytes were read, before the result returns).
 import hashlib
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict, Unpack
+
+import pytest
 
 from app import config
+from app.database.database import Database
 from app.services.audio_identity import KIND_PCM, ExactAudioHash, ExactUnavailable
 from app.services.duplicate_detection import MatcherParams
-from app.services.ffmpeg_runner import NO_OPTIONS, FfmpegProcessRegistry
+from app.services.ffmpeg_runner import NO_OPTIONS, FfmpegProcessRegistry, ToolOptions
+from app.services.fingerprinter import FingerprintFailure
 from app.services.identity_wakeup import IdentityWakeup
 from app.services.identity_worker import (
     AudioIdentityWorker,
@@ -20,6 +24,7 @@ from app.services.identity_worker import (
     default_matcher_version,
 )
 from app.services.work_pool import WorkPool
+from app.services.worker_thread import WorkerThread
 from tests.manual_clock import ManualClock
 from tests.tool_call_capture import option_fields
 
@@ -28,7 +33,7 @@ TOOLS = "ffmpeg 9.0.2"
 
 
 class FakeClock(ManualClock):
-    def __init__(self, now: float = T0):
+    def __init__(self, now: float = T0) -> None:
         super().__init__(now)
 
 
@@ -45,13 +50,15 @@ class FakeCompute:
     result(s); ``raises`` makes the next call raise; ``mid`` runs once per
     call after the file was read."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
         self.results: list[Any] = []
         self.raises: list[BaseException] = []
-        self.mid: Callable[[], None] | None = None
+        self.mid: Callable[[], object] | None = None
 
-    def __call__(self, path, codec_hint, *, options=NO_OPTIONS):
+    def __call__(
+        self, path: Path | str, codec_hint: str | None, *, options: ToolOptions = NO_OPTIONS
+    ) -> ExactAudioHash | ExactUnavailable:
         self.calls.append({"path": str(path), "codec_hint": codec_hint, **option_fields(options)})
         if self.raises:
             raise self.raises.pop(0)
@@ -72,7 +79,15 @@ class FakeCompute:
         return [c["path"] for c in self.calls]
 
 
-def worker_args(**kwargs) -> dict[str, Any]:
+class PoolArgs(TypedDict, total=False):
+    shared: IdentityWorkerShared | None
+    instance: int | None
+    pool: WorkPool | None
+    params: MatcherParams | None
+    matcher_version: str | None
+
+
+def worker_args(**kwargs: Unpack[PoolArgs]) -> dict[str, Any]:
     """The constructor's pool arguments as the app passes them: one shared state
     object, instance 0, a real one-slot pool, and the matcher settings read now.
     A keyword given as None keeps the default."""
@@ -88,19 +103,20 @@ def worker_args(**kwargs) -> dict[str, Any]:
 
 
 def make_worker(
-    db,
+    db: Database,
     *,
-    clock=None,
-    compute=None,
-    wakeup=None,
-    registry=None,
-    shared=None,
-    instance=None,
-    pool=None,
-    params=None,
-    matcher_version=None,
-    **kwargs,
-):
+    clock: Callable[[], float] | None = None,
+    compute: Callable[..., ExactAudioHash | ExactUnavailable] | None = None,
+    wakeup: IdentityWakeup | None = None,
+    registry: FfmpegProcessRegistry | None = None,
+    shared: IdentityWorkerShared | None = None,
+    instance: int | None = None,
+    pool: WorkPool | None = None,
+    params: MatcherParams | None = None,
+    matcher_version: str | None = None,
+    # Reason: tests pass stand-in helpers the worker's declared parameter types reject
+    **kwargs,  # noqa: ANN003
+) -> AudioIdentityWorker:
     return AudioIdentityWorker(
         db,
         wakeup=wakeup or IdentityWakeup(),
@@ -139,13 +155,15 @@ class FakeFingerprinter:
     algorithm = "chromaprint-2"
     tool_version = "1.6.2"
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
         self.results: list[Any] = []
         self.raises: list[BaseException] = []
-        self.mid: Callable[[], None] | None = None
+        self.mid: Callable[[], object] | None = None
 
-    def fingerprint(self, path, *, max_seconds=120, options=NO_OPTIONS):
+    def fingerprint(
+        self, path: Path | str, *, max_seconds: int = 120, options: ToolOptions = NO_OPTIONS
+    ) -> RawFingerprint | FingerprintFailure:
         self.calls.append({"path": str(path), "max_seconds": max_seconds, **option_fields(options)})
         if self.raises:
             raise self.raises.pop(0)
@@ -176,7 +194,7 @@ class FakeChild:
 
     pid = None
 
-    def __init__(self, args: list[str]):
+    def __init__(self, args: list[str]) -> None:
         self.args = args
         self.returncode: int | None = None
         self.killed = threading.Event()
@@ -196,7 +214,7 @@ class BlockingCapture:
     record whether that worker had been told to stop. ``release()`` is the
     test's clean-up for a failed run; ``released`` tells whether it was needed."""
 
-    def __init__(self, monkeypatch):
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.calls: list[dict[str, Any]] = []
         self.children: list[FakeChild] = []
         self.kills: list[Any] = []
@@ -206,10 +224,10 @@ class BlockingCapture:
         self._worker = None
         monkeypatch.setattr(ffmpeg_runner, "_kill_group", self._kill_group)
 
-    def watch(self, worker) -> None:
+    def watch(self, worker: WorkerThread) -> None:
         self._worker = worker
 
-    def __call__(self, cmd, **kwargs) -> CaptureResult:
+    def __call__(self, cmd: list[str], **kwargs: object) -> CaptureResult:
         call = tool_call(ffmpeg_runner.run_capture, cmd, **kwargs)
         registry, job_id = call["registry"], call["job_id"]
         assert isinstance(registry, ffmpeg_runner.FfmpegProcessRegistry), registry
@@ -225,7 +243,7 @@ class BlockingCapture:
         finally:
             registry.discard(job_id)
 
-    def _kill_group(self, proc) -> bool:
+    def _kill_group(self, proc: FakeChild) -> bool:
         self.kills.append(proc)
         assert any(proc is child for child in self.children), proc
         self.stop_set_at_kill.append(None if self._worker is None else self._worker._stop.is_set())

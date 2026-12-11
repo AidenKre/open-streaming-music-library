@@ -15,15 +15,20 @@ import logging
 import os
 import sqlite3
 import uuid
+from collections.abc import Iterator
+from pathlib import Path
 
+import httpx
 import pytest
 
 from app.core import permission_refusal
 from app.library import Library
 from app.models import Track, TrackMetaData
+from tests.conftest import AppClient, OpenAppClient
 from tests.deletion_world import dump
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
+from tests.rows import must
 from tests.track_removal import delete_track
 
 PATH = "/tracks/deletions/preview"
@@ -47,13 +52,13 @@ KEYS = {
 
 
 @pytest.fixture
-def fresh_names(monkeypatch):
+def fresh_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """A fresh record of the paths already named, so a test counts its own lines."""
     monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
 
 
 @contextlib.contextmanager
-def _mode_000(path):
+def _mode_000(path: Path) -> Iterator[None]:
     """``path`` at mode 000, its mode given back before the test ends."""
     if os.geteuid() == 0:
         pytest.skip("root is not stopped by a folder's mode")
@@ -66,35 +71,44 @@ def _mode_000(path):
 
 
 @pytest.fixture
-def client(open_app_client):
+def client(open_app_client: OpenAppClient) -> Iterator[AppClient]:
     with open_app_client(env={"LIBRARY_DELETE_ENABLED": "true"}) as client:
         yield client
 
 
 @pytest.fixture(scope="module")
-def module_app_env():
+def module_app_env() -> dict[str, str]:
     return {"LIBRARY_DELETE_ENABLED": "true"}
 
 
 @pytest.fixture
-def me(client):
+def me(client: AppClient) -> Library:
     return Library(client.app.state.database, client.app.state.admin_user_id)
 
 
 @pytest.fixture
-def sam(client):
+def sam(client: AppClient) -> Library:
     db = client.app.state.database
     return Library(db, add_test_user(db, "sam"))
 
 
-def _root(library, tmp_path):
+def _root(library: Library, tmp_path: Path) -> Path:
     """The owner's library root (MUSIC_LIBRARY_DIR is ``tmp_path / "music"``)."""
     return (
-        tmp_path / "music" / library.unbound_database.get_user(library.owner_id)["library_folder"]
+        tmp_path
+        / "music"
+        / must(library.unbound_database.get_user(library.owner_id))["library_folder"]
     )
 
 
-def _add(library, tmp_path, title, *, content=b"0123456789", write=True):
+def _add(
+    library: Library,
+    tmp_path: Path,
+    title: str,
+    *,
+    content: bytes = b"0123456789",
+    write: bool = True,
+) -> Track:
     # Masters live under the owner's root, as in production; the preview judges
     # them with the worker's path check.
     path = _root(library, tmp_path) / "masters" / f"{title}.flac"
@@ -112,13 +126,13 @@ def _add(library, tmp_path, title, *, content=b"0123456789", write=True):
     return library.get_track_by_uuid(track.uuid_id)
 
 
-def _preview(client, *targets):
+def _preview(client: AppClient, *targets: tuple[str, int]) -> httpx.Response:
     return client.post(
         PATH, json={"targets": [{"uuid_id": u, "base_revision": r} for u, r in targets]}
     )
 
 
-def _unknown_row(uuid_id, base_revision):
+def _unknown_row(uuid_id: str, base_revision: int) -> dict[str, object]:
     return {
         "uuid_id": uuid_id,
         "base_revision": base_revision,
@@ -140,7 +154,7 @@ def _unknown_row(uuid_id, base_revision):
 # ── what each target answers ────────────────────────────────────────────────
 
 
-def test_a_live_track_with_its_master(client, me, tmp_path):
+def test_a_live_track_with_its_master(client: AppClient, me: Library, tmp_path: Path) -> None:
     track = _add(me, tmp_path, "Airbag", content=b"x" * 1234)
 
     response = _preview(client, (track.uuid_id, track.revision))
@@ -168,7 +182,9 @@ def test_a_live_track_with_its_master(client, me, tmp_path):
     }
 
 
-def test_a_missing_master_is_flagged_and_still_a_live_track(client, me, tmp_path):
+def test_a_missing_master_is_flagged_and_still_a_live_track(
+    client: AppClient, me: Library, tmp_path: Path
+) -> None:
     track = _add(me, tmp_path, "Lost", write=False)
 
     [row] = _preview(client, (track.uuid_id, track.revision)).json()["targets"]
@@ -178,7 +194,9 @@ def test_a_missing_master_is_flagged_and_still_a_live_track(client, me, tmp_path
     assert row["master_error"] is None
 
 
-def test_a_symlinked_master_is_judged_like_the_worker_judges_it(client, me, tmp_path):
+def test_a_symlinked_master_is_judged_like_the_worker_judges_it(
+    client: AppClient, me: Library, tmp_path: Path
+) -> None:
     """The preview uses the worker's path check, so a master that is a symlink to
     a file outside the root is neither "present" (with the target's size) nor
     "missing": the worker would refuse it."""
@@ -196,8 +214,8 @@ def test_a_symlinked_master_is_judged_like_the_worker_judges_it(client, me, tmp_
 
 
 def test_a_master_under_a_symlinked_folder_is_judged_like_the_worker_judges_it(
-    client, me, tmp_path
-):
+    client: AppClient, me: Library, tmp_path: Path
+) -> None:
     """A symlink in a parent folder, not only the final component, makes the
     master neither present nor missing."""
     outside = tmp_path / "elsewhere"
@@ -214,8 +232,12 @@ def test_a_master_under_a_symlinked_folder_is_judged_like_the_worker_judges_it(
 
 
 def test_a_master_the_system_refuses_to_look_at_names_the_cause(
-    client, me, tmp_path, caplog, fresh_names
-):
+    client: AppClient,
+    me: Library,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+) -> None:
     track = _add(me, tmp_path, "Shut", content=b"x")
 
     with (
@@ -239,13 +261,18 @@ def test_a_master_the_system_refuses_to_look_at_names_the_cause(
 
 
 def test_an_io_fault_on_the_way_is_not_named_as_a_permission_refusal(
-    client, me, tmp_path, monkeypatch, caplog, fresh_names
-):
+    client: AppClient,
+    me: Library,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fresh_names: None,
+) -> None:
     track = _add(me, tmp_path, "Faulty", content=b"x")
     folder = os.fspath(track.file_path.parent)
     real_lstat = os.lstat
 
-    def lstat(path, *args, **kwargs):
+    def lstat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> os.stat_result:
         if os.fspath(path) == folder:
             raise OSError(errno.EIO, "x")
         return real_lstat(path, *args, **kwargs)
@@ -259,7 +286,9 @@ def test_an_io_fault_on_the_way_is_not_named_as_a_permission_refusal(
     assert not [r for r in caplog.records if "Permission refused" in r.getMessage()]
 
 
-def test_a_directory_where_the_master_should_be_is_not_reported_present(client, me, tmp_path):
+def test_a_directory_where_the_master_should_be_is_not_reported_present(
+    client: AppClient, me: Library, tmp_path: Path
+) -> None:
     track = _add(me, tmp_path, "Folder", write=False)
     track.file_path.mkdir(parents=True)
 
@@ -268,7 +297,9 @@ def test_a_directory_where_the_master_should_be_is_not_reported_present(client, 
     assert (row["master_exists"], row["master_size"], row["missing_master"]) == (None, None, False)
 
 
-def test_a_master_outside_the_owners_root_is_not_reported_present(client, me, tmp_path):
+def test_a_master_outside_the_owners_root_is_not_reported_present(
+    client: AppClient, me: Library, tmp_path: Path
+) -> None:
     outside = tmp_path / "elsewhere" / "Stray.flac"
     outside.parent.mkdir(parents=True)
     outside.write_bytes(b"z" * 99)
@@ -283,7 +314,9 @@ def test_a_master_outside_the_owners_root_is_not_reported_present(client, me, tm
     assert (row["master_exists"], row["master_size"], row["missing_master"]) == (None, None, False)
 
 
-def test_an_own_tombstone_is_already_deleted_with_its_revision(client, me, tmp_path):
+def test_an_own_tombstone_is_already_deleted_with_its_revision(
+    client: AppClient, me: Library, tmp_path: Path
+) -> None:
     track = _add(me, tmp_path, "Gone")
     assert delete_track(me, track.uuid_id)
     [[tombstone_revision]] = (
@@ -302,14 +335,14 @@ def test_an_own_tombstone_is_already_deleted_with_its_revision(client, me, tmp_p
     }
 
 
-def test_an_unknown_uuid(module_app_client):
+def test_an_unknown_uuid(module_app_client: AppClient) -> None:
     client = module_app_client
     [row] = _preview(client, (UNKNOWN, 3)).json()["targets"]
 
     assert row == _unknown_row(UNKNOWN, 3)
 
 
-def test_a_revision_mismatch_is_a_conflict(client, me, tmp_path):
+def test_a_revision_mismatch_is_a_conflict(client: AppClient, me: Library, tmp_path: Path) -> None:
     track = _add(me, tmp_path, "Changed")
 
     [row] = _preview(client, (track.uuid_id, track.revision - 1)).json()["targets"]
@@ -322,7 +355,7 @@ def test_a_revision_mismatch_is_a_conflict(client, me, tmp_path):
     assert row["unknown"] is False
 
 
-def test_a_pending_deletion_is_busy(client, me, tmp_path):
+def test_a_pending_deletion_is_busy(client: AppClient, me: Library, tmp_path: Path) -> None:
     track = _add(me, tmp_path, "Deleting")
     mark_pending_deletion(me.unbound_database.context.database_path, track.uuid_id)
 
@@ -331,7 +364,7 @@ def test_a_pending_deletion_is_busy(client, me, tmp_path):
     assert (row["busy"], row["conflict"], row["unknown"]) == (True, False, False)
 
 
-def test_an_active_conversion_is_busy(client, me, tmp_path):
+def test_an_active_conversion_is_busy(client: AppClient, me: Library, tmp_path: Path) -> None:
     track = _add(me, tmp_path, "Converting")
     me.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
 
@@ -340,7 +373,9 @@ def test_an_active_conversion_is_busy(client, me, tmp_path):
     assert row["busy"] is True
 
 
-def test_another_users_live_track_and_tombstone_answer_like_unknown(client, sam, tmp_path):
+def test_another_users_live_track_and_tombstone_answer_like_unknown(
+    client: AppClient, sam: Library, tmp_path: Path
+) -> None:
     theirs = _add(sam, tmp_path, "Lucky")
     their_gone = _add(sam, tmp_path, "Exit Music")
     assert delete_track(sam, their_gone.uuid_id)
@@ -359,7 +394,7 @@ def test_another_users_live_track_and_tombstone_answer_like_unknown(client, sam,
     assert sam.get_track_by_uuid(theirs.uuid_id) is not None
 
 
-def test_targets_answer_in_request_order(client, me, tmp_path):
+def test_targets_answer_in_request_order(client: AppClient, me: Library, tmp_path: Path) -> None:
     tracks = [_add(me, tmp_path, f"t{i}") for i in range(5)]
     order = [tracks[3], tracks[0], tracks[4], tracks[1], tracks[2]]
 
@@ -369,7 +404,9 @@ def test_targets_answer_in_request_order(client, me, tmp_path):
     assert [r["title"] for r in rows] == ["t3", "t0", "t4", "t1", "t2"]
 
 
-def test_the_preview_writes_nothing(client, me, sam, tmp_path):
+def test_the_preview_writes_nothing(
+    client: AppClient, me: Library, sam: Library, tmp_path: Path
+) -> None:
     mine = _add(me, tmp_path, "Mine")
     gone = _add(me, tmp_path, "Gone")
     assert delete_track(me, gone.uuid_id)
@@ -387,7 +424,7 @@ def test_the_preview_writes_nothing(client, me, sam, tmp_path):
     assert dump(me.unbound_database) == before
 
 
-def test_the_response_carries_no_path(client, me, tmp_path):
+def test_the_response_carries_no_path(client: AppClient, me: Library, tmp_path: Path) -> None:
     track = _add(me, tmp_path, "Airbag")
 
     response = _preview(client, (track.uuid_id, track.revision))
@@ -400,7 +437,7 @@ def test_the_response_carries_no_path(client, me, tmp_path):
 # ── shape and count (0/1/100/101 and duplicate IDs) ─────────────────────────
 
 
-def test_one_and_a_hundred_distinct_targets_are_accepted(module_app_client):
+def test_one_and_a_hundred_distinct_targets_are_accepted(module_app_client: AppClient) -> None:
     client = module_app_client
     one = _preview(client, (UNKNOWN, 1))
     hundred = _preview(client, *[(str(uuid.uuid4()), 1) for _ in range(100)])
@@ -454,7 +491,9 @@ def test_one_and_a_hundred_distinct_targets_are_accepted(module_app_client):
         "not-a-list",
     ],
 )
-def test_an_invalid_body_is_422_without_echoing_input(module_app_client, body):
+def test_an_invalid_body_is_422_without_echoing_input(
+    module_app_client: AppClient, body: object
+) -> None:
     client = module_app_client
     response = client.post(PATH, json=body)
 
@@ -464,7 +503,7 @@ def test_an_invalid_body_is_422_without_echoing_input(module_app_client, body):
     assert all("input" not in error for error in detail)
 
 
-def test_malformed_json_is_422(module_app_client):
+def test_malformed_json_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
     response = client.post(PATH, content=b"{not json", headers={"Content-Type": "application/json"})
 
@@ -479,7 +518,7 @@ def _padded(size: int) -> bytes:
     return body[:-1] + b" " * (size - len(body)) + body[-1:]
 
 
-def test_a_body_of_exactly_64_kib_is_read(module_app_client):
+def test_a_body_of_exactly_64_kib_is_read(module_app_client: AppClient) -> None:
     client = module_app_client
     raw = _padded(64 * 1024)
     assert len(raw) == 64 * 1024
@@ -489,7 +528,7 @@ def test_a_body_of_exactly_64_kib_is_read(module_app_client):
     assert response.status_code == 200, response.text
 
 
-def test_a_body_over_64_kib_without_content_length_is_413(module_app_client):
+def test_a_body_over_64_kib_without_content_length_is_413(module_app_client: AppClient) -> None:
     client = module_app_client
     raw = _padded(64 * 1024 + 1)
 
@@ -505,7 +544,7 @@ def test_a_body_over_64_kib_without_content_length_is_413(module_app_client):
 # The other two pairings of size and framing.
 
 
-def test_a_chunked_body_of_exactly_64_kib_is_read(module_app_client):
+def test_a_chunked_body_of_exactly_64_kib_is_read(module_app_client: AppClient) -> None:
     client = module_app_client
     raw = _padded(64 * 1024)
 
@@ -516,7 +555,7 @@ def test_a_chunked_body_of_exactly_64_kib_is_read(module_app_client):
     assert response.status_code == 200, response.text
 
 
-def test_a_declared_length_over_64_kib_is_413(module_app_client):
+def test_a_declared_length_over_64_kib_is_413(module_app_client: AppClient) -> None:
     client = module_app_client
     raw = _padded(64 * 1024 + 1)
 
@@ -530,7 +569,7 @@ def test_a_declared_length_over_64_kib_is_413(module_app_client):
 # ── Possible duplicates gives the same three answers ─────────────────────────
 
 
-def _symlinked_file(me, tmp_path):
+def _symlinked_file(me: Library, tmp_path: Path) -> Track:
     outside = tmp_path / "elsewhere" / "big.flac"
     outside.parent.mkdir(parents=True)
     outside.write_bytes(b"y" * 10)
@@ -540,13 +579,13 @@ def _symlinked_file(me, tmp_path):
     return track
 
 
-def _folder(me, tmp_path):
+def _folder(me: Library, tmp_path: Path) -> Track:
     track = _add(me, tmp_path, "Folder", write=False)
     track.file_path.mkdir(parents=True)
     return track
 
 
-def _outside_root(me, tmp_path):
+def _outside_root(me: Library, tmp_path: Path) -> Track:
     outside = tmp_path / "elsewhere" / "Stray.flac"
     outside.parent.mkdir(parents=True)
     outside.write_bytes(b"z" * 10)
@@ -568,7 +607,9 @@ CASES = {
 
 
 @pytest.mark.parametrize("case", list(CASES))
-def test_possible_duplicates_and_the_preview_give_the_same_answer(client, me, tmp_path, case):
+def test_possible_duplicates_and_the_preview_give_the_same_answer(
+    client: AppClient, me: Library, tmp_path: Path, case: str
+) -> None:
     build, expected = CASES[case]
     track = build(me, tmp_path)
     partner = _add(me, tmp_path, "Partner")

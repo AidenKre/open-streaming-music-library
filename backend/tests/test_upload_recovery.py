@@ -6,15 +6,19 @@ journal is left to the commit worker, which re-claims it."""
 
 import os
 import sqlite3
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.database.database import Database
+from tests.conftest import ConfigureApp
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.test_upload_publish_app import tool_version_cache  # noqa: F401
 from tests.upload_commit_fixtures import journal
 from tests.upload_publish_fixtures import track_row
-from tests.upload_recovery_fixtures import art_ids
+from tests.upload_recovery_fixtures import World, art_ids
 from tests.upload_validation_fixtures import item_row
 
 # Every boundary after which a prepared/moved journal exists and nothing is inserted.
@@ -29,22 +33,22 @@ RESUME_POINTS = [
 
 
 @pytest.fixture
-def world(recovery_world):
+def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def tracks_named(db, track_uuid: str, path: str) -> list:
+def tracks_named(db: Database, track_uuid: str, path: str) -> list:
     return sql(
         db, "SELECT uuid_id FROM tracks WHERE uuid_id = ? OR file_path = ?", (track_uuid, path)
     )
 
 
-def assert_imported_once(world, commit, final: str):
+def assert_imported_once(world: World, commit: dict, final: str) -> None:
     db = world.db
     assert item_row(db, commit)["state"] == "imported"
     assert item_row(db, commit)["result_track_uuid"] == commit["track"]
     assert tracks_named(db, commit["track"], final) == [{"uuid_id": commit["track"]}]
-    assert track_row(db, commit["track"])["file_path"] == final
+    assert must(track_row(db, commit["track"]))["file_path"] == final
     with open(final, "rb") as f:
         assert f.read() == commit["content"]
     assert not commit["work"].exists()
@@ -54,7 +58,9 @@ def assert_imported_once(world, commit, final: str):
 
 
 @pytest.mark.parametrize("point", RESUME_POINTS)
-def test_a_crash_before_the_insert_resumes_into_exactly_one_import(world, point):
+def test_a_crash_before_the_insert_resumes_into_exactly_one_import(
+    world: World, point: str
+) -> None:
     commit = world.crash_at(point)
     final = journal(world.db, commit)["final_path"]
     assert journal(world.db, commit)["state"] in ("prepared", "moved")
@@ -64,7 +70,7 @@ def test_a_crash_before_the_insert_resumes_into_exactly_one_import(world, point)
     assert_imported_once(world, commit, final)
 
 
-def test_a_committing_journal_is_left_to_the_worker(world):
+def test_a_committing_journal_is_left_to_the_worker(world: World) -> None:
     commit = world.crash_at("after_work_fsync")
 
     world.recover()
@@ -75,14 +81,14 @@ def test_a_committing_journal_is_left_to_the_worker(world):
 
     world.restart()
 
-    final = track_row(world.db, commit["track"])["file_path"]
+    final = must(track_row(world.db, commit["track"]))["file_path"]
     assert_imported_once(world, commit, final)
 
 
 @pytest.mark.parametrize(
     "point", ["after_prepared_journal", "after_moved_journal", "before_insert_commit"]
 )
-def test_art_released_meanwhile_is_resolved_again_from_the_file(world, point):
+def test_art_released_meanwhile_is_resolved_again_from_the_file(world: World, point: str) -> None:
     commit = world.crash_at(point)
     old = journal(world.db, commit)["cover_art_id"]
     assert old is not None
@@ -98,7 +104,9 @@ def test_art_released_meanwhile_is_resolved_again_from_the_file(world, point):
     assert art_ids(world.db) == [meta["cover_art_id"]]
 
 
-def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(world, monkeypatch):
+def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """One unreadable row is logged and the rest still recover."""
     bad = world.crash_at("before_link")
     good = world.crash_at("before_link")
@@ -119,7 +127,9 @@ def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(world,
 # ---- the registry step (app level) ----
 
 
-def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_app, tmp_path):
+def test_startup_resumes_a_prepared_journal_with_the_real_publisher(
+    configure_app: ConfigureApp, tmp_path: Path
+) -> None:
     """Wiring: a prepared journal left by a dead server is imported at the next
     start (digest check 'unverified', so no decoder runs)."""
     main = configure_app(encoders=())
@@ -148,9 +158,9 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_ap
                 (owner, batch),
             )
             conn.execute(
-                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index,"
-                " expected_bytes, expected_sha256, received_bytes, source_path, state,"
-                " kind, created_at, updated_at, progress_at)"
+                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, "
+                "filename, selection_index, expected_bytes, expected_sha256, received_bytes, "
+                "source_path, state, kind, created_at, updated_at, progress_at)"
                 " VALUES (?, ?, ?, 'a.flac', 0, ?, ?, ?, ?, 'committing', 'audio', 1, 1, 1)",
                 (
                     owner,
@@ -169,10 +179,11 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_ap
             )
             conn.execute(
                 "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
-                " base_review_version, reserved_track_uuid, edits, write_tags, acknowledged_duplicates,"
-                " source_path, work_path, final_path, final_metadata, exact_state, failure_reason,"
-                " fp_state, digest_check, created_at, updated_at)"
-                " VALUES (?, ?, ?, 'prepared', 0, ?, '{}', 0, '{\"library_tracks\":[],\"staged_items\":[]}',"
+                " base_review_version, reserved_track_uuid, edits, write_tags, "
+                "acknowledged_duplicates, source_path, work_path, final_path, final_metadata, "
+                "exact_state, failure_reason, fp_state, digest_check, created_at, updated_at)"
+                " VALUES (?, ?, ?, 'prepared', 0, ?, '{}', 0, "
+                '\'{"library_tracks":[],"staged_items":[]}\','
                 " ?, ?, ?, ?, 'failed', 'decode_failed', 'unavailable', 'unverified', 1, 1)",
                 (
                     owner,
@@ -182,7 +193,10 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_ap
                     str(item_dir / "source"),
                     str(work),
                     str(final),
-                    '{"v":1,"title":"Airbag","artist":"Radiohead","album":"OK Computer","codec":"flac"}',
+                    (
+                        '{"v":1,"title":"Airbag","artist":"Radiohead","album":"OK '
+                        'Computer","codec":"flac"}'
+                    ),
                 ),
             )
     finally:

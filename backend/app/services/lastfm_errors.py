@@ -61,7 +61,7 @@ def lastfm_approval_expired() -> LastfmError:
     )
 
 
-def lastfm_account_mismatch(*, stored_account, approved_account) -> LastfmError:
+def lastfm_account_mismatch(*, stored_account: str | None, approved_account: str) -> LastfmError:
     return LastfmError(
         409,
         "lastfm_account_mismatch",

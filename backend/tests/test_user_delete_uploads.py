@@ -4,15 +4,19 @@ before the rows are purged: the staged upload tree of a user is
 in its file step, before the rows go, follows no symlink and never touches
 another user's stage or ``.uploads`` itself."""
 
+from collections.abc import Callable
+from typing import NoReturn
+
 import pytest
 
 from app.services import user_delete
-from app.services.user_delete import DeleteRefused, run_user_delete
+from app.services.user_delete import DeletePaths, DeleteRefused, run_user_delete
 from tests.cli_fixtures import sql
 from tests.crash import Crash
+from tests.user_delete_world import World
 
 
-def stage(world, uid, name) -> dict:
+def stage(world: World, uid: int, name: str) -> dict:
     root = world.settings.music_library_dir / ".uploads" / str(uid)
     item = root / "batch" / "item"
     item.mkdir(parents=True, exist_ok=True)
@@ -28,11 +32,15 @@ def stage(world, uid, name) -> dict:
     return {"root": root, **files}
 
 
-def test_the_delete_paths_name_the_uploads_tree(user_delete_world, paths):
+def test_the_delete_paths_name_the_uploads_tree(
+    user_delete_world: World, paths: DeletePaths
+) -> None:
     assert paths.uploads_dir == user_delete_world.settings.music_library_dir / ".uploads"
 
 
-def test_users_delete_removes_the_users_whole_stage_and_only_it(user_delete_world, paths):
+def test_users_delete_removes_the_users_whole_stage_and_only_it(
+    user_delete_world: World, paths: DeletePaths
+) -> None:
     sam = stage(user_delete_world, user_delete_world.sam, "sam")
     alex = stage(user_delete_world, user_delete_world.alex, "alex")
 
@@ -44,11 +52,13 @@ def test_users_delete_removes_the_users_whole_stage_and_only_it(user_delete_worl
     assert (user_delete_world.settings.music_library_dir / ".uploads").is_dir()
 
 
-def test_the_stage_goes_in_the_file_step_before_the_rows(user_delete_world, paths, monkeypatch):
+def test_the_stage_goes_in_the_file_step_before_the_rows(
+    user_delete_world: World, paths: DeletePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
     sam = stage(user_delete_world, user_delete_world.sam, "sam")
-    original = list(user_delete.STEPS)
+    original: list[Callable[..., None]] = list(user_delete.STEPS)
 
-    def crash_after_files(*args, **kwargs):
+    def crash_after_files(*args: object, **kwargs: object) -> NoReturn:
         original[1](*args, **kwargs)
         raise Crash()
 
@@ -79,13 +89,15 @@ def test_the_stage_goes_in_the_file_step_before_the_rows(user_delete_world, path
     )
 
 
-def test_a_user_without_a_stage_is_deleted(user_delete_world, paths):
+def test_a_user_without_a_stage_is_deleted(user_delete_world: World, paths: DeletePaths) -> None:
     run_user_delete(user_delete_world.db, user_delete_world.sam, paths)
 
     assert user_delete_world.db.get_user(user_delete_world.sam) is None
 
 
-def test_a_symlinked_stage_is_refused_and_followed_nowhere(user_delete_world, paths):
+def test_a_symlinked_stage_is_refused_and_followed_nowhere(
+    user_delete_world: World, paths: DeletePaths
+) -> None:
     alex = stage(user_delete_world, user_delete_world.alex, "alex")
     sam_root = (
         user_delete_world.settings.music_library_dir / ".uploads" / str(user_delete_world.sam)

@@ -42,7 +42,7 @@ def _called_names(node: ast.AST) -> set[str]:
     return names
 
 
-def test_the_stream_route_reads_no_file_path_and_opens_nothing_itself():
+def test_the_stream_route_reads_no_file_path_and_opens_nothing_itself() -> None:
     route = _function(_tree("routers/catalog.py"), "stream_track")
 
     assert "file_path" not in _attributes(route)
@@ -52,12 +52,12 @@ def test_the_stream_route_reads_no_file_path_and_opens_nothing_itself():
     assert "open_track_source" in _called_names(route)
 
 
-def test_encoder_code_never_reads_a_track_rows_file_path():
+def test_encoder_code_never_reads_a_track_rows_file_path() -> None:
     for relative in ENCODER_FILES:
         assert "file_path" not in _attributes(_tree(relative)), relative
 
 
-def test_only_the_helper_calls_encode_for_stream_outside_the_coordinator():
+def test_only_the_helper_calls_encode_for_stream_outside_the_coordinator() -> None:
     callers = set()
     for path in APP.rglob("*.py"):
         relative = path.relative_to(APP).as_posix()
@@ -69,7 +69,7 @@ def test_only_the_helper_calls_encode_for_stream_outside_the_coordinator():
     assert callers == {"services/track_source.py"}
 
 
-def test_the_helper_opens_files_only_through_its_one_opener():
+def test_the_helper_opens_files_only_through_its_one_opener() -> None:
     tree = ast.parse(inspect.getsource(track_source))
     openers = [
         node.name
@@ -80,7 +80,7 @@ def test_the_helper_opens_files_only_through_its_one_opener():
     assert openers == ["_open_source"]
 
 
-def test_no_reader_lease_registry_exists():
+def test_no_reader_lease_registry_exists() -> None:
     pattern = re.compile(r"(reader|source|stream|track)_?leases?\b", re.IGNORECASE)
     hits = [
         f"{path.relative_to(APP)}:{number}"

@@ -9,6 +9,7 @@ These tests claim rows of a test table.
 import threading
 import uuid
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -20,23 +21,24 @@ from tests.queue_rig import (
     job_row,
     register_scratch_job_table,
 )
+from tests.rows import must
 
 TABLE = "test_runtime_jobs"
 
 
 @pytest.fixture(scope="module", autouse=True)
-def registered():
+def registered() -> None:
     register_scratch_job_table(TABLE)
 
 
 @pytest.fixture
-def db_path(tmp_path):
+def db_path(tmp_path: Path) -> Path:
     path = tmp_path / "jobs.sqlite"
     create_job_table(path, TABLE)
     return path
 
 
-def _claim_and_commit(path: Path, key: dict, boot_id: str, **kwargs) -> bool:
+def _claim_and_commit(path: Path, key: dict, boot_id: str, **kwargs: str) -> bool:
     conn = connect_job_table(path)
     try:
         won = claim(conn, TABLE, key, boot_id=boot_id, **kwargs)
@@ -54,16 +56,16 @@ JOB = "6f1c0a7e-0000-4000-8000-000000000001"
 # --- claim ----------------------------------------------------------------------------------------
 
 
-def test_a_claim_moves_a_pending_row_to_running_and_stamps_the_boot_id(db_path):
+def test_a_claim_moves_a_pending_row_to_running_and_stamps_the_boot_id(db_path: Path) -> None:
     insert_job(db_path, TABLE, 1, JOB)
 
     assert _claim_and_commit(db_path, {"owner_id": 1, "job_uuid": JOB}, BOOT_A) is True
 
-    row = job_row(db_path, TABLE, 1, JOB)
+    row = must(job_row(db_path, TABLE, 1, JOB))
     assert (row["state"], row["lease_boot_id"]) == ("running", BOOT_A)
 
 
-def test_two_connections_claiming_the_same_row_only_one_wins(db_path):
+def test_two_connections_claiming_the_same_row_only_one_wins(db_path: Path) -> None:
     insert_job(db_path, TABLE, 1, JOB)
     key = {"owner_id": 1, "job_uuid": JOB}
 
@@ -71,17 +73,19 @@ def test_two_connections_claiming_the_same_row_only_one_wins(db_path):
     second = _claim_and_commit(db_path, key, BOOT_B)
 
     assert (first, second) == (True, False)
-    assert job_row(db_path, TABLE, 1, JOB)["lease_boot_id"] == BOOT_A
+    assert must(job_row(db_path, TABLE, 1, JOB))["lease_boot_id"] == BOOT_A
 
 
-def test_concurrent_claims_from_threads_with_their_own_connections_have_one_winner(db_path):
+def test_concurrent_claims_from_threads_with_their_own_connections_have_one_winner(
+    db_path: Path,
+) -> None:
     jobs = [str(uuid.uuid4()) for _ in range(20)]
     for job in jobs:
         insert_job(db_path, TABLE, 1, job)
     barrier = threading.Barrier(2, timeout=10)  # a stuck worker breaks it: the test fails
     wins: dict[str, list] = {BOOT_A: [], BOOT_B: []}
 
-    def worker(boot_id):
+    def worker(boot_id: str) -> None:
         conn = connect_job_table(db_path)
         try:
             for job in jobs:
@@ -105,30 +109,32 @@ def test_concurrent_claims_from_threads_with_their_own_connections_have_one_winn
 
 
 @pytest.mark.parametrize("state", ["running", "done", "failed", "cancelled"])
-def test_a_row_that_is_not_pending_is_not_claimed_and_keeps_its_lease(db_path, state):
+def test_a_row_that_is_not_pending_is_not_claimed_and_keeps_its_lease(
+    db_path: Path, state: str
+) -> None:
     insert_job(db_path, TABLE, 1, JOB, state=state, lease=BOOT_A)
 
     assert _claim_and_commit(db_path, {"owner_id": 1, "job_uuid": JOB}, BOOT_B) is False
 
-    row = job_row(db_path, TABLE, 1, JOB)
+    row = must(job_row(db_path, TABLE, 1, JOB))
     assert (row["state"], row["lease_boot_id"]) == (state, BOOT_A)
 
 
-def test_a_claim_names_the_whole_key_so_another_owners_row_is_untouched(db_path):
+def test_a_claim_names_the_whole_key_so_another_owners_row_is_untouched(db_path: Path) -> None:
     insert_job(db_path, TABLE, 1, JOB)
     insert_job(db_path, TABLE, 2, JOB)
 
     assert _claim_and_commit(db_path, {"owner_id": 2, "job_uuid": JOB}, BOOT_A) is True
 
-    assert job_row(db_path, TABLE, 1, JOB)["state"] == "pending"
-    assert job_row(db_path, TABLE, 2, JOB)["state"] == "running"
+    assert must(job_row(db_path, TABLE, 1, JOB))["state"] == "pending"
+    assert must(job_row(db_path, TABLE, 2, JOB))["state"] == "running"
 
 
-def test_a_missing_row_is_not_claimed(db_path):
+def test_a_missing_row_is_not_claimed(db_path: Path) -> None:
     assert _claim_and_commit(db_path, {"owner_id": 1, "job_uuid": JOB}, BOOT_A) is False
 
 
-def test_a_claim_can_name_other_states_for_a_typed_lease(db_path):
+def test_a_claim_can_name_other_states_for_a_typed_lease(db_path: Path) -> None:
     insert_job(db_path, TABLE, 1, JOB, state="allocated")
     key = {"owner_id": 1, "job_uuid": JOB}
 
@@ -138,19 +144,19 @@ def test_a_claim_can_name_other_states_for_a_typed_lease(db_path):
         is True
     )
 
-    row = job_row(db_path, TABLE, 1, JOB)
+    row = must(job_row(db_path, TABLE, 1, JOB))
     assert (row["state"], row["lease_boot_id"]) == ("receiving", BOOT_A)
 
 
-def test_key_values_are_bound_never_spliced_into_the_sql(db_path):
+def test_key_values_are_bound_never_spliced_into_the_sql(db_path: Path) -> None:
     insert_job(db_path, TABLE, 1, JOB)
     hostile = f"{JOB}' OR '1'='1"
 
     assert _claim_and_commit(db_path, {"owner_id": 1, "job_uuid": hostile}, BOOT_A) is False
-    assert job_row(db_path, TABLE, 1, JOB)["state"] == "pending"
+    assert must(job_row(db_path, TABLE, 1, JOB))["state"] == "pending"
 
 
-def test_a_claim_does_not_commit_the_callers_transaction(db_path):
+def test_a_claim_does_not_commit_the_callers_transaction(db_path: Path) -> None:
     insert_job(db_path, TABLE, 1, JOB)
     conn = connect_job_table(db_path)
     try:
@@ -159,10 +165,10 @@ def test_a_claim_does_not_commit_the_callers_transaction(db_path):
     finally:
         conn.close()
 
-    assert job_row(db_path, TABLE, 1, JOB)["state"] == "pending"
+    assert must(job_row(db_path, TABLE, 1, JOB))["state"] == "pending"
 
 
-def test_an_unregistered_table_is_refused(db_path):
+def test_an_unregistered_table_is_refused(db_path: Path) -> None:
     conn = connect_job_table(db_path)
     try:
         with pytest.raises(ValueError):
@@ -187,7 +193,9 @@ def test_an_unregistered_table_is_refused(db_path):
         {"owner_id": 1, "job_uuid = job_uuid OR 1": JOB},  # not a key column
     ],
 )
-def test_key_names_must_be_exactly_the_registered_key_columns(db_path, key):
+def test_key_names_must_be_exactly_the_registered_key_columns(
+    db_path: Path, key: dict[str, object]
+) -> None:
     insert_job(db_path, TABLE, 1, JOB)
     conn = connect_job_table(db_path)
     try:
@@ -195,7 +203,7 @@ def test_key_names_must_be_exactly_the_registered_key_columns(db_path, key):
             claim(conn, TABLE, key, boot_id=BOOT_A)
     finally:
         conn.close()
-    assert job_row(db_path, TABLE, 1, JOB)["state"] == "pending"
+    assert must(job_row(db_path, TABLE, 1, JOB))["state"] == "pending"
 
 
 @pytest.mark.parametrize(
@@ -208,13 +216,15 @@ def test_key_names_must_be_exactly_the_registered_key_columns(db_path, key):
         {"state_column": "state)"},
     ],
 )
-def test_registration_refuses_names_that_are_not_plain_identifiers(kwargs):
+def test_registration_refuses_names_that_are_not_plain_identifiers(
+    kwargs: dict[str, Any],
+) -> None:
     args = {"name": "other_jobs", "key_columns": ("job_uuid",), "state_column": "state"} | kwargs
     with pytest.raises(ValueError):
         register_job_table(args.pop("name"), **args)
 
 
-def test_registering_the_same_table_differently_is_refused():
+def test_registering_the_same_table_differently_is_refused() -> None:
     with pytest.raises(ValueError):
         register_job_table(TABLE, key_columns=("job_uuid",), state_column="state")
 
@@ -222,14 +232,14 @@ def test_registering_the_same_table_differently_is_refused():
 # --- leases across boots --------------------------------------------------------------------------
 
 
-def test_a_lease_left_by_a_previous_process_reads_dead_after_a_restart(db_path):
+def test_a_lease_left_by_a_previous_process_reads_dead_after_a_restart(db_path: Path) -> None:
     insert_job(db_path, TABLE, 1, JOB)
     old_boot = str(uuid.uuid4())
     assert _claim_and_commit(db_path, {"owner_id": 1, "job_uuid": JOB}, old_boot)
 
     # The process dies; the next one starts with a fresh boot id.
     new_boot = str(uuid.uuid4())
-    row = job_row(db_path, TABLE, 1, JOB)
+    row = must(job_row(db_path, TABLE, 1, JOB))
 
     assert row["state"] == "running"
     assert row["lease_boot_id"] == old_boot != new_boot
@@ -250,7 +260,9 @@ def test_a_lease_left_by_a_previous_process_reads_dead_after_a_restart(db_path):
         ),  # a str would register ('f', 'a', ...)
     ],
 )
-def test_registration_refuses_a_plain_string_where_a_sequence_of_names_is_expected(name, kwargs):
+def test_registration_refuses_a_plain_string_where_a_sequence_of_names_is_expected(
+    name: str, kwargs: dict[str, Any]
+) -> None:
     args = {
         "key_columns": ("job_uuid",),
         "state_column": "state",
@@ -261,13 +273,13 @@ def test_registration_refuses_a_plain_string_where_a_sequence_of_names_is_expect
 
 
 @pytest.mark.parametrize("name", ["jobs\n", "\njobs"])
-def test_registration_refuses_names_with_a_trailing_or_leading_newline(name):
+def test_registration_refuses_names_with_a_trailing_or_leading_newline(name: str) -> None:
     with pytest.raises(ValueError):
         register_job_table(name, key_columns=("job_uuid",), state_column="state")
 
 
 @pytest.mark.parametrize("state", ["done", "failed", "cancelled"])
-def test_a_claim_never_reopens_a_terminal_row(db_path, state):
+def test_a_claim_never_reopens_a_terminal_row(db_path: Path, state: str) -> None:
     insert_job(db_path, TABLE, 1, JOB, state=state, lease=BOOT_A)
     conn = connect_job_table(db_path)
     try:
@@ -276,17 +288,18 @@ def test_a_claim_never_reopens_a_terminal_row(db_path, state):
         conn.commit()
     finally:
         conn.close()
-    row = job_row(db_path, TABLE, 1, JOB)
+    row = must(job_row(db_path, TABLE, 1, JOB))
     assert (row["state"], row["lease_boot_id"]) == (state, BOOT_A)
 
 
-def test_a_claim_whose_key_matches_more_than_one_row_is_an_error(tmp_path):
+def test_a_claim_whose_key_matches_more_than_one_row_is_an_error(tmp_path: Path) -> None:
     register_job_table("loose_jobs", key_columns=("job_uuid",), state_column="state")
     path = tmp_path / "loose.sqlite"
     conn = connect_job_table(path)
     try:
         conn.execute(
-            "CREATE TABLE loose_jobs (job_uuid TEXT, state TEXT, lease_boot_id TEXT, cancel_requested INTEGER DEFAULT 0)"
+            "CREATE TABLE loose_jobs (job_uuid TEXT, state TEXT, lease_boot_id TEXT, "
+            "cancel_requested INTEGER DEFAULT 0)"
         )
         conn.executemany(
             "INSERT INTO loose_jobs (job_uuid, state) VALUES (?, 'pending')", [(JOB,), (JOB,)]

@@ -33,15 +33,24 @@ shows as a changed line.
 import errno
 import logging
 import os
+import threading
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import Self, TypedDict, Unpack
 
+import pytest
+
+from app.database.database import Database
 from app.services import deletion_recovery, deletion_worker
+from app.services.cover_art_manager import CoverArtManager
 from app.services.deletion_recovery import DeletionJanitor
 from app.services.deletion_worker import DeletionExecutor, DeletionWorker
 from app.services.master_paths import MasterVerdict
+from app.services.track_locks import TrackLocks
 from tests.deletion_world import (
     BOOT,
     NOW,
+    MasterKeywords,
     SpyCache,
     World,
     accept_job,
@@ -52,6 +61,8 @@ from tests.deletion_world import (
     path_of,
     revision,
 )
+from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 
 _JUDGEMENTS = ("check_master_path", "is_journaled_file", "quarantine_state", "put_back_file")
 _RECORDED_OS = ("replace", "rename", "link", "unlink", "rmdir", "mkdir")
@@ -67,6 +78,16 @@ _LOGGERS = (
 )
 
 
+class _FaultKeywords(TypedDict, total=False):
+    answer: object
+    has_answer: bool
+    when: Callable[..., bool] | None
+    on_call: int
+    times: int
+    after: bool
+    then: Callable[[], object] | None
+
+
 class _Fault:
     """One injected fault: on the ``on_call``-th matching call (and the
     ``times - 1`` after it) raise ``error`` or give ``answer`` instead of the
@@ -77,21 +98,21 @@ class _Fault:
     def __init__(
         self,
         *,
-        error=None,
-        answer=None,
-        has_answer=False,
-        when=None,
-        on_call=1,
-        times=1,
-        after=False,
-        then=None,
-    ):
+        error: BaseException | None = None,
+        answer: object = None,
+        has_answer: bool = False,
+        when: Callable[..., bool] | None = None,
+        on_call: int = 1,
+        times: int = 1,
+        after: bool = False,
+        then: Callable[[], object] | None = None,
+    ) -> None:
         self.error, self.answer, self.has_answer = error, answer, has_answer
         self.when, self.on_call, self.times = when, on_call, times
         self.after, self.then = after, then
         self.seen = 0
 
-    def hits(self, args, kwargs) -> bool:
+    def hits(self, args: Sequence[object], kwargs: Mapping[str, object]) -> bool:
         if self.when is not None and not self.when(*args, **kwargs):
             return False
         self.seen += 1
@@ -99,34 +120,34 @@ class _Fault:
 
 
 class _RecordingLock:
-    def __init__(self, real, rig, uuid_id):
+    def __init__(self, real: threading.Lock, rig: "DeletionRig", uuid_id: str) -> None:
         self._real, self._rig, self._uuid = real, rig, uuid_id
 
-    def acquire(self, *args, **kwargs):
+    def acquire(self, *args: bool, **kwargs: float) -> bool:
         line = self._rig.begin(
             f"lock({self._rig.show(self._uuid)}).acquire({self._rig.args(args, kwargs)})"
         )
         return self._rig.end(line, self._real.acquire(*args, **kwargs))
 
-    def release(self):
+    def release(self) -> None:
         self._rig.begin(f"lock({self._rig.show(self._uuid)}).release()")
         return self._real.release()
 
 
 class _RecordingLocks:
-    def __init__(self, real, rig):
+    def __init__(self, real: TrackLocks, rig: "DeletionRig") -> None:
         self._real, self._rig = real, rig
 
-    def lock_for(self, uuid_id):
+    def lock_for(self, uuid_id: str) -> _RecordingLock:
         return _RecordingLock(self._real.lock_for(uuid_id), self._rig, uuid_id)
 
 
 class _RecordingCache(SpyCache):
-    def __init__(self, rig, label):
+    def __init__(self, rig: "DeletionRig", label: str) -> None:
         super().__init__()
         self._rig, self._label = rig, label
 
-    def remove_all_for_uuid(self, uuid_id):
+    def remove_all_for_uuid(self, uuid_id: str) -> None:
         line = self._rig.begin(f"{self._label}.remove_all_for_uuid({self._rig.show(uuid_id)})")
         try:
             return super().remove_all_for_uuid(uuid_id)
@@ -136,21 +157,23 @@ class _RecordingCache(SpyCache):
 
 
 class _RecordingCoverArt:
-    def __init__(self, real, rig):
+    def __init__(self, real: CoverArtManager, rig: "DeletionRig") -> None:
         self._real, self._rig = real, rig
 
-    def release_if_unreferenced(self, cover_art_id):
+    def release_if_unreferenced(self, cover_art_id: int) -> bool:
         line = self._rig.begin(f"cover_art.release_if_unreferenced({cover_art_id})")
         return self._rig.end(line, self._real.release_if_unreferenced(cover_art_id))
 
 
-class _RecordingDatabase:
+class _RecordingDatabase(Database):
     """Every method call is written down; anything else is passed through."""
 
-    def __init__(self, real, rig):
+    def __init__(self, real: OwnedTestDatabase, rig: "DeletionRig") -> None:
         self._real, self._rig = real, rig
 
-    def __getattr__(self, name):
+    def __getattribute__(self, name: str) -> object:
+        if name.startswith("__") or name in ("_real", "_rig"):
+            return object.__getattribute__(self, name)
         target = getattr(self._real, name)
         if not callable(target):
             return target
@@ -158,11 +181,11 @@ class _RecordingDatabase:
 
 
 class _LogLines(logging.Handler):
-    def __init__(self, rig):
+    def __init__(self, rig: "DeletionRig") -> None:
         super().__init__(level=logging.DEBUG)
         self._rig = rig
 
-    def emit(self, record):
+    def emit(self, record: logging.LogRecord) -> None:
         name = record.name.removeprefix("app.services.")
         self._rig.begin(f"log {record.levelname} {name}: {self._rig.text(record.getMessage())}")
 
@@ -172,7 +195,7 @@ class DeletionRig:
     then ``start`` the recording, inject faults, ``step`` the worker and
     compare with ``expect``."""
 
-    def __init__(self, world: World, monkeypatch):
+    def __init__(self, world: World, monkeypatch: pytest.MonkeyPatch) -> None:
         self.world = world
         self._monkeypatch = monkeypatch
         self.lines: list[str] = []
@@ -199,7 +222,13 @@ class DeletionRig:
 
     # ── building the world (not recorded) ─────────────────────────────────
 
-    def job(self, *rels, owner=None, delta=0, **track):
+    def job(
+        self,
+        *rels: str,
+        owner: int | None = None,
+        delta: int = 0,
+        **track: Unpack[MasterKeywords],
+    ) -> list[str]:
         """One job over a new track per ``rel`` (default one track); returns
         the uuids. The first track of the rig is ``<uuid>`` and its job
         ``<op>``; later ones are numbered from 2."""
@@ -217,7 +246,7 @@ class DeletionRig:
                 st = os.lstat(master)
                 label = "identity" if n == 1 else f"identity{n}"
                 self._identities[(st.st_dev, st.st_ino, st.st_size)] = f"<{label}>"
-            targets.append((uuid_id, revision(self.world, uuid_id) + delta))
+            targets.append((uuid_id, must(revision(self.world, uuid_id)) + delta))
         op = accept_job(self.world, *targets, owner=owner)
         ops = sum(1 for placeholder in self._names.values() if placeholder.startswith("<op"))
         self._names[op] = "<op>" if ops == 0 else f"<op{ops + 1}>"
@@ -241,7 +270,7 @@ class DeletionRig:
 
     # ── recording ─────────────────────────────────────────────────────────
 
-    def start(self, **executor_overrides):
+    def start(self, **executor_overrides: object) -> Self:
         """Install the recording and build the executor and its worker."""
         assert not self._started
         self._started = True
@@ -290,17 +319,17 @@ class DeletionRig:
             logger.removeHandler(handler)
             logger.setLevel(level)
 
-    def step(self, times: int = 1):
+    def step(self, times: int = 1) -> None:
         """Run worker steps; each writes its outcome ("done", "idle", "error")."""
         for _ in range(times):
             line = self.begin("step")
-            self.end(line, self.worker.process_one())
+            self.end(line, must(self.worker).process_one())
 
-    def janitor_pass(self):
+    def janitor_pass(self) -> None:
         """The worker's periodic pass over committed journals."""
         line = self.begin("janitor.retry_cleanups")
         janitor = DeletionJanitor(
-            self.database, executor=self.executor, music_library_dir=self.world.music
+            self.database, executor=must(self.executor), music_library_dir=self.world.music
         )
         self.end(line, janitor.retry_cleanups())
 
@@ -308,18 +337,20 @@ class DeletionRig:
         self.lines.append(text)
         return len(self.lines) - 1
 
-    def end(self, line: int, result):
+    def end[T](self, line: int, result: T) -> T:
         self.lines[line] += f" -> {self.show(result)}"
         return result
 
     def failed(self, line: int, exc: BaseException) -> None:
         self.lines[line] += f" raises {self._error_name(exc)}"
 
-    def recorded(self, label, target, faults=()):
+    def recorded(
+        self, label: str, target: Callable[..., object], faults: Iterable[_Fault] = ()
+    ) -> Callable[..., object]:
         """``target`` wrapped so each call is one line: its arguments, then
         its answer or the error it raised."""
 
-        def call(*args, **kwargs):
+        def call(*args: object, **kwargs: object) -> object:
             line = self.begin(f"{label}({self.args(args, kwargs)})")
             fault = next((f for f in faults if f.hits(args, kwargs)), None)
             try:
@@ -337,13 +368,13 @@ class DeletionRig:
 
         return call
 
-    def _judgement(self, label, target):
+    def _judgement(self, label: str, target: Callable[..., object]) -> Callable[..., object]:
         """A recorded path judgement; one asked for from inside
         ``put_back_file`` is let through unrecorded."""
         recorded = self.recorded(label, target)
         is_put_back = label.endswith(".put_back_file")
 
-        def call(*args, **kwargs):
+        def call(*args: object, **kwargs: object) -> object:
             if self._inside_put_back:
                 return target(*args, **kwargs)
             if not is_put_back:
@@ -358,14 +389,23 @@ class DeletionRig:
 
     # ── faults ────────────────────────────────────────────────────────────
 
-    def db_fault(self, name, error=None, **how):
+    def db_fault(
+        self, name: str, error: BaseException | None = None, **how: Unpack[_FaultKeywords]
+    ) -> None:
         """Make database method ``name`` raise ``error`` (or, with
         ``answer=``, return that) on its first call; see ``_Fault``."""
         if "answer" in how:
             how["has_answer"] = True
         self.faults.setdefault(("db", name), []).append(_Fault(error=error, **how))
 
-    def os_fault(self, name, error=None, *, path=None, **how):
+    def os_fault(
+        self,
+        name: str,
+        error: BaseException | None = None,
+        *,
+        path: str | os.PathLike[str] | None = None,
+        **how: Unpack[_FaultKeywords],
+    ) -> None:
         """Make ``os.<name>`` raise ``error`` when its first path is ``path``
         (any path when None); ``then=`` runs when that happens (after the
         real call when there is no error). ``stat`` and ``lstat`` are not
@@ -375,13 +415,13 @@ class DeletionRig:
             how["when"] = lambda first, *a, **k: self._path_of(first) == target
         self.faults.setdefault(("os", name), []).append(_Fault(error=error, **how))
 
-    def at(self, seam: str, action) -> None:
+    def at(self, seam: str, action: Callable[[], object]) -> None:
         """Run ``action()`` when the executor reaches ``seam``."""
         self._seams.setdefault(seam, []).append(action)
 
     # ── end state ─────────────────────────────────────────────────────────
 
-    def end_state(self):
+    def end_state(self) -> None:
         """Write the end state of every track of the rig: its item, its
         journal stage, and the files under the music folder."""
         for uuid_id, _rel, owner, op in self._tracks:
@@ -421,7 +461,7 @@ class DeletionRig:
             value = value.replace(literal, placeholder)
         return value
 
-    def show(self, value) -> str:
+    def show(self, value: object) -> str:
         if isinstance(value, BaseException):
             return type(value).__name__
         if isinstance(value, os.stat_result):
@@ -452,7 +492,7 @@ class DeletionRig:
             return "<function>"
         return repr(value)
 
-    def args(self, args, kwargs) -> str:
+    def args(self, args: Sequence[object], kwargs: Mapping[str, object]) -> str:
         shown = [self.show(a) for a in args]
         kwargs = dict(kwargs)
         # The three values that name one target of the rig are written as <key>.
@@ -468,26 +508,26 @@ class DeletionRig:
     @staticmethod
     def _error_name(exc: BaseException) -> str:
         if isinstance(exc, OSError) and exc.errno in errno.errorcode:
-            return f"{type(exc).__name__}({errno.errorcode[exc.errno]})"
+            return f"{type(exc).__name__}({errno.errorcode[must(exc.errno)]})"
         return type(exc).__name__
 
     # ── the os module ─────────────────────────────────────────────────────
 
     @staticmethod
-    def _path_of(value) -> str | None:
+    def _path_of(value: object) -> str | None:
         return os.fspath(value) if isinstance(value, (str, os.PathLike)) else None
 
-    def _ours(self, *paths) -> bool:
+    def _ours(self, *paths: object) -> bool:
         tmp = [root for root, _label in self._roots]
         return any(
             p is not None and any(p == root or p.startswith(root + "/") for root in tmp)
             for p in map(self._path_of, paths)
         )
 
-    def _os_call(self, name, real):
+    def _os_call(self, name: str, real: Callable[..., object]) -> Callable[..., object]:
         two_paths = name in ("replace", "rename", "link")
 
-        def call(*args, **kwargs):
+        def call(*args: object, **kwargs: object) -> object:
             paths = args[: 2 if two_paths else 1]
             if not self._ours(*paths):
                 return real(*args, **kwargs)
@@ -516,8 +556,8 @@ class DeletionRig:
 
         return call
 
-    def _os_fault_only(self, name, real):
-        def call(*args, **kwargs):
+    def _os_fault_only(self, name: str, real: Callable[..., object]) -> Callable[..., object]:
+        def call(*args: object, **kwargs: object) -> object:
             for fault in self.faults.get(("os", name), ()):
                 if fault.hits(args, kwargs):
                     raise fault.error
@@ -525,10 +565,10 @@ class DeletionRig:
 
         return call
 
-    def _patch_flushes(self, patch) -> None:
+    def _patch_flushes(self, patch: pytest.MonkeyPatch) -> None:
         real_open, real_close, real_fsync = os.open, os.close, os.fsync
 
-        def open_(path, *args, **kwargs):
+        def open_(path: str | os.PathLike[str], *args: int, **kwargs: int | None) -> int:
             fd = real_open(path, *args, **kwargs)
             name = self._path_of(path)
             if name is not None:
@@ -537,11 +577,11 @@ class DeletionRig:
                 self._fds.pop(fd, None)
             return fd
 
-        def close(fd):
+        def close(fd: int) -> None:
             self._fds.pop(fd, None)
             return real_close(fd)
 
-        def fsync(fd):
+        def fsync(fd: int) -> None:
             path = self._fds.get(fd)
             if path is None or not self._ours(path):
                 return real_fsync(fd)

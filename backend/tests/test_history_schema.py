@@ -10,6 +10,8 @@ older databases are refused, see test_schema_refusal.py.)
 """
 
 import sqlite3
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -30,7 +32,7 @@ PAYLOAD_COLUMNS = {
 }
 
 
-def _columns(path, table):
+def _columns(path: Path, table: str) -> dict[Any, tuple[Any, Any, Any]]:
     conn = sqlite3.connect(path)
     try:
         return {
@@ -42,13 +44,13 @@ def _columns(path, table):
 
 
 @pytest.fixture
-def fresh(tmp_path):
+def fresh(tmp_path: Path) -> Path:
     path = tmp_path / "fresh" / "database.db"
     open_database(path)
     return path
 
 
-def test_history_events_columns(fresh):
+def test_history_events_columns(fresh: Path) -> None:
     path = fresh
     cols = _columns(path, "history_events")
     assert {name: (t, nn) for name, (t, nn, _) in cols.items()} == PAYLOAD_COLUMNS
@@ -56,13 +58,13 @@ def test_history_events_columns(fresh):
     assert user_version(path) == Database.LATEST_SCHEMA_VERSION
 
 
-def test_history_hook_failures_columns(fresh):
+def test_history_hook_failures_columns(fresh: Path) -> None:
     cols = _columns(fresh, "history_hook_failures")
     for name in ("subscriber", "event_uuid", "error", "created_at"):
         assert name in cols and cols[name][1] == 1, name
 
 
-def test_revision_is_unique_and_indexed(fresh):
+def test_revision_is_unique_and_indexed(fresh: Path) -> None:
     conn = sqlite3.connect(fresh)
     try:
         uniques = [
@@ -75,8 +77,8 @@ def test_revision_is_unique_and_indexed(fresh):
     assert any([c[2] for c in cols] == ["revision"] for cols in uniques)
 
 
-def _insert(conn, **overrides):
-    row = {
+def _insert(conn: sqlite3.Connection, **overrides: object) -> None:
+    row: dict[str, object] = {
         "event_uuid": "00000000-0000-4000-8000-000000000001",
         "revision": 1,
         "kind": "play",
@@ -128,7 +130,7 @@ INVALID = [
 
 
 @pytest.mark.parametrize("overrides", VALID)
-def test_valid_rows_are_accepted(fresh, overrides):
+def test_valid_rows_are_accepted(fresh: Path, overrides: dict[str, object]) -> None:
     conn = sqlite3.connect(fresh)
     try:
         _insert(conn, **overrides)
@@ -137,7 +139,7 @@ def test_valid_rows_are_accepted(fresh, overrides):
 
 
 @pytest.mark.parametrize("overrides", INVALID)
-def test_invalid_rows_are_rejected_by_the_schema(fresh, overrides):
+def test_invalid_rows_are_rejected_by_the_schema(fresh: Path, overrides: dict[str, object]) -> None:
     conn = sqlite3.connect(fresh)
     try:
         with pytest.raises(sqlite3.IntegrityError):
@@ -146,7 +148,7 @@ def test_invalid_rows_are_rejected_by_the_schema(fresh, overrides):
         conn.close()
 
 
-def test_duplicate_uuid_and_revision_are_rejected(fresh):
+def test_duplicate_uuid_and_revision_are_rejected(fresh: Path) -> None:
     conn = sqlite3.connect(fresh)
     try:
         _insert(conn)
