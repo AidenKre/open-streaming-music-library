@@ -76,11 +76,11 @@ class FolderWalk {
   /// [FolderWalkResult.unreadableAudioFiles] (also an audio file that cannot
   /// be opened for reading), a link is skipped and counted
   /// in [FolderWalkResult.linksSkipped], and a subfolder whose listing fails
-  /// part-way keeps the entries read before the error. Only a root that does not exist, is not
-  /// a folder or cannot be listed throws [UploadSourceUnavailable]. When
-  /// [stopped] returns true the walk ends with what was found so far.
-  /// [onProgress] is told the number of audio files found so far, once after
-  /// each folder's entries.
+  /// part-way keeps the entries read before the error. Only a root that does
+  /// not exist, is not a folder or cannot be listed throws
+  /// [UploadSourceUnavailable]. When [stopped] returns true the walk ends with
+  /// what was found so far. [onProgress] is told the number of audio files
+  /// found so far, once after each folder's entries.
   Future<FolderWalkResult> walk(
     Directory root, {
     bool Function()? stopped,

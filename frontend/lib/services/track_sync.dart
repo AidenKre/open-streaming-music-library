@@ -91,8 +91,8 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   /// then a fresh one is run. Returns true only when that fresh pull
   /// succeeded; false when offline, when no connection is verified (it
   /// never waits on the binding gate), or the pull failed (the error is
-  /// still published on [state]). Used where a stale local revision would be sent
-  /// to the server (e.g. the convert flow's `base_revision`) and after a
+  /// still published on [state]). Used where a stale local revision would be
+  /// sent to the server (e.g. the convert flow's `base_revision`) and after a
   /// server-side change the client must pick up (a finished conversion).
   Future<bool> syncFresh() async {
     // No verified connection: fail now rather than wait on the gate (or on a

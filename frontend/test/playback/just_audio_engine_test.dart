@@ -2087,7 +2087,8 @@ void main() {
       'a failure inside a multi-step edit names the step that failed',
       () async {
         await seeded();
-        // replaceFutureEntries removes item 2, then inserts 4: the insert fails.
+        // replaceFutureEntries removes item 2, then inserts 4: the insert
+        // fails.
         when(
           () => player.insertAudioSource(any(), any()),
         ).thenThrow(ja.PlayerException(1, 'no', 1));

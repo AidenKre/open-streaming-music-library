@@ -913,22 +913,27 @@ void main() {
       await h.init();
       // Built by SQL: 50 artists, 500 albums, 5,000 tracks, then indexed.
       await h.db.customStatement(
-        'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50) '
+        'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL '
+        'SELECT i + 1 FROM n WHERE i < 50) '
         "INSERT INTO artists(id, name) SELECT i, 'Artist ' || i FROM n",
       );
       await h.db.customStatement(
-        'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500) '
+        'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL '
+        'SELECT i + 1 FROM n WHERE i < 500) '
         'INSERT INTO albums(id, name, artist_id, is_single_grouping) '
         "SELECT i, 'Album ' || i, ((i - 1) % 50) + 1, 0 FROM n",
       );
       await h.db.customStatement(
-        'WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < $n - 1) '
+        'WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL '
+        'SELECT i + 1 FROM n WHERE i < $n - 1) '
         'INSERT INTO tracks(uuid_id, created_at, last_updated, revision) '
         "SELECT 'b' || i, 1, 1, 1 FROM n",
       );
       await h.db.customStatement(
-        'WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < $n - 1) '
-        'INSERT INTO trackmetadata(uuid_id, title, artist, album, artist_id, album_id, has_album_art) '
+        'WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL '
+        'SELECT i + 1 FROM n WHERE i < $n - 1) '
+        'INSERT INTO trackmetadata(uuid_id, title, artist, album, '
+        'artist_id, album_id, has_album_art) '
         "SELECT 'b' || i, 'Title ' || i, 'Artist ' || ((i % 50) + 1), "
         "'Album ' || ((i % 500) + 1), (i % 50) + 1, (i % 500) + 1, 0 FROM n",
       );
@@ -1141,7 +1146,9 @@ void main() {
         11,
         'database disk image is malformed',
         null,
-        "INSERT INTO fts_tracks(fts_tracks, rowid, title, artist_name, album_name) VALUES('delete', ?, ?, ?, ?)",
+        "INSERT INTO fts_tracks(fts_tracks, rowid, title, "
+            "artist_name, album_name) "
+            "VALUES('delete', ?, ?, ?, ?)",
       ),
       'an error that is not from SQLite': StateError('not a database error'),
     };
@@ -1168,7 +1175,9 @@ void main() {
           267,
           'database disk image is malformed',
           null,
-          "INSERT INTO fts_tracks(fts_tracks, rowid, title, artist_name, album_name) VALUES('delete', ?, ?, ?, ?)",
+          "INSERT INTO fts_tracks(fts_tracks, rowid, title, "
+              "artist_name, album_name) "
+              "VALUES('delete', ?, ?, ?, ?)",
         ),
         NativeDatabase.memory().interceptWith(recorder),
       );

@@ -230,7 +230,8 @@ class _StartupGateState extends ConsumerState<StartupGate> {
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        'Your saved sign-in is still on this device. Try again, or log in again to '
+                        'Your saved sign-in is still on this device. '
+                        'Try again, or log in again to '
                         'replace it.',
                         textAlign: TextAlign.center,
                       ),

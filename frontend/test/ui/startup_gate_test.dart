@@ -43,7 +43,8 @@ void main() {
     final mock = MockClient(
       (req) async => req.url.path.endsWith('/app/info')
           ? http.Response(
-              '{"server":{"instance_id":"inst-1"},"auth":{"version":1,"signup_enabled":true}}',
+              '{"server":{"instance_id":"inst-1"},'
+              '"auth":{"version":1,"signup_enabled":true}}',
               200,
             )
           : http.Response('{"message": "Healthy"}', 200),

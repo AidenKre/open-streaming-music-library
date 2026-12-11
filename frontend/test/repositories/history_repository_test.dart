@@ -307,31 +307,33 @@ void main() {
 
   group('applyPage', () {
     for (final failureAtCursor in [false, true]) {
-      test(
-        'rolls back writes when ${failureAtCursor ? 'cursor' : 'second event'} fails',
-        () async {
-          await db.customStatement(
-            failureAtCursor
-                ? "CREATE TRIGGER fail_history_cursor BEFORE INSERT ON sync_cursors "
-                      "WHEN NEW.stream = 'history' BEGIN SELECT RAISE(ABORT, 'cursor failure'); END"
-                : "CREATE TRIGGER fail_history_event BEFORE INSERT ON history_events "
-                      "WHEN NEW.event_uuid = 'second' BEGIN SELECT RAISE(ABORT, 'row failure'); END",
-          );
-          await expectLater(
-            repo.applyPage(
-              token,
-              requestedAfter: 0,
-              page: _page([
-                _server(_event('first'), 5),
-                _server(_event('second'), 7),
-              ]),
-            ),
-            throwsA(anything),
-          );
-          expect(await rows(), isEmpty, reason: 'first row must roll back too');
-          expect(await cursor(), 0);
-        },
-      );
+      test('rolls back writes when '
+          '${failureAtCursor ? 'cursor' : 'second event'} fails', () async {
+        await db.customStatement(
+          failureAtCursor
+              ? "CREATE TRIGGER fail_history_cursor BEFORE INSERT "
+                    "ON sync_cursors "
+                    "WHEN NEW.stream = 'history' "
+                    "BEGIN SELECT RAISE(ABORT, 'cursor failure'); END"
+              : "CREATE TRIGGER fail_history_event BEFORE INSERT "
+                    "ON history_events "
+                    "WHEN NEW.event_uuid = 'second' "
+                    "BEGIN SELECT RAISE(ABORT, 'row failure'); END",
+        );
+        await expectLater(
+          repo.applyPage(
+            token,
+            requestedAfter: 0,
+            page: _page([
+              _server(_event('first'), 5),
+              _server(_event('second'), 7),
+            ]),
+          ),
+          throwsA(anything),
+        );
+        expect(await rows(), isEmpty, reason: 'first row must roll back too');
+        expect(await cursor(), 0);
+      });
     }
     test(
       "inserts other devices' events (not pending) and advances the cursor",

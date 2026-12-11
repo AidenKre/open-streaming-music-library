@@ -162,12 +162,14 @@ class EditOutbox implements LossReporter {
     required int? baseRevision,
   }) async {
     // An empty edit is still queued when it escalates to a master-file write
-    // (re-tag the file from current DB values); only a no-op DB-only edit exits.
+    // (re-tag the file from current DB values); only a no-op DB-only edit
+    // exits.
     if (edit.isEmpty && writeMode == EditWriteMode.dbOnly) return;
     final token = await _captureToken();
     // Held under the shared mutex so a concurrent `/changes` pull can't land its
-    // blind full-row upsert between the optimistic write and the queue write and
-    // clobber the just-applied edit. Both writes are one fenced transaction.
+    // blind full-row upsert between the optimistic write and the queue write
+    // and clobber the just-applied edit. Both writes are one fenced
+    // transaction.
     await mutex.run(
       () => binding.runFenced(token, () async {
         final existing = await (db.select(
@@ -175,8 +177,8 @@ class EditOutbox implements LossReporter {
         )..where((t) => t.uuidId.equals(uuidId))).getSingleOrNull();
 
         // A conflicted row is resolved only via resolveKeepMine/resolveTakeServer
-        // (explicit, user-driven) — an edit touching no fields must not silently
-        // coalesce onto it and clear the conflict as a side effect of
+        // (explicit, user-driven) — an edit touching no fields must not
+        // silently coalesce onto it and clear the conflict as a side effect of
         // re-escalating write mode (e.g. reopening Get Info on a conflicted
         // db_and_master track and saving with no field changes).
         if (edit.isEmpty && existing?.status == PendingEditStatus.conflicted) {
@@ -216,9 +218,9 @@ class EditOutbox implements LossReporter {
           final prev = existing.storedValues;
           values = {...prev, ...values}; // latest value per touched key wins
           mode = _escalate(_parseMode(existing.writeMode), writeMode);
-          // Re-editing a conflicted row rebases onto the server's revision so the
-          // next flush builds on server truth instead of 409-ing again on the
-          // stale base; otherwise keep the batch's first base.
+          // Re-editing a conflicted row rebases onto the server's revision so
+          // the next flush builds on server truth instead of 409-ing again on
+          // the stale base; otherwise keep the batch's first base.
           base =
               (existing.status == PendingEditStatus.conflicted &&
                   existing.serverRevision != null)
@@ -260,7 +262,8 @@ class EditOutbox implements LossReporter {
     final int? connection;
     try {
       token = await gate.awaitVerified();
-      // Same synchronous segment as the token: the connection the flush runs on.
+      // Same synchronous segment as the token: the connection the flush runs
+      // on.
       connection = gate.verifiedConnection;
     } on BindingGateClosedException {
       return;
