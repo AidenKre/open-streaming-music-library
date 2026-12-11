@@ -7,6 +7,7 @@ commit. Prepared state comes from the real commit worker."""
 import errno
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -69,7 +70,7 @@ def test_happy_path_publishes_the_track(db, music):
     final = row["final_path"]
     assert os.path.isfile(final)
     assert final.startswith(str(library_root(db, music, commit["owner_id"])) + os.sep)
-    assert open(final, "rb").read() == b"audio-A"
+    assert Path(final).read_bytes() == b"audio-A"
     assert not commit["work"].exists()
     assert not commit["source"].exists()  # given back after the import
 
@@ -274,7 +275,7 @@ def test_write_tags_publishes_the_tagged_work_copy(db, music):
     )
 
     assert outcome == "imported"
-    assert open(_final_path(db, commit), "rb").read() == b"audio-A+tags"
+    assert Path(_final_path(db, commit)).read_bytes() == b"audio-A+tags"
     assert json.loads(journal(db, commit)["final_metadata"])["title"] == "New"
 
 
@@ -371,7 +372,8 @@ def test_an_imported_zip_member_is_not_remembered(db, music):
     parent = stage_item(db, root, state="validating", content=b"zip-bytes")
     sql(
         db,
-        "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = ? AND item_uuid = ?",
+        "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = "
+        "? AND item_uuid = ?",
         (parent["owner_id"], parent["item_uuid"]),
     )
     member = ready_item(db, root, batch_uuid=parent["batch_uuid"])

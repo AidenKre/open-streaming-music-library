@@ -52,8 +52,8 @@ def _track(db, *, owner_id=None, **identity_values):
 def _put_fingerprint(db, uuid_id, data=OLD_BLOB):
     sql(
         db,
-        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-        "VALUES (?, 'fpcalc', 'chromaprint-1', 12.0, 3, ?)",
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, "
+        "item_count, data) VALUES (?, 'fpcalc', 'chromaprint-1', 12.0, 3, ?)",
         (uuid_id, data),
     )
 
@@ -90,7 +90,7 @@ def _cas(
     )
 
 
-# --- a written print -------------------------------------------------------------------------------
+# --- a written print ------------------------------------------------------------------------------
 
 
 def test_a_current_print_writes_both_rows_and_re_queues_matching(db):
@@ -187,7 +187,7 @@ def test_the_fingerprint_row_fails_the_whole_write(db, monkeypatch):
     assert identity(db, uuid_id) == before
 
 
-# --- the CAS also fences the fingerprint ------------------------------------------------------------
+# --- the CAS also fences the fingerprint ----------------------------------------------------------
 
 
 @pytest.mark.parametrize("refusal", ["generation", "path", "journal", "verify", "owner"])

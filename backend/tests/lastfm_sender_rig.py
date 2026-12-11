@@ -10,6 +10,7 @@ import sqlite3
 import uuid
 from concurrent.futures import Future
 from dataclasses import dataclass
+from typing import ClassVar
 from urllib.parse import parse_qsl
 
 import pytest
@@ -328,8 +329,8 @@ def add_track(rig, tmp_path, owner, *, duration=284.2, **tags) -> str:
     conn = sqlite3.connect(rig.db.context.database_path)
     try:
         conn.execute(
-            "UPDATE trackmetadata SET title = ?, artist = ?, album = ?, album_artist = ?, duration = ?"
-            " WHERE uuid_id = ?",
+            "UPDATE trackmetadata SET title = ?, artist = ?, album = ?, "
+            "album_artist = ?, duration = ? WHERE uuid_id = ?",
             (
                 values["title"],
                 values["artist"],
@@ -354,7 +355,7 @@ def sk(rig, index=-1) -> str:
 
 
 class FakeSender:
-    instances: list["FakeSender"] = []
+    instances: ClassVar[list["FakeSender"]] = []
 
     def __init__(self, database, state, *, client, gate, notices, settle_delay_s, **kwargs):
         self.database, self.state, self.client, self.gate = database, state, client, gate

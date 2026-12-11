@@ -47,7 +47,8 @@ def root(uploads_root):
 
 @pytest.fixture
 def stopped(db, root, tmp_path):
-    """(staged, children-by-name before restart) after a stop during the 2nd member's first write."""
+    """(staged, children-by-name before restart) after a stop during the 2nd
+    member's first write."""
     staged = stage_zip(db, root, tmp_path, [Entry(n, d) for n, d in DATA.items()])
     seam = CallbackFiles()
     worker = zip_worker(db, root, tmp_path, expander=make_expander(db, root, tmp_path, files=seam))
@@ -307,7 +308,8 @@ def test_a_crash_between_publication_chunks_is_finished_at_restart_with_nothing_
     assert (
         sql(
             db,
-            "SELECT * FROM storage_reservations WHERE purpose IN ('upload_expand', 'import_unpack')",
+            "SELECT * FROM storage_reservations WHERE purpose IN "
+            "('upload_expand', 'import_unpack')",
         )
         == []
     )
@@ -326,7 +328,8 @@ def test_a_crash_between_publication_chunks_is_finished_at_restart_with_nothing_
     assert (
         sql(
             db,
-            "SELECT * FROM storage_reservations WHERE purpose IN ('upload_expand', 'import_unpack')",
+            "SELECT * FROM storage_reservations WHERE purpose IN "
+            "('upload_expand', 'import_unpack')",
         )
         == []
     )

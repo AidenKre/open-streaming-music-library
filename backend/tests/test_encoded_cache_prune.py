@@ -16,7 +16,8 @@ GATE_TIMEOUT_S = 10  # a safety bound only; every wait below is released by an e
 
 
 def gated_dir(path: Path):
-    """``path`` as a folder whose first ``iterdir`` signals ``entered`` and waits for ``release``."""
+    """``path`` as a folder whose first ``iterdir`` signals ``entered`` and
+    waits for ``release``."""
     entered = threading.Event()
     release = threading.Event()
 
@@ -46,7 +47,8 @@ def run(target) -> tuple[threading.Thread, dict]:
     def body():
         try:
             out["value"] = target()
-        except BaseException as exc:  # surfaced by the test's asserts
+        # Reason: a thread's failure is surfaced by the test's asserts
+        except BaseException as exc:  # noqa: BLE001
             out["error"] = exc
 
     thread = threading.Thread(target=body, daemon=True)

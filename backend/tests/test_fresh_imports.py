@@ -181,7 +181,8 @@ import sqlite3
 from app.core import job_runtime
 
 conn = sqlite3.connect(":memory:")
-conn.execute("CREATE TABLE upload_items (owner_id, item_uuid, state, lease_boot_id, cancel_requested)")
+conn.execute("CREATE TABLE upload_items (owner_id, item_uuid, state, lease_boot_id, \
+cancel_requested)")
 conn.execute("INSERT INTO upload_items VALUES (1, 'i', 'allocated', NULL, 0)")
 conn.execute(
     "CREATE TABLE deletion_job_items"
@@ -212,6 +213,7 @@ def test_both_job_tables_can_be_claimed_with_only_the_runtime_imported(tmp_path)
         capture_output=True,
         text=True,
         timeout=120,
+        check=False,
     )
 
     assert done.returncode == 0, done.stderr[-1500:]

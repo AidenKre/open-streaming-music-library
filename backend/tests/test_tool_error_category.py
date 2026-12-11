@@ -217,9 +217,11 @@ def test_a_failed_tag_write_logs_the_category_not_the_path_or_tags(
 
     source = failing_ffmpeg.source
 
-    with caplog.at_level(logging.DEBUG, logger="app.services.metadata"):
-        with pytest.raises(TagWriteError):
-            write_metadata_tags(source, tmp_path / "out.flac", {"title": "Secret Title"})
+    with (
+        caplog.at_level(logging.DEBUG, logger="app.services.metadata"),
+        pytest.raises(TagWriteError),
+    ):
+        write_metadata_tags(source, tmp_path / "out.flac", {"title": "Secret Title"})
     assert [cmd[0] for cmd in failing_ffmpeg.calls] == ["ffmpeg"] and str(
         source
     ) in failing_ffmpeg.calls[0]

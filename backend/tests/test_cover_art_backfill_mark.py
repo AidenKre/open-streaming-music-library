@@ -118,7 +118,8 @@ def test_a_clean_run_that_finds_no_picture_is_marked_and_not_read_again(tmp_path
 
 
 def _mark_answering(stored):
-    """A ``mark_cover_art_unusable`` that answers ``stored``; None: the database refuses the write."""
+    """A ``mark_cover_art_unusable`` that answers ``stored``; None: the
+    database refuses the write."""
 
     def mark(*args, **kwargs):
         if stored is None:
@@ -997,7 +998,10 @@ class TestTheBackfillWaitsAndIsRunAgain:
             assert w.waiting._entries == {}
             assert w.pool.running == 0
             assert self._lines(caplog, "failed unexpectedly") == [
-                "Cover art for 1 track failed unexpectedly (RuntimeError); it is tried again at the next start."
+                (
+                    "Cover art for 1 track failed unexpectedly (RuntimeError); it is tried again "
+                    "at the next start."
+                )
             ]
             for record in caplog.records:
                 for t in w.tracks:
@@ -1089,7 +1093,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             monkeypatch.setattr(w.db, "_bump_track_revision", refused)
             w.manager.backfill_cover_art()
             asked_for_room = []
-            w.waiting._reader = lambda d: asked_for_room.append(d)
+            w.waiting._reader = asked_for_room.append
             self._look(w)
 
             assert asked_for_room == []
@@ -1118,7 +1122,10 @@ class TestTheBackfillWaitsAndIsRunAgain:
 
             assert w.waiting._entries == {}
             assert self._lines(caplog, "failed unexpectedly") == [
-                "Cover art for 2 tracks failed unexpectedly (RuntimeError); it is tried again at the next start."
+                (
+                    "Cover art for 2 tracks failed unexpectedly (RuntimeError); it is tried again "
+                    "at the next start."
+                )
             ]
             assert self._lines(caplog, self.REFUSED_LINE) == []
         finally:
@@ -1534,7 +1541,8 @@ def _journal_naming(db, tmp_path: Path, owner_id: int, cover_art_id: int) -> Non
     commit = accept(db, ready_item(db, uploads, owner_id=owner_id))
     sql(
         db,
-        "UPDATE upload_commit_journal SET cover_art_id = ? WHERE owner_id = ? AND operation_uuid = ?",
+        "UPDATE upload_commit_journal SET cover_art_id = ? WHERE owner_id = ? AND "
+        "operation_uuid = ?",
         (cover_art_id, owner_id, commit["op"]),
     )
 

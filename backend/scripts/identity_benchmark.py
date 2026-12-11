@@ -52,7 +52,8 @@ def _build(db_path: Path, n: int, items: int, seed: int):
     Database(
         DatabaseContext(database_path=db_path, init_sql_path=BACKEND / "app/database/init.sql")
     ).initialize()
-    rng = random.Random(seed)
+    # Reason: seeded benchmark data must repeat; nothing here is a secret.
+    rng = random.Random(seed)  # noqa: S311
     uuids = [str(uuid.UUID(int=rng.getrandbits(128), version=4)) for _ in range(n)]
     durations = [min(1200.0, max(30.0, rng.gauss(240, 75))) for _ in range(n)]
     prints = [tuple(rng.getrandbits(32) for _ in range(items)) for _ in range(n)]
@@ -75,7 +76,8 @@ def _build(db_path: Path, n: int, items: int, seed: int):
         for lo in range(0, n, step):
             rows = range(lo, min(n, lo + step))
             conn.executemany(
-                "INSERT INTO tracks (id, uuid_id, file_path, file_path_fold, file_folder_fold, owner_id, file_size)"
+                "INSERT INTO tracks "
+                "(id, uuid_id, file_path, file_path_fold, file_folder_fold, owner_id, file_size)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 [
                     (i + 1, uuids[i], *track_path_values(f"/bench/{i}.flac"), owner, None)
@@ -87,12 +89,15 @@ def _build(db_path: Path, n: int, items: int, seed: int):
                 [(i + 1, uuids[i]) for i in rows],
             )
             conn.executemany(
-                "INSERT INTO track_audio_identity (uuid_id, generation, exact_state, exact_kind, exact_digest, "
-                "fp_state, fp_algorithm, match_state) VALUES (?, 1, 'current', 'pcm_sha256', ?, 'current', ?, 'current')",
+                "INSERT INTO track_audio_identity "
+                "(uuid_id, generation, exact_state, exact_kind, exact_digest, "
+                "fp_state, fp_algorithm, match_state) "
+                "VALUES (?, 1, 'current', 'pcm_sha256', ?, 'current', ?, 'current')",
                 [(uuids[i], f"{rng.getrandbits(256):064x}", ALGO) for i in rows],
             )
             conn.executemany(
-                "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
+                "INSERT INTO track_audio_fingerprint "
+                "(uuid_id, backend, algorithm, duration_s, item_count, data) "
                 "VALUES (?, 'bench', ?, ?, ?, ?)",
                 [(uuids[i], ALGO, durations[i], items, pack_fingerprint(prints[i])) for i in rows],
             )
@@ -111,7 +116,8 @@ def _queries(db_path, owner, uuids, durations, prints, planted, n_queries, seed,
         find_matches,
     )
 
-    rng = random.Random(seed + 1)
+    # Reason: seeded benchmark data must repeat; nothing here is a secret.
+    rng = random.Random(seed + 1)  # noqa: S311
     copies = sorted(planted)
     chosen = rng.sample(copies, min(len(copies), max(1, n_queries // 4)))
     rest = [i for i in range(len(uuids)) if i not in planted]

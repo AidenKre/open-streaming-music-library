@@ -167,8 +167,8 @@ def died_while_receiving(server, n, *, part=b"", source=None, reservation=True):
     if reservation:
         sql(
             server,
-            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, "
-            "created_at) VALUES (?, 'upload_receive', ?, ?, ?, 1)",
+            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, "
+            "bytes, lease_boot_id, created_at) VALUES (?, 'upload_receive', ?, ?, ?, 1)",
             (server.owner, it, len(CONTENTS[n]), DEAD),
         )
     return part_path
@@ -810,8 +810,9 @@ def test_a_renamed_source_that_cannot_be_removed_stays_recorded_and_counted_unti
 def _lstat_answering(monkeypatch, path, error):
     """Every look at ``path`` (``os.lstat`` and ``os.stat``) raises ``error``."""
     for name in ("lstat", "stat"):
+        current = getattr(os, name)
 
-        def look(target, *args, _real=getattr(os, name), **kwargs):
+        def look(target, *args, _real=current, **kwargs):
             if str(target) == str(path):
                 raise error
             return _real(target, *args, **kwargs)

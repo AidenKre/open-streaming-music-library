@@ -127,7 +127,8 @@ class _WatchedToken(MatcherToken):
 
 
 class _UnpackSlots(threading.BoundedSemaphore):
-    """The semaphore of the archive unpack slots; records every slot taken, with the taking thread."""
+    """The semaphore of the archive unpack slots; records every slot taken,
+    with the taking thread."""
 
     def __init__(self, value, events):
         super().__init__(value)
@@ -252,21 +253,21 @@ class OneCore:
         )
         self.upload_sources["upload_check"] = level
         self.pool.register_source_level(level)
-        for instance in range(max(2, self.pool.hard_maximum)):
-            built.append(
-                make_checker(
-                    db,
-                    self.uploads_root,
-                    probe=probe,
-                    compute=compute,
-                    fingerprinter=fingerprinter,
-                    pool=self.pool,
-                    instance=instance,
-                    sources=self.upload_sources,
-                    turns=turns,
-                    idle_poll_s=60,
-                )
+        built.extend(
+            make_checker(
+                db,
+                self.uploads_root,
+                probe=probe,
+                compute=compute,
+                fingerprinter=fingerprinter,
+                pool=self.pool,
+                instance=instance,
+                sources=self.upload_sources,
+                turns=turns,
+                idle_poll_s=60,
             )
+            for instance in range(max(2, self.pool.hard_maximum))
+        )
         self.workers.extend(built)
         return built
 
@@ -284,21 +285,21 @@ class OneCore:
         )
         self.upload_sources["upload_import"] = level
         self.pool.register_source_level(level)
-        for instance in range(max(2, self.pool.hard_maximum)):
-            built.append(
-                make_commit_worker(
-                    db,
-                    self.music,
-                    probe=probe,
-                    exact=exact,
-                    pool=self.pool,
-                    instance=instance,
-                    sources=self.upload_sources,
-                    turns=turns,
-                    idle_poll_s=60,
-                    after_prepared=make_publisher(db, self.music),
-                )
+        built.extend(
+            make_commit_worker(
+                db,
+                self.music,
+                probe=probe,
+                exact=exact,
+                pool=self.pool,
+                instance=instance,
+                sources=self.upload_sources,
+                turns=turns,
+                idle_poll_s=60,
+                after_prepared=make_publisher(db, self.music),
             )
+            for instance in range(max(2, self.pool.hard_maximum))
+        )
         self.workers.extend(built)
         return built
 
@@ -342,7 +343,7 @@ class OneCore:
                 organize_function=organize,
                 should_stop=self.import_stop.is_set,
                 archives=import_archive.ArchiveUnpacker(
-                    owner_id=None, ledger=None, limits=lambda: tiny_limits()
+                    owner_id=None, ledger=None, limits=tiny_limits
                 ),
                 pool=self.pool,
             )

@@ -90,7 +90,8 @@ RELEASE_REFUSED_LINE = (
     " it is tried again later."
 )
 RELEASE_BUSY_LINE = (
-    "An upload's reserved space was not given back after its transfer ended (the database was busy);"
+    "An upload's reserved space was not given back after its transfer ended "
+    "(the database was busy);"
     " it is tried again later."
 )
 # The same two for any other database error (a failing disk, say).
@@ -147,7 +148,8 @@ def remove_verified(files: ReceiptFiles, path: Path) -> bool:
     removal that raises is logged by type only; only the file's absence counts."""
     try:
         files.remove(path)
-    except Exception as exc:
+    # Reason: A removal that raises is logged by type only; the file's absence decides.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("upload file removal failed (%s)", type(exc).__name__)
     try:
         os.lstat(path)
@@ -371,10 +373,8 @@ async def _watched(
     cancelled = anyio.Event()
 
     def fire() -> None:
-        try:
+        with contextlib.suppress(RuntimeError):  # this loop is gone: nobody is reading any more
             loop.call_soon_threadsafe(cancelled.set)
-        except RuntimeError:  # this loop is gone: nobody is reading any more
-            pass
 
     token.on_cancel(fire)
     chunks = stream.__aiter__()
@@ -389,12 +389,16 @@ async def _watched(
 
             async def watch() -> None:
                 await cancelled.wait()
-                box.append(_Ended(CANCELLED))
+                # Reason: The task group ends inside this iteration, so box is still this
+                # iteration's.
+                box.append(_Ended(CANCELLED))  # noqa: B023
                 tg.cancel_scope.cancel()
 
             async def idle() -> None:
                 await sleep(idle_timeout_s)
-                box.append(_Ended(CANCELLED if cancelled.is_set() else IDLE))
+                # Reason: The task group ends inside this iteration, so box is still this
+                # iteration's.
+                box.append(_Ended(CANCELLED if cancelled.is_set() else IDLE))  # noqa: B023
                 tg.cancel_scope.cancel()
 
             tg.start_soon(watch)
@@ -403,7 +407,8 @@ async def _watched(
                 box.append(await chunks.__anext__())
             except StopAsyncIteration:
                 box.append(_END)
-            except Exception as exc:  # re-raised below, outside the group
+            # Reason: Kept and re-raised below, outside the task group.
+            except Exception as exc:  # noqa: BLE001
                 failure = exc
             tg.cancel_scope.cancel()
         if failure is not None:
@@ -517,7 +522,8 @@ class _Receipt:
         returned; None when the step ran without an error."""
         try:
             await to_thread.run_sync(lambda: function(*args, **kwargs))
-        except Exception as exc:
+        # Reason: A cleanup step's failure of any type is logged and returned to the caller.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("upload receipt cleanup step %s failed (%s)", name, type(exc).__name__)
             return exc
         return None
@@ -526,7 +532,8 @@ class _Receipt:
         """Remove one owned file; True only when it is verifiably gone."""
         try:
             return await to_thread.run_sync(remove_verified, self.runtime.files, path)
-        except Exception as exc:
+        # Reason: A removal that fails for any reason is not verifiably gone.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("upload receipt cleanup step %s failed (%s)", name, type(exc).__name__)
             return False
 
@@ -699,7 +706,8 @@ class _LateEnd:
                 self._line_for = _release_refused_line
             if self._reservation_id is not None:
                 self._ledger.release(self._reservation_id)
-        except Exception as exc:
+        # Reason: Any failed late write either waits for a known refusal or is logged.
+        except Exception as exc:  # noqa: BLE001
             line = self._line_for(exc)
             if line is not None:
                 self.wait(line)
@@ -919,7 +927,8 @@ async def _claim(receipt: _Receipt, row) -> tuple[Path, job_runtime.CancelToken]
 async def _write_part(
     receipt: _Receipt, item_dir: Path, stream, token, expected_bytes: int
 ) -> tuple[int, str]:
-    """Stream the body into the part file, recording progress; returns the bytes received and their SHA-256."""
+    """Stream the body into the part file, recording progress;
+    returns the bytes received and their SHA-256."""
     runtime, library, item_uuid = receipt.runtime, receipt.library, receipt.item_uuid
     files = runtime.files
     await receipt.file_call("make the folder", files.make_dir, item_dir)
@@ -1018,7 +1027,8 @@ def _reservation_kept(reservation, uploads_root: Path) -> bool:
             return False
         assert_within(Path(source_path), owner_dir(uploads_root, reservation["owner_id"]))
         return _source_remains(source_path, regular_only=state not in ENDED_STATES)
-    except Exception:
+    # Reason: A reservation whose path cannot be proven inside the owner's folder keeps nothing.
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -1046,7 +1056,8 @@ def reconcile_upload_receipts(
         path = Path(recorded)
         try:
             assert_within(path, owner_dir(uploads_root, owner))
-        except Exception:
+        # Reason: A path that cannot be proven inside the owner's folder is never touched.
+        except Exception:  # noqa: BLE001
             return True
         return remove_verified(files, path)
 
@@ -1079,7 +1090,8 @@ def reconcile_upload_receipts(
                 continue
             try:
                 complete = _file_matches(source, row["expected_bytes"], row["expected_sha256"])
-            except Exception as exc:
+            # Reason: An unreadable source is not a trusted one, and the row must not stall.
+            except Exception as exc:  # noqa: BLE001
                 # An unreadable source is not a trusted one; the row must not stall.
                 logger.warning("upload source check failed (%s)", type(exc).__name__)
                 complete = False
@@ -1099,7 +1111,8 @@ def reconcile_upload_receipts(
                 )
             elif (
                 part_gone
-                and (back := remove_then_release(files, source, lambda: return_dead(owner, item)))
+                # Reason: remove_then_release calls the lambda before it returns, in this iteration.
+                and (back := remove_then_release(files, source, lambda: return_dead(owner, item)))  # noqa: B023
                 is not None
             ):
                 returned += back
@@ -1115,7 +1128,8 @@ def reconcile_upload_receipts(
                     # The file on disk is what is recorded: the source once the part is gone.
                     kept_path=str(source) if part_gone else None,
                 )
-        except Exception as exc:
+        # Reason: One row's failure must not stop the start-up reconcile of the others.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("upload receipt reconcile of one row failed (%s)", type(exc).__name__)
 
     for reservation in database.list_upload_source_reservations(purpose=UPLOAD_SOURCE):
@@ -1125,7 +1139,8 @@ def reconcile_upload_receipts(
     total = advanced + returned + cleared + released
     if total:
         operator_logger.info(
-            "upload receipts reconciled: %d advanced, %d returned, %d cleared, %d reservations released",
+            "upload receipts reconciled: %d advanced, %d returned, %d cleared, "
+            "%d reservations released",
             advanced,
             returned,
             cleared,

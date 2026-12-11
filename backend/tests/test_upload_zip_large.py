@@ -233,7 +233,6 @@ def unpack_and_publish(db, root, tmp_path, count):
     folders = [p for p in batch.iterdir() if p.is_dir()]
     # The layout: one folder per child in the batch's folder (ext2 and ext3 hold
     # fewer than about 32,000), beside the ZIP's own folder.
-    print(f"layout: {len(folders)} folders in one batch folder for {count} entries")
     assert {p.name for p in folders} >= {k["item_uuid"] for k in kids}
     assert len(folders) - count in (0, 1)
 
@@ -282,7 +281,8 @@ def expand_in_chunks(db, root, tmp_path, count: int, rows: int) -> None:
 
 
 @large_archive
-def test_the_manifest_and_the_publication_of_100000_entries_each_hold_the_lock_for_one_chunk_at_a_time(
+# Reason: the test name alone is over the line limit
+def test_the_manifest_and_the_publication_of_100000_entries_each_hold_the_lock_for_one_chunk_at_a_time(  # noqa: E501
     db, root, tmp_path
 ):
     expand_in_chunks(db, root, tmp_path, ENTRIES, core.ROWS_PER_TRANSACTION)
@@ -434,7 +434,8 @@ def traced(monkeypatch) -> list[str]:
 def set_children(db, uuids, assignments: str, values=()) -> None:
     sql(
         db,
-        f"UPDATE upload_items SET {assignments} WHERE item_uuid IN (SELECT value FROM json_each(?))",
+        f"UPDATE upload_items SET {assignments} WHERE item_uuid IN (SELECT value "
+        "FROM json_each(?))",
         (*values, json.dumps(uuids)),
     )
 

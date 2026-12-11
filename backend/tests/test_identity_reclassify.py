@@ -60,8 +60,8 @@ def printed(db, items, state, *, algorithm=ALGO, match_state="current", owner_id
     if items is not None:
         sql(
             db,
-            "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-            "VALUES (?, 'fpcalc', ?, 30.0, ?, ?)",
+            "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, "
+            "item_count, data) VALUES (?, 'fpcalc', ?, 30.0, ?, ?)",
             (uuid_id, algorithm, len(items), pack_fingerprint(items)),
         )
     return uuid_id
@@ -100,7 +100,7 @@ def settled_at(db, params):
     sql(db, "UPDATE track_audio_identity SET match_state = 'current'")
 
 
-# --- the versions ----------------------------------------------------------------------------------
+# --- the versions ---------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("change", [{"min_items": 150}, {"min_diversity": 0.25}])
@@ -126,7 +126,7 @@ def test_the_classifier_version_changes_with_the_diversity_rule(constant, monkey
     assert classifier_version(BASE) != before
 
 
-# --- reclassification at startup -------------------------------------------------------------------
+# --- reclassification at startup ------------------------------------------------------------------
 
 
 def test_raising_the_diversity_minimum_makes_a_middling_print_low_information(db):
@@ -175,8 +175,9 @@ def test_an_open_pair_goes_when_its_print_becomes_low_information(db):
     a, b = min(x, mid), max(x, mid)
     sql(
         db,
-        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, sort_score, "
-        "matcher_version, detected_at) VALUES (?, ?, ?, 'fingerprint', 1, 0.99, 'v', 0)",
+        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, "
+        "band_rank, sort_score, matcher_version, detected_at) VALUES (?, ?, ?, "
+        "'fingerprint', 1, 0.99, 'v', 0)",
         (db.owner_id, a, b),
     )
 
@@ -279,7 +280,7 @@ def test_without_a_fingerprinter_a_too_short_print_behind_a_failed_exact_layer_i
     assert identity(db, clip)["fp_state"] == "unavailable"
 
 
-# --- bounded, resumable, and one bad print does not stop it ----------------------------------------
+# --- bounded, resumable, and one bad print does not stop it ---------------------------------------
 
 
 def _bad_print(db, *, match_state="current"):
@@ -287,8 +288,8 @@ def _bad_print(db, *, match_state="current"):
     uuid_id = printed(db, None, "current", match_state=match_state)
     sql(
         db,
-        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-        "VALUES (?, 'fpcalc', ?, 30.0, 1, ?)",
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, "
+        "item_count, data) VALUES (?, 'fpcalc', ?, 30.0, 1, ?)",
         (uuid_id, ALGO, b"\x01\x02\x03"),
     )
     return uuid_id
@@ -377,7 +378,7 @@ def test_without_a_fingerprinter_an_undecodable_print_waits_as_unavailable(db):
     assert stored_version(db) == classifier_version(raised)
 
 
-# --- the app ---------------------------------------------------------------------------------------
+# --- the app --------------------------------------------------------------------------------------
 
 
 @pytest.fixture

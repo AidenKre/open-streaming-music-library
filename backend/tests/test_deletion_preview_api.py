@@ -1,6 +1,6 @@
 """``POST /tracks/deletions/preview``.
 
-``{targets: [{uuid_id, base_revision}]}``, 1–100 distinct UUIDs, read through a
+``{targets: [{uuid_id, base_revision}]}``, 1-100 distinct UUIDs, read through a
 64 KiB bounded body. Each target answers, in request order, its current
 title/artist/album/revision, whether its master exists and its size, and the
 flags ``unknown`` / ``already_deleted`` / ``missing_master`` / ``conflict`` /
@@ -218,9 +218,11 @@ def test_a_master_the_system_refuses_to_look_at_names_the_cause(
 ):
     track = _add(me, tmp_path, "Shut", content=b"x")
 
-    with _mode_000(track.file_path.parent):
-        with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-            [row] = _preview(client, (track.uuid_id, track.revision)).json()["targets"]
+    with (
+        _mode_000(track.file_path.parent),
+        caplog.at_level(logging.WARNING, logger="uvicorn.error"),
+    ):
+        [row] = _preview(client, (track.uuid_id, track.revision)).json()["targets"]
 
     assert (
         row["master_error"],
@@ -248,10 +250,9 @@ def test_an_io_fault_on_the_way_is_not_named_as_a_permission_refusal(
             raise OSError(errno.EIO, "x")
         return real_lstat(path, *args, **kwargs)
 
-    with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-        with monkeypatch.context() as faulty:
-            faulty.setattr(os, "lstat", lstat)
-            [row] = _preview(client, (track.uuid_id, track.revision)).json()["targets"]
+    with caplog.at_level(logging.WARNING, logger="uvicorn.error"), monkeypatch.context() as faulty:
+        faulty.setattr(os, "lstat", lstat)
+        [row] = _preview(client, (track.uuid_id, track.revision)).json()["targets"]
 
     assert row["master_exists"] is None
     assert row["master_error"] is None

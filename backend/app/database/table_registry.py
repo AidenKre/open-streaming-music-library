@@ -74,7 +74,8 @@ REGISTRY = {
     "upload_batches": _owned(),
     # References itself for the ZIP parent; delete_order ignores self-references.
     "upload_items": _owned("upload_batches", "upload_items"),
-    # Own owner_id: item_uuid is unique per owner only, so a named= uuid link would purge other users' rows.
+    # Own owner_id: item_uuid is unique per owner only, so
+    # a named= uuid link would purge other users' rows.
     "upload_item_audio_identity": _owned("upload_items"),
     # Receipts: keyed (owner_id, operation_uuid), unique per owner only.
     "operation_receipts": _owned(),
@@ -135,12 +136,16 @@ def verify(conn):
     existing = {
         row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
-    for table in sorted(existing):
-        if classify(table) is None:
-            problems.append(f"table {table} is not classified in the registry")
-    for table in sorted(REGISTRY):
-        if table not in existing:
-            problems.append(f"registered table {table} is missing from the schema")
+    problems.extend(
+        f"table {table} is not classified in the registry"
+        for table in sorted(existing)
+        if classify(table) is None
+    )
+    problems.extend(
+        f"registered table {table} is missing from the schema"
+        for table in sorted(REGISTRY)
+        if table not in existing
+    )
 
     per_user = _per_user()
     for table in sorted(per_user & existing):
@@ -210,7 +215,8 @@ def owner_predicate(table):
     if entry.kind == OWNED_THROUGH and not entry.fts_rowid:
         child_col, parent_col = entry.named or (entry.fk, "id")
         return (
-            f"{child_col} IN (SELECT {parent_col} FROM {entry.parent} "
+            # Reason: Table and column names come from the registry; the user id is bound.
+            f"{child_col} IN (SELECT {parent_col} FROM {entry.parent} "  # noqa: S608
             f"WHERE {owner_predicate(entry.parent)})"
         )
     raise ValueError(f"table {table} has no owner predicate")

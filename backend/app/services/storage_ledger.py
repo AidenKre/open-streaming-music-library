@@ -31,7 +31,6 @@ from app.core.storage_purposes import (
     UPLOAD_EXPAND,
     UPLOAD_RECEIVE,
     UPLOAD_SOURCE,
-    UPLOAD_WORK,
     UPLOAD_WORK_RESERVE,
 )
 from app.database.core import StorageTotals

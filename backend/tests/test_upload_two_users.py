@@ -187,7 +187,8 @@ def test_a_stale_step_of_one_user_never_releases_the_others_lease(pair_db):
     db, root, mine, theirs = pair_db
     sql(
         db,
-        "UPDATE upload_items SET lease_boot_id = 'boot-current' WHERE owner_id = ? AND item_uuid = ?",
+        "UPDATE upload_items SET lease_boot_id = 'boot-current' WHERE owner_id = "
+        "? AND item_uuid = ?",
         (mine["owner_id"], ITEM),
     )
     probe = FakeProbe()
@@ -226,14 +227,15 @@ def test_a_retry_touches_only_the_callers_row_while_the_other_is_in_the_same_sta
         if start == "duplicate_conflict":
             sql(
                 db,
-                "UPDATE upload_items SET state = 'duplicate_conflict' WHERE owner_id = ? AND item_uuid = ?",
+                "UPDATE upload_items SET state = 'duplicate_conflict' WHERE owner_id = "
+                "? AND item_uuid = ?",
                 (staged["owner_id"], ITEM),
             )
         else:
             sql(
                 db,
-                "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', error_retryable = 1 "
-                "WHERE owner_id = ? AND item_uuid = ?",
+                "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', "
+                "error_retryable = 1 WHERE owner_id = ? AND item_uuid = ?",
                 (staged["owner_id"], ITEM),
             )
     if start == "failed-without-source":
@@ -259,7 +261,8 @@ def test_a_failure_touches_only_its_owners_row_while_the_other_is_held(pair_db):
     # Alice's item is held by this very process (a step of hers in flight).
     sql(
         db,
-        "UPDATE upload_items SET lease_boot_id = 'boot-current' WHERE owner_id = ? AND item_uuid = ?",
+        "UPDATE upload_items SET lease_boot_id = 'boot-current' WHERE owner_id = "
+        "? AND item_uuid = ?",
         (mine["owner_id"], ITEM),
     )
     before = item_row(db, mine)
@@ -274,7 +277,8 @@ def test_a_stale_result_is_never_written_because_the_other_users_row_still_match
     db, root, mine, theirs = pair_db
     sql(
         db,
-        "UPDATE upload_items SET lease_boot_id = 'boot-current' WHERE owner_id = ? AND item_uuid = ?",
+        "UPDATE upload_items SET lease_boot_id = 'boot-current' WHERE owner_id = "
+        "? AND item_uuid = ?",
         (mine["owner_id"], ITEM),
     )
     probe = FakeProbe()

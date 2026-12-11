@@ -278,7 +278,8 @@ def test_a_child_killed_during_a_request_ends_its_exchange_and_the_reply_is_lost
     assert not child._exchange.is_alive()
 
 
-def test_a_child_that_never_answers_times_out_and_its_kill_ends_the_exchange_within_the_join_bound():
+# Reason: the test name alone is over the line limit
+def test_a_child_that_never_answers_times_out_and_its_kill_ends_the_exchange_within_the_join_bound():  # noqa: E501
     _ctx, child, _initializer, here, _there, process = _start_child()
 
     reply = child.apply_async(_double, (1,))
@@ -297,7 +298,8 @@ def test_a_request_that_does_not_pickle_is_the_calls_failure_and_the_child_goes_
     unpicklable = lambda: 0  # noqa: E731
     try:
         pickle.dumps((_double, (unpicklable,), {}))
-    except Exception as e:
+    # Reason: pickling may raise several types; the test keeps which
+    except Exception as e:  # noqa: BLE001
         pickling_error = type(e)
     else:  # pragma: no cover - the test's own premise
         pytest.fail("a lambda pickled")

@@ -71,7 +71,8 @@ def item(client, item_uuid):
 def reservations(client):
     return sql_rows(
         client,
-        "SELECT owner_id, purpose, subject_ref, bytes, lease_boot_id FROM storage_reservations ORDER BY id",
+        "SELECT owner_id, purpose, subject_ref, bytes, lease_boot_id FROM "
+        "storage_reservations ORDER BY id",
     )
 
 
@@ -498,7 +499,8 @@ def _announced_bytes(client, owner_id):
     return total
 
 
-def test_a_limit_lowered_after_allocation_refuses_at_content_and_the_cancel_takes_the_bytes_out_of_announced(
+# Reason: the test name alone is over the line limit
+def test_a_limit_lowered_after_allocation_refuses_at_content_and_the_cancel_takes_the_bytes_out_of_announced(  # noqa: E501
     client,
 ):
     _batch, [it] = allocate(client, DATA)
@@ -2209,7 +2211,7 @@ def test_a_closing_write_refused_full_or_busy_is_done_later_with_its_own_line(
     asked = []
     _batch, [it] = allocate(client, DATA)
     full, clock, waiting, calls = _closing_write_refused(
-        client, monkeypatch, error=error, reader=lambda path: asked.append(path)
+        client, monkeypatch, error=error, reader=asked.append
     )
     with caplog.at_level("WARNING", logger="uvicorn.error"):
         sent = put(client, it, [DATA[:-1]], content_length=len(DATA))

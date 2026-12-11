@@ -5,8 +5,6 @@ import json
 import sqlite3
 from pathlib import Path
 
-import pytest
-
 from app.core.storage_limit import StorageLimitKind
 from app.core.upload_states import tally
 from app.database.core import OwnerUsage

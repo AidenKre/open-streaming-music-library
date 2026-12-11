@@ -25,7 +25,6 @@ from app.config import Settings
 from app.core import disk_blocks
 from app.services import import_archive, upload_zip
 from app.services.import_archive import (
-    ArchiveNoSpace,
     ArchiveRefused,
     ArchiveStopped,
     ArchiveUnpacker,
@@ -46,7 +45,7 @@ from tests.identity_worker_fixtures import sql
 from tests.import_startup_fixtures import WATCH, _drain_imports
 from tests.owned_database import add_test_user
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
-from tests.upload_zip_fixtures import Entry, build_zip, patch_eocd_count, tiny_limits
+from tests.upload_zip_fixtures import Entry, build_zip, patch_eocd_count
 
 OPERATOR = "uvicorn.error"
 MiB, GiB = 1024**2, 1024**3
@@ -281,8 +280,8 @@ def test_an_archive_that_would_go_below_the_floor_is_kept_and_leaves_nothing(
     )
     assert sql(db, "SELECT * FROM storage_reservations") == []
     assert [r.getMessage() for r in caplog.records if r.name == OPERATOR] == [
-        f"An archive in an import folder of user {owner} was not unpacked now (insufficient_storage);"
-        " it is tried again later."
+        f"An archive in an import folder of user {owner} was not unpacked now "
+        "(insufficient_storage); it is tried again later."
     ]
 
 
@@ -317,9 +316,11 @@ def test_a_member_writing_more_than_it_declared_is_stopped_and_nothing_is_left(
     )
     unpacker = ArchiveUnpacker(owner_id=owner, ledger=ledger, limits=_defaults, chunk_size=7)
 
-    with pytest.raises(ArchiveRefused) as ei:
-        with unpacker.unpack(path, tmp_path / "ws", should_stop=lambda: False):
-            pytest.fail("unpacked beyond its declared size")
+    with (
+        pytest.raises(ArchiveRefused) as ei,
+        unpacker.unpack(path, tmp_path / "ws", should_stop=lambda: False),
+    ):
+        pytest.fail("unpacked beyond its declared size")
 
     assert ei.value.code == "corrupt"
     assert list((tmp_path / "ws").iterdir()) == []
@@ -384,9 +385,9 @@ def test_no_warning_when_the_archive_is_set_aside_for_a_refused_track_only(
 
     assert (folder / ".imported" / "album.zip").exists()
     assert [r.getMessage() for r in caplog.records if r.name == OPERATOR] == [
-        f"An archive in an import folder of user {owner} was moved to .imported as .imported/album.zip"
-        " (it was album.zip): 0 imported, 1 refused for their own content (already in the library,"
-        " or not readable as audio)."
+        f"An archive in an import folder of user {owner} was moved to .imported as "
+        ".imported/album.zip (it was album.zip): 0 imported, 1 refused for their own content "
+        "(already in the library, or not readable as audio)."
     ]
 
 
@@ -500,7 +501,8 @@ def test_r2_4_at_most_two_archives_are_inspected_and_copied_at_once(
         ) as unpacked:
             copying.close()
             assert [f.read_bytes() for f in unpacked.files] == [b"a" * 100]
-            # The slot is free again once the copy is done: the import of the members runs outside it.
+            # The slot is free again once the copy is done: the import of the
+            # members runs outside it.
             with (
                 import_archive.unpack_slot(lambda: False),
                 unpacker.unpack(second, tmp_path / "ws", should_stop=lambda: False) as again,
@@ -547,7 +549,7 @@ def test_r2_7_the_block_size_is_at_least_4_kib():
 def _overlapped_zip(path, *, entries, data):
     """A ZIP whose central directory lists ``entries`` audio entries that all
     point at one stored copy of ``data``: each passes its own ratio (stored,
-    1:1), while together they declare ``entries × len(data)`` bytes from a
+    1:1), while together they declare ``entries x len(data)`` bytes from a
     file of little more than ``len(data)`` bytes."""
     crc = zlib.crc32(data)
     local = struct.pack("<IHHHHHIIIHH", 0x04034B50, 20, 0, 0, 0, 0, crc, len(data), len(data), 5, 0)

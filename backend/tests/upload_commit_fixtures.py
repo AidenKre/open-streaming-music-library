@@ -12,7 +12,7 @@ import hashlib
 import json
 import uuid as uuid_mod
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from app.services.audio_identity import AudioIdentity, compute_exact
 from app.services.cover_art_manager import CoverArtAddResult
@@ -328,10 +328,14 @@ class CommitPool(SourcePoolRig):
         boot_id: str = BOOT,
         query=None,
     ):
+
+        def queue_level(**kw):  # looked up at each call: a test may replace it
+            return db.import_queue_level(**kw)
+
         super().__init__(
             db,
             source="upload_import",
-            queue_level=lambda **kw: db.import_queue_level(**kw),
+            queue_level=queue_level,
             make_worker=make_commit_worker,
             hard_maximum=hard_maximum,
             budget=budget,

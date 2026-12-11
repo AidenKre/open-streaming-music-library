@@ -111,7 +111,7 @@ def _flush_failed_edit(tmp_path, monkeypatch, caplog=None):
     return library, audio, original, dest, db, track, pending, editor, result
 
 
-# --- the writers wait for the durable point --------------------------------------------------------
+# --- the writers wait for the durable point -------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -141,7 +141,7 @@ def test_a_failed_flush_keeps_the_old_master_and_the_row_and_the_edit_succeeds(
     assert str(tmp_path) not in line and audio.name not in line
 
 
-# --- a later edit, conversion or idle pass settles it ----------------------------------------------
+# --- a later edit, conversion or idle pass settles it ---------------------------------------------
 
 
 def test_the_next_edit_of_the_track_deletes_the_old_master_once_a_flush_succeeds(
@@ -162,7 +162,7 @@ def test_the_next_edit_of_the_track_deletes_the_old_master_once_a_flush_succeeds
 
 
 def test_an_old_master_that_vanished_meanwhile_lets_the_row_go(tmp_path, monkeypatch):
-    library, audio, _original, dest, db, _track, pending, editor, _ = _flush_failed_edit(
+    library, audio, _original, dest, db, _track, pending, _, _ = _flush_failed_edit(
         tmp_path, monkeypatch
     )
     audio.unlink()
@@ -227,7 +227,7 @@ def test_a_file_at_the_old_path_that_is_no_longer_the_same_file_is_never_deleted
 def test_an_unregistered_row_of_the_same_shape_still_waits_for_startup(tmp_path, monkeypatch):
     """Guard: only this process's own remembered rows are settled at runtime; a
     finisher that does not know the row (another process left it) defers it."""
-    library, audio, original, _dest, db, _track, _pending, editor, _ = _flush_failed_edit(
+    library, audio, original, _dest, db, _track, _pending, _, _ = _flush_failed_edit(
         tmp_path, monkeypatch
     )
     _durable(monkeypatch, db, [True])
@@ -238,7 +238,7 @@ def test_an_unregistered_row_of_the_same_shape_still_waits_for_startup(tmp_path,
     assert [e["intent"] for e in db.list_journal_entries()] == ["relocate"]
 
 
-# --- conversions -----------------------------------------------------------------------------------
+# --- conversions ----------------------------------------------------------------------------------
 
 
 def _converting(tmp_path, monkeypatch, answers):

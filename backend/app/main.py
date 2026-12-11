@@ -29,13 +29,11 @@ from app.core.operator_log import operator_logger
 from app.database import (
     ANY_OWNER,
     Database,
-    DatabaseContext,
     DatabaseRefused,
     server_database,
 )
 from app.library import Library, library_root
 from app.library_folders import FolderChoice
-from app.models import Track
 from app.routers.app_info import router as app_info_router
 from app.routers.auth import router as auth_router
 from app.routers.catalog import router as catalog_router
@@ -118,7 +116,6 @@ from app.services.settle_check import SettleCheck, make_settle_refresh
 from app.services.size_pass import SizePass
 from app.services.startup_recovery import StartupStep, run_startup_recovery
 from app.services.storage_ledger import StorageLedger
-from app.services.track_edit import WriteMode
 from app.services.track_editor import (
     PendingOldMasters,
     TrackEditor,
@@ -161,7 +158,8 @@ async def lifespan(_app: FastAPI):
         shutdown_event()
 
 
-# The POSIX instance lock (taken in startup_event) lets one process own the data folder; run with --workers 1.
+# The POSIX instance lock (taken in startup_event) lets
+# one process own the data folder; run with --workers 1.
 app = FastAPI(lifespan=lifespan)
 app.include_router(uploads_router)
 app.include_router(deletions_router)
@@ -426,7 +424,8 @@ def startup_event():
     except BaseException:
         try:
             _teardown(app.state)
-        except Exception as e:  # the start-up error stays the one raised
+        # Reason: The start-up error stays the one raised.
+        except Exception as e:  # noqa: BLE001
             logger.warning("stopping after a failed start-up failed: %s", type(e).__name__)
         raise
     # Registered only once startup succeeded: a failed start-up's teardown has no hook to remove.
@@ -463,7 +462,8 @@ def _startup_locked():
     default_quality = _build_caches(encoded_cache_dir)
     start_up_janitor = _recover(database, uploads_root, staging_dir)
 
-    # Each goes on app.state before it starts: the teardown of a failed start-up stops what app.state holds.
+    # Each goes on app.state before it starts: the teardown
+    # of a failed start-up stops what app.state holds.
     _start_work_pool(database)
     _start_encoder(database, default_quality)
     _start_conversions(database, staging_dir)
@@ -789,7 +789,8 @@ def _prepare_user_import_folders(database: Database) -> list[dict]:
             import_dir=settings.import_dir,
             user_import_dir=settings.user_import_dir,
         )
-    except Exception as e:
+    # Reason: The filesystem check is a warning only and never stops the start-up.
+    except Exception as e:  # noqa: BLE001
         logger.warning("filesystem check failed: %s", type(e).__name__)
     return folders_waiting_for_room
 
@@ -1053,7 +1054,8 @@ def _start_identity_workers() -> None:
         )
     else:
         operator_logger.warning(
-            "The identity worker is off: copies of tracks that have no audio hash yet cannot be found."
+            "The identity worker is off: copies of tracks that have no audio hash yet cannot be "
+            "found."
         )
 
 
@@ -1238,8 +1240,9 @@ def _background_workers(state) -> list[tuple[object, object]]:
             continue
         registry = getattr(state, registry_name, None) if registry_name else None
         # A state name holds one worker or a list of instances.
-        for worker in held if isinstance(held, (list, tuple)) else (held,):
-            found.append((worker, registry))
+        found.extend(
+            (worker, registry) for worker in (held if isinstance(held, (list, tuple)) else (held,))
+        )
     return found
 
 
@@ -1250,12 +1253,14 @@ def _request_stop(workers) -> None:
     for i, (worker, registry) in enumerate(workers):
         try:
             worker.request_stop()
-        except Exception as e:
+        # Reason: One worker's failed stop request must not keep the others from being asked.
+        except Exception as e:  # noqa: BLE001
             logger.warning("background worker stop request failed: %s", type(e).__name__)
         if registry is not None and not any(later is registry for _, later in workers[i + 1 :]):
             try:
                 registry.close()
-            except Exception as e:
+            # Reason: A registry that fails to close must not stop the rest of the shutdown.
+            except Exception as e:  # noqa: BLE001
                 logger.warning("kill registry close failed: %s", type(e).__name__)
 
 
@@ -1267,7 +1272,8 @@ def _join(workers) -> None:
     for worker, _ in workers:
         try:
             worker.join(timeout=max(0.0, deadline - time.monotonic()))
-        except Exception as e:
+        # Reason: One worker's failed join must not keep the others from being joined.
+        except Exception as e:  # noqa: BLE001
             logger.warning("background worker join failed: %s", type(e).__name__)
 
 
@@ -1286,7 +1292,8 @@ def _close_lastfm_client(client) -> None:
     """Closes the given Last.fm client; a failure never propagates."""
     try:
         client.close()
-    except Exception as e:
+    # Reason: A failure of the close never propagates, as the docstring states.
+    except Exception as e:  # noqa: BLE001
         logger.warning("Last.fm client close failed: %s", type(e).__name__)
 
 
@@ -1318,7 +1325,8 @@ def _teardown(state, *, before_lock_release=None):
     def step(fn, *args, **kwargs):
         try:
             return fn(*args, **kwargs)
-        except Exception as e:  # the rest still stops; the first error is raised at the end
+        # Reason: The rest still stops; the first error is raised at the end.
+        except Exception as e:  # noqa: BLE001
             if errors:
                 logger.warning("stop step failed: %s", type(e).__name__)
             errors.append(e)

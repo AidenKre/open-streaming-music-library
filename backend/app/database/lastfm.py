@@ -86,7 +86,8 @@ class LastfmPart(DatabaseCore):
             conn.execute(
                 "INSERT INTO lastfm_connections (owner_id, pending_token_enc,"
                 " pending_token_expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
-                " ON CONFLICT(owner_id) DO UPDATE SET pending_token_enc = excluded.pending_token_enc,"
+                " ON CONFLICT(owner_id) DO UPDATE SET"
+                " pending_token_enc = excluded.pending_token_enc,"
                 " pending_token_expires_at = excluded.pending_token_expires_at,"
                 " updated_at = excluded.updated_at",
                 (owner, token_enc, expires_at, now, now),
@@ -265,14 +266,16 @@ class LastfmPart(DatabaseCore):
                 return None
             order = " ORDER BY listened_at_s, created_at, event_uuid"
             rows = conn.execute(
-                "SELECT event_uuid, CAST(payload AS BLOB) AS payload FROM scrobble_outbox WHERE owner_id = ?"
+                "SELECT event_uuid, CAST(payload AS BLOB) AS payload FROM scrobble_outbox"
+                " WHERE owner_id = ?"
                 " AND status = 'pending' AND alone = 1 AND listened_at_s <= ?"
                 " AND listened_at_s >= ?" + order + " LIMIT 1",
                 (owner, listened_by_s, listened_since_s),
             ).fetchall()
             if not rows:
                 rows = conn.execute(
-                    "SELECT event_uuid, CAST(payload AS BLOB) AS payload FROM scrobble_outbox WHERE owner_id = ?"
+                    "SELECT event_uuid, CAST(payload AS BLOB) AS payload FROM scrobble_outbox"
+                    " WHERE owner_id = ?"
                     " AND status = 'pending' AND alone = 0 AND listened_at_s <= ?"
                     " AND listened_at_s >= ?" + order + " LIMIT ?",
                     (owner, listened_by_s, listened_since_s, limit),
@@ -352,7 +355,8 @@ class LastfmPart(DatabaseCore):
 
     def mark_lastfm_needs_reconnect(self, connection_id, session_key_enc, now, *, owner_id) -> None:
         """Sets needs_reconnect on the owner's connection, only if it is still the same
-        connection holding the same stored key (a replaced or repaired one is untouched). opted_in never changes."""
+        connection holding the same stored key (a replaced or
+        repaired one is untouched). opted_in never changes."""
         owner = _require_owner(owner_id)
         with self._connection(commit=True, immediate=True) as conn:
             conn.execute(
@@ -423,10 +427,12 @@ class LastfmPart(DatabaseCore):
                 " WHERE owner_id = ? AND (status = 'pending' OR done_at >= ?) GROUP BY status",
                 (owner, done_since),
             ):
-                counts[status] = n
+                # Reason: the counts start at zero for every status and the rows overwrite them.
+                counts[status] = n  # noqa: PERF403
             problems = []
             for row in conn.execute(
-                "SELECT CAST(payload AS BLOB) AS payload, listened_at_s, status, result_code FROM scrobble_outbox"
+                "SELECT CAST(payload AS BLOB) AS payload, listened_at_s, status, result_code"
+                " FROM scrobble_outbox"
                 " WHERE owner_id = ? AND status IN ('ignored','failed','dropped')"
                 " AND done_at >= ? ORDER BY done_at DESC, listened_at_s DESC, event_uuid LIMIT ?",
                 (owner, done_since, problem_limit),

@@ -59,7 +59,7 @@ def _cols(db, uuid_id, *names):
     return tuple(row[n] for n in names)
 
 
-# --- tool appears / disappears ---------------------------------------------------------------------------
+# --- tool appears / disappears --------------------------------------------------------------------
 
 
 def test_a_fingerprinter_appearing_queues_every_unavailable_print(db):
@@ -182,7 +182,7 @@ def test_present_absent_present_does_not_flap_a_library(db):
     assert _table(db) == start
 
 
-# --- algorithm change --------------------------------------------------------------------------------------
+# --- algorithm change -----------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("state", ["current", "too_short", "low_information", "failed"])
@@ -270,7 +270,7 @@ def test_without_a_fingerprinter_no_algorithm_re_queues_anything(db):
     assert _cols(db, uuid_id, "fp_state", "match_state") == ("current", "current")
 
 
-# --- failed prints ------------------------------------------------------------------------------------------
+# --- failed prints --------------------------------------------------------------------------------
 
 
 def test_a_failed_print_is_retried_after_a_tool_version_change(db):
@@ -392,7 +392,7 @@ def test_a_failing_fingerprint_transition_never_stops_startup(db, monkeypatch, c
     assert identity(db, uuid_id) is not None  # the other parts still ran
 
 
-# --- an unreadable file (exact layer failed) never strands its print as pending ---------------------------
+# --- an unreadable file (exact layer failed) never strands its print as pending -------------------
 
 
 UNREADABLE = {
@@ -439,7 +439,8 @@ def test_after_any_reconcile_no_print_waits_behind_a_failed_exact_layer(db):
     _reconcile(db, present=True)
     stranded = sql(
         db,
-        "SELECT uuid_id FROM track_audio_identity WHERE exact_state = 'failed' AND fp_state = 'pending'",
+        "SELECT uuid_id FROM track_audio_identity WHERE exact_state = 'failed' AND "
+        "fp_state = 'pending'",
     )
     assert stranded == []
 
@@ -452,7 +453,7 @@ def test_a_fingerprinter_appearing_fails_a_pending_print_stranded_behind_a_faile
     assert _cols(db, uuid_id, "fp_state", "fp_algorithm", "attempts") == ("failed", ALG, 3)
 
 
-# --- a failed print and tool availability -------------------------------------------------------------------------------------------
+# --- a failed print and tool availability ---------------------------------------------------------
 
 
 def test_a_print_failed_with_its_unreadable_file_keeps_no_blob(db):
@@ -460,8 +461,8 @@ def test_a_print_failed_with_its_unreadable_file_keeps_no_blob(db):
     uuid_id = add_track(db, "/m/a.flac", identity={**UNREADABLE, "fp_state": "unavailable"})
     sql(
         db,
-        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-        "VALUES (?, 'fpcalc', 'chromaprint-2', 9.0, 1, x'00000000')",
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, "
+        "item_count, data) VALUES (?, 'fpcalc', 'chromaprint-2', 9.0, 1, x'00000000')",
         (uuid_id,),
     )
     _reconcile(db, present=True)

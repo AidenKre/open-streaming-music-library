@@ -252,8 +252,8 @@ ROW_COLUMNS = {"exact_state": "failed", "computed_at": 1, "fp_state": "unavailab
 def _plant_identity(db, staged, rowid):
     sql(
         db,
-        "INSERT INTO upload_item_audio_identity (rowid, owner_id, item_uuid, exact_state, computed_at,"
-        " fp_state) VALUES (?, ?, ?, 'failed', 1, 'unavailable')",
+        "INSERT INTO upload_item_audio_identity (rowid, owner_id, item_uuid, "
+        "exact_state, computed_at, fp_state) VALUES (?, ?, ?, 'failed', 1, 'unavailable')",
         (rowid, staged["owner_id"], staged["item_uuid"]),
     )
 
@@ -266,9 +266,8 @@ def test_retrying_a_failed_item_that_holds_the_newest_identity_row_keeps_the_wat
     failed = stage_item(db, music / ".uploads", state="validating")
     sql(
         db,
-        "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', error_message = 'x',"
-        " error_retryable = 1"
-        " WHERE owner_id = ? AND item_uuid = ?",
+        "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', "
+        "error_message = 'x', error_retryable = 1 WHERE owner_id = ? AND item_uuid = ?",
         (failed["owner_id"], failed["item_uuid"]),
     )
     _plant_identity(db, conflict, 50)
@@ -291,9 +290,8 @@ def _retryable_failed_item(db, music):
     failed = stage_item(db, music / ".uploads", state="validating")
     sql(
         db,
-        "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', error_message = 'x',"
-        " error_retryable = 1"
-        " WHERE owner_id = ? AND item_uuid = ?",
+        "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', "
+        "error_message = 'x', error_retryable = 1 WHERE owner_id = ? AND item_uuid = ?",
         (failed["owner_id"], failed["item_uuid"]),
     )
     return failed
@@ -303,9 +301,10 @@ def _plant_exact_identity(db, staged, rowid, content):
     exact = exact_for(content)
     sql(
         db,
-        "INSERT INTO upload_item_audio_identity (rowid, owner_id, item_uuid, exact_state, exact_kind,"
-        " exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, tool_versions, fp_state)"
-        " VALUES (?, ?, ?, 'current', ?, ?, ?, ?, ?, 1, 'ffmpeg 8.1', 'unavailable')",
+        "INSERT INTO upload_item_audio_identity (rowid, owner_id, item_uuid, "
+        "exact_state, exact_kind, exact_digest, sample_rate_hz, channels, bits_per_sample, "
+        "computed_at, tool_versions, fp_state) VALUES (?, ?, ?, 'current', ?, ?, ?, ?, ?, 1, "
+        "'ffmpeg 8.1', 'unavailable')",
         (
             rowid,
             staged["owner_id"],

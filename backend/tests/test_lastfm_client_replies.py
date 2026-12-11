@@ -212,7 +212,8 @@ def test_a_reply_declaring_an_unusable_encoding_is_read_as_utf8_on_the_retry(enc
 def test_numeric_references_to_illegal_characters_are_stripped_on_the_retry():
     fake = FakeLastfm(
         xml_reply(
-            '<lfm status="ok"><session><name>so&#1;me&#x1F;one&#0;</name><key>k&#x0b;2</key></session></lfm>'
+            '<lfm status="ok"><session><name>so&#1;me&#x1F;one&#0;</name><key>k&#x0b;'
+            "2</key></session></lfm>"
         )
     )
 
@@ -225,7 +226,8 @@ def test_numeric_references_to_illegal_characters_are_stripped_on_the_retry():
 def test_numeric_references_to_legal_characters_are_kept():
     fake = FakeLastfm(
         xml_reply(
-            '<lfm status="ok"><session><name>Bj&#246;rk&#x1;&#38;Co</name><key>k</key></session></lfm>'
+            '<lfm status="ok"><session><name>Bj&#246;rk&#x1;&#38;Co</name><key>'
+            "k</key></session></lfm>"
         )
     )
 

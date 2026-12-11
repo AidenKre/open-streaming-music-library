@@ -27,7 +27,10 @@ from tests.upload_zip_fixtures import tiny_limits
 
 OPERATOR = "uvicorn.error"
 OWNER = 7
-DELETED = f"An archive in an import folder of user {OWNER} was imported in full (2 audio files) and deleted."
+DELETED = (
+    f"An archive in an import folder of user {OWNER} was imported in full (2 audio "
+    "files) and deleted."
+)
 
 
 def _ingestor(tmp_path, organize=None):
@@ -35,7 +38,7 @@ def _ingestor(tmp_path, organize=None):
         IngestorContext(
             workspace_dir=tmp_path / "workspace" / f"u{OWNER}",
             organize_function=organize or MagicMock(return_value=ImportOutcome.IMPORTED),
-            archives=ArchiveUnpacker(owner_id=OWNER, ledger=None, limits=lambda: tiny_limits()),
+            archives=ArchiveUnpacker(owner_id=OWNER, ledger=None, limits=tiny_limits),
         )
     )
 
@@ -642,7 +645,7 @@ def test_an_archive_without_room_tells_the_watcher_its_workspace_estimate_and_fl
         IngestorContext(
             workspace_dir=workspace,
             organize_function=MagicMock(return_value=ImportOutcome.IMPORTED),
-            archives=ArchiveUnpacker(owner_id=OWNER, ledger=ledger, limits=lambda: tiny_limits()),
+            archives=ArchiveUnpacker(owner_id=OWNER, ledger=ledger, limits=tiny_limits),
         )
     )
 

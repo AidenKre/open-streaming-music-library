@@ -678,7 +678,7 @@ def _any_owner_sites() -> set[tuple[str, str]]:
             continue  # the definition, the class that applies it, a re-export
         _, tree = source_and_tree(path)
 
-        def visit(node, scope):
+        def visit(node, scope, relative=relative):
             for child in ast.iter_child_nodes(node):
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     visit(child, f"{scope}.{child.name}" if scope else child.name)
@@ -724,7 +724,7 @@ def _attribute_sites(*names: str) -> set[tuple[str, str]]:
     for path in sorted(APP_DIR.rglob("*.py")):
         relative = path.relative_to(APP_DIR).as_posix()
 
-        def visit(node, scope):
+        def visit(node, scope, relative=relative):
             for child in ast.iter_child_nodes(node):
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     if isinstance(child, ast.FunctionDef) and child.name in names:

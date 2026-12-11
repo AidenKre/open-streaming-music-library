@@ -56,7 +56,8 @@ def staged_in(db, music, state, **kwargs):
     staged = stage_item(db, music / ".uploads", state="review_ready", **kwargs)
     sql(
         db,
-        f"UPDATE upload_items SET state = ?{_REQUIRED.get(state, '')} WHERE owner_id = ? AND item_uuid = ?",
+        f"UPDATE upload_items SET state = ?{_REQUIRED.get(state, '')} WHERE owner_id = "
+        "? AND item_uuid = ?",
         (state, staged["owner_id"], staged["item_uuid"]),
     )
     return staged
@@ -244,8 +245,8 @@ def test_a_leftover_part_the_janitor_cannot_remove_keeps_its_reservation(db, mus
     )
     sql(
         db,
-        "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, created_at)"
-        " VALUES (?, 'upload_receive', ?, 4, NULL, 0)",
+        "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, "
+        "lease_boot_id, created_at) VALUES (?, 'upload_receive', ?, 4, NULL, 0)",
         (staged["owner_id"], staged["item_uuid"]),
     )
     real = ReceiptFiles.remove
@@ -417,9 +418,10 @@ def ended_without_sources(db, music, batch_sizes):
         )
         conn.executemany(
             "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index, "
-            "expected_bytes, expected_sha256, received_bytes, received_sha256, source_path, part_path, "
-            "state, lease_boot_id, created_at, progress_at, updated_at, result_track_uuid, "
-            "result_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, ?, ?, ?, ?, ?)",
+            "expected_bytes, expected_sha256, received_bytes, received_sha256, "
+            "source_path, part_path, state, lease_boot_id, created_at, progress_at, updated_at, "
+            "result_track_uuid, result_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, "
+            "?, NULL, ?, ?, ?, ?, ?)",
             items,
         )
         conn.executemany(
@@ -486,7 +488,8 @@ def test_an_item_that_ends_between_two_passes_is_visited_by_the_second(db, music
 
     sql(
         db,
-        "UPDATE upload_items SET state = 'cancelled', updated_at = ? WHERE owner_id = ? AND item_uuid = ?",
+        "UPDATE upload_items SET state = 'cancelled', updated_at = ? WHERE owner_id = "
+        "? AND item_uuid = ?",
         (NOW + 10, staged["owner_id"], staged["item_uuid"]),
     )
     clock.now = NOW + 3600
@@ -513,7 +516,8 @@ def _ended_between_passes(db, music, stamp):
 
     sql(
         db,
-        "UPDATE upload_items SET state = 'cancelled', updated_at = ? WHERE owner_id = ? AND item_uuid = ?",
+        "UPDATE upload_items SET state = 'cancelled', updated_at = ? WHERE owner_id = "
+        "? AND item_uuid = ?",
         (stamp, staged["owner_id"], staged["item_uuid"]),
     )
     clock.now = NOW + 3600

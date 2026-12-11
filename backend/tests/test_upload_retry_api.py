@@ -115,8 +115,8 @@ def test_a_retry_revalidates_from_scratch(env):
     # A stale identity row from an earlier attempt must not short-cut the probe.
     sql(
         env.db,
-        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at, fp_state) "
-        "VALUES (?, ?, 'failed', 1, 'unavailable')",
+        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, "
+        "computed_at, fp_state) VALUES (?, ?, 'failed', 1, 'unavailable')",
         (env.admin, staged["item_uuid"]),
     )
     sql(
@@ -145,8 +145,8 @@ def test_a_retry_deletes_a_stale_identity_row_at_once_when_a_newer_row_exists(en
     staged = _failed(env, probe_timeout())
     sql(
         env.db,
-        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at, fp_state) "
-        "VALUES (?, ?, 'failed', 1, 'unavailable')",
+        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, "
+        "computed_at, fp_state) VALUES (?, ?, 'failed', 1, 'unavailable')",
         (env.admin, staged["item_uuid"]),
     )
     sql(

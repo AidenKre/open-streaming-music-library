@@ -307,7 +307,8 @@ def test_the_database_path_is_handed_only_to_a_sqlite_open():
 def test_a_matching_helper_given_the_database_path_outside_its_builder_is_refused():
     elsewhere = (
         "def _build_another_helper(database, pool):\n"
-        "    return MatchingHelper(database_path=database.context.database_path, token=pool.matcher_token)\n"
+        "    return MatchingHelper(database_path=database.context.database_path, "
+        "token=pool.matcher_token)\n"
     )
     builder = elsewhere.replace("_build_another_helper", "_build_matching_helper")
 
@@ -526,7 +527,9 @@ def test_a_seen_open_fails_the_test_at_its_end(tmp_path):
     finally:
         database.close()
 
-    with pytest.raises(pytest.fail.Exception, match="opened .*db.sqlite itself while a connection"):
+    with pytest.raises(
+        pytest.fail.Exception, match=r"opened .*db.sqlite itself while a connection"
+    ):
         check_no_raw_database_open()
     check_no_raw_database_open()  # the record was emptied: this test itself ends clean
 

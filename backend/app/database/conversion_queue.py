@@ -9,7 +9,6 @@ It imports the shared core and nothing from ``app.services``.
 """
 
 from collections.abc import Callable
-from typing import Optional
 
 from app.core.owner import _and_owner, _require_owner
 from app.database.core import CONVERSION_JOB_COLUMNS, DatabaseCore
@@ -63,7 +62,8 @@ class ConversionQueuePart(DatabaseCore):
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection(commit=True) as conn:
             cursor = conn.execute(
-                "UPDATE conversion_jobs SET status = 'queued', error_text = NULL, retryable = NULL, "
+                "UPDATE conversion_jobs SET status = 'queued', error_text = NULL, "
+                "retryable = NULL, "
                 "updated_at = unixepoch() WHERE id = ? AND status = 'running'" + suffix,
                 (job_id, *params),
             )

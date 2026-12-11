@@ -217,7 +217,8 @@ def nfc_track_metadata(meta: TrackMetaData) -> TrackMetaData:
 
 # For now, organization is as follows:
 # If a song has an artist it will go somewhere in music_library_dir / artist
-# Only if a song has an artist and an album, it will go somewhere in music_library_dir / artists / album
+# Only if a song has an artist and an album, it will go somewhere in
+# music_library_dir / artists / album
 # All otherwise, just go in music_library_dir
 
 
@@ -276,7 +277,8 @@ class OrganizerContext:
         if not self.should_organize_files and self.should_copy_files:
             raise ValueError(
                 "If files are not being organized (should_organize_files is False), "
-                "then files remain in their existing location. Therefore, should_copy_files must be False."
+                "then files remain in their existing location. "
+                "Therefore, should_copy_files must be False."
             )
 
 
@@ -308,7 +310,8 @@ class Organizer:
             return None
         try:
             return ctx.compute_identity(file_path, codec)
-        except Exception as e:
+        # Reason: The identity never changes the import outcome; a failure leaves it pending.
+        except Exception as e:  # noqa: BLE001
             logger.warning("audio identity compute failed at ingest: %s", type(e).__name__)
             return None
 
@@ -319,7 +322,7 @@ class Organizer:
         if self.ctx.should_copy_files:
             raise NotImplementedError("Organizer does not support copying yet")
 
-        # Case: Organizing and Moving (not copying)
+        # The case of organizing and moving (not copying).
         # A loose import file is looked at and moved inside its folder, opened once by the ingest.
         source = opened_source.get()
         if source is not None and source.path != file_path:
@@ -344,12 +347,14 @@ class Organizer:
         if other_device:
             if importing_archive_members.get():
                 logger.warning(
-                    "could not move a file: MUSIC_LIBRARY_DIR/.import-unpack, where archives are unpacked,"
+                    "could not move a file: MUSIC_LIBRARY_DIR/.import-unpack, "
+                    "where archives are unpacked,"
                     " and the user's music folder are on different filesystems"
                 )
             else:
                 logger.warning(
-                    "could not move a file: the import folder and the music library are on different filesystems"
+                    "could not move a file: the import folder and the music library are on "
+                    "different filesystems"
                 )
             return ImportOutcome.MOVE_FAILED
         try:
@@ -365,7 +370,8 @@ class Organizer:
             return ImportOutcome.TOOL_UNAVAILABLE
 
         if trackmetadata is None or trackmetadata.is_empty():
-            # A file that left its path during the check is an attempt to redo, not a refusal of its content.
+            # A file that left its path during the check is an
+            # attempt to redo, not a refusal of its content.
             if left_its_path(file_path, source):
                 return ImportOutcome.CHANGED
             operator_logger.warning(
@@ -518,7 +524,8 @@ class Organizer:
                     return ImportOutcome.MOVE_FAILED
                 return None
             if importing_archive_members.get():
-                # The archive may be deleted once its rows are in: the rename first reaches the disk.
+                # The archive may be deleted once its rows
+                # are in: the rename first reaches the disk.
                 flush_move(destination_path, file_path, self.ctx.music_library_dir)
             track = Track(file_path=destination_path, metadata=metadata, audio_identity=identity)
             try:
@@ -682,7 +689,8 @@ class Organizer:
                     return self.ctx.add_to_database(track)
                 except CoverArtGone:
                     pass
-                except Exception as e:
+                # Reason: Any failure of the retry ends as not added, with a line for the operator.
+                except Exception as e:  # noqa: BLE001
                     operator_logger.warning(
                         "Retry after vanished cover art failed for %s: %s",
                         track.file_path.name,

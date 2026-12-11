@@ -650,7 +650,7 @@ def _fail_the_transcode(monkeypatch):
 
 
 def _enqueue_and_run(tmp_path, monkeypatch, **world):
-    _db, orch, coordinator, spy, track = _world_with_art(tmp_path, **world)
+    _db, orch, coordinator, _, track = _world_with_art(tmp_path, **world)
     asked = _figures(orch, monkeypatch)
     _fail_the_transcode(monkeypatch)
     orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
@@ -678,7 +678,7 @@ def test_a_cover_whose_size_cannot_be_read_reserves_the_unknown_figure(tmp_path,
 
 
 def test_a_cover_file_that_is_gone_reserves_the_unknown_figure(tmp_path, monkeypatch):
-    _db, orch, coordinator, spy, track = _world_with_art(tmp_path, has_art=True, art_size=1000)
+    _db, orch, coordinator, _, track = _world_with_art(tmp_path, has_art=True, art_size=1000)
     (tmp_path / "cover.jpg").unlink()
     asked = _figures(orch, monkeypatch)
     _fail_the_transcode(monkeypatch)
@@ -691,7 +691,7 @@ def test_a_cover_file_that_is_gone_reserves_the_unknown_figure(tmp_path, monkeyp
 
 def test_near_the_floor_an_unknown_cover_is_refused_at_enqueue(tmp_path):
     # Room for today's figure (16 MiB and a little) but not for two unknown covers.
-    db, orch, _coordinator, spy, track = _world_with_art(tmp_path, has_art=True, free=20 * MIB)
+    db, orch, _coordinator, _, track = _world_with_art(tmp_path, has_art=True, free=20 * MIB)
 
     with pytest.raises(conv_mod.InsufficientDiskSpace) as refused:
         orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
@@ -702,13 +702,13 @@ def test_near_the_floor_an_unknown_cover_is_refused_at_enqueue(tmp_path):
 
 
 def test_the_same_track_without_a_cover_is_admitted_with_that_room(tmp_path):
-    _db, orch, _coordinator, spy, track = _world_with_art(tmp_path, has_art=False, free=20 * MIB)
+    _db, orch, _coordinator, _, track = _world_with_art(tmp_path, has_art=False, free=20 * MIB)
 
     assert orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
 
 
 def test_no_tool_is_started_to_learn_the_cover_size(tmp_path, monkeypatch):
-    _db, orch, _coordinator, spy, track = _world_with_art(tmp_path, has_art=True, art_size=1000)
+    _db, orch, _coordinator, _, track = _world_with_art(tmp_path, has_art=True, art_size=1000)
 
     def no_tool(*args, **kwargs):
         raise AssertionError("a tool was started")

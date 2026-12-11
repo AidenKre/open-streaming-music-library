@@ -1,6 +1,8 @@
 """``current_library()`` binds the request principal's ``Library``, not the master
 admin's."""
 
+from typing import Annotated
+
 import pytest
 from fastapi import Depends, HTTPException
 from fastapi.testclient import TestClient
@@ -84,7 +86,7 @@ def _add_root_route(app):
     auth middleware and the real ``current_library`` dependency."""
 
     @app.get("/test-only/library")
-    def library_seen(library: Library = Depends(current_library)):
+    def library_seen(library: Annotated[Library, Depends(current_library)]):
         return {"owner_id": library.owner_id, "root": str(library.root)}
 
 

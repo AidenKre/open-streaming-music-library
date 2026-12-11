@@ -5,7 +5,6 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, replace
 from pathlib import Path
-from typing import Optional
 
 from app.database.tracks import year_from_date
 from app.models.edit_fields import EDIT_FIELD_SPECS
@@ -16,7 +15,6 @@ from app.services.ffmpeg_runner import (
     CaptureOverflow,
     CaptureTimeout,
     FfmpegError,
-    FfmpegProcessRegistry,
     ToolOptions,
     describe_tool_error,
     run_capture,
@@ -147,8 +145,10 @@ def write_metadata_tags(
         raise TagReadbackError("re-probe of written file failed")
 
 
-# TODO: Handle non printable characters in metadata (remember the UniBe@t thingy where there were windows /r/n invisible characters...)
-# TODO: possible search database to see if artist/album already exists? and match capitalization? might be confusing...
+# TODO: Handle non printable characters in metadata (remember the
+# UniBe@t thingy where there were windows /r/n invisible characters...)
+# TODO: possible search database to see if artist/album already
+# exists? and match capitalization? might be confusing...
 
 
 class ProbeUnavailable(RuntimeError):

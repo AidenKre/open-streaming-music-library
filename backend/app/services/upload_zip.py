@@ -212,7 +212,8 @@ def _bounded_zip(fp, limits) -> zipfile.ZipFile:
     the limits' ``central_directory_bytes_per_member``."""
     cap = limits.max_archive_entries
     fp.seek(0)
-    # Private helper, but it bounds ZipFile's in-memory parse of the central directory before it happens.
+    # Private helper, but it bounds ZipFile's in-memory
+    # parse of the central directory before it happens.
     endrec = zipfile._EndRecData(fp)
     if endrec is None:
         raise ValidationFailed(errors.upload_archive_invalid())
@@ -246,14 +247,17 @@ def _zip_read_errors():
 
 def inspect_archive(path, limits) -> ArchivePlan:
     """``path`` is a path, or a binary file already open (it is read, not closed)."""
-    with _zip_read_errors():
-        with nullcontext(path) if hasattr(path, "read") else open(path, "rb") as fp:
-            with _bounded_zip(fp, limits) as zf:
-                return plan_zip(zf, fp, limits)
+    with (
+        _zip_read_errors(),
+        nullcontext(path) if hasattr(path, "read") else open(path, "rb") as fp,
+        _bounded_zip(fp, limits) as zf,
+    ):
+        return plan_zip(zf, fp, limits)
 
 
 def plan_zip(zf, fp, limits) -> ArchivePlan:
-    """The plan of the archive ``zf`` is open on, read from ``fp``; one parse of the central directory."""
+    """The plan of the archive ``zf`` is open on, read
+    from ``fp``; one parse of the central directory."""
     cap = limits.max_archive_entries
     with _zip_read_errors():
         infos = zf.infolist()
@@ -316,7 +320,8 @@ def check_member(
     uploads and import folders). Raises ``ValidationFailed``
     for an unsafe path, a case-insensitive duplicate (``seen`` collects the
     folded names), a nested archive, or an audio member over the ratio cap. Returns the
-    normalized name of an audio candidate, or None for a directory or a skipped entry (the caller counts the skipped ones).
+    normalized name of an audio candidate, or None for a directory
+    or a skipped entry (the caller counts the skipped ones).
 
     ``refused`` is the format's own refusal for this entry (an UploadError),
     raised after the path checks so every format reports in the same order.
@@ -595,7 +600,8 @@ class ZipExpander:
                 return CheckOutcome.STALE
             self._after_publish(run, children, path)
             return CheckOutcome.EXPANDED
-        except Exception as exc:
+        # Reason: Any failure is mapped and raised by the failure handler.
+        except Exception as exc:  # noqa: BLE001
             self._on_failure(exc, run, token, stopping)
         finally:
             opened.close()
@@ -606,7 +612,8 @@ class ZipExpander:
     @staticmethod
     def _open_and_plan(path, limits, opened):
         with _zip_read_errors():
-            fp = opened.enter_context(open(path, "rb"))
+            # Reason: The file is entered into the caller's exit stack, which closes it.
+            fp = opened.enter_context(open(path, "rb"))  # noqa: SIM115
             zf = opened.enter_context(_bounded_zip(fp, limits))
             return zf, plan_zip(zf, fp, limits)
 
@@ -639,7 +646,8 @@ class ZipExpander:
                 counts=unpacked,
                 credit=path.stat().st_size,
             )
-            # The overhead uses import_unpack: the same flags (floor only, not counted); its subject is the upload item.
+            # The overhead uses import_unpack: the same flags (floor
+            # only, not counted); its subject is the upload item.
             run.overhead = self._ledger.reserve(
                 owner_id=run.owner,
                 purpose=IMPORT_UNPACK,
@@ -679,7 +687,8 @@ class ZipExpander:
         return children
 
     def _publish(self, run, children, by_name, block) -> bool:
-        """Publishes the staged children in chunks, into ``run.published``; False when the run is stale."""
+        """Publishes the staged children in chunks, into
+        ``run.published``; False when the run is stale."""
         costs = {c["item_uuid"]: by_name[c["member_order_key"]].declared_bytes for c in children}
         overheads = {
             c["item_uuid"]: disk_cost(by_name[c["member_order_key"]].declared_bytes, block)
@@ -711,7 +720,8 @@ class ZipExpander:
         return True
 
     def _after_publish(self, run, children, path) -> None:
-        try:  # past the flip nothing may reach the failure handler (it would discard published files)
+        # past the flip nothing may reach the failure handler (it would discard published files)
+        try:
             # A child cancelled while it was being staged is not published; its file goes.
             self._discard_children(run.owner, _unpublished(children, run.published))
             release_staged_source(  # the path was checked inside the owner's stage above
@@ -725,7 +735,8 @@ class ZipExpander:
                 owner_id=run.owner,
                 remove=remove_verified,
             )
-        except Exception as e:
+        # Reason: The archive is expanded; a source not released is only logged.
+        except Exception as e:  # noqa: BLE001
             log.warning("expanded archive not released: %s", type(e).__name__)
 
     def _on_failure(self, exc, run, token, stopping):
@@ -733,10 +744,12 @@ class ZipExpander:
         if stopping() and not token.cancelled:
             # A restart reuses the manifest and overwrites the files; record nothing.
             if isinstance(exc, ValidationInterrupted):
-                raise
+                # Reason: Only called from an except block, so this re-raises the step's exception.
+                raise  # noqa: PLE0704
             raise ValidationInterrupted() from exc
         if is_sqlite_busy(exc):
-            # The run is given back and tried again: what it staged and did not publish waits for it.
+            # The run is given back and tried again: what
+            # it staged and did not publish waits for it.
             kept_members.keep(
                 run.kept_key,
                 [
@@ -748,7 +761,8 @@ class ZipExpander:
                 batch_uuid=run.claimed["batch_uuid"],
                 files=self._files,
             )
-            raise
+            # Reason: Only called from an except block, so this re-raises the step's exception.
+            raise  # noqa: PLE0704
         try:
             # Published children keep their files while their rows stay; a
             # failure that deletes the rows has the worker remove them.
@@ -762,17 +776,20 @@ class ZipExpander:
                     if c["source_path"] is None
                 ],
             )
-        except Exception as e:  # never mask the original failure
+        # Reason: Never masks the original failure, which is raised below.
+        except Exception as e:  # noqa: BLE001
             log.warning("archive child files not discarded: %s", type(e).__name__)
         mapped = _staging_error(exc)
         if mapped is exc:
-            raise
+            # Reason: Only called from an except block, so this re-raises the step's exception.
+            raise  # noqa: PLE0704
         raise mapped from None
 
     def _release(self, reservation_id) -> None:
         try:
             self._ledger.release(reservation_id)
-        except Exception as e:
+        # Reason: Never replaces the step's outcome or skips the other reservation.
+        except Exception as e:  # noqa: BLE001
             # Never replaces the step's outcome or skips the other reservation; the
             # next start's reconcile releases the lease of this server run.
             log.warning("expanded archive reservation not released: %s", type(e).__name__)
@@ -809,7 +826,9 @@ class ZipExpander:
                 with zf.open(infos[member.index]) as src:
                     total, digest = copy_declared_member(
                         src.read,
-                        lambda b: files.write_block(handle, b),
+                        # Reason: copy_declared_member calls write before it returns, in this
+                        # iteration.
+                        lambda b: files.write_block(handle, b),  # noqa: B023
                         member,
                         reserved=reserved,
                         written=written,
@@ -847,7 +866,8 @@ def reconcile_expanded_archives(database, uploads_root) -> int:
                 remove=remove_verified,
             ):
                 released += 1
-        except Exception as e:
+        # Reason: One archive not released is logged and the start-up pass goes on.
+        except Exception as e:  # noqa: BLE001
             log.warning("expanded archive not released: %s", type(e).__name__)
     batch_folder_exists: dict[tuple, bool] = {}
     for row in database.list_ended_upload_children():
@@ -862,6 +882,7 @@ def reconcile_expanded_archives(database, uploads_root) -> int:
             if not batch_folder_exists[batch]:
                 continue
             discard_child_files(files, uploads_root, row["owner_id"], row)
-        except Exception as e:
+        # Reason: One ended child's files not removed is logged and the pass goes on.
+        except Exception as e:  # noqa: BLE001
             log.warning("ended child files not removed: %s", type(e).__name__)
     return released

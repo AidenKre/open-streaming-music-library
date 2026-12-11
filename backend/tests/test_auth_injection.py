@@ -18,10 +18,10 @@ HOSTILE_USERNAMES = [
     "sam\x00admin",
     "sam\nadmin",
     "a" * 10_000,
-    "ѕam",  # Cyrillic dze, looks like "sam"
-    "Kate",  # Kelvin sign; str.lower() gives "kate"
-    "ｓａｍ",  # fullwidth "sam"
-    "admın",  # dotless i
+    "\u0455am",  # Cyrillic dze, looks like "sam"
+    "\u212aate",  # Kelvin sign; str.lower() gives "kate"
+    "\uff53\uff41\uff4d",  # fullwidth "sam"
+    "adm\u0131n",  # dotless i
     "ADMİN",  # dotted capital I; lower() gives "admi̇n"
 ]
 
@@ -83,7 +83,7 @@ def test_a_hostile_username_never_logs_in(module_app_client, username, password)
         '"; DROP TABLE users; --',
         "pass\x00word-with-nul",
         "pass\nword\r\nwith newlines",
-        "  ﻿ zero-width",
+        "\u2028\u2029﻿ zero-width",
     ],
 )
 def test_a_hostile_password_is_stored_and_checked_literally(client, password):

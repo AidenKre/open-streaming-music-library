@@ -15,6 +15,7 @@ import sqlite3
 import threading
 import uuid as uuid_mod
 from concurrent.futures import Future
+from typing import ClassVar
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,7 +37,8 @@ def _add_track_without_identity(db_path, file_path, owner_id) -> str:
             (uuid_id, *path_values(file_path), owner_id),
         ).lastrowid
         conn.execute(
-            "INSERT INTO trackmetadata (track_id, uuid_id, codec, has_album_art) VALUES (?, ?, 'flac', 0)",
+            "INSERT INTO trackmetadata (track_id, uuid_id, codec, has_album_art) "
+            "VALUES (?, ?, 'flac', 0)",
             (track_id, uuid_id),
         )
         conn.commit()
@@ -160,7 +162,7 @@ def test_the_reconcile_follows_the_conversion_reconcile_and_precedes_the_worker(
 class FakeWorker:
     """Stands in for the worker thread so shutdown can be observed step by step."""
 
-    instances: list["FakeWorker"] = []
+    instances: ClassVar[list["FakeWorker"]] = []
 
     def __init__(self, database, *, wakeup, registry, **kwargs):
         self.wakeup, self.registry = wakeup, registry

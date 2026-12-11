@@ -89,7 +89,10 @@ _UNRECORDED_CHECK_LINE = (
     "An upload's file check could not be recorded now (the disk is full); it is tried again later."
 )
 # The same when a later try met a database still busy.
-_UNRECORDED_CHECK_BUSY_LINE = "An upload's file check could not be recorded now (the database was busy); it is tried again later."
+_UNRECORDED_CHECK_BUSY_LINE = (
+    "An upload's file check could not be recorded now (the database was busy); "
+    "it is tried again later."
+)
 
 PROBE_TIMEOUT_S = 30
 # The library probe's bound for the same file: a large tag block is no reason to refuse it.
@@ -191,7 +194,8 @@ def probe_upload(path, *, timeout_s=PROBE_TIMEOUT_S, options=NO_OPTIONS, run=run
         result = run(
             cmd, timeout_s=timeout_s, max_stdout_bytes=PROBE_MAX_STDOUT_BYTES, options=options
         )
-    except Exception as e:
+    # Reason: Any capture failure is mapped to its reason and raised as a validation failure.
+    except Exception as e:  # noqa: BLE001
         _fail_for_reason(reason_for_capture_exception(e)[0])
     if result.returncode != 0:
         reason = reason_for_exit(result.returncode)
@@ -539,7 +543,8 @@ class UploadValidationWorker(PooledPollingWorker):
                         identity, _staged_subjects(newer_rows), self._params
                     )
                 merged = merge_duplicate_report(report, exact, newer)
-            except Exception as e:  # advisory: the item stays reviewable
+            # Reason: The duplicate finder is advisory: the item stays reviewable.
+            except Exception as e:  # noqa: BLE001
                 log.warning("duplicate finder failed: %s", type(e).__name__)
                 merged = None
             return duplicate_report_to_json(merged)
@@ -644,10 +649,10 @@ class UploadValidationWorker(PooledPollingWorker):
                 exclude=frozenset(),
                 staged=item,
             ), False
-        except MatchingUnavailable:
+        except MatchingUnavailable as e:
             # A stop closes the helper: the item is checked again, nothing written.
             if self._stop.is_set() or self._stop_hit_step:
-                raise ValidationInterrupted("stopped during the fingerprint comparison")
+                raise ValidationInterrupted("stopped during the fingerprint comparison") from e
             return [], True
 
     def _exact_layer_only(self, claimed) -> bool:
@@ -688,7 +693,8 @@ class UploadValidationWorker(PooledPollingWorker):
             )
         except ValidationInterrupted:
             raise
-        except Exception as e:  # advisory: the item stays reviewable
+        # Reason: The identity is advisory: the item stays reviewable.
+        except Exception as e:  # noqa: BLE001
             log.warning("identity computation failed: %s", type(e).__name__)
             return AudioIdentity(
                 exact=ExactUnavailable("failed", REASON_INTERNAL_ERROR),
@@ -740,7 +746,8 @@ class UploadValidationWorker(PooledPollingWorker):
                         owner_id=owner,
                         remove=remove_verified,
                     )
-            except Exception as e:
+            # Reason: The failure is recorded either way; files left behind are only logged.
+            except Exception as e:  # noqa: BLE001
                 log.warning("failed archive child files not removed: %s", type(e).__name__)
         if not error.retryable and path is not None:
             try:  # the path was checked inside the owner's stage when the step read it
@@ -755,7 +762,8 @@ class UploadValidationWorker(PooledPollingWorker):
                     owner_id=owner,
                     remove=remove_verified,
                 )
-            except Exception as e:
+            # Reason: The failure is recorded either way; a source not released is only logged.
+            except Exception as e:  # noqa: BLE001
                 log.warning("failed upload source not released: %s", type(e).__name__)
         return CheckOutcome.FAILED
 
@@ -905,7 +913,8 @@ class UploadValidationWorker(PooledPollingWorker):
                     )
                 except ValidationInterrupted:
                     raise  # a stop: write nothing
-                except Exception as e:  # advisory: the item stays reviewable
+                # Reason: The duplicate finder is advisory: the item stays reviewable.
+                except Exception as e:  # noqa: BLE001
                     log.warning("duplicate finder failed: %s", type(e).__name__)
                     return None
 
@@ -1047,7 +1056,8 @@ class UploadValidationWorker(PooledPollingWorker):
                 owner_id=owner,
                 remove=remove_verified,
             )
-        except Exception as e:
+        # Reason: The item is already skipped; a source not released is only logged.
+        except Exception as e:  # noqa: BLE001
             log.warning("skipped upload source not released: %s", type(e).__name__)
 
     def _safe_fail(self, claimed, error, path):

@@ -44,8 +44,8 @@ def _wake_deletion_worker(request: Request) -> None:
     if worker is not None:
         try:
             worker.wake()
-        except Exception as exc:
-            # The job is already committed; a failed wake never fails the request.
+        # Reason: The job is already committed; a failed wake never fails the request.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("deletion worker wake failed: %s", type(exc).__name__)
 
 

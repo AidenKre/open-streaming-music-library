@@ -12,7 +12,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from app.core.media_types import is_lossless, is_lossy
 from app.services.ffmpeg_runner import (
@@ -32,7 +32,6 @@ from app.services.identity_reasons import (
     REASON_MASTER_MISSING,
     REASON_OUTPUT_ERROR,
     REASON_PROBE_ERROR,
-    REASON_TIMEOUT,
     REASON_TOOL_MISSING,
     CaptureFailed,
     reason_for_capture_exception,
@@ -66,7 +65,8 @@ HASH_MAX_STDOUT_BYTES = 4 * 1024
 # ffmpeg's exit when the decode error rate passes -max_error_rate (check_strict_decode).
 FFMPEG_ERROR_RATE_EXCEEDED_EXIT = 69
 DECODE_PROGRESS_MAX_STDOUT_BYTES = 1024 * 1024
-# Bump when the duration rule in compute_fingerprint changes, so prints that ended duration_unknown are retried.
+# Bump when the duration rule in compute_fingerprint changes,
+# so prints that ended duration_unknown are retried.
 FINGERPRINT_DURATION_RULE = "tool>track>decoded-1"
 
 _SHA256_RE = re.compile(r"SHA256=([0-9a-fA-F]{64})")
@@ -207,7 +207,8 @@ def compute_exact(
             # No audio: nothing to hash, never an identity.
             raise CaptureFailed(REASON_DECODE_ERROR, result.returncode)
         return ExactAudioHash(kind, digest, rate, channels, bits)
-    except Exception as e:
+    # Reason: Any capture failure is mapped to a reason and the hash left unavailable.
+    except Exception as e:  # noqa: BLE001
         reason, error_type, returncode = reason_for_capture_exception(e)
     logger.warning(
         "exact audio hash failed: reason=%s kind=%s codec=%s returncode=%s error=%s",
@@ -297,7 +298,8 @@ def check_strict_decode(
         if reason == REASON_DECODE_ERROR:
             reason = REASON_INTERNAL_ERROR
         raise CaptureFailed(reason, result.returncode)
-    except Exception as e:
+    # Reason: Any decode check failure is mapped to a reason and logged, never raised.
+    except Exception as e:  # noqa: BLE001
         reason, error_type, returncode = reason_for_capture_exception(e)
     logger.warning(
         "strict decode failed: reason=%s returncode=%s error=%s",
@@ -605,7 +607,9 @@ def compute_fingerprint(
             # absorbed by the +-fp_max_offset search.
             try:
                 measured = measure_decoded_duration(path, options=options)
-            except Exception as e:
+            # Reason: Any duration measuring failure makes the fingerprint unavailable with its
+            # reason.
+            except Exception as e:  # noqa: BLE001
                 reason, error_type, _ = reason_for_capture_exception(e)
                 logger.warning("decoded duration failed: reason=%s error=%s", reason, error_type)
                 return FingerprintUnavailable(reason)
@@ -616,7 +620,8 @@ def compute_fingerprint(
         return FingerprintIdentity(
             state, fingerprinter.name, fingerprinter.algorithm, duration, tuple(raw.items)
         )
-    except Exception as e:
+    # Reason: An unexpected fingerprint error must not stop the identity pass; it is unavailable.
+    except Exception as e:  # noqa: BLE001
         logger.warning("compute_fingerprint failed: %s", type(e).__name__)
         return FingerprintUnavailable(REASON_INTERNAL_ERROR)
 
@@ -672,7 +677,8 @@ def cached_tool_versions(*, fingerprinter: Any = None) -> str | None:
 
 
 def _ffmpeg_version(options: ToolOptions = NO_OPTIONS) -> str | None:
-    global _tool_versions_cache
+    # Reason: The ffmpeg version is read once per process and kept in this module.
+    global _tool_versions_cache  # noqa: PLW0603
     if _tool_versions_cache is not None:
         return _tool_versions_cache
     try:
@@ -690,7 +696,8 @@ def _ffmpeg_version(options: ToolOptions = NO_OPTIONS) -> str | None:
             return None
     except ToolNotHeld:
         raise
-    except Exception:
+    # Reason: Any failure to read the version means the ffmpeg version is unknown.
+    except Exception:  # noqa: BLE001
         return None
     _tool_versions_cache = f"ffmpeg {match.group(1)}"
     return _tool_versions_cache

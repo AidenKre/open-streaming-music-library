@@ -28,7 +28,7 @@ import threading
 import types
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from tests.manual_clock import ManualClock
 
@@ -180,7 +180,8 @@ class FakeAsyncResult:
             return (False, call.failure)
         try:
             value = _in_child(call.child, call.func, call.args, call.kwds)
-        except Exception as e:
+        # Reason: like the real pool, any failure becomes the answer
+        except Exception as e:  # noqa: BLE001
             return (False, pickle.loads(pickle.dumps(e)))
         return (True, pickle.loads(pickle.dumps(value)))
 
@@ -223,7 +224,8 @@ class FakeHelperChild:
             call.func, call.args, call.kwds = pickle.loads(
                 pickle.dumps((func, call.args, call.kwds))
             )
-        except Exception as e:
+        # Reason: like the real pool, any failure becomes the answer
+        except Exception as e:  # noqa: BLE001
             call.failure = e
         child.outstanding += 1
         self.calls.append(call)

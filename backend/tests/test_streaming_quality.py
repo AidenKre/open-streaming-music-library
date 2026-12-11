@@ -125,8 +125,8 @@ class TestStreamQuality:
             track = _add_track_with_file(client, tmp_path, name=f"q{quality}.flac")
             seen_bitrates: list[int] = []
 
-            def payload(bitrate: int) -> bytes:
-                seen_bitrates.append(bitrate)
+            def payload(bitrate: int, seen=seen_bitrates) -> bytes:
+                seen.append(bitrate)
                 return f"BR={bitrate}-".encode() * 50
 
             _install_fake_coordinator(client, payload_for_quality=payload)
@@ -1103,7 +1103,7 @@ class TestEncoderCoordinatorLocks:
     Locks live for the process lifetime: removing one after release would let
     a new caller create a fresh lock between a waiter waking and the removal,
     so two threads would run the encode/cache-write block in parallel. The map
-    is bounded by (track count × quality count).
+    is bounded by (track count x quality count).
     """
 
     def _make_coordinator(self, tmp_path: Path, source: Path) -> EncoderCoordinator:

@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -33,23 +33,26 @@ class Settings(BaseSettings):
     upload_stage_expiry_s: int = Field(
         7 * 86400, ge=1
     )  # an unconfirmed staged item expires after this long without progress
-    upload_stage_expiry_grace_s: int = Field(
-        86400, ge=0
-    )  # after the server was not running for this long, nothing expires until it has run this long again
+    # after the server was not running for this long,
+    # nothing expires until it has run this long again
+    upload_stage_expiry_grace_s: int = Field(86400, ge=0)
     upload_retention_s: int = Field(
         30 * 86400, ge=1
     )  # ended batch and item records are pruned after this long
     library_delete_enabled: bool = (
         False  # operator switch for server-side library delete; off hides it and refuses it
     )
-    enable_deletion_worker: bool = True  # executes accepted server deletion jobs; off leaves them pending until a start with it on
+    # executes accepted server deletion jobs; off leaves them pending until a start with it on
+    enable_deletion_worker: bool = True
     deletion_janitor_interval_s: int = Field(
         3600, ge=1
     )  # seconds between the deletion worker's retries of pending committed clean-ups
     enable_identity_worker: bool = (
         True  # background audio-identity scan; off stops identity backfill and recompute
     )
-    enable_lastfm_sender: bool = True  # test seam, not an operator setting (off silently queues listens without sending); listed in the operator guide only to say: leave it on
+    # test seam, not an operator setting (off silently queues listens without sending); listed in
+    # the operator guide only to say: leave it on
+    enable_lastfm_sender: bool = True
 
     # Encoded tracks cache (used for transcoded streams)
     encoded_cache_size_gb: float = Field(5.0, gt=0, allow_inf_nan=False)

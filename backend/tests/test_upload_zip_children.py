@@ -4,7 +4,6 @@ child never receives content, and a child without its source is not
 retryable."""
 
 import sqlite3
-import uuid
 from pathlib import Path
 
 import pytest
@@ -183,7 +182,8 @@ def _kept_for(staged):
 def test_a_retry_after_busy_is_admitted_with_headroom_one_and_a_half_times_and_copies_nothing_again(
     tmp_path, monkeypatch
 ):
-    """The kept members already took their disk space: the retry does not ask for it a second time."""
+    """The kept members already took their disk space: the retry does not ask
+    for it a second time."""
     from app.core.disk_blocks import block_size, disk_cost
     from app.services import upload_zip
     from app.services.upload_receipt import owner_dir
@@ -268,7 +268,8 @@ def test_a_retry_ending_stale_at_the_manifest_removes_the_kept_files(tmp_path, m
 
 
 def test_an_empty_keep_entry_evicts_nothing(tmp_path, monkeypatch):
-    """An archive that met busy before staging anything must not push out another archive's kept members."""
+    """An archive that met busy before staging anything must not push out another
+    archive's kept members."""
     from types import SimpleNamespace
 
     from app.services import upload_zip
@@ -309,7 +310,8 @@ def test_an_empty_keep_entry_evicts_nothing(tmp_path, monkeypatch):
 def test_busy_at_the_second_chunk_keeps_and_republishes_only_the_second_member(
     tmp_path, monkeypatch
 ):
-    """With one row per transaction the first member is published before the busy moment; only the second waits."""
+    """With one row per transaction the first member is published before the busy moment;
+    only the second waits."""
     from app.services import upload_zip
 
     monkeypatch.setattr(upload_zip, "kept_members", upload_zip.KeptMembers())
@@ -360,7 +362,8 @@ class Env(UploadApi):
         self.parent = stage_item(self.db, self.root, owner_id=self.owner)
         sql(
             self.db,
-            "UPDATE upload_items SET state='expanded', kind='zip', source_path=NULL WHERE item_uuid=?",
+            "UPDATE upload_items SET state='expanded', kind='zip', "
+            "source_path=NULL WHERE item_uuid=?",
             (self.parent["item_uuid"],),
         )
 
@@ -374,10 +377,11 @@ class Env(UploadApi):
             path = str(folder / "source")
         sql(
             self.db,
-            "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, parent_item_uuid, filename, "
-            "selection_index, member_order_key, expected_bytes, state, error_code, error_retryable, "
-            "source_path, created_at, updated_at, progress_at) "
-            "VALUES (?, ?, ?, ?, 'm.flac', 0, 'm.flac', 11, ?, ?, ?, ?, 100, 100, 100)",
+            "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, "
+            "parent_item_uuid, filename, selection_index, member_order_key, expected_bytes, "
+            "state, error_code, error_retryable, source_path, created_at, "
+            "updated_at, progress_at) VALUES (?, ?, ?, ?, 'm.flac', 0, 'm.flac', 11, ?, ?, "
+            "?, ?, 100, 100, 100)",
             (
                 self.owner,
                 uid,
@@ -392,8 +396,8 @@ class Env(UploadApi):
         if source:
             sql(
                 self.db,
-                "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, "
-                "created_at) VALUES (?, 'upload_source', ?, 11, NULL, 0)",
+                "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, "
+                "bytes, lease_boot_id, created_at) VALUES (?, 'upload_source', ?, 11, NULL, 0)",
                 (self.owner, uid),
             )
         return uid
@@ -439,7 +443,10 @@ def test_a_failed_child_with_its_source_is_retryable(env):
     assert env.row(uid)["state"] == "validating"
 
 
-HELD_CHILDREN_TEXT = "Some files from this archive are still held on the server. Cancel the archive, then add it again."
+HELD_CHILDREN_TEXT = (
+    "Some files from this archive are still held on the server. Cancel the archive, "
+    "then add it again."
+)
 
 
 def _fail_parent(env):
@@ -453,7 +460,8 @@ def _fail_parent(env):
 
 @pytest.mark.parametrize("state", ["validating", "review_ready", "duplicate_conflict"])
 def test_retry_of_a_failed_archive_with_a_held_child_is_refused_in_words(env, state):
-    """Retrying would only fail again while a live child holds a file; the person is told what works."""
+    """Retrying would only fail again while a live child holds a file; the
+    person is told what works."""
     _fail_parent(env)
     env.child("failed", source=True, error="upload_validation_failed", retryable=0)
     env.child(state, source=True)
@@ -579,7 +587,8 @@ def _refuse_to_list_every_child(monkeypatch):
 
 
 def test_retry_of_a_failed_archive_reads_only_the_children_still_holding_a_file(env, monkeypatch):
-    """A failed archive keeps its published children as rows; a Retry looks only at those holding a file."""
+    """A failed archive keeps its published children as rows; a Retry looks only at
+    those holding a file."""
     _fail_parent(env)
     failed = env.child("failed", source=True, error="upload_validation_failed", retryable=0)
     env.child("failed", error="upload_source_missing", retryable=0)

@@ -217,7 +217,8 @@ def _schema_objects(path):
 def test_the_journal_refuses_an_intent_nothing_writes(conn, intent):
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
-            "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES (?, 'u', 0, 1)",
+            "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) "
+            "VALUES (?, 'u', 0, 1)",
             (intent,),
         )
 

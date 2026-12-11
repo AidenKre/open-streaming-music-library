@@ -10,7 +10,6 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
 from PIL import Image
 
 from app.database import Database

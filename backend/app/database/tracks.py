@@ -8,7 +8,7 @@ import re
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
-from typing import Any, List, Literal, NamedTuple, Optional
+from typing import Any, Literal, NamedTuple
 
 from app.core.operator_log import operator_logger
 from app.core.owner import Owner, _and_owner, _owner_predicate, _require_owner
@@ -190,7 +190,9 @@ class TracksPart(DatabaseCore):
             # The caller has an answer of its own for each: register the art
             # again; choose another name for the file.
             raise
-        except Exception as e:
+        # Reason: The two errors with an answer were re-raised above; any other is logged as not
+        # added.
+        except Exception as e:  # noqa: BLE001
             operator_logger.error(
                 "Failed to add track %s: %s",
                 track.uuid_id,
@@ -511,10 +513,10 @@ class TracksPart(DatabaseCore):
     ) -> bool:
         """True when a track (of ``owner_id``, or of any owner with ``ANY_OWNER``)
         other than ``exclude_uuid`` has ``path`` as its master file. Paths compare
-        by canonical caseless form (NFD, casefold, NFD): APFS folds Unicode case and ignores the NFC/NFD
-        difference (SQLite's NOCASE folds ASCII only), and ingest paths are not
-        NFC-normalised, so two spellings can be the same file. Answering "in use"
-        too often is the safe side. One probe of the unique index on the stored
+        by canonical caseless form (NFD, casefold, NFD): APFS folds Unicode case and
+        ignores the NFC/NFD difference (SQLite's NOCASE folds ASCII only), and ingest
+        paths are not NFC-normalised, so two spellings can be the same file. Answering
+        "in use" too often is the safe side. One probe of the unique index on the stored
         folded path (at most one row has it), whatever the size of the library."""
         suffix, params = _and_owner("owner_id", owner_id)
         if exclude_uuid is not None:

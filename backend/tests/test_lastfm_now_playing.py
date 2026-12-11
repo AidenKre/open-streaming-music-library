@@ -141,17 +141,18 @@ def test_a_waiting_notice_goes_out_as_track_update_now_playing_with_the_owners_t
         (
             {
                 "artist": "Simon & Garfunkel",
-                "title": "Don’t Stop / Go + 100% [live]",
+                "title": "Don\u2019t Stop / Go + 100% [live]",
                 "album": "Bookends",
             },
             {
                 "artist": "Simon & Garfunkel",
-                "track": "Don’t Stop / Go + 100% [live]",
+                "track": "Don\u2019t Stop / Go + 100% [live]",
                 "album": "Bookends",
                 "duration": "285",
             },
         ),
-        # The album artist stands in for an empty artist; it then equals the artist and is not repeated.
+        # The album artist stands in for an empty artist; it then equals the
+        # artist and is not repeated.
         (
             {"artist": "  ", "album_artist": "Björk"},
             {"artist": "Björk", "track": "Airbag", "album": "OK Computer", "duration": "285"},

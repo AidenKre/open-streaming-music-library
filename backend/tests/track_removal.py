@@ -11,7 +11,6 @@ its own, and touches no file. The product has no such method.
 """
 
 import sqlite3
-from typing import Optional
 
 from app.database.core import TrackAlreadyDeleted, TrackNotFound
 from app.library import Library
@@ -37,7 +36,8 @@ def tombstone_uuids(target, *, owner_id: int | None = None) -> list[str]:
         return [
             row[0]
             for row in conn.execute(
-                "SELECT uuid_id FROM track_tombstones WHERE owner_id = ? ORDER BY revision, uuid_id",
+                "SELECT uuid_id FROM track_tombstones WHERE owner_id = ? ORDER "
+                "BY revision, uuid_id",
                 (owner_id,),
             )
         ]

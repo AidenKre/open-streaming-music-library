@@ -3,7 +3,7 @@ the change stream the app syncs from, cover art and the audio stream."""
 
 import json
 from dataclasses import asdict
-from typing import Any, Dict, List, Optional
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
@@ -81,8 +81,10 @@ def get_tracks(
     else:
         try:
             decoded = json.loads(cursor)
-        except json.JSONDecodeError:
-            raise HTTPException(status_code=400, detail="Cursor could not be decoded for json")
+        except json.JSONDecodeError as e:
+            raise HTTPException(
+                status_code=400, detail="Cursor could not be decoded for json"
+            ) from e
         if not isinstance(decoded, dict):
             raise HTTPException(status_code=400, detail="Cursor did not decode to a dict")
 
@@ -251,11 +253,11 @@ def stream_track(
     CHUNK_SIZE = 1024 * 1024
     try:
         quality_canonical = normalize_quality(quality)
-    except ValueError:
+    except ValueError as e:
         raise HTTPException(
             status_code=422,
             detail=f"Unsupported quality preset: {quality}",
-        )
+        ) from e
 
     try:
         opened = open_track_source(
@@ -265,7 +267,7 @@ def stream_track(
             coordinator=request.app.state.encoder_coordinator,
         )
     except TrackSourceError as exc:
-        raise exc.http()
+        raise exc.http() from exc
     track = opened.track
     encode_result = opened.encode
     file_path = encode_result.path
@@ -332,8 +334,10 @@ def get_artists(
     else:
         try:
             decoded = json.loads(cursor)
-        except json.JSONDecodeError:
-            raise HTTPException(status_code=400, detail="Cursor could not be decoded as JSON")
+        except json.JSONDecodeError as e:
+            raise HTTPException(
+                status_code=400, detail="Cursor could not be decoded as JSON"
+            ) from e
         if not isinstance(decoded, dict):
             raise HTTPException(status_code=400, detail="Cursor did not decode to a dict")
 
@@ -411,8 +415,10 @@ def get_albums(
     else:
         try:
             decoded = json.loads(cursor)
-        except json.JSONDecodeError:
-            raise HTTPException(status_code=400, detail="Cursor could not be decoded as JSON")
+        except json.JSONDecodeError as e:
+            raise HTTPException(
+                status_code=400, detail="Cursor could not be decoded as JSON"
+            ) from e
         if not isinstance(decoded, dict):
             raise HTTPException(status_code=400, detail="Cursor did not decode to a dict")
 
@@ -485,7 +491,8 @@ def search(
 ):
     return_types = SearchEntityType(0)
     for t in types.split(","):
-        t = t.strip().lower()
+        # Reason: each name is normalised in place before it is compared.
+        t = t.strip().lower()  # noqa: PLW2901
         if t == "tracks":
             return_types |= SearchEntityType.TRACKS
         elif t == "artists":

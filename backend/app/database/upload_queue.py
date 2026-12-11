@@ -14,7 +14,8 @@ from collections.abc import Callable, Collection
 from app.core import job_runtime
 from app.database.core import DatabaseCore, _age
 
-# A user with this many reviewed items in review_ready gets their reviewed items checked at bulk level.
+# A user with this many reviewed items in review_ready
+# gets their reviewed items checked at bulk level.
 INTERACTIVE_READY_LIMIT = 20
 
 # The count of ``_at_ready_limit``.
@@ -42,7 +43,8 @@ def _check_queue_predicate(alias: str = "i") -> str:
     cancel of the parent is asked for."""
     a = alias
     return (
-        f"{a}.state = 'validating' AND {a}.source_path IS NOT NULL"
+        # Reason: The alias is a literal passed by this module's callers.
+        f"{a}.state = 'validating' AND {a}.source_path IS NOT NULL"  # noqa: S608
         f" AND {a}.cancel_requested = 0"
         f" AND ({a}.lease_boot_id IS NULL OR {a}.lease_boot_id <> ?)"
         f" AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = {a}.owner_id"
@@ -60,8 +62,10 @@ def _probe(conn, *, boot_id: str, owner_id: int, auto_import: int, exclude: Coll
     skip = tuple(exclude)
     passed_over = f" AND i.item_uuid NOT IN ({', '.join('?' * len(skip))})" if skip else ""
     return conn.execute(
-        f"SELECT {columns}, i.progress_at, i.member_order_key, i.lease_boot_id FROM upload_items i"
-        f" WHERE i.owner_id = ? AND i.auto_import = ? AND {_check_queue_predicate('i')}{passed_over}"
+        # Reason: Module constants, the queue predicate and one ? per skipped item.
+        f"SELECT {columns}, i.progress_at, i.member_order_key, i.lease_boot_id FROM upload_items i"  # noqa: S608
+        f" WHERE i.owner_id = ? AND i.auto_import = ?"
+        f" AND {_check_queue_predicate('i')}{passed_over}"
         " ORDER BY i.progress_at, i.member_order_key, i.item_uuid LIMIT 1",
         (owner_id, auto_import, boot_id, *skip),
     ).fetchone()
@@ -86,7 +90,9 @@ def _owners_with_work(conn, *, boot_id: str, auto_import: int | None) -> list[in
     return [
         r[0]
         for r in conn.execute(
-            "SELECT id FROM users WHERE deleting_at IS NULL AND EXISTS (SELECT 1 FROM upload_items i"
+            # Reason: The queue predicate and a literal term chosen by a flag.
+            "SELECT id FROM users WHERE deleting_at IS NULL"  # noqa: S608
+            " AND EXISTS (SELECT 1 FROM upload_items i"
             " INDEXED BY idx_upload_items_check_queue"
             f" WHERE i.owner_id = users.id{only} AND {_check_queue_predicate('i')}) ORDER BY id",
             (() if auto_import is None else (auto_import,)) + (boot_id,),
@@ -151,7 +157,8 @@ def _claim_upload_validation_in(
 
     def reselect(conn, found):
         return conn.execute(
-            f"SELECT {columns} FROM upload_items i"
+            # Reason: Module constants and the queue predicate; values are bound.
+            f"SELECT {columns} FROM upload_items i"  # noqa: S608
             " WHERE i.owner_id = ? AND i.item_uuid = ? AND i.lease_boot_id IS ?"
             f" AND {_check_queue_predicate('i')}",
             (found["owner_id"], found["item_uuid"], found["lease_boot_id"], boot_id),
@@ -194,7 +201,8 @@ class UploadQueuePart(DatabaseCore):
     # Grouped by auto_import; a ZIP's child carries its parent batch's value. INDEXED BY: a plan
     # that leaves the queue's index is an error, not a slow scan.
     _UPLOAD_CHECK_BACKLOG_SQL = (
-        "SELECT i.owner_id, i.auto_import, COUNT(*), MIN(i.progress_at) FROM upload_items i"
+        # Reason: Built at import from the queue predicate only.
+        "SELECT i.owner_id, i.auto_import, COUNT(*), MIN(i.progress_at) FROM upload_items i"  # noqa: S608
         " INDEXED BY idx_upload_items_check_queue"
         f" WHERE {_check_queue_predicate('i')} GROUP BY i.owner_id, i.auto_import"
     )
@@ -243,7 +251,8 @@ class UploadQueuePart(DatabaseCore):
             for owner_id, auto_import, waiting, oldest in conn.execute(
                 self._UPLOAD_CHECK_BACKLOG_SQL, (boot_id,)
             ).fetchall():
-                # At the ready limit the queue checks reviewed files at bulk level, so they count as bulk.
+                # At the ready limit the queue checks reviewed
+                # files at bulk level, so they count as bulk.
                 bulk = bool(auto_import) or _at_ready_limit(conn, owner_id)
                 level = counted["bulk" if bulk else "interactive"]
                 level[0] += waiting

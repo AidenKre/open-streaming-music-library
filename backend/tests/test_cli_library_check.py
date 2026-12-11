@@ -8,7 +8,8 @@ Output, one line per finding, then one summary line per user::
     Sam<TAB>unused<TAB>Radiohead/OK Computer/notes.txt
     Sam<TAB>missing<TAB>Radiohead/OK Computer/02 Airbag.flac
     Sam<TAB>unreadable<TAB>Locked
-    Sam: files no track uses: 1; tracks whose file is missing: 1; folders or files that could not be read: 1
+    Sam: files no track uses: 1; tracks whose file is missing: 1; folders or files \
+    that could not be read: 1
 
 Paths are relative to the user's library folder. Files the server keeps for
 itself are never reported: copy temporaries next to a track's name, the
@@ -630,7 +631,8 @@ def _main_with(settings, out, err, *argv):
 
     try:
         return main(["library", "check", *argv], settings=settings, out=out, err=err)
-    except BaseException as exc:  # would end the tool with a traceback
+    # Reason: records what would end the tool with a traceback
+    except BaseException as exc:  # noqa: BLE001
         pytest.fail(f"{type(exc).__name__} escaped the tool")
 
 
@@ -853,7 +855,8 @@ def test_a_track_behind_a_folder_that_cannot_be_searched_keeps_the_unused_list_o
     stored = str(locked / LUCKY)
     sql(
         db,
-        "UPDATE tracks SET file_path = ?, file_path_fold = ?, file_folder_fold = ? WHERE owner_id = ?",
+        "UPDATE tracks SET file_path = ?, file_path_fold = ?, file_folder_fold = ? "
+        "WHERE owner_id = ?",
         (*track_path_values(stored), sam),
     )
     locked.chmod(0)
@@ -935,9 +938,9 @@ def test_a_file_another_users_track_reaches_through_their_linked_folder_is_not_u
 
     assert _findings(result, "unused") == [("Sam", "stray.txt")]
     assert (
-        "Alex: not checked: the library folder is a symbolic link or not a folder inside the music folder"
-        in result.out.splitlines()
-    )
+        "Alex: not checked: the library folder is a symbolic link or not a folder "
+        "inside the music folder"
+    ) in result.out.splitlines()
     assert result.code == 1
 
 

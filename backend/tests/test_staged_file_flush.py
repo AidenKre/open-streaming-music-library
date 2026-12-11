@@ -201,7 +201,7 @@ def test_a_conversion_whose_staged_copy_cannot_be_flushed_fails_and_changes_noth
     assert conv._staging_files(tmp_path) == []
 
 
-# --- recovery's redo of an in-place replace --------------------------------------------------------
+# --- recovery's redo of an in-place replace -------------------------------------------------------
 
 
 def _inplace_row(tmp_path, intent):
@@ -220,7 +220,7 @@ def _inplace_row(tmp_path, intent):
 @pytest.mark.parametrize("intent", ["inplace", "convert"])
 def test_recovery_flushes_the_staged_copy_before_replaying_it(tmp_path, monkeypatch, intent):
     db, target, temp = _inplace_row(tmp_path, intent)
-    calls = _spy(monkeypatch, lambda: target.read_bytes())
+    calls = _spy(monkeypatch, target.read_bytes)
 
     reconcile_journal(db, tmp_path)
 

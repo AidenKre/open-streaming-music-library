@@ -63,7 +63,7 @@ def test_hard_maximum_defaults_to_the_real_affinity_where_it_exists():
 
 
 def test_empty_affinity_answer_gives_one():
-    assert hard_maximum(None, affinity=lambda: set()) == 1
+    assert hard_maximum(None, affinity=set) == 1
 
 
 def test_cpu_max_lowers_the_result():

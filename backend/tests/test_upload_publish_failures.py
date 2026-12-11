@@ -142,7 +142,7 @@ def test_an_unrelated_existing_file_is_never_replaced(db, music):
     assert run(db, music, before) == "failed"
 
     assert_failed(db, commit, version)
-    assert open(seen["final"], "rb").read() == b"someone else's file"
+    assert Path(seen["final"]).read_bytes() == b"someone else's file"
 
 
 def test_a_work_file_that_vanished_before_the_move_fails_cleanly(db, music):
@@ -367,7 +367,8 @@ def test_a_server_made_commit_that_ends_in_a_conflict_has_no_hold_reason(db, mus
     sql(db, "UPDATE trackmetadata SET title = 'Another song' WHERE uuid_id = ?", (other,))
     sql(
         db,
-        "UPDATE upload_commit_journal SET state = 'prepared' WHERE owner_id = ? AND operation_uuid = ?",
+        "UPDATE upload_commit_journal SET state = 'prepared' WHERE owner_id = ? AND "
+        "operation_uuid = ?",
         (commit["owner_id"], commit["op"]),
     )
 

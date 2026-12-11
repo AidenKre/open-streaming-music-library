@@ -447,8 +447,8 @@ def waiting_print(
     sql(
         db,
         "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, exact_kind, "
-        "exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, fp_state, fp_algorithm, "
-        "fp_backend, fp_duration_s, fp_item_count, fp_data) "
+        "exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, "
+        "fp_state, fp_algorithm, fp_backend, fp_duration_s, fp_item_count, fp_data) "
         "VALUES (?, ?, 'current', ?, ?, 44100, 2, 16, ?, 'current', ?, 'fpcalc', ?, ?, ?)",
         (
             item["owner_id"],
@@ -484,7 +484,7 @@ def test_the_helper_finder_gives_the_matches_of_the_in_process_finder_in_the_sam
     for i in range(5):
         fp_track(db, f"lib{i}", noisy(BASE, i % 4))
     fp_track(db, "unrelated", random_print(5))
-    for i, bits in enumerate((0, 2, 4, 3)):
+    for bits in (0, 2, 4, 3):
         waiting_print(db, tmp_path, noisy(BASE, bits))
     expected = _fingerprint_matches(
         conn, subject().fingerprint, db.owner_id, frozenset(), waiting_identities(db), EXPLICIT

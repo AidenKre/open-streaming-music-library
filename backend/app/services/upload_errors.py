@@ -262,7 +262,8 @@ def upload_source_missing(*, from_archive: bool = False) -> UploadError:
         return UploadError(
             409,
             "upload_source_missing",
-            "The server no longer has this file from the archive. Add the archive again to upload it.",
+            "The server no longer has this file from the archive. "
+            "Add the archive again to upload it.",
             retryable=False,
         )
     return UploadError(
@@ -317,7 +318,8 @@ def upload_archive_children_held(state: str) -> UploadError:
     return UploadError(
         409,
         "upload_archive_children_held",
-        "Some files from this archive are still held on the server. Cancel the archive, then add it again.",
+        "Some files from this archive are still held on the server. "
+        "Cancel the archive, then add it again.",
         retryable=False,
         state=state,
     )

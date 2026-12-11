@@ -255,7 +255,8 @@ class UploadPublisher:
             )
             if released is None:  # the file is still there
                 log.warning("imported source not removed")
-        except Exception as e:
+        # Reason: The import is done; a source left behind is only logged.
+        except Exception as e:  # noqa: BLE001
             log.warning("imported source cleanup incomplete: %s", type(e).__name__)
 
     def _track(self, prepared: dict, final: Path, cover_art_id=...) -> Track:
@@ -352,7 +353,8 @@ class UploadPublisher:
                 owner_id=prepared["owner_id"],
                 operation_uuid=prepared["operation_uuid"],
             )
-        except Exception as e:
+        # Reason: Artwork not released is logged and must not change the publish outcome.
+        except Exception as e:  # noqa: BLE001
             log.warning("unrecorded publish artwork not released: %s", type(e).__name__)
 
     def _move(self, prepared: dict, progress: dict) -> None:
@@ -511,7 +513,8 @@ class UploadPublisher:
                 self._database.release_upload_work(owner_id=owner, operation_uuid=op)
             else:
                 log.warning("failed commit work copy not removed")
-        except Exception as e:
+        # Reason: The failure is recorded either way; an incomplete cleanup is only logged.
+        except Exception as e:  # noqa: BLE001
             log.warning("failed commit cleanup incomplete: %s", type(e).__name__)
         self._release_created_art(prepared)
         return "failed"
@@ -575,7 +578,8 @@ class UploadPublisher:
             else:
                 cleaned = False
                 log.warning("conflict work copy not removed")
-        except Exception as e:
+        # Reason: Any cleanup failure marks the conflict as not cleaned; the janitor finishes it.
+        except Exception as e:  # noqa: BLE001
             cleaned = False
             log.warning("conflict work copy not removed: %s", type(e).__name__)
         self._at("after_conflict_cleanup")
@@ -597,7 +601,8 @@ class UploadPublisher:
                 organizer.prune_empty_dirs(final.parent, self._library_root(owner))
                 return True
             log.warning("conflict final file not removed")
-        except Exception as e:
+        # Reason: Any failure means the final file may still be there, which is reported as False.
+        except Exception as e:  # noqa: BLE001
             log.warning("conflict final file not removed: %s", type(e).__name__)
         return False
 
@@ -608,7 +613,8 @@ class UploadPublisher:
                 self._cover_art.release_for_commit(
                     art_id, owner_id=prepared["owner_id"], operation_uuid=prepared["operation_uuid"]
                 )
-            except Exception as e:
+            # Reason: Artwork not released is logged and must not change the outcome.
+            except Exception as e:  # noqa: BLE001
                 log.warning("conflict artwork not released: %s", type(e).__name__)
 
 
@@ -628,7 +634,9 @@ def _probe_folders(users, music_library_dir) -> tuple[list[Path], bool]:
             if root.is_dir():
                 assert_within(root, music)
                 folders.append(root)
-        except Exception as e:
+        # Reason: One library root that fails for any reason is skipped and the list marked
+        # incomplete.
+        except Exception as e:  # noqa: BLE001
             complete = False
             log.warning("upload link probe skipped one library root: %s", type(e).__name__)
     if music.is_dir():
@@ -667,7 +675,8 @@ def _sweep_probe_leftovers(uploads_root, folders, complete) -> None:
                     (f / scratch.name).unlink()
             if complete and all(_twin_absent(f, scratch.name, scratch) for f in folders):
                 scratch.unlink(missing_ok=True)
-        except Exception as e:
+        # Reason: One leftover that fails for any reason is logged and the sweep goes on.
+        except Exception as e:  # noqa: BLE001
             log.warning("upload link probe sweep failed for one file: %s", type(e).__name__)
 
 
@@ -686,12 +695,14 @@ def probe_library_links(database, *, uploads_root, music_library_dir) -> list[in
     refused = []
     try:
         users = database.list_users()
-    except Exception as e:
+    # Reason: A start-up probe never raises; with no user list there is nothing to probe.
+    except Exception as e:  # noqa: BLE001
         log.warning("upload link probe could not list users: %s", type(e).__name__)
         return refused
     try:
         _sweep_probe_leftovers(uploads_root, *_probe_folders(users, music_library_dir))
-    except Exception as e:
+    # Reason: A failed sweep of leftovers must not stop the probe of each user.
+    except Exception as e:  # noqa: BLE001
         log.warning("upload link probe sweep failed: %s", type(e).__name__)
     for user in users:
         probe = f".link-probe-{uuid.uuid4().hex}"
@@ -730,7 +741,8 @@ def probe_library_links(database, *, uploads_root, music_library_dir) -> list[in
                 continue
             if organizer.is_own_hard_link(scratch, name):
                 name.unlink()
-        except Exception as e:
+        # Reason: Unknown is not a refusal: one user's failure is logged and skipped.
+        except Exception as e:  # noqa: BLE001
             log.warning("upload link probe failed for one user: %s", type(e).__name__)
         finally:
             try:

@@ -297,7 +297,8 @@ class TestAddAlbumArt:
         assert len(files) == 2
 
     def test_a_resized_copy_of_a_cover_is_stored_as_its_own(self, tmp_path: Path):
-        """A slightly resized version of the same image is a different file: only identical bytes are reused."""
+        """A slightly resized version of the same image is a different file: only
+        identical bytes are reused."""
         manager = _create_manager(tmp_path)
 
         img = Image.new("RGB", (200, 200), (0, 0, 0))

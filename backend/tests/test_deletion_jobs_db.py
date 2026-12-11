@@ -4,7 +4,8 @@ UUID): one ``deletion_jobs`` row ``accepted`` and one ``pending`` item per
 target in request order. An exact replay returns False and writes no second row;
 the same UUID with different targets or revisions raises ``OperationConflict``.
 Targets are frozen as given: nothing is looked up, so a foreign or unknown UUID
-is stored like any other (the executor answers it ``not_found``). ``get_deletion_job`` reads the caller's own job only.
+is stored like any other (the executor answers it ``not_found``). ``get_deletion_job`` reads
+the caller's own job only.
 """
 
 import sqlite3

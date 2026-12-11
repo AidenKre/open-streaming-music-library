@@ -57,7 +57,8 @@ class ScrobbleSender(WorkerThread):
         self._last_prune_ms: int | None = None
         self._rejected_in_a_row = 0
         self._turns = UserTurns()
-        # answered scrobble outcomes whose write failed (not the reconnect mark), per owner, retried oldest first; memory only
+        # answered scrobble outcomes whose write failed (not the
+        # reconnect mark), per owner, retried oldest first; memory only
         self._unrecorded: dict[int, list] = {}
 
     def _record(self, owner: int, write) -> None:
@@ -65,7 +66,8 @@ class ScrobbleSender(WorkerThread):
         the start of the next pass: an answered row is never resent."""
         try:
             write()
-        except Exception as exc:  # class only, never the message
+        # Reason: A failed write of any kind is kept and retried; class only, never the message.
+        except Exception as exc:  # noqa: BLE001
             operator_logger.warning(
                 "Last.fm sender could not record an answer, will retry: %s", type(exc).__name__
             )
@@ -77,7 +79,8 @@ class ScrobbleSender(WorkerThread):
             while writes:
                 try:
                     writes[0]()
-                except Exception as exc:
+                # Reason: A failed retry of any kind keeps the write for the next pass.
+                except Exception as exc:  # noqa: BLE001
                     operator_logger.warning(
                         "Last.fm sender could not record an answer, will retry: %s",
                         type(exc).__name__,
@@ -147,7 +150,8 @@ class ScrobbleSender(WorkerThread):
                     sent_any = True
             except (GateStopped, GateCancelled):
                 break
-            except Exception as exc:  # one user's failure never ends the pass or starves the rest
+            # Reason: One user's failure never ends the pass or starves the other users.
+            except Exception as exc:  # noqa: BLE001
                 operator_logger.error(
                     "Last.fm sender could not serve a user: %s", type(exc).__name__
                 )
@@ -171,7 +175,9 @@ class ScrobbleSender(WorkerThread):
                 self.notices.discard(notice)
             except (GateStopped, GateCancelled):
                 return sent_any, True
-            except Exception as exc:  # never the message: it could carry track fields
+            # Reason: Any failed notice is dropped; class only, as the message could carry track
+            # fields.
+            except Exception as exc:  # noqa: BLE001
                 operator_logger.error(
                     "Last.fm sender could not send a Now Playing notice: %s", type(exc).__name__
                 )
@@ -286,7 +292,8 @@ class ScrobbleSender(WorkerThread):
         finally:
             try:
                 self._retry_unrecorded()
-            except Exception as exc:  # class only, never the message
+            # Reason: The stop goes on; the rows not recorded are counted and logged below.
+            except Exception as exc:  # noqa: BLE001
                 operator_logger.warning(
                     "Last.fm sender could not record an answer at stop: %s", type(exc).__name__
                 )
@@ -300,7 +307,8 @@ class ScrobbleSender(WorkerThread):
     def run_step(self):
         try:
             return None if self.run_pass() else PASS_INTERVAL_S
-        except Exception as exc:  # a pass never ends the thread; class only, never the message
+        # Reason: A pass never ends the thread; class only, never the message.
+        except Exception as exc:  # noqa: BLE001
             operator_logger.error("Last.fm sender pass failed: %s", type(exc).__name__)
             return PASS_INTERVAL_S
 

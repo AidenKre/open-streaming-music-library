@@ -90,9 +90,11 @@ def test_a_file_that_fails_is_logged_moved_to_imported_and_not_tried_at_the_next
     ]
     for line in expected:
         caplog.clear()
-        with caplog.at_level(logging.INFO):
-            with TestClient(configure_app(encoders=(), env=WATCHING).app) as c:
-                _drain_imports(c)
+        with (
+            caplog.at_level(logging.INFO),
+            TestClient(configure_app(encoders=(), env=WATCHING).app) as c,
+        ):
+            _drain_imports(c)
         # Logged at the first start only: the file by its name in the import folder
         # and the user it belongs to, never by its full path.
         messages = [r.getMessage() for r in caplog.records if "broken.mp3" in r.getMessage()]

@@ -172,11 +172,10 @@ class AttemptNote:
     outcome's other callers see nothing of it): the operator lines of an outcome
     the same file may meet again, which the watcher writes once while the file
     waits; for a lack of room, the question a later look asks first; ``retry``
-    False for a refusal only the operator can clear. ``promises`` are the sentences among ``lines`` that say
-    the file is tried again later: the watcher writes them only where it
-    registered the wait that keeps the promise. ``logged_lines`` are
-    ``(logger, line)`` pairs written on their own logger, not the operator's: once
-    per version of a file that waits, at once where it does not."""
+    False for a refusal only the operator can clear. ``promises`` are the sentences among ``lines``
+    that say the file is tried again later: the watcher writes them only where it registered the
+    wait that keeps the promise. ``logged_lines`` are ``(logger, line)`` pairs written on their own
+    logger, not the operator's: once per version of a file that waits, at once where it does not."""
 
     lines: list = field(default_factory=list)
     room: "RoomNeeded | None" = None
@@ -238,7 +237,8 @@ def open_regular_file(path: Path):
     Raises ``OSError`` (``NotARegularFile`` for the wrong kind of file)."""
     if not stat.S_ISREG(os.lstat(path).st_mode):
         raise NotARegularFile("not a regular file")
-    f = open(path, "rb", opener=open_no_follow)
+    # Reason: The open file is returned to the caller, which closes it.
+    f = open(path, "rb", opener=open_no_follow)  # noqa: SIM115
     try:
         if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
             raise NotARegularFile("not a regular file")

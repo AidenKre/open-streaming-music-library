@@ -1,6 +1,6 @@
 """POST /history.
 
-Contract: body {"events": [...]} of 1–200 immutable payloads,
+Contract: body {"events": [...]} of 1-200 immutable payloads,
 <= 256 KiB (413 past it, enforced while streaming); field errors / bad count
 -> 422 (no input echo); unknown fields rejected, open VALUES accepted. Under
 one BEGIN IMMEDIATE transaction: collapse exact in-batch duplicates (same UUID

@@ -33,8 +33,8 @@ ORPHAN_PAYLOAD = {"artist": "Orphan", "track": "Row", "timestamp": 1}
 def _plant_orphan(rig, owner, event_uuid):
     execute(
         rig,
-        "INSERT INTO scrobble_outbox (event_uuid, owner_id, payload, listened_at_s, status, attempts, alone,"
-        " created_at) VALUES (?, ?, ?, 1, 'pending', 0, 0, 1)",
+        "INSERT INTO scrobble_outbox (event_uuid, owner_id, payload, listened_at_s, "
+        "status, attempts, alone, created_at) VALUES (?, ?, ?, 1, 'pending', 0, 0, 1)",
         (event_uuid, owner, json.dumps(ORPHAN_PAYLOAD)),
     )
 

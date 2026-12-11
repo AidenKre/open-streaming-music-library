@@ -160,9 +160,11 @@ def test_a_failing_startup_after_the_worker_started_stops_it_and_frees_the_lock(
 
     monkeypatch.setattr(identity_worker_mod.AudioIdentityWorker, "start", failing_start)
 
-    with pytest.raises(RuntimeError):
-        with TestClient(configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"}).app):
-            pass
+    with (
+        pytest.raises(RuntimeError),
+        TestClient(configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"}).app),
+    ):
+        pass
 
     worker = fake_commit.instances[0]
     assert "commit join" in fake_commit.events and not worker.is_alive()

@@ -90,7 +90,7 @@ def test_a_flat_print_is_low_information_and_keeps_its_items():
 
 
 def test_a_print_under_the_minimum_is_too_short_and_keeps_nothing():
-    # "too_short: fewer than FP_MIN_ITEMS items. No fingerprint is stored."
+    # too_short means fewer than FP_MIN_ITEMS items; no fingerprint is stored.
     assert _compute(RawFingerprint(VARIED[:119], 16.0)) == FingerprintIdentity(
         state="too_short",
         backend="fakeprint",
@@ -294,6 +294,7 @@ def test_the_model_module_still_imports_without_the_fingerprinter_first():
         cwd=Path(audio_identity.__file__).parents[2],
         capture_output=True,
         text=True,
+        check=False,
     )
     assert done.returncode == 0, done.stderr
 

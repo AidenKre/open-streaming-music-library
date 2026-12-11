@@ -24,7 +24,9 @@ They carry ``real_sqlite_durability``: an ordinary test runs with
 ``tests/test_sqlite_test_durability.py``).
 """
 
+import contextlib
 import sqlite3
+from typing import ClassVar
 
 import pytest
 
@@ -58,7 +60,7 @@ def test_every_product_connection_flushes_its_commits_to_the_disk(tmp_path, form
 class _CommitRecorder(sqlite3.Connection):
     """Records the connection's own settings at the moment it commits."""
 
-    seen: list = []
+    seen: ClassVar[list] = []
 
     def commit(self):
         _CommitRecorder.seen.append(_settings(super().execute))
@@ -100,13 +102,11 @@ class _CloseRecorder(sqlite3.Connection):
     """Records the connection's own settings when it is closed (the purge and
     the table rebuild open and close their connections inside one call)."""
 
-    seen: list = []
+    seen: ClassVar[list] = []
 
     def close(self):
-        try:
+        with contextlib.suppress(sqlite3.ProgrammingError):  # already closed
             _CloseRecorder.seen.append(_settings(super().execute))
-        except sqlite3.ProgrammingError:
-            pass  # already closed
         return super().close()
 
 

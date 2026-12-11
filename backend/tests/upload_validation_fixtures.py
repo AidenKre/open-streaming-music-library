@@ -12,7 +12,7 @@ import itertools
 import json
 import uuid as uuid_mod
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from app import config
 from app.core.job_runtime import CancelTokens
@@ -105,8 +105,8 @@ def stage_item(
     if record_source:
         sql(
             db,
-            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, "
-            "created_at) VALUES (?, ?, ?, ?, NULL, 0)",
+            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, "
+            "bytes, lease_boot_id, created_at) VALUES (?, ?, ?, ?, NULL, 0)",
             (owner, UPLOAD_SOURCE, item, len(content)),
         )
     return {"owner_id": owner, "item_uuid": item, "batch_uuid": batch, "source": source}

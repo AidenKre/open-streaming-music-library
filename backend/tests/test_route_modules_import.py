@@ -45,6 +45,7 @@ def test_main_and_every_router_import_first_in_a_fresh_interpreter(tmp_path):
         capture_output=True,
         text=True,
         timeout=120,
+        check=False,
     )
 
     assert done.returncode == 0, done.stderr[-2000:]

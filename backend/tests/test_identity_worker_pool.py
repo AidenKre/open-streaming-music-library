@@ -934,7 +934,7 @@ def test_a_still_due_read_that_raises_leaves_no_slot_and_no_token_taken(
 from app.services import duplicate_detection  # noqa: E402
 from app.services.duplicate_detection import DuplicateMatch, TrackRef  # noqa: E402
 from app.services.matching_helper import MatchingUnavailable  # noqa: E402
-from tests.fingerprint_fixtures import BASE, pin_matcher_settings  # noqa: E402
+from tests.fingerprint_fixtures import pin_matcher_settings  # noqa: E402
 from tests.test_identity_matching_fingerprint import pairs, printed  # noqa: E402
 
 
@@ -1023,7 +1023,8 @@ def test_a_request_the_helper_cannot_serve_sets_the_row_aside_and_records_no_att
     worker.pool.matcher_token.release()
 
 
-def test_a_match_that_raised_releases_its_slot_unfinished_and_one_that_returned_releases_it_finished(
+# Reason: the test name alone is over the line limit
+def test_a_match_that_raised_releases_its_slot_unfinished_and_one_that_returned_releases_it_finished(  # noqa: E501
     db, tmp_path, monkeypatch
 ):
     pin_matcher_settings(monkeypatch)

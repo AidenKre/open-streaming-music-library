@@ -462,7 +462,8 @@ class TestToolVersions:
             calls.append(cmd)
             return CaptureResult(
                 0,
-                b"ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers\nbuilt with clang\n",
+                b"ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg "
+                b"developers\nbuilt with clang\n",
                 "",
             )
 

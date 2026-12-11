@@ -232,7 +232,10 @@ def test_the_janitor_tells_the_operator_once_a_day_what_it_could_not_give_back(
     janitor_.run_once()
     janitor_.run_once()
     assert operator_lines(caplog) == [
-        "The staged upload files and upload batches that could not be cleaned up earlier are cleaned up now."
+        (
+            "The staged upload files and upload batches that could not be cleaned up earlier "
+            "are cleaned up now."
+        )
     ]
     assert item_row(db, second)["source_path"] is None
 
@@ -249,7 +252,10 @@ def test_the_janitor_line_names_only_the_part_that_is_stuck(env, monkeypatch, ca
     caplog.set_level(logging.INFO, logger=LOGGER)
     janitor_.run_once()
     assert operator_lines(caplog) == [
-        "1 staged upload file could not be removed; it still counts toward storage and is tried again every hour."
+        (
+            "1 staged upload file could not be removed; it still counts toward storage and is "
+            "tried again every hour."
+        )
     ]
 
 

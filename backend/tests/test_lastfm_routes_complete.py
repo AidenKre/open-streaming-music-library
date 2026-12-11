@@ -549,7 +549,7 @@ def test_r1_a_finished_complete_frees_the_next_one_also_after_an_error(lastfm_ap
 
 @pytest.mark.parametrize(
     "name",
-    ["rlo‮name", "zw\u200bsp", "ls sep", "ps sep", "bom﻿name"],
+    ["rlo\u202ename", "zw\u200bsp", "ls\u2028sep", "ps\u2029sep", "bom﻿name"],
     ids=["bidi override", "zero width space", "line separator", "paragraph separator", "BOM"],
 )
 def test_r1_invisible_or_reordering_characters_make_a_name_unusable(lastfm_apps, name):
@@ -643,9 +643,11 @@ def test_a_failed_test_that_moved_the_service_leaves_the_next_one_a_fresh_app(la
 def test_a_passing_test_that_moved_the_service_fails_and_leaves_the_next_one_a_fresh_app(
     lastfm_apps,
 ):
-    with pytest.raises(pytest.fail.Exception, match="needs its own app"):
-        with shared_rig(lastfm_apps) as rig:
-            rig.state.stop("a fixed test cause")
+    with (
+        pytest.raises(pytest.fail.Exception, match="needs its own app"),
+        shared_rig(lastfm_apps) as rig,
+    ):
+        rig.state.stop("a fixed test cause")
 
     with shared_rig(lastfm_apps) as rig:
         assert rig.state.service is LastfmService.RUNNING
@@ -657,7 +659,8 @@ def test_a_shared_test_that_posts_a_play_queues_it_after_another_app_removed_the
     lastfm_apps(
         "running"
     )  # started before the other app, so its own start does not install the hook
-    ffmpeg_runner.open_startup_lane()  # the started app closed the process-wide lane; a second start needs it open
+    # the started app closed the process-wide lane; a second start needs it open
+    ffmpeg_runner.open_startup_lane()
     with open_rig(open_app_client):
         pass  # this app's shutdown removes the process-wide history hook
 

@@ -1,7 +1,7 @@
 import threading
 from collections.abc import Hashable
 from contextlib import contextmanager
-from typing import Dict, Generic, TypeVar
+from typing import TypeVar
 
 K = TypeVar("K", bound=Hashable)
 

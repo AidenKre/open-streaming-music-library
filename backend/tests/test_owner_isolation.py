@@ -439,7 +439,7 @@ def test_resume_resubmits_every_owners_queued_job(users, tmp_path):
         storage_ledger=StorageLedger(
             users.db, path=tmp_path, floor_bytes=0, boot_id="test-boot", default_limit_bytes=None
         ),
-        encoder_coordinator=SimpleNamespace(submit_conversion=lambda fn: submitted.append(fn)),
+        encoder_coordinator=SimpleNamespace(submit_conversion=submitted.append),
         cache=None,
         default_cache=None,
         available_encoders=frozenset(),

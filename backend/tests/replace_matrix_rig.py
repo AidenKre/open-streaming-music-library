@@ -65,7 +65,7 @@ from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import pytest
 
@@ -110,7 +110,7 @@ OPERATOR_LOGGER = "uvicorn.error"
 STARTUP_STEPS = ("edit journal", "conversion jobs", "storage reservations")
 
 
-# --- the fake media ---------------------------------------------------------------------------------
+# --- the fake media -------------------------------------------------------------------------------
 
 # audio -> (codec, bitrate kbps, sample rate): no two alike, so a catalog that
 # describes the wrong file is visible.
@@ -201,7 +201,7 @@ def fake_read(path) -> AudioReading:
     return AudioReading(PROBE_OK, _metadata_of(audio), _hash_of(audio))
 
 
-# --- the four writers -------------------------------------------------------------------------------
+# --- the four writers -----------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -286,7 +286,7 @@ BYSTANDERS = {
 }
 
 
-# --- recording, faults and kills --------------------------------------------------------------------
+# --- recording, faults and kills ------------------------------------------------------------------
 
 # Database methods that change the database (each call is a step) ...
 DB_WRITES = frozenset(
@@ -703,7 +703,7 @@ class _Coordinator:
         self.submitted.append((fn, (), {}))
 
 
-# --- the world --------------------------------------------------------------------------------------
+# --- the world ------------------------------------------------------------------------------------
 
 
 @dataclass
@@ -1375,7 +1375,7 @@ def replace_worlds(monkeypatch):
         yield lambda tmp_path, writer: build_world(tmp_path, monkeypatch, writer, cleanup=stack)
 
 
-# --- what a cell expects, and the checks every cell makes ---------------------------------------------
+# --- what a cell expects, and the checks every cell makes -----------------------------------------
 
 OLD = "old"  # the old file at the old path; the catalog as before
 NEW = "new"  # the new file at the new path; the catalog describes it
@@ -1451,7 +1451,7 @@ def _check_safe(world: World, titles) -> None:
     identity = world.identity()
     if identity["exact_state"] == "current" and identity != world.identity0:
         assert identity["exact_digest"] == digest_of(audio_of(data)), identity
-    for level, text in world.recorder.operator_lines:
+    for _level, text in world.recorder.operator_lines:
         # The unsettled-swap line names its file and user and no other line names a file.
         named = re.sub(
             r'^conversion of "song\.\w+" of user \d+: the swap of its new file', "", text
@@ -1591,7 +1591,7 @@ def check_settled(world: World, expect: Expect) -> None:
     assert again == [], again
 
 
-# --- the running server meets what an interrupted or failed writer left -------------------------------
+# --- the running server meets what an interrupted or failed writer left ---------------------------
 
 RUNTIME_PATHS = ("edit", "conversion", "idle")
 

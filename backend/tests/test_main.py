@@ -41,10 +41,12 @@ def test_an_archive_imports_when_the_data_folder_is_on_another_disk(configure_ap
             raise OSError(errno.EXDEV, "Invalid cross-device link")
         return real_replace(self, target)
 
-    with patch.object(pathlib.Path, "replace", two_disks):
-        with TestClient(configure_app(env=WATCH, encoders=()).app) as c:
-            _drain_imports(c)
-            db = c.app.state.database
+    with (
+        patch.object(pathlib.Path, "replace", two_disks),
+        TestClient(configure_app(env=WATCH, encoders=()).app) as c,
+    ):
+        _drain_imports(c)
+        db = c.app.state.database
 
     assert [t.metadata.title for t in Library(db, sam_id).get_tracks()] == ["Lucky"]
     unpack = music / ".import-unpack" / f"u{sam_id}"

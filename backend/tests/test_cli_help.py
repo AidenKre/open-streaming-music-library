@@ -109,7 +109,7 @@ def test_a_bad_setting_still_refuses_the_server(monkeypatch, tmp_path):
     import app.config
 
     with pytest.raises(ValidationError):
-        app.config.settings.app_data_dir
+        _ = app.config.settings.app_data_dir
 
 
 @pytest.mark.parametrize("group,command", [("users", "list"), ("users", "set-storage-limit")])

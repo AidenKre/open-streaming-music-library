@@ -476,7 +476,8 @@ class ArchiveUnpacker:
         self._limits = limits
         self._chunk_size = chunk_size
         self._refused: dict = {}  # archive path -> (identity, limits, code)
-        self._walks: dict = {}  # archive path -> _TarWalk, from its completeness check to its inspection
+        # archive path -> _TarWalk, from its completeness check to its inspection
+        self._walks: dict = {}
 
     @property
     def owner_id(self):
@@ -518,7 +519,8 @@ class ArchiveUnpacker:
                 error = None
             except ArchiveStopped:
                 return False
-            except Exception as exc:
+            # Reason: Any walk error is kept for the unpack, which reports it.
+            except Exception as exc:  # noqa: BLE001
                 error = exc
         self._walks[archive] = _TarWalk(key, error)
         return True
@@ -573,7 +575,8 @@ class ArchiveUnpacker:
             # Opened once: the copy reads the very file that was inspected. It
             # is opened without following a link, and it must be the file that
             # was looked at first.
-            source = open(archive, "rb", buffering=0, opener=open_no_follow)
+            # Reason: The open file outlives this block: it is used and closed by the caller.
+            source = open(archive, "rb", buffering=0, opener=open_no_follow)  # noqa: SIM115
         except OSError as exc:
             if exc.errno == errno.ELOOP:  # a link put at the name after the look
                 raise ArchiveChanged() from None
@@ -646,9 +649,8 @@ class ArchiveUnpacker:
                 if reservation is not None:
                     try:
                         self._ledger.release(reservation)
-                    except (
-                        Exception
-                    ) as exc:  # never replaces the outcome; the next start reconciles it
+                    # Reason: never replaces the outcome; the next start reconciles the reservation.
+                    except Exception as exc:  # noqa: BLE001
                         operator_logger.warning(
                             "An import unpack reservation was not released: %s", type(exc).__name__
                         )
@@ -749,7 +751,9 @@ class ArchiveUnpacker:
             for index, entry in enumerate(listing):
                 if index in wanted:
                     blocks = entry.get_blocks(self._chunk_size)
-                    yield wanted[index], lambda _n: next(blocks, b"")
+                    # Reason: The consumer reads each entry before the generator moves to the next
+                    # one.
+                    yield wanted[index], lambda _n: next(blocks, b"")  # noqa: B023
                 if index >= last:
                     return
 
@@ -780,14 +784,18 @@ def sweep_workspace(root: Path) -> None:
                             continue
                         try:
                             shutil.rmtree(entry.path)
-                        except Exception as exc:
+                        # Reason: One unpack folder that cannot be removed is logged and the sweep
+                        # goes on.
+                        except Exception as exc:  # noqa: BLE001
                             operator_logger.warning(
                                 "An import unpack folder was not removed: %s", type(exc).__name__
                             )
-    except Exception as exc:
+    # Reason: A failed sweep of any kind is logged and must not stop the caller.
+    except Exception as exc:  # noqa: BLE001
         operator_logger.warning("The import workspace was not swept: %s", type(exc).__name__)
     if foreign:
         operator_logger.warning(
-            "The import workspace holds %d entries the server did not make; they were left in place.",
+            "The import workspace holds %d entries the server did not make; "
+            "they were left in place.",
             foreign,
         )

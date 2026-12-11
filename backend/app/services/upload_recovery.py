@@ -36,7 +36,8 @@ _ERRNO_BY_NAME = {name: code for code, name in errno.errorcode.items()}
 
 
 def _errno_words(reason):
-    """An errno name (``EACCES``) as the system's own text, ``file_changed`` in words; any other reason as it is."""
+    """An errno name (``EACCES``) as the system's own text,
+    ``file_changed`` in words; any other reason as it is."""
     if reason == "file_changed":
         return "its library file changed during the check"
     code = _ERRNO_BY_NAME.get(reason)
@@ -74,7 +75,8 @@ def reconcile_upload_commits(
                     cover_art,
                     extract_art or metadata.extract_cover_art_bytes,
                 )
-            except Exception as e:
+            # Reason: Failed art recovery is logged; the journal is still resumed below.
+            except Exception as e:  # noqa: BLE001
                 log.warning("upload commit art recovery failed: %s", type(e).__name__)
     # Read first: a journal this pass fails is cleaned by the next one.
     finished = database.list_finished_upload_commit_journals()
@@ -85,11 +87,14 @@ def reconcile_upload_commits(
         try:
             try:
                 audio = _AudioProof.for_row(database, row, compute)
-            except Exception as e:  # e.g. the item's demuxer could not be read: unknown
+            # Reason: An item whose audio cannot be read, such as an unreadable demuxer, is unknown.
+            except Exception as e:  # noqa: BLE001
                 audio, valid, why = None, None, _failure_words(e)
             else:
                 try:
-                    row = advance_if_placed(
+                    # Reason: The row is replaced by its advanced state for the rest of this
+                    # iteration.
+                    row = advance_if_placed(  # noqa: PLW2901
                         database,
                         row,
                         uploads_root=uploads_root,
@@ -126,7 +131,8 @@ def reconcile_upload_commits(
                     )
             else:
                 publisher.fail_recovered(row)
-        except Exception as e:
+        # Reason: One journal's failed recovery must not stop the start-up pass.
+        except Exception as e:  # noqa: BLE001
             log.warning("upload commit recovery failed: %s", type(e).__name__)
     for row in finished:
         try:
@@ -137,7 +143,8 @@ def reconcile_upload_commits(
                 music_library_dir=music_library_dir,
                 cover_art=cover_art,
             )
-        except Exception as e:
+        # Reason: A journal not cleaned is cleaned by the next pass.
+        except Exception as e:  # noqa: BLE001
             log.warning("upload commit clean-up failed: %s", type(e).__name__)
     return handed
 
@@ -267,7 +274,8 @@ def _valid(database, row: dict, compute_exact) -> tuple[bool | None, str | None]
         return True, None
     except (FileNotFoundError, NotADirectoryError):
         return False, None
-    except Exception as e:
+    # Reason: A check that did not finish proves nothing: unknown, never invalid.
+    except Exception as e:  # noqa: BLE001
         # A check that did not finish proves nothing: unknown, never invalid.
         log.warning("upload commit validation failed: %s", type(e).__name__)
         return None, _failure_words(e)
@@ -328,7 +336,8 @@ class _AudioProof:
             return None
         try:
             codec, expected = _stored_facts(row, True)
-        except Exception:  # unusable stored data: ``_valid`` decides
+        # Reason: Unusable stored data of any kind leaves the verdict to the full check.
+        except Exception:  # noqa: BLE001
             return None
         demuxer = item_demuxer(database, row["owner_id"], row["item_uuid"])
         if expected is None or demuxer is None:
@@ -383,7 +392,8 @@ def _adopt_art(database, row: dict, uploads_root, cover_art, extract_art) -> Non
                     owner_id=row["owner_id"],
                     operation_uuid=row["operation_uuid"],
                 )
-            except Exception as e:
+            # Reason: The original error is re-raised below; a failed release is only logged.
+            except Exception as e:  # noqa: BLE001
                 log.warning("upload commit art release failed: %s", type(e).__name__)
         raise
 

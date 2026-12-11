@@ -205,8 +205,10 @@ def test_a_refusal_that_names_no_path_is_told_with_the_masters_own_path(
 
 
 def test_a_move_that_fails_for_another_reason_stays_rename(world, monkeypatch, caplog, fresh_names):
+    from app.services.file_ops import MoveResult
+
     uuid_id = add_master(world, REL)
-    _move_answers(monkeypatch, lambda src, dst: file_ops.MoveResult(moved=False))
+    _move_answers(monkeypatch, lambda src, dst: MoveResult(moved=False))
 
     op, rev = _delete_with_move(world, uuid_id, caplog)
 

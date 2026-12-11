@@ -91,8 +91,8 @@ def fp_track(
     if items is not None:
         sql(
             db,
-            "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-            "VALUES (?, 'fpcalc', ?, ?, ?, ?)",
+            "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, "
+            "item_count, data) VALUES (?, 'fpcalc', ?, ?, ?, ?)",
             (uuid_id, algorithm, duration, len(items), pack_fingerprint(items)),
         )
     sql(db, "UPDATE trackmetadata SET duration = ? WHERE uuid_id = ?", (metadata_duration, uuid_id))

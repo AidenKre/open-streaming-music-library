@@ -220,7 +220,8 @@ def settle_old_master(
     file is remembered, and a later edit, conversion or idle pass settles it.
     ``wait=False`` (the first point already failed) asks once without waiting."""
     if reached_durable_point(library.unbound_database, wait=wait):
-        # A failing step keeps the row (and the old file); the identity worker or start-up settles both.
+        # A failing step keeps the row (and the old file);
+        # the identity worker or start-up settles both.
         try:
             # Never delete the new master through another spelling of its path.
             if not is_current_master(str(source), str(dest)):
@@ -234,7 +235,8 @@ def settle_old_master(
         row = next((e for e in library.list_journal_entries() if e["id"] == entry_id), None)
         if row is not None:
             pending_old_masters.remember(row, source)
-    except Exception as e:
+    # Reason: The old file waits for a flush either way; a failed remember is only logged.
+    except Exception as e:  # noqa: BLE001
         logger.warning("could not remember the old file of %s: %s", uuid_id, type(e).__name__)
     operator_logger.warning(
         "journal entry %s for track %s: the old file waits for a database flush",

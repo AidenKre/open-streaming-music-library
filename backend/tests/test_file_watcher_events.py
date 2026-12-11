@@ -78,7 +78,8 @@ class _DrivenExecutor:
                 continue
             try:
                 future.set_result(fn(*args, **kwargs))
-            except BaseException as error:  # the real executor keeps it on the future
+            # Reason: the real executor keeps it on the future
+            except BaseException as error:  # noqa: BLE001
                 future.set_exception(error)
 
     def shutdown(self, wait=True, *, cancel_futures=False) -> None:
@@ -502,7 +503,10 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
 
 # Files left behind by an environmental outcome wait on the list -------------
 
-WAIT_LINE = "An archive in an import folder of user 7 was not unpacked now (insufficient_storage); it is tried again later."
+WAIT_LINE = (
+    "An archive in an import folder of user 7 was not unpacked now (insufficient_storage); it "
+    "is tried again later."
+)
 _Usage = namedtuple("_Usage", "total used free")
 
 

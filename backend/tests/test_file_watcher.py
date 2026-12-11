@@ -627,7 +627,8 @@ class TestWaitingCount:
             while not done.is_set():
                 try:
                     watcher.waiting_count()
-                except Exception as exc:  # the test's finding, not a failure of the thread
+                # Reason: the exception is the test's finding, not the thread's
+                except Exception as exc:  # noqa: BLE001
                     raised.append(exc)
                     return
 
@@ -706,9 +707,11 @@ class TestHandleNewFileReturnsTheOutcome:
             poll_s=0.2,
         )
 
-        with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-            with caplog.at_level(logging.DEBUG):
-                outcome = watcher.handle_new_file(path)
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+            caplog.at_level(logging.DEBUG),
+        ):
+            outcome = watcher.handle_new_file(path)
 
         assert outcome is ImportOutcome.DUPLICATE
         lines = [r for r in caplog.records if r.levelno >= logging.INFO]
@@ -1816,7 +1819,7 @@ class TestAnArchiveFromAPooledWatcherTakesNoWatcherSlot:
                 organize_function=organize,
                 should_stop=stop.is_set,
                 archives=import_archive.ArchiveUnpacker(
-                    owner_id=None, ledger=None, limits=lambda: tiny_limits()
+                    owner_id=None, ledger=None, limits=tiny_limits
                 ),
                 pool=pool,
             )
@@ -1907,7 +1910,8 @@ class TestAnArchiveFromAPooledWatcherTakesNoWatcherSlot:
         assert not any(a.exists() for a in archives)
         assert pool.running == 0
 
-    def test_on_one_core_the_archive_holds_the_slot_to_its_last_file_and_only_interactive_work_runs_beside(
+    # Reason: the test name alone is over the line limit
+    def test_on_one_core_the_archive_holds_the_slot_to_its_last_file_and_only_interactive_work_runs_beside(  # noqa: E501
         self, tmp_path: Path
     ):
         from app.services.work_pool import WorkLevel, WorkPool
@@ -2388,7 +2392,10 @@ class TestTheRegularLook:
         assert (
             self._found_lines(caplog)
             == [
-                "1 file in the import folder was taken up by the regular look, not by a file event.",
+                (
+                    "1 file in the import folder was taken up by the regular look, "
+                    "not by a file event."
+                ),
             ]
             * 3
         )
@@ -2550,7 +2557,8 @@ class TestTheRegularLook:
 
     @staticmethod
     def _linked_user_folder(tmp_path: Path, watcher: FileWatcher) -> tuple[Path, Path]:
-        """import-users/sam is a link to another place; returns (the file there, the same file below the link)."""
+        """import-users/sam is a link to another place; returns (the file there, the same
+        file below the link)."""
         other = tmp_path / "other"
         other.mkdir()
         (watcher.import_dir / "sam").symlink_to(other)

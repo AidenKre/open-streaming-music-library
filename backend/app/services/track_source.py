@@ -4,7 +4,7 @@ import logging
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Optional
+from typing import BinaryIO
 
 from fastapi import HTTPException
 
@@ -197,7 +197,8 @@ def _attempt(
         raise error
 
     try:
-        # The encoder's own first look at the master: only a refused look at the source is answered here.
+        # The encoder's own first look at the master: only
+        # a refused look at the source is answered here.
         Path(track.file_path).is_symlink()
     except OSError as exc:
         return failed(_error_after_refused_look(library, track, exc))

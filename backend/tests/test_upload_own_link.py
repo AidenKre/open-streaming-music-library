@@ -24,7 +24,7 @@ def _never_in_use(_path):
     return False
 
 
-# ── organizer.place_no_replace (the hard link it tries first) ──────────────────────────────────────────────
+# ── organizer.place_no_replace (the hard link it tries first) ─────────────────────────────────────
 
 
 def test_an_existing_hard_link_of_the_source_counts_as_linked(tmp_path):
