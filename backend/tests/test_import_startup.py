@@ -20,7 +20,6 @@ from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
 from tests.owned_database import add_test_user
 
-
 pytestmark = pytest.mark.usefixtures("virtual_stability")
 
 # A watching start of these tests: no adaptive budget beside the watchers.
@@ -91,9 +90,11 @@ def test_a_file_that_fails_is_logged_moved_to_imported_and_not_tried_at_the_next
     ]
     for line in expected:
         caplog.clear()
-        with caplog.at_level(logging.INFO):
-            with TestClient(configure_app(encoders=(), env=WATCHING).app) as c:
-                _drain_imports(c)
+        with (
+            caplog.at_level(logging.INFO),
+            TestClient(configure_app(encoders=(), env=WATCHING).app) as c,
+        ):
+            _drain_imports(c)
         # Logged at the first start only: the file by its name in the import folder
         # and the user it belongs to, never by its full path.
         messages = [r.getMessage() for r in caplog.records if "broken.mp3" in r.getMessage()]
@@ -221,7 +222,7 @@ def _register_and_wait_for_the_scan(c, monkeypatch):
     response = c.post(
         "/auth/register", json={"username": "Robin", "password": "a long enough password"}
     )
-    for future in list(handed):
+    for future in handed:
         future.result(timeout=10)
     return response
 

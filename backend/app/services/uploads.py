@@ -11,11 +11,10 @@ import json
 import logging
 import os
 import uuid
-from pathlib import Path
 from dataclasses import asdict
+from pathlib import Path
 
 from app.core.byte_sizes import format_bytes, over_by
-from app.core.sqlite_busy import is_sqlite_busy
 from app.core.keyset_cursor import (
     MAX_CURSOR_CHARS,
     decode_cursor,
@@ -23,20 +22,10 @@ from app.core.keyset_cursor import (
     invalid_cursor,
     page_rows,
 )
+from app.core.sqlite_busy import is_sqlite_busy
 from app.core.upload_states import CANCELLABLE, STAGED_MATCH_STATES, tally
-from app.database.uploads import UploadItemsInUse
-from app.services.duplicate_detection import DuplicateReport, TrackRef
-from app.services.path_sanitize import assert_within
-from app.services.storage_ledger import InsufficientStorage
-from app.services import upload_commit, upload_journal, upload_zip
-from app.services.upload_receipt import (
-    ReceiptFiles,
-    owner_dir,
-    release_staged_source,
-    remove_verified,
-)
-from app.services.upload_validation import duplicate_report_from_json, validation_token_key
 from app.database.operation_receipts import OperationConflict
+from app.database.uploads import UploadItemsInUse
 from app.models.uploads import (
     AllocationRequest,
     AllocationResponse,
@@ -54,21 +43,32 @@ from app.models.uploads import (
     UploadTallyOut,
     UploadUsageOut,
 )
+from app.services import upload_commit, upload_journal, upload_zip
+from app.services.duplicate_detection import DuplicateReport, TrackRef
+from app.services.path_sanitize import assert_within
+from app.services.storage_ledger import InsufficientStorage
 from app.services.upload_errors import (
-    operation_conflict,
     UploadError,
+    operation_conflict,
+    upload_archive_children_held,
     upload_batch_expired,
     upload_batch_not_found,
     upload_duplicate_match_unavailable,
     upload_item_not_cancellable,
+    upload_item_not_found,
     upload_item_not_resolvable,
     upload_item_not_retryable,
-    upload_archive_children_held,
-    upload_review_version_conflict,
-    upload_item_not_found,
     upload_limit_exceeded,
+    upload_review_version_conflict,
     upload_storage_refused,
 )
+from app.services.upload_receipt import (
+    ReceiptFiles,
+    owner_dir,
+    release_staged_source,
+    remove_verified,
+)
+from app.services.upload_validation import duplicate_report_from_json, validation_token_key
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +77,8 @@ def _stored_report(stored: str) -> DuplicateReport | None:
     """The stored report; None when it is the failed report or corrupt."""
     try:
         return duplicate_report_from_json(stored)
-    except Exception as exc:  # a corrupted stored report reads as a failed check
+    # Reason: A corrupted stored report of any shape reads as a failed check.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("stored duplicate report unreadable: %s", type(exc).__name__)
         return None
 
@@ -93,7 +94,8 @@ def _stored_conflicts(row: dict) -> list[str] | None:
         if not isinstance(uuids, list) or not all(isinstance(u, str) for u in uuids):
             raise ValueError("not a list of uuids")
         return uuids
-    except Exception as exc:
+    # Reason: A corrupted stored list of any shape reads as no conflicts.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("stored conflict matches unreadable: %s", type(exc).__name__)
         return None
 
@@ -125,7 +127,8 @@ class _PageLookups:
                             tracks.add(m.subject.uuid_id)
                         else:
                             staged.add(_staged_key(m.subject.item_uuid))
-                except Exception as exc:  # a corrupted stored report reads as a failed check
+                # Reason: A corrupted stored report of any shape reads as a failed check.
+                except Exception as exc:  # noqa: BLE001
                     logger.warning("stored duplicate report unreadable: %s", type(exc).__name__)
                     self.reports[key] = None
                 else:
@@ -162,7 +165,8 @@ def _duplicate_check(lookups: _PageLookups, row: dict) -> DuplicateCheckOut | No
         return failed
     try:
         return _build_check(lookups, report)
-    except Exception as exc:  # a corrupted stored report reads as a failed check
+    # Reason: A corrupted stored report of any shape reads as a failed check.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("stored duplicate report unreadable: %s", type(exc).__name__)
         return failed
 
@@ -214,7 +218,8 @@ def _conflict_matches(lookups: _PageLookups, row: dict) -> list[DuplicateMatchOu
             )
             for u in uuids
         ]
-    except Exception as exc:
+    # Reason: A corrupted stored list of any shape reads as no conflicts.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("stored conflict matches unreadable: %s", type(exc).__name__)
         return None
 
@@ -222,15 +227,15 @@ def _conflict_matches(lookups: _PageLookups, row: dict) -> list[DuplicateMatchOu
 def _build_check(lookups: _PageLookups, report) -> DuplicateCheckOut:
     matches = []
     for m in report.matches:
-        base = dict(
-            kind=m.kind,
-            band=m.band,
-            score=m.score,
-            track_uuid=None,
-            item_uuid=None,
-            track=None,
-            staged_item=None,
-        )
+        base = {
+            "kind": m.kind,
+            "band": m.band,
+            "score": m.score,
+            "track_uuid": None,
+            "item_uuid": None,
+            "track": None,
+            "staged_item": None,
+        }
         if isinstance(m.subject, TrackRef):
             matches.append(_library_track_match(lookups, m.subject.uuid_id, **base))
         else:
@@ -283,7 +288,8 @@ def _item_out_from(row: dict, lookups: _PageLookups) -> UploadItemOut:
     if row["detected_metadata"] is not None:
         try:
             detected = json.loads(row["detected_metadata"])
-        except Exception as exc:
+        # Reason: Corrupt stored metadata of any shape is shown as none.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("stored detected metadata unreadable: %s", type(exc).__name__)
     return UploadItemOut(
         **{
@@ -494,7 +500,8 @@ def _release_cancelled_source(
             from_states=tuple(from_states),
             remove=remove_verified,
         )
-    except Exception as exc:
+    # Reason: The item is cancelled either way; a source not released is only logged.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("cancelled upload source not released: %s", type(exc).__name__)
 
 
@@ -561,7 +568,7 @@ def resolve_duplicate(library, request, item_uuid: str, *, now: int, uploads_roo
                     kinds[track] = m.kind
         retained = _stored_conflicts(row)
         if retained is not None:
-            kinds.update({u: "exact" for u in retained})  # exact wins
+            kinds.update(dict.fromkeys(retained, "exact"))  # exact wins
         if chosen not in kinds or not is_live(chosen):
             raise upload_duplicate_match_unavailable()
         return chosen, kinds[chosen]
@@ -614,13 +621,15 @@ def retry(library, item_uuid: str, expected_review_version: int, *, now: int, up
         # Gone only when verifiably so; anything else the worker will type.
         try:
             assert_within(Path(recorded), owner_dir(uploads_root, library.owner_id))
-        except Exception:
+        # Reason: A path not proven inside this owner's folder is not its source.
+        except Exception:  # noqa: BLE001
             return False  # not inside this owner's folder: not its source
         try:
             os.lstat(recorded)
         except FileNotFoundError:
             return False
-        except Exception:
+        # Reason: Gone only when verifiably so; any other failure counts as present.
+        except Exception:  # noqa: BLE001
             return True
         return True
 
@@ -679,7 +688,8 @@ def open_preview(library, item_uuid: str, uploads_root):
         path = Path(stored["source_path"])
         assert_within(path, owner_dir(uploads_root, library.owner_id))
         return open(path, "rb"), mime
-    except Exception as exc:
+    # Reason: Any failure to open the preview is answered as not found, with no detail.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("upload preview unavailable: %s", type(exc).__name__)
         raise upload_item_not_found() from None
 

@@ -28,7 +28,8 @@ class _CallerStopped implements Exception {
 Future<Map<String, Object?>> _row(AppDatabase db, String op) async =>
     (await db
             .customSelect(
-              'SELECT operation_uuid, kind, local_binding_id, frozen_body_json, '
+              'SELECT operation_uuid, kind, local_binding_id, '
+              'frozen_body_json, '
               'state, receipt_json, error_code, created_at, updated_at '
               'FROM durable_submissions WHERE operation_uuid = ?',
               variables: [Variable.withString(op)],

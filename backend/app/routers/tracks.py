@@ -1,26 +1,27 @@
 """One track: its current state, and the metadata edit."""
 
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Iterator
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
+from app.core.permission_refusal import permission_refused_error
 from app.database import (
     EmptyTrackEdit,
     RevisionConflict,
     TrackNotFound,
     TrackPendingDeletion,
 )
-from app.core.permission_refusal import permission_refused_error
 from app.library import Library, current_library, permission_folder_error
 from app.models import ClientTrack, PatchTrackResponse
 from app.services.conversion import LibraryFolderUnusable
 from app.services.deletion_errors import track_pending_deletion_error
 from app.services.metadata import TagWriteError
 from app.services.storage_ledger import InsufficientStorage
+from app.services.track_edit import TrackPatchRequest, WriteMode
 from app.services.track_edit_errors import (
     TagEditDiskFull,
     name_in_use,
@@ -28,7 +29,6 @@ from app.services.track_edit_errors import (
     tag_edit_disk_full,
     tag_edit_storage_refused,
 )
-from app.services.track_edit import TrackPatchRequest, WriteMode
 from app.services.track_editor import (
     MasterFileRefused,
     MasterSwapPending,
@@ -152,10 +152,10 @@ def patch_track(
                     write_mode=request.write_mode,
                     slot=slot,
                 )
-        except TrackNotFound:
-            raise HTTPException(status_code=404, detail="Track not found")
-        except TrackPendingDeletion:
-            raise track_pending_deletion_error(409)
+        except TrackNotFound as err:
+            raise HTTPException(status_code=404, detail="Track not found") from err
+        except TrackPendingDeletion as err:
+            raise track_pending_deletion_error(409) from err
         except RevisionConflict as e:
             raise HTTPException(
                 status_code=409,
@@ -163,26 +163,26 @@ def patch_track(
                     "error": "revision_conflict",
                     "current_revision": e.current_revision,
                 },
-            )
-        except EmptyTrackEdit:
+            ) from e
+        except EmptyTrackEdit as err:
             raise HTTPException(
                 status_code=422,
                 detail="Edit would leave the track with no title, artist, album, or album artist",
-            )
-        except NameInUse:
-            raise name_in_use().to_http()
+            ) from err
+        except NameInUse as err:
+            raise name_in_use().to_http() from err
         except InsufficientStorage as e:
-            raise tag_edit_storage_refused(e).to_http()
+            raise tag_edit_storage_refused(e).to_http() from e
         # Saved; the kept journal row finishes the file write later.
         except MasterSwapPending as e:
             return PatchTrackResponse(uuid_id=uuid_id, revision=e.revision, master_written=False)
-        except LibraryFolderUnusable:
-            raise permission_folder_error()
-        except TagEditDiskFull:
-            raise tag_edit_disk_full().to_http()
-        except MasterFileRefused:
-            raise permission_refused_error(500, "track_file_unreadable")
+        except LibraryFolderUnusable as err:
+            raise permission_folder_error() from err
+        except TagEditDiskFull as err:
+            raise tag_edit_disk_full().to_http() from err
+        except MasterFileRefused as err:
+            raise permission_refused_error(500, "track_file_unreadable") from err
         except (TagWriteError, MasterWriteError) as e:
-            raise HTTPException(status_code=500, detail=f"Master file write failed: {e}")
+            raise HTTPException(status_code=500, detail=f"Master file write failed: {e}") from e
 
     return PatchTrackResponse(uuid_id=uuid_id, revision=new_revision, master_written=master_written)

@@ -10,16 +10,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/local_source_policy.dart';
-import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
@@ -27,10 +27,10 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/ui/library_actions.dart';
 
 import '../helpers/fake_clock.dart';
+import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
-import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
 /// The audio player, faked: an optional current session that accepts
 /// enqueues, and an activation that always succeeds.

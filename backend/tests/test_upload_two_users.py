@@ -13,8 +13,8 @@ from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed, probe_upload
 from tests.database_fixtures import plain_database
 from tests.identity_worker_fixtures import sql
-from tests.tool_call_capture import tool_call
 from tests.test_uploads_api import allocate, batch, uid
+from tests.tool_call_capture import tool_call
 from tests.upload_test_fixtures import second_user
 from tests.upload_validation_fixtures import (
     FakeProbe,
@@ -77,7 +77,7 @@ def test_one_users_cancel_never_touches_the_others_staged_file(client, staging_r
     db = client.app.state.database
     root = client.app.state.upload_receipt.uploads_root
     _alloc_and_put(client, b"ALICE-AUDIO")
-    sam, sam_headers = second_user(client)
+    _sam, sam_headers = second_user(client)
     _alloc_and_put(client, b"SAM-BYTES!!", headers=sam_headers)
     worker = make_worker(db, root)
     worker.process_one()
@@ -295,7 +295,7 @@ def test_the_check_reads_back_the_callers_own_identity(pair_db):
     from tests.identity_worker_fixtures import add_track
     from tests.upload_validation_fixtures import exact_for
 
-    db, root, mine, theirs = pair_db
+    db, root, _mine, theirs = pair_db
     make_worker(db, root).process_one()  # alice's item first: her identity row exists
     track = add_track(
         db,

@@ -111,7 +111,7 @@ def test_a_test_that_takes_a_permission_away_itself_carries_the_marker():
             for n in tree.body
         )
 
-        def visit(node, outer_marked):
+        def visit(node, outer_marked, path=path):
             for child in ast.iter_child_nodes(node):
                 if isinstance(child, ast.ClassDef):
                     visit(child, outer_marked or marked(child.decorator_list))

@@ -49,7 +49,7 @@ class _Jobs extends ConversionJobsNotifier {
     required int? baseRevision,
   }) async {
     final answer = answers[sends++];
-    if (answer != null) throw answer;
+    if (answer != null) Error.throwWithStackTrace(answer, StackTrace.current);
     return ConversionJob(
       jobId: 1,
       uuidId: uuidId,

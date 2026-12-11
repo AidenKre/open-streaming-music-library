@@ -121,7 +121,7 @@ def test_after_an_audio_change_the_old_digest_no_longer_matches_as_exact(db, mus
 
 @pytest.mark.parametrize("reason", sorted(AUDIO_CHANGED))
 def test_after_an_audio_change_a_dismissed_pair_stays_dismissed(db, music, reason):
-    original, changed = _twins(db, music)
+    _original, changed = _twins(db, music)
     sql(db, "UPDATE track_duplicate_candidates SET status = 'dismissed', status_changed_at = 5")
 
     AUDIO_CHANGED[reason](db, changed)

@@ -11,8 +11,8 @@ import errno
 import functools
 import logging
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from app.core.disk_full import is_disk_full
 from app.core.operator_log import operator_logger
@@ -143,10 +143,8 @@ def _scan_later(watcher, folder: Path, name: str) -> None:
         except Exception:
             logger.exception("could not prepare import folder for %s", name)
 
-    try:
+    with contextlib.suppress(RuntimeError):
         watcher.executor.submit(scan)
-    except RuntimeError:
-        pass
 
 
 def _still_owns(database, owner_id, folder) -> bool:

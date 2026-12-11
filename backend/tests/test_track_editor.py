@@ -5,11 +5,6 @@ from pathlib import Path
 import pytest
 
 from app.library import Library
-from tests.owned_database import add_test_user
-from tests.tool_call_capture import tool_call
-from tests.tool_stand_ins import CaptureRunner
-from tests.track_editor_fixtures import _add_track, _db, _lib
-from tests.upload_commit_fixtures import FakeTagWriter
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services import ffmpeg_runner
@@ -22,6 +17,11 @@ from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent, san
 from app.services.recovery_audio import PROBE_OK, PROBE_REFUSED, PROBE_UNKNOWN, AudioReading
 from app.services.track_edit import WriteMode
 from app.services.track_editor import MasterSwapPending, TrackEditor, reconcile_journal
+from tests.owned_database import add_test_user
+from tests.tool_call_capture import tool_call
+from tests.tool_stand_ins import CaptureRunner
+from tests.track_editor_fixtures import _add_track, _db, _lib
+from tests.upload_commit_fixtures import FakeTagWriter
 
 FIXTURES = Path(__file__).parent / "fixtures"
 # What ffprobe printed once for a 0.3 s AAC file tagged by ffmpeg 9.1 (its
@@ -1298,7 +1298,7 @@ class TestRelocationOntoAnotherTracksName:
         from app.database.core import TrackPathTaken
         from app.services.track_editor import NameInUse
 
-        library, audio, taken, db, track, other = self._world(tmp_path)
+        library, audio, taken, db, track, _other = self._world(tmp_path)
         # The question finds nothing; the database refuses at the commit.
         monkeypatch.setattr(db, "track_path_in_use", lambda *a, **k: False)
 

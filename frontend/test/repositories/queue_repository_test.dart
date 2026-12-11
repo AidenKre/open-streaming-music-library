@@ -3,14 +3,14 @@ import 'dart:math' show Random;
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+
+import '../helpers/library_fixture.dart';
 import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
-import '../helpers/library_fixture.dart';
 import '../helpers/test_database.dart';
 
 void main() {
@@ -98,33 +98,31 @@ void main() {
     },
   );
 
-  test(
-    'getSessionSnapshot recovers when current_item_id points at a deleted track',
-    () async {
-      // The current item is in the middle (not at index 0, where the first
-      // and the next survivor are the same entry), so the landing tells them
-      // apart.
-      await fixture.insertSingles(['a', 'b', 'c']);
-      final sessionId = await repo.createSessionFromExplicitList(
-        sourceType: 'search',
-        trackUuids: const ['a', 'b', 'c'],
-        currentIndex: 1,
-      );
+  test('getSessionSnapshot recovers when current_item_id points at a '
+      'deleted track', () async {
+    // The current item is in the middle (not at index 0, where the first
+    // and the next survivor are the same entry), so the landing tells them
+    // apart.
+    await fixture.insertSingles(['a', 'b', 'c']);
+    final sessionId = await repo.createSessionFromExplicitList(
+      sourceType: 'search',
+      trackUuids: const ['a', 'b', 'c'],
+      currentIndex: 1,
+    );
 
-      // Drop the current track's row (as a tombstone sync would). The INNER
-      // JOIN on tracks then resolves current_item_id to null; the snapshot must
-      // recover to the next surviving entry rather than returning null or
-      // restarting from the first.
-      await db.customStatement("DELETE FROM tracks WHERE uuid_id = 'b'");
+    // Drop the current track's row (as a tombstone sync would). The INNER
+    // JOIN on tracks then resolves current_item_id to null; the snapshot must
+    // recover to the next surviving entry rather than returning null or
+    // restarting from the first.
+    await db.customStatement("DELETE FROM tracks WHERE uuid_id = 'b'");
 
-      final entry = await repo.getFirstPlayableEntry(sessionId);
-      expect(entry!.uuidId, 'a');
+    final entry = await repo.getFirstPlayableEntry(sessionId);
+    expect(entry!.uuidId, 'a');
 
-      final snapshot = await repo.getSessionSnapshot(sessionId);
-      expect(snapshot!.currentItem, isNotNull);
-      expect(snapshot.currentItem!.uuidId, 'c');
-    },
-  );
+    final snapshot = await repo.getSessionSnapshot(sessionId);
+    expect(snapshot!.currentItem, isNotNull);
+    expect(snapshot.currentItem!.uuidId, 'c');
+  });
 
   // A sync removal of a session's current item lands on the next surviving
   // entry in play order (shuffle order when shuffled; a run of removed
@@ -374,41 +372,39 @@ void main() {
     });
   });
 
-  test(
-    'replacePlayOrder changes effective order without rewriting canonical order',
-    () async {
-      await fixture.insertAlbum(
-        artist: 'Artist',
-        album: 'Album',
-        uuids: ['a', 'b', 'c', 'd'],
-      );
+  test('replacePlayOrder changes effective order without rewriting '
+      'canonical order', () async {
+    await fixture.insertAlbum(
+      artist: 'Artist',
+      album: 'Album',
+      uuids: ['a', 'b', 'c', 'd'],
+    );
 
-      final sessionId = await repo.createSessionFromQuery(
-        sourceType: 'album',
-        sourceArtistId: 1,
-        sourceAlbumId: 1,
-        currentUuid: 'b',
-        orderBy: [OrderParameter(column: 'track_number')],
-      );
+    final sessionId = await repo.createSessionFromQuery(
+      sourceType: 'album',
+      sourceArtistId: 1,
+      sourceAlbumId: 1,
+      currentUuid: 'b',
+      orderBy: [OrderParameter(column: 'track_number')],
+    );
 
-      final canonicalBefore = await repo.getCanonicalItemIds(sessionId);
-      final shuffled = [
-        canonicalBefore[0],
-        canonicalBefore[1],
-        canonicalBefore[3],
-        canonicalBefore[2],
-      ];
+    final canonicalBefore = await repo.getCanonicalItemIds(sessionId);
+    final shuffled = [
+      canonicalBefore[0],
+      canonicalBefore[1],
+      canonicalBefore[3],
+      canonicalBefore[2],
+    ];
 
-      await repo.replacePlayOrder(sessionId, shuffled);
-      await repo.updateShuffleEnabled(sessionId, true);
+    await repo.replacePlayOrder(sessionId, shuffled);
+    await repo.updateShuffleEnabled(sessionId, true);
 
-      final playOrder = await repo.getSessionTracksInPlayOrder(sessionId);
-      final canonicalAfter = await repo.getCanonicalItemIds(sessionId);
+    final playOrder = await repo.getSessionTracksInPlayOrder(sessionId);
+    final canonicalAfter = await repo.getCanonicalItemIds(sessionId);
 
-      expect(playOrder.map((entry) => entry.uuidId), ['a', 'b', 'd', 'c']);
-      expect(canonicalAfter, canonicalBefore);
-    },
-  );
+    expect(playOrder.map((entry) => entry.uuidId), ['a', 'b', 'd', 'c']);
+    expect(canonicalAfter, canonicalBefore);
+  });
 
   test('clearing play order falls back to canonical order', () async {
     await fixture.insertAlbum(
@@ -902,34 +898,32 @@ void main() {
       },
     );
 
-    test(
-      'findLocallyPlayableFallback picks nearest playable when requested missing',
-      () async {
-        await fixture.insertSingles(['a', 'b', 'c', 'd', 'e']);
-        await markDownloaded('a', '/tmp/a');
-        await markDownloaded('e', '/tmp/e');
-        final existing = {'/tmp/a', '/tmp/e'};
+    test('findLocallyPlayableFallback picks nearest playable when '
+        'requested missing', () async {
+      await fixture.insertSingles(['a', 'b', 'c', 'd', 'e']);
+      await markDownloaded('a', '/tmp/a');
+      await markDownloaded('e', '/tmp/e');
+      final existing = {'/tmp/a', '/tmp/e'};
 
-        final localRepo = repoWithFs(existing);
-        final sessionId = await localRepo.store.createSessionFromExplicitList(
-          sourceType: 'custom',
-          trackUuids: const ['a', 'b', 'c', 'd', 'e'],
-          currentIndex: 2,
-        );
-        final preferred = (await localRepo.store.getSessionSnapshot(
-          sessionId,
-        ))!.currentItem!;
+      final localRepo = repoWithFs(existing);
+      final sessionId = await localRepo.store.createSessionFromExplicitList(
+        sourceType: 'custom',
+        trackUuids: const ['a', 'b', 'c', 'd', 'e'],
+        currentIndex: 2,
+      );
+      final preferred = (await localRepo.store.getSessionSnapshot(
+        sessionId,
+      ))!.currentItem!;
 
-        final result = await localRepo.resolver.resolveStart(
-          offline: true,
-          sessionId: sessionId,
-          preferredItemId: preferred.itemId,
-          totalCount: 5,
-        );
+      final result = await localRepo.resolver.resolveStart(
+        offline: true,
+        sessionId: sessionId,
+        preferredItemId: preferred.itemId,
+        totalCount: 5,
+      );
 
-        expect(result.target?.entry.uuidId, 'e');
-      },
-    );
+      expect(result.target?.entry.uuidId, 'e');
+    });
   });
 
   test(
@@ -1425,7 +1419,8 @@ void main() {
         for (final r
             in await db
                 .customSelect(
-                  'SELECT queue_type, position, uuid_id FROM queue_session_items '
+                  'SELECT queue_type, position, uuid_id '
+                  'FROM queue_session_items '
                   'WHERE session_id = ? ORDER BY queue_type, position',
                   variables: [Variable.withInt(session)],
                 )

@@ -8,29 +8,28 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
+import 'package:frontend/playback/media_token_binding.dart';
+import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
-import 'package:frontend/services/duplicates/duplicates_delete_rules.dart';
-import 'package:frontend/services/duplicates/duplicates_header.dart';
 import 'package:frontend/services/deletion/server_delete_availability.dart';
 import 'package:frontend/services/deletion/sync_touch.dart';
+import 'package:frontend/services/duplicates/duplicates_delete_rules.dart';
+import 'package:frontend/services/duplicates/duplicates_header.dart';
 import 'package:frontend/services/duplicates/duplicates_review.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/library_tools_pages.dart';
+import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
-import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 
 /// The Open / Dismissed chips.
 enum DuplicatesFilter { open, dismissed }

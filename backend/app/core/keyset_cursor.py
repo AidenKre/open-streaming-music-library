@@ -45,14 +45,12 @@ def decode_cursor(text: str, kinds: tuple[str, ...]) -> tuple:
     if not isinstance(key, list) or len(key) != len(kinds):
         raise invalid_cursor()
     out = []
-    for value, kind in zip(key, kinds):
+    for value, kind in zip(key, kinds, strict=False):
         if (
             kind == "int"
             and type(value) is int
             and SQLITE_INTEGER_MIN <= value <= SQLITE_INTEGER_MAX
-        ):
-            out.append(value)
-        elif kind == "float" and type(value) is float and math.isfinite(value):
+        ) or (kind == "float" and type(value) is float and math.isfinite(value)):
             out.append(value)
         elif kind == "str?" and value is None:
             out.append(None)

@@ -61,10 +61,11 @@ import shutil
 import sqlite3
 import tempfile
 import threading
+from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any
 
 import pytest
 
@@ -74,8 +75,8 @@ from app.database.tracks import ConversionJobActive
 from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
-from app.services import conversion as conversion_module
 from app.services import audio_identity, file_ops, metadata, transcoder
+from app.services import conversion as conversion_module
 from app.services import track_editor as track_editor_module
 from app.services.audio_identity import AudioIdentity, ExactAudioHash
 from app.services.conversion import (
@@ -214,8 +215,8 @@ class Writer:
     new_audio: str
     old_tags: tuple  # (title, artist)
     new_tags: tuple
-    fields: Optional[dict] = None  # the edit
-    target: Optional[tuple] = None  # the conversion: (codec, bitrate)
+    fields: dict | None = None  # the edit
+    target: tuple | None = None  # the conversion: (codec, bitrate)
 
     @property
     def old_bytes(self) -> bytes:
@@ -343,9 +344,9 @@ class Fault:
     # kill | raise | answer | raise_after | observe (the step is performed as
     # usual; only ``then`` runs first)
     kind: str = "kill"
-    error: Optional[BaseException] = None
+    error: BaseException | None = None
     answer: Any = None
-    then: Optional[Callable[[], None]] = None  # runs when the fault fires
+    then: Callable[[], None] | None = None  # runs when the fault fires
     hits: int = 0
 
 
@@ -356,7 +357,7 @@ class _Frozen:
         self.parked = threading.Event()
         self.stopped = threading.Event()
         self.release = threading.Event()
-        self.thread: Optional[threading.Thread] = None
+        self.thread: threading.Thread | None = None
         self.outcome: Any = None
 
 
@@ -369,7 +370,7 @@ _COUNTED = ("db.", "fs.", "ledger.")
 class Recorder:
     """Writes down every step and applies the faults placed on steps."""
 
-    def __init__(self, world: "World"):
+    def __init__(self, world: World):
         self.world = world
         self.steps: list[str] = []  # the current phase
         self.phases: dict[str, list[str]] = {}
@@ -378,11 +379,11 @@ class Recorder:
         self.operator_lines: list[tuple[str, str]] = []  # (level, text) of the whole test
         self.violations: list[str] = []  # rules broken at a step, whoever swallowed what
         self.faults: list[Fault] = []
-        self.kill_index: Optional[int] = None  # kill before the n-th counted step of the phase
+        self.kill_index: int | None = None  # kill before the n-th counted step of the phase
         self.counted = 0
         self._seen: dict[str, int] = {}
         self._fds: dict[int, str] = {}
-        self._freezing: Optional[_Frozen] = None
+        self._freezing: _Frozen | None = None
         self._frozen: list[_Frozen] = []
         self._lines_at_begin = 0
         self.last_outcome: Any = None
@@ -418,7 +419,7 @@ class Recorder:
         self.faults.append(fault)
         return fault
 
-    def _fault(self, step: str) -> Optional[Fault]:
+    def _fault(self, step: str) -> Fault | None:
         count = self._seen[step] = self._seen.get(step, 0) + 1
         if step.startswith(_COUNTED):
             self.counted += 1
@@ -518,7 +519,7 @@ class Recorder:
 
     # --- the os module ---
 
-    def _ours(self, value) -> Optional[str]:
+    def _ours(self, value) -> str | None:
         if not isinstance(value, (str, os.PathLike)):
             return None
         path = os.fspath(value)
@@ -682,7 +683,7 @@ class Wakeup:
     """The identity worker's wake-up. Each call writes down whether the track's
     identity row, read by a new connection, was waiting for work at that moment."""
 
-    def __init__(self, world: "World"):
+    def __init__(self, world: World):
         self._world = world
         self.saw_pending: list[bool] = []
 
@@ -719,8 +720,8 @@ class World:
     uuid: str = ""
     revision0: int = 0
     counter0: int = 0
-    identity0: Optional[dict] = None
-    job_id: Optional[int] = None
+    identity0: dict | None = None
+    job_id: int | None = None
     boots: int = 0
     _reader: Any = None  # the connection of ``reading``
     durable: dict = field(default_factory=dict)  # what ``judge`` reads (``keep_durable_image``)
@@ -811,7 +812,7 @@ class World:
         finally:
             conn.close()
 
-    def track(self, uuid_id: Optional[str] = None) -> Optional[dict]:
+    def track(self, uuid_id: str | None = None) -> dict | None:
         rows = self.sql(
             "SELECT t.file_path, t.revision, t.owner_id, m.title, m.artist, m.codec, "
             "m.bitrate_kbps, m.sample_rate_hz, m.channels FROM tracks t "
@@ -820,7 +821,7 @@ class World:
         )
         return rows[0] if rows else None
 
-    def identity(self) -> Optional[dict]:
+    def identity(self) -> dict | None:
         rows = self.sql(
             "SELECT generation, exact_state, exact_digest, fp_state, match_state "
             "FROM track_audio_identity WHERE uuid_id = ?",
@@ -831,7 +832,7 @@ class World:
     def journal(self) -> list[dict]:
         return self.sql("SELECT * FROM edit_journal ORDER BY id")
 
-    def job(self, job_id: Optional[int] = None) -> Optional[tuple]:
+    def job(self, job_id: int | None = None) -> tuple | None:
         rows = self.sql(
             "SELECT status, error_text FROM conversion_jobs WHERE id = ?", (job_id or self.job_id,)
         )
@@ -936,7 +937,7 @@ class World:
             )
 
     def _judge_staged_copy_removed(self, staged: Path) -> None:
-        def audio_at(path) -> Optional[str]:
+        def audio_at(path) -> str | None:
             path = Path(path)
             return audio_of(path.read_bytes()) if path.is_file() and not path.is_symlink() else None
 
@@ -1087,7 +1088,7 @@ class World:
         for name in in_startup_order(STARTUP_STEPS):
             steps[name]()
 
-    def next_edit(self, fields: Optional[dict] = None):
+    def next_edit(self, fields: dict | None = None):
         """The same track's next edit that writes the file (it finishes kept
         rows first). Returns the new revision, or the error it was refused with."""
         revision = self.track()["revision"]
@@ -1144,7 +1145,7 @@ class World:
         [row] = self.journal()
         return Path(row["temp_path"])
 
-    def plant_track(self, path: Path, audio: str = "Z", owner: Optional[int] = None) -> str:
+    def plant_track(self, path: Path, audio: str = "Z", owner: int | None = None) -> str:
         """Another track whose file is at ``path`` (written new there), as an
         import that finished and was flushed would leave it."""
         with self.outside():
@@ -1386,8 +1387,8 @@ class Expect:
     outcome: str
     bumps: int  # how often the track's revision was bumped
     identity: str  # "kept" as it was | "stale" marked for re-hashing | "written" by the conversion
-    job: Optional[tuple] = None  # (status, error text), text ANY_TEXT for "some text"
-    title: Optional[str] = None  # the title of a next edit that was applied
+    job: tuple | None = None  # (status, error text), text ANY_TEXT for "some text"
+    title: str | None = None  # the title of a next edit that was applied
     extra_files: tuple = ()  # ((relative path, bytes), ...) besides the track's and the others'
     extra_bumps: bool = False  # the number of bumps is a lower bound
     detour: bool = False  # the catalog changed and changed back: bumped, though as at the start
@@ -1450,7 +1451,7 @@ def _check_safe(world: World, titles) -> None:
     identity = world.identity()
     if identity["exact_state"] == "current" and identity != world.identity0:
         assert identity["exact_digest"] == digest_of(audio_of(data)), identity
-    for level, text in world.recorder.operator_lines:
+    for _level, text in world.recorder.operator_lines:
         # The unsettled-swap line names its file and user and no other line names a file.
         named = re.sub(
             r'^conversion of "song\.\w+" of user \d+: the swap of its new file', "", text

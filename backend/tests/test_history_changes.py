@@ -9,9 +9,9 @@ because track mutations share the counter; the cursor never comes from the
 global MAX.
 """
 
-from contextlib import contextmanager
 import json
 import uuid
+from contextlib import contextmanager
 
 import pytest
 

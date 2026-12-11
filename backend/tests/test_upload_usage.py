@@ -5,8 +5,6 @@ import json
 import sqlite3
 from pathlib import Path
 
-import pytest
-
 from app.core.storage_limit import StorageLimitKind
 from app.core.upload_states import tally
 from app.database.core import OwnerUsage
@@ -42,7 +40,7 @@ def _set_states(db, owner_id, states):
                 )
             ]
             assert len(uuids) == len(states)
-            for item_uuid, state in zip(uuids, states):
+            for item_uuid, state in zip(uuids, states, strict=False):
                 conn.execute(
                     "UPDATE upload_items SET state = ? WHERE item_uuid = ?", (state, item_uuid)
                 )

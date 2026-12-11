@@ -71,7 +71,7 @@ class ClearPrefsWipe implements LocalResettable {
       await prefs.clear();
     }
     final error = errorAfterClear;
-    if (error != null) throw error;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
   }
 }
 
@@ -85,7 +85,8 @@ class FailingDbWipe extends AppDatabase {
   final Object error;
 
   @override
-  Future<void> resetLocalState() async => throw error;
+  Future<void> resetLocalState() async =>
+      Error.throwWithStackTrace(error, StackTrace.current);
 }
 
 /// A stopping participant that records `quiesce:<name>` in [log] before it

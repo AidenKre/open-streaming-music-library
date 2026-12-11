@@ -7,6 +7,7 @@ commit. Prepared state comes from the real commit worker."""
 import errno
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -69,7 +70,7 @@ def test_happy_path_publishes_the_track(db, music):
     final = row["final_path"]
     assert os.path.isfile(final)
     assert final.startswith(str(library_root(db, music, commit["owner_id"])) + os.sep)
-    assert open(final, "rb").read() == b"audio-A"
+    assert Path(final).read_bytes() == b"audio-A"
     assert not commit["work"].exists()
     assert not commit["source"].exists()  # given back after the import
 
@@ -274,7 +275,7 @@ def test_write_tags_publishes_the_tagged_work_copy(db, music):
     )
 
     assert outcome == "imported"
-    assert open(_final_path(db, commit), "rb").read() == b"audio-A+tags"
+    assert Path(_final_path(db, commit)).read_bytes() == b"audio-A+tags"
     assert json.loads(journal(db, commit)["final_metadata"])["title"] == "New"
 
 
@@ -411,7 +412,7 @@ def _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse):
         return publisher(prepared)
 
     meta = {**detected(), "has_album_art": True}
-    outcome = make_commit_worker(
+    return make_commit_worker(
         db,
         music,
         cover_art=manager,
@@ -419,7 +420,6 @@ def _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse):
         probe=FakeProbe(meta),
         art=FakeArt(image),
     ).process_one()
-    return outcome
 
 
 def test_art_made_again_is_released_when_the_journal_refuses_to_name_it(

@@ -213,7 +213,7 @@ def _mixed_jobs(client):
 
 
 def test_unfinished_lists_every_unfinished_job_and_no_finished_one_over_several_pages(client):
-    everything, unfinished = _mixed_jobs(client)
+    _everything, unfinished = _mixed_jobs(client)
 
     ops, pages = _all_pages(client, limit=7, unfinished="true")
 

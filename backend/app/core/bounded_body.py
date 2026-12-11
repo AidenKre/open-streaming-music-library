@@ -14,7 +14,8 @@ A client that disconnects while ``bounded_body`` is reading ends the request
 quietly: one INFO line, status 499, no traceback, and the route never runs.
 """
 
-from typing import AsyncIterator, Awaitable, Callable, TypeVar
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import TypeVar
 
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ValidationError
@@ -22,7 +23,6 @@ from starlette.requests import ClientDisconnect
 
 from app.core.api_errors import api_error
 from app.core.operator_log import operator_logger
-
 
 Model = TypeVar("Model", bound=BaseModel)
 
@@ -84,7 +84,9 @@ def validation_error_422(error: ValidationError) -> HTTPException:
     return HTTPException(status_code=422, detail=details)
 
 
-def json_body(model: type[Model], max_bytes: int) -> Callable[..., Awaitable[Model]]:
+def json_body[Model: BaseModel](
+    model: type[Model], max_bytes: int
+) -> Callable[..., Awaitable[Model]]:
     """A dependency returning the request body as ``model``: read through
     :func:`bounded_body` with a cap of ``max_bytes`` (413), then validated
     (a 422 through :func:`validation_error_422`)."""

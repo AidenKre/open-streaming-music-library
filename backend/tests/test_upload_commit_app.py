@@ -13,10 +13,10 @@ from fastapi.testclient import TestClient
 
 from app.services import identity_worker as identity_worker_mod
 from app.services.upload_commit import UploadCommitWorker
+from tests.upload_commit_fixtures import CommitPool, accept, journal, make_commit_worker, ready_item
 
 # Other test files import FakeCommit from here.
 from tests.worker_app_fixtures import FakeCommit, _lock_is_held  # noqa: F401
-from tests.upload_commit_fixtures import CommitPool, accept, journal, make_commit_worker, ready_item
 
 WAIT_S = 10  # an upper bound only; every wait ends on an event
 ON = {"ENABLE_UPLOAD_COMMIT_WORKER": "true"}
@@ -160,9 +160,11 @@ def test_a_failing_startup_after_the_worker_started_stops_it_and_frees_the_lock(
 
     monkeypatch.setattr(identity_worker_mod.AudioIdentityWorker, "start", failing_start)
 
-    with pytest.raises(RuntimeError):
-        with TestClient(configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"}).app):
-            pass
+    with (
+        pytest.raises(RuntimeError),
+        TestClient(configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"}).app),
+    ):
+        pass
 
     worker = fake_commit.instances[0]
     assert "commit join" in fake_commit.events and not worker.is_alive()

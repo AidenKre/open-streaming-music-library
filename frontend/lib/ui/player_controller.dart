@@ -1,7 +1,7 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/playback/queue_player.dart';
 
 /// Every transport and queue input: the mini player, the full
 /// player and the OS media session (lock screen, notification, macOS Now
@@ -28,9 +28,7 @@ abstract interface class PlayerControls {
   Future<void> click(MediaButton button);
 }
 
-final playerControlsProvider = Provider<PlayerControls>(
-  (ref) => PlayerController(ref),
-);
+final playerControlsProvider = Provider<PlayerControls>(PlayerController.new);
 
 class PlayerController implements PlayerControls {
   PlayerController(this._ref);

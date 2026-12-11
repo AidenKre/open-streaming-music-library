@@ -41,7 +41,7 @@ def _lock_is_free(world):
 
 def _folder_bytes(root):
     total = 0
-    for directory, dirs, files in os.walk(root, followlinks=False):
+    for directory, _dirs, files in os.walk(root, followlinks=False):
         for name in files:
             path = os.path.join(directory, name)
             if not os.path.islink(path):
@@ -204,7 +204,7 @@ def test_after_a_crash_after_step_5_the_user_is_simply_gone(
         original[4](*args, **kwargs)
         raise Crash()
 
-    monkeypatch.setattr(user_delete, "STEPS", original[:4] + [crashing])
+    monkeypatch.setattr(user_delete, "STEPS", [*original[:4], crashing])
     with pytest.raises(Crash):
         _delete(user_delete_world, tmp_path)
 

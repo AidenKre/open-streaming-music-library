@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 
 void main() {
@@ -209,7 +208,7 @@ class TestSeekQueuePlayer extends QueuePlayer {
   Future<void> seek(Duration position) async {
     seekCalls.add(position);
     final error = seekError;
-    if (error != null) throw error;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
     if (!applySeek) return;
     state = state.copyWith(
       playback: state.playback.copyWith(position: position),

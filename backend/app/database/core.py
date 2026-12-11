@@ -26,23 +26,29 @@ importing its modules when it loads (it imports modules that import the
 database).
 """
 
+import itertools
 import sqlite3
 import unicodedata
 import uuid
 import weakref
+from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Optional
+from typing import Any
 
 from app.core.owner import _require_owner
 from app.core.storage_limit import StorageLimitKind, effective_limit_bytes
 from app.core.storage_purposes import COUNTED_FOR_OWNER, ON_DISK
 from app.database.operation_receipts import (
     New as OpNew,
+)
+from app.database.operation_receipts import (
     OperationConflict,
-    Replay as OpReplay,
     request_hash,
+)
+from app.database.operation_receipts import (
+    Replay as OpReplay,
 )
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
@@ -150,7 +156,7 @@ class TrackAlreadyDeleted(Exception):
         super().__init__(f"track {uuid_id} is already deleted (revision {revision})")
 
 
-def effective_artist(album_artist: Optional[str], artist: Optional[str]) -> Optional[str]:
+def effective_artist(album_artist: str | None, artist: str | None) -> str | None:
     """The artist that owns a track's library identity: album_artist wins, then
     artist, else None. Shared by ``add_track``, the metadata-edit spine, and the
     organizer's ``sanitized_destination_path`` so DB identity and on-disk layout are
@@ -165,7 +171,7 @@ def effective_artist(album_artist: Optional[str], artist: Optional[str]) -> Opti
 _ASCII_LOWER = {code: code + 32 for code in range(ord("A"), ord("Z") + 1)}
 
 
-def tag_match_key(value: Optional[str]) -> Optional[str]:
+def tag_match_key(value: str | None) -> str | None:
     """The key two tags are compared by: NFC, surrounding white space stripped,
     ASCII ``A-Z`` lowered only (as SQLite ``LOWER()`` does, which is how the
     catalog finds an artist or album again). Empty is ``None``, a missing value.
@@ -179,8 +185,8 @@ def tag_match_key(value: Optional[str]) -> Optional[str]:
 
 
 def _library_identity(
-    artist: Optional[str], album: Optional[str], album_artist: Optional[str]
-) -> tuple[Optional[str], Optional[str]]:
+    artist: str | None, album: str | None, album_artist: str | None
+) -> tuple[str | None, str | None]:
     """A track's library identity from its tags: the effective artist (see
     ``effective_artist``) and the album name (None when blank). Derived here
     only, for insert, edit and the search text."""
@@ -189,10 +195,10 @@ def _library_identity(
 
 
 def _track_search_text(
-    title: Optional[str],
-    artist: Optional[str],
-    album: Optional[str],
-    album_artist: Optional[str],
+    title: str | None,
+    artist: str | None,
+    album: str | None,
+    album_artist: str | None,
 ) -> tuple[str, str, str]:
     """The (title, artist_name, album_name) a track's ``fts_tracks`` row holds.
     The table is contentless: a row is removed only by repeating exactly this
@@ -276,7 +282,7 @@ def open_connection(
     *,
     timeout: float = 5,
     check_same_thread: bool = True,
-    isolation_level: Optional[str] = "",
+    isolation_level: str | None = "",
 ) -> sqlite3.Connection:
     """Open a read-write connection to the server's database.
 
@@ -507,7 +513,7 @@ class DatabaseCore:
         if names:
             terms = ["purpose < ?"]
             args = [names[0]]
-            for low, high in zip(names, names[1:]):
+            for low, high in itertools.pairwise(names):
                 terms.append("(purpose > ? AND purpose < ?)")
                 args += [low, high]
             terms.append("purpose > ?")
@@ -516,7 +522,9 @@ class DatabaseCore:
         else:
             where, args = "", []
         reserved = conn.execute(
-            "SELECT COALESCE(SUM(bytes), 0)" + minus[0] + " FROM storage_reservations" + where,
+            # Reason: minus is a SQL term passed by a caller in code, not checked here; values are
+            # bound.
+            "SELECT COALESCE(SUM(bytes), 0)" + minus[0] + " FROM storage_reservations" + where,  # noqa: S608
             [*minus[1], *args],
         ).fetchone()[0]
         owner = (
@@ -562,7 +570,8 @@ class DatabaseCore:
         ).fetchone()
         marks = ",".join("?" * len(COUNTED_FOR_OWNER))
         counted = conn.execute(
-            "SELECT COALESCE(SUM(bytes), 0) FROM storage_reservations"
+            # Reason: Constant SQL and one ? per counted purpose; the purposes are bound.
+            "SELECT COALESCE(SUM(bytes), 0) FROM storage_reservations"  # noqa: S608
             f" WHERE owner_id = ? AND purpose IN ({marks})",
             (owner_id, *COUNTED_FOR_OWNER),
         ).fetchone()[0]
@@ -612,7 +621,9 @@ class DatabaseCore:
     def _delete_reservations_in(conn, *, where: str, args: tuple) -> int:
         """Delete the reservation rows matching ``where`` inside the caller's transaction;
         the number deleted."""
-        cursor = conn.execute(f"DELETE FROM storage_reservations WHERE {where}", args)
+        # Reason: where is a SQL condition passed by callers in code, not checked here; args are
+        # bound.
+        cursor = conn.execute(f"DELETE FROM storage_reservations WHERE {where}", args)  # noqa: S608
         return cursor.rowcount
 
     @staticmethod
@@ -669,12 +680,12 @@ class DatabaseCore:
         )
 
     @staticmethod
-    def _stat_columns(exact_state: str, stat: Optional[tuple[int, int, int]]) -> dict[str, Any]:
+    def _stat_columns(exact_state: str, stat: tuple[int, int, int] | None) -> dict[str, Any]:
         """The stat columns to store with an identity: the snapshot only when an
         identity value is written (exact state not 'pending'), else all NULL."""
         if stat is None or exact_state == "pending":
             stat = (None, None, None)
-        return dict(zip(("stat_size", "stat_mtime_ns", "stat_inode"), stat))
+        return dict(zip(("stat_size", "stat_mtime_ns", "stat_inode"), stat, strict=False))
 
     @staticmethod
     def _insert_audio_identity_in(
@@ -683,7 +694,7 @@ class DatabaseCore:
         identity,
         *,
         fingerprinter_present: bool,
-        stat: Optional[tuple[int, int, int]] = None,
+        stat: tuple[int, int, int] | None = None,
     ) -> None:
         """Transaction primitive: (re)write a track's audio-identity row on the caller's
         connection (never opens, commits or closes one). A computed ``failed`` hash
@@ -708,7 +719,9 @@ class DatabaseCore:
         values.update(DatabaseCore._stat_columns(values["exact_state"], stat))
         names = list(values)
         conn.execute(
-            f"INSERT INTO track_audio_identity (uuid_id, generation, {', '.join(names)}) "
+            # Reason: Column names are the keys of the identity column dict built in code; values
+            # are bound.
+            f"INSERT INTO track_audio_identity (uuid_id, generation, {', '.join(names)}) "  # noqa: S608
             f"VALUES (?, 1, {', '.join('?' * len(names))}) "
             f"ON CONFLICT(uuid_id) DO UPDATE SET generation = generation + 1, "
             f"{', '.join(f'{n} = excluded.{n}' for n in names)}",
@@ -740,7 +753,9 @@ class DatabaseCore:
         )
         clear_digest = "" if reason == "tag_write" else "exact_kind = NULL, exact_digest = NULL, "
         cursor = conn.execute(
-            "UPDATE track_audio_identity SET generation = generation + 1, "
+            # Reason: Both fragments are chosen between literals by the reason, which is checked
+            # above.
+            "UPDATE track_audio_identity SET generation = generation + 1, "  # noqa: S608
             "exact_state = 'pending', match_state = 'pending', priority = 0, "
             "attempts = 0, next_attempt_at = NULL, failure_reason = NULL, "
             f"{clear_digest}fp_state = {fp_state} WHERE uuid_id = ?",
@@ -757,7 +772,7 @@ class DatabaseCore:
         identity,
         *,
         audio_unchanged: bool,
-        stat: Optional[tuple[int, int, int]] = None,
+        stat: tuple[int, int, int] | None = None,
     ) -> bool:
         """Transaction primitive: store the identity a conversion computed. UPDATE only
         (False if there is no row). Bumps ``generation``, keeps the fingerprint
@@ -794,7 +809,9 @@ class DatabaseCore:
                 "THEN 'pending' ELSE fp_state END"
             )
         cursor = conn.execute(
-            f"UPDATE track_audio_identity SET generation = generation + 1, {', '.join(sets)} "
+            # Reason: Column names are the keys of the identity column dict built in code; values
+            # are bound.
+            f"UPDATE track_audio_identity SET generation = generation + 1, {', '.join(sets)} "  # noqa: S608
             "WHERE uuid_id = ?",
             (*values.values(), uuid_id),
         )
@@ -875,8 +892,8 @@ class DatabaseCore:
         *,
         owner_id: int,
         fingerprinter_present: bool,
-        stat: Optional[tuple[int, int, int]],
-        file_size: Optional[int],
+        stat: tuple[int, int, int] | None,
+        file_size: int | None,
     ) -> int:
         """Insert a track and its dependent rows inside the caller's transaction.
 
@@ -1014,11 +1031,11 @@ class DatabaseCore:
         self,
         conn,
         owner_id: int,
-        artist: Optional[str],
-        album: Optional[str],
-        album_artist: Optional[str],
-        year: Optional[int],
-    ) -> tuple[Optional[int], Optional[int]]:
+        artist: str | None,
+        album: str | None,
+        album_artist: str | None,
+        year: int | None,
+    ) -> tuple[int | None, int | None]:
         """The ids of the artist and album rows a track with these tags belongs
         to, each created when new. Both None when the track has no artist (an
         album row requires one)."""
@@ -1098,7 +1115,7 @@ class DatabaseCore:
         return album_id
 
     @staticmethod
-    def _recompute_named_album_year(conn, album_id: Optional[int]) -> None:
+    def _recompute_named_album_year(conn, album_id: int | None) -> None:
         """Reset a *named* album's year to MAX over its remaining members.
         ``_upsert_album`` only ever raises an album's year, so a downward edit
         (a member lowering/clearing its year, or leaving the album) needs this.
@@ -1114,7 +1131,7 @@ class DatabaseCore:
         )
 
     @staticmethod
-    def _orphan_gc_album(conn, album_id: Optional[int]) -> None:
+    def _orphan_gc_album(conn, album_id: int | None) -> None:
         """Delete ``album_id`` and its FTS row iff no trackmetadata references
         it. The FTS ``'delete'`` values are derived from the album's own
         artist join, so they always match what ``_upsert_album`` inserted."""
@@ -1145,7 +1162,7 @@ class DatabaseCore:
         )
 
     @staticmethod
-    def _orphan_gc_artist(conn, artist_id: Optional[int]) -> None:
+    def _orphan_gc_artist(conn, artist_id: int | None) -> None:
         """Delete ``artist_id`` and its FTS row iff no trackmetadata references
         it. Call after ``_orphan_gc_album`` — an album row references an artist."""
         if artist_id is None:

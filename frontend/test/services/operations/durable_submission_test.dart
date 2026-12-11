@@ -387,7 +387,8 @@ void main() {
         await prepared('op-$i');
         final outcome = await submissions.submit(
           'op-$i',
-          send: (_) async => throw error,
+          send: (_) async =>
+              Error.throwWithStackTrace(error, StackTrace.current),
           status: _noStatus,
         );
         expect(outcome, isA<SubmissionAmbiguous>(), reason: '$error');
@@ -553,7 +554,8 @@ void main() {
         // The process died after marking the row sent, before the response
         // was stored: the request may or may not have arrived.
         await db.customStatement(
-          "UPDATE durable_submissions SET state = 'sent' WHERE operation_uuid = 'op-1'",
+          "UPDATE durable_submissions SET state = 'sent' "
+          "WHERE operation_uuid = 'op-1'",
         );
         final calls = <String>[];
         final outcome = await submissions.submit(

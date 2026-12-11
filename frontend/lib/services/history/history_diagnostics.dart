@@ -2,12 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/pending_edit_display.dart' show editTrackName;
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/services/history/history_providers.dart';
-import 'package:frontend/providers/providers.dart';
 
 /// One blocked conflict: this device's payload and the server's (the
 /// "Keep server version" action shows both).

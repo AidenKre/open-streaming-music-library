@@ -3,7 +3,7 @@ the change stream the app syncs from, cover art and the audio stream."""
 
 import json
 from dataclasses import asdict
-from typing import Any, Dict, List, Optional
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
@@ -43,11 +43,11 @@ router = APIRouter()
 
 @router.get("/tracks", response_model=GetTracksResponse, deprecated=True)
 def get_tracks(
-    cursor: Optional[str] = None,
+    cursor: str | None = None,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    artist_id: Optional[int] = None,
-    album_id: Optional[int] = None,
+    artist_id: int | None = None,
+    album_id: int | None = None,
     library: Library = Depends(current_library),
 ):
     """Browse tracks in display order (artist/album/disc/track), optionally
@@ -65,8 +65,8 @@ def get_tracks(
             detail="album_id requires artist_id",
         )
 
-    search_parameters: List[SearchParameter]
-    order_parameters: List[OrderParameter]
+    search_parameters: list[SearchParameter]
+    order_parameters: list[OrderParameter]
     if not cursor:
         order_parameters = [
             OrderParameter(column="artist", isAscending=True),
@@ -81,12 +81,14 @@ def get_tracks(
     else:
         try:
             decoded = json.loads(cursor)
-        except json.JSONDecodeError:
-            raise HTTPException(status_code=400, detail="Cursor could not be decoded for json")
+        except json.JSONDecodeError as e:
+            raise HTTPException(
+                status_code=400, detail="Cursor could not be decoded for json"
+            ) from e
         if not isinstance(decoded, dict):
             raise HTTPException(status_code=400, detail="Cursor did not decode to a dict")
 
-        cursor_dict: Dict[str, Any] = decoded
+        cursor_dict: dict[str, Any] = decoded
 
         if not cursor_dict:
             raise HTTPException(status_code=400, detail="Cursor could not be decoded for json")
@@ -140,7 +142,7 @@ def get_tracks(
     else:
         last_track: ClientTrack = client_track_list[-1]
 
-        new_row_filter_parameters: List[RowFilterParameter] = []
+        new_row_filter_parameters: list[RowFilterParameter] = []
         for order_param in order_parameters:
             col = order_param.column
             # Linked to ALLOWED_TRACK_COLUMNS in app/database/browse.py.
@@ -244,18 +246,18 @@ def get_cover_art(
 def stream_track(
     uuid_id: UUID,
     request: Request,
-    quality: Optional[str] = None,
+    quality: str | None = None,
     library: Library = Depends(current_library),
 ):
     uuid_id = str(uuid_id)
     CHUNK_SIZE = 1024 * 1024
     try:
         quality_canonical = normalize_quality(quality)
-    except ValueError:
+    except ValueError as e:
         raise HTTPException(
             status_code=422,
             detail=f"Unsupported quality preset: {quality}",
-        )
+        ) from e
 
     try:
         opened = open_track_source(
@@ -265,7 +267,7 @@ def stream_track(
             coordinator=request.app.state.encoder_coordinator,
         )
     except TrackSourceError as exc:
-        raise exc.http()
+        raise exc.http() from exc
     track = opened.track
     encode_result = opened.encode
     file_path = encode_result.path
@@ -316,13 +318,13 @@ def stream_track(
 
 @router.get("/artists", response_model=GetArtistsResponse, deprecated=True)
 def get_artists(
-    cursor: Optional[str] = None,
+    cursor: str | None = None,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     library: Library = Depends(current_library),
 ):
-    order_parameters: List[ArtistOrderParameter]
-    row_filter_parameters: List[ArtistRowFilterParameter]
+    order_parameters: list[ArtistOrderParameter]
+    row_filter_parameters: list[ArtistRowFilterParameter]
 
     if not cursor:
         order_parameters = [
@@ -332,12 +334,14 @@ def get_artists(
     else:
         try:
             decoded = json.loads(cursor)
-        except json.JSONDecodeError:
-            raise HTTPException(status_code=400, detail="Cursor could not be decoded as JSON")
+        except json.JSONDecodeError as e:
+            raise HTTPException(
+                status_code=400, detail="Cursor could not be decoded as JSON"
+            ) from e
         if not isinstance(decoded, dict):
             raise HTTPException(status_code=400, detail="Cursor did not decode to a dict")
 
-        cursor_dict: Dict[str, Any] = decoded
+        cursor_dict: dict[str, Any] = decoded
         valid_cursor_keys = sorted(["order_parameters", "row_filter_parameters"])
         if sorted(cursor_dict.keys()) != valid_cursor_keys:
             raise HTTPException(status_code=400, detail="Invalid dictionary keys for the cursor")
@@ -384,14 +388,14 @@ def get_artists(
 
 @router.get("/albums", response_model=GetAlbumsResponse, deprecated=True)
 def get_albums(
-    cursor: Optional[str] = None,
+    cursor: str | None = None,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    artist_id: Optional[int] = None,
+    artist_id: int | None = None,
     library: Library = Depends(current_library),
 ):
-    order_parameters: List[AlbumOrderParameter]
-    row_filter_parameters: List[AlbumRowFilterParameter]
+    order_parameters: list[AlbumOrderParameter]
+    row_filter_parameters: list[AlbumRowFilterParameter]
 
     if not cursor:
         if artist_id is not None:
@@ -411,12 +415,14 @@ def get_albums(
     else:
         try:
             decoded = json.loads(cursor)
-        except json.JSONDecodeError:
-            raise HTTPException(status_code=400, detail="Cursor could not be decoded as JSON")
+        except json.JSONDecodeError as e:
+            raise HTTPException(
+                status_code=400, detail="Cursor could not be decoded as JSON"
+            ) from e
         if not isinstance(decoded, dict):
             raise HTTPException(status_code=400, detail="Cursor did not decode to a dict")
 
-        cursor_dict: Dict[str, Any] = decoded
+        cursor_dict: dict[str, Any] = decoded
         valid_cursor_keys = sorted(["order_parameters", "row_filter_parameters", "artist_id"])
         if sorted(cursor_dict.keys()) != valid_cursor_keys:
             raise HTTPException(status_code=400, detail="Invalid dictionary keys for the cursor")
@@ -436,7 +442,7 @@ def get_albums(
     if remaining_count == 0 or offset >= remaining_count:
         return GetAlbumsResponse(data=[], nextCursor=None)
 
-    returned_albums: List[Album] = library.get_albums(
+    returned_albums: list[Album] = library.get_albums(
         artist_id=artist_id,
         order_parameters=order_parameters,
         row_filter_parameters=row_filter_parameters,
@@ -448,7 +454,7 @@ def get_albums(
         nextCursor = None
     else:
         last_album: Album = returned_albums[-1]
-        new_row_filter_parameters: List[AlbumRowFilterParameter] = []
+        new_row_filter_parameters: list[AlbumRowFilterParameter] = []
         for order_param in order_parameters:
             col = order_param.column
             raw_value: Any
@@ -485,7 +491,8 @@ def search(
 ):
     return_types = SearchEntityType(0)
     for t in types.split(","):
-        t = t.strip().lower()
+        # Reason: each name is normalised in place before it is compared.
+        t = t.strip().lower()  # noqa: PLW2901
         if t == "tracks":
             return_types |= SearchEntityType.TRACKS
         elif t == "artists":

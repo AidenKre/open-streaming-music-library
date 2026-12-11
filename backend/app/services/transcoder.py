@@ -9,7 +9,6 @@ import logging
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import FrozenSet, Optional
 
 from app.core.operator_log import operator_logger
 from app.services.ffmpeg_runner import (
@@ -43,7 +42,7 @@ QUALITY_BITRATES_KBPS: dict[str, int] = {
 }
 
 
-def normalize_quality(quality: Optional[str]) -> str:
+def normalize_quality(quality: str | None) -> str:
     """Return canonical name. None or 'original' both map to ORIGINAL_QUALITY.
 
     Raises ValueError for any other unrecognized preset.
@@ -55,7 +54,7 @@ def normalize_quality(quality: Optional[str]) -> str:
     return quality
 
 
-def resolve_default_quality(stored: Optional[str], configured: Optional[str]) -> str:
+def resolve_default_quality(stored: str | None, configured: str | None) -> str:
     """Fallback chain stored (user_settings) -> env -> original; logs skipped values.
 
     ``configured`` is ``settings.default_streaming_quality``."""
@@ -97,9 +96,9 @@ class SourceAudioParams:
     unknown) -- then ffmpeg picks the encoder's default format.
     """
 
-    bits_per_sample: Optional[int] = None
-    sample_rate_hz: Optional[int] = None
-    channels: Optional[int] = None
+    bits_per_sample: int | None = None
+    sample_rate_hz: int | None = None
+    channels: int | None = None
 
 
 # target_codec -> (ffmpeg encoder/container flags, needs an explicit -b:a).
@@ -132,7 +131,7 @@ _ART_FLAGS: dict[str, list[str]] = {
 # Codecs transcode() can actually produce. Deliberately narrower than
 # media_types.CODEC_TO_EXT, which also has wav/pcm_* entries for passthrough
 # MIME lookups — WAV is source-only, never a conversion target.
-SUPPORTED_TARGET_CODECS: FrozenSet[str] = frozenset(_CODEC_FLAGS.keys())
+SUPPORTED_TARGET_CODECS: frozenset[str] = frozenset(_CODEC_FLAGS.keys())
 
 # ffmpeg encoder name (as printed by `ffmpeg -encoders`) -> the codec name we
 # key everything else by. libmp3lame/alac are build-dependent.
@@ -160,8 +159,8 @@ def transcode(
     source: Path,
     dest: Path,
     target_codec: str,
-    bitrate_kbps: Optional[int] = None,
-    source_params: Optional[SourceAudioParams] = None,
+    bitrate_kbps: int | None = None,
+    source_params: SourceAudioParams | None = None,
     strip_video: bool = False,
     *,
     options: ToolOptions = NO_OPTIONS,
@@ -265,7 +264,7 @@ _NO_ENCODERS_WARNING = (
 )
 
 
-def probe_available_encoders() -> FrozenSet[str]:
+def probe_available_encoders() -> frozenset[str]:
     """Query ffmpeg's compiled-in encoders once at startup.
 
     Used later to gate advertised conversion targets against what this build
@@ -279,7 +278,7 @@ def probe_available_encoders() -> FrozenSet[str]:
     return available
 
 
-def _list_available_encoders() -> FrozenSet[str]:
+def _list_available_encoders() -> frozenset[str]:
     try:
         result = run_capture(
             ["ffmpeg", "-hide_banner", "-encoders"],

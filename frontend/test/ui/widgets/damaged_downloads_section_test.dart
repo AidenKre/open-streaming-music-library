@@ -5,7 +5,6 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -19,12 +18,12 @@ import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/ui/downloads_controller.dart';
 import 'package:frontend/ui/widgets/damaged_downloads_section.dart';
 
-import '../fake_downloads_controls.dart';
 import '../../helpers/no_server_api.dart';
 import '../../helpers/pump_app.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
+import '../fake_downloads_controls.dart';
 
 Future<void> _insertTrack(
   AppDatabase db,

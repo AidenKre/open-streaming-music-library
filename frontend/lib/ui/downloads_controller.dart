@@ -37,7 +37,7 @@ abstract interface class DownloadsControls {
 }
 
 final downloadsControlsProvider = Provider<DownloadsControls>(
-  (ref) => DownloadsController(ref),
+  DownloadsController.new,
 );
 
 class DownloadsController implements DownloadsControls {

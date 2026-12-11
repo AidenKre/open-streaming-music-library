@@ -5,10 +5,6 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
@@ -20,6 +16,10 @@ import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../helpers/pump_app.dart' show teardownTree;
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_credentials.dart';

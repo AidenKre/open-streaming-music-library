@@ -3,12 +3,11 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path/path.dart' as p;
-
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/download/download_reconciliation_service.dart';
 import 'package:frontend/services/download/download_status_reader.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
+import 'package:path/path.dart' as p;
 
 import '../../helpers/test_database.dart';
 

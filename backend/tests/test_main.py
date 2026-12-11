@@ -11,13 +11,13 @@ from fastapi.testclient import TestClient
 
 from app.library import Library
 from app.services.user_delete import DeletePaths
-from tests.owned_database import add_test_user
 from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
     WATCH,
     _drain_imports,
     import_marker_media,
     zip_of_marker,
 )
+from tests.owned_database import add_test_user
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 
 pytestmark = pytest.mark.usefixtures("import_marker_media")
@@ -41,10 +41,12 @@ def test_an_archive_imports_when_the_data_folder_is_on_another_disk(configure_ap
             raise OSError(errno.EXDEV, "Invalid cross-device link")
         return real_replace(self, target)
 
-    with patch.object(pathlib.Path, "replace", two_disks):
-        with TestClient(configure_app(env=WATCH, encoders=()).app) as c:
-            _drain_imports(c)
-            db = c.app.state.database
+    with (
+        patch.object(pathlib.Path, "replace", two_disks),
+        TestClient(configure_app(env=WATCH, encoders=()).app) as c,
+    ):
+        _drain_imports(c)
+        db = c.app.state.database
 
     assert [t.metadata.title for t in Library(db, sam_id).get_tracks()] == ["Lucky"]
     unpack = music / ".import-unpack" / f"u{sam_id}"

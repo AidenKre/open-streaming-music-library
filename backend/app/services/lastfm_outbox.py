@@ -3,6 +3,7 @@
 Runs inside the history write transaction, so it uses only the connection it is given.
 """
 
+import contextlib
 import math
 
 from app.core.operator_log import operator_logger
@@ -25,7 +26,8 @@ class ScrobbleOutbox:
             event_uuid = event.get("event_uuid")
             try:
                 self._queue_one(conn, event)
-            except Exception as exc:
+            # Reason: A raise here would roll back the whole batch's history rows.
+            except Exception as exc:  # noqa: BLE001
                 operator_logger.error(
                     "Last.fm: could not queue the listen %s (%s)",
                     event_uuid,
@@ -70,10 +72,8 @@ class ScrobbleOutbox:
 
 
 def uninstall_scrobble_outbox() -> None:
-    try:
+    with contextlib.suppress(KeyError):
         unregister_history_hook(HOOK_NAME)
-    except KeyError:
-        pass
 
 
 def install_scrobble_outbox(state, *, now_ms=wall_ms) -> None:

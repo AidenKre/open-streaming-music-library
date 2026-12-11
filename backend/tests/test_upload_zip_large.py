@@ -20,18 +20,18 @@ from pathlib import Path
 
 import pytest
 
+from app.core.upload_states import CANCELLABLE
 from app.database import core
 from app.library import Library
 from app.services.upload_receipt import _item_dir
 from app.services.upload_validation import reconcile_upload_validation, validation_token_key
-from app.core.upload_states import CANCELLABLE
-from app.services.uploads import cancel
 from app.services.upload_zip import ArchiveLimits, reconcile_expanded_archives
+from app.services.uploads import cancel
 from tests import conftest
 from tests.crash import Crash
+from tests.identity_worker_fixtures import sql
 from tests.sqlite_helpers import database_path, trace_connections
 from tests.test_fast_upload_decision import _janitor_pass
-from tests.identity_worker_fixtures import sql
 from tests.upload_validation_fixtures import BOOT, item_row, stage_item
 from tests.upload_zip_fixtures import (
     BOOT2,
@@ -233,7 +233,6 @@ def unpack_and_publish(db, root, tmp_path, count):
     folders = [p for p in batch.iterdir() if p.is_dir()]
     # The layout: one folder per child in the batch's folder (ext2 and ext3 hold
     # fewer than about 32,000), beside the ZIP's own folder.
-    print(f"layout: {len(folders)} folders in one batch folder for {count} entries")
     assert {p.name for p in folders} >= {k["item_uuid"] for k in kids}
     assert len(folders) - count in (0, 1)
 

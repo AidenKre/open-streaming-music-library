@@ -38,9 +38,7 @@ abstract interface class EditControls {
   Future<void> dismissRejected(String uuidId);
 }
 
-final editControlsProvider = Provider<EditControls>(
-  (ref) => EditController(ref),
-);
+final editControlsProvider = Provider<EditControls>(EditController.new);
 
 class EditController implements EditControls {
   EditController(this._ref);

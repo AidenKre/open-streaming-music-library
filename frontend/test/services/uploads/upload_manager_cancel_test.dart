@@ -724,9 +724,7 @@ void main() {
                   .watchForBinding(k.token)
                   .map((runs) => runs.singleWhere((r) => r.runId == runId))
                   .listen(onValue);
-              return () {
-                sub.cancel();
-              };
+              return sub.cancel;
             },
             matches: (r) => r.state != UploadRunState.preparing,
           ),

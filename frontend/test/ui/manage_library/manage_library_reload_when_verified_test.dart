@@ -17,8 +17,8 @@ import 'package:frontend/ui/manage_library/manage_library_controller.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
 
 import '../../helpers/fake_library_tools_api.dart';
-import 'fake_manage_library_controls.dart';
 import '../../helpers/test_offline.dart';
+import 'fake_manage_library_controls.dart';
 
 DeletionJobSummaryDto _receipt(String op) => DeletionJobSummaryDto.fromJson({
   'operation_uuid': op,

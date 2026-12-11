@@ -33,8 +33,8 @@ import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
-import '../helpers/test_database.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 
 /// Whatever server answers at `http://s`: [instanceId] is the one answering
 /// now; [acceptsToken] whether it accepts this app's token. [holdInfo], when

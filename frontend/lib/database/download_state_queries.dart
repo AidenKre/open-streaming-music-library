@@ -86,7 +86,8 @@ mixin _DownloadStateQueries on _$AppDatabase {
 
   Stream<({int count, int totalBytes})> watchDownloadedStats() {
     return customSelect(
-      'SELECT COUNT(*) AS c, COALESCE(SUM(t.file_size_bytes), 0) AS total_bytes '
+      'SELECT COUNT(*) AS c, '
+      'COALESCE(SUM(t.file_size_bytes), 0) AS total_bytes '
       'FROM tracks AS t WHERE $usableDownloadPredicate',
       readsFrom: {tracks},
     ).watch().map(

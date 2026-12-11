@@ -43,7 +43,7 @@ def world(tmp_path, monkeypatch):
         world.db,
         "INSERT INTO scrobble_outbox (event_uuid, owner_id, payload, listened_at_s, "
         "created_at) VALUES ('sam-unique', ?, ?, 100, 1)",
-        (world.sam, '{"artist": "Radiohead", "track": "%s", "timestamp": 100}' % OUTBOX_ONLY),
+        (world.sam, f'{{"artist": "Radiohead", "track": "{OUTBOX_ONLY}", "timestamp": 100}}'),
     )
     return world
 

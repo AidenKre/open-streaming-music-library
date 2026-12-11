@@ -4,18 +4,14 @@ import 'dart:convert';
 import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
@@ -23,6 +19,10 @@ import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart' show seedTrackRow;
 import '../helpers/test_container.dart';
@@ -447,7 +447,8 @@ void main() {
       // rebase left it, for inspection.
       await db.customStatement(
         "INSERT INTO pending_edits (uuid_id, values_json, write_mode, "
-        "base_revision, status, server_revision, original_values_json, updated_at) "
+        "base_revision, status, server_revision, "
+        "original_values_json, updated_at) "
         "VALUES ('u1', '{\"title\":\"A\"}', 'db_only', 5, 'conflicted', 9, "
         "'{\"title\":\"Old\"}', 0)",
       );
@@ -487,7 +488,8 @@ void main() {
       await outbox.flush(); // -> conflicted, serverRevision 9
 
       // A fresh edit on the conflicted row clears the conflict and rebases onto
-      // the server revision (not the stale 5) so the next flush won't re-conflict.
+      // the server revision (not the stale 5) so the next flush won't
+      // re-conflict.
       await outbox.enqueue(
         uuidId: 'u1',
         edit: const MetadataEdit.empty().set('title', 'B'),
@@ -572,9 +574,9 @@ void main() {
       final db = await _boundDb();
       await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
       // The server moved on to "Server" (revision 9) — exactly the value the
-      // refetch must converge to, NOT the pre-edit snapshot. This is robust even
-      // if a prior `/changes` pull had already advanced the watermark past 9,
-      // because the refetch ignores the watermark.
+      // refetch must converge to, NOT the pre-edit snapshot. This is robust
+      // even if a prior `/changes` pull had already advanced the watermark past
+      // 9, because the refetch ignores the watermark.
       // The refetch asks the owned-file cleanup for a pass: recorded, not run.
       final cleanup = _RecordingCleanupRunner();
       final outbox = _container(
@@ -625,7 +627,8 @@ void main() {
                   .getSingle())
               .read<int>('r');
       expect(rev, 9);
-      // FTS reflects server truth: the edited term gone, the server term present.
+      // FTS reflects server truth: the edited term gone, the server term
+      // present.
       final newHits = await db
           .customSelect(
             "SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH 'New'",
@@ -646,8 +649,8 @@ void main() {
     () async {
       final db = await _boundDb();
       await seedTrackRow(db, 'u1', revision: 5);
-      // Tiny server model: an edit succeeds only when base_revision matches, and
-      // bumps the revision it returns. A stale base would 409 here.
+      // Tiny server model: an edit succeeds only when base_revision matches,
+      // and bumps the revision it returns. A stale base would 409 here.
       var serverRev = 5;
       final outbox = _container(
         db,

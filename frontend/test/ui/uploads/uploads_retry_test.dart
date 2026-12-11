@@ -24,10 +24,10 @@ import 'package:frontend/ui/uploads/uploads_page.dart';
 
 import '../../helpers/test_database.dart';
 import '../../helpers/upload_intent_record.dart';
+import '../../helpers/upload_manager_harness.dart' show overviewOfIntents;
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import '../fake_uploads_controls.dart';
-import '../../helpers/upload_manager_harness.dart' show overviewOfIntents;
 
 // A file picked on this device (it has the digest): a lost received file
 // can be sent again from here (Retry stays for such rows only).
@@ -58,7 +58,7 @@ UploadRow _row(
 
 class _Manager implements UploadManager {
   final calls = <String>[];
-  Object? error;
+  Exception? error;
   RetryOutcome outcome = RetryOutcome.accepted;
   Completer<void>? gate;
 

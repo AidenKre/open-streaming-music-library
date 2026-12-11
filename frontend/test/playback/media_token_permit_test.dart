@@ -11,17 +11,16 @@
 // withdrawn any other way.
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:just_audio/just_audio.dart' as ja;
-import 'package:mocktail/mocktail.dart';
-
 import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:just_audio/just_audio.dart' as ja;
+import 'package:mocktail/mocktail.dart';
 
 class MockAudioPlayer extends Mock implements ja.AudioPlayer {}
 

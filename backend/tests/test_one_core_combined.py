@@ -14,7 +14,6 @@ import threading
 import time
 import zipfile
 from pathlib import Path
-
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import UUID
@@ -26,6 +25,7 @@ from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.routers import tracks as tracks_router
+from app.routers.tracks import TagEditCounts
 from app.services import (
     encoder_coordinator,
     ffmpeg_runner,
@@ -44,7 +44,6 @@ from app.services.identity_worker import IdentityWorkerShared
 from app.services.import_outcome import ImportOutcome, file_signature
 from app.services.settle_check import SETTLE_WINDOW_S, SettleCheck, make_settle_refresh
 from app.services.track_edit import TrackPatchRequest
-from app.routers.tracks import TagEditCounts
 from app.services.track_locks import TrackLocks
 from app.services.work_pool import (
     AGEING_S,
@@ -253,21 +252,21 @@ class OneCore:
         )
         self.upload_sources["upload_check"] = level
         self.pool.register_source_level(level)
-        for instance in range(max(2, self.pool.hard_maximum)):
-            built.append(
-                make_checker(
-                    db,
-                    self.uploads_root,
-                    probe=probe,
-                    compute=compute,
-                    fingerprinter=fingerprinter,
-                    pool=self.pool,
-                    instance=instance,
-                    sources=self.upload_sources,
-                    turns=turns,
-                    idle_poll_s=60,
-                )
+        built.extend(
+            make_checker(
+                db,
+                self.uploads_root,
+                probe=probe,
+                compute=compute,
+                fingerprinter=fingerprinter,
+                pool=self.pool,
+                instance=instance,
+                sources=self.upload_sources,
+                turns=turns,
+                idle_poll_s=60,
             )
+            for instance in range(max(2, self.pool.hard_maximum))
+        )
         self.workers.extend(built)
         return built
 
@@ -285,21 +284,21 @@ class OneCore:
         )
         self.upload_sources["upload_import"] = level
         self.pool.register_source_level(level)
-        for instance in range(max(2, self.pool.hard_maximum)):
-            built.append(
-                make_commit_worker(
-                    db,
-                    self.music,
-                    probe=probe,
-                    exact=exact,
-                    pool=self.pool,
-                    instance=instance,
-                    sources=self.upload_sources,
-                    turns=turns,
-                    idle_poll_s=60,
-                    after_prepared=make_publisher(db, self.music),
-                )
+        built.extend(
+            make_commit_worker(
+                db,
+                self.music,
+                probe=probe,
+                exact=exact,
+                pool=self.pool,
+                instance=instance,
+                sources=self.upload_sources,
+                turns=turns,
+                idle_poll_s=60,
+                after_prepared=make_publisher(db, self.music),
             )
+            for instance in range(max(2, self.pool.hard_maximum))
+        )
         self.workers.extend(built)
         return built
 
@@ -343,7 +342,7 @@ class OneCore:
                 organize_function=organize,
                 should_stop=self.import_stop.is_set,
                 archives=import_archive.ArchiveUnpacker(
-                    owner_id=None, ledger=None, limits=lambda: tiny_limits()
+                    owner_id=None, ledger=None, limits=tiny_limits
                 ),
                 pool=self.pool,
             )

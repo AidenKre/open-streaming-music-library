@@ -47,10 +47,7 @@ def parse_byte_range(range_header: str, file_size: int) -> tuple[int, int]:
             suffix_len = int(end_s)
             if suffix_len <= 0:
                 raise ValueError("non-positive suffix length")
-            if suffix_len >= file_size:
-                start = 0
-            else:
-                start = file_size - suffix_len
+            start = 0 if suffix_len >= file_size else file_size - suffix_len
             end = file_size - 1
         else:
             start = int(start_s)
@@ -59,8 +56,8 @@ def parse_byte_range(range_header: str, file_size: int) -> tuple[int, int]:
             end = int(end_s) if end_s else file_size - 1
             if end < 0:
                 raise ValueError("negative end")
-    except ValueError:
-        raise HTTPException(status_code=416, detail=f"Invalid Range Header: {range_header}")
+    except ValueError as e:
+        raise HTTPException(status_code=416, detail=f"Invalid Range Header: {range_header}") from e
 
     end = min(end, file_size - 1)
     if start >= file_size or start > end:

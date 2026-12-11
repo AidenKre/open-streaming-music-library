@@ -3,8 +3,6 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -12,6 +10,7 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Whether a stream quality change is persistent or session-only.
 enum QualityChangeKind { full, temporary }

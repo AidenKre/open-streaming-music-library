@@ -13,7 +13,6 @@ import pytest
 from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_outbox_helpers import TIMESTAMP, queue_direct
 
-
 # ── Last.fm's threshold ──────────────────────────────────────────────────────
 
 

@@ -5,13 +5,15 @@ core and never another part.
 """
 
 import logging
-from typing import AbstractSet, Any, Callable, List, Mapping, Optional
+from collections.abc import Callable, Mapping
+from collections.abc import Set as AbstractSet
+from typing import Any, ClassVar
 
 from app.core.owner import ANY_OWNER, Owner, _require_owner
 from app.database.core import (
-    DatabaseCore,
     EXACT_NOT_COMPARABLE_STATES,
     FINGERPRINT_NOT_COMPARABLE_STATES,
+    DatabaseCore,
 )
 
 # The log name is the one these lines had in database.py.
@@ -51,7 +53,8 @@ class IdentityPart(DatabaseCore):
         if not uuid_ids:
             return 0
         return conn.execute(
-            "UPDATE track_audio_identity SET match_state = 'pending' "
+            # Reason: Constant SQL and one ? per uuid; the uuids are bound.
+            "UPDATE track_audio_identity SET match_state = 'pending' "  # noqa: S608
             f"WHERE match_state <> 'pending' AND uuid_id IN ({', '.join('?' * len(uuid_ids))})",
             uuid_ids,
         ).rowcount
@@ -78,7 +81,7 @@ class IdentityPart(DatabaseCore):
         *,
         audio_unchanged: bool = False,
         owner_id: int,
-        stat: Optional[tuple[int, int, int]] = None,
+        stat: tuple[int, int, int] | None = None,
     ) -> bool:
         """Owner-scoped short transaction for the in-place conversion, after
         ``os.replace``; ``stat`` is the new master's snapshot. False (nothing
@@ -97,7 +100,7 @@ class IdentityPart(DatabaseCore):
                 conn, uuid_id, identity, audio_unchanged=audio_unchanged, stat=stat
             )
 
-    def get_audio_identity(self, uuid_id: str, *, owner_id: int) -> Optional[dict]:
+    def get_audio_identity(self, uuid_id: str, *, owner_id: int) -> dict | None:
         """The ``track_audio_identity`` row as a dict, for a track the owner owns."""
         _require_owner(owner_id)
         with self._connection() as conn:
@@ -109,7 +112,7 @@ class IdentityPart(DatabaseCore):
             row = cursor.fetchone()
             if row is None:
                 return None
-            return dict(zip([d[0] for d in cursor.description], tuple(row)))
+            return dict(zip([d[0] for d in cursor.description], tuple(row), strict=False))
 
     # Columns the identity worker may write; never generation, priority or match_state.
     _IDENTITY_WORKER_COLUMNS = frozenset(
@@ -152,7 +155,8 @@ class IdentityPart(DatabaseCore):
     # rowid order, due retries follow them. The row's priority is returned, so the
     # exact query can look for a pending hash of that same priority.
     _IDENTITY_QUEUE_SQL_TEMPLATE = (
-        "SELECT uuid_id, generation, priority FROM track_audio_identity i "
+        # Reason: Built at import from module constants only.
+        "SELECT uuid_id, generation, priority FROM track_audio_identity i "  # noqa: S608
         "WHERE ((EXACT_CLAUSE exact_state = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= ?1)) "
         "OR (FP_CLAUSE fp_state = 'pending' AND exact_state IN ('current', 'unsupported') "
         "AND (next_attempt_at IS NULL OR next_attempt_at <= ?1)) "
@@ -172,7 +176,8 @@ class IdentityPart(DatabaseCore):
     # pending and due (a hash is cheap and unlocks the other layers), in
     # idx_tai_work order.
     _IDENTITY_QUEUE_EXACT_SQL = (
-        "SELECT uuid_id, generation FROM track_audio_identity i "
+        # Reason: Built at import from module constants only.
+        "SELECT uuid_id, generation FROM track_audio_identity i "  # noqa: S608
         "WHERE exact_state = 'pending' AND priority = ?2 "
         "AND (next_attempt_at IS NULL OR next_attempt_at <= ?1) " + _IDENTITY_QUEUE_SKIPS
     )
@@ -186,7 +191,7 @@ class IdentityPart(DatabaseCore):
         fingerprint: bool = False,
         layers: tuple[str, ...] = ("exact", "fingerprint", "match"),
         in_flight: AbstractSet[str] = frozenset(),
-    ) -> Optional[str]:
+    ) -> str | None:
         """The next due uuid by priority; within one priority a due pending hash
         first, then (next_attempt_at, rowid). Skips any with an edit_journal
         row or a pending deletion (not in live_tracks) and any in ``skip``
@@ -224,7 +229,7 @@ class IdentityPart(DatabaseCore):
             return first[0]
 
     # Per layer, what makes a row's work on it still due (the queue's own terms).
-    _IDENTITY_DUE_BY_KIND = {
+    _IDENTITY_DUE_BY_KIND: ClassVar[dict[str, str]] = {
         "exact": "i.exact_state = 'pending'",
         "fingerprint": "i.fp_state = 'pending' AND i.exact_state IN ('current', 'unsupported')",
         "match": "i.match_state = 'pending' AND i.exact_state <> 'pending'",
@@ -239,7 +244,8 @@ class IdentityPart(DatabaseCore):
         due = self._IDENTITY_DUE_BY_KIND[kind]
         with self._connection() as conn:
             row = conn.execute(
-                "SELECT 1 FROM track_audio_identity i "
+                # Reason: The due term is a class constant looked up by kind; values are bound.
+                "SELECT 1 FROM track_audio_identity i "  # noqa: S608
                 "WHERE i.uuid_id = ? AND EXISTS (SELECT 1 FROM tracks o "
                 "WHERE o.uuid_id = i.uuid_id AND o.owner_id = ?) "
                 f"AND {due} " + self._IDENTITY_SKIP_CONDITIONS,
@@ -249,7 +255,7 @@ class IdentityPart(DatabaseCore):
 
     # Per layer, what makes a row's work on it pending and taken by the queue at some time: a
     # print waits for a hash still pending, but never follows one that failed for good.
-    _IDENTITY_PENDING_BY_KIND = {
+    _IDENTITY_PENDING_BY_KIND: ClassVar[dict[str, str]] = {
         "exact": "i.exact_state = 'pending'",
         "fingerprint": "i.fp_state = 'pending' AND i.exact_state IN ('pending', 'current', 'unsupported')",
         "match": "i.match_state = 'pending'",
@@ -259,7 +265,8 @@ class IdentityPart(DatabaseCore):
     # Each layer's count is of rows with that layer pending, due now or not. INDEXED BY: a plan
     # that leaves the index is an error, not a slow scan.
     _IDENTITY_BACKLOG_SQL = (
-        "SELECT COUNT(*), "
+        # Reason: Built at import from module constants only.
+        "SELECT COUNT(*), "  # noqa: S608
         f"COALESCE(SUM({_IDENTITY_PENDING_BY_KIND['exact']}), 0), "
         f"COALESCE(SUM({_IDENTITY_PENDING_BY_KIND['fingerprint']}), 0), "
         f"COALESCE(SUM({_IDENTITY_PENDING_BY_KIND['match']}), 0) "
@@ -276,7 +283,7 @@ class IdentityPart(DatabaseCore):
             pending, exact, fingerprint, match = conn.execute(self._IDENTITY_BACKLOG_SQL).fetchone()
         return {"pending": pending, "exact": exact, "fingerprint": fingerprint, "match": match}
 
-    def get_identity_subject(self, uuid_id: str, *, owner_id: Owner) -> Optional[dict]:
+    def get_identity_subject(self, uuid_id: str, *, owner_id: Owner) -> dict | None:
         """Identity row joined with its track's owner, path and codec, for any owner."""
         if owner_id is not ANY_OWNER:
             raise TypeError("get_identity_subject requires owner_id=ANY_OWNER")
@@ -299,9 +306,9 @@ class IdentityPart(DatabaseCore):
         generation: int,
         file_path: str,
         values: Mapping[str, Any],
-        verify: Optional[Callable[[], bool]] = None,
+        verify: Callable[[], bool] | None = None,
         owner_id: int,
-        fingerprint: Optional[Mapping[str, Any]] = None,
+        fingerprint: Mapping[str, Any] | None = None,
     ) -> bool:
         """The worker's compare-and-set write: one transaction that writes ``values``
         only if the row still has ``generation``, the track still has this owner and
@@ -344,7 +351,9 @@ class IdentityPart(DatabaseCore):
             if values:
                 assignments = ", ".join(f"{column} = ?" for column in values)
                 conn.execute(
-                    f"UPDATE track_audio_identity SET {assignments} WHERE uuid_id = ?",
+                    # Reason: Column names are the keys of the values the caller passes in code;
+                    # values are bound.
+                    f"UPDATE track_audio_identity SET {assignments} WHERE uuid_id = ?",  # noqa: S608
                     (*values.values(), uuid_id),
                 )
                 if values.get("exact_state") in EXACT_NOT_COMPARABLE_STATES:
@@ -604,7 +613,10 @@ class IdentityPart(DatabaseCore):
         }[kind]
         for uuid_id in uuid_ids:
             state = conn.execute(
-                f"SELECT {column} FROM track_audio_identity WHERE uuid_id = ?", (uuid_id,)
+                # Reason: The column is one of two literals chosen by kind; an unknown kind raises
+                # KeyError.
+                f"SELECT {column} FROM track_audio_identity WHERE uuid_id = ?",  # noqa: S608
+                (uuid_id,),
             ).fetchone()
             if state is not None and state[0] in not_comparable:
                 DatabaseCore._drop_open_pairs_in(conn, uuid_id, kind)
@@ -659,7 +671,10 @@ class IdentityPart(DatabaseCore):
             )
 
         sql = (
-            "SELECT c.uuid_a, c.uuid_b, c.kind, c.band_rank, c.sort_score, c.detected_at, c.status, "
+            # Reason: Column lists and the keyset term are literals built here; values are bound by
+            # name.
+            "SELECT c.uuid_a, c.uuid_b, c.kind, c.band_rank, c.sort_score, "  # noqa: S608
+            "c.detected_at, c.status, "
             f"{cols('a')}, {cols('b')} "
             f"FROM track_duplicate_candidates c {join('a')}{join('b')}"
             "WHERE c.owner_id = :owner AND c.status = :status AND c.band_rank >= :min_band "
@@ -752,7 +767,8 @@ class IdentityPart(DatabaseCore):
         with self._connection() as conn:
             for name, (column, _) in layers.items():
                 for state, count in conn.execute(
-                    f"SELECT COALESCE(i.{column}, 'pending'), COUNT(*) "
+                    # Reason: The column comes from the fixed layers table above; values are bound.
+                    f"SELECT COALESCE(i.{column}, 'pending'), COUNT(*) "  # noqa: S608
                     "FROM live_tracks lt LEFT JOIN track_audio_identity i ON i.uuid_id = lt.uuid_id "
                     "WHERE lt.owner_id = ? GROUP BY 1",
                     (owner,),
@@ -808,13 +824,14 @@ class IdentityPart(DatabaseCore):
         """A 'failed' print stores no blob: drop the fingerprint rows of the identity
         rows matching ``where`` (run BEFORE the UPDATE that changes their state)."""
         conn.execute(
-            "DELETE FROM track_audio_fingerprint WHERE uuid_id IN "
+            # Reason: where is a SQL condition passed by the class's own callers, not checked here.
+            "DELETE FROM track_audio_fingerprint WHERE uuid_id IN "  # noqa: S608
             f"(SELECT uuid_id FROM track_audio_identity WHERE {where})",
             params,
         )
 
     def set_fingerprint_availability(
-        self, present: bool, *, algorithm: Optional[str] = None, owner_id: Owner
+        self, present: bool, *, algorithm: str | None = None, owner_id: Owner
     ) -> int:
         """With a fingerprinter 'unavailable' becomes 'pending' (rows whose exact layer
         failed, whether unavailable or pending, become 'failed' with ``algorithm``
@@ -826,21 +843,25 @@ class IdentityPart(DatabaseCore):
             if present:
                 if algorithm is None:
                     return conn.execute(
-                        "UPDATE track_audio_identity SET fp_state = 'pending' "
+                        # Reason: Constant SQL from class constants only.
+                        "UPDATE track_audio_identity SET fp_state = 'pending' "  # noqa: S608
                         f"WHERE fp_state = 'unavailable' AND NOT ({self._EXACT_FAILED})"
                     ).rowcount
                 self._delete_failed_print_blobs(
                     conn, f"{self._EXACT_FAILED} AND fp_state IN ('unavailable', 'pending')", ()
                 )
                 return conn.execute(
-                    f"UPDATE track_audio_identity SET fp_state = CASE WHEN {self._EXACT_FAILED} "
+                    # Reason: Constant SQL from class constants only.
+                    f"UPDATE track_audio_identity SET fp_state = CASE WHEN {self._EXACT_FAILED} "  # noqa: S608
                     "THEN 'failed' ELSE 'pending' END, "
                     f"fp_algorithm = CASE WHEN {self._EXACT_FAILED} THEN ? ELSE fp_algorithm END "
                     f"WHERE fp_state = 'unavailable' OR (fp_state = 'pending' AND {self._EXACT_FAILED})",
                     (algorithm,),
                 ).rowcount
             return conn.execute(
-                f"UPDATE track_audio_identity SET fp_state = 'unavailable', {self._FP_RESET_ATTEMPTS_SQL} "
+                # Reason: Constant SQL from class constants only.
+                "UPDATE track_audio_identity SET fp_state = 'unavailable', "  # noqa: S608
+                f"{self._FP_RESET_ATTEMPTS_SQL} "
                 "WHERE fp_state = 'pending'"
             ).rowcount
 
@@ -854,7 +875,8 @@ class IdentityPart(DatabaseCore):
         with self._connection(commit=True, immediate=True) as conn:
             self._delete_failed_print_blobs(conn, f"{self._EXACT_FAILED} AND {stale}", (algorithm,))
             return conn.execute(
-                "UPDATE track_audio_identity SET "
+                # Reason: Class constants and a literal stale term; the algorithm is bound.
+                "UPDATE track_audio_identity SET "  # noqa: S608
                 "match_state = CASE WHEN fp_state = 'current' THEN 'pending' ELSE match_state END, "
                 f"fp_state = CASE WHEN {self._EXACT_FAILED} THEN 'failed' ELSE 'pending' END, "
                 f"fp_algorithm = CASE WHEN {self._EXACT_FAILED} THEN ? ELSE fp_algorithm END, "
@@ -905,7 +927,8 @@ class IdentityPart(DatabaseCore):
             if row is not None and row[0] == rule_version:
                 return 0
             count = conn.execute(
-                "UPDATE track_audio_identity SET fp_state = 'pending', attempts = 0, "
+                # Reason: Constant SQL from class constants only.
+                "UPDATE track_audio_identity SET fp_state = 'pending', attempts = 0, "  # noqa: S608
                 "next_attempt_at = NULL, failure_reason = NULL "
                 "WHERE failure_reason = 'duration_unknown' AND fp_state IN ('failed', 'pending') "
                 f"AND {self._FP_OWNS_ATTEMPTS}"
@@ -922,7 +945,7 @@ class IdentityPart(DatabaseCore):
     def reclassify_fingerprints(
         self,
         classifier_version: str,
-        algorithm: Optional[str],
+        algorithm: str | None,
         classify: Callable[[tuple], str],
         *,
         owner_id: Owner,
@@ -973,7 +996,9 @@ class IdentityPart(DatabaseCore):
         if row is not None:
             with self._connection(commit=True, immediate=True) as conn:
                 changed += conn.execute(
-                    f"UPDATE track_audio_identity SET fp_state = {again_state}, "
+                    # Reason: The again state is one of two literal SQL values; nothing else is
+                    # interpolated.
+                    f"UPDATE track_audio_identity SET fp_state = {again_state}, "  # noqa: S608
                     f"{self._FP_RESET_ATTEMPTS_SQL} "
                     "WHERE fp_state = 'too_short' AND (? IS NULL OR fp_algorithm = ?)",
                     (algorithm, algorithm),
@@ -1010,7 +1035,9 @@ class IdentityPart(DatabaseCore):
                             "DELETE FROM track_audio_fingerprint WHERE uuid_id = ?", (uuid_id,)
                         )
                         conn.execute(
-                            "UPDATE track_audio_identity SET "
+                            # Reason: The again state is one of two literal SQL values; nothing else
+                            # is interpolated.
+                            "UPDATE track_audio_identity SET "  # noqa: S608
                             "match_state = CASE WHEN fp_state = 'current' THEN 'pending' ELSE match_state END, "
                             f"fp_state = {again_state}, {self._FP_RESET_ATTEMPTS_SQL} WHERE uuid_id = ?",
                             (uuid_id,),
@@ -1072,21 +1099,24 @@ class IdentityPart(DatabaseCore):
         # Any path that sends a settled exact layer back to pending re-queues matching.
         with self._connection(commit=True, immediate=True) as conn:
             count = conn.execute(
-                "UPDATE track_audio_identity SET exact_state = 'pending', match_state = 'pending', "
+                # Reason: Constant SQL from class constants only.
+                "UPDATE track_audio_identity SET exact_state = 'pending', match_state = 'pending', "  # noqa: S608
                 "attempts = 0, next_attempt_at = NULL, failure_reason = NULL "
                 f"WHERE exact_state = 'failed' AND ({self._TV_FFMPEG_SQL}) IS NOT ?",
                 (ffmpeg_part,),
             ).rowcount
             if fingerprint:
                 count += conn.execute(
-                    "UPDATE track_audio_identity SET fp_state = 'pending', "
+                    # Reason: Constant SQL from class constants only.
+                    "UPDATE track_audio_identity SET fp_state = 'pending', "  # noqa: S608
                     "attempts = 0, next_attempt_at = NULL, failure_reason = NULL "
                     f"WHERE fp_state = 'failed' AND ({self._TV_FINGERPRINTER_SQL}) IS NOT ? "
                     f"AND {self._FP_OWNS_ATTEMPTS}",
                     (fingerprinter_part,),
                 ).rowcount
                 count += conn.execute(
-                    "UPDATE track_audio_identity SET fp_state = 'pending', "
+                    # Reason: Constant SQL from class constants only.
+                    "UPDATE track_audio_identity SET fp_state = 'pending', "  # noqa: S608
                     "attempts = 0, next_attempt_at = NULL, failure_reason = NULL "
                     "WHERE fp_state = 'failed' AND failure_reason = 'duration_unknown' "
                     f"AND ({self._TV_FFMPEG_SQL}) IS NOT ? AND {self._FP_OWNS_ATTEMPTS}",
@@ -1106,7 +1136,8 @@ class IdentityPart(DatabaseCore):
             return [
                 (row[0], row[1])
                 for row in conn.execute(
-                    "SELECT i.uuid_id, t.file_path FROM track_audio_identity i "
+                    # Reason: A class constant added or not by a flag; nothing else is interpolated.
+                    "SELECT i.uuid_id, t.file_path FROM track_audio_identity i "  # noqa: S608
                     "JOIN tracks t ON t.uuid_id = i.uuid_id "
                     "WHERE (i.failure_reason = 'master_missing' "
                     "AND i.exact_state IN ('failed', 'pending'))"
@@ -1115,7 +1146,7 @@ class IdentityPart(DatabaseCore):
             ]
 
     def reset_master_missing_identity(
-        self, uuids: List[str], *, owner_id: Owner, fingerprint: bool = False
+        self, uuids: list[str], *, owner_id: Owner, fingerprint: bool = False
     ) -> int:
         """Make the given master_missing rows eligible again (exact layer, and with
         ``fingerprint`` the print when the fingerprint owns the failure)."""
@@ -1126,7 +1157,8 @@ class IdentityPart(DatabaseCore):
         in_list = f"uuid_id IN ({', '.join('?' * len(uuids))})"
         with self._connection(commit=True, immediate=True) as conn:
             count = conn.execute(
-                "UPDATE track_audio_identity SET exact_state = 'pending', match_state = 'pending', "
+                # Reason: One ? per uuid; the uuids are bound.
+                "UPDATE track_audio_identity SET exact_state = 'pending', match_state = 'pending', "  # noqa: S608
                 "attempts = 0, next_attempt_at = NULL, failure_reason = NULL "
                 f"WHERE {in_list} "
                 "AND failure_reason = 'master_missing' AND exact_state IN ('failed', 'pending')",
@@ -1134,7 +1166,8 @@ class IdentityPart(DatabaseCore):
             ).rowcount
             if fingerprint:
                 count += conn.execute(
-                    "UPDATE track_audio_identity SET fp_state = 'pending', "
+                    # Reason: One ? per uuid and a class constant; the uuids are bound.
+                    "UPDATE track_audio_identity SET fp_state = 'pending', "  # noqa: S608
                     "attempts = 0, next_attempt_at = NULL, failure_reason = NULL "
                     f"WHERE {in_list} AND {self._FP_MASTER_MISSING_SQL}",
                     tuple(uuids),

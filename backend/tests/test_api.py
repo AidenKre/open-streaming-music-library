@@ -1,10 +1,10 @@
 import json
 from itertools import count
 from pathlib import Path
-from typing import List, Optional, Set
 
 import pytest
 
+from app.database.tracks import EDITABLE_METADATA_COLUMNS
 from app.models import (
     ChangeEntry,
     GetAlbumsResponse,
@@ -16,7 +16,6 @@ from app.models import (
     TrackMetaData,
 )
 from app.models.client_track import ClientTrack
-from app.database.tracks import EDITABLE_METADATA_COLUMNS
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.track_removal import delete_track
 
@@ -34,7 +33,7 @@ def get_artist_id(client, artist_name: str) -> int:
     raise ValueError(f"Artist '{artist_name}' not found")
 
 
-def get_album_id(client, album_name: str, artist_name: Optional[str] = None) -> int:
+def get_album_id(client, album_name: str, artist_name: str | None = None) -> int:
     artist_id = None
     if artist_name:
         artist_id = get_artist_id(client, artist_name)
@@ -61,9 +60,9 @@ _PATH_NUMBERS = count()  # one path per track, across calls
 def add_tracks_to_client(
     client,
     amount_to_add: int = 1,
-    artist: Optional[str] = None,
-    album: Optional[str] = None,
-) -> List[Track]:
+    artist: str | None = None,
+    album: str | None = None,
+) -> list[Track]:
     tracks = []
     for i in range(amount_to_add):
         metadata = TrackMetaData(
@@ -238,7 +237,7 @@ class TestGetTracks:
     def test_tracks__limit_offset__works(self, client):
         tracks = add_tracks_to_client(client=client, amount_to_add=5)
 
-        gotten_tracks: List[ClientTrack] = []
+        gotten_tracks: list[ClientTrack] = []
         for i in range(len(tracks)):
             r = client.get(f"/tracks?limit=1&offset={i}")
 
@@ -342,10 +341,10 @@ class TestGetTracks:
         assert gettracksresponse.nextCursor is None
 
 
-def _drain_changes(client, limit: int = 500) -> List[dict]:
+def _drain_changes(client, limit: int = 500) -> list[dict]:
     """Page through /changes from 0 and return all change entries in order."""
     after = 0
-    collected: List[dict] = []
+    collected: list[dict] = []
     while True:
         r = client.get("/changes", params={"after_revision": after, "limit": limit})
         assert r.status_code == 200, r.text
@@ -759,7 +758,7 @@ class TestGetAlbums:
 
     def test_albums__has_albums__returns_albums(self, client):
         tracks = add_tracks_to_client(client=client, amount_to_add=5)
-        artist_albums: dict[str, Set[str]] = {}
+        artist_albums: dict[str, set[str]] = {}
         for track in tracks:
             artist = track.metadata.artist
             album = track.metadata.album
@@ -802,7 +801,7 @@ class TestGetAlbums:
                 assert client.app.state.admin_library.add_track(track=track)
                 tracks.append(track)
 
-        artist_albums: dict[str, Set[str]] = {}
+        artist_albums: dict[str, set[str]] = {}
         for track in tracks:
             artist = track.metadata.artist
             album = track.metadata.album
@@ -823,7 +822,7 @@ class TestGetAlbums:
                 continue
 
             artist_id = get_artist_id(client, artist_name)
-            gotten_album_names: List[str] = []
+            gotten_album_names: list[str] = []
             r = client.get("/albums", params={"artist_id": artist_id, "limit": 1})
             assert r.status_code == 200, r.text
 
@@ -853,7 +852,7 @@ class TestGetAlbums:
 
     def test_albums__limit_offset__works(self, client):
         artist = "artist"
-        tracks: List[Track] = []
+        tracks: list[Track] = []
         albums: set[str] = set()
 
         for i in range(3):
@@ -871,7 +870,7 @@ class TestGetAlbums:
             assert track_added
 
         artist_id = get_artist_id(client, artist)
-        gotten_album_names: List[str] = []
+        gotten_album_names: list[str] = []
         for i in range(len(albums)):
             r = client.get("/albums", params={"artist_id": artist_id, "limit": 1, "offset": i})
             assert r.status_code == 200, r.text
@@ -969,7 +968,7 @@ class TestGetAlbums:
             track = Track(file_path=file_path, metadata=metadata)
             assert client.app.state.admin_library.add_track(track=track)
 
-        gotten_album_names: List[str] = []
+        gotten_album_names: list[str] = []
         r = client.get("/albums", params={"limit": 2})
         assert r.status_code == 200, r.text
 

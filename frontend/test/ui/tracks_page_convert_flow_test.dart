@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:frontend/playback/audio_dependencies.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,10 +6,6 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
@@ -18,9 +13,10 @@ import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
@@ -29,10 +25,14 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/convert_flow.dart';
-import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
+import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/top_bar_actions.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../helpers/pump_app.dart';
 import '../helpers/spy_inner_client.dart';
 import '../helpers/test_credentials.dart';
@@ -85,7 +85,7 @@ class _RecordingConversionJobs extends ConversionJobsNotifier {
   _RecordingConversionJobs({this.error});
 
   /// Thrown from [enqueue] when set (simulates a rejected POST /jobs).
-  final Object? error;
+  final Exception? error;
   final List<Map<String, dynamic>> enqueueCalls = [];
   int refreshAllCalls = 0;
 
@@ -743,7 +743,7 @@ void main() {
           coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
           currentTrackProvider.overrideWithValue(null),
           downloadManagerProvider.overrideWithValue(manager),
-          trackSyncProvider.overrideWith(() => _StubTrackSync()),
+          trackSyncProvider.overrideWith(_StubTrackSync.new),
           appInfoProvider.overrideWith((ref) async => capabilities),
           conversionJobsProvider.overrideWith(_RecordingConversionJobs.new),
           offlineModeProvider.overrideWith(() => TestOffline(offline)),
@@ -963,7 +963,7 @@ void main() {
             ),
             currentTrackProvider.overrideWithValue(null),
             downloadManagerProvider.overrideWithValue(manager),
-            trackSyncProvider.overrideWith(() => _StubTrackSync()),
+            trackSyncProvider.overrideWith(_StubTrackSync.new),
             appInfoProvider.overrideWith((ref) async => _capabilities),
             // The REAL jobs notifier, so the menu goes through DELETE /jobs.
             offlineModeProvider.overrideWith(() => TestOffline(false)),

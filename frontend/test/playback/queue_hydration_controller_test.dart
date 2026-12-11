@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/repositories/queue_repository.dart';
-import '../helpers/server_binding.dart';
+
 import '../helpers/library_fixture.dart';
+import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 
 void main() {

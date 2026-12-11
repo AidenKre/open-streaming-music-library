@@ -4,20 +4,19 @@ One part of ``Database`` (``app/database/database.py``). It imports the shared
 core and never another part.
 """
 
-import dataclasses
 import json
 import sqlite3
 import uuid
 from collections.abc import Callable, Sequence
-from typing import Literal, Optional, TypeVar
+from typing import Literal, TypeVar
 
 from pydantic import BaseModel
 
+import app.database.core as database_core
 from app.core import job_runtime
 from app.core.fast_upload import ExactMatchTags, FastDecision
 from app.core.owner import _require_owner
 from app.core.storage_purposes import ALL_PURPOSES, UPLOAD_RECEIVE, UPLOAD_SOURCE, UPLOAD_WORK
-import app.database.core as database_core
 from app.core.upload_states import (
     CANCELLABLE,
     ENDED_STATES,
@@ -95,7 +94,8 @@ _ENDED_LITERALS = ", ".join(f"'{state}'" for state in ENDED_STATES)
 _ALL_PURPOSE_MARKS = ", ".join("?" * len(ALL_PURPOSES))
 # What keeps a batch item from the prune; bound: ENDED_STATES, updated_before, ALL_PURPOSES.
 _PRUNE_KEPT_PREDICATE = (
-    f" state NOT IN ({_ENDED_MARKS})"
+    # Reason: Built at import from module constants only.
+    f" state NOT IN ({_ENDED_MARKS})"  # noqa: S608
     " OR updated_at > ? OR source_path IS NOT NULL OR part_path IS NOT NULL"
     " OR EXISTS (SELECT 1 FROM storage_reservations r WHERE r.owner_id = upload_items.owner_id"
     f"            AND r.purpose IN ({_ALL_PURPOSE_MARKS}) AND r.subject_ref = upload_items.item_uuid)"
@@ -110,7 +110,8 @@ _PRUNE_KEPT_PREDICATE = (
 # The identity rows of an owner's other items in the waiting states; bound:
 # owner, the item itself, then STAGED_MATCH_STATES.
 _STAGED_IDENTITY_ROWS = (
-    "SELECT i.* FROM upload_item_audio_identity i JOIN upload_items u"
+    # Reason: Built at import: one ? per state of a constant tuple.
+    "SELECT i.* FROM upload_item_audio_identity i JOIN upload_items u"  # noqa: S608
     " ON u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid"
     " WHERE i.owner_id = ? AND i.item_uuid <> ?"
     f" AND u.state IN ({', '.join('?' * len(STAGED_MATCH_STATES))})"
@@ -179,8 +180,8 @@ class UploadsPart(DatabaseCore):
         check,
         watermark: int,
         now: int,
-        decide: Optional[Callable[[Sequence[ExactMatchTags], str], FastDecision]] = None,
-        commit_fields: Optional[Callable[[dict, str, str], dict]] = None,
+        decide: Callable[[Sequence[ExactMatchTags], str], FastDecision] | None = None,
+        commit_fields: Callable[[dict, str, str], dict] | None = None,
     ) -> bool | FastDecision | None:
         """validating -> review_ready in one transaction, guarded by this boot's
         lease and the claimed review_version (False, nothing written, when it no
@@ -276,7 +277,8 @@ class UploadsPart(DatabaseCore):
             if not set(names) <= allowed:
                 raise ValueError("unknown upload identity column")
             conn.execute(
-                f"INSERT OR REPLACE INTO upload_item_audio_identity"
+                # Reason: Columns are checked against the allowed set above; values are bound.
+                f"INSERT OR REPLACE INTO upload_item_audio_identity"  # noqa: S608
                 f" (owner_id, item_uuid, {', '.join(names)})"
                 f" VALUES (?, ?, {', '.join('?' * len(names))})",
                 (owner, key, *(identity_columns[n] for n in names)),
@@ -293,7 +295,8 @@ class UploadsPart(DatabaseCore):
         ).fetchone()
         # +owner_id and CROSS JOIN keep the planner on the rowid range.
         newer = conn.execute(
-            "SELECT i.* FROM upload_item_audio_identity i CROSS JOIN upload_items u"
+            # Reason: One ? per state of a constant tuple; the states are bound.
+            "SELECT i.* FROM upload_item_audio_identity i CROSS JOIN upload_items u"  # noqa: S608
             " WHERE i.rowid > ? AND +i.owner_id = ? AND i.item_uuid <> ?"
             " AND u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid"
             f" AND u.state IN ({', '.join('?' * len(STAGED_MATCH_STATES))})"
@@ -301,7 +304,8 @@ class UploadsPart(DatabaseCore):
             (int(watermark), owner, key, *STAGED_MATCH_STATES),
         ).fetchall()
         conn.execute(
-            "DELETE FROM upload_item_audio_identity WHERE rowid = ? AND EXISTS ("
+            # Reason: Constant SQL from module constants only.
+            "DELETE FROM upload_item_audio_identity WHERE rowid = ? AND EXISTS ("  # noqa: S608
             "SELECT 1 FROM upload_items u WHERE u.owner_id = upload_item_audio_identity.owner_id"
             " AND u.item_uuid = upload_item_audio_identity.item_uuid"
             f" AND u.state IN ({_ENDED_MARKS}))",
@@ -744,7 +748,8 @@ class UploadsPart(DatabaseCore):
             taken.update(
                 row[0]
                 for row in conn.execute(
-                    "SELECT item_uuid FROM upload_items "
+                    # Reason: Constant SQL and one ? per value; the values are bound.
+                    "SELECT item_uuid FROM upload_items "  # noqa: S608
                     f"WHERE owner_id = ? AND item_uuid IN ({marks})",
                     (owner, *chunk),
                 )
@@ -817,7 +822,9 @@ class UploadsPart(DatabaseCore):
         marks = ",".join("?" for _ in batch_uuids)
         counts: dict[str, dict[str, int]] = {}
         for batch_uuid, state, count in conn.execute(
-            "SELECT batch_uuid, state, count(*) FROM upload_items INDEXED BY idx_upload_items_parent "
+            # Reason: Constant SQL and one ? per value; the values are bound.
+            "SELECT batch_uuid, state, count(*) FROM upload_items "  # noqa: S608
+            "INDEXED BY idx_upload_items_parent "
             f"WHERE owner_id = ? AND batch_uuid IN ({marks}) "
             "GROUP BY batch_uuid, state",
             (owner, *batch_uuids),
@@ -837,7 +844,8 @@ class UploadsPart(DatabaseCore):
         marks = ",".join("?" for _ in batch_uuids)
         return dict(
             conn.execute(
-                "SELECT batch_uuid, count(*) FROM upload_items INDEXED BY idx_upload_items_parent "
+                # Reason: Constant SQL and one ? per value; the values are bound.
+                "SELECT batch_uuid, count(*) FROM upload_items INDEXED BY idx_upload_items_parent "  # noqa: S608
                 f"WHERE owner_id = ? AND batch_uuid IN ({marks}) "
                 "AND state = 'review_ready' AND hold_reason = ? AND error_retryable = 1 "
                 "GROUP BY batch_uuid",
@@ -892,7 +900,8 @@ class UploadsPart(DatabaseCore):
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(batch_uuid)))
         sql = (
-            f"SELECT {', '.join(_UPLOAD_ITEM_API_COLUMNS)} FROM upload_items "
+            # Reason: The column list is a module constant.
+            f"SELECT {', '.join(_UPLOAD_ITEM_API_COLUMNS)} FROM upload_items "  # noqa: S608
             "WHERE owner_id = ? AND batch_uuid = ?"
         )
         params: list = [owner, key]
@@ -919,7 +928,8 @@ class UploadsPart(DatabaseCore):
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(item_uuid)))
         row = conn.execute(
-            f"SELECT {', '.join(_UPLOAD_ITEM_API_COLUMNS)} FROM upload_items "
+            # Reason: The column list is a module constant.
+            f"SELECT {', '.join(_UPLOAD_ITEM_API_COLUMNS)} FROM upload_items "  # noqa: S608
             "WHERE owner_id = ? AND item_uuid = ?",
             (owner, key),
         ).fetchone()
@@ -962,7 +972,8 @@ class UploadsPart(DatabaseCore):
         marks = ",".join("?" for _ in states)
         bound = "" if progress_at_most is None else " AND progress_at <= ?"
         cur = conn.execute(
-            f"UPDATE upload_items SET state = ?, updated_at = ?{assignments} "
+            # Reason: Field names are checked against the allowed set above; values are bound.
+            f"UPDATE upload_items SET state = ?, updated_at = ?{assignments} "  # noqa: S608
             f"WHERE owner_id = ? AND item_uuid = ? AND state IN ({marks}){bound}",
             (
                 to_state,
@@ -1092,7 +1103,8 @@ class UploadsPart(DatabaseCore):
         done = sorted(
             r[0]
             for r in conn.execute(
-                "UPDATE upload_items SET state = 'cancelled', updated_at = ?, hold_reason = NULL,"
+                # Reason: Constant SQL and one ? per value; the values are bound.
+                "UPDATE upload_items SET state = 'cancelled', updated_at = ?, hold_reason = NULL,"  # noqa: S608
                 " conflict_track_uuids = NULL, cancel_requested = CASE WHEN state IN"
                 f" ({','.join('?' for _ in leased)}) THEN 1 ELSE cancel_requested END"
                 " WHERE owner_id = ? AND item_uuid IN (SELECT value FROM json_each(?))"
@@ -1120,7 +1132,9 @@ class UploadsPart(DatabaseCore):
         states = tuple(sorted(CANCELLABLE))
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT c.owner_id, c.batch_uuid, c.parent_item_uuid, c.item_uuid FROM upload_items c"
+                # Reason: Constant SQL and one ? per state; the states are bound.
+                "SELECT c.owner_id, c.batch_uuid, c.parent_item_uuid, c.item_uuid"  # noqa: S608
+                " FROM upload_items c"
                 f" WHERE c.parent_item_uuid IS NOT NULL AND c.state IN ({','.join('?' for _ in states)})"
                 " AND EXISTS (SELECT 1 FROM upload_items p WHERE p.owner_id = c.owner_id"
                 " AND p.batch_uuid = c.batch_uuid AND p.item_uuid = c.parent_item_uuid"
@@ -1240,7 +1254,8 @@ class UploadsPart(DatabaseCore):
         )
         if state == "duplicate_conflict":
             conn.execute(
-                f"UPDATE upload_items SET {common}, duplicate_report = NULL"
+                # Reason: The shared assignments are a literal built here; values are bound.
+                f"UPDATE upload_items SET {common}, duplicate_report = NULL"  # noqa: S608
                 " WHERE owner_id = ? AND item_uuid = ?",
                 (target, now, now, owner, key),
             )
@@ -1252,13 +1267,15 @@ class UploadsPart(DatabaseCore):
             )
             if target == "validating":
                 conn.execute(
-                    f"UPDATE upload_items SET {common}, detected_metadata = NULL,"
+                    # Reason: The shared assignments are a literal built here; values are bound.
+                    f"UPDATE upload_items SET {common}, detected_metadata = NULL,"  # noqa: S608
                     " duplicate_report = NULL, kind = NULL WHERE owner_id = ? AND item_uuid = ?",
                     (target, now, now, owner, key),
                 )
             else:
                 conn.execute(
-                    f"UPDATE upload_items SET {common}, detected_metadata = NULL,"
+                    # Reason: The shared assignments are a literal built here; values are bound.
+                    f"UPDATE upload_items SET {common}, detected_metadata = NULL,"  # noqa: S608
                     " duplicate_report = NULL, kind = NULL, source_path = NULL,"
                     " received_sha256 = NULL, received_bytes = 0"
                     " WHERE owner_id = ? AND item_uuid = ?",
@@ -1696,7 +1713,8 @@ class UploadsPart(DatabaseCore):
         if rest:
             marks = ", ".join("?" * len(rest))
             rows = conn.execute(
-                "SELECT i.result_track_uuid, i.item_uuid, EXISTS ("
+                # Reason: Constant SQL and one ? per value; the values are bound.
+                "SELECT i.result_track_uuid, i.item_uuid, EXISTS ("  # noqa: S608
                 " SELECT 1 FROM upload_item_acknowledgements a"
                 " WHERE a.owner_id = i.owner_id AND a.item_uuid = i.item_uuid"
                 " AND a.subject_kind = 'staged_item' AND a.subject_ref = ?) AS acks_us"
@@ -1787,7 +1805,8 @@ class UploadsPart(DatabaseCore):
         ):
             return None
         conn.execute(
-            "UPDATE upload_commit_journal SET state = 'duplicate_conflict', updated_at = ?"
+            # Reason: A literal term added or not by a flag; values are bound.
+            "UPDATE upload_commit_journal SET state = 'duplicate_conflict', updated_at = ?"  # noqa: S608
             + (", final_path = NULL" if clear_final_path else "")
             + " WHERE owner_id = ? AND operation_uuid = ?",
             (now, owner, key),
@@ -1918,7 +1937,8 @@ class UploadsPart(DatabaseCore):
             if row is None:
                 return False
             conn.execute(
-                "UPDATE upload_commit_journal SET state = 'failed', error_code = ?, updated_at = ?"
+                # Reason: A literal term added or not by the row's state; values are bound.
+                "UPDATE upload_commit_journal SET state = 'failed', error_code = ?, updated_at = ?"  # noqa: S608
                 + (", final_path = NULL" if self._clears_final_path(row["state"], placed) else "")
                 + " WHERE owner_id = ? AND operation_uuid = ?",
                 (error_code, now, owner, key),
@@ -2050,7 +2070,9 @@ class UploadsPart(DatabaseCore):
             ):
                 if refs:
                     conn.execute(
-                        "INSERT OR IGNORE INTO upload_item_acknowledgements"
+                        # Reason: Table and column come from the literal pairs of the loop; values
+                        # are bound.
+                        "INSERT OR IGNORE INTO upload_item_acknowledgements"  # noqa: S608
                         " (owner_id, item_uuid, subject_kind, subject_ref)"
                         f" SELECT ?, ?, ?, {column} FROM {table}"
                         f" WHERE owner_id = ? AND {column} IN ({', '.join('?' * len(refs))})",
@@ -2125,7 +2147,8 @@ class UploadsPart(DatabaseCore):
                 return None
             assignments = "".join(f", {n} = ?" for n in names)
             conn.execute(
-                "UPDATE upload_commit_journal SET state = 'prepared', final_path = ?,"
+                # Reason: Columns are checked against the identity columns above; values are bound.
+                "UPDATE upload_commit_journal SET state = 'prepared', final_path = ?,"  # noqa: S608
                 " final_metadata = ?, digest_check = ?, lease_boot_id = NULL, updated_at = ?"
                 f"{assignments} WHERE owner_id = ? AND operation_uuid = ?",
                 (
@@ -2197,7 +2220,8 @@ class UploadsPart(DatabaseCore):
         marks = ",".join("?" for _ in states)
         with self._connection(commit=True, immediate=True) as conn:
             cur = conn.execute(
-                "UPDATE upload_items SET source_path = NULL, updated_at = ?"
+                # Reason: Constant SQL and one ? per value; the values are bound.
+                "UPDATE upload_items SET source_path = NULL, updated_at = ?"  # noqa: S608
                 f" WHERE owner_id = ? AND item_uuid = ? AND state IN ({marks}) AND source_path = ?",
                 (now, owner, key, *states, source_path),
             )
@@ -2439,7 +2463,8 @@ class UploadsPart(DatabaseCore):
         marks = ",".join("?" for _ in states)
         with self._connection() as conn:
             rows = conn.execute(
-                f"SELECT * FROM upload_commit_journal WHERE state IN ({marks})"
+                # Reason: Constant SQL and one ? per value; the values are bound.
+                f"SELECT * FROM upload_commit_journal WHERE state IN ({marks})"  # noqa: S608
                 " ORDER BY created_at, operation_uuid",
                 tuple(states),
             ).fetchall()
@@ -2454,7 +2479,8 @@ class UploadsPart(DatabaseCore):
         bound = "" if updated_before is None else " AND updated_at <= ?"
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT * FROM upload_commit_journal"
+                # Reason: A literal term added or not by an argument; values are bound.
+                "SELECT * FROM upload_commit_journal"  # noqa: S608
                 " WHERE state IN ('imported', 'duplicate_conflict', 'failed')"
                 + bound
                 + " ORDER BY created_at, operation_uuid",
@@ -2533,7 +2559,9 @@ class UploadsPart(DatabaseCore):
         )
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT owner_id, item_uuid, batch_uuid, state, source_path, part_path"
+                # Reason: The index name and term are literals chosen by an argument; values are
+                # bound.
+                "SELECT owner_id, item_uuid, batch_uuid, state, source_path, part_path"  # noqa: S608
                 f" FROM upload_items INDEXED BY {index}"
                 f" WHERE state IN ({_ENDED_LITERALS}){since}"
                 " ORDER BY owner_id, batch_uuid, item_uuid",
@@ -2549,7 +2577,8 @@ class UploadsPart(DatabaseCore):
         source back are the ended states)."""
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT owner_id, item_uuid, batch_uuid, state, source_path, part_path"
+                # Reason: Constant SQL from module constants only.
+                "SELECT owner_id, item_uuid, batch_uuid, state, source_path, part_path"  # noqa: S608
                 " FROM upload_items INDEXED BY idx_upload_items_ended_staged"
                 f" WHERE state IN ({_ENDED_LITERALS})"
                 " AND (source_path IS NOT NULL OR part_path IS NOT NULL)"
@@ -2562,7 +2591,8 @@ class UploadsPart(DatabaseCore):
         owner = _require_owner(owner_id)
         with self._connection() as conn:
             return conn.execute(
-                "SELECT count(*) FROM upload_items WHERE owner_id = ? AND batch_uuid = ?"
+                # Reason: Constant SQL from module constants only.
+                "SELECT count(*) FROM upload_items WHERE owner_id = ? AND batch_uuid = ?"  # noqa: S608
                 f" AND state NOT IN ({_ENDED_MARKS})",
                 (owner, str(uuid.UUID(str(batch_uuid))), *ENDED_STATES),
             ).fetchone()[0]
@@ -2610,7 +2640,9 @@ class UploadsPart(DatabaseCore):
                     rowids = [
                         row[0]
                         for row in conn.execute(
-                            "SELECT rowid FROM upload_items"
+                            # Reason: The clause is one of the two literals of the loop; values are
+                            # bound.
+                            "SELECT rowid FROM upload_items"  # noqa: S608
                             f" WHERE owner_id = ? AND batch_uuid = ? AND parent_item_uuid {parent_clause}"
                             " LIMIT ?",
                             (owner, key, database_core.ROWS_PER_TRANSACTION),
@@ -2622,7 +2654,9 @@ class UploadsPart(DatabaseCore):
                         return False
                     if rowids:
                         conn.execute(
-                            f"DELETE FROM upload_items WHERE rowid IN ({', '.join('?' * len(rowids))})",
+                            # Reason: One ? per row id; the ids are bound.
+                            "DELETE FROM upload_items WHERE rowid IN "  # noqa: S608
+                            f"({', '.join('?' * len(rowids))})",
                             rowids,
                         )
                 if len(rowids) < database_core.ROWS_PER_TRANSACTION:
@@ -2645,7 +2679,8 @@ class UploadsPart(DatabaseCore):
         if batch is None:
             return False
         kept = conn.execute(
-            "SELECT 1 FROM upload_items WHERE owner_id = ? AND batch_uuid = ? AND ("
+            # Reason: Constant SQL from a module constant only.
+            "SELECT 1 FROM upload_items WHERE owner_id = ? AND batch_uuid = ? AND ("  # noqa: S608
             + _PRUNE_KEPT_PREDICATE
             + ") LIMIT 1",
             (owner, key, *ENDED_STATES, updated_before, *ALL_PURPOSES),
@@ -2666,7 +2701,8 @@ class UploadsPart(DatabaseCore):
         if batch is None:
             return False
         kept = conn.execute(
-            f"SELECT 1 FROM upload_items WHERE rowid IN ({', '.join('?' * len(rowids))})"
+            # Reason: One ? per row id and a module constant; the ids are bound.
+            f"SELECT 1 FROM upload_items WHERE rowid IN ({', '.join('?' * len(rowids))})"  # noqa: S608
             " AND owner_id = ? AND batch_uuid = ? AND (" + _PRUNE_KEPT_PREDICATE + ") LIMIT 1",
             (*rowids, owner, key, *ENDED_STATES, updated_before, *ALL_PURPOSES),
         ).fetchone()

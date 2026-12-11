@@ -6,11 +6,12 @@ core and never another part.
 
 import sqlite3
 import uuid
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, List, Literal, Optional
+from typing import Literal
 
-from app.core.owner import _and_owner, ANY_OWNER, Owner, _require_owner
 from app.core.operator_log import operator_logger
+from app.core.owner import ANY_OWNER, Owner, _and_owner, _require_owner
 from app.database.core import DatabaseCore, _row_to_track, _track_select_columns
 from app.models.cover_art import CoverArt
 from app.models.track import Track
@@ -75,7 +76,7 @@ class CoverArtPart(DatabaseCore):
         cover_art_id: int,
         *,
         owner_id: Owner,
-        remove_file: Optional[Callable[[], None]] = None,
+        remove_file: Callable[[], None] | None = None,
         keep_if_journaled: Literal["any"] | tuple[int, str] | None = None,
     ) -> bool:
         """Delete the row only when no trackmetadata references it. The check
@@ -139,7 +140,7 @@ class CoverArtPart(DatabaseCore):
             return None
         return self.get_cover_art_by_id(cover_art_id)
 
-    def get_tracks_missing_cover_art(self, *, owner_id: Owner) -> List[Track]:
+    def get_tracks_missing_cover_art(self, *, owner_id: Owner) -> list[Track]:
         """The tracks with album art but no stored cover art, unusable ones left out."""
         suffix, params = _and_owner("t.owner_id", owner_id)
         with self._connection() as conn:
@@ -197,6 +198,8 @@ class CoverArtPart(DatabaseCore):
         except sqlite3.OperationalError:
             # Refused (full, busy): rolled back; the caller counts it.
             raise
-        except Exception as e:
+        # Reason: Refusals were re-raised above; any other failure is logged and reported as not
+        # updated.
+        except Exception as e:  # noqa: BLE001
             operator_logger.error("Failed to update cover_art_id for track %s: %s", uuid_id, e)
             return False

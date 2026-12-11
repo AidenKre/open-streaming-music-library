@@ -15,6 +15,7 @@ import sqlite3
 import pytest
 
 from app.database.database import Database
+from app.database.tracks import SIZE_UNCHANGED
 from app.services.audio_identity import (
     KIND_PACKETS,
     AudioIdentity,
@@ -34,10 +35,8 @@ from tests.identity_worker_fixtures import (
     DIGEST_A,
     add_track,
     identity,
-    set_identity,
     sql,
 )
-from app.database.tracks import SIZE_UNCHANGED
 
 
 def _file(music, name, content=b"audio-1"):

@@ -54,7 +54,7 @@ def timed(rig, reply):
         lambda: failed(16),
         lambda: failed(6),
         lambda: failed(9),
-        lambda: ok_now_playing(),
+        ok_now_playing,
     ],
     ids=["http-503", "network", "error-16", "rejected-6", "error-9", "ok"],
 )
@@ -140,9 +140,7 @@ def test_a_try_later_answer_makes_the_next_scrobble_wait_the_gates_hold(rig, tmp
     assert scrobble_times[0] - notice_times[0] >= 60  # the first try-later wait
 
 
-@pytest.mark.parametrize(
-    "reply", [lambda: failed(6), lambda: ok_now_playing()], ids=["rejected", "ok"]
-)
+@pytest.mark.parametrize("reply", [lambda: failed(6), ok_now_playing], ids=["rejected", "ok"])
 def test_now_playing_answers_never_touch_the_ten_rejections_count(rig, tmp_path, reply):
     ana = connect_user(rig, "ana")
     track = add_track(rig, tmp_path, ana)
@@ -234,7 +232,7 @@ def _three_due_users_and_a_listener(rig, tmp_path):
 
 
 def test_notices_arriving_while_users_are_served_go_out_between_scrobble_requests(rig, tmp_path):
-    users, dee, track = _three_due_users_and_a_listener(rig, tmp_path)
+    _users, dee, track = _three_due_users_and_a_listener(rig, tmp_path)
     rig.sender.notices.put(dee, track)
 
     def new_notice_while_a_scrobble_waits(timeout):
@@ -253,7 +251,7 @@ def test_notices_arriving_while_users_are_served_go_out_between_scrobble_request
 
 
 def test_a_user_sending_notices_all_the_time_cannot_hold_back_scrobbles(rig, tmp_path):
-    users, dee, track = _three_due_users_and_a_listener(rig, tmp_path)
+    _users, dee, track = _three_due_users_and_a_listener(rig, tmp_path)
     rig.sender.notices.put(dee, track)
     rig.gate_clock.on_wait.append(lambda timeout: rig.sender.notices.put(dee, track))
     rig.fake.queue(*[_answer] * 10)

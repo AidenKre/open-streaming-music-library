@@ -29,17 +29,17 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 
 def cli_settings(tmp_path: Path, **overrides) -> Settings:
-    values = dict(
-        app_data_dir=tmp_path / "data",
-        music_library_dir=tmp_path / "music",
-        import_dir=tmp_path / "import",
-        user_import_dir=tmp_path / "import-users",
-        osml_admin_username=None,
-        osml_admin_password=None,
-        osml_admin_password_file=None,
-        osml_insecure_fast_password_hashing=True,
-        enable_file_watcher=False,
-    )
+    values = {
+        "app_data_dir": tmp_path / "data",
+        "music_library_dir": tmp_path / "music",
+        "import_dir": tmp_path / "import",
+        "user_import_dir": tmp_path / "import-users",
+        "osml_admin_username": None,
+        "osml_admin_password": None,
+        "osml_admin_password_file": None,
+        "osml_insecure_fast_password_hashing": True,
+        "enable_file_watcher": False,
+    }
     values.update(overrides)
     return Settings(_env_file=None, **values)
 
@@ -76,6 +76,7 @@ def interpreter_noise(tmp_path_factory) -> str:
         capture_output=True,
         text=True,
         timeout=60,
+        check=False,
     ).stderr
 
 

@@ -1,5 +1,6 @@
 """Account service: register and login. No FastAPI imports."""
 
+import contextlib
 import time
 from dataclasses import dataclass
 
@@ -118,14 +119,14 @@ def login(database, settings, username: str, password: str) -> AuthResult:
         raise InvalidCredentials("invalid credentials")
     new_hash = None
     if needs_rehash(settings, user["password_hash"]):
-        try:
+        with contextlib.suppress(AuthBusy):  # rehash on a later login
             new_hash = hash_password(settings, password)
-        except AuthBusy:
-            pass  # rehash on a later login
     tokens = new_session_tokens()
-    session = dict(
-        token_hash=tokens.token_hash, media_hash=tokens.media_hash, created_at=int(time.time())
-    )
+    session = {
+        "token_hash": tokens.token_hash,
+        "media_hash": tokens.media_hash,
+        "created_at": int(time.time()),
+    }
     if not database.start_login_session(
         user_id=user["id"], verified_hash=user["password_hash"], new_hash=new_hash, **session
     ) and not _after_a_concurrent_rehash(database, settings, user, password, session):

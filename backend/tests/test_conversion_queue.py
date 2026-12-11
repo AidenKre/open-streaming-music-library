@@ -12,7 +12,7 @@ import pytest
 
 from app.database import core
 from app.database.database import Database, DatabaseContext
-from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable, KIND_PCM
+from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash, ExactUnavailable
 from app.services.conversion import (
     AUDIO_CHECK_STOPPED_ERROR,
     ConversionFailed,
@@ -371,7 +371,7 @@ def test_a_job_cancelled_before_the_stop_stays_cancelled(tmp_path, monkeypatch):
 
 
 def test_a_real_transcode_failure_is_still_failed(tmp_path, monkeypatch):
-    db, orch, coordinator, source, job_id = _one_job(tmp_path)
+    db, _orch, coordinator, _source, job_id = _one_job(tmp_path)
     _transcode(monkeypatch, lambda *a, **k: TranscodeResult(ok=False, stderr="boom"))
 
     _run_submitted(coordinator)
@@ -518,7 +518,7 @@ def test_a_job_whose_step_is_killed_by_the_stop_returns_to_queued(
 
 
 def test_a_killed_step_without_a_stop_still_fails_the_job(tmp_path, monkeypatch):
-    db, orch, coordinator, source, job_id = _lossless_job(tmp_path, monkeypatch)
+    db, orch, coordinator, _source, job_id = _lossless_job(tmp_path, monkeypatch)
     orch.check_strict_decode = lambda path, **kwargs: REASON_KILLED
 
     _run_submitted(coordinator)
@@ -531,7 +531,7 @@ def test_a_late_failure_of_the_job_does_not_undo_the_stops_queued(tmp_path, monk
     """The stop's sweep puts the row back to ``queued`` while the job's thread is
     still in a step; that step then fails for a reason of its own: the row stays
     ``queued``."""
-    db, orch, coordinator, source, job_id = _lossless_job(tmp_path, monkeypatch)
+    db, orch, coordinator, _source, job_id = _lossless_job(tmp_path, monkeypatch)
 
     def swept_then_failed(path, codec):
         orch.shutdown()

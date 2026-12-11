@@ -3,15 +3,15 @@
 import hashlib
 import re
 import time
-from urllib.parse import urlencode
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from urllib.parse import urlencode
+from xml.etree.ElementTree import Element
 
 import httpx
 from defusedxml import DefusedXmlException
 from defusedxml import ElementTree as SafeET
-from xml.etree.ElementTree import Element  # noqa: S405 - type only; parsing is via defusedxml
 
 from app.models.lastfm import RESULT_NO_ANSWER
 from app.services.lastfm_config import LastfmConfig
@@ -101,7 +101,8 @@ def _parse(body: bytes) -> Element | None:
         return SafeET.fromstring(body, forbid_dtd=True)
     except DefusedXmlException:
         return None
-    except Exception:  # noqa: BLE001 - nothing in a reply may raise out of the client
+    # Reason: nothing in a reply may raise out of the client; the clean-up try follows.
+    except Exception:  # noqa: BLE001, S110
         pass
     try:
         text = _ILLEGAL_XML.sub("", body.decode("utf-8", errors="replace"))

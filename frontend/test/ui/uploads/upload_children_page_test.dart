@@ -10,8 +10,8 @@ import 'package:frontend/ui/uploads/upload_children_page.dart';
 import 'package:frontend/ui/uploads/upload_review_controller.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart';
 
-import '../../helpers/upload_intent_record.dart' show uploadChildRow;
 import '../../helpers/fake_preview_engine.dart' show RecordingPreviewControls;
+import '../../helpers/upload_intent_record.dart' show uploadChildRow;
 import '../fake_upload_review_controls.dart';
 import '../fake_uploads_controls.dart';
 
@@ -70,7 +70,7 @@ void main() {
       ProviderScope(
         overrides: [
           uploadReviewControllerFactoryProvider.overrideWithValue(
-            () => FakeUploadReviewControls(),
+            FakeUploadReviewControls.new,
           ),
           previewControlsProvider.overrideWithValue(RecordingPreviewControls()),
         ],
@@ -111,7 +111,7 @@ void main() {
         ProviderScope(
           overrides: [
             uploadReviewControllerFactoryProvider.overrideWithValue(
-              () => FakeUploadReviewControls(),
+              FakeUploadReviewControls.new,
             ),
             previewControlsProvider.overrideWithValue(
               RecordingPreviewControls(),

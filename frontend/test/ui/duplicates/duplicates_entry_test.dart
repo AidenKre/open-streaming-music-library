@@ -31,9 +31,9 @@ import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 
 import '../../helpers/duplicate_fixtures.dart';
-import '../../helpers/fake_library_tools_api.dart';
 import '../../helpers/fake_audio_focus.dart'
     show RelinquishingOwner, FakeTimers;
+import '../../helpers/fake_library_tools_api.dart';
 import '../../helpers/fake_preview_engine.dart' show FakePreviewEngine;
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
@@ -194,7 +194,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('open duplicates'));
       await tester.pumpAndSettle();
-      await tester.runAsync(() => pumpEventQueue());
+      await tester.runAsync(pumpEventQueue);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('pair-a1|b1')), findsOne);
       return ProviderScope.containerOf(
@@ -207,11 +207,11 @@ void main() {
       final container = await openPage(tester);
       await tester.tap(find.byKey(const Key('play-b1')));
       await tester.pump();
-      await tester.runAsync(() => pumpEventQueue());
+      await tester.runAsync(pumpEventQueue);
       await tester.pump();
       expect(engines, hasLength(1));
       engines.single.finishLoad(const Duration(seconds: 30));
-      await tester.runAsync(() => pumpEventQueue());
+      await tester.runAsync(pumpEventQueue);
       await tester.pump();
       final state = container.read(previewPlayerProvider);
       expect(state.source, const LibraryTrackPreview('b1'));
@@ -235,12 +235,12 @@ void main() {
       await openPage(tester);
       await tester.tap(find.byKey(const Key('play-a1')));
       await tester.pump();
-      await tester.runAsync(() => pumpEventQueue());
+      await tester.runAsync(pumpEventQueue);
       await tester.pump();
       expect(library.relinquishes, 1);
       library.acknowledge();
       await tester.pump();
-      await tester.runAsync(() => pumpEventQueue());
+      await tester.runAsync(pumpEventQueue);
       await tester.pump();
       expect(focus.holder, AudioOutput.preview);
       expect(engines.single.loads, hasLength(1));
@@ -257,7 +257,7 @@ void main() {
       expect(library.returns, 1);
       expect(engines.single.disposed, isTrue);
       await tester.pumpAndSettle();
-      await tester.runAsync(() => pumpEventQueue());
+      await tester.runAsync(pumpEventQueue);
       expect(tester.takeException(), isNull);
       expect(engines.single.plays, 0);
       expect(library.returns, 1);
@@ -269,10 +269,10 @@ void main() {
       final container = await openPage(tester);
       await tester.tap(find.byKey(const Key('play-a1')));
       await tester.pump();
-      await tester.runAsync(() => pumpEventQueue());
+      await tester.runAsync(pumpEventQueue);
       await tester.pump();
       engines.single.finishLoad(const Duration(seconds: 30));
-      await tester.runAsync(() => pumpEventQueue());
+      await tester.runAsync(pumpEventQueue);
       await tester.pump();
       expect(
         container.read(previewPlayerProvider).status,
@@ -281,7 +281,7 @@ void main() {
 
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tester.runAsync(() => pumpEventQueue());
+      await tester.runAsync(pumpEventQueue);
 
       expect(tester.takeException(), isNull);
       expect(find.byType(DuplicatesPage), findsNothing);

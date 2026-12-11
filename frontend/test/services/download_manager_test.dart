@@ -4,10 +4,6 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:path/path.dart' as p;
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -18,6 +14,10 @@ import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/queue_warm_service.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
+
 import '../helpers/no_server_api.dart';
 import '../helpers/run_async_until.dart';
 import '../helpers/spy_inner_client.dart';
@@ -174,8 +174,9 @@ Future<T> _withHeldExists<T>(
 }
 
 /// Counts every UPDATE that sets a non-null `tracks.file_path` (a recorded
-/// download; inserts are not counted) from now on, so a test can show a worker never recorded its
-/// file even when a later clean-up step cleared the row again.
+/// download; inserts are not counted) from now on, so a test can show a worker
+/// never recorded its file even when a later clean-up step cleared the row
+/// again.
 Future<Future<int> Function()> _countFilePathWrites(AppDatabase db) async {
   await db.customStatement(
     'CREATE TEMP TABLE file_path_writes (uuid_id TEXT NOT NULL)',

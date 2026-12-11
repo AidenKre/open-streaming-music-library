@@ -14,7 +14,8 @@ from app.services.upload_janitor import UploadJanitor
 from app.services.upload_receipt import ReceiptFiles
 from app.services.upload_validation import reconcile_upload_validation
 from app.services.upload_zip import reconcile_expanded_archives
-from app.services.uploads import cancel, retry as retry_item
+from app.services.uploads import cancel
+from app.services.uploads import retry as retry_item
 from tests.crash import Crash
 from tests.identity_worker_fixtures import sql
 from tests.upload_validation_fixtures import item_row, source_rows
@@ -31,11 +32,13 @@ from tests.upload_zip_fixtures import (
     many_entries,
     many_worker,
     stage_zip,
-    stop_at as stop_call,
     tiny_limits,
     unrecorded_files,
     wrap,
     zip_worker,
+)
+from tests.upload_zip_fixtures import (
+    stop_at as stop_call,
 )
 
 NOW = 1_700_000_000
@@ -523,7 +526,7 @@ def test_a_child_whose_two_removals_fail_goes_with_its_batch_folder(
 ):
     refused = []
     caplog.set_level("WARNING", logger="uvicorn.error")
-    staged, published = cut_then_failed(
+    staged, _published = cut_then_failed(
         db,
         root,
         tmp_path,

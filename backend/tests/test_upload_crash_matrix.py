@@ -37,7 +37,8 @@ from tests.upload_recovery_fixtures import art_ids
 from tests.upload_validation_fixtures import item_row, stage_item
 
 WORKER = list(upload_commit.SEAM_POINTS)
-IMPORT_POINTS = WORKER + [
+IMPORT_POINTS = [
+    *WORKER,
     "before_link",
     "after_link",
     "after_moved_journal",
@@ -47,7 +48,7 @@ IMPORT_POINTS = WORKER + [
     "after_source_removed",
 ]
 # after_art_registered: the art adopted at restart (test_upload_recovery_art.py).
-PREFLIGHT_CONFLICT_POINTS = WORKER + ["after_conflict_journal", "after_conflict_cleanup"]
+PREFLIGHT_CONFLICT_POINTS = [*WORKER, "after_conflict_journal", "after_conflict_cleanup"]
 TXN_CONFLICT_POINTS = ["after_conflict_journal", "after_conflict_cleanup"]
 COLLISION_POINTS = ["after_failure_journal"]
 # The fallback's own boundaries, by mode (the copy's are reached only in the copy modes).
@@ -139,7 +140,7 @@ def converge(world, commit, bystanders):
     assert bystanders["loose"].read_bytes() == b"not ours"
     assert bystanders["master"].read_bytes() == b"master"
     # No copy's temp left anywhere in the library.
-    assert [p for p in world.music.rglob("*.osml-part")] == []
+    assert list(world.music.rglob("*.osml-part")) == []
 
 
 def assert_imported(world, commit):

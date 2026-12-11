@@ -6,7 +6,6 @@ one of those reasons, so every layer reports the same failure the same way.
 """
 
 import signal
-from typing import Optional
 
 from app.services.ffmpeg_runner import (
     TOOL_CANNOT_RUN_EXITS,
@@ -39,7 +38,7 @@ class CaptureFailed(Exception):
     """Carries one of the fixed ``REASON_*`` constants (never tool output) and,
     when known, the tool's exit code."""
 
-    def __init__(self, reason: str, returncode: Optional[int] = None):
+    def __init__(self, reason: str, returncode: int | None = None):
         super().__init__(reason)
         self.reason = reason
         self.returncode = returncode
@@ -56,7 +55,7 @@ def reason_for_exit(returncode: int) -> str:
     return REASON_DECODE_ERROR
 
 
-def reason_for_capture_exception(e: Exception) -> tuple[str, Optional[str], Optional[int]]:
+def reason_for_capture_exception(e: Exception) -> tuple[str, str | None, int | None]:
     """``(reason, error type name or None, returncode or None)`` for an exception
     raised while capturing a tool's output. The type name is given only for
     exceptions the tool runner or Python raised, never for ``CaptureFailed``;
@@ -88,7 +87,7 @@ def is_stored_data_failure(e: BaseException) -> bool:
     return isinstance(e, _STORED_DATA_FAILURES)
 
 
-def is_content_failure(reason: Optional[str]) -> bool:
+def is_content_failure(reason: str | None) -> bool:
     """True when the reason says the file's own content is at fault; False for a
     failure of the tool or the run, and for None or any unknown reason."""
     return reason in _CONTENT_FAILURES

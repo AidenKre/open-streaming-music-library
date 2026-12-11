@@ -271,7 +271,8 @@ class _ExitedChild:
                 read, write = os.pipe()
                 try:
                     os.close(write)
-                    pipes.append(open(read, "rb", buffering=0))
+                    # Reason: the stand-in hands out open pipes, as Popen does
+                    pipes.append(open(read, "rb", buffering=0))  # noqa: SIM115
                 except BaseException:
                     os.close(read)
                     raise
@@ -360,8 +361,7 @@ def test_a_start_up_that_fails_part_way_leaves_the_switch_off_and_the_lane_open(
 
     monkeypatch.setattr(main, "_build_matching_helper", fails)
 
-    with pytest.raises(RuntimeError, match="a start-up step failed"):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(RuntimeError, match="a start-up step failed"), TestClient(main.app):
+        pass
 
     _rule_off_and_lane_open()

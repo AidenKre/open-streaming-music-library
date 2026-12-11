@@ -30,8 +30,8 @@ from app.services.duplicate_detection import (
     TrackRef,
     find_duplicates,
 )
-from tests.identity_worker_fixtures import add_track
 from tests.fingerprint_fixtures import ALGO, BASE, EXPLICIT, fp_track, noisy, random_print
+from tests.identity_worker_fixtures import add_track
 
 T = 1_800_000_000
 SUBJECT_DIGEST = "ee" * 32

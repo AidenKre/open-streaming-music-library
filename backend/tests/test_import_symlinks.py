@@ -20,9 +20,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.services import file_ops, ingestion
+from app.services import file_ops, file_watcher, ingestion
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
-from app.services import file_watcher
 from app.services.file_watcher import FileWatcher
 from app.services.import_archive import ArchiveUnpacker
 from app.services.import_folders import ImportDispatcher
@@ -162,7 +161,7 @@ def _ingestor(tmp_path, organize):
         IngestorContext(
             workspace_dir=tmp_path / "workspace" / "u7",
             organize_function=organize,
-            archives=ArchiveUnpacker(owner_id=7, ledger=None, limits=lambda: tiny_limits()),
+            archives=ArchiveUnpacker(owner_id=7, ledger=None, limits=tiny_limits),
         )
     )
 
@@ -516,7 +515,7 @@ def test_setting_aside_never_replaces_anything_in_imported_not_even_a_dangling_l
 def test_a_dangling_link_put_at_imported_right_after_the_look_is_a_failed_move(
     tmp_path, monkeypatch
 ):
-    sams, alices, archive = _set_aside_world(tmp_path, monkeypatch)
+    sams, _alices, archive = _set_aside_world(tmp_path, monkeypatch)
     real_is_symlink = pathlib.Path.is_symlink
 
     def is_symlink_then_the_link_appears(self):

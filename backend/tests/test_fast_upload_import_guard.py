@@ -253,7 +253,12 @@ def test_a_copy_found_after_the_move_with_other_tags_is_held_with_its_source(db,
 # ── two identical files in one upload, both checked before either imports ──
 
 from tests.upload_commit_fixtures import make_commit_worker  # noqa: E402
-from tests.upload_validation_fixtures import FakeProbe, detected, make_worker, stage_item  # noqa: E402
+from tests.upload_validation_fixtures import (  # noqa: E402
+    FakeProbe,
+    detected,
+    make_worker,
+    stage_item,
+)
 
 
 def _two_identical_files(db, music):

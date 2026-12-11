@@ -1,5 +1,6 @@
 """Deletion startup recovery, job reclaim and quarantine janitor."""
 
+import contextlib
 import logging
 import os
 import stat
@@ -10,7 +11,6 @@ from app.core.durable_fs import fsync_dir
 from app.core.operator_log import operator_logger
 from app.library import library_root
 from app.services import file_ops
-from app.services.startup_recovery import StartupStep
 from app.services.deletion_worker import _EXTENSION, DeletionExecutor
 from app.services.master_paths import (
     MasterState,
@@ -21,6 +21,7 @@ from app.services.master_paths import (
     quarantine_dir,
     quarantine_state,
 )
+from app.services.startup_recovery import StartupStep
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,8 @@ def quarantine_trusted(music_library_dir, row) -> bool:
         for value in (str(row["operation_uuid"]), uuid_id):
             if str(uuid.UUID(value)) != value:
                 return False
-    except Exception:
+    # Reason: A row whose ids do not parse as UUIDs for any reason is not trusted.
+    except Exception:  # noqa: BLE001
         return False
     quarantine = Path(raw)
     suffix = quarantine.name[len(uuid_id) :] if quarantine.name.startswith(uuid_id) else None
@@ -77,10 +79,7 @@ def quarantine_trusted(music_library_dir, row) -> bool:
     op_dir = owner_dir / str(row["operation_uuid"])
     if quarantine != op_dir / quarantine.name:
         return False
-    for folder in (base, owner_dir, op_dir):
-        if not _real_dir_or_absent(folder):
-            return False
-    return True
+    return all(_real_dir_or_absent(folder) for folder in (base, owner_dir, op_dir))
 
 
 _CLEAR, _KEEP = "clear", "keep"
@@ -121,10 +120,8 @@ def _verdict(database, row, user, music_library_dir) -> str:
                 return _KEEP
             os.unlink(quarantine)
             fsync_dir(quarantine.parent)
-            try:
+            with contextlib.suppress(OSError):
                 os.rmdir(quarantine.parent)
-            except OSError:
-                pass
             return _CLEAR
         return _KEEP
     if o_state == "free" and q_state == "ours":
@@ -196,7 +193,8 @@ def reconcile_deletion_journals(
             resolved = settle_uncommitted_journal(
                 database, row, music_library_dir=music_library_dir, track_locks=track_locks
             )
-        except Exception as exc:
+        # Reason: An exception is never a verdict; the row is kept and reported as needing recovery.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("deletion journal recovery failed: %s", type(exc).__name__)
         if resolved:
             cleared += 1
@@ -208,7 +206,8 @@ def reconcile_deletion_journals(
             database.mark_deletion_recovery_required(
                 owner_id=owner, operation_uuid=op, uuid_id=uuid_id, boot_id=boot_id
             )
-        except Exception as exc:
+        # Reason: A failed mark is logged; the row is still counted as kept.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("deletion recovery mark failed: %s", type(exc).__name__)
     if cleared:
         operator_logger.info("%d interrupted deletion(s) were resolved.", cleared)
@@ -320,7 +319,8 @@ class DeletionJanitor:
                     library_root(self._music_library_dir, user),
                     quarantine_dir(self._music_library_dir, row["owner_id"]),
                 )
-            except Exception:
+            # Reason: Roots that cannot be computed for any reason are not proven present.
+            except Exception:  # noqa: BLE001
                 return False
             return all(_is_real_dir(root) for root in roots)
         return True
@@ -329,7 +329,8 @@ class DeletionJanitor:
         try:
             # Kept uncommitted journals are re-judged here, not only at startup.
             self._executor.settle_kept_journals()
-        except Exception as exc:
+        # Reason: A failed journal re-check must not stop the committed cleanup retries.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("deletion journal re-check failed: %s", type(exc).__name__)
         retried = kept = 0
         ready = []
@@ -344,7 +345,8 @@ class DeletionJanitor:
                     kept += 1
                     continue
                 ready.append((row, user))
-            except Exception as exc:
+            # Reason: One row's failure keeps that row and the retry goes on with the others.
+            except Exception as exc:  # noqa: BLE001
                 kept += 1
                 logger.warning("deletion cleanup retry failed: %s", type(exc).__name__)
         # One durable point for the whole pass.
@@ -355,7 +357,9 @@ class DeletionJanitor:
             try:
                 self._executor.finish_committed(row, user)
                 retried += 1
-            except Exception as exc:
+            # Reason: One cleanup's failure keeps that journal and the retry goes on with the
+            # others.
+            except Exception as exc:  # noqa: BLE001
                 kept += 1
                 logger.warning("deletion cleanup retry failed: %s", type(exc).__name__)
         if retried:
@@ -413,7 +417,8 @@ class DeletionJanitor:
                 ):
                     restored += 1
                     continue
-            except Exception as exc:
+            # Reason: A failed put-back keeps the file, which is counted as an orphan.
+            except Exception as exc:  # noqa: BLE001
                 logger.warning("deletion holding file put-back failed: %s", type(exc).__name__)
             count += 1
         if restored:
@@ -431,7 +436,8 @@ class DeletionJanitor:
     def run_startup_pass(self) -> None:
         try:
             self.retry_cleanups()
-        except Exception as exc:
+        # Reason: A failed cleanup pass must not stop the orphan report at start-up.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("deletion cleanup pass failed: %s", type(exc).__name__)
         self.report_orphans()
 

@@ -19,7 +19,8 @@ the expected payloads are written out by hand."""
 import pytest
 
 from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
-from tests.lastfm_outbox_helpers import TIMESTAMP, queue_direct as _queue
+from tests.lastfm_outbox_helpers import TIMESTAMP
+from tests.lastfm_outbox_helpers import queue_direct as _queue
 
 DAY_MS = 86_400_000
 
@@ -44,7 +45,9 @@ def _expect(artist="Radiohead", track="Airbag", **optional):
             id="trimmed",
         ),
         pytest.param(
-            {"artist": " Radiohead　"}, _expect(album="OK Computer"), id="unicode-space-trimmed"
+            {"artist": "\u00a0Radiohead　"},
+            _expect(album="OK Computer"),
+            id="unicode-space-trimmed",
         ),
         # The album artist stands in for an empty artist ...
         pytest.param(
@@ -115,8 +118,12 @@ def _expect(artist="Radiohead", track="Airbag", **optional):
             id="ampersand",
         ),
         pytest.param(
-            {"artist": "Guns N’ Roses", "title": "Don’t Cry", "album": "Use Your Illusion I"},
-            _expect("Guns N’ Roses", "Don’t Cry", album="Use Your Illusion I"),
+            {
+                "artist": "Guns N\u2019 Roses",
+                "title": "Don\u2019t Cry",
+                "album": "Use Your Illusion I",
+            },
+            _expect("Guns N\u2019 Roses", "Don\u2019t Cry", album="Use Your Illusion I"),
             id="curly-apostrophe",
         ),
         pytest.param(

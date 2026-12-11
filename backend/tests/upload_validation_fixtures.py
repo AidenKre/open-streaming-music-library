@@ -12,16 +12,16 @@ import itertools
 import json
 import uuid as uuid_mod
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from app import config
+from app.core.job_runtime import CancelTokens
 from app.services.audio_identity import (
     AudioIdentity,
     ExactAudioHash,
     FingerprintIdentity,
     compute_identity,
 )
-from app.core.job_runtime import CancelTokens
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_validation import UploadValidationWorker, probe_upload, upload_check_level
 from tests.identity_worker_fixtures import sql
@@ -43,14 +43,14 @@ def stage_item(
     db,
     uploads_root: Path,
     *,
-    owner_id: Optional[int] = None,
+    owner_id: int | None = None,
     content: bytes = b"audio-A",
-    batch_uuid: Optional[str] = None,
-    item_uuid: Optional[str] = None,
+    batch_uuid: str | None = None,
+    item_uuid: str | None = None,
     filename: str = "a.flac",
     state: str = "validating",
-    lease: Optional[str] = None,
-    progress_at: Optional[int] = None,
+    lease: str | None = None,
+    progress_at: int | None = None,
     batch_created_at: int = 100,
     record_source: bool = True,
     **columns,
@@ -121,7 +121,7 @@ def item_row(db, staged: dict) -> dict:
     return row
 
 
-def identity_row(db, staged: dict) -> Optional[dict]:
+def identity_row(db, staged: dict) -> dict | None:
     rows = sql(
         db,
         "SELECT * FROM upload_item_audio_identity WHERE owner_id = ? AND item_uuid = ?",
@@ -130,7 +130,7 @@ def identity_row(db, staged: dict) -> Optional[dict]:
     return rows[0] if rows else None
 
 
-def report_of(db, staged: dict) -> Optional[dict]:
+def report_of(db, staged: dict) -> dict | None:
     text = item_row(db, staged)["duplicate_report"]
     return None if text is None else json.loads(text)
 
@@ -146,7 +146,7 @@ def source_rows(db, staged: dict) -> list[dict]:
 def detected(
     codec="flac",
     *,
-    duration_s: Optional[float] = 12.5,
+    duration_s: float | None = 12.5,
     mime="audio/flac",
     container="flac",
     title="Airbag",
@@ -214,7 +214,7 @@ class FakeCompute:
         self.calls: list[dict] = []
         self.prints: dict[bytes, Any] = {}
         self.exact: dict[bytes, Any] = {}
-        self.raises: Optional[BaseException] = None
+        self.raises: BaseException | None = None
         self.mid = None
 
     def __call__(self, path, codec_hint, **kwargs):
@@ -287,7 +287,7 @@ class CheckPool(SourcePoolRig):
         db,
         *,
         hard_maximum: int = 2,
-        budget: Optional[int] = None,
+        budget: int | None = None,
         boot_id: str = BOOT,
         query=None,
     ):

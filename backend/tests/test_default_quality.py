@@ -3,7 +3,6 @@
 import logging
 import sqlite3
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -16,8 +15,8 @@ from app.services.ffmpeg_runner import ToolLane
 from app.services.transcoder import ORIGINAL_QUALITY
 from app.services.work_pool import WorkLevel, WorkPool
 from tests.conftest import acquire_on_own_thread
-from tests.owned_database import add_test_user
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.owned_database import add_test_user
 from tests.quality_fixtures import _store_quality
 
 # The master admin's id: only its tracks are routed to default_cache.
@@ -63,7 +62,6 @@ def _install_fake_coordinator(client, payload=b"encoded" * 10):
         dst.write_bytes(payload)
         return True
 
-    database = client.app.state.database
     coordinator = EncoderCoordinator(
         cache=new_stream_cache,
         source_lookup=client.app.state.encoder_coordinator.source_lookup,
@@ -136,7 +134,7 @@ class TestTwoTierCache:
     def test_default_quality_writes_to_default_cache(self, tmp_path):
         source = tmp_path / "t.mp3"
         source.write_bytes(b"audio" * 100)
-        c, calls = self._make_coordinator(tmp_path, source, default_quality="192")
+        c, _calls = self._make_coordinator(tmp_path, source, default_quality="192")
 
         result = c.encode_for_stream(
             "uuid-a",
@@ -746,9 +744,8 @@ class TestStartupQualityValidation:
         )
 
         app_main = self._boot_app(configure_app, env_quality="192")
-        with caplog.at_level(logging.DEBUG, logger="uvicorn.error"):
-            with TestClient(app_main.app) as c:
-                assert c.app.state.encoder_coordinator.default_quality == "192"
+        with caplog.at_level(logging.DEBUG, logger="uvicorn.error"), TestClient(app_main.app) as c:
+            assert c.app.state.encoder_coordinator.default_quality == "192"
         # The fallback is logged for the operator.
         assert any(
             "lossless-MQA" in r.getMessage() and r.levelno == logging.WARNING

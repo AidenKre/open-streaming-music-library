@@ -4,9 +4,9 @@ gate and applies Last.fm's answers to the rows that are still pending."""
 
 import json
 
-from app.services.lastfm_client import AnswerKind, RowRefused, check_scrobble_row
 from app.core.operator_log import operator_logger
 from app.models.lastfm import RESULT_INVALID_ROW
+from app.services.lastfm_client import AnswerKind, RowRefused, check_scrobble_row
 from app.services.lastfm_crypto import CredentialUndecryptable, decrypt
 from app.services.lastfm_gate import GateBusy, GateCancelled, GateStopped
 from app.services.lastfm_now_playing import now_playing_track
@@ -65,7 +65,8 @@ class ScrobbleSender(WorkerThread):
         the start of the next pass: an answered row is never resent."""
         try:
             write()
-        except Exception as exc:  # class only, never the message
+        # Reason: A failed write of any kind is kept and retried; class only, never the message.
+        except Exception as exc:  # noqa: BLE001
             operator_logger.warning(
                 "Last.fm sender could not record an answer, will retry: %s", type(exc).__name__
             )
@@ -77,7 +78,8 @@ class ScrobbleSender(WorkerThread):
             while writes:
                 try:
                     writes[0]()
-                except Exception as exc:
+                # Reason: A failed retry of any kind keeps the write for the next pass.
+                except Exception as exc:  # noqa: BLE001
                     operator_logger.warning(
                         "Last.fm sender could not record an answer, will retry: %s",
                         type(exc).__name__,
@@ -147,7 +149,8 @@ class ScrobbleSender(WorkerThread):
                     sent_any = True
             except (GateStopped, GateCancelled):
                 break
-            except Exception as exc:  # one user's failure never ends the pass or starves the rest
+            # Reason: One user's failure never ends the pass or starves the other users.
+            except Exception as exc:  # noqa: BLE001
                 operator_logger.error(
                     "Last.fm sender could not serve a user: %s", type(exc).__name__
                 )
@@ -171,7 +174,9 @@ class ScrobbleSender(WorkerThread):
                 self.notices.discard(notice)
             except (GateStopped, GateCancelled):
                 return sent_any, True
-            except Exception as exc:  # never the message: it could carry track fields
+            # Reason: Any failed notice is dropped; class only, as the message could carry track
+            # fields.
+            except Exception as exc:  # noqa: BLE001
                 operator_logger.error(
                     "Last.fm sender could not send a Now Playing notice: %s", type(exc).__name__
                 )
@@ -256,7 +261,7 @@ class ScrobbleSender(WorkerThread):
 
     def _settle_ok(self, owner: int, uuids, outcomes) -> None:
         results = []
-        for event_uuid, outcome in zip(uuids, outcomes):
+        for event_uuid, outcome in zip(uuids, outcomes, strict=False):
             if outcome.status == "ignored":
                 code = _code_text(outcome.code)
             elif outcome.status == "dropped":
@@ -286,7 +291,8 @@ class ScrobbleSender(WorkerThread):
         finally:
             try:
                 self._retry_unrecorded()
-            except Exception as exc:  # class only, never the message
+            # Reason: The stop goes on; the rows not recorded are counted and logged below.
+            except Exception as exc:  # noqa: BLE001
                 operator_logger.warning(
                     "Last.fm sender could not record an answer at stop: %s", type(exc).__name__
                 )
@@ -300,7 +306,8 @@ class ScrobbleSender(WorkerThread):
     def run_step(self):
         try:
             return None if self.run_pass() else PASS_INTERVAL_S
-        except Exception as exc:  # a pass never ends the thread; class only, never the message
+        # Reason: A pass never ends the thread; class only, never the message.
+        except Exception as exc:  # noqa: BLE001
             operator_logger.error("Last.fm sender pass failed: %s", type(exc).__name__)
             return PASS_INTERVAL_S
 

@@ -3,7 +3,7 @@
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, Secret, SecretBytes, SecretStr, TypeAdapter
@@ -20,7 +20,7 @@ class New:
 class Replay:
     """The same owner sent the same operation before; its stored result."""
 
-    result_ref: Optional[str]
+    result_ref: str | None
 
 
 class OperationConflict(Exception):

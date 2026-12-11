@@ -1,21 +1,30 @@
-from contextlib import ExitStack
-from pathlib import Path
-from app.core.media_types import AUDIO_EXTENSIONS, ARCHIVE_EXTENSIONS
-from dataclasses import dataclass
-from typing import Callable
 import errno
+import gzip
+import json
 import logging
+import os
 import signal
 import stat
-import threading
-import json
-import os
-import gzip
 import struct
 import tarfile
+import threading
+from collections.abc import Callable
+from contextlib import ExitStack
+from dataclasses import dataclass
+from pathlib import Path
 
+from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS
 from app.core.operator_log import operator_logger
 from app.database import DatabaseError
+from app.services.ffmpeg_runner import (
+    CaptureOverflow,
+    CaptureTimeout,
+    FfmpegError,
+    FfmpegProcessRegistry,
+    ToolOptions,
+    run_capture,
+)
+from app.services.file_ops import OpenedSource, left_its_path, opened_source
 from app.services.import_archive import (
     ArchiveChanged,
     ArchiveNoSpace,
@@ -33,23 +42,14 @@ from app.services.import_outcome import (
     entry_key,
     expected_special_entry,
     file_identity,
-    importing_archive_members,
     file_signature,
+    importing_archive_members,
     open_regular_file,
     tell_operator,
 )
-from app.services.file_ops import OpenedSource, left_its_path, opened_source
-from app.services.ffmpeg_runner import (
-    CaptureOverflow,
-    CaptureTimeout,
-    FfmpegError,
-    FfmpegProcessRegistry,
-    ToolOptions,
-    run_capture,
-)
-from app.services.metadata import ProbeUnavailable  # re-exported: ingestion.ProbeUnavailable
 from app.services.metadata import (
     SHORT_PROBE_MAX_STDOUT_BYTES,
+    ProbeUnavailable,  # re-exported: ingestion.ProbeUnavailable
     probe_registration,
     probe_timeout,
     tool_options,
@@ -84,7 +84,7 @@ _LOOSE_SET_ASIDE = frozenset(
 TOOL_UNAVAILABLE_LINE = (
     "A file in an import folder was not imported now: a tool it needs could not run or did not finish in time, "
     "or the library file already under its name could not be read. "
-    "It is tried again every %d minutes while it stays unchanged." % (LOOK_INTERVAL_S // 60)
+    f"It is tried again every {LOOK_INTERVAL_S // 60} minutes while it stays unchanged."
 )
 
 # The one line that names a symbolic link to a folder (or any entry in an import folder
@@ -211,8 +211,7 @@ class Ingestor:
                 note = attempt_note.get()
                 if note is not None and outcome in _LOOSE_TRIED_AGAIN:
                     note.promise(
-                        "A file in an import folder of user %s was not imported now (%s); it is tried again later."
-                        % (owner, outcome.value)
+                        f"A file in an import folder of user {owner} was not imported now ({outcome.value}); it is tried again later."
                     )
                 if note is not None and outcome is ImportOutcome.TOOL_UNAVAILABLE:
                     note.promise(TOOL_UNAVAILABLE_LINE)
@@ -488,8 +487,8 @@ class Ingestor:
             else:
                 if note is not None:  # the watcher's list tries the move again by itself
                     note.promise(
-                        "An archive in an import folder of user %s could not be set aside in .imported (%s);"
-                        " moving it aside is tried again later." % (owner, e.reason)
+                        f"An archive in an import folder of user {owner} could not be set aside in .imported ({e.reason});"
+                        " moving it aside is tried again later."
                     )
                 else:
                     operator_logger.warning(line, owner, e.reason)
@@ -949,7 +948,8 @@ def archive_is_complete(
         if name.endswith(".rar"):
             with open_regular_file(path) as f:
                 return _rar_is_complete(f, should_stop=should_stop, max_headers=max_headers)
-    except Exception:
+    # Reason: Truncated, corrupt or crafted input: libarchive's own failure decides.
+    except Exception:  # noqa: BLE001
         # Truncated/corrupt/crafted input: libarchive's own failure decides.
         return True
     return True

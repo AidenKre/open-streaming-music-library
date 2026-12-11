@@ -759,7 +759,8 @@ class UploadIntentStore {
     final aggregate = await _db
         .customSelect(
           'SELECT '
-          'COALESCE(SUM(parent_item_uuid IS NULL AND expected_sha256 IS NOT NULL '
+          'COALESCE(SUM(parent_item_uuid IS NULL '
+          'AND expected_sha256 IS NOT NULL '
           'AND last_state IN (${marks(unsentStates)})), 0) AS unsent, '
           'COALESCE(SUM(last_state = ?), 0) AS reviews, '
           'COALESCE(SUM(last_state = ?), 0) AS cancels '
@@ -828,7 +829,7 @@ class UploadIntentStore {
     required int limit,
   }) => _pageQuery(bindingToken, offset, limit)
       .watch()
-      .distinct((a, b) => listEquals(a, b))
+      .distinct(listEquals)
       .map((rows) => [for (final r in rows) UploadIntentRecord._fromRow(r)]);
 
   /// The grouped statement behind [watchRunCounts]: one pass over the run
@@ -840,8 +841,9 @@ class UploadIntentStore {
 
   /// Run id to last state to the number of intents, for this binding, from
   /// one grouped query through `idx_upload_intents_run`. Re-emitted when an
-  /// intent changes, only when a count differs from the last emission. An intent with no run (adopted from the server, or a file of
-  /// an unpacked ZIP) is in no run's counts.
+  /// intent changes, only when a count differs from the last emission. An
+  /// intent with no run (adopted from the server, or a file of an unpacked ZIP)
+  /// is in no run's counts.
   Stream<Map<String, Map<String, int>>> watchRunCounts(String bindingToken) =>
       _throttledRows(_runCountsQuery(bindingToken), {
         _db.uploadIntents,
@@ -968,7 +970,8 @@ class UploadIntentStore {
       "WHERE state = '${UploadRunState.needsFolder}')) "
       "THEN '$waitingForFolderGroup' "
       "WHEN last_state = '${UploadIntentState.onOtherDevice}' "
-      "AND expected_sha256 IS NULL THEN '$otherDeviceGroupPrefix' || batch_uuid "
+      "AND expected_sha256 IS NULL "
+      "THEN '$otherDeviceGroupPrefix' || batch_uuid "
       'ELSE last_state END AS grp, COUNT(*) AS n FROM upload_intents '
       'WHERE local_binding_id = ?1 AND parent_item_uuid IS NULL GROUP BY grp';
 

@@ -23,9 +23,11 @@ class TestToolOptions:
 
     def test_a_registry_inside_a_held_value__the_probe_sees_both(self):
         slot, registry = _Slot(), FfmpegProcessRegistry()
-        with metadata.tool_options(ToolOptions(held=slot)):
-            with metadata.tool_options(ToolOptions(registry=registry)):
-                seen = _seen()
+        with (
+            metadata.tool_options(ToolOptions(held=slot)),
+            metadata.tool_options(ToolOptions(registry=registry)),
+        ):
+            seen = _seen()
         assert seen.held is slot
         assert seen.registry is registry
         assert seen.job_id is not None
@@ -33,9 +35,8 @@ class TestToolOptions:
     def test_each_field_left_at_its_default_inside__keeps_the_outer_value(self):
         slot, registry = _Slot(), FfmpegProcessRegistry()
         outer = ToolOptions(registry=registry, low_priority=True, input_format="mp3", held=slot)
-        with metadata.tool_options(outer):
-            with metadata.tool_options(ToolOptions()):
-                seen = _seen()
+        with metadata.tool_options(outer), metadata.tool_options(ToolOptions()):
+            seen = _seen()
         assert seen.held is slot
         assert seen.registry is registry
         assert seen.low_priority is True

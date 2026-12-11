@@ -1,11 +1,12 @@
 import threading
+from collections.abc import Hashable
 from contextlib import contextmanager
-from typing import Dict, Generic, Hashable, TypeVar
+from typing import TypeVar
 
 K = TypeVar("K", bound=Hashable)
 
 
-class KeyedLocks(Generic[K]):
+class KeyedLocks[K: Hashable]:
     """Lazily-created, never-deleted per-key ``threading.Lock`` registry: two
     callers for the same key always get the identical lock object. Entries are
     never deleted so get-or-create stays race-free without a delete/recreate
@@ -14,7 +15,7 @@ class KeyedLocks(Generic[K]):
     ``(uuid, quality)`` encode locks."""
 
     def __init__(self):
-        self._locks: Dict[K, threading.Lock] = {}
+        self._locks: dict[K, threading.Lock] = {}
         self._guard = threading.Lock()
 
     def lock_for(self, key: K) -> threading.Lock:

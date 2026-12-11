@@ -3,11 +3,11 @@ import threading
 import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import List
 from unittest.mock import patch
 
 import pytest
 
+from app.database import ANY_OWNER
 from app.database.browse import (
     ALLOWED_METADATA_COLUMNS,
     AlbumOrderParameter,
@@ -26,14 +26,6 @@ from app.database.database import (
     DatabaseContext,
 )
 from app.database.schema import SchemaVersionRefused
-from tests.database_fixtures import make_db
-from tests.owned_database import OwnedTestDatabase
-from tests.track_removal import tombstone_uuids
-from app.database import ANY_OWNER
-from app.models.album import Album
-from app.models.artist import Artist
-from app.models.track import Track
-from app.models.track_meta_data import TrackMetaData
 from app.database.tracks import (
     SIZE_UNCHANGED,
     ConversionJobActive,
@@ -42,6 +34,11 @@ from app.database.tracks import (
     EmptyTrackEdit,
     RevisionConflict,
 )
+from app.models.track import Track
+from app.models.track_meta_data import TrackMetaData
+from tests.database_fixtures import make_db
+from tests.owned_database import OwnedTestDatabase
+from tests.track_removal import tombstone_uuids
 
 
 def set_up_database(database_path: Path):
@@ -53,14 +50,13 @@ def set_up_database(database_path: Path):
 
 
 def seed_metadata():
-    metadata = TrackMetaData(
+    return TrackMetaData(
         codec="test",
         duration=2.0,
         bitrate_kbps=320.0,
         sample_rate_hz=44,
         channels=2,
     )
-    return metadata
 
 
 def create_track(path, title, artist, album_artist=None):
@@ -71,9 +67,7 @@ def create_track(path, title, artist, album_artist=None):
     if album_artist:
         metadata.album_artist = album_artist
 
-    track = Track(file_path=path, metadata=metadata)
-
-    return track
+    return Track(file_path=path, metadata=metadata)
 
 
 def get_artist_id(database, name):
@@ -201,7 +195,6 @@ class TestDatabaseAddTrack:
         database.initialize()
 
         track_added = database.add_track(track=empty_track, timeout=0.1)
-        print(empty_track.metadata)
         assert not track_added
 
         conn = sqlite3.connect(database_path)
@@ -380,18 +373,16 @@ class TestDatabaseAddTrack:
         query_result = execute_query("SELECT file_path FROM tracks;")
         assert len(query_result) == 4
 
-        assert set(query_result) == set(
-            [
-                (str(track_1_path),),
-                (str(track_2_path),),
-                (str(track_3_path),),
-                (str(track_4_path),),
-            ]
-        )
+        assert set(query_result) == {
+            (str(track_1_path),),
+            (str(track_2_path),),
+            (str(track_3_path),),
+            (str(track_4_path),),
+        }
 
         query_result = execute_query("SELECT title FROM trackmetadata;")
         assert len(query_result) == 4
-        assert set(query_result) == set([("title_1",), ("title_2",), ("title_3",), ("title_4",)])
+        assert set(query_result) == {("title_1",), ("title_2",), ("title_3",), ("title_4",)}
 
         query_result = execute_query("SELECT name FROM artists;")
         assert len(query_result) == 1
@@ -792,13 +783,13 @@ class TestDatabaseGetTracks:
 
         assert database.initialize()
 
-        expected_tracks: List[Track] = []
+        expected_tracks: list[Track] = []
         for i in range(5):
             track = create_track(tmp_path / f"track_{i}.mp3", f"title_{i}", "artist")
             assert database.add_track(track=track, timeout=1)
             expected_tracks.append(track)
 
-        returned_tracks: List[Track] = []
+        returned_tracks: list[Track] = []
         for i in range(5):
             returned_track = database.get_tracks(limit=1, offset=i)
             assert len(returned_track) == 1
@@ -845,7 +836,7 @@ class TestDatabaseGetTracks:
         assert database.initialize()
 
         now = int(datetime.now(UTC).timestamp())
-        expected_tracks: List[Track] = []
+        expected_tracks: list[Track] = []
         for i in range(5):
             track = create_track(tmp_path / f"track_{i}.mp3", f"title_{i}", "artist")
             track.created_at = now
@@ -879,7 +870,7 @@ class TestDatabaseGetTracks:
                     track.metadata.album = album
                     assert database.add_track(track=track)
 
-        columns: List[str] = [
+        columns: list[str] = [
             "artist",
             "album",
             "disc_number",
@@ -887,9 +878,7 @@ class TestDatabaseGetTracks:
             "uuid_id",
         ]
 
-        order_parameters: List[OrderParameter] = []
-        for column in columns:
-            order_parameters.append(OrderParameter(column=column, isAscending=True))
+        order_parameters = [OrderParameter(column=column, isAscending=True) for column in columns]
 
         returned_tracks = database.get_tracks(order_parameters=order_parameters, limit=4)
 
@@ -897,7 +886,7 @@ class TestDatabaseGetTracks:
         all_returned_uuids.update([track.uuid_id for track in returned_tracks])
 
         last_track = returned_tracks[-1]
-        row_filter_parameters: List[RowFilterParameter] = []
+        row_filter_parameters: list[RowFilterParameter] = []
         for column in columns:
             if column in ALLOWED_METADATA_COLUMNS:
                 raw = getattr(last_track.metadata, column)
@@ -1067,14 +1056,14 @@ class TestGetTracksCount:
             assert database.add_track(track=track, timeout=1)
 
         expected_count = 5
-        search_parameters: List[SearchParameter] = [
+        search_parameters: list[SearchParameter] = [
             SearchParameter(column="artist", operator="=", value="artist_1")
         ]
 
         returned_count = database.get_tracks_count(search_parameters=search_parameters)
         assert returned_count == expected_count
 
-        search_parameters: List[SearchParameter] = [
+        search_parameters: list[SearchParameter] = [
             SearchParameter(column="artist", operator="=", value="artist_2")
         ]
 
@@ -2242,7 +2231,7 @@ class TestGetAlbumsCount:
 
         # Add some albums to one of the empty artists, to ensure that counts
         # are correct
-        artist = list(empty_artists)[0]
+        artist = next(iter(empty_artists))
         expected_albums = set()
         for i in range(3):
             title = f"new_song_{i}"
@@ -2923,7 +2912,7 @@ class TestDatabaseCoverArtCrud:
             sha256="dup", phash="aaaa", phash_prefix="aa", file_path="/tmp/1.png"
         )
 
-        with pytest.raises(Exception):
+        with pytest.raises(sqlite3.IntegrityError):
             database.insert_cover_art(
                 sha256="dup", phash="bbbb", phash_prefix="bb", file_path="/tmp/2.png"
             )
@@ -3524,11 +3513,10 @@ class TestConversionJobs:
 
     def test_apply_conversion_result__unknown_uuid__raises_track_not_found(self, tmp_path):
         database = self._db(tmp_path)
-        with pytest.raises(TrackNotFound):
-            with database._connection(commit=True) as conn:
-                database._apply_conversion_result(
-                    conn, "no-such-uuid", "aac", 192.0, 44100, 2, file_size=None
-                )
+        with pytest.raises(TrackNotFound), database._connection(commit=True) as conn:
+            database._apply_conversion_result(
+                conn, "no-such-uuid", "aac", 192.0, 44100, 2, file_size=None
+            )
 
     def test_conversion_jobs_table__is_created_at_latest_schema_version(self, tmp_path):
         database = self._db(tmp_path)

@@ -7,15 +7,15 @@ core and never another part.
 import json
 import sqlite3
 
-from app.core.owner import _require_owner
 import app.database.core as database_core
+from app.core.owner import _require_owner
 from app.database.core import DatabaseCore
 from app.models.lastfm import (
+    RESULT_TOO_MANY_TRIES,
+    RESULT_TOO_OLD,
     BindOutcome,
     BindResult,
     EnableOutcome,
-    RESULT_TOO_MANY_TRIES,
-    RESULT_TOO_OLD,
 )
 
 # How long the purge waits for other programs' read snapshots before giving up.
@@ -423,7 +423,8 @@ class LastfmPart(DatabaseCore):
                 " WHERE owner_id = ? AND (status = 'pending' OR done_at >= ?) GROUP BY status",
                 (owner, done_since),
             ):
-                counts[status] = n
+                # Reason: the counts start at zero for every status and the rows overwrite them.
+                counts[status] = n  # noqa: PERF403
             problems = []
             for row in conn.execute(
                 "SELECT CAST(payload AS BLOB) AS payload, listened_at_s, status, result_code FROM scrobble_outbox"

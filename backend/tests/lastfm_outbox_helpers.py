@@ -158,7 +158,7 @@ def outbox(rig, owner: int | None = None) -> list[dict]:
         sql += " WHERE owner_id = ?"
         params = (owner,)
     found = [
-        dict(zip(OUTBOX_COLUMNS, row))
+        dict(zip(OUTBOX_COLUMNS, row, strict=False))
         for row in rows(rig, sql + " ORDER BY created_at, event_uuid", params)
     ]
     for row in found:

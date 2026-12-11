@@ -40,7 +40,8 @@ def _in_thread(fn):
     def run():
         try:
             fn()
-        except BaseException as e:  # surfaced on the test thread below
+        # Reason: a thread's failure is surfaced on the test thread
+        except BaseException as e:  # noqa: BLE001
             errors.append(e)
 
     thread = threading.Thread(target=run)

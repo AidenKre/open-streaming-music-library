@@ -21,6 +21,7 @@ may be overwritten during recovery.
 
 import os
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -62,7 +63,7 @@ def test_a_quarantined_master_is_put_back_with_its_revision_unchanged(world, poi
     uuid_id, rev, op = crashed_at(world, point)
     master = path_of(world, uuid_id)
     q = quarantine_of(world, uuid_id)
-    inode, data = os.lstat(q).st_ino, open(q, "rb").read()
+    inode, data = os.lstat(q).st_ino, Path(q).read_bytes()
     assert not master.exists()
 
     recover(world)
@@ -75,7 +76,7 @@ def test_a_quarantined_master_is_put_back_with_its_revision_unchanged(world, poi
 
 
 def test_putting_back_twice_changes_nothing_more(world):
-    uuid_id, rev, op = crashed_at(world, "after_moved")
+    uuid_id, _rev, op = crashed_at(world, "after_moved")
     recover(world)
     first = (
         disk(world),
@@ -95,7 +96,7 @@ def test_putting_back_twice_changes_nothing_more(world):
 
 
 def test_both_names_on_one_inode_unlink_only_the_quarantine_name(world):
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, rev, _op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     q = quarantine_of(world, uuid_id)
     os.link(q, master)  # a put-back whose unlink of the quarantine name failed
@@ -107,7 +108,7 @@ def test_both_names_on_one_inode_unlink_only_the_quarantine_name(world):
 
 
 def test_a_foreign_file_at_the_quarantine_path_is_kept_and_the_journal_cleared(world):
-    uuid_id, rev, op = crashed_at(world, "after_journal")
+    uuid_id, _rev, _op = crashed_at(world, "after_journal")
     master = path_of(world, uuid_id)
     q = quarantine_of(world, uuid_id)
     os.makedirs(os.path.dirname(q))
@@ -116,7 +117,7 @@ def test_a_foreign_file_at_the_quarantine_path_is_kept_and_the_journal_cleared(w
 
     recover(world)
 
-    assert open(q, "rb").read() == b"not ours"
+    assert Path(q).read_bytes() == b"not ours"
     assert master.exists() and journal(world, uuid_id) is None and live(world, uuid_id)
 
 
@@ -141,7 +142,7 @@ def test_original_and_quarantine_both_missing_clears_the_journal_and_touches_no_
 
 
 def test_an_original_path_taken_by_another_file_is_never_overwritten(world):
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     path_of(world, uuid_id).write_bytes(b"a new file someone put here")
     before = snapshot(world, uuid_id)
 
@@ -151,7 +152,7 @@ def test_an_original_path_taken_by_another_file_is_never_overwritten(world):
 
 
 def test_a_dangling_symlink_at_the_original_path_is_never_replaced(world):
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     os.symlink(world.tmp / "nowhere", master)
     before = snapshot(world, uuid_id)
@@ -163,7 +164,7 @@ def test_a_dangling_symlink_at_the_original_path_is_never_replaced(world):
 
 
 def test_a_different_file_in_quarantine_is_never_restored(world):
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     q = quarantine_of(world, uuid_id)
     os.unlink(q)
     with open(q, "wb") as f:
@@ -176,7 +177,7 @@ def test_a_different_file_in_quarantine_is_never_restored(world):
 
 
 def test_an_original_path_another_track_names_is_never_restored_to(world):
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     other = add_master(world, "Other/x.flac")
     # Two rows naming one file: the state the unique index refuses.
@@ -190,7 +191,7 @@ def test_an_original_path_another_track_names_is_never_restored_to(world):
 
 
 def test_a_symlinked_folder_on_the_way_back_is_never_followed(world):
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     album = path_of(world, uuid_id).parent
     elsewhere = world.tmp / "elsewhere"
     elsewhere.mkdir()
@@ -207,7 +208,7 @@ def test_a_symlinked_folder_on_the_way_back_is_never_followed(world):
 @pytest.mark.parametrize("where", ["quarantine folder", "original folder"])
 @pytest.mark.requires_chmod_denial
 def test_an_identity_that_cannot_be_read_keeps_the_journal(world, where):
-    uuid_id, rev, op = crashed_at(
+    uuid_id, _rev, op = crashed_at(
         world, "after_rename" if where == "quarantine folder" else "after_journal"
     )
     folder = (
@@ -249,7 +250,7 @@ def _forge(world, uuid_id, new_q):
     ],
 )
 def test_a_forged_quarantine_path_restores_and_deletes_nothing(world, place):
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     real_q = quarantine_of(world, uuid_id)
     deleting = world.music / ".deleting"
     new_q = {
@@ -276,7 +277,7 @@ def test_a_forged_quarantine_path_restores_and_deletes_nothing(world, place):
 
 
 def test_a_forged_quarantine_path_that_is_a_second_name_of_the_master_deletes_nothing(world):
-    uuid_id, rev, op = crashed_at(world, "after_journal")
+    uuid_id, _rev, op = crashed_at(world, "after_journal")
     master = path_of(world, uuid_id)
     outside = world.tmp / "outside" / f"{uuid_id}.flac"
     outside.parent.mkdir()
@@ -295,7 +296,7 @@ def test_a_forged_quarantine_path_that_is_a_second_name_of_the_master_deletes_no
 
 
 def test_a_symlinked_owner_quarantine_folder_is_never_trusted(world):
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     owner_q = world.music / ".deleting" / str(world.owner)
     real = world.tmp / "real-quarantine"
     os.rename(owner_q, real)
@@ -311,7 +312,7 @@ def test_a_symlinked_owner_quarantine_folder_is_never_trusted(world):
 def test_a_symlinked_quarantine_base_folder_is_never_trusted(world):
     """The same for .deleting itself: the owner's folder below a symbolic
     link reads as a real folder, so only the check of the base catches it."""
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     base = world.music / ".deleting"
     real = world.tmp / "real-quarantine-base"
     os.rename(base, real)
@@ -327,7 +328,7 @@ def test_a_symlinked_quarantine_base_folder_is_never_trusted(world):
 def test_another_owners_journal_resolves_under_that_owners_root(world):
     mine = add_master(world, "Portishead/Dummy/01 Mysterons.flac")
     mine_before = path_of(world, mine).read_bytes()
-    theirs, rev, op = crashed_at(world, "after_rename", owner=world.sam)
+    theirs, rev, _op = crashed_at(world, "after_rename", owner=world.sam)
     their_master = path_of(world, theirs)
     assert str(their_master).startswith(str(world.root(world.sam)))
 
@@ -341,7 +342,7 @@ def test_another_owners_journal_resolves_under_that_owners_root(world):
 def test_a_journal_whose_track_points_into_another_owners_root_touches_nothing(world):
     """A planted pair (track row and journal row of Sam naming a path in the
     owner's root): the path is judged under Sam's root and refused."""
-    theirs, rev, op = crashed_at(world, "after_rename", owner=world.sam)
+    theirs, _rev, op = crashed_at(world, "after_rename", owner=world.sam)
     planted = world.root(world.owner) / "Portishead" / "Dummy" / "01 Mysterons.flac"
     set_track_path(world.db, theirs, planted)
     sql(
@@ -360,7 +361,7 @@ def test_a_journal_whose_track_points_into_another_owners_root_touches_nothing(w
 def test_a_kept_journal_is_resolved_once_the_original_path_is_free_again(world):
     """A journal kept because the original path was taken is put back on a
     later start once the path is free."""
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, _rev, op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     master.write_bytes(b"in the way")
     recover(world)
@@ -377,7 +378,7 @@ def test_a_kept_journal_is_resolved_once_the_original_path_is_free_again(world):
 def test_an_unreadable_quarantine_beside_an_intact_original_keeps_the_journal(world):
     """Unknown is never "free": with the original intact and the quarantine
     path unreadable, the journal is not cleared."""
-    uuid_id, rev, op = crashed_at(world, "after_journal")
+    uuid_id, _rev, op = crashed_at(world, "after_journal")
     op_dir = os.path.dirname(quarantine_of(world, uuid_id))
     os.makedirs(op_dir)
     before = snapshot(world, uuid_id)

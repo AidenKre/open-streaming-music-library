@@ -17,13 +17,14 @@ says what is real and what is faked.
 """
 
 import errno
+import functools
 import logging
+import operator
 import os
 import sqlite3
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Optional
 
 import pytest
 
@@ -120,7 +121,7 @@ class Case:
     end: Expect
     rows: int = 0
     held: bool = False
-    survived: Optional[Expect] = None
+    survived: Expect | None = None
     lines: int = 0
     steps: tuple = ()  # steps the writer must have taken, in this order
     staged: int = 0  # staged copies left that no row names (the next start removes them)
@@ -1894,7 +1895,9 @@ def test_a_rename_that_differs_only_in_case_is_an_edit_in_place(tmp_path, replac
             world.recorder.begin("start")
             world.start_up()
 
-        assert "fs.unlink O" not in sum(world.recorder.phases.values(), [])
+        assert "fs.unlink O" not in functools.reduce(
+            operator.iadd, world.recorder.phases.values(), []
+        )
         check_settled(world, E_NEW)
     finally:
         world.recorder.thaw()

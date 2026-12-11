@@ -72,8 +72,8 @@ class _FastFailSync extends _Sync {
 
 class _Jobs extends ConversionJobsNotifier {
   _Jobs({this.enqueueError, this.cancelError});
-  final Object? enqueueError;
-  final Object? cancelError;
+  final Exception? enqueueError;
+  final Exception? cancelError;
   final enqueued = <Map<String, Object?>>[];
   final cancelled = <int>[];
   int refreshes = 0;
@@ -188,7 +188,9 @@ void main() {
           currentTrackProvider.overrideWithValue(playing),
         trackSyncProvider.overrideWith(() => s),
         appInfoProvider.overrideWith((ref) async {
-          if (appInfoError != null) throw appInfoError;
+          if (appInfoError != null) {
+            Error.throwWithStackTrace(appInfoError, StackTrace.current);
+          }
           return capsNow?.call() ?? caps;
         }),
         conversionJobsProvider.overrideWith(() => j),
@@ -405,7 +407,7 @@ void main() {
             message:
                 "Finish syncing this track's pending edit before converting.",
             syncs: true,
-            make: () => scope(),
+            make: scope,
             arrange: () => db
                 .into(db.pendingEdits)
                 .insert(
@@ -423,7 +425,7 @@ void main() {
           'track gone': (
             message: 'This track is no longer in your library.',
             syncs: true,
-            make: () => scope(),
+            make: scope,
             arrange: () => db
                 .customStatement("DELETE FROM trackmetadata WHERE uuid_id='u1'")
                 .then(

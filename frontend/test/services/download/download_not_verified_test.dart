@@ -8,10 +8,6 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/authenticated_client.dart';
@@ -27,6 +23,9 @@ import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/queue_warm_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';

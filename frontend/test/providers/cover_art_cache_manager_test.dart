@@ -1,18 +1,17 @@
-import 'dart:io' show SocketException;
 import 'dart:io' as io;
+import 'dart:io' show SocketException;
 
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mocktail/mocktail.dart';
-
 import 'package:frontend/api/api_client.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:mocktail/mocktail.dart';
 
 class MockCacheManager extends Mock implements BaseCacheManager {}
 

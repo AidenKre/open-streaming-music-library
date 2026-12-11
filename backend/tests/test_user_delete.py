@@ -407,7 +407,7 @@ def test_a_failure_inside_step_3_rolls_the_whole_transaction_back(
 
     def failing_order():
         order = list(real_order())
-        return order + ["__no_such_table__"]
+        return [*order, "__no_such_table__"]
 
     _crash_after(monkeypatch, 2)
     with pytest.raises(Crash):
@@ -415,7 +415,7 @@ def test_a_failure_inside_step_3_rolls_the_whole_transaction_back(
     marked = dump(user_delete_world.db)
     monkeypatch.setattr(user_delete, "delete_order", failing_order)
 
-    with pytest.raises(Exception):
+    with pytest.raises(KeyError, match="__no_such_table__"):
         user_delete.STEPS[2](
             user_delete_world.db, _sam(user_delete_world), paths
         )  # step 3, unpatched

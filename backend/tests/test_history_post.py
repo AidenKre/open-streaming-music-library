@@ -1,6 +1,6 @@
 """POST /history.
 
-Contract: body {"events": [...]} of 1–200 immutable payloads,
+Contract: body {"events": [...]} of 1-200 immutable payloads,
 <= 256 KiB (413 past it, enforced while streaming); field errors / bad count
 -> 422 (no input echo); unknown fields rejected, open VALUES accepted. Under
 one BEGIN IMMEDIATE transaction: collapse exact in-batch duplicates (same UUID
@@ -12,6 +12,7 @@ its own SAVEPOINT; commit before ACK. ACK = unique UUIDs of every batch event
 now present (retries included). A database error is a retriable server error.
 """
 
+import contextlib
 import json
 import sqlite3
 import uuid
@@ -241,10 +242,8 @@ class TestHooks:
     def _cleanup(self):
         yield
         for name in ("recorder", "writer", "broken"):
-            try:
+            with contextlib.suppress(KeyError):
                 unregister_history_hook(name)
-            except KeyError:
-                pass
 
     def test_hooks_receive_only_newly_inserted_events(self, client):
         seen = []

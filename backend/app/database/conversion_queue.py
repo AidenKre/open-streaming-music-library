@@ -9,7 +9,6 @@ It imports the shared core and nothing from ``app.services``.
 """
 
 from collections.abc import Callable
-from typing import Optional
 
 from app.core.owner import _and_owner, _require_owner
 from app.database.core import CONVERSION_JOB_COLUMNS, DatabaseCore
@@ -22,7 +21,7 @@ class ConversionQueuePart(DatabaseCore):
         order: Callable[[list[int]], list[int]],
         served: Callable[[int], None],
         now: int,
-    ) -> Optional[dict]:
+    ) -> dict | None:
         """Claim the oldest queued job of the first owner in ``order`` (any owner,
         server-wide like the upload workers), mark it ``running`` and pass its owner
         to ``served`` before the commit. None when no job is queued."""

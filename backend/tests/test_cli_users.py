@@ -17,12 +17,12 @@ from tests.cli_fixtures import (
     add_track,
     add_user,
     cli_settings,
+    cli_test_settings,  # noqa: F401
     database_file,
     open_server_database,
     run_cli,
     sql,
 )
-from tests.cli_fixtures import cli_test_settings  # noqa: F401
 from tests.generated_rows import fill_user
 from tests.schema_fixtures import REFUSED_VERSIONS, make_database_at
 
@@ -44,7 +44,7 @@ def _rows(out: str) -> dict[str, dict[str, str]]:
     lines = [line for line in out.splitlines() if line.strip()]
     header = lines[0].split("\t")
     assert "\t".join(header) == LIST_HEADER
-    rows = [dict(zip(header, line.split("\t"))) for line in lines[1:]]
+    rows = [dict(zip(header, line.split("\t"), strict=False)) for line in lines[1:]]
     return {row["username"]: row for row in rows}
 
 

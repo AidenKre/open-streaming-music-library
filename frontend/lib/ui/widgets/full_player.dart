@@ -8,8 +8,8 @@ import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/ui/player_controller.dart';
-import 'package:frontend/ui/widgets/queue_list_controller.dart';
 import 'package:frontend/ui/widgets/cover_art_image.dart';
+import 'package:frontend/ui/widgets/queue_list_controller.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
 class FullPlayer extends ConsumerStatefulWidget {

@@ -5,18 +5,17 @@ import 'dart:io';
 import 'package:drift/drift.dart'
     show BooleanExpressionOperators, Value, Variable;
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:http/http.dart' as http;
-import 'package:path/path.dart' as p;
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/services/storage/owned_file_cleanup.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/quality_presets.dart';
+import 'package:frontend/services/storage/owned_file_cleanup.dart';
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 
 /// Why a single download attempt ended. Drives whether the caller marks the
 /// job completed, re-queues it for retry, or fails it.
@@ -621,7 +620,8 @@ class TrackDownloader {
   Future<void> _downloadCoverArtForTrack(String uuidId) async {
     final row = await _db
         .customSelect(
-          'SELECT cover_art_id, has_album_art FROM trackmetadata WHERE uuid_id = ? LIMIT 1',
+          'SELECT cover_art_id, has_album_art '
+          'FROM trackmetadata WHERE uuid_id = ? LIMIT 1',
           variables: [Variable.withString(uuidId)],
         )
         .getSingleOrNull();
@@ -670,7 +670,8 @@ class TrackDownloader {
   }
 
   static const String _uuidPattern =
-      r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+      r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-'
+      r'[0-9a-fA-F]{12}';
   static final RegExp _partialName = RegExp(
     '^$_uuidPattern\\.(?:new-\\d+\\.)?[A-Za-z0-9]+\\.partial\$',
   );
@@ -782,8 +783,8 @@ class TrackDownloader {
   /// Files an earlier delete left queued for the clean-up are attempted too.
   /// A recorded or queued file that is still on the device afterwards
   /// (outside the folder, by path or through a link) is left where it is
-  /// and reported once: this throws [DownloadsLeftByReset]. Its row no longer names it,
-  /// so a rerun of the reset finds nothing to report.
+  /// and reported once: this throws [DownloadsLeftByReset]. Its row no longer
+  /// names it, so a rerun of the reset finds nothing to report.
   ///
   /// When the database step fails, the folder still goes and the failure is
   /// rethrown; where the folder is a link, the files behind it that the

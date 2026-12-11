@@ -78,7 +78,8 @@ class _DrivenExecutor:
                 continue
             try:
                 future.set_result(fn(*args, **kwargs))
-            except BaseException as error:  # the real executor keeps it on the future
+            # Reason: the real executor keeps it on the future
+            except BaseException as error:  # noqa: BLE001
                 future.set_exception(error)
 
     def shutdown(self, wait=True, *, cancel_futures=False) -> None:
@@ -486,9 +487,9 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
 
         # The file is read last: the stand-in for the open stays until the test ends.
         for case in (
-            dict(last_write=59, then=vanish),
-            dict(last_write=59, then=stopped),
-            dict(unreadable=True),
+            {"last_write": 59, "then": vanish},
+            {"last_write": 59, "then": stopped},
+            {"unreadable": True},
         ):
             watcher, path, on_file, queued, _ = attempt(**case)
             assert queued == [], case

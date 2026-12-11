@@ -7,9 +7,9 @@ import pytest
 
 from app.library import Library
 from app.services.lastfm_accounts import LastfmAccounts
-from app.services.user_cooldown import UserCooldown
 from app.services.lastfm_errors import LastfmError
 from app.services.lastfm_state import LastfmService
+from app.services.user_cooldown import UserCooldown
 from tests.lastfm_fake import failed, ok_scrobbles, ok_token, scrobble_result
 from tests.lastfm_sender_rig import (
     NOW_S,

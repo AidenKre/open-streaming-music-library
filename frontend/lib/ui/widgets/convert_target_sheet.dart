@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/services/conversion/conversion_service.dart';
+import 'package:frontend/ui/session/session_host.dart';
 
 export 'package:frontend/services/conversion/conversion_service.dart'
     show ConvertTargetChoice;
@@ -20,8 +19,9 @@ Future<ConvertTargetChoice?> showConvertTargetSheet(
   required List<ConversionTargetInfo> allowedTargets,
   required List<int> bitratePresets,
 }) async {
+  final sheetContext = SessionHost.sheetContext(context);
   final codec = await showModalBottomSheet<String>(
-    context: SessionHost.sheetContext(context),
+    context: sheetContext,
     builder: (ctx) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -51,8 +51,9 @@ Future<ConvertTargetChoice?> showConvertTargetSheet(
     return ConvertTargetChoice(codec: codec, bitrateKbps: null);
   }
 
+  if (!sheetContext.mounted) return null;
   final bitrate = await showModalBottomSheet<int>(
-    context: SessionHost.sheetContext(context),
+    context: sheetContext,
     builder: (ctx) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,

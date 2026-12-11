@@ -19,9 +19,9 @@ import pytest
 from app.services import matching_helper
 from app.services.matching_helper import (
     _REAP_WAIT_S,
+    _child_main,
     _ChildFailure,
     _ChildLost,
-    _child_main,
     _HelperChild,
 )
 from tests.fake_matching_pool import GATE_WAIT_S
@@ -247,7 +247,7 @@ def _start_child(**ctx_options):
 
 
 def test_a_request_is_answered_through_the_childs_own_pipe():
-    ctx, child, initializer, here, there, process = _start_child()
+    _ctx, child, initializer, here, there, process = _start_child()
 
     assert process.target is _child_main
     assert process.args[0] is there
@@ -266,7 +266,7 @@ def test_a_request_is_answered_through_the_childs_own_pipe():
 
 
 def test_a_child_killed_during_a_request_ends_its_exchange_and_the_reply_is_lost():
-    ctx, child, initializer, here, there, process = _start_child()
+    _ctx, child, _initializer, _here, _there, process = _start_child()
 
     reply = child.apply_async(_double, (1,))
     assert process.child_end.recv() == (_double, (1,), {})
@@ -279,7 +279,7 @@ def test_a_child_killed_during_a_request_ends_its_exchange_and_the_reply_is_lost
 
 
 def test_a_child_that_never_answers_times_out_and_its_kill_ends_the_exchange_within_the_join_bound():
-    ctx, child, initializer, here, there, process = _start_child()
+    _ctx, child, _initializer, here, _there, process = _start_child()
 
     reply = child.apply_async(_double, (1,))
     with pytest.raises(multiprocessing.TimeoutError):
@@ -293,11 +293,12 @@ def test_a_child_that_never_answers_times_out_and_its_kill_ends_the_exchange_wit
 
 
 def test_a_request_that_does_not_pickle_is_the_calls_failure_and_the_child_goes_on():
-    ctx, child, initializer, here, there, process = _start_child()
+    _ctx, child, _initializer, _here, _there, process = _start_child()
     unpicklable = lambda: 0  # noqa: E731
     try:
         pickle.dumps((_double, (unpicklable,), {}))
-    except Exception as e:
+    # Reason: pickling may raise several types; the test keeps which
+    except Exception as e:  # noqa: BLE001
         pickling_error = type(e)
     else:  # pragma: no cover - the test's own premise
         pytest.fail("a lambda pickled")
@@ -316,7 +317,7 @@ def test_a_request_that_does_not_pickle_is_the_calls_failure_and_the_child_goes_
 
 
 def test_the_child_raising_is_the_calls_failure():
-    ctx, child, initializer, here, there, process = _start_child()
+    _ctx, child, _initializer, _here, _there, process = _start_child()
 
     reply = child.apply_async(_double, (1,))
     process.child_end.recv()
@@ -328,7 +329,7 @@ def test_the_child_raising_is_the_calls_failure():
 
 
 def test_a_join_that_does_not_reap_within_its_bound_returns_false_and_keeps_the_end_open():
-    ctx, child, initializer, here, there, process = _start_child(reaped_after_kill=False)
+    _ctx, child, _initializer, here, _there, _process = _start_child(reaped_after_kill=False)
 
     child.kill()
 
@@ -337,7 +338,7 @@ def test_a_join_that_does_not_reap_within_its_bound_returns_false_and_keeps_the_
 
 
 def test_a_request_after_the_kill_is_lost_at_once_and_starts_no_thread():
-    ctx, child, initializer, here, there, process = _start_child()
+    _ctx, child, _initializer, _here, _there, process = _start_child()
 
     child.kill()
     reply = child.apply_async(_double, (1,))
@@ -354,7 +355,7 @@ class _Unstartable(threading.Thread):
 
 
 def test_a_thread_that_cannot_start_leaves_no_exchange_to_join(monkeypatch):
-    ctx, child, initializer, here, there, process = _start_child()
+    _ctx, child, _initializer, here, _there, _process = _start_child()
     monkeypatch.setattr(
         matching_helper,
         "threading",
@@ -372,7 +373,7 @@ def test_a_thread_that_cannot_start_leaves_no_exchange_to_join(monkeypatch):
 
 
 def test_the_servers_end_is_closed_only_after_the_kill():
-    ctx, child, initializer, here, there, process = _start_child()
+    _ctx, child, _initializer, here, _there, process = _start_child()
     reply = child.apply_async(_double, (1,))
     process.child_end.recv()
     process.child_end.send((True, 2))

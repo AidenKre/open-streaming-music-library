@@ -303,6 +303,8 @@ void main() {
         (s) => s.sql.contains('history_events'),
       )) {
         final plan = await planOf(s);
+        // Reason: plans and statement counts are the evidence this test
+        // reports.
         // ignore: avoid_print
         print('PLAN [$name] ${s.sql}\n  ${plan.join('\n  ')}');
         expect(
@@ -321,6 +323,7 @@ void main() {
         );
       }
     }
+    // Reason: plans and statement counts are the evidence this test reports.
     // ignore: avoid_print
     print('PERF statements $counts');
     // load: the same statements for every range; a page: one counter check,

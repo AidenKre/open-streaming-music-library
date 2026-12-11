@@ -35,8 +35,8 @@ from pathlib import Path
 from typing import Optional
 
 from app.core.durable_fs import fsync_file
-from app.core.operator_log import operator_logger
 from app.core.internal_dirs import STAGING
+from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER
 from app.database.database import Database
 from app.library import Library, library_root
@@ -67,7 +67,8 @@ def finish_track_journal_rows(
                 identity_signal,
                 pending_old_masters=pending_old_masters,
             )
-        except Exception as e:
+        # Reason: One kept journal entry that cannot be finished must not stop the others.
+        except Exception as e:  # noqa: BLE001
             logger.warning(
                 "could not finish kept journal entry %s: %s",
                 entry["id"],
@@ -82,7 +83,8 @@ def reached_durable_point(database: Database, *, wait: bool = True) -> bool:
         if not wait:
             return bool(database.make_durable(timeout=0))
         return bool(database.make_durable())
-    except Exception as e:
+    # Reason: A durable point that fails for any reason counts as not reached.
+    except Exception as e:  # noqa: BLE001
         logger.warning("durable point failed: %s", type(e).__name__)
         return False
 
@@ -183,7 +185,7 @@ class PendingOldMasters:
             self._files.pop(_row_key(entry), None)
 
 
-def file_identity(path, *, follow: bool = False) -> Optional[tuple]:
+def file_identity(path, *, follow: bool = False) -> tuple | None:
     """A regular file's or a symbolic link's own (lstat) device, inode, size,
     mtime, ctime; None otherwise. Removing a link removes only its name.
     ``follow``: those of the file the path reads as (a link's target) instead."""
@@ -210,7 +212,7 @@ class _ConversionFileUnproven(JournalRecoveryDeferred):
     file is on disk (``_conversion_file_unproven``): kept for the next start."""
 
 
-def _defer_unlink(path: str, current: Optional[str], entry: dict) -> None:
+def _defer_unlink(path: str, current: str | None, entry: dict) -> None:
     """Runtime recovery never deletes a library file: raise if a file that is not
     the track's master sits at ``path`` (the row waits for startup)."""
     if os.path.lexists(path) and not is_current_master(path, current):
@@ -223,7 +225,7 @@ def _finish_old_master_at_runtime(
     old_path: str,
     current: str,
     root: Path,
-    pending_old_masters: Optional[PendingOldMasters],
+    pending_old_masters: PendingOldMasters | None,
 ) -> None:
     """Delete an old master this process remembered, once the commit is durable
     and only while it is still the same file; otherwise defer like any row."""
@@ -329,7 +331,7 @@ def is_regular_file(path) -> bool:
         return False
 
 
-def is_current_master(path: str, current: Optional[str]) -> bool:
+def is_current_master(path: str, current: str | None) -> bool:
     """Whether ``path`` is the same file as the track's current master."""
     if not current:
         return False
@@ -393,7 +395,7 @@ def replay_staged_copy(temp: Path, target: Path) -> None:
 _TAGGED_JOB_ID_RE = re.compile(r"(\d+)\.tagged\.")
 
 
-def conversion_job_id_of(entry: dict) -> Optional[int]:
+def conversion_job_id_of(entry: dict) -> int | None:
     """The conversion job id in a convert row's staged file name,
     ``<uuid>.<job_id>.tagged.<ext>`` (conversion's fixed scheme), else None."""
     if not entry["temp_path"]:

@@ -21,18 +21,18 @@ def track_of(
     if write is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(write)
-    fields = dict(
-        title=title,
-        artist=artist,
-        album=album,
-        codec="flac",
-        duration=1.0,
-        bitrate_kbps=900.0,
-        sample_rate_hz=44100,
-        channels=2,
-        track_number=1,
-        disc_number=1,
-    )
+    fields = {
+        "title": title,
+        "artist": artist,
+        "album": album,
+        "codec": "flac",
+        "duration": 1.0,
+        "bitrate_kbps": 900.0,
+        "sample_rate_hz": 44100,
+        "channels": 2,
+        "track_number": 1,
+        "disc_number": 1,
+    }
     fields.update(metadata)
     return Track(file_path=path, metadata=TrackMetaData(**fields))
 

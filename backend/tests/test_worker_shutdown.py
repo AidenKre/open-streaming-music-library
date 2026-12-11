@@ -17,9 +17,9 @@ from app.services import upload_commit as upload_commit_mod
 from app.services import upload_validation as upload_validation_mod
 from app.services.work_pool import WorkLevel
 from tests.test_identity_worker_app import FakeWorker
-from tests.worker_app_fixtures import _lock_is_held
 from tests.test_upload_commit_app import FakeCommit
 from tests.test_upload_validation_app import FakeValidation
+from tests.worker_app_fixtures import _lock_is_held
 
 ALL_ON = {
     "ENABLE_UPLOAD_COMMIT_WORKER": "true",
@@ -115,9 +115,11 @@ def test_a_failing_startup_keeps_the_lock_until_the_last_started_worker_ends(
     monkeypatch.setattr(FakeWorker, "start", failing_start)
     data_dir = tmp_path / "data"
 
-    with pytest.raises(RuntimeError, match="could not start"):
-        with TestClient(configure_app(env=ALL_ON).app):
-            pass
+    with (
+        pytest.raises(RuntimeError, match="could not start"),
+        TestClient(configure_app(env=ALL_ON).app),
+    ):
+        pass
 
     commit = FakeCommit.instances[0]
     validation = FakeValidation.instances[0]
@@ -174,9 +176,11 @@ def test_a_failing_startup_asks_a_worker_to_stop_before_closing_its_registry(
     monkeypatch.setattr(FfmpegProcessRegistry, "close", close)
     monkeypatch.setattr(FakeWorker, "start", failing_start)
 
-    with pytest.raises(RuntimeError, match="could not start"):
-        with TestClient(configure_app(env=ALL_ON).app):
-            pass
+    with (
+        pytest.raises(RuntimeError, match="could not start"),
+        TestClient(configure_app(env=ALL_ON).app),
+    ):
+        pass
 
     events = FakeCommit.events
     assert "registry close" in events

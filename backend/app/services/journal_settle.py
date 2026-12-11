@@ -21,8 +21,8 @@ Runtime recovery (``journal_recovery.reconcile_one``) does not come here.
 
 import logging
 import os
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Optional
 
 from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER
@@ -32,6 +32,16 @@ from app.services import recovery_audio
 from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.conversion_texts import TRACK_CHANGED_ERROR
 from app.services.file_ops import flush_move, move_back, move_file, prune_empty_dirs
+from app.services.journal_recovery import (
+    JournalOwnershipUnproven,
+    conversion_job_id_of,
+    is_current_master,
+    is_regular_file,
+    mark_identity_stale,
+    reached_durable_point,
+    replay_staged_copy,
+    row_root,
+)
 from app.services.organizer import Organizer, OrganizerContext
 from app.services.path_sanitize import PathEscapesRoot, assert_name_within
 from app.services.recovery_audio import (
@@ -43,16 +53,6 @@ from app.services.recovery_audio import (
     UNREADABLE,
     AudioReading,
     leftover_verdict,
-)
-from app.services.journal_recovery import (
-    JournalOwnershipUnproven,
-    conversion_job_id_of,
-    is_current_master,
-    is_regular_file,
-    mark_identity_stale,
-    reached_durable_point,
-    replay_staged_copy,
-    row_root,
 )
 
 # The job of a same-file conversion whose swap this row settles ends
@@ -113,7 +113,8 @@ def reconcile_journal(
                 read_audio or recovery_audio.read_audio,
                 cover_art,
             )
-        except Exception as e:  # never let one bad row block startup
+        # Reason: One bad row of any kind must never block start-up; it is kept.
+        except Exception as e:  # noqa: BLE001
             reason = (
                 str(e)
                 if isinstance(e, (JournalOwnershipUnproven, JournalRowKept))
@@ -163,25 +164,25 @@ class _Row:
         self.T = Path(entry["temp_path"]) if entry["temp_path"] else None
         self.D = database.get_track_file_path(self.uuid, owner_id=self.owner)
         self.in_place = self.D is not None and _stat_regular(self.D)
-        self.final: Optional[str] = self.D  # the track's file once settled
+        self.final: str | None = self.D  # the track's file once settled
         # Anything at the staged name (a dangling link too) means no move consumed it.
         self.t_lex = self.T is not None and os.path.lexists(self.T)
         self.t_reg = is_regular_file(self.T)
         self.R = self._recovered_name()
         # The staged copy: at its staged name, or where an earlier run placed it.
-        self.S: Optional[Path] = None
+        self.S: Path | None = None
         if self.t_reg:
             self.S = self.T
         elif self.R is not None and not self.t_lex and self.usable(self.R, self.D):
             self.S = self.R
         # Anything at this row's recovered name was put there by an earlier run, which
         # consumed the staged copy: that is no proof the operation's move happened.
-        placed_before = self.R is not None and (os.path.lexists(self.R) or self.D == str(self.R))
+        placed_before = self.R is not None and (os.path.lexists(self.R) or str(self.R) == self.D)
         self.t_present = self.t_lex or placed_before
         # The plan.
         self.redo_in_place = False
-        self.adopt_src: Optional[Path] = None  # the file the track adopts
-        self.adopt_dest: Optional[Path] = None  # where it ends up (a staged copy moves)
+        self.adopt_src: Path | None = None  # the file the track adopts
+        self.adopt_dest: Path | None = None  # where it ends up (a staged copy moves)
         self.refresh_from_old = False  # columns read again from the old path
         self.compare: list[Path] = []  # content rule against the track's file
         self.orphans: list[Path] = []  # track gone: library files that become tracks
@@ -190,21 +191,21 @@ class _Row:
         self.delete_temp = False
         self.temp_unreadable = False  # the staged copy goes by rule c
         self.prune: list[Path] = []  # folders of files already gone, or that never arrived
-        self.old_by_adoption: Optional[Path] = None  # P-old that rests on our own move
+        self.old_by_adoption: Path | None = None  # P-old that rests on our own move
         self.mark = False
         self.phrases: list[str] = []
         self._readings: dict[Path, AudioReading] = {}
         self._moved: list[tuple[Path, Path]] = []  # (placed at, came from), not yet referenced
         self._durable = False  # a durable point since the last database change
         self._left = 0  # left-in-place lines, written once the row is settled
-        self.swap_outcome: Optional[str] = None  # SWAP_DONE or a final job text
+        self.swap_outcome: str | None = None  # SWAP_DONE or a final job text
 
     # --- predicates ---------------------------------------------------------------------------------
 
     def claimed(self, path: Path) -> bool:
         return self.db.track_path_in_use(str(path), owner_id=ANY_OWNER, exclude_uuid=self.uuid)
 
-    def usable(self, path: Optional[Path], current: Optional[str]) -> bool:
+    def usable(self, path: Path | None, current: str | None) -> bool:
         return (
             path is not None
             and is_regular_file(path)
@@ -217,7 +218,7 @@ class _Row:
             self._readings[path] = self._read_audio(path)
         return self._readings[path]
 
-    def _recovered_name(self) -> Optional[Path]:
+    def _recovered_name(self) -> Path | None:
         """This row's one "(recovered <id>)" name: next to N, or next to O for
         an in-place row, with the staged copy's suffix."""
         base = self.N if self.relocating else self.O
@@ -239,7 +240,7 @@ class _Row:
             return
         self.mark = True
         old_ok = O is not None and (not os.path.lexists(O) or is_regular_file(O))
-        if D == str(O) and old_ok:
+        if str(O) == D and old_ok:
             if self.S == self.T and self.S is not None:
                 self.redo_in_place = True
                 self.phrases.append("the staged copy was put in place")
@@ -248,7 +249,7 @@ class _Row:
             if self.convert and self.t_lex and not self.t_reg:
                 self.refresh_from_old = True  # the replace never happened
             return
-        if self.in_place and D != str(O):
+        if self.in_place and str(O) != D:
             if self.usable(O, D):
                 self.compare.append(O)
             if self.S == self.T and self.S is not None:
@@ -289,17 +290,17 @@ class _Row:
         """Reads only (plus the job text on a refusal): how the job of a
         same-file conversion whose own swap may have failed ends with this row."""
         O, D = self.O, self.D
-        if O is not None and D == str(O) and self.claimed(O):
+        if O is not None and str(O) == D and self.claimed(O):
             # Another track's file is at the path: never written over; the row stays.
             end_swap_job(self.db, self.entry, SWAP_UNPROVEN_TEXT)
             raise JournalRowKept("another track's file is at the path")
         if D is None:
             self.swap_outcome = TRACK_CHANGED_TEXT
-        elif self.in_place and D != str(O):
+        elif self.in_place and str(O) != D:
             # Moved on, unless a stop after this row adopted the converted copy:
             # then the track's file is that copy (at the recovered name with nothing
             # left at the staged name, or reading as the conversion committed it).
-            adopted = (D == str(self.R) and not self.t_lex) or (
+            adopted = (str(self.R) == D and not self.t_lex) or (
                 not self.t_present and self._committed_columns(Path(D)) is True
             )
             self.swap_outcome = SWAP_DONE if adopted else TRACK_CHANGED_TEXT
@@ -309,7 +310,7 @@ class _Row:
             self.swap_outcome = SWAP_LOST_TEXT  # the replace never happened
         elif self.adopt_src is not None:
             self.swap_outcome = SWAP_DONE if self.adopt_src in (self.T, self.R) else SWAP_LOST_TEXT
-        elif D == str(O) and self.S is None and not self.t_present and is_regular_file(O):
+        elif str(O) == D and self.S is None and not self.t_present and is_regular_file(O):
             # The staged file is gone: prove the swap before the job may say done.
             matches = None if job_settled_lost(self.db, self.entry) else self._committed_columns(O)
             if matches is True:
@@ -324,7 +325,7 @@ class _Row:
         else:
             self.swap_outcome = SWAP_UNPROVEN_TEXT
 
-    def _committed_columns(self, path: Path) -> Optional[bool]:
+    def _committed_columns(self, path: Path) -> bool | None:
         """Whether the file reads as the conversion committed it (codec, rate,
         channels, bitrate); None when ffprobe refuses it. A reading that could not
         be made (no tool, a timeout) keeps the row: nothing is proved."""
@@ -346,8 +347,8 @@ class _Row:
 
     def plan_relocating(self) -> None:
         O, N, D = self.O, self.N, self.D
-        p_new_own = D != str(N) and self.T is not None and not self.t_present and self.usable(N, D)
-        if N is not None and D != str(N):
+        p_new_own = str(N) != D and self.T is not None and not self.t_present and self.usable(N, D)
+        if N is not None and str(N) != D:
             # The unfinished move may have made this folder for a file that never
             # arrived (a kill between the two): it goes if it is empty when the
             # row is settled, like the folder of any file that has gone.
@@ -356,7 +357,7 @@ class _Row:
             self._plan_gone([O, N])
             return
         if self.in_place:
-            if D == str(N):
+            if str(N) == D:
                 if self.usable(O, D):
                     if not self.t_present and self._regular_at_new(adopted_staged=False):
                         self._old_by_proof(O)
@@ -369,7 +370,7 @@ class _Row:
                 self.mark = True
             else:
                 self._settle_new(N, D, p_new_own)
-                if D != str(O) and self.usable(O, D):
+                if str(O) != D and self.usable(O, D):
                     self.compare.append(O)
                 self._staged_by_proof()
             return
@@ -394,7 +395,7 @@ class _Row:
             if (
                 final == str(N)
                 and self._regular_at_new(adopted_staged)
-                and (D == str(N) or (adopted_staged and D == str(O)))
+                and (str(N) == D or (adopted_staged and str(O) == D))
             ):
                 self._old_by_proof(O)
                 self.old_by_adoption = O  # rests on the copy landing at N
@@ -430,7 +431,7 @@ class _Row:
         A staged copy this recovery places at N is one (checked by lstat at T)."""
         return (adopted_staged and self.final == str(self.N)) or is_regular_file(self.N)
 
-    def _settle_new(self, N: Path, current: Optional[str], p_new_own: bool) -> None:
+    def _settle_new(self, N: Path, current: str | None, p_new_own: bool) -> None:
         """N, not the track's file: the operation's own output goes (P-new),
         anything else usable goes to the content rule."""
         if not self.usable(N, current):
@@ -470,7 +471,8 @@ class _Row:
         for target in targets:
             if target is None:
                 continue
-            target = Path(target)
+            # Reason: Each target is normalised to a Path in place before it is judged.
+            target = Path(target)  # noqa: PLW2901
             if str(target) == self.D and not self._inside_root(target):
                 continue
             if (
@@ -504,7 +506,7 @@ class _Row:
         # 1. Every reading and verdict first: a failing read leaves everything as it
         # was (nothing on disk or in the database changes in this step).
         self.in_library: list[tuple[Path, AudioReading]] = []  # become tracks where they lie
-        self.staged_track: Optional[AudioReading] = None  # the staged copy becomes a track
+        self.staged_track: AudioReading | None = None  # the staged copy becomes a track
         self.place_staged = False  # the staged copy moves to the recovered name
         if self.adopt_src is not None:
             self.read(self.adopt_src)
@@ -668,7 +670,8 @@ class _Row:
             try:
                 if not move_back(placed, came_from):
                     raise OSError("move back refused")
-            except Exception as e:
+            # Reason: Best effort: a staged copy that cannot be put back is logged, the row kept.
+            except Exception as e:  # noqa: BLE001
                 logger.warning(
                     "journal entry %s: could not put a staged copy back: %s",
                     self.entry["id"],
@@ -696,7 +699,7 @@ class _Row:
         self._moved.append((dest, source))
         flush_move(dest, source, self.root)
 
-    def _refresh(self, columns_from: Path, file_path: Optional[str]) -> None:
+    def _refresh(self, columns_from: Path, file_path: str | None) -> None:
         """Point the track at ``file_path`` (None: unchanged) with the technical
         columns of the file read; unreadable: an edit keeps its columns, a
         conversion's become unknown. The size is that of the file now at
@@ -757,7 +760,7 @@ class _Row:
         )
 
 
-def same_bitrate(a: Optional[float], b: Optional[float]) -> bool:
+def same_bitrate(a: float | None, b: float | None) -> bool:
     if a is None or b is None:
         return a is None and b is None
     return abs(a - b) <= _SWAP_BITRATE_TOLERANCE_KBPS
@@ -777,7 +780,7 @@ def job_settled_lost(database: Database, entry: dict) -> bool:
     )
 
 
-def end_swap_job(database: Database, entry: dict, error_text: Optional[str]) -> None:
+def end_swap_job(database: Database, entry: dict, error_text: str | None) -> None:
     """Settle a convert row's job: done when ``error_text`` is None, else failed
     with that final text. Not a convert row, or a name with no job id: nothing.
     A failing update raises (the row is kept)."""

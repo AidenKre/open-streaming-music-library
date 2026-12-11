@@ -253,8 +253,8 @@ def _per_row(fn):
 
 def _restore_pairs(db, uuids):
     """Dismissed pairs, then restored: the restore re-queues both tracks' matching."""
-    for a, b in zip(uuids[::2], uuids[1::2]):
-        a, b = min(a, b), max(a, b)
+    for one, other in zip(uuids[::2], uuids[1::2], strict=False):
+        a, b = min(one, other), max(one, other)
         sql(
             db,
             "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, sort_score,"

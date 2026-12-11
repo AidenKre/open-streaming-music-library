@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     # Encoded tracks cache (used for transcoded streams)
     encoded_cache_size_gb: float = Field(5.0, gt=0, allow_inf_nan=False)
     # Playback prefetch threads; unset means min(4, the work pool's hard maximum).
-    encoded_cache_prefetch_workers: Optional[int] = Field(None, ge=1)
+    encoded_cache_prefetch_workers: int | None = Field(None, ge=1)
     prefetch_lookahead: int = 20
 
     # Default streaming quality preset. The master admin's user_settings value
@@ -130,7 +130,7 @@ class Settings(BaseSettings):
     # services/upload_limits.effective_upload_limits, which applies the caps.
     upload_max_files_per_batch: int = Field(100, ge=1)
     # Optional per-file limit; unset means no file is refused for its size.
-    upload_max_file_bytes: Optional[int] = Field(None, ge=1)
+    upload_max_file_bytes: int | None = Field(None, ge=1)
     upload_max_batch_bytes: int = Field(2 * 1024**3, ge=1)
     # The one archive rule, for uploaded ZIPs and import-folder archives alike
     # (services/upload_zip.archive_limits): only the bomb guards.

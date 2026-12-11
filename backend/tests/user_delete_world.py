@@ -14,13 +14,13 @@ from pathlib import Path
 
 import pytest
 
+from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.history import HistoryEvent
-from tests.auth_helpers import create_session
 from app.services.user_delete import DeletePaths
+from tests.auth_helpers import create_session
 from tests.cli_fixtures import ADMIN, add_track, add_user, cli_settings, open_server_database, sql
 from tests.track_removal import delete_track
-from app.database.tracks import SIZE_UNCHANGED
 
 # Per-user rows, written independently of the production delete code.
 USER_ROWS = {

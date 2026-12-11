@@ -18,17 +18,17 @@ from pathlib import Path
 
 import tests.conversion_fixtures as conv
 from app import config
+from app.core.job_runtime import CancelTokens
 from app.services import audio_identity, metadata, transcoder, upload_recovery
 from app.services.audio_identity import KIND_PCM, ExactAudioHash
 from app.services.ffmpeg_runner import CaptureResult, FfmpegProcessRegistry, ToolOptions
 from app.services.fingerprinter import FpcalcFingerprinter
 from app.services.ingestion import does_music_pass_quick_check
-from app.core.job_runtime import CancelTokens
 from app.services.upload_validation import UploadValidationWorker, probe_upload
+from tests.identity_conversion_fixtures import _settled
 from tests.identity_worker_fakes import make_worker as make_identity_worker
 from tests.identity_worker_fixtures import add_track, make_db
 from tests.sqlite_helpers import sql_dicts
-from tests.identity_conversion_fixtures import _settled
 from tests.tool_call_capture import ToolCalls, choices
 
 PROBE_STREAM_FIELDS = "stream=sample_rate,channels,bits_per_raw_sample,bits_per_sample"
@@ -202,7 +202,7 @@ def test_audio_identity_compute_identity(tmp_path, monkeypatch):
         **choices(registry=registry, job_id="j1", low_priority=True, input_format="flac"),
     )
 
-    run = dict(registry="R", job_id="j1", low_priority=True)
+    run = {"registry": "R", "job_id": "j1", "low_priority": True}
     assert calls.records == [
         _probe("<tmp>/a.flac", forced=WHITELIST_FLAC, **run),
         _hash("<tmp>/a.flac", forced=WHITELIST_FLAC, **run),
@@ -452,7 +452,7 @@ def test_pipeline_ingest(tmp_path, monkeypatch, db):
 
     _pipeline((db, manager, tmp_path), identity_registry=registry).organize(source)
 
-    run = dict(registry="R", job_id="<object>")
+    run = {"registry": "R", "job_id": "<object>"}
     assert calls.records == [
         _metadata_probe("<tmp>/import/lucky.flac", **run),
         _probe("<tmp>/import/lucky.flac", **run),
@@ -650,7 +650,7 @@ def test_conversion_lossless_job(tmp_path, monkeypatch):
     src = "<tmp>/owner/song.flac"
     converted = f"<tmp>/.staging/{track.uuid_id}.{job_id}.convert.m4a"
     tagged = f"<tmp>/.staging/{track.uuid_id}.{job_id}.tagged.m4a"
-    run = dict(registry="orch", job_id=job_id)
+    run = {"registry": "orch", "job_id": job_id}
     threads = ["-threads", "1"]  # every ffmpeg of the job runs under its pool slot
     assert calls.records == [
         _metadata_probe(src, job_id="<object>"),

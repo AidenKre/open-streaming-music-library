@@ -10,8 +10,8 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/new_activity_notice.dart';
 
-import '../browse_harness.dart';
 import '../../helpers/test_database.dart';
+import '../browse_harness.dart';
 
 TrackUI _track(String uuid, {String? title}) => TrackUI(
   uuidId: uuid,

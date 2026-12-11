@@ -2,14 +2,14 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/session_readiness.dart';
 import 'package:frontend/services/session_service.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
@@ -34,7 +34,8 @@ class _FakeReset extends LocalResetService {
 http.Client _server(int status) => MockClient(
   (req) async => req.url.path.endsWith('/app/info')
       ? http.Response(
-          '{"server":{"instance_id":"inst-1"},"auth":{"version":1,"signup_enabled":true}}',
+          '{"server":{"instance_id":"inst-1"},'
+          '"auth":{"version":1,"signup_enabled":true}}',
           200,
         )
       : http.Response(
@@ -185,9 +186,7 @@ void main() {
       await make(disposeAtEnd: false);
       c.dispose();
       final c2 = ProviderContainer(
-        overrides: [
-          localResetServiceProvider.overrideWith((ref) => _Throwing(ref)),
-        ],
+        overrides: [localResetServiceProvider.overrideWith(_Throwing.new)],
       );
       addTearDown(c2.dispose);
       expect(

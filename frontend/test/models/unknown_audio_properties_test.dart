@@ -1,9 +1,6 @@
 // Duration, sample rate and channels are nullable end to end (wire DTO -> Drift
 // -> TrackUI -> views / OS media item). Unknown is shown as "—", never as 0.
 import 'package:drift/drift.dart' show Value;
-import 'package:http/testing.dart';
-import 'package:http/http.dart' as http;
-import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +9,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/dto/track_metadata_dto.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -19,6 +17,9 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 

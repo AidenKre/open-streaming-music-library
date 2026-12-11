@@ -3,15 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/token_permit.dart';
-import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/queue_warm_service.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 class _FakeQueueRepo implements QueueRepository {
   final List<QueuePlaybackEntry> entries;
@@ -29,7 +28,7 @@ class _FakeQueueRepo implements QueueRepository {
   }) async {
     callCount++;
     final error = readError;
-    if (error != null) throw error;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
     lastStartPlayPosition = startPlayPosition;
     lastLimit = limit;
     return entries
@@ -565,77 +564,73 @@ void main() {
       },
     );
 
-    _fakeTest(
-      'queue warm scheduled first does not cancel a later uuids warm; both fire',
-      (tester) async {
-        final captured = <Map<String, dynamic>>[];
-        _installMockClient(
-          MockClient((req) async {
-            captured.add(jsonDecode(req.body) as Map<String, dynamic>);
-            return http.Response('', 204);
-          }),
-        );
-        final service = QueueWarmService(
-          apiClient: _api,
-          queueRepo: _FakeQueueRepo([_entry('a', 0)]),
-        );
-        addTearDown(service.dispose);
+    _fakeTest('queue warm scheduled first does not cancel a later uuids warm; '
+        'both fire', (tester) async {
+      final captured = <Map<String, dynamic>>[];
+      _installMockClient(
+        MockClient((req) async {
+          captured.add(jsonDecode(req.body) as Map<String, dynamic>);
+          return http.Response('', 204);
+        }),
+      );
+      final service = QueueWarmService(
+        apiClient: _api,
+        queueRepo: _FakeQueueRepo([_entry('a', 0)]),
+      );
+      addTearDown(service.dispose);
 
-        // Schedule a queue warm, then within the debounce window schedule a
-        // uuids warm. Both must fire — they use independent timers now.
-        service.scheduleWarm(
-          sessionId: 7,
-          currentPlayPosition: 0,
-          quality: '320',
-        );
-        await tester.pump(const Duration(milliseconds: 100));
-        service.scheduleWarmUuids(['dl-1', 'dl-2'], quality: '320');
+      // Schedule a queue warm, then within the debounce window schedule a
+      // uuids warm. Both must fire — they use independent timers now.
+      service.scheduleWarm(
+        sessionId: 7,
+        currentPlayPosition: 0,
+        quality: '320',
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      service.scheduleWarmUuids(['dl-1', 'dl-2'], quality: '320');
 
-        await tester.pump(const Duration(milliseconds: 800));
+      await tester.pump(const Duration(milliseconds: 800));
 
-        expect(captured.length, 2);
-        // Identify each by session_id: queue path stringifies its int, the
-        // uuids path sends null.
-        final queueBody = captured.firstWhere((b) => b['session_id'] == '7');
-        final uuidsBody = captured.firstWhere((b) => b['session_id'] == null);
-        expect(queueBody['track_uuids'], ['a']);
-        expect(uuidsBody['track_uuids'], ['dl-1', 'dl-2']);
-      },
-    );
+      expect(captured.length, 2);
+      // Identify each by session_id: queue path stringifies its int, the
+      // uuids path sends null.
+      final queueBody = captured.firstWhere((b) => b['session_id'] == '7');
+      final uuidsBody = captured.firstWhere((b) => b['session_id'] == null);
+      expect(queueBody['track_uuids'], ['a']);
+      expect(uuidsBody['track_uuids'], ['dl-1', 'dl-2']);
+    });
 
-    _fakeTest(
-      'uuids warm scheduled first does not cancel a later queue warm; both fire',
-      (tester) async {
-        final captured = <Map<String, dynamic>>[];
-        _installMockClient(
-          MockClient((req) async {
-            captured.add(jsonDecode(req.body) as Map<String, dynamic>);
-            return http.Response('', 204);
-          }),
-        );
-        final service = QueueWarmService(
-          apiClient: _api,
-          queueRepo: _FakeQueueRepo([_entry('a', 0)]),
-        );
-        addTearDown(service.dispose);
+    _fakeTest('uuids warm scheduled first does not cancel a later queue warm; '
+        'both fire', (tester) async {
+      final captured = <Map<String, dynamic>>[];
+      _installMockClient(
+        MockClient((req) async {
+          captured.add(jsonDecode(req.body) as Map<String, dynamic>);
+          return http.Response('', 204);
+        }),
+      );
+      final service = QueueWarmService(
+        apiClient: _api,
+        queueRepo: _FakeQueueRepo([_entry('a', 0)]),
+      );
+      addTearDown(service.dispose);
 
-        service.scheduleWarmUuids(['dl-1'], quality: '320');
-        await tester.pump(const Duration(milliseconds: 100));
-        service.scheduleWarm(
-          sessionId: 9,
-          currentPlayPosition: 0,
-          quality: '320',
-        );
+      service.scheduleWarmUuids(['dl-1'], quality: '320');
+      await tester.pump(const Duration(milliseconds: 100));
+      service.scheduleWarm(
+        sessionId: 9,
+        currentPlayPosition: 0,
+        quality: '320',
+      );
 
-        await tester.pump(const Duration(milliseconds: 800));
+      await tester.pump(const Duration(milliseconds: 800));
 
-        expect(captured.length, 2);
-        final queueBody = captured.firstWhere((b) => b['session_id'] == '9');
-        final uuidsBody = captured.firstWhere((b) => b['session_id'] == null);
-        expect(queueBody['track_uuids'], ['a']);
-        expect(uuidsBody['track_uuids'], ['dl-1']);
-      },
-    );
+      expect(captured.length, 2);
+      final queueBody = captured.firstWhere((b) => b['session_id'] == '9');
+      final uuidsBody = captured.firstWhere((b) => b['session_id'] == null);
+      expect(queueBody['track_uuids'], ['a']);
+      expect(uuidsBody['track_uuids'], ['dl-1']);
+    });
 
     _fakeTest(
       'back-to-back queue warms still coalesce to one POST (debounce intact)',

@@ -4,12 +4,11 @@
 // server-supplied strings are plain Text.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
-
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/services/lastfm/lastfm_errors.dart';
 import 'package:frontend/ui/integrations/integrations_controller.dart';
 import 'package:frontend/ui/integrations/integrations_opt_in.dart';
+import 'package:intl/intl.dart';
 
 const _reminder =
     'You can also remove the application under Last.fm settings → '
@@ -168,7 +167,8 @@ class _IntegrationsPageState extends ConsumerState<IntegrationsPage> {
           'connecting.'
           // Only while the Start again button is shown: it is the way out
           // when the approval page is no longer open.
-          '${offer.canConnect && startsAgain ? ' If that page is no longer open, tap Start again.' : ''}',
+          '${offer.canConnect && startsAgain ? ' If that page is no longer '
+                    'open, tap Start again.' : ''}',
         ),
       if (status.isConnected) ...[
         Wrap(

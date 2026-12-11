@@ -38,8 +38,9 @@ each caller does its own.
 
 import logging
 import os
+from collections.abc import Callable
 from pathlib import Path, PurePath
-from typing import Callable, TypeVar
+from typing import TypeVar
 
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
@@ -48,12 +49,12 @@ from app.database import DatabaseError
 from app.database.core import TrackPathTaken
 from app.database.database import Database
 from app.library import Library
+from app.services.file_ops import flush_move, move_back, move_file, prune_empty_dirs
 from app.services.journal_recovery import (
     PendingOldMasters,
     is_current_master,
     reached_durable_point,
 )
-from app.services.file_ops import flush_move, move_back, move_file, prune_empty_dirs
 
 # These functions log under track_editor.py's logger name.
 logger = logging.getLogger("app.services.track_editor")
@@ -107,7 +108,7 @@ def report_move_refusal(library: Library, root: Path, dest: Path, refusal: Permi
     )
 
 
-def move_to_new_path(
+def move_to_new_path[T](
     library: Library,
     uuid_id: str,
     *,
@@ -233,7 +234,8 @@ def settle_old_master(
         row = next((e for e in library.list_journal_entries() if e["id"] == entry_id), None)
         if row is not None:
             pending_old_masters.remember(row, source)
-    except Exception as e:
+    # Reason: The old file waits for a flush either way; a failed remember is only logged.
+    except Exception as e:  # noqa: BLE001
         logger.warning("could not remember the old file of %s: %s", uuid_id, type(e).__name__)
     operator_logger.warning(
         "journal entry %s for track %s: the old file waits for a database flush",

@@ -564,7 +564,7 @@ def test_asking_whether_a_path_is_taken_costs_the_same_in_a_small_and_a_large_li
     assert [answer for _, answer in small] == [expected for _, expected in questions]
     assert [answer for _, answer in large] == [expected for _, expected in questions]
     # 612 rows against 12: reading a row per track would cost hundreds of steps more.
-    for (few, _), (many, _) in zip(small, large):
+    for (few, _), (many, _) in zip(small, large, strict=False):
         assert many <= few + 5, (small, large)
 
 
@@ -626,7 +626,7 @@ def test_reading_a_folders_tracks_costs_the_same_in_a_small_and_a_large_library(
     assert [answer for _, answer in small] == [expected for _, expected in questions]
     assert [answer for _, answer in large] == [expected for _, expected in questions]
     # 612 rows against 12: reading a row per track would cost hundreds of steps more.
-    for (few, _), (many, _) in zip(small, large):
+    for (few, _), (many, _) in zip(small, large, strict=False):
         assert many <= few + 5, (small, large)
 
 
@@ -977,7 +977,7 @@ def test_the_publish_runs_the_same_statements_through_indexes_in_a_small_and_a_l
     small = _publish_in_a_world(tmp_path, "small", tracks=5, items=3)
     large = _publish_in_a_world(tmp_path, "large", tracks=5_000, items=200)
 
-    for status, statements, steps, plans in (small, large):
+    for status, statements, _steps, plans in (small, large):
         assert status == "imported"
         assert "BEGIN IMMEDIATE" in statements
         assert any(line.startswith("SEARCH") for plan in plans.values() for line in plan), plans

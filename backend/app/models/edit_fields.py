@@ -14,7 +14,6 @@ services, and API models can all import it without cycles.
 """
 
 from dataclasses import dataclass
-from typing import Optional
 
 
 @dataclass(frozen=True)
@@ -29,7 +28,7 @@ class EditFieldSpec:
     """Open/extensible set consumed by the client's schema-driven form
     (text/int/year today; e.g. a future ``image`` slots in without refactor)."""
 
-    ffmpeg_key: Optional[str] = None
+    ffmpeg_key: str | None = None
     """The file tag name when it differs from the column (``None`` = same).
     ``year``/``date`` are special-cased by the tag writer (both target the
     file's single ``date`` tag), not here."""

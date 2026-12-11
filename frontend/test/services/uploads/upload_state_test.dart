@@ -2,9 +2,9 @@
 // scope's upload intents as a stream for the current binding (rows of an
 // earlier sign-in are not shown as pending work), and a file held back by a
 // busy server reads as "waiting for the server", never as an error.
-import 'package:drift/drift.dart' show Value;
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';

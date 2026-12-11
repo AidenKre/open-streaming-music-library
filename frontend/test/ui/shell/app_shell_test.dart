@@ -5,26 +5,26 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/browse_controller.dart';
 import 'package:frontend/ui/feed/feed_header.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/search_page.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
+import 'package:frontend/ui/widgets/full_player.dart';
+import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 
+import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_home_suggestions_controls.dart';
 import '../fake_session_controls.dart';
-import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
-import '../../helpers/test_database.dart';
 
 class _CountingBrowse implements BrowseControls {
   int refreshes = 0;

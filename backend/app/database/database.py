@@ -3,11 +3,11 @@ from pathlib import Path
 from app.database.browse import (
     BrowsePart,
 )
-from app.database.core import (
-    DatabaseContext,
-)
 from app.database.conversion_queue import (
     ConversionQueuePart,
+)
+from app.database.core import (
+    DatabaseContext,
 )
 from app.database.cover_art import (
     CoverArtPart,
@@ -55,6 +55,9 @@ from app.database.uploads import (
 from app.database.users import (
     UsersPart,
 )
+
+# DatabaseContext is re-exported: other modules import it from here.
+__all__ = ["Database", "DatabaseContext", "server_database"]
 
 
 class Database(

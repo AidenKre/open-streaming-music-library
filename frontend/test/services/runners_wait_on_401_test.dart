@@ -97,7 +97,8 @@ void main() {
     expect(s.server.private, isEmpty);
   });
 
-  test('conversion polls stop: one 401, then no poll while signed out', () async {
+  test('conversion polls stop: one 401, then no poll '
+      'while signed out', () async {
     // No wall clock. A zero interval makes every reschedule a zero-delay timer,
     // which pumpEventQueue runs in order, so a reschedule that should not
     // happen deterministically shows up.

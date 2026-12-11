@@ -21,6 +21,8 @@ from app.services.identity_worker import (
     IdentityWorkerShared,
 )
 from app.services.work_pool import WIDE_DECODE_SLOTS, WorkLevel, WorkPool
+from tests.conftest import on_own_thread
+from tests.database_fixtures import make_db
 from tests.identity_worker_fakes import (
     FakeClock,
     FakeCompute,
@@ -29,8 +31,6 @@ from tests.identity_worker_fakes import (
     make_worker,
     worker_args,
 )
-from tests.conftest import on_own_thread
-from tests.database_fixtures import make_db
 from tests.identity_worker_fixtures import add_track, identity
 from tests.pool_rig import PoolConditionSpy, spy_pool_condition
 
@@ -94,7 +94,7 @@ def test_a_step_that_raises_still_frees_its_track(db, tmp_path):
     uuid_id = add_track(db, _file(tmp_path, "a.flac"))
     compute = FakeCompute()
     compute.raises.append(RuntimeError("boom"))
-    shared, first, second = _two_workers(db, compute)
+    shared, first, _second = _two_workers(db, compute)
 
     first.process_one()
 
@@ -579,7 +579,7 @@ def test_with_only_matches_pending_the_worker_waits_for_the_token_holding_nothin
 
 def test_at_budget_zero_no_match_step_starts(db, tmp_path):
     match_id = _match_only(db, tmp_path)
-    pool, worker, picks = _token_worker(db, budget=0)
+    pool, worker, _picks = _token_worker(db, budget=0)
     spy = spy_pool_condition(pool)
     worker.start()
     try:
@@ -597,7 +597,7 @@ def test_at_budget_zero_no_match_step_starts(db, tmp_path):
 
 def test_a_stop_while_waiting_for_the_token_ends_the_worker(db, tmp_path):
     match_id = _match_only(db, tmp_path)
-    pool, worker, picks = _token_worker(db)
+    pool, worker, _picks = _token_worker(db)
     token = pool.matcher_token
     assert token.try_take()
     worker.start()
@@ -620,7 +620,7 @@ def test_a_stop_while_waiting_for_the_token_ends_the_worker(db, tmp_path):
 
 def test_on_one_core_a_checker_and_a_match_step_both_finish(db, tmp_path):
     match_id = _match_only(db, tmp_path)
-    pool, worker, picks = _token_worker(db, budget=1, hard_maximum=1)
+    pool, worker, _picks = _token_worker(db, budget=1, hard_maximum=1)
     token = pool.matcher_token
     spy = spy_pool_condition(pool)
     stored = _stored(db, match_id)
@@ -934,7 +934,7 @@ def test_a_still_due_read_that_raises_leaves_no_slot_and_no_token_taken(
 from app.services import duplicate_detection  # noqa: E402
 from app.services.duplicate_detection import DuplicateMatch, TrackRef  # noqa: E402
 from app.services.matching_helper import MatchingUnavailable  # noqa: E402
-from tests.fingerprint_fixtures import BASE, pin_matcher_settings  # noqa: E402
+from tests.fingerprint_fixtures import pin_matcher_settings  # noqa: E402
 from tests.test_identity_matching_fingerprint import pairs, printed  # noqa: E402
 
 
@@ -1082,7 +1082,7 @@ def test_at_budget_zero_the_helper_is_never_asked(db, tmp_path, monkeypatch):
     pin_matcher_settings(monkeypatch)
     _print_pair(db, tmp_path)
     helper = _FakeHelper()
-    pool, worker, picks = _token_worker(db, budget=0, matching_helper=helper)
+    pool, worker, _picks = _token_worker(db, budget=0, matching_helper=helper)
     spy = spy_pool_condition(pool)
     worker.start()
     try:

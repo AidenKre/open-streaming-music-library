@@ -3,7 +3,7 @@ what happens to a leftover file recovery cannot prove by the ownership rules."""
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 from app.services import audio_identity
 from app.services.audio_identity import ExactAudioHash, ExactUnavailable
@@ -36,8 +36,8 @@ RECOVERY_PROBE_TIMEOUT_S = 30
 @dataclass(frozen=True)
 class AudioReading:
     probe: str
-    metadata: Optional[Any]
-    exact: Optional[Any]
+    metadata: Any | None
+    exact: Any | None
 
 
 def read_audio(path) -> AudioReading:
@@ -60,7 +60,8 @@ def read_audio(path) -> AudioReading:
         return AudioReading(PROBE_OK, metadata, exact)
     except ProbeUnavailable:
         return AudioReading(PROBE_UNKNOWN, None, None)
-    except Exception as e:
+    # Reason: Any read failure makes the file's audio unknown to recovery, never a verdict.
+    except Exception as e:  # noqa: BLE001
         logger.warning("recovery could not read a file: %s", type(e).__name__)
         return AudioReading(PROBE_UNKNOWN, None, None)
 

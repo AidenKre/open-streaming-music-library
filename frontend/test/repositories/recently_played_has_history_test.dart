@@ -7,8 +7,8 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 
-import '../helpers/test_database.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 void main() {

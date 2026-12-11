@@ -45,7 +45,7 @@ def test_each_set_names_only_states_the_schema_allows(name):
 
 
 def test_the_release_set_is_the_ended_states_and_a_failed_item():
-    assert SOURCE_RELEASE_STATES == (*ENDED_STATES, "failed")
+    assert (*ENDED_STATES, "failed") == SOURCE_RELEASE_STATES
 
 
 def test_a_staged_match_is_compared_and_shown_only_while_its_upload_has_not_ended():

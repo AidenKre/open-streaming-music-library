@@ -88,7 +88,7 @@ def _error(response):
 def test_an_accepted_commit_answers_202_with_the_committing_item(env):
     staged = env.ready()
 
-    r, data = env.commit(
+    r, _data = env.commit(
         staged,
         edits={"title": "New", "album": None},
         write_tags=True,
@@ -199,7 +199,7 @@ def test_a_replay_with_acknowledgements_in_another_order_is_the_same_operation(e
 
 def test_a_replay_after_the_operation_ended_answers_200(env):
     staged = env.ready()
-    first, data = env.commit(staged)
+    _first, data = env.commit(staged)
     sql(env.db, "UPDATE upload_commit_journal SET state = 'failed', error_code = 'x'")
 
     again = env.client.post(f"/tracks/uploads/items/{staged['item_uuid']}/commit", json=data)
@@ -225,7 +225,7 @@ def test_a_replay_answers_200_for_every_ended_operation_and_202_while_it_runs(
 ):
     """Every state of the commit journal, not only failed."""
     staged = env.ready()
-    first, data = env.commit(staged)
+    _first, data = env.commit(staged)
     sql(env.db, "UPDATE upload_commit_journal SET state = ?", (journal_state,))
 
     again = env.client.post(f"/tracks/uploads/items/{staged['item_uuid']}/commit", json=data)
@@ -239,7 +239,7 @@ def test_a_replay_answers_200_for_every_ended_operation_and_202_while_it_runs(
 def test_a_replay_after_the_finished_journal_was_cleaned_answers_200(env):
     """The janitor deletes a finished journal; its receipt stays and still answers."""
     staged = env.ready()
-    first, data = env.commit(staged)
+    _first, data = env.commit(staged)
     sql(env.db, "DELETE FROM upload_commit_journal")
 
     again = env.client.post(f"/tracks/uploads/items/{staged['item_uuid']}/commit", json=data)
@@ -393,21 +393,24 @@ def test_a_foreign_track_in_the_acknowledgements_answers_like_an_unknown_one(env
     )
 
     assert (a.status_code, b.status_code) == (202, 202), a.text
-    strip = lambda item: {
-        k: v
-        for k, v in item.items()
-        if k
-        not in (
-            "item_uuid",
-            "batch_uuid",
-            "filename",
-            "selection_index",
-            "expected_sha256",
-            "expected_bytes",
-            "received_bytes",
-            "duplicate_check",
-        )
-    }
+
+    def strip(item):
+        return {
+            k: v
+            for k, v in item.items()
+            if k
+            not in (
+                "item_uuid",
+                "batch_uuid",
+                "filename",
+                "selection_index",
+                "expected_sha256",
+                "expected_bytes",
+                "received_bytes",
+                "duplicate_check",
+            )
+        }
+
     assert strip(a.json()) == strip(b.json())
 
 

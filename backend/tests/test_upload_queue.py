@@ -393,7 +393,7 @@ def test_the_ready_count_reads_the_widened_index(db):
     item(db, sam)
     item(db, sam, state="review_ready")
 
-    got, statements = _traced_claim(db, level="interactive", turns=None)
+    _got, statements = _traced_claim(db, level="interactive", turns=None)
 
     counts = [s for s in statements if "state = 'review_ready'" in s]
     assert counts, statements
@@ -461,7 +461,8 @@ def _race(db, *, second_reads_after_first_commits: bool):
     def second():
         try:
             results["second"] = claimed(db, level="interactive", turns=second_turns)
-        except BaseException as e:
+        # Reason: a thread's failure is kept for the test thread
+        except BaseException as e:  # noqa: BLE001
             errors.append(e)
 
     other = threading.Thread(target=second)

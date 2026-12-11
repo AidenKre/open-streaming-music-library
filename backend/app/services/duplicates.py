@@ -10,8 +10,8 @@ from app.models.duplicates import (
     PairStatusOut,
 )
 from app.services.deletion_errors import pair_not_found
-from app.services.master_paths import check_master_in_root
 from app.services.duplicate_detection import BAND_RANK
+from app.services.master_paths import check_master_in_root
 
 _BAND_OF_RANK = {rank: band for band, rank in BAND_RANK.items()}
 

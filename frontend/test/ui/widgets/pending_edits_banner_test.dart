@@ -1,22 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/ui/widgets/pending_edits_banner.dart';
-import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/ui/edit_controller.dart';
+import 'package:frontend/ui/widgets/pending_edits_banner.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
 import '../../helpers/pump_app.dart';
 import '../../helpers/server_binding.dart';
-import '../../helpers/test_database.dart';
 import '../../helpers/stamped_server.dart' show seedTrackRow;
+import '../../helpers/test_database.dart';
 
 void main() {
   testWidgets('rejected edit is visible with its reason and dismissible', (
@@ -239,7 +239,7 @@ void main() {
       await insertEdit(db, 'c2', status: 'conflicted');
       // customStatement does not notify drift's streams; a real write does.
       db.markTablesUpdated({db.pendingEdits});
-      await tester.runAsync(() => pumpEventQueue());
+      await tester.runAsync(pumpEventQueue);
       await tester.pump();
       expect(find.text('2 edits pending • 2 conflicts'), findsOneWidget);
       await teardownTree(tester);

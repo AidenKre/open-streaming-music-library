@@ -2,94 +2,50 @@ import functools
 import logging
 import threading
 import time
-from uuid import uuid4
 from contextlib import asynccontextmanager
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import FastAPI
 
+from app.auth.middleware import AuthMiddleware
 from app.auth.passwords import prepare_dummy_hash
 from app.bootstrap import bootstrap_master_admin
 from app.config import ENV_FILE, settings
-from app.services.lastfm_accounts import build_lastfm_accounts
-from app.services.matching_helper import MatchingHelper
-from app.services.lastfm_outbox import (
-    install_scrobble_outbox,
-    uninstall_scrobble_outbox,
-)
-from app.services.lastfm_sender import ScrobbleSender
-from app.services.lastfm_state import start_lastfm
-from app.auth.middleware import AuthMiddleware
 from app.core.access_log import install_access_log_redaction
 from app.core.api_errors import database_busy_handler
-from app.library import Library, library_root
 from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
-from app.core.operator_log import operator_logger
 from app.core.internal_dirs import (
     IMPORT_UNPACK_DIR,
     STAGING,
     UPLOADS,
     ensure_internal_dirs,
+)
+from app.core.internal_dirs import (
     is_or_inside as _is_or_inside,
 )
-from app.services.user_delete import (
-    RECORDED_ROOT_KEYS,
-    DeletePaths,
-    resume_user_deletes,
-)
+from app.core.job_runtime import CancelTokens
+from app.core.operator_log import operator_logger
 from app.database import (
     ANY_OWNER,
     Database,
-    DatabaseContext,
     DatabaseRefused,
     server_database,
 )
-from app.models import Track
+from app.library import Library, library_root
+from app.library_folders import FolderChoice
+from app.routers.app_info import router as app_info_router
 from app.routers.auth import router as auth_router
 from app.routers.catalog import router as catalog_router
-from app.routers.streaming import router as streaming_router
-from app.routers.app_info import router as app_info_router
-from app.routers.tracks import TagEditCounts, router as tracks_router
-from app.routers.jobs import router as jobs_router
-from app.routers.history import router as history_router
-from app.routers.lastfm import router as lastfm_router
 from app.routers.deletions import router as deletions_router
 from app.routers.duplicates import router as duplicates_router
+from app.routers.history import router as history_router
+from app.routers.jobs import router as jobs_router
+from app.routers.lastfm import router as lastfm_router
+from app.routers.streaming import router as streaming_router
+from app.routers.tracks import TagEditCounts
+from app.routers.tracks import router as tracks_router
 from app.routers.uploads import router as uploads_router
-from app.core.job_runtime import CancelTokens
-from app.services.storage_ledger import StorageLedger
-from app.services.waiting_work import WaitingWork
-from app.services import deletion_recovery
-from app.services import upload_commit, upload_janitor, upload_publish, upload_recovery
-from app.services import upload_receipt as upload_receipts
-from app.services import upload_validation, upload_zip
-from app.services import filesystem_check
-from app.services.transfer_count import TransferCount
-from app.services.upload_receipt import ReceiptRuntime
-from app.services.track_edit import WriteMode
-from app.services.conversion import (
-    ConversionOrchestrator,
-    reconcile_conversion_jobs,
-)
-from app.services.track_editor import (
-    PendingOldMasters,
-    TrackEditor,
-    finish_kept_journal_rows,
-    reconcile_journal,
-)
-from app.services.import_folders import (
-    ImportDispatcher,
-    ensure_user_import_folders,
-    prepare_signup_import_folder,
-)
-from app.library_folders import FolderChoice
-from app.services.import_archive import sweep_workspace
-from app.services.ingestion import IMPORTED_DIR_NAME
-from app.services.deletion_worker import DeletionExecutor, DeletionWorker
-from app.services.encoded_cache import evict_track_caches
-from app.services.organizer import name_attempts
-from app.services.pipeline import make_pipeline
-from app.services.track_locks import TrackLocks
 from app.services import (
     CoverArtContext,
     CoverArtManager,
@@ -97,9 +53,27 @@ from app.services import (
     EncodedCacheContext,
     EncoderCoordinator,
     FileWatcher,
+    audio_identity,
+    deletion_recovery,
+    ffmpeg_runner,
+    filesystem_check,
     probe_available_encoders,
+    upload_commit,
+    upload_janitor,
+    upload_publish,
+    upload_recovery,
+    upload_validation,
+    upload_zip,
 )
-from app.services import ffmpeg_runner
+from app.services import file_watcher as file_watcher_module
+from app.services import upload_receipt as upload_receipts
+from app.services.conversion import (
+    ConversionOrchestrator,
+    reconcile_conversion_jobs,
+)
+from app.services.deletion_worker import DeletionExecutor, DeletionWorker
+from app.services.duplicate_detection import MatcherParams
+from app.services.encoded_cache import evict_track_caches
 from app.services.encoder_coordinator import SCRATCH_DIR_NAME
 from app.services.ffmpeg_runner import (
     FfmpegProcessRegistry,
@@ -107,17 +81,62 @@ from app.services.ffmpeg_runner import (
     ToolOptions,
     kill_orphaned_ffmpeg,
 )
+from app.services.file_watcher import ImportFolderLook, stop_watchers
+from app.services.fingerprinter import detect_fingerprinter
+from app.services.identity_wakeup import IdentityWakeup
+from app.services.identity_worker import (
+    JOIN_TIMEOUT_S as IDENTITY_JOIN_TIMEOUT_S,
+)
+from app.services.identity_worker import (
+    AudioIdentityWorker,
+    IdentityWorkerShared,
+    default_matcher_version,
+    reconcile_audio_identity,
+)
+from app.services.import_archive import sweep_workspace
+from app.services.import_folders import (
+    ImportDispatcher,
+    ensure_user_import_folders,
+    prepare_signup_import_folder,
+)
+from app.services.ingestion import IMPORTED_DIR_NAME
+from app.services.lastfm_accounts import build_lastfm_accounts
+from app.services.lastfm_outbox import (
+    install_scrobble_outbox,
+    uninstall_scrobble_outbox,
+)
+from app.services.lastfm_sender import ScrobbleSender
+from app.services.lastfm_state import start_lastfm
+from app.services.load_probe import LoadProbe, read_cpu_max
+from app.services.matching_helper import MatchingHelper
 from app.services.metadata import tool_options
-from app.services import audio_identity
+from app.services.organizer import name_attempts
+from app.services.pipeline import make_pipeline
+from app.services.settle_check import SettleCheck, make_settle_refresh
+from app.services.size_pass import SizePass
+from app.services.startup_recovery import StartupStep, run_startup_recovery
+from app.services.storage_ledger import StorageLedger
+from app.services.track_editor import (
+    PendingOldMasters,
+    TrackEditor,
+    finish_kept_journal_rows,
+    reconcile_journal,
+)
+from app.services.track_locks import TrackLocks
 from app.services.track_source import (
     live_source_path,
     live_track_owner,
 )
-from app.services.fingerprinter import detect_fingerprinter
-from app.services.startup_recovery import StartupStep, run_startup_recovery
-from app.services import file_watcher as file_watcher_module
-from app.services.file_watcher import ImportFolderLook, stop_watchers
-from app.services.load_probe import LoadProbe, read_cpu_max
+from app.services.transcoder import resolve_default_quality
+from app.services.transfer_count import TransferCount
+from app.services.upload_receipt import ReceiptRuntime
+from app.services.user_delete import (
+    RECORDED_ROOT_KEYS,
+    DeletePaths,
+    resume_user_deletes,
+)
+from app.services.waiting_work import WaitingWork
+from app.services.work_monitor import BacklogThresholds, WorkMonitor
 from app.services.work_pool import (
     SourceLevel,
     UserTurns,
@@ -128,19 +147,6 @@ from app.services.work_pool import (
     hard_maximum,
 )
 from app.services.worker_thread import PoolClock
-from app.services.identity_worker import (
-    JOIN_TIMEOUT_S as IDENTITY_JOIN_TIMEOUT_S,
-    AudioIdentityWorker,
-    IdentityWorkerShared,
-    default_matcher_version,
-    reconcile_audio_identity,
-)
-from app.services.duplicate_detection import MatcherParams
-from app.services.identity_wakeup import IdentityWakeup
-from app.services.size_pass import SizePass
-from app.services.work_monitor import BacklogThresholds, WorkMonitor
-from app.services.settle_check import SettleCheck, make_settle_refresh
-from app.services.transcoder import resolve_default_quality
 
 
 @asynccontextmanager
@@ -399,7 +405,7 @@ def startup_event():
     settings.app_data_dir.mkdir(parents=True, exist_ok=True)
     try:
         app.state.instance_lock = acquire_instance_lock(settings.app_data_dir)
-    except InstanceLockHeld as exc:
+    except InstanceLockHeld:
         operator_logger.error(
             "Startup refused: another OSML process is using this data folder (it holds "
             "osml.lock): a running server, or an admin command that is still working. Stop "
@@ -417,7 +423,8 @@ def startup_event():
     except BaseException:
         try:
             _teardown(app.state)
-        except Exception as e:  # the start-up error stays the one raised
+        # Reason: The start-up error stays the one raised.
+        except Exception as e:  # noqa: BLE001
             logger.warning("stopping after a failed start-up failed: %s", type(e).__name__)
         raise
     # Registered only once startup succeeded: a failed start-up's teardown has no hook to remove.
@@ -780,7 +787,8 @@ def _prepare_user_import_folders(database: Database) -> list[dict]:
             import_dir=settings.import_dir,
             user_import_dir=settings.user_import_dir,
         )
-    except Exception as e:
+    # Reason: The filesystem check is a warning only and never stops the start-up.
+    except Exception as e:  # noqa: BLE001
         logger.warning("filesystem check failed: %s", type(e).__name__)
     return folders_waiting_for_room
 
@@ -1229,8 +1237,9 @@ def _background_workers(state) -> list[tuple[object, object]]:
             continue
         registry = getattr(state, registry_name, None) if registry_name else None
         # A state name holds one worker or a list of instances.
-        for worker in held if isinstance(held, (list, tuple)) else (held,):
-            found.append((worker, registry))
+        found.extend(
+            (worker, registry) for worker in (held if isinstance(held, (list, tuple)) else (held,))
+        )
     return found
 
 
@@ -1241,12 +1250,14 @@ def _request_stop(workers) -> None:
     for i, (worker, registry) in enumerate(workers):
         try:
             worker.request_stop()
-        except Exception as e:
+        # Reason: One worker's failed stop request must not keep the others from being asked.
+        except Exception as e:  # noqa: BLE001
             logger.warning("background worker stop request failed: %s", type(e).__name__)
         if registry is not None and not any(later is registry for _, later in workers[i + 1 :]):
             try:
                 registry.close()
-            except Exception as e:
+            # Reason: A registry that fails to close must not stop the rest of the shutdown.
+            except Exception as e:  # noqa: BLE001
                 logger.warning("kill registry close failed: %s", type(e).__name__)
 
 
@@ -1258,7 +1269,8 @@ def _join(workers) -> None:
     for worker, _ in workers:
         try:
             worker.join(timeout=max(0.0, deadline - time.monotonic()))
-        except Exception as e:
+        # Reason: One worker's failed join must not keep the others from being joined.
+        except Exception as e:  # noqa: BLE001
             logger.warning("background worker join failed: %s", type(e).__name__)
 
 
@@ -1277,7 +1289,8 @@ def _close_lastfm_client(client) -> None:
     """Closes the given Last.fm client; a failure never propagates."""
     try:
         client.close()
-    except Exception as e:
+    # Reason: A failure of the close never propagates, as the docstring states.
+    except Exception as e:  # noqa: BLE001
         logger.warning("Last.fm client close failed: %s", type(e).__name__)
 
 
@@ -1309,7 +1322,8 @@ def _teardown(state, *, before_lock_release=None):
     def step(fn, *args, **kwargs):
         try:
             return fn(*args, **kwargs)
-        except Exception as e:  # the rest still stops; the first error is raised at the end
+        # Reason: The rest still stops; the first error is raised at the end.
+        except Exception as e:  # noqa: BLE001
             if errors:
                 logger.warning("stop step failed: %s", type(e).__name__)
             errors.append(e)

@@ -23,7 +23,6 @@ from app.database import Database, DatabaseContext
 from tests.owned_database import OwnedTestDatabase
 from tests.schema_fixtures import INIT_SQL
 
-
 _template_lock = threading.Lock()
 _template: tuple[bytes, int] | None = None  # the closed main-file image, its owner id
 
@@ -31,7 +30,8 @@ _template: tuple[bytes, int] | None = None  # the closed main-file image, its ow
 def _template_image() -> tuple[bytes, int]:
     """Built on first use, once per worker, in a private temporary folder that
     is removed at exit; only the closed main file's bytes are kept."""
-    global _template
+    # Reason: one template per worker process, built under the lock
+    global _template  # noqa: PLW0603
     with _template_lock:
         if _template is None:
             folder = Path(tempfile.mkdtemp(prefix="osml-db-template-"))

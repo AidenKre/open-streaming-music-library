@@ -3,22 +3,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
-import 'package:http/testing.dart';
 import 'package:frontend/database/database.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/downloading_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
-import 'package:frontend/ui/settings_page.dart';
-
 import 'package:frontend/ui/session_controller.dart';
+import 'package:frontend/ui/settings_page.dart';
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
-import '../../helpers/test_database.dart';
 
 /// Session-level destinations are pushed above the shell by the
 /// session host, from anywhere below it (including nested tab navigators).

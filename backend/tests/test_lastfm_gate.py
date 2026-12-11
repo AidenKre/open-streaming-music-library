@@ -105,7 +105,7 @@ def test_the_gap_is_the_configured_one():
 def test_a_slot_that_sent_nothing_does_not_delay_the_next_request():
     # The sender takes the gate, reads, and finds nothing to send.
     gate, clock, _ = _gate()
-    _, end = _request(gate, clock)
+    _, _end = _request(gate, clock)
     clock.advance(GAP)
     with gate.enter():
         clock.advance(1)
@@ -119,10 +119,9 @@ def test_a_slot_that_sent_nothing_does_not_delay_the_next_request():
 def test_a_slot_that_raised_counts_as_a_request():
     gate, clock, _ = _gate()
     clock.advance(GAP)
-    with pytest.raises(RuntimeError):
-        with gate.enter():
-            clock.advance(3)
-            raise RuntimeError("boom")
+    with pytest.raises(RuntimeError), gate.enter():
+        clock.advance(3)
+        raise RuntimeError("boom")
     failed_at = clock.now
 
     start, _ = _request(gate, clock)
@@ -211,9 +210,8 @@ def test_a_stop_answer_stops_the_server_and_nothing_more_goes_out(caplog, code):
     errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert len(errors) == 1 and str(code) in errors[0].getMessage()
     planted.assert_no_secret(caplog.text, "captured logs")
-    with pytest.raises(GateStopped):
-        with gate.enter():
-            pytest.fail("a request went out after a stop answer")
+    with pytest.raises(GateStopped), gate.enter():
+        pytest.fail("a request went out after a stop answer")
 
 
 # --- refusals and waiting ---------------------------------------------------------
@@ -224,9 +222,8 @@ def test_a_waiter_that_sees_stopped_after_its_wait_sends_nothing():
     clock.on_wait.append(lambda _timeout: state.stop("test stop"))
     sent = []
 
-    with pytest.raises(GateStopped):
-        with gate.enter():
-            sent.append("request")
+    with pytest.raises(GateStopped), gate.enter():
+        sent.append("request")
 
     assert sent == []
 
@@ -236,9 +233,8 @@ def test_a_stopped_server_refuses_at_once():
     gate, clock, _ = _gate(state=state)
     clock.advance(1000)
 
-    with pytest.raises(GateStopped):
-        with gate.enter():
-            pytest.fail("sent while stopped")
+    with pytest.raises(GateStopped), gate.enter():
+        pytest.fail("sent while stopped")
 
 
 def test_the_stopped_check_is_made_after_taking_the_lock():
@@ -310,9 +306,8 @@ def test_a_bounded_waiter_gives_up_when_the_gap_is_longer_than_its_bound():
     clock.advance(30)
     _, end = _request(gate, clock)
 
-    with pytest.raises(GateBusy):
-        with gate.enter(max_wait_s=10.0):
-            pytest.fail("sent before the gap")
+    with pytest.raises(GateBusy), gate.enter(max_wait_s=10.0):
+        pytest.fail("sent before the gap")
 
     # The refusal sent nothing and moved nothing: the next request keeps the gap.
     start, _ = _request(gate, clock)
@@ -323,9 +318,8 @@ def test_a_bounded_waiter_gives_up_during_a_try_later_wait():
     gate, clock, _ = _gate()
     _request(gate, clock, answer=LATER)
 
-    with pytest.raises(GateBusy):
-        with gate.enter(max_wait_s=10.0):
-            pytest.fail("sent during the try-later wait")
+    with pytest.raises(GateBusy), gate.enter(max_wait_s=10.0):
+        pytest.fail("sent during the try-later wait")
 
 
 def test_a_bounded_waiter_inside_its_bound_goes_through():
@@ -353,9 +347,8 @@ def test_a_cancelled_waiter_sends_nothing():
     cancel = threading.Event()
     clock.on_wait.append(lambda _timeout: cancel.set())
 
-    with pytest.raises(GateCancelled):
-        with gate.enter(cancel=cancel):
-            pytest.fail("sent after a cancel")
+    with pytest.raises(GateCancelled), gate.enter(cancel=cancel):
+        pytest.fail("sent after a cancel")
 
 
 def test_wake_releases_a_waiter_blocked_behind_a_request_so_it_can_cancel():
@@ -397,19 +390,17 @@ def test_wake_releases_a_waiter_blocked_behind_a_request_so_it_can_cancel():
 
 @pytest.mark.parametrize("refusal", ["busy", "cancelled"])
 def test_the_gate_is_usable_after_a_refusal(refusal):
-    gate, clock, state = _gate()
+    gate, clock, _state = _gate()
     _, end = _request(gate, clock)
     clock.advance(2)  # refused mid-gap, so a refusal that took a slot would move the next start
     if refusal == "busy":
-        with pytest.raises(GateBusy):
-            with gate.enter(max_wait_s=1.0):
-                pass
+        with pytest.raises(GateBusy), gate.enter(max_wait_s=1.0):
+            pass
     else:
         cancel = threading.Event()
         cancel.set()
-        with pytest.raises(GateCancelled):
-            with gate.enter(cancel=cancel):
-                pass
+        with pytest.raises(GateCancelled), gate.enter(cancel=cancel):
+            pass
 
     start, _ = _request(gate, clock, max_wait_s=None)
 
@@ -451,7 +442,7 @@ def test_a_thread_waiting_behind_a_request_goes_next_once_it_ends():
 
 
 def test_the_gate_never_shows_a_secret():
-    gate, _, state = _gate()
+    gate, _, _state = _gate()
 
     planted.assert_no_secret(repr(gate) + str(gate), "the gate's repr")
 
@@ -462,9 +453,8 @@ def test_a_waiter_whose_budget_is_already_spent_sends_nothing(bound):
     gate, clock, _ = _gate()
     clock.advance(GAP + 100)  # the gate itself is free and due
 
-    with pytest.raises(GateBusy):
-        with gate.enter(max_wait_s=bound):
-            pytest.fail("sent with no time left")
+    with pytest.raises(GateBusy), gate.enter(max_wait_s=bound):
+        pytest.fail("sent with no time left")
 
     due = clock.now
     start, _ = _request(gate, clock, max_wait_s=10.0)
@@ -482,9 +472,8 @@ def test_the_gate_is_released_even_when_stopping_the_server_fails():
     gate = LastfmGate(state, gap_s=GAP, clock=clock, wait=clock.wait)
     clock.advance(GAP)
 
-    with pytest.raises(RuntimeError):
-        with gate.enter() as slot:
-            slot.record(Answer(AnswerKind.STOP, error_code=10))
+    with pytest.raises(RuntimeError), gate.enter() as slot:
+        slot.record(Answer(AnswerKind.STOP, error_code=10))
 
     # The slot was freed: the next caller gets through (not GateBusy, not a hang).
     clock.advance(GAP)

@@ -14,6 +14,7 @@ import tests.conversion_fixtures as conv
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.import_outcome import ImportOutcome
+from tests.identity_rows import _identity
 from tests.test_identity_conversion import _writer_world
 from tests.test_identity_ingest import (
     _flac,
@@ -22,7 +23,6 @@ from tests.test_identity_ingest import (
     _pipeline,
     _row,
 )
-from tests.identity_rows import _identity
 from tests.test_identity_writers import _current
 
 STAT = ("stat_size", "stat_mtime_ns", "stat_inode")
@@ -83,7 +83,7 @@ def test_a_missing_file_leaves_the_snapshot_unknown_not_zero(db, tmp_path):
 
 
 def test_a_relocating_conversion_stores_the_new_masters_stat(tmp_path, tools):
-    db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
+    db, _orch, coordinator, track, source, _before, _wakeup, job_id = _writer_world(
         tmp_path, tools, "flac", "aac", 256
     )
 
@@ -96,7 +96,7 @@ def test_a_relocating_conversion_stores_the_new_masters_stat(tmp_path, tools):
 
 
 def test_an_in_place_conversion_stores_the_replaced_masters_stat(tmp_path, tools):
-    db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
+    db, _orch, coordinator, track, source, _before, _wakeup, job_id = _writer_world(
         tmp_path, tools, "mp3", "mp3", 128
     )
 

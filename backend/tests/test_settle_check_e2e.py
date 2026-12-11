@@ -453,7 +453,7 @@ def test_a_refresh_the_full_database_refused_is_handed_back_by_the_waiting_list(
 
 
 def test_a_track_deleted_during_the_window_is_skipped(app):
-    c, sam, clock, tmp = app
+    c, _sam, clock, tmp = app
     (tmp / "import" / "loose.flac").write_bytes(_PART)
     with _import_job(c):
         assert (
@@ -476,7 +476,7 @@ def test_a_track_deleted_during_the_window_is_skipped(app):
 
 
 def test_a_track_relocated_by_an_edit_during_the_window_is_skipped(app, monkeypatch):
-    c, sam, clock, tmp = app
+    c, _sam, clock, tmp = app
     (tmp / "import" / "loose.flac").write_bytes(_PART)
     with _import_job(c):
         assert (

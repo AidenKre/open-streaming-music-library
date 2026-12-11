@@ -3,9 +3,8 @@ nothing from the app. Each set is checked against the schema's list of
 allowed states (``tests/test_upload_states.py``); SQL binds the members as
 placeholders, never as text."""
 
+from collections.abc import Mapping
 from enum import StrEnum
-from typing import Mapping
-
 
 # Ended: no transfer, worker or import acts on the item again (the job
 # registry's terminal states; the janitor's and retention's "ended").

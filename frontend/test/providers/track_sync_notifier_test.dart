@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show Listenable;
 import 'package:drift/drift.dart' show QueryRow, Value, Variable;
+import 'package:flutter/foundation.dart' show Listenable;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
@@ -12,20 +13,20 @@ import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
-import 'package:frontend/repositories/sync_cursor_store.dart';
+import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/spy_inner_client.dart';
@@ -662,74 +663,72 @@ void main() {
       expect(state.downloadMutationVersion, 2);
     });
 
-    test(
-      'refreshTrack cannot publish the same mutation version as a concurrent sync',
-      () async {
-        // Both operations locally delete a track, so each publishes a
-        // mutation-version bump. The queue player drops any state whose
-        // version is <= the last one it saw, so two concurrent operations
-        // publishing the SAME version silently lose one reconciliation.
-        // refreshTrack must serialize with sync via the isSyncing guard.
-        installClient(
-          'http://localhost:8000',
-          MockClient(
-            (req) async => _changesResponse([
-              _upsert(1, _trackJson('uuid-a')),
-              _upsert(2, _trackJson('uuid-b')),
-            ]),
-          ),
-        );
-        final c = createContainer();
-        await waitForBuild(c);
-        final notifier = c.read(trackSyncProvider.notifier);
-        await notifier.sync();
+    test('refreshTrack cannot publish the same mutation version as a '
+        'concurrent sync', () async {
+      // Both operations locally delete a track, so each publishes a
+      // mutation-version bump. The queue player drops any state whose
+      // version is <= the last one it saw, so two concurrent operations
+      // publishing the SAME version silently lose one reconciliation.
+      // refreshTrack must serialize with sync via the isSyncing guard.
+      installClient(
+        'http://localhost:8000',
+        MockClient(
+          (req) async => _changesResponse([
+            _upsert(1, _trackJson('uuid-a')),
+            _upsert(2, _trackJson('uuid-b')),
+          ]),
+        ),
+      );
+      final c = createContainer();
+      await waitForBuild(c);
+      final notifier = c.read(trackSyncProvider.notifier);
+      await notifier.sync();
 
-        // Every published version bump must be unique and increasing.
-        final publishedVersions = <int>[];
-        c.listen<AsyncValue<TrackSyncState>>(trackSyncProvider, (_, next) {
-          final v = next.value;
-          if (v != null && v.deletedTrackUuids.isNotEmpty) {
-            publishedVersions.add(v.downloadMutationVersion);
+      // Every published version bump must be unique and increasing.
+      final publishedVersions = <int>[];
+      c.listen<AsyncValue<TrackSyncState>>(trackSyncProvider, (_, next) {
+        final v = next.value;
+        if (v != null && v.deletedTrackUuids.isNotEmpty) {
+          publishedVersions.add(v.downloadMutationVersion);
+        }
+      });
+
+      // /changes carrying a delete, held until the refresh has been
+      // tried; single-track GET reports gone.
+      final changesEntered = Completer<void>();
+      final releaseChanges = Completer<void>();
+      installClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          if (req.url.path.endsWith('/changes')) {
+            if (!changesEntered.isCompleted) changesEntered.complete();
+            await releaseChanges.future;
+            return _changesResponse([_delete(3, 'uuid-a')]);
           }
-        });
+          return Response('', 404);
+        }),
+      );
 
-        // /changes carrying a delete, held until the refresh has been
-        // tried; single-track GET reports gone.
-        final changesEntered = Completer<void>();
-        final releaseChanges = Completer<void>();
-        installClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            if (req.url.path.endsWith('/changes')) {
-              if (!changesEntered.isCompleted) changesEntered.complete();
-              await releaseChanges.future;
-              return _changesResponse([_delete(3, 'uuid-a')]);
-            }
-            return Response('', 404);
-          }),
-        );
+      final syncFuture = notifier.sync();
+      await changesEntered.future; // the sync is in flight
+      final refreshedDuringSync = await notifier.refreshTrack('uuid-b');
+      releaseChanges.complete();
+      await syncFuture;
 
-        final syncFuture = notifier.sync();
-        await changesEntered.future; // the sync is in flight
-        final refreshedDuringSync = await notifier.refreshTrack('uuid-b');
-        releaseChanges.complete();
-        await syncFuture;
+      // Serialized: the refresh is skipped while the sync is in flight
+      // (its take_server marker is retried after the sync).
+      expect(refreshedDuringSync, isFalse);
+      expect(c.read(trackSyncProvider).value!.downloadMutationVersion, 1);
 
-        // Serialized: the refresh is skipped while the sync is in flight
-        // (its take_server marker is retried after the sync).
-        expect(refreshedDuringSync, isFalse);
-        expect(c.read(trackSyncProvider).value!.downloadMutationVersion, 1);
+      final refreshedAfterSync = await notifier.refreshTrack('uuid-b');
+      expect(refreshedAfterSync, isTrue);
+      expect(c.read(trackSyncProvider).value!.downloadMutationVersion, 2);
+      expect(await db.getTrackByUuid('uuid-b'), isEmpty);
 
-        final refreshedAfterSync = await notifier.refreshTrack('uuid-b');
-        expect(refreshedAfterSync, isTrue);
-        expect(c.read(trackSyncProvider).value!.downloadMutationVersion, 2);
-        expect(await db.getTrackByUuid('uuid-b'), isEmpty);
-
-        // No version was ever published twice.
-        expect(publishedVersions.toSet().length, publishedVersions.length);
-        expect(publishedVersions, [1, 2]);
-      },
-    );
+      // No version was ever published twice.
+      expect(publishedVersions.toSet().length, publishedVersions.length);
+      expect(publishedVersions, [1, 2]);
+    });
 
     // The library status is the library sync's own.
     test(
@@ -1632,13 +1631,15 @@ void main() {
         );
         final sharedArtistFts = await db
             .customSelect(
-              "SELECT rowid FROM fts_artists WHERE fts_artists MATCH '\"Shared\"*'",
+              "SELECT rowid FROM fts_artists "
+              "WHERE fts_artists MATCH '\"Shared\"*'",
             )
             .get();
         expect(sharedArtistFts, hasLength(1));
         final sharedAlbumFts = await db
             .customSelect(
-              "SELECT rowid FROM fts_albums WHERE fts_albums MATCH '\"Shared\"*'",
+              "SELECT rowid FROM fts_albums "
+              "WHERE fts_albums MATCH '\"Shared\"*'",
             )
             .get();
         expect(sharedAlbumFts, hasLength(1));
@@ -2155,7 +2156,8 @@ void main() {
   // each page commits on its own, so a run that fails after a page of
   // tombstones committed must still publish what it changed (queue sessions,
   // deleted uuids) and rebuild search.
-  group('TR-DELETE-01: tombstones committed before a failure are published', () {
+  group('TR-DELETE-01: tombstones committed before a failure '
+      'are published', () {
     late int sessionId;
 
     Response unauthorized() => Response(
@@ -2223,7 +2225,8 @@ void main() {
 
     Future<List<QueryRow>> ftsMatches() => db
         .customSelect(
-          "SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH '\"Vanishing\"*'",
+          "SELECT rowid FROM fts_tracks "
+          "WHERE fts_tracks MATCH '\"Vanishing\"*'",
         )
         .get();
 

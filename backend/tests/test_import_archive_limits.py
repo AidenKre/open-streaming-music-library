@@ -30,13 +30,13 @@ from app.services.upload_validation import ValidationFailed
 from app.services.upload_zip import ArchiveLimits, archive_limits, inspect_archive
 from tests.archive_builders import tar_info, write_tar
 from tests.identity_worker_fixtures import sql
-from tests.owned_database import add_test_user
 from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
     WATCH,
     _drain_imports,
     import_marker_media,
     zip_of_marker,
 )
+from tests.owned_database import add_test_user
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 from tests.upload_zip_fixtures import (
     Entry,
@@ -109,7 +109,7 @@ def _rows(db):
 
 def _unpack_folders(tmp_path):
     root = tmp_path / "workspace"
-    return [p for p in root.rglob("unpack-*")] if root.exists() else []
+    return list(root.rglob("unpack-*")) if root.exists() else []
 
 
 # --- each class of refusal reaches the import-folder outcome once ---------------

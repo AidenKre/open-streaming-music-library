@@ -212,9 +212,8 @@ def test_the_server_starts_and_warns_when_a_folder_is_on_another_filesystem(
         return -1 if Path(path).resolve().name == "music" else os.stat(path).st_dev
 
     monkeypatch.setattr(filesystem_check, "device_of", device_of)
-    with caplog.at_level("WARNING", logger=OPERATOR):
-        with open_app_client() as client:
-            assert client.get("/app/info").status_code == 200
+    with caplog.at_level("WARNING", logger=OPERATOR), open_app_client() as client:
+        assert client.get("/app/info").status_code == 200
     lines = [
         r.getMessage()
         for r in caplog.records

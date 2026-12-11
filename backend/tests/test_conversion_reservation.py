@@ -15,13 +15,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services import file_ops, master_replace
 import app.services.conversion as conv_mod
 import tests.conversion_fixtures as conv
-from app.services.conversion import TRACK_CHANGED_ERROR
-from tests.owned_database import OwnedTestDatabase
-from tests.test_conversion import _cancel_race_setup
+from app.database.tracks import SIZE_UNCHANGED
+from app.services import file_ops, master_replace
 from app.services.audio_identity import compute_identity
+from app.services.conversion import TRACK_CHANGED_ERROR
 from app.services.metadata import TagWriteError, write_metadata_tags
 from app.services.storage_ledger import (
     CONVERSION,
@@ -29,11 +28,12 @@ from app.services.storage_ledger import (
     StorageLedger,
 )
 from app.services.transcoder import TranscodeResult, transcode
+from tests.owned_database import OwnedTestDatabase
 from tests.sqlite_helpers import sql_rows
+from tests.test_conversion import _cancel_race_setup
 from tests.test_identity_conversion import _failed, _mismatched, _recorded_world
 from tests.test_identity_conversion_stale_digest import STALE, _failing_source_rehash
 from tests.tool_call_capture import bound_to
-from app.database.tracks import SIZE_UNCHANGED
 
 BOOT = "boot-now"
 MIB = 1024 * 1024
@@ -117,14 +117,14 @@ def _assert_never_held(spy, db):
 
 
 def test_enqueue_holds_nothing(tmp_path):
-    db, orch, coordinator, spy, track, source, job_id = _fake_world(tmp_path)
+    db, _orch, _coordinator, spy, _track, _source, job_id = _fake_world(tmp_path)
 
     assert db.get_conversion_job(job_id)["status"] == "queued"
     _assert_never_held(spy, db)
 
 
 def test_enqueue_is_refused_when_live_reservations_leave_too_little(tmp_path):
-    db, orch, coordinator = conv._make_orchestrator(tmp_path)
+    db, orch, _coordinator = conv._make_orchestrator(tmp_path)
     spy = _spy(orch, db, tmp_path, free=100 * MIB, floor=0)
     source = conv._root(tmp_path) / "song.flac"
     source.write_bytes(b"fake")
@@ -152,7 +152,7 @@ def test_enqueue_is_refused_when_live_reservations_leave_too_little(tmp_path):
 
 
 def test_a_running_job_holds_its_estimate_for_its_owner_under_this_boot(tmp_path, monkeypatch):
-    db, orch, coordinator, spy, track, source, job_id = _fake_world(tmp_path)
+    db, _orch, coordinator, spy, _track, _source, job_id = _fake_world(tmp_path)
     seen = []
 
     @bound_to(transcode)
@@ -175,7 +175,7 @@ def test_a_running_job_holds_its_estimate_for_its_owner_under_this_boot(tmp_path
 def test_a_job_the_ledger_refuses_at_start_fails_without_a_path_and_runs_nothing(
     tmp_path, monkeypatch
 ):
-    db, orch, coordinator, spy, track, source, job_id = _fake_world(tmp_path)
+    db, _orch, coordinator, spy, track, source, job_id = _fake_world(tmp_path)
     # Free space shrank between enqueue and start.
     spy._disk_usage = lambda _p: SimpleNamespace(free=MIB)
     transcoded = []
@@ -200,7 +200,7 @@ def test_a_job_refused_at_start_tells_no_figure_that_moves_with_other_users(tmp_
     other users' reservations."""
     from tests.owned_database import add_test_user
 
-    db, orch, coordinator, spy, track, source, job_id = _fake_world(tmp_path)
+    db, _orch, coordinator, spy, _track, _source, job_id = _fake_world(tmp_path)
     spy._disk_usage = lambda _p: SimpleNamespace(free=10 * MIB)  # some room, not enough
     other = add_test_user(db, "bob")
     spy.reserve(owner_id=other, purpose=CONVERSION, nbytes=3 * MIB, subject_ref="other")
@@ -354,7 +354,7 @@ def test_every_failure_after_the_start_releases_the_reservation_exactly_once(
 
 
 def test_a_release_that_fails_keeps_the_jobs_own_outcome_and_leaves_the_row(tmp_path, monkeypatch):
-    db, orch, coordinator, spy, track, source, job_id = _fake_world(tmp_path)
+    db, orch, coordinator, spy, _track, _source, job_id = _fake_world(tmp_path)
     _transcode_fails(monkeypatch, orch, job_id)
     spy.release_error = sqlite3.OperationalError("database is locked")
 
@@ -374,7 +374,7 @@ def test_a_release_that_fails_keeps_the_jobs_own_outcome_and_leaves_the_row(tmp_
 
 
 def _real_world(tmp_path, case, monkeypatch):
-    db, orch, coordinator, track, source, dest, original, target, bitrate = _cancel_race_setup(
+    db, orch, coordinator, track, source, dest, _original, target, bitrate = _cancel_race_setup(
         tmp_path, case, monkeypatch
     )
     spy = _spy(orch, db, tmp_path)
@@ -384,7 +384,7 @@ def _real_world(tmp_path, case, monkeypatch):
 
 @pytest.mark.parametrize("case", ["flac_to_aac", "mp3_to_mp3"])
 def test_a_successful_conversion_releases_once(tmp_path, monkeypatch, case):
-    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(
+    db, _orch, coordinator, spy, _track, _source, dest, job_id = _real_world(
         tmp_path, case, monkeypatch
     )
 
@@ -397,7 +397,7 @@ def test_a_successful_conversion_releases_once(tmp_path, monkeypatch, case):
 
 @pytest.mark.parametrize("case", ["flac_to_aac", "mp3_to_mp3"])
 def test_a_commit_refused_by_a_cancel_releases_once(tmp_path, monkeypatch, case):
-    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(
+    db, orch, coordinator, spy, _track, _source, _dest, job_id = _real_world(
         tmp_path, case, monkeypatch
     )
     real_complete = db.complete_conversion_job
@@ -415,7 +415,7 @@ def test_a_commit_refused_by_a_cancel_releases_once(tmp_path, monkeypatch, case)
 
 
 def test_a_failed_move_releases_once(tmp_path, monkeypatch):
-    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(
+    db, _orch, coordinator, spy, _track, _source, _dest, job_id = _real_world(
         tmp_path, "flac_to_aac", monkeypatch
     )
     refused = []
@@ -440,7 +440,7 @@ def test_a_failed_move_releases_once(tmp_path, monkeypatch):
 
 
 def test_a_track_change_under_the_lock_releases_once(tmp_path, monkeypatch):
-    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(
+    db, _orch, coordinator, spy, track, _source, _dest, job_id = _real_world(
         tmp_path, "flac_to_aac", monkeypatch
     )
     real_probe = conv_mod._probe_intrinsic_fields
@@ -463,7 +463,7 @@ def test_a_track_change_under_the_lock_releases_once(tmp_path, monkeypatch):
 def test_an_in_place_identity_write_failure_keeps_the_job_done_and_releases_once(
     tmp_path, monkeypatch
 ):
-    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(
+    db, _orch, coordinator, spy, _track, _source, _dest, job_id = _real_world(
         tmp_path, "mp3_to_mp3", monkeypatch
     )
 
@@ -480,7 +480,7 @@ def test_an_in_place_identity_write_failure_keeps_the_job_done_and_releases_once
 
 
 def _lossless_spy_world(tmp_path, tools, *, stored=None):
-    db, orch, coordinator, track, source, before, compute, wakeup, job_id = _recorded_world(
+    db, orch, coordinator, _track, _source, _before, compute, _wakeup, job_id = _recorded_world(
         tmp_path, tools, "flac24.flac", "alac", stored=stored
     )
     spy = _spy(orch, db, tmp_path)
@@ -488,7 +488,7 @@ def _lossless_spy_world(tmp_path, tools, *, stored=None):
 
 
 def test_an_audio_mismatch_releases_once(tmp_path, tools):
-    db, orch, coordinator, spy, compute, job_id = _lossless_spy_world(tmp_path, tools)
+    db, _orch, coordinator, spy, compute, job_id = _lossless_spy_world(tmp_path, tools)
     compute.rewrite_temp = _mismatched
 
     conv._run_submitted(coordinator)
@@ -507,7 +507,7 @@ def test_an_audio_mismatch_releases_once(tmp_path, tools):
 def test_an_audio_check_that_stops_or_cannot_read_back_releases_once(
     tmp_path, tools, reason, error
 ):
-    db, orch, coordinator, spy, compute, job_id = _lossless_spy_world(tmp_path, tools)
+    db, _orch, coordinator, spy, compute, job_id = _lossless_spy_world(tmp_path, tools)
     compute.rewrite_temp = _failed(reason)
 
     conv._run_submitted(coordinator)
@@ -527,7 +527,7 @@ def test_a_conversion_that_could_not_be_verified_releases_once(tmp_path, tools):
 
 
 def test_a_check_unable_to_run_lets_the_job_finish_and_releases_once(tmp_path, tools):
-    db, orch, coordinator, spy, compute, job_id = _lossless_spy_world(tmp_path, tools)
+    db, _orch, coordinator, spy, compute, job_id = _lossless_spy_world(tmp_path, tools)
     compute.rewrite_temp = _failed("timeout")
 
     conv._run_submitted(coordinator)
@@ -561,7 +561,7 @@ def _competing_world(tmp_path, *, free, floor):
 
 
 def test_an_upload_reservation_first_means_the_conversion_does_not_start(tmp_path, monkeypatch):
-    db, orch, coordinator, spy, track, source, job_id, upload = _competing_world(
+    db, _orch, coordinator, spy, _track, _source, job_id, upload = _competing_world(
         tmp_path, free=40 * MIB, floor=10 * MIB
     )
     upload.reserve(owner_id=db.owner_id, purpose=UPLOAD, nbytes=20 * MIB, subject_ref="item")
@@ -578,7 +578,7 @@ def test_an_upload_reservation_first_means_the_conversion_does_not_start(tmp_pat
 
 
 def test_a_running_conversion_first_means_the_upload_reservation_is_refused(tmp_path, monkeypatch):
-    db, orch, coordinator, spy, track, source, job_id, upload = _competing_world(
+    db, _orch, coordinator, spy, _track, _source, _job_id, upload = _competing_world(
         tmp_path, free=40 * MIB, floor=10 * MIB
     )
     refused = []
@@ -650,7 +650,7 @@ def _fail_the_transcode(monkeypatch):
 
 
 def _enqueue_and_run(tmp_path, monkeypatch, **world):
-    db, orch, coordinator, spy, track = _world_with_art(tmp_path, **world)
+    _db, orch, coordinator, _, track = _world_with_art(tmp_path, **world)
     asked = _figures(orch, monkeypatch)
     _fail_the_transcode(monkeypatch)
     orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
@@ -678,7 +678,7 @@ def test_a_cover_whose_size_cannot_be_read_reserves_the_unknown_figure(tmp_path,
 
 
 def test_a_cover_file_that_is_gone_reserves_the_unknown_figure(tmp_path, monkeypatch):
-    db, orch, coordinator, spy, track = _world_with_art(tmp_path, has_art=True, art_size=1000)
+    _db, orch, coordinator, _, track = _world_with_art(tmp_path, has_art=True, art_size=1000)
     (tmp_path / "cover.jpg").unlink()
     asked = _figures(orch, monkeypatch)
     _fail_the_transcode(monkeypatch)
@@ -691,7 +691,7 @@ def test_a_cover_file_that_is_gone_reserves_the_unknown_figure(tmp_path, monkeyp
 
 def test_near_the_floor_an_unknown_cover_is_refused_at_enqueue(tmp_path):
     # Room for today's figure (16 MiB and a little) but not for two unknown covers.
-    db, orch, coordinator, spy, track = _world_with_art(tmp_path, has_art=True, free=20 * MIB)
+    db, orch, _coordinator, _, track = _world_with_art(tmp_path, has_art=True, free=20 * MIB)
 
     with pytest.raises(conv_mod.InsufficientDiskSpace) as refused:
         orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
@@ -702,13 +702,13 @@ def test_near_the_floor_an_unknown_cover_is_refused_at_enqueue(tmp_path):
 
 
 def test_the_same_track_without_a_cover_is_admitted_with_that_room(tmp_path):
-    db, orch, coordinator, spy, track = _world_with_art(tmp_path, has_art=False, free=20 * MIB)
+    _db, orch, _coordinator, _, track = _world_with_art(tmp_path, has_art=False, free=20 * MIB)
 
     assert orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
 
 
 def test_no_tool_is_started_to_learn_the_cover_size(tmp_path, monkeypatch):
-    db, orch, coordinator, spy, track = _world_with_art(tmp_path, has_art=True, art_size=1000)
+    _db, orch, _coordinator, _, track = _world_with_art(tmp_path, has_art=True, art_size=1000)
 
     def no_tool(*args, **kwargs):
         raise AssertionError("a tool was started")

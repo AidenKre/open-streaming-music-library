@@ -242,7 +242,8 @@ void main() {
     expect(z(valid: 3).countsText, '3 valid · 0 failed');
     expect(
       z(valid: 1, checking: 2, cancelled: 1, skipped: 0).countsText,
-      '1 valid · 0 failed · 0 other files ignored · 2 still checking · 1 cancelled',
+      '1 valid · 0 failed · 0 other files ignored · 2 still checking '
+      '· 1 cancelled',
     );
     // Large counts carry their separators, as every count on the page.
     expect(
@@ -598,7 +599,7 @@ void main() {
       final first = await reader.open(
         'b-1',
         'zip',
-        onRefreshed: (z) => refreshed.complete(z),
+        onRefreshed: refreshed.complete,
       );
       expect(
         [for (final c in first.children) c.statusText],
@@ -672,7 +673,7 @@ void main() {
         },
       );
       var refreshes = 0;
-      var shown = Completer<void>();
+      final shown = Completer<void>();
       await reader.open(
         'b-1',
         'zip',
@@ -918,8 +919,8 @@ void main() {
       test('a page whose only unfinished file is being imported is read '
           'again until it is imported', () async {
         states = {'c1': 'committing', 'c13': 'validating'};
-        var refreshed = Completer<ZipChildren>();
-        await openTenPages((z) => refreshed.complete(z));
+        final refreshed = Completer<ZipChildren>();
+        await openTenPages(refreshed.complete);
 
         states = {'c1': 'imported', 'c13': 'validating'};
         timers.fire(gap);

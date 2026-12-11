@@ -13,6 +13,7 @@ from app.services import file_ops, organizer, upload_placement, upload_recovery
 from app.services.upload_publish import SimulatedCrash, _MoveFailed
 from app.services.work_pool import BUSY_RETRY_S
 from tests.identity_worker_fixtures import sql
+from tests.track_paths import set_track_path
 from tests.upload_commit_fixtures import (
     NOW,
     FakeCoverArt,
@@ -29,7 +30,6 @@ from tests.upload_publish_fixtures import (
     prepared_commit,
 )
 from tests.upload_validation_fixtures import item_row
-from tests.track_paths import set_track_path
 
 
 @pytest.fixture
@@ -261,7 +261,7 @@ def test_a_busy_database_while_recording_a_publish_failure_is_recorded_once_it_a
     monkeypatch.setattr(db, "fail_upload_publish", busy_twice)
     now = [float(NOW + 5)]
     worker = make_commit_worker(db, music, clock=lambda: now[0], after_prepared=publisher)
-    key = (commit["owner_id"], commit["op"])
+    (commit["owner_id"], commit["op"])
 
     outcomes = []
     for _ in range(3):
@@ -610,7 +610,7 @@ def _unrecorded(db, commit, state):
 
 def test_a_busy_owner_read_while_a_refusal_is_judged_is_a_retry(db, music, monkeypatch):
     """A busy database is never taken for "not a refusal of access"."""
-    commit, work, final = _linked_prepared(db, music)
+    commit, _work, final = _linked_prepared(db, music)
     sql(
         db,
         "UPDATE upload_commit_journal SET state = 'moved' WHERE owner_id = ? AND operation_uuid = ?",

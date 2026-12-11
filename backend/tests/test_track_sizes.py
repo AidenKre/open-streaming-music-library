@@ -11,21 +11,23 @@ import pytest
 
 from app.database.tracks import SIZE_UNCHANGED
 from app.models.track_meta_data import TrackMetaData
-from app.services import audio_identity
+from app.services import audio_identity, journal_settle
 from app.services import conversion as conversion_module
-from app.services import journal_settle
 from app.services import track_editor as track_editor_module
 from app.services.settle_check import Refresh, make_settle_refresh
-from app.services.track_locks import TrackLocks
 from app.services.track_edit import WriteMode
 from app.services.track_editor import MasterSwapPending, TrackEditor
+from app.services.track_locks import TrackLocks
 from tests import conversion_fixtures as conv
 from tests.crash import Crash
-from tests.identity_worker_fixtures import add_journal, add_track as add_identity_track, sql
+from tests.identity_worker_fixtures import add_journal, sql
+from tests.identity_worker_fixtures import add_track as add_identity_track
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.replace_matrix_rig import master
 from tests.rows import track_of
-from tests.test_journal_settle import _sql as settle_sql, run as settle_run, world as settle_world
+from tests.test_journal_settle import _sql as settle_sql
+from tests.test_journal_settle import run as settle_run
+from tests.test_journal_settle import world as settle_world
 from tests.track_editor_fixtures import _add_track, _db, _lib
 from tests.upload_commit_fixtures import (
     FakeTagWriter,
@@ -35,7 +37,6 @@ from tests.upload_commit_fixtures import (
     ready_item,
 )
 from tests.upload_publish_fixtures import make_publisher, track_row
-
 
 # The tiny stand-in of an AAC master, and what the tag writer stand-in adds to a copy.
 _TINY_M4A = b"tiny m4a master"
@@ -413,7 +414,7 @@ def _same_format_job(tmp_path, monkeypatch):
 
 
 def test_a_refused_same_format_swap_ends_with_the_size_of_the_original(tmp_path, monkeypatch):
-    db, coordinator, track, source, job_id = _same_format_job(tmp_path, monkeypatch)
+    db, coordinator, track, source, _job_id = _same_format_job(tmp_path, monkeypatch)
     original_size = os.stat(source).st_size
     seen = []
     _spy(db, "undo_inplace_conversion", seen)

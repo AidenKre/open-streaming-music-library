@@ -23,9 +23,10 @@ import logging
 import shutil
 import threading
 import time
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Hashable, NamedTuple
+from typing import NamedTuple
 
 from app.core.disk_room import Room, room_for
 from app.core.operator_log import operator_logger
@@ -129,7 +130,8 @@ class WaitingWork(WorkerThread):
                     answer = room_for(
                         room.directory, room.nbytes, room.floor, reader=self._reader
                     ).answer
-                except Exception as exc:  # this entry waits on; the pass goes on
+                # Reason: This entry waits on and the pass goes on to the others.
+                except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         "the room for waiting work could not be asked (%s)", type(exc).__name__
                     )
@@ -142,7 +144,8 @@ class WaitingWork(WorkerThread):
                 entry.in_flight = True
             try:
                 entry.hand_back()
-            except Exception as exc:
+            # Reason: A failed hand-back leaves the entry waiting for the next pass.
+            except Exception as exc:  # noqa: BLE001
                 logger.warning("waiting work could not be handed back (%s)", type(exc).__name__)
                 with self._lock:
                     entry.in_flight = False

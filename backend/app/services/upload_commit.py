@@ -16,13 +16,14 @@ from typing import NamedTuple
 
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_file
+from app.core.internal_dirs import is_internal_path
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import ENTER_FOLDER, report_permission_refusal
-from app.library import folder_entry_refusal, is_plain_folder_name
+from app.core.sqlite_busy import is_sqlite_busy
 from app.database.operation_receipts import OperationConflict
-from app.models.uploads import CommitOperation, CommitRequest
-from app.core.internal_dirs import is_internal_path
+from app.library import folder_entry_refusal, is_plain_folder_name
 from app.models.track_meta_data import TrackMetaData
+from app.models.uploads import CommitOperation, CommitRequest
 from app.services import (
     audio_identity,
     metadata,
@@ -46,20 +47,20 @@ from app.services.storage_ledger import UPLOAD_WORK_RESERVE, InsufficientStorage
 from app.services.upload_errors import (
     UploadError,
     commit_disk_full,
+    operation_conflict,
     tag_write_failed,
+    tag_write_unsupported,
     upload_commit_failed,
     upload_digest_mismatch,
-    upload_prepared_unreadable,
-    upload_source_missing,
-    upload_storage_refused,
-    operation_conflict,
-    tag_write_unsupported,
     upload_item_not_committable,
     upload_item_not_found,
     upload_library_changed,
     upload_library_unusable,
     upload_permission_refused,
+    upload_prepared_unreadable,
     upload_review_version_conflict,
+    upload_source_missing,
+    upload_storage_refused,
 )
 from app.services.upload_journal import (
     commit_journal_fields,
@@ -68,7 +69,6 @@ from app.services.upload_journal import (
 )
 from app.services.upload_receipt import ReceiptFiles, owner_dir, remove_verified
 from app.services.upload_validation import staged_identity_from_row
-from app.core.sqlite_busy import is_sqlite_busy
 from app.services.work_pool import (
     BUSY_RETRY_S,
     WIDE_DECODE_SLOTS,
@@ -318,7 +318,8 @@ class _ClaimState:
     row: dict | None = None
     reservation_id: int | None = None
     prepared: dict | None = None
-    art: _Art = _Art()
+    # Reason: _Art is an immutable named tuple, so one shared default is safe.
+    art: _Art = _Art()  # noqa: RUF009
     job_n: Iterator[int] = field(default_factory=lambda: itertools.count(1))
     resume: _ImportKey | None = None
     failure: _ListKey | None = None  # a failure or a lease release handed back
@@ -507,7 +508,8 @@ class UploadCommitWorker(PooledPollingWorker):
             try:
                 self._ledger.release(state.reservation_id)
                 state.reservation_id = None
-            except Exception as e:
+            # Reason: A reservation not released is logged; the lease is still given back.
+            except Exception as e:  # noqa: BLE001
                 log.warning("commit work reservation not released: %s", type(e).__name__)
         self._database.release_upload_commit_lease(
             owner_id=claimed["owner_id"],
@@ -634,7 +636,7 @@ class UploadCommitWorker(PooledPollingWorker):
         tried once more one ``idle_poll_s`` of the clock later, or with a list of
         waiting work when the list hands it back; it is never given up."""
         key = only
-        owner, operation = key
+        owner, _operation = key
         try:
             row = next(
                 (
@@ -734,7 +736,8 @@ class UploadCommitWorker(PooledPollingWorker):
             removed = remove_verified(ReceiptFiles(), work)
             if not removed:
                 log.warning("commit work copy not removed")
-        except Exception as e:
+        # Reason: A work copy not removed is logged and its reservation kept with the failure.
+        except Exception as e:  # noqa: BLE001
             log.warning("commit work copy not removed: %s", type(e).__name__)
         return self._record_failure(claimed, exc, error, item_state, removed, state)
 
@@ -761,7 +764,8 @@ class UploadCommitWorker(PooledPollingWorker):
                 retryable=error.retryable,
                 now=int(self._clock()),
             )
-        except Exception as e:
+        # Reason: Any failed write is sorted below: waited on, or logged and given back.
+        except Exception as e:  # noqa: BLE001
             if self._waiting_work is not None and (is_disk_full(e) or (late and is_sqlite_busy(e))):
                 with self._failures_lock:
                     self._failures[key] = _UnrecordedFailure(
@@ -805,7 +809,8 @@ class UploadCommitWorker(PooledPollingWorker):
                     owner_id=claimed["owner_id"],
                     operation_uuid=claimed["operation_uuid"],
                 )
-            except Exception as e:
+            # Reason: Artwork not released is logged; the failure is already recorded.
+            except Exception as e:  # noqa: BLE001
                 log.warning("commit artwork not released: %s", type(e).__name__)
         return "failed"
 
@@ -821,7 +826,8 @@ class UploadCommitWorker(PooledPollingWorker):
             self._unusable_named.add(owner_id)
         try:
             folder = self._database.get_user(owner_id)["library_folder"]
-        except Exception:
+        # Reason: A library folder that cannot be read is named by a placeholder.
+        except Exception:  # noqa: BLE001
             folder = None
         shown = (
             folder
@@ -864,7 +870,8 @@ class UploadCommitWorker(PooledPollingWorker):
         if state.reservation_id is not None:
             try:
                 self._ledger.release(state.reservation_id)
-            except Exception as e:
+            # Reason: A reservation not released is logged; the leases are still given back.
+            except Exception as e:  # noqa: BLE001
                 log.warning("commit work reservation not released: %s", type(e).__name__)
         key = ("upload commit lease", claimed["owner_id"], claimed["operation_uuid"])
         try:
@@ -1128,7 +1135,8 @@ class UploadCommitWorker(PooledPollingWorker):
             self._cover_art.release_for_commit(
                 result.cover_art_id, owner_id=owner, operation_uuid=operation
             )
-        except Exception as e:
+        # Reason: Artwork not released is logged and must not change the commit outcome.
+        except Exception as e:  # noqa: BLE001
             log.warning("unrecorded commit artwork not released: %s", type(e).__name__)
 
     def _verify_digest(self, claimed, work, probed, job_id, *, copy_verified=False):

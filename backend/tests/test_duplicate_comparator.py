@@ -246,7 +246,7 @@ def test_the_less_diverse_side_sets_the_penalty():
     b = list(a)
     for i in range(200, 400):  # new, distinct coarse keys in b's second half
         b[i] = ((5000 + i) << KEY_SHIFT) | (a[i] & LOW_MASK)
-    flipped = sum(bin(x ^ y).count("1") for x, y in zip(a, b))
+    flipped = sum(bin(x ^ y).count("1") for x, y in zip(a, b, strict=False))
     raw = 1 - flipped / (32 * 400)
     diversity_a = (30 + 10) / 400 + 0.5  # 0.6; b is >= 1 (capped)
     expected = raw ** (8 - 7 * diversity_a)

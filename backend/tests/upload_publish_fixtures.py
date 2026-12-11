@@ -2,7 +2,6 @@
 library tracks, all plain SQL (never the code under test)."""
 
 import json
-from typing import Optional, Union
 
 from app.services.audio_identity import AudioIdentity, identity_to_columns
 from tests.identity_worker_fixtures import add_track, sql
@@ -37,11 +36,11 @@ def prepared_commit(
     music,
     staged=None,
     *,
-    acks: Union[str, dict, None] = None,
-    identity: Optional[AudioIdentity] = None,
+    acks: str | dict | None = None,
+    identity: AudioIdentity | None = None,
     content: bytes = b"audio-A",
     state: str = "prepared",
-    owner_id: Optional[int] = None,
+    owner_id: int | None = None,
     **ready_kwargs,
 ) -> dict:
     """An accepted commit turned into a journal in ``state`` (default prepared)
@@ -75,10 +74,10 @@ def library_track(
     music,
     content: bytes = b"audio-A",
     *,
-    owner_id: Optional[int] = None,
+    owner_id: int | None = None,
     exact_state: str = "current",
-    digest: Optional[str] = ...,  # type: ignore[assignment]
-    identity: Optional[dict] = None,
+    digest: str | None = ...,  # type: ignore[assignment]
+    identity: dict | None = None,
 ) -> str:
     """A library track whose exact identity follows ``content`` (override with
     ``digest``/``exact_state``; ``identity`` replaces columns wholesale)."""
@@ -100,7 +99,7 @@ def import_item(
     music,
     track_uuid: str,
     *,
-    owner_id: Optional[int] = None,
+    owner_id: int | None = None,
     state: str = "imported",
     acks_for: tuple = (),
 ) -> dict:
@@ -130,7 +129,11 @@ def import_item(
 import sqlite3  # noqa: E402
 
 from app.services.upload_publish import SimulatedCrash, UploadPublisher  # noqa: E402
-from tests.upload_commit_fixtures import FakeArt, FakeCoverArt, make_commit_worker  # noqa: E402,F401
+from tests.upload_commit_fixtures import (  # noqa: E402,F401
+    FakeArt,
+    FakeCoverArt,
+    make_commit_worker,
+)
 
 
 class FakeSignal:
@@ -150,7 +153,7 @@ class FakeSignal:
 class RecordingSeam:
     """A seam that records its points and raises SimulatedCrash at ``crash_at``."""
 
-    def __init__(self, crash_at: Optional[str] = None):
+    def __init__(self, crash_at: str | None = None):
         self.points: list[str] = []
         self.crash_at = crash_at
 
@@ -161,20 +164,20 @@ class RecordingSeam:
 
 
 def make_publisher(db, music, **overrides) -> UploadPublisher:
-    kwargs = dict(
-        uploads_root=music / ".uploads",
-        music_library_dir=music,
-        cover_art=FakeCoverArt(),
-        identity_signal=FakeSignal(),
-        fingerprinter_present=False,
-        clock=lambda: 1_700_000_100,
-        extract_art=FakeArt(None),
-    )
+    kwargs = {
+        "uploads_root": music / ".uploads",
+        "music_library_dir": music,
+        "cover_art": FakeCoverArt(),
+        "identity_signal": FakeSignal(),
+        "fingerprinter_present": False,
+        "clock": lambda: 1_700_000_100,
+        "extract_art": FakeArt(None),
+    }
     kwargs.update(overrides)
     return UploadPublisher(db, **kwargs)
 
 
-def track_row(db, track_uuid: str) -> Optional[dict]:
+def track_row(db, track_uuid: str) -> dict | None:
     rows = sql(db, "SELECT * FROM tracks WHERE uuid_id = ?", (track_uuid,))
     return rows[0] if rows else None
 

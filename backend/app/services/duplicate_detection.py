@@ -12,8 +12,9 @@ import math
 import sqlite3
 import struct
 import urllib.parse
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from typing import Literal, Sequence
+from typing import Literal
 
 from app.core.owner import _require_owner
 from app.core.upload_states import STAGED_MATCH_STATES
@@ -58,7 +59,7 @@ class MatcherParams:
     duration_tolerance_frac: float
 
     @classmethod
-    def from_settings(cls, settings) -> "MatcherParams":
+    def from_settings(cls, settings) -> MatcherParams:
         return cls(
             max_offset=settings.fp_max_offset,
             min_overlap=settings.fp_min_overlap,
@@ -508,7 +509,8 @@ _helper_connection: tuple[str, sqlite3.Connection] | None = None
 
 
 def _helper_connection_to(database_path: str) -> sqlite3.Connection:
-    global _helper_connection
+    # Reason: The helper process keeps its one read-only connection in this module.
+    global _helper_connection  # noqa: PLW0603
     if _helper_connection is not None and _helper_connection[0] == database_path:
         return _helper_connection[1]
     _close_helper_connection()
@@ -528,7 +530,8 @@ def _close_helper_connection() -> None:
 # The owner's other items in the waiting states whose print could match: bound
 # owner, the item left out, the algorithm, the duration window, then the states.
 _WAITING_PRINTS_SQL = (
-    "SELECT i.* FROM upload_item_audio_identity i JOIN upload_items u "
+    # Reason: Constant SQL; only the count of ? placeholders comes from a constant tuple.
+    "SELECT i.* FROM upload_item_audio_identity i JOIN upload_items u "  # noqa: S608
     "ON u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid "
     "WHERE i.owner_id = ? AND i.item_uuid IS NOT ? AND i.fp_state = 'current' AND i.fp_algorithm = ? "
     "AND i.fp_duration_s BETWEEN ? AND ? "
@@ -567,7 +570,7 @@ def fingerprint_matches(
     waiting = []
     for row in cursor.fetchall():
         try:
-            identity = identity_from_columns(dict(zip(names, row)))
+            identity = identity_from_columns(dict(zip(names, row, strict=False)))
         except ValueError as e:  # skipped and logged, as the in-process finder does
             log.warning("staged identity unreadable, skipped: %s", type(e).__name__)
             continue
@@ -623,7 +626,8 @@ def exact_library_matches(
 
 
 _STAGED_EXACT_SQL = (
-    "SELECT i.item_uuid, i.sample_rate_hz, i.channels, i.bits_per_sample "
+    # Reason: Constant SQL; only the count of ? placeholders comes from a constant tuple.
+    "SELECT i.item_uuid, i.sample_rate_hz, i.channels, i.bits_per_sample "  # noqa: S608
     "FROM upload_item_audio_identity i JOIN upload_items u "
     "ON u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid "
     "WHERE i.owner_id = ? AND i.exact_kind = ? AND i.exact_digest = ? AND i.exact_digest IS NOT NULL "

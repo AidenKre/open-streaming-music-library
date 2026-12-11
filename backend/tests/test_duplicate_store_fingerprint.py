@@ -18,7 +18,8 @@ import pytest
 from app.database.database import Database
 from app.services.duplicate_detection import DuplicateMatch, TrackRef
 from tests.fingerprint_fixtures import ALGO, fp_track
-from tests.identity_matching_test_helpers import drain as _drain, mark_stale
+from tests.identity_matching_test_helpers import drain as _drain
+from tests.identity_matching_test_helpers import mark_stale
 from tests.identity_worker_fakes import FakeFingerprinter, make_worker
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
 from tests.pending_deletion import mark_pending_deletion
@@ -49,15 +50,15 @@ def seed(db, a, b, *, kind="fingerprint", status="open", band_rank=1, score=0.95
 
 def store(db, uuid_id, matches=(), **override):
     row = identity(db, uuid_id)
-    kwargs = dict(
-        generation=row["generation"],
-        exact_state=row["exact_state"],
-        fp_state=row["fp_state"],
-        matches=tuple(matches),
-        matcher_version=V1,
-        now=NOW,
-        owner_id=db.owner_id,
-    )
+    kwargs = {
+        "generation": row["generation"],
+        "exact_state": row["exact_state"],
+        "fp_state": row["fp_state"],
+        "matches": tuple(matches),
+        "matcher_version": V1,
+        "now": NOW,
+        "owner_id": db.owner_id,
+    }
     kwargs.update(override)
     return db.store_duplicate_candidates(uuid_id, **kwargs)
 

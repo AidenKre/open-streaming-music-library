@@ -8,7 +8,7 @@ code under test.
 import sqlite3
 import uuid as uuid_mod
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 # Re-exported for the tests that import ``make_db`` from here.
 from tests.database_fixtures import make_db  # noqa: F401
@@ -30,8 +30,8 @@ def _insert_track(
     owner_id: int,
     file_path: Path | str,
     *,
-    codec: Optional[str] = "flac",
-    identity: Optional[dict[str, Any]] = None,
+    codec: str | None = "flac",
+    identity: dict[str, Any] | None = None,
 ) -> str:
     """The four writes of one track on ``conn`` (the caller commits): the
     ``tracks`` row, its metadata, its FTS row and its identity row.
@@ -73,9 +73,9 @@ def add_track(
     db,
     file_path: Path | str,
     *,
-    codec: Optional[str] = "flac",
-    owner_id: Optional[int] = None,
-    identity: Optional[dict[str, Any]] = None,
+    codec: str | None = "flac",
+    owner_id: int | None = None,
+    identity: dict[str, Any] | None = None,
 ) -> str:
     """A track (tracks + trackmetadata) with an identity row. ``identity``
     overrides the default pending row's columns; ``identity={"_none": True}``
@@ -90,7 +90,7 @@ def add_track(
     return uuid_id
 
 
-def identity(db, uuid_id: str) -> Optional[dict]:
+def identity(db, uuid_id: str) -> dict | None:
     return _identity(db, uuid_id)
 
 
@@ -101,7 +101,7 @@ def set_identity(db, uuid_id: str, **values) -> None:
     )
 
 
-def add_journal(db, uuid_id: str, intent: str = "inplace", owner_id: Optional[int] = None) -> int:
+def add_journal(db, uuid_id: str, intent: str = "inplace", owner_id: int | None = None) -> int:
     conn = sqlite3.connect(db.context.database_path)
     try:
         jid = conn.execute(

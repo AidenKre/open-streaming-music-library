@@ -474,7 +474,8 @@ class QueueRepository {
   }) async {
     final notRemoved = removedUuids.isEmpty
         ? ''
-        : ' AND qsi.uuid_id NOT IN (${List.filled(removedUuids.length, '?').join(', ')})';
+        : ' AND qsi.uuid_id NOT IN '
+              '(${List.filled(removedUuids.length, '?').join(', ')})';
     final row = await _db
         .customSelect(
           'SELECT po.item_id AS item_id '
@@ -507,7 +508,8 @@ class QueueRepository {
           'INNER JOIN queue_session_items AS qsi ON po.item_id = qsi.item_id '
           'INNER JOIN tracks AS t ON qsi.uuid_id = t.uuid_id '
           'WHERE po.session_id = ? AND po.play_position < ? '
-          'AND qsi.uuid_id NOT IN (${List.filled(removedUuids.length, '?').join(', ')}) '
+          'AND qsi.uuid_id NOT IN '
+          '(${List.filled(removedUuids.length, '?').join(', ')}) '
           'ORDER BY po.play_position DESC LIMIT 1',
           variables: [
             Variable.withInt(sessionId),
@@ -1013,7 +1015,8 @@ class QueueRepository {
 
     final placeholders = List.filled(uuids.length, '?').join(', ');
     final itemIdSubquery =
-        'SELECT item_id FROM queue_session_items WHERE uuid_id IN ($placeholders)';
+        'SELECT item_id FROM queue_session_items WHERE '
+        'uuid_id IN ($placeholders)';
 
     // Land each session whose current item is being removed, before the
     // play-order rows go (the removed current's play_position is needed).
@@ -1287,8 +1290,10 @@ class QueueRepository {
 
   Future<void> _seedPlayOrderFromCanonical(int sessionId) {
     return _db.customStatement(
-      'INSERT INTO queue_session_play_order (session_id, play_position, item_id) '
-      'SELECT session_id, ROW_NUMBER() OVER (ORDER BY position ASC) - 1, item_id '
+      'INSERT INTO queue_session_play_order (session_id, '
+      'play_position, item_id) '
+      'SELECT session_id, ROW_NUMBER() '
+      'OVER (ORDER BY position ASC) - 1, item_id '
       'FROM queue_session_items '
       'WHERE session_id = ? AND queue_type = ? '
       'ORDER BY position ASC',
@@ -1543,7 +1548,8 @@ class QueueRepository {
           'SELECT qsi.item_id '
           'FROM queue_session_play_order AS po '
           'INNER JOIN queue_session_items AS qsi ON po.item_id = qsi.item_id '
-          'WHERE po.session_id = ? AND po.play_position > ? AND qsi.queue_type = ? '
+          'WHERE po.session_id = ? AND po.play_position > ? '
+          'AND qsi.queue_type = ? '
           'ORDER BY $orderClause',
           variables: [
             Variable.withInt(sessionId),
@@ -1613,8 +1619,10 @@ class QueueRepository {
     final orderClause = _buildTrackOrderClause(orderBy);
 
     var sql =
-        'INSERT INTO queue_session_items (session_id, queue_type, position, uuid_id) '
-        'SELECT ?, ?, ROW_NUMBER() OVER (ORDER BY $orderClause) - 1, tm.uuid_id '
+        'INSERT INTO queue_session_items (session_id, queue_type, '
+        'position, uuid_id) '
+        'SELECT ?, ?, ROW_NUMBER() OVER (ORDER BY $orderClause) '
+        '- 1, tm.uuid_id '
         'FROM trackmetadata AS tm '
         'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id';
 

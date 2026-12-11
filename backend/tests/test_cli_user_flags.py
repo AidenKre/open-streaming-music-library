@@ -12,8 +12,13 @@ from app.auth.passwords import verify_password
 from app.auth.sessions import hash_token
 from app.core.instance_lock import acquire_instance_lock
 from tests.auth_helpers import create_session
-from tests.cli_fixtures import ADMIN, add_user, run_cli, sql
-from tests.cli_fixtures import cli_test_settings  # noqa: F401
+from tests.cli_fixtures import (
+    ADMIN,
+    add_user,
+    cli_test_settings,  # noqa: F401
+    run_cli,
+    sql,
+)
 
 NEW_PASSWORD = "a-good-new-password"
 
@@ -147,7 +152,7 @@ def test_non_delete_commands_run_while_the_server_holds_the_flock(db, settings, 
     lock = acquire_instance_lock(settings.app_data_dir)
     try:
         extra = {"list": [], "set-storage-limit": ["Sam", "200G"]}.get(command, ["Sam"])
-        argv = ["users", command] + extra
+        argv = ["users", command, *extra]
         result = run_cli(settings, tmp_path, *argv, prompt=_prompts(NEW_PASSWORD, NEW_PASSWORD))
     finally:
         lock.release()

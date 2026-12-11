@@ -1,5 +1,6 @@
 """Server deletion: the deletion worker and the execution of one target."""
 
+import contextlib
 import enum
 import logging
 import os
@@ -8,6 +9,7 @@ import stat
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import ClassVar
 
 from app.core.durable_fs import fsync_dir
 from app.core.owner import ANY_OWNER
@@ -162,7 +164,8 @@ class DeletionExecutor:
         try:
             self._at("after_claim")
             outcome = self.execute(item)  # "pending": a keep site requeued it
-        except Exception as exc:  # never BaseException: a simulated kill escapes
+        # Reason: Never BaseException, so a simulated kill escapes; any step error is released.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("deletion step failed: %s", type(exc).__name__)
             try:
                 outcome = self._release(item, held=False, cause=exc)
@@ -181,11 +184,11 @@ class DeletionExecutor:
         # Deferred: deletion_recovery imports this module.
         from app.services.deletion_recovery import settle_uncommitted_journal
 
-        key = dict(
-            owner_id=item["owner_id"],
-            operation_uuid=item["operation_uuid"],
-            uuid_id=item["uuid_id"],
-        )
+        key = {
+            "owner_id": item["owner_id"],
+            "operation_uuid": item["operation_uuid"],
+            "uuid_id": item["uuid_id"],
+        }
         row = self._database.get_deletion_journal(**key)
         if row is None:
             return self._requeue(item, cause)
@@ -200,7 +203,8 @@ class DeletionExecutor:
                 lock_timeout_s=self._lock_timeout_s,
                 held=held,
             )
-        except Exception as exc:
+        # Reason: An exception is never a verdict; the item ends as needing recovery.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("deletion journal verdict failed: %s", type(exc).__name__)
             cleared = False
         if cleared:
@@ -264,7 +268,8 @@ class DeletionExecutor:
                 pending = self._database.deletion_job_has_pending_items(
                     owner_id=job[0], operation_uuid=job[1]
                 )
-            except Exception:
+            # Reason: An unreadable pending count flushes the deferred cleanups now.
+            except Exception:  # noqa: BLE001
                 pending = False
             if not pending:
                 self.flush_cleanups()
@@ -344,11 +349,11 @@ class DeletionExecutor:
             except PathEscapesRoot:
                 return self._finish(item, "failed", error="path_rejected"), None
             identity = (verdict.st.st_dev, verdict.st.st_ino, verdict.st.st_size)
-        key = dict(
-            owner_id=owner,
-            operation_uuid=item["operation_uuid"],
-            uuid_id=item["uuid_id"],
-        )
+        key = {
+            "owner_id": owner,
+            "operation_uuid": item["operation_uuid"],
+            "uuid_id": item["uuid_id"],
+        }
         deletion = _Deletion(
             item=item, key=key, original=original, quarantine=quarantine, identity=identity
         )
@@ -373,7 +378,8 @@ class DeletionExecutor:
             if not missing:
                 try:
                     move = file_ops.move_file(original, quarantine)
-                except Exception as exc:
+                # Reason: A raise while moving, such as EACCES on the paths, is a failed move.
+                except Exception as exc:  # noqa: BLE001
                     # A raise (e.g. EACCES while looking at the paths) is a failed move.
                     logger.warning("deletion move failed: %s", type(exc).__name__)
                     move = file_ops.MoveResult(moved=False)
@@ -390,7 +396,9 @@ class DeletionExecutor:
                 self._at("after_rename")
                 try:
                     self._database.mark_deletion_moved(**key, now=int(self._clock()))
-                except Exception as exc:
+                # Reason: The stage update is advisory: recovery reads the files, so any failure is
+                # logged.
+                except Exception as exc:  # noqa: BLE001
                     # The stage update is advisory: recovery reads the files.
                     logger.warning("deletion stage update failed: %s", type(exc).__name__)
                 self._at("after_moved")
@@ -403,14 +411,16 @@ class DeletionExecutor:
                     details=[*final_details, "storage_cleanup_pending"],
                     now=int(self._clock()),
                 )
-            except Exception as exc:
+            # Reason: Every commit failure, of any type, goes to the failed-commit re-read.
+            except Exception as exc:  # noqa: BLE001
                 if isinstance(exc, DeletionRecheckFailed):
                     reason = "conflict"
                 else:
                     reason = "busy" if is_sqlite_busy(exc) else "internal_error"
                     logger.warning("deletion commit failed: %s", type(exc).__name__)
                 return self._after_failed_commit(replace(deletion, cause=exc), reason), None
-        except Exception as exc:
+        # Reason: Any error after the journal is written releases the held item by the one rule.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("deletion failed after the journal: %s", type(exc).__name__)
             return self._release_held(item, cause=exc), None
         self._at("after_commit")
@@ -423,7 +433,8 @@ class DeletionExecutor:
     def _clear_journal(self, key) -> bool:
         try:
             return bool(self._database.clear_deletion_journal(**key))
-        except Exception as exc:
+        # Reason: A journal that could not be cleared for any reason counts as not cleared.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("deletion journal clear failed: %s", type(exc).__name__)
             return False
 
@@ -462,16 +473,16 @@ class DeletionExecutor:
         cleared = False
         try:
             state = quarantine_state(deletion.quarantine, deletion.identity)
-            if state in ("free", "other") and is_journaled_file(
-                deletion.original, deletion.identity
+            if (
+                state in ("free", "other")
+                and is_journaled_file(deletion.original, deletion.identity)
+                and self._clear_journal(deletion.key)
             ):
-                if self._clear_journal(deletion.key):
-                    cleared = True
-                    try:
-                        os.rmdir(deletion.quarantine.parent)
-                    except OSError:
-                        pass
-        except Exception as exc:
+                cleared = True
+                with contextlib.suppress(OSError):
+                    os.rmdir(deletion.quarantine.parent)
+        # Reason: Any recovery error leaves the journal uncleared and the item is released held.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("deletion rename recovery failed: %s", type(exc).__name__)
         if not cleared:
             return self._release_held(deletion.item)
@@ -488,7 +499,8 @@ class DeletionExecutor:
         item = deletion.item
         try:
             facts = self._database.read_deletion_target(item["uuid_id"], owner_id=item["owner_id"])
-        except Exception as exc:
+        # Reason: Any failed re-read releases the held item with that error as its cause.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("deletion state re-read failed: %s", type(exc).__name__)
             return self._release_held(item, cause=exc)
         if facts["state"] == "tombstone":
@@ -497,7 +509,8 @@ class DeletionExecutor:
             return self._release_held(item, cause=deletion.cause)
         try:
             return self._restore_after_failed_commit(deletion, reason)
-        except Exception as exc:
+        # Reason: Any failed restore releases the held item with that error as its cause.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("deletion restore failed: %s", type(exc).__name__)
             return self._release_held(item, cause=exc)
 
@@ -539,11 +552,11 @@ class DeletionExecutor:
         recovery). The caller has already checked the row's paths; ``_cleanup``
         keeps its own identity proof before the unlink."""
         missing = row["master_missing"] == 1
-        key = dict(
-            owner_id=row["owner_id"],
-            operation_uuid=row["operation_uuid"],
-            uuid_id=row["uuid_id"],
-        )
+        key = {
+            "owner_id": row["owner_id"],
+            "operation_uuid": row["operation_uuid"],
+            "uuid_id": row["uuid_id"],
+        }
         identity = (
             None if row["src_dev"] is None else (row["src_dev"], row["src_ino"], row["src_size"])
         )
@@ -581,12 +594,11 @@ class DeletionExecutor:
             root = library_root(self._music_library_dir, user)
             file_ops.prune_empty_dirs(deletion.original.parent, root)
             if quarantine is not None:
-                try:
+                with contextlib.suppress(OSError):
                     os.rmdir(quarantine.parent)
-                except OSError:
-                    pass
             self._database.finish_deletion_cleanup(**deletion.key, details=final_details)
-        except Exception as exc:
+        # Reason: The deletion is committed; any cleanup failure is retried by the janitor.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("deletion storage cleanup incomplete: %s", type(exc).__name__)
 
     def _finish(self, item, status, *, error=None, tombstone_revision=None, details=()):
@@ -621,12 +633,17 @@ class DeletionWorker(PollingWorkerThread):
 
     # What the shared polling base is told for each result of a step: it waits
     # its idle interval after "idle" and "error".
-    _OUTCOME = {RunResult.IDLE: "idle", RunResult.DONE: "done", RunResult.RELEASED: "error"}
+    _OUTCOME: ClassVar[dict[RunResult, str]] = {
+        RunResult.IDLE: "idle",
+        RunResult.DONE: "done",
+        RunResult.RELEASED: "error",
+    }
 
     def process_one(self):
         try:
             outcome = self._OUTCOME[self._executor.run_one()]
-        except Exception as exc:
+        # Reason: One escaping error would end the thread; the item's own state says why.
+        except Exception as exc:  # noqa: BLE001
             # One escaping would end the thread; the item's own state says why.
             logger.warning("deletion worker step failed: %s", type(exc).__name__)
             outcome = "error"
@@ -641,6 +658,7 @@ class DeletionWorker(PollingWorkerThread):
         if self._janitor is not None and self._clock() >= self._janitor_due:
             try:
                 self._janitor.retry_cleanups()
-            except Exception as exc:
+            # Reason: A failed janitor pass must not end the worker thread; it runs again when due.
+            except Exception as exc:  # noqa: BLE001
                 logger.warning("deletion janitor pass failed: %s", type(exc).__name__)
             self._janitor_due = self._clock() + self._janitor_interval_s

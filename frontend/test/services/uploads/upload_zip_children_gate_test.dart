@@ -32,9 +32,9 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
+import 'package:frontend/services/uploads/upload_polling.dart';
 import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:frontend/services/uploads/upload_zip_children.dart';
-import 'package:frontend/services/uploads/upload_polling.dart';
 import 'package:http/http.dart' as http;
 
 import '../../helpers/fake_uploads_api.dart';

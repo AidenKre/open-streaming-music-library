@@ -29,7 +29,7 @@ PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 def _calls(client: LastfmClient):
     """Each of the four calls, with a matching ok reply."""
     return [
-        (lambda: client.get_token(), ok_token("tok")),
+        (client.get_token, ok_token("tok")),
         (lambda: client.get_session(planted.TOKEN), ok_session("someone", "k")),
         (
             lambda: client.scrobble(
@@ -143,5 +143,5 @@ def test_the_body_is_utf8():
     client.update_now_playing(planted.SESSION_KEY, {"artist": "Björk", "track": "Jóga"})
 
     body = fake.requests[0].content
-    assert "Bj%C3%B6rk".encode() in body
+    assert b"Bj%C3%B6rk" in body
     assert dict(fake.form())["artist"] == "Björk"

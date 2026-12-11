@@ -6,12 +6,13 @@ import hashlib
 import json
 import logging
 import math
+import os
 import re
 import time
-import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from app.core.media_types import is_lossless, is_lossy
 from app.services.ffmpeg_runner import (
@@ -22,11 +23,7 @@ from app.services.ffmpeg_runner import (
     scaled_timeout,
     thread_args,
 )
-from app.services.media_input import ffmpeg_input_args
 from app.services.identity_reasons import (
-    CaptureFailed,
-    reason_for_capture_exception,
-    reason_for_exit,
     REASON_DECODE_ERROR,
     REASON_DURATION_UNKNOWN,
     REASON_EMPTY_FINGERPRINT,
@@ -35,13 +32,19 @@ from app.services.identity_reasons import (
     REASON_MASTER_MISSING,
     REASON_OUTPUT_ERROR,
     REASON_PROBE_ERROR,
-    REASON_TIMEOUT,
     REASON_TOOL_MISSING,
+    CaptureFailed,
+    reason_for_capture_exception,
+    reason_for_exit,
 )
+from app.services.media_input import ffmpeg_input_args
 
 if TYPE_CHECKING:
     from app.services.duplicate_detection import MatcherParams
     from app.services.fingerprinter import Fingerprinter
+
+# Re-exported: other modules import these from here.
+__all__ = ["REASON_KILLED", "REASON_TOOL_MISSING"]
 
 logger = logging.getLogger(__name__)
 
@@ -72,18 +75,18 @@ _SHA256_RE = re.compile(r"SHA256=([0-9a-fA-F]{64})")
 class ExactAudioHash:
     kind: str
     digest: str
-    sample_rate_hz: Optional[int]
-    channels: Optional[int]
-    bits_per_sample: Optional[int]
+    sample_rate_hz: int | None
+    channels: int | None
+    bits_per_sample: int | None
 
 
 @dataclass(frozen=True)
 class ExactUnavailable:
     state: str
-    reason: Optional[str]
+    reason: str | None
 
 
-def _positive_int(value: Any) -> Optional[int]:
+def _positive_int(value: Any) -> int | None:
     """Robust int parse ("44100", 44100, "N/A", 0, None); non-positive or
     unparseable is None (unknown is not zero)."""
     if isinstance(value, bool):
@@ -95,7 +98,7 @@ def _positive_int(value: Any) -> Optional[int]:
     return n if n > 0 else None
 
 
-def _probe(path: Path, options: ToolOptions) -> tuple[Optional[int], Optional[int], Optional[int]]:
+def _probe(path: Path, options: ToolOptions) -> tuple[int | None, int | None, int | None]:
     cmd = [
         "ffprobe",
         "-v",
@@ -132,7 +135,7 @@ _EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 
 def compute_exact(
     path: Path,
-    codec_hint: Optional[str],
+    codec_hint: str | None,
     *,
     options: ToolOptions = NO_OPTIONS,
 ) -> ExactAudioHash | ExactUnavailable:
@@ -159,8 +162,8 @@ def compute_exact(
     else:
         return ExactUnavailable("unsupported", None)
 
-    returncode: Optional[int] = None
-    error_type: Optional[str] = None
+    returncode: int | None = None
+    error_type: str | None = None
     try:
         if not path.is_file():
             raise CaptureFailed(REASON_MASTER_MISSING)
@@ -203,7 +206,8 @@ def compute_exact(
             # No audio: nothing to hash, never an identity.
             raise CaptureFailed(REASON_DECODE_ERROR, result.returncode)
         return ExactAudioHash(kind, digest, rate, channels, bits)
-    except Exception as e:
+    # Reason: Any capture failure is mapped to a reason and the hash left unavailable.
+    except Exception as e:  # noqa: BLE001
         reason, error_type, returncode = reason_for_capture_exception(e)
     logger.warning(
         "exact audio hash failed: reason=%s kind=%s codec=%s returncode=%s error=%s",
@@ -220,8 +224,8 @@ def check_strict_decode(
     path: Path,
     *,
     options: ToolOptions = NO_OPTIONS,
-    audio_end: Optional[int] = None,
-) -> Optional[str]:
+    audio_end: int | None = None,
+) -> str | None:
     """Decode the first audio stream once in strict mode, before a lossless
     conversion: None when it decodes cleanly, else one fixed ``REASON_*``
     (``decode_error`` means damaged audio).
@@ -240,8 +244,8 @@ def check_strict_decode(
     it states its total samples and rate): shorter means frames are missing
     (``decode_error``), no usable progress report is ``output_error``.
     """
-    returncode: Optional[int] = None
-    error_type: Optional[str] = None
+    returncode: int | None = None
+    error_type: str | None = None
     try:
         if not path.is_file():
             raise CaptureFailed(REASON_MASTER_MISSING)
@@ -293,7 +297,8 @@ def check_strict_decode(
         if reason == REASON_DECODE_ERROR:
             reason = REASON_INTERNAL_ERROR
         raise CaptureFailed(reason, result.returncode)
-    except Exception as e:
+    # Reason: Any decode check failure is mapped to a reason and logged, never raised.
+    except Exception as e:  # noqa: BLE001
         reason, error_type, returncode = reason_for_capture_exception(e)
     logger.warning(
         "strict decode failed: reason=%s returncode=%s error=%s",
@@ -304,7 +309,7 @@ def check_strict_decode(
     return reason
 
 
-def _flac_streaminfo_length(path: Path) -> Optional[tuple[int, int]]:
+def _flac_streaminfo_length(path: Path) -> tuple[int, int] | None:
     """``(total_samples, sample_rate)`` from the FLAC STREAMINFO in the file's
     first 42 bytes, or None when there is none or it does not state both."""
     try:
@@ -325,9 +330,9 @@ def _flac_streaminfo_length(path: Path) -> Optional[tuple[int, int]]:
     return (total, rate) if total > 0 and rate > 0 else None
 
 
-def _progress_end_out_time_us(stdout: bytes) -> Optional[int]:
+def _progress_end_out_time_us(stdout: bytes) -> int | None:
     """The positive ``out_time_us`` of ffmpeg's ``progress=end`` report, else None."""
-    out_time: Optional[str] = None
+    out_time: str | None = None
     for line in stdout.decode("utf-8", errors="replace").splitlines():
         key, sep, value = line.strip().partition("=")
         if not sep:
@@ -356,14 +361,14 @@ _TRAILER_MAX_ROUNDS = 8
 _PADDING_CHUNK_BYTES = 64 * 1024
 
 
-def _id3v1_size(f: Any, end: int) -> Optional[int]:
+def _id3v1_size(f: Any, end: int) -> int | None:
     if end < _ID3V1_SIZE:
         return None
     f.seek(end - _ID3V1_SIZE)
     return _ID3V1_SIZE if f.read(3) == b"TAG" else None
 
 
-def _apev2_size(f: Any, end: int) -> Optional[int]:
+def _apev2_size(f: Any, end: int) -> int | None:
     if end < _APE_FOOTER_SIZE:
         return None
     f.seek(end - _APE_FOOTER_SIZE)
@@ -417,7 +422,7 @@ def _ape_items_parse(items: bytes, item_count: int) -> bool:
     return pos == len(items)
 
 
-def _zero_padding_size(f: Any, end: int) -> Optional[int]:
+def _zero_padding_size(f: Any, end: int) -> int | None:
     """Length of the trailing run of zero bytes before ``end`` (0 when none),
     or None when the run is longer than ``TRAILING_PADDING_MAX_BYTES``."""
     run = 0
@@ -434,7 +439,7 @@ def _zero_padding_size(f: Any, end: int) -> Optional[int]:
     return run if run <= TRAILING_PADDING_MAX_BYTES else None
 
 
-def _strip_trailers(path: Path) -> Optional[tuple[int, int]]:
+def _strip_trailers(path: Path) -> tuple[int, int] | None:
     """``(end, last_zero_run)`` for :func:`audio_end_without_trailer`:
     ``last_zero_run`` is the length of the zero run when the last round that
     removed bytes was a zero-padding strip, else 0. None as that function."""
@@ -462,7 +467,7 @@ def _strip_trailers(path: Path) -> Optional[tuple[int, int]]:
     return (end, last_zero_run) if end < size else None
 
 
-def audio_end_without_trailer(path: Path) -> Optional[int]:
+def audio_end_without_trailer(path: Path) -> int | None:
     """Byte length of ``path`` without the trailers it recognises, or None
     when none is recognised, nothing would be left, or the file cannot be read.
 
@@ -499,7 +504,7 @@ def measure_decoded_duration(
     path: Path,
     *,
     options: ToolOptions = NO_OPTIONS,
-) -> Optional[float]:
+) -> float | None:
     """Measure a file's decoded full-track duration in seconds by decoding it once.
     Used only when the tool and the track's stored duration are unknown
     (e.g. a FLAC written to a pipe has no header duration). Returns None for any
@@ -543,7 +548,7 @@ class FingerprintIdentity:
     state: str
     backend: str
     algorithm: str
-    duration_s: Optional[float]
+    duration_s: float | None
     items: tuple[int, ...]
 
 
@@ -556,10 +561,10 @@ class FingerprintUnavailable:
 
 def compute_fingerprint(
     path: Path,
-    fingerprinter: "Fingerprinter",
+    fingerprinter: Fingerprinter,
     *,
-    params: "MatcherParams",
-    known_duration_s: Optional[float] = None,
+    params: MatcherParams,
+    known_duration_s: float | None = None,
     options: ToolOptions = NO_OPTIONS,
 ) -> FingerprintIdentity | FingerprintUnavailable:
     """Fingerprint one file and classify it. Never raises; an unexpected
@@ -601,7 +606,9 @@ def compute_fingerprint(
             # absorbed by the +-fp_max_offset search.
             try:
                 measured = measure_decoded_duration(path, options=options)
-            except Exception as e:
+            # Reason: Any duration measuring failure makes the fingerprint unavailable with its
+            # reason.
+            except Exception as e:  # noqa: BLE001
                 reason, error_type, _ = reason_for_capture_exception(e)
                 logger.warning("decoded duration failed: reason=%s error=%s", reason, error_type)
                 return FingerprintUnavailable(reason)
@@ -612,7 +619,8 @@ def compute_fingerprint(
         return FingerprintIdentity(
             state, fingerprinter.name, fingerprinter.algorithm, duration, tuple(raw.items)
         )
-    except Exception as e:
+    # Reason: An unexpected fingerprint error must not stop the identity pass; it is unavailable.
+    except Exception as e:  # noqa: BLE001
         logger.warning("compute_fingerprint failed: %s", type(e).__name__)
         return FingerprintUnavailable(REASON_INTERNAL_ERROR)
 
@@ -620,12 +628,12 @@ def compute_fingerprint(
 @dataclass(frozen=True)
 class AudioIdentity:
     exact: ExactAudioHash | ExactUnavailable
-    tool_versions: Optional[str]
+    tool_versions: str | None
     computed_at: int
     fingerprint: FingerprintIdentity | FingerprintUnavailable | None = None
 
 
-_tool_versions_cache: Optional[str] = None
+_tool_versions_cache: str | None = None
 
 
 _TOOL_VERSIONS_TIMEOUT_S = 10
@@ -633,7 +641,7 @@ _TOOL_VERSIONS_MAX_STDOUT_BYTES = 16 * 1024
 _FFMPEG_VERSION_RE = re.compile(r"ffmpeg version (\S+)")
 
 
-def split_tool_versions(versions: Optional[str]) -> tuple[Optional[str], Optional[str]]:
+def split_tool_versions(versions: str | None) -> tuple[str | None, str | None]:
     """``(ffmpeg part, fingerprinter part)`` of a stored/current tool-versions
     string: the text before the first ``"; "`` (or the whole string) and the text
     after it (None when absent). None splits to (None, None). The failed-row
@@ -644,7 +652,7 @@ def split_tool_versions(versions: Optional[str]) -> tuple[Optional[str], Optiona
     return head, (tail if sep else None)
 
 
-def tool_versions(*, fingerprinter: Any = None, options: ToolOptions = NO_OPTIONS) -> Optional[str]:
+def tool_versions(*, fingerprinter: Any = None, options: ToolOptions = NO_OPTIONS) -> str | None:
     """``"ffmpeg <ver>"`` from ``ffmpeg -version``, or None; with a
     fingerprinter ``"; <name> <tool_version>"`` is appended (e.g.
     ``"ffmpeg 8.1; fpcalc 1.6.2"``). The ffmpeg part is cached for the process
@@ -658,7 +666,7 @@ def tool_versions(*, fingerprinter: Any = None, options: ToolOptions = NO_OPTION
     return f"{ffmpeg}; {fingerprinter.name} {fingerprinter.tool_version}"
 
 
-def cached_tool_versions(*, fingerprinter: Any = None) -> Optional[str]:
+def cached_tool_versions(*, fingerprinter: Any = None) -> str | None:
     """What ``tool_versions`` gave last, from the process cache, with the
     fingerprinter part appended; None when nothing is cached. Starts no process."""
     ffmpeg = _tool_versions_cache
@@ -667,8 +675,9 @@ def cached_tool_versions(*, fingerprinter: Any = None) -> Optional[str]:
     return f"{ffmpeg}; {fingerprinter.name} {fingerprinter.tool_version}"
 
 
-def _ffmpeg_version(options: ToolOptions = NO_OPTIONS) -> Optional[str]:
-    global _tool_versions_cache
+def _ffmpeg_version(options: ToolOptions = NO_OPTIONS) -> str | None:
+    # Reason: The ffmpeg version is read once per process and kept in this module.
+    global _tool_versions_cache  # noqa: PLW0603
     if _tool_versions_cache is not None:
         return _tool_versions_cache
     try:
@@ -686,7 +695,8 @@ def _ffmpeg_version(options: ToolOptions = NO_OPTIONS) -> Optional[str]:
             return None
     except ToolNotHeld:
         raise
-    except Exception:
+    # Reason: Any failure to read the version means the ffmpeg version is unknown.
+    except Exception:  # noqa: BLE001
         return None
     _tool_versions_cache = f"ffmpeg {match.group(1)}"
     return _tool_versions_cache
@@ -713,11 +723,11 @@ def exact_match(a: Any, b: Any) -> bool:
 
 def compute_identity(
     path: Path,
-    codec_hint: Optional[str],
+    codec_hint: str | None,
     *,
-    fingerprinter: Optional["Fingerprinter"] = None,
-    known_duration_s: Optional[float] = None,
-    params: Optional["MatcherParams"] = None,
+    fingerprinter: Fingerprinter | None = None,
+    known_duration_s: float | None = None,
+    params: MatcherParams | None = None,
     options: ToolOptions = NO_OPTIONS,
 ) -> AudioIdentity:
     """The audio identity of ``path``: the exact layer and, when a
@@ -858,7 +868,7 @@ class StatSnapshot(NamedTuple):
     inode: int
 
 
-def stat_snapshot(path) -> Optional[StatSnapshot]:
+def stat_snapshot(path) -> StatSnapshot | None:
     """The snapshot of ``path``, or None when it cannot be read (missing or
     unreadable: unknown, never zero)."""
     try:
@@ -868,6 +878,6 @@ def stat_snapshot(path) -> Optional[StatSnapshot]:
     return StatSnapshot(st.st_size, st.st_mtime_ns, st.st_ino)
 
 
-def snapshot_size(snapshot: Optional[StatSnapshot]) -> Optional[int]:
+def snapshot_size(snapshot: StatSnapshot | None) -> int | None:
     """The size a snapshot holds; None (unknown, never 0) without one."""
     return None if snapshot is None else snapshot.size

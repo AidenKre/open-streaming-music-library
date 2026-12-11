@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:drift/isolate.dart' show DriftRemoteException;
+import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show protected;
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/editable_fields.dart';

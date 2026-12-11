@@ -1,11 +1,11 @@
 import 'dart:math' show Random;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/jobs_api.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';

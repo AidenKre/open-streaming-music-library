@@ -93,8 +93,9 @@ DuplicatesHeader duplicatesHeader(DuplicateSummaryDto summary) {
 
 int? _sum(int? a, int? b) => a == null || b == null ? null : a + b;
 
-/// "N tracks" plus the plural phrase, or "1 track" plus the singular one; null when unknown or zero.
-/// With [atLeast] (one part unknown) the number is only a lower bound and is worded as one.
+/// "N tracks" plus the plural phrase, or "1 track" plus the singular one; null
+/// when unknown or zero. With [atLeast] (one part unknown) the number is only a
+/// lower bound and is worded as one.
 String? _count(
   int? n, {
   required String plural,

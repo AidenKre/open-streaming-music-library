@@ -15,8 +15,6 @@ from app.services import audio_identity
 from app.services.audio_identity import ExactUnavailable
 from app.services.fingerprinter import FingerprintFailure, RawFingerprint
 from app.services.work_pool import WorkLevel, WorkPool
-from tests.pool_rig import spy_pool_condition
-from tests.tool_call_capture import bound_to
 from tests.identity_worker_fakes import (
     T0,
     VARIED_ITEMS,
@@ -27,6 +25,8 @@ from tests.identity_worker_fakes import (
     make_worker,
 )
 from tests.identity_worker_fixtures import add_track, identity
+from tests.pool_rig import spy_pool_condition
+from tests.tool_call_capture import bound_to
 
 WAITS = (60, 3600, 86400)
 
@@ -178,7 +178,7 @@ def _cleanup(pool, thread):
 
 
 def test_a_long_wait_for_a_slot_leaves_the_attempts_and_the_next_attempt_unchanged(db, music):
-    uuid_id, clock, compute, pool, spy, worker, thread, outcome = _step_waiting_for_a_slot(
+    uuid_id, clock, compute, pool, _spy, _worker, thread, outcome = _step_waiting_for_a_slot(
         db, music, []
     )
     try:
@@ -223,7 +223,7 @@ def test_a_stop_while_waiting_for_a_slot_writes_nothing(db, music):
 
 
 def test_an_attempt_that_fails_after_a_long_wait_counts_its_backoff_from_the_grant(db, music):
-    uuid_id, clock, compute, pool, spy, worker, thread, outcome = _step_waiting_for_a_slot(
+    uuid_id, clock, compute, pool, _spy, worker, thread, _outcome = _step_waiting_for_a_slot(
         db, music, [ExactUnavailable("failed", "timeout")]
     )
     try:

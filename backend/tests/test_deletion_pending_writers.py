@@ -11,6 +11,7 @@ after its journal recorded ``cover_art_id`` NULL: the art would then never be
 released. A pending track is not live, so the backfill write refuses it.
 """
 
+import itertools
 import sqlite3
 from unittest.mock import Mock, patch
 
@@ -137,7 +138,7 @@ def test_a_deletion_that_stays_pending_is_looked_at_less_and_less_often(tmp_path
         check.run_due()
 
     assert check.pending() == ["u"]
-    gaps = [b - a for a, b in zip(looks, looks[1:])]
+    gaps = [b - a for a, b in itertools.pairwise(looks)]
     assert looks[0] == 30 and gaps[:8] == [30, 60, 120, 240, 480, 960, 1920, 3840]
     assert set(gaps[8:]) == {3840}
     assert len(looks) == 29

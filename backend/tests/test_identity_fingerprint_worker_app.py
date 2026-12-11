@@ -79,7 +79,7 @@ def test_the_worker_fingerprints_with_the_apps_fingerprinter_and_the_library_con
     music = tmp_path / "music" / "admin"
     music.mkdir(parents=True)
     paths = [music / "a.flac", music / "b.flac"]
-    for path, content in zip(paths, (b"one encoding", b"another encoding")):
+    for path, content in zip(paths, (b"one encoding", b"another encoding"), strict=False):
         path.write_bytes(content)
     uuids = [_settled(db, paths[0], owner, DIGEST_A), _settled(db, paths[1], owner, DIGEST_B)]
 

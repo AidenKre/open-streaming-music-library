@@ -22,7 +22,8 @@ import logging
 import re
 import sqlite3
 import threading
-from typing import Callable, Hashable, Mapping, TypeVar
+from collections.abc import Callable, Hashable, Mapping
+from typing import TypeVar
 
 from app.core.deletion_states import DELETION_ITEM_TERMINAL_STATES
 from app.core.upload_states import ENDED_STATES
@@ -90,13 +91,15 @@ def claim(
     if from_state in terminal:
         raise ValueError("a claim never reopens a terminal state")
     cursor = conn.execute(
-        f"UPDATE {table} SET {state_column}=?, lease_boot_id=? WHERE {where} AND {state_column}=?",
+        # Reason: Table and columns come from the registered job tables; _target refuses any other
+        # table.
+        f"UPDATE {table} SET {state_column}=?, lease_boot_id=? WHERE {where} AND {state_column}=?",  # noqa: S608
         (to_state, boot_id, *values, from_state),
     )
     return _one_row(cursor)
 
 
-def claim_next(
+def claim_next[Answer](
     conn: sqlite3.Connection,
     *,
     find: Callable[[sqlite3.Connection], sqlite3.Row | None],
@@ -149,7 +152,10 @@ def cancel_requested(conn: sqlite3.Connection, table: str, key: Mapping[str, obj
     state_column, terminal, where, values = _target(table, key)
     clause, params = _not_terminal(state_column, terminal)
     row = conn.execute(
-        f"SELECT cancel_requested FROM {table} WHERE {where}{clause}", (*values, *params)
+        # Reason: Table and columns come from the registered job tables; _target refuses any other
+        # table.
+        f"SELECT cancel_requested FROM {table} WHERE {where}{clause}",  # noqa: S608
+        (*values, *params),
     ).fetchone()
     return row is not None and bool(row[0])
 

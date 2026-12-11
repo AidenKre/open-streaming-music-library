@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track, TrackMetaData
 from app.services import audio_identity, metadata, track_source
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
@@ -13,7 +14,6 @@ from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout, ToolLane
 from app.services.transcoder import ORIGINAL_QUALITY
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
 from tests.tool_stand_ins import CaptureRunner
-from app.database.tracks import SIZE_UNCHANGED
 
 # The master admin's id: only its tracks are routed to default_cache.
 ADMIN_OWNER = 1
@@ -125,9 +125,9 @@ class TestStreamQuality:
             track = _add_track_with_file(client, tmp_path, name=f"q{quality}.flac")
             seen_bitrates: list[int] = []
 
-            def payload(bitrate: int) -> bytes:
-                seen_bitrates.append(bitrate)
-                return f"BR={bitrate}-".encode("utf-8") * 50
+            def payload(bitrate: int, seen=seen_bitrates) -> bytes:
+                seen.append(bitrate)
+                return f"BR={bitrate}-".encode() * 50
 
             _install_fake_coordinator(client, payload_for_quality=payload)
 
@@ -137,7 +137,7 @@ class TestStreamQuality:
                 body = b"".join(resp.iter_bytes())
 
             assert seen_bitrates == [expected_bitrate], quality
-            assert f"BR={expected_bitrate}-".encode("utf-8") in body, quality
+            assert f"BR={expected_bitrate}-".encode() in body, quality
 
     def test_stream__transcoded__returns_bitrate_and_extension_headers(self, client, tmp_path):
         track = _add_track_with_file(client, tmp_path)
@@ -384,7 +384,6 @@ class TestStreamCodecRevisionHeaders:
     def test_revision_header__follows_track_revision_after_edit(self, client, tmp_path):
         track = _add_track_with_file(client, tmp_path, name="t.mp3", codec="mp3")
         _install_fake_coordinator(client, payload_for_quality=lambda br: b"FAKE" * 20)
-        db = client.app.state.database
         before = client.app.state.admin_library.get_track_by_uuid(track.uuid_id).revision
         new_revision = client.app.state.admin_library.apply_track_metadata_edit(
             track.uuid_id, {"title": "New"}, before, file_size=SIZE_UNCHANGED
@@ -1104,7 +1103,7 @@ class TestEncoderCoordinatorLocks:
     Locks live for the process lifetime: removing one after release would let
     a new caller create a fresh lock between a waiter waking and the removal,
     so two threads would run the encode/cache-write block in parallel. The map
-    is bounded by (track count × quality count).
+    is bounded by (track count x quality count).
     """
 
     def _make_coordinator(self, tmp_path: Path, source: Path) -> EncoderCoordinator:

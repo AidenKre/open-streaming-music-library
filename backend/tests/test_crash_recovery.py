@@ -24,7 +24,6 @@ from tests.crash import Crash
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.replace_matrix_rig import fake_read, fake_write_metadata_tags, master
 
-
 ENV = {
     "MUSIC_LIBRARY_DIR": "music",
     "APP_DATA_DIR": "data",
@@ -157,9 +156,9 @@ def test_a_second_users_committed_conversion_survives_a_kill_before_the_journal_
         monkeypatch.setattr(
             orchestrator.encoder_coordinator,
             "submit_conversion",
-            lambda fn: submitted.append(fn),
+            submitted.append,
         )
-        job_id = orchestrator.enqueue(library, track.uuid_id, "aac", 192, revision)
+        orchestrator.enqueue(library, track.uuid_id, "aac", 192, revision)
         assert submitted == [orchestrator._claim_and_run]
 
         def killed(*args, **kwargs):
@@ -184,4 +183,4 @@ def test_a_second_users_committed_conversion_survives_a_kill_before_the_journal_
         assert library.get_track_by_uuid(track.uuid_id).metadata.codec == "aac"
         assert not source.exists()
         assert library.list_journal_entries() == []
-        assert [p for p in (tmp_path / "music" / ".staging").iterdir()] == []
+        assert list((tmp_path / "music" / ".staging").iterdir()) == []

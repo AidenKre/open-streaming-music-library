@@ -4,8 +4,8 @@ actual counters. ``copy_member`` counts the bytes it actually reads, never a
 declared size."""
 
 import hashlib
-import zlib
 import zipfile
+import zlib
 
 import pytest
 
@@ -43,7 +43,13 @@ class Sink:
 
 
 def _run(src, sink=None, **kw):
-    args = dict(compressed_bytes=BIG, member_cap=BIG, budget_left=BIG, ratio=1, chunk_size=4)
+    args = {
+        "compressed_bytes": BIG,
+        "member_cap": BIG,
+        "budget_left": BIG,
+        "ratio": 1,
+        "chunk_size": 4,
+    }
     args.update(kw)
     return copy_member(src, sink or Sink(), **args)
 
@@ -81,10 +87,10 @@ def test_empty_member():
 @pytest.mark.parametrize(
     "kw,code,cap",
     [
-        (dict(member_cap=20), "upload_archive_corrupt", 20),
-        (dict(budget_left=20), "upload_archive_corrupt", 20),
-        (dict(compressed_bytes=2, ratio=10), "upload_archive_ratio_exceeded", 20),
-        (dict(compressed_bytes=0, ratio=20), "upload_archive_ratio_exceeded", 20),
+        ({"member_cap": 20}, "upload_archive_corrupt", 20),
+        ({"budget_left": 20}, "upload_archive_corrupt", 20),
+        ({"compressed_bytes": 2, "ratio": 10}, "upload_archive_ratio_exceeded", 20),
+        ({"compressed_bytes": 0, "ratio": 20}, "upload_archive_ratio_exceeded", 20),
     ],
 )
 def test_actual_counters_stop_writes(kw, code, cap):
@@ -96,9 +102,9 @@ def test_actual_counters_stop_writes(kw, code, cap):
 @pytest.mark.parametrize(
     "kw",
     [
-        dict(member_cap=20),
-        dict(budget_left=20),
-        dict(compressed_bytes=2, ratio=10),
+        {"member_cap": 20},
+        {"budget_left": 20},
+        {"compressed_bytes": 2, "ratio": 10},
     ],
 )
 def test_boundary_equal_passes(kw):
@@ -132,9 +138,8 @@ def test_real_crc_failure(tmp_path):
     corrupt_member_data(p, "a.flac")
     with zipfile.ZipFile(p) as zf:
         info = zf.getinfo("a.flac")
-        with zf.open(info) as h:
-            with pytest.raises(ValidationFailed) as ei:
-                _run(h.read, compressed_bytes=info.compress_size, ratio=10, chunk_size=16)
+        with zf.open(info) as h, pytest.raises(ValidationFailed) as ei:
+            _run(h.read, compressed_bytes=info.compress_size, ratio=10, chunk_size=16)
     assert ei.value.error.code == "upload_archive_corrupt"
 
 

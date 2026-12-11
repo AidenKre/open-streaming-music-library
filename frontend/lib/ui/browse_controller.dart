@@ -11,9 +11,7 @@ abstract interface class BrowseControls {
   Future<void> refreshLibrary();
 }
 
-final browseControlsProvider = Provider<BrowseControls>(
-  (ref) => BrowseController(ref),
-);
+final browseControlsProvider = Provider<BrowseControls>(BrowseController.new);
 
 class BrowseController implements BrowseControls {
   BrowseController(this._ref);

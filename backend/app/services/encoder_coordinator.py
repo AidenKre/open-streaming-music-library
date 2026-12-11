@@ -25,15 +25,30 @@ New encodes always land in the cache that matches the quality:
 (``default_cache`` only ever holds admin entries, so lookups stay owner-free.)
 """
 
+import contextlib
 import enum
 import logging
-import os
 import queue as _queue
 import threading
 import uuid as uuid_lib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any
+
+from app.core.operator_log import operator_logger
+from app.core.permission_refusal import read_refusal
+from app.services.encoded_cache import CACHE_FILE_SUFFIX, EncodedCache
+from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolLane, ToolOptions
+from app.services.import_outcome import file_signature
+from app.services.keyed_locks import KeyedLocks
+from app.services.metadata import get_audio_bitrate_kbps
+from app.services.transcoder import (
+    ORIGINAL_QUALITY,
+    QUALITY_BITRATES_KBPS,
+    transcode_to_aac_m4a,
+)
+from app.services.work_pool import Slot, WorkLevel, WorkPool, WorkSource, submit_for
 
 
 class EncodeCause(enum.Enum):
@@ -59,24 +74,10 @@ class PrefetchOutcome(enum.Enum):
     INVALID = "invalid"
 
 
-from app.core.operator_log import operator_logger
-from app.core.permission_refusal import read_refusal
-from app.services.encoded_cache import CACHE_FILE_SUFFIX, EncodedCache
-from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolLane, ToolOptions
-from app.services.import_outcome import file_signature
-from app.services.keyed_locks import KeyedLocks
-from app.services.metadata import get_audio_bitrate_kbps
-from app.services.transcoder import (
-    ORIGINAL_QUALITY,
-    QUALITY_BITRATES_KBPS,
-    transcode_to_aac_m4a,
-)
-from app.services.work_pool import Slot, WorkLevel, WorkPool, WorkSource, submit_for
-
 logger = logging.getLogger(__name__)
 
 
-SourceLookup = Callable[[str], Optional[Path]]
+SourceLookup = Callable[[str], Path | None]
 TranscodeFn = Callable[..., bool]
 AllUuidsFn = Callable[[], list[str]]
 
@@ -140,7 +141,7 @@ class EncodeResult:
     path: Path
     # None when the source's bitrate is unknown (passthrough of a file
     # ffprobe reported no bitrate for).
-    bitrate_kbps: Optional[int]
+    bitrate_kbps: int | None
     transcoded: bool
 
 
@@ -156,7 +157,7 @@ class GenerationToken:
         return self.cache.generation(self.uuid_id) != self.generation
 
 
-def _require_pool(pool: Optional[WorkPool]) -> WorkPool:
+def _require_pool(pool: WorkPool | None) -> WorkPool:
     """The work pool conversions and warm-up run on; only a stream's and a
     prefetch's transcode may run without one."""
     if pool is None:
@@ -216,7 +217,9 @@ class _PriorityPool:
                 return
             try:
                 task.fn(*task.args, **task.kwargs)
-            except Exception as e:  # the type only: its text may name a file
+            # Reason: One failed task must not end the pool thread; only the type is logged, as the
+            # text may name a file.
+            except Exception as e:  # noqa: BLE001
                 logger.warning("encoder pool task failed: %s", type(e).__name__)
 
     def shutdown(self, wait: bool = True, *, cancel_pending: bool = False) -> None:
@@ -245,21 +248,21 @@ class EncoderCoordinator:
     transcode_fn: TranscodeFn = transcode_to_aac_m4a
     # Two-tier cache: default_cache is unlimited and holds the server default
     # quality; cache is the LRU stream cache for on-demand requests.
-    default_cache: Optional[EncodedCache] = None
+    default_cache: EncodedCache | None = None
     default_quality: str = ORIGINAL_QUALITY
     # Every track's uuid; warm-up reads it.
-    all_uuids_fn: Optional[AllUuidsFn] = None
+    all_uuids_fn: AllUuidsFn | None = None
     # The master admin's user id; only their encodes at the default quality
     # land in default_cache. Fixed at construction.
-    admin_owner_id: Optional[int] = None
+    admin_owner_id: int | None = None
     # uuid -> owning user id (or None); used by background prefetch workers.
-    owner_lookup: Optional[Callable[[str], Optional[int]]] = None
+    owner_lookup: Callable[[str], int | None] | None = None
     # Conversions and warm-up run on it; a stream's or prefetch's transcode counts on it as playback.
-    pool: Optional[WorkPool] = None
+    pool: WorkPool | None = None
     # uuid -> stored bitrate in kbps, or None; spares a warm-up the probe.
-    stored_bitrate_lookup: Optional[Callable[[str], Optional[int]]] = None
+    stored_bitrate_lookup: Callable[[str], int | None] | None = None
     # Closed by whoever passed it; without one the coordinator makes and closes its own.
-    registry: Optional[FfmpegProcessRegistry] = None
+    registry: FfmpegProcessRegistry | None = None
     _executor: _PriorityPool = field(init=False)
     _registry: FfmpegProcessRegistry = field(init=False)
     _owns_registry: bool = field(init=False)
@@ -317,10 +320,8 @@ class EncoderCoordinator:
         """
         if self._scratch_dir.exists():
             for f in self._scratch_dir.iterdir():
-                try:
+                with contextlib.suppress(OSError):
                     f.unlink(missing_ok=True)
-                except OSError:
-                    pass
 
         default_quality, default_cache, gen = self._snapshot_default_state()
 
@@ -371,7 +372,7 @@ class EncoderCoordinator:
 
     # ── Cache tier helpers ────────────────────────────────────────────────
 
-    def _snapshot_default_state(self) -> tuple[str, Optional[EncodedCache], int]:
+    def _snapshot_default_state(self) -> tuple[str, EncodedCache | None, int]:
         """Snapshot ``(default_quality, default_cache, _warm_generation)`` under the
         guard lock so cache-tier decisions and warm-generation reads are
         consistent across concurrent ``set_default_quality`` mutations.
@@ -391,7 +392,7 @@ class EncoderCoordinator:
             return default_cache
         return self.cache
 
-    def _lookup_cached(self, uuid_id: str, quality: str) -> Optional[Path]:
+    def _lookup_cached(self, uuid_id: str, quality: str) -> Path | None:
         """Check caches in priority order and return a hit, or None."""
         default_quality, default_cache, _ = self._snapshot_default_state()
         if default_cache is not None and quality == default_quality:
@@ -402,9 +403,12 @@ class EncoderCoordinator:
 
     def _has_cached(self, uuid_id: str, quality: str) -> bool:
         default_quality, default_cache, _ = self._snapshot_default_state()
-        if default_cache is not None and quality == default_quality:
-            if default_cache.has(uuid_id, quality):
-                return True
+        if (
+            default_cache is not None
+            and quality == default_quality
+            and default_cache.has(uuid_id, quality)
+        ):
+            return True
         return self.cache.has(uuid_id, quality)
 
     def capture_generation(self, uuid_id: str, quality: str, *, owner_id: int) -> GenerationToken:
@@ -423,14 +427,14 @@ class EncoderCoordinator:
         self,
         uuid_id: str,
         quality: str,
-        source_bitrate_kbps: Optional[int] = None,
-        source_path: Optional[Path] = None,
+        source_bitrate_kbps: int | None = None,
+        source_path: Path | None = None,
         *,
         owner_id: int,
-        generation: Optional[GenerationToken] = None,
+        generation: GenerationToken | None = None,
         cause: EncodeCause,
         held: Slot | ToolLane,
-    ) -> Optional[EncodeResult]:
+    ) -> EncodeResult | None:
         """Return an EncodeResult for streaming, transcoding if needed.
 
         Raises :class:`SourceUnavailable` when the source file can't be found,
@@ -581,7 +585,7 @@ class EncoderCoordinator:
         self,
         uuid_id: str,
         quality: str,
-        source_bitrate_kbps: Optional[int] = None,
+        source_bitrate_kbps: int | None = None,
     ) -> "PrefetchOutcome":
         """Schedule a background encode. Returns a [PrefetchOutcome] so
         callers can distinguish "I actually queued work" from
@@ -637,7 +641,7 @@ class EncoderCoordinator:
         self,
         new_quality: str,
         persist: Callable[[str], None],
-        read_stored: Optional[Callable[[], Optional[str]]] = None,
+        read_stored: Callable[[], str | None] | None = None,
     ) -> tuple[bool, bool]:
         """Persist ``new_quality`` then update in-memory default, serialized.
 
@@ -671,7 +675,7 @@ class EncoderCoordinator:
         self,
         uuid_id: str,
         quality: str,
-        source_bitrate_kbps: Optional[int],
+        source_bitrate_kbps: int | None,
     ) -> None:
         try:
             if self.owner_lookup is None:
@@ -687,7 +691,8 @@ class EncoderCoordinator:
                 cause=EncodeCause.PREFETCH,
                 held=ToolLane.PLAYBACK,
             )
-        except Exception as e:
+        # Reason: A background prefetch must never propagate into the caller.
+        except Exception as e:  # noqa: BLE001
             # Background prefetches must never propagate.
             logger.warning("prefetch failed: %s", type(e).__name__)
             return
@@ -715,7 +720,8 @@ class EncoderCoordinator:
                     entry.unlink()
                 except OSError:
                     continue
-        except Exception as e:
+        # Reason: A failed default-cache clean-up is logged and must not stop the caller.
+        except Exception as e:  # noqa: BLE001
             logger.warning("default cache clean-up failed: %s", type(e).__name__)
 
     def _submit_warm_tasks(self, quality: str, generation: int) -> bool:
@@ -733,12 +739,13 @@ class EncoderCoordinator:
             self._submit_warm(uuid_id, quality, generation)
         return bool(uuids)
 
-    def _library_uuids(self) -> Optional[list[str]]:
+    def _library_uuids(self) -> list[str] | None:
         """Every track's uuid; None, with a line for the operator, when the
         library cannot be read."""
         try:
             return list(self.all_uuids_fn())
-        except Exception as e:
+        # Reason: Any library read failure skips the warming with a line for the operator.
+        except Exception as e:  # noqa: BLE001
             operator_logger.warning(
                 "default-quality warming skipped: the library could not be read (%s)",
                 type(e).__name__,
@@ -770,5 +777,6 @@ class EncoderCoordinator:
                 cause=EncodeCause.WARMUP,
                 held=slot,
             )
-        except Exception as e:
+        # Reason: One track's failed warm-up encode is only logged; it must not reach the pool.
+        except Exception as e:  # noqa: BLE001
             logger.debug("warm-up encode failed: %s", type(e).__name__)

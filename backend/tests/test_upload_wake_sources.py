@@ -255,9 +255,7 @@ def _checker_names(tree) -> set:
     """The names a file binds to something taken from ``upload_validation_worker``."""
     names = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.For):
-            targets, source = [node.target], node.iter
-        elif isinstance(node, ast.comprehension):
+        if isinstance(node, (ast.For, ast.comprehension)):
             targets, source = [node.target], node.iter
         elif isinstance(node, ast.Assign):
             targets, source = node.targets, node.value

@@ -61,9 +61,9 @@ final class TrackEntity extends FeedEntity {
 /// The feed entity for a read model (`TrackUI` / `AlbumUI` / `ArtistUI`);
 /// null for anything else.
 FeedEntity? feedEntityOf(Object entity) => switch (entity) {
-  TrackUI t => TrackEntity(t),
-  AlbumUI a => AlbumEntity(a),
-  ArtistUI a => ArtistEntity(a),
+  final TrackUI t => TrackEntity(t),
+  final AlbumUI a => AlbumEntity(a),
+  final ArtistUI a => ArtistEntity(a),
   _ => null,
 };
 

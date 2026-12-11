@@ -16,6 +16,7 @@
 
 import logging
 import os
+from pathlib import Path
 
 import pytest
 
@@ -61,7 +62,7 @@ def snapshot(world, uuid_id):
 @pytest.mark.parametrize("point", ["after_commit", "after_evict"])
 def test_a_committed_deletion_is_cleaned_up_and_never_restored(world, point):
     art = add_art(world, "only")
-    uuid_id, rev, op = crashed_at(world, point, cover_art_id=art)
+    uuid_id, _rev, op = crashed_at(world, point, cover_art_id=art)
     master = journal(world, uuid_id)["original_path"]
     q = quarantine_of(world, uuid_id)
     assert os.path.exists(q)
@@ -82,7 +83,7 @@ def test_a_committed_deletion_is_cleaned_up_and_never_restored(world, point):
 
 
 def test_a_crash_after_the_unlink_only_finishes_the_bookkeeping(world):
-    uuid_id, rev, op = crashed_at(world, "after_unlink")
+    uuid_id, _rev, op = crashed_at(world, "after_unlink")
     assert not os.path.lexists(quarantine_of(world, uuid_id))
 
     janitor(world).retry_cleanups()
@@ -92,7 +93,7 @@ def test_a_crash_after_the_unlink_only_finishes_the_bookkeeping(world):
 
 
 def test_a_committed_catalog_only_deletion_keeps_its_master_missing_detail(world):
-    uuid_id, rev, op = crashed_at(world, "after_commit", create_file=False)
+    uuid_id, _rev, op = crashed_at(world, "after_commit", create_file=False)
 
     janitor(world).retry_cleanups()
 
@@ -101,7 +102,7 @@ def test_a_committed_catalog_only_deletion_keeps_its_master_missing_detail(world
 
 
 def test_cleaning_twice_changes_nothing_more(world):
-    uuid_id, rev, op = crashed_at(world, "after_commit")
+    uuid_id, _rev, op = crashed_at(world, "after_commit")
     janitor(world).retry_cleanups()
     first = (
         disk(world),
@@ -121,7 +122,7 @@ def test_cleaning_twice_changes_nothing_more(world):
 
 
 def test_a_crash_inside_the_janitor_is_finished_by_the_next_pass(world):
-    uuid_id, rev, op = crashed_at(world, "after_commit")
+    uuid_id, _rev, op = crashed_at(world, "after_commit")
     with pytest.raises(SimulatedCrash):
         janitor(world, seam=crash_at("after_evict")).retry_cleanups()
     assert journal(world, uuid_id) is not None
@@ -133,7 +134,7 @@ def test_a_crash_inside_the_janitor_is_finished_by_the_next_pass(world):
 
 def test_another_owners_committed_deletion_is_cleaned_in_its_own_quarantine(world):
     mine = add_master(world, "A/a.flac")
-    theirs, rev, op = crashed_at(world, "after_commit", owner=world.sam)
+    theirs, _rev, _op = crashed_at(world, "after_commit", owner=world.sam)
     q = quarantine_of(world, theirs)
     assert q.startswith(str(world.music / ".deleting" / str(world.sam)))
 
@@ -144,8 +145,8 @@ def test_another_owners_committed_deletion_is_cleaned_in_its_own_quarantine(worl
 
 
 def test_one_failing_row_does_not_stop_the_others(world):
-    bad, _, bad_op = crashed_at(world, "after_commit", "A/bad.flac")
-    good, _, good_op = crashed_at(world, "after_commit", "A/good.flac")
+    bad, _, _bad_op = crashed_at(world, "after_commit", "A/bad.flac")
+    good, _, _good_op = crashed_at(world, "after_commit", "A/good.flac")
     world.cache.fail = True  # every eviction raises: both rows stay
     janitor(world).retry_cleanups()
     assert journal(world, bad) is not None and journal(world, good) is not None
@@ -160,7 +161,7 @@ def test_one_failing_row_does_not_stop_the_others(world):
 
 
 def test_a_different_file_in_quarantine_is_kept(world):
-    uuid_id, rev, op = crashed_at(world, "after_commit")
+    uuid_id, _rev, op = crashed_at(world, "after_commit")
     q = quarantine_of(world, uuid_id)
     os.unlink(q)
     with open(q, "wb") as f:
@@ -174,7 +175,7 @@ def test_a_different_file_in_quarantine_is_kept(world):
 
 @pytest.mark.requires_chmod_denial
 def test_an_unreadable_quarantine_identity_is_kept(world):
-    uuid_id, rev, op = crashed_at(world, "after_commit")
+    uuid_id, _rev, op = crashed_at(world, "after_commit")
     folder = os.path.dirname(quarantine_of(world, uuid_id))
     before = snapshot(world, uuid_id)
     os.chmod(folder, 0)
@@ -187,7 +188,7 @@ def test_an_unreadable_quarantine_identity_is_kept(world):
 
 
 def test_a_forged_quarantine_path_outside_the_quarantine_deletes_nothing(world):
-    uuid_id, rev, op = crashed_at(world, "after_commit")
+    uuid_id, _rev, op = crashed_at(world, "after_commit")
     outside = world.tmp / "outside" / f"{uuid_id}.flac"
     outside.parent.mkdir()
     os.rename(quarantine_of(world, uuid_id), outside)
@@ -205,7 +206,7 @@ def test_a_forged_quarantine_path_outside_the_quarantine_deletes_nothing(world):
 
 
 def test_a_symlinked_owner_quarantine_folder_is_never_followed(world):
-    uuid_id, rev, op = crashed_at(world, "after_commit")
+    uuid_id, _rev, op = crashed_at(world, "after_commit")
     owner_q = world.music / ".deleting" / str(world.owner)
     real = world.tmp / "real-quarantine"
     os.rename(owner_q, real)
@@ -218,7 +219,7 @@ def test_a_symlinked_owner_quarantine_folder_is_never_followed(world):
 
 
 def test_a_committed_journal_without_its_tombstone_is_kept(world):
-    uuid_id, rev, op = crashed_at(world, "after_commit")
+    uuid_id, _rev, _op = crashed_at(world, "after_commit")
     sql(world, "DELETE FROM track_tombstones WHERE uuid_id = ?", (uuid_id,))
     before = snapshot(world, uuid_id)
 
@@ -232,10 +233,10 @@ def test_an_uncommitted_journal_is_only_ever_rolled_back_by_the_janitor(world):
     # one kept for a reason that went away does not wait for a restart. It never
     # commits or cleans one up as a deletion: here (quarantined, original free)
     # it restores the master.
-    uuid_id, rev, op = crashed_at(world, "after_rename")
+    uuid_id, rev, _op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     q = quarantine_of(world, uuid_id)
-    quarantined = open(q, "rb").read()
+    quarantined = Path(q).read_bytes()
 
     janitor(world).retry_cleanups()
 
@@ -283,7 +284,7 @@ def test_orphans_of_every_owner_are_counted_and_symlinks_are_not_followed(world)
 
 
 def test_the_startup_pass_cleans_and_reports(world):
-    uuid_id, rev, op = crashed_at(world, "after_commit")
+    uuid_id, _rev, _op = crashed_at(world, "after_commit")
     stray = world.music / ".deleting" / str(world.owner) / "op" / "stray.flac"
     stray.parent.mkdir(parents=True)
     stray.write_bytes(b"s")

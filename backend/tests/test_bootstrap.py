@@ -41,11 +41,11 @@ def _no_admin_env(monkeypatch):
 
 
 def _settings(**overrides) -> Settings:
-    values = dict(
-        osml_admin_username="Admin",
-        osml_admin_password=PASSWORD,
-        osml_insecure_fast_password_hashing=True,
-    )
+    values = {
+        "osml_admin_username": "Admin",
+        "osml_admin_password": PASSWORD,
+        "osml_insecure_fast_password_hashing": True,
+    }
     values.update(overrides)
     return Settings(_env_file=None, **values)
 
@@ -207,9 +207,8 @@ def test_startup_bootstraps_the_admin_after_initialize(configure_app):
 
 def test_startup_without_admin_variables_fails(configure_app):
     main = configure_app(env={"OSML_ADMIN_USERNAME": ""})
-    with pytest.raises(BootstrapError):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(BootstrapError), TestClient(main.app):
+        pass
 
 
 # ── password file and permission warning ────────────────────────────────────

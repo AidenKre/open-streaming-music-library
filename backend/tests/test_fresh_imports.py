@@ -212,6 +212,7 @@ def test_both_job_tables_can_be_claimed_with_only_the_runtime_imported(tmp_path)
         capture_output=True,
         text=True,
         timeout=120,
+        check=False,
     )
 
     assert done.returncode == 0, done.stderr[-1500:]

@@ -11,6 +11,7 @@ files: the real tag editor and the real conversion (the crash matrix's rig:
 only the media tools are faked), then the real deletion executor.
 """
 
+import contextlib
 import os
 import unicodedata
 from pathlib import Path
@@ -59,10 +60,8 @@ def test_deleting_a_track_never_takes_the_file_of_a_track_that_moved_to_its_path
     world = replace_worlds(tmp_path, WRITERS[name])
     a = a_track_whose_master_is_missing(world, world.new)
 
-    try:
+    with contextlib.suppress(Exception):  # a refused edit is a fine answer here
         world.run_writer()
-    except Exception:  # noqa: BLE001 - a refused edit is a fine answer here
-        pass
 
     view = _deletion_view(world)
     op = deletion.accept_job(view, (a, deletion.revision(view, a)))

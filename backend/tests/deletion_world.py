@@ -264,17 +264,17 @@ def files_under(path: Path) -> dict[str, bytes]:
 def make_executor(world: World, **overrides):
     from app.services.deletion_worker import DeletionExecutor
 
-    kwargs = dict(
-        music_library_dir=world.music,
-        track_locks=world.locks,
-        cover_art=world.cover_art,
-        cache=world.cache,
-        default_cache=world.default_cache,
-        boot_id=BOOT,
-        lock_timeout_s=0,
-        clock=lambda: NOW + 5,
-        seam=world.seams.append,
-    )
+    kwargs = {
+        "music_library_dir": world.music,
+        "track_locks": world.locks,
+        "cover_art": world.cover_art,
+        "cache": world.cache,
+        "default_cache": world.default_cache,
+        "boot_id": BOOT,
+        "lock_timeout_s": 0,
+        "clock": lambda: NOW + 5,
+        "seam": world.seams.append,
+    }
     kwargs.update(overrides)
     return DeletionExecutor(world.db, **kwargs)
 

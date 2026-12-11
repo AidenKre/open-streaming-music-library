@@ -44,7 +44,7 @@ UPLOAD_ROWS = [
     (
         "batch_not_found",
         "upload_batch_not_found",
-        lambda: upload_errors.upload_batch_not_found(),
+        upload_errors.upload_batch_not_found,
         404,
         _env("upload_batch_not_found", "Upload batch not found.", False),
         None,
@@ -52,7 +52,7 @@ UPLOAD_ROWS = [
     (
         "batch_expired",
         "upload_batch_expired",
-        lambda: upload_errors.upload_batch_expired(),
+        upload_errors.upload_batch_expired,
         410,
         _env("upload_batch_expired", "This upload batch has expired. Start a new upload.", False),
         None,
@@ -60,7 +60,7 @@ UPLOAD_ROWS = [
     (
         "item_not_found",
         "upload_item_not_found",
-        lambda: upload_errors.upload_item_not_found(),
+        upload_errors.upload_item_not_found,
         404,
         _env("upload_item_not_found", "Upload item not found.", False),
         None,
@@ -206,7 +206,7 @@ UPLOAD_ROWS = [
     (
         "interrupted",
         "upload_interrupted",
-        lambda: upload_errors.upload_interrupted(),
+        upload_errors.upload_interrupted,
         400,
         _env(
             "upload_interrupted",
@@ -218,7 +218,7 @@ UPLOAD_ROWS = [
     (
         "incomplete",
         "upload_incomplete",
-        lambda: upload_errors.upload_incomplete(),
+        upload_errors.upload_incomplete,
         422,
         _env(
             "upload_incomplete",
@@ -230,7 +230,7 @@ UPLOAD_ROWS = [
     (
         "digest_mismatch",
         "upload_digest_mismatch",
-        lambda: upload_errors.upload_digest_mismatch(),
+        upload_errors.upload_digest_mismatch,
         422,
         _env(
             "upload_digest_mismatch", "The received bytes do not match the allocated digest.", False
@@ -240,7 +240,7 @@ UPLOAD_ROWS = [
     (
         "disk_full",
         "upload_disk_full",
-        lambda: upload_errors.upload_disk_full(),
+        upload_errors.upload_disk_full,
         507,
         _env(
             "insufficient_storage",
@@ -252,7 +252,7 @@ UPLOAD_ROWS = [
     (
         "write_failed",
         "upload_write_failed",
-        lambda: upload_errors.upload_write_failed(),
+        upload_errors.upload_write_failed,
         500,
         _env("upload_write_failed", "The server could not write the upload. Try again.", True),
         None,
@@ -260,7 +260,7 @@ UPLOAD_ROWS = [
     (
         "too_large",
         "upload_too_large",
-        lambda: upload_errors.upload_too_large(),
+        upload_errors.upload_too_large,
         413,
         _env(
             "upload_too_large",
@@ -272,7 +272,7 @@ UPLOAD_ROWS = [
     (
         "length_mismatch",
         "upload_length_mismatch",
-        lambda: upload_errors.upload_length_mismatch(),
+        upload_errors.upload_length_mismatch,
         422,
         _env(
             "upload_length_mismatch",
@@ -284,7 +284,7 @@ UPLOAD_ROWS = [
     (
         "item_cancelled",
         "upload_item_cancelled",
-        lambda: upload_errors.upload_item_cancelled(),
+        upload_errors.upload_item_cancelled,
         409,
         _env("upload_item_cancelled", "This upload was cancelled.", False),
         None,
@@ -292,7 +292,7 @@ UPLOAD_ROWS = [
     (
         "idle_timeout",
         "upload_idle_timeout",
-        lambda: upload_errors.upload_idle_timeout(),
+        upload_errors.upload_idle_timeout,
         408,
         _env("upload_idle_timeout", "No upload data arrived for too long. Send it again.", True),
         None,
@@ -300,7 +300,7 @@ UPLOAD_ROWS = [
     (
         "transfer_in_progress",
         "upload_transfer_in_progress",
-        lambda: upload_errors.upload_transfer_in_progress(),
+        upload_errors.upload_transfer_in_progress,
         409,
         _env(
             "upload_transfer_in_progress",
@@ -312,7 +312,7 @@ UPLOAD_ROWS = [
     (
         "cleanup_failed",
         "upload_cleanup_failed",
-        lambda: upload_errors.upload_cleanup_failed(),
+        upload_errors.upload_cleanup_failed,
         500,
         _env(
             "upload_cleanup_failed",
@@ -324,7 +324,7 @@ UPLOAD_ROWS = [
     (
         "probe_timeout",
         "probe_timeout",
-        lambda: upload_errors.probe_timeout(),
+        upload_errors.probe_timeout,
         503,
         _env("probe_timeout", "Checking the upload took too long. Try again.", True),
         None,
@@ -332,7 +332,7 @@ UPLOAD_ROWS = [
     (
         "probe_unavailable",
         "probe_unavailable",
-        lambda: upload_errors.probe_unavailable(),
+        upload_errors.probe_unavailable,
         503,
         _env(
             "probe_unavailable", "The server could not run its audio check. Try again later.", True
@@ -342,7 +342,7 @@ UPLOAD_ROWS = [
     (
         "invalid_audio",
         "upload_invalid_audio",
-        lambda: upload_errors.upload_invalid_audio(),
+        upload_errors.upload_invalid_audio,
         422,
         _env("upload_invalid_audio", "The upload is not a readable audio file.", False),
         None,
@@ -350,7 +350,7 @@ UPLOAD_ROWS = [
     (
         "unsupported_audio",
         "upload_unsupported_audio",
-        lambda: upload_errors.upload_unsupported_audio(),
+        upload_errors.upload_unsupported_audio,
         422,
         _env(
             "upload_unsupported_audio",
@@ -362,7 +362,7 @@ UPLOAD_ROWS = [
     (
         "source_missing",
         "upload_source_missing",
-        lambda: upload_errors.upload_source_missing(),
+        upload_errors.upload_source_missing,
         409,
         _env(
             "upload_source_missing",
@@ -374,7 +374,7 @@ UPLOAD_ROWS = [
     (
         "archive_unsupported",
         "upload_archive_unsupported",
-        lambda: upload_errors.upload_archive_unsupported(),
+        upload_errors.upload_archive_unsupported,
         422,
         _env("upload_archive_unsupported", "ZIP archives are not accepted here.", False),
         None,
@@ -382,7 +382,7 @@ UPLOAD_ROWS = [
     (
         "validation_failed",
         "upload_validation_failed",
-        lambda: upload_errors.upload_validation_failed(),
+        upload_errors.upload_validation_failed,
         500,
         _env(
             "upload_validation_failed",
@@ -433,7 +433,7 @@ UPLOAD_ROWS = [
     (
         "range_no_headers",
         "range_not_satisfiable",
-        lambda: upload_errors.range_not_satisfiable(),
+        upload_errors.range_not_satisfiable,
         416,
         _env("range_not_satisfiable", "The requested byte range cannot be served.", False),
         None,
@@ -457,7 +457,7 @@ UPLOAD_ROWS = [
     (
         "operation_conflict_default",
         "operation_conflict",
-        lambda: upload_errors.operation_conflict(),
+        upload_errors.operation_conflict,
         409,
         _env(
             "operation_conflict",
@@ -490,7 +490,7 @@ UPLOAD_ROWS = [
     (
         "tag_write_unsupported",
         "tag_write_unsupported",
-        lambda: upload_errors.tag_write_unsupported(),
+        upload_errors.tag_write_unsupported,
         422,
         _env(
             "tag_write_unsupported",
@@ -502,7 +502,7 @@ UPLOAD_ROWS = [
     (
         "tag_write_failed",
         "tag_write_failed",
-        lambda: upload_errors.tag_write_failed(),
+        upload_errors.tag_write_failed,
         500,
         _env(
             "tag_write_failed",
@@ -514,7 +514,7 @@ UPLOAD_ROWS = [
     (
         "commit_disk_full",
         "commit_disk_full",
-        lambda: upload_errors.commit_disk_full(),
+        upload_errors.commit_disk_full,
         507,
         _env(
             "insufficient_storage",
@@ -526,7 +526,7 @@ UPLOAD_ROWS = [
     (
         "commit_failed",
         "upload_commit_failed",
-        lambda: upload_errors.upload_commit_failed(),
+        upload_errors.upload_commit_failed,
         500,
         _env("upload_commit_failed", "The import could not be prepared. Try again.", True),
         None,
@@ -534,7 +534,7 @@ UPLOAD_ROWS = [
     (
         "permission_refused",
         "upload_permission_refused",
-        lambda: upload_errors.upload_permission_refused(),
+        upload_errors.upload_permission_refused,
         500,
         _env(
             "permission_refused",
@@ -547,7 +547,7 @@ UPLOAD_ROWS = [
     (
         "library_unusable",
         "upload_library_unusable",
-        lambda: upload_errors.upload_library_unusable(),
+        upload_errors.upload_library_unusable,
         503,
         _env(
             "library_folder_unusable",
@@ -560,7 +560,7 @@ UPLOAD_ROWS = [
     (
         "prepared_unreadable",
         "upload_prepared_unreadable",
-        lambda: upload_errors.upload_prepared_unreadable(),
+        upload_errors.upload_prepared_unreadable,
         500,
         _env(
             "upload_prepared_unreadable",
@@ -572,7 +572,7 @@ UPLOAD_ROWS = [
     (
         "library_changed",
         "upload_library_changed",
-        lambda: upload_errors.upload_library_changed(),
+        upload_errors.upload_library_changed,
         500,
         _env(
             "upload_library_changed",
@@ -586,7 +586,7 @@ UPLOAD_ROWS = [
     (
         "archive_invalid",
         "upload_archive_invalid",
-        lambda: upload_errors.upload_archive_invalid(),
+        upload_errors.upload_archive_invalid,
         422,
         _env("upload_archive_invalid", "The ZIP archive is not valid.", False),
         None,
@@ -594,7 +594,7 @@ UPLOAD_ROWS = [
     (
         "archive_corrupt",
         "upload_archive_corrupt",
-        lambda: upload_errors.upload_archive_corrupt(),
+        upload_errors.upload_archive_corrupt,
         422,
         _env("upload_archive_corrupt", "The ZIP archive is damaged and could not be read.", False),
         None,
@@ -602,7 +602,7 @@ UPLOAD_ROWS = [
     (
         "archive_unsafe_path",
         "upload_archive_unsafe_path",
-        lambda: upload_errors.upload_archive_unsafe_path(),
+        upload_errors.upload_archive_unsafe_path,
         422,
         _env("upload_archive_unsafe_path", "The ZIP archive contains an unsafe file path.", False),
         None,
@@ -610,7 +610,7 @@ UPLOAD_ROWS = [
     (
         "archive_unsafe_member",
         "upload_archive_unsafe_member",
-        lambda: upload_errors.upload_archive_unsafe_member(),
+        upload_errors.upload_archive_unsafe_member,
         422,
         _env(
             "upload_archive_unsafe_member",
@@ -622,7 +622,7 @@ UPLOAD_ROWS = [
     (
         "archive_encrypted",
         "upload_archive_encrypted",
-        lambda: upload_errors.upload_archive_encrypted(),
+        upload_errors.upload_archive_encrypted,
         422,
         _env(
             "upload_archive_encrypted",
@@ -634,7 +634,7 @@ UPLOAD_ROWS = [
     (
         "archive_unsupported_compression",
         "upload_archive_unsupported_compression",
-        lambda: upload_errors.upload_archive_unsupported_compression(),
+        upload_errors.upload_archive_unsupported_compression,
         422,
         _env(
             "upload_archive_unsupported_compression",
@@ -646,7 +646,7 @@ UPLOAD_ROWS = [
     (
         "archive_duplicate_names",
         "upload_archive_duplicate_names",
-        lambda: upload_errors.upload_archive_duplicate_names(),
+        upload_errors.upload_archive_duplicate_names,
         422,
         _env(
             "upload_archive_duplicate_names",
@@ -658,7 +658,7 @@ UPLOAD_ROWS = [
     (
         "archive_nested",
         "upload_archive_nested",
-        lambda: upload_errors.upload_archive_nested(),
+        upload_errors.upload_archive_nested,
         422,
         _env(
             "upload_archive_nested",
@@ -670,7 +670,7 @@ UPLOAD_ROWS = [
     (
         "archive_too_many_members",
         "upload_archive_too_many_members",
-        lambda: upload_errors.upload_archive_too_many_members(),
+        upload_errors.upload_archive_too_many_members,
         422,
         _env("upload_archive_too_many_members", "The ZIP archive contains too many files.", False),
         None,
@@ -678,7 +678,7 @@ UPLOAD_ROWS = [
     (
         "archive_ratio_exceeded",
         "upload_archive_ratio_exceeded",
-        lambda: upload_errors.upload_archive_ratio_exceeded(),
+        upload_errors.upload_archive_ratio_exceeded,
         422,
         _env(
             "upload_archive_ratio_exceeded",
@@ -703,7 +703,7 @@ UPLOAD_ROWS = [
     (
         "duplicate_match_unavailable",
         "upload_duplicate_match_unavailable",
-        lambda: upload_errors.upload_duplicate_match_unavailable(),
+        upload_errors.upload_duplicate_match_unavailable,
         409,
         _env(
             "upload_duplicate_match_unavailable",
@@ -718,7 +718,7 @@ DELETION_ROWS = [
     (
         "library_delete_disabled",
         "library_delete_disabled",
-        lambda: deletion_errors.library_delete_disabled(),
+        deletion_errors.library_delete_disabled,
         403,
         _env("library_delete_disabled", "Server deletion is turned off on this server.", False),
         None,
@@ -726,7 +726,7 @@ DELETION_ROWS = [
     (
         "pair_not_found",
         "pair_not_found",
-        lambda: deletion_errors.pair_not_found(),
+        deletion_errors.pair_not_found,
         404,
         _env("pair_not_found", "Duplicate pair not found.", False),
         None,
@@ -734,7 +734,7 @@ DELETION_ROWS = [
     (
         "operation_conflict",
         "operation_conflict",
-        lambda: deletion_errors.operation_conflict(),
+        deletion_errors.operation_conflict,
         409,
         _env(
             "operation_conflict",
@@ -746,7 +746,7 @@ DELETION_ROWS = [
     (
         "deletion_job_not_found",
         "deletion_job_not_found",
-        lambda: deletion_errors.deletion_job_not_found(),
+        deletion_errors.deletion_job_not_found,
         404,
         _env("deletion_job_not_found", "Deletion job not found.", False),
         None,
@@ -765,7 +765,7 @@ LASTFM_ROWS = [
     (
         "disabled",
         "lastfm_disabled",
-        lambda: lastfm_errors.lastfm_disabled(),
+        lastfm_errors.lastfm_disabled,
         403,
         _env("lastfm_disabled", "Last.fm scrobbling is turned off on this server.", False),
         None,
@@ -773,7 +773,7 @@ LASTFM_ROWS = [
     (
         "stopped",
         "lastfm_stopped",
-        lambda: lastfm_errors.lastfm_stopped(),
+        lastfm_errors.lastfm_stopped,
         503,
         _env("lastfm_stopped", "Last.fm is stopped on this server right now.", False),
         None,
@@ -781,7 +781,7 @@ LASTFM_ROWS = [
     (
         "unavailable",
         "lastfm_unavailable",
-        lambda: lastfm_errors.lastfm_unavailable(),
+        lastfm_errors.lastfm_unavailable,
         503,
         _env("lastfm_unavailable", "Last.fm did not respond. Try again shortly.", True),
         None,
@@ -801,7 +801,7 @@ LASTFM_ROWS = [
     (
         "not_authorized_yet",
         "lastfm_not_authorized_yet",
-        lambda: lastfm_errors.lastfm_not_authorized_yet(),
+        lastfm_errors.lastfm_not_authorized_yet,
         409,
         _env(
             "lastfm_not_authorized_yet",
@@ -813,7 +813,7 @@ LASTFM_ROWS = [
     (
         "approval_expired",
         "lastfm_approval_expired",
-        lambda: lastfm_errors.lastfm_approval_expired(),
+        lastfm_errors.lastfm_approval_expired,
         410,
         _env(
             "lastfm_approval_expired",
@@ -841,7 +841,7 @@ LASTFM_ROWS = [
     (
         "not_connected",
         "lastfm_not_connected",
-        lambda: lastfm_errors.lastfm_not_connected(),
+        lastfm_errors.lastfm_not_connected,
         409,
         _env("lastfm_not_connected", "Last.fm is not connected yet.", False),
         None,
@@ -849,7 +849,7 @@ LASTFM_ROWS = [
     (
         "connection_changed",
         "lastfm_connection_changed",
-        lambda: lastfm_errors.lastfm_connection_changed(),
+        lastfm_errors.lastfm_connection_changed,
         409,
         _env(
             "lastfm_connection_changed",
@@ -861,7 +861,7 @@ LASTFM_ROWS = [
     (
         "reconnect_required",
         "lastfm_reconnect_required",
-        lambda: lastfm_errors.lastfm_reconnect_required(),
+        lastfm_errors.lastfm_reconnect_required,
         409,
         _env(
             "lastfm_reconnect_required",
@@ -980,9 +980,8 @@ def test_answer_errors_turns_its_kind_into_the_http_answer(keep_cause):
     from app.core.api_errors import answer_errors
 
     error = lastfm_errors.lastfm_too_soon(retry_after_s=3)
-    with pytest.raises(HTTPException) as raised:
-        with answer_errors(LastfmError, keep_cause=keep_cause):
-            raise error
+    with pytest.raises(HTTPException) as raised, answer_errors(LastfmError, keep_cause=keep_cause):
+        raise error
 
     http = raised.value
     assert (http.status_code, http.headers) == (429, {"Retry-After": "3"})
@@ -995,6 +994,5 @@ def test_answer_errors_turns_its_kind_into_the_http_answer(keep_cause):
 def test_answer_errors_lets_other_errors_through():
     from app.core.api_errors import answer_errors
 
-    with pytest.raises(UploadError):
-        with answer_errors(LastfmError):
-            raise upload_errors.upload_item_not_found()
+    with pytest.raises(UploadError), answer_errors(LastfmError):
+        raise upload_errors.upload_item_not_found()

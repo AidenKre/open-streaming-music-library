@@ -14,15 +14,16 @@ import os
 import stat
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, FrozenSet, Optional
+from typing import Any
 
 from app.core.disk_full import is_disk_full, output_says_disk_full
 from app.core.durable_fs import fsync_file
+from app.core.log_text import escape_unprintable
 from app.core.media_types import CODEC_TO_EXT, is_lossless, is_lossy
 from app.core.operator_log import operator_logger
-from app.core.sqlite_busy import is_sqlite_busy
 from app.core.permission_refusal import (
     ENTER_FOLDER,
     OPEN_FOR_READING,
@@ -32,7 +33,7 @@ from app.core.permission_refusal import (
     read_refusal,
     report_permission_refusal,
 )
-from app.library import Library, folder_entry_refusal, library_root
+from app.core.sqlite_busy import is_sqlite_busy
 from app.database import ANY_OWNER
 from app.database.core import TrackNotFound
 from app.database.database import Database
@@ -41,26 +42,15 @@ from app.database.tracks import (
     EDITABLE_METADATA_COLUMNS,
     RevisionConflict,
 )
+from app.library import Library, folder_entry_refusal, library_root
 from app.models.track import Track
 from app.services import audio_identity
 from app.services.audio_identity import AudioIdentity, ExactAudioHash
-from app.core.log_text import escape_unprintable
 from app.services.conversion_texts import TRACK_CHANGED_ERROR
 from app.services.encoded_cache import EncodedCache, evict_track_caches
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
-from app.services.metadata import (
-    TagReadbackError,
-    TagWriteError,
-    build_ffmpeg_tags,
-    build_track_metadata,
-    ffprobe_for_metadata,
-    tool_options,
-    write_metadata_tags,
-)
 from app.services.file_ops import flush_move
-from app.services.path_sanitize import PathEscapesRoot, assert_within
-from app.services.storage_ledger import CONVERSION, InsufficientStorage, StorageLedger
 from app.services.journal_recovery import (
     PendingOldMasters,
     file_identity,
@@ -70,16 +60,27 @@ from app.services.journal_recovery import (
     swap_waits_for_start,
 )
 from app.services.master_replace import MoveRefused, move_to_new_path, report_move_refusal
+from app.services.metadata import (
+    TagReadbackError,
+    TagWriteError,
+    build_ffmpeg_tags,
+    build_track_metadata,
+    ffprobe_for_metadata,
+    tool_options,
+    write_metadata_tags,
+)
+from app.services.path_sanitize import PathEscapesRoot, assert_within
+from app.services.storage_ledger import CONVERSION, InsufficientStorage, StorageLedger
 from app.services.track_locks import TrackLocks
-from app.services.work_pool import BUSY_RETRY_S, Slot, UserTurns
 from app.services.transcoder import (
     QUALITY_BITRATES_KBPS,
     SUPPORTED_TARGET_CODECS,
     SourceAudioParams,
     transcode,
 )
+from app.services.work_pool import BUSY_RETRY_S, Slot, UserTurns
 
-LOSSY_BITRATE_PRESETS_KBPS: FrozenSet[int] = frozenset(QUALITY_BITRATES_KBPS.values())
+LOSSY_BITRATE_PRESETS_KBPS: frozenset[int] = frozenset(QUALITY_BITRATES_KBPS.values())
 
 AUDIO_CHECK_STOPPED_ERROR = (
     "Conversion stopped before its audio check finished, so the original was kept."
@@ -198,7 +199,7 @@ class LibraryFolderUnusable(Exception):
     cannot be entered or read."""
 
 
-def master_is_there(source: Path, root: Optional[Path], *, owner_id: Optional[int] = None) -> bool:
+def master_is_there(source: Path, root: Path | None, *, owner_id: int | None = None) -> bool:
     """Whether the track's file is there: False only when it is missing. A file
     that cannot be examined is never missing: the folder is probed again to
     tell whose problem it is. With ``owner_id`` a refusal of access is named
@@ -230,7 +231,7 @@ class ConversionRequestInvalid(ValueError):
     ``job_text`` is the whole sentence a queued job stores when it meets the
     refusal only when it runs (None: the text itself is already one)."""
 
-    def __init__(self, message: str, *, job_text: Optional[str] = None):
+    def __init__(self, message: str, *, job_text: str | None = None):
         super().__init__(message)
         self.job_text = job_text
 
@@ -269,7 +270,7 @@ class PendingRecovery(Exception):
     that waits for the next start: its job's own ``SWAP_PENDING_ERROR``), else
     None."""
 
-    def __init__(self, *args, message: Optional[str] = None):
+    def __init__(self, *args, message: str | None = None):
         super().__init__(*args)
         self.message = message
 
@@ -320,7 +321,8 @@ class _KeptFailure:
                 expect="running",
                 retryable=self._retryable,
             )
-        except Exception:
+        # Reason: A failed mark of any kind keeps the failure waiting to be written again.
+        except Exception:  # noqa: BLE001
             self.wait()
             return
         self._waiting.forget(self._key)
@@ -340,7 +342,7 @@ class ConversionJobStatus(enum.Enum):
     CANCELLED = "cancelled"
 
 
-def _audio_stream_count(raw: Optional[dict]) -> int:
+def _audio_stream_count(raw: dict | None) -> int:
     return sum(
         1
         for st in (raw or {}).get("streams", [])
@@ -349,8 +351,8 @@ def _audio_stream_count(raw: Optional[dict]) -> int:
 
 
 def _source_params_from_probe(
-    raw: Optional[dict], source_codec: Optional[str]
-) -> Optional[SourceAudioParams]:
+    raw: dict | None, source_codec: str | None
+) -> SourceAudioParams | None:
     """Source rate/channels/bit depth to mirror onto a lossless target.
     A lossy source has no meaningful bit depth -- it decodes to float -- so
     it gets 16-bit, the standard for a lossless copy of lossy audio."""
@@ -362,7 +364,7 @@ def _source_params_from_probe(
             continue
         raw_bits = str(stream.get("bits_per_raw_sample", ""))
         if source_codec is not None and is_lossy(source_codec):
-            bits: Optional[int] = 16
+            bits: int | None = 16
         elif raw_bits.isdigit() and int(raw_bits) > 0:
             bits = int(raw_bits)
         else:
@@ -379,7 +381,7 @@ def _source_params_from_probe(
 
 def _probe_intrinsic_fields(
     path: Path, target_codec: str
-) -> tuple[str, Optional[float], Optional[int], Optional[int]]:
+) -> tuple[str, float | None, int | None, int | None]:
     """Re-probe a converted file to get the codec/bitrate/sample_rate/channels
     that actually landed, using the same builder as ingestion so stored
     values match it exactly (including its format.bit_rate fallback for
@@ -401,7 +403,7 @@ def _probe_intrinsic_fields(
 
 
 def _estimate_output_bytes(
-    track: Track, source_size: int, target_codec: str, target_bitrate_kbps: Optional[int]
+    track: Track, source_size: int, target_codec: str, target_bitrate_kbps: int | None
 ) -> int:
     meta = track.metadata
     duration = meta.duration or 0.0
@@ -418,7 +420,7 @@ def _estimate_output_bytes(
 ART_UNKNOWN_BYTES = 16 * 1024 * 1024
 
 
-def _art_bytes(library: Library, track: Track) -> Optional[int]:
+def _art_bytes(library: Library, track: Track) -> int | None:
     """The size of the track's attached picture, read without a tool: 0 when the
     track has none; the size on disk of the stored image (the embedded picture's
     bytes unchanged) when the track has one; None when that is not known."""
@@ -440,9 +442,9 @@ def _reservation_bytes(
     track: Track,
     source: Path,
     target_codec: str,
-    target_bitrate_kbps: Optional[int],
+    target_bitrate_kbps: int | None,
     *,
-    art_bytes: Optional[int] = None,
+    art_bytes: int | None = None,
 ) -> int:
     """Peak usage is the transcoded temp + the tag-baked temp side by side
     (the final move is a same-filesystem rename, the old master already
@@ -481,7 +483,7 @@ def _resolve_dest(
     return dest
 
 
-def _master_identity(path: Path) -> Optional[tuple]:
+def _master_identity(path: Path) -> tuple | None:
     """Which file a master's path names and which file it reads as (through a
     link: its target), each with its size and times. None when either cannot be
     read: unknown is never "unchanged"."""
@@ -492,8 +494,8 @@ def _master_identity(path: Path) -> Optional[tuple]:
 def _validate_request(
     track: Track,
     target_codec: str,
-    target_bitrate_kbps: Optional[int],
-    available_encoders: FrozenSet[str],
+    target_bitrate_kbps: int | None,
+    available_encoders: frozenset[str],
 ) -> None:
     if target_codec not in SUPPORTED_TARGET_CODECS or target_codec not in available_encoders:
         raise ConversionRequestInvalid(
@@ -548,7 +550,7 @@ class _SourceSide:
     than being computed in this job), and the file and codec it describes."""
 
     exact: Any
-    generation: Optional[int]
+    generation: int | None
     stored: bool
     path: Path
     codec: str
@@ -561,7 +563,7 @@ class _Run:
     job_id: int
     uuid_id: str
     target_codec: str
-    target_bitrate: Optional[int]
+    target_bitrate: int | None
     slot: Slot
     transcoded_temp: Path
     tagged_temp: Path
@@ -576,12 +578,12 @@ class _Converted:
     source side that check ended with."""
 
     codec: str
-    bitrate_kbps: Optional[float]
-    sample_rate_hz: Optional[int]
-    channels: Optional[int]
+    bitrate_kbps: float | None
+    sample_rate_hz: int | None
+    channels: int | None
     identity: AudioIdentity
     audio_unchanged: bool
-    source_side: Optional[_SourceSide]
+    source_side: _SourceSide | None
 
 
 @dataclass
@@ -592,15 +594,15 @@ class ConversionOrchestrator:
     track_locks: TrackLocks
     encoder_coordinator: EncoderCoordinator
     cache: EncodedCache
-    default_cache: Optional[EncodedCache]
-    available_encoders: FrozenSet[str]
+    default_cache: EncodedCache | None
+    available_encoders: frozenset[str]
     storage_ledger: StorageLedger
-    identity_signal: Optional[Any] = None
-    pending_old_masters: Optional[PendingOldMasters] = None
+    identity_signal: Any | None = None
+    pending_old_masters: PendingOldMasters | None = None
     # The list of waiting work: a failure no write could record waits there.
-    waiting_work: Optional[Any] = None
+    waiting_work: Any | None = None
     compute_identity: Callable[..., AudioIdentity] = field(default=audio_identity.compute_identity)
-    check_strict_decode: Callable[..., Optional[str]] = field(
+    check_strict_decode: Callable[..., str | None] = field(
         default=audio_identity.check_strict_decode
     )
     _registry: FfmpegProcessRegistry = field(default_factory=FfmpegProcessRegistry)
@@ -608,8 +610,8 @@ class ConversionOrchestrator:
     # Must match the pool's clock: due times are compared at its ticks.
     _clock: Callable[[], float] = field(default=time.monotonic)
     _owed: int = field(default=0, init=False)
-    _owed_due: Optional[float] = field(default=None, init=False)
-    _owed_failure: Optional[str] = field(default=None, init=False)
+    _owed_due: float | None = field(default=None, init=False)
+    _owed_failure: str | None = field(default=None, init=False)
     _owed_logged: bool = field(default=True, init=False)
     _claim_wait: float = field(default=BUSY_RETRY_S, init=False)
     _retries_lock: threading.Lock = field(default_factory=threading.Lock, init=False)
@@ -644,8 +646,8 @@ class ConversionOrchestrator:
         library: Library,
         uuid_id: str,
         target_codec: str,
-        target_bitrate_kbps: Optional[int],
-        base_revision: Optional[int],
+        target_bitrate_kbps: int | None,
+        base_revision: int | None,
     ) -> int:
         """Validate everything synchronously and persist a queued job, then
         schedule the worker. All input validation happens here -- the
@@ -761,7 +763,9 @@ class ConversionOrchestrator:
         for job in self.database.list_conversion_jobs_with_status("running", owner_id=ANY_OWNER):
             try:
                 self.database.requeue_conversion_job(job["id"], owner_id=job["owner_id"])
-            except Exception as e:
+            # Reason: One job that cannot be requeued must not keep the others running; first error
+            # re-raised.
+            except Exception as e:  # noqa: BLE001
                 logger.warning("conversion job could not be queued again: %s", type(e).__name__)
                 if first_error is None:
                     first_error = e
@@ -802,7 +806,7 @@ class ConversionOrchestrator:
             return True
         if isinstance(e, InsufficientDiskSpace):
             return True
-        if isinstance(
+        return not isinstance(
             e,
             (
                 TrackPendingDeletion,
@@ -811,9 +815,7 @@ class ConversionOrchestrator:
                 TargetPathTaken,
                 NoOpConversion,
             ),
-        ):
-            return False
-        return True
+        )
 
     def _claim_and_run(self, slot: Slot) -> None:
         """The call ``submit_conversion`` submits, naming no job: once granted,
@@ -826,7 +828,9 @@ class ConversionOrchestrator:
             job = self.database.claim_next_conversion(
                 order=self._turns.order, served=self._turns.served, now=int(time.time())
             )
-        except Exception as e:
+        # Reason: Runs in the pool, where a raised error is never read; the claim failure is
+        # handled.
+        except Exception as e:  # noqa: BLE001
             self._claim_failed(e)
             return
         with self._retries_lock:
@@ -835,7 +839,8 @@ class ConversionOrchestrator:
             return  # nothing queued (a job cancelled while this call waited is not)
         try:
             self._run_job(job, slot)
-        except Exception as e:
+        # Reason: Runs in the pool, where a raised error is never read; any error fails this job.
+        except Exception as e:  # noqa: BLE001
             self._run_failed(job, e)
 
     def _run_failed(self, job: dict, e: Exception) -> None:
@@ -855,7 +860,8 @@ class ConversionOrchestrator:
                 expect="running",
                 retryable=retryable,
             )
-        except Exception as mark_error:
+        # Reason: Any failed mark keeps the failure in memory to be written later.
+        except Exception as mark_error:  # noqa: BLE001
             logger.warning(
                 "conversion job could not be marked failed: %s", type(mark_error).__name__
             )
@@ -952,7 +958,8 @@ class ConversionOrchestrator:
                     "the job is put back and runs again after the next start.",
                     job["target_codec"],
                 )
-            except Exception as e:
+            # Reason: Any error in the job's run is recorded as that job's failure.
+            except Exception as e:  # noqa: BLE001
                 # Bound to 'running': a late failure never undoes the stop's 'queued'.
                 text = self._job_error_text(e)
                 retryable = self._job_failure_retryable(e)
@@ -1084,7 +1091,9 @@ class ConversionOrchestrator:
             if e.refused:
                 raise ConversionFailed(PERMISSION_REFUSED_MESSAGE, retryable=False) from e
             # Any other fault: the OSError itself, stored and logged.
-            raise e.__cause__
+            # Reason: Re-raises the original OSError itself; a from clause would chain it to its own
+            # wrapper.
+            raise e.__cause__  # noqa: B904
         if not there:
             raise MasterNotFound(uuid_id)
         refused = read_refusal(source)
@@ -1103,7 +1112,7 @@ class ConversionOrchestrator:
 
     def _transcode(
         self, library: Library, run: _Run, track: Track, source: Path
-    ) -> Optional[_SourceSide]:
+    ) -> _SourceSide | None:
         """Transcode the master into ``run.transcoded_temp``. Answers the source
         side of the audio check, taken first: it hashes the bytes the
         transcoder reads."""
@@ -1166,7 +1175,7 @@ class ConversionOrchestrator:
         self._raise_if_cancelled(library, run.job_id)
 
     def _read_converted(
-        self, library: Library, run: _Run, source_side: Optional[_SourceSide]
+        self, library: Library, run: _Run, source_side: _SourceSide | None
     ) -> _Converted:
         """Probe and hash the staged copy, check its audio against the source
         side, and flush it."""
@@ -1190,7 +1199,7 @@ class ConversionOrchestrator:
         )
 
     def _recheck(
-        self, library: Library, run: _Run, track: Track, source_side: Optional[_SourceSide]
+        self, library: Library, run: _Run, track: Track, source_side: _SourceSide | None
     ) -> Track:
         """Under the track lock, just before the commit: the track is still the
         one the job read (an edit in between would leave the baked tags stale),
@@ -1328,7 +1337,8 @@ class ConversionOrchestrator:
                 audio_unchanged=converted.audio_unchanged,
                 stat=audio_identity.stat_snapshot(source),
             )
-        except Exception as e:
+        # Reason: The job stays done; the kept journal row lets recovery mark the identity stale.
+        except Exception as e:  # noqa: BLE001
             # The job stays done; the kept journal row lets the identity worker
             # (when idle) or start-up recovery mark the identity stale.
             logger.warning(
@@ -1348,7 +1358,7 @@ class ConversionOrchestrator:
         current: Track,
         source: Path,
         root: Path,
-        original: Optional[tuple],
+        original: tuple | None,
         error: OSError,
     ) -> None:
         """The one attempt at the swap failed: say why once, and take the commit
@@ -1422,8 +1432,8 @@ class ConversionOrchestrator:
         staged: Path,
         *,
         original_in_place: bool,
-        original_size: Optional[int],
-        refused: Optional[PermissionError] = None,
+        original_size: int | None,
+        refused: PermissionError | None = None,
     ) -> None:
         """The same-file swap was refused after its commit: take the commit back.
         The caller holds the track lock; ``before`` is the track as read under
@@ -1466,7 +1476,9 @@ class ConversionOrchestrator:
                     file_size=original_size,
                     retryable=refused is None,
                 )
-            except Exception as e:
+            # Reason: Any failure to take the commit back is logged; the operator line below reports
+            # it.
+            except Exception as e:  # noqa: BLE001
                 logger.warning(
                     "conversion of %s: the commit could not be taken back (%s)",
                     uuid_id,
@@ -1500,12 +1512,13 @@ class ConversionOrchestrator:
     def _release(self, reservation: int) -> None:
         try:
             self.storage_ledger.release(reservation)
-        except Exception as e:
+        # Reason: A failed release keeps the job's own outcome; startup reconcile handles the row.
+        except Exception as e:  # noqa: BLE001
             # Keep the job's own outcome; the row is left for startup reconcile.
             logger.warning("conversion storage release failed (%s)", type(e).__name__)
 
     @staticmethod
-    def _generation(library: Library, uuid_id: str) -> Optional[int]:
+    def _generation(library: Library, uuid_id: str) -> int | None:
         row = library.get_audio_identity(uuid_id)
         return row["generation"] if row is not None else None
 
@@ -1521,9 +1534,9 @@ class ConversionOrchestrator:
         track: Track,
         target_codec: str,
         job_id: int,
-        raw_probe: Optional[dict],
+        raw_probe: dict | None,
         slot: Slot,
-    ) -> Optional[_SourceSide]:
+    ) -> _SourceSide | None:
         """The source side, taken before the transcode, or None when the check
         cannot apply (logged). Where it applies, the original is first decoded
         strictly: damaged audio refuses the conversion. Uses the stored digest
@@ -1626,10 +1639,10 @@ class ConversionOrchestrator:
         library: Library,
         uuid_id: str,
         job_id: int,
-        source_side: Optional[_SourceSide],
+        source_side: _SourceSide | None,
         identity: AudioIdentity,
         slot: Slot,
-    ) -> tuple[bool, Optional[_SourceSide]]:
+    ) -> tuple[bool, _SourceSide | None]:
         """The check: ``(audio_unchanged, source_side)``. ``audio_unchanged`` is
         True when the PCM digest is unchanged (fingerprint kept), False when the
         check does not apply or cannot run. Raises ``ConversionFailed`` on a

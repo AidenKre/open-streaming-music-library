@@ -53,5 +53,5 @@ bool get _isDesktop => switch (defaultTargetPlatform) {
 };
 
 final appLifecycleServiceProvider = Provider<AppLifecycleService>(
-  (ref) => AppLifecycleService(ref),
+  AppLifecycleService.new,
 );

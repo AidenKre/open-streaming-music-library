@@ -101,9 +101,8 @@ def test_crc_failure_on_second_member(db, root, tmp_path):
 def test_bad_zip_file_on_open_of_second_member(db, root, tmp_path):
     staged = stage_zip(db, root, tmp_path, two())
     corrupt_local_name(staged["source"], TWO)
-    with pytest.raises(zipfile.BadZipFile):
-        with zipfile.ZipFile(staged["source"]) as zf:
-            zf.open(TWO)
+    with pytest.raises(zipfile.BadZipFile), zipfile.ZipFile(staged["source"]) as zf:
+        zf.open(TWO)
     run(db, root, tmp_path, staged=staged)
     expect_failed(db, root, tmp_path, staged, "upload_archive_corrupt", False)
 
@@ -117,7 +116,7 @@ def test_storage_limit(db, root, tmp_path):
     from app.core.storage_limit import StorageLimitKind
 
     staged = stage_zip(db, root, tmp_path, two())
-    size = staged["source"].stat().st_size
+    staged["source"].stat()
     db.set_storage_limit(StorageLimitKind.BYTES, 100, owner_id=db.owner_id)
     run(db, root, tmp_path, staged=staged)
     expect_failed(db, root, tmp_path, staged, "storage_limit_exceeded", False)

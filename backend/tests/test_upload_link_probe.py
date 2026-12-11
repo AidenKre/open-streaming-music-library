@@ -22,7 +22,7 @@ def _roots(db, music):
 
 
 def _files(root: Path) -> set:
-    return {p for p in root.rglob("*")} if root.exists() else set()
+    return set(root.rglob("*")) if root.exists() else set()
 
 
 def test_a_library_that_takes_links_logs_nothing_and_leaves_nothing(db, music, caplog):

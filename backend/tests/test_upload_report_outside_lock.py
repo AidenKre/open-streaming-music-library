@@ -19,8 +19,8 @@ from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.sqlite_helpers import sql_rows
 from tests.upload_validation_fixtures import (
-    CheckPool,
     FINGERPRINTER,
+    CheckPool,
     FakeCompute,
     exact_for,
     identity_row,
@@ -103,7 +103,7 @@ def _finish_transaction(statements):
 def test_no_fingerprint_comparison_and_no_coverage_runs_inside_the_write_transaction(
     db, root, traced
 ):
-    worker, earlier, later, _, _ = _world(db, root)
+    worker, _earlier, _later, _, _ = _world(db, root)
     traced.clear()
 
     assert worker.process_one() == "review_ready"
@@ -340,7 +340,7 @@ def test_an_item_seen_by_the_report_and_the_second_look_appears_once_with_the_st
     from app.services.duplicate_detection import DuplicateMatch
 
     score = {"strong": 0.95, "possible": 0.7}
-    a, b, worker_a, worker_b = _two_checkers(db, root, random_print(9))
+    a, b, worker_a, _worker_b = _two_checkers(db, root, random_print(9))
     ref = StagedRef(b["item_uuid"])
     monkeypatch.setattr(
         upload_validation,
@@ -432,17 +432,17 @@ def test_finishing_a_check_runs_the_same_indexed_statements_for_a_small_and_a_la
     assert small_matches == large_matches == expected
     assert large_shapes == small_shapes
     assert large_plans == small_plans
-    for statement, plan in zip(large_shapes, large_plans):
+    for statement, plan in zip(large_shapes, large_plans, strict=False):
         assert not any(line.startswith("SCAN") for line in plan), (statement, plan)
         assert FINGERPRINT_LAYER not in statement and COVERAGE not in statement, statement
     [library_lookup] = [
         plan
-        for statement, plan in zip(large_shapes, large_plans)
+        for statement, plan in zip(large_shapes, large_plans, strict=False)
         if statement.startswith("SELECT") and "FROM track_audio_identity" in statement
     ]
     [staged_lookup] = [
         plan
-        for statement, plan in zip(large_shapes, large_plans)
+        for statement, plan in zip(large_shapes, large_plans, strict=False)
         if statement.startswith("SELECT")
         and "exact_digest" in statement
         and "FROM upload_item_audio_identity" in statement
@@ -627,7 +627,7 @@ def test_the_second_look_is_driven_by_the_rowid_range(db, root, traced, monkeypa
         " 44100, 2, 16, 0, 'unavailable' FROM upload_items WHERE owner_id = ?",
         (owner,),
     )
-    staged = stage_item(db, root, owner_id=owner, content=b"same", progress_at=10)
+    stage_item(db, root, owner_id=owner, content=b"same", progress_at=10)
 
     def two_finish():
         for n in range(2):
@@ -813,7 +813,7 @@ def test_a_request_the_helper_cannot_serve_stores_the_fingerprint_layer_as_faile
     helper = _FakeHelper(
         setup.pool.matcher_token, raises=MatchingUnavailable("the helper is not running")
     )
-    worker, staged, exact_copy, print_copy = _helper_world(db, root, setup, helper)
+    worker, staged, exact_copy, _print_copy = _helper_world(db, root, setup, helper)
     try:
         assert _checked_in_a_slot(worker, setup.pool) == "review_ready"
     finally:
@@ -848,7 +848,7 @@ class _StoppedDuringTheComparison(_FakeHelper):
 def test_a_comparison_cut_by_a_stop_writes_nothing_and_the_item_is_checked_again(db, root):
     setup = CheckPool(db, hard_maximum=2)
     helper = _StoppedDuringTheComparison(setup.pool.matcher_token)
-    worker, staged, exact_copy, print_copy = _helper_world(db, root, setup, helper)
+    worker, staged, _exact_copy, _print_copy = _helper_world(db, root, setup, helper)
     helper.worker = worker
     try:
         outcome = worker.process_one()
@@ -869,7 +869,7 @@ def test_at_one_core_and_budget_zero_an_interactive_check_is_served_by_the_helpe
     setup = CheckPool(db, hard_maximum=1, budget=0)
     assert (setup.pool.hard_maximum, setup.pool.budget) == (1, 0)
     helper = _FakeHelper(setup.pool.matcher_token)
-    worker, staged, exact_copy, print_copy = _helper_world(db, root, setup, helper)
+    worker, staged, _exact_copy, _print_copy = _helper_world(db, root, setup, helper)
     try:
         assert _checked_in_a_slot(worker, setup.pool) == "review_ready"
     finally:

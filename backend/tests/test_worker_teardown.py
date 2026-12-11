@@ -123,7 +123,7 @@ NORMAL_SHUTDOWN = [
 class Recorder:
     def __init__(self):
         self.calls: list[str] = []
-        self.workers: dict[str, "RecordingWorker"] = {}
+        self.workers: dict[str, RecordingWorker] = {}
 
 
 def _worker_class(recorder: Recorder, name: str):
@@ -177,9 +177,8 @@ def no_tool_at_start(monkeypatch):
     """No app start of this module runs ffmpeg: the encoder probe answers no
     encoder at both names start-up reads it from, and the tool versions are
     already known."""
-    no_encoders = lambda: frozenset()  # noqa: E731
-    monkeypatch.setattr("app.services.probe_available_encoders", no_encoders)
-    monkeypatch.setattr("app.services.transcoder.probe_available_encoders", no_encoders)
+    monkeypatch.setattr("app.services.probe_available_encoders", frozenset)
+    monkeypatch.setattr("app.services.transcoder.probe_available_encoders", frozenset)
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg 7.1")
 
 
@@ -373,9 +372,8 @@ def test_a_failed_startup_closes_the_waiting_list_before_the_workers(
         )
 
     fail_after_startup(main, monkeypatch, spy)
-    with pytest.raises(StartupFailed):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(StartupFailed), TestClient(main.app):
+        pass
 
     assert recorder.calls.index("waiting list close") < recorder.calls.index("sender request_stop")
 
@@ -420,9 +418,8 @@ def test_a_work_pool_setting_above_the_maximum_warns_once_per_start(
     configure_app, recorder, caplog
 ):
     main = configure_app(env={"WORK_POOL_MAX_SLOTS": "1", "WORK_POOL_SLOTS": "8"})
-    with caplog.at_level(logging.WARNING):
-        with TestClient(main.app) as client:
-            budget = client.app.state.work_pool.budget
+    with caplog.at_level(logging.WARNING), TestClient(main.app) as client:
+        budget = client.app.state.work_pool.budget
     warned = [r.getMessage() for r in caplog.records if "WORK_POOL_SLOTS" in r.getMessage()]
     assert warned == ["WORK_POOL_SLOTS=8 is above the work pool's maximum of 1 slots; using 1"]
     assert budget == 1
@@ -497,9 +494,8 @@ def test_a_failed_startup_closes_the_lastfm_client_only_when_the_sender_ends(
 
     fail_after_startup(main, monkeypatch, sender_outlives_its_join)
 
-    with pytest.raises(StartupFailed):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(StartupFailed), TestClient(main.app):
+        pass
 
     assert "sender request_stop" in recorder.calls
     assert not seen["client"].is_closed, "closed under a sender that still runs"
@@ -553,9 +549,8 @@ def test_a_failed_startup_stops_everything_a_shutdown_stops_in_the_same_order(
         main, monkeypatch, lambda state: install_stop_spies(main, state, recorder, monkeypatch)
     )
 
-    with pytest.raises(StartupFailed):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(StartupFailed), TestClient(main.app):
+        pass
 
     assert recorder.calls == [c for c in NORMAL_SHUTDOWN if c != "history hook removed"]
     assert not _lock_is_held(tmp_path / "data")
@@ -592,9 +587,8 @@ def test_a_failed_startup_leaves_nothing_running_and_keeps_the_lock_while_an_imp
 
     fail_after_startup(main, monkeypatch, remember)
 
-    with pytest.raises(StartupFailed):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(StartupFailed), TestClient(main.app):
+        pass
 
     try:
         for thread in built["pool"]:
@@ -892,9 +886,8 @@ def test_a_raising_step_of_a_failed_startup_skips_no_later_step(
 
     fail_after_startup(main, monkeypatch, spies_and_a_raising_step)
 
-    with pytest.raises(StartupFailed):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(StartupFailed), TestClient(main.app):
+        pass
 
     assert recorder.calls == [c for c in NORMAL_SHUTDOWN if c != "history hook removed"]
     assert not _lock_is_held(tmp_path / "data")
@@ -925,10 +918,12 @@ def test_a_watcher_that_cannot_start_fails_the_startup_and_the_teardown_complete
     monkeypatch.setattr(file_watcher_mod, "Observer", SecondCannotStart)
     main = configure_app(env=ALL_ON)
 
-    with caplog.at_level(logging.WARNING):
-        with pytest.raises(OSError, match="watch limit"):
-            with TestClient(main.app):
-                pass
+    with (
+        caplog.at_level(logging.WARNING),
+        pytest.raises(OSError, match="watch limit"),
+        TestClient(main.app),
+    ):
+        pass
 
     state = main.app.state
     for thread in state.encoder_coordinator._executor._threads:
@@ -1249,9 +1244,8 @@ def test_a_conversion_still_running_at_a_failed_start_is_queued_before_the_datab
         lambda state: _a_running_job_seen_at_the_database_close(main, state, monkeypatch, seen),
     )
 
-    with pytest.raises(StartupFailed):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(StartupFailed), TestClient(main.app):
+        pass
 
     assert seen == {"status": "queued"}
 
@@ -1316,7 +1310,7 @@ def test_the_instance_lock_is_kept_while_a_cover_art_pass_on_the_pool_still_runs
         registries.append(metadata._tool_options.get().registry)
         entered.set()
         release.wait(10)
-        return None
+        return
 
     monkeypatch.setattr(cover_art_mod, "extract_cover_art_bytes", blocking_extract)
     try:

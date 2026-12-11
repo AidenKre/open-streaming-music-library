@@ -63,13 +63,18 @@ def process_starts(source: "str | ast.Module") -> list[tuple[str, int]]:
                 found.append(("multiprocessing", node.lineno))
             elif parts[0] == "subprocess":
                 found.append(("subprocess", node.lineno))
-            elif module == "concurrent.futures.process":
-                found.append(("process executor", node.lineno))
-            elif module == "concurrent.futures" and (
-                "ProcessPoolExecutor" in imported or "process" in imported or "*" in imported
+            elif (
+                module == "concurrent.futures.process"
+                or (
+                    module == "concurrent.futures"
+                    and (
+                        "ProcessPoolExecutor" in imported
+                        or "process" in imported
+                        or "*" in imported
+                    )
+                )
+                or (module == "concurrent" and ("futures" in imported or "*" in imported))
             ):
-                found.append(("process executor", node.lineno))
-            elif module == "concurrent" and ("futures" in imported or "*" in imported):
                 found.append(("process executor", node.lineno))
             elif module == "os" and any(name == "*" or _is_os_starter(name) for name in imported):
                 found.append(("os process start", node.lineno))
@@ -481,7 +486,7 @@ def _planted_module(tmp_path, source: str) -> Path:
 
 def test_the_live_tree_and_planted_source_report_the_same_offenders_and_locations():
     # Every sixth module, and the two that may start a process: parsing the text again is the cost.
-    sample = sorted(APP.rglob("*.py"))[::6] + [HELPER, APP / "services" / "ffmpeg_runner.py"]
+    sample = [*sorted(APP.rglob("*.py"))[::6], HELPER, APP / "services" / "ffmpeg_runner.py"]
     for path in sample:
         source, tree = source_and_tree(path)
         assert process_starts(tree) == process_starts(source), path

@@ -4,8 +4,6 @@ system error, never with a path (the person's answer is unchanged)."""
 import errno
 import logging
 
-import pytest
-
 from tests.test_upload_receipt_api import (
     DATA,
     FaultyFiles,
@@ -127,7 +125,7 @@ def test_a_user_folder_that_refuses_folders_is_named_once_for_every_file_sent(cl
     runtime(client).files = files
 
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
-        sent = [put(client, it, [content]) for it, content in zip(items, contents)]
+        sent = [put(client, it, [content]) for it, content in zip(items, contents, strict=False)]
 
     for answer in sent:
         assert_error(answer, 500, "permission_refused", False)

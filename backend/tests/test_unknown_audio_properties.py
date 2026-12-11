@@ -10,7 +10,6 @@ import uuid
 
 from app.models import Track, TrackMetaData
 from app.services.metadata import build_track_metadata
-
 from tests.schema_fixtures import open_database
 
 

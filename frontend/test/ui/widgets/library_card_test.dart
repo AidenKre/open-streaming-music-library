@@ -2,15 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/ui/widgets/download_quality_sheet.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/ui/widgets/download_quality_sheet.dart';
 import 'package:frontend/ui/widgets/library_action_menu.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
 
-import '../fake_library_actions.dart';
 import '../../helpers/test_offline.dart';
+import '../fake_library_actions.dart';
 
 Widget _harness({required Widget child, bool offline = false}) {
   return ProviderScope(
@@ -296,22 +296,20 @@ void main() {
     },
   );
 
-  testWidgets(
-    'no downloaded badge when availability is not full, whatever the counts say',
-    (tester) async {
-      await tester.pumpWidget(
-        _harness(
-          child: LibraryCard(
-            cover: const SizedBox(),
-            title: 'T',
-            onTap: () {},
-            isDownloading: false,
-            downloadCounts: const AsyncData((downloaded: 2, total: 2)),
-            availability: const PlaybackAvailability.unknown(offline: false),
-          ),
+  testWidgets('no downloaded badge when availability is not full, '
+      'whatever the counts say', (tester) async {
+    await tester.pumpWidget(
+      _harness(
+        child: LibraryCard(
+          cover: const SizedBox(),
+          title: 'T',
+          onTap: () {},
+          isDownloading: false,
+          downloadCounts: const AsyncData((downloaded: 2, total: 2)),
+          availability: const PlaybackAvailability.unknown(offline: false),
         ),
-      );
-      expect(find.byType(DownloadedBadge), findsNothing);
-    },
-  );
+      ),
+    );
+    expect(find.byType(DownloadedBadge), findsNothing);
+  });
 }

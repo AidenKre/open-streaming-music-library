@@ -12,8 +12,8 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 
-import '../helpers/server_binding.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 
 void main() {

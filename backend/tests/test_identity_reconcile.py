@@ -224,10 +224,10 @@ def test_the_reconcile_primitives_take_any_owner_only(db, name):
     params = inspect.signature(method).parameters
     assert params["owner_id"].kind is inspect.Parameter.KEYWORD_ONLY
     args = {
-        "insert_missing_identity_rows": dict(fingerprinter_present=False),
-        "reset_failed_identity_rows": dict(tool_versions=TOOLS),
+        "insert_missing_identity_rows": {"fingerprinter_present": False},
+        "reset_failed_identity_rows": {"tool_versions": TOOLS},
         "list_master_missing_identity": {},
-        "reset_master_missing_identity": dict(uuids=[]),
+        "reset_master_missing_identity": {"uuids": []},
     }[name]
     with pytest.raises(TypeError):
         method(**args, owner_id=db.owner_id)

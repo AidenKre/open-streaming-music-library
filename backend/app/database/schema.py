@@ -9,9 +9,9 @@ import shutil
 import sqlite3
 import tempfile
 import uuid
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
-from typing import Callable
 from urllib.parse import quote
 
 from app.core.operator_log import operator_logger
@@ -188,7 +188,7 @@ class SchemaPart(DatabaseCore):
     def initialize(self) -> bool:
         version = self._existing_schema_version()
         if version is None:
-            with open(self.context.init_sql_path, "r") as f:
+            with open(self.context.init_sql_path) as f:
                 init_script = f.read()
             with self._connection(commit=True) as conn:
                 conn.executescript(init_script)
@@ -258,7 +258,8 @@ class SchemaPart(DatabaseCore):
     def get_setting(self, key: str) -> str | None:
         try:
             return self.read_setting(key)
-        except Exception as e:
+        # Reason: A setting that cannot be read for any reason is logged and read as absent.
+        except Exception as e:  # noqa: BLE001
             operator_logger.error("Error reading setting %r: %s", key, e)
             return None
 

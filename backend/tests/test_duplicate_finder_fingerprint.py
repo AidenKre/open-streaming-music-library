@@ -24,7 +24,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.config import Settings
 from app.core.upload_states import STAGED_MATCH_STATES
+from app.services import duplicate_detection
 from app.services.audio_identity import (
     KIND_PCM,
     AudioIdentity,
@@ -32,19 +34,19 @@ from app.services.audio_identity import (
     FingerprintIdentity,
     FingerprintUnavailable,
 )
-from app.config import Settings
-from app.services import duplicate_detection
 from app.services.duplicate_detection import (
     DuplicateMatch,
     MatcherParams,
     StagedIdentity,
     StagedRef,
     TrackRef,
-    _fingerprint_matches,
     _close_helper_connection,
+    _fingerprint_matches,
     find_duplicates,
     fingerprint_matches,
 )
+from app.services.fingerprinter import pack_fingerprint
+from app.services.upload_validation import staged_identity_from_row
 from tests.fingerprint_fixtures import (
     ALGO,
     BASE,
@@ -54,12 +56,10 @@ from tests.fingerprint_fixtures import (
     pin_matcher_settings,
     random_print,
 )
-from app.services.fingerprinter import pack_fingerprint
-from app.services.upload_validation import staged_identity_from_row
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
-from tests.upload_validation_fixtures import stage_item
 from tests.pending_deletion import mark_pending_deletion
+from tests.upload_validation_fixtures import stage_item
 
 T = 1_800_000_000
 
@@ -470,8 +470,9 @@ def waiting_identities(db, owner_id=None):
         db,
         "SELECT i.* FROM upload_item_audio_identity i JOIN upload_items u "
         "ON u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid "
-        "WHERE i.owner_id = ? AND u.state IN (%s) ORDER BY i.item_uuid"
-        % ", ".join("?" * len(STAGED_MATCH_STATES)),
+        "WHERE i.owner_id = ? AND u.state IN ({}) ORDER BY i.item_uuid".format(
+            ", ".join("?" * len(STAGED_MATCH_STATES))
+        ),
         (owner_id or db.owner_id, *STAGED_MATCH_STATES),
     )
     return [StagedIdentity(StagedRef(r["item_uuid"]), staged_identity_from_row(r)) for r in rows]
@@ -483,7 +484,7 @@ def test_the_helper_finder_gives_the_matches_of_the_in_process_finder_in_the_sam
     for i in range(5):
         fp_track(db, f"lib{i}", noisy(BASE, i % 4))
     fp_track(db, "unrelated", random_print(5))
-    for i, bits in enumerate((0, 2, 4, 3)):
+    for bits in (0, 2, 4, 3):
         waiting_print(db, tmp_path, noisy(BASE, bits))
     expected = _fingerprint_matches(
         conn, subject().fingerprint, db.owner_id, frozenset(), waiting_identities(db), EXPLICIT

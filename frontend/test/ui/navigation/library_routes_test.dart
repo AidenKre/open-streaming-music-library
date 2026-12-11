@@ -10,9 +10,9 @@ import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
-import '../browse_harness.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
+import '../browse_harness.dart';
 
 void main() {
   late AppDatabase db;
@@ -93,7 +93,6 @@ void main() {
       () => BrowseRepository(harness.db).getTrack('u1'),
     );
     expect(context.mounted, isTrue);
-    // ignore: use_build_context_synchronously
     openTrackInfo(context, track!);
     await tester.pumpAndSettle();
     expect(

@@ -15,10 +15,10 @@ import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../repositories/catalog_seed.dart';
 import '../../helpers/fake_home_controls.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
+import '../../repositories/catalog_seed.dart';
 
 void main() {
   test(

@@ -52,15 +52,15 @@ def test_the_guard_sees_a_print_call(tmp_path):
 
 
 def _metadata(**fields) -> TrackMetaData:
-    values = dict(
-        title="Hidden Song",
-        artist="Secret Artist",
-        album="Secret Album",
-        codec="flac",
-        duration=1.0,
-        track_number=1,
-        disc_number=1,
-    )
+    values = {
+        "title": "Hidden Song",
+        "artist": "Secret Artist",
+        "album": "Secret Album",
+        "codec": "flac",
+        "duration": 1.0,
+        "track_number": 1,
+        "disc_number": 1,
+    }
     values.update(fields)
     return TrackMetaData(**values)
 
@@ -187,9 +187,8 @@ def test_a_server_start_and_stop_log_no_absolute_path_for_the_operator(
     # The operator's lines (the logger uvicorn shows) name no folder of the
     # server's, the data folder and the watched import folder included.
     main = configure_app(env={"ENABLE_FILE_WATCHER": "true"})
-    with caplog.at_level(logging.DEBUG, logger=operator_logger.name):
-        with TestClient(main.app):
-            pass
+    with caplog.at_level(logging.DEBUG, logger=operator_logger.name), TestClient(main.app):
+        pass
 
     lines = [r.getMessage() for r in caplog.records if r.name == operator_logger.name]
     assert any("File watcher started" in line for line in lines)  # the watcher ran

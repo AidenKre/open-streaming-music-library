@@ -9,12 +9,11 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from app.core.operator_log import operator_logger
 import app.database.core as database_core
+from app.core.operator_log import operator_logger
 from app.database import DatabaseError
 from app.services import upload_recovery
 from app.services.path_sanitize import assert_within
-from app.services.worker_thread import WorkerThread
 from app.services.upload_receipt import (
     ReceiptFiles,
     _item_dir,
@@ -24,6 +23,7 @@ from app.services.upload_receipt import (
     remove_then_release,
     remove_verified,
 )
+from app.services.worker_thread import WorkerThread
 
 log = logging.getLogger(__name__)
 
@@ -130,7 +130,8 @@ class UploadJanitor:
         ):
             try:
                 part(now)
-            except Exception as e:
+            # Reason: One failed step must not keep the janitor's other steps from running.
+            except Exception as e:  # noqa: BLE001
                 log.warning("upload janitor step failed: %s", type(e).__name__)
         self._tell_the_operator(now)
 
@@ -155,7 +156,8 @@ class UploadJanitor:
         for row in rows:
             try:
                 fn(row)
-            except Exception as e:
+            # Reason: One row's failure is logged by type only and the rest still run.
+            except Exception as e:  # noqa: BLE001
                 log.warning("upload janitor row failed: %s", type(e).__name__)
 
     def _clean_journals(self, now: int) -> None:
@@ -267,7 +269,8 @@ class UploadJanitor:
                     is None
                 ):
                     self._stuck_files += 1
-            except Exception as e:
+            # Reason: The failure is kept and raised after the source is tried as well.
+            except Exception as e:  # noqa: BLE001
                 failure = e
                 self._stuck_files += 1
         if row["source_path"]:
@@ -287,7 +290,8 @@ class UploadJanitor:
                     is None
                 )
                 self._stuck_files += still_there
-            except Exception as e:
+            # Reason: The first failure is kept and raised once both files were tried.
+            except Exception as e:  # noqa: BLE001
                 failure = failure or e
                 self._stuck_files += 1
         if failure is not None:
@@ -395,6 +399,7 @@ class UploadJanitorThread(WorkerThread):
     def run_step(self):
         try:
             self._janitor.run_once()
-        except Exception as e:
+        # Reason: A failed pass must not end the janitor thread; it runs again next interval.
+        except Exception as e:  # noqa: BLE001
             log.warning("upload janitor pass failed: %s", type(e).__name__)
         return self._interval_s

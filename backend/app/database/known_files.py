@@ -6,7 +6,7 @@ core and never another part. The rows it reads are the owner's
 ``upload_items`` with the same SHA-256 and length.
 """
 
-from typing import Sequence
+from collections.abc import Sequence
 
 from app.core.owner import _require_owner
 from app.core.upload_states import CONTENT_FAILURE_CODES

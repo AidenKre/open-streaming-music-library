@@ -37,8 +37,8 @@ import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
-import '../helpers/test_database.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 
 /// Neither secure storage nor the signed-out marker file can be written.
 class _ThrowingDeleteStore extends CredentialStore {

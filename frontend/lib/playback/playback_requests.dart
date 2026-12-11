@@ -2,21 +2,19 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import 'package:frontend/playback/queue_player.dart';
+import 'package:frontend/database/database.dart' show OrderParameter;
+import 'package:frontend/models/history_intent.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/media_token_binding.dart';
+import 'package:frontend/playback/playback_target_resolver.dart';
+import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/history/click_recorder.dart';
-
-import 'package:frontend/database/database.dart' show OrderParameter;
-import 'package:frontend/models/history_intent.dart';
-import 'package:frontend/models/library_scope.dart';
 
 /// Where a queue came from (typed, not a free string). Its
 /// [sourceType] is what the queue session row records.
@@ -549,5 +547,5 @@ class PlaybackRequests {
 }
 
 final playbackRequestsProvider = Provider<PlaybackRequests>(
-  (ref) => PlaybackRequests(ref),
+  PlaybackRequests.new,
 );

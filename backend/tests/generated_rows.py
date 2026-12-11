@@ -127,7 +127,9 @@ def upload_page_items(db, *, owner_id: int, batch_uuid: str, items: list[dict]) 
                         entry["duplicate_report"],
                         entry["conflict_track_uuids"],
                     )
-                    for position, (item_uuid, entry) in enumerate(zip(item_uuids, items))
+                    for position, (item_uuid, entry) in enumerate(
+                        zip(item_uuids, items, strict=False)
+                    )
                 ],
             )
             conn.executemany(

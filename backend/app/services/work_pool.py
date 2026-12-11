@@ -228,15 +228,15 @@ class PoolSnapshot:
 
 class _Request:
     __slots__ = (
+        "count",
+        "job",
         "level",
         "level_of",
-        "source",
-        "count",
+        "reweigh_of",
         "seq",
         "slot",
+        "source",
         "withdrawn",
-        "reweigh_of",
-        "job",
     )
 
     def __init__(self, level, level_of, source, count, seq):
@@ -283,7 +283,7 @@ class WorkPool:
         self._queues = {level: {source: deque() for source in SOURCES} for level in WorkLevel}
         self._running = 0
         self._playback = 0  # stream and prefetch transcodes running now
-        self._running_by_level: dict[WorkLevel, int] = {level: 0 for level in WorkLevel}
+        self._running_by_level: dict[WorkLevel, int] = dict.fromkeys(WorkLevel, 0)
         self._interactive_running = 0
         # Seconds spent at budget 0, counted up to the last budget change, and
         # when the present stretch at 0 began (None while the budget is above 0).
@@ -291,7 +291,7 @@ class WorkPool:
         self._zero_since: float | None = clock() if base_budget == 0 else None
         self._seq = 0
         self._following: list[_Request] = []  # waiting requests whose level is a callable
-        self._finished: dict[str, int] = {source: 0 for source in SOURCES}
+        self._finished: dict[str, int] = dict.fromkeys(SOURCES, 0)
         self._finished_by_level: dict[str, int] = {
             f"{source}/{level.value}": 0 for source in SOURCES for level in WorkLevel
         }
@@ -471,7 +471,8 @@ class WorkPool:
                     name=f"work-pool-{slot.source}",
                     daemon=True,
                 ).start()
-            except Exception as e:
+            # Reason: A thread that cannot start for any reason fails that job's future.
+            except Exception as e:  # noqa: BLE001
                 log.error(
                     "work pool: a %s job could not be started (%s)", slot.source, type(e).__name__
                 )
@@ -639,7 +640,8 @@ class WorkPool:
             # One worker's failing wake never stops the clock nor the others.
             try:
                 worker.on_tick()
-            except Exception as e:
+            # Reason: One worker's failing wake never stops the clock nor the others.
+            except Exception as e:  # noqa: BLE001
                 name = getattr(worker, "thread_name", None) or type(worker).__name__
                 log.error(
                     "work pool: on_tick of %s failed (%s); the clock goes on",
@@ -682,7 +684,8 @@ class WorkPool:
         for request in list(self._following):
             try:
                 level = request.level_of()
-            except Exception as e:
+            # Reason: A request whose level cannot be read is left where it is.
+            except Exception as e:  # noqa: BLE001
                 # Left where it is: the evaluation goes on with the other requests.
                 log.debug("work level of %s not read: %s", request.source, type(e).__name__)
                 continue
@@ -909,7 +912,7 @@ def acquire_for(
     )
 
 
-def submit_for(
+def submit_for[T](
     pool: WorkPool,
     kind: WorkSource | str,
     fn: Callable[..., T],
@@ -965,7 +968,8 @@ class SourceLevel:
         """Read the level again; on a query error keep the last value. Never raises."""
         try:
             level = self._query()
-        except Exception as e:
+        # Reason: Never raises; on any query error the last value is kept.
+        except Exception as e:  # noqa: BLE001
             log.debug("work level of %s not refreshed: %s", self.source, type(e).__name__)
             return
         changed = level != self._level
@@ -974,7 +978,8 @@ class SourceLevel:
             self._pool.evaluate()
             if changed or not getattr(_OWN_REFRESH, "active", False):
                 self._wake()
-        except Exception as e:
+        # Reason: Never raises; the level is kept even when it cannot be announced.
+        except Exception as e:  # noqa: BLE001
             log.debug(
                 "work level of %s refreshed but not announced: %s", self.source, type(e).__name__
             )

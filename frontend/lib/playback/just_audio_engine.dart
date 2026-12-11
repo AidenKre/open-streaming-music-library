@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:just_audio/just_audio.dart' as ja;
-
 import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/media_token_binding.dart';
@@ -11,6 +9,7 @@ import 'package:frontend/playback/preview_engine.dart';
 import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/quality_presets.dart';
+import 'package:just_audio/just_audio.dart' as ja;
 
 /// The only adapter onto just_audio. Maps plugin types onto the
 /// [PlaybackEngine] API.
@@ -77,9 +76,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// ambiguous value reads as the older step). A reported index whose
   /// matched entry names the committed item is certain on it whichever step
   /// it belongs to; a settle read or a position tick sees only the Dart-side
-  /// value an edit may not have moved yet, so it stays uncertain. [_pluginLost]: the
-  /// plugin's own (only) source was removed, so nothing it reports is
-  /// explained until the next indexed seek or seed.
+  /// value an edit may not have moved yet, so it stays uncertain.
+  /// [_pluginLost]: the plugin's own (only) source was removed, so nothing it
+  /// reports is explained until the next indexed seek or seed.
   List<({int index, int? itemId})> _trail = [];
   bool _pluginLost = false;
   int _playlistRevision = 0;
@@ -1984,7 +1983,7 @@ class _Source {
 }
 
 /// A failed native insert or remove, carried to [_enqueue].
-class _NativeStepError {
+class _NativeStepError implements Exception {
   const _NativeStepError(
     this.command,
     this.target,

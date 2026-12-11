@@ -2,16 +2,14 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import 'package:frontend/playback/media_token_binding.dart';
+import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
 import 'package:frontend/playback/local_source_policy.dart';
+import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/preview_engine.dart';
-
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/providers/track_codec_lookup_provider.dart';
 import 'package:frontend/services/quality_presets.dart';
@@ -76,7 +74,8 @@ class PreviewUriResolution {
 /// Builds the media-token URI of a preview source, only when the binding
 /// gate allows the token to go to this server. Never logs it.
 /// A library preview prefers original but follows the device codec rule
-/// (`LocalSourcePolicy.streamQualityForCodec`); a staged one never looks up a codec.
+/// (`LocalSourcePolicy.streamQualityForCodec`); a staged one never looks up a
+/// codec.
 class PreviewSourceUris {
   PreviewSourceUris({
     required String baseUrl,

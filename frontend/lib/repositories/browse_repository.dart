@@ -1,9 +1,9 @@
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/repositories/collection_ordering.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/repositories/collection_ordering.dart';
 
 /// Entity kinds a [BrowseRepository.search] can be asked for.
 enum SearchType { artists, albums, tracks }

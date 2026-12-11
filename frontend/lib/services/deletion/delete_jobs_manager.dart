@@ -9,8 +9,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:uuid/uuid.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/library_tools_api.dart';
@@ -26,6 +24,7 @@ import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/operations/gate_wait.dart';
 import 'package:frontend/services/operations/submission_failure_rules.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:uuid/uuid.dart';
 
 /// Why server deletion can't be used right now.
 enum DeleteJobsUnavailableReason {
@@ -540,8 +539,8 @@ class DeleteJobsManager {
         final SubmissionOutcome outcome;
         try {
           outcome = await _sendOne(op);
-        } on StatusQueryFailed catch (e) {
-          throw e.cause;
+        } on StatusQueryFailed catch (e, stackTrace) {
+          Error.throwWithStackTrace(e.cause, stackTrace);
         }
         switch (outcome) {
           case SubmissionAccepted(:final receipt):

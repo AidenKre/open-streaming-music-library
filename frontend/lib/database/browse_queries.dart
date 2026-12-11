@@ -437,7 +437,7 @@ mixin _BrowseQueries on _$AppDatabase {
       if (shownRows.isNotEmpty) {
         final trackIds = shownRows.map((r) => r.read<int>('rowid')).toList();
         final placeholders = List.filled(trackIds.length, '?').join(', ');
-        final vars = trackIds.map((id) => Variable.withInt(id)).toList();
+        final vars = trackIds.map(Variable.withInt).toList();
         final fullRows = await customSelect(
           'SELECT $trackSelectColumns, tm.rowid AS _tm_rowid '
           'FROM trackmetadata AS tm '

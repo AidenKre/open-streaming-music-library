@@ -80,7 +80,8 @@ class SizePass(WorkerThread):
         try:
             self._pass()
             checking = self._check()
-        except Exception as e:
+        # Reason: A failed pass must not end the worker thread; the line is rate limited.
+        except Exception as e:  # noqa: BLE001
             now = self._clock()
             if failure_line_due(self._failure_logged_at, now):
                 self._failure_logged_at = now

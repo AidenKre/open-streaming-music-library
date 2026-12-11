@@ -134,9 +134,7 @@ void main() {
     await waitForEmission<Map<String, int>>(
       subscribe: (onValue) {
         final sub = h.store.watchStateCounts(h.token).listen(onValue);
-        return () {
-          sub.cancel();
-        };
+        return sub.cancel;
       },
       matches: (c) => c[UploadIntentState.needsReselect] == 1,
     );
@@ -168,9 +166,7 @@ void main() {
                 .watchForBinding(h.token)
                 .map((runs) => runs.firstWhere((r) => r.runId == runId))
                 .listen(onValue);
-            return () {
-              sub.cancel();
-            };
+            return sub.cancel;
           },
           matches: ok,
         );
@@ -274,9 +270,7 @@ void main() {
                 .watch()
                 .map((rows) => rows.any((r) => r.state == 'rejected'))
                 .listen(onValue);
-        return () {
-          sub.cancel();
-        };
+        return sub.cancel;
       },
       matches: (refused) => refused,
     );
@@ -739,7 +733,8 @@ void main() {
       final waitingItem =
           (await h.db
                       .customSelect(
-                        'SELECT item_uuid FROM upload_intents WHERE batch_uuid = ?',
+                        'SELECT item_uuid FROM upload_intents '
+                        'WHERE batch_uuid = ?',
                         variables: [Variable(r.batches.first)],
                       )
                       .getSingle())
@@ -793,7 +788,8 @@ void main() {
       Future<int> intents() async =>
           (await h.db
                       .customSelect(
-                        'SELECT COUNT(*) AS n FROM upload_intents WHERE run_id = ?',
+                        'SELECT COUNT(*) AS n FROM upload_intents '
+                        'WHERE run_id = ?',
                         variables: [Variable(r.runId)],
                       )
                       .getSingle())

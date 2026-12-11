@@ -3,15 +3,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/ui/server_address_page.dart';
 import 'package:frontend/ui/startup_gate.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
@@ -44,7 +43,8 @@ void main() {
     final mock = MockClient(
       (req) async => req.url.path.endsWith('/app/info')
           ? http.Response(
-              '{"server":{"instance_id":"inst-1"},"auth":{"version":1,"signup_enabled":true}}',
+              '{"server":{"instance_id":"inst-1"},'
+              '"auth":{"version":1,"signup_enabled":true}}',
               200,
             )
           : http.Response('{"message": "Healthy"}', 200),

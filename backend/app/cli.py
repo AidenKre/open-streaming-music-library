@@ -6,8 +6,8 @@ import json
 import os
 import sys
 import time
+from datetime import UTC, datetime
 from pathlib import Path
-from datetime import datetime, timezone
 
 from app.auth.passwords import AuthBusy, WeakPassword, hash_password, validate_password
 from app.auth.usernames import username_key
@@ -15,25 +15,6 @@ from app.core.byte_sizes import SizeTooSmall, format_bytes, parse_size
 from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.storage_limit import StorageLimitKind
-from app.services.library_check import (
-    ReportNotWritten,
-    ReportOutput,
-    check_library,
-    files_tracks_reach,
-)
-from app.services.work_monitor import (
-    MONITOR_INTERVAL_S,
-    SOURCE_LEVELS,
-    STATUS_VERSION,
-    WORK_STATUS_KEY,
-)
-from app.services.user_delete import (
-    RECORDED_ROOT_KEYS,
-    DeletePaths,
-    DeleteRefused,
-    check_delete_guards,
-    run_user_delete,
-)
 from app.database import DatabaseError
 from app.database.database import Database, server_database
 from app.database.lastfm import (
@@ -44,6 +25,25 @@ from app.database.schema import (
     DatabaseMissing,
     DatabaseUnreadable,
     SchemaVersionRefused,
+)
+from app.services.library_check import (
+    ReportNotWritten,
+    ReportOutput,
+    check_library,
+    files_tracks_reach,
+)
+from app.services.user_delete import (
+    RECORDED_ROOT_KEYS,
+    DeletePaths,
+    DeleteRefused,
+    check_delete_guards,
+    run_user_delete,
+)
+from app.services.work_monitor import (
+    MONITOR_INTERVAL_S,
+    SOURCE_LEVELS,
+    STATUS_VERSION,
+    WORK_STATUS_KEY,
 )
 
 
@@ -130,7 +130,8 @@ _NOT_A_LIMIT = (
     "Not a storage limit: '{value}'. Give a size such as 200G or 750M, none, or default. "
     "Nothing was changed."
 )
-_NO_PASSWORD = "No answer was read at the prompt; the password was not changed."
+# Reason: a message about the password prompt, not a password.
+_NO_PASSWORD = "No answer was read at the prompt; the password was not changed."  # noqa: S105
 
 
 def _ask(ask, text):
@@ -145,7 +146,7 @@ def _ask(ask, text):
 def _iso(ts) -> str:
     if ts is None:
         return "-"
-    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _set_storage_limit(db: Database, user, value, settings, out, err, typed_name) -> int:

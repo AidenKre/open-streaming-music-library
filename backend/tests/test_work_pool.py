@@ -63,7 +63,7 @@ def test_hard_maximum_defaults_to_the_real_affinity_where_it_exists():
 
 
 def test_empty_affinity_answer_gives_one():
-    assert hard_maximum(None, affinity=lambda: set()) == 1
+    assert hard_maximum(None, affinity=set) == 1
 
 
 def test_cpu_max_lowers_the_result():
@@ -264,9 +264,8 @@ def test_a_second_release_is_harmless(hard_max):
 def test_a_job_raising_inside_its_slot_frees_the_slot(hard_max):
     pool = _pool(hard_max)
     slot = pool.acquire(WorkLevel.BULK, source="warmup", should_stop=_never)
-    with pytest.raises(RuntimeError):
-        with slot:
-            raise RuntimeError("the job failed")
+    with pytest.raises(RuntimeError), slot:
+        raise RuntimeError("the job failed")
     assert slot.released is True
     assert pool.running == 0
     again = pool.acquire(WorkLevel.BULK, source="warmup", should_stop=_never)

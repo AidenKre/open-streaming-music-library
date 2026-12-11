@@ -20,9 +20,9 @@ from pathlib import Path
 import pytest
 
 from app.services import upload_recovery
-from app.services.upload_commit import _KeptImport
 from app.services.audio_identity import ExactUnavailable
 from app.services.ffmpeg_runner import ToolLane
+from app.services.upload_commit import _KeptImport
 from app.services.work_pool import WorkLevel
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import FakeExact, journal, library_root, make_commit_worker
@@ -276,7 +276,7 @@ def test_a_symlink_at_the_final_name_is_not_ours_and_not_followed(world, db, mus
 
 def test_a_final_name_outside_the_owners_root_is_never_opened(world, db, music, tmp_path):
     outside = tmp_path / "elsewhere" / "Airbag.flac"
-    commit, final = _hp(db, music, final=outside)
+    commit, _final = _hp(db, music, final=outside)
     exact = FakeExact()
 
     world.recover(compute_exact=exact)

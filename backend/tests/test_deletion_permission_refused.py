@@ -61,9 +61,8 @@ def _delete_under(world, uuid_id, folder, caplog):
     rev = revision(world, uuid_id)
     op = accept_job(world, (uuid_id, rev))
     before = _disk(world)
-    with _mode_000(folder):
-        with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-            make_executor(world).run_one()
+    with _mode_000(folder), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        make_executor(world).run_one()
     return op, rev, before
 
 
@@ -206,8 +205,10 @@ def test_a_refusal_that_names_no_path_is_told_with_the_masters_own_path(
 
 
 def test_a_move_that_fails_for_another_reason_stays_rename(world, monkeypatch, caplog, fresh_names):
+    from app.services.file_ops import MoveResult
+
     uuid_id = add_master(world, REL)
-    _move_answers(monkeypatch, lambda src, dst: file_ops.MoveResult(moved=False))
+    _move_answers(monkeypatch, lambda src, dst: MoveResult(moved=False))
 
     op, rev = _delete_with_move(world, uuid_id, caplog)
 
@@ -229,7 +230,7 @@ def test_a_move_that_raises_a_permission_error_stays_rename(
     uuid_id = add_master(world, REL)
     _move_answers(monkeypatch, raises)
 
-    op, rev = _delete_with_move(world, uuid_id, caplog)
+    op, _rev = _delete_with_move(world, uuid_id, caplog)
 
     assert item(world, op, uuid_id)["error"] == "rename"
     assert _lines(caplog) == []

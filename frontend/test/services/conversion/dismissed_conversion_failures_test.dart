@@ -1,8 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:frontend/services/conversion/dismissed_conversion_failures.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test('dismissed failures are kept under one SharedPreferences key and read '

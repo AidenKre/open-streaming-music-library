@@ -281,7 +281,7 @@ def _scan() -> dict:
 
 def test_only_the_listed_functions_name_the_database_path():
     assert _scan()["names_path"] == set(NAMES_THE_DATABASE_PATH)
-    assert ONLY_THE_NAMING_STATEMENT <= set(NAMES_THE_DATABASE_PATH)
+    assert set(NAMES_THE_DATABASE_PATH) >= ONLY_THE_NAMING_STATEMENT
 
 
 def test_a_function_that_names_the_database_files_makes_no_raw_file_call():
@@ -526,7 +526,9 @@ def test_a_seen_open_fails_the_test_at_its_end(tmp_path):
     finally:
         database.close()
 
-    with pytest.raises(pytest.fail.Exception, match="opened .*db.sqlite itself while a connection"):
+    with pytest.raises(
+        pytest.fail.Exception, match=r"opened .*db.sqlite itself while a connection"
+    ):
         check_no_raw_database_open()
     check_no_raw_database_open()  # the record was emptied: this test itself ends clean
 

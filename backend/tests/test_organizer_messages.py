@@ -11,8 +11,8 @@ from unittest.mock import patch
 import pytest
 
 import app.services.organizer as organizer
-from app.services.file_ops import MoveResult
 from app.models.track_meta_data import TrackMetaData
+from app.services.file_ops import MoveResult
 
 LOGGER = "app.services.organizer"
 # Distinctive path components of the fixtures: none may reach the output.

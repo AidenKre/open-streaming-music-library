@@ -22,9 +22,10 @@ import stat
 from pathlib import Path
 
 from app.core.durable_fs import fsync_dir, fsync_file
-from app.core.permission_refusal import ENTER_FOLDER
 from app.core.operator_log import operator_logger
-from app.library import is_plain_folder_name, library_root as _library_root
+from app.core.permission_refusal import ENTER_FOLDER
+from app.library import is_plain_folder_name
+from app.library import library_root as _library_root
 from app.services import organizer
 from app.services.master_paths import MasterState, check_master_in_root
 from app.services.path_sanitize import PathEscapesRoot, assert_within
@@ -241,13 +242,13 @@ def assert_final_within(final, library_root) -> None:
         return
     except PermissionError as e:
         raise DestinationRefused(root, ENTER_FOLDER, e) from None
-    except OSError:
-        raise PathEscapesRoot(_NOT_PLAIN)
+    except OSError as e:
+        raise PathEscapesRoot(_NOT_PLAIN) from e
     try:
         resolved = Path(os.path.realpath(root, strict=True))
         st = os.lstat(resolved)
-    except (OSError, RuntimeError):  # a dangling link or a loop: unknown
-        raise PathEscapesRoot(_NOT_PLAIN)
+    except (OSError, RuntimeError) as e:  # a dangling link or a loop: unknown
+        raise PathEscapesRoot(_NOT_PLAIN) from e
     if not stat.S_ISDIR(st.st_mode):
         raise LibraryChanged(root.name)
     path = Path(final)

@@ -1116,8 +1116,8 @@ def _now_playing_lastfm(w):
     # so the sender's re-read in alex's catalog finds nothing and sends nothing
     # (tests/test_lastfm_now_playing.py::test_another_users_track_or_an_unknown_one_sends_nothing).
     from app.services.lastfm_accounts import LastfmAccounts
-    from app.services.user_cooldown import UserCooldown
     from app.services.lastfm_state import LastfmService, LastfmState
+    from app.services.user_cooldown import UserCooldown
     from tests.lastfm_fake import make_config
     from tests.lastfm_routes import RecordingNotices
 
@@ -1228,7 +1228,7 @@ def test_every_route_derived_id_has_a_probe(configure_app):
     app = configure_app().app
     required = required_probes(app.routes)
 
-    assert LISTED_QUERY_IDS <= required  # the derivation finds the listed IDs
+    assert required >= LISTED_QUERY_IDS  # the derivation finds the listed IDs
     assert set(PROBES) == required
 
 
@@ -1270,6 +1270,6 @@ def test_a_new_changing_route_without_a_classification_fails(configure_app):
 # ── the matrix ──────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("probe", sorted(PROBES), ids=lambda p: " ".join(p))
+@pytest.mark.parametrize("probe", sorted(PROBES), ids=" ".join)
 def test_another_users_id_looks_absent(request, probe):
     PROBES[probe](request.getfixturevalue("shared_world" if probe in READ_ONLY else "world"))

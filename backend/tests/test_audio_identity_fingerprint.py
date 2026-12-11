@@ -90,7 +90,7 @@ def test_a_flat_print_is_low_information_and_keeps_its_items():
 
 
 def test_a_print_under_the_minimum_is_too_short_and_keeps_nothing():
-    # "too_short: fewer than FP_MIN_ITEMS items. No fingerprint is stored."
+    # too_short means fewer than FP_MIN_ITEMS items; no fingerprint is stored.
     assert _compute(RawFingerprint(VARIED[:119], 16.0)) == FingerprintIdentity(
         state="too_short",
         backend="fakeprint",
@@ -294,6 +294,7 @@ def test_the_model_module_still_imports_without_the_fingerprinter_first():
         cwd=Path(audio_identity.__file__).parents[2],
         capture_output=True,
         text=True,
+        check=False,
     )
     assert done.returncode == 0, done.stderr
 
@@ -312,8 +313,8 @@ from app.services.audio_identity import (  # noqa: E402
     identity_to_columns,
 )
 from app.services.ffmpeg_runner import CaptureResult, FfmpegError, run_capture  # noqa: E402
-from tests.tool_call_capture import tool_call  # noqa: E402
 from app.services.fingerprinter import FpcalcFingerprinter  # noqa: E402
+from tests.tool_call_capture import tool_call  # noqa: E402
 
 EXACT = ExactAudioHash(KIND_PCM, "ab" * 32, 44100, 2, 16)
 
@@ -412,7 +413,7 @@ def _identity(fingerprint):
 
 
 def test_the_fingerprint_columns_cover_the_spec_columns():
-    assert SC25_FP_COLUMNS <= set(FINGERPRINT_COLUMNS)
+    assert set(FINGERPRINT_COLUMNS) >= SC25_FP_COLUMNS
     # The fingerprint-table columns appear as fp_<name> (one flat column set).
     assert {f"fp_{c}" for c in SC25_FINGERPRINT_TABLE - {"algorithm"}} <= set(FINGERPRINT_COLUMNS)
     assert not set(FINGERPRINT_COLUMNS) & set(IDENTITY_COLUMNS)

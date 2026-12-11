@@ -17,10 +17,10 @@ from app.services import audio_identity, metadata
 from app.services.ffmpeg_runner import CaptureTimeout
 from app.services.settle_check import Refresh, make_settle_refresh
 from app.services.track_locks import TrackLocks
+from tests.identity_editor_fixtures import SpyWakeup, _identity, _settle
 from tests.owned_database import add_test_user
 from tests.sqlite_helpers import sql_rows
 from tests.tool_stand_ins import CaptureRunner
-from tests.identity_editor_fixtures import SpyWakeup, _identity, _settle
 from tests.track_editor_fixtures import _add_track, _db
 
 WHOLE = TrackMetaData(
@@ -150,7 +150,7 @@ def test_the_settle_refresh_signals_after_its_commit(tmp_path):
 
 
 def test_a_skipped_settle_refresh_never_signals(tmp_path):
-    db, path, track, before = _world(tmp_path)
+    db, _path, track, before = _world(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
     moved = tmp_path / "elsewhere.flac"
 

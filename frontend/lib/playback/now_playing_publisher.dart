@@ -2,13 +2,12 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
-import 'package:frontend/services/clock.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
+import 'package:frontend/services/clock.dart';
 
 /// OS media-session output (an observer): publishes now-playing and the
 /// playback state from the core's coherent published state. It never

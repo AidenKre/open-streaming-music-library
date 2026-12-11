@@ -7,7 +7,7 @@ one ``sources`` dict holding it and one ``UserTurns``. ``CommitPool``,
 pool's wait and wake it there, so a stop is proved without a poll's time."""
 
 import threading
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from app.services.work_pool import SourceLevel, UserTurns, WorkLevel, WorkPool, base_budget
 
@@ -31,10 +31,10 @@ class SourcePoolRig:
         queue_level: Callable,
         make_worker: Callable,
         hard_maximum: int = 2,
-        budget: Optional[int] = None,
+        budget: int | None = None,
         boot_id: str = BOOT,
         query=None,
-        clock: Optional[Callable[[], float]] = None,
+        clock: Callable[[], float] | None = None,
         wake: bool = True,
         first_instance: int = 0,
     ):
@@ -58,7 +58,7 @@ class SourcePoolRig:
         self.sources = {source: self.level}
         self.turns = UserTurns()
 
-    def worker(self, db, root, *, instance: Optional[int] = None, **kwargs):
+    def worker(self, db, root, *, instance: int | None = None, **kwargs):
         worker = self._make_worker(
             db,
             root,

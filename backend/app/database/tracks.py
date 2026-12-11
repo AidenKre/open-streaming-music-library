@@ -8,21 +8,21 @@ import re
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
-from typing import Any, List, Literal, NamedTuple, Optional
+from typing import Any, Literal, NamedTuple
 
-from app.core.owner import _and_owner, Owner, _owner_predicate, _require_owner
 from app.core.operator_log import operator_logger
+from app.core.owner import Owner, _and_owner, _owner_predicate, _require_owner
 from app.database.core import (
     CONVERSION_JOB_COLUMNS,
     CoverArtGone,
     DatabaseCore,
+    TrackNotFound,
+    TrackPathTaken,
     _fold_path,
     _is_taken_path,
     _row_to_track,
-    track_path_values,
     _track_select_columns,
-    TrackNotFound,
-    TrackPathTaken,
+    track_path_values,
 )
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track import Track
@@ -54,13 +54,13 @@ class EditApplied(NamedTuple):
     in-place ``edit_journal`` row's id when one was asked for."""
 
     revision: int
-    journal_id: Optional[int]
+    journal_id: int | None
 
 
 @dataclass(frozen=True)
 class TrackFile:
     path: str
-    size: Optional[int]
+    size: int | None
 
 
 class EmptyTrackEdit(Exception):
@@ -73,7 +73,7 @@ class RevisionConflict(Exception):
     """Raised when an edit's ``base_revision`` no longer matches the stored
     revision — the row moved on under the editor (Option A 409)."""
 
-    def __init__(self, uuid_id: str, base_revision: Optional[int], current_revision: int):
+    def __init__(self, uuid_id: str, base_revision: int | None, current_revision: int):
         self.uuid_id = uuid_id
         self.base_revision = base_revision
         self.current_revision = current_revision
@@ -99,7 +99,7 @@ class ConversionJobNotRunning(Exception):
 _YEAR_PREFIX = re.compile(r"^\s*(\d{4})")
 
 
-def year_from_date(date_val: object) -> Optional[int]:
+def year_from_date(date_val: object) -> int | None:
     """The one rule for the year of a date tag, used by the import and by the
     edit: the leading four digits ("2021", "2021-06-01", "2021/06/01",
     "20210601" and the number 20210601 all give 2021). Anything else, and year
@@ -190,7 +190,9 @@ class TracksPart(DatabaseCore):
             # The caller has an answer of its own for each: register the art
             # again; choose another name for the file.
             raise
-        except Exception as e:
+        # Reason: The two errors with an answer were re-raised above; any other is logged as not
+        # added.
+        except Exception as e:  # noqa: BLE001
             operator_logger.error(
                 "Failed to add track %s: %s",
                 track.uuid_id,
@@ -206,8 +208,8 @@ class TracksPart(DatabaseCore):
         conn,
         uuid_id: str,
         fields: dict,
-        new_file_path: Optional[str] = None,
-        file_size: "int | None | _SizeUnchanged" = SIZE_UNCHANGED,
+        new_file_path: str | None = None,
+        file_size: "int | _SizeUnchanged | None" = SIZE_UNCHANGED,
     ) -> int:
         """Pure-DB metadata edit — no file I/O. ``fields`` is the validated,
         present subset of ``EDITABLE_METADATA_COLUMNS`` (an explicit ``None``
@@ -327,7 +329,7 @@ class TracksPart(DatabaseCore):
         return self._bump_track_revision(conn, uuid_id)
 
     @staticmethod
-    def _set_track_path_in(conn, uuid_id: str, path: str, *, file_size: Optional[int]) -> None:
+    def _set_track_path_in(conn, uuid_id: str, path: str, *, file_size: int | None) -> None:
         """The one statement that changes a track's path, its folded forms and its
         file's size (None: unknown) with it. Raises ``TrackPathTaken`` when another
         track's row names the path (any spelling of it); a new spelling of the
@@ -347,14 +349,14 @@ class TracksPart(DatabaseCore):
         self,
         uuid_id: str,
         fields: dict,
-        base_revision: Optional[int],
-        new_file_path: Optional[str] = None,
+        base_revision: int | None,
+        new_file_path: str | None = None,
         timeout: float = 5,
         *,
         owner_id: int,
         master_rewritten: bool = False,
-        file_size: "int | None | _SizeUnchanged",
-        journal: Optional[tuple[str, str]] = None,
+        file_size: "int | _SizeUnchanged | None",
+        journal: tuple[str, str] | None = None,
     ) -> EditApplied:
         """DB orchestration for a track metadata edit. Opens one write txn
         with ``BEGIN IMMEDIATE`` (so the revision check below actually holds
@@ -405,9 +407,9 @@ class TracksPart(DatabaseCore):
         self,
         intent: str,
         uuid_id: str,
-        old_path: Optional[str] = None,
-        new_path: Optional[str] = None,
-        temp_path: Optional[str] = None,
+        old_path: str | None = None,
+        new_path: str | None = None,
+        temp_path: str | None = None,
         *,
         owner_id: int,
     ) -> int:
@@ -425,9 +427,9 @@ class TracksPart(DatabaseCore):
         conn,
         intent: str,
         uuid_id: str,
-        old_path: Optional[str],
-        new_path: Optional[str],
-        temp_path: Optional[str],
+        old_path: str | None,
+        new_path: str | None,
+        temp_path: str | None,
         *,
         owner_id: int,
     ) -> int:
@@ -440,7 +442,7 @@ class TracksPart(DatabaseCore):
         )
         return cursor.lastrowid  # type: ignore[return-value]
 
-    def list_journal_entries(self, *, owner_id: Owner) -> List[dict]:
+    def list_journal_entries(self, *, owner_id: Owner) -> list[dict]:
         """All outstanding journal rows, oldest first. Read once at startup by
         the reconcile pass."""
         clause, params = _owner_predicate("owner_id", owner_id)
@@ -475,7 +477,7 @@ class TracksPart(DatabaseCore):
                 (entry_id, owner_id),
             )
 
-    def get_track_by_uuid(self, uuid_id: str, *, owner_id: Owner) -> Optional[Track]:
+    def get_track_by_uuid(self, uuid_id: str, *, owner_id: Owner) -> Track | None:
         """The hydrated track for a uuid, or None. The one lookup shared by
         the editor, the streaming source resolver, and GET /tracks/{uuid}.
         A database error raises; it is never read as "no such track"."""
@@ -490,7 +492,7 @@ class TracksPart(DatabaseCore):
             ).fetchone()
         return _row_to_track(row) if row is not None else None
 
-    def get_track_file(self, uuid_id: str, *, owner_id: Owner) -> Optional[TrackFile]:
+    def get_track_file(self, uuid_id: str, *, owner_id: Owner) -> TrackFile | None:
         """A track's recorded file path and size in one read, or None if the
         track is gone."""
         suffix, params = _and_owner("owner_id", owner_id)
@@ -501,13 +503,13 @@ class TracksPart(DatabaseCore):
             ).fetchone()
         return TrackFile(path=row["file_path"], size=row["file_size"]) if row is not None else None
 
-    def get_track_file_path(self, uuid_id: str, *, owner_id: Owner) -> Optional[str]:
+    def get_track_file_path(self, uuid_id: str, *, owner_id: Owner) -> str | None:
         """Current ``tracks.file_path`` for a uuid, or None if the track is gone."""
         track_file = self.get_track_file(uuid_id, owner_id=owner_id)
         return track_file.path if track_file is not None else None
 
     def track_path_in_use(
-        self, path: str, *, owner_id: Owner, exclude_uuid: Optional[str] = None
+        self, path: str, *, owner_id: Owner, exclude_uuid: str | None = None
     ) -> bool:
         """True when a track (of ``owner_id``, or of any owner with ``ANY_OWNER``)
         other than ``exclude_uuid`` has ``path`` as its master file. Paths compare
@@ -604,8 +606,8 @@ class TracksPart(DatabaseCore):
         uuid_id: str,
         target_codec: str,
         target_container: str,
-        target_bitrate: Optional[int],
-        base_revision: Optional[int] = None,
+        target_bitrate: int | None,
+        base_revision: int | None = None,
         *,
         owner_id: int,
     ) -> int:
@@ -640,7 +642,7 @@ class TracksPart(DatabaseCore):
             )
             return cursor.lastrowid  # type: ignore[return-value]
 
-    def get_conversion_job(self, job_id: int, *, owner_id: Owner) -> Optional[dict]:
+    def get_conversion_job(self, job_id: int, *, owner_id: Owner) -> dict | None:
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection() as conn:
             row = conn.execute(
@@ -649,7 +651,7 @@ class TracksPart(DatabaseCore):
             ).fetchone()
             return dict(row) if row is not None else None
 
-    def list_conversion_jobs_with_status(self, status: str, *, owner_id: Owner) -> List[dict]:
+    def list_conversion_jobs_with_status(self, status: str, *, owner_id: Owner) -> list[dict]:
         """Every job in ``status``, oldest first -- read once at startup to
         fail orphaned ``running`` rows and resubmit ``queued`` ones (no
         worker thread or in-memory queue survives a restart)."""
@@ -665,19 +667,19 @@ class TracksPart(DatabaseCore):
     def list_conversion_jobs(
         self,
         *,
-        uuid_id: Optional[str] = None,
-        statuses: Optional[List[str]] = None,
-        batch_id: Optional[str] = None,
+        uuid_id: str | None = None,
+        statuses: list[str] | None = None,
+        batch_id: str | None = None,
         after_id: int = 0,
         limit: int = 50,
         owner_id: Owner,
-    ) -> tuple[List[dict], Optional[int]]:
+    ) -> tuple[list[dict], int | None]:
         """Jobs with id > after_id (ascending), optionally filtered. Returns
         (jobs, next_cursor) -- next_cursor is the highest id consumed when the
         page filled exactly `limit` (more rows may exist), else None. Mirrors
         get_changes' "page-fullness implies more" cursor convention."""
         clauses = ["id > ?"]
-        params: List[Any] = [after_id]
+        params: list[Any] = [after_id]
         if uuid_id is not None:
             clauses.append("uuid_id = ?")
             params.append(uuid_id)
@@ -722,7 +724,7 @@ class TracksPart(DatabaseCore):
         *,
         owner_id: int,
         expect: Literal["unfinished", "running", "done"] = "unfinished",
-        retryable: Optional[bool] = None,
+        retryable: bool | None = None,
     ) -> bool:
         """Transition the job to failed from the status ``expect`` names.
 
@@ -756,14 +758,14 @@ class TracksPart(DatabaseCore):
         journal_id: int,
         error_text: str,
         *,
-        codec: Optional[str],
-        bitrate_kbps: Optional[float],
-        sample_rate_hz: Optional[int],
-        channels: Optional[int],
+        codec: str | None,
+        bitrate_kbps: float | None,
+        sample_rate_hz: int | None,
+        channels: int | None,
         owner_id: int,
-        file_size: Optional[int],
-        retryable: Optional[bool] = None,
-    ) -> Optional[int]:
+        file_size: int | None,
+        retryable: bool | None = None,
+    ) -> int | None:
         """One transaction that takes back an in-place ``complete_conversion_job``
         whose final file swap was refused (the original is still the track's
         file): the four intrinsic fields are written back as given (what they
@@ -812,8 +814,8 @@ class TracksPart(DatabaseCore):
         uuid_id: str,
         *,
         owner_id: int,
-        error_text: Optional[str] = None,
-        retryable: Optional[bool] = None,
+        error_text: str | None = None,
+        retryable: bool | None = None,
     ) -> bool:
         """Settle a same-file conversion job whose swap startup recovery finished:
         done (text cleared) when ``error_text`` is None, else failed with that
@@ -838,7 +840,7 @@ class TracksPart(DatabaseCore):
             )
             return cursor.rowcount > 0
 
-    def bump_track_revision(self, uuid_id: str, *, owner_id: int) -> Optional[int]:
+    def bump_track_revision(self, uuid_id: str, *, owner_id: int) -> int | None:
         """Bump an owned track to the next revision in one transaction (its file's
         bytes changed with no column change, so clients see the track as
         changed). Returns the new revision, or None when the owner has no such
@@ -872,18 +874,18 @@ class TracksPart(DatabaseCore):
         job_id: int,
         uuid_id: str,
         codec: str,
-        bitrate_kbps: Optional[float],
-        sample_rate_hz: Optional[int],
-        channels: Optional[int],
-        file_path: Optional[str] = None,
-        inplace_journal: Optional[tuple[str, str]] = None,
+        bitrate_kbps: float | None,
+        sample_rate_hz: int | None,
+        channels: int | None,
+        file_path: str | None = None,
+        inplace_journal: tuple[str, str] | None = None,
         *,
         owner_id: int,
         identity=None,
         audio_unchanged: bool = False,
-        stat: Optional[tuple[int, int, int]] = None,
-        file_size: Optional[int],
-    ) -> tuple[int, Optional[int]]:
+        stat: tuple[int, int, int] | None = None,
+        file_size: int | None,
+    ) -> tuple[int, int | None]:
         """One transaction: mark the job done and write the probed intrinsic
         fields (+ file_path if the path changed). Raises
         ``ConversionJobNotRunning`` -- rolling back, so the track is untouched
@@ -950,13 +952,13 @@ class TracksPart(DatabaseCore):
         conn,
         uuid_id: str,
         codec: str,
-        bitrate_kbps: Optional[float],
-        sample_rate_hz: Optional[int],
-        channels: Optional[int],
-        file_path: Optional[str] = None,
-        duration: Optional[float] = None,
+        bitrate_kbps: float | None,
+        sample_rate_hz: int | None,
+        channels: int | None,
+        file_path: str | None = None,
+        duration: float | None = None,
         *,
-        file_size: "int | None | _SizeUnchanged",
+        file_size: "int | _SizeUnchanged | None",
     ) -> int:
         """Pure-DB sibling of ``_update_track_metadata``: writes only the
         intrinsic audio fields a conversion (re)probed, plus ``file_path`` if
@@ -991,15 +993,15 @@ class TracksPart(DatabaseCore):
         self,
         uuid_id: str,
         *,
-        codec: Optional[str],
-        bitrate_kbps: Optional[float],
-        sample_rate_hz: Optional[int],
-        channels: Optional[int],
-        duration: Optional[float],
+        codec: str | None,
+        bitrate_kbps: float | None,
+        sample_rate_hz: int | None,
+        channels: int | None,
+        duration: float | None,
         owner_id: int,
-        file_path: Optional[str] = None,
-        file_size: Optional[int],
-    ) -> Optional[int]:
+        file_path: str | None = None,
+        file_size: int | None,
+    ) -> int | None:
         """Re-write the file-derived fields of an owned track (settle check)
         in one transaction and bump its revision. Unknown stays None;
         ``file_size`` is the size of the file read, None when it cannot be read.

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/widgets/cover_art_image.dart';

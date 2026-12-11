@@ -4,11 +4,10 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
-import 'package:path/path.dart' as p;
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/local_resettable.dart';
+import 'package:path/path.dart' as p;
 
 /// Persists cover art on disk using only the cover-art id (no sha256/phash).
 ///

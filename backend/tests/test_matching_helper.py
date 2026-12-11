@@ -270,7 +270,8 @@ def test_two_senders_holding_the_token_in_turn_both_succeed_without_a_kill(
                 answers[owner_id] = _request(helper, owner_id)
             finally:
                 token.release()
-        except Exception as e:
+        # Reason: a thread's failure is kept for the test thread
+        except Exception as e:  # noqa: BLE001
             failures.append(e)
 
     senders = [threading.Thread(target=send, args=(owner,)) for owner in (1, 2)]
@@ -578,9 +579,10 @@ def test_a_child_killed_during_the_restart_ping_ends_the_request_within_one_seco
     token = MatcherToken()
     helper = MatchingHelper(database_path=str(tmp_path / "x.db"), token=token)
 
-    took, failed = _request_while(
-        pools, helper, token, _ping_gate(pools), lambda: pools.children()[-1].kill()
-    )
+    def kill_the_newest_child():
+        pools.children()[-1].kill()
+
+    took, failed = _request_while(pools, helper, token, _ping_gate(pools), kill_the_newest_child)
 
     assert took < 1.0
     assert pools.running() == []
@@ -776,7 +778,8 @@ def test_a_request_sent_during_another_senders_rebuild_waits_and_never_starts_a_
                 outcomes[owner_id] = _request(helper, owner_id)
             finally:
                 token.release()
-        except Exception as e:
+        # Reason: a thread's failure is kept for the test thread
+        except Exception as e:  # noqa: BLE001
             outcomes[owner_id] = e
 
     first = threading.Thread(target=send, args=(1,))
@@ -891,7 +894,7 @@ def test_a_running_helper_that_stops_answering_is_logged_once_and_again_when_it_
             pools.respond = lambda call: NoAnswer() if _owner_of(call) is not None else None
             assert token.try_take()
             try:
-                for request in range(3):
+                for _ in range(3):
                     with pytest.raises(MatchingUnavailable):
                         _request(helper, 1)
                     assert _warnings(caplog) == [STOPPED_ANSWERING]
@@ -1294,12 +1297,11 @@ def test_the_server_starts_and_answers_when_the_helper_never_answers_the_ping(
     pools.respond = lambda call: NoAnswer()
     built = pools.pools
 
-    with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-        with open_app_client() as client:
-            helper = client.app.state.matching_helper
-            assert isinstance(helper, MatchingHelper)
-            assert _has_child(helper) is False
-            assert client.get("/app/info").status_code == 200
+    with caplog.at_level(logging.WARNING, logger="uvicorn.error"), open_app_client() as client:
+        helper = client.app.state.matching_helper
+        assert isinstance(helper, MatchingHelper)
+        assert _has_child(helper) is False
+        assert client.get("/app/info").status_code == 200
 
     assert len(built) == 1
     assert built[0].killed is True
@@ -1481,7 +1483,9 @@ def test_an_upload_check_whose_match_raises_in_the_child_stores_a_failed_layer_a
     )
     assert helper.start() is True
     try:
-        worker, staged, exact_copy, print_copy = check._helper_world(db, upload_root, setup, helper)
+        worker, staged, exact_copy, _print_copy = check._helper_world(
+            db, upload_root, setup, helper
+        )
         assert db.owner_id == 1  # the child's stand-in raises a database error for owner 1
 
         assert check._checked_in_a_slot(worker, setup.pool) == "review_ready"
@@ -1541,7 +1545,9 @@ def test_reviewed_files_checked_after_a_stopped_child_finish_with_the_failed_lay
     assert helper.start() is True
     pools.children()[0].never_reaped = True
     try:
-        worker, first, exact_copy, print_copy = check._helper_world(db, upload_root, setup, helper)
+        worker, first, _exact_copy, _print_copy = check._helper_world(
+            db, upload_root, setup, helper
+        )
         worker._compute_identity.prints[b"second"] = check.print_of(random_print(13), 200.0)
         second = check.stage_item(db, upload_root, content=b"second", progress_at=3000)
 

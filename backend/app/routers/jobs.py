@@ -1,11 +1,10 @@
 """``/jobs``: master conversions, the one job type."""
 
-from typing import List, Optional
-
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.core.api_errors import api_error
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
+from app.core.permission_refusal import permission_refused_error
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN
 from app.database import (
     ConversionJobActive,
@@ -13,7 +12,6 @@ from app.database import (
     TrackNotFound,
     TrackPendingDeletion,
 )
-from app.core.permission_refusal import permission_refused_error
 from app.library import Library, current_library, permission_folder_error
 from app.models import DeleteJobResponse, GetJobsResponse, JobResponse
 from app.services.conversion import (
@@ -72,23 +70,23 @@ def post_job(
             target_bitrate_kbps=request.params.target_bitrate_kbps,
             base_revision=request.base_revision,
         )
-    except TrackNotFound:
-        raise HTTPException(status_code=404, detail="Track not found")
-    except TrackPendingDeletion:
-        raise track_pending_deletion_error(409)
-    except MasterNotFound:
-        raise HTTPException(status_code=404, detail="Master file not found")
-    except LibraryFolderUnusable:
-        raise permission_folder_error()
+    except TrackNotFound as err:
+        raise HTTPException(status_code=404, detail="Track not found") from err
+    except TrackPendingDeletion as err:
+        raise track_pending_deletion_error(409) from err
+    except MasterNotFound as err:
+        raise HTTPException(status_code=404, detail="Master file not found") from err
+    except LibraryFolderUnusable as err:
+        raise permission_folder_error() from err
     except TrackFileUnreadable as e:
         if e.refused:
-            raise permission_refused_error(503, "track_file_unreadable")
+            raise permission_refused_error(503, "track_file_unreadable") from e
         raise api_error(
             503,
             "track_file_unreadable",
             "The server can't read this track's file. The server's admin needs to fix it.",
             retryable=False,
-        )
+        ) from e
     except RevisionConflict as e:
         raise HTTPException(
             status_code=409,
@@ -96,29 +94,31 @@ def post_job(
                 "error": "revision_conflict",
                 "current_revision": e.current_revision,
             },
-        )
+        ) from e
     except ConversionJobActive as e:
-        raise HTTPException(status_code=409, detail={"error": "job_active", "job_id": e.job_id})
+        raise HTTPException(
+            status_code=409, detail={"error": "job_active", "job_id": e.job_id}
+        ) from e
     except TargetPathTaken as e:
         # ``taken_by`` says what holds the converted file's path: "file" (a file
         # is there) or "track" (nothing is there; another track's row names it).
         raise HTTPException(
             status_code=409, detail={"error": "target_exists", "taken_by": e.taken_by}
-        )
+        ) from e
     except PendingRecovery as e:
         detail = {"error": "pending_recovery"}
         if e.message is not None:
             detail["message"] = e.message
-        raise HTTPException(status_code=409, detail=detail)
-    except NoOpConversion:
+        raise HTTPException(status_code=409, detail=detail) from e
+    except NoOpConversion as err:
         raise HTTPException(
             status_code=422,
             detail="Target codec is the same lossless codec as the source",
-        )
+        ) from err
     except ConversionRequestInvalid as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        raise HTTPException(status_code=422, detail=str(e)) from e
     except InsufficientDiskSpace as e:
-        raise api_error(507, e.code, e.message, retryable=True, needed=e.needed)
+        raise api_error(507, e.code, e.message, retryable=True, needed=e.needed) from e
 
     job = library.get_conversion_job(job_id)
     return _job_to_response(job)
@@ -126,10 +126,10 @@ def post_job(
 
 @router.get("/jobs", response_model=GetJobsResponse)
 def get_jobs(
-    uuid_id: Optional[str] = None,
-    status: Optional[str] = None,
-    type: Optional[str] = None,
-    batch_id: Optional[str] = None,
+    uuid_id: str | None = None,
+    status: str | None = None,
+    type: str | None = None,
+    batch_id: str | None = None,
     cursor: int = Query(0, ge=0, le=SQLITE_INTEGER_MAX),
     limit: int = Query(50, ge=1, le=200),
     library: Library = Depends(current_library),
@@ -144,7 +144,7 @@ def get_jobs(
     # progress. Uploads never appear here (they are /tracks/uploads).
     if type is not None and type != "conversion":
         raise HTTPException(status_code=422, detail=f"unsupported job type: {type}")
-    statuses: Optional[List[str]] = None
+    statuses: list[str] | None = None
     if status is not None:
         statuses = [s.strip() for s in status.split(",") if s.strip()]
         valid = {s.value for s in ConversionJobStatus}

@@ -25,10 +25,10 @@ import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
 
+import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
-import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
 /// Keyboard reserve and state, every tab-content sheet above the chrome,
 /// Home/Search feeds' ends, the notifications count and its transitions, a
@@ -157,7 +157,7 @@ void main() {
   });
 
   for (final (name, open) in <(String, Future<Object?> Function(BuildContext))>[
-    ('download quality', (c) => showDownloadQualitySheet(c)),
+    ('download quality', showDownloadQualitySheet),
     (
       'convert target',
       (c) => showConvertTargetSheet(

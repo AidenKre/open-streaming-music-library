@@ -80,7 +80,7 @@ def test_a_user_who_never_connected_has_no_connection(sam):
 
 
 def test_the_connection_reads_back_every_field_with_the_ciphertext_as_stored(db, sam):
-    token_enc, key_enc = _bound(sam)
+    _token_enc, key_enc = _bound(sam)
     new_token = _enc(TOKEN)
     sam.store_lastfm_pending_token(new_token, EXPIRES + 1, LATER)
 
@@ -379,10 +379,8 @@ def _queue(
     listened_at_s=1_700_000_000,
     created_at=NOW,
 ):
-    payload = '{"artist": %s, "track": %s, "timestamp": %d}' % (
-        _json(artist),
-        _json(track),
-        listened_at_s,
+    payload = (
+        f'{{"artist": {_json(artist)}, "track": {_json(track)}, "timestamp": {listened_at_s}}}'
     )
     conn = sqlite3.connect(db.context.database_path)
     try:
@@ -492,7 +490,9 @@ def test_recent_problems_are_the_newest_ignored_failed_and_dropped_rows(db, sam)
         track="Hoppípolla",
         listened_at_s=111,
     )
-    _queue(db, sam.owner_id, "fail", "failed", "13", NOW + 20, track="Café ’&", listened_at_s=222)
+    _queue(
+        db, sam.owner_id, "fail", "failed", "13", NOW + 20, track="Café \u2019&", listened_at_s=222
+    )
     _queue(db, sam.owner_id, "drop", "dropped", "too_many_tries", NOW + 10, listened_at_s=333)
     _queue(db, sam.owner_id, "ancient", "failed", "6", WINDOW - 1)
 
@@ -508,7 +508,7 @@ def test_recent_problems_are_the_newest_ignored_failed_and_dropped_rows(db, sam)
         },
         {
             "artist": "Radiohead",
-            "track": "Café ’&",
+            "track": "Café \u2019&",
             "listened_at_s": 222,
             "status": "failed",
             "code": "13",

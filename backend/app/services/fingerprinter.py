@@ -26,21 +26,23 @@ from app.config import Settings
 from app.core.operator_log import operator_logger
 from app.services.duplicate_detection import MatcherParams, coarse_diversity
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolLane, ToolOptions, run_capture
-from app.services.media_input import fpcalc_input_args
 from app.services.identity_reasons import (
-    CaptureFailed,
-    reason_for_capture_exception,
-    reason_for_exit,
     REASON_DECODE_ERROR,
     REASON_EMPTY_FINGERPRINT,
     REASON_INTERNAL_ERROR,
     REASON_KILLED,
     REASON_MASTER_MISSING,
     REASON_OUTPUT_ERROR,
-    REASON_PROBE_ERROR,
     REASON_TIMEOUT,
     REASON_TOOL_MISSING,
+    CaptureFailed,
+    reason_for_capture_exception,
+    reason_for_exit,
 )
+from app.services.media_input import fpcalc_input_args
+
+# Re-exported: other modules import these from here.
+__all__ = ["REASON_KILLED", "REASON_TIMEOUT", "REASON_TOOL_MISSING"]
 
 logger = logging.getLogger(__name__)
 
@@ -235,7 +237,8 @@ class FpcalcFingerprinter:
                     reason = _exit_reason(returncode, result.stderr)
                 else:
                     return _parse(result.stdout)
-        except Exception as e:
+        # Reason: Any capture failure is mapped to a fixed reason and logged by type only.
+        except Exception as e:  # noqa: BLE001
             reason, error_type, _ = reason_for_capture_exception(e)
         # Fixed reason and the exception TYPE only: never the path or tool output.
         logger.warning(
@@ -272,7 +275,8 @@ def probe_fpcalc_version(executable: str) -> str | None:
         lines = result.stdout.decode("utf-8", errors="replace").splitlines()
         match = _VERSION_RE.match(lines[0]) if lines else None
         return match.group(1) if match else None
-    except Exception as e:
+    # Reason: Any probe failure means the fpcalc version is unknown.
+    except Exception as e:  # noqa: BLE001
         logger.debug("fpcalc version probe failed: error=%s", type(e).__name__)
         return None
 

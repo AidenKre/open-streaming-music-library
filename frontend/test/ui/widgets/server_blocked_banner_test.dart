@@ -3,12 +3,12 @@
 // that names what will be lost.
 import 'dart:async';
 
-import 'package:frontend/services/session_service.dart'
-    show ServerBlockedReason;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/logout_losses.dart';
+import 'package:frontend/services/session_service.dart'
+    show ServerBlockedReason;
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/widgets/server_blocked_banner.dart';
 

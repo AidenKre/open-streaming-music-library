@@ -136,7 +136,7 @@ def test_a_pair_outside_the_finders_duration_window_is_never_matched(capsys, cor
     # reported as outside the window, not scored, and cannot limit the suggestions.
     _, out = run(capsys, corpus, durations={"zq_radio_edit.flac": 80.0})
 
-    line = next(l for l in out.splitlines() if l.strip().startswith("edit:") and "n " in l)
+    line = next(ln for ln in out.splitlines() if ln.strip().startswith("edit:") and "n " in ln)
     assert "n 0" in line and "outside_duration_window 1" in line
     assert "suggested FP_STRONG: 0.79" in out  # max scored negative is now live (0.781)
 
@@ -223,7 +223,9 @@ def test_a_positive_with_a_longer_lead_in_is_scored_with_the_finders_search(caps
         durations={"zq_a.flac": 200.0, "zq_lead.flac": 200.0 + 30 * 1365 / 11025},
     )
 
-    line = next(l for l in out.splitlines() if l.strip().startswith("compilation:") and "n " in l)
+    line = next(
+        ln for ln in out.splitlines() if ln.strip().startswith("compilation:") and "n " in ln
+    )
     assert "n 1" in line and "min 1.000" in line
     assert (
         "suggested FP_POSSIBLE: 0.90 (capped at FP_STRONG; 99% of positives kept up to 1.00)" in out
@@ -234,7 +236,7 @@ def test_it_prints_precision_and_recall_per_threshold(capsys, corpus):
     _, out = run(capsys, corpus)
 
     # At 0.90: positives 0.969, 0.906 pass, 0.844 misses -> recall 2/3; no negative -> precision 1.
-    line = next(l for l in out.splitlines() if l.lstrip().startswith("0.90"))
+    line = next(ln for ln in out.splitlines() if ln.lstrip().startswith("0.90"))
     assert "precision 1.000" in line and "recall 0.667" in line
 
 
@@ -255,7 +257,7 @@ def test_the_synthetic_flag_labels_the_output(capsys, corpus):
 
 
 def test_an_unknown_label_is_refused(capsys, tmp_path, corpus):
-    root, labels = corpus
+    _root, labels = corpus
     labels.write_text("file_a,file_b,label\nzq_a.flac,zq_a_320.mp3,probably_same\n")
 
     code, _ = run(capsys, corpus)

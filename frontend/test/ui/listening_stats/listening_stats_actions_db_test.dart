@@ -30,12 +30,12 @@ import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
 import 'package:frontend/ui/listening_stats/stats_ranked_card.dart';
 
 import '../../helpers/fake_clock.dart';
-import '../../helpers/server_binding.dart';
-import '../../repositories/catalog_seed.dart';
 import '../../helpers/recording_queue_player.dart';
+import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
+import '../../repositories/catalog_seed.dart';
 
 const _now = 1800000000000;
 const _hour = 3600000;

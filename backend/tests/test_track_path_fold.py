@@ -160,7 +160,7 @@ def test_a_second_new_track_naming_the_same_file_is_not_added(db, taken):
     rows = sql_rows(db, "SELECT COUNT(*) FROM tracks")
 
     with pytest.raises(
-        sqlite3.IntegrityError, match="UNIQUE constraint failed: tracks.file_path_fold"
+        sqlite3.IntegrityError, match=r"UNIQUE constraint failed: tracks.file_path_fold"
     ):
         sql_exec(
             db,
@@ -175,7 +175,7 @@ def test_a_second_new_track_naming_the_same_file_is_not_added(db, taken):
 
 def test_a_row_cannot_be_written_without_its_folded_path(db):
     with pytest.raises(
-        sqlite3.IntegrityError, match="NOT NULL constraint failed: tracks.file_path_fold"
+        sqlite3.IntegrityError, match=r"NOT NULL constraint failed: tracks.file_path_fold"
     ):
         sql_exec(
             db,
@@ -187,7 +187,7 @@ def test_a_row_cannot_be_written_without_its_folded_path(db):
 
 def test_a_row_cannot_be_written_without_its_folded_folder(db):
     with pytest.raises(
-        sqlite3.IntegrityError, match="NOT NULL constraint failed: tracks.file_folder_fold"
+        sqlite3.IntegrityError, match=r"NOT NULL constraint failed: tracks.file_folder_fold"
     ):
         sql_exec(
             db,
@@ -206,7 +206,7 @@ def test_another_constraint_is_not_reported_as_a_taken_path(db):
         " BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: tracks.uuid_id'); END",
     )
 
-    with pytest.raises(sqlite3.IntegrityError, match="tracks.uuid_id"):
+    with pytest.raises(sqlite3.IntegrityError, match=r"tracks.uuid_id"):
         _edit_moves_it(db, track.uuid_id, NFC)
 
 
@@ -240,7 +240,7 @@ HOSTILE = [
     "STRASSE",
     "strasse",
     "ŉ",
-    "ʼN",
+    "\u02bcN",
     "ǰ",
     "J̌",
     "ﬃ",
@@ -249,12 +249,12 @@ HOSTILE = [
     "i̇",
     "I",
     "ΐ",
-    "Ϊ́",
+    "\u0399̈́",
     "한글",
     "한",
     "ậ",
     "ậ",
-    "Ａ",
+    "\uff21",
     "x y",
     " lead",
     "trail ",
@@ -515,7 +515,7 @@ def _track_writes() -> list[tuple[str, str, str]]:
                 continue
             rel = str(path.relative_to(BACKEND))
 
-            def visit(node, function):
+            def visit(node, function, rel=rel):
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     function = node.name
                 text = _text(node)

@@ -9,43 +9,24 @@ import os
 import sqlite3
 import subprocess
 import threading
+from dataclasses import replace
 from pathlib import Path
+from types import MethodType, SimpleNamespace
 
 import pytest
 
 from app.core.media_types import CODEC_TO_EXT
-from app.library import Library
-from tests.conversion_fixtures import (
-    _add_track,
-    _assert_track_untouched,
-    _lib,
-    _make_orchestrator,
-    _root,
-    _FakeCoordinator,
-    _run_submitted,
-    _staging_files,
-)
-from dataclasses import replace
-from types import MethodType, SimpleNamespace
-
-from app.services.encoder_coordinator import EncoderCoordinator
-from app.services import audio_identity as audio_identity_module
-from app.services import ffmpeg_runner
-from app.services import metadata as metadata_module
-from app.services import transcoder as transcoder_module
-from app.services.ffmpeg_runner import FfmpegProcessRegistry
-from app.services.work_pool import BUSY_RETRY_S, UserTurns, WorkLevel, WorkPool
-from tests.conversion_stand_ins import install_conversion_tools, probe_master, write_master
-from tests.crash import Crash
-from tests.manual_clock import ManualClock
-from tests.owned_database import add_test_user
-from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows
 from app.database.core import TrackNotFound
 from app.database.database import Database
+from app.database.tracks import SIZE_UNCHANGED, ConversionJobActive, RevisionConflict
+from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
-from app.services import master_replace
+from app.services import audio_identity as audio_identity_module
 from app.services import conversion as conversion_module
+from app.services import ffmpeg_runner, master_replace
+from app.services import metadata as metadata_module
+from app.services import transcoder as transcoder_module
 from app.services.conversion import (
     TRACK_CHANGED_ERROR,
     InsufficientDiskSpace,
@@ -54,12 +35,29 @@ from app.services.conversion import (
     TargetPathTaken,
     reconcile_conversion_jobs,
 )
+from app.services.encoder_coordinator import EncoderCoordinator
+from app.services.ffmpeg_runner import FfmpegProcessRegistry
 from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import reconcile_journal
 from app.services.transcoder import SourceAudioParams, TranscodeResult, transcode
+from app.services.work_pool import BUSY_RETRY_S, UserTurns, WorkLevel, WorkPool
+from tests.conversion_fixtures import (
+    _add_track,
+    _assert_track_untouched,
+    _FakeCoordinator,
+    _lib,
+    _make_orchestrator,
+    _root,
+    _run_submitted,
+    _staging_files,
+)
+from tests.conversion_stand_ins import install_conversion_tools, probe_master, write_master
+from tests.crash import Crash
+from tests.manual_clock import ManualClock
+from tests.owned_database import add_test_user
+from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows
 from tests.tool_call_capture import bound_to, tool_call
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
-from app.database.tracks import SIZE_UNCHANGED, ConversionJobActive, RevisionConflict
 
 # What a job says when it failed for a reason the server has no sentence for.
 CONVERSION_FAILED_TEXT = "The conversion failed. The original was kept."
@@ -289,7 +287,7 @@ class TestCancel:
         assert orch.cancel(_lib(orch), job_id) is False
 
     def test_cancel__running_job__calls_registry_kill(self, tmp_path, monkeypatch):
-        db, orch, coordinator = _make_orchestrator(tmp_path)
+        db, orch, _coordinator = _make_orchestrator(tmp_path)
         source = _root(tmp_path) / "song.flac"
         source.write_bytes(b"fake")
         track = _add_track(db, source, codec="flac")
@@ -569,10 +567,10 @@ class TestResumeQueued:
     def test_resume_queued__submits_each_queued_job_only(self, tmp_path):
         db, orch, coordinator = _make_orchestrator(tmp_path)
         tracks = [_add_track(db, _root(tmp_path) / f"{n}.flac", codec="flac") for n in "abc"]
-        q1 = db.insert_conversion_job(
+        db.insert_conversion_job(
             tracks[0].uuid_id, "aac", "m4a", 192, base_revision=tracks[0].revision
         )
-        q2 = db.insert_conversion_job(
+        db.insert_conversion_job(
             tracks[1].uuid_id, "mp3", "mp3", 320, base_revision=tracks[1].revision
         )
         running = db.insert_conversion_job(tracks[2].uuid_id, "aac", "m4a", 192)
@@ -693,7 +691,7 @@ class TestClaimWhenGranted:
         return ran
 
     def test_two_users_conversions_take_turns(self, tmp_path, monkeypatch):
-        db, orch, coordinator = _make_orchestrator(tmp_path)
+        db, orch, _coordinator = _make_orchestrator(tmp_path)
         sam = add_test_user(db, "sam")
         mine = [_add_track(db, _root(tmp_path) / f"{n}.flac", codec="flac") for n in "ab"]
         theirs = Track(
@@ -715,7 +713,7 @@ class TestClaimWhenGranted:
         assert all(job["status"] == "running" for job in ran)
 
     def test_a_call_that_finds_no_queued_job_ends(self, tmp_path, monkeypatch):
-        db, orch, coordinator = _make_orchestrator(tmp_path)
+        _db, orch, _coordinator = _make_orchestrator(tmp_path)
         ran = self._recording(orch, monkeypatch)
 
         assert orch._claim_and_run(object()) is None
@@ -723,7 +721,7 @@ class TestClaimWhenGranted:
         assert ran == []
 
     def test_a_queued_conversion_survives_a_restart(self, tmp_path, monkeypatch):
-        db, orch, coordinator = _make_orchestrator(tmp_path)
+        db, orch, _coordinator = _make_orchestrator(tmp_path)
         source = _root(tmp_path) / "song.flac"
         source.write_bytes(b"fake")
         track = _add_track(db, source, codec="flac")
@@ -1776,7 +1774,7 @@ class TestSamePathJournaling:
         return db, orch, coordinator, track, source, source.read_bytes(), job_id
 
     def test_commit_raises__no_journal_row_master_untouched(self, tmp_path, monkeypatch):
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
 
         def boom(*args, **kwargs):
             raise sqlite3.OperationalError("disk I/O error")
@@ -1801,7 +1799,9 @@ class TestSamePathJournaling:
     def test_crash_after_commit_before_replace__reconcile_redoes_replace(
         self, tmp_path, monkeypatch
     ):
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, original, _job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         real_replace = os.replace
         failed = []
 
@@ -1849,7 +1849,7 @@ class TestPendingRecovery:
     older one."""
 
     def _leave_pending_replace(self, tmp_path, monkeypatch):
-        db, orch, coordinator, track, source, original, job_id = TestSamePathJournaling()._setup(
+        db, orch, coordinator, track, source, _original, _job_id = TestSamePathJournaling()._setup(
             tmp_path, monkeypatch
         )
         with monkeypatch.context() as m:
@@ -1860,7 +1860,7 @@ class TestPendingRecovery:
         return db, orch, coordinator, track, source, Path(entry["temp_path"])
 
     def test_enqueue__journal_row_outstanding__raises_pending_recovery(self, tmp_path, monkeypatch):
-        db, orch, coordinator, track, source, owned_temp = self._leave_pending_replace(
+        db, orch, coordinator, track, _source, owned_temp = self._leave_pending_replace(
             tmp_path, monkeypatch
         )
         current = db.get_track_by_uuid(track.uuid_id)
@@ -2114,7 +2114,7 @@ class TestPathChangeCrashWindows:
         assert snap["db_revision"] == track.revision
 
     def test_crash_after_journal_insert_before_move__old_master_kept(self, tmp_path, monkeypatch):
-        db, orch, coordinator, track, source, dest, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, dest, job_id = self._setup(tmp_path, monkeypatch)
         original = source.read_bytes()
         snap = {}
 
@@ -2135,7 +2135,7 @@ class TestPathChangeCrashWindows:
         assert _staging_files(tmp_path) == []
 
     def test_crash_after_move_before_commit__new_copy_dropped(self, tmp_path, monkeypatch):
-        db, orch, coordinator, track, source, dest, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, dest, job_id = self._setup(tmp_path, monkeypatch)
         original = source.read_bytes()
         real_move = master_replace.move_file
         snap = {}
@@ -2157,12 +2157,12 @@ class TestPathChangeCrashWindows:
         assert db.get_conversion_job(job_id)["status"] == "failed"
 
     def test_crash_after_commit_before_source_unlink__new_master_kept(self, tmp_path, monkeypatch):
-        db, orch, coordinator, track, source, dest, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, dest, job_id = self._setup(tmp_path, monkeypatch)
         real_complete = db.complete_conversion_job
         snap = {}
 
         def commit_then_crash(*args, **kwargs):
-            result = real_complete(*args, **kwargs)
+            real_complete(*args, **kwargs)
             assert source.exists() and dest.exists()
             reconcile_journal(db, tmp_path)
             snap.update(self._snapshot(db, track, source, dest))
@@ -2587,7 +2587,7 @@ class TestSameFileSwapRefused:
         return db, orch, track, source, original, job_id, entry
 
     def test_a_refused_swap_fails_the_job_and_keeps_the_original(self, tmp_path, monkeypatch):
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
         before = _catalog_row(db, track.uuid_id)
         seen = []
         real_undo = db.undo_inplace_conversion
@@ -2620,7 +2620,7 @@ class TestSameFileSwapRefused:
         from app.core import permission_refusal
 
         monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
         before = _catalog_row(db, track.uuid_id)
         real_replace = os.replace
         failures = []
@@ -2655,7 +2655,7 @@ class TestSameFileSwapRefused:
         assert _catalog_row(db, track.uuid_id) == before
 
     def test_after_a_refused_swap_the_next_start_changes_nothing(self, tmp_path, monkeypatch):
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
         with monkeypatch.context() as m:
             _fail_tagged_replace(m)
             _run_submitted(coordinator)
@@ -2675,7 +2675,9 @@ class TestSameFileSwapRefused:
         from app.services.track_edit import WriteMode
         from app.services.track_editor import TrackEditor
 
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, orch, coordinator, track, _source, _original, _job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         with monkeypatch.context() as m:
             _fail_tagged_replace(m)
             _run_submitted(coordinator)
@@ -2701,7 +2703,9 @@ class TestSameFileSwapRefused:
     def test_a_refused_swap_leaves_the_identity_marked_for_a_new_hash(self, tmp_path, monkeypatch):
         """The undo does not put the old digest back as current (it restores no
         identity): the worker hashes the unchanged file again."""
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, orch, coordinator, track, _source, _original, _job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         sql_exec(
             db,
             "UPDATE track_audio_identity SET exact_state = 'current', "
@@ -2759,7 +2763,9 @@ class TestSameFileSwapRefused:
     ):
         """ "Nothing was undone" (None) is treated like a refused undo, not like an
         undo."""
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, _track, source, original, job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         with monkeypatch.context() as m:
             _fail_tagged_replace(m)
             m.setattr(db, "undo_inplace_conversion", lambda *args, **kwargs: None)
@@ -2782,7 +2788,7 @@ class TestSameFileSwapRefused:
     ):
         """The staged copy is gone, so the rename may have happened: nothing is
         taken back, and the next start reads the file and says done."""
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
         with monkeypatch.context() as m:
             _fail_tagged_replace(m, after=True)
             _run_submitted(coordinator)
@@ -2815,7 +2821,7 @@ class TestSameFileSwapRefused:
         that is still there proves nothing then: the original is gone, so the
         catalog must keep describing the converted file, and the next start
         settles the job."""
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
         with monkeypatch.context() as m:
             failures = _copy_over_then_fail_tagged_replace(m, into_the_file=into_the_file)
             _run_submitted(coordinator)
@@ -2843,7 +2849,9 @@ class TestSameFileSwapRefused:
     ):
         """The master could not be examined before the swap nor after it: two
         unknowns are not "the same file". Nothing is taken back."""
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, _source, _original, job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         with monkeypatch.context() as m:
             m.setattr(conversion_module, "_master_identity", lambda path: None)
             failures = _fail_tagged_replace(m)
@@ -2862,7 +2870,9 @@ class TestSameFileSwapRefused:
         """A rename that removes what is at the destination and then fails: the
         staged copy is still there and the original is gone. The catalog keeps
         describing the converted file, and the next start puts it in place."""
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, _original, job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         real_replace = os.replace
         failures = []
 
@@ -2896,7 +2906,7 @@ class TestSameFileSwapRefused:
     def test_a_swap_that_wrote_through_a_linked_original_is_not_undone(self, tmp_path, monkeypatch):
         """The master's path is a link: bytes written through it change the file
         it points to and leave the link itself as it was."""
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
         target = source.with_name("kept elsewhere.mp3")
         source.rename(target)
         source.symlink_to(target)
@@ -2935,7 +2945,7 @@ class TestSameFileSwapRefused:
     def test_the_next_start_puts_it_in_place_bumps_the_revision_and_marks_it_done(
         self, tmp_path, monkeypatch
     ):
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, track, source, _original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         staged = Path(entry["temp_path"]).read_bytes()
         committed = db.get_track_by_uuid(track.uuid_id)
 
@@ -2951,7 +2961,7 @@ class TestSameFileSwapRefused:
     def test_a_lost_staged_file_ends_the_job_failed_with_the_database_back_in_line(
         self, tmp_path, monkeypatch
     ):
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         Path(entry["temp_path"]).unlink()  # deleted outside the app
         committed = db.get_track_by_uuid(track.uuid_id)
         assert committed.metadata.bitrate_kbps == pytest.approx(128, abs=8)
@@ -2969,7 +2979,9 @@ class TestSameFileSwapRefused:
     def test_another_track_at_the_path_ends_the_job_failed_and_keeps_it(
         self, tmp_path, monkeypatch
     ):
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, _track, source, _original, job_id, entry = self._not_undone(
+            tmp_path, monkeypatch
+        )
         source.unlink()  # A's master vanished outside the app; an import placed B there
         source.write_bytes(b"track B's only copy")
         # Two rows naming one file: the state the unique index now refuses.
@@ -2985,7 +2997,7 @@ class TestSameFileSwapRefused:
         assert len(db.list_journal_entries()) == 1
 
     def test_a_track_that_moved_on_ends_the_job_failed(self, tmp_path, monkeypatch):
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, track, source, original, job_id, _entry = self._not_undone(tmp_path, monkeypatch)
         other = source.with_name("other.mp3")
         other.write_bytes(original)
         set_track_path(db, track.uuid_id, other)
@@ -3008,7 +3020,7 @@ class TestSameFileSwapRefused:
         the refused swap and before its undo, or on the way of an undo that was
         refused: the next start puts the converted file in place, and the job is
         done."""
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
 
         def crash(*args, **kwargs):
             raise Crash()
@@ -3055,7 +3067,7 @@ class TestSameFileSwapRefused:
     ):
         """The undo committed and the process died before the staged copy went:
         the next start removes the copy nobody owns and changes nothing else."""
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
         before = _catalog_row(db, track.uuid_id)
 
         def crash(*args, **kwargs):
@@ -3096,7 +3108,7 @@ class TestSameFileSwapRefused:
     def test_a_staged_copy_that_cannot_be_removed_waits_for_the_next_start(
         self, tmp_path, monkeypatch
     ):
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
         before = _catalog_row(db, track.uuid_id)
         real_unlink = Path.unlink
 
@@ -3124,7 +3136,9 @@ class TestSameFileSwapRefused:
         """While the row exists a Retry is refused; after the next start finished the
         swap, a Retry of the same target is refused because the track already has
         that format. The track was transcoded exactly once."""
-        db, orch, coordinator, track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, orch, coordinator, track, _source, _original, job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         transcodes = []
         real_transcode = conversion_module.transcode
         monkeypatch.setattr(
@@ -3160,7 +3174,7 @@ class TestSameFileSwapStartupRecheck:
         return TestSameFileSwapRefused()._not_undone(tmp_path, monkeypatch)
 
     def test_a_crash_after_the_lost_refresh_still_ends_lost(self, tmp_path, monkeypatch):
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, _track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         Path(entry["temp_path"]).unlink()
 
         def crash(*args, **kwargs):
@@ -3182,7 +3196,7 @@ class TestSameFileSwapStartupRecheck:
     def test_a_lost_staged_file_of_a_track_that_moved_on_ends_track_changed(
         self, tmp_path, monkeypatch
     ):
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         Path(entry["temp_path"]).unlink()
         other = source.with_name("other.mp3")
         other.write_bytes(original)
@@ -3199,7 +3213,9 @@ class TestSameFileSwapStartupRecheck:
         assert not source.exists() or source.read_bytes() == original
 
     def test_a_lost_staged_file_and_a_missing_master_end_the_job(self, tmp_path, monkeypatch):
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, _track, source, _original, job_id, entry = self._not_undone(
+            tmp_path, monkeypatch
+        )
         Path(entry["temp_path"]).unlink()
         source.unlink()
 
@@ -3220,7 +3236,9 @@ class TestSameFileSwapPhase8:
         return TestSameFileSwapRefused()._not_undone(tmp_path, monkeypatch)
 
     def test_a_deletion_of_the_track_is_busy_while_the_row_is_kept(self, tmp_path, monkeypatch):
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, track, _source, _original, _job_id, _entry = self._not_undone(
+            tmp_path, monkeypatch
+        )
 
         assert db.read_deletion_target(track.uuid_id, owner_id=db.owner_id)["busy"] is True
 
@@ -3231,7 +3249,7 @@ class TestSameFileSwapPhase8:
         self, tmp_path, monkeypatch
     ):
         """The replace never happened; the track is read again from its file."""
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         staged = Path(entry["temp_path"])
         elsewhere = staged.with_name("elsewhere.mp3")
         elsewhere.write_bytes(staged.read_bytes())
@@ -3254,7 +3272,7 @@ class TestSameFileSwapPhase8:
     ):
         """At its own path the copy is put in place (the redo); recorded elsewhere,
         the converted copy is adopted as the track's file."""
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, track, source, _original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         converted = Path(entry["temp_path"]).read_bytes()
         if case == "at_its_own_path":
             source.unlink()
@@ -3279,7 +3297,7 @@ class TestSameFileSwapPhase8Recheck:
         self, tmp_path, monkeypatch, crash_at
     ):
         """The adopted copy is the track's file: a rerun never calls that "moved on"."""
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, track, source, _original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         converted = Path(entry["temp_path"]).read_bytes()
         set_track_path(db, track.uuid_id, source.with_name("moved.mp3"))
 
@@ -3306,7 +3324,7 @@ class TestSameFileSwapPhase8Recheck:
         went. With nothing left at the staged name that is the adoption: the job
         ends done. A file still at the staged name proves no such move: the job
         ends "track changed"."""
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, track, source, _original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         staged = Path(entry["temp_path"])
         converted = staged.read_bytes()
         recovered = source.with_name(f"{source.stem} (recovered {entry['id']}){staged.suffix}")
@@ -3338,7 +3356,7 @@ class TestSameFileSwapPhase8Recheck:
         recorded path has another suffix, something is at the old path), so the
         first start adopts the converted copy under the recovered name and stops
         before the row goes. The rerun ends the job done."""
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, track, source, _original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         staged = Path(entry["temp_path"])
         converted = staged.read_bytes()
         recovered = source.with_name(f"{source.stem} (recovered {entry['id']}){staged.suffix}")
@@ -3366,7 +3384,7 @@ class TestSameFileSwapPhase8Recheck:
     def test_an_unreadable_master_with_a_lost_staged_file_ends_the_job(self, tmp_path, monkeypatch):
         """ffprobe refuses the file for good: the columns become unknown, the job
         ends and the row goes, so the track is not busy for good."""
-        db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, track, source, _original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         Path(entry["temp_path"]).unlink()
         source.write_bytes(b"not audio at all")
 
@@ -3404,13 +3422,13 @@ class TestAlreadyInTheTargetFormat:
     def test_a_lossy_track_already_at_the_target_is_refused(
         self, tmp_path, codec, bitrate, target, target_bitrate
     ):
-        db, orch, track = self._track(tmp_path, codec, bitrate)
+        _db, orch, track = self._track(tmp_path, codec, bitrate)
         with pytest.raises(ValueError, match="already in this format"):
             orch.enqueue(_lib(orch), track.uuid_id, target, target_bitrate, track.revision)
 
     @pytest.mark.parametrize("codec, target", [("flac", "flac"), ("alac", "alac")])
     def test_a_lossless_track_already_at_the_target_is_refused(self, tmp_path, codec, target):
-        db, orch, track = self._track(tmp_path, codec, 1000.0)
+        _db, orch, track = self._track(tmp_path, codec, 1000.0)
         with pytest.raises(NoOpConversion):
             orch.enqueue(_lib(orch), track.uuid_id, target, None, track.revision)
 
@@ -3425,7 +3443,7 @@ class TestAlreadyInTheTargetFormat:
     def test_other_lossy_requests_are_accepted(
         self, tmp_path, codec, bitrate, target, target_bitrate
     ):
-        db, orch, track = self._track(tmp_path, codec, bitrate)
+        _db, orch, track = self._track(tmp_path, codec, bitrate)
         assert orch.enqueue(_lib(orch), track.uuid_id, target, target_bitrate, track.revision)
 
 
@@ -3456,7 +3474,7 @@ class TestSwapJobTransitions:
         ],
     )
     def test_failed_after_commit_moves_only_a_done_job(self, tmp_path, status, moved):
-        db, orch, track, job_id = self._job(tmp_path, status)
+        db, _orch, _track, job_id = self._job(tmp_path, status)
 
         assert db.mark_conversion_job_failed(job_id, "the reason", expect="done") is moved
 
@@ -3479,7 +3497,7 @@ class TestSwapJobTransitions:
     def test_settle_moves_only_a_failed_or_done_job_of_that_track(
         self, tmp_path, status, moved, outcome
     ):
-        db, orch, track, job_id = self._job(tmp_path, status)
+        db, _orch, track, job_id = self._job(tmp_path, status)
         text = None if outcome == "done" else "the final reason"
 
         assert db.settle_swapped_conversion_job(job_id, "another-track", error_text=text) is False
@@ -3489,7 +3507,7 @@ class TestSwapJobTransitions:
         assert (job["status"], job["error_text"]) == ((outcome, text) if moved else (status, "why"))
 
     def test_bump_track_revision_advances_the_revision(self, tmp_path):
-        db, orch, track, job_id = self._job(tmp_path, "done")
+        db, _orch, track, _job_id = self._job(tmp_path, "done")
         revision = db.get_track_by_uuid(track.uuid_id).revision
 
         assert db.bump_track_revision(track.uuid_id, owner_id=db.owner_id) == revision + 1
@@ -3520,9 +3538,13 @@ class TestSwapJobTransitions:
 
     @staticmethod
     def _undo(db, uuid_id, job_id, journal_id, **owner):
-        before = dict(
-            codec="mp3", bitrate_kbps=320.0, sample_rate_hz=44100, channels=2, file_size=1
-        )  # the original's size: b"x"
+        before = {
+            "codec": "mp3",
+            "bitrate_kbps": 320.0,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "file_size": 1,
+        }  # the original's size: b"x"
         if owner:  # another owner's call, past the test adapter's default
             return Database.undo_inplace_conversion(
                 db, job_id, uuid_id, journal_id, "the reason", **before, **owner
@@ -3553,7 +3575,7 @@ class TestSwapJobTransitions:
 
     @pytest.mark.parametrize("status", ["queued", "running", "failed", "cancelled"])
     def test_the_undo_moves_only_a_done_job(self, tmp_path, status):
-        db, track, job_id, journal_id, revision, before = self._committed(tmp_path)
+        db, track, job_id, journal_id, _revision, _before = self._committed(tmp_path)
         sql_exec(
             db,
             "UPDATE conversion_jobs SET status = ?, error_text = 'why' WHERE id = ?",
@@ -3579,7 +3601,7 @@ class TestSwapJobTransitions:
         ],
     )
     def test_the_undo_needs_the_conversions_own_journal_row(self, tmp_path, case):
-        db, track, job_id, journal_id, revision, before = self._committed(tmp_path)
+        db, track, job_id, journal_id, _revision, _before = self._committed(tmp_path)
         uuid_id = track.uuid_id
         if case == "row_gone":
             db.delete_journal_entry(journal_id)
@@ -3618,7 +3640,7 @@ class TestSwapJobTransitions:
         assert self._state(db, track.uuid_id, job_id) == committed
 
     def test_an_undo_that_fails_halfway_changes_nothing(self, tmp_path):
-        db, track, job_id, journal_id, revision, before = self._committed(tmp_path)
+        db, track, job_id, journal_id, _revision, _before = self._committed(tmp_path)
         committed = self._state(db, track.uuid_id, job_id)
         sql_exec(
             db,
@@ -3632,7 +3654,7 @@ class TestSwapJobTransitions:
         assert self._state(db, track.uuid_id, job_id) == committed
 
     def test_another_owner_can_undo_nothing(self, tmp_path):
-        db, track, job_id, journal_id, revision, before = self._committed(tmp_path)
+        db, track, job_id, journal_id, _revision, _before = self._committed(tmp_path)
         committed = self._state(db, track.uuid_id, job_id)
 
         assert self._undo(db, track.uuid_id, job_id, journal_id, owner_id=_second_owner(db)) is None
@@ -3640,7 +3662,7 @@ class TestSwapJobTransitions:
         assert self._state(db, track.uuid_id, job_id) == committed
 
     def test_another_owner_can_move_nothing(self, tmp_path):
-        db, orch, track, job_id = self._job(tmp_path, "done")
+        db, _orch, track, job_id = self._job(tmp_path, "done")
         other = _second_owner(db)
         revision = db.get_track_by_uuid(track.uuid_id).revision
 
@@ -3749,7 +3771,7 @@ class TestAStoppedConversionIsNotLoggedAsFailed:
     def test_a_transcode_that_fails_for_another_reason_still_warns(
         self, tmp_path, monkeypatch, caplog
     ):
-        db, orch, coordinator, job_id = _seeded_flac_job(tmp_path)
+        db, _orch, coordinator, job_id = _seeded_flac_job(tmp_path)
 
         def fails(*args, **kwargs):
             raise ffmpeg_runner.FfmpegError("exit 1", category="exit 1")
@@ -3765,7 +3787,7 @@ class TestAStoppedConversionIsNotLoggedAsFailed:
         assert not [line for _, line in lines if "interrupted by the server's stop" in line]
 
     def test_a_kill_that_is_not_the_stop_still_warns(self, tmp_path, monkeypatch, caplog):
-        db, orch, coordinator, job_id = _seeded_flac_job(tmp_path)
+        _db, _orch, coordinator, _job_id = _seeded_flac_job(tmp_path)
 
         def cancelled_by_the_person(*args, **kwargs):
             raise ffmpeg_runner.FfmpegError("ffmpeg was killed", category=ffmpeg_runner.KILLED)

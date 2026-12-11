@@ -44,7 +44,7 @@ def _coordinator(tmp_path, *, default_quality="192"):
 
 
 def test_an_eviction_after_the_capture_drops_the_encode(tmp_path):
-    c, stream, default, source, transcodes = _coordinator(tmp_path)
+    c, stream, _default, source, _transcodes = _coordinator(tmp_path)
     token = c.capture_generation("s", "128", owner_id=SAM)
     stream.remove_all_for_uuid("s")  # a conversion replaced the master meanwhile
 
@@ -64,7 +64,7 @@ def test_an_eviction_after_the_capture_drops_the_encode(tmp_path):
 
 
 def test_without_an_eviction_the_token_encode_is_cached(tmp_path):
-    c, stream, default, source, transcodes = _coordinator(tmp_path)
+    c, stream, _default, source, _transcodes = _coordinator(tmp_path)
     token = c.capture_generation("s", "128", owner_id=SAM)
 
     result = c.encode_for_stream(
@@ -83,7 +83,7 @@ def test_without_an_eviction_the_token_encode_is_cached(tmp_path):
 
 
 def test_the_token_names_the_owners_write_tier(tmp_path):
-    c, stream, default, source, transcodes = _coordinator(tmp_path)
+    c, _stream, default, source, _transcodes = _coordinator(tmp_path)
     admin_token = c.capture_generation("a", "192", owner_id=ADMIN)
     sam_token = c.capture_generation("s", "192", owner_id=SAM)
     default.remove_all_for_uuid("a")  # only the admin's default tier moved
@@ -107,7 +107,7 @@ def test_the_token_names_the_owners_write_tier(tmp_path):
 
 
 def test_a_token_reports_whether_its_generation_moved(tmp_path):
-    c, stream, default, source, transcodes = _coordinator(tmp_path)
+    c, stream, _default, _source, _transcodes = _coordinator(tmp_path)
     token = c.capture_generation("s", "original", owner_id=SAM)
 
     assert token.moved() is False
@@ -118,7 +118,7 @@ def test_a_token_reports_whether_its_generation_moved(tmp_path):
 
 def test_without_a_token_the_generation_is_still_captured_inside_the_lock(tmp_path):
     # Background callers (prefetch / warm) pass no token.
-    c, stream, default, source, transcodes = _coordinator(tmp_path)
+    c, stream, _default, _source, _transcodes = _coordinator(tmp_path)
     stream.remove_all_for_uuid("s")
 
     result = c.encode_for_stream(

@@ -20,8 +20,6 @@ connection, like a restarted process).
 
 import os
 
-import pytest
-
 from app.database.database import Database
 from app.services import deletion_recovery
 from app.services.track_locks import TrackLocks
@@ -74,7 +72,7 @@ def test_a_crash_before_the_rename_clears_the_journal_and_keeps_the_revision(wor
 
 
 def test_after_reclaim_the_cleared_item_is_deleted_by_the_next_worker_run(world):
-    uuid_id, rev, op = crashed_after_journal(world)
+    uuid_id, _rev, op = crashed_after_journal(world)
     master = path_of(world, uuid_id)
     recover(world)
     deletion_recovery.reclaim_deletion_items(restarted_db(world), boot_id=NEW_BOOT)
@@ -87,7 +85,7 @@ def test_after_reclaim_the_cleared_item_is_deleted_by_the_next_worker_run(world)
 
 
 def test_recovering_twice_changes_nothing_more(world):
-    uuid_id, rev, op = crashed_after_journal(world)
+    uuid_id, _rev, op = crashed_after_journal(world)
     recover(world)
     first = (
         journal(world, uuid_id),
@@ -132,7 +130,7 @@ def _assert_kept(world, uuid_id, op, before_disk, journal_before):
 
 
 def test_a_journal_whose_track_row_is_gone_is_kept_and_reported(world):
-    uuid_id, rev, op = crashed_after_journal(world)
+    uuid_id, _rev, op = crashed_after_journal(world)
     sql(world, "DELETE FROM trackmetadata WHERE uuid_id = ?", (uuid_id,))
     sql(world, "DELETE FROM tracks WHERE uuid_id = ?", (uuid_id,))
     before, kept = disk(world), journal(world, uuid_id)
@@ -143,7 +141,7 @@ def test_a_journal_whose_track_row_is_gone_is_kept_and_reported(world):
 
 
 def test_a_journal_whose_track_has_another_revision_is_kept(world):
-    uuid_id, rev, op = crashed_after_journal(world)
+    uuid_id, _rev, op = crashed_after_journal(world)
     sql(world, "UPDATE tracks SET revision = revision + 5 WHERE uuid_id = ?", (uuid_id,))
     before, kept = disk(world), journal(world, uuid_id)
 
@@ -153,7 +151,7 @@ def test_a_journal_whose_track_has_another_revision_is_kept(world):
 
 
 def test_a_journal_whose_track_points_at_another_path_is_kept(world):
-    uuid_id, rev, op = crashed_after_journal(world)
+    uuid_id, _rev, op = crashed_after_journal(world)
     other = world.root(world.owner) / "Elsewhere" / "x.flac"
     set_track_path(world.db, uuid_id, other)
     before, kept = disk(world), journal(world, uuid_id)
@@ -180,7 +178,7 @@ def test_a_journal_without_commit_evidence_but_with_a_tombstone_is_kept(world):
 
 
 def test_an_ambiguous_journal_stays_put_on_a_second_restart(world):
-    uuid_id, rev, op = crashed_after_journal(world)
+    uuid_id, _rev, op = crashed_after_journal(world)
     sql(world, "UPDATE tracks SET revision = revision + 5 WHERE uuid_id = ?", (uuid_id,))
     recover(world)
     first = (journal(world, uuid_id), item(world, op, uuid_id), disk(world))
@@ -191,7 +189,7 @@ def test_an_ambiguous_journal_stays_put_on_a_second_restart(world):
 
 
 def test_a_journal_of_a_user_being_deleted_is_left_for_users_delete(world):
-    uuid_id, rev, op = crashed_after_journal(world)
+    uuid_id, _rev, op = crashed_after_journal(world)
     sql(world, "UPDATE users SET deleting_at = 1 WHERE id = ?", (world.owner,))
     before, kept, item_before = disk(world), journal(world, uuid_id), item(world, op, uuid_id)
 
@@ -223,7 +221,7 @@ def test_a_committed_journal_is_left_to_the_janitor(world):
 
 
 def test_a_terminal_item_keeps_its_outcome_when_its_journal_is_resolved(world):
-    uuid_id, rev, op = crashed_after_journal(world)
+    uuid_id, _rev, op = crashed_after_journal(world)
     sql(
         world,
         "UPDATE deletion_job_items SET status = 'failed', error_code = 'recovery_required'"
@@ -267,7 +265,7 @@ def test_a_row_whose_check_raises_is_kept_and_the_others_are_still_resolved(worl
 
 
 def test_a_track_lock_held_elsewhere_skips_the_row(world):
-    uuid_id, rev, op = crashed_after_journal(world)
+    uuid_id, _rev, op = crashed_after_journal(world)
     locks = TrackLocks()
     lock = locks.lock_for(uuid_id)
     assert lock.acquire(timeout=0)

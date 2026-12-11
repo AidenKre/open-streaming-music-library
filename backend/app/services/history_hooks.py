@@ -9,8 +9,9 @@ registered at start unless Last.fm is off, and removed at shutdown.
 """
 
 import sqlite3
+from collections.abc import Callable
 from time import time_ns
-from typing import Any, Callable
+from typing import Any
 
 HistoryHook = Callable[[sqlite3.Connection, list[dict[str, Any]]], None]
 _hooks: dict[str, HistoryHook] = {}
@@ -32,7 +33,8 @@ def on_history_events_inserted(conn: sqlite3.Connection, new_events: list[dict[s
         conn.execute(f"SAVEPOINT {savepoint}")
         try:
             hook(conn, new_events)
-        except Exception as exc:
+        # Reason: One subscriber's failure of any type is rolled back and recorded, never raised.
+        except Exception as exc:  # noqa: BLE001
             conn.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
             created_at = time_ns() // 1_000_000
             conn.executemany(

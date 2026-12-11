@@ -33,11 +33,11 @@ def db(tmp_path):
 
 
 def _settings(tmp_path, **overrides) -> Settings:
-    values = dict(
-        osml_insecure_fast_password_hashing=True,
-        music_library_dir=tmp_path / "music",
-        user_import_dir=tmp_path / "import-users",
-    )
+    values = {
+        "osml_insecure_fast_password_hashing": True,
+        "music_library_dir": tmp_path / "music",
+        "user_import_dir": tmp_path / "import-users",
+    }
     values.update(overrides)
     return Settings(_env_file=None, **values)
 

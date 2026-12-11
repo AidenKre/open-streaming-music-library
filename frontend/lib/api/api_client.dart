@@ -6,9 +6,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
-
 import 'package:frontend/models/instance_stamp.dart';
+import 'package:http/http.dart' as http;
 
 import 'authenticated_client.dart';
 import 'retry_policy.dart';
@@ -347,25 +346,21 @@ class ApiClient {
   void _log(String message) => _logSink(message);
 
   @visibleForTesting
-  // ignore: use_setters_to_change_properties
   void setLogSinkForTest(void Function(String message) sink) {
     _logSink = sink;
   }
 
   @visibleForTesting
-  // ignore: use_setters_to_change_properties
   void setDelayFnForTest(DelayFn fn) {
     _delay = fn;
   }
 
   @visibleForTesting
-  // ignore: use_setters_to_change_properties
   void setNowForTest(DateTime Function() now) {
     _now = now;
   }
 
   @visibleForTesting
-  // ignore: use_setters_to_change_properties
   void setPerAttemptTimeoutForTest(Duration timeout) {
     _perAttemptTimeoutOverride = timeout;
   }
@@ -619,7 +614,8 @@ class ApiClient {
         }
         // Method and path only: query strings may carry a token.
         _log(
-          '${response.statusCode} (streamed) ${request.method} ${request.url.path}',
+          '${response.statusCode} (streamed) ${request.method} '
+          '${request.url.path}',
         );
         if (_isSuccess(response.statusCode)) {
           return response;
@@ -730,7 +726,9 @@ class ApiClient {
       } catch (_) {
         if (wasAborted) throw const UploadTransferAborted();
         final failure = bodyError;
-        if (failure != null) throw failure;
+        if (failure != null) {
+          Error.throwWithStackTrace(failure, StackTrace.current);
+        }
         rethrow;
       }
       try {
@@ -1008,9 +1006,9 @@ class ApiClient {
   /// backoff (honoring `Retry-After` up to `policy.maxRetryAfter`).
   ///
   /// Retries on:
-  ///   - HTTP codes in `policy.retryableStatusCodes` (via [_HttpFailureSignal]),
-  ///     except that an answer whose body says `retryable: false` is final at
-  ///     once, for every status of that set
+  ///   - HTTP codes in `policy.retryableStatusCodes` (via
+  ///     [_HttpFailureSignal]), except that an answer whose body says
+  ///     `retryable: false` is final at once, for every status of that set
   ///   - SocketException, OSError, TimeoutException, http.ClientException
   ///   - ArgumentError (treated as a transport failure — typically a
   ///     malformed URL caused by an empty/invalid baseUrl)
@@ -1068,7 +1066,8 @@ class ApiClient {
         }
         final delay = _delayForRetry(attemptNumber, status.headers, policy);
         _log(
-          '$label HTTP ${status.statusCode} — retrying in ${delay.inMilliseconds}ms',
+          '$label HTTP ${status.statusCode} — retrying in '
+          '${delay.inMilliseconds}ms',
         );
         await _delay(delay);
         continue;
@@ -1114,8 +1113,9 @@ class ApiClient {
   }
 
   /// Returns the wait time before the next attempt. If the response carried
-  /// a parseable Retry-After header, that wins (clamped to policy.maxRetryAfter).
-  /// Otherwise: full-jitter exponential backoff anchored on policy.baseDelay.
+  /// a parseable Retry-After header, that wins (clamped to
+  /// policy.maxRetryAfter). Otherwise: full-jitter exponential backoff anchored
+  /// on policy.baseDelay.
   Duration _delayForRetry(
     int attemptNumber,
     Map<String, String> headers,

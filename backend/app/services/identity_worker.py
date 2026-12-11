@@ -11,26 +11,26 @@ from __future__ import annotations
 
 import itertools
 import logging
-import os
 import threading
 import time
-from collections.abc import Mapping, Set as AbstractSet
+from collections.abc import Callable, Mapping
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Callable, Literal, Optional
+from typing import Any, Literal
 
 from app import config
 from app.core.operator_log import operator_logger
-from app.core.sqlite_busy import is_sqlite_busy
 from app.core.owner import ANY_OWNER
+from app.core.sqlite_busy import is_sqlite_busy
 from app.database.core import FINGERPRINT_COLUMNS
 from app.services import audio_identity
 from app.services.audio_identity import (
-    AudioIdentity,
-    ExactAudioHash,
     REASON_INTERNAL_ERROR,
     REASON_KILLED,
     REASON_TOOL_MISSING,
+    AudioIdentity,
+    ExactAudioHash,
     ExactUnavailable,
     FingerprintUnavailable,
     fingerprint_to_columns,
@@ -40,10 +40,13 @@ from app.services.duplicate_detection import (
     MatcherParams,
     _rank_key,
     classifier_version,
+)
+from app.services.duplicate_detection import (
     matcher_version as _matcher_version_of,
 )
-from app.services.fingerprinter import RawFingerprint, classify as classify_print
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
+from app.services.fingerprinter import RawFingerprint
+from app.services.fingerprinter import classify as classify_print
 from app.services.identity_wakeup import IdentityWakeup
 from app.services.matching_helper import MatchingHelper, MatchingUnavailable
 from app.services.work_pool import (
@@ -79,7 +82,7 @@ def default_matcher_version() -> str:
 @dataclass(frozen=True)
 class StepResult:
     outcome: str
-    uuid_id: Optional[str] = None
+    uuid_id: str | None = None
     delay_s: float = 0.0  # how long the loop waits before the next step
 
 
@@ -100,8 +103,8 @@ class IdentityWorkerShared:
         self.warned: set[str] = set()
 
     def pick(
-        self, choose: Callable[[Mapping[str, int], AbstractSet[str]], Optional[str]]
-    ) -> Optional[str]:
+        self, choose: Callable[[Mapping[str, int], AbstractSet[str]], str | None]
+    ) -> str | None:
         """Choose a track and register it as in flight, in one step under the lock."""
         with self.lock:
             uuid_id = choose(self.deferred, self.in_flight)
@@ -144,12 +147,12 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         params: MatcherParams,
         matcher_version: str,
         fingerprinter=None,
-        journal_finisher: Optional[Callable[[], Any]] = None,
+        journal_finisher: Callable[[], Any] | None = None,
         clock: Callable[[], float] = time.time,
         compute_exact=audio_identity.compute_exact,
-        tool_versions: Optional[Callable[[ToolOptions], Optional[str]]] = None,
+        tool_versions: Callable[[ToolOptions], str | None] | None = None,
         idle_poll_s: float = IDLE_POLL_S,
-        matching_helper: Optional[MatchingHelper] = None,
+        matching_helper: MatchingHelper | None = None,
     ):
         self.database = database
         self.wakeup = wakeup  # before the pool can reach on_tick
@@ -173,12 +176,12 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         # prints in this process. A worker given a helper never does.
         self._matching_helper = matching_helper
         self._matcher_version = matcher_version
-        self._layer: Optional[str] = None  # which layer the step in flight is on
+        self._layer: str | None = None  # which layer the step in flight is on
         self._job_ids = itertools.count(1)
         # What the step in flight knows, for recording an unexpected failure.
-        self._uuid: Optional[str] = None
-        self._subject: Optional[dict] = None
-        self._stat1: Optional[_Stat] = None
+        self._uuid: str | None = None
+        self._subject: dict | None = None
+        self._stat1: _Stat | None = None
         self._stat_known = False
 
     def _wait(self, timeout):
@@ -341,7 +344,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             uuid_id=subject["uuid_id"], owner_id=subject["owner_id"], kind=layer
         )
 
-    def _work_layer(self, subject: dict, now: int) -> Optional[str]:
+    def _work_layer(self, subject: dict, now: int) -> str | None:
         """The one layer a step works on for this row (exact, fingerprint, match),
         or None when nothing is due for this worker."""
         if subject["exact_state"] == "pending":
@@ -461,7 +464,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             shared.deferred_until[uuid_id] = until
 
     def _write(
-        self, subject: dict, values: dict[str, Any], fingerprint: Optional[dict] = None
+        self, subject: dict, values: dict[str, Any], fingerprint: dict | None = None
     ) -> bool:
         """The CAS write. A refusal while the master's stat moved (bytes changing
         before any generation bump) sets the row aside for BACKOFF_S[0]."""
@@ -471,7 +474,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         return written
 
     def _write_cas(
-        self, subject: dict, values: dict[str, Any], fingerprint: Optional[dict] = None
+        self, subject: dict, values: dict[str, Any], fingerprint: dict | None = None
     ) -> bool:
         path, stat1 = subject["file_path"], self._stat1
         return self.database.update_identity_if_unchanged(
@@ -507,7 +510,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             options=self._tool_options(job_id),
         )
 
-    def _versions(self) -> Optional[str]:
+    def _versions(self) -> str | None:
         """The tool versions to record: inside a step through the step's options
         (its slot); outside a slot from the cache only, which starts no process
         and is None when empty."""
@@ -519,14 +522,12 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         """Every identity tool run: killable through this worker's registry, low priority."""
         return ToolOptions(registry=self.registry, job_id=job_id, low_priority=True, held=self.slot)
 
-    def _exact_values(
-        self, subject: dict, exact, stat1: Optional[_Stat], now: int
-    ) -> dict[str, Any]:
+    def _exact_values(self, subject: dict, exact, stat1: _Stat | None, now: int) -> dict[str, Any]:
         values = identity_to_columns(
             AudioIdentity(exact=exact, tool_versions=self._versions(), computed_at=now)
         )
         if stat1 is not None:
-            values.update(zip(("stat_size", "stat_mtime_ns", "stat_inode"), stat1))
+            values.update(zip(("stat_size", "stat_mtime_ns", "stat_inode"), stat1, strict=False))
         values.update(attempts=0, next_attempt_at=None, failure_reason=None)
         values.update(
             self._fp_after_exact(
@@ -535,7 +536,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         )
         return values
 
-    def _fp_after_exact(self, subject: dict, digest: Optional[str]) -> dict[str, Any]:
+    def _fp_after_exact(self, subject: dict, digest: str | None) -> dict[str, Any]:
         """The one rule for the fingerprint after an exact result: keep it only when
         the kept digest and the new digest are both known and equal. Without that
         proof (``digest`` None: unsupported or finally failed; or a changed digest)
@@ -706,12 +707,12 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
 def reconcile_audio_identity(
     database,
     *,
-    tool_versions: Optional[str],
+    tool_versions: str | None,
     fingerprinter_present: bool,
     batch_size: int = 500,
-    matcher_version: Optional[str] = None,
-    fingerprint_algorithm: Optional[str] = None,
-    classifier_params: Optional[MatcherParams] = None,
+    matcher_version: str | None = None,
+    fingerprint_algorithm: str | None = None,
+    classifier_params: MatcherParams | None = None,
 ) -> None:
     """Startup reconcile: idempotent and non-fatal. Inserts missing
     rows, sets fingerprint availability and re-queues prints of another

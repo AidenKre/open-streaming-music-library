@@ -19,13 +19,13 @@ import os
 
 import pytest
 
-from app.services.metadata import TagWriteError, write_metadata_tags
-from tests.tool_call_capture import bound_to
 from app.services import upload_errors
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
+from app.services.metadata import TagWriteError, write_metadata_tags
 from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed
 from tests.identity_worker_fixtures import sql
+from tests.tool_call_capture import bound_to
 from tests.upload_commit_fixtures import (
     FakeArt,
     FakeCoverArt,
@@ -319,7 +319,11 @@ def test_a_stop_mid_step_writes_nothing_further(db, music):
     commit = accept(db, _ready(db, music))
     worker = None
     probe = FakeProbe()
-    probe.mid = lambda: worker.request_stop()
+
+    def stop_the_worker():  # the worker is built after the probe it is given
+        worker.request_stop()
+
+    probe.mid = stop_the_worker
     worker = make_commit_worker(db, music, probe=probe)
 
     assert worker.process_one() == "interrupted"
@@ -333,7 +337,11 @@ def test_the_next_boot_finishes_what_a_stop_interrupted(db, music):
     commit = accept(db, _ready(db, music, content=b"audio-A"))
     worker = None
     probe = FakeProbe()
-    probe.mid = lambda: worker.request_stop()
+
+    def stop_the_worker():  # the worker is built after the probe it is given
+        worker.request_stop()
+
+    probe.mid = stop_the_worker
     worker = make_commit_worker(db, music, probe=probe)
     worker.process_one()
 
@@ -476,9 +484,9 @@ def test_a_staged_file_that_changed_after_it_was_received_names_the_user_to_the_
         if r.name == "uvicorn.error" and "changed on the server's disk" in r.getMessage()
     ]
     assert lines == [
-        "A staged upload file of user %s changed on the server's disk after it was received, so"
+        "A staged upload file of user {} changed on the server's disk after it was received, so"
         " it was not imported. Check the disk and anything else that writes to the uploads"
-        " folder." % commit["owner_id"]
+        " folder.".format(commit["owner_id"])
     ]
     assert str(music) not in caplog.text
 
@@ -541,7 +549,7 @@ def test_a_failed_automatic_import_that_ends_failed_has_no_hold_reason(db, music
     )
 
 
-_WIRE_NAME = re.compile(r"\b(?:%s)\b" % "|".join(reason.value for reason in HoldReason))
+_WIRE_NAME = re.compile(r"\b(?:{})\b".format("|".join(reason.value for reason in HoldReason)))
 _APP = Path(__file__).resolve().parents[1] / "app"
 _THE_TWO_HOMES = {_APP / "core" / "upload_states.py", _APP / "database" / "init.sql"}
 
@@ -752,7 +760,7 @@ def test_a_late_record_of_a_work_copy_not_removed_keeps_its_quota(db, music, mon
     from app.services import upload_commit
 
     monkeypatch.setattr(upload_commit, "remove_verified", lambda files, path: False)
-    commit, _, waiting, worker, look = _waiting_failure(db, music, monkeypatch)
+    commit, _, _waiting, worker, look = _waiting_failure(db, music, monkeypatch)
 
     look()
     assert worker.process_one() == "failed"
@@ -765,7 +773,7 @@ def test_a_late_record_of_a_work_copy_not_removed_keeps_its_quota(db, music, mon
 
 
 def test_a_stopped_worker_takes_no_waiting_record_back(db, music, monkeypatch):
-    commit, _, waiting, worker, look = _waiting_failure(db, music, monkeypatch)
+    commit, _, _waiting, worker, look = _waiting_failure(db, music, monkeypatch)
     worker.request_stop()
 
     look()

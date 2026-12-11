@@ -25,6 +25,7 @@ from app.services.fingerprinter import (
     FP_CURRENT,
     FP_LOW_INFORMATION,
     FP_TOO_SHORT,
+    FPCALC_MAX_STDOUT_BYTES,
     MAX_FINGERPRINT_ITEMS,
     REASON_DECODE_ERROR,
     REASON_EMPTY_FINGERPRINT,
@@ -35,7 +36,6 @@ from app.services.fingerprinter import (
     REASON_TIMEOUT,
     REASON_TOOL_MISSING,
     Fingerprinter,
-    FPCALC_MAX_STDOUT_BYTES,
     FingerprintFailure,
     FpcalcFingerprinter,
     RawFingerprint,
@@ -46,6 +46,7 @@ from app.services.fingerprinter import (
     probe_fpcalc_version,
     unpack_fingerprint,
 )
+from tests.tool_stand_ins import CaptureRunner
 
 U32_MAX = 0xFFFFFFFF
 
@@ -219,8 +220,6 @@ def test_min_diversity_comes_from_the_parameters():
 
 
 # --- FpcalcFingerprinter: parsing (process boundary mocked) ------------------
-
-from tests.tool_stand_ins import CaptureRunner
 
 EXE = "/opt/tools/fpcalc"
 

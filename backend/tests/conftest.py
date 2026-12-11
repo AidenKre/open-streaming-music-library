@@ -120,10 +120,8 @@ def _connect_without_sync(*args, **kwargs):
     conn = _REAL_SQLITE_CONNECT(*args, **kwargs)
     if not _SYNC_OFF["enabled"]:
         return conn
-    try:
+    with contextlib.suppress(sqlite3.DatabaseError):
         conn.execute("PRAGMA synchronous=OFF")
-    except sqlite3.DatabaseError:
-        pass
     return conn
 
 
@@ -267,7 +265,8 @@ def _logging_left_as_found(monkeypatch):
 _IMPORT_CWD = tempfile.mkdtemp(prefix="osml-tests-import-")
 atexit.register(shutil.rmtree, _IMPORT_CWD, ignore_errors=True)
 with contextlib.chdir(_IMPORT_CWD):
-    import app.config  # noqa: E402,F401
+    # Reason: imported only so Settings is built from this folder.
+    import app.config  # noqa: F401
 
 import app.database.core as _database_core  # noqa: E402  (after the sqlite3 wrapper)
 import app.services as _services  # noqa: E402  (after the sqlite3 wrapper)
@@ -375,7 +374,8 @@ def _note_raw_database_open(event, args):
                 frame = frame.f_back
             if frame is not None and frame.f_code.co_filename.startswith(_APP_DIR):
                 _RAW_DATABASE_OPENS.append(os.path.join(os.path.dirname(main), name))
-    except Exception as error:  # a hook that raises would fail the open it was told of
+    # Reason: a hook that raises would fail the open it was told of
+    except Exception as error:  # noqa: BLE001
         _RAW_DATABASE_OPENS.append(
             f"(nothing known: the guard itself failed with {type(error).__name__})"
         )
@@ -485,7 +485,7 @@ class _CountedLock:
     """A track lock as ``lock_for`` hands it out under the guard: the same lock,
     with each acquire and release counted on the thread that makes it."""
 
-    __slots__ = ("_lock", "_guard")
+    __slots__ = ("_guard", "_lock")
 
     def __init__(self, lock, guard):
         self._lock = lock
@@ -561,6 +561,7 @@ def _guarded_slot_release(self, *args, **kwargs):
         guard.counted_slots.discard(self)
     if counted:
         guard.gave_back(_SLOT)
+    return None
 
 
 @functools.wraps(_REAL_TAKE)
@@ -592,6 +593,7 @@ def _guarded_token_release(self):
         return _REAL_TOKEN_RELEASE(self)
     _REAL_TOKEN_RELEASE(self)
     guard.gave_back(_MATCHER_TOKEN)
+    return None
 
 
 @functools.wraps(_REAL_LOCK_FOR)
@@ -655,7 +657,8 @@ def on_own_thread(take, *, timeout_s: float = 5.0):
     def run():
         try:
             answer["value"] = take()
-        except BaseException as exc:  # handed to the caller's thread
+        # Reason: handed to the caller's thread, which raises it again
+        except BaseException as exc:  # noqa: BLE001
             answer["error"] = exc
 
     thread = threading.Thread(target=run, name="pool-test-acquire", daemon=True)

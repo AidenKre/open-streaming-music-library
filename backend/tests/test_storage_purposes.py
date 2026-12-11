@@ -9,8 +9,10 @@ import sqlite3
 import pytest
 
 from app.core import storage_purposes
-from tests.schema_fixtures import INIT_SQL
-from tests.schema_fixtures import schema_template  # noqa: F401  (the fixture conn is built from)
+from tests.schema_fixtures import (
+    INIT_SQL,
+    schema_template,  # noqa: F401  (the fixture conn is built from)
+)
 
 
 @pytest.fixture

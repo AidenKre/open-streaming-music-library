@@ -7,23 +7,23 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.database import OrderParameter, SearchParameter, TrackNotFound
 from app.database.core import OwnerMismatch
 from app.database.database import Database
 from app.database.history import HistoryEventConflict
+from app.database.tracks import SIZE_UNCHANGED, ConversionJobNotRunning
+from app.library import Library, library_root
+from app.models.history import HistoryEvent
 from app.services.conversion import ConversionOrchestrator, reconcile_conversion_jobs
 from app.services.cover_art_manager import CoverArtAddResult, CoverArtContext, CoverArtManager
+from app.services.history_hooks import register_history_hook, unregister_history_hook
 from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import reconcile_journal
 from app.services.track_locks import TrackLocks
-from app.models.history import HistoryEvent
-from app.services.history_hooks import register_history_hook, unregister_history_hook
-from app.database import OrderParameter, SearchParameter, TrackNotFound
-from app.library import Library, library_root
 from tests.owned_database import add_test_user
 from tests.rows import track_of
 from tests.sqlite_helpers import sql_rows
 from tests.track_removal import delete_track, tombstone_uuids
-from app.database.tracks import SIZE_UNCHANGED, ConversionJobNotRunning
 
 
 def _track(title, artist="Radiohead", album="OK Computer", n=1):
@@ -291,15 +291,15 @@ def test_search_never_returns_another_owners_rows(users):
 
 
 def _event(**overrides):
-    fields = dict(
-        event_uuid=str(uuid.uuid4()),
-        kind="listen",
-        entity_type="track",
-        entity_ref="t",
-        occurred_at=1,
-        seconds_played=1.0,
-        track_length=2.0,
-    )
+    fields = {
+        "event_uuid": str(uuid.uuid4()),
+        "kind": "listen",
+        "entity_type": "track",
+        "entity_ref": "t",
+        "occurred_at": 1,
+        "seconds_played": 1.0,
+        "track_length": 2.0,
+    }
     fields.update(overrides)
     return HistoryEvent(**fields)
 
@@ -403,7 +403,7 @@ def test_the_job_list_limit_applies_after_the_owner(users):
 
 
 def test_job_transitions_on_another_owners_job_change_nothing(users):
-    sam_job, alex_job = _jobs(users)
+    _sam_job, alex_job = _jobs(users)
 
     assert users.sam.mark_conversion_job_cancelled(alex_job) is False
     assert users.sam.mark_conversion_job_running(alex_job) is False
@@ -429,7 +429,7 @@ def test_restart_reconcile_fails_every_owners_orphaned_running_job(users, tmp_pa
 
 
 def test_resume_resubmits_every_owners_queued_job(users, tmp_path):
-    sam_job, alex_job = _jobs(users)
+    _sam_job, _alex_job = _jobs(users)
     submitted = []
     orchestrator = ConversionOrchestrator(
         database=users.db,
@@ -439,7 +439,7 @@ def test_resume_resubmits_every_owners_queued_job(users, tmp_path):
         storage_ledger=StorageLedger(
             users.db, path=tmp_path, floor_bytes=0, boot_id="test-boot", default_limit_bytes=None
         ),
-        encoder_coordinator=SimpleNamespace(submit_conversion=lambda fn: submitted.append(fn)),
+        encoder_coordinator=SimpleNamespace(submit_conversion=submitted.append),
         cache=None,
         default_cache=None,
         available_encoders=frozenset(),
@@ -465,7 +465,7 @@ def _journal_ids(users):
 
 
 def test_journal_reads_are_per_owner(users):
-    sam_entry, alex_entry = _journal(users)
+    sam_entry, _alex_entry = _journal(users)
 
     assert [e["id"] for e in users.sam.list_journal_entries()] == [sam_entry]
     assert users.sam.has_journal_entry_for_uuid(users.tracks["alex"][0]) is False

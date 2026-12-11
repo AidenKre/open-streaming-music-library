@@ -12,13 +12,14 @@ backs off and how it stops:
   set-aside.
 """
 
+import os
 import sqlite3
 import threading
 
 import pytest
 
-from app.services.audio_identity import ExactUnavailable
 from app.services import identity_worker as identity_worker_mod
+from app.services.audio_identity import ExactUnavailable
 from app.services.identity_worker import (
     BACKOFF_S,
     BUSY_RETRY_S,
@@ -59,14 +60,14 @@ def test_f1_a_row_the_worker_failed_stays_failed_with_the_same_tools(db, music, 
 def test_f2_an_unreadable_master_backs_off_in_the_database(db, music, monkeypatch):
     path = _file(music, "a.flac")
     uuid_id = add_track(db, path)
-    real_stat = identity_worker_mod.os.stat
+    real_stat = os.stat
 
     def stat(p, *args, **kwargs):
         if str(p) == str(path):
             raise PermissionError(13, "denied")
         return real_stat(p, *args, **kwargs)
 
-    monkeypatch.setattr(identity_worker_mod.os, "stat", stat)
+    monkeypatch.setattr(os, "stat", stat)
     clock = FakeClock()
     compute = FakeCompute()
     compute.results.extend([ExactUnavailable("failed", "decode_error")] * 5)

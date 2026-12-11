@@ -118,10 +118,7 @@ Future<List<Object>> _unhandled(Future<void> Function() body) async {
   final errors = <Object>[];
   final done = Completer<void>();
   runZonedGuarded(() {
-    body().then(
-      (_) => done.complete(),
-      onError: (Object e, StackTrace s) => done.completeError(e, s),
-    );
+    body().then((_) => done.complete(), onError: done.completeError);
   }, (e, _) => errors.add(e));
   await done.future;
   return errors;

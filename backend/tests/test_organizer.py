@@ -5,19 +5,19 @@ import logging
 import os
 import sqlite3
 import stat
-
 import threading
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import Mock, patch
 
 import pytest
 
 import app.services.organizer as organizer
+from app.models.track_meta_data import TrackMetaData
 from app.services import file_ops
 from app.services.cover_art_manager import CoverArtAddResult, CoverArtTooManyPixels
 from app.services.import_outcome import ImportOutcome
 from app.services.keyed_locks import KeyedLocks
-from app.models.track_meta_data import TrackMetaData
 from app.services.path_sanitize import PathEscapesRoot
 
 
@@ -280,16 +280,18 @@ class TestOrganizer:
         file_path.touch()
         file_path.write_bytes(b"dataaaaa")
 
-        with patch("app.services.organizer.get_track_metadata") as get_track_metadata:
-            with patch.object(TrackMetaData, "is_empty", return_value=True):
-                trackmetadata = TrackMetaData()
-                get_track_metadata.return_value = trackmetadata
+        with (
+            patch("app.services.organizer.get_track_metadata") as get_track_metadata,
+            patch.object(TrackMetaData, "is_empty", return_value=True),
+        ):
+            trackmetadata = TrackMetaData()
+            get_track_metadata.return_value = trackmetadata
 
-                result = organize.organize(file_path=file_path) is ImportOutcome.IMPORTED
+            result = organize.organize(file_path=file_path) is ImportOutcome.IMPORTED
 
-                assert result is False
-                assert not music_dir.exists()
-                assert not Path(music_dir / "file.mp3").exists()
+            assert result is False
+            assert not music_dir.exists()
+            assert not Path(music_dir / "file.mp3").exists()
 
     @pytest.mark.parametrize(
         "trackmeta_kwargs, expected_subdir",
@@ -327,10 +329,7 @@ class TestOrganizer:
 
             assert result is True
 
-            if expected_subdir:
-                organized_dir = music_dir / expected_subdir
-            else:
-                organized_dir = music_dir
+            organized_dir = music_dir / expected_subdir if expected_subdir else music_dir
 
             assert Path(organized_dir).is_dir()
             organized_file_path = Path(organized_dir / "file.mp3")
@@ -827,7 +826,7 @@ class TestOrganizeFileHostileNames:
         assert not source.exists()
         # Nothing was created anywhere except the one file in the library.
         assert _files_under(tmp_path) == {expected}
-        assert {p for p in tmp_path.iterdir()} == {music_dir, tmp_path / "import"}
+        assert set(tmp_path.iterdir()) == {music_dir, tmp_path / "import"}
         _assert_portable(expected.relative_to(music_dir))
         # The DB row points at the placed file; the tags stay raw.
         assert len(added) == 1
@@ -1071,6 +1070,7 @@ class TestADifferentTrackGetsANumberedName:
 
     def test_a_different_track_on_a_taken_name_is_imported_under_a_numbered_name(self, rig, caplog):
         import logging
+
         from app.services.import_outcome import ImportOutcome
 
         first = rig.source("a", "song.flac", b"one|tags")
@@ -1093,6 +1093,7 @@ class TestADifferentTrackGetsANumberedName:
 
     def test_the_same_audio_under_other_tags_stays_a_duplicate(self, rig, caplog):
         import logging
+
         from app.services.import_outcome import ImportOutcome
 
         rig.seed_track("song.flac", b"one|old tags")
@@ -1215,6 +1216,7 @@ class TestADifferentTrackGetsANumberedName:
         """Both choose the free name; the folder lock lets one move win, the
         other's move is refused and it chooses again: never a replaced file."""
         import threading
+
         from app.services.import_outcome import ImportOutcome
 
         a = rig.source("a", "song.flac", b"one|t")
@@ -1725,7 +1727,7 @@ class TestTheSameBytesCountAsInOnlyForALiveTrack:
             ),
         )
 
-        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+        _archive, _imported_dir = self._ingest_archive(rig, monkeypatch)
 
         assert rig.track_names() == ["a.flac"]
         assert calls[:2] == [("fsync_file", leftover), ("flush_move", leftover)]
@@ -1778,7 +1780,7 @@ class TestAHashFailureOnATakenNameIsRetried:
     identity code classes as unreadable for good (identity_reasons.is_content_failure, an unsupported
     codec, ffprobe refusing it) still lets the bytes decide."""
 
-    OUTSIDE = ["tool_missing", "timeout", "killed", "internal_error", None]
+    OUTSIDE: ClassVar = ["tool_missing", "timeout", "killed", "internal_error", None]
 
     @pytest.fixture
     def rig(self, tmp_path, monkeypatch):
@@ -2109,6 +2111,7 @@ class TestAHashFailureOnATakenNameReviewR1:
 
     def test_a_library_name_that_cannot_be_examined_now_is_retried(self, rig, monkeypatch):
         import pathlib
+
         from app.services.import_outcome import ImportOutcome
 
         existing = self._untracked(rig, "song.flac", b"one|untracked")

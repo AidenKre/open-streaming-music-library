@@ -2,12 +2,10 @@
 
 import json
 
-from app.core.keyset_cursor import decode_cursor, page_rows
-from app.database.operation_receipts import OperationConflict
 from app.core.deletion_states import ITEM_DETAIL_CODES, ITEM_ERROR_CODES
-from app.services.deletion_errors import deletion_job_not_found, operation_conflict
+from app.core.keyset_cursor import decode_cursor, page_rows
 from app.core.permission_refusal import report_permission_refusal
-from app.services.master_paths import check_master_in_root
+from app.database.operation_receipts import OperationConflict
 from app.models.deletions import (
     DeletionJobItemOut,
     DeletionJobOut,
@@ -17,6 +15,8 @@ from app.models.deletions import (
     DeletionPreviewResponse,
     DeletionPreviewTarget,
 )
+from app.services.deletion_errors import deletion_job_not_found, operation_conflict
+from app.services.master_paths import check_master_in_root
 
 
 def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse:
@@ -27,23 +27,23 @@ def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse
     uuids = [str(t.uuid_id) for t in request.targets]
     facts = library.get_deletion_preview_facts(uuids)
     rows = []
-    for uuid_id, target in zip(uuids, request.targets):
-        row = dict(
-            uuid_id=uuid_id,
-            base_revision=target.base_revision,
-            revision=None,
-            title=None,
-            artist=None,
-            album=None,
-            master_exists=None,
-            master_size=None,
-            unknown=False,
-            already_deleted=False,
-            missing_master=False,
-            conflict=False,
-            busy=False,
-            master_error=None,
-        )
+    for uuid_id, target in zip(uuids, request.targets, strict=False):
+        row = {
+            "uuid_id": uuid_id,
+            "base_revision": target.base_revision,
+            "revision": None,
+            "title": None,
+            "artist": None,
+            "album": None,
+            "master_exists": None,
+            "master_size": None,
+            "unknown": False,
+            "already_deleted": False,
+            "missing_master": False,
+            "conflict": False,
+            "busy": False,
+            "master_error": None,
+        }
         fact = facts.get(uuid_id)
         if fact is None:
             row["unknown"] = True

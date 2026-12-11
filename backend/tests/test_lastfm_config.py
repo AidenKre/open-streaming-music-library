@@ -132,7 +132,7 @@ def test_serialising_the_config_shows_no_secret(settings_from_env):
 
 
 def test_garbage_in_every_lastfm_setting_still_builds_settings(settings_from_env):
-    env = {name: "garbage \x7f value" for name in LASTFM_ENV}
+    env = dict.fromkeys(LASTFM_ENV, "garbage \x7f value")
     settings = settings_from_env(env)
     assert settings is not None
 
@@ -170,7 +170,9 @@ def test_a_bad_settle_delay_names_the_setting(settings_from_env, value):
     _assert_invalid(result, "LASTFM_SETTLE_DELAY_S", _scannable(value))
 
 
-@pytest.mark.parametrize("value", ["abc", "0", "31", "-5", "5.0", "٥", "999999999999999999999999"])
+@pytest.mark.parametrize(
+    "value", ["abc", "0", "31", "-5", "5.0", "\u0665", "999999999999999999999999"]
+)
 def test_a_bad_request_gap_names_the_setting(settings_from_env, value):
     result = resolve_lastfm_config(settings_from_env(valid_env(LASTFM_MIN_REQUEST_GAP_S=value)))
     _assert_invalid(result, "LASTFM_MIN_REQUEST_GAP_S", _scannable(value))
@@ -535,7 +537,7 @@ def test_a_blank_app_name_is_not_provided(settings_from_env, value):
     [
         ("OSML at Home", "OSML at Home"),
         ("  OSML at Home \t", "OSML at Home"),
-        ("Musik für alle – 音楽", "Musik für alle – 音楽"),
+        ("Musik für alle \u2013 音楽", "Musik für alle \u2013 音楽"),
         ("a" * 100, "a" * 100),
         ("é" * 100, "é" * 100),
         (" " + "b" * 100 + " ", "b" * 100),
@@ -566,10 +568,10 @@ def test_an_app_name_is_kept_trimmed(settings_from_env, value, expected):
         "OSML\nHome",
         "OSML\x01",
         "OSML\x7f",
-        "OSML​Home",  # zero-width space (format)
-        "OSML‮emoH",  # right-to-left override (format)
-        "OSML Home",  # line separator
-        "OSML Home",  # paragraph separator
+        "OSML\u200bHome",  # zero-width space (format)
+        "OSML\u202eemoH",  # right-to-left override (format)
+        "OSML\u2028Home",  # line separator
+        "OSML\u2029Home",  # paragraph separator
         "OSML\udcff",  # a byte that is not UTF-8 (lone surrogate)
     ],
     ids=[

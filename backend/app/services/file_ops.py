@@ -18,7 +18,6 @@ import shutil
 import stat
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from app.core.disk_room import Room, room_for
 from app.core.durable_fs import fsync_dir, fsync_file
@@ -57,7 +56,7 @@ def move_back(destination_path: Path, file_path: Path) -> bool:
         return False
 
 
-def flush_move(placed: Path, came_from: Path, root: Optional[Path] = None) -> None:
+def flush_move(placed: Path, came_from: Path, root: Path | None = None) -> None:
     """Force a rename to disk, best effort (see fsync_dir): the folder that now
     names the file and, when ``root`` is given, every folder above it up to and
     including ``root`` (move_file may have created them), then the folder the
@@ -314,7 +313,9 @@ def place_no_replace(
                         return _made(
                             _rename_fallback(source, destination, before_fallback), created, made
                         )
-                    except Exception as fallback_error:
+                    # Reason: Any fallback failure, not the refused link, is the reason the move
+                    # failed.
+                    except Exception as fallback_error:  # noqa: BLE001
                         # The refused link is not why the move failed.
                         fallback_error.__context__ = None
                         failure = fallback_error
@@ -331,7 +332,8 @@ def place_no_replace(
                 created,
                 made,
             )
-        except Exception as copy_error:  # never BaseException: a kill keeps the temp
+        # Reason: Never BaseException, so a kill keeps the temp; any copy error is the failure.
+        except Exception as copy_error:  # noqa: BLE001
             failure = copy_error
     for directory in created:  # after the parent's lock: an ancestor may be in use
         with _directory_locks.lock(directory_lock_key(directory)):
@@ -432,7 +434,7 @@ def _refuse_below_floor(source, parent, floor) -> None:
         raise OSError(errno.ENOSPC, "copy would go below the free-space floor")
 
 
-def _create_temp(destination) -> Optional[tuple[Path, int]]:
+def _create_temp(destination) -> tuple[Path, int] | None:
     """Under the directory lock: the temp of a still free ``destination``, created
     with O_EXCL (never someone else's file), and its descriptor. None when the
     name is taken."""
@@ -464,7 +466,7 @@ def _fill_temp(fd, temp, source, before_fallback, seam) -> None:
         seam("after_copy")
 
 
-def _place_temp(temp, destination) -> Optional[str]:
+def _place_temp(temp, destination) -> str | None:
     """Under the directory lock: give the filled temp the final name. ``"linked"``
     (the temp name remains, still ours), ``"renamed"`` where links are refused
     (the temp name is not ours any more), or None when the name was taken (the

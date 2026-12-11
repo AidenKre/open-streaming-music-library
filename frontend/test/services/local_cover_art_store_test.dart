@@ -3,12 +3,11 @@ import 'dart:io';
 
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_client.dart';
+import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
-
-import 'package:frontend/api/api_client.dart';
-import 'package:frontend/services/local_cover_art_store.dart';
 
 void main() {
   // The reset evicts decoded covers from the painting binding's image cache.
