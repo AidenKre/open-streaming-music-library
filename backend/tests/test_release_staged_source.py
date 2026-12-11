@@ -8,8 +8,10 @@ The first group pins the function; the second checks that each of the seven
 sites (cancel, janitor, publisher, recovery, validation failure, ZIP expansion,
 ZIP start-up reconcile) calls it, with its own states, folder and removal."""
 
+from collections.abc import Callable
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
+from typing import TypedDict, Unpack
 
 import pytest
 
@@ -26,10 +28,12 @@ from app.services import (
 from app.services.upload_errors import upload_invalid_audio
 from app.services.upload_receipt import ReceiptFiles, owner_dir
 from app.services.upload_validation import ValidationFailed
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_validation_fixtures import (
     FakeProbe,
+    ReadyFields,
     item_row,
     make_worker,
     source_rows,
@@ -46,29 +50,55 @@ _REQUIRED = {
 }
 
 
+class _ReleaseOptions(TypedDict, total=False):
+    owner_id: int | None
+    remove: Callable[[ReceiptFiles, Path], bool] | None
+    between: Callable[[], None] | None
+
+
+class _ReleaseArgs(_ReleaseOptions):
+    item_uuid: str
+    path: Path | str | None
+    files: ReceiptFiles
+    within: Path
+    now: int
+    from_states: tuple[str, ...]
+
+
 @pytest.fixture
-def root(uploads_root):
+def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
-def staged_in(db, root, state, **kwargs):
+def staged_in(db: OwnedTestDatabase, root: Path, state: str, **kwargs: Unpack[ReadyFields]) -> dict:
     """A staged item put into ``state`` with the columns that state requires."""
     staged = stage_item(db, root, state="review_ready", **kwargs)
     sql(
         db,
-        f"UPDATE upload_items SET state = ?{_REQUIRED.get(state, '')} WHERE owner_id = ? AND item_uuid = ?",
+        f"UPDATE upload_items SET state = ?{_REQUIRED.get(state, '')} WHERE owner_id = "
+        "? AND item_uuid = ?",
         (state, staged["owner_id"], staged["item_uuid"]),
     )
     return staged
 
 
-def release_staged_source(database, **kwargs):
+def release_staged_source(
+    database: OwnedTestDatabase | Library, **kwargs: Unpack[_ReleaseArgs]
+) -> bool | None:
     function = getattr(upload_receipt, "release_staged_source", None)
     assert function is not None, "upload_receipt has no release_staged_source"
     return function(database, **kwargs)
 
 
-def release(db, root, staged, *, path="recorded", from_states=("failed",), **kwargs):
+def release(
+    db: OwnedTestDatabase,
+    root: Path,
+    staged: dict,
+    *,
+    path: Path | str | None = "recorded",
+    from_states: tuple[str, ...] = ("failed",),
+    **kwargs: Unpack[_ReleaseOptions],
+) -> bool | None:
     owner = staged["owner_id"]
     kwargs.setdefault("owner_id", owner)
     return release_staged_source(
@@ -83,7 +113,7 @@ def release(db, root, staged, *, path="recorded", from_states=("failed",), **kwa
     )
 
 
-def assert_kept(db, staged, source_path):
+def assert_kept(db: OwnedTestDatabase, staged: dict, source_path: Path) -> None:
     row = item_row(db, staged)
     assert row["source_path"] == str(source_path)
     assert source_rows(db, staged) == [{"purpose": "upload_source", "bytes": len(b"audio-A")}]
@@ -92,7 +122,9 @@ def assert_kept(db, staged, source_path):
 # ── the function ──────────────────────────────────────────────────────────
 
 
-def test_a_source_inside_the_owners_folder_is_removed_and_released(db, root):
+def test_a_source_inside_the_owners_folder_is_removed_and_released(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = staged_in(db, root, "failed")
 
     assert release(db, root, staged) is True
@@ -102,7 +134,7 @@ def test_a_source_inside_the_owners_folder_is_removed_and_released(db, root):
     assert source_rows(db, staged) == []
 
 
-def test_no_recorded_source_removes_and_releases_nothing(db, root):
+def test_no_recorded_source_removes_and_releases_nothing(db: OwnedTestDatabase, root: Path) -> None:
     staged = staged_in(db, root, "failed")
 
     assert release(db, root, staged, path=None) is False
@@ -111,7 +143,9 @@ def test_no_recorded_source_removes_and_releases_nothing(db, root):
     assert_kept(db, staged, staged["source"])
 
 
-def test_a_path_outside_the_owners_folder_is_refused_with_nothing_removed(db, root, tmp_path):
+def test_a_path_outside_the_owners_folder_is_refused_with_nothing_removed(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     staged = staged_in(db, root, "failed")
     outside = tmp_path / "elsewhere.flac"
     outside.write_bytes(b"not ours")
@@ -128,7 +162,9 @@ def test_a_path_outside_the_owners_folder_is_refused_with_nothing_removed(db, ro
     assert_kept(db, staged, outside)
 
 
-def test_a_file_still_there_after_the_removal_is_not_released(db, root):
+def test_a_file_still_there_after_the_removal_is_not_released(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = staged_in(db, root, "failed")
 
     assert release(db, root, staged, remove=lambda files, path: False) is None
@@ -137,7 +173,9 @@ def test_a_file_still_there_after_the_removal_is_not_released(db, root):
     assert_kept(db, staged, staged["source"])
 
 
-def test_an_item_no_longer_in_the_sites_states_keeps_its_row(db, root):
+def test_an_item_no_longer_in_the_sites_states_keeps_its_row(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = staged_in(db, root, "review_ready")
 
     assert release(db, root, staged, from_states=("failed",)) is False
@@ -145,7 +183,9 @@ def test_an_item_no_longer_in_the_sites_states_keeps_its_row(db, root):
     assert_kept(db, staged, staged["source"])
 
 
-def test_an_owners_library_releases_that_owners_row_without_an_owner_id(db, root):
+def test_an_owners_library_releases_that_owners_row_without_an_owner_id(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     other = add_test_user(db, "other")
     staged = staged_in(db, root, "cancelled", owner_id=other)
     library = Library(db, other)
@@ -169,18 +209,18 @@ def test_an_owners_library_releases_that_owners_row_without_an_owner_id(db, root
 
 
 class Recorder:
-    def __init__(self, answer=True):
+    def __init__(self, answer: bool = True) -> None:
         self.calls: list[dict] = []
         self.answer = answer
 
-    def __call__(self, database, **kwargs):
+    def __call__(self, database: OwnedTestDatabase | Library, **kwargs: object) -> bool:
         self.calls.append({"database": database, **kwargs})
         return self.answer
 
 
 @pytest.fixture
-def recorder(monkeypatch):
-    def install(module):
+def recorder(monkeypatch: pytest.MonkeyPatch) -> Callable[[ModuleType], Recorder]:
+    def install(module: ModuleType) -> Recorder:
         fake = Recorder()
         monkeypatch.setattr(module, "release_staged_source", fake, raising=False)
         return fake
@@ -188,7 +228,15 @@ def recorder(monkeypatch):
     return install
 
 
-def assert_site_call(fake, staged, root, *, from_states, module, owner_id="given"):
+def assert_site_call(
+    fake: Recorder,
+    staged: dict,
+    root: Path,
+    *,
+    from_states: tuple[str, ...],
+    module: ModuleType,
+    owner_id: str | None = "given",
+) -> dict:
     assert len(fake.calls) == 1, (
         "the site did not give its source back through release_staged_source"
     )
@@ -206,7 +254,9 @@ def assert_site_call(fake, staged, root, *, from_states, module, owner_id="given
     return call
 
 
-def test_the_cancel_gives_the_source_back_through_the_function(db, root, recorder):
+def test_the_cancel_gives_the_source_back_through_the_function(
+    db: OwnedTestDatabase, root: Path, recorder: Callable[[ModuleType], Recorder]
+) -> None:
     fake = recorder(uploads)
     staged = staged_in(db, root, "cancelled")
     library = Library(db, staged["owner_id"])
@@ -219,7 +269,9 @@ def test_the_cancel_gives_the_source_back_through_the_function(db, root, recorde
     assert call["database"] is library
 
 
-def test_the_janitor_gives_the_source_back_through_the_function(db, root, recorder):
+def test_the_janitor_gives_the_source_back_through_the_function(
+    db: OwnedTestDatabase, root: Path, recorder: Callable[[ModuleType], Recorder]
+) -> None:
     fake = recorder(upload_janitor)
     staged = staged_in(db, root, "cancelled", progress_at=NOW)
     janitor = upload_janitor.UploadJanitor(
@@ -231,7 +283,9 @@ def test_the_janitor_gives_the_source_back_through_the_function(db, root, record
     assert_site_call(fake, staged, root, from_states=("cancelled",), module=upload_janitor)
 
 
-def test_the_publisher_gives_the_source_back_through_the_function(db, root, recorder):
+def test_the_publisher_gives_the_source_back_through_the_function(
+    db: OwnedTestDatabase, root: Path, recorder: Callable[[ModuleType], Recorder]
+) -> None:
     fake = recorder(upload_publish)
     staged = staged_in(db, root, "imported")
     seams = []
@@ -253,7 +307,9 @@ def test_the_publisher_gives_the_source_back_through_the_function(db, root, reco
     assert seams == ["after_source_removed"]
 
 
-def test_recovery_gives_the_source_back_through_the_function(db, root, recorder):
+def test_recovery_gives_the_source_back_through_the_function(
+    db: OwnedTestDatabase, root: Path, recorder: Callable[[ModuleType], Recorder]
+) -> None:
     fake = recorder(upload_recovery)
     staged = staged_in(db, root, "imported")
     owner = staged["owner_id"]
@@ -270,7 +326,9 @@ def test_recovery_gives_the_source_back_through_the_function(db, root, recorder)
     assert_site_call(fake, staged, root, from_states=("imported",), module=upload_recovery)
 
 
-def test_a_failed_validation_gives_the_source_back_through_the_function(db, root, recorder):
+def test_a_failed_validation_gives_the_source_back_through_the_function(
+    db: OwnedTestDatabase, root: Path, recorder: Callable[[ModuleType], Recorder]
+) -> None:
     fake = recorder(upload_validation)
     staged = stage_item(db, root, content=b"abc")
 
@@ -281,8 +339,8 @@ def test_a_failed_validation_gives_the_source_back_through_the_function(db, root
 
 
 def test_an_expanded_archive_gives_its_source_back_through_the_function(
-    db, root, tmp_path, recorder
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, recorder: Callable[[ModuleType], Recorder]
+) -> None:
     fake = recorder(upload_zip)
     staged = stage_zip(db, root, tmp_path, [Entry("01.flac", b"A" * 30)])
 
@@ -292,7 +350,9 @@ def test_an_expanded_archive_gives_its_source_back_through_the_function(
     assert_site_call(fake, staged, root, from_states=("expanded",), module=upload_zip)
 
 
-def test_the_archive_reconcile_gives_the_source_back_through_the_function(db, root, recorder):
+def test_the_archive_reconcile_gives_the_source_back_through_the_function(
+    db: OwnedTestDatabase, root: Path, recorder: Callable[[ModuleType], Recorder]
+) -> None:
     fake = recorder(upload_zip)
     staged = staged_in(db, root, "expanded")
 

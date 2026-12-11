@@ -12,18 +12,22 @@ from fastapi.testclient import TestClient
 from app.services import audio_identity
 from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_publish import UploadPublisher
+from tests.conftest import ConfigureApp, OpenAppClient
 from tests.upload_commit_fixtures import FakeArt, FakeExact, FakeTagWriter, ready_item
 from tests.upload_validation_fixtures import FakeProbe, FakeRegistry
+from tests.worker_app_fixtures import FakeCommit
 
 ON = {"ENABLE_UPLOAD_COMMIT_WORKER": "true"}
 
 
 @pytest.fixture(autouse=True)
-def tool_version_cache(monkeypatch):
+def tool_version_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg test")
 
 
-def test_the_worker_publishes_through_the_apps_publisher(configure_app, fake_commit):
+def test_the_worker_publishes_through_the_apps_publisher(
+    configure_app: ConfigureApp, fake_commit: type[FakeCommit]
+) -> None:
     with TestClient(configure_app(env=ON, encoders=()).app) as c:
         worker = fake_commit.instances[0]
         publisher = worker.kwargs["after_prepared"]
@@ -37,7 +41,9 @@ def test_the_worker_publishes_through_the_apps_publisher(configure_app, fake_com
         assert publisher._database is state.database
 
 
-def test_a_commit_accepted_through_the_api_ends_imported(open_app_client, fake_commit):
+def test_a_commit_accepted_through_the_api_ends_imported(
+    open_app_client: OpenAppClient, fake_commit: type[FakeCommit]
+) -> None:
     with open_app_client(env=ON, encoders=()) as c:
         state = c.app.state
         fake = fake_commit.instances[0]

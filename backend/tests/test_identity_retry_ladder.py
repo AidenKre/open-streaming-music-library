@@ -8,13 +8,17 @@ written out here, not read from the module under test.
 """
 
 import threading
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
 from app.services import audio_identity
 from app.services.audio_identity import ExactUnavailable
 from app.services.fingerprinter import FingerprintFailure, RawFingerprint
+from app.services.identity_worker import AudioIdentityWorker, StepResult
 from app.services.work_pool import WorkLevel, WorkPool
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fakes import (
     T0,
     VARIED_ITEMS,
@@ -25,29 +29,37 @@ from tests.identity_worker_fakes import (
     make_worker,
 )
 from tests.identity_worker_fixtures import add_track, identity
-from tests.pool_rig import spy_pool_condition
+from tests.pool_rig import PoolConditionSpy, spy_pool_condition
+from tests.rows import must
 from tests.tool_call_capture import bound_to
 
 WAITS = (60, 3600, 86400)
 
 
-def _file(music, name="a.flac", content=b"audio bytes"):
+def _file(music: Path, name: str = "a.flac", content: bytes = b"audio bytes") -> Path:
     path = music / name
     path.write_bytes(content)
     return path
 
 
-def _exact(db, uuid_id):
-    row = identity(db, uuid_id)
+def _exact(db: OwnedTestDatabase, uuid_id: str) -> tuple[str, int, int | None, str | None]:
+    row = must(identity(db, uuid_id))
     return (row["exact_state"], row["attempts"], row["next_attempt_at"], row["failure_reason"])
 
 
-def _fp(db, uuid_id):
-    row = identity(db, uuid_id)
+def _fp(db: OwnedTestDatabase, uuid_id: str) -> tuple[str, int, int | None, str | None]:
+    row = must(identity(db, uuid_id))
     return (row["fp_state"], row["attempts"], row["next_attempt_at"], row["failure_reason"])
 
 
-def _walk_ladder(worker, clock, read, uuid_id, reason, final_state):
+def _walk_ladder(
+    worker: AudioIdentityWorker,
+    clock: FakeClock,
+    read: Callable[[str], tuple],
+    uuid_id: str,
+    reason: str,
+    final_state: str,
+) -> None:
     """Drive four failures; assert each wait, no compute before it is due, and
     ``failed`` only after the last. Returns how many computes ran."""
     start = clock()
@@ -69,7 +81,9 @@ def _walk_ladder(worker, clock, read, uuid_id, reason, final_state):
 
 
 @pytest.mark.parametrize("reason", ["decode_error", "timeout", "internal_error"])
-def test_the_exact_layer_waits_a_minute_an_hour_and_a_day_then_fails(db, music, reason):
+def test_the_exact_layer_waits_a_minute_an_hour_and_a_day_then_fails(
+    db: OwnedTestDatabase, music: Path, reason: str
+) -> None:
     uuid_id = add_track(db, _file(music))
     clock = FakeClock()
     compute = FakeCompute()
@@ -85,7 +99,9 @@ def test_the_exact_layer_waits_a_minute_an_hour_and_a_day_then_fails(db, music, 
     assert len(compute.calls) == 4
 
 
-def test_an_unchanged_missing_master_walks_the_whole_ladder(db, music):
+def test_an_unchanged_missing_master_walks_the_whole_ladder(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     uuid_id = add_track(db, music / "gone.flac")
     clock = FakeClock()
     compute = FakeCompute()
@@ -103,8 +119,12 @@ def test_an_unchanged_missing_master_walks_the_whole_ladder(db, music):
     ],
 )
 def test_the_fingerprint_layer_waits_a_minute_an_hour_and_a_day_then_fails(
-    db, music, result, reason, monkeypatch
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    result: RawFingerprint | FingerprintFailure,
+    reason: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # The decoded duration is unknown too (the file is not real audio).
     monkeypatch.setattr(
         audio_identity,
@@ -137,10 +157,12 @@ def test_the_fingerprint_layer_waits_a_minute_an_hour_and_a_day_then_fails(
     clock.advance(10 * 86400)
     assert worker.process_one().outcome == "idle"
     assert len(fp.calls) == 4
-    assert identity(db, uuid_id)["exact_state"] == "current"
+    assert must(identity(db, uuid_id))["exact_state"] == "current"
 
 
-def test_the_ladder_starts_from_the_clock_not_from_a_fixed_epoch(db, music):
+def test_the_ladder_starts_from_the_clock_not_from_a_fixed_epoch(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     uuid_id = add_track(db, _file(music))
     clock = FakeClock(T0 + 12345)
     compute = FakeCompute()
@@ -152,7 +174,18 @@ def test_the_ladder_starts_from_the_clock_not_from_a_fixed_epoch(db, music):
     assert _exact(db, uuid_id) == ("pending", 1, T0 + 12345 + 60, "timeout")
 
 
-def _step_waiting_for_a_slot(db, music, results):
+def _step_waiting_for_a_slot(
+    db: OwnedTestDatabase, music: Path, results: list[ExactUnavailable]
+) -> tuple[
+    str,
+    FakeClock,
+    FakeCompute,
+    WorkPool,
+    PoolConditionSpy,
+    AudioIdentityWorker,
+    threading.Thread,
+    list[StepResult],
+]:
     """A worker at budget zero whose step is waiting for a slot, in a thread.
     The pool's condition is spied on, so the step is seen at the pool's real
     wait and a wake reaches it there."""
@@ -171,28 +204,30 @@ def _step_waiting_for_a_slot(db, music, results):
     return uuid_id, clock, compute, pool, spy, worker, thread, outcome
 
 
-def _cleanup(pool, thread):
+def _cleanup(pool: WorkPool, thread: threading.Thread) -> None:
     """After the test's own assertions: a step still waiting ends here."""
     pool.close()
     thread.join(10)
 
 
-def test_a_long_wait_for_a_slot_leaves_the_attempts_and_the_next_attempt_unchanged(db, music):
+def test_a_long_wait_for_a_slot_leaves_the_attempts_and_the_next_attempt_unchanged(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     uuid_id, clock, compute, pool, _spy, _worker, thread, outcome = _step_waiting_for_a_slot(
         db, music, []
     )
     try:
-        before = identity(db, uuid_id)
+        before = must(identity(db, uuid_id))
         clock.advance(2 * 86400)
 
         assert compute.calls == []
-        assert identity(db, uuid_id)["attempts"] == before["attempts"]
-        assert identity(db, uuid_id)["next_attempt_at"] == before["next_attempt_at"]
+        assert must(identity(db, uuid_id))["attempts"] == before["attempts"]
+        assert must(identity(db, uuid_id))["next_attempt_at"] == before["next_attempt_at"]
         pool.set_budget(3)
         thread.join(10)
 
         assert outcome[0].outcome == "written"
-        row = identity(db, uuid_id)
+        row = must(identity(db, uuid_id))
         assert (row["attempts"], row["next_attempt_at"]) == (
             before["attempts"],
             before["next_attempt_at"],
@@ -201,7 +236,7 @@ def test_a_long_wait_for_a_slot_leaves_the_attempts_and_the_next_attempt_unchang
         _cleanup(pool, thread)
 
 
-def test_a_stop_while_waiting_for_a_slot_writes_nothing(db, music):
+def test_a_stop_while_waiting_for_a_slot_writes_nothing(db: OwnedTestDatabase, music: Path) -> None:
     uuid_id, clock, compute, pool, spy, worker, thread, outcome = _step_waiting_for_a_slot(
         db, music, []
     )
@@ -222,7 +257,9 @@ def test_a_stop_while_waiting_for_a_slot_writes_nothing(db, music):
         _cleanup(pool, thread)
 
 
-def test_an_attempt_that_fails_after_a_long_wait_counts_its_backoff_from_the_grant(db, music):
+def test_an_attempt_that_fails_after_a_long_wait_counts_its_backoff_from_the_grant(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     uuid_id, clock, compute, pool, _spy, worker, thread, _outcome = _step_waiting_for_a_slot(
         db, music, [ExactUnavailable("failed", "timeout")]
     )

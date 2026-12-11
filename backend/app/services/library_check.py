@@ -10,11 +10,14 @@ never collected."""
 import os
 import stat
 import time
+from collections.abc import Iterable
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
+from app.config import Settings
 from app.core.log_text import escape_unprintable
 from app.database.core import _fold_path
+from app.database.database import Database
 from app.services.file_ops import is_temp_name
 
 
@@ -22,7 +25,7 @@ class ReportNotWritten(Exception):
     """The report could not be written; ``error`` is the ``OSError``. Not an
     ``OSError`` itself, so the walk never takes it for an unreadable folder."""
 
-    def __init__(self, error: OSError):
+    def __init__(self, error: OSError) -> None:
         super().__init__(error)
         self.error = error
 
@@ -37,26 +40,34 @@ class TrackReach(NamedTuple):
     listable: frozenset[int]
 
 
+class TextOut(Protocol):
+    def write(self, text: str, /) -> int: ...
+
+    def flush(self) -> object: ...
+
+
 class ReportOutput:
     """``out`` whose failed write or flush raises ``ReportNotWritten``."""
 
-    def __init__(self, out):
+    def __init__(self, out: TextOut) -> None:
         self._out = out
 
-    def write(self, text):
+    def write(self, text: str) -> int:
         try:
             return self._out.write(text)
         except OSError as exc:
             raise ReportNotWritten(exc) from exc
 
-    def flush(self):
+    def flush(self) -> None:
         try:
             self._out.flush()
         except OSError as exc:
             raise ReportNotWritten(exc) from exc
 
 
-def files_tracks_reach(db, settings, everyone, checked) -> TrackReach | None:
+def files_tracks_reach(
+    db: Database, settings: Settings, everyone: Iterable[dict], checked: Iterable[dict]
+) -> TrackReach | None:
     """Once per run, before any walk: every user's live track that may reach
     a file through a link (stored behind one, outside its owner's folder, or
     under an owner's folder that is itself a link), resolved; the same file
@@ -100,7 +111,7 @@ def files_tracks_reach(db, settings, everyone, checked) -> TrackReach | None:
         every_track = root is None or os.path.islink(root)
         in_root = None if every_track else _fold_path(str(root)) + "/"
         for stored in db.live_track_paths(owner_id=owner["id"]):
-            if not every_track and _fold_path(stored).startswith(in_root):
+            if root is not None and in_root is not None and _fold_path(stored).startswith(in_root):
                 state = _path_state(stored, len(root.parts), folders, files)
                 if state == "unreadable":
                     return None
@@ -146,7 +157,14 @@ def _path_state(stored: str, depth: int, folders: dict, files: set) -> str:
 RECENT_CHANGE_SECONDS = 60  # a file changed since then may still be being imported
 
 
-def check_library(db, settings, user, out, reach, now=None) -> bool:
+def check_library(
+    db: Database,
+    settings: Settings,
+    user: dict,
+    out: TextOut,
+    reach: TrackReach | None,
+    now: float | None = None,
+) -> bool:
     """Writes ``{name}\\t{unused|missing|link|unreadable}\\t{path}`` per finding, then
     the user's summary line. Paths are relative to the user's library folder.
     ``reach`` is ``files_tracks_reach``'s result: a file any user's track
@@ -168,10 +186,10 @@ def check_library(db, settings, user, out, reach, now=None) -> bool:
     make_unused = outside == behind == unresolved == 0 and reach is not None
     # A user missing from the reach (their folder could not be listed when it was
     # made): what other tracks reach through links is unknown, not nothing.
-    unknown_reach = make_unused and owner_id not in reach.listable
+    unknown_reach = make_unused and reach is not None and owner_id not in reach.listable
     if unknown_reach:
         make_unused = False
-    theirs = reach.files if make_unused else set()
+    theirs = reach.files if make_unused and reach is not None else set()
     _walk(db, root, owner_id, findings, make_unused, theirs, now)
     out.write(_summary(name, findings.counts, make_unused, behind, outside))
     counts = findings.counts
@@ -183,26 +201,26 @@ class _Findings:
     """The user's finding lines, written as they are found, and their counts;
     each unreadable folder is reported once."""
 
-    def __init__(self, out, name, root: Path):
+    def __init__(self, out: TextOut, name: str, root: Path) -> None:
         self._out = out
         self._name = name
         self._root = root
         self.counts = {"unused": 0, "missing": 0, "link": 0, "unreadable": 0, "recent": 0}
         self._unreadable = set()
 
-    def add(self, kind, path):
+    def add(self, kind: str, path: str | Path) -> None:
         self.counts[kind] += 1
         self._out.write(
             f"{self._name}\t{kind}\t{escape_unprintable(_relative(path, self._root))}\n"
         )
 
-    def unreadable(self, folder):
+    def unreadable(self, folder: Path) -> None:
         if folder not in self._unreadable:
             self._unreadable.add(folder)
             self.add("unreadable", folder)
 
 
-def _open_library(settings, user, out) -> Path | None:
+def _open_library(settings: Settings, user: dict, out: TextOut) -> Path | None:
     """The user's library folder; None, with the "not checked" line written,
     when it cannot be checked."""
     from app.library import library_root  # deferred: app.library imports the services
@@ -243,7 +261,9 @@ def _open_library(settings, user, out) -> Path | None:
     return root
 
 
-def _scan_tracks(db, root: Path, owner_id, findings: _Findings) -> tuple[int, int, int]:
+def _scan_tracks(
+    db: Database, root: Path, owner_id: int, findings: _Findings
+) -> tuple[int, int, int]:
     """The tracks, before any file is called unused: a track reached another
     way (through a link, or outside the folder's spelling) may name any file.
     Returns how many are behind a link, outside the folder and unresolved
@@ -284,7 +304,13 @@ def _scan_tracks(db, root: Path, owner_id, findings: _Findings) -> tuple[int, in
 
 
 def _walk(
-    db, root: Path, owner_id, findings: _Findings, make_unused: bool, theirs: set, now
+    db: Database,
+    root: Path,
+    owner_id: int,
+    findings: _Findings,
+    make_unused: bool,
+    theirs: set,
+    now: float,
 ) -> None:
     """Links listed, never walked; unused files only when no track can reach a
     file another way."""
@@ -331,7 +357,9 @@ def _walk(
             findings.unreadable(directory)
 
 
-def _unused_or_recent(entry, path: Path, theirs: set, now, findings: _Findings) -> None:
+def _unused_or_recent(
+    entry: os.DirEntry[str], path: Path, theirs: set, now: float, findings: _Findings
+) -> None:
     try:  # one lstat, only for a file about to be listed
         status = entry.stat(follow_symlinks=False)
     except FileNotFoundError:
@@ -346,7 +374,7 @@ def _unused_or_recent(entry, path: Path, theirs: set, now, findings: _Findings) 
             findings.add("unused", path)
 
 
-def _summary(name, counts: dict, make_unused: bool, behind: int, outside: int) -> str:
+def _summary(name: str, counts: dict, make_unused: bool, behind: int, outside: int) -> str:
     return (
         f"{name}: files no track uses: "
         f"{counts['unused'] if make_unused else 'not checked'}; "
@@ -384,7 +412,7 @@ def _folder_state(folder: Path) -> str:
     return "dir" if stat.S_ISDIR(status.st_mode) else "missing"
 
 
-def _named(db, directory: Path, owner_id) -> set:
+def _named(db: Database, directory: Path, owner_id: int) -> set:
     """The folded paths of the tracks in ``directory``."""
     try:
         rows = db.track_identities_in_folder(str(directory), owner_id=owner_id)
@@ -393,7 +421,7 @@ def _named(db, directory: Path, owner_id) -> set:
     return {_fold_path(row["file_path"]) for row in rows}
 
 
-def _relative(path, root: Path) -> str:
+def _relative(path: str | Path, root: Path) -> str:
     """POSIX form relative to ``root`` (``.`` for the root); a path not under
     it as given."""
     try:

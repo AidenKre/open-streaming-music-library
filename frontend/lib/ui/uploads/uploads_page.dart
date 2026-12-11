@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -59,10 +61,12 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
   }
 
   void _reviewTags(UploadRow row) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            UploadReviewPage(batchUuid: row.batchUuid, startAt: row.itemUuid),
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              UploadReviewPage(batchUuid: row.batchUuid, startAt: row.itemUuid),
+        ),
       ),
     );
   }
@@ -74,12 +78,14 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
     List<String> more = const [],
     String? runId,
   }) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => UploadReviewPage(
-          batchUuid: batchUuid,
-          moreBatches: more,
-          runId: runId,
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => UploadReviewPage(
+            batchUuid: batchUuid,
+            moreBatches: more,
+            runId: runId,
+          ),
         ),
       ),
     );
@@ -308,11 +314,17 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
                 onRetry: () => _controls.retry(row.itemUuid),
                 onReviewTags: () => _reviewTags(row),
                 onShowFiles: () {
-                  _controls.loadChildren(row.batchUuid, row.itemUuid);
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          UploadChildrenPage(controls: _controls, parent: row),
+                  unawaited(
+                    _controls.loadChildren(row.batchUuid, row.itemUuid),
+                  );
+                  unawaited(
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => UploadChildrenPage(
+                          controls: _controls,
+                          parent: row,
+                        ),
+                      ),
                     ),
                   );
                 },

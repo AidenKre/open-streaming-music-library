@@ -6,31 +6,36 @@ helper that maps a Pydantic ``ValidationError`` without ``input`` values."""
 import asyncio
 import json
 import logging
+from typing import NoReturn
 
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict, ValidationError
+from starlette.types import Message
 
 from app.auth.principal import auth_error
 from app.core.bounded_body import bounded_body, validation_error_422
 from app.library import current_library
+from tests.conftest import AppClient
 
 CAP = 16
 SECRET = b"SECRET-PAYLOAD-SHOULD-NOT-ECHO"
 
 
-def _app():
+def _app() -> FastAPI:
     app = FastAPI()
 
     @app.post("/echo-len")
-    async def echo_len(raw: bytes = Depends(bounded_body(CAP))):
+    async def echo_len(raw: bytes = Depends(bounded_body(CAP))) -> dict[str, int]:
         return {"length": len(raw)}
 
     return app
 
 
-def _asgi_post(app, chunks, headers):
+def _asgi_post(
+    app: FastAPI, chunks: list[bytes], headers: list[tuple[str, str]]
+) -> tuple[int, bytes, list[int]]:
     """Drive the ASGI app directly so the test controls Content-Length and
     the chunking exactly (httpx would correct a false Content-Length)."""
     sent = []
@@ -40,14 +45,14 @@ def _asgi_post(app, chunks, headers):
     ] or [{"type": "http.request", "body": b"", "more_body": False}]
     received = []
 
-    async def receive():
+    async def receive() -> Message:
         if messages:
             msg = messages.pop(0)
             received.append(len(msg["body"]))
             return msg
         return {"type": "http.disconnect"}
 
-    async def send(message):
+    async def send(message: Message) -> None:
         sent.append(message)
 
     scope = {
@@ -70,14 +75,14 @@ def _asgi_post(app, chunks, headers):
     return status, body, received
 
 
-def test_body_within_the_cap_is_returned():
+def test_body_within_the_cap_is_returned() -> None:
     client = TestClient(_app())
     res = client.post("/echo-len", content=b"x" * CAP)
     assert res.status_code == 200
     assert res.json() == {"length": CAP}
 
 
-def test_over_the_cap_is_413_without_echo():
+def test_over_the_cap_is_413_without_echo() -> None:
     client = TestClient(_app())
     res = client.post("/echo-len", content=SECRET)
     assert res.status_code == 413
@@ -87,18 +92,18 @@ def test_over_the_cap_is_413_without_echo():
     assert detail["retryable"] is False
 
 
-def test_absent_content_length_is_still_capped():
+def test_absent_content_length_is_still_capped() -> None:
     status, body, _ = _asgi_post(_app(), [b"x" * 10, b"x" * 10], headers=[])
     assert status == 413
     assert b"xxxxxxxx" not in body
 
 
-def test_false_small_content_length_is_still_capped():
+def test_false_small_content_length_is_still_capped() -> None:
     status, _, _ = _asgi_post(_app(), [b"x" * 10, b"x" * 10], headers=[("Content-Length", "4")])
     assert status == 413
 
 
-def test_reading_stops_once_over_the_cap():
+def test_reading_stops_once_over_the_cap() -> None:
     """The cap is enforced while streaming: chunks after the cap is passed are
     never pulled from the client."""
     chunks = [b"x" * 10, b"x" * 10, b"y" * 1000, b"z" * 1000]
@@ -113,7 +118,7 @@ class _Strict(BaseModel):
     count: int
 
 
-def test_validation_error_maps_to_422_without_input():
+def test_validation_error_maps_to_422_without_input() -> None:
     with pytest.raises(ValidationError) as caught:
         _Strict.model_validate_json(
             json.dumps({"name": SECRET.decode(), "count": "x", "extra": SECRET.decode()})
@@ -130,17 +135,17 @@ def test_validation_error_maps_to_422_without_input():
 # ── a client that goes away while the body is read ────────────────────────────
 
 
-def _disconnecting_post(app, first_chunks):
+def _disconnecting_post(app: FastAPI, first_chunks: list[bytes]) -> list[Message]:
     """Drive the ASGI app; after ``first_chunks`` the client disconnects."""
     messages = [{"type": "http.request", "body": c, "more_body": True} for c in first_chunks]
     sent = []
 
-    async def receive():
+    async def receive() -> Message:
         if messages:
             return messages.pop(0)
         return {"type": "http.disconnect"}
 
-    async def send(message):
+    async def send(message: Message) -> None:
         sent.append(message)
 
     scope = {
@@ -162,12 +167,14 @@ def _disconnecting_post(app, first_chunks):
 
 
 @pytest.mark.parametrize("first_chunks", [[], [b"x" * 4]], ids=["before-any-byte", "mid-body"])
-def test_a_client_disconnect_while_the_body_is_read_ends_the_request_quietly(first_chunks, caplog):
+def test_a_client_disconnect_while_the_body_is_read_ends_the_request_quietly(
+    first_chunks: list[bytes], caplog: pytest.LogCaptureFixture
+) -> None:
     writes = []
     app = FastAPI()
 
     @app.post("/write")
-    async def write(raw: bytes = Depends(bounded_body(CAP))):
+    async def write(raw: bytes = Depends(bounded_body(CAP))) -> dict[str, bool]:
         writes.append(raw)  # the route's effect: never reached
         return {"ok": True}
 
@@ -200,13 +207,15 @@ JSON_BODY_ROUTES = [
 ROUTE_IDS = ["warm", "quality", "patch-track", "jobs"]
 
 
-def _refuse_sign_in():
+def _refuse_sign_in() -> NoReturn:
     raise auth_error("auth_required")
 
 
 @pytest.mark.parametrize("body", [b"{", b"x" * (64 * 1024 + 1)], ids=["malformed", "oversized"])
 @pytest.mark.parametrize("method, path", JSON_BODY_ROUTES, ids=ROUTE_IDS)
-def test_a_refused_sign_in_answers_before_the_body_is_read(app_client, method, path, body):
+def test_a_refused_sign_in_answers_before_the_body_is_read(
+    app_client: AppClient, method: str, path: str, body: bytes
+) -> None:
     # The token passes the middleware; the route's sign-in dependency then refuses
     # (as for a user removed since). It answers first: 401, not 422 or 413.
     app_client.app.dependency_overrides[current_library] = _refuse_sign_in
@@ -221,17 +230,23 @@ def test_a_refused_sign_in_answers_before_the_body_is_read(app_client, method, p
     assert response.json()["detail"]["error"] == "auth_required"
 
 
-def _disconnecting_request(app, method, path, headers, first_chunks):
+def _disconnecting_request(
+    app: FastAPI,
+    method: str,
+    path: str,
+    headers: list[tuple[bytes, bytes]],
+    first_chunks: list[bytes],
+) -> list[Message]:
     """Drive the ASGI app; after ``first_chunks`` the client disconnects."""
     messages = [{"type": "http.request", "body": c, "more_body": True} for c in first_chunks]
     sent = []
 
-    async def receive():
+    async def receive() -> Message:
         if messages:
             return messages.pop(0)
         return {"type": "http.disconnect"}
 
-    async def send(message):
+    async def send(message: Message) -> None:
         sent.append(message)
 
     scope = {
@@ -258,8 +273,12 @@ def _disconnecting_request(app, method, path, headers, first_chunks):
 )
 @pytest.mark.parametrize("method, path", JSON_BODY_ROUTES, ids=ROUTE_IDS)
 def test_a_client_that_goes_away_while_a_json_body_is_read_ends_quietly(
-    app_client, method, path, first_chunks, caplog
-):
+    app_client: AppClient,
+    method: str,
+    path: str,
+    first_chunks: list[bytes],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     auth = [(b"authorization", app_client.headers["Authorization"].encode())]
 
     with caplog.at_level(logging.DEBUG):

@@ -9,6 +9,7 @@ import base64
 import binascii
 import json
 import math
+from collections.abc import Callable
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -70,7 +71,9 @@ def decode_cursor(text: str, kinds: tuple[str, ...]) -> tuple:
     return tuple(out)
 
 
-def page_rows(rows: list[dict], limit: int, key_of) -> tuple[list[dict], str | None]:
+def page_rows(
+    rows: list[dict], limit: int, key_of: Callable[[dict], list]
+) -> tuple[list[dict], str | None]:
     """Rows were fetched with limit + 1: trim to the page and cursor the last
     returned row only when more rows exist."""
     page = rows[:limit]

@@ -2,6 +2,7 @@
 
 import logging
 import time
+from contextlib import AbstractContextManager
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -29,7 +30,7 @@ def deletion_clock() -> int:
     return int(time.time())
 
 
-def _api_errors():
+def _api_errors() -> AbstractContextManager[None]:
     """Service calls run inside this: DeletionError becomes the typed HTTP error."""
     return answer_errors(DeletionError)
 
@@ -63,7 +64,7 @@ def require_library_delete_enabled(request: Request) -> None:
 def preview_deletion(
     library: Library = Depends(current_library),
     body: DeletionPreviewRequest = Depends(json_body(DeletionPreviewRequest, DELETION_BODY_LIMIT)),
-):
+) -> DeletionPreviewResponse:
     return deletion_rules.preview(library, body)
 
 
@@ -73,7 +74,7 @@ def create_deletion(
     library: Library = Depends(current_library),
     body: DeletionJobRequest = Depends(json_body(DeletionJobRequest, DELETION_BODY_LIMIT)),
     now: int = Depends(deletion_clock),
-):
+) -> JSONResponse:
     with _api_errors():
         created, job = deletion_rules.create_job(library, body, now=now)
     if created:
@@ -85,7 +86,7 @@ def create_deletion(
 def get_deletion_job(
     operation_uuid: UUID,
     library: Library = Depends(current_library),
-):
+) -> DeletionJobOut:
     """Readable with the switch off, so accepted jobs stay inspectable."""
     with _api_errors():
         return deletion_rules.get_job(library, str(operation_uuid))
@@ -97,7 +98,7 @@ def list_deletions(
     limit: int = Query(25, ge=1, le=100),
     unfinished: bool = Query(False),
     library: Library = Depends(current_library),
-):
+) -> DeletionJobPage:
     """Keyset page of the caller's jobs (only the unfinished ones with
     ``unfinished=true``); readable with the switch off."""
     return deletion_rules.list_jobs(library, after, limit, unfinished=unfinished)

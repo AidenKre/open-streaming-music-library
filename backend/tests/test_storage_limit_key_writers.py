@@ -41,19 +41,19 @@ def _sources() -> list[Path]:
     return files
 
 
-def test_no_route_or_service_sets_a_limit_or_writes_another_user_setting():
+def test_no_route_or_service_sets_a_limit_or_writes_another_user_setting() -> None:
     offences = []
     for path in _sources():
         offences += _offences(source_and_tree(path)[1], str(path.relative_to(APP)))
     assert offences == []
 
 
-def test_the_check_refuses_a_call_of_set_storage_limit():
+def test_the_check_refuses_a_call_of_set_storage_limit() -> None:
     source = "def route(library):\n    library.set_storage_limit(kind, 5, owner_id=1)\n"
     assert _offences(source, "x.py") == ["x.py:2 calls set_storage_limit"]
 
 
-def test_the_check_refuses_a_user_setting_with_another_key():
+def test_the_check_refuses_a_user_setting_with_another_key() -> None:
     source = (
         "def route(library, key):\n"
         "    library.set_user_setting('storage_limit_bytes', '5')\n"
@@ -66,7 +66,7 @@ def test_the_check_refuses_a_user_setting_with_another_key():
     ]
 
 
-def test_a_limit_written_by_a_planted_route_is_seen_from_its_tree(tmp_path):
+def test_a_limit_written_by_a_planted_route_is_seen_from_its_tree(tmp_path: Path) -> None:
     route = tmp_path / "route.py"
     clear_source_cache(route)
     source = "def route(library):\n    library.set_storage_limit(kind, 5, owner_id=1)\n"

@@ -9,11 +9,14 @@ Everything lives under the test's ``tmp_path`` (see ``cli_fixtures``).
 
 import sqlite3
 import uuid as uuidlib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
+from app.config import Settings
+from app.database.database import Database
 from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.history import HistoryEvent
@@ -83,8 +86,8 @@ SAM_TOKENS = [
 
 @dataclass
 class World:
-    settings: object
-    db: object
+    settings: Settings
+    db: Database
     admin: int
     sam: int
     alex: int
@@ -94,7 +97,7 @@ class World:
     files: dict = field(default_factory=dict)  # name -> Path
 
 
-def _art(world, settings, name):
+def _art(world: World, settings: Settings, name: str) -> int:
     directory = settings.app_data_dir / "cover_art"
     directory.mkdir(parents=True, exist_ok=True)
     sha = (name * 64)[:64]
@@ -107,7 +110,7 @@ def _art(world, settings, name):
     return art_id
 
 
-def _per_user_rows(world, uid, track_uuid, name):
+def _per_user_rows(world: World, uid: int, track_uuid: str, name: str) -> None:
     db = world.db
     lib = Library(db, uid)
     lib.set_user_setting("default_streaming_quality", "high")
@@ -150,7 +153,7 @@ def _per_user_rows(world, uid, track_uuid, name):
     )
 
 
-def _candidate_pair(world, uid, uuids):
+def _candidate_pair(world: World, uid: int, uuids: Iterable[str]) -> None:
     uuid_a, uuid_b = sorted(uuids)
     sql(
         world.db,
@@ -169,7 +172,7 @@ SHARED_OPERATION = "00000000-0000-4000-8000-0000000000c1"
 SHARED_DELETION = "00000000-0000-4000-8000-0000000000d1"
 
 
-def _deletion_rows(world, uid, track_uuid):
+def _deletion_rows(world: World, uid: int, track_uuid: str) -> None:
     """A deletion job for ``track_uuid`` (written while the track is still
     live; the caller deletes the track afterwards)."""
     sql(
@@ -201,7 +204,7 @@ def _deletion_rows(world, uid, track_uuid):
     )
 
 
-def _lastfm_rows(world, uid, name):
+def _lastfm_rows(world: World, uid: int, name: str) -> None:
     """A bound Last.fm connection (made-up ciphertext) with a pending token."""
     sql(
         world.db,
@@ -231,7 +234,7 @@ def _lastfm_rows(world, uid, name):
         )
 
 
-def _upload_rows(world, uid, track_uuid):
+def _upload_rows(world: World, uid: int, track_uuid: str) -> None:
     sql(
         world.db,
         "INSERT INTO upload_batches (owner_id, batch_uuid, label, created_at, "
@@ -296,7 +299,7 @@ def _upload_rows(world, uid, track_uuid):
     )
 
 
-def build_world(settings) -> World:
+def build_world(settings: Settings) -> World:
     db = open_server_database(settings)
     world = World(
         settings=settings,
@@ -395,7 +398,7 @@ def build_world(settings) -> World:
 
 
 @pytest.fixture
-def user_delete_world(tmp_path, monkeypatch):
+def user_delete_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     """The populated two-user data dir under ``tmp_path``, with the working
     directory moved there."""
     monkeypatch.chdir(tmp_path)
@@ -403,20 +406,20 @@ def user_delete_world(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def paths(user_delete_world):
+def paths(user_delete_world: World) -> DeletePaths:
     return DeletePaths.from_settings(user_delete_world.settings)
 
 
 @dataclass
 class BareUser:
-    settings: object
-    db: object
+    settings: Settings
+    db: Database
     sam: int
     paths: DeletePaths
 
 
 @pytest.fixture
-def bare_user(tmp_path, monkeypatch):
+def bare_user(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> BareUser:
     """An unseeded CLI database holding one user row, Sam, for the guard
     tests that change that row and plant only the folders they need."""
     monkeypatch.chdir(tmp_path)
@@ -426,7 +429,7 @@ def bare_user(tmp_path, monkeypatch):
     return BareUser(settings, db, sam, DeletePaths.from_settings(settings))
 
 
-def table_names(db) -> set[str]:
+def table_names(db: Database) -> set[str]:
     rows = sql(db, "SELECT name FROM sqlite_master WHERE type = 'table'")
     return {
         r[0]
@@ -435,12 +438,12 @@ def table_names(db) -> set[str]:
     }
 
 
-def dump(db) -> dict[str, set]:
+def dump(db: Database) -> dict[str, set]:
     """Every row of every ordinary table."""
     return {t: set(sql(db, f'SELECT * FROM "{t}"')) for t in table_names(db) - FTS_TABLES}
 
 
-def user_rows(db, uid) -> dict[str, set]:
+def user_rows(db: Database, uid: int) -> dict[str, set]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return {
@@ -451,15 +454,15 @@ def user_rows(db, uid) -> dict[str, set]:
         conn.close()
 
 
-def fts_matches(db, table: str, token: str) -> set[int]:
+def fts_matches(db: Database, table: str, token: str) -> set[int]:
     return {r[0] for r in sql(db, f"SELECT rowid FROM {table} WHERE {table} MATCH ?", (token,))}
 
 
-def fts_snapshot(db) -> dict:
+def fts_snapshot(db: Database) -> dict:
     return {(t, tok): fts_matches(db, t, tok) for t in sorted(FTS_TABLES) for tok in SAM_TOKENS}
 
 
-def owned_ids(db, uid) -> dict[str, set[int]]:
+def owned_ids(db: Database, uid: int) -> dict[str, set[int]]:
     return {
         "fts_tracks": {r[0] for r in sql(db, "SELECT id FROM tracks WHERE owner_id = ?", (uid,))},
         "fts_artists": {r[0] for r in sql(db, "SELECT id FROM artists WHERE owner_id = ?", (uid,))},

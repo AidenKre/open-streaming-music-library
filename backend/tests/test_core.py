@@ -2,13 +2,20 @@
 the sums over the user's tracks and announced items would be thrown away, and they run
 under the database's write lock."""
 
+import os
 import re
+import sqlite3
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Unpack
 
 import pytest
 
 from app.database import core
 from app.library import Library
 from app.services.storage_ledger import UPLOAD_RECEIVE, StorageLedger
+from tests.conftest import _OpenOptions
+from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
 from tests.owned_database import add_test_user
 from tests.rows import set_storage_limit
@@ -20,18 +27,20 @@ _ANNOUNCED_READ = re.compile(r"SUM\(expected_bytes\)", re.IGNORECASE)
 
 
 @pytest.fixture
-def library(db):
+def library(db: OwnedTestDatabase) -> Library:
     return Library(db, add_test_user(db, "sam"))
 
 
 @pytest.fixture
-def statements(monkeypatch):
+def statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Every statement run on a connection the database opens from now on."""
-    seen = []
+    seen: list[str] = []
     real_open = core.open_connection
 
-    def open_traced(*args, **kwargs):
-        conn = real_open(*args, **kwargs)
+    def open_traced(
+        path: str | os.PathLike[str], **kwargs: Unpack[_OpenOptions]
+    ) -> sqlite3.Connection:
+        conn = real_open(path, **kwargs)
         conn.set_trace_callback(seen.append)
         return conn
 
@@ -39,13 +48,13 @@ def statements(monkeypatch):
     return seen
 
 
-def _reads_of_the_library(statements):
+def _reads_of_the_library(statements: Iterable[str]) -> list[str]:
     return [s for s in statements if _TRACK_READ.search(s) or _ANNOUNCED_READ.search(s)]
 
 
 def test_a_receive_for_a_user_without_a_limit_reads_no_track_sizes(
-    db, library, tmp_path, statements
-):
+    db: OwnedTestDatabase, library: Library, tmp_path: Path, statements: list[str]
+) -> None:
     set_storage_limit(db, library.owner_id, "none")
     fill_user(db, owner_id=library.owner_id, tracks=10, size=1000)
     ledger = StorageLedger(
@@ -65,8 +74,8 @@ def test_a_receive_for_a_user_without_a_limit_reads_no_track_sizes(
 
 
 def test_an_allocation_for_a_user_without_a_limit_reads_no_track_sizes_or_announced_bytes(
-    db, library, statements
-):
+    db: OwnedTestDatabase, library: Library, statements: list[str]
+) -> None:
     set_storage_limit(db, library.owner_id, "none")
     fill_user(db, owner_id=library.owner_id, tracks=10, size=1000)
     statements.clear()
@@ -78,7 +87,9 @@ def test_an_allocation_for_a_user_without_a_limit_reads_no_track_sizes_or_announ
     assert _reads_of_the_library(statements) == []
 
 
-def test_a_user_with_a_limit_still_has_the_library_read_at_admission(db, library, statements):
+def test_a_user_with_a_limit_still_has_the_library_read_at_admission(
+    db: OwnedTestDatabase, library: Library, statements: list[str]
+) -> None:
     set_storage_limit(db, library.owner_id, 10 * LIMIT)
     fill_user(db, owner_id=library.owner_id, tracks=10, size=1000)
     statements.clear()

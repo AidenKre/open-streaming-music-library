@@ -9,21 +9,36 @@ It:
 The fingerprint transitions and the matcher re-match have their own test files.
 """
 
+from collections.abc import Iterable
+from pathlib import Path
+from typing import NoReturn, TypedDict, Unpack
+
 import pytest
 
 from app.services.identity_worker import reconcile_audio_identity
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fakes import TOOLS
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 
 
-def _reconcile(db, tools=TOOLS, fingerprinter_present=False, **kwargs):
+class _Extra(TypedDict, total=False):
+    batch_size: int
+
+
+def _reconcile(
+    db: OwnedTestDatabase,
+    tools: str | None = TOOLS,
+    fingerprinter_present: bool = False,
+    **kwargs: Unpack[_Extra],
+) -> None:
     reconcile_audio_identity(
         db, tool_versions=tools, fingerprinter_present=fingerprinter_present, **kwargs
     )
 
 
-def _table(db):
+def _table(db: OwnedTestDatabase) -> list[dict]:
     return sql(db, "SELECT * FROM track_audio_identity ORDER BY uuid_id")
 
 
@@ -37,12 +52,14 @@ FAILED = {
 RESET = {"exact_state": "pending", "attempts": 0, "next_attempt_at": None, "failure_reason": None}
 
 
-def _pick(row, keys):
+def _pick(row: dict, keys: Iterable[str]) -> dict:
     return {k: row[k] for k in keys}
 
 
 @pytest.mark.parametrize("present, fp_state", [(False, "unavailable"), (True, "pending")])
-def test_a_track_without_a_row_gets_a_pending_one_first_in_line(db, present, fp_state):
+def test_a_track_without_a_row_gets_a_pending_one_first_in_line(
+    db: OwnedTestDatabase, present: bool, fp_state: str
+) -> None:
     other_owner = add_test_user(db, "alex")
     mine = add_track(db, "/m/a.flac", identity={"_none": True})
     theirs = add_track(db, "/m/b.flac", owner_id=other_owner, identity={"_none": True})
@@ -50,7 +67,7 @@ def test_a_track_without_a_row_gets_a_pending_one_first_in_line(db, present, fp_
     _reconcile(db, fingerprinter_present=present)
 
     for uuid_id in (mine, theirs):
-        row = identity(db, uuid_id)
+        row = must(identity(db, uuid_id))
         assert _pick(
             row,
             (
@@ -73,7 +90,7 @@ def test_a_track_without_a_row_gets_a_pending_one_first_in_line(db, present, fp_
         }
 
 
-def test_existing_rows_are_left_alone(db, music):
+def test_existing_rows_are_left_alone(db: OwnedTestDatabase, music: Path) -> None:
     (music / "a.flac").write_bytes(b"x")
     rows = [
         add_track(
@@ -100,7 +117,7 @@ def test_existing_rows_are_left_alone(db, music):
     assert len(rows) == 4
 
 
-def test_a_failed_row_is_retried_after_a_tool_version_change(db):
+def test_a_failed_row_is_retried_after_a_tool_version_change(db: OwnedTestDatabase) -> None:
     old_tools = add_track(db, "/m/a.flac", identity={**FAILED, "tool_versions": "ffmpeg 8.1"})
     no_tools = add_track(db, "/m/b.flac", identity={**FAILED, "tool_versions": None})
     same = add_track(db, "/m/c.flac", identity={**FAILED, "tool_versions": TOOLS})
@@ -108,19 +125,19 @@ def test_a_failed_row_is_retried_after_a_tool_version_change(db):
     _reconcile(db)
 
     for uuid_id in (old_tools, no_tools):
-        row = identity(db, uuid_id)
+        row = must(identity(db, uuid_id))
         assert _pick(row, RESET) == RESET
         assert row["exact_digest"] == DIGEST_A  # stale-but-safe digest kept
-    assert identity(db, same)["exact_state"] == "failed"
+    assert must(identity(db, same))["exact_state"] == "failed"
 
 
-def test_a_missing_tool_is_not_a_version_change(db):
+def test_a_missing_tool_is_not_a_version_change(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(db, "/m/a.flac", identity={**FAILED, "tool_versions": "ffmpeg 8.1"})
     _reconcile(db, tools=None)
-    assert identity(db, uuid_id)["exact_state"] == "failed"
+    assert must(identity(db, uuid_id))["exact_state"] == "failed"
 
 
-def test_a_missing_master_that_is_back_is_retried(db, music):
+def test_a_missing_master_that_is_back_is_retried(db: OwnedTestDatabase, music: Path) -> None:
     back = music / "back.flac"
     back.write_bytes(b"x")
     failed_back = add_track(
@@ -146,13 +163,13 @@ def test_a_missing_master_that_is_back_is_retried(db, music):
 
     _reconcile(db)
 
-    assert _pick(identity(db, failed_back), RESET) == RESET
-    assert _pick(identity(db, backing_off), RESET) == RESET
-    assert identity(db, still_gone)["exact_state"] == "failed"
-    assert identity(db, other_failure)["exact_state"] == "failed"
+    assert _pick(must(identity(db, failed_back)), RESET) == RESET
+    assert _pick(must(identity(db, backing_off)), RESET) == RESET
+    assert must(identity(db, still_gone))["exact_state"] == "failed"
+    assert must(identity(db, other_failure))["exact_state"] == "failed"
 
 
-def test_reconcile_run_twice_gives_the_same_rows(db, music):
+def test_reconcile_run_twice_gives_the_same_rows(db: OwnedTestDatabase, music: Path) -> None:
     back = music / "back.flac"
     back.write_bytes(b"x")
     add_track(db, "/m/a.flac", identity={"_none": True})
@@ -172,7 +189,7 @@ def test_reconcile_run_twice_gives_the_same_rows(db, music):
     assert _table(db) == once
 
 
-def test_the_missing_master_sweep_works_in_batches(db, music):
+def test_the_missing_master_sweep_works_in_batches(db: OwnedTestDatabase, music: Path) -> None:
     rows = []
     for i in range(7):
         path = music / f"{i}.flac"
@@ -187,13 +204,15 @@ def test_the_missing_master_sweep_works_in_batches(db, music):
 
     _reconcile(db, batch_size=3)
 
-    assert all(identity(db, u)["exact_state"] == "pending" for u in rows)
+    assert all(must(identity(db, u))["exact_state"] == "pending" for u in rows)
 
 
-def test_a_reconcile_failure_never_stops_startup(db, monkeypatch, caplog):
+def test_a_reconcile_failure_never_stops_startup(
+    db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     add_track(db, "/m/a.flac", identity={"_none": True})
 
-    def boom(*args, **kwargs):
+    def boom(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("disk on fire")
 
     for name in (
@@ -217,7 +236,7 @@ def test_a_reconcile_failure_never_stops_startup(db, monkeypatch, caplog):
         "reset_master_missing_identity",
     ],
 )
-def test_the_reconcile_primitives_take_any_owner_only(db, name):
+def test_the_reconcile_primitives_take_any_owner_only(db: OwnedTestDatabase, name: str) -> None:
     import inspect
 
     method = getattr(db, name)

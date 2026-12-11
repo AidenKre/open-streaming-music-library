@@ -2,10 +2,14 @@
 ``app_settings`` and takes no instance lock."""
 
 import json
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
+from app.config import Settings
 from app.core.instance_lock import acquire_instance_lock
+from app.database.database import Database
 from app.services.work_monitor import MONITOR_INTERVAL_S, WORK_STATUS_KEY
 from tests.cli_fixtures import cli_settings, open_server_database, run_cli
 from tests.manual_clock import ManualClock
@@ -15,13 +19,13 @@ NOW = 1_700_000_000
 
 
 @pytest.fixture
-def settings(tmp_path, monkeypatch):
+def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
     monkeypatch.chdir(tmp_path)
     return cli_settings(tmp_path)
 
 
 @pytest.fixture(autouse=True)
-def clock(monkeypatch):
+def clock(monkeypatch: pytest.MonkeyPatch) -> ManualClock:
     """The command's wall clock stands still, so every age below is exact."""
     fixed = ManualClock(now=NOW)
     monkeypatch.setattr("app.cli.time", fixed)
@@ -29,7 +33,7 @@ def clock(monkeypatch):
 
 
 @pytest.fixture
-def db(settings):
+def db(settings: Settings) -> Iterator[Database]:
     database = open_server_database(settings)
     database.hold_open()
     try:
@@ -38,7 +42,7 @@ def db(settings):
         database.close()
 
 
-def _status(taken_at, *, samples=None):
+def _status(taken_at: int, *, samples: list[dict] | None = None) -> dict:
     return {
         "v": 2,
         "taken_at": taken_at,
@@ -63,11 +67,13 @@ def _status(taken_at, *, samples=None):
     }
 
 
-def _store(db, value):
+def _store(db: Database, value: dict) -> None:
     db.set_setting(WORK_STATUS_KEY, json.dumps(value))
 
 
-def test_it_prints_one_line_per_source_and_level_then_the_budget_line(db, settings, tmp_path):
+def test_it_prints_one_line_per_source_and_level_then_the_budget_line(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     _store(db, _status(NOW - 5))
 
     result = run_cli(settings, tmp_path, "work", "status")
@@ -108,7 +114,9 @@ def test_it_prints_one_line_per_source_and_level_then_the_budget_line(db, settin
     assert len(lines) == 6  # fresh figures: no stale line
 
 
-def test_a_snapshot_without_identity_prints_the_other_sources(db, settings, tmp_path):
+def test_a_snapshot_without_identity_prints_the_other_sources(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     value = _status(NOW - 5)
     del value["sources"]["identity"]
     _store(db, value)
@@ -134,7 +142,9 @@ def test_a_snapshot_without_identity_prints_the_other_sources(db, settings, tmp_
     )
 
 
-def test_the_budget_line_shows_the_base_the_playback_and_the_other_load(db, settings, tmp_path):
+def test_the_budget_line_shows_the_base_the_playback_and_the_other_load(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     value = _status(NOW - 12)
     value.update({"budget": 0, "base_budget": 3, "playback": 1, "other_load": 2.6})
     _store(db, value)
@@ -147,7 +157,9 @@ def test_the_budget_line_shows_the_base_the_playback_and_the_other_load(db, sett
     )
 
 
-def test_a_load_that_is_none_prints_unknown_and_not_zero(db, settings, tmp_path):
+def test_a_load_that_is_none_prints_unknown_and_not_zero(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     value = _status(NOW - 5)
     value.update({"base_budget": 3, "playback": 0, "other_load": None})
     _store(db, value)
@@ -159,7 +171,9 @@ def test_a_load_that_is_none_prints_unknown_and_not_zero(db, settings, tmp_path)
     )
 
 
-def test_the_figures_of_a_day_are_the_ones_the_monitor_stored(db, settings, tmp_path):
+def test_the_figures_of_a_day_are_the_ones_the_monitor_stored(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     now = NOW
     day = 24 * 3600
     samples = [
@@ -189,7 +203,9 @@ def test_the_figures_of_a_day_are_the_ones_the_monitor_stored(db, settings, tmp_
     assert first.endswith(" change_24h=+2 finished_24h=30 budget_now=2 budget_zero_s_24h=600")
 
 
-def test_a_change_with_no_sample_a_day_old_is_unknown(db, settings, tmp_path):
+def test_a_change_with_no_sample_a_day_old_is_unknown(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     _store(db, _status(NOW - 5))
 
     result = run_cli(settings, tmp_path, "work", "status")
@@ -197,7 +213,9 @@ def test_a_change_with_no_sample_a_day_old_is_unknown(db, settings, tmp_path):
     assert "change_24h=unknown" in result.out.splitlines()[0]
 
 
-def test_figures_older_than_three_intervals_add_the_stale_line(db, settings, tmp_path):
+def test_figures_older_than_three_intervals_add_the_stale_line(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     age = 3 * MONITOR_INTERVAL_S + 1
     _store(db, _status(NOW - age))
 
@@ -215,32 +233,38 @@ def test_figures_older_than_three_intervals_add_the_stale_line(db, settings, tmp
         f"The figures are {age} s old: the server may not be running, or its work monitor "
         "could not measure (see the server's log)."
     )
-    assert (
-        result.out.splitlines()[-2]
-        == f"budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago={age}"
+    assert result.out.splitlines()[-2] == (
+        "budget=2 base=unknown playback=unknown other_load=unknown "
+        f"hard_maximum=4 taken_s_ago={age}"
     )
 
 
-def test_figures_of_exactly_three_intervals_or_less_add_no_stale_line(db, settings, tmp_path):
+def test_figures_of_exactly_three_intervals_or_less_add_no_stale_line(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     _store(db, _status(NOW - 3 * MONITOR_INTERVAL_S))
 
     result = run_cli(settings, tmp_path, "work", "status")
 
     assert "may not be running" not in result.out
-    assert (
-        result.out.splitlines()[-1]
-        == f"budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago={3 * MONITOR_INTERVAL_S}"
+    assert result.out.splitlines()[-1] == (
+        "budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 "
+        f"taken_s_ago={3 * MONITOR_INTERVAL_S}"
     )
 
 
-def test_with_no_snapshot_it_prints_the_no_figures_line_and_exits_0(db, settings, tmp_path):
+def test_with_no_snapshot_it_prints_the_no_figures_line_and_exits_0(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     result = run_cli(settings, tmp_path, "work", "status")
 
     assert result.code == 0, result.err
     assert result.out.splitlines() == [NO_FIGURES]
 
 
-def test_it_runs_while_the_server_holds_the_instance_lock(db, settings, tmp_path):
+def test_it_runs_while_the_server_holds_the_instance_lock(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     _store(db, _status(NOW - 5))
     lock = acquire_instance_lock(settings.app_data_dir)
     try:
@@ -252,7 +276,7 @@ def test_it_runs_while_the_server_holds_the_instance_lock(db, settings, tmp_path
     assert result.out.splitlines()[-1].startswith("budget=")
 
 
-def test_there_is_no_per_user_option(db, settings, tmp_path):
+def test_there_is_no_per_user_option(db: Database, settings: Settings, tmp_path: Path) -> None:
     result = run_cli(settings, tmp_path, "work", "status", "--by-user")
 
     assert result.code == 2

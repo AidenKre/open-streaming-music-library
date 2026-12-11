@@ -24,7 +24,9 @@ log = logging.getLogger("app.services.matching_helper")
 
 
 class MatchingHelperStandIn:
-    def __init__(self, *, database_path: str | os.PathLike, token: MatcherToken, **_ignored):
+    def __init__(
+        self, *, database_path: str | os.PathLike, token: MatcherToken, **_ignored: object
+    ) -> None:
         self._file = os.fspath(database_path)
         self._token = token
         self._started = False

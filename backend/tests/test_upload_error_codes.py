@@ -33,7 +33,7 @@ def _codes_the_module_produces() -> set[str]:
     return codes
 
 
-def test_the_module_gives_codes_to_find():
+def test_the_module_gives_codes_to_find() -> None:
     assert {
         "upload_limit_exceeded",
         "storage_limit_exceeded",
@@ -43,14 +43,14 @@ def test_the_module_gives_codes_to_find():
     } <= _codes_the_module_produces()
 
 
-def test_the_checked_in_list_holds_exactly_the_codes_the_module_produces():
+def test_the_checked_in_list_holds_exactly_the_codes_the_module_produces() -> None:
     listed = json.loads(CODES_FILE.read_text())
 
     assert list(listed) == ["codes"]
     assert listed["codes"] == sorted(_codes_the_module_produces())
 
 
-def test_the_list_is_written_sorted_with_two_space_indent_and_a_trailing_newline():
+def test_the_list_is_written_sorted_with_two_space_indent_and_a_trailing_newline() -> None:
     text = CODES_FILE.read_text()
     codes = json.loads(text)["codes"]
 

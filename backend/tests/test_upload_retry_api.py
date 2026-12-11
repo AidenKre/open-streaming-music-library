@@ -12,20 +12,30 @@ unknown."""
 import json
 import os
 import sqlite3
+from collections.abc import Callable, Iterator
+from os import stat_result
+from pathlib import Path
+from typing import TypedDict, Unpack
 
 import pytest
+from httpx import Response
 
 import app.services.uploads
+from app.services.audio_identity import AudioIdentity
+from app.services.fingerprinter import Fingerprinter
 from app.services.storage_ledger import UPLOAD_SOURCE
-from app.services.upload_errors import probe_timeout, upload_invalid_audio
+from app.services.upload_errors import UploadError, probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed
+from tests.conftest import AppClient
 from tests.identity_worker_fixtures import add_track, sql
+from tests.rows import must
 from tests.test_upload_staged_identity import _plant_identity
 from tests.upload_test_fixtures import UploadApi, Wakes
 from tests.upload_validation_fixtures import (
     FINGERPRINTER,
     FakeCompute,
     FakeProbe,
+    StageOptions,
     exact_for,
     identity_row,
     item_row,
@@ -41,50 +51,61 @@ UNKNOWN = "00000000-0000-4000-8000-0000000000ff"
 class CheckSource:
     """The check source as the routes see it: a refresh wakes the checkers."""
 
-    def __init__(self, wakes):
+    def __init__(self, wakes: Wakes) -> None:
         self._wakes = wakes
 
-    def refresh(self):
+    def refresh(self) -> None:
         self._wakes.wake()
 
 
+class _ValidateOptions(TypedDict, total=False):
+    probe: Callable[..., dict] | None
+    compute: Callable[..., AudioIdentity] | None
+    fingerprinter: Fingerprinter | None
+
+
 class Env(UploadApi):
-    def __init__(self, client):
+    def __init__(self, client: AppClient) -> None:
         super().__init__(client)
         self.wakes = Wakes()
         client.app.state.upload_validation_worker = [self.wakes]
         client.app.state.upload_sources = {"upload_check": CheckSource(self.wakes)}
 
-    def validate(self, **kwargs):
+    def validate(self, **kwargs: Unpack[_ValidateOptions]) -> object:
         return make_worker(self.db, self.root, **kwargs).process_one()
 
-    def retry(self, staged_or_uuid, version=0, **kwargs):
+    def retry(self, staged_or_uuid: str | dict, version: int = 0, **kwargs: object) -> Response:
         item = staged_or_uuid if isinstance(staged_or_uuid, str) else staged_or_uuid["item_uuid"]
         kwargs.setdefault("json", {"expected_review_version": version})
         return self.client.post(f"/tracks/uploads/items/{item}/retry", **kwargs)
 
 
 @pytest.fixture
-def env(client):
+def env(client: AppClient) -> Iterator[Env]:
     yield Env(client)
     client.app.state.upload_validation_worker = None
 
 
-def _failed(env, error, **kwargs):
+def _failed(env: Env, error: UploadError, **kwargs: Unpack[StageOptions]) -> dict:
     staged = env.stage(**kwargs)
     env.validate(probe=FakeProbe(ValidationFailed(error)))
     assert item_row(env.db, staged)["state"] == "failed"
     return staged
 
 
+class _Refused(TypedDict, total=False):
+    env: Env
+    staged: dict
+
+
 @pytest.fixture(scope="module")
-def refused_item():
+def refused_item() -> _Refused:
     return {}
 
 
 @pytest.fixture(scope="module")
-def module_app_seed(refused_item):
-    def seed(client):
+def module_app_seed(refused_item: _Refused) -> Callable[[AppClient], None]:
+    def seed(client: AppClient) -> None:
         env = Env(client)
         refused_item.update(env=env, staged=_failed(env, probe_timeout()))
         client.app.state.upload_validation_worker = (
@@ -94,7 +115,7 @@ def module_app_seed(refused_item):
     return seed
 
 
-def test_a_retryable_failure_with_its_source_goes_back_to_validation(env):
+def test_a_retryable_failure_with_its_source_goes_back_to_validation(env: Env) -> None:
     staged = _failed(env, probe_timeout(), content=b"abc")
 
     response = env.retry(staged, 0)
@@ -110,13 +131,13 @@ def test_a_retryable_failure_with_its_source_goes_back_to_validation(env):
     assert (row["state"], row["review_version"]) == ("review_ready", 1)
 
 
-def test_a_retry_revalidates_from_scratch(env):
+def test_a_retry_revalidates_from_scratch(env: Env) -> None:
     staged = _failed(env, probe_timeout())
     # A stale identity row from an earlier attempt must not short-cut the probe.
     sql(
         env.db,
-        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at, fp_state) "
-        "VALUES (?, ?, 'failed', 1, 'unavailable')",
+        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, "
+        "computed_at, fp_state) VALUES (?, ?, 'failed', 1, 'unavailable')",
         (env.admin, staged["item_uuid"]),
     )
     sql(
@@ -132,7 +153,7 @@ def test_a_retry_revalidates_from_scratch(env):
     env.validate(probe=probe, compute=FakeCompute(), fingerprinter=FINGERPRINTER)
     assert len(probe.calls) == 1
     # The kept row (the newest in the table) is replaced by the one this check computed.
-    fresh = identity_row(env.db, staged)
+    fresh = must(identity_row(env.db, staged))
     assert (fresh["exact_state"], fresh["computed_at"], fresh["fp_state"]) == (
         "current",
         1700,
@@ -141,12 +162,12 @@ def test_a_retry_revalidates_from_scratch(env):
     assert fresh["exact_digest"] == exact_for(b"audio-A").digest
 
 
-def test_a_retry_deletes_a_stale_identity_row_at_once_when_a_newer_row_exists(env):
+def test_a_retry_deletes_a_stale_identity_row_at_once_when_a_newer_row_exists(env: Env) -> None:
     staged = _failed(env, probe_timeout())
     sql(
         env.db,
-        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at, fp_state) "
-        "VALUES (?, ?, 'failed', 1, 'unavailable')",
+        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, "
+        "computed_at, fp_state) VALUES (?, ?, 'failed', 1, 'unavailable')",
         (env.admin, staged["item_uuid"]),
     )
     sql(
@@ -163,7 +184,7 @@ def test_a_retry_deletes_a_stale_identity_row_at_once_when_a_newer_row_exists(en
     assert env.db.upload_identity_watermark() == 100
 
 
-def test_a_retryable_failure_whose_source_is_gone_returns_to_allocated(env):
+def test_a_retryable_failure_whose_source_is_gone_returns_to_allocated(env: Env) -> None:
     staged = _failed(env, probe_timeout(), content=b"abc")
     staged["source"].unlink()
 
@@ -183,7 +204,9 @@ def test_a_retryable_failure_whose_source_is_gone_returns_to_allocated(env):
     assert env.wakes.count == 0
 
 
-def test_a_duplicate_conflict_is_rechecked_from_the_stored_identity_without_rehashing(env):
+def test_a_duplicate_conflict_is_rechecked_from_the_stored_identity_without_rehashing(
+    env: Env,
+) -> None:
     staged = env.stage(content=b"audio-A")
     env.validate()
     stored = identity_row(env.db, staged)
@@ -224,7 +247,7 @@ def test_a_duplicate_conflict_is_rechecked_from_the_stored_identity_without_reha
     assert [m["track_uuid"] for m in item["duplicate_check"]["matches"]] == [track]
 
 
-def test_a_stale_review_version_is_a_conflict_and_changes_nothing(env):
+def test_a_stale_review_version_is_a_conflict_and_changes_nothing(env: Env) -> None:
     staged = _failed(env, probe_timeout())
     before = item_row(env.db, staged)
 
@@ -246,13 +269,21 @@ class SourceLook:
     holds a transaction while it looks at the file. ``during`` runs once the
     lock is free (and only then)."""
 
-    def __init__(self, env, source, monkeypatch, during=None):
+    def __init__(
+        self,
+        env: Env,
+        source: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        during: Callable[[sqlite3.Connection], object] | None = None,
+    ) -> None:
         self._env, self._source, self._during = env, str(source), during
         self._real = os.lstat
-        self.seen = []
+        self.seen: list[str] = []
         monkeypatch.setattr(os, "lstat", self)
 
-    def __call__(self, path, *args, **kwargs):
+    def __call__(
+        self, path: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> stat_result:
         if os.fspath(path) == self._source:
             try:
                 with self._env.db._connection(commit=True, immediate=True, timeout=0) as conn:
@@ -264,7 +295,9 @@ class SourceLook:
         return self._real(path, *args, **kwargs)
 
 
-def test_a_retry_looks_at_the_source_file_with_no_transaction_open(env, monkeypatch):
+def test_a_retry_looks_at_the_source_file_with_no_transaction_open(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = _failed(env, probe_timeout(), content=b"abc")
     look = SourceLook(env, staged["source"], monkeypatch)
 
@@ -275,10 +308,12 @@ def test_a_retry_looks_at_the_source_file_with_no_transaction_open(env, monkeypa
     assert look.seen and set(look.seen) == {"free"}
 
 
-def test_a_source_path_changed_after_the_look_is_a_conflict(env, monkeypatch):
+def test_a_source_path_changed_after_the_look_is_a_conflict(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = _failed(env, probe_timeout(), content=b"abc")
 
-    def move(conn):
+    def move(conn: sqlite3.Connection) -> None:
         conn.execute(
             "UPDATE upload_items SET source_path = ? WHERE item_uuid = ?",
             (str(staged["source"]) + ".moved", staged["item_uuid"]),
@@ -299,18 +334,22 @@ def test_a_source_path_changed_after_the_look_is_a_conflict(env, monkeypatch):
 class LstatCalls:
     """``os.lstat`` that records each call on the item's source file, then calls the real one."""
 
-    def __init__(self, monkeypatch, source):
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, source: Path) -> None:
         self._real, self._source = os.lstat, str(source)
-        self.paths = []
+        self.paths: list[str] = []
         monkeypatch.setattr(app.services.uploads.os, "lstat", self)
 
-    def __call__(self, path, *args, **kwargs):
+    def __call__(
+        self, path: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> stat_result:
         if os.fspath(path) == self._source:
             self.paths.append(self._source)
         return self._real(path, *args, **kwargs)
 
 
-def test_a_duplicate_conflict_retry_does_not_look_at_the_file(env, monkeypatch):
+def test_a_duplicate_conflict_retry_does_not_look_at_the_file(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = env.stage(content=b"audio-A")
     env.validate()
     track = add_track(
@@ -341,7 +380,9 @@ def test_a_duplicate_conflict_retry_does_not_look_at_the_file(env, monkeypatch):
     assert lstat.paths == []
 
 
-def test_a_retry_with_a_stale_version_does_not_look_at_the_file(env, monkeypatch):
+def test_a_retry_with_a_stale_version_does_not_look_at_the_file(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = _failed(env, probe_timeout())
     lstat = LstatCalls(monkeypatch, staged["source"])
 
@@ -352,7 +393,7 @@ def test_a_retry_with_a_stale_version_does_not_look_at_the_file(env, monkeypatch
     assert lstat.paths == []
 
 
-def test_a_repeated_retry_with_the_old_version_is_a_conflict(env):
+def test_a_repeated_retry_with_the_old_version_is_a_conflict(env: Env) -> None:
     staged = _failed(env, probe_timeout())
     assert env.retry(staged, 0).status_code == 200
 
@@ -365,7 +406,7 @@ def test_a_repeated_retry_with_the_old_version_is_a_conflict(env):
     assert response.json()["detail"]["review_version"] == 1
 
 
-def test_a_failure_that_is_not_retryable_is_refused(env):
+def test_a_failure_that_is_not_retryable_is_refused(env: Env) -> None:
     staged = _failed(env, upload_invalid_audio())
     before = item_row(env.db, staged)
 
@@ -401,7 +442,7 @@ EXTRA = {
         "expanded",
     ],
 )
-def test_no_other_state_is_ever_revived(env, state):
+def test_no_other_state_is_ever_revived(env: Env, state: str) -> None:
     staged = env.stage()
     sql(
         env.db,
@@ -421,7 +462,7 @@ def test_no_other_state_is_ever_revived(env, state):
     assert env.wakes.count == 0
 
 
-def test_a_foreign_item_answers_exactly_like_an_unknown_one(env):
+def test_a_foreign_item_answers_exactly_like_an_unknown_one(env: Env) -> None:
     from tests.owned_database import add_test_user
 
     sam = add_test_user(env.db, "sam")
@@ -449,8 +490,10 @@ def test_a_foreign_item_answers_exactly_like_an_unknown_one(env):
     ],
     ids=["missing", "negative", "string", "extra-field", "list", "null"],
 )
-def test_an_invalid_body_is_a_422_without_echoing_it(module_app_client, refused_item, body):
-    env, staged = refused_item["env"], refused_item["staged"]
+def test_an_invalid_body_is_a_422_without_echoing_it(
+    module_app_client: AppClient, refused_item: _Refused, body: object
+) -> None:
+    env, staged = must(refused_item.get("env")), must(refused_item.get("staged"))
 
     response = env.retry(staged, json=body)
 
@@ -458,8 +501,10 @@ def test_an_invalid_body_is_a_422_without_echoing_it(module_app_client, refused_
     assert all("input" not in error for error in response.json()["detail"])
 
 
-def test_an_oversized_body_is_refused_before_it_is_read(module_app_client, refused_item):
-    env, staged = refused_item["env"], refused_item["staged"]
+def test_an_oversized_body_is_refused_before_it_is_read(
+    module_app_client: AppClient, refused_item: _Refused
+) -> None:
+    env, staged = must(refused_item.get("env")), must(refused_item.get("staged"))
 
     response = env.retry(
         staged,

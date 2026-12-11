@@ -28,6 +28,7 @@ from tests.deletion_recovery_helpers import (
     janitor,
 )
 from tests.deletion_world import (
+    World,
     add_art,
     add_master,
     item,
@@ -39,20 +40,21 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.rows import must
 
 
-def quarantine_of(world, uuid_id):
-    return journal(world, uuid_id)["quarantine_path"]
+def quarantine_of(world: World, uuid_id: str) -> str:
+    return must(journal(world, uuid_id))["quarantine_path"]
 
 
-def assert_kept(world, uuid_id, op, before):
+def assert_kept(world: World, uuid_id: str, op: str, before: dict[str, object]) -> None:
     assert journal(world, uuid_id) == before["journal"]
     assert disk(world) == before["disk"]
     assert item(world, op, uuid_id)["details"] == ["storage_cleanup_pending"]
     assert tombstone(world, uuid_id) is not None and not live(world, uuid_id)
 
 
-def snapshot(world, uuid_id):
+def snapshot(world: World, uuid_id: str) -> dict[str, object]:
     return {"journal": journal(world, uuid_id), "disk": disk(world)}
 
 
@@ -60,10 +62,10 @@ def snapshot(world, uuid_id):
 
 
 @pytest.mark.parametrize("point", ["after_commit", "after_evict"])
-def test_a_committed_deletion_is_cleaned_up_and_never_restored(world, point):
+def test_a_committed_deletion_is_cleaned_up_and_never_restored(world: World, point: str) -> None:
     art = add_art(world, "only")
     uuid_id, _rev, op = crashed_at(world, point, cover_art_id=art)
-    master = journal(world, uuid_id)["original_path"]
+    master = must(journal(world, uuid_id))["original_path"]
     q = quarantine_of(world, uuid_id)
     assert os.path.exists(q)
     tomb = tombstone(world, uuid_id)
@@ -79,10 +81,10 @@ def test_a_committed_deletion_is_cleaned_up_and_never_restored(world, point):
     after = item(world, op, uuid_id)
     assert (after["status"], after["details"]) == ("deleted", [])
     assert world.cache.evicted == [uuid_id] and world.default_cache.evicted == [uuid_id]
-    assert one(world, "SELECT count(*) FROM cover_arts WHERE id = ?", (art,))[0] == 0
+    assert must(one(world, "SELECT count(*) FROM cover_arts WHERE id = ?", (art,)))[0] == 0
 
 
-def test_a_crash_after_the_unlink_only_finishes_the_bookkeeping(world):
+def test_a_crash_after_the_unlink_only_finishes_the_bookkeeping(world: World) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_unlink")
     assert not os.path.lexists(quarantine_of(world, uuid_id))
 
@@ -92,7 +94,7 @@ def test_a_crash_after_the_unlink_only_finishes_the_bookkeeping(world):
     assert item(world, op, uuid_id)["details"] == []
 
 
-def test_a_committed_catalog_only_deletion_keeps_its_master_missing_detail(world):
+def test_a_committed_catalog_only_deletion_keeps_its_master_missing_detail(world: World) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_commit", create_file=False)
 
     janitor(world).retry_cleanups()
@@ -101,7 +103,7 @@ def test_a_committed_catalog_only_deletion_keeps_its_master_missing_detail(world
     assert item(world, op, uuid_id)["details"] == ["master_missing"]
 
 
-def test_cleaning_twice_changes_nothing_more(world):
+def test_cleaning_twice_changes_nothing_more(world: World) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_commit")
     janitor(world).retry_cleanups()
     first = (
@@ -121,7 +123,7 @@ def test_cleaning_twice_changes_nothing_more(world):
     ) == first
 
 
-def test_a_crash_inside_the_janitor_is_finished_by_the_next_pass(world):
+def test_a_crash_inside_the_janitor_is_finished_by_the_next_pass(world: World) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_commit")
     with pytest.raises(SimulatedCrash):
         janitor(world, seam=crash_at("after_evict")).retry_cleanups()
@@ -132,7 +134,7 @@ def test_a_crash_inside_the_janitor_is_finished_by_the_next_pass(world):
     assert journal(world, uuid_id) is None and item(world, op, uuid_id)["details"] == []
 
 
-def test_another_owners_committed_deletion_is_cleaned_in_its_own_quarantine(world):
+def test_another_owners_committed_deletion_is_cleaned_in_its_own_quarantine(world: World) -> None:
     mine = add_master(world, "A/a.flac")
     theirs, _rev, _op = crashed_at(world, "after_commit", owner=world.sam)
     q = quarantine_of(world, theirs)
@@ -144,7 +146,7 @@ def test_another_owners_committed_deletion_is_cleaned_in_its_own_quarantine(worl
     assert path_of(world, mine).exists() and live(world, mine)
 
 
-def test_one_failing_row_does_not_stop_the_others(world):
+def test_one_failing_row_does_not_stop_the_others(world: World) -> None:
     bad, _, _bad_op = crashed_at(world, "after_commit", "A/bad.flac")
     good, _, _good_op = crashed_at(world, "after_commit", "A/good.flac")
     world.cache.fail = True  # every eviction raises: both rows stay
@@ -160,7 +162,7 @@ def test_one_failing_row_does_not_stop_the_others(world):
 # ── never unlinked without proof ────────────────────────────────────────────
 
 
-def test_a_different_file_in_quarantine_is_kept(world):
+def test_a_different_file_in_quarantine_is_kept(world: World) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_commit")
     q = quarantine_of(world, uuid_id)
     os.unlink(q)
@@ -174,7 +176,7 @@ def test_a_different_file_in_quarantine_is_kept(world):
 
 
 @pytest.mark.requires_chmod_denial
-def test_an_unreadable_quarantine_identity_is_kept(world):
+def test_an_unreadable_quarantine_identity_is_kept(world: World) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_commit")
     folder = os.path.dirname(quarantine_of(world, uuid_id))
     before = snapshot(world, uuid_id)
@@ -187,7 +189,7 @@ def test_an_unreadable_quarantine_identity_is_kept(world):
     assert_kept(world, uuid_id, op, before)
 
 
-def test_a_forged_quarantine_path_outside_the_quarantine_deletes_nothing(world):
+def test_a_forged_quarantine_path_outside_the_quarantine_deletes_nothing(world: World) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_commit")
     outside = world.tmp / "outside" / f"{uuid_id}.flac"
     outside.parent.mkdir()
@@ -205,7 +207,7 @@ def test_a_forged_quarantine_path_outside_the_quarantine_deletes_nothing(world):
     assert outside.exists()
 
 
-def test_a_symlinked_owner_quarantine_folder_is_never_followed(world):
+def test_a_symlinked_owner_quarantine_folder_is_never_followed(world: World) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_commit")
     owner_q = world.music / ".deleting" / str(world.owner)
     real = world.tmp / "real-quarantine"
@@ -218,7 +220,7 @@ def test_a_symlinked_owner_quarantine_folder_is_never_followed(world):
     assert_kept(world, uuid_id, op, before)
 
 
-def test_a_committed_journal_without_its_tombstone_is_kept(world):
+def test_a_committed_journal_without_its_tombstone_is_kept(world: World) -> None:
     uuid_id, _rev, _op = crashed_at(world, "after_commit")
     sql(world, "DELETE FROM track_tombstones WHERE uuid_id = ?", (uuid_id,))
     before = snapshot(world, uuid_id)
@@ -228,7 +230,7 @@ def test_a_committed_journal_without_its_tombstone_is_kept(world):
     assert journal(world, uuid_id) == before["journal"] and disk(world) == before["disk"]
 
 
-def test_an_uncommitted_journal_is_only_ever_rolled_back_by_the_janitor(world):
+def test_an_uncommitted_journal_is_only_ever_rolled_back_by_the_janitor(world: World) -> None:
     # The periodic pass re-runs the startup verdict for uncommitted journals, so
     # one kept for a reason that went away does not wait for a restart. It never
     # commits or cleans one up as a deletion: here (quarantined, original free)
@@ -250,7 +252,9 @@ def test_an_uncommitted_journal_is_only_ever_rolled_back_by_the_janitor(world):
 # ── orphans: reported, never deleted ────────────────────────────────────────
 
 
-def test_a_quarantine_file_with_no_journal_is_reported_and_kept(world, caplog):
+def test_a_quarantine_file_with_no_journal_is_reported_and_kept(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
     stray = world.music / ".deleting" / str(world.owner) / "some-op" / "secret-name.flac"
     stray.parent.mkdir(parents=True)
     stray.write_bytes(b"no record of this")
@@ -266,7 +270,7 @@ def test_a_quarantine_file_with_no_journal_is_reported_and_kept(world, caplog):
     assert all(str(world.music) not in r.getMessage() for r in caplog.records)
 
 
-def test_orphans_of_every_owner_are_counted_and_symlinks_are_not_followed(world):
+def test_orphans_of_every_owner_are_counted_and_symlinks_are_not_followed(world: World) -> None:
     deleting = world.music / ".deleting"
     (deleting / str(world.sam) / "op").mkdir(parents=True)
     (deleting / str(world.sam) / "op" / "x.flac").write_bytes(b"x")
@@ -283,7 +287,7 @@ def test_orphans_of_every_owner_are_counted_and_symlinks_are_not_followed(world)
     assert (deleting / str(world.sam) / "op" / "x.flac").exists()
 
 
-def test_the_startup_pass_cleans_and_reports(world):
+def test_the_startup_pass_cleans_and_reports(world: World) -> None:
     uuid_id, _rev, _op = crashed_at(world, "after_commit")
     stray = world.music / ".deleting" / str(world.owner) / "op" / "stray.flac"
     stray.parent.mkdir(parents=True)
