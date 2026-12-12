@@ -120,9 +120,11 @@ def test_result_types_are_immutable_values():
     assert raw == RawFingerprint(items=(1, 2), duration_s=30.0)
     assert failure == FingerprintFailure(reason="timeout")
     with pytest.raises(AttributeError):
-        raw.items = ()  # type: ignore[misc]
+        # Reason: the test checks that assigning to a frozen field raises.
+        raw.items = ()  # pyright: ignore[reportAttributeAccessIssue]
     with pytest.raises(AttributeError):
-        failure.reason = "x"  # type: ignore[misc]
+        # Reason: the test checks that assigning to a frozen field raises.
+        failure.reason = "x"  # pyright: ignore[reportAttributeAccessIssue]
 
 
 # --- classification ----------------------------------------------

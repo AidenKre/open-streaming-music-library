@@ -307,13 +307,15 @@ class DurableSubmission implements Quiescable {
     _inFlight[operationUuid] = future;
     // Block bodies: `remove` returns the (possibly failed) future itself,
     // which the derived future would adopt as an unhandled error.
-    future.then<void>(
-      (_) {
-        _inFlight.remove(operationUuid);
-      },
-      onError: (Object _) {
-        _inFlight.remove(operationUuid);
-      },
+    unawaited(
+      future.then<void>(
+        (_) {
+          unawaited(_inFlight.remove(operationUuid));
+        },
+        onError: (Object _) {
+          unawaited(_inFlight.remove(operationUuid));
+        },
+      ),
     );
     return future;
   }
