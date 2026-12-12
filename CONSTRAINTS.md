@@ -31,6 +31,8 @@ the full rules.
 - Lock files match
 - No secrets (gitleaks)
 - Formatting of the server and app code
+- Lint, and size and complexity limits, for the server, the tools and the app; what already exceeds a limit is in `tools/shape_baseline.json`
+- Types for the server: none in `app/` or `scripts/`; the errors left in `tests/` are held by `tools/pyright_baseline.json`
 - The floor guard
 
 ## Changing the bar
