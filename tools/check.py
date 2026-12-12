@@ -4,6 +4,7 @@
   fast (--base B | --staged)      format, lint, shape, types and floor guard on them
   tests --base B [--workers N]    the tests named after those files
   codegen                         regenerate the app's generated Dart code, if stale
+  codegen-key --versions FILE     the CI cache key of that code; FILE: `flutter --version --machine`
   coverage-imports                write a test that loads every library in lib/
   coverage-assert --base B        fail when a changed lib/ file has no coverage record
   enabled NAME                    exit 0 when that check is switched on, 1 when not
@@ -31,7 +32,7 @@ from typing import NamedTuple, NoReturn
 if not __package__:  # run as a script: `tools` is imported from the folder above
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.check_codegen import codegen_lock, generate, generated_code_ready
+from tools.check_codegen import cmd_codegen_key, codegen_lock, generate, generated_code_ready
 from tools.check_coverage import cmd_coverage_assert, cmd_coverage_imports
 from tools.check_git import (
     _names,
@@ -411,6 +412,9 @@ def parse(argv: Sequence[str]) -> argparse.Namespace:
     tests.add_argument("--workers", type=int, default=2)
     tests.set_defaults(run=cmd_tests)
     sub.add_parser("codegen").set_defaults(run=cmd_codegen)
+    key = sub.add_parser("codegen-key")
+    key.add_argument("--versions", required=True)
+    key.set_defaults(run=cmd_codegen_key)
     sub.add_parser("coverage-imports").set_defaults(run=cmd_coverage_imports)
     assert_ = sub.add_parser("coverage-assert")
     assert_.add_argument("--base", required=True)

@@ -152,6 +152,8 @@ class Checkout:
     def generated(self) -> None:
         """Leaves the app as after a codegen run."""
         front = self.repo / "frontend"
+        # without the package's name every source file counts as an input
+        self._put("frontend/pubspec.yaml", "name: frontend\n")
         self._put(f"frontend/{check_codegen.GENERATED}", "// generated\n")
         self._put("frontend/.dart_tool/package_config.json", "{}\n")
         self._put(f"frontend/{check_codegen.STAMP}", check_codegen.inputs_hash(front) + "\n")
