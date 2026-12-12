@@ -9,9 +9,11 @@ database: every row's stored folds are the folds of its path.
 """
 
 import sqlite3
+from collections.abc import Mapping
+from os import PathLike
 
 from app.database.core import track_path_values
-from tests.sqlite_helpers import database_path
+from tests.sqlite_helpers import DatabaseTarget, database_path
 
 # The columns every write of a track's path sets together, in the order of
 # ``path_values``; for a hand-written INSERT or UPDATE.
@@ -22,12 +24,12 @@ SET_PATH = "file_path = ?, file_path_fold = ?, file_folder_fold = ?"
 UNIQUE_PATH_INDEX = "idx_tracks_file_path_fold"
 
 
-def path_values(path) -> tuple:
+def path_values(path: str | PathLike[str]) -> tuple:
     """The values of ``PATH_COLUMNS`` for ``path``."""
     return track_path_values(path)
 
 
-def set_track_path(target, uuid_id: str, path) -> None:
+def set_track_path(target: DatabaseTarget, uuid_id: str, path: str | PathLike[str]) -> None:
     """Point a track's row at ``path`` with plain SQL, on its own connection."""
     conn = sqlite3.connect(database_path(target))
     try:
@@ -39,7 +41,9 @@ def set_track_path(target, uuid_id: str, path) -> None:
         conn.close()
 
 
-def set_track_paths(target, paths_by_uuid) -> None:
+def set_track_paths(
+    target: DatabaseTarget, paths_by_uuid: Mapping[str, str | PathLike[str]]
+) -> None:
     """Point several tracks' rows at their paths (``{uuid_id: path}``) with plain
     SQL, in one statement run per row and one commit, on its own connection."""
     conn = sqlite3.connect(database_path(target))
@@ -53,7 +57,7 @@ def set_track_paths(target, paths_by_uuid) -> None:
         conn.close()
 
 
-def allow_two_tracks_on_one_path(target) -> None:
+def allow_two_tracks_on_one_path(target: DatabaseTarget) -> None:
     """Drop the unique index on the folded path, so a test can plant the state
     the database refuses (two rows naming one file) and show what the code
     that meets it does."""
@@ -65,7 +69,7 @@ def allow_two_tracks_on_one_path(target) -> None:
         conn.close()
 
 
-def stale_path_rows(target) -> list[tuple]:
+def stale_path_rows(target: DatabaseTarget) -> list[tuple]:
     """Every track whose stored folded forms are not the ones of its path, as
     (uuid_id, file_path, stored columns...). Empty for a consistent database."""
     conn = sqlite3.connect(database_path(target))

@@ -7,13 +7,16 @@ logged once at ERROR with its type.
 
 import logging
 import sqlite3
+from typing import NoReturn
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.core.api_errors import database_busy_error
+from tests.conftest import AppClient
 
 
-def _quiet_client(client):
+def _quiet_client(client: AppClient) -> TestClient:
     """The same started app, answering an unhandled error with a 500 instead
     of raising it into the test."""
     quiet = TestClient(client.app, raise_server_exceptions=False)
@@ -21,10 +24,12 @@ def _quiet_client(client):
     return quiet
 
 
-def _library_get_changes_raises(monkeypatch, client, error):
-    calls = []
+def _library_get_changes_raises(
+    monkeypatch: pytest.MonkeyPatch, client: AppClient, error: Exception
+) -> list[dict[str, object]]:
+    calls: list[dict[str, object]] = []
 
-    def fake(*args, **kwargs):
+    def fake(*args: object, **kwargs: object) -> NoReturn:
         calls.append(kwargs)
         raise error
 
@@ -32,7 +37,9 @@ def _library_get_changes_raises(monkeypatch, client, error):
     return calls
 
 
-def test_a_busy_database_answers_503_with_retry_after(app_client, monkeypatch):
+def test_a_busy_database_answers_503_with_retry_after(
+    app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = _library_get_changes_raises(
         monkeypatch, app_client, sqlite3.OperationalError("database is locked")
     )
@@ -45,7 +52,9 @@ def test_a_busy_database_answers_503_with_retry_after(app_client, monkeypatch):
     assert response.json() == {"detail": database_busy_error().detail}
 
 
-def test_another_fault_is_not_turned_into_a_text_without_a_log_line(app_client, monkeypatch):
+def test_another_fault_is_not_turned_into_a_text_without_a_log_line(
+    app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _library_get_changes_raises(monkeypatch, app_client, RuntimeError("boom"))
 
     response = _quiet_client(app_client).get("/changes")
@@ -55,8 +64,8 @@ def test_another_fault_is_not_turned_into_a_text_without_a_log_line(app_client, 
 
 
 def test_another_fault_is_answered_500_and_logged_once_with_its_type(
-    app_client, monkeypatch, caplog
-):
+    app_client: AppClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     _library_get_changes_raises(monkeypatch, app_client, RuntimeError("boom"))
     loud = TestClient(app_client.app, raise_server_exceptions=True)
     loud.headers.update({"Authorization": app_client.headers["Authorization"]})

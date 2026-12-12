@@ -2,14 +2,26 @@
 library tracks, all plain SQL (never the code under test)."""
 
 import json
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import TypedDict, Unpack
 
+from app.database.database import Database
 from app.services.audio_identity import AudioIdentity, identity_to_columns
+from app.services.cover_art_manager import CoverArtManager
 from tests.identity_worker_fixtures import add_track, sql
+from tests.owned_database import OwnedTestDatabase
 from tests.upload_commit_fixtures import NO_ACKS, accept, ready_item, reservations
-from tests.upload_validation_fixtures import detected, exact_for, new_uuid, stage_item
+from tests.upload_validation_fixtures import (
+    StageFields,
+    detected,
+    exact_for,
+    new_uuid,
+    stage_item,
+)
 
 
-def upload_rows(db, commit, purpose):
+def upload_rows(db: Database, commit: dict, purpose: str) -> list[dict]:
     return [
         r
         for r in reservations(db, commit["owner_id"])
@@ -17,31 +29,37 @@ def upload_rows(db, commit, purpose):
     ]
 
 
-def art_meta():
+def art_meta() -> dict:
     return {**detected(), "has_album_art": True}
 
 
 FINAL_METADATA = '{"v":1,"title":"Airbag","artist":"Radiohead"}'
 
 
-def frozen_acks(library_tracks=(), staged_items=()) -> str:
+def frozen_acks(library_tracks: Iterable[str] = (), staged_items: Iterable[str] = ()) -> str:
     return json.dumps(
         {"library_tracks": sorted(library_tracks), "staged_items": sorted(staged_items)},
         separators=(",", ":"),
     )
 
 
+class PreparedFields(StageFields, total=False):
+    meta: dict | None
+    identity_columns: dict | None
+    filename: str
+
+
 def prepared_commit(
-    db,
-    music,
-    staged=None,
+    db: Database,
+    music: Path,
+    staged: dict | None = None,
     *,
     acks: str | dict | None = None,
     identity: AudioIdentity | None = None,
     content: bytes = b"audio-A",
     state: str = "prepared",
     owner_id: int | None = None,
-    **ready_kwargs,
+    **ready_kwargs: Unpack[PreparedFields],
 ) -> dict:
     """An accepted commit turned into a journal in ``state`` (default prepared)
     carrying the journaled identity (default: the exact hash of ``content``)."""
@@ -70,13 +88,14 @@ def prepared_commit(
 
 
 def library_track(
-    db,
-    music,
+    db: OwnedTestDatabase,
+    music: Path,
     content: bytes = b"audio-A",
     *,
     owner_id: int | None = None,
     exact_state: str = "current",
-    digest: str | None = ...,  # type: ignore[assignment]
+    # Reason: the ellipsis marks an argument the caller left out.
+    digest: str | None = ...,  # pyright: ignore[reportArgumentType]
     identity: dict | None = None,
 ) -> str:
     """A library track whose exact identity follows ``content`` (override with
@@ -95,8 +114,8 @@ def library_track(
 
 
 def import_item(
-    db,
-    music,
+    db: Database,
+    music: Path,
     track_uuid: str,
     *,
     owner_id: int | None = None,
@@ -139,7 +158,7 @@ from tests.upload_commit_fixtures import (  # noqa: E402,F401
 class FakeSignal:
     """``IdentityWakeup`` stand-in: counts notifies; ``probe`` runs at each one."""
 
-    def __init__(self, probe=None):
+    def __init__(self, probe: Callable[[], object] | None = None) -> None:
         self.notifies = 0
         self.probe = probe
         self.observed: list = []
@@ -153,7 +172,7 @@ class FakeSignal:
 class RecordingSeam:
     """A seam that records its points and raises SimulatedCrash at ``crash_at``."""
 
-    def __init__(self, crash_at: str | None = None):
+    def __init__(self, crash_at: str | None = None) -> None:
         self.points: list[str] = []
         self.crash_at = crash_at
 
@@ -163,7 +182,24 @@ class RecordingSeam:
             raise SimulatedCrash(name)
 
 
-def make_publisher(db, music, **overrides) -> UploadPublisher:
+class PublisherOptions(TypedDict, total=False):
+    uploads_root: Path
+    music_library_dir: Path
+    cover_art: FakeCoverArt | CoverArtManager
+    identity_signal: object
+    fingerprinter_present: bool
+    clock: Callable[[], float]
+    extract_art: Callable[..., object]
+    seam: Callable[[str], object] | None
+    copy_floor_bytes: int | None
+
+
+def make_publisher(
+    db: Database,
+    music: Path,
+    # Reason: callers splat conditional dicts that a typed keyword set rejects
+    **overrides,  # noqa: ANN003
+) -> UploadPublisher:
     kwargs = {
         "uploads_root": music / ".uploads",
         "music_library_dir": music,
@@ -177,22 +213,22 @@ def make_publisher(db, music, **overrides) -> UploadPublisher:
     return UploadPublisher(db, **kwargs)
 
 
-def track_row(db, track_uuid: str) -> dict | None:
+def track_row(db: Database, track_uuid: str) -> dict | None:
     rows = sql(db, "SELECT * FROM tracks WHERE uuid_id = ?", (track_uuid,))
     return rows[0] if rows else None
 
 
-def meta_row(db, track_uuid: str) -> dict:
+def meta_row(db: Database, track_uuid: str) -> dict:
     [row] = sql(db, "SELECT * FROM trackmetadata WHERE uuid_id = ?", (track_uuid,))
     return row
 
 
-def identity_of(db, track_uuid: str) -> dict:
+def identity_of(db: Database, track_uuid: str) -> dict:
     [row] = sql(db, "SELECT * FROM track_audio_identity WHERE uuid_id = ?", (track_uuid,))
     return row
 
 
-def item_state_via_new_connection(db, commit: dict):
+def item_state_via_new_connection(db: Database, commit: dict) -> str | None:
     """The item's state read on a fresh connection (what another reader sees)."""
     conn = sqlite3.connect(db.context.database_path)
     try:

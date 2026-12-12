@@ -952,6 +952,6 @@ class _RefusingMarkerPrefs implements SharedPreferences {
 /// The warm-up's queue: never read by the download-driven warm-up.
 class _NoQueueRead implements QueueRepository {
   @override
-  noSuchMethod(Invocation invocation) =>
+  dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError(invocation.memberName.toString());
 }

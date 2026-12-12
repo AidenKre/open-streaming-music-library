@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
+from tests.rows import must
 
 
 def test_acquire_creates_lock_file_and_second_acquire_is_refused(tmp_path):
@@ -134,7 +135,7 @@ def test_the_lock_is_free_once_a_killed_holder_is_gone(tmp_path):
         text=True,
     )
     try:
-        assert holder.stdout.readline().strip() == "locked"
+        assert must(holder.stdout).readline().strip() == "locked"
         with pytest.raises(InstanceLockHeld):
             acquire_instance_lock(tmp_path)
 
@@ -144,8 +145,8 @@ def test_the_lock_is_free_once_a_killed_holder_is_gone(tmp_path):
         if holder.poll() is None:
             holder.kill()
             holder.wait()
-        holder.stdin.close()
-        holder.stdout.close()
+        must(holder.stdin).close()
+        must(holder.stdout).close()
 
     acquire_instance_lock(tmp_path).release()  # no stale lock left behind
 

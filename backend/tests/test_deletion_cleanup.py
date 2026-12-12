@@ -7,11 +7,13 @@ deletion stays committed.
 
 import os
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 from tests.deletion_world import (
     SpyCache,
+    World,
     accept_job,
     add_art,
     add_master,
@@ -24,14 +26,15 @@ from tests.deletion_world import (
     revision,
     tombstone,
 )
+from tests.rows import must
 
 
-def _art_file(world, art_id):
+def _art_file(world: World, art_id: int) -> Path | None:
     row = one(world, "SELECT file_path FROM cover_arts WHERE id = ?", (art_id,))
     return None if row is None else Path(row[0])
 
 
-def test_both_encoded_caches_are_evicted_for_the_track(world):
+def test_both_encoded_caches_are_evicted_for_the_track(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     accept_job(world, (uuid_id, revision(world, uuid_id)))
 
@@ -41,35 +44,35 @@ def test_both_encoded_caches_are_evicted_for_the_track(world):
     assert world.default_cache.evicted == [uuid_id]
 
 
-def test_the_last_reference_releases_the_cover_art(world):
+def test_the_last_reference_releases_the_cover_art(world: World) -> None:
     art = add_art(world, "dummy")
-    art_file = _art_file(world, art)
+    art_file = must(_art_file(world, art))
     uuid_id = add_master(world, "A/a.flac", cover_art_id=art)
     accept_job(world, (uuid_id, revision(world, uuid_id)))
 
     make_executor(world).run_one()
 
-    assert one(world, "SELECT count(*) FROM cover_arts WHERE id = ?", (art,))[0] == 0
+    assert must(one(world, "SELECT count(*) FROM cover_arts WHERE id = ?", (art,)))[0] == 0
     assert not art_file.exists()
 
 
-def test_shared_cover_art_survives_while_another_track_uses_it(world):
+def test_shared_cover_art_survives_while_another_track_uses_it(world: World) -> None:
     art = add_art(world, "shared")
-    art_file = _art_file(world, art)
+    art_file = must(_art_file(world, art))
     uuid_id = add_master(world, "A/a.flac", title="A", cover_art_id=art)
     other = add_master(world, "A/b.flac", title="B", cover_art_id=art)
     accept_job(world, (uuid_id, revision(world, uuid_id)))
 
     make_executor(world).run_one()
 
-    assert one(world, "SELECT count(*) FROM cover_arts WHERE id = ?", (art,))[0] == 1
+    assert must(one(world, "SELECT count(*) FROM cover_arts WHERE id = ?", (art,)))[0] == 1
     assert art_file.read_bytes() == b"art shared"
     assert one(world, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (other,)) == (
         art,
     )
 
 
-def test_the_journaled_cover_art_is_released_even_though_the_metadata_is_gone(world):
+def test_the_journaled_cover_art_is_released_even_though_the_metadata_is_gone(world: World) -> None:
     # The release uses the id written into the journal under the lock, because
     # trackmetadata is deleted by the commit.
     art = add_art(world, "journaled")
@@ -79,7 +82,7 @@ def test_the_journaled_cover_art_is_released_even_though_the_metadata_is_gone(wo
     make_executor(
         world,
         seam=lambda n: (
-            journaled.append(journal(world, uuid_id)["cover_art_id"])
+            journaled.append(must(journal(world, uuid_id))["cover_art_id"])
             if n == "after_journal"
             else None
         ),
@@ -87,20 +90,20 @@ def test_the_journaled_cover_art_is_released_even_though_the_metadata_is_gone(wo
 
     assert journaled == [art]
     assert item(world, op, uuid_id)["status"] == "deleted"
-    assert one(world, "SELECT count(*) FROM cover_arts WHERE id = ?", (art,))[0] == 0
+    assert must(one(world, "SELECT count(*) FROM cover_arts WHERE id = ?", (art,)))[0] == 0
 
 
-def _assert_cleanup_pending(world, op, uuid_id):
+def _assert_cleanup_pending(world: World, op: str, uuid_id: str) -> dict:
     it = item(world, op, uuid_id)
     assert it["status"] == "deleted"
     assert "storage_cleanup_pending" in it["details"]
-    assert it["tombstone_revision"] == tombstone(world, uuid_id)[0]
+    assert it["tombstone_revision"] == must(tombstone(world, uuid_id))[0]
     j = journal(world, uuid_id)
     assert j is not None and j["stage"] == "committed"
     return j
 
 
-def test_a_cache_eviction_failure_keeps_the_journal_and_says_cleanup_pending(world):
+def test_a_cache_eviction_failure_keeps_the_journal_and_says_cleanup_pending(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
 
@@ -110,13 +113,13 @@ def test_a_cache_eviction_failure_keeps_the_journal_and_says_cleanup_pending(wor
     assert Path(j["quarantine_path"]).is_file()  # nothing unlinked after the failure
 
 
-def test_an_art_release_failure_keeps_the_journal(world):
+def test_an_art_release_failure_keeps_the_journal(world: World) -> None:
     art = add_art(world, "stuck")
     uuid_id = add_master(world, "A/a.flac", cover_art_id=art)
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
 
     class FailingArt:
-        def release_if_unreferenced(self, cover_art_id):
+        def release_if_unreferenced(self, cover_art_id: int) -> NoReturn:
             raise OSError("art store unavailable")
 
     make_executor(world, cover_art=FailingArt()).run_one()
@@ -126,12 +129,12 @@ def test_an_art_release_failure_keeps_the_journal(world):
 
 
 @pytest.mark.requires_chmod_denial
-def test_an_unlink_failure_keeps_the_quarantine_copy_and_the_journal(world):
+def test_an_unlink_failure_keeps_the_quarantine_copy_and_the_journal(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     op_dir = world.music / ".deleting" / str(world.owner) / op
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_evict":
             os.chmod(op_dir, 0o500)  # the unlink in this folder is refused
 
@@ -144,14 +147,14 @@ def test_an_unlink_failure_keeps_the_quarantine_copy_and_the_journal(world):
     assert Path(j["quarantine_path"]).read_bytes() == b"master A/a.flac"
 
 
-def test_a_quarantine_file_that_is_not_ours_is_never_unlinked(world):
+def test_a_quarantine_file_that_is_not_ours_is_never_unlinked(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     stranger = world.tmp / "stranger.flac"
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_evict":
-            q = Path(journal(world, uuid_id)["quarantine_path"])
+            q = Path(must(journal(world, uuid_id))["quarantine_path"])
             # Same size, and written while q exists, so it has another inode.
             stranger.write_bytes(b"master A/a.flac")
             os.replace(stranger, q)
@@ -162,15 +165,15 @@ def test_a_quarantine_file_that_is_not_ours_is_never_unlinked(world):
     assert Path(j["quarantine_path"]).read_bytes() == b"master A/a.flac"
 
 
-def test_a_quarantine_path_replaced_by_a_symlink_is_never_followed(world):
+def test_a_quarantine_path_replaced_by_a_symlink_is_never_followed(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     target = world.tmp / "outside.flac"
     target.write_bytes(b"outside")
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_evict":
-            q = Path(journal(world, uuid_id)["quarantine_path"])
+            q = Path(must(journal(world, uuid_id))["quarantine_path"])
             q.unlink()
             q.symlink_to(target)
 
@@ -181,7 +184,7 @@ def test_a_quarantine_path_replaced_by_a_symlink_is_never_followed(world):
     assert target.read_bytes() == b"outside"
 
 
-def test_the_emptied_operation_folder_is_removed(world):
+def test_the_emptied_operation_folder_is_removed(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     master = path_of(world, uuid_id)

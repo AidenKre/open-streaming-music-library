@@ -16,6 +16,7 @@ import errno
 import os
 import stat
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -24,17 +25,20 @@ import tests.conversion_fixtures as conv
 from app.services.track_edit import WriteMode
 from app.services.track_editor import reconcile_journal
 from tests.identity_editor_fixtures import _editor, _world
+from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _db, _lib
 
 _WRITER_MODULES = ("app.services.file_ops", "app.services.track_editor", "app.services.conversion")
 
 
-def _spy(monkeypatch, tmp_path, probe):
+def _spy[S](
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, probe: Callable[[], S]
+) -> list[tuple[Path, S]]:
     """Replace ``fsync_dir`` wherever a writer module imported it; each call records
     the folder and ``probe()`` taken at that moment."""
-    calls = []
+    calls: list[tuple[Path, S]] = []
 
-    def fake(path):
+    def fake(path: str | os.PathLike[str]) -> None:
         path = Path(path)
         assert path == tmp_path or tmp_path in path.parents, f"flushed outside the test: {path}"
         calls.append((path, probe()))
@@ -49,7 +53,7 @@ def _spy(monkeypatch, tmp_path, probe):
     return calls
 
 
-def _flushed_while(calls, condition):
+def _flushed_while[S](calls: list[tuple[Path, S]], condition: Callable[[S], bool]) -> set[Path]:
     return {path for path, state in calls if condition(state)}
 
 
@@ -57,7 +61,9 @@ def _flushed_while(calls, condition):
 
 
 @pytest.mark.requires_ffmpeg
-def test_a_relocating_edit_flushes_its_folders_before_the_commit(tmp_path, monkeypatch):
+def test_a_relocating_edit_flushes_its_folders_before_the_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     library, audio, db, track, _before = _world(tmp_path)
     dest = library / "owner" / "New" / audio.name  # a new folder move_file creates
     staging = library / ".staging"
@@ -79,7 +85,9 @@ def test_a_relocating_edit_flushes_its_folders_before_the_commit(tmp_path, monke
 
 
 @pytest.mark.requires_ffmpeg
-def test_an_in_place_edit_flushes_its_folders_before_the_journal_row_goes(tmp_path, monkeypatch):
+def test_an_in_place_edit_flushes_its_folders_before_the_journal_row_goes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     library, audio, db, track, _before = _world(tmp_path)
     staging = library / ".staging"
     original = audio.read_bytes()
@@ -99,7 +107,9 @@ def test_an_in_place_edit_flushes_its_folders_before_the_journal_row_goes(tmp_pa
 
 
 @pytest.mark.requires_ffmpeg
-def test_a_failed_flush_does_not_fail_the_edit(tmp_path, monkeypatch):
+def test_a_failed_flush_does_not_fail_the_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Best effort, like deletion and uploads: a folder that cannot be flushed
     leaves the edit to complete normally (startup recovery keeps a row whose move
     did not land, so nothing depends on the flush for safety)."""
@@ -108,7 +118,7 @@ def test_a_failed_flush_does_not_fail_the_edit(tmp_path, monkeypatch):
 
     real_fsync = os.fsync
 
-    def failing_fsync(fd):
+    def failing_fsync(fd: int) -> None:
         # Folders only: a staged file that cannot be flushed fails the edit
         # (test_staged_file_flush.py), which is not this test's case.
         if stat.S_ISDIR(os.fstat(fd).st_mode):
@@ -130,7 +140,9 @@ def test_a_failed_flush_does_not_fail_the_edit(tmp_path, monkeypatch):
 
 
 @pytest.mark.requires_ffmpeg
-def test_a_relocating_conversion_flushes_its_folders_before_the_commit(tmp_path, monkeypatch):
+def test_a_relocating_conversion_flushes_its_folders_before_the_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     source = conv._root(tmp_path) / "song.flac"
     conv._make_audio(source, codec="flac")
@@ -145,15 +157,15 @@ def test_a_relocating_conversion_flushes_its_folders_before_the_commit(tmp_path,
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     before_commit = _flushed_while(calls, lambda s: s == (str(source), True, True))
     assert {dest.parent, tmp_path / ".staging"} <= before_commit
 
 
 @pytest.mark.requires_ffmpeg
 def test_an_in_place_conversion_flushes_its_folders_before_the_journal_row_goes(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     source = conv._root(tmp_path) / "song.mp3"
     conv._make_audio(source, codec="mp3")
@@ -168,7 +180,7 @@ def test_an_in_place_conversion_flushes_its_folders_before_the_journal_row_goes(
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     replaced_row_kept = _flushed_while(calls, lambda s: s == (1, True))
     assert {source.parent, tmp_path / ".staging"} <= replaced_row_kept
 
@@ -178,8 +190,8 @@ def test_an_in_place_conversion_flushes_its_folders_before_the_journal_row_goes(
 
 @pytest.mark.parametrize("intent", ["inplace", "convert"])
 def test_recovery_flushes_a_redone_replace_before_the_journal_row_goes(
-    tmp_path, monkeypatch, intent
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, intent: str
+) -> None:
     db = _db(tmp_path)
     (tmp_path / "owner").mkdir()
     target = tmp_path / "owner" / "song.m4a"

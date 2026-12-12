@@ -12,6 +12,7 @@ from app.auth.sessions import revoke_session_hash
 from app.auth.signup_policy import SignupDisabled, UserLimitReached
 from app.core.api_errors import api_error
 from app.core.bounded_body import json_body
+from app.core.invariant import not_none
 from app.database.users import UsernameTaken
 from app.models.auth import AuthResponse, AuthUser, Credentials, MeResponse
 from app.services.import_folders import prepare_signup_import_folder
@@ -81,7 +82,7 @@ def register(request: Request, credentials: Credentials = Depends(_credentials))
     def prepare_import_folder(result: accounts.AuthResult) -> None:
         prepare_signup_import_folder(
             state.settings.user_import_dir,
-            result.folder_choice,
+            not_none(result.folder_choice, "the signup folder choice"),
             state.user_file_watcher,
             owner_id=result.user.id,
             database=database,
