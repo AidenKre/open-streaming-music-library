@@ -1,0 +1,1323 @@
+{
+ "backend/app/cli.py": {
+  "_run": {
+   "C901": 16
+  }
+ },
+ "backend/app/database/browse.py": {
+  "<file>": {
+   "file-lines": 987
+  },
+  "BrowsePart.get_changes": {
+   "function-lines": 95
+  },
+  "BrowsePart.get_search_results": {
+   "function-lines": 106
+  },
+  "BrowsePart.get_tracks": {
+   "C901": 18,
+   "PLR0913": 9,
+   "PLR0915": 62,
+   "function-lines": 114
+  },
+  "filter_for_album_cursor": {
+   "function-lines": 81
+  }
+ },
+ "backend/app/database/core.py": {
+  "<file>": {
+   "file-lines": 1310
+  },
+  "DatabaseCore._insert_track_in": {
+   "function-lines": 119
+  }
+ },
+ "backend/app/database/deletion.py": {
+  "DeletionPart.begin_track_deletion": {
+   "PLR0913": 11
+  },
+  "DeletionPart.commit_track_deletion": {
+   "PLR0913": 8
+  },
+  "DeletionPart.finish_deletion_item": {
+   "PLR0913": 8
+  }
+ },
+ "backend/app/database/identity.py": {
+  "<file>": {
+   "file-lines": 1199
+  },
+  "IdentityPart.list_duplicate_candidates": {
+   "function-lines": 97
+  },
+  "IdentityPart.reclassify_fingerprints": {
+   "function-lines": 134
+  },
+  "IdentityPart.store_duplicate_candidates": {
+   "PLR0913": 8,
+   "function-lines": 120
+  }
+ },
+ "backend/app/database/storage.py": {
+  "StoragePart.reserve_storage": {
+   "PLR0913": 8
+  }
+ },
+ "backend/app/database/table_rebuild.py": {
+  "rebuild_tables": {
+   "function-lines": 92
+  }
+ },
+ "backend/app/database/tracks.py": {
+  "<file>": {
+   "file-lines": 1061
+  },
+  "TracksPart._apply_conversion_result": {
+   "PLR0913": 9
+  },
+  "TracksPart._update_track_metadata": {
+   "function-lines": 124
+  },
+  "TracksPart.apply_track_metadata_edit": {
+   "PLR0913": 9
+  },
+  "TracksPart.complete_conversion_job": {
+   "PLR0913": 13
+  },
+  "TracksPart.refresh_track_audio_properties": {
+   "PLR0913": 9
+  },
+  "TracksPart.undo_inplace_conversion": {
+   "PLR0913": 11
+  }
+ },
+ "backend/app/database/uploads.py": {
+  "<file>": {
+   "file-lines": 3044
+  },
+  "UploadsPart._record_upload_conflict_in": {
+   "PLR0913": 8
+  },
+  "UploadsPart._transition_upload_item_in": {
+   "PLR0913": 8
+  },
+  "UploadsPart.advance_dead_upload_receipt": {
+   "PLR0913": 10
+  },
+  "UploadsPart.cancel_upload_item": {
+   "function-lines": 84
+  },
+  "UploadsPart.complete_upload_receipt": {
+   "PLR0913": 10
+  },
+  "UploadsPart.end_upload_receipt": {
+   "PLR0913": 11
+  },
+  "UploadsPart.ensure_upload_manifest": {
+   "PLR0913": 9,
+   "function-lines": 103
+  },
+  "UploadsPart.fail_upload_commit": {
+   "PLR0913": 10
+  },
+  "UploadsPart.fail_upload_validation": {
+   "PLR0913": 8,
+   "function-lines": 104
+  },
+  "UploadsPart.finish_upload_expansion": {
+   "PLR0913": 12
+  },
+  "UploadsPart.finish_upload_validation": {
+   "PLR0913": 11,
+   "function-lines": 86
+  },
+  "UploadsPart.prepare_upload_commit": {
+   "PLR0913": 9
+  },
+  "UploadsPart.publish_upload_commit": {
+   "function-lines": 117
+  }
+ },
+ "backend/app/database/users.py": {
+  "UsersPart.register_user": {
+   "PLR0913": 8
+  }
+ },
+ "backend/app/main.py": {
+  "<file>": {
+   "file-lines": 1443
+  },
+  "_start_import_watchers": {
+   "function-lines": 81
+  },
+  "_startup_recovery_steps": {
+   "PLR0913": 14,
+   "function-lines": 136
+  },
+  "_teardown": {
+   "function-lines": 88
+  }
+ },
+ "backend/app/routers/catalog.py": {
+  "get_albums": {
+   "function-lines": 93
+  },
+  "get_tracks": {
+   "function-lines": 125
+  }
+ },
+ "backend/app/services/audio_identity.py": {
+  "<file>": {
+   "file-lines": 884
+  },
+  "check_strict_decode": {
+   "function-lines": 87
+  },
+  "compute_exact": {
+   "function-lines": 85
+  }
+ },
+ "backend/app/services/conversion.py": {
+  "<file>": {
+   "file-lines": 1817
+  },
+  "ConversionOrchestrator._source_exact": {
+   "PLR0913": 8
+  },
+  "ConversionOrchestrator._swap_failed": {
+   "PLR0913": 8
+  },
+  "ConversionOrchestrator._undo_refused_swap": {
+   "PLR0913": 9,
+   "function-lines": 86
+  },
+  "ConversionOrchestrator._verify_lossless": {
+   "C901": 22,
+   "function-lines": 99
+  },
+  "ConversionOrchestrator.enqueue": {
+   "function-lines": 85
+  }
+ },
+ "backend/app/services/cover_art_manager.py": {
+  "CoverArtManager._store_and_assign": {
+   "function-lines": 109
+  }
+ },
+ "backend/app/services/deletion_recovery.py": {
+  "DeletionJanitor.report_orphans": {
+   "C901": 16
+  },
+  "_verdict": {
+   "C901": 17
+  },
+  "put_back_unrecorded": {
+   "C901": 18
+  }
+ },
+ "backend/app/services/deletion_worker.py": {
+  "DeletionExecutor.__init__": {
+   "PLR0913": 12
+  },
+  "DeletionExecutor._delete_live": {
+   "C901": 18,
+   "PLR0915": 62,
+   "function-lines": 119
+  }
+ },
+ "backend/app/services/duplicate_detection.py": {
+  "compare_fingerprints": {
+   "function-lines": 82
+  }
+ },
+ "backend/app/services/encoder_coordinator.py": {
+  "EncoderCoordinator.encode_for_stream": {
+   "C901": 18,
+   "PLR0913": 8,
+   "function-lines": 127
+  }
+ },
+ "backend/app/services/ffmpeg_runner.py": {
+  "run_capture": {
+   "C901": 20,
+   "PLR0915": 67,
+   "function-lines": 113
+  }
+ },
+ "backend/app/services/file_ops.py": {
+  "place_no_replace": {
+   "C901": 19,
+   "PLR0913": 10,
+   "function-lines": 105
+  }
+ },
+ "backend/app/services/file_watcher.py": {
+  "<file>": {
+   "file-lines": 891
+  },
+  "FileWatcher.__init__": {
+   "PLR0913": 11
+  }
+ },
+ "backend/app/services/identity_worker.py": {
+  "<file>": {
+   "file-lines": 844
+  },
+  "AudioIdentityWorker.__init__": {
+   "PLR0913": 15
+  },
+  "AudioIdentityWorker._step": {
+   "C901": 16
+  },
+  "reconcile_audio_identity": {
+   "function-lines": 127
+  }
+ },
+ "backend/app/services/import_archive.py": {
+  "<file>": {
+   "file-lines": 802
+  },
+  "ArchiveUnpacker._unpack": {
+   "C901": 21,
+   "PLR0915": 63,
+   "function-lines": 92
+  },
+  "ArchiveUnpacker._write_member": {
+   "PLR0913": 8
+  },
+  "_walk_tar": {
+   "C901": 26,
+   "PLR0915": 65,
+   "function-lines": 87
+  },
+  "sweep_workspace": {
+   "PLR1702": 6
+  }
+ },
+ "backend/app/services/import_folders.py": {
+  "_waits_for_room": {
+   "PLR0913": 8
+  }
+ },
+ "backend/app/services/ingestion.py": {
+  "<file>": {
+   "file-lines": 1140
+  }
+ },
+ "backend/app/services/journal_settle.py": {
+  "<file>": {
+   "file-lines": 820
+  },
+  "_Row._change": {
+   "C901": 20
+  },
+  "_Row.plan_relocating": {
+   "C901": 16
+  }
+ },
+ "backend/app/services/library_check.py": {
+  "_walk": {
+   "PLR1702": 6
+  },
+  "files_tracks_reach": {
+   "C901": 17
+  }
+ },
+ "backend/app/services/master_replace.py": {
+  "move_to_new_path": {
+   "PLR0913": 11
+  },
+  "settle_old_master": {
+   "PLR0913": 8
+  }
+ },
+ "backend/app/services/organizer.py": {
+  "<file>": {
+   "file-lines": 914
+  },
+  "Organizer._choose_destination": {
+   "C901": 17,
+   "function-lines": 82
+  },
+  "Organizer._place": {
+   "C901": 17
+  }
+ },
+ "backend/app/services/pipeline.py": {
+  "make_pipeline": {
+   "PLR0913": 15,
+   "function-lines": 95
+  }
+ },
+ "backend/app/services/settle_check.py": {
+  "make_settle_refresh": {
+   "PLR0913": 8
+  }
+ },
+ "backend/app/services/track_editor.py": {
+  "TrackEditor._relocate": {
+   "PLR0913": 8
+  }
+ },
+ "backend/app/services/upload_commit.py": {
+  "<file>": {
+   "file-lines": 1185
+  },
+  "UploadCommitWorker.__init__": {
+   "PLR0913": 21
+  }
+ },
+ "backend/app/services/upload_janitor.py": {
+  "UploadJanitor.__init__": {
+   "PLR0913": 12
+  }
+ },
+ "backend/app/services/upload_journal.py": {
+  "commit_journal_fields": {
+   "PLR0913": 8
+  }
+ },
+ "backend/app/services/upload_publish.py": {
+  "UploadPublisher.__init__": {
+   "PLR0913": 10
+  },
+  "UploadPublisher._move": {
+   "function-lines": 93
+  }
+ },
+ "backend/app/services/upload_receipt.py": {
+  "<file>": {
+   "file-lines": 1156
+  },
+  "_LateEnd.__init__": {
+   "PLR0913": 9
+  },
+  "_receive_allocated": {
+   "PLR0913": 8
+  },
+  "receive_content": {
+   "PLR0913": 8
+  },
+  "reconcile_upload_receipts": {
+   "C901": 16,
+   "function-lines": 115
+  },
+  "release_staged_source": {
+   "PLR0913": 10
+  }
+ },
+ "backend/app/services/upload_recovery.py": {
+  "reconcile_upload_commits": {
+   "function-lines": 96
+  }
+ },
+ "backend/app/services/upload_validation.py": {
+  "<file>": {
+   "file-lines": 1116
+  },
+  "UploadValidationWorker.__init__": {
+   "PLR0913": 20
+  },
+  "UploadValidationWorker._run": {
+   "function-lines": 91
+  }
+ },
+ "backend/app/services/upload_zip.py": {
+  "<file>": {
+   "file-lines": 891
+  },
+  "ZipExpander.__init__": {
+   "PLR0913": 8
+  },
+  "ZipExpander._stage": {
+   "PLR0913": 9
+  },
+  "copy_declared_member": {
+   "PLR0913": 8
+  },
+  "copy_member": {
+   "PLR0913": 8
+  }
+ },
+ "backend/app/services/uploads.py": {
+  "resolve_duplicate": {
+   "C901": 16
+  }
+ },
+ "backend/app/services/work_pool.py": {
+  "<file>": {
+   "file-lines": 1061
+  }
+ },
+ "backend/scripts/identity_benchmark.py": {
+  "_queries": {
+   "PLR0913": 9
+  }
+ },
+ "backend/scripts/identity_tuning.py": {
+  "main": {
+   "C901": 22,
+   "PLR0915": 89,
+   "function-lines": 150
+  }
+ },
+ "backend/tests/audio_fixtures.py": {
+  "build_identity_fixtures": {
+   "function-lines": 126
+  }
+ },
+ "backend/tests/replace_matrix_rig.py": {
+  "<file>": {
+   "file-lines": 1765
+  }
+ },
+ "backend/tests/test_conversion.py": {
+  "<file>": {
+   "file-lines": 3802
+  }
+ },
+ "backend/tests/test_conversion_error_paths.py": {
+  "<file>": {
+   "file-lines": 1617
+  }
+ },
+ "backend/tests/test_cover_art_backfill_mark.py": {
+  "<file>": {
+   "file-lines": 1814
+  }
+ },
+ "backend/tests/test_cover_art_manager.py": {
+  "<file>": {
+   "file-lines": 1609
+  }
+ },
+ "backend/tests/test_database.py": {
+  "<file>": {
+   "file-lines": 3582
+  }
+ },
+ "backend/tests/test_file_watcher.py": {
+  "<file>": {
+   "file-lines": 2779
+  }
+ },
+ "backend/tests/test_ingestion.py": {
+  "<file>": {
+   "file-lines": 3436
+  }
+ },
+ "backend/tests/test_master_replace_faults.py": {
+  "<file>": {
+   "file-lines": 1903
+  }
+ },
+ "backend/tests/test_matching_helper.py": {
+  "<file>": {
+   "file-lines": 1569
+  }
+ },
+ "backend/tests/test_one_core_combined.py": {
+  "test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no_tool_refused": {
+   "function-lines": 148
+  }
+ },
+ "backend/tests/test_organizer.py": {
+  "<file>": {
+   "file-lines": 2195
+  }
+ },
+ "backend/tests/test_process_starters.py": {
+  "process_starts": {
+   "C901": 20
+  }
+ },
+ "backend/tests/test_schema_phase10.py": {
+  "test_every_phase10_object_is_in_a_fresh_database": {
+   "function-lines": 128
+  }
+ },
+ "backend/tests/test_tool_call_capture.py": {
+  "test_conversion_lossless_job": {
+   "function-lines": 122
+  }
+ },
+ "backend/tests/test_upload_busy_writers.py": {
+  "test_history_progress_and_durable_writes_finish_beside_a_full_set_of_checkers": {
+   "C901": 18,
+   "PLR0915": 124,
+   "function-lines": 187
+  }
+ },
+ "backend/tests/test_upload_importers_pooled.py": {
+  "<file>": {
+   "file-lines": 1532
+  }
+ },
+ "backend/tests/test_upload_receipt_api.py": {
+  "<file>": {
+   "file-lines": 2522
+  }
+ },
+ "frontend/lib/api/api_client.dart": {
+  "<file>": {
+   "file-lines": 1206
+  },
+  "ApiClient._request": {
+   "number-of-parameters": 8
+  },
+  "ApiClient._runWithPolicy": {
+   "cyclomatic-complexity": 16
+  },
+  "ApiClient.putStream": {
+   "cyclomatic-complexity": 18,
+   "source-lines-of-code": 93
+  }
+ },
+ "frontend/lib/api/gated_send.dart": {
+  "sendWhenVerified": {
+   "cyclomatic-complexity": 16
+  }
+ },
+ "frontend/lib/database/browse_queries.dart": {
+  "_BrowseQueries.getSearchResults": {
+   "source-lines-of-code": 108
+  }
+ },
+ "frontend/lib/models/dto/upload_dtos.dart": {
+  "<file>": {
+   "file-lines": 1050
+  }
+ },
+ "frontend/lib/models/lastfm_authorization_url.dart": {
+  "LastfmAuthorizationUrl.tryParse": {
+   "cyclomatic-complexity": 23
+  }
+ },
+ "frontend/lib/playback/audio_service_bridge.dart": {
+  "AudioServiceBridge.bindCallbacks": {
+   "number-of-parameters": 8
+  }
+ },
+ "frontend/lib/playback/just_audio_engine.dart": {
+  "<file>": {
+   "file-lines": 2103
+  },
+  "JustAudioEngine._onCurrentIndexChanged": {
+   "cyclomatic-complexity": 19
+  },
+  "JustAudioEngine._onPluginState": {
+   "cyclomatic-complexity": 17
+  },
+  "JustAudioEngine._transitionDone": {
+   "cyclomatic-complexity": 23
+  },
+  "JustAudioEngine.refreshLoadedSourcesForAvailabilityChanges": {
+   "cyclomatic-complexity": 29,
+   "source-lines-of-code": 109
+  },
+  "JustAudioEngine.refreshWithheldMediaTokens": {
+   "cyclomatic-complexity": 17
+  },
+  "JustAudioEngine.releaseRemoteSources": {
+   "cyclomatic-complexity": 22
+  },
+  "JustAudioEngine.setSeed": {
+   "cyclomatic-complexity": 21,
+   "number-of-parameters": 8,
+   "source-lines-of-code": 122
+  }
+ },
+ "frontend/lib/playback/now_playing_publisher.dart": {
+  "NowPlayingPublisher._publishNowPlaying": {
+   "cyclomatic-complexity": 18
+  }
+ },
+ "frontend/lib/playback/playback_engine.dart": {
+  "PlaybackEngine.setSeed": {
+   "number-of-parameters": 8
+  }
+ },
+ "frontend/lib/playback/preview_player.dart": {
+  "PreviewPlayer.play": {
+   "cyclomatic-complexity": 16
+  }
+ },
+ "frontend/lib/playback/queue_player.dart": {
+  "<file>": {
+   "file-lines": 2546
+  },
+  "QueuePlayer._onSourceFailure": {
+   "cyclomatic-complexity": 30
+  },
+  "QueuePlayer.build": {
+   "cyclomatic-complexity": 31,
+   "maximum-nesting-level": 6,
+   "source-lines-of-code": 140
+  }
+ },
+ "frontend/lib/repositories/listening_stats_repository.dart": {
+  "ListeningStatsRepository._rankingPage": {
+   "number-of-parameters": 8
+  }
+ },
+ "frontend/lib/repositories/queue_repository.dart": {
+  "<file>": {
+   "file-lines": 1672
+  },
+  "QueueRepository.createSessionFromExplicitList": {
+   "number-of-parameters": 9
+  },
+  "QueueRepository.createSessionFromQuery": {
+   "number-of-parameters": 9
+  }
+ },
+ "frontend/lib/services/conversion/conversion_jobs_provider.dart": {
+  "ConversionJobsNotifier._pollOnce": {
+   "cyclomatic-complexity": 40,
+   "source-lines-of-code": 125
+  }
+ },
+ "frontend/lib/services/conversion/conversion_service.dart": {
+  "ConversionService.submit": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/lib/services/conversion/conversion_warning.dart": {
+  "conversionWarning": {
+   "cyclomatic-complexity": 18
+  }
+ },
+ "frontend/lib/services/deletion/delete_jobs_manager.dart": {
+  "<file>": {
+   "file-lines": 930
+  },
+  "DeleteJobsManager._poll": {
+   "cyclomatic-complexity": 25,
+   "source-lines-of-code": 82
+  },
+  "DeleteJobsManager._runPass": {
+   "cyclomatic-complexity": 33,
+   "source-lines-of-code": 132
+  }
+ },
+ "frontend/lib/services/download/track_downloader.dart": {
+  "<file>": {
+   "file-lines": 1032
+  },
+  "TrackDownloader._commitDownload": {
+   "cyclomatic-complexity": 22,
+   "number-of-parameters": 11,
+   "source-lines-of-code": 109
+  },
+  "TrackDownloader._sweepLeftovers": {
+   "cyclomatic-complexity": 19
+  },
+  "TrackDownloader.deleteDownloadsForReset": {
+   "cyclomatic-complexity": 17
+  },
+  "TrackDownloader.download": {
+   "cyclomatic-complexity": 45,
+   "source-lines-of-code": 169
+  }
+ },
+ "frontend/lib/services/download/worker_pool.dart": {
+  "WorkerPool._runJob": {
+   "cyclomatic-complexity": 16,
+   "source-lines-of-code": 98
+  }
+ },
+ "frontend/lib/services/duplicates/duplicates_header.dart": {
+  "duplicatesHeader": {
+   "cyclomatic-complexity": 16
+  }
+ },
+ "frontend/lib/services/edit_outbox.dart": {
+  "<file>": {
+   "file-lines": 821
+  },
+  "EditOutbox._flushOne": {
+   "source-lines-of-code": 86
+  },
+  "EditOutbox.enqueue": {
+   "cyclomatic-complexity": 16
+  }
+ },
+ "frontend/lib/services/history/history_sync_service.dart": {
+  "HistorySyncService._pull": {
+   "cyclomatic-complexity": 16
+  },
+  "HistorySyncService._upload": {
+   "cyclomatic-complexity": 30,
+   "maximum-nesting-level": 6,
+   "source-lines-of-code": 102
+  },
+  "HistorySyncService.runPass": {
+   "cyclomatic-complexity": 27
+  }
+ },
+ "frontend/lib/services/history/listen_tracker.dart": {
+  "ListenTracker.observe": {
+   "cyclomatic-complexity": 38,
+   "source-lines-of-code": 106
+  }
+ },
+ "frontend/lib/services/lastfm/lastfm_page_policy.dart": {
+  "LastfmPageOffer.of": {
+   "cyclomatic-complexity": 20
+  }
+ },
+ "frontend/lib/services/server_binding_gate.dart": {
+  "ServerBindingGate._verify": {
+   "cyclomatic-complexity": 26
+  }
+ },
+ "frontend/lib/services/session/sign_in_flow.dart": {
+  "_SignInFlow._signIn": {
+   "cyclomatic-complexity": 18
+  }
+ },
+ "frontend/lib/services/storage/owned_file_cleanup.dart": {
+  "OwnedFileCleanup._cleanOne": {
+   "cyclomatic-complexity": 26,
+   "maximum-nesting-level": 6,
+   "source-lines-of-code": 99
+  }
+ },
+ "frontend/lib/services/track_sync.dart": {
+  "TrackSyncNotifier._runGuardedBody": {
+   "cyclomatic-complexity": 54,
+   "source-lines-of-code": 94
+  }
+ },
+ "frontend/lib/services/uploads/transfer_executor.dart": {
+  "TransferExecutor._transfer": {
+   "cyclomatic-complexity": 59,
+   "maximum-nesting-level": 6,
+   "source-lines-of-code": 261
+  },
+  "TransferExecutor.dispatch": {
+   "cyclomatic-complexity": 22
+  }
+ },
+ "frontend/lib/services/uploads/upload_duplicate_banners.dart": {
+  "DuplicateBanners.of": {
+   "cyclomatic-complexity": 18,
+   "source-lines-of-code": 93
+  }
+ },
+ "frontend/lib/services/uploads/upload_duplicate_summary.dart": {
+  "DuplicateSummary.of": {
+   "cyclomatic-complexity": 16
+  }
+ },
+ "frontend/lib/services/uploads/upload_folder_walk.dart": {
+  "FolderWalk.walk": {
+   "cyclomatic-complexity": 24,
+   "maximum-nesting-level": 6,
+   "source-lines-of-code": 93
+  }
+ },
+ "frontend/lib/services/uploads/upload_intent_store.dart": {
+  "<file>": {
+   "file-lines": 1482
+  },
+  "UploadIntentStore.update": {
+   "number-of-parameters": 13
+  }
+ },
+ "frontend/lib/services/uploads/upload_manager.dart": {
+  "<file>": {
+   "file-lines": 2860
+  },
+  "UploadManager._adoptServerWork": {
+   "cyclomatic-complexity": 24
+  },
+  "UploadManager._cancelRun": {
+   "cyclomatic-complexity": 36,
+   "source-lines-of-code": 125
+  },
+  "UploadManager._endLostPreparations": {
+   "cyclomatic-complexity": 28
+  },
+  "UploadManager._readStatuses": {
+   "cyclomatic-complexity": 33,
+   "maximum-nesting-level": 6,
+   "source-lines-of-code": 102
+  },
+  "UploadManager._runPass": {
+   "cyclomatic-complexity": 61,
+   "maximum-nesting-level": 6,
+   "source-lines-of-code": 252
+  },
+  "UploadManager._sendCancels": {
+   "cyclomatic-complexity": 20
+  },
+  "UploadManager._sendReviewActions": {
+   "cyclomatic-complexity": 33,
+   "maximum-nesting-level": 6,
+   "source-lines-of-code": 137
+  },
+  "UploadManager.continueFolderRun": {
+   "cyclomatic-complexity": 25
+  },
+  "UploadManager.retry": {
+   "cyclomatic-complexity": 32,
+   "source-lines-of-code": 97
+  },
+  "UploadManager.retryFailedImports": {
+   "cyclomatic-complexity": 18
+  },
+  "UploadManager.submitReviewAction": {
+   "cyclomatic-complexity": 16
+  }
+ },
+ "frontend/lib/services/uploads/upload_polling.dart": {
+  "UploadPolling.arm": {
+   "cyclomatic-complexity": 17
+  }
+ },
+ "frontend/lib/services/uploads/upload_preparation.dart": {
+  "UploadPreparation._ask": {
+   "cyclomatic-complexity": 17
+  },
+  "UploadPreparation._prepareOne": {
+   "cyclomatic-complexity": 21
+  },
+  "UploadPreparation.run": {
+   "cyclomatic-complexity": 24
+  }
+ },
+ "frontend/lib/services/uploads/upload_review_rules.dart": {
+  "ReviewItemView.of": {
+   "cyclomatic-complexity": 32
+  }
+ },
+ "frontend/lib/services/uploads/upload_run_store.dart": {
+  "UploadRunStore.update": {
+   "number-of-parameters": 9
+  }
+ },
+ "frontend/lib/services/uploads/upload_status_text.dart": {
+  "runLine": {
+   "cyclomatic-complexity": 20
+  },
+  "uploadDetailText": {
+   "source-lines-of-code": 117
+  },
+  "uploadItemTexts": {
+   "number-of-parameters": 9
+  }
+ },
+ "frontend/lib/services/uploads/upload_zip_children.dart": {
+  "UploadZipChildren._refresh": {
+   "cyclomatic-complexity": 17
+  }
+ },
+ "frontend/lib/services/uploads/uploads_overview.dart": {
+  "<file>": {
+   "file-lines": 1024
+  },
+  "UploadRunSummary.UploadRunSummary": {
+   "cyclomatic-complexity": 25
+  },
+  "UploadRunSummary.tallyOf": {
+   "cyclomatic-complexity": 32,
+   "source-lines-of-code": 142
+  },
+  "UploadsOverview._row": {
+   "cyclomatic-complexity": 19
+  }
+ },
+ "frontend/lib/ui/annual_recap_export_image.dart": {
+  "RecapExportImage.build": {
+   "source-lines-of-code": 167
+  }
+ },
+ "frontend/lib/ui/annual_recap_page.dart": {
+  "_AnnualRecapPageState._openPreview": {
+   "source-lines-of-code": 85
+  },
+  "_AnnualRecapPageState._recapBody": {
+   "source-lines-of-code": 84
+  }
+ },
+ "frontend/lib/ui/duplicates/duplicates_controller.dart": {
+  "<file>": {
+   "file-lines": 960
+  },
+  "DuplicatesController._loadPage": {
+   "cyclomatic-complexity": 21
+  }
+ },
+ "frontend/lib/ui/feed/feed.dart": {
+  "_EntityRailState.build": {
+   "source-lines-of-code": 104
+  }
+ },
+ "frontend/lib/ui/home/home_suggestions_controller.dart": {
+  "HomeSuggestionsController._refresh": {
+   "cyclomatic-complexity": 18
+  }
+ },
+ "frontend/lib/ui/integrations/integrations_opt_in.dart": {
+  "IntegrationsOptIn.build": {
+   "source-lines-of-code": 104
+  }
+ },
+ "frontend/lib/ui/integrations/integrations_page.dart": {
+  "_IntegrationsPageState._known": {
+   "source-lines-of-code": 147
+  }
+ },
+ "frontend/lib/ui/listening_stats_page.dart": {
+  "_Content.build": {
+   "source-lines-of-code": 86
+  },
+  "_ListeningStatsPageState.build": {
+   "source-lines-of-code": 83
+  }
+ },
+ "frontend/lib/ui/manage_library/deletion_review_controller.dart": {
+  "DeletionReviewController.requestPreview": {
+   "cyclomatic-complexity": 21
+  }
+ },
+ "frontend/lib/ui/manage_library/manage_library_controller.dart": {
+  "ManageLibraryController._onJobs": {
+   "cyclomatic-complexity": 27
+  }
+ },
+ "frontend/lib/ui/settings/phase4_settings.dart": {
+  "_StreamQualityRow._showStreamQualityChoiceSheet": {
+   "source-lines-of-code": 81
+  }
+ },
+ "frontend/lib/ui/tracks_page.dart": {
+  "_TracksPageState.build": {
+   "cyclomatic-complexity": 18
+  }
+ },
+ "frontend/lib/ui/uploads/upload_folder_sheet.dart": {
+  "UploadFolderSheet.build": {
+   "source-lines-of-code": 105
+  }
+ },
+ "frontend/lib/ui/uploads/upload_review_controller.dart": {
+  "<file>": {
+   "file-lines": 821
+  }
+ },
+ "frontend/lib/ui/uploads/upload_review_page.dart": {
+  "_UploadReviewPageState._body": {
+   "source-lines-of-code": 138
+  }
+ },
+ "frontend/lib/ui/uploads/uploads_controller.dart": {
+  "<file>": {
+   "file-lines": 1056
+  },
+  "UploadsController._addPickedFolder": {
+   "cyclomatic-complexity": 17
+  }
+ },
+ "frontend/lib/ui/uploads/uploads_page.dart": {
+  "<file>": {
+   "file-lines": 825
+  },
+  "_Header.build": {
+   "source-lines-of-code": 137
+  },
+  "_UploadRowTile._body": {
+   "cyclomatic-complexity": 17,
+   "source-lines-of-code": 126
+  },
+  "_UploadsPageState.build": {
+   "source-lines-of-code": 144
+  }
+ },
+ "frontend/lib/ui/widgets/collection_action_header.dart": {
+  "CollectionActionHeader.build": {
+   "cyclomatic-complexity": 17
+  }
+ },
+ "frontend/lib/ui/widgets/full_player.dart": {
+  "_NowPlayingViewState.build": {
+   "cyclomatic-complexity": 22,
+   "source-lines-of-code": 208
+  },
+  "_QueueViewState.build": {
+   "source-lines-of-code": 118
+  }
+ },
+ "frontend/lib/ui/widgets/library_card.dart": {
+  "LibraryCard.build": {
+   "source-lines-of-code": 97
+  }
+ },
+ "frontend/lib/ui/widgets/mini_player.dart": {
+  "MiniPlayer.build": {
+   "source-lines-of-code": 139
+  }
+ },
+ "frontend/lib/ui/widgets/track_tile.dart": {
+  "TrackTile.build": {
+   "cyclomatic-complexity": 20,
+   "source-lines-of-code": 161
+  }
+ },
+ "frontend/test/api/api_client_put_stream_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/api/api_client_retry_test.dart": {
+  "<file>": {
+   "file-lines": 1649
+  }
+ },
+ "frontend/test/api/token_attachment_guard_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/architecture/sc26_layering_test.dart": {
+  "_boundaryTests": {
+   "source-lines-of-code": 176
+  }
+ },
+ "frontend/test/database/schema_version_test.dart": {
+  "<file>": {
+   "file-lines": 2253
+  },
+  "_snapshotDifferences": {
+   "cyclomatic-complexity": 51,
+   "maximum-nesting-level": 6,
+   "source-lines-of-code": 237
+  }
+ },
+ "frontend/test/database/search_index_mismatch_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/database_test.dart": {
+  "<file>": {
+   "file-lines": 2133
+  }
+ },
+ "frontend/test/fixtures/listening_stats/make_workbook.py": {
+  "expect": {
+   "C901": 16
+  }
+ },
+ "frontend/test/models/ui/track_ui_test.dart": {
+  "main": {
+   "maximum-nesting-level": 7
+  }
+ },
+ "frontend/test/playback/just_audio_engine_test.dart": {
+  "<file>": {
+   "file-lines": 4289
+  }
+ },
+ "frontend/test/playback/queue_player_test.dart": {
+  "<file>": {
+   "file-lines": 12516
+  },
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/providers/track_sync_notifier_test.dart": {
+  "<file>": {
+   "file-lines": 2920
+  },
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/repositories/listening_stats_repository_test.dart": {
+  "main": {
+   "maximum-nesting-level": 7
+  }
+ },
+ "frontend/test/repositories/queue_repository_test.dart": {
+  "<file>": {
+   "file-lines": 1858
+  }
+ },
+ "frontend/test/repositories/recently_played_resolved_watch_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/repositories/stats_perf_fixture.dart": {
+  "PerfFixture.oracle": {
+   "cyclomatic-complexity": 23
+  }
+ },
+ "frontend/test/repositories/suggestion_pools_equivalence_test.dart": {
+  "_seed": {
+   "cyclomatic-complexity": 16
+  }
+ },
+ "frontend/test/repositories/suggestion_pools_repository_test.dart": {
+  "main": {
+   "maximum-nesting-level": 7
+  }
+ },
+ "frontend/test/services/conversion/conversion_jobs_provider_test.dart": {
+  "_FakeJobsServer.client": {
+   "cyclomatic-complexity": 22
+  }
+ },
+ "frontend/test/services/deletion/delete_jobs_ambiguity_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/services/download/track_downloader_test.dart": {
+  "<file>": {
+   "file-lines": 2010
+  },
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/services/download_manager_test.dart": {
+  "<file>": {
+   "file-lines": 2571
+  }
+ },
+ "frontend/test/services/edit_outbox_test.dart": {
+  "<file>": {
+   "file-lines": 2683
+  }
+ },
+ "frontend/test/services/gate_closed_unhandled_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/services/operations/durable_submission_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/services/recap_export_service_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/services/settings_service_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/services/sync_service_search_delta_test.dart": {
+  "main": {
+   "maximum-nesting-level": 7
+  }
+ },
+ "frontend/test/services/uploads/upload_intent_store_test.dart": {
+  "<file>": {
+   "file-lines": 2275
+  },
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/services/uploads/upload_large_lists_timing_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  },
+  "openPage": {
+   "source-lines-of-code": 150
+  }
+ },
+ "frontend/test/services/uploads/upload_manager_runs_test.dart": {
+  "<file>": {
+   "file-lines": 1711
+  },
+  "_archiveChildrenHeldTests": {
+   "source-lines-of-code": 127
+  },
+  "_freshManagerTests": {
+   "source-lines-of-code": 923
+  },
+  "_ownHarnessTests": {
+   "source-lines-of-code": 308
+  }
+ },
+ "frontend/test/services/uploads/upload_review_rules_test.dart": {
+  "main": {
+   "maximum-nesting-level": 9
+  }
+ },
+ "frontend/test/services/uploads/upload_state_names_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/services/uploads/upload_zip_children_gate_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/services/uploads/uploads_overview_test.dart": {
+  "<file>": {
+   "file-lines": 2416
+  }
+ },
+ "frontend/test/ui/collection_menu_click_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/ui/manage_library/manage_library_controller_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/test/ui/session_controller_auth_test.dart": {
+  "signInGroup": {
+   "source-lines-of-code": 210
+  }
+ },
+ "frontend/test/ui/uploads/upload_review_controller_test.dart": {
+  "<file>": {
+   "file-lines": 2894
+  }
+ },
+ "frontend/test/ui/uploads/uploads_controller_test.dart": {
+  "<file>": {
+   "file-lines": 2473
+  }
+ },
+ "frontend/test/ui/uploads/uploads_page_test.dart": {
+  "<file>": {
+   "file-lines": 2191
+  }
+ },
+ "frontend/test/ui/widgets/library_menu_outcome_message_test.dart": {
+  "main": {
+   "maximum-nesting-level": 6
+  }
+ },
+ "frontend/tool/gen_test_shards.dart": {
+  "main": {
+   "cyclomatic-complexity": 68,
+   "source-lines-of-code": 184
+  }
+ },
+ "tools/floor_guard.py": {
+  "<file>": {
+   "file-lines": 1593
+  },
+  "ratchets": {
+   "C901": 26,
+   "PLR0915": 64,
+   "function-lines": 101
+  }
+ }
+}
