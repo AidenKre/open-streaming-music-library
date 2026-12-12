@@ -1,5 +1,7 @@
 """Duplicate review rules."""
 
+from typing import Literal
+
 from app.core.keyset_cursor import decode_cursor, page_rows
 from app.models.duplicates import (
     DuplicatePairOut,
@@ -13,7 +15,9 @@ from app.services.deletion_errors import pair_not_found
 from app.services.duplicate_detection import BAND_RANK
 from app.services.master_paths import check_master_in_root
 
-_BAND_OF_RANK = {rank: band for band, rank in BAND_RANK.items()}
+_BAND_OF_RANK: dict[int, Literal["exact", "strong", "possible"]] = {
+    rank: band for band, rank in BAND_RANK.items()
+}
 
 
 def _track_out(t: dict, root) -> DuplicatePairTrack:
@@ -55,7 +59,7 @@ def summary(library, fingerprinter_name: str | None) -> DuplicateSummaryOut:
     )
 
 
-def set_status(library, body: PairRequest, status: str) -> PairStatusOut:
+def set_status(library, body: PairRequest, status: Literal["open", "dismissed"]) -> PairStatusOut:
     a, b = sorted((str(body.uuid_a), str(body.uuid_b)))
     if not library.set_duplicate_candidate_status(a, b, status):
         raise pair_not_found()

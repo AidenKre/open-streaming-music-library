@@ -431,7 +431,9 @@ def _opens(final: Path, before) -> bool:
     except OSError as e:
         if e.errno == errno.ELOOP:
             return False
-        raise AudioUnknown(errno.errorcode.get(e.errno) or type(e).__name__) from e
+        raise AudioUnknown(
+            (None if e.errno is None else errno.errorcode.get(e.errno)) or type(e).__name__
+        ) from e
     try:
         opened = os.fstat(fd)
         if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (
@@ -443,7 +445,9 @@ def _opens(final: Path, before) -> bool:
     except AudioUnknown:
         raise
     except OSError as e:
-        raise AudioUnknown(errno.errorcode.get(e.errno) or type(e).__name__) from e
+        raise AudioUnknown(
+            (None if e.errno is None else errno.errorcode.get(e.errno)) or type(e).__name__
+        ) from e
     finally:
         os.close(fd)
     return True

@@ -158,21 +158,27 @@ def resolve_lastfm_config(settings) -> LastfmConfig | LastfmOff | LastfmInvalid:
     if switch not in _TRUE:
         return LastfmOff(switch_unparseable=True)
 
-    secrets = [
+    api_key, api_secret, credential_key = (
         _secret(settings, name)
         for name in ("LASTFM_API_KEY", "LASTFM_API_SECRET", "LASTFM_CREDENTIAL_KEY")
-    ]
-    numbers = [
-        _whole_seconds(settings, "LASTFM_SETTLE_DELAY_S", 60, 0, 3600),
-        _whole_seconds(settings, "LASTFM_MIN_REQUEST_GAP_S", 5, 1, 30),
-    ]
+    )
+    settle = _whole_seconds(settings, "LASTFM_SETTLE_DELAY_S", 60, 0, 3600)
+    gap = _whole_seconds(settings, "LASTFM_MIN_REQUEST_GAP_S", 5, 1, 30)
     url = _api_url(settings)
     app_name, app_name_ignored = _app_name(settings)
-    for result in (*secrets, *numbers, url):
-        if isinstance(result, LastfmInvalid):
-            return result
-    api_key, api_secret, credential_key = secrets
-    settle, gap = numbers
+    # The first refused setting, in this order.
+    if isinstance(api_key, LastfmInvalid):
+        return api_key
+    if isinstance(api_secret, LastfmInvalid):
+        return api_secret
+    if isinstance(credential_key, LastfmInvalid):
+        return credential_key
+    if isinstance(settle, LastfmInvalid):
+        return settle
+    if isinstance(gap, LastfmInvalid):
+        return gap
+    if isinstance(url, LastfmInvalid):
+        return url
     return LastfmConfig(
         api_key=SecretStr(api_key),
         api_secret=SecretStr(api_secret),

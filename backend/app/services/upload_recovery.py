@@ -294,7 +294,7 @@ _DIGEST_CHECKED = ("verified", "computed", "changed")
 
 def _digest_verdict(
     compute_exact, path, codec, expected, demuxer
-) -> tuple[bool | None, str | None]:
+) -> tuple[bool, None] | tuple[None, str]:
     """Decode ``path`` (low priority, the item's demuxer forced when known) and
     compare with the stored exact hash: ``(verdict, reason)`` as in ``_valid``.
     ``unsupported`` (answered from the codec hint alone) and a content failure
@@ -347,13 +347,13 @@ class _AudioProof:
     def __call__(self, final: Path) -> bool:
         codec, expected, demuxer = self._args
         try:
-            verdict, why = _digest_verdict(self._compute_exact, final, codec, expected, demuxer)
+            answer = _digest_verdict(self._compute_exact, final, codec, expected, demuxer)
         except Exception as e:  # a check that did not finish proves nothing
             raise upload_placement.AudioUnknown(_failure_words(e)) from e
-        if verdict is None:
-            raise upload_placement.AudioUnknown(why)
-        self.matched = verdict
-        return verdict
+        if answer[0] is None:
+            raise upload_placement.AudioUnknown(answer[1])
+        self.matched = answer[0]
+        return answer[0]
 
 
 def _adopt_art(database, row: dict, uploads_root, cover_art, extract_art) -> None:

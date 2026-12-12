@@ -576,7 +576,9 @@ def resolve_duplicate(library, request, item_uuid: str, *, now: int, uploads_roo
     try:
         outcome, row = library.resolve_upload_duplicate(
             item_uuid,
-            request_model=ResolveDuplicateOperation(item_uuid=item_uuid, request=request),
+            request_model=ResolveDuplicateOperation.model_validate(
+                {"item_uuid": item_uuid, "request": request}
+            ),
             decide=decide,
             now=now,
         )

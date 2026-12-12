@@ -14,6 +14,7 @@ from PIL import Image, UnidentifiedImageError
 
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_dir, fsync_file
+from app.core.invariant import not_none
 from app.core.log_text import escape_unprintable
 from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER, DatabaseConstraintError, DatabaseError, DatabaseRefused
@@ -650,7 +651,7 @@ class CoverArtManager:
         self._wait(owed)
 
     def _wait(self, owed: _Owed, *, announced: bool = False) -> None:
-        waiting = self._waiting
+        waiting = not_none(self._waiting, "the list of waiting work")
         room = None
         if owed.largest_without_room is not None:
             room = RoomNeeded(self.ctx.cover_art_dir, owed.largest_without_room, waiting.floor)
@@ -671,7 +672,7 @@ class CoverArtManager:
         return _NOT_STORED_LINE % (owed.count, "track" if owed.count == 1 else "tracks", again)
 
     def _hand_back(self) -> None:
-        waiting = self._waiting
+        waiting = not_none(self._waiting, "the list of waiting work")
         # The pool may start the job before its submit returns: the pass counts as
         # running for the teardown from here, and ends when the job has ended.
         running = self._running_pass = Future()
@@ -699,7 +700,7 @@ class CoverArtManager:
         checked before each track and before its write."""
         # The job's own slot only starts the pass; each track's work takes one of its own.
         slot.release()
-        waiting = self._waiting
+        waiting = not_none(self._waiting, "the list of waiting work")
         should_stop = waiting.should_stop
         owed_ids = self._owed_ids
         try:

@@ -17,6 +17,7 @@ import signal
 import threading
 import time
 
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.services import duplicate_detection
 from app.services.audio_identity import FingerprintIdentity
@@ -139,7 +140,7 @@ class _Reply:
         ``timeout``."""
         if not self._done.wait(timeout):
             raise multiprocessing.TimeoutError
-        kind, value = self._outcome
+        kind, value = not_none(self._outcome, "the outcome")
         if kind == "answer":
             return value
         if kind == "lost":
@@ -464,7 +465,7 @@ class MatchingHelper:
                 self._child = None
             kept, self._unreaped = self._unreaped, []
         still = [old for old in kept if not self._reap(old, 0.0)]
-        if mine:
+        if mine and child is not None:
             try:
                 child.kill()
             # Reason: The child may already be gone; the reap below decides what is kept.

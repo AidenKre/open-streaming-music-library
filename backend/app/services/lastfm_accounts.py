@@ -4,9 +4,11 @@ import threading
 import unicodedata
 import urllib.parse
 import uuid
+from collections.abc import Callable
+from typing import TypeGuard, overload
 
 from app.models.lastfm import BindOutcome, EnableOutcome
-from app.services.lastfm_client import AnswerKind, LastfmClient
+from app.services.lastfm_client import AnswerKind, LastfmClient, SessionAnswer, TokenAnswer
 from app.services.lastfm_crypto import CredentialUndecryptable, decrypt, encrypt
 from app.services.lastfm_errors import (
     LastfmError,
@@ -63,7 +65,7 @@ def _connected_state(row) -> str:
     return "enabled" if row["opted_in"] else "connected_disabled"
 
 
-def _plausible_credential(value) -> bool:
+def _plausible_credential(value) -> TypeGuard[str]:
     return (
         isinstance(value, str)
         and 0 < len(value) <= TOKEN_MAX
@@ -87,7 +89,8 @@ class LastfmAccounts:
         now = self.now_ms()
         row = library.get_lastfm_connection()
         summary = library.get_lastfm_outbox_summary(now - KEPT_DAYS * DAY_MS)
-        has_key = row is not None and row["session_key_enc"] is not None
+        key_row = row if row is not None and row["session_key_enc"] is not None else None
+        has_key = key_row is not None
         expires = row["pending_token_expires_at"] if row is not None else None
         live_token = (
             row is not None
@@ -102,9 +105,9 @@ class LastfmAccounts:
         return {
             "service": self.state.service.value,
             "state": state,
-            "needs_reconnect": row["needs_reconnect"] if has_key else None,
-            "account_name": row["account_name"] if has_key else None,
-            "connection_id": row["connection_id"] if has_key else None,
+            "needs_reconnect": key_row["needs_reconnect"] if key_row is not None else None,
+            "account_name": key_row["account_name"] if key_row is not None else None,
+            "connection_id": key_row["connection_id"] if key_row is not None else None,
             "approval_expires_at": expires if live_token else None,
             "counts": summary["counts"],
             "recent_problems": [
@@ -127,7 +130,15 @@ class LastfmAccounts:
         if not self.state.is_running:
             raise lastfm_stopped()
 
-    def _send(self, call, still_valid=None):
+    @overload
+    def _send[T: TokenAnswer | SessionAnswer](self, call: Callable[[], T]) -> T: ...
+    @overload
+    def _send[T: TokenAnswer | SessionAnswer](
+        self, call: Callable[[], T], still_valid: Callable[[], bool]
+    ) -> T | None: ...
+    def _send[T: TokenAnswer | SessionAnswer](
+        self, call: Callable[[], T], still_valid: Callable[[], bool] | None = None
+    ) -> T | None:
         """Runs call() inside the gate and returns its answer; raises only when the
         gate refused, so nothing was sent. When still_valid() is false once the gate
         is entered, nothing is sent and None is returned."""
@@ -193,9 +204,9 @@ class LastfmAccounts:
     def _complete(self, library, undo) -> dict:
         now = self.now_ms()
         row = library.get_lastfm_connection()
-        token_enc = row["pending_token_enc"] if row is not None else None
-        if token_enc is None:
+        if row is None or row["pending_token_enc"] is None:
             raise lastfm_approval_expired()
+        token_enc = row["pending_token_enc"]
         if row["pending_token_expires_at"] <= now:
             library.clear_lastfm_pending_token(token_enc, now)
             raise lastfm_approval_expired()

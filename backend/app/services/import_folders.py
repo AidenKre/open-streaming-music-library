@@ -55,7 +55,9 @@ def ensure_user_import_folders(user_import_dir: Path, users: list[dict]) -> list
                 "The import folder of user %s could not be made (%s); files for that user"
                 " are not imported until it exists.",
                 user.get("id"),
-                errno.errorcode.get(exc.errno, type(exc).__name__),
+                type(exc).__name__
+                if exc.errno is None
+                else errno.errorcode.get(exc.errno, type(exc).__name__),
             )
             if is_disk_full(exc):
                 disk_full.append(user)

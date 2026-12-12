@@ -456,7 +456,7 @@ def extract_cover_art_bytes(file_path: Path, input_format: str | None = None) ->
 
 def _parse_float(value: object) -> float | None:
     try:
-        # Reason: a bad value raises and is caught just below.
+        # Reason: any value is tried; a TypeError for one float() refuses is caught below.
         parsed = float(value)  # pyright: ignore[reportArgumentType]
     except (TypeError, ValueError, OverflowError):
         return None
@@ -465,7 +465,7 @@ def _parse_float(value: object) -> float | None:
 
 def _parse_int(value: object) -> int | None:
     try:
-        # Reason: a bad value raises and is caught just below.
+        # Reason: any value is tried; a TypeError for one int() refuses is caught below.
         return int(value)  # pyright: ignore[reportArgumentType]
     except (TypeError, ValueError, OverflowError):
         return None
@@ -475,7 +475,7 @@ def _bitrate_kbps(bit_rate: object) -> float | None:
     """ffprobe's bit_rate (bits/s, usually a string; may be missing or "N/A")
     in kbps, or None when it isn't reported or can't be parsed."""
     try:
-        # Reason: a bad value raises and is caught just below.
+        # Reason: any value is tried; a TypeError for one float() refuses is caught below.
         value = float(bit_rate)  # pyright: ignore[reportArgumentType]
     except (TypeError, ValueError):
         return None

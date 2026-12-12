@@ -547,8 +547,8 @@ class FingerprintIdentity:
     too_short; items is () and duration_s None when too_short."""
 
     state: str
-    backend: str
-    algorithm: str
+    backend: str | None
+    algorithm: str | None
     duration_s: float | None
     items: tuple[int, ...]
 

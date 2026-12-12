@@ -8,7 +8,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from time import time as _wall_clock  # bound at import: a test may replace this module's `time`
-from typing import NamedTuple
+from typing import NamedTuple, TypedDict, TypeGuard
 
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
@@ -60,8 +60,14 @@ RESCAN_INTERVAL_S = 60
 # A look leaves out a file changed this recently: it
 # is still being copied or its event is on its way.
 RESCAN_MIN_AGE_S = 5
+
+
 # ``_queue`` without a key read beforehand reads it itself.
-_UNREAD = object()
+class _Unread:
+    """``_queue``'s key when the caller has not read it."""
+
+
+_UNREAD = _Unread()
 
 
 def is_import_candidate(path: Path) -> bool:
@@ -242,10 +248,12 @@ class FileWatcher(FileSystemEventHandler):
                 return False
         return True
 
-    def _queue(self, path: Path, *, found_by_scan: bool = False, key=_UNREAD) -> bool:
+    def _queue(
+        self, path: Path, *, found_by_scan: bool = False, key: EntryKey | _Unread | None = _UNREAD
+    ) -> bool:
         """Queue ``process_file_after_stable``; False if the executor is shut down.
         ``key``: the path's ``entry_key``, when the caller read it already."""
-        if key is _UNREAD:
+        if isinstance(key, _Unread):
             key = entry_key(path)
         with self._waiting_lock:
             known = self._waiting.get(path)
@@ -717,7 +725,7 @@ def _is_gone(path: Path) -> bool:
     return False
 
 
-def _is_special(key: EntryKey | None) -> bool:
+def _is_special(key: EntryKey | None) -> TypeGuard[EntryKey]:
     """Whether an ``entry_key`` is of something neither a regular file nor a
     folder (a link is not followed). A missing path (None) is False."""
     return key is not None and not (stat.S_ISREG(key.kind) or stat.S_ISDIR(key.kind))
@@ -726,6 +734,13 @@ def _is_special(key: EntryKey | None) -> bool:
 # A file is complete only after its size and mtime stay unchanged this long
 # (a slow copy can pause between chunks for about a second).
 STABILITY_QUIET_WINDOW_S = 2.0
+
+
+class _Poll(TypedDict, total=False):
+    """``wait_until_stable``'s keywords that ``wait_until_ready`` passes on when given."""
+
+    interval: float
+    wall_clock: None
 
 
 def wait_until_ready(
@@ -740,7 +755,7 @@ def wait_until_ready(
     or cannot be opened. ``trust_age``: a file last changed longer ago than the window
     may skip it (only the scan's files)."""
     # An interval left out keeps ``wait_until_stable``'s own default.
-    poll = {} if interval is None else {"interval": interval}
+    poll: _Poll = {} if interval is None else {"interval": interval}
     if not trust_age:
         poll["wall_clock"] = None
     signature = wait_until_stable(path, stop=stop, quiet_window=quiet_window, **poll)
@@ -831,7 +846,7 @@ class ImportFolderLook(WorkerThread):
         self._watchers = tuple(watchers)
         self._interval_s = interval_s
 
-    def _first_wait_s(self):
+    def _first_wait_s(self) -> float | None:
         return self._interval_s
 
     def run_step(self):

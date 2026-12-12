@@ -31,6 +31,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.sqlite_busy import is_sqlite_busy
 from app.services.file_watcher import FileWatcher
@@ -224,10 +225,8 @@ class WorkMonitor(WorkerThread):
             layers = self._database.identity_backlog()
             # From the last zero of this run, or this run's first measurement (a stop is not
             # in the age). The zero of this measurement is recorded with the others.
-            zero = max(
-                self._zero_at.get("identity/maintenance", self._first_measured_at),
-                self._first_measured_at,
-            )
+            first = not_none(self._first_measured_at, "the first measurement")
+            zero = max(self._zero_at.get("identity/maintenance", first), first)
             sources["identity"] = {
                 "maintenance": state(
                     layers["pending"],

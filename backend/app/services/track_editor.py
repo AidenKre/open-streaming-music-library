@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_file
+from app.core.invariant import not_none
 from app.core.permission_refusal import (
     OPEN_FOR_READING,
     OPEN_FOR_WRITING,
@@ -287,7 +288,7 @@ class TrackEditor:
 
     def _release(self, reservation: int) -> None:
         try:
-            self._ledger.release(reservation)
+            not_none(self._ledger, "the storage ledger").release(reservation)
         # Reason: Never replaces the edit's outcome; the next start's reconcile releases the lease.
         except Exception as e:  # noqa: BLE001
             # Never replaces the edit's outcome; the next start's reconcile

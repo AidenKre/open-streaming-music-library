@@ -23,7 +23,7 @@ import tarfile
 import uuid
 import zipfile
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +35,7 @@ from app.config import Settings
 from app.core import durable_fs
 from app.core.disk_blocks import block_size, disk_cost
 from app.core.disk_full import is_disk_full
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.services import upload_errors as errors
 from app.services import upload_zip
@@ -648,7 +649,7 @@ class ArchiveUnpacker:
             finally:
                 if reservation is not None:
                     try:
-                        self._ledger.release(reservation)
+                        not_none(self._ledger, "the ledger").release(reservation)
                     # Reason: never replaces the outcome; the next start reconciles the reservation.
                     except Exception as exc:  # noqa: BLE001
                         operator_logger.warning(
@@ -726,7 +727,7 @@ class ArchiveUnpacker:
         durable_fs.fsync_file(target)  # the archive may be deleted once this member is in
         return target, total
 
-    def _member_reads(self, source, plan) -> Iterator[tuple[Member, Callable[[int], bytes]]]:
+    def _member_reads(self, source, plan) -> Generator[tuple[Member, Callable[[int], bytes]]]:
         """Each planned member with what reads its data, in the archive's order."""
         if _name(source).endswith(".zip"):
             source.seek(0)
@@ -741,7 +742,7 @@ class ArchiveUnpacker:
     def _listed_reads(self, source, plan) -> Iterator[tuple[Member, Callable[[int], bytes]]]:
         """tar / tar.gz / RAR: one pass with the inspection's reader, the
         wanted entries found by their ordinal."""
-        reader = _reader(source, _ext(_name(source)))
+        reader = _reader(source, not_none(_ext(_name(source)), "the archive's extension"))
         wanted = {m.index: m for m in plan.members}
         last = max(wanted)
         os.lseek(source.fileno(), 0, os.SEEK_SET)

@@ -100,7 +100,7 @@ def files_tracks_reach(db, settings, everyone, checked) -> TrackReach | None:
         every_track = root is None or os.path.islink(root)
         in_root = None if every_track else _fold_path(str(root)) + "/"
         for stored in db.live_track_paths(owner_id=owner["id"]):
-            if not every_track and _fold_path(stored).startswith(in_root):
+            if root is not None and in_root is not None and _fold_path(stored).startswith(in_root):
                 state = _path_state(stored, len(root.parts), folders, files)
                 if state == "unreadable":
                     return None
@@ -168,10 +168,10 @@ def check_library(db, settings, user, out, reach, now=None) -> bool:
     make_unused = outside == behind == unresolved == 0 and reach is not None
     # A user missing from the reach (their folder could not be listed when it was
     # made): what other tracks reach through links is unknown, not nothing.
-    unknown_reach = make_unused and owner_id not in reach.listable
+    unknown_reach = make_unused and reach is not None and owner_id not in reach.listable
     if unknown_reach:
         make_unused = False
-    theirs = reach.files if make_unused else set()
+    theirs = reach.files if make_unused and reach is not None else set()
     _walk(db, root, owner_id, findings, make_unused, theirs, now)
     out.write(_summary(name, findings.counts, make_unused, behind, outside))
     counts = findings.counts

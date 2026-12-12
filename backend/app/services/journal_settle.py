@@ -23,7 +23,9 @@ import logging
 import os
 from collections.abc import Callable
 from pathlib import Path
+from typing import TypeGuard
 
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER
 from app.database.core import TrackPathTaken
@@ -205,7 +207,7 @@ class _Row:
     def claimed(self, path: Path) -> bool:
         return self.db.track_path_in_use(str(path), owner_id=ANY_OWNER, exclude_uuid=self.uuid)
 
-    def usable(self, path: Path | None, current: str | None) -> bool:
+    def usable(self, path: Path | None, current: str | None) -> TypeGuard[Path]:
         return (
             path is not None
             and is_regular_file(path)
@@ -283,7 +285,7 @@ class _Row:
         """Reads only. The staged copy of an in-place row (an edit's, or a
         conversion's whose name carries no job) is never put over a path another
         track names: the row and the copy stay."""
-        if self.redo_in_place and self.claimed(self.O):
+        if self.redo_in_place and self.claimed(not_none(self.O, "the old path")):
             raise JournalRowKept("another track's file is at the path")
 
     def plan_swap_job(self) -> None:
@@ -337,7 +339,8 @@ class _Row:
         track = self.db.get_track_by_uuid(self.uuid, owner_id=self.owner)
         if track is None:
             raise JournalRowKept("the track is gone")
-        meta, committed = reading.metadata, track.metadata
+        meta = not_none(reading.metadata, "an OK reading's metadata")
+        committed = track.metadata
         return (
             meta.codec == committed.codec
             and meta.sample_rate_hz == committed.sample_rate_hz
@@ -407,7 +410,7 @@ class _Row:
         tracks when readable; a staged copy goes only when another copy is there,
         else it is the only copy and is placed under the recovered name."""
         self.orphans = [p for p in paths if self.usable(p, None)]
-        if self.S == self.R and self.S is not None:
+        if self.R is not None and self.S == self.R:
             self.orphans.append(self.R)
         elif self.S is not None:
             if self.orphans:
@@ -431,7 +434,7 @@ class _Row:
         A staged copy this recovery places at N is one (checked by lstat at T)."""
         return (adopted_staged and self.final == str(self.N)) or is_regular_file(self.N)
 
-    def _settle_new(self, N: Path, current: str | None, p_new_own: bool) -> None:
+    def _settle_new(self, N: Path | None, current: str | None, p_new_own: bool) -> None:
         """N, not the track's file: the operation's own output goes (P-new),
         anything else usable goes to the content rule."""
         if not self.usable(N, current):
@@ -467,7 +470,7 @@ class _Row:
         """The first free, unclaimed target with the staged copy's suffix (the
         track's own path only inside the owner's root), else the row's
         recovered name."""
-        suffix = self.T.suffix.lower()
+        suffix = not_none(self.T, "the staged path").suffix.lower()
         for target in targets:
             if target is None:
                 continue
@@ -511,14 +514,16 @@ class _Row:
         if self.adopt_src is not None:
             self.read(self.adopt_src)
         if self.refresh_from_old:
-            self.read(self.O)
+            self.read(not_none(self.O, "the old path"))
         reference = None
         if self.compare or self.old_by_adoption is not None:
             reference = self.read(
-                self.adopt_src if self.adopt_src is not None else Path(self.final)
+                self.adopt_src
+                if self.adopt_src is not None
+                else Path(not_none(self.final, "the track's file"))
             )
-        for path in self.compare:
-            self._apply_verdict(path, reference)
+            for path in self.compare:
+                self._apply_verdict(path, reference)
         for path in self.orphans:
             reading = self.read(path)
             if reading.probe == PROBE_OK:
@@ -526,7 +531,7 @@ class _Row:
             else:
                 self._left += 1
         if self.staged_orphan:
-            reading = self.read(self.T)
+            reading = self.read(not_none(self.T, "the staged path"))
             self.place_staged = True
             self.staged_track = reading if reading.probe == PROBE_OK else None
             self._left += reading.probe != PROBE_OK
@@ -573,7 +578,7 @@ class _Row:
         else:
             self._left += 1
 
-    def _retarget_to_recovered(self, reference: AudioReading) -> None:
+    def _retarget_to_recovered(self, reference: AudioReading | None) -> None:
         """A file is left in place and the staged copy would land at an ordinary
         path: a failure after the adoption would make the next start read that move
         as the operation's and remove the file by proof. Place the copy under the
@@ -586,7 +591,8 @@ class _Row:
             self.deletes.remove((O, "a"))
             self.phrases.remove("the old file was removed")
             self.old_by_adoption = None
-            self._apply_verdict(O, reference)
+            # A P-old by adoption had the track's file read as the reference.
+            self._apply_verdict(O, not_none(reference, "the reference reading"))
 
     def _change(self, identity_signal, cover_art) -> None:
         """Steps 2-7. A staged copy moved here and not yet referenced by a commit is
@@ -604,19 +610,21 @@ class _Row:
         # the old bytes), the adoption, or the recovered name.
         if self.redo_in_place:
             self._durable_point()
-            self.O.parent.mkdir(parents=True, exist_ok=True)  # the folder may be gone too
-            replay_staged_copy(self.T, self.O)
+            old = not_none(self.O, "the old path")
+            old.parent.mkdir(parents=True, exist_ok=True)  # the folder may be gone too
+            replay_staged_copy(not_none(self.T, "the staged path"), old)
         if self.adopt_src is not None:
             if self.adopt_src == self.T:
-                self._move(self.T, self.adopt_dest)
+                self._move(self.adopt_src, not_none(self.adopt_dest, "the adopted path"))
             self._refresh(self.adopt_src, str(self.adopt_dest))
             self._moved.clear()  # the track names it now: never moved back
         if self.refresh_from_old:
-            self._refresh(self.O, None)
+            self._refresh(not_none(self.O, "the old path"), None)
         if self.place_staged:
-            self._move(self.T, self.R)
+            recovered = not_none(self.R, "the recovered name")
+            self._move(not_none(self.T, "the staged path"), recovered)
             if self.staged_track is not None:
-                self._register(organizer, self.R, self.staged_track)
+                self._register(organizer, recovered, self.staged_track)
             self._moved.clear()
 
         # 4. The durable point: database changes above, deletions below.
@@ -638,7 +646,7 @@ class _Row:
             if self.temp_unreadable:
                 self._unreadable_removed()
         elif temp_link:
-            self.T.unlink(missing_ok=True)
+            not_none(self.T, "the staged path").unlink(missing_ok=True)
 
         # 6-7. Identity mark, then the row.
         if self.mark:
@@ -653,7 +661,8 @@ class _Row:
         self.db.delete_journal_entry(self.entry["id"], owner_id=self.owner)
 
     def _register(self, organizer: Organizer, path: Path, reading: AudioReading) -> None:
-        new_uuid = organizer.register_in_place(path, reading.metadata, identity=None)
+        metadata = not_none(reading.metadata, "an OK reading's metadata")
+        new_uuid = organizer.register_in_place(path, metadata, identity=None)
         self._durable = False
         if new_uuid is None:
             raise JournalRowKept("a leftover file could not become a track")
@@ -707,7 +716,7 @@ class _Row:
         ('settle')."""
         reading = self.read(columns_from)
         if reading.probe == PROBE_OK:
-            meta = reading.metadata
+            meta = not_none(reading.metadata, "an OK reading's metadata")
             columns = (
                 meta.codec,
                 meta.bitrate_kbps,
@@ -718,7 +727,8 @@ class _Row:
         elif self.convert:
             columns = (None, None, None, None, None)
         else:
-            meta = self.db.get_track_by_uuid(self.uuid, owner_id=self.owner).metadata
+            track = not_none(self.db.get_track_by_uuid(self.uuid, owner_id=self.owner), "the track")
+            meta = track.metadata
             columns = (meta.codec, meta.bitrate_kbps, meta.sample_rate_hz, meta.channels, None)
         codec, bitrate, rate, channels, duration = columns
         stat = stat_snapshot(columns_from if file_path is None else file_path)
@@ -747,7 +757,11 @@ class _Row:
                 should_copy_files=False,
                 add_to_database=lambda track: self.db.add_track(track, owner_id=self.owner),
                 add_cover_art=(
-                    (lambda data, owner: cover_art.add_album_art_with_status(data, owner_id=owner))
+                    (
+                        lambda data, _owner: cover_art.add_album_art_with_status(
+                            data, owner_id=self.owner
+                        )
+                    )
                     if cover_art is not None
                     else None
                 ),

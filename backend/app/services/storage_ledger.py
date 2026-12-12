@@ -20,6 +20,7 @@ import shutil
 
 from app.core.byte_sizes import format_bytes
 from app.core.disk_room import Room, room_for
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import _require_owner
 from app.core.storage_purposes import (
@@ -116,12 +117,19 @@ class StorageLedger:
     def _admitter(self, nbytes, counts=0, credit=0):
         def admit(totals: StorageTotals) -> None:
             if counts > 0:
-                owner = totals.owner
+                # Counted bytes read the totals with the owner's usage.
+                owner = not_none(totals.owner, "the owner's usage")
                 limit = owner.limit_bytes
                 # Without a limit the sums were not read (None), and nothing is checked.
-                used = owner.library_known + owner.counted - credit if limit is not None else None
+                used = (
+                    not_none(owner.library_known, "library_known")
+                    + not_none(owner.counted, "counted")
+                    - credit
+                    if limit is not None
+                    else None
+                )
                 # While sizes are unknown, only the known bytes are checked against the limit.
-                if limit is not None and used + counts > limit:
+                if limit is not None and used is not None and used + counts > limit:
                     raise InsufficientStorage(
                         "storage_limit_exceeded",
                         "This upload would take your library past its storage limit.",
@@ -152,7 +160,9 @@ class StorageLedger:
                     "insufficient_storage",
                     f"Not enough free disk space on the server: {format_bytes(nbytes)} needed.",
                     needed=nbytes,
-                    available=max(0, answer.free - totals.reserved - self._floor),
+                    available=max(
+                        0, not_none(answer.free, "the free space") - totals.reserved - self._floor
+                    ),
                 )
 
         return admit

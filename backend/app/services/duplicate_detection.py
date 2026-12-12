@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Literal
 
+from app.core.invariant import not_none
 from app.core.owner import _require_owner
 from app.core.upload_states import STAGED_MATCH_STATES
 from app.services.audio_identity import (
@@ -214,7 +215,8 @@ def compare_fingerprints(
         return None
     if items_b is None:
         items_b = struct.unpack(f"<{nb}I", pb)
-    diversity = min(prepared.diversity, _penalty_diversity(items_b))
+    # An alignment was found, so the prepared print is not empty.
+    diversity = min(not_none(prepared.diversity, "its diversity"), _penalty_diversity(items_b))
     if diversity < 1.0:
         score = score ** (8 - 7 * diversity)
     return FingerprintComparison(
@@ -308,7 +310,11 @@ class StagedIdentity:
 SEEDED_MATCHER_VERSION = "seeded"
 
 # Stored ``band_rank`` of a candidate row: lower sorts first.
-BAND_RANK: dict[str, int] = {"exact": 0, "strong": 1, "possible": 2}
+BAND_RANK: dict[Literal["exact", "strong", "possible"], int] = {
+    "exact": 0,
+    "strong": 1,
+    "possible": 2,
+}
 
 
 @dataclass(frozen=True)
@@ -433,7 +439,7 @@ def within_duration_window(d1: float, d2: float, params: MatcherParams) -> bool:
 def _compare_prints(
     subject: FingerprintIdentity,
     prepared: PreparedFingerprint,
-    algorithm: str,
+    algorithm: str | None,
     duration_s: float,
     items,
     params: MatcherParams,
@@ -443,7 +449,8 @@ def _compare_prints(
     other print's items or its stored bytes."""
     if algorithm != subject.algorithm:
         return None
-    if not within_duration_window(subject.duration_s, duration_s, params):
+    subject_s = not_none(subject.duration_s, "a current print's duration")
+    if not within_duration_window(subject_s, duration_s, params):
         return None
     cmp = compare_fingerprints(
         prepared,
@@ -471,7 +478,7 @@ def _fingerprint_matches(
 
     if not isinstance(subject, FingerprintIdentity) or subject.state != "current":
         return []
-    lo, hi = duration_window(subject.duration_s, params)
+    lo, hi = duration_window(not_none(subject.duration_s, "a current print's duration"), params)
     rows = conn.execute(
         "SELECT f.uuid_id, f.algorithm, f.duration_s, f.data FROM track_audio_fingerprint f "
         "JOIN track_audio_identity i ON i.uuid_id = f.uuid_id "
@@ -495,9 +502,8 @@ def _fingerprint_matches(
         other = staged.identity.fingerprint
         if not isinstance(other, FingerprintIdentity) or other.state != "current":
             continue
-        hit = _compare_prints(
-            subject, prepared, other.algorithm, other.duration_s, other.items, params
-        )
+        other_s = not_none(other.duration_s, "a current print's duration")
+        hit = _compare_prints(subject, prepared, other.algorithm, other_s, other.items, params)
         if hit is not None:
             found.append(DuplicateMatch(staged.ref, "fingerprint", hit[0], hit[1]))
     return found
@@ -563,7 +569,9 @@ def fingerprint_matches(
     conn = _helper_connection_to(database_path)
     if not include_waiting:
         return _fingerprint_matches(conn, subject_print, owner, exclude, (), params)
-    lo, hi = duration_window(subject_print.duration_s, params)
+    lo, hi = duration_window(
+        not_none(subject_print.duration_s, "a current print's duration"), params
+    )
     cursor = conn.execute(
         _WAITING_PRINTS_SQL, (owner, staged, subject_print.algorithm, lo, hi, *STAGED_MATCH_STATES)
     )

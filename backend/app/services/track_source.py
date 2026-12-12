@@ -4,7 +4,7 @@ import logging
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Literal, overload
 
 from fastapi import HTTPException
 
@@ -176,6 +176,14 @@ def _error_after_failed_open(
     return TrackSourceError(503, _FILE_NOT_OPENED)
 
 
+@overload
+def _attempt(
+    library, uuid_id: str, quality: str, coordinator, *, final: Literal[True]
+) -> OpenedTrackSource: ...
+@overload
+def _attempt(
+    library, uuid_id: str, quality: str, coordinator, *, final: Literal[False]
+) -> OpenedTrackSource | None: ...
 def _attempt(
     library, uuid_id: str, quality: str, coordinator, *, final: bool
 ) -> OpenedTrackSource | None:

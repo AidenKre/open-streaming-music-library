@@ -35,7 +35,7 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 
 from app.core.owner import _require_owner
 from app.core.storage_limit import StorageLimitKind, effective_limit_bytes
@@ -94,7 +94,11 @@ EXACT_NOT_COMPARABLE_STATES = frozenset({"unsupported"})
 FINGERPRINT_NOT_COMPARABLE_STATES = frozenset({"too_short", "low_information"})
 
 
-def _fold_path(p):
+@overload
+def _fold_path(p: str) -> str: ...
+@overload
+def _fold_path(p: None) -> None: ...
+def _fold_path(p: str | None) -> str | None:
     if p is None:
         return None
     nfd = unicodedata.normalize
@@ -305,7 +309,8 @@ def open_connection(
         database_path,
         timeout=timeout,
         check_same_thread=check_same_thread,
-        isolation_level=isolation_level,
+        # Reason: "" is sqlite3.connect's own default; the stub's literals leave it out.
+        isolation_level=isolation_level,  # pyright: ignore[reportArgumentType]
     )
     try:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -683,9 +688,10 @@ class DatabaseCore:
     def _stat_columns(exact_state: str, stat: tuple[int, int, int] | None) -> dict[str, Any]:
         """The stat columns to store with an identity: the snapshot only when an
         identity value is written (exact state not 'pending'), else all NULL."""
+        columns = ("stat_size", "stat_mtime_ns", "stat_inode")
         if stat is None or exact_state == "pending":
-            stat = (None, None, None)
-        return dict(zip(("stat_size", "stat_mtime_ns", "stat_inode"), stat, strict=False))
+            return dict.fromkeys(columns)
+        return dict(zip(columns, stat, strict=False))
 
     @staticmethod
     def _insert_audio_identity_in(

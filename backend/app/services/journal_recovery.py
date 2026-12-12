@@ -32,7 +32,7 @@ import re
 import stat
 import threading
 from pathlib import Path
-from typing import Optional
+from typing import Optional, TypeGuard
 
 from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import STAGING
@@ -322,7 +322,7 @@ def _reconcile_relocate(
         pending_old_masters.forget(entry)
 
 
-def is_regular_file(path) -> bool:
+def is_regular_file[P: str | os.PathLike[str]](path: P | None) -> TypeGuard[P]:
     """Whether ``path`` is a regular file (a symlink is not)."""
     if not path:
         return False
