@@ -8,9 +8,12 @@ at every start. The sweep now removes only regular files and symbolic links
 (a link's name, never its target) and leaves anything else in place.
 """
 
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from app.services.conversion import reconcile_conversion_jobs
+from tests.conftest import ConfigureApp
 from tests.track_editor_fixtures import _db
 
 TEMP_NAMES = (
@@ -20,7 +23,9 @@ TEMP_NAMES = (
 )
 
 
-def test_the_sweep_leaves_a_folder_named_like_a_temp_and_removes_files_and_links(tmp_path):
+def test_the_sweep_leaves_a_folder_named_like_a_temp_and_removes_files_and_links(
+    tmp_path: Path,
+) -> None:
     db = _db(tmp_path)
     staging = tmp_path / ".staging"
     staging.mkdir()
@@ -41,7 +46,9 @@ def test_the_sweep_leaves_a_folder_named_like_a_temp_and_removes_files_and_links
     assert not link.is_symlink() and outside.read_bytes() == b"target"
 
 
-def test_startup_completes_with_a_folder_named_like_a_temp_in_staging(configure_app):
+def test_startup_completes_with_a_folder_named_like_a_temp_in_staging(
+    configure_app: ConfigureApp,
+) -> None:
     main = configure_app()
     with TestClient(main.app):
         staging = main.app.state.admin_library.root.parent / ".staging"

@@ -42,10 +42,12 @@ import os
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
+from app.config import Settings
 from app.database.database import Database, DatabaseContext
 from app.database.schema import SchemaVersionRefused
 from tests.cli_fixtures import add_user, cli_settings, database_file, open_server_database, run_cli
@@ -54,6 +56,7 @@ from tests.database_file_probes import (
     log_bytes,
     setting_in_the_main_file_alone,
 )
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 
 pytestmark = pytest.mark.integration
@@ -92,7 +95,7 @@ HOLDER = (
 class Holder:
     """Another process holding the database open; started and ended here."""
 
-    def __init__(self, database_path, cwd, *write):
+    def __init__(self, database_path: str | os.PathLike[str], cwd: Path, *write: str) -> None:
         self.proc = subprocess.Popen(
             [sys.executable, "-c", HOLDER, str(database_path), str(INIT_SQL), *write],
             stdin=subprocess.PIPE,
@@ -102,57 +105,57 @@ class Holder:
             cwd=cwd,
             env={**os.environ, "PYTHONPATH": str(BACKEND)},
         )
-        line = self.proc.stdout.readline().strip()
+        line = must(self.proc.stdout).readline().strip()
         if line != "ready":
             self.proc.kill()
             raise AssertionError(f"the holder did not start: {self.proc.communicate()[1]}")
 
     def ask(self, command: str) -> str:
         """Send one command; its one-line answer."""
-        self.proc.stdin.write(command + "\n")
-        self.proc.stdin.flush()
-        answer = self.proc.stdout.readline().strip()
+        must(self.proc.stdin).write(command + "\n")
+        must(self.proc.stdin).flush()
+        answer = must(self.proc.stdout).readline().strip()
         if not answer:
             self.proc.kill()
             raise AssertionError(f"the holder ended at {command!r}: {self.proc.communicate()[1]}")
         return answer
 
-    def close(self):
+    def close(self) -> None:
         """Let it close its connection and end."""
         if self.proc.poll() is None:
-            self.proc.stdin.close()
+            must(self.proc.stdin).close()
             self.proc.wait(timeout=30)
         self._release_pipes()
 
-    def kill(self):
+    def kill(self) -> None:
         """End it at once: nothing of its own is closed or checkpointed."""
         self.proc.kill()
         self.proc.wait(timeout=30)
         self._release_pipes()
 
-    def _release_pipes(self):
+    def _release_pipes(self) -> None:
         for pipe in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
             if pipe is not None and not pipe.closed:
                 pipe.close()
 
 
 @pytest.fixture
-def settings(tmp_path):
+def settings(tmp_path: Path) -> Settings:
     return cli_settings(tmp_path)
 
 
 @pytest.fixture
-def db(settings):
+def db(settings: Settings) -> Database:
     return open_server_database(settings)
 
 
 @pytest.fixture
-def hold(db, tmp_path):
+def hold(db: Database, tmp_path: Path) -> Iterator[Callable[..., Holder]]:
     """``hold(*write)`` starts a holder on ``db``'s file; any still running is
     killed when the test ends."""
     started = []
 
-    def start(*write):
+    def start(*write: str) -> Holder:
         holder = Holder(db.context.database_path, tmp_path, *write)
         started.append(holder)
         return holder
@@ -164,7 +167,7 @@ def hold(db, tmp_path):
         holder._release_pipes()
 
 
-def _set_version_in_the_log(db, version: int) -> None:
+def _set_version_in_the_log(db: Database, version: int) -> None:
     conn = sqlite3.connect(db.context.database_path)
     try:
         conn.execute(f"PRAGMA user_version = {version}")
@@ -173,12 +176,14 @@ def _set_version_in_the_log(db, version: int) -> None:
         conn.close()
 
 
-def _main_file(db):
+def _main_file(db: Database) -> tuple[bytes, int]:
     path = Path(db.context.database_path)
     return path.read_bytes(), path.stat().st_mtime_ns
 
 
-def test_a_write_from_this_process_leaves_the_log_until_the_holder_closes(db, hold, tmp_path):
+def test_a_write_from_this_process_leaves_the_log_until_the_holder_closes(
+    db: Database, hold: Callable[..., Holder], tmp_path: Path
+) -> None:
     holder = hold()
 
     db.set_setting("probe", "written")
@@ -193,7 +198,9 @@ def test_a_write_from_this_process_leaves_the_log_until_the_holder_closes(db, ho
 
 
 @pytest.mark.parametrize("check", ["require_current_schema", "initialize"])
-def test_the_schema_check_passes_while_another_process_holds_the_database(db, hold, check):
+def test_the_schema_check_passes_while_another_process_holds_the_database(
+    db: Database, hold: Callable[..., Holder], check: str
+) -> None:
     hold()
     db.set_setting("probe", "written")  # the log is not empty
     before = _main_file(db)
@@ -205,7 +212,9 @@ def test_the_schema_check_passes_while_another_process_holds_the_database(db, ho
 
 
 @pytest.mark.parametrize("check", ["require_current_schema", "initialize"])
-def test_the_schema_check_reads_a_version_that_only_the_log_holds(db, hold, check):
+def test_the_schema_check_reads_a_version_that_only_the_log_holds(
+    db: Database, hold: Callable[..., Holder], check: str
+) -> None:
     """The main file alone still says the current version; the log says 99."""
     hold()
     _set_version_in_the_log(db, 99)
@@ -218,7 +227,9 @@ def test_the_schema_check_reads_a_version_that_only_the_log_holds(db, hold, chec
     assert _main_file(db) == before
 
 
-def test_the_admin_tool_lists_a_user_that_only_the_log_holds(db, hold, settings, tmp_path):
+def test_the_admin_tool_lists_a_user_that_only_the_log_holds(
+    db: Database, hold: Callable[..., Holder], settings: Settings, tmp_path: Path
+) -> None:
     hold()
     add_user(db, "ana")
 
@@ -228,7 +239,9 @@ def test_the_admin_tool_lists_a_user_that_only_the_log_holds(db, hold, settings,
     assert "\tana\t" in result.out
 
 
-def test_the_durable_point_works_while_another_process_holds_the_database(db, hold, tmp_path):
+def test_the_durable_point_works_while_another_process_holds_the_database(
+    db: Database, hold: Callable[..., Holder], tmp_path: Path
+) -> None:
     hold()
     db.set_setting("probe", "written")
     assert setting_in_the_main_file_alone(db.context.database_path, tmp_path) is None
@@ -238,7 +251,9 @@ def test_the_durable_point_works_while_another_process_holds_the_database(db, ho
     assert setting_in_the_main_file_alone(db.context.database_path, tmp_path) == "written"
 
 
-def test_the_lastfm_purge_compacts_the_files_while_an_idle_process_holds_the_database(db, hold):
+def test_the_lastfm_purge_compacts_the_files_while_an_idle_process_holds_the_database(
+    db: Database, hold: Callable[..., Holder]
+) -> None:
     hold()
     db.set_setting("probe", "written")
 
@@ -249,8 +264,8 @@ def test_the_lastfm_purge_compacts_the_files_while_an_idle_process_holds_the_dat
 
 
 def test_after_the_holder_is_killed_the_next_start_reads_its_commit_from_the_log(
-    db, hold, settings, tmp_path
-):
+    db: Database, hold: Callable[..., Holder], settings: Settings, tmp_path: Path
+) -> None:
     """A server process killed right after one of its commits returned: its
     held connection never closed, so nothing was checkpointed."""
     holder = hold("committed by the process that was killed")
@@ -271,8 +286,8 @@ def test_after_the_holder_is_killed_the_next_start_reads_its_commit_from_the_log
 
 @pytest.mark.real_sqlite_durability
 def test_after_the_holders_own_durable_point_another_process_close_leaves_the_log(
-    db, hold, settings, tmp_path
-):
+    db: Database, hold: Callable[..., Holder], settings: Settings, tmp_path: Path
+) -> None:
     """The server reaches a durable point (every tag edit that moves a file,
     conversion and deletion does). Afterwards it must still hold the database:
     an admin command run beside it must not be taken for the last connection.
@@ -327,7 +342,9 @@ def test_after_the_holders_own_durable_point_another_process_close_leaves_the_lo
     }
 
 
-def test_the_holders_own_schema_check_keeps_its_lock(db, hold, settings):
+def test_the_holders_own_schema_check_keeps_its_lock(
+    db: Database, hold: Callable[..., Holder], settings: Settings
+) -> None:
     """The schema check reads the files through SQLite while the process holds
     them (``-wal`` and ``-shm`` both exist then); SQLite never closes a
     descriptor under its own locks."""
@@ -339,7 +356,9 @@ def test_the_holders_own_schema_check_keeps_its_lock(db, hold, settings):
     assert another_process_holds_the_database(path) is True
 
 
-def test_the_holders_own_writes_keep_its_lock(db, hold, settings):
+def test_the_holders_own_writes_keep_its_lock(
+    db: Database, hold: Callable[..., Holder], settings: Settings
+) -> None:
     path = database_file(settings)
     holder = hold("held")
 

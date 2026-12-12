@@ -1,6 +1,8 @@
 """Choosing a user's library folder."""
 
 import logging
+import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,7 +19,11 @@ class FolderChoice:
 
 
 def choose_library_folder(
-    username_key, *, existing_folders, music_library_dir, user_import_dir
+    username_key: str,
+    *,
+    existing_folders: Iterable[str],
+    music_library_dir: str | os.PathLike[str],
+    user_import_dir: str | os.PathLike[str],
 ) -> FolderChoice:
     base = sanitize_path_component(username_key)
     taken = {f.casefold() for f in existing_folders}
@@ -46,7 +52,7 @@ def choose_library_folder(
     return FolderChoice(folder=chosen, adopted_import_dir=adopted)
 
 
-def matching_import_dirs(user_import_dir, folder: str) -> list[Path]:
+def matching_import_dirs(user_import_dir: str | os.PathLike[str], folder: str) -> list[Path]:
     """Every directory (or symlink to one) in ``user_import_dir`` whose name
     equals ``folder`` by ``casefold()``, sorted. The one casefold matcher for
     adoption, import-folder lookup and delete."""
@@ -57,6 +63,6 @@ def matching_import_dirs(user_import_dir, folder: str) -> list[Path]:
     ]
 
 
-def _entries(directory) -> list[Path]:
+def _entries(directory: str | os.PathLike[str]) -> list[Path]:
     directory = Path(directory)
     return list(directory.iterdir()) if directory.is_dir() else []

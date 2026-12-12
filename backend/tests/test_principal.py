@@ -15,20 +15,20 @@ from starlette.requests import Request
 from app.auth.principal import Principal, current_principal
 
 
-def _request(state=None) -> Request:
+def _request(state: dict[str, object] | None = None) -> Request:
     scope = {"type": "http", "method": "GET", "path": "/tracks", "headers": []}
     if state is not None:
         scope["state"] = state
     return Request(scope)
 
 
-def _principal(**overrides) -> Principal:
+def _principal(**overrides: object) -> Principal:
     values = {"user_id": 3, "is_admin": False, "is_master_admin": False, "session_hash": "ab" * 32}
     values.update(overrides)
     return Principal(**values)
 
 
-def test_a_principal_carries_exactly_the_spec_fields():
+def test_a_principal_carries_exactly_the_spec_fields() -> None:
     assert [f.name for f in dataclasses.fields(Principal)] == [
         "user_id",
         "is_admin",
@@ -38,21 +38,23 @@ def test_a_principal_carries_exactly_the_spec_fields():
 
 
 @pytest.mark.parametrize("field", ["user_id", "is_admin", "is_master_admin", "session_hash"])
-def test_a_principal_is_immutable(field):
+def test_a_principal_is_immutable(field: str) -> None:
     principal = _principal()
     with pytest.raises(dataclasses.FrozenInstanceError):
         setattr(principal, field, 1)
     assert principal == _principal()
 
 
-def test_current_principal_reads_the_principal_from_the_scope_state():
+def test_current_principal_reads_the_principal_from_the_scope_state() -> None:
     principal = _principal(user_id=7, is_admin=True)
 
     assert current_principal(_request({"principal": principal})) is principal
 
 
 @pytest.mark.parametrize("state", [None, {}, {"principal": None}, {"principal": {"user_id": 1}}])
-def test_a_request_without_a_principal_is_refused_not_defaulted(state):
+def test_a_request_without_a_principal_is_refused_not_defaulted(
+    state: dict[str, object] | None,
+) -> None:
     with pytest.raises(HTTPException) as caught:
         current_principal(_request(state))
 

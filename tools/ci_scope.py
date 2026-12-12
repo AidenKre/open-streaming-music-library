@@ -30,10 +30,18 @@ RUN_ALL = frozenset(
         ".github/workflows/checks.yml",
         "Makefile",
         "tools/check.py",
+        "tools/check_codegen.py",
+        "tools/check_coverage.py",
+        "tools/check_git.py",
+        "tools/check_select.py",
+        "tools/check_session.py",
         "tools/ci_scope.py",
         "tools/tests/test_ci_scope.py",
     }
 )
+
+# The workflows' own actions are part of the checks too.
+RUN_ALL_DIRS = (".github/actions/",)
 
 # The backend-macos job's test files, the test helpers and app modules their
 # macOS-only tests execute (case-insensitive disk, F_FULLFSYNC), and what installs
@@ -183,7 +191,7 @@ def decide(event: str, changed: Sequence[str] | None, root: Path) -> Scope:
         return everything("the comparison with the base failed")
     if not changed:
         return everything("the comparison with the base found no changed files")
-    run_all = sorted(set(changed) & RUN_ALL)
+    run_all = sorted(n for n in changed if n in RUN_ALL or n.startswith(RUN_ALL_DIRS))
     if run_all:
         return everything(f"{run_all[0]} changed: the checks themselves")
 

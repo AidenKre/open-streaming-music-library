@@ -8,14 +8,17 @@ path the helper opens.
 """
 
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
+from typing import BinaryIO, NoReturn
 
 import pytest
 
 from app.core.api_errors import database_busy_error
 from app.models import Track, TrackMetaData
 from app.services import track_source
-from app.services.encoder_coordinator import EncoderCoordinator
+from app.services.encoder_coordinator import EncoderCoordinator, TranscodeFn
+from tests.conftest import AppClient
 from tests.pending_deletion import mark_pending_deletion
 from tests.sqlite_helpers import sql_rows
 from tests.track_removal import delete_track
@@ -24,17 +27,17 @@ UNKNOWN = "00000000-0000-4000-8000-000000000000"
 
 
 @pytest.fixture
-def client(app_client):
+def client(app_client: AppClient) -> AppClient:
     return app_client
 
 
 @pytest.fixture
-def opened(monkeypatch):
+def opened(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, BinaryIO]]:
     """Every file object the helper opened, in order (path, file)."""
-    record: list[tuple[Path, object]] = []
+    record: list[tuple[Path, BinaryIO]] = []
     real = track_source._open_source
 
-    def spy(path):
+    def spy(path: Path) -> BinaryIO:
         f = real(path)
         record.append((Path(path), f))
         return f
@@ -43,11 +46,11 @@ def opened(monkeypatch):
     return record
 
 
-def _on_row_read(monkeypatch, action):
+def _on_row_read(monkeypatch: pytest.MonkeyPatch, action: Callable[[Track], object]) -> list[Track]:
     """Run ``action(track)`` once, at the first pause between row read and open."""
     calls: list[Track] = []
 
-    def hook(track):
+    def hook(track: Track) -> None:
         calls.append(track)
         if len(calls) == 1:
             action(track)
@@ -56,11 +59,17 @@ def _on_row_read(monkeypatch, action):
     return calls
 
 
-def _db_path(client) -> Path:
+def _db_path(client: AppClient) -> Path:
     return Path(client.app.state.database.context.database_path)
 
 
-def _add(client, tmp_path, name="song.mp3", data=b"original-bytes" * 50, codec="mp3"):
+def _add(
+    client: AppClient,
+    tmp_path: Path,
+    name: str = "song.mp3",
+    data: bytes = b"original-bytes" * 50,
+    codec: str = "mp3",
+) -> tuple[str, Path]:
     path = tmp_path / name
     path.write_bytes(data)
     track = Track(
@@ -71,14 +80,14 @@ def _add(client, tmp_path, name="song.mp3", data=b"original-bytes" * 50, codec="
     return track.uuid_id, path
 
 
-def _unknown_body(uuid_id: str, client) -> dict:
+def _unknown_body(uuid_id: str, client: AppClient) -> dict:
     """The exact 404 an unknown uuid answers, re-keyed to ``uuid_id``."""
     r = client.get(f"/tracks/{UNKNOWN}/stream")
     assert r.status_code == 404
     return {"detail": r.json()["detail"].replace(UNKNOWN, uuid_id)}
 
 
-def _install_coordinator(client, transcode_fn) -> EncoderCoordinator:
+def _install_coordinator(client: AppClient, transcode_fn: TranscodeFn) -> EncoderCoordinator:
     """The app's coordinator, rebuilt around a fake transcode (no ffmpeg)."""
     old: EncoderCoordinator = client.app.state.encoder_coordinator
     coordinator = EncoderCoordinator(
@@ -96,8 +105,8 @@ def _install_coordinator(client, transcode_fn) -> EncoderCoordinator:
     return coordinator
 
 
-def _fake_transcode(calls):
-    def transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
+def _fake_transcode(calls: list[Path]) -> TranscodeFn:
+    def transcode(src: Path, dst: Path, bitrate: int, options: object | None = None) -> bool:
         calls.append(Path(src))
         if not Path(src).exists():
             return False
@@ -108,7 +117,7 @@ def _fake_transcode(calls):
     return transcode
 
 
-def _evict(client, uuid_id):
+def _evict(client: AppClient, uuid_id: str) -> None:
     client.app.state.encoded_cache.remove_all_for_uuid(uuid_id)
     if client.app.state.default_cache is not None:
         client.app.state.default_cache.remove_all_for_uuid(uuid_id)
@@ -117,7 +126,9 @@ def _evict(client, uuid_id):
 # ── Pending deletion and tombstones before any open ──────────────────────────
 
 
-def test_a_pending_track_answers_410_and_opens_nothing(client, tmp_path, opened):
+def test_a_pending_track_answers_410_and_opens_nothing(
+    client: AppClient, tmp_path: Path, opened: list[tuple[Path, BinaryIO]]
+) -> None:
     uuid_id, _ = _add(client, tmp_path)
     mark_pending_deletion(_db_path(client), uuid_id)
 
@@ -130,7 +141,9 @@ def test_a_pending_track_answers_410_and_opens_nothing(client, tmp_path, opened)
     assert opened == []
 
 
-def test_a_tombstoned_track_answers_exactly_like_an_unknown_one(client, tmp_path, opened):
+def test_a_tombstoned_track_answers_exactly_like_an_unknown_one(
+    client: AppClient, tmp_path: Path, opened: list[tuple[Path, BinaryIO]]
+) -> None:
     uuid_id, _ = _add(client, tmp_path)
     assert delete_track(client.app.state.admin_library, uuid_id)
 
@@ -144,7 +157,12 @@ def test_a_tombstoned_track_answers_exactly_like_an_unknown_one(client, tmp_path
 # ── Races at the pause between row read and open (deletion half) ────────────
 
 
-def test_a_deletion_committed_after_the_row_read_answers_404(client, tmp_path, monkeypatch, opened):
+def test_a_deletion_committed_after_the_row_read_answers_404(
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     uuid_id, _ = _add(client, tmp_path)
     _on_row_read(monkeypatch, lambda t: delete_track(client.app.state.admin_library, uuid_id))
 
@@ -156,8 +174,11 @@ def test_a_deletion_committed_after_the_row_read_answers_404(client, tmp_path, m
 
 
 def test_a_marker_planted_after_the_row_read_answers_410_and_closes_the_file(
-    client, tmp_path, monkeypatch, opened
-):
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     # The master is still in place, so the open succeeds; the re-read refuses it.
     uuid_id, _ = _add(client, tmp_path)
     _on_row_read(monkeypatch, lambda t: mark_pending_deletion(_db_path(client), uuid_id))
@@ -169,11 +190,16 @@ def test_a_marker_planted_after_the_row_read_answers_410_and_closes_the_file(
     assert all(f.closed for _, f in opened)
 
 
-def test_a_master_moved_to_quarantine_is_never_opened(client, tmp_path, monkeypatch, opened):
+def test_a_master_moved_to_quarantine_is_never_opened(
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     uuid_id, master = _add(client, tmp_path)
     quarantine = tmp_path / ".deleting" / f"{uuid_id}.mp3"
 
-    def delete_pending(track):
+    def delete_pending(track: object) -> None:
         mark_pending_deletion(_db_path(client), uuid_id)
         quarantine.parent.mkdir(parents=True)
         master.rename(quarantine)
@@ -192,13 +218,16 @@ def test_a_master_moved_to_quarantine_is_never_opened(client, tmp_path, monkeypa
 
 
 def test_a_late_encode_for_a_pending_track_answers_410_not_500(
-    client, tmp_path, monkeypatch, opened
-):
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     calls: list[Path] = []
     _install_coordinator(client, _fake_transcode(calls))
     uuid_id, _ = _add(client, tmp_path)
 
-    def delete_pending(track):
+    def delete_pending(track: object) -> None:
         mark_pending_deletion(_db_path(client), uuid_id)
         _evict(client, uuid_id)
 
@@ -213,13 +242,16 @@ def test_a_late_encode_for_a_pending_track_answers_410_not_500(
 
 
 def test_a_late_encode_for_a_deleted_track_answers_404_not_500(
-    client, tmp_path, monkeypatch, opened
-):
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     calls: list[Path] = []
     _install_coordinator(client, _fake_transcode(calls))
     uuid_id, _ = _add(client, tmp_path)
 
-    def delete(track):
+    def delete(track: object) -> None:
         delete_track(client.app.state.admin_library, uuid_id)
         _evict(client, uuid_id)
 
@@ -232,7 +264,9 @@ def test_a_late_encode_for_a_deleted_track_answers_404_not_500(
     assert not client.app.state.encoded_cache.has(uuid_id, "128")
 
 
-def test_an_encode_failure_for_a_pending_track_answers_410_not_500(client, tmp_path, monkeypatch):
+def test_an_encode_failure_for_a_pending_track_answers_410_not_500(
+    client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _install_coordinator(client, lambda src, dst, bitrate, options=None: False)
     uuid_id, _ = _add(client, tmp_path)
     _on_row_read(monkeypatch, lambda t: mark_pending_deletion(_db_path(client), uuid_id))
@@ -242,7 +276,9 @@ def test_an_encode_failure_for_a_pending_track_answers_410_not_500(client, tmp_p
     assert r.status_code == 410
 
 
-def test_an_encode_failure_for_a_live_unchanged_track_keeps_the_existing_500(client, tmp_path):
+def test_an_encode_failure_for_a_live_unchanged_track_keeps_the_existing_500(
+    client: AppClient, tmp_path: Path
+) -> None:
     _install_coordinator(client, lambda src, dst, bitrate, options=None: False)
     uuid_id, _ = _add(client, tmp_path)
 
@@ -252,7 +288,9 @@ def test_an_encode_failure_for_a_live_unchanged_track_keeps_the_existing_500(cli
     assert str(tmp_path) not in r.text
 
 
-def test_a_cached_encode_of_a_pending_track_is_not_served(client, tmp_path):
+def test_a_cached_encode_of_a_pending_track_is_not_served(
+    client: AppClient, tmp_path: Path
+) -> None:
     calls: list[Path] = []
     _install_coordinator(client, _fake_transcode(calls))
     uuid_id, _ = _add(client, tmp_path)
@@ -268,8 +306,11 @@ def test_a_cached_encode_of_a_pending_track_is_not_served(client, tmp_path):
 
 
 def test_an_ordinary_stream_reads_one_row_and_serves_the_master(
-    client, tmp_path, monkeypatch, opened
-):
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     uuid_id, master = _add(client, tmp_path)
     calls = _on_row_read(monkeypatch, lambda t: None)
 
@@ -284,11 +325,13 @@ def test_an_ordinary_stream_reads_one_row_and_serves_the_master(
 # ── One retry on a path change or a replaced master ──────────────────────────
 
 
-def _revision(client, uuid_id) -> int:
+def _revision(client: AppClient, uuid_id: str) -> int:
     return sql_rows(client, "SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,))[0][0]
 
 
-def _commit_row(client, uuid_id, *, file_path=None, codec=None) -> int:
+def _commit_row(
+    client: AppClient, uuid_id: str, *, file_path: Path | None = None, codec: str | None = None
+) -> int:
     """Commit a new row revision (optionally a new path / codec), as the
     in-place writers do *before* they touch the file. Returns the revision."""
     sql_rows(
@@ -303,13 +346,16 @@ def _commit_row(client, uuid_id, *, file_path=None, codec=None) -> int:
 
 
 def test_a_relocation_after_the_row_read_retries_once_and_serves_the_new_path(
-    client, tmp_path, monkeypatch, opened
-):
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     original = b"the-real-master" * 40
     uuid_id, old_path = _add(client, tmp_path, data=original)
     new_path = tmp_path / "Artist" / "song.mp3"
 
-    def relocate(track):
+    def relocate(track: object) -> None:
         new_path.parent.mkdir()
         old_path.rename(new_path)
         _commit_row(client, uuid_id, file_path=new_path)
@@ -327,13 +373,16 @@ def test_a_relocation_after_the_row_read_retries_once_and_serves_the_new_path(
 
 
 def test_a_conversion_commit_to_a_new_path_retries_once_with_the_new_headers(
-    client, tmp_path, monkeypatch, opened
-):
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     uuid_id, old_path = _add(client, tmp_path)
     converted = tmp_path / "song.m4a"
     revisions = {}
 
-    def convert(track):
+    def convert(track: object) -> None:
         converted.write_bytes(b"alac-master-bytes" * 30)
         revisions["new"] = _commit_row(client, uuid_id, file_path=converted, codec="alac")
         _evict(client, uuid_id)
@@ -350,11 +399,16 @@ def test_a_conversion_commit_to_a_new_path_retries_once_with_the_new_headers(
     assert len(calls) == 2
 
 
-def test_an_in_place_conversion_commit_retries_once(client, tmp_path, monkeypatch, opened):
+def test_an_in_place_conversion_commit_retries_once(
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     uuid_id, master = _add(client, tmp_path)
     revisions = {}
 
-    def convert_in_place(track):
+    def convert_in_place(track: object) -> None:
         revisions["new"] = _commit_row(client, uuid_id, codec="alac")  # DB first ...
         staged = tmp_path / "staged.tmp"
         staged.write_bytes(b"in-place-converted" * 30)
@@ -374,13 +428,13 @@ def test_an_in_place_conversion_commit_retries_once(client, tmp_path, monkeypatc
 
 
 def test_an_in_place_conversion_racing_a_transcode_drops_the_late_encode_and_retries(
-    client, tmp_path, monkeypatch
-):
+    client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     transcodes: list[Path] = []
     _install_coordinator(client, _fake_transcode(transcodes))
     uuid_id, master = _add(client, tmp_path)
 
-    def convert_in_place(track):
+    def convert_in_place(track: object) -> None:
         _commit_row(client, uuid_id, codec="alac")
         staged = tmp_path / "staged.tmp"
         staged.write_bytes(b"in-place-converted" * 30)
@@ -398,14 +452,17 @@ def test_an_in_place_conversion_racing_a_transcode_drops_the_late_encode_and_ret
 
 
 def test_an_in_place_edit_keeps_the_earlier_revision_in_the_headers(
-    client, tmp_path, monkeypatch, opened
-):
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     # `_inplace` tag writes commit the DB, then os.replace, and evict
     # nothing: the bytes may be newer than the header, never older.
     uuid_id, master = _add(client, tmp_path)
     before = _revision(client, uuid_id)
 
-    def edit_in_place(track):
+    def edit_in_place(track: object) -> None:
         _commit_row(client, uuid_id)
         staged = tmp_path / "staged.tmp"
         staged.write_bytes(b"retagged-bytes" * 30)
@@ -420,12 +477,17 @@ def test_an_in_place_edit_keeps_the_earlier_revision_in_the_headers(
     assert len(calls) == 1
 
 
-def test_db_only_edits_after_the_row_read_do_not_retry(client, tmp_path, monkeypatch, opened):
+def test_db_only_edits_after_the_row_read_do_not_retry(
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     # Never compare `revision`; two quick PATCHes must not 404 a live track.
     uuid_id, master = _add(client, tmp_path)
     before = _revision(client, uuid_id)
 
-    def two_edits(track):
+    def two_edits(track: object) -> None:
         _commit_row(client, uuid_id)
         _commit_row(client, uuid_id)
 
@@ -440,13 +502,16 @@ def test_db_only_edits_after_the_row_read_do_not_retry(client, tmp_path, monkeyp
 
 
 def test_a_second_relocation_during_the_retry_gives_up_without_a_third_attempt(
-    client, tmp_path, monkeypatch, opened
-):
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     uuid_id, first = _add(client, tmp_path)
     paths = [first, tmp_path / "second.mp3", tmp_path / "third.mp3"]
     calls: list[Track] = []
 
-    def relocate_every_time(track):
+    def relocate_every_time(track: Track) -> None:
         calls.append(track)
         src, dst = paths[len(calls) - 1], paths[len(calls)]
         src.rename(dst)
@@ -468,14 +533,17 @@ def test_a_second_relocation_during_the_retry_gives_up_without_a_third_attempt(
 
 
 def test_a_database_error_in_the_post_open_re_read_closes_the_file(
-    client, tmp_path, monkeypatch, opened
-):
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     uuid_id, _ = _add(client, tmp_path)
     database = client.app.state.database
     real = type(database).is_pending_deletion
     broken = {"on": False}
 
-    def flaky(self, *args, **kwargs):
+    def flaky(self: object, *args: object, **kwargs: object) -> bool:
         if broken["on"]:
             raise sqlite3.OperationalError("database is locked")
         return real(self, *args, **kwargs)
@@ -505,11 +573,11 @@ def test_a_database_error_in_the_post_open_re_read_closes_the_file(
     ids=["EACCES", "EISDIR", "EMFILE", "EIO"],
 )
 def test_an_open_error_on_a_track_marked_meanwhile_answers_410(
-    client, tmp_path, monkeypatch, error
-):
+    client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: OSError
+) -> None:
     uuid_id, _ = _add(client, tmp_path)
 
-    def failing(path):
+    def failing(path: object) -> NoReturn:
         mark_pending_deletion(_db_path(client), uuid_id)  # the deletion began
         raise error
 
@@ -540,12 +608,16 @@ _TRANSIENT_IDS = ["EISDIR", "EMFILE", "EIO"]
 
 @pytest.mark.parametrize("error", _TRANSIENT, ids=_TRANSIENT_IDS)
 def test_an_open_error_on_a_live_track_answers_503_without_a_path(
-    client, tmp_path, monkeypatch, caplog, error
-):
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: OSError,
+) -> None:
     # A transient error is not proof of absence.
     uuid_id, _ = _add(client, tmp_path)
 
-    def failing(path):
+    def failing(path: Path) -> NoReturn:
         raise type(error)(error.errno, error.strerror, str(path))
 
     monkeypatch.setattr(track_source, "_open_source", failing)
@@ -568,8 +640,12 @@ def test_an_open_error_on_a_live_track_answers_503_without_a_path(
     ids=["EACCES", "EPERM"],
 )
 def test_a_refused_open_on_a_live_track_says_the_permission_sentence(
-    client, tmp_path, monkeypatch, caplog, error
-):
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: OSError,
+) -> None:
     """A refusal of access is final, with the one sentence in the error shape and
     no path; the operator reads one line, and the generic warning is not written."""
     from app.core import permission_refusal
@@ -577,7 +653,7 @@ def test_a_refused_open_on_a_live_track_says_the_permission_sentence(
     monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
     uuid_id, _ = _add(client, tmp_path)
 
-    def failing(path):
+    def failing(path: Path) -> NoReturn:
         raise type(error)(error.errno, error.strerror, str(path))
 
     monkeypatch.setattr(track_source, "_open_source", failing)
@@ -612,8 +688,12 @@ def test_a_refused_open_on_a_live_track_says_the_permission_sentence(
 
 @pytest.mark.parametrize("look", ["is_symlink", "exists"])
 def test_a_refusal_met_under_the_encoders_lock_says_the_permission_sentence(
-    client, tmp_path, monkeypatch, caplog, look
-):
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    look: str,
+) -> None:
     """A transcode that waited for the same key's lock finds access to the master
     revoked at the encoder's own look: the answer is the one sentence, no 500, and
     no tool started."""
@@ -626,7 +706,7 @@ def test_a_refusal_met_under_the_encoders_lock_says_the_permission_sentence(
     lock = coordinator._key_lock(uuid_id, "128")
     real = getattr(Path, look)
 
-    def refused_while_the_lock_is_held(self, *args, **kwargs):
+    def refused_while_the_lock_is_held(self: Path, *args: object, **kwargs: object) -> bool:
         if self == master and lock.locked():
             raise PermissionError(13, "Permission denied", str(self))
         return real(self, *args, **kwargs)
@@ -658,10 +738,12 @@ def test_a_refusal_met_under_the_encoders_lock_says_the_permission_sentence(
     [FileNotFoundError(2, "No such file or directory"), NotADirectoryError(20, "Not a directory")],
     ids=["ENOENT", "ENOTDIR"],
 )
-def test_a_passthrough_open_that_finds_no_file_answers_404(client, tmp_path, monkeypatch, error):
+def test_a_passthrough_open_that_finds_no_file_answers_404(
+    client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: OSError
+) -> None:
     uuid_id, _ = _add(client, tmp_path)
 
-    def failing(path):
+    def failing(path: Path) -> NoReturn:
         raise type(error)(error.errno, error.strerror, str(path))
 
     monkeypatch.setattr(track_source, "_open_source", failing)
@@ -673,11 +755,13 @@ def test_a_passthrough_open_that_finds_no_file_answers_404(client, tmp_path, mon
     assert str(tmp_path) not in r.text
 
 
-def test_a_master_unlinked_before_the_passthrough_open_answers_404(client, tmp_path, monkeypatch):
+def test_a_master_unlinked_before_the_passthrough_open_answers_404(
+    client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id, master = _add(client, tmp_path)
     real = track_source._open_source
 
-    def unlink_then_open(path):
+    def unlink_then_open(path: Path) -> BinaryIO:
         Path(path).unlink()  # a real FileNotFoundError from the real open
         return real(path)
 
@@ -690,11 +774,11 @@ def test_a_master_unlinked_before_the_passthrough_open_answers_404(client, tmp_p
 
 
 def test_an_open_error_on_a_track_tombstoned_meanwhile_answers_like_an_unknown_one(
-    client, tmp_path, monkeypatch
-):
+    client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id, _ = _add(client, tmp_path)
 
-    def failing(path):
+    def failing(path: object) -> NoReturn:
         delete_track(client.app.state.admin_library, uuid_id)  # the deletion committed
         raise PermissionError(13, "Permission denied")
 
@@ -707,15 +791,18 @@ def test_an_open_error_on_a_track_tombstoned_meanwhile_answers_like_an_unknown_o
 
 
 def test_a_relocation_with_an_open_error_retries_once_and_serves_the_new_path(
-    client, tmp_path, monkeypatch, opened
-):
+    client: AppClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    opened: list[tuple[Path, BinaryIO]],
+) -> None:
     original = b"the-real-master" * 40
     uuid_id, old_path = _add(client, tmp_path, data=original)
     new_path = tmp_path / "Artist" / "song.mp3"
     spy = track_source._open_source  # the `opened` recorder
     attempts: list[Path] = []
 
-    def failing_first(path):
+    def failing_first(path: Path) -> BinaryIO:
         attempts.append(Path(path))
         if len(attempts) == 1:
             new_path.parent.mkdir()
@@ -734,15 +821,15 @@ def test_a_relocation_with_an_open_error_retries_once_and_serves_the_new_path(
 
 
 def test_a_pruned_cache_file_on_a_transcoded_stream_answers_503_not_404(
-    client, tmp_path, monkeypatch
-):
+    client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls: list[Path] = []
     _install_coordinator(client, _fake_transcode(calls))
     uuid_id, master = _add(client, tmp_path)
     real = track_source._open_source
     pruned: list[Path] = []
 
-    def prune_then_open(path):
+    def prune_then_open(path: Path) -> BinaryIO:
         if Path(path) != master:
             pruned.append(Path(path))
             Path(path).unlink()  # the cache prune wins the race: a real FNF
@@ -765,8 +852,8 @@ def test_a_pruned_cache_file_on_a_transcoded_stream_answers_503_not_404(
 
 @pytest.mark.parametrize("quality", [None, "128"], ids=["original", "transcoded"])
 def test_a_master_that_is_a_symbolic_link_answers_404_and_serves_nothing(
-    client, tmp_path, opened, quality
-):
+    client: AppClient, tmp_path: Path, opened: list[tuple[Path, BinaryIO]], quality: str | None
+) -> None:
     """Imports refuse links; a master put in place by hand as a link to a real
     audio file is neither streamed nor downloaded, at the original or a preset."""
     calls: list[Path] = []
@@ -788,7 +875,9 @@ def test_a_master_that_is_a_symbolic_link_answers_404_and_serves_nothing(
 
 
 @pytest.mark.parametrize("quality", [None, "128"], ids=["original", "transcoded"])
-def test_a_master_under_a_linked_library_folder_still_streams(client, tmp_path, opened, quality):
+def test_a_master_under_a_linked_library_folder_still_streams(
+    client: AppClient, tmp_path: Path, opened: list[tuple[Path, BinaryIO]], quality: str | None
+) -> None:
     """Only the last component is checked: a library folder that is itself a
     link (or a mounted disk) keeps working."""
     calls: list[Path] = []
@@ -810,7 +899,9 @@ def test_a_master_under_a_linked_library_folder_still_streams(client, tmp_path, 
         assert r.content == b"aac:" + master.read_bytes()[:32]
 
 
-def test_a_cached_preset_is_not_served_once_the_master_is_a_link(client, tmp_path, opened):
+def test_a_cached_preset_is_not_served_once_the_master_is_a_link(
+    client: AppClient, tmp_path: Path, opened: list[tuple[Path, BinaryIO]]
+) -> None:
     """A preset cached while the master was a real file is not served after
     the master was replaced by hand with a link: the link check comes before
     the cache is consulted."""
@@ -833,8 +924,8 @@ def test_a_cached_preset_is_not_served_once_the_master_is_a_link(client, tmp_pat
 
 
 def test_a_master_under_a_linked_library_folder_is_still_served_from_the_cache(
-    client, tmp_path, opened
-):
+    client: AppClient, tmp_path: Path, opened: list[tuple[Path, BinaryIO]]
+) -> None:
     calls: list[Path] = []
     _install_coordinator(client, _fake_transcode(calls))
     disk = tmp_path / "disk"
@@ -855,7 +946,7 @@ def test_a_master_under_a_linked_library_folder_is_still_served_from_the_cache(
 # ── one name per meaning ───────────────────────────────────────────────────
 
 
-def test_the_stream_refusal_does_not_share_the_mutator_exceptions_name():
+def test_the_stream_refusal_does_not_share_the_mutator_exceptions_name() -> None:
     from app.database.deletion import TrackPendingDeletion as MutatorRefusal
 
     assert not hasattr(track_source, "TrackPendingDeletion")

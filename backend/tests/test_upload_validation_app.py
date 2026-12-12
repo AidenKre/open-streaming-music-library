@@ -8,15 +8,21 @@ No sleeps: a thread test waits on an event the fake probe sets (bounded)."""
 
 import logging
 import threading
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future
-from typing import ClassVar
+from pathlib import Path
+from typing import ClassVar, NoReturn, Unpack
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.fast_upload import FastDecision
 from app.services import identity_worker as identity_worker_mod
 from app.services import upload_validation as upload_validation_mod
+from app.services.startup_recovery import StartupStep
 from app.services.upload_validation import UploadValidationWorker, reconcile_upload_validation
+from tests.conftest import ConfigureApp
+from tests.database_fixtures import OwnedTestDatabase
 from tests.recovery_steps import capture_steps, named
 from tests.upload_validation_fixtures import (
     BOOT,
@@ -24,6 +30,7 @@ from tests.upload_validation_fixtures import (
     CheckPool,
     FakeProbe,
     FakeRegistry,
+    ProbeKwargs,
     item_row,
     make_worker,
     stage_item,
@@ -35,23 +42,23 @@ ON = {"ENABLE_UPLOAD_VALIDATION_WORKER": "true"}
 
 
 @pytest.fixture
-def root(uploads_root):
+def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
 @pytest.fixture
-def check_pool(db):
+def check_pool(db: OwnedTestDatabase) -> Iterator[CheckPool]:
     setup = CheckPool(db)
     yield setup
     setup.close()
 
 
 class SignalProbe(FakeProbe):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.called = threading.Event()
 
-    def __call__(self, path, **kwargs):
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         try:
             return super().__call__(path, **kwargs)
         finally:
@@ -61,12 +68,14 @@ class SignalProbe(FakeProbe):
 # ── the thread ────────────────────────────────────────────────────────────
 
 
-def test_the_thread_validates_what_is_queued_and_stops_on_request(db, root, check_pool):
+def test_the_thread_validates_what_is_queued_and_stops_on_request(
+    db: OwnedTestDatabase, root: Path, check_pool: CheckPool
+) -> None:
     staged = stage_item(db, root)
     finished = threading.Event()
-    real_finish = db.finish_upload_validation
+    real_finish: Callable[..., bool | FastDecision | None] = db.finish_upload_validation
 
-    def finish(**kwargs):
+    def finish(**kwargs: object) -> bool | FastDecision | None:
         try:
             return real_finish(**kwargs)
         finally:
@@ -87,7 +96,9 @@ def test_the_thread_validates_what_is_queued_and_stops_on_request(db, root, chec
     assert item_row(db, staged)["state"] == "review_ready"
 
 
-def test_an_idle_thread_wakes_for_new_work_without_waiting_out_its_poll(db, root, check_pool):
+def test_an_idle_thread_wakes_for_new_work_without_waiting_out_its_poll(
+    db: OwnedTestDatabase, root: Path, check_pool: CheckPool
+) -> None:
     probe = SignalProbe()
     worker = check_pool.worker(db, root, probe=probe, idle_poll_s=3600)
     worker.start()
@@ -99,7 +110,9 @@ def test_an_idle_thread_wakes_for_new_work_without_waiting_out_its_poll(db, root
         assert worker.stop(timeout=WAIT_S)
 
 
-def test_a_stop_during_a_process_step_kills_it_and_writes_nothing(db, root):
+def test_a_stop_during_a_process_step_kills_it_and_writes_nothing(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root)
     registry = FakeRegistry()
     probe = FakeProbe()
@@ -119,14 +132,16 @@ def test_a_stop_during_a_process_step_kills_it_and_writes_nothing(db, root):
     )
 
 
-def test_a_worker_never_started_joins_at_once(db, root):
+def test_a_worker_never_started_joins_at_once(db: OwnedTestDatabase, root: Path) -> None:
     worker = make_worker(db, root)
 
     assert worker.join(timeout=0)
     assert worker.done.done()
 
 
-def test_a_second_start_is_an_error(db, root, check_pool):
+def test_a_second_start_is_an_error(
+    db: OwnedTestDatabase, root: Path, check_pool: CheckPool
+) -> None:
     worker = check_pool.worker(db, root, idle_poll_s=3600)
     worker.start()
     try:
@@ -139,7 +154,9 @@ def test_a_second_start_is_an_error(db, root, check_pool):
 # ── the startup reclaim step ──────────────────────────────────────────────
 
 
-def test_the_reclaim_step_requeues_only_items_left_by_a_dead_process(db, root):
+def test_the_reclaim_step_requeues_only_items_left_by_a_dead_process(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     dead = stage_item(db, root, lease=DEAD_BOOT)
     mine = stage_item(db, root, lease=BOOT)
     other_state = stage_item(db, root, state="review_ready", lease=DEAD_BOOT)
@@ -157,12 +174,14 @@ def test_the_reclaim_step_requeues_only_items_left_by_a_dead_process(db, root):
 # ── the app's lifespan ────────────────────────────────────────────────────
 
 
-def test_the_worker_is_off_unless_enabled(configure_app):
+def test_the_worker_is_off_unless_enabled(configure_app: ConfigureApp) -> None:
     with TestClient(configure_app().app) as c:
         assert c.app.state.upload_validation_worker is None
 
 
-def test_the_enabled_worker_runs_while_the_app_runs_and_stops_with_it(configure_app, tmp_path):
+def test_the_enabled_worker_runs_while_the_app_runs_and_stops_with_it(
+    configure_app: ConfigureApp, tmp_path: Path
+) -> None:
     with TestClient(configure_app(env=ON).app) as c:
         workers = c.app.state.upload_validation_worker
         assert len(workers) == max(2, c.app.state.work_pool.hard_maximum)
@@ -174,8 +193,8 @@ def test_the_enabled_worker_runs_while_the_app_runs_and_stops_with_it(configure_
 
 
 def test_the_reclaim_step_runs_after_the_receipts_and_before_the_reservations(
-    configure_app, monkeypatch
-):
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app()
     captured = capture_steps(main, monkeypatch)
     with TestClient(main.app):
@@ -193,7 +212,7 @@ class FakeValidation:
     instances: ClassVar[list["FakeValidation"]] = []
     events: ClassVar[list[str]] = []
 
-    def __init__(self, database, **kwargs):
+    def __init__(self, database: object, **kwargs: object) -> None:
         self.kwargs = kwargs
         self.done: Future = Future()
         self.alive = False
@@ -201,45 +220,47 @@ class FakeValidation:
         self.wakes = 0
         FakeValidation.instances.append(self)
 
-    def start(self):
+    def start(self) -> None:
         FakeValidation.events.append("validation start")
         self.alive = True
 
-    def request_stop(self):
+    def request_stop(self) -> None:
         FakeValidation.events.append("validation request_stop")
 
-    def wake(self):
+    def wake(self) -> None:
         self.wakes += 1
 
-    def join(self, timeout=None):
+    def join(self, timeout: object | None = None) -> bool:
         FakeValidation.events.append("validation join")
         if self.join_ends_thread:
             self.finish()
         return not self.alive
 
-    def finish(self):
+    def finish(self) -> None:
         self.alive = False
         if not self.done.done():
             self.done.set_result(None)
 
-    def stop(self, timeout=None):
+    def stop(self, timeout: object | None = None) -> bool:
         self.request_stop()
         return self.join(timeout)
 
-    def is_alive(self):
+    def is_alive(self) -> bool:
         return self.alive
 
 
 @pytest.fixture
-def fake_validation(monkeypatch):
+def fake_validation(monkeypatch: pytest.MonkeyPatch) -> type[FakeValidation]:
     FakeValidation.instances, FakeValidation.events = [], []
     monkeypatch.setattr(upload_validation_mod, "UploadValidationWorker", FakeValidation)
     return FakeValidation
 
 
 def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
-    configure_app, fake_validation, monkeypatch
-):
+    configure_app: ConfigureApp,
+    fake_validation: type[FakeValidation],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     main = configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"})
     real_recovery = main.run_startup_recovery
     real = {
@@ -247,12 +268,12 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
         for name in ("start", "request_stop", "join")
     }
 
-    def recovery(steps):
+    def recovery(steps: Sequence[StartupStep]) -> None:
         fake_validation.events.append("recovery")
         return real_recovery(steps)
 
-    def spy(name):
-        def wrapper(self, *args, **kwargs):
+    def spy(name: str) -> Callable[..., object]:
+        def wrapper(self: object, *args: object, **kwargs: object) -> object:
             fake_validation.events.append(f"identity {name}")
             return real[name](self, *args, **kwargs)
 
@@ -279,8 +300,8 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
 
 
 def test_the_instance_lock_is_kept_until_a_slow_validation_worker_ends(
-    configure_app, fake_validation, tmp_path
-):
+    configure_app: ConfigureApp, fake_validation: type[FakeValidation], tmp_path: Path
+) -> None:
     with TestClient(configure_app(env=ON).app):
         worker = fake_validation.instances[0]
         worker.join_ends_thread = False
@@ -292,9 +313,12 @@ def test_the_instance_lock_is_kept_until_a_slow_validation_worker_ends(
 
 
 def test_a_failing_startup_after_the_worker_started_stops_it_and_frees_the_lock(
-    configure_app, fake_validation, monkeypatch, tmp_path
-):
-    def failing_start(self):
+    configure_app: ConfigureApp,
+    fake_validation: type[FakeValidation],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    def failing_start(self: identity_worker_mod.AudioIdentityWorker) -> NoReturn:
         raise RuntimeError("identity worker could not start")
 
     monkeypatch.setattr(identity_worker_mod.AudioIdentityWorker, "start", failing_start)
@@ -310,7 +334,9 @@ def test_a_failing_startup_after_the_worker_started_stops_it_and_frees_the_lock(
     assert not _lock_is_held(tmp_path / "data")
 
 
-def test_a_completed_transfer_wakes_the_worker(configure_app, fake_validation):
+def test_a_completed_transfer_wakes_the_worker(
+    configure_app: ConfigureApp, fake_validation: type[FakeValidation]
+) -> None:
     import hashlib
 
     from tests.upload_stream import put
@@ -348,13 +374,15 @@ IDENTITY_OFF_WARNING = (
 )
 
 
-def _identity_off_lines(caplog):
+def _identity_off_lines(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if r.getMessage() == IDENTITY_OFF_WARNING]
 
 
 def test_with_the_identity_worker_off_start_up_warns_once_and_the_checker_knows(
-    configure_app, fake_validation, caplog
-):
+    configure_app: ConfigureApp,
+    fake_validation: type[FakeValidation],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     main = configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "false"})
 
     with caplog.at_level(logging.DEBUG), TestClient(main.app):
@@ -367,8 +395,10 @@ def test_with_the_identity_worker_off_start_up_warns_once_and_the_checker_knows(
 
 
 def test_with_the_identity_worker_on_start_up_does_not_warn_and_the_checker_knows(
-    configure_app, fake_validation, caplog
-):
+    configure_app: ConfigureApp,
+    fake_validation: type[FakeValidation],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     main = configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"})
 
     with caplog.at_level(logging.DEBUG), TestClient(main.app):

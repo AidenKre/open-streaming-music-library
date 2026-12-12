@@ -73,8 +73,10 @@ in this matrix; these run real ffmpeg where marked):
   ``tests/test_startup_recovery_order.py`` compares with main.py's.
 """
 
+from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import pytest
 
@@ -89,6 +91,8 @@ from tests.replace_matrix_rig import (
     RUNTIME_PATHS,
     WRITERS,
     Expect,
+    World,
+    Writer,
     build_world,
     check_evidence,
     check_final,
@@ -98,6 +102,9 @@ from tests.replace_matrix_rig import (
     master,
     meet_at_runtime,
 )
+from tests.rows import must
+
+ReplaceWorlds = Callable[[Path, Writer], World]
 
 # --- the steps of an undisturbed run --------------------------------------------------------------
 
@@ -190,7 +197,9 @@ CLEAN_END = {
 
 
 @pytest.mark.parametrize("name", list(WRITERS))
-def test_an_undisturbed_run_takes_its_steps_in_this_order(tmp_path, replace_worlds, name):
+def test_an_undisturbed_run_takes_its_steps_in_this_order(
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str
+) -> None:
     world = replace_worlds(tmp_path, WRITERS[name])
 
     world.run_writer()
@@ -208,7 +217,7 @@ def test_an_undisturbed_run_takes_its_steps_in_this_order(tmp_path, replace_worl
     check_settled(world, CLEAN_END[name])
 
 
-def _shape(world) -> dict:
+def _shape(world: World) -> dict:
     """A world as its writer finds it, with the music folder's own path taken out."""
     music = str(world.music)
     return {
@@ -227,7 +236,9 @@ def _shape(world) -> dict:
 
 
 @pytest.mark.parametrize("name", list(WRITERS))
-def test_a_world_does_not_depend_on_the_worlds_built_before_it(tmp_path, monkeypatch, name):
+def test_a_world_does_not_depend_on_the_worlds_built_before_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
     """The rig builds each writer's seeded database once per test process. A
     world built later in the process must be the same world: the same folders
     and files, the same rows, and its undisturbed run takes the same steps."""
@@ -243,7 +254,9 @@ def test_a_world_does_not_depend_on_the_worlds_built_before_it(tmp_path, monkeyp
     assert shapes[0] == shapes[1] == shapes[2]
 
 
-def test_two_writers_that_differ_only_in_their_old_audio_get_their_own_seed(tmp_path, monkeypatch):
+def test_two_writers_that_differ_only_in_their_old_audio_get_their_own_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The seed cache is keyed on the whole writer, so a variant with another
     old file (same name and paths) never gets the seed of a writer built before
     it in the same process."""
@@ -254,7 +267,7 @@ def test_two_writers_that_differ_only_in_their_old_audio_get_their_own_seed(tmp_
         folder.mkdir()
         with monkeypatch.context() as patch, ExitStack() as cleanup:
             world = build_world(folder, patch, writer, cleanup=cleanup)
-            worlds.append((world.old.read_bytes(), world.identity()["exact_digest"]))
+            worlds.append((world.old.read_bytes(), must(world.identity())["exact_digest"]))
     assert worlds[0][0] == master("A", *WRITERS["W1"].old_tags)
     assert worlds[1][0] == master("Z", *variant.old_tags)
     assert worlds[0][1] != worlds[1][1]
@@ -388,7 +401,7 @@ ALL_CELLS = [
 DISTINCT_CELLS = [param for param in ALL_CELLS if not param.values[1].same_as_previous]
 
 
-def test_every_step_of_every_writer_has_a_cell():
+def test_every_step_of_every_writer_has_a_cell() -> None:
     """A step that changes the disk or the database and has no kill before it
     would be a hole in the matrix (evictions, and the first folder made, change
     nothing a new process reads)."""
@@ -402,7 +415,7 @@ def test_every_step_of_every_writer_has_a_cell():
         assert [(c.step, c.nth) for c in CELLS[name]] == expected, name
 
 
-def test_the_rig_classifies_real_database_methods_only():
+def test_the_rig_classifies_real_database_methods_only() -> None:
     """The rig refuses a database call it has not classified as a read or a
     write; a name in its lists that the class no longer has would hide that."""
     for name in sorted(DB_READS | DB_WRITES):
@@ -414,7 +427,9 @@ def test_the_rig_classifies_real_database_methods_only():
 
 
 @pytest.mark.parametrize("name, cell", ALL_CELLS)
-def test_a_kill_before_the_step_then_the_next_start(tmp_path, replace_worlds, name, cell):
+def test_a_kill_before_the_step_then_the_next_start(
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str, cell: Cell
+) -> None:
     world = replace_worlds(tmp_path, WRITERS[name])
     try:
         world.recorder.place(cell.step, nth=cell.nth)
@@ -437,13 +452,15 @@ _SECOND_KILL_SEEN: dict[str, dict] = {}
 
 
 @pytest.mark.parametrize("name, cell", DISTINCT_CELLS)
-def test_a_second_kill_at_any_step_of_the_next_start(tmp_path, monkeypatch, name, cell):
+def test_a_second_kill_at_any_step_of_the_next_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, cell: Cell
+) -> None:
     """The next start is itself killed before its first step, its second, ...
     (each time on a fresh copy of the same killed writer); the start after that
     ends where an undisturbed one does. A start killed after it bumped a
     revision may have bumped it once more."""
 
-    def killed_writer(world):
+    def killed_writer(world: World) -> None:
         world.recorder.place(cell.step, nth=cell.nth)
         world.recorder.run_killed(world.run_writer)
 
@@ -465,7 +482,13 @@ def test_a_second_kill_at_any_step_of_the_next_start(tmp_path, monkeypatch, name
 
 @pytest.mark.parametrize("path", RUNTIME_PATHS)
 @pytest.mark.parametrize("name, cell", DISTINCT_CELLS)
-def test_an_interruption_the_server_survives(tmp_path, replace_worlds, name, cell, path):
+def test_an_interruption_the_server_survives(
+    tmp_path: Path,
+    replace_worlds: ReplaceWorlds,
+    name: str,
+    cell: Cell,
+    path: str,
+) -> None:
     world = replace_worlds(tmp_path, WRITERS[name])
     world.recorder.place(cell.step, nth=cell.nth)
     with pytest.raises(Crash):
@@ -493,8 +516,13 @@ def test_an_interruption_the_server_survives(tmp_path, replace_worlds, name, cel
 @pytest.mark.parametrize("path", ["edit", "conversion"])
 @pytest.mark.parametrize("name", ["W1", "W2"])
 def test_a_kill_while_the_running_server_takes_a_move_back(
-    tmp_path, replace_worlds, name, path, step, stranger
-):
+    tmp_path: Path,
+    replace_worlds: ReplaceWorlds,
+    name: str,
+    path: str,
+    step: str,
+    stranger: bool,
+) -> None:
     """A moving writer was interrupted before its move and the server lived on:
     its journal row and its staged copy are left, and nothing is at the new
     path. The same track's next edit or conversion request takes the move back:
@@ -534,7 +562,9 @@ def test_a_kill_while_the_running_server_takes_a_move_back(
 
 
 @pytest.mark.parametrize("step", ["db.delete_journal_entry", "fs.unlink T"])
-def test_a_kill_while_a_refused_move_is_taken_back_leaves_no_folder(tmp_path, replace_worlds, step):
+def test_a_kill_while_a_refused_move_is_taken_back_leaves_no_folder(
+    tmp_path: Path, replace_worlds: ReplaceWorlds, step: str
+) -> None:
     """The move itself is refused after its folder was made: the writer deletes
     its row and its staged copy. Killed between the two, the next start finds a
     staged copy no row names and nothing else: the folder the refused move made

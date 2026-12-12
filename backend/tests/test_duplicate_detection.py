@@ -7,6 +7,8 @@ that can still reach the lowest band, since the diversity only lowers a score.
 """
 
 import random
+import sqlite3
+from collections.abc import Sequence
 
 import pytest
 
@@ -19,18 +21,19 @@ from app.services.duplicate_detection import (
     prepare_fingerprint,
 )
 from app.services.fingerprinter import pack_fingerprint
+from tests.database_fixtures import OwnedTestDatabase
 from tests.fingerprint_fixtures import ALGO, BASE, EXPLICIT, fp_track, noisy, random_print
 
 
 def test_a_lookup_works_out_the_diversity_of_no_candidate_that_cannot_reach_possible(
-    db, conn, monkeypatch
-):
+    db: OwnedTestDatabase, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
     for seed in (101, 102, 103):
         fp_track(db, f"unrelated-{seed}", random_print(seed))
     worked_out = []
     real = duplicate_detection._penalty_diversity
 
-    def counting(items):
+    def counting(items: Sequence[int]) -> float:
         worked_out.append(len(items))
         return real(items)
 
@@ -43,7 +46,7 @@ def test_a_lookup_works_out_the_diversity_of_no_candidate_that_cannot_reach_poss
     assert len(worked_out) == 1  # the subject's own, once
 
 
-def _pairs():
+def _pairs() -> list[tuple[tuple[int, ...], tuple[int, ...]]]:
     """200 seeded pairs: unrelated, near copies at every error rate, and prints
     of a few repeated keys (a low diversity, so the penalty applies)."""
     rng = random.Random(7)
@@ -65,14 +68,14 @@ def _pairs():
     return pairs
 
 
-def test_a_stored_print_compares_as_its_unpacked_items_do():
+def test_a_stored_print_compares_as_its_unpacked_items_do() -> None:
     for a, b in _pairs():
         by_items = compare_fingerprints(prepare_fingerprint(a), b, EXPLICIT)
         by_bytes = compare_fingerprints(prepare_fingerprint(a), pack_fingerprint(b), EXPLICIT)
         assert by_bytes == by_items
 
 
-def test_a_pair_below_the_lowest_band_may_be_skipped_but_every_other_pair_is_unchanged():
+def test_a_pair_below_the_lowest_band_may_be_skipped_but_every_other_pair_is_unchanged() -> None:
     skipped = kept = 0
     for a, b in _pairs():
         old = compare_fingerprints(prepare_fingerprint(a), b, EXPLICIT)
@@ -88,14 +91,14 @@ def test_a_pair_below_the_lowest_band_may_be_skipped_but_every_other_pair_is_unc
     assert kept > 20 and skipped > 20  # the pairs reach both sides of the band
 
 
-def test_a_stored_print_of_a_wrong_length_is_refused():
+def test_a_stored_print_of_a_wrong_length_is_refused() -> None:
     with pytest.raises(ValueError):
         compare_fingerprints(prepare_fingerprint(BASE), pack_fingerprint(BASE)[:-1], EXPLICIT)
 
 
 def test_one_unreadable_stored_print_is_skipped_and_logged_and_the_good_match_is_found(
-    db, conn, caplog
-):
+    db: OwnedTestDatabase, conn: sqlite3.Connection, caplog: pytest.LogCaptureFixture
+) -> None:
     import logging
 
     from tests.fingerprint_fixtures import sql

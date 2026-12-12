@@ -16,16 +16,17 @@ from app.models import (
     TrackMetaData,
 )
 from app.models.client_track import ClientTrack
+from tests.conftest import AppClient
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.track_removal import delete_track
 
 
 @pytest.fixture
-def client(app_client):
+def client(app_client: AppClient) -> AppClient:
     return app_client
 
 
-def get_artist_id(client, artist_name: str) -> int:
+def get_artist_id(client: AppClient, artist_name: str) -> int:
     artists = client.app.state.admin_library.get_artists()
     for a in artists:
         if a.name.lower() == artist_name.lower():
@@ -33,7 +34,7 @@ def get_artist_id(client, artist_name: str) -> int:
     raise ValueError(f"Artist '{artist_name}' not found")
 
 
-def get_album_id(client, album_name: str, artist_name: str | None = None) -> int:
+def get_album_id(client: AppClient, album_name: str, artist_name: str | None = None) -> int:
     artist_id = None
     if artist_name:
         artist_id = get_artist_id(client, artist_name)
@@ -44,7 +45,7 @@ def get_album_id(client, album_name: str, artist_name: str | None = None) -> int
     raise ValueError(f"Album '{album_name}' not found")
 
 
-def get_singles_album_id(client, artist_name: str) -> int:
+def get_singles_album_id(client: AppClient, artist_name: str) -> int:
     artist_id = get_artist_id(client, artist_name)
     albums = client.app.state.admin_library.get_albums(artist_id=artist_id)
     for a in albums:
@@ -58,7 +59,7 @@ _PATH_NUMBERS = count()  # one path per track, across calls
 
 # Tests assume that each track has a unique artist and album
 def add_tracks_to_client(
-    client,
+    client: AppClient,
     amount_to_add: int = 1,
     artist: str | None = None,
     album: str | None = None,
@@ -89,7 +90,7 @@ def add_tracks_to_client(
 
 
 class TestGetSingleTrack:
-    def test_returns_current_track_state(self, client):
+    def test_returns_current_track_state(self, client: AppClient) -> None:
         tracks = add_tracks_to_client(client=client, amount_to_add=1)
         uuid = tracks[0].uuid_id
 
@@ -100,13 +101,13 @@ class TestGetSingleTrack:
         assert isinstance(body["revision"], int)
         assert body["metadata"]["title"] == "song_0"
 
-    def test_missing_track_404s(self, client):
+    def test_missing_track_404s(self, client: AppClient) -> None:
         r = client.get("/tracks/does-not-exist")
         assert r.status_code == 404, r.text
 
 
 class TestGetTracks:
-    def test_tracks__default__returns_track(self, client):
+    def test_tracks__default__returns_track(self, client: AppClient) -> None:
         tracks = add_tracks_to_client(client=client, amount_to_add=5)
 
         r = client.get("/tracks")
@@ -120,14 +121,14 @@ class TestGetTracks:
         assert len(gotten_tracks) == len(tracks)
         assert sorted(t.uuid_id for t in gotten_tracks) == sorted(t.uuid_id for t in tracks)
 
-    def test_tracks__bad_cursor__fails(self, client):
+    def test_tracks__bad_cursor__fails(self, client: AppClient) -> None:
         add_tracks_to_client(client=client, amount_to_add=5)
         bad_cursor = {"bad": "cursor"}
 
         r = client.get(f"/tracks?cursor={json.dumps(bad_cursor)}")
         assert r.status_code == 400, r.text
 
-    def test_tracks__album_id_without_artist_id__rejected(self, client):
+    def test_tracks__album_id_without_artist_id__rejected(self, client: AppClient) -> None:
         """album_id is meaningful only when paired with artist_id (album IDs
         are not globally unique across artists)."""
         add_tracks_to_client(client=client, amount_to_add=3)
@@ -135,7 +136,7 @@ class TestGetTracks:
         assert r.status_code == 422, r.text
         assert "album_id" in r.text and "artist_id" in r.text
 
-    def test_tracks__full_library_cursor_logic__works(self, client):
+    def test_tracks__full_library_cursor_logic__works(self, client: AppClient) -> None:
         tracks = []
 
         for i in range(5):
@@ -178,7 +179,7 @@ class TestGetTracks:
         assert len(returned_tracks) == len(tracks)
         assert sorted(t.uuid_id for t in returned_tracks) == sorted(t.uuid_id for t in tracks)
 
-    def test_tracks__artist_album_cursor_logic__works(self, client):
+    def test_tracks__artist_album_cursor_logic__works(self, client: AppClient) -> None:
         # Random tracks that sort BEFORE the target artist
         add_tracks_to_client(client=client, amount_to_add=10)
         # Tracks from an artist that sorts AFTER the target artist
@@ -234,7 +235,7 @@ class TestGetTracks:
             assert len(returned_tracks) == len(tracks)
             assert sorted(t.uuid_id for t in returned_tracks) == sorted(t.uuid_id for t in tracks)
 
-    def test_tracks__limit_offset__works(self, client):
+    def test_tracks__limit_offset__works(self, client: AppClient) -> None:
         tracks = add_tracks_to_client(client=client, amount_to_add=5)
 
         gotten_tracks: list[ClientTrack] = []
@@ -251,7 +252,7 @@ class TestGetTracks:
 
         assert sorted(t.uuid_id for t in gotten_tracks) == sorted(t.uuid_id for t in tracks)
 
-    def test_tracks__artist_album_filter_with_album_artist__works(self, client):
+    def test_tracks__artist_album_filter_with_album_artist__works(self, client: AppClient) -> None:
         album_artist = "MainArtist"
         feat_artist = "feat_artist"
         album = "TheAlbum"
@@ -317,7 +318,7 @@ class TestGetTracks:
         assert len(response.data) == 1
         assert response.data[0].metadata.title == "song_other"
 
-    def test_tracks__bad_limit_offset__fails(self, client):
+    def test_tracks__bad_limit_offset__fails(self, client: AppClient) -> None:
         # Ensure that database is populated so no other codes return
         add_tracks_to_client(client=client, amount_to_add=5)
 
@@ -341,7 +342,7 @@ class TestGetTracks:
         assert gettracksresponse.nextCursor is None
 
 
-def _drain_changes(client, limit: int = 500) -> list[dict]:
+def _drain_changes(client: AppClient, limit: int = 500) -> list[dict]:
     """Page through /changes from 0 and return all change entries in order."""
     after = 0
     collected: list[dict] = []
@@ -357,7 +358,7 @@ def _drain_changes(client, limit: int = 500) -> list[dict]:
 
 
 class TestGetChanges:
-    def test_change_entry__validates_track_payload_shape(self, client):
+    def test_change_entry__validates_track_payload_shape(self, client: AppClient) -> None:
         with pytest.raises(ValueError, match="upsert"):
             ChangeEntry(type="upsert", revision=1, uuid_id="missing-track")
 
@@ -374,7 +375,7 @@ class TestGetChanges:
                 track=track,
             )
 
-    def test_changes__from_zero__returns_all_upserts_in_order(self, client):
+    def test_changes__from_zero__returns_all_upserts_in_order(self, client: AppClient) -> None:
         add_tracks_to_client(client=client, amount_to_add=3)
 
         r = client.get("/changes")
@@ -389,7 +390,7 @@ class TestGetChanges:
         # Upserts carry full track payloads.
         assert all(c.track is not None for c in body.changes)
 
-    def test_changes__after_revision__excludes_already_seen(self, client):
+    def test_changes__after_revision__excludes_already_seen(self, client: AppClient) -> None:
         add_tracks_to_client(client=client, amount_to_add=3)
         first = GetChangesResponse.model_validate(client.get("/changes").json())
         seen_through = first.changes[1].revision
@@ -399,7 +400,7 @@ class TestGetChanges:
         assert all(c.revision > seen_through for c in body.changes)
         assert len(body.changes) == 1
 
-    def test_changes__interleaves_upserts_and_deletes_by_revision(self, client):
+    def test_changes__interleaves_upserts_and_deletes_by_revision(self, client: AppClient) -> None:
         tracks = add_tracks_to_client(client=client, amount_to_add=2)
         # Delete the first track so its tombstone gets the newest revision.
         assert delete_track(client.app.state.admin_library, uuid_id=tracks[0].uuid_id)
@@ -413,7 +414,7 @@ class TestGetChanges:
         assert entries[-1]["uuid_id"] == tracks[0].uuid_id
         assert entries[-1]["track"] is None
 
-    def test_changes__delete_on_later_page__is_not_missed(self, client):
+    def test_changes__delete_on_later_page__is_not_missed(self, client: AppClient) -> None:
         # With limit=1 the delete lands on a later page and must still surface.
         tracks = add_tracks_to_client(client=client, amount_to_add=3)
         assert delete_track(client.app.state.admin_library, uuid_id=tracks[0].uuid_id)
@@ -425,7 +426,7 @@ class TestGetChanges:
         # It genuinely paginated past the first page.
         assert delete_entries[0]["revision"] > entries[0]["revision"]
 
-    def test_changes__pagination_cursor_resumes(self, client):
+    def test_changes__pagination_cursor_resumes(self, client: AppClient) -> None:
         tracks = add_tracks_to_client(client=client, amount_to_add=5)
 
         entries = _drain_changes(client, limit=2)
@@ -434,7 +435,9 @@ class TestGetChanges:
         upserted = sorted(e["uuid_id"] for e in entries if e["type"] == "upsert")
         assert upserted == sorted(t.uuid_id for t in tracks)
 
-    def test_changes__upsert_unhydratable_on_full_page__still_paginates(self, client):
+    def test_changes__upsert_unhydratable_on_full_page__still_paginates(
+        self, client: AppClient
+    ) -> None:
         # An upsert whose metadata can't hydrate (simulating a track
         # concurrently hard-deleted between the stream query and the hydration
         # JOIN) is dropped from `changes`, shrinking the page below the limit.
@@ -467,7 +470,9 @@ class TestGetChanges:
         body = GetChangesResponse.model_validate(r.json())
         assert [c.uuid_id for c in body.changes] == [newer.uuid_id]
 
-    def test_changes__unhydratable_final_page_still_advances_cursor(self, client):
+    def test_changes__unhydratable_final_page_still_advances_cursor(
+        self, client: AppClient
+    ) -> None:
         # Same raw-row drop as above, but on a final short page. Even when no
         # newer rows remain, the client still needs a cursor so it can advance
         # past the consumed raw revision instead of requesting it forever.
@@ -494,7 +499,7 @@ class TestGetChanges:
         assert body.nextCursor is None
         assert body.latestRevision == 2
 
-    def test_changes__db_error__returns_500(self, client):
+    def test_changes__db_error__returns_500(self, client: AppClient) -> None:
         # A DB failure must surface as a 5xx, not a silent empty page that the
         # client would read as "caught up" and stop syncing on.
         db = client.app.state.database
@@ -506,7 +511,7 @@ class TestGetChanges:
         r = client.get("/changes")
         assert r.status_code == 500
 
-    def test_changes__caught_up__returns_empty(self, client):
+    def test_changes__caught_up__returns_empty(self, client: AppClient) -> None:
         add_tracks_to_client(client=client, amount_to_add=2)
         latest = GetChangesResponse.model_validate(client.get("/changes").json()).latestRevision
 
@@ -516,16 +521,18 @@ class TestGetChanges:
         assert body.nextCursor is None
         assert body.latestRevision == latest
 
-    def test_changes__invalid_after_revision__fails_validation(self, client):
+    def test_changes__invalid_after_revision__fails_validation(self, client: AppClient) -> None:
         r = client.get("/changes", params={"after_revision": -1})
         assert r.status_code == 422, r.text
 
-    def test_changes__invalid_limit__fails_validation(self, client):
+    def test_changes__invalid_limit__fails_validation(self, client: AppClient) -> None:
         for limit in (0, -1, 1001):
             r = client.get("/changes", params={"limit": limit})
             assert r.status_code == 422, r.text
 
-    def test_changes__exactly_full_final_page_returns_empty_followup(self, client):
+    def test_changes__exactly_full_final_page_returns_empty_followup(
+        self, client: AppClient
+    ) -> None:
         add_tracks_to_client(client=client, amount_to_add=2)
 
         r = client.get("/changes", params={"after_revision": 0, "limit": 2})
@@ -545,13 +552,13 @@ class TestGetChanges:
 
 
 class TestGetTracksStream:
-    def test_tracks_stream__invalid_uuid__fails(self, client):
+    def test_tracks_stream__invalid_uuid__fails(self, client: AppClient) -> None:
         add_tracks_to_client(client=client, amount_to_add=5)
 
         r = client.get("/tracks/fake_uuid/stream")
         assert r.status_code == 404, r.text
 
-    def test_tracks_stream__valid_uuid__streams(self, client, tmp_path: Path):
+    def test_tracks_stream__valid_uuid__streams(self, client: AppClient, tmp_path: Path) -> None:
         metadata = TrackMetaData(duration=1.0)
 
         track_path = tmp_path / "track.mp3"
@@ -599,7 +606,7 @@ class TestGetTracksStream:
 # TODO: Refactor tests to also include album_artist songs.
 # Although, I suppose I already test that functionality in test_database.py::TestGetArtists
 class TestGetArtists:
-    def test_artists__default__returns_artists(self, client):
+    def test_artists__default__returns_artists(self, client: AppClient) -> None:
         tracks = add_tracks_to_client(client=client, amount_to_add=5)
         expected_artists = {track.metadata.artist for track in tracks}
 
@@ -614,7 +621,7 @@ class TestGetArtists:
         assert gotten_artist_names == expected_artists
         assert len(expected_artists) == len(getartistresponse.data)
 
-    def test_artists__cursor_logic__works(self, client):
+    def test_artists__cursor_logic__works(self, client: AppClient) -> None:
         tracks = add_tracks_to_client(client=client, amount_to_add=5)
         expected_artists = set()
         for track in tracks:
@@ -650,7 +657,7 @@ class TestGetArtists:
 
         assert sorted(expected_artists) == sorted(gotten_artist_names)
 
-    def test_artists__limit_offset__works(self, client):
+    def test_artists__limit_offset__works(self, client: AppClient) -> None:
         tracks = add_tracks_to_client(client=client, amount_to_add=2)
         expected_artists = {track.metadata.artist for track in tracks}
 
@@ -674,7 +681,7 @@ class TestGetArtists:
 
         assert all_gotten_artists == expected_artists
 
-    def test_artists__bad_limit_offset__fails(self, client):
+    def test_artists__bad_limit_offset__fails(self, client: AppClient) -> None:
         # Add tracks to database so no other errors get thrown
         add_tracks_to_client(client=client, amount_to_add=5)
 
@@ -697,14 +704,14 @@ class TestGetArtists:
         assert len(getartistresponse.data) == 0
         assert getartistresponse.nextCursor is None
 
-    def test_artists__invalid_cursor__returns_error(self, client):
+    def test_artists__invalid_cursor__returns_error(self, client: AppClient) -> None:
         add_tracks_to_client(client=client, amount_to_add=5)
 
         bad_cursor = {"bad": "cursor"}
         r = client.get(f"/artists?cursor={json.dumps(bad_cursor)}")
         assert r.status_code == 400, r.text
 
-    def test_artists__json_cursor__paginates_correctly(self, client):
+    def test_artists__json_cursor__paginates_correctly(self, client: AppClient) -> None:
         add_tracks_to_client(client=client, amount_to_add=10)
 
         all_artists = []
@@ -729,7 +736,7 @@ class TestGetArtists:
 
 
 class TestGetAlbums:
-    def test_albums__invalid_artist__returns_empty(self, client):
+    def test_albums__invalid_artist__returns_empty(self, client: AppClient) -> None:
         add_tracks_to_client(client=client, amount_to_add=1)
 
         # Use a non-existent artist_id
@@ -740,7 +747,7 @@ class TestGetAlbums:
         assert response
         assert len(response.data) == 0
 
-    def test_albums__no_albums__returns_single_grouping(self, client):
+    def test_albums__no_albums__returns_single_grouping(self, client: AppClient) -> None:
         metadata = TrackMetaData(artist="artist", duration=1.0)
         track = Track(metadata=metadata, file_path=Path("fake.mp3"))
 
@@ -757,7 +764,7 @@ class TestGetAlbums:
         assert response.data[0].is_single_grouping is True
         assert response.data[0].name is None
 
-    def test_albums__has_albums__returns_albums(self, client):
+    def test_albums__has_albums__returns_albums(self, client: AppClient) -> None:
         tracks = add_tracks_to_client(client=client, amount_to_add=5)
         artist_albums: dict[str, set[str]] = {}
         for track in tracks:
@@ -789,7 +796,7 @@ class TestGetAlbums:
             assert len(gotten_album_names) == len(set_gotten_albums)
             assert set_gotten_albums == expected_albums
 
-    def test_albums__cursor_logic__works(self, client, tmp_path):
+    def test_albums__cursor_logic__works(self, client: AppClient, tmp_path: Path) -> None:
         tracks = []
         for i in range(3):
             artist = f"artist_{i}"
@@ -851,7 +858,7 @@ class TestGetAlbums:
 
             assert sorted(expected_albums) == sorted(gotten_album_names)
 
-    def test_albums__limit_offset__works(self, client):
+    def test_albums__limit_offset__works(self, client: AppClient) -> None:
         artist = "artist"
         tracks: list[Track] = []
         albums: set[str] = set()
@@ -889,7 +896,7 @@ class TestGetAlbums:
         assert len(gotten_album_names) == len(albums)
         assert set(gotten_album_names) == albums
 
-    def test_albums__bad_limit_offset__fails(self, client):
+    def test_albums__bad_limit_offset__fails(self, client: AppClient) -> None:
         artist = "artist"
 
         for i in range(3):
@@ -921,7 +928,7 @@ class TestGetAlbums:
         assert len(response.data) == 0
         assert response.nextCursor is None
 
-    def test_albums__no_artist__returns_all_albums(self, client, tmp_path):
+    def test_albums__no_artist__returns_all_albums(self, client: AppClient, tmp_path: Path) -> None:
         all_albums = set()
 
         # Albums from different artists
@@ -958,7 +965,7 @@ class TestGetAlbums:
         returned_album_names = [a.name for a in response.data]
         assert sorted(a for a in returned_album_names if a is not None) == sorted(all_albums)
 
-    def test_albums__no_artist__pagination_works(self, client, tmp_path):
+    def test_albums__no_artist__pagination_works(self, client: AppClient, tmp_path: Path) -> None:
         all_albums = set()
         for i in range(5):
             album = f"album_{i}"
@@ -986,7 +993,9 @@ class TestGetAlbums:
 
         assert sorted(all_albums) == sorted(gotten_album_names)
 
-    def test_albums__no_artist__returns_artist_then_album_order(self, client, tmp_path):
+    def test_albums__no_artist__returns_artist_then_album_order(
+        self, client: AppClient, tmp_path: Path
+    ) -> None:
         # Same artist for all albums so we test album sub-sorting
         albums_to_insert = ["Zebra", "apple", "Mango", "banana"]
         for i, album in enumerate(albums_to_insert):
@@ -1004,7 +1013,9 @@ class TestGetAlbums:
         expected_order = sorted(albums_to_insert, key=str.lower)
         assert returned_album_names == expected_order
 
-    def test_albums__with_artist__returns_year_order(self, client, tmp_path):
+    def test_albums__with_artist__returns_year_order(
+        self, client: AppClient, tmp_path: Path
+    ) -> None:
         artist = "artist"
         album_years = [("Late Album", 2022), ("Early Album", 2018), ("Mid Album", 2020)]
         for i, (album, year) in enumerate(album_years):
@@ -1024,7 +1035,7 @@ class TestGetAlbums:
         returned_album_names = [a.name for a in response.data]
         assert returned_album_names == ["Late Album", "Mid Album", "Early Album"]
 
-    def test_albums__returns_correct_artist_field(self, client, tmp_path):
+    def test_albums__returns_correct_artist_field(self, client: AppClient, tmp_path: Path) -> None:
         # Plain artist track
         metadata1 = TrackMetaData(title="song_1", artist="Artist A", album="Album X", duration=1.0)
         track1 = Track(file_path=tmp_path / "s1", metadata=metadata1)
@@ -1051,7 +1062,9 @@ class TestGetAlbums:
         assert album_map["Album X"] == "Artist A"
         assert album_map["Album Y"] == "Album Artist B"
 
-    def test_albums__same_album_different_artists__returns_both(self, client, tmp_path):
+    def test_albums__same_album_different_artists__returns_both(
+        self, client: AppClient, tmp_path: Path
+    ) -> None:
         metadata1 = TrackMetaData(
             title="song_1", artist="Artist A", album="Greatest Hits", duration=1.0
         )
@@ -1076,7 +1089,7 @@ class TestGetAlbums:
 
 
 class TestSearch:
-    def test_search__by_title__returns_track(self, client, tmp_path):
+    def test_search__by_title__returns_track(self, client: AppClient, tmp_path: Path) -> None:
         metadata = TrackMetaData(
             title="Bohemian Rhapsody",
             artist="Queen",
@@ -1093,7 +1106,7 @@ class TestSearch:
         assert len(response.tracks) >= 1
         assert any(t.metadata.title == "Bohemian Rhapsody" for t in response.tracks)
 
-    def test_search__by_artist__returns_artist(self, client, tmp_path):
+    def test_search__by_artist__returns_artist(self, client: AppClient, tmp_path: Path) -> None:
         metadata = TrackMetaData(
             title="Song",
             artist="Radiohead",
@@ -1110,7 +1123,7 @@ class TestSearch:
         assert len(response.artists) >= 1
         assert any(a.name == "Radiohead" for a in response.artists)
 
-    def test_search__by_album__returns_album(self, client, tmp_path):
+    def test_search__by_album__returns_album(self, client: AppClient, tmp_path: Path) -> None:
         metadata = TrackMetaData(
             title="Song",
             artist="Artist",
@@ -1127,7 +1140,7 @@ class TestSearch:
         assert len(response.albums) >= 1
         assert any(a.name == "Dark Side of the Moon" for a in response.albums)
 
-    def test_search__types_filter__works(self, client, tmp_path):
+    def test_search__types_filter__works(self, client: AppClient, tmp_path: Path) -> None:
         # "Song" names the track, its artist and its album, so only the filter
         # keeps the artist and the album out.
         metadata = TrackMetaData(
@@ -1153,7 +1166,7 @@ class TestSearch:
         assert len(response.artists) == 0
         assert len(response.albums) == 0
 
-    def test_search__no_match__returns_empty(self, client, tmp_path):
+    def test_search__no_match__returns_empty(self, client: AppClient, tmp_path: Path) -> None:
         metadata = TrackMetaData(
             title="Song",
             artist="Artist",
@@ -1171,7 +1184,7 @@ class TestSearch:
         assert len(response.artists) == 0
         assert len(response.albums) == 0
 
-    def test_search__invalid_types__returns_error(self, client):
+    def test_search__invalid_types__returns_error(self, client: AppClient) -> None:
         r = client.get("/search", params={"q": "test", "types": "invalid"})
         assert r.status_code == 400, r.text
 
@@ -1179,7 +1192,7 @@ class TestSearch:
 class TestAppInfo:
     # The convert action is advertised when start-up's encoder
     # probe (the test default set) finds an encoder.
-    def test_app_info__advertises_track_edit_fields(self, client):
+    def test_app_info__advertises_track_edit_fields(self, client: AppClient) -> None:
         r = client.get("/app/info")
         assert r.status_code == 200, r.text
         body = r.json()
@@ -1192,10 +1205,12 @@ class TestAppInfo:
 
 
 class TestPatchTrack:
-    def _add_one(self, client, **meta) -> Track:
+    def _add_one(self, client: AppClient, **meta: str | None) -> Track:
         return add_tracks_to_client(client=client, amount_to_add=1, **meta)[0]
 
-    def test_patch__db_only_edit__200_bumps_revision_and_shows_in_changes(self, client):
+    def test_patch__db_only_edit__200_bumps_revision_and_shows_in_changes(
+        self, client: AppClient
+    ) -> None:
         track = self._add_one(client)
 
         r = client.patch(
@@ -1213,7 +1228,7 @@ class TestPatchTrack:
         assert edited.track.metadata.title == "Renamed"
         assert edited.track.revision == body["revision"]
 
-    def test_patch__stale_base_revision__409(self, client):
+    def test_patch__stale_base_revision__409(self, client: AppClient) -> None:
         track = self._add_one(client)
         r = client.patch(
             f"/tracks/{track.uuid_id}",
@@ -1221,14 +1236,14 @@ class TestPatchTrack:
         )
         assert r.status_code == 409, r.text
 
-    def test_patch__missing_uuid__404(self, client):
+    def test_patch__missing_uuid__404(self, client: AppClient) -> None:
         r = client.patch(
             "/tracks/does-not-exist",
             json={"base_revision": 1, "title": "X"},
         )
         assert r.status_code == 404, r.text
 
-    def test_patch__non_allowlisted_field__422(self, client):
+    def test_patch__non_allowlisted_field__422(self, client: AppClient) -> None:
         track = self._add_one(client)
         # `codec` is audio-derived — not in the edit allowlist.
         r = client.patch(
@@ -1237,12 +1252,12 @@ class TestPatchTrack:
         )
         assert r.status_code == 422, r.text
 
-    def test_patch__missing_base_revision__422(self, client):
+    def test_patch__missing_base_revision__422(self, client: AppClient) -> None:
         track = self._add_one(client)
         r = client.patch(f"/tracks/{track.uuid_id}", json={"title": "X"})
         assert r.status_code == 422, r.text
 
-    def test_patch__null_base_revision__409_conflict_not_422(self, client):
+    def test_patch__null_base_revision__409_conflict_not_422(self, client: AppClient) -> None:
         # A NULL client-side revision means "unknown base" and must force the
         # conflict-prompt path (do NOT treat NULL as 0). The client really
         # sends null — e.g. resolveKeepMine rebasing onto an unparseable 409
@@ -1259,7 +1274,7 @@ class TestPatchTrack:
         assert body["detail"]["error"] == "revision_conflict"
         assert body["detail"]["current_revision"] == track.revision
 
-    def test_patch__blanks_whole_track__422(self, client):
+    def test_patch__blanks_whole_track__422(self, client: AppClient) -> None:
         track = self._add_one(client)
         r = client.patch(
             f"/tracks/{track.uuid_id}",
@@ -1272,7 +1287,9 @@ class TestPatchTrack:
         )
         assert r.status_code == 422, r.text
 
-    def test_patch__db_and_master__missing_master_degrades_to_db_only(self, client):
+    def test_patch__db_and_master__missing_master_degrades_to_db_only(
+        self, client: AppClient
+    ) -> None:
         # The test track's file_path is a placeholder that doesn't exist on
         # disk, so db_and_master degrades to DB-only: the edit applies but the
         # response reports the master was not written.
@@ -1291,8 +1308,8 @@ class TestPatchTrack:
         assert body["revision"] > track.revision
 
     def test_patch__committed_edit_whose_master_swap_fails__200_then_old_conflict(
-        self, client, monkeypatch
-    ):
+        self, client: AppClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         # The edit commits, then swapping the new master in fails.
         # The edit is saved, so the answer is 200 with the new revision and the
         # master not written; a resend with the same base revision gets the
@@ -1320,7 +1337,12 @@ class TestPatchTrack:
         real_replace = os.replace
         refused = []
 
-        def replace_fails_once(src, dst, *a, **k):
+        def replace_fails_once(
+            src: str | os.PathLike[str],
+            dst: str | os.PathLike[str],
+            *a: int | None,
+            **k: int | None,
+        ) -> None:
             if Path(dst) == audio and not refused:
                 refused.append(dst)
                 raise PermissionError("swap refused")

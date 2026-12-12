@@ -19,8 +19,6 @@ concurrency:
 env:
   BASE: origin/${{ github.base_ref || 'main' }}
 
-# continue-on-error marks the checks that report without blocking until the code
-# passes them.
 jobs:
   # Which macOS jobs a pull request needs. A job that does not need its Mac runs
   # on Linux instead, so its check still reports; without an answer from here
@@ -59,13 +57,30 @@ jobs:
         run: make full-tools
       - run: uv run --locked ruff format --check .
       - run: uv run --locked ruff check --output-format=github .
-        continue-on-error: true
-      - run: uv run --locked pyright
-        continue-on-error: true
+      - run: uv run --locked python ../tools/pyright_baseline.py
       - run: uv run pytest -n 4 -rs --cov=app --cov-report=xml
       - if: github.event_name == 'pull_request'
         run: uv run --locked diff-cover coverage.xml --compare-branch="$BASE" --fail-under=80
-        continue-on-error: true
+
+  # The size and complexity limits of the server, the tools and the app, against
+  # the baseline in tools/shape_baseline.json.
+  shape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version-file: frontend/pubspec.yaml
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+        working-directory: frontend
+      - name: shape
+        run: uv run --project backend --locked python tools/shape_check.py --base "$BASE"
 
   # On Linux it runs only the app's tests that read server files, when the server
   # changed, or nothing.
@@ -111,7 +126,7 @@ jobs:
       - if: env.ON == 'mac'
         run: git ls-files -z '*.dart' | xargs -0 dart format --output=none --set-exit-if-changed
       - if: env.ON != 'none'
-        run: dart run build_runner build --delete-conflicting-outputs
+        uses: ./.github/actions/dart-codegen
       - if: env.ON == 'contracts'
         run: |
           read -ra files <<<"$CONTRACT_TESTS"
@@ -119,7 +134,6 @@ jobs:
           flutter test --timeout 15s "${files[@]}"
       - if: env.ON == 'mac'
         run: flutter analyze --fatal-infos
-        continue-on-error: true
       # The README's fast command, with one shard per runner core.
       - if: env.ON == 'mac'
         run: dart run tool/gen_test_shards.dart --shards 3
@@ -128,7 +142,6 @@ jobs:
       - if: env.ON == 'mac' && github.event_name == 'pull_request'
         working-directory: .
         run: python3 tools/check.py coverage-imports
-        continue-on-error: true
       - if: env.ON == 'mac'
         run: |
           files=(test_shards/shard_*.dart)
@@ -141,11 +154,9 @@ jobs:
       - if: env.ON == 'mac' && github.event_name == 'pull_request'
         working-directory: .
         run: python3 tools/check.py coverage-assert --base "$BASE"
-        continue-on-error: true
       - if: env.ON == 'mac' && github.event_name == 'pull_request'
         working-directory: .
         run: uv run --project backend --locked diff-cover frontend/coverage/lcov.info --compare-branch="$BASE" --fail-under=80
-        continue-on-error: true
       # A timing budget, so it runs by itself; the shards skip it.
       - if: env.ON == 'mac'
         run: flutter test --concurrency=1 --timeout 200s test/repositories/suggestion_pools_perf_test.dart

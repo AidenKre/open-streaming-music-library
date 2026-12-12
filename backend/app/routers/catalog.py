@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 
 from app.core.byte_range import ranged_file_response
 from app.core.media_types import CODEC_MIME, MIME_EXTENSION
@@ -49,7 +49,7 @@ def get_tracks(
     artist_id: int | None = None,
     album_id: int | None = None,
     library: Library = Depends(current_library),
-):
+) -> GetTracksResponse:
     """Browse tracks in display order (artist/album/disc/track), optionally
     scoped by artist/album, with keyset cursor pagination. Incremental sync
     lives on ``GET /changes`` — this endpoint no longer windows by timestamp
@@ -174,7 +174,7 @@ def get_changes(
     after_revision: int = Query(0, ge=0, le=SQLITE_INTEGER_MAX),
     limit: int = Query(500, ge=1, le=1000),
     library: Library = Depends(current_library),
-):
+) -> GetChangesResponse | PlainTextResponse:
     """Revision-based incremental sync. Returns ordered upsert/delete entries
     with ``revision > after_revision``; the client persists the last applied
     entry's revision and pages until ``nextCursor`` is null. ``after_revision=0``
@@ -229,7 +229,7 @@ _IMAGE_MIME: dict[str, str] = {
 def get_cover_art(
     cover_art_id: int = Path(..., le=SQLITE_INTEGER_MAX),
     library: Library = Depends(current_library),
-):
+) -> FileResponse:
     art = library.get_owned_cover_art(cover_art_id)
     path = None if art is None else art.file_path
     if path is None or not path.exists():
@@ -248,8 +248,8 @@ def stream_track(
     request: Request,
     quality: str | None = None,
     library: Library = Depends(current_library),
-):
-    uuid_id = str(uuid_id)
+) -> StreamingResponse:
+    track_uuid = str(uuid_id)
     CHUNK_SIZE = 1024 * 1024
     try:
         quality_canonical = normalize_quality(quality)
@@ -262,7 +262,7 @@ def stream_track(
     try:
         opened = open_track_source(
             library,
-            uuid_id,
+            track_uuid,
             quality_canonical,
             coordinator=request.app.state.encoder_coordinator,
         )
@@ -322,7 +322,7 @@ def get_artists(
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     library: Library = Depends(current_library),
-):
+) -> GetArtistsResponse:
     order_parameters: list[ArtistOrderParameter]
     row_filter_parameters: list[ArtistRowFilterParameter]
 
@@ -393,7 +393,7 @@ def get_albums(
     offset: int = Query(0, ge=0),
     artist_id: int | None = None,
     library: Library = Depends(current_library),
-):
+) -> GetAlbumsResponse:
     order_parameters: list[AlbumOrderParameter]
     row_filter_parameters: list[AlbumRowFilterParameter]
 
@@ -488,7 +488,7 @@ def search(
     types: str = Query("tracks,artists,albums"),
     limit: int = Query(10, ge=1, le=50),
     library: Library = Depends(current_library),
-):
+) -> GetSearchResponse:
     return_types = SearchEntityType(0)
     for t in types.split(","):
         # Reason: each name is normalised in place before it is compared.

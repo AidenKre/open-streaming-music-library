@@ -14,15 +14,20 @@
 
 import os
 import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 from app.services import upload_janitor
 from app.services.upload_janitor import UploadJanitor, UploadJanitorThread
 from app.services.upload_receipt import reconcile_upload_receipts
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import journal, reservations
 from tests.upload_publish_fixtures import library_track, track_row
+from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import FakeProbe, detected, item_row, make_worker, stage_item
 
 DAY = 86_400
@@ -33,11 +38,11 @@ NOW = 2_000_000_000
 
 
 @pytest.fixture
-def world(recovery_world):
+def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def test_a_conflict_met_after_a_crash_after_the_link_removes_the_placed_file(world):
+def test_a_conflict_met_after_a_crash_after_the_link_removes_the_placed_file(world: World) -> None:
     commit = world.crash_at("after_link")
     final = journal(world.db, commit)["final_path"]
     assert os.path.samefile(commit["work"], final)
@@ -54,7 +59,9 @@ def test_a_conflict_met_after_a_crash_after_the_link_removes_the_placed_file(wor
     assert sql(world.db, "SELECT count(*) AS n FROM upload_commit_journal")[0]["n"] == 0
 
 
-def test_an_unrelated_file_at_the_final_path_of_a_prepared_journal_is_never_taken_over(world):
+def test_an_unrelated_file_at_the_final_path_of_a_prepared_journal_is_never_taken_over(
+    world: World,
+) -> None:
     commit = world.crash_at("before_link")
     final = journal(world.db, commit)["final_path"]
     os.makedirs(os.path.dirname(final), exist_ok=True)
@@ -72,11 +79,13 @@ def test_an_unrelated_file_at_the_final_path_of_a_prepared_journal_is_never_take
 # ── the expiry compare-and-swap ────────────────────────────────────────────
 
 
-def test_progress_made_after_the_janitor_listed_an_item_wins(db, music, monkeypatch):
+def test_progress_made_after_the_janitor_listed_an_item_wins(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=0)
-    real = db.list_expirable_upload_items
+    real: Callable[..., list[dict]] = db.list_expirable_upload_items
 
-    def stale_list(**kwargs):
+    def stale_list(**kwargs: object) -> list[dict]:
         rows = real(**kwargs)
         # The user commits and the commit fails back to review_ready meanwhile.
         sql(
@@ -102,7 +111,9 @@ def test_progress_made_after_the_janitor_listed_an_item_wins(db, music, monkeypa
 # ── review_ready is progress ───────────────────────────────────────────────
 
 
-def test_validation_reaching_review_ready_renews_progress(db, music):
+def test_validation_reaching_review_ready_renews_progress(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged = stage_item(db, music / ".uploads", progress_at=0)
     worker = make_worker(db, music / ".uploads", probe=FakeProbe(detected()), clock=lambda: NOW)
 
@@ -114,14 +125,14 @@ def test_validation_reaching_review_ready_renews_progress(db, music):
 # ── a janitor whose start failed ───────────────────────────────────────────
 
 
-def test_a_thread_whose_start_failed_stops_cleanly(monkeypatch):
+def test_a_thread_whose_start_failed_stops_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
     class Janitor:
-        def run_once(self):
+        def run_once(self) -> None:
             pass
 
     thread = UploadJanitorThread(Janitor(), interval_s=1)
 
-    def failing_start(self):
+    def failing_start(self: threading.Thread) -> NoReturn:
         raise RuntimeError("cannot start")
 
     monkeypatch.setattr(threading.Thread, "start", failing_start)
@@ -138,7 +149,9 @@ def test_a_thread_whose_start_failed_stops_cleanly(monkeypatch):
 
 
 @pytest.mark.parametrize("state", ["imported", "duplicate", "expired"])
-def test_a_received_file_that_still_exists_stays_counted_at_restart(db, music, state):
+def test_a_received_file_that_still_exists_stays_counted_at_restart(
+    db: OwnedTestDatabase, music: Path, state: str
+) -> None:
     staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=NOW)
     extra = {
         "imported": ", result_track_uuid = 't', result_revision = 1",
@@ -163,7 +176,9 @@ def test_a_received_file_that_still_exists_stays_counted_at_restart(db, music, s
 # ── an unremovable part path ───────────────────────────────────────────────
 
 
-def test_a_part_path_outside_the_stage_does_not_block_the_source_removal(db, music):
+def test_a_part_path_outside_the_stage_does_not_block_the_source_removal(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=NOW)
     outside = music / "elsewhere.part"
     outside.write_bytes(b"keep")
@@ -193,7 +208,9 @@ class _ProbeBroke(OSError):
     pass
 
 
-def test_validation_ending_failed_and_retryable_renews_progress(db, music):
+def test_validation_ending_failed_and_retryable_renews_progress(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged = stage_item(db, music / ".uploads", progress_at=NOW - 8 * DAY)
     worker = make_worker(
         db, music / ".uploads", probe=FakeProbe(_ProbeBroke("probe broke")), clock=lambda: NOW
