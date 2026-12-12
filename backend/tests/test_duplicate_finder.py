@@ -189,7 +189,8 @@ def test_the_owner_is_required_and_must_be_a_real_id(db, conn, owner):
 
 def test_owner_is_keyword_only_and_required(db, conn):
     with pytest.raises(TypeError):
-        find_duplicates(conn, ident(pcm()))  # type: ignore[call-arg]
+        # Reason: the test calls it without the owner on purpose.
+        find_duplicates(conn, ident(pcm()))  # pyright: ignore[reportCallIssue]
 
 
 # --- liveness comes only from live_tracks ----------------------------------------------------

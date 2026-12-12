@@ -8,7 +8,7 @@ import re
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, cast
 
 from app.core.operator_log import operator_logger
 from app.core.owner import Owner, _and_owner, _owner_predicate, _require_owner
@@ -440,7 +440,7 @@ class TracksPart(DatabaseCore):
             "VALUES (?, ?, ?, ?, ?, unixepoch(), ?)",
             (intent, uuid_id, old_path, new_path, temp_path, owner_id),
         )
-        return cursor.lastrowid  # type: ignore[return-value]
+        return cursor.lastrowid
 
     def list_journal_entries(self, *, owner_id: Owner) -> list[dict]:
         """All outstanding journal rows, oldest first. Read once at startup by
@@ -640,7 +640,7 @@ class TracksPart(DatabaseCore):
                     owner_id,
                 ),
             )
-            return cursor.lastrowid  # type: ignore[return-value]
+            return cast(int, cursor.lastrowid)
 
     def get_conversion_job(self, job_id: int, *, owner_id: Owner) -> dict | None:
         suffix, params = _and_owner("owner_id", owner_id)

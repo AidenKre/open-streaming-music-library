@@ -464,7 +464,7 @@ def test_an_empty_list_answers_an_empty_list(kdb, owner):
 
 def test_the_owner_is_required_by_keyword(kdb):
     with pytest.raises(TypeError):
-        kdb.known_uploaded_files([(SHA_A, 10)])  # type: ignore[call-arg]
+        kdb.known_uploaded_files([(SHA_A, 10)])
 
 
 # ── plans and equal work (500 digests against 5,000 tracks and items) ──

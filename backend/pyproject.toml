@@ -67,6 +67,14 @@ extend-immutable-calls = ["fastapi.Depends", "app.core.bounded_body.json_body"]
 [tool.ruff.format]
 quote-style = "double"
 
+[tool.pyright]
+include = ["app", "scripts", "tests"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+enableTypeIgnoreComments = false
+venvPath = "."
+venv = ".venv"
+
 [tool.pytest.ini_options]
 # One worker per CPU by default; pin `-n 2` for like-for-like timings,
 # `-n 0` runs serially (focused runs).

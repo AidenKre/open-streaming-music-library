@@ -12,6 +12,7 @@ GUARD = "tools/floor_guard.py"
 RUFF_CHECK = ["ruff", "check", "--output-format", "concise"]
 DART_FORMAT = ["dart", "format", "--output=none", "--set-exit-if-changed"]
 ANALYZE = ["dart", "analyze", "--fatal-infos"]
+BASELINE_RUN = ["python", "../tools/pyright_baseline.py", "app/models.py"]
 
 
 def commands(checkout: Checkout) -> list[list[str]]:
@@ -48,7 +49,7 @@ def test_fast_runs_each_enabled_check_in_order(checkout: Checkout) -> None:
     assert commands(checkout) == [
         ["ruff", "format", "--check", "app/models.py"],
         [*RUFF_CHECK, "app/models.py"],
-        ["pyright", "app/models.py"],
+        BASELINE_RUN,
         [*DART_FORMAT, "lib/util.dart"],
         [*ANALYZE, "lib/util.dart"],
     ]
@@ -74,7 +75,7 @@ def test_tools_files_are_checked_in_full_whatever_is_enabled(checkout: Checkout)
             "lint",
             [[*RUFF_CHECK, "--extend-ignore", "ANN", "app/models.py"], [*ANALYZE, "lib/a.dart"]],
         ),
-        ("types", [["pyright", "app/models.py"]]),
+        ("types", [BASELINE_RUN]),
     ],
 )
 def test_each_name_switches_on_its_own_tools(
@@ -101,6 +102,16 @@ def test_every_failing_check_is_reported(
     assert capsys.readouterr().out == (
         "check: ruff format --check failed:\nWould reformat\ncheck: pyright failed:\n1 error\n"
     )
+
+
+def test_the_baseline_run_shows_its_note_when_it_passes(
+    checkout: Checkout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    checkout.enable("types")
+    checkout.write("backend/app/models.py")
+    checkout.rules({"when": "pyright_baseline", "say": "1 counts are below the baseline\n"})
+    assert run("fast", "--base", "HEAD") == check.OK
+    assert capsys.readouterr().out == "1 counts are below the baseline\n"
 
 
 def test_fast_staged_takes_the_staged_files(checkout: Checkout) -> None:

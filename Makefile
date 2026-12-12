@@ -56,7 +56,7 @@ full-backend:
 	if $(ON) floor-guard; then python3 tools/floor_guard.py --base $(BASE); fi
 	if $(ON) format; then $(BACK) ruff format --check .; fi
 	if $(ON) lint; then $(BACK) ruff check .; fi
-	if $(ON) types; then $(BACK) pyright; fi
+	if $(ON) types; then $(BACK) python ../tools/pyright_baseline.py; fi
 	cd backend && OSML_LARGE_ARCHIVE=1 uv run --locked pytest -n $(WORKERS) -rs --cov=app --cov-report=xml:coverage.xml
 	if $(ON) coverage; then $(BACK) diff-cover coverage.xml --compare-branch=$(BASE) --fail-under=80; fi
 

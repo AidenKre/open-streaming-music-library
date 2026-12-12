@@ -67,7 +67,8 @@ class CoverArtPart(DatabaseCore):
                     "VALUES (?, ?, ?, ?)",
                     (sha256, phash, phash_prefix, file_path),
                 )
-                return cursor.lastrowid  # type: ignore[return-value]
+                # Reason: sqlite3 types lastrowid as int or None, but an insert always sets it.
+                return cursor.lastrowid  # pyright: ignore[reportReturnType]
         except Exception as e:
             operator_logger.error("Error inserting cover art: %s", e)
             raise

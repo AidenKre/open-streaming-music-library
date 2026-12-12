@@ -310,7 +310,11 @@ class TestKeyLockDedup:
         assert sum(transcode_calls) == 1
         # Every caller received a usable result pointing at the same file.
         assert all(r is not None for r in results)
-        paths = {r.path for r in results}  # type: ignore[union-attr]
+        paths = {
+            # Reason: every result was just asserted not None above.
+            r.path  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
+            for r in results
+        }
         assert len(paths) == 1
 
     def test_passthrough_path_returns_correctly(self, tmp_path):

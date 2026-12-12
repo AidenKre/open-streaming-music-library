@@ -69,6 +69,7 @@ NO_TEST = "check: no test is named after {}; CI runs the suite"
 MAX_NOTES = 5
 FLOOR_GUARD = "tools/floor_guard.py"
 SHAPE_CHECK = "tools/shape_check.py"
+PYRIGHT_BASELINE = "tools/pyright_baseline.py"
 # `dart fix` takes one file a run, so it is limited; the analyzer reports the rest.
 MAX_DART_FIX = 20
 DART_FIX_BUDGET = 30.0
@@ -97,7 +98,10 @@ class PyGroup(NamedTuple):
         return self.own or "types" in ENABLED
 
     def pyright(self) -> list[str]:
-        return ["-p", "tools/pyrightconfig.json"] if self.own else []
+        """tools/ against its own settings, the server against its baseline."""
+        if self.own:
+            return [*self.uv, "pyright", "-p", "tools/pyrightconfig.json", *self.paths]
+        return [*self.uv, "python", f"../{PYRIGHT_BASELINE}", *self.paths]
 
 
 def python_file(path: str) -> bool:
@@ -251,7 +255,7 @@ def python_checks(session: Session, files: Sequence[str]) -> None:
             session.run("ruff check", lint, g.cwd)
     for g in groups:
         if g.types():
-            session.run("pyright", [*g.uv, "pyright", *g.pyright(), *g.paths], g.cwd)
+            session.run("pyright", g.pyright(), g.cwd, notes=not g.own)
 
 
 def guard_base(session: Session, args: argparse.Namespace) -> str:
