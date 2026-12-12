@@ -24,6 +24,7 @@ from app.core import durable_fs
 from app.services.track_edit import WriteMode
 from app.services.track_editor import MasterWriteError, reconcile_journal
 from tests.identity_editor_fixtures import _editor, _world
+from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _db, _lib
 
 # The modules that flush a staged copy: the two writers, and the recovery that
@@ -113,7 +114,10 @@ def test_an_edit_flushes_its_staged_copy_before_the_journal_or_the_commit(
     library, _audio, db, track, _before = _world(tmp_path)
     calls = _spy(
         monkeypatch,
-        lambda: (len(db.list_journal_entries()), db.get_track_by_uuid(track.uuid_id).revision),
+        lambda: (
+            len(db.list_journal_entries()),
+            must(db.get_track_by_uuid(track.uuid_id)).revision,
+        ),
     )
 
     _editor(library).apply_edit(
@@ -141,7 +145,7 @@ def test_an_edit_whose_staged_copy_cannot_be_flushed_fails_and_changes_nothing(
             _lib(db), track.uuid_id, fields, track.revision, WriteMode.db_and_master
         )
 
-    after = db.get_track_by_uuid(track.uuid_id)
+    after = must(db.get_track_by_uuid(track.uuid_id))
     assert after.revision == track.revision and after.metadata.title == "Old"
     assert str(after.file_path) == str(audio) and audio.read_bytes() == original
     assert db.list_journal_entries() == []
@@ -171,12 +175,15 @@ def test_a_conversion_flushes_its_staged_copy_before_the_journal_or_the_commit(
     db, coordinator, track, _source, job_id = _conversion(tmp_path, codec, target, bitrate)
     calls = _spy(
         monkeypatch,
-        lambda: (len(db.list_journal_entries()), db.get_track_by_uuid(track.uuid_id).revision),
+        lambda: (
+            len(db.list_journal_entries()),
+            must(db.get_track_by_uuid(track.uuid_id)).revision,
+        ),
     )
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     [(path, state)] = calls
     assert path.parent == tmp_path / ".staging" and ".tagged." in path.name
     assert state == (0, track.revision)
@@ -193,8 +200,8 @@ def test_a_conversion_whose_staged_copy_cannot_be_flushed_fails_and_changes_noth
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "failed"
-    after = db.get_track_by_uuid(track.uuid_id)
+    assert must(db.get_conversion_job(job_id))["status"] == "failed"
+    after = must(db.get_track_by_uuid(track.uuid_id))
     assert after.revision == track.revision and str(after.file_path) == str(source)
     assert source.read_bytes() == original
     assert db.list_journal_entries() == []

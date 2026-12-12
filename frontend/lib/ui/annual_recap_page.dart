@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -137,10 +138,12 @@ class _AnnualRecapPageState extends ConsumerState<AnnualRecapPage> {
                               buttonContext.findRenderObject() as RenderBox;
                           final origin =
                               box.localToGlobal(Offset.zero) & box.size;
-                          _runPng(
-                            messenger,
-                            boundaryKey,
-                            (png) => _controls.sharePng(png, origin: origin),
+                          unawaited(
+                            _runPng(
+                              messenger,
+                              boundaryKey,
+                              (png) => _controls.sharePng(png, origin: origin),
+                            ),
                           );
                         }
                       : null,

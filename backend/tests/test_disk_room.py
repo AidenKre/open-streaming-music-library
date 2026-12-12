@@ -8,6 +8,7 @@ from collections import namedtuple
 import pytest
 
 from app.core.disk_room import Room, room_for
+from tests.rows import must
 
 _Usage = namedtuple("_Usage", "total used free")
 
@@ -103,7 +104,7 @@ def test_a_missing_directory_carries_its_own_error(tmp_path):
 
     result = room_for(gone, 1, 0, reader=_reader(10**12))
 
-    assert (type(result.error), result.error.errno, result.error.filename) == (
+    assert (type(result.error), must(result.error).errno, must(result.error).filename) == (
         type(real.value),
         real.value.errno,
         real.value.filename,

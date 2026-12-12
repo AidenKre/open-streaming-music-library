@@ -1,6 +1,7 @@
 """Plain row builders for tests: tracks, a running conversion job, a storage limit.
 
-Each is a function: no resource is held between calls.
+``must`` unwraps a read that a test expects to find. Every other name is a function:
+no resource is held between calls.
 """
 
 from app.core.storage_limit import StorageLimitKind
@@ -8,6 +9,14 @@ from app.models import Track, TrackMetaData
 
 # The bytes of a stand-in audio file (not real FLAC).
 MARKER = b"not really flac"
+
+
+def must[T](value: T | None) -> T:
+    """``value``, which the test expects to be present: fails when it is ``None``, and
+    tells the type checker that it is not."""
+    if value is None:
+        raise AssertionError("expected a value, got None")
+    return value
 
 
 def track_of(

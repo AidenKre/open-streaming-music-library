@@ -5,6 +5,7 @@ quality is the admin's default; everything else goes to the LRU stream cache.
 """
 
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -13,6 +14,7 @@ from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator, Pr
 from app.services.ffmpeg_runner import ToolLane
 from app.services.work_pool import WorkPool
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.rows import must
 
 ADMIN = 1
 SAM = 2
@@ -25,7 +27,13 @@ def _fake_transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
 
 
 def _coordinator(
-    tmp_path, *, owners, default_quality="192", uuids=None, events=None, admin_owner_id=ADMIN
+    tmp_path,
+    *,
+    owners,
+    default_quality="192",
+    uuids=None,
+    events=None,
+    admin_owner_id: int | None = ADMIN,
 ):
     source = tmp_path / "source.mp3"
     source.write_bytes(b"audio" * 100)
@@ -114,7 +122,9 @@ class TestWriteRouting:
         c, _, _ = _coordinator(tmp_path, owners={})
 
         with pytest.raises(TypeError):
-            c.encode_for_stream("a", "192", cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+            cast("Any", c).encode_for_stream(
+                "a", "192", cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+            )
 
     def test_lookup_stays_owner_free(self, tmp_path):
         """A friend's request still finds an admin pre-warmed entry (the cache
@@ -125,8 +135,10 @@ class TestWriteRouting:
         )
         cached = default.get("a", "192")
 
-        result = c.encode_for_stream(
-            "a", "192", owner_id=SAM, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+        result = must(
+            c.encode_for_stream(
+                "a", "192", owner_id=SAM, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+            )
         )
 
         assert result.path == cached

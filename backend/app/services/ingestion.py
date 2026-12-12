@@ -768,7 +768,7 @@ class SetAsideChanged(Exception):
 
 
 def _errno_name(e: OSError) -> str:
-    return errno.errorcode.get(e.errno) or type(e).__name__
+    return (None if e.errno is None else errno.errorcode.get(e.errno)) or type(e).__name__
 
 
 def move_to_imported(archive_path: Path, imported_dir: Path, expected) -> Path:

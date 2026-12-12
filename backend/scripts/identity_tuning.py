@@ -88,7 +88,9 @@ def _build_fingerprinter(fpcalc: str | None):
 
 
 def main(argv=None, *, fingerprinter=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    from app.core.invariant import not_none
+
+    ap = argparse.ArgumentParser(description=not_none(__doc__, "the docstring").splitlines()[0])
     ap.add_argument("corpus_dir")
     ap.add_argument("labels_csv")
     ap.add_argument("--synthetic", action="store_true")
@@ -131,7 +133,10 @@ def main(argv=None, *, fingerprinter=None) -> int:
         pa, pb = prints[a], prints[b]
         score = None
         if isinstance(pa, FingerprintIdentity) and isinstance(pb, FingerprintIdentity):
-            if not within_duration_window(pa.duration_s, pb.duration_s, params):
+            # A current print always has its duration.
+            da = not_none(pa.duration_s, "a current print's duration")
+            db = not_none(pb.duration_s, "a current print's duration")
+            if not within_duration_window(da, db, params):
                 unscored.setdefault(label, Counter())["outside_duration_window"] += 1
             elif (
                 cmp := compare_fingerprints(

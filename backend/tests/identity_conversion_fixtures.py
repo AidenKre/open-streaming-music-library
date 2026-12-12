@@ -7,6 +7,7 @@ from pathlib import Path
 import tests.conversion_fixtures as conv
 from app.services.audio_identity import compute_identity
 from tests.identity_rows import DIGEST, _identity
+from tests.rows import must
 from tests.sqlite_helpers import sql_dicts
 from tests.tool_call_capture import tool_call
 
@@ -54,7 +55,10 @@ class _JobWakeup:
 
     def notify(self):
         self.seen.append(
-            (_identity(self.db, self.uuid_id)["generation"], len(self.db.list_journal_entries()))
+            (
+                must(_identity(self.db, self.uuid_id))["generation"],
+                len(self.db.list_journal_entries()),
+            )
         )
 
 

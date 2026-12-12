@@ -15,6 +15,7 @@ from app.services.audio_identity import AudioIdentity, ExactUnavailable
 from app.services.upload_publish import SEAM_POINTS, SimulatedCrash
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.upload_commit_fixtures import (
     FakeExact,
     accept,
@@ -74,7 +75,7 @@ def test_happy_path_publishes_the_track(db, music):
     assert not commit["work"].exists()
     assert not commit["source"].exists()  # given back after the import
 
-    track = track_row(db, commit["track"])
+    track = must(track_row(db, commit["track"]))
     assert track["file_path"] == final
     assert track["owner_id"] == commit["owner_id"]
     meta = meta_row(db, commit["track"])
@@ -308,7 +309,7 @@ def test_the_final_name_is_made_durable_before_the_journal_says_moved(db, music,
     commit, outcome = _publish(db, music, seam=recording_seam)
 
     assert outcome == "imported"
-    final = track_row(db, commit["track"])["file_path"]
+    final = must(track_row(db, commit["track"]))["file_path"]
     parent = os.fspath(os.path.dirname(final))
     linked = events.index(("seam", "before_link"))
     synced = [i for i, e in enumerate(events) if e == ("sync", parent) and i > linked]

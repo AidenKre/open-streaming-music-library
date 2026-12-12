@@ -137,7 +137,7 @@ Future<T> sendWhenVerified<T>(
     if (!signal.isCompleted) signal.complete();
   }
 
-  abortTrigger?.then((_) => fire(), onError: (Object _) => fire());
+  unawaited(abortTrigger?.then((_) => fire(), onError: (Object _) => fire()));
   final verified = gate.awaitVerified();
   if (abortTrigger == null) {
     await verified;

@@ -15,6 +15,7 @@ from app.services.identity_worker import reconcile_audio_identity
 from tests.identity_worker_fakes import TOOLS
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 
 
 def _reconcile(db, tools=TOOLS, fingerprinter_present=False, **kwargs):
@@ -108,16 +109,16 @@ def test_a_failed_row_is_retried_after_a_tool_version_change(db):
     _reconcile(db)
 
     for uuid_id in (old_tools, no_tools):
-        row = identity(db, uuid_id)
+        row = must(identity(db, uuid_id))
         assert _pick(row, RESET) == RESET
         assert row["exact_digest"] == DIGEST_A  # stale-but-safe digest kept
-    assert identity(db, same)["exact_state"] == "failed"
+    assert must(identity(db, same))["exact_state"] == "failed"
 
 
 def test_a_missing_tool_is_not_a_version_change(db):
     uuid_id = add_track(db, "/m/a.flac", identity={**FAILED, "tool_versions": "ffmpeg 8.1"})
     _reconcile(db, tools=None)
-    assert identity(db, uuid_id)["exact_state"] == "failed"
+    assert must(identity(db, uuid_id))["exact_state"] == "failed"
 
 
 def test_a_missing_master_that_is_back_is_retried(db, music):
@@ -148,8 +149,8 @@ def test_a_missing_master_that_is_back_is_retried(db, music):
 
     assert _pick(identity(db, failed_back), RESET) == RESET
     assert _pick(identity(db, backing_off), RESET) == RESET
-    assert identity(db, still_gone)["exact_state"] == "failed"
-    assert identity(db, other_failure)["exact_state"] == "failed"
+    assert must(identity(db, still_gone))["exact_state"] == "failed"
+    assert must(identity(db, other_failure))["exact_state"] == "failed"
 
 
 def test_reconcile_run_twice_gives_the_same_rows(db, music):
@@ -187,7 +188,7 @@ def test_the_missing_master_sweep_works_in_batches(db, music):
 
     _reconcile(db, batch_size=3)
 
-    assert all(identity(db, u)["exact_state"] == "pending" for u in rows)
+    assert all(must(identity(db, u))["exact_state"] == "pending" for u in rows)
 
 
 def test_a_reconcile_failure_never_stops_startup(db, monkeypatch, caplog):

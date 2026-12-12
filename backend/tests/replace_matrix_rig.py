@@ -100,6 +100,7 @@ from app.services.track_locks import TrackLocks
 from app.services.transcoder import TranscodeResult
 from tests.crash import Crash
 from tests.recovery_steps import in_startup_order
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 from tests.tool_call_capture import bound_to
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_paths, stale_path_rows
@@ -361,9 +362,8 @@ class _Frozen:
         self.outcome: Any = None
 
 
-# Steps a kill can be placed before by number (``kill_index``): the ones that
-# change the disk or the database. Evictions, wake-ups and log lines change
-# nothing a new process reads.
+# Steps a kill can be placed before by number (``kill_index``): the ones that change the disk or the
+# database. Evictions, wake-ups and log lines change nothing a new process reads.
 _COUNTED = ("db.", "fs.", "ledger.")
 
 
@@ -513,8 +513,8 @@ class Recorder:
         self._thawed = frozenset(f.thread for f in self._frozen)
         for frozen in self._frozen:
             frozen.release.set()
-            frozen.thread.join(timeout=30)
-            assert not frozen.thread.is_alive()
+            must(frozen.thread).join(timeout=30)
+            assert not must(frozen.thread).is_alive()
         self._frozen = []
 
     # --- the os module ---
@@ -577,9 +577,8 @@ class Recorder:
                 paths = paths[1:]
             if not any(paths) or self._silent():
                 return real(*args, **kwargs)
-            # Only a change is a step: "make it if it is not there", "remove it
-            # if it is there" and "remove the folder if it is empty" are none
-            # when there is nothing to do.
+            # Only a change is a step: "make it if it is not there", "remove it if it is there" and
+            # "remove the folder if it is empty" are none when there is nothing to do.
             if name == "mkdir" and os.path.lexists(args[0]):
                 return real(*args, **kwargs)
             if name == "unlink" and not os.path.lexists(args[0]):
@@ -962,7 +961,7 @@ class World:
     def bumps(self) -> int:
         """How many times the track's revision was bumped since the world was
         built (no other track's revision ever changes)."""
-        revision = self.track()["revision"]
+        revision = must(self.track())["revision"]
         return 0 if revision == self.revision0 else revision - self.counter0
 
     def snapshot(self) -> dict:
@@ -1091,7 +1090,7 @@ class World:
     def next_edit(self, fields: dict | None = None):
         """The same track's next edit that writes the file (it finishes kept
         rows first). Returns the new revision, or the error it was refused with."""
-        revision = self.track()["revision"]
+        revision = must(self.track())["revision"]
         try:
             with self.locks.lock(self.uuid):
                 return self.editor.apply_edit(
@@ -1108,7 +1107,7 @@ class World:
         """The same track's next conversion request (it finishes kept rows
         first). An accepted job is cancelled at once; returns "accepted" or the
         error it was refused with."""
-        revision = self.track()["revision"]
+        revision = must(self.track())["revision"]
         try:
             job_id = self.orchestrator.enqueue(self.library(), self.uuid, "alac", None, revision)
         except Exception as exc:  # noqa: BLE001 - the refusal is the answer
@@ -1154,9 +1153,8 @@ class World:
             path.write_bytes(master(audio, "Planted", "Else"))
         track = Track(file_path=path, metadata=_metadata_of(audio, "Planted", "Else"))
         if self.db._real.track_path_in_use(str(path), owner_id=ANY_OWNER):
-            # A second row naming a file a row already names: the state the
-            # unique index refuses. Planted without it, to show what a writer
-            # or recovery does when it meets that state.
+            # A second row naming a file a row already names: the state the unique index refuses.
+            # Planted without it, to show what a writer or recovery does when it meets that state.
             allow_two_tracks_on_one_path(self.database_path)
         assert self.db._real.add_track(track, owner_id=owner or self.owner)
         self.keep_durable_image()
@@ -1276,7 +1274,7 @@ def _build_seed(writer: Writer) -> tuple:
             if writer.kind == "convert":
                 codec, bitrate = writer.target
                 world.job_id = world.orchestrator.enqueue(
-                    world.library(), world.uuid, codec, bitrate, world.track()["revision"]
+                    world.library(), world.uuid, codec, bitrate, must(world.track())["revision"]
                 )
             seed = folder / "seed.sqlite"
             source, target = sqlite3.connect(world.database_path), sqlite3.connect(seed)
@@ -1319,9 +1317,8 @@ def build_world(tmp_path: Path, monkeypatch, writer: Writer, *, cleanup: ExitSta
     world holds its database open (``DatabaseCore.hold_open``); ``cleanup`` ends
     the world (``_end_world``), and must be closed before ``monkeypatch`` undoes
     its patches."""
-    # The whole writer (its repr names every field): a variant with another old
-    # file, tags or kind never gets another writer's seed. (Writer is not
-    # hashable: ``fields`` is a dict.)
+    # The whole writer (its repr names every field): a variant with another old file, tags or kind
+    # never gets another writer's seed. (Writer is not hashable: ``fields`` is a dict.)
     key = repr(writer)
     if key not in _SEEDS:
         _SEEDS[key] = _build_seed(writer)
@@ -1347,7 +1344,7 @@ def build_world(tmp_path: Path, monkeypatch, writer: Writer, *, cleanup: ExitSta
     )
     world.owner, world.other, world.uuid = facts["owner"], facts["other"], facts["uuid"]
     world.bystander_uuids, world.job_id = dict(facts["bystander_uuids"]), facts["job_id"]
-    world.revision0 = world.track()["revision"]
+    world.revision0 = must(world.track())["revision"]
     world.counter0 = world.sql("SELECT MAX(revision) AS r FROM tracks")[0]["r"]
     world.identity0 = world.identity()
 
@@ -1448,7 +1445,7 @@ def _check_safe(world: World, titles) -> None:
         assert any(r["uuid_id"] == world.uuid for r in world.journal()), (
             "the catalog describes another file and no journal row is left to settle it"
         )
-    identity = world.identity()
+    identity = must(world.identity())
     if identity["exact_state"] == "current" and identity != world.identity0:
         assert identity["exact_digest"] == digest_of(audio_of(data)), identity
     for _level, text in world.recorder.operator_lines:
@@ -1521,7 +1518,7 @@ def _check_final(world: World, expect: Expect) -> None:
     # No folder is left behind for a file that never arrived or has gone.
     assert world.empty_folders() == [], world.empty_folders()
     codec, bitrate, rate = AUDIO[audio]
-    track = world.track()
+    track = must(world.track())
     wanted = {
         "file_path": str(world.music / rel),
         "revision": track["revision"],
@@ -1542,7 +1539,7 @@ def _check_final(world: World, expect: Expect) -> None:
     # The revision moved exactly when the track changed for a client.
     changed = files[rel] != writer.old_bytes or (title, artist) != writer.old_tags
     assert (world.bumps() > 0) == (changed or expect.detour), world.bumps()
-    identity = world.identity()
+    identity = must(world.identity())
     if expect.identity == "kept":
         assert identity == world.identity0, identity
     elif expect.identity == "stale":
@@ -1553,11 +1550,11 @@ def _check_final(world: World, expect: Expect) -> None:
         assert identity["exact_digest"] == digest_of(audio), identity
     if writer.kind == "convert":
         status, text = world.job()
-        assert status == expect.job[0], (status, text)
-        if expect.job[1] is ANY_TEXT:
+        assert status == must(expect.job)[0], (status, text)
+        if must(expect.job)[1] is ANY_TEXT:
             assert text and str(world.tmp) not in text
         else:
-            assert text == expect.job[1], text
+            assert text == must(expect.job)[1], text
         # A job that says done has its file in place; one that does not has the old file.
         assert (status == "done") == new_file, status
         if new_file and expect.title is None:
@@ -1626,7 +1623,10 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
             assert isinstance(answer, PendingRecovery), answer
         else:
             # Accepted, unless the interrupted job itself still counts as active.
-            active = world.writer.kind == "convert" and world.job()[0] in ("queued", "running")
+            active = world.writer.kind == "convert" and must(world.job())[0] in (
+                "queued",
+                "running",
+            )
             assert isinstance(answer, ConversionJobActive) if active else answer == "accepted", (
                 answer
             )

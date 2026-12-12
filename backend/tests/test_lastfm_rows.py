@@ -18,6 +18,7 @@ from app.models.lastfm import BindOutcome, EnableOutcome
 from app.services.lastfm_crypto import encrypt
 from tests.lastfm_secrets import CREDENTIAL_KEY, SESSION_KEY, TOKEN, assert_secret_equal
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.schema_fixtures import open_database
 
 NOW = 1_700_000_000_000
@@ -119,7 +120,7 @@ def test_connect_creates_the_row_holding_only_the_token(db, sam):
 
     sam.store_lastfm_pending_token(token_enc, EXPIRES, NOW)
 
-    row = _row(db, sam.owner_id)
+    row = must(_row(db, sam.owner_id))
     assert_secret_equal(row["pending_token_enc"], token_enc, "token ciphertext")
     assert row["pending_token_expires_at"] == EXPIRES
     assert (row["connection_id"], row["account_name"], row["session_key_enc"]) == (None, None, None)
@@ -134,7 +135,7 @@ def test_a_new_token_replaces_the_earlier_one_and_keeps_the_binding(db, sam):
 
     sam.store_lastfm_pending_token(newer, EXPIRES + 9, LATER)
 
-    row = _row(db, sam.owner_id)
+    row = must(_row(db, sam.owner_id))
     assert_secret_equal(row["pending_token_enc"], newer, "token ciphertext")
     assert row["pending_token_expires_at"] == EXPIRES + 9
     assert (row["connection_id"], row["account_name"], row["opted_in"]) == ("conn-1", "rj", 1)
@@ -148,10 +149,10 @@ def test_a_token_is_cleared_only_while_the_row_still_holds_it(db, sam):
     sam.store_lastfm_pending_token(second, EXPIRES, NOW)
 
     assert sam.clear_lastfm_pending_token(first, LATER) is False  # started over meanwhile
-    assert _row(db, sam.owner_id)["pending_token_enc"] == second
+    assert must(_row(db, sam.owner_id))["pending_token_enc"] == second
 
     assert sam.clear_lastfm_pending_token(second, LATER) is True
-    row = _row(db, sam.owner_id)
+    row = must(_row(db, sam.owner_id))
     assert (row["pending_token_enc"], row["pending_token_expires_at"]) == (None, None)
     assert row["updated_at"] == LATER
 
@@ -190,7 +191,7 @@ def test_the_first_binding_stores_the_key_and_name_mints_the_id_and_clears_the_t
 
     assert result.outcome is BindOutcome.BOUND
     assert result.connection_id == "conn-1" and result.stored_account is None
-    row = _row(db, sam.owner_id)
+    row = must(_row(db, sam.owner_id))
     assert (row["connection_id"], row["account_name"]) == ("conn-1", "rj")
     assert_secret_equal(row["session_key_enc"], key_enc, "session key ciphertext")
     assert (row["opted_in"], row["needs_reconnect"]) == (0, 0)
@@ -217,7 +218,7 @@ def test_the_same_account_replaces_the_key_clears_repair_and_keeps_id_and_opt_in
     )
 
     assert result.outcome is BindOutcome.REBOUND and result.connection_id == "conn-1"
-    row = _row(db, sam.owner_id)
+    row = must(_row(db, sam.owner_id))
     assert (row["connection_id"], row["opted_in"], row["needs_reconnect"]) == ("conn-1", 1, 0)
     assert_secret_equal(row["session_key_enc"], fresh_key, "session key ciphertext")
     assert row["pending_token_enc"] is None
@@ -238,7 +239,7 @@ def test_a_different_account_binds_nothing_discards_the_key_and_clears_the_token
 
     assert result.outcome is BindOutcome.ACCOUNT_MISMATCH
     assert result.stored_account == "rj" and result.connection_id is None
-    row = _row(db, sam.owner_id)
+    row = must(_row(db, sam.owner_id))
     assert (row["connection_id"], row["account_name"]) == ("conn-1", "rj")
     assert_secret_equal(row["session_key_enc"], old_key, "session key ciphertext")
     assert (row["pending_token_enc"], row["pending_token_expires_at"]) == (None, None)
@@ -308,8 +309,8 @@ def test_two_users_may_bind_the_same_lastfm_account(db, sam, alex):
     _bound(sam, account="rj", connection_id="conn-s")
     _bound(alex, account="rj", connection_id="conn-a")
 
-    assert _row(db, sam.owner_id)["connection_id"] == "conn-s"
-    assert _row(db, alex.owner_id)["connection_id"] == "conn-a"
+    assert must(_row(db, sam.owner_id))["connection_id"] == "conn-s"
+    assert must(_row(db, alex.owner_id))["connection_id"] == "conn-a"
 
 
 # --- enable: the opt-in --------------------------------------------------------------------
@@ -321,7 +322,7 @@ def test_enable_opts_in_the_current_connection_and_is_harmless_twice(db, sam):
     assert sam.enable_lastfm_scrobbling("conn-1", LATER) is EnableOutcome.ENABLED
     assert sam.enable_lastfm_scrobbling("conn-1", LATER + 1) is EnableOutcome.ENABLED
 
-    row = _row(db, sam.owner_id)
+    row = must(_row(db, sam.owner_id))
     assert (row["opted_in"], row["needs_reconnect"]) == (1, 0)
 
 
@@ -360,7 +361,7 @@ def test_enable_while_the_connection_needs_repair_is_refused(db, sam):
     conn.close()
 
     assert sam.enable_lastfm_scrobbling("conn-1", LATER) is EnableOutcome.RECONNECT_REQUIRED
-    assert _row(db, sam.owner_id)["opted_in"] == 0
+    assert must(_row(db, sam.owner_id))["opted_in"] == 0
 
 
 # --- disconnect ----------------------------------------------------------------------------

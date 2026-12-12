@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import app.database.core as database_core
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.database import DatabaseError
 from app.services import upload_recovery
@@ -250,6 +251,12 @@ class UploadJanitor:
         self._stuck_files = 0
         self._each(rows, lambda row: self._remove_ended_stage(row, now))
 
+    def _count_stuck_file(self, n: int = 1) -> None:
+        self._stuck_files = not_none(self._stuck_files, "the pass's count") + n
+
+    def _count_stuck_batch(self) -> None:
+        self._stuck_batches = not_none(self._stuck_batches, "the pass's count") + 1
+
     def _remove_ended_stage(self, row: dict, now: int) -> None:
         owner = row["owner_id"]
         stage = owner_dir(self._uploads_root, owner)
@@ -269,11 +276,11 @@ class UploadJanitor:
                     )
                     is None
                 ):
-                    self._stuck_files += 1
+                    self._count_stuck_file()
             # Reason: The failure is kept and raised after the source is tried as well.
             except Exception as e:  # noqa: BLE001
                 failure = e
-                self._stuck_files += 1
+                self._count_stuck_file()
         if row["source_path"]:
             try:
                 still_there = (
@@ -290,11 +297,11 @@ class UploadJanitor:
                     )
                     is None
                 )
-                self._stuck_files += still_there
+                self._count_stuck_file(still_there)
             # Reason: The first failure is kept and raised once both files were tried.
             except Exception as e:  # noqa: BLE001
                 failure = failure or e
-                self._stuck_files += 1
+                self._count_stuck_file()
         if failure is not None:
             raise failure
 
@@ -378,7 +385,7 @@ class UploadJanitor:
         except FileNotFoundError:
             pass
         except OSError:
-            self._stuck_batches += 1
+            self._count_stuck_batch()
             return
         self._database.prune_upload_batch(owner_id=owner, batch_uuid=batch, updated_before=cutoff)
 

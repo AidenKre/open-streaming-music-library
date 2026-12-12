@@ -15,6 +15,7 @@ from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.import_outcome import ImportOutcome
 from tests.identity_rows import _identity
+from tests.rows import must
 from tests.test_identity_conversion import _writer_world
 from tests.test_identity_ingest import (
     _flac,
@@ -89,8 +90,8 @@ def test_a_relocating_conversion_stores_the_new_masters_stat(tmp_path, tools):
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
-    master = Path(db.get_track_by_uuid(track.uuid_id).file_path)
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
+    master = Path(must(db.get_track_by_uuid(track.uuid_id)).file_path)
     assert master != source
     assert _snapshot(_identity(db, track.uuid_id)) == _expected(master)
 
@@ -102,5 +103,5 @@ def test_an_in_place_conversion_stores_the_replaced_masters_stat(tmp_path, tools
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     assert _snapshot(_identity(db, track.uuid_id)) == _expected(source)

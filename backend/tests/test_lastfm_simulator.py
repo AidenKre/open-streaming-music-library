@@ -17,6 +17,7 @@ from tests import lastfm_secrets as planted
 from tests import lastfm_simulator
 from tests.lastfm_fake import make_config
 from tests.lastfm_simulator import Simulator
+from tests.rows import must
 
 NOW = 1_800_000_000
 SENT = RowOutcome(RowStatus.SENT, None)
@@ -192,13 +193,13 @@ def test_bad_metadata_and_bad_timestamps_are_ignored_per_row():
     result = client.scrobble(key, rows)
 
     assert result.answer.kind is AnswerKind.OK
-    assert [r.status for r in result.rows] == [
+    assert [r.status for r in must(result.rows)] == [
         RowStatus.IGNORED,
         RowStatus.IGNORED,
         RowStatus.IGNORED,
         RowStatus.SENT,
     ]
-    assert result.rows[0].code == 1
+    assert must(result.rows)[0].code == 1
     assert [s["track"] for s in sim.scrobbles["alice"]] == ["fine"]
 
 

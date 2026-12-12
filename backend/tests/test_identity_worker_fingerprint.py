@@ -23,6 +23,7 @@ from tests.identity_worker_fakes import (
 )
 from tests.identity_worker_fixtures import add_journal, add_track, identity, set_identity, sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.sqlite_helpers import sql_dicts
 
 VARIED_BLOB = struct.pack("<200I", *VARIED_ITEMS)
@@ -77,7 +78,7 @@ def test_a_pending_fingerprint_is_computed_stored_and_re_queues_matching(db, mus
 
     worker.process_one()
 
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["fp_state"], row["fp_algorithm"], row["match_state"]) == (
         "current",
         "chromaprint-2",
@@ -111,13 +112,13 @@ def test_a_low_information_print_is_stored_without_re_queueing_matching(db, musi
     fp.results.append(RawFingerprint(FLAT_ITEMS, 30.0))
     _worker(db, fp).process_one()
 
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["fp_state"], row["fp_algorithm"], row["match_state"]) == (
         "low_information",
         "chromaprint-2",
         "current",
     )
-    assert _fingerprint_row(db, uuid_id)["data"] == FLAT_BLOB
+    assert must(_fingerprint_row(db, uuid_id))["data"] == FLAT_BLOB
 
 
 @pytest.mark.parametrize(
@@ -143,7 +144,7 @@ def test_a_too_short_print_stores_no_blob_and_is_final(db, music, result):
     worker.process_one()
     later = worker.process_one()
 
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["fp_state"], row["fp_algorithm"], row["attempts"]) == (
         "too_short",
         "chromaprint-2",
@@ -159,8 +160,8 @@ def test_an_unknown_tool_duration_stores_the_tracks_known_duration(db, music):
     fp = FakeFingerprinter()
     fp.results.append(RawFingerprint(VARIED_ITEMS, None))
     _worker(db, fp).process_one()
-    assert _fingerprint_row(db, uuid_id)["duration_s"] == 45.25
-    assert identity(db, uuid_id)["fp_state"] == "current"
+    assert must(_fingerprint_row(db, uuid_id))["duration_s"] == 45.25
+    assert must(identity(db, uuid_id))["fp_state"] == "current"
 
 
 def test_an_unsupported_exact_layer_still_gets_a_fingerprint(db, music):
@@ -172,13 +173,13 @@ def test_an_unsupported_exact_layer_still_gets_a_fingerprint(db, music):
         identity={"exact_state": "unsupported", "fp_state": "pending", "match_state": "current"},
     )
     _worker(db).process_one()
-    assert identity(db, uuid_id)["fp_state"] == "current"
+    assert must(identity(db, uuid_id))["fp_state"] == "current"
 
 
 def test_the_written_tool_versions_are_the_workers(db, music):
     uuid_id = _settled(db, _file(music), tool_versions="ffmpeg 8.0")
     _worker(db).process_one()
-    assert identity(db, uuid_id)["tool_versions"] == TOOLS
+    assert must(identity(db, uuid_id))["tool_versions"] == TOOLS
 
 
 def test_a_track_of_another_owner_is_fingerprinted_under_its_owner(db, music):
@@ -196,7 +197,7 @@ def test_a_track_of_another_owner_is_fingerprinted_under_its_owner(db, music):
         },
     )
     _worker(db).process_one()
-    assert identity(db, uuid_id)["fp_state"] == "current"
+    assert must(identity(db, uuid_id))["fp_state"] == "current"
     assert _fingerprint_row(db, uuid_id) is not None
 
 
@@ -213,7 +214,7 @@ def test_a_new_track_is_hashed_then_fingerprinted_then_matched_once(db, music):
 
     assert outcomes == ["written", "written", "matched", "idle"]
     assert (len(compute.calls), len(fp.calls)) == (1, 1)
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["fp_state"], row["match_state"]) == (
         "current",
         "current",
@@ -233,7 +234,7 @@ def test_without_a_fingerprinter_a_pending_print_is_never_computed(db, music):
     worker = make_worker(db)
     result = worker.process_one()
     assert result.outcome == "idle" and result.delay_s > 0
-    assert identity(db, uuid_id)["fp_state"] == "pending"
+    assert must(identity(db, uuid_id))["fp_state"] == "pending"
 
 
 def test_matching_does_not_wait_for_a_print_in_backoff(db, music):
@@ -248,7 +249,7 @@ def test_matching_does_not_wait_for_a_print_in_backoff(db, music):
     fp = FakeFingerprinter()
     assert _worker(db, fp).process_one().outcome == "matched"
     assert fp.calls == []
-    assert identity(db, uuid_id)["match_state"] == "current"
+    assert must(identity(db, uuid_id))["match_state"] == "current"
 
 
 # --- the CAS fences the fingerprint write ---------------------------------------------------------
@@ -262,10 +263,13 @@ def test_a_writer_mid_fingerprint_discards_the_print(db, music):
     worker = _worker(db, fp)
 
     assert worker.process_one().outcome == "discarded"
-    assert identity(db, uuid_id)["fp_state"] == "pending" and _fingerprint_row(db, uuid_id) is None
+    assert (
+        must(identity(db, uuid_id))["fp_state"] == "pending"
+        and _fingerprint_row(db, uuid_id) is None
+    )
 
     worker.process_one()  # recomputed for the new generation
-    assert identity(db, uuid_id)["fp_state"] == "current" and len(fp.calls) == 2
+    assert must(identity(db, uuid_id))["fp_state"] == "current" and len(fp.calls) == 2
 
 
 def test_a_journal_row_mid_fingerprint_discards_the_print(db, music):
@@ -273,7 +277,10 @@ def test_a_journal_row_mid_fingerprint_discards_the_print(db, music):
     fp = FakeFingerprinter()
     fp.mid = lambda: add_journal(db, uuid_id)
     assert _worker(db, fp).process_one().outcome == "discarded"
-    assert identity(db, uuid_id)["fp_state"] == "pending" and _fingerprint_row(db, uuid_id) is None
+    assert (
+        must(identity(db, uuid_id))["fp_state"] == "pending"
+        and _fingerprint_row(db, uuid_id) is None
+    )
 
 
 def test_bytes_replaced_mid_fingerprint_discard_the_print(db, music):
@@ -282,4 +289,7 @@ def test_bytes_replaced_mid_fingerprint_discard_the_print(db, music):
     fp = FakeFingerprinter()
     fp.mid = lambda: path.write_bytes(b"other, longer audio bytes")
     assert _worker(db, fp).process_one().outcome == "discarded"
-    assert identity(db, uuid_id)["fp_state"] == "pending" and _fingerprint_row(db, uuid_id) is None
+    assert (
+        must(identity(db, uuid_id))["fp_state"] == "pending"
+        and _fingerprint_row(db, uuid_id) is None
+    )

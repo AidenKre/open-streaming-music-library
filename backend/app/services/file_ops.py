@@ -22,6 +22,7 @@ from pathlib import Path
 from app.core.disk_room import Room, room_for
 from app.core.durable_fs import fsync_dir, fsync_file
 from app.core.internal_dirs import is_internal_path
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.database.core import _fold_path
 from app.services.keyed_locks import KeyedLocks
@@ -277,6 +278,7 @@ def place_no_replace(
     parent = destination.parent
     created = []  # the directories this call makes, deepest first
     copy = False
+    failure: Exception | None = None
     with _directory_locks.lock(directory_lock_key(parent)):
         if parent.exists() and not parent.is_dir():
             return None
@@ -341,7 +343,7 @@ def place_no_replace(
                 directory.rmdir()
             except OSError:
                 break  # not empty or gone: stop, never rmtree
-    raise failure
+    raise not_none(failure, "the move's failure")
 
 
 _MKDIR_ATTEMPTS = 3

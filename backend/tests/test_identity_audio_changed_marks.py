@@ -20,6 +20,7 @@ from app.database.database import Database
 from app.services.audio_identity import AudioIdentity, ExactAudioHash
 from app.services.duplicate_detection import TrackRef, find_duplicates
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
+from tests.rows import must
 
 ORIGINAL = ExactAudioHash("pcm_sha256", DIGEST_A, 44100, 2, 16)
 CURRENT = {
@@ -115,7 +116,7 @@ def test_after_an_audio_change_the_old_digest_no_longer_matches_as_exact(db, mus
     # Unknown until the worker hashes the new bytes: never a wrong exact match.
     assert _exact_matches_of_the_original(db, exclude=frozenset({original})) == ([], [])
     assert _open_exact_pairs(db) == []
-    row = identity(db, changed)
+    row = must(identity(db, changed))
     assert (row["exact_state"], row["exact_kind"], row["exact_digest"]) == ("pending", None, None)
 
 
@@ -140,5 +141,5 @@ def test_a_tag_write_keeps_the_digest_matchable(db, music):
 
     assert _exact_matches_of_the_original(db, exclude=frozenset({original})) == ([edited], [edited])
     assert len(_open_exact_pairs(db)) == 1
-    row = identity(db, edited)
+    row = must(identity(db, edited))
     assert (row["exact_state"], row["exact_digest"]) == ("pending", DIGEST_A)
