@@ -39,7 +39,8 @@ class ConversionQueuePart(DatabaseCore):
                 return None
             owner = order(ids)[0]
             row = conn.execute(
-                f"SELECT {CONVERSION_JOB_COLUMNS} FROM conversion_jobs"
+                # Reason: spliced text is a module constant; values are bound.
+                f"SELECT {CONVERSION_JOB_COLUMNS} FROM conversion_jobs"  # noqa: S608
                 " WHERE owner_id = ? AND status = 'queued' ORDER BY id LIMIT 1",
                 (owner,),
             ).fetchone()
@@ -62,7 +63,8 @@ class ConversionQueuePart(DatabaseCore):
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection(commit=True) as conn:
             cursor = conn.execute(
-                "UPDATE conversion_jobs SET status = 'queued', error_text = NULL, "
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "UPDATE conversion_jobs SET status = 'queued', error_text = NULL, "  # noqa: S608
                 "retryable = NULL, "
                 "updated_at = unixepoch() WHERE id = ? AND status = 'running'" + suffix,
                 (job_id, *params),

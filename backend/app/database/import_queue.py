@@ -60,7 +60,8 @@ def _owners_with_work(
     return [
         r[0]
         for r in conn.execute(
-            "SELECT id FROM users WHERE deleting_at IS NULL AND EXISTS (SELECT 1"
+            # Reason: spliced text is the fixed claim predicate and placeholders.
+            "SELECT id FROM users WHERE deleting_at IS NULL AND EXISTS (SELECT 1"  # noqa: S608
             " FROM upload_commit_journal j JOIN upload_items i"
             " ON i.owner_id = j.owner_id AND i.item_uuid = j.item_uuid"
             f" WHERE j.owner_id = users.id AND j.decided_by IN ({marks}) AND {_claimable()})"
@@ -165,7 +166,8 @@ class ImportQueuePart(DatabaseCore):
     # The claim's own predicate at every decided_by. INDEXED BY: a plan that leaves the
     # queue's index is an error, not a slow scan.
     _UPLOAD_IMPORT_BACKLOG_SQL = (
-        "SELECT COUNT(*), MIN(j.created_at) FROM upload_commit_journal j"
+        # Reason: spliced text is the fixed claim predicate from _claimable.
+        "SELECT COUNT(*), MIN(j.created_at) FROM upload_commit_journal j"  # noqa: S608
         " INDEXED BY idx_upload_journal_queue JOIN upload_items i"
         " ON i.owner_id = j.owner_id AND i.item_uuid = j.item_uuid"
         f" WHERE {_claimable()}"

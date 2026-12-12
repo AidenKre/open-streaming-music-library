@@ -286,12 +286,12 @@ class LastfmPart(DatabaseCore):
             connection = LastfmPart._lastfm_sendable_connection_in(conn, owner)
             if connection is None:
                 return None
-            order = " ORDER BY listened_at_s, created_at, event_uuid"
             rows = conn.execute(
                 "SELECT event_uuid, CAST(payload AS BLOB) AS payload FROM scrobble_outbox"
                 " WHERE owner_id = ?"
                 " AND status = 'pending' AND alone = 1 AND listened_at_s <= ?"
-                " AND listened_at_s >= ?" + order + " LIMIT 1",
+                " AND listened_at_s >= ?"
+                " ORDER BY listened_at_s, created_at, event_uuid LIMIT 1",
                 (owner, listened_by_s, listened_since_s),
             ).fetchall()
             if not rows:
@@ -299,7 +299,8 @@ class LastfmPart(DatabaseCore):
                     "SELECT event_uuid, CAST(payload AS BLOB) AS payload FROM scrobble_outbox"
                     " WHERE owner_id = ?"
                     " AND status = 'pending' AND alone = 0 AND listened_at_s <= ?"
-                    " AND listened_at_s >= ?" + order + " LIMIT ?",
+                    " AND listened_at_s >= ?"
+                    " ORDER BY listened_at_s, created_at, event_uuid LIMIT ?",
                     (owner, listened_by_s, listened_since_s, limit),
                 ).fetchall()
             if not rows:
@@ -357,10 +358,10 @@ class LastfmPart(DatabaseCore):
                 (now - keep_done_ms,),
             )
             conn.execute(
-                f"UPDATE scrobble_outbox SET status = 'dropped', result_code = '{RESULT_TOO_OLD}',"
-                " done_at = ?"
+                # Reason: only a list of placeholders is spliced; values are bound.
+                "UPDATE scrobble_outbox SET status = 'dropped', result_code = ?, done_at = ?"  # noqa: S608
                 " WHERE status = 'pending' AND listened_at_s < ?" + skip,
-                (now, now // 1000 - max_age_s, *owners),
+                (RESULT_TOO_OLD, now, now // 1000 - max_age_s, *owners),
             )
 
     def count_lastfm_try(
@@ -375,10 +376,18 @@ class LastfmPart(DatabaseCore):
                     "UPDATE scrobble_outbox SET attempts = attempts + 1,"
                     " status = CASE WHEN attempts + 1 >= ? THEN 'dropped' ELSE status END,"
                     " result_code = CASE WHEN attempts + 1 >= ?"
-                    f" THEN '{RESULT_TOO_MANY_TRIES}' ELSE result_code END,"
+                    " THEN ? ELSE result_code END,"
                     " done_at = CASE WHEN attempts + 1 >= ? THEN ? ELSE done_at END"
                     " WHERE event_uuid = ? AND owner_id = ? AND status = 'pending'",
-                    (max_tries, max_tries, max_tries, now, event_uuid, owner),
+                    (
+                        max_tries,
+                        max_tries,
+                        RESULT_TOO_MANY_TRIES,
+                        max_tries,
+                        now,
+                        event_uuid,
+                        owner,
+                    ),
                 )
 
     def mark_lastfm_needs_reconnect(

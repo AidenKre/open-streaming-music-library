@@ -29,7 +29,8 @@ class UploadPagePart(DatabaseCore):
             for chunk in _in_chunks(track_uuids):
                 marks = ",".join("?" for _ in chunk)
                 rows = conn.execute(
-                    "SELECT t.uuid_id, tm.title, tm.artist, tm.album, tm.codec, tm.bitrate_kbps,"
+                    # Reason: only a list of placeholders is spliced; values are bound.
+                    "SELECT t.uuid_id, tm.title, tm.artist, tm.album, tm.codec, tm.bitrate_kbps,"  # noqa: S608
                     " tm.sample_rate_hz, tm.duration,"
                     " NOT EXISTS (SELECT 1 FROM live_tracks lt"
                     "  WHERE lt.uuid_id = t.uuid_id AND lt.owner_id = t.owner_id)"
@@ -63,7 +64,8 @@ class UploadPagePart(DatabaseCore):
             for chunk in _in_chunks(item_uuids):
                 marks = ",".join("?" for _ in chunk)
                 rows = conn.execute(
-                    "SELECT i.item_uuid, i.batch_uuid, i.state, i.filename, i.result_track_uuid,"
+                    # Reason: only a list of placeholders is spliced; values are bound.
+                    "SELECT i.item_uuid, i.batch_uuid, i.state, i.filename, i.result_track_uuid,"  # noqa: S608
                     " b.created_at AS batch_created_at"
                     " FROM upload_items i LEFT JOIN upload_batches b"
                     "  ON b.owner_id = i.owner_id AND b.batch_uuid = i.batch_uuid"
