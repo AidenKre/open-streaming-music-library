@@ -31,7 +31,9 @@ import ast
 import itertools
 import re
 import sqlite3
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Protocol
 
 import pytest
 
@@ -64,6 +66,14 @@ OLD_TOOLS = "ffmpeg 1.0; fakeprint 1.0"
 NEW_TOOLS = "ffmpeg 2.0; fakeprint 2.0"
 NEW_FINGERPRINTER_ONLY = "ffmpeg 1.0; fakeprint 2.0"
 
+type _Writer = Callable[[OwnedTestDatabase, list[str]], None]
+
+
+class _OpenCopy(Protocol):
+    def __call__(
+        self, *, fingerprinter: bool, attempts: int = 0
+    ) -> tuple[OwnedTestDatabase, list[str]]: ...
+
 
 def violations(row: dict, *, fingerprinter: bool) -> list[str]:
     found = []
@@ -95,7 +105,9 @@ def transition_violations(before: dict, after: dict, *, may_claim_fingerprinter:
 # ── the matrix of starting rows ─────────────────────────────────────────────
 
 
-def seed(db, folder: Path, *, fingerprinter: bool, attempts: int = 0) -> list[str]:
+def seed(
+    db: OwnedTestDatabase, folder: Path, *, fingerprinter: bool, attempts: int = 0
+) -> list[str]:
     """Every legal starting row, written on one connection in one transaction
     that is closed before the caller reads or copies the database."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -149,8 +161,10 @@ IMAGE_KEYS = ((True, 0), (False, 0), (True, 3), (False, 3))
 
 
 @pytest.fixture(scope="module")
-def matrix_images(tmp_path_factory):
-    images = {}
+def matrix_images(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> dict[tuple[bool, int], tuple[bytes, int, list[str]]]:
+    images: dict[tuple[bool, int], tuple[bytes, int, list[str]]] = {}
     for fingerprinter, attempts in IMAGE_KEYS:
         folder = tmp_path_factory.mktemp(
             f"matrix-{'with' if fingerprinter else 'without'}-{attempts}"
@@ -165,12 +179,14 @@ def matrix_images(tmp_path_factory):
 
 
 @pytest.fixture
-def matrix_db(matrix_images, tmp_path):
+def matrix_db(
+    matrix_images: dict[tuple[bool, int], tuple[bytes, int, list[str]]], tmp_path: Path
+) -> Iterator[_OpenCopy]:
     """``open(fingerprinter=..., attempts=...)`` -> (database, uuids): a copy of the
     recorded image under this case's own ``tmp_path``, held open; closed after the case."""
     opened = []
 
-    def open_copy(*, fingerprinter: bool, attempts: int = 0):
+    def open_copy(*, fingerprinter: bool, attempts: int = 0) -> tuple[OwnedTestDatabase, list[str]]:
         image, owner_id, uuids = matrix_images[(fingerprinter, attempts)]
         target = tmp_path / f"matrix-{len(opened)}.sqlite"
         target.write_bytes(image)
@@ -190,7 +206,9 @@ def matrix_db(matrix_images, tmp_path):
 @pytest.mark.parametrize(
     "fingerprinter, expected", [(True, 99), (False, 126)], ids=["with", "without"]
 )
-def test_the_image_of_each_world_holds_every_legal_starting_row(matrix_db, fingerprinter, expected):
+def test_the_image_of_each_world_holds_every_legal_starting_row(
+    matrix_db: _OpenCopy, fingerprinter: bool, expected: int
+) -> None:
     db, uuids = matrix_db(fingerprinter=fingerprinter)
     assert len(uuids) == len(set(uuids)) == expected
     assert sorted(states(db)) == sorted(uuids)
@@ -200,7 +218,7 @@ def test_the_image_of_each_world_holds_every_legal_starting_row(matrix_db, finge
     ]
 
 
-def states(db) -> dict[str, dict]:
+def states(db: OwnedTestDatabase) -> dict[str, dict]:
     return {
         r["uuid_id"]: r
         for r in sql(
@@ -243,15 +261,15 @@ CONVERSION_IDENTITIES = {
 }
 
 
-def _per_row(fn):
-    def run(db, uuids):
+def _per_row(fn: Callable[[OwnedTestDatabase, str], object]) -> _Writer:
+    def run(db: OwnedTestDatabase, uuids: list[str]) -> None:
         for uuid_id in uuids:
             fn(db, uuid_id)
 
     return run
 
 
-def _restore_pairs(db, uuids):
+def _restore_pairs(db: OwnedTestDatabase, uuids: list[str]) -> None:
     """Dismissed pairs, then restored: the restore re-queues both tracks' matching."""
     for one, other in zip(uuids[::2], uuids[1::2], strict=False):
         a, b = min(one, other), max(one, other)
@@ -265,8 +283,8 @@ def _restore_pairs(db, uuids):
         assert db.set_duplicate_candidate_status(a, b, "open", owner_id=db.owner_id)
 
 
-def _reclassify(*, fingerprinter: bool, classify):
-    def run(db, uuids):
+def _reclassify(*, fingerprinter: bool, classify: Callable[[tuple[int, ...]], str]) -> _Writer:
+    def run(db: OwnedTestDatabase, uuids: list[str]) -> None:
         sql(
             db,
             "INSERT OR REPLACE INTO app_settings (key, value) VALUES "
@@ -283,20 +301,20 @@ def _reclassify(*, fingerprinter: bool, classify):
     return run
 
 
-def _undecodable_prints_reclassified(*, fingerprinter: bool):
-    def run(db, uuids):
+def _undecodable_prints_reclassified(*, fingerprinter: bool) -> _Writer:
+    def run(db: OwnedTestDatabase, uuids: list[str]) -> None:
         sql(db, "UPDATE track_audio_fingerprint SET data = x'010203'")  # not a multiple of 4 bytes
         _reclassify(fingerprinter=fingerprinter, classify=lambda items: "current")(db, uuids)
 
     return run
 
 
-def _swap_class(items):
+def _swap_class(items: tuple[int, ...]) -> str:
     return "low_information" if tuple(items) == VARIED_ITEMS else "current"
 
 
-def _reconcile(*, fingerprinter: bool):
-    def run(db, uuids):
+def _reconcile(*, fingerprinter: bool) -> _Writer:
+    def run(db: OwnedTestDatabase, uuids: list[str]) -> None:
         sql(
             db,
             "INSERT OR REPLACE INTO app_settings (key, value) VALUES "
@@ -314,8 +332,8 @@ def _reconcile(*, fingerprinter: bool):
     return run
 
 
-def _insert_missing(*, fingerprinter: bool):
-    def run(db, uuids):
+def _insert_missing(*, fingerprinter: bool) -> _Writer:
+    def run(db: OwnedTestDatabase, uuids: list[str]) -> None:
         for n in range(2):
             add_track(db, f"/nowhere/new-{n}.flac", identity={"_none": True})
         db.insert_missing_identity_rows(fingerprinter_present=fingerprinter, owner_id=ANY_OWNER)
@@ -472,8 +490,14 @@ WRITERS = [
     "name, start_with, end_with, writer, may_claim", WRITERS, ids=[w[0] for w in WRITERS]
 )
 def test_a_writer_leaves_every_starting_row_legal(
-    matrix_db, caplog, name, start_with, end_with, writer, may_claim
-):
+    matrix_db: _OpenCopy,
+    caplog: pytest.LogCaptureFixture,
+    name: str,
+    start_with: bool,
+    end_with: bool,
+    writer: _Writer,
+    may_claim: bool,
+) -> None:
     db, uuids = matrix_db(fingerprinter=start_with)
     before = states(db)
 
@@ -493,13 +517,13 @@ def test_a_writer_leaves_every_starting_row_legal(
 class _Always:
     """A result queue that never runs dry."""
 
-    def __init__(self, value):
+    def __init__(self, value: object) -> None:
         self.value = value
 
-    def pop(self, _index=0):
+    def pop(self, _index: int = 0) -> object:
         return self.value
 
-    def __bool__(self):
+    def __bool__(self) -> bool:
         return True
 
 
@@ -512,7 +536,9 @@ WORKER_RESULTS = {
 
 @pytest.mark.parametrize("with_fingerprinter", [True, False], ids=["with fingerprinter", "without"])
 @pytest.mark.parametrize("results", sorted(WORKER_RESULTS))
-def test_every_worker_step_leaves_every_row_legal(matrix_db, results, with_fingerprinter):
+def test_every_worker_step_leaves_every_row_legal(
+    matrix_db: _OpenCopy, results: str, with_fingerprinter: bool
+) -> None:
     exact_result, fp_error = WORKER_RESULTS[results]
     # Three attempts already spent: a failure now is the final one.
     db, uuids = matrix_db(
@@ -567,7 +593,7 @@ STATEMENTS_BY_METHOD = {
 UPDATE = re.compile(r"update\s+track_audio_identity\b", re.I)
 
 
-def test_every_identity_update_statement_has_a_writer_here():
+def test_every_identity_update_statement_has_a_writer_here() -> None:
     """A structural tripwire (it names methods on purpose): a new UPDATE of the
     identity rows fails here until it gets a writer row above."""
     found = {}

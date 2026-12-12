@@ -14,7 +14,6 @@ class SecretFileUnreadable(Exception):
 def read_secret_file(path: Path) -> str:
     # Raise outside the except blocks: inside, __context__ would keep the
     # exception, and a UnicodeDecodeError holds the file's bytes.
-    reason = None
     try:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
@@ -23,9 +22,9 @@ def read_secret_file(path: Path) -> str:
         reason = "cannot be read: invalid path"
     except OSError as e:
         reason = f"cannot be read: {e.strerror or type(e).__name__}"
-    if reason is not None:
-        raise SecretFileUnreadable(reason)
-    return text.removesuffix("\n").removesuffix("\r") if text.endswith("\n") else text
+    else:
+        return text.removesuffix("\n").removesuffix("\r") if text.endswith("\n") else text
+    raise SecretFileUnreadable(reason)
 
 
 def warn_if_group_or_world_readable(path: Path, holds: str) -> None:

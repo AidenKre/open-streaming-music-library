@@ -3,20 +3,29 @@ made must not keep the server down."""
 
 import errno
 import logging
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypedDict
 from unittest.mock import MagicMock
 
-from app.services.import_folders import ensure_user_import_folders
+import pytest
+
+from app.database.database import Database
+from app.library_folders import FolderChoice
+from app.services.import_folders import ImportDispatcher, ensure_user_import_folders
+from app.services.waiting_work import WaitingWork
 
 
-def _users():
+def _users() -> list[dict]:
     return [
         {"id": 1, "library_folder": "sam", "deleting_at": None},
         {"id": 2, "library_folder": "ann", "deleting_at": None},
     ]
 
 
-def test_a_stray_file_at_a_users_folder_name_does_not_stop_the_others(tmp_path, caplog):
+def test_a_stray_file_at_a_users_folder_name_does_not_stop_the_others(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (tmp_path / "sam").write_text("not a folder")
 
     with caplog.at_level(logging.WARNING):
@@ -30,10 +39,12 @@ def test_a_stray_file_at_a_users_folder_name_does_not_stop_the_others(tmp_path, 
     assert "files for that user are not imported until it exists" in lines[0]
 
 
-def test_a_full_disk_names_the_user_for_a_wait(tmp_path, monkeypatch, caplog):
-    real_mkdir = Path.mkdir
+def test_a_full_disk_names_the_user_for_a_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    real_mkdir: Callable[..., None] = Path.mkdir
 
-    def mkdir(self, *args, **kwargs):
+    def mkdir(self: Path, *args: int, **kwargs: int) -> None:
         if self.name == "sam":
             raise OSError(errno.ENOSPC, "No space left on device")
         return real_mkdir(self, *args, **kwargs)
@@ -52,44 +63,51 @@ def test_a_full_disk_names_the_user_for_a_wait(tmp_path, monkeypatch, caplog):
 class _HoldingExecutor:
     """Keeps what is submitted until the test runs it."""
 
-    def __init__(self, refuse=False):
+    def __init__(self, refuse: bool = False) -> None:
         self.refuse = refuse
         self.held = []
 
-    def submit(self, fn, *args):
+    def submit(self, fn: Callable[..., object], *args: object) -> None:
         if self.refuse:
             raise RuntimeError("cannot schedule new futures after shutdown")
         self.held.append((fn, args))
 
-    def run_held(self):
+    def run_held(self) -> None:
         held, self.held = self.held, []
         for fn, args in held:
             fn(*args)
 
 
 class _Watcher:
-    def __init__(self, executor, fail=None):
+    def __init__(self, executor: _HoldingExecutor, fail: Exception | None = None) -> None:
         self.executor = executor
         self.fail = fail
         self.scanned = []
 
-    def scan_existing(self, directory=None):
+    def scan_existing(self, directory: Path | None = None) -> None:
         self.scanned.append(directory)
         if self.fail is not None:
             raise self.fail
 
 
-def _choice(folder):
+def _choice(folder: str) -> FolderChoice:
     from app.library_folders import FolderChoice
 
     return FolderChoice(folder=folder, adopted_import_dir=None)
 
 
-def _signup_args():
+class _SignupArgs(TypedDict):
+    owner_id: int
+    database: Database
+    waiting_work: WaitingWork
+    floor: int
+
+
+def _signup_args() -> _SignupArgs:
     return {"owner_id": 1, "database": MagicMock(), "waiting_work": MagicMock(), "floor": 0}
 
 
-def test_signup_makes_the_folder_at_once_and_scans_it_later(tmp_path):
+def test_signup_makes_the_folder_at_once_and_scans_it_later(tmp_path: Path) -> None:
     from app.services.import_folders import prepare_signup_import_folder
 
     watcher = _Watcher(_HoldingExecutor())
@@ -102,7 +120,9 @@ def test_signup_makes_the_folder_at_once_and_scans_it_later(tmp_path):
     assert watcher.scanned == [tmp_path / "sam"]
 
 
-def test_a_failing_later_scan_is_logged_and_does_not_raise(tmp_path, caplog):
+def test_a_failing_later_scan_is_logged_and_does_not_raise(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     from app.services.import_folders import prepare_signup_import_folder
 
     watcher = _Watcher(_HoldingExecutor(), fail=OSError(errno.EIO, "I/O error"))
@@ -114,7 +134,9 @@ def test_a_failing_later_scan_is_logged_and_does_not_raise(tmp_path, caplog):
     assert any("could not prepare import folder for sam" in r.getMessage() for r in caplog.records)
 
 
-def test_any_failure_in_the_later_scan_is_logged_and_does_not_raise(tmp_path, caplog):
+def test_any_failure_in_the_later_scan_is_logged_and_does_not_raise(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """The later scan runs where nobody reads its result: an error that is not
     an OSError must still leave a line, not vanish."""
     from app.services.import_folders import prepare_signup_import_folder
@@ -133,7 +155,7 @@ def test_any_failure_in_the_later_scan_is_logged_and_does_not_raise(tmp_path, ca
     assert len(lines) == 1
 
 
-def test_a_stopped_executor_skips_the_scan(tmp_path):
+def test_a_stopped_executor_skips_the_scan(tmp_path: Path) -> None:
     from app.services.import_folders import prepare_signup_import_folder
 
     watcher = _Watcher(_HoldingExecutor(refuse=True))
@@ -144,18 +166,20 @@ def test_a_stopped_executor_skips_the_scan(tmp_path):
     assert watcher.scanned == []
 
 
-def _dispatcher(tmp_path, users):
-    from types import SimpleNamespace
-
+def _dispatcher(tmp_path: Path, users: list[dict]) -> ImportDispatcher:
     from app.services.import_folders import ImportDispatcher
 
-    database = SimpleNamespace(list_user_folders=lambda: users)
+    class _Users:
+        def list_user_folders(self) -> list[dict]:
+            return users
+
+    database = _Users()
     return ImportDispatcher(
         user_import_dir=tmp_path, database=database, make_pipeline=lambda user: (None, None)
     )
 
 
-def _operator_lines(caplog, text):
+def _operator_lines(caplog: pytest.LogCaptureFixture, text: str) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records
@@ -163,7 +187,9 @@ def _operator_lines(caplog, text):
     ]
 
 
-def test_files_in_a_folder_no_user_owns_are_warned_about_once(tmp_path, caplog):
+def test_files_in_a_folder_no_user_owns_are_warned_about_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     dispatcher = _dispatcher(tmp_path, [])
 
     with caplog.at_level(logging.WARNING):
@@ -178,7 +204,9 @@ def test_files_in_a_folder_no_user_owns_are_warned_about_once(tmp_path, caplog):
     assert len(_operator_lines(caplog, "other")) == 1
 
 
-def test_files_directly_in_the_root_are_warned_about_once(tmp_path, caplog):
+def test_files_directly_in_the_root_are_warned_about_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     dispatcher = _dispatcher(tmp_path, [])
 
     with caplog.at_level(logging.WARNING):
@@ -191,7 +219,9 @@ def test_files_directly_in_the_root_are_warned_about_once(tmp_path, caplog):
     ]
 
 
-def test_files_of_a_user_being_deleted_are_warned_about_once(tmp_path, caplog):
+def test_files_of_a_user_being_deleted_are_warned_about_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     users = [{"id": 7, "library_folder": "sam", "deleting_at": 5}]
     dispatcher = _dispatcher(tmp_path, users)
 
@@ -204,7 +234,9 @@ def test_files_of_a_user_being_deleted_are_warned_about_once(tmp_path, caplog):
     ]
 
 
-def test_the_set_of_folders_named_stays_bounded(tmp_path, caplog):
+def test_the_set_of_folders_named_stays_bounded(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     from app.services import import_folders
 
     dispatcher = _dispatcher(tmp_path, [])

@@ -7,14 +7,16 @@ core and never another part.
 import json
 import sqlite3
 import uuid
-from collections.abc import Callable, Sequence
-from typing import Literal, TypeVar
+from collections.abc import Callable, Collection, Iterable, Sequence
+from sqlite3 import Connection
+from typing import TYPE_CHECKING, Literal, TypeVar
 
 from pydantic import BaseModel
 
 import app.database.core as database_core
 from app.core import job_runtime
 from app.core.fast_upload import ExactMatchTags, FastDecision
+from app.core.invariant import not_none
 from app.core.owner import _require_owner
 from app.core.storage_purposes import ALL_PURPOSES, UPLOAD_RECEIVE, UPLOAD_SOURCE, UPLOAD_WORK
 from app.core.upload_states import (
@@ -32,6 +34,11 @@ from app.database.core import (
     tag_match_key,
 )
 from app.database.operation_receipts import Replay as OpReplay
+
+if TYPE_CHECKING:
+    from app.models.identity_types import AudioIdentity
+    from app.models.track import Track
+    from app.models.uploads import AllocationRequest, CommitOperation, ResolveDuplicateOperation
 
 # Item columns the API may read; server-internal ones (part_path, source_path,
 # lease_boot_id) are deliberately absent so a path cannot leak.
@@ -138,7 +145,7 @@ T = TypeVar("T")
 
 
 class UploadItemsInUse(Exception):
-    def __init__(self, item_uuids: list[str]):
+    def __init__(self, item_uuids: list[str]) -> None:
         self.item_uuids = item_uuids
         super().__init__("Upload item IDs already in use")
 
@@ -179,7 +186,7 @@ class UploadsPart(DatabaseCore):
         review_version: int,
         detected_metadata: str,
         identity_columns: dict | None,
-        check,
+        check: Callable[[Connection, sqlite3.Row, list[sqlite3.Row]], str],
         watermark: int,
         now: int,
         decide: Callable[[Sequence[ExactMatchTags], str], FastDecision] | None = None,
@@ -231,20 +238,24 @@ class UploadsPart(DatabaseCore):
                     "validating" if outcome == "skip" else "review_ready",
                     detected_metadata,
                     report_json,
-                    None if outcome != "hold" else HoldReason(decision.hold_reason).value,
+                    (
+                        HoldReason(decision.hold_reason).value
+                        if decision is not None and decision.outcome == "hold"
+                        else None
+                    ),
                     now,
                     now,
                     owner,
                     key,
                 ),
             )
-            if outcome == "skip":
+            if decision is not None and decision.outcome == "skip":
                 if not self._end_item_as_duplicate_in(
                     conn,
                     owner_id=owner,
                     item_uuid=key,
                     from_states=("validating",),
-                    track_uuid=decision.track_uuid,
+                    track_uuid=not_none(decision.track_uuid, "a skip's track"),
                     kind="exact",
                     now=now,
                 ):
@@ -259,7 +270,7 @@ class UploadsPart(DatabaseCore):
 
     @staticmethod
     def _store_identity_and_read_newer_in(
-        conn,
+        conn: Connection,
         owner: int,
         key: str,
         identity_columns: dict | None,
@@ -316,7 +327,9 @@ class UploadsPart(DatabaseCore):
         return own, newer
 
     @staticmethod
-    def _exact_match_tags_in(conn, owner: int, report_json: str) -> list[ExactMatchTags]:
+    def _exact_match_tags_in(
+        conn: Connection, owner: int, report_json: str
+    ) -> list[ExactMatchTags]:
         """The library copies of a report (its exact library matches, finder
         order) that are still live tracks of ``owner``, with their own title,
         artist and album; inside the caller's transaction."""
@@ -345,18 +358,27 @@ class UploadsPart(DatabaseCore):
         ]
 
     def _accept_server_commit_in(
-        self, conn, *, owner: int, key: str, commit_fields, now: int
+        self,
+        conn: Connection,
+        *,
+        owner: int,
+        key: str,
+        commit_fields: Callable[[dict, str, str], dict] | None,
+        now: int,
     ) -> None:
         """The server-made commit of a checked item that is now ``review_ready``:
         its receipt (kind ``upload_auto_commit``), then the one acceptance of a
         commit, with an operation and a track UUID made here."""
         operation, new_track = str(uuid.uuid4()), str(uuid.uuid4())
-        item = self._upload_item_in(conn, owner_id=owner, item_uuid=key)
-        private = conn.execute(
-            "SELECT source_path, detected_metadata FROM upload_items"
-            " WHERE owner_id = ? AND item_uuid = ?",
-            (owner, key),
-        ).fetchone()
+        item = not_none(self._upload_item_in(conn, owner_id=owner, item_uuid=key), "the item")
+        private = not_none(
+            conn.execute(
+                "SELECT source_path, detected_metadata FROM upload_items"
+                " WHERE owner_id = ? AND item_uuid = ?",
+                (owner, key),
+            ).fetchone(),
+            "the item's row",
+        )
         self._with_operation_in(
             conn,
             owner_id=owner,
@@ -367,7 +389,7 @@ class UploadsPart(DatabaseCore):
             ),
             now=now,
         )
-        fields = commit_fields(
+        fields = not_none(commit_fields, "the commit's fields")(
             {
                 **item,
                 "source_path": private["source_path"],
@@ -415,7 +437,7 @@ class UploadsPart(DatabaseCore):
         *,
         owner_id: int,
         item_uuid: str,
-        report: Callable[[sqlite3.Connection, Callable[[], list[sqlite3.Row]]], T],
+        report: Callable[[Connection, Callable[[], list[sqlite3.Row]]], T],
     ) -> T:
         """Run ``report(conn, read_rows)`` on one read connection (no write, no
         transaction held between statements) and return what it returns;
@@ -456,6 +478,8 @@ class UploadsPart(DatabaseCore):
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(item_uuid)))
         children = None
+        batch = None
+        pending: list[str] = []
         while True:
             with self._connection(commit=True, immediate=True) as conn:
                 if children is None:
@@ -656,7 +680,7 @@ class UploadsPart(DatabaseCore):
             return True
 
     @staticmethod
-    def _keep_leftover_reservation_in(conn, owner: int, item_uuid: str) -> None:
+    def _keep_leftover_reservation_in(conn: Connection, owner: int, item_uuid: str) -> None:
         """A part left on disk stays counted: its receive reservation loses its
         lease, so the start-up reconcile of other boots' leases keeps it."""
         rows = conn.execute(
@@ -705,7 +729,7 @@ class UploadsPart(DatabaseCore):
 
     def allocate_upload_batch(
         self,
-        request,
+        request: "AllocationRequest",
         *,
         owner_id: int,
         now: int,
@@ -753,7 +777,7 @@ class UploadsPart(DatabaseCore):
         return True
 
     @staticmethod
-    def _taken_upload_items_in(conn, owner: int, item_uuids: list[str]) -> set[str]:
+    def _taken_upload_items_in(conn: Connection, owner: int, item_uuids: list[str]) -> set[str]:
         """The UUIDs among ``item_uuids`` the owner already has an item for."""
         taken = set()
         for start in range(0, len(item_uuids), 500):
@@ -771,7 +795,9 @@ class UploadsPart(DatabaseCore):
         return taken
 
     @staticmethod
-    def _insert_upload_batch_in(conn, owner: int, batch_uuid: str, request, now: int) -> None:
+    def _insert_upload_batch_in(
+        conn: Connection, owner: int, batch_uuid: str, request: "AllocationRequest", now: int
+    ) -> None:
         """The batch row and one ``allocated`` item per file of ``request``."""
         auto_import = 1 if request.auto_import else 0
         conn.execute(
@@ -802,7 +828,7 @@ class UploadsPart(DatabaseCore):
             ],
         )
 
-    def get_upload_batch(self, batch_uuid, *, owner_id: int) -> dict | None:
+    def get_upload_batch(self, batch_uuid: str | uuid.UUID, *, owner_id: int) -> dict | None:
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(batch_uuid)))
         with self._connection() as conn:
@@ -817,7 +843,7 @@ class UploadsPart(DatabaseCore):
             held = self._upload_failed_import_counts_in(conn, owner, counts)
         return self._with_counts(dict(row), counts.get(key, {}), held.get(key, 0))
 
-    def upload_batch_exists(self, batch_uuid, *, owner_id: int) -> bool:
+    def upload_batch_exists(self, batch_uuid: str | uuid.UUID, *, owner_id: int) -> bool:
         """Whether the owner has this batch: one lookup by its key, no counts."""
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(batch_uuid)))
@@ -831,7 +857,7 @@ class UploadsPart(DatabaseCore):
             )
 
     @staticmethod
-    def _upload_state_counts_in(conn, owner: int, batch_uuids: list[str]) -> dict:
+    def _upload_state_counts_in(conn: Connection, owner: int, batch_uuids: list[str]) -> dict:
         """{batch_uuid: {state: count}} for the caller's batches (non-zero only)."""
         marks = ",".join("?" for _ in batch_uuids)
         counts: dict[str, dict[str, int]] = {}
@@ -847,7 +873,7 @@ class UploadsPart(DatabaseCore):
         return counts
 
     @staticmethod
-    def _upload_failed_import_counts_in(conn, owner: int, counts: dict) -> dict:
+    def _upload_failed_import_counts_in(conn: Connection, owner: int, counts: dict) -> dict:
         """{batch_uuid: count} of the items held with the ``HoldReason.IMPORT_FAILED`` reason whose
         stored error is retryable (one the server calls not retryable cannot be helped by trying
         again), for the batches whose state counts show a ``review_ready`` item; no statement
@@ -904,7 +930,7 @@ class UploadsPart(DatabaseCore):
 
     def list_upload_items(
         self,
-        batch_uuid,
+        batch_uuid: str | uuid.UUID,
         *,
         owner_id: int,
         top_level_only: bool = False,
@@ -932,12 +958,14 @@ class UploadsPart(DatabaseCore):
             rows = conn.execute(sql, params).fetchall()
         return [self._upload_item_dict(row) for row in rows]
 
-    def get_upload_item(self, item_uuid, *, owner_id: int) -> dict | None:
+    def get_upload_item(self, item_uuid: str | uuid.UUID, *, owner_id: int) -> dict | None:
         with self._connection() as conn:
             return self._upload_item_in(conn, owner_id=owner_id, item_uuid=item_uuid)
 
     @staticmethod
-    def _upload_item_in(conn, *, owner_id: int, item_uuid) -> dict | None:
+    def _upload_item_in(
+        conn: Connection, *, owner_id: int, item_uuid: str | uuid.UUID
+    ) -> dict | None:
         """THE owner-scoped upload item lookup; reuse inside transactions."""
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(item_uuid)))
@@ -951,11 +979,11 @@ class UploadsPart(DatabaseCore):
 
     @staticmethod
     def _transition_upload_item_in(
-        conn,
+        conn: Connection,
         *,
         owner_id: int,
-        item_uuid,
-        from_states,
+        item_uuid: str | uuid.UUID,
+        from_states: Iterable[str],
         to_state: str,
         now: int,
         fields: dict | None = None,
@@ -1014,7 +1042,7 @@ class UploadsPart(DatabaseCore):
         return True
 
     @staticmethod
-    def _touch_upload_batch_in(conn, owner: int, item_uuid: str, now: int) -> None:
+    def _touch_upload_batch_in(conn: Connection, owner: int, item_uuid: str, now: int) -> None:
         """Bump ``updated_at`` of the batch holding an item; the caller holds the transaction."""
         conn.execute(
             "UPDATE upload_batches SET updated_at = ? WHERE owner_id = ? AND batch_uuid = "
@@ -1023,7 +1051,7 @@ class UploadsPart(DatabaseCore):
         )
 
     def cancel_upload_item(
-        self, item_uuid, *, owner_id: int, from_states, now: int
+        self, item_uuid: str | uuid.UUID, *, owner_id: int, from_states: Iterable[str], now: int
     ) -> tuple[bool, dict | None, list[str]]:
         """Cancel an owned item in one write transaction. An item that a worker
         holds (``receiving`` or ``validating``, with any lease) also gets the durable
@@ -1039,7 +1067,7 @@ class UploadsPart(DatabaseCore):
         states = tuple(from_states)
         size = database_core.ROWS_PER_TRANSACTION
 
-        def cancel_chunk(conn, batch_uuid, chunk) -> list[str]:
+        def cancel_chunk(conn: Connection, batch_uuid: str, chunk: list[str]) -> list[str]:
             return self._cancel_children_in(
                 conn,
                 owner_id=owner,
@@ -1049,7 +1077,7 @@ class UploadsPart(DatabaseCore):
                 now=now,
             )
 
-        def cancel_one(conn, uuid_):
+        def cancel_one(conn: Connection, uuid_: str | uuid.UUID) -> bool:
             for state in from_states:
                 flag = {"cancel_requested": 1} if state in _LEASED_STATES else None
                 if self._transition_upload_item_in(
@@ -1100,16 +1128,24 @@ class UploadsPart(DatabaseCore):
                     ]
                     cancelled_children = cancel_chunk(conn, row["batch_uuid"], in_flight)
                 cancelled_children += cancel_chunk(conn, row["batch_uuid"], children[:size])
-        for start in range(size, len(children), size):
-            with self._connection(commit=True, immediate=True) as conn:
-                cancelled_children += cancel_chunk(
-                    conn, row["batch_uuid"], children[start : start + size]
-                )
+        if row is not None:
+            for start in range(size, len(children), size):
+                with self._connection(commit=True, immediate=True) as conn:
+                    cancelled_children += cancel_chunk(
+                        conn, row["batch_uuid"], children[start : start + size]
+                    )
+
         return changed, row, sorted(cancelled_children)
 
     @staticmethod
     def _cancel_children_in(
-        conn, *, owner_id: int, batch_uuid, chunk, from_states, now: int
+        conn: Connection,
+        *,
+        owner_id: int,
+        batch_uuid: str,
+        chunk: list[str],
+        from_states: Iterable[str],
+        now: int,
     ) -> list[str]:
         """Cancel the archive children of ``chunk`` that are in ``from_states``, in the
         caller's transaction; their uuids, sorted. The columns
@@ -1163,7 +1199,7 @@ class UploadsPart(DatabaseCore):
         return [dict(row) for row in rows]
 
     def cancel_orphaned_upload_children(
-        self, *, owner_id: int, batch_uuid, parent_item_uuid, chunk, now: int
+        self, *, owner_id: int, batch_uuid: str, parent_item_uuid: str, chunk: list[str], now: int
     ) -> int:
         """Janitor: the children of ``chunk`` are cancelled as the cancel itself does,
         in one write transaction, if their parent is still ``cancelled``, or
@@ -1193,7 +1229,7 @@ class UploadsPart(DatabaseCore):
 
     def retry_upload_item(
         self,
-        item_uuid,
+        item_uuid: str | uuid.UUID,
         *,
         owner_id: int,
         expected_review_version: int,
@@ -1226,8 +1262,8 @@ class UploadsPart(DatabaseCore):
 
     @staticmethod
     def _retry_outcome_in(
-        conn,
-        row,
+        conn: Connection,
+        row: dict,
         owner: int,
         key: str,
         source_checked: tuple[str | None, bool] | None,
@@ -1263,7 +1299,7 @@ class UploadsPart(DatabaseCore):
         return "validating" if present else "allocated"
 
     def _write_retry_in(
-        self, conn, owner: int, key: str, state: str, target: str, now: int
+        self, conn: Connection, owner: int, key: str, state: str, target: str, now: int
     ) -> None:
         """The retry's writes: ``state`` -> ``target``, inside the caller's transaction."""
         common = (
@@ -1310,7 +1346,7 @@ class UploadsPart(DatabaseCore):
 
     def _accept_commit_in(
         self,
-        conn,
+        conn: Connection,
         *,
         owner_id: int,
         item_uuid: str,
@@ -1361,7 +1397,13 @@ class UploadsPart(DatabaseCore):
         )
 
     def accept_upload_commit(
-        self, item_uuid, *, owner_id: int, request_model, decide, now: int
+        self,
+        item_uuid: str | uuid.UUID,
+        *,
+        owner_id: int,
+        request_model: "CommitOperation",
+        decide: Callable[[dict], dict],
+        now: int,
     ) -> tuple[str, dict | None]:
         """Accept a commit in one write transaction.
 
@@ -1424,7 +1466,7 @@ class UploadsPart(DatabaseCore):
 
     def _end_item_as_duplicate_in(
         self,
-        conn,
+        conn: Connection,
         *,
         owner_id: int,
         item_uuid: str,
@@ -1461,7 +1503,12 @@ class UploadsPart(DatabaseCore):
 
     @staticmethod
     def _remember_selected_file_in(
-        conn, *, owner_id: int, item_uuid, track_uuid: str, now: int
+        conn: Connection,
+        *,
+        owner_id: int,
+        item_uuid: str | uuid.UUID,
+        track_uuid: str,
+        now: int,
     ) -> None:
         """Remember the item's digest and length as ``track_uuid``'s file, inside the
         caller's transaction. Only a selected file is remembered, never a ZIP member."""
@@ -1481,7 +1528,15 @@ class UploadsPart(DatabaseCore):
             )
 
     def resolve_upload_duplicate(
-        self, item_uuid, *, owner_id: int, request_model, decide, now: int
+        self,
+        item_uuid: str | uuid.UUID,
+        *,
+        owner_id: int,
+        request_model: "ResolveDuplicateOperation",
+        decide: Callable[
+            [dict, Callable[[str], bool], Callable[[str], str | None]], tuple[str, str]
+        ],
+        now: int,
     ) -> tuple[str, dict | None]:
         """Close an item as a terminal ``duplicate`` in one write transaction.
 
@@ -1565,7 +1620,7 @@ class UploadsPart(DatabaseCore):
             )
 
     @staticmethod
-    def _failed_import_reason_in(conn, owner: int, item_uuid: str) -> str | None:
+    def _failed_import_reason_in(conn: Connection, owner: int, item_uuid: str) -> str | None:
         """The hold reason of an item whose commit failed back to ``review_ready``:
         ``HoldReason.IMPORT_FAILED`` when the item's own flag marks it Import without review,
         as the fast-upload decision reads it, whoever made the commit (a failed Try again stays
@@ -1706,13 +1761,13 @@ class UploadsPart(DatabaseCore):
 
     @staticmethod
     def _exact_library_matches_in(
-        conn,
+        conn: Connection,
         *,
         owner_id: int,
         item_uuid: str,
-        identity,
+        identity: "AudioIdentity",
         acknowledged: dict,
-        exclude=frozenset(),
+        exclude: Collection[str] = frozenset(),
     ) -> tuple[list[str], list[str]]:
         """Transaction helper (never opens, commits or closes a connection): the
         owner's live library tracks with ``identity``'s exact audio identity
@@ -1781,12 +1836,12 @@ class UploadsPart(DatabaseCore):
 
     def _record_upload_conflict_in(
         self,
-        conn,
+        conn: Connection,
         *,
         owner_id: int,
         operation_uuid: str,
         item_uuid: str,
-        track_uuids,
+        track_uuids: Iterable[str],
         now: int,
         clear_final_path: bool,
         drop_work_reservation: bool,
@@ -1845,7 +1900,9 @@ class UploadsPart(DatabaseCore):
         return "duplicate_conflict" if skip is None else "duplicate"
 
     @staticmethod
-    def _skip_track_in(conn, owner: int, operation_uuid: str, track_uuids) -> str | None:
+    def _skip_track_in(
+        conn: Connection, owner: int, operation_uuid: str, track_uuids: Iterable[str]
+    ) -> str | None:
         """The track a server-made commit is skipped as a copy of: the first of
         ``track_uuids`` (finder order), a live track of ``owner``, whose title,
         artist and album match the journal's final metadata by ``tag_match_key``.
@@ -1892,7 +1949,7 @@ class UploadsPart(DatabaseCore):
         *,
         owner_id: int,
         operation_uuid: str,
-        track_uuids,
+        track_uuids: Iterable[str],
         now: int,
         placed: bool = False,
     ) -> Literal["duplicate_conflict", "duplicate"] | None:
@@ -2028,8 +2085,8 @@ class UploadsPart(DatabaseCore):
         *,
         owner_id: int,
         operation_uuid: str,
-        track,
-        stat,
+        track: "Track",
+        stat: tuple[int, int, int] | None,
         fingerprinter_present: bool,
         work_removed: bool,
         now: int,
@@ -2203,7 +2260,7 @@ class UploadsPart(DatabaseCore):
                 ).fetchone()
             )
 
-    def get_upload_preview(self, item_uuid, *, owner_id: int) -> dict | None:
+    def get_upload_preview(self, item_uuid: str | uuid.UUID, *, owner_id: int) -> dict | None:
         """``source_path`` and ``detected_metadata`` of the owner's ``review_ready``
         item; None for anything else (unknown, foreign, other state)."""
         owner = _require_owner(owner_id)
@@ -2216,7 +2273,9 @@ class UploadsPart(DatabaseCore):
             ).fetchone()
         return None if row is None else dict(row)
 
-    def get_upload_item_source_path(self, item_uuid, *, owner_id: int) -> str | None:
+    def get_upload_item_source_path(
+        self, item_uuid: str | uuid.UUID, *, owner_id: int
+    ) -> str | None:
         """The recorded source path of an owned item (server-internal, never an API field)."""
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(item_uuid)))
@@ -2229,12 +2288,12 @@ class UploadsPart(DatabaseCore):
 
     def release_removed_upload_source(
         self,
-        item_uuid,
+        item_uuid: str | uuid.UUID,
         *,
         owner_id: int,
         source_path: str,
         now: int,
-        from_states=("cancelled",),
+        from_states: Iterable[str] = ("cancelled",),
     ) -> bool:
         """After an ended item's source file is gone: clear ``source_path`` and
         delete its ``upload_source`` quota row in one transaction, guarded on the
@@ -2369,7 +2428,7 @@ class UploadsPart(DatabaseCore):
                 return self._upload_children_in(conn, owner, parent["batch_uuid"], key)
 
     @staticmethod
-    def _upload_children_in(conn, owner: int, batch_uuid: str, key: str) -> list[dict]:
+    def _upload_children_in(conn: Connection, owner: int, batch_uuid: str, key: str) -> list[dict]:
         rows = conn.execute(
             "SELECT item_uuid, batch_uuid, member_order_key, state, source_path FROM upload_items"
             " WHERE owner_id = ? AND batch_uuid = ? AND parent_item_uuid = ?"
@@ -2393,7 +2452,7 @@ class UploadsPart(DatabaseCore):
         costs: dict | None = None,
         overhead_id: int | None = None,
         overheads: dict | None = None,
-    ) -> set | bool:
+    ) -> set[str] | Literal[False]:
         """Publish one chunk of staged children in one transaction, guarded as
         ``ensure_upload_manifest`` (the set of child uuids it published, or False,
         nothing written, when the guard fails). A child already published is
@@ -2565,7 +2624,13 @@ class UploadsPart(DatabaseCore):
         return [dict(row) for row in rows]
 
     def expire_upload_item(
-        self, item_uuid, *, owner_id: int, from_state: str, progress_before: int, now: int
+        self,
+        item_uuid: str | uuid.UUID,
+        *,
+        owner_id: int,
+        from_state: str,
+        progress_before: int,
+        now: int,
     ) -> bool:
         """Janitor: an owned unconfirmed item becomes ``expired`` only if it is
         still in ``from_state`` and its progress is still at or before ``progress_before``
@@ -2708,7 +2773,9 @@ class UploadsPart(DatabaseCore):
             return True
 
     @staticmethod
-    def _upload_batch_may_be_pruned(conn, owner: int, key: str, updated_before: int) -> bool:
+    def _upload_batch_may_be_pruned(
+        conn: Connection, owner: int, key: str, updated_before: int
+    ) -> bool:
         batch = conn.execute(
             "SELECT 1 FROM upload_batches WHERE owner_id = ? AND batch_uuid = ?"
             " AND updated_at <= ?",
@@ -2727,7 +2794,7 @@ class UploadsPart(DatabaseCore):
 
     @staticmethod
     def _upload_chunk_may_be_pruned(
-        conn, owner: int, key: str, updated_before: int, rowids: Sequence[int]
+        conn: Connection, owner: int, key: str, updated_before: int, rowids: Sequence[int]
     ) -> bool:
         """A chunk's check: the batch row unchanged (every item writer
         touches its batch) and the kept predicate over this chunk's rows only."""
@@ -2794,7 +2861,7 @@ class UploadsPart(DatabaseCore):
 
     @staticmethod
     def _settle_upload_quota_in(
-        conn,
+        conn: Connection,
         owner: int,
         item_uuid: str,
         *,
@@ -2837,7 +2904,7 @@ class UploadsPart(DatabaseCore):
             )
 
     def begin_upload_receipt(
-        self, item_uuid, *, owner_id: int, boot_id: str, part_path: str, now: int
+        self, item_uuid: str | uuid.UUID, *, owner_id: int, boot_id: str, part_path: str, now: int
     ) -> bool:
         """Claim an allocated item for receiving (allocated -> receiving, leased to
         ``boot_id``) and record its part path before the file exists. False when
@@ -2871,7 +2938,7 @@ class UploadsPart(DatabaseCore):
 
     def record_upload_progress(
         self,
-        item_uuid,
+        item_uuid: str | uuid.UUID,
         *,
         owner_id: int,
         boot_id: str,
@@ -2894,7 +2961,7 @@ class UploadsPart(DatabaseCore):
 
     def complete_upload_receipt(
         self,
-        item_uuid,
+        item_uuid: str | uuid.UUID,
         *,
         owner_id: int,
         boot_id: str,
@@ -2945,7 +3012,7 @@ class UploadsPart(DatabaseCore):
 
     def end_upload_receipt(
         self,
-        item_uuid,
+        item_uuid: str | uuid.UUID,
         *,
         owner_id: int,
         boot_id: str,
@@ -3004,11 +3071,13 @@ class UploadsPart(DatabaseCore):
             return changed
 
     @staticmethod
-    def _upload_item_dict(row) -> dict:
+    def _upload_item_dict(row: sqlite3.Row) -> dict:
         return {column: row[column] for column in _UPLOAD_ITEM_API_COLUMNS}
 
     @staticmethod
-    def _seed_dismissed_candidates_in(conn, uuid_id: str, partner_uuids) -> int:
+    def _seed_dismissed_candidates_in(
+        conn: Connection, uuid_id: str, partner_uuids: Iterable[str]
+    ) -> int:
         """Mark ``uuid_id`` and each partner as "keep both".
 
         Runs on the caller's connection and inside its transaction; it never

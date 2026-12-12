@@ -104,24 +104,24 @@ def _points(guide: str) -> dict[int, str]:
     return {i + 1: "\n".join(lines[bounds[i] : bounds[i + 1]]) for i in range(8)}
 
 
-def test_the_section_has_the_eight_headings_in_order():
+def test_the_section_has_the_eight_headings_in_order() -> None:
     guide = _guide()
     found = [line for line in guide.splitlines() if line.startswith("### ")]
     assert found == HEADINGS
 
 
 @pytest.mark.parametrize("point", range(1, 9))
-def test_each_point_states_what_the_spec_requires(point):
+def test_each_point_states_what_the_spec_requires(point: int) -> None:
     body = " ".join(_points(_guide())[point].split())
     missing = [fact for fact in FACTS[point] if fact not in body]
     assert not missing
 
 
-def test_the_test_seam_is_not_in_the_guide():
+def test_the_test_seam_is_not_in_the_guide() -> None:
     assert "OSML_INSECURE_LASTFM_API_URL" not in README.read_text(encoding="utf-8")
 
 
-def test_the_tests_section_is_still_there():
+def test_the_tests_section_is_still_there() -> None:
     text = README.read_text(encoding="utf-8")
     assert text.count("\n## Tests\n") == 1
     assert "uv run pytest" in text[text.index("\n## Tests\n") :]

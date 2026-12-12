@@ -2,41 +2,51 @@ import contextlib
 import shutil
 import subprocess
 import threading
+from collections.abc import Iterable, Iterator
 from pathlib import Path
+from typing import NoReturn, Protocol
 
 import pytest
 
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.conversion import ConversionOrchestrator
+from app.services.encoded_cache import TrackCaches
+from app.services.work_pool import Slot
+from tests.conftest import AppClient, OpenAppClient
 from tests.conversion_stand_ins import install_conversion_tools, write_master
-from tests.jobs_api_fixtures import _ALL_CODECS, _hold_worker, _post_job
-from tests.shared_app import restored_after, start_shared_app
+from tests.jobs_api_fixtures import _ALL_CODECS, HeldClient, _hold_worker, _post_job
+from tests.shared_app import SharedApp, restored_after, start_shared_app
 
 
 @pytest.fixture
-def client(app_client):
+def client(app_client: AppClient) -> AppClient:
     return app_client
 
 
+class MakeClient(Protocol):
+    def __call__(self, encoders: Iterable[str] | None = None) -> AppClient: ...
+
+
 @pytest.fixture
-def make_client(open_app_client):
+def make_client(open_app_client: OpenAppClient) -> Iterator[MakeClient]:
     with contextlib.ExitStack() as stack:
         yield lambda encoders=None: stack.enter_context(open_app_client(encoders=encoders))
 
 
 @pytest.fixture(scope="module")
-def jobs_app(tmp_path_factory):
+def jobs_app(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SharedApp]:
     with contextlib.ExitStack() as stack:
         yield start_shared_app(stack, tmp_path_factory.mktemp("jobs-app"))
 
 
 @pytest.fixture
-def shared_held(jobs_app):
+def shared_held(jobs_app: SharedApp) -> Iterator[HeldClient]:
     """The shared app with its worker held (nothing ever runs on it); afterwards
     the database, the orchestrator's coordinator and encoders and the admin's
     music folder are put back."""
-    client = jobs_app.client
+    # Reason: the held attribute is set and removed only inside this fixture.
+    client: HeldClient = jobs_app.client  # pyright: ignore[reportAssignmentType]
     orch = client.app.state.conversion_orchestrator
     coordinator, encoders = orch.encoder_coordinator, orch.available_encoders
     try:
@@ -51,12 +61,12 @@ def shared_held(jobs_app):
 
 
 @pytest.fixture
-def app_root(jobs_app):
+def app_root(jobs_app: SharedApp) -> Path:
     return jobs_app.root
 
 
 def _add_track_with_file(
-    client,
+    client: AppClient,
     tmp_path: Path,
     codec: str = "flac",
     bitrate_kbps: float = 1000.0,
@@ -88,7 +98,7 @@ def _add_track_with_file(
     return client.app.state.admin_library.get_track_by_uuid(track.uuid_id)
 
 
-def _add_track_without_file(client, tmp_path: Path, codec: str = "flac") -> Track:
+def _add_track_without_file(client: AppClient, tmp_path: Path, codec: str = "flac") -> Track:
     music_dir = tmp_path / "music" / "admin"
     music_dir.mkdir(parents=True, exist_ok=True)
     file_path = music_dir / "missing.flac"  # never written
@@ -130,7 +140,9 @@ def _make_audio(path: Path, codec: str = "flac") -> None:
 
 
 class TestPostJobs:
-    def test_post_jobs__valid_conversion__returns_queued_job(self, shared_held, app_root):
+    def test_post_jobs__valid_conversion__returns_queued_job(
+        self, shared_held: HeldClient, app_root: Path
+    ) -> None:
         client = shared_held
         track = _add_track_with_file(client, app_root, codec="flac")
 
@@ -146,22 +158,28 @@ class TestPostJobs:
         assert isinstance(body["job_id"], int)
         assert len(client.held.submitted) == 1
 
-    def test_post_jobs__unknown_uuid__404(self, shared_held):
+    def test_post_jobs__unknown_uuid__404(self, shared_held: AppClient) -> None:
         r = _post_job(shared_held, "no-such-uuid", "aac", 1, 192)
         assert r.status_code == 404, r.text
 
-    def test_post_jobs__stale_base_revision__409(self, shared_held, app_root):
+    def test_post_jobs__stale_base_revision__409(
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         r = _post_job(shared_held, track.uuid_id, "aac", track.revision + 999, 192)
         assert r.status_code == 409, r.text
         assert r.json()["detail"]["error"] == "revision_conflict"
 
-    def test_post_jobs__null_base_revision__409_not_422(self, shared_held, app_root):
+    def test_post_jobs__null_base_revision__409_not_422(
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         r = _post_job(shared_held, track.uuid_id, "aac", None, 192)
         assert r.status_code == 409, r.text
 
-    def test_post_jobs__missing_base_revision_field__422(self, shared_held, app_root):
+    def test_post_jobs__missing_base_revision_field__422(
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         body = {
             "type": "conversion",
@@ -171,32 +189,44 @@ class TestPostJobs:
         r = shared_held.post("/jobs", json=body)
         assert r.status_code == 422, r.text
 
-    def test_post_jobs__missing_master_file__404(self, shared_held, app_root):
+    def test_post_jobs__missing_master_file__404(
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         track = _add_track_without_file(shared_held, app_root, codec="flac")
         r = _post_job(shared_held, track.uuid_id, "aac", track.revision, 192)
         assert r.status_code == 404, r.text
 
-    def test_post_jobs__unsupported_codec__422(self, shared_held, app_root):
+    def test_post_jobs__unsupported_codec__422(
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         r = _post_job(shared_held, track.uuid_id, "wav", track.revision)
         assert r.status_code == 422, r.text
 
-    def test_post_jobs__lossless_same_codec__422(self, shared_held, app_root):
+    def test_post_jobs__lossless_same_codec__422(
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         r = _post_job(shared_held, track.uuid_id, "flac", track.revision)
         assert r.status_code == 422, r.text
 
-    def test_post_jobs__lossy_target_missing_bitrate__422(self, shared_held, app_root):
+    def test_post_jobs__lossy_target_missing_bitrate__422(
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         r = _post_job(shared_held, track.uuid_id, "aac", track.revision, target_bitrate_kbps=None)
         assert r.status_code == 422, r.text
 
-    def test_post_jobs__wrong_type_literal__422(self, shared_held, app_root):
+    def test_post_jobs__wrong_type_literal__422(
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         r = _post_job(shared_held, track.uuid_id, "aac", track.revision, 192, type="upload")
         assert r.status_code == 422, r.text
 
-    def test_post_jobs__unknown_extra_field__422(self, shared_held, app_root):
+    def test_post_jobs__unknown_extra_field__422(
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         body = {
             "type": "conversion",
@@ -212,14 +242,18 @@ class TestPostJobs:
 class TestPostJobsBitrateValidation:
     @pytest.mark.parametrize("codec", ["aac", "mp3"])
     @pytest.mark.parametrize("bitrate", [7, 0, -5, 999999, None])
-    def test_lossy_target__non_preset_bitrate__422(self, shared_held, app_root, codec, bitrate):
+    def test_lossy_target__non_preset_bitrate__422(
+        self, shared_held: HeldClient, app_root: Path, codec: str, bitrate: int | None
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         r = _post_job(shared_held, track.uuid_id, codec, track.revision, bitrate)
         assert r.status_code == 422, r.text
         assert shared_held.held.submitted == []
 
     @pytest.mark.parametrize("codec", ["aac", "mp3"])
-    def test_lossy_target__each_preset__accepted(self, shared_held, app_root, codec):
+    def test_lossy_target__each_preset__accepted(
+        self, shared_held: AppClient, app_root: Path, codec: str
+    ) -> None:
         for bitrate in (320, 256, 192, 128):
             track = _add_track_with_file(
                 shared_held, app_root, codec="flac", filename=f"song-{bitrate}.flac"
@@ -229,13 +263,17 @@ class TestPostJobsBitrateValidation:
             assert r.json()["target_bitrate"] == bitrate
 
     @pytest.mark.parametrize("codec", ["alac", "flac"])
-    def test_lossless_target__bitrate_given__422(self, shared_held, app_root, codec):
+    def test_lossless_target__bitrate_given__422(
+        self, shared_held: AppClient, app_root: Path, codec: str
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root, codec="mp3", filename="song.mp3")
         r = _post_job(shared_held, track.uuid_id, codec, track.revision, 320)
         assert r.status_code == 422, r.text
 
     @pytest.mark.parametrize("codec", ["alac", "flac"])
-    def test_lossless_target__null_bitrate__accepted(self, shared_held, app_root, codec):
+    def test_lossless_target__null_bitrate__accepted(
+        self, shared_held: AppClient, app_root: Path, codec: str
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root, codec="mp3", filename="song.mp3")
         r = _post_job(shared_held, track.uuid_id, codec, track.revision, None)
         assert r.status_code == 200, r.text
@@ -325,15 +363,15 @@ class TestPostJobsRefusalAnswers:
     )
     def test_a_refused_request_answers_422_with_its_text(
         self,
-        shared_held,
-        app_root,
-        source_codec,
-        source_bitrate,
-        filename,
-        target,
-        bitrate,
-        detail,
-    ):
+        shared_held: HeldClient,
+        app_root: Path,
+        source_codec: str,
+        source_bitrate: float,
+        filename: str,
+        target: str,
+        bitrate: int | None,
+        detail: str,
+    ) -> None:
         track = _add_track_with_file(
             shared_held,
             app_root,
@@ -348,8 +386,8 @@ class TestPostJobsRefusalAnswers:
         assert shared_held.held.submitted == []
 
     def test_an_encoder_missing_on_this_server_answers_422_with_its_text(
-        self, shared_held, app_root
-    ):
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         shared_held.app.state.conversion_orchestrator.available_encoders = frozenset({"aac"})
         track = _add_track_with_file(shared_held, app_root, codec="flac")
 
@@ -361,8 +399,8 @@ class TestPostJobsRefusalAnswers:
         )
 
     def test_a_file_at_the_target_path_answers_409_target_exists_taken_by_a_file(
-        self, shared_held, app_root
-    ):
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         (Path(track.file_path).with_suffix(".mp3")).write_bytes(b"someone else")
 
@@ -374,8 +412,8 @@ class TestPostJobsRefusalAnswers:
         )
 
     def test_a_target_path_only_another_tracks_row_names_answers_taken_by_a_track(
-        self, shared_held, app_root
-    ):
+        self, shared_held: HeldClient, app_root: Path
+    ) -> None:
         """No file is at the path (the other track's master is missing): the
         client must not be told that a file exists there."""
         track = _add_track_with_file(shared_held, app_root, codec="flac")
@@ -391,8 +429,8 @@ class TestPostJobsRefusalAnswers:
         assert shared_held.held.submitted == []
 
     def test_a_file_at_a_target_path_another_tracks_row_names_answers_taken_by_a_file(
-        self, shared_held, app_root
-    ):
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root, codec="flac")
         _add_track_with_file(shared_held, app_root, codec="mp3", filename="song.mp3")
 
@@ -404,8 +442,8 @@ class TestPostJobsRefusalAnswers:
         )
 
     def test_a_kept_journal_row_answers_409_pending_recovery_before_the_request_checks(
-        self, shared_held, app_root
-    ):
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         # The kept-row check runs before _validate_request: even an invalid
         # request (same lossless codec) is answered pending_recovery.
         track = _add_track_with_file(shared_held, app_root, codec="flac")
@@ -423,15 +461,15 @@ class TestPostJobsRefusalAnswers:
 
 class TestPostJobsInternalError:
     def test_an_unrelated_value_error_under_enqueue_answers_500_without_its_text(
-        self, shared_held, app_root, monkeypatch
-    ):
+        self, shared_held: HeldClient, app_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Only a refused request answers 422; an internal ValueError is a server
         error, and its text (which may name a path) is never sent."""
         from fastapi.testclient import TestClient
 
         track = _add_track_with_file(shared_held, app_root, codec="flac")
 
-        def broken_check(**kwargs):
+        def broken_check(**kwargs: object) -> NoReturn:
             raise ValueError("internal detail /srv/music/admin/song.flac")
 
         monkeypatch.setattr(
@@ -449,7 +487,9 @@ class TestPostJobsInternalError:
 
 
 class TestPostJobsConflicts:
-    def test_post_jobs__job_already_active__409_job_active(self, held_client, tmp_path):
+    def test_post_jobs__job_already_active__409_job_active(
+        self, held_client: HeldClient, tmp_path: Path
+    ) -> None:
         client = held_client
         track = _add_track_with_file(client, tmp_path, codec="flac")
         first = _post_job(client, track.uuid_id, "aac", track.revision, 192)
@@ -467,7 +507,9 @@ class TestPostJobsConflicts:
         assert r.json()["detail"]["job_id"] == first_id
         assert len(client.held.submitted) == 1
 
-    def test_post_jobs__journal_row_outstanding__409_pending_recovery(self, held_client, tmp_path):
+    def test_post_jobs__journal_row_outstanding__409_pending_recovery(
+        self, held_client: HeldClient, tmp_path: Path
+    ) -> None:
         client = held_client
         track = _add_track_with_file(client, tmp_path, codec="flac")
         client.app.state.admin_library.insert_journal_entry(
@@ -484,8 +526,8 @@ class TestPostJobsConflicts:
         assert client.held.submitted == []
 
     def test_a_conversion_whose_swap_waits_for_the_next_start_answers_with_the_jobs_own_sentence(
-        self, held_client, tmp_path
-    ):
+        self, held_client: HeldClient, tmp_path: Path
+    ) -> None:
         """The failed job reads "The conversion could not be finished. The
         server checks this track at its next start." and keeps its journal row,
         which only the next start settles. A Retry before that start is refused
@@ -520,8 +562,8 @@ class TestPostJobsConflicts:
         assert [e["uuid_id"] for e in library.list_journal_entries()] == [track.uuid_id]
 
     def test_another_tracks_swap_that_waits_for_the_next_start_does_not_change_this_answer(
-        self, held_client, tmp_path
-    ):
+        self, held_client: HeldClient, tmp_path: Path
+    ) -> None:
         """Only this track's own kept rows decide the sentence: a track whose
         kept row is of another kind answers 409 without it, even while another
         track waits for the next start."""
@@ -556,7 +598,9 @@ class TestPostJobsConflicts:
 
         assert (r.status_code, r.json()) == (409, {"detail": {"error": "pending_recovery"}})
 
-    def test_post_jobs__after_active_job_cancelled__allowed(self, held_client, tmp_path):
+    def test_post_jobs__after_active_job_cancelled__allowed(
+        self, held_client: HeldClient, tmp_path: Path
+    ) -> None:
         client = held_client
         track = _add_track_with_file(client, tmp_path, codec="flac")
         first_id = _post_job(client, track.uuid_id, "aac", track.revision, 192).json()["job_id"]
@@ -567,8 +611,8 @@ class TestPostJobsConflicts:
         assert r.json()["job_id"] != first_id
 
     def test_post_jobs__after_first_finishes__new_post_needs_new_revision(
-        self, held_client, tmp_path, monkeypatch
-    ):
+        self, held_client: HeldClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         client = held_client
         install_conversion_tools(monkeypatch, client.app.state.conversion_orchestrator)
         track = _add_track_with_file(client, tmp_path, codec="flac", master="flac")
@@ -591,8 +635,8 @@ class TestPostJobsConflicts:
         assert r.status_code == 200, r.text
 
     def test_post_jobs__target_path_taken__409_target_exists_nothing_queued(
-        self, held_client, tmp_path
-    ):
+        self, held_client: HeldClient, tmp_path: Path
+    ) -> None:
         client = held_client
         track = _add_track_with_file(client, tmp_path, codec="mp3", filename="Song.mp3")
         squatter = tmp_path / "music" / "admin" / "Song.m4a"
@@ -608,7 +652,9 @@ class TestPostJobsConflicts:
 
 
 class TestGetJobs:
-    def test_get_jobs__filters_by_uuid_and_status(self, shared_held, app_root):
+    def test_get_jobs__filters_by_uuid_and_status(
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         # Inserted via the DB, not POST /jobs: the real worker pool would pick
         # the jobs up and change their status before the assertions run.
         track_a = _add_track_with_file(shared_held, app_root, filename="a.flac")
@@ -632,7 +678,9 @@ class TestGetJobs:
         r = shared_held.get("/jobs", params={"status": "done"})
         assert len(r.json()["data"]) == 0
 
-    def test_get_jobs__comma_separated_statuses__returns_each(self, shared_held, app_root):
+    def test_get_jobs__comma_separated_statuses__returns_each(
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         tracks = [_add_track_with_file(shared_held, app_root, filename=f"{n}.flac") for n in "abc"]
         queued = shared_held.app.state.admin_library.insert_conversion_job(
             tracks[0].uuid_id, "aac", "m4a", 192
@@ -654,20 +702,22 @@ class TestGetJobs:
         assert [j["job_id"] for j in r.json()["data"]] == [running, cancelled]
 
     @pytest.mark.parametrize("status", ["bogus", "queued,bogus", ",", ""])
-    def test_get_jobs__unknown_status__422(self, shared_held, status):
+    def test_get_jobs__unknown_status__422(self, shared_held: AppClient, status: str) -> None:
         r = shared_held.get("/jobs", params={"status": status})
         assert r.status_code == 422, r.text
 
-    def test_get_jobs__unsupported_type__422(self, shared_held):
+    def test_get_jobs__unsupported_type__422(self, shared_held: AppClient) -> None:
         assert shared_held.get("/jobs", params={"type": "upload"}).status_code == 422
         assert shared_held.get("/jobs", params={"type": "conversion"}).status_code == 200
 
     @pytest.mark.parametrize("limit", [0, 201, -1])
-    def test_get_jobs__limit_out_of_range__422(self, shared_held, limit):
+    def test_get_jobs__limit_out_of_range__422(self, shared_held: AppClient, limit: int) -> None:
         r = shared_held.get("/jobs", params={"limit": limit})
         assert r.status_code == 422, r.text
 
-    def test_get_jobs__pagination__cursor_advances(self, shared_held, app_root):
+    def test_get_jobs__pagination__cursor_advances(
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         job_ids = []
         for n in range(5):
             track = _add_track_with_file(shared_held, app_root, filename=f"{n}.flac")
@@ -686,7 +736,9 @@ class TestGetJobs:
         body2 = r2.json()
         assert [j["job_id"] for j in body2["data"]] == job_ids[2:4]
 
-    def test_get_jobs__full_cursor_traversal__every_job_exactly_once(self, shared_held, app_root):
+    def test_get_jobs__full_cursor_traversal__every_job_exactly_once(
+        self, shared_held: AppClient, app_root: Path
+    ) -> None:
         track = _add_track_with_file(shared_held, app_root)
         job_ids = []
         for _ in range(7):
@@ -711,7 +763,7 @@ class TestGetJobs:
         assert seen == job_ids
         assert pages == 3
 
-    def test_get_jobs__no_jobs__empty_data_null_cursor(self, shared_held):
+    def test_get_jobs__no_jobs__empty_data_null_cursor(self, shared_held: AppClient) -> None:
         r = shared_held.get("/jobs")
         assert r.status_code == 200, r.text
         body = r.json()
@@ -723,7 +775,9 @@ class TestDeleteJobs:
     # Jobs are inserted via the DB, not POSTed: a POST would hand the job to
     # the real worker pool, which could fail it (fake bytes) before the DELETE.
 
-    def test_delete_jobs__queued_job__cancelled_true(self, client, tmp_path):
+    def test_delete_jobs__queued_job__cancelled_true(
+        self, client: AppClient, tmp_path: Path
+    ) -> None:
         track = _add_track_with_file(client, tmp_path)
         job_id = client.app.state.admin_library.insert_conversion_job(
             track.uuid_id,
@@ -740,7 +794,9 @@ class TestDeleteJobs:
         r2 = client.get("/jobs", params={"uuid_id": track.uuid_id})
         assert r2.json()["data"][0]["status"] == "cancelled"
 
-    def test_delete_jobs__running_job__cancelled_true(self, client, tmp_path):
+    def test_delete_jobs__running_job__cancelled_true(
+        self, client: AppClient, tmp_path: Path
+    ) -> None:
         track = _add_track_with_file(client, tmp_path)
         job_id = client.app.state.admin_library.insert_conversion_job(
             track.uuid_id, "aac", "m4a", 192
@@ -751,7 +807,9 @@ class TestDeleteJobs:
         assert r.json()["cancelled"] is True
         assert client.app.state.admin_library.get_conversion_job(job_id)["status"] == "cancelled"
 
-    def test_delete_jobs__already_cancelled__idempotent_false(self, client, tmp_path):
+    def test_delete_jobs__already_cancelled__idempotent_false(
+        self, client: AppClient, tmp_path: Path
+    ) -> None:
         track = _add_track_with_file(client, tmp_path)
         job_id = client.app.state.admin_library.insert_conversion_job(
             track.uuid_id,
@@ -766,14 +824,14 @@ class TestDeleteJobs:
         assert r.status_code == 200, r.text
         assert r.json()["cancelled"] is False
 
-    def test_delete_jobs__unknown_job_id__200_cancelled_false(self, client):
+    def test_delete_jobs__unknown_job_id__200_cancelled_false(self, client: AppClient) -> None:
         r = client.delete("/jobs/999999")
         assert r.status_code == 200, r.text
         assert r.json()["cancelled"] is False
 
 
 class TestAppInfoConversionBlock:
-    def test_app_info__includes_conversion_block(self, client):
+    def test_app_info__includes_conversion_block(self, client: AppClient) -> None:
         client.app.state.available_encoders = _ALL_CODECS
         r = client.get("/app/info")
         assert r.status_code == 200, r.text
@@ -785,13 +843,15 @@ class TestAppInfoConversionBlock:
         assert lossless == {"alac", "flac"}
         assert set(body["conversion"]["bitrate_presets"]) == {320, 256, 192, 128}
 
-    def test_app_info__track_entity_advertises_convert_action(self, client):
+    def test_app_info__track_entity_advertises_convert_action(self, client: AppClient) -> None:
         client.app.state.available_encoders = _ALL_CODECS
         r = client.get("/app/info")
         body = r.json()
         assert "convert" in body["entities"]["track"]["actions"]
 
-    def test_app_info__only_aac_available__advertised_equals_accepted(self, make_client, tmp_path):
+    def test_app_info__only_aac_available__advertised_equals_accepted(
+        self, make_client: MakeClient, tmp_path: Path
+    ) -> None:
         client = make_client(encoders={"aac"})
         body = client.get("/app/info").json()
         assert [t["codec"] for t in body["conversion"]["targets"]] == ["aac"]
@@ -803,7 +863,9 @@ class TestAppInfoConversionBlock:
         assert _post_job(client, track.uuid_id, "alac", track.revision).status_code == 422
         assert _post_job(client, track.uuid_id, "aac", track.revision, 320).status_code == 200
 
-    def test_app_info__no_encoders__no_convert_action(self, make_client, tmp_path):
+    def test_app_info__no_encoders__no_convert_action(
+        self, make_client: MakeClient, tmp_path: Path
+    ) -> None:
         client = make_client(encoders=frozenset())
         body = client.get("/app/info").json()
         assert body["conversion"]["targets"] == []
@@ -816,8 +878,8 @@ class TestAppInfoConversionBlock:
 
 class TestStartupRecovery:
     def test_restart__fails_running_resumes_queued_sweeps_temps_evicts(
-        self, tmp_path, monkeypatch, open_app_client
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
+    ) -> None:
         evicted = []
         with contextlib.ExitStack() as stack:
             client = stack.enter_context(open_app_client())
@@ -854,7 +916,9 @@ class TestStartupRecovery:
 
         real_evict = encoded_cache_module.evict_track_caches
 
-        def recording_evict(uuid_id, cache, default_cache):
+        def recording_evict(
+            uuid_id: str, cache: TrackCaches, default_cache: TrackCaches | None
+        ) -> None:
             evicted.append(uuid_id)
             return real_evict(uuid_id, cache, default_cache)
 
@@ -867,7 +931,7 @@ class TestStartupRecovery:
         checked = threading.Event()
         installed = []
 
-        def finishing(self, job, slot):
+        def finishing(self: ConversionOrchestrator, job: dict, slot: Slot) -> None:
             try:
                 # The start-up checks read what the start left, before the
                 # resumed job writes rows of its own (its journal row).
@@ -905,13 +969,15 @@ class TestStartupRecovery:
 
 
 class TestJobsEndToEnd:
-    def test_post_then_poll_until_done__codec_and_path_update(self, client, tmp_path, monkeypatch):
+    def test_post_then_poll_until_done__codec_and_path_update(
+        self, client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         install_conversion_tools(monkeypatch, client.app.state.conversion_orchestrator)
         track = _add_track_with_file(client, tmp_path, codec="flac", master="flac")
         real_run_job = ConversionOrchestrator._run_job
         done = threading.Event()
 
-        def finishing(self, job, slot):
+        def finishing(self: ConversionOrchestrator, job: dict, slot: Slot) -> None:
             try:
                 real_run_job(self, job, slot)
             finally:

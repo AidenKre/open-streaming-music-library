@@ -14,14 +14,14 @@ from app.config import Settings
 from app.services.duplicate_detection import MatcherParams
 
 
-def test_an_overlap_minimum_above_the_item_minimum_is_refused():
+def test_an_overlap_minimum_above_the_item_minimum_is_refused() -> None:
     with pytest.raises(ValidationError) as caught:
         Settings(_env_file=None, fp_min_overlap=200, fp_min_items=120)
 
     assert "fp_min_overlap" in str(caught.value)
 
 
-def test_an_overlap_minimum_equal_to_the_item_minimum_is_allowed():
+def test_an_overlap_minimum_equal_to_the_item_minimum_is_allowed() -> None:
     params = MatcherParams.from_settings(
         Settings(_env_file=None, fp_min_overlap=150, fp_min_items=150)
     )
@@ -29,7 +29,7 @@ def test_an_overlap_minimum_equal_to_the_item_minimum_is_allowed():
     assert params.min_overlap == params.min_items == 150
 
 
-def test_an_overlap_minimum_below_the_item_minimum_is_allowed():
+def test_an_overlap_minimum_below_the_item_minimum_is_allowed() -> None:
     params = MatcherParams.from_settings(
         Settings(_env_file=None, fp_min_overlap=100, fp_min_items=150)
     )

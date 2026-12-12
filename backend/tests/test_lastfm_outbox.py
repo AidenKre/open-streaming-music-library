@@ -18,10 +18,14 @@ test."""
 
 import sqlite3
 import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, NoReturn, TypedDict, Unpack
 
 import pytest
 
 from app.services import history_hooks, lastfm_client
+from tests.conftest import ConfigureApp, OpenAppClient
 from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_outbox_helpers import (
     add_catalog_track,
@@ -36,33 +40,43 @@ from tests.lastfm_outbox_helpers import (
 )
 from tests.lastfm_routes import (
     BASE,
+    SeedRig,
     admin_id,
     clean_env,
     open_rig,
     seed_connection,
     seed_token,
 )
-from tests.lastfm_sender_rig import execute
+from tests.lastfm_sender_rig import SenderRig, execute
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
+from tests.rows import must
 from tests.track_removal import delete_track
 
 
+class _ConnectionOptions(TypedDict, total=False):
+    account: str
+    session_key: str
+    needs_reconnect: bool
+
+
 @pytest.fixture
-def rig(tmp_path):
+def rig(tmp_path: Path) -> Iterator[SenderRig]:
     """A rig over a held database with the subscriber installed; no HTTP."""
     with direct_outbox_rig(tmp_path) as rig:
         yield rig
 
 
-def _opted_in(rig, owner, **kwargs):
+def _opted_in(rig: SeedRig, owner: int, **kwargs: Unpack[_ConnectionOptions]) -> str:
     return seed_connection(rig, owner, opted_in=True, **kwargs)
 
 
 # ── the row ──────────────────────────────────────────────────────────────────
 
 
-def test_a_qualifying_listen_is_queued_with_its_row_and_frozen_payload(rig, tmp_path):
+def test_a_qualifying_listen_is_queued_with_its_row_and_frozen_payload(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     owner = rig.db.owner_id
     _opted_in(rig, owner)
     track = add_catalog_track(rig, tmp_path / "m", owner)
@@ -94,7 +108,9 @@ def test_a_qualifying_listen_is_queued_with_its_row_and_frozen_payload(rig, tmp_
     assert hook_failures(rig) == []
 
 
-def test_every_field_the_hook_writes_is_a_field_the_sender_sends(rig, tmp_path):
+def test_every_field_the_hook_writes_is_a_field_the_sender_sends(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     """The payload names the history hook writes (here with every optional one
     present) are fields the sender's row check accepts, so a renamed or added key
     cannot leave every queued row refused as invalid_row."""
@@ -117,7 +133,9 @@ def test_every_field_the_hook_writes_is_a_field_the_sender_sends(rig, tmp_path):
     lastfm_client.check_scrobble_row(row["payload"])  # raises RowRefused on any refused field
 
 
-def test_listened_at_is_the_listen_start_in_whole_unix_seconds(rig, tmp_path):
+def test_listened_at_is_the_listen_start_in_whole_unix_seconds(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     owner = rig.db.owner_id
     _opted_in(rig, owner)
     track = add_catalog_track(rig, tmp_path / "m", owner)
@@ -136,7 +154,7 @@ def test_listened_at_is_the_listen_start_in_whole_unix_seconds(rig, tmp_path):
     }
 
 
-def test_each_new_event_of_a_batch_gets_its_own_row(rig, tmp_path):
+def test_each_new_event_of_a_batch_gets_its_own_row(rig: SenderRig, tmp_path: Path) -> None:
     owner = rig.db.owner_id
     _opted_in(rig, owner)
     track = add_catalog_track(rig, tmp_path / "m", owner)
@@ -149,7 +167,7 @@ def test_each_new_event_of_a_batch_gets_its_own_row(rig, tmp_path):
     )
 
 
-def test_a_later_rename_does_not_change_a_queued_payload(rig, tmp_path):
+def test_a_later_rename_does_not_change_a_queued_payload(rig: SenderRig, tmp_path: Path) -> None:
     owner = rig.db.owner_id
     _opted_in(rig, owner)
     track = add_catalog_track(rig, tmp_path / "m", owner)
@@ -168,14 +186,14 @@ def test_a_later_rename_does_not_change_a_queued_payload(rig, tmp_path):
 # ── registration per server state ────────────────────────────────────────────
 
 
-def _now_ms():
+def _now_ms() -> int:
     return time.time_ns() // 1_000_000
 
 
 @pytest.mark.parametrize(("server_state", "queued"), [("off", 0), ("running", 1), ("stopped", 1)])
 def test_the_startup_subscriber_queues_unless_the_server_is_off(
-    open_app_client, tmp_path, server_state, queued
-):
+    open_app_client: OpenAppClient, tmp_path: Path, server_state: str, queued: int
+) -> None:
     # No re-install here: the subscriber as startup registered it, with the real clock.
     with open_rig(open_app_client, server_state) as rig:
         owner = admin_id(rig)
@@ -188,7 +206,9 @@ def test_the_startup_subscriber_queues_unless_the_server_is_off(
         assert hook_failures(rig) == []
 
 
-def test_listens_keep_queuing_after_a_run_time_stop(open_app_client, tmp_path):
+def test_listens_keep_queuing_after_a_run_time_stop(
+    open_app_client: OpenAppClient, tmp_path: Path
+) -> None:
     with outbox_rig(open_app_client) as rig:
         owner = admin_id(rig)
         _opted_in(rig, owner)
@@ -201,8 +221,8 @@ def test_listens_keep_queuing_after_a_run_time_stop(open_app_client, tmp_path):
 
 
 def test_an_off_server_after_a_running_one_has_no_subscriber_left(
-    open_app_client, tmp_path, monkeypatch
-):
+    open_app_client: OpenAppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # The same data directory restarted with Last.fm switched off: the running
     # app's row is still there; the off app adds none for the still opted-in user.
     with open_rig(open_app_client, "running") as rig:
@@ -228,7 +248,9 @@ def test_an_off_server_after_a_running_one_has_no_subscriber_left(
 @pytest.mark.parametrize(
     "setup", ["never_connected", "awaiting_authorization", "not_opted_in", "needs_reconnect"]
 )
-def test_only_an_opted_in_owner_without_needs_reconnect_gets_rows(rig, tmp_path, setup):
+def test_only_an_opted_in_owner_without_needs_reconnect_gets_rows(
+    rig: SenderRig, tmp_path: Path, setup: str
+) -> None:
     owner = rig.db.owner_id
     if setup == "awaiting_authorization":
         seed_token(rig, owner)
@@ -252,7 +274,9 @@ def test_only_an_opted_in_owner_without_needs_reconnect_gets_rows(rig, tmp_path,
     assert {mine["event_uuid"], beas["event_uuid"]} <= history_uuids(rig)
 
 
-def test_listens_stored_before_opt_in_are_never_backfilled(open_app_client, tmp_path):
+def test_listens_stored_before_opt_in_are_never_backfilled(
+    open_app_client: OpenAppClient, tmp_path: Path
+) -> None:
     with outbox_rig(open_app_client) as rig:
         owner = admin_id(rig)
         connection_id = seed_connection(rig, owner)
@@ -276,7 +300,9 @@ def test_listens_stored_before_opt_in_are_never_backfilled(open_app_client, tmp_
 @pytest.mark.parametrize(
     ("kind", "entity_type"), [("skip", "track"), ("play", "album"), ("Play", "track")]
 )
-def test_only_track_plays_are_queued(rig, tmp_path, kind, entity_type):
+def test_only_track_plays_are_queued(
+    rig: SenderRig, tmp_path: Path, kind: str, entity_type: str
+) -> None:
     owner = rig.db.owner_id
     _opted_in(rig, owner)
     track = add_catalog_track(rig, tmp_path / "m", owner)
@@ -292,7 +318,9 @@ def test_only_track_plays_are_queued(rig, tmp_path, kind, entity_type):
 # ── the track is in the owner's catalog ──────────────────────────────────────
 
 
-def test_a_track_that_is_not_in_the_owners_catalog_is_not_queued(rig, tmp_path):
+def test_a_track_that_is_not_in_the_owners_catalog_is_not_queued(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     owner = rig.db.owner_id
     _opted_in(rig, owner)
     mine = add_catalog_track(rig, tmp_path / "m", owner)
@@ -314,7 +342,7 @@ def test_a_track_that_is_not_in_the_owners_catalog_is_not_queued(rig, tmp_path):
     assert hook_failures(rig) == []
 
 
-def test_a_deleted_track_is_not_queued(rig, tmp_path):
+def test_a_deleted_track_is_not_queued(rig: SenderRig, tmp_path: Path) -> None:
     owner = rig.db.owner_id
     _opted_in(rig, owner)
     gone = add_catalog_track(rig, tmp_path / "g", owner)
@@ -331,8 +359,8 @@ def test_a_deleted_track_is_not_queued(rig, tmp_path):
 
 
 def test_a_history_failure_after_the_outbox_write_rolls_both_back(
-    open_app_client, tmp_path, monkeypatch
-):
+    open_app_client: OpenAppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with outbox_rig(open_app_client) as rig:
         owner = admin_id(rig)
         _opted_in(rig, owner)
@@ -340,7 +368,7 @@ def test_a_history_failure_after_the_outbox_write_rolls_both_back(
         seen_inside = []
         real = history_hooks.on_history_events_inserted
 
-        def then_fail(conn, new_events):
+        def then_fail(conn: sqlite3.Connection, new_events: list[dict[str, Any]]) -> NoReturn:
             real(conn, new_events)
             seen_inside.append(conn.execute("SELECT count(*) FROM scrobble_outbox").fetchone()[0])
             raise sqlite3.OperationalError("the history insert fails after the hooks ran")
@@ -358,7 +386,7 @@ def test_a_history_failure_after_the_outbox_write_rolls_both_back(
         assert event["event_uuid"] not in history_uuids(rig)
 
 
-def test_a_replayed_duplicate_creates_nothing(rig, tmp_path):
+def test_a_replayed_duplicate_creates_nothing(rig: SenderRig, tmp_path: Path) -> None:
     owner = rig.db.owner_id
     _opted_in(rig, owner)
     track = add_catalog_track(rig, tmp_path / "m", owner)
@@ -377,7 +405,9 @@ def test_a_replayed_duplicate_creates_nothing(rig, tmp_path):
 # ── the process-wide hook never outlives its app ─────────────────────────────
 
 
-def test_r1_a_failed_startup_leaves_no_subscriber_registered(configure_app, monkeypatch):
+def test_r1_a_failed_startup_leaves_no_subscriber_registered(
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from fastapi.testclient import TestClient
 
     from app.services.lastfm_outbox import HOOK_NAME
@@ -385,7 +415,7 @@ def test_r1_a_failed_startup_leaves_no_subscriber_registered(configure_app, monk
 
     main = configure_app(env=valid_env())
 
-    def boom():
+    def boom() -> NoReturn:
         raise RuntimeError("startup fails after the Last.fm state was built")
 
     monkeypatch.setattr(main, "_startup_locked", boom)
@@ -395,14 +425,16 @@ def test_r1_a_failed_startup_leaves_no_subscriber_registered(configure_app, monk
     assert HOOK_NAME not in history_hooks._hooks
 
 
-def test_r1_a_failing_client_close_at_shutdown_still_removes_the_subscriber(open_app_client):
+def test_r1_a_failing_client_close_at_shutdown_still_removes_the_subscriber(
+    open_app_client: OpenAppClient,
+) -> None:
     from app.services.lastfm_outbox import HOOK_NAME
 
-    def boom():
+    def boom() -> NoReturn:
         raise RuntimeError("closing the Last.fm client fails")
 
     with pytest.raises(RuntimeError), open_rig(open_app_client) as rig:
         assert HOOK_NAME in history_hooks._hooks  # control
-        rig.accounts.client.close = boom
+        must(rig.accounts.client).close = boom
 
     assert HOOK_NAME not in history_hooks._hooks

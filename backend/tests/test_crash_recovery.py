@@ -10,6 +10,7 @@ folder>``) and for a conversion's relocating commit.
 """
 
 from pathlib import Path
+from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 
@@ -20,9 +21,13 @@ from app.services import audio_identity, recovery_audio
 from app.services import track_editor as track_editor_module
 from app.services.track_edit import WriteMode
 from app.services.work_pool import WorkLevel
+from tests.conftest import AppClient, OpenAppClient
 from tests.crash import Crash
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.replace_matrix_rig import fake_read, fake_write_metadata_tags, master
+
+if TYPE_CHECKING:
+    from app.library import Library
 
 ENV = {
     "MUSIC_LIBRARY_DIR": "music",
@@ -32,14 +37,14 @@ ENV = {
 }
 
 
-def _fixed_tools(monkeypatch):
+def _fixed_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start-up runs no tool: the tool versions are a fixed value and the
     journal settle reads a file from its bytes (``fake_read``), in both lifespans."""
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "fake-tools")
     monkeypatch.setattr(recovery_audio, "read_audio", fake_read)
 
 
-def _owner_library(client, owner, tmp_path):
+def _owner_library(client: AppClient, owner: str, tmp_path: Path) -> "tuple[Library, str]":
     from app.library import Library
     from tests.owned_database import add_test_user
 
@@ -50,7 +55,7 @@ def _owner_library(client, owner, tmp_path):
     return Library(db, sam_id, root=tmp_path / "music" / "sam"), "sam"
 
 
-def _restarted_library(client, owner_id):
+def _restarted_library(client: AppClient, owner_id: int) -> "Library":
     from app.library import Library
 
     return Library(client.app.state.database, owner_id)
@@ -58,8 +63,8 @@ def _restarted_library(client, owner_id):
 
 @pytest.mark.parametrize("owner", ["admin", "sam"])
 def test_committed_relocate_survives_a_kill_before_the_journal_delete(
-    tmp_path, monkeypatch, open_app_client, owner
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient, owner: str
+) -> None:
     monkeypatch.chdir(tmp_path)
     _fixed_tools(monkeypatch)
 
@@ -85,7 +90,7 @@ def test_committed_relocate_survives_a_kill_before_the_journal_delete(
         assert library.add_track(track)
         revision = library.get_track_by_uuid(track.uuid_id).revision
 
-        def killed(*args, **kwargs):
+        def killed(*args: object, **kwargs: object) -> NoReturn:
             raise Crash()
 
         with monkeypatch.context() as m:
@@ -125,8 +130,8 @@ def test_committed_relocate_survives_a_kill_before_the_journal_delete(
 
 
 def test_a_second_users_committed_conversion_survives_a_kill_before_the_journal_delete(
-    tmp_path, monkeypatch, open_app_client
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
+) -> None:
     monkeypatch.chdir(tmp_path)
     _fixed_tools(monkeypatch)
 
@@ -161,7 +166,7 @@ def test_a_second_users_committed_conversion_survives_a_kill_before_the_journal_
         orchestrator.enqueue(library, track.uuid_id, "aac", 192, revision)
         assert submitted == [orchestrator._claim_and_run]
 
-        def killed(*args, **kwargs):
+        def killed(*args: object, **kwargs: object) -> NoReturn:
             raise Crash()
 
         with monkeypatch.context() as m:

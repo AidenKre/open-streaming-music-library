@@ -15,18 +15,18 @@ def get_history_changes(
     after: int = Query(0, ge=0, le=SQLITE_INTEGER_MAX),
     limit: int = Query(200, ge=1, le=1000),
     library: Library = Depends(current_library),
-):
+) -> GetHistoryChangesResponse:
     events, latest_revision, next_cursor = library.get_history_changes(after, limit)
     return GetHistoryChangesResponse(
         events=events, nextCursor=next_cursor, latestRevision=latest_revision
     )
 
 
-@router.post("")
+@router.post("", response_model=None)
 def post_history(
     library: Library = Depends(current_library),
     body: PostHistoryRequest = Depends(json_body(PostHistoryRequest, 256 * 1024)),
-):
+) -> dict:
     try:
         acknowledged = library.insert_history_events(body.events)
     except HistoryEventConflict as exc:

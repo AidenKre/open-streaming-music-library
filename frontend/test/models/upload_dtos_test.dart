@@ -447,7 +447,7 @@ void main() {
       final a = UploadTally.fromJson(tallyJson())!;
       final sum = a + a;
       expect(sum.toJson(), {
-        for (final e in tallyJson().entries) e.key: e.value * 2,
+        for (final e in tallyJson().entries) e.key: (e.value as int) * 2,
       });
     });
 

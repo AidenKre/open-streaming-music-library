@@ -3,17 +3,19 @@ feeds every existing file through the same ``processed`` set and executor path
 as ``on_created``, so a file seen by both is handled once."""
 
 import threading
+from pathlib import Path
 
 import pytest
 from watchdog.events import FileCreatedEvent
 
 from app.services import file_watcher
 from app.services.file_watcher import FileWatcher
+from tests.conftest import MakeScanWatcher
 
 pytestmark = pytest.mark.usefixtures("virtual_stability")
 
 
-def _tree(root, *relatives):
+def _tree(root: Path, *relatives: str) -> list[Path]:
     paths = []
     for relative in relatives:
         path = root / relative
@@ -23,7 +25,9 @@ def _tree(root, *relatives):
     return paths
 
 
-def test_scan_existing_feeds_every_existing_file_once(tmp_path, recording_scan_watcher):
+def test_scan_existing_feeds_every_existing_file_once(
+    tmp_path: Path, recording_scan_watcher: MakeScanWatcher
+) -> None:
     root = tmp_path / "import"
     files = _tree(root, "a.mp3", "album/b.flac", "album/disc 2/c.zip")
     (root / "empty").mkdir()
@@ -37,7 +41,9 @@ def test_scan_existing_feeds_every_existing_file_once(tmp_path, recording_scan_w
     assert watcher.processed == set()
 
 
-def test_a_file_the_scan_saw_is_not_handled_again_by_on_created(tmp_path, recording_scan_watcher):
+def test_a_file_the_scan_saw_is_not_handled_again_by_on_created(
+    tmp_path: Path, recording_scan_watcher: MakeScanWatcher
+) -> None:
     root = tmp_path / "import"
     [song] = _tree(root, "song.mp3")
     in_flight = threading.Event()
@@ -51,7 +57,9 @@ def test_a_file_the_scan_saw_is_not_handled_again_by_on_created(tmp_path, record
     assert seen == [song]
 
 
-def test_a_file_on_created_saw_is_not_rescanned(tmp_path, recording_scan_watcher):
+def test_a_file_on_created_saw_is_not_rescanned(
+    tmp_path: Path, recording_scan_watcher: MakeScanWatcher
+) -> None:
     root = tmp_path / "import"
     [song] = _tree(root, "song.mp3")
     in_flight = threading.Event()
@@ -65,7 +73,9 @@ def test_a_file_on_created_saw_is_not_rescanned(tmp_path, recording_scan_watcher
     assert seen == [song]
 
 
-def test_scan_existing_can_scan_one_subfolder(tmp_path, recording_scan_watcher):
+def test_scan_existing_can_scan_one_subfolder(
+    tmp_path: Path, recording_scan_watcher: MakeScanWatcher
+) -> None:
     root = tmp_path / "import-users"
     sams = _tree(root, "sam/a.mp3", "sam/x/b.mp3")
     _tree(root, "alex/c.mp3")
@@ -77,7 +87,9 @@ def test_scan_existing_can_scan_one_subfolder(tmp_path, recording_scan_watcher):
     assert sorted(seen) == sorted(sams)
 
 
-def test_scanning_a_missing_folder_does_nothing(tmp_path, recording_scan_watcher):
+def test_scanning_a_missing_folder_does_nothing(
+    tmp_path: Path, recording_scan_watcher: MakeScanWatcher
+) -> None:
     watcher, seen = recording_scan_watcher(tmp_path / "missing")
 
     watcher.scan_existing()
@@ -86,7 +98,7 @@ def test_scanning_a_missing_folder_does_nothing(tmp_path, recording_scan_watcher
     assert seen == []
 
 
-def test_a_file_that_was_not_handled_is_fed_again_by_a_later_scan(tmp_path):
+def test_a_file_that_was_not_handled_is_fed_again_by_a_later_scan(tmp_path: Path) -> None:
     """A dispatcher-ignored drop (for example under a folder whose user signs
     up later) must not stay marked processed, or the signup scan would skip
     it. A handled file is moved out of the import folder (the organizer moves
@@ -98,7 +110,7 @@ def test_a_file_that_was_not_handled_is_fed_again_by_a_later_scan(tmp_path):
     ignored, handled = _tree(root, "later/a.mp3", "sam/b.mp3")
     seen = []
 
-    def on_file(p):
+    def on_file(p: Path) -> bool:
         seen.append(p)
         if p == handled:
             p.unlink()  # what the organizer's move does
@@ -124,7 +136,9 @@ def test_a_file_that_was_not_handled_is_fed_again_by_a_later_scan(tmp_path):
     assert watcher.processed == set()
 
 
-def test_files_under_a_dot_folder_are_never_scanned_or_watched(tmp_path, recording_scan_watcher):
+def test_files_under_a_dot_folder_are_never_scanned_or_watched(
+    tmp_path: Path, recording_scan_watcher: MakeScanWatcher
+) -> None:
     """``.imported/`` (and any dot-folder) holds archives already imported;
     neither the scan nor ``on_created`` feeds them."""
     root = tmp_path / "import-users"
@@ -141,8 +155,8 @@ def test_files_under_a_dot_folder_are_never_scanned_or_watched(tmp_path, recordi
 
 
 def test_a_name_dropped_again_after_its_file_was_handled_is_handled_again(
-    tmp_path, recording_scan_watcher
-):
+    tmp_path: Path, recording_scan_watcher: MakeScanWatcher
+) -> None:
     """A handled path is forgotten, so a second
     ``01 - Intro.flac`` dropped at the same path later is imported too."""
     from concurrent.futures import ThreadPoolExecutor

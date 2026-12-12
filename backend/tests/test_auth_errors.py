@@ -13,11 +13,12 @@ from fastapi import HTTPException
 
 from app.auth import accounts
 from app.routers import auth as auth_router
+from tests.conftest import OpenAppClient
 
 PASSWORD = "a long enough password"
 
 
-def test_a_validation_failure_chains_no_exception_holding_the_body():
+def test_a_validation_failure_chains_no_exception_holding_the_body() -> None:
     raw = b'{"username": 5, "password": "' + PASSWORD.encode() + b'"}'
     with pytest.raises(HTTPException) as refused:
         asyncio.run(auth_router._credentials(raw))
@@ -28,7 +29,7 @@ def test_a_validation_failure_chains_no_exception_holding_the_body():
     assert error.__suppress_context__ is True
 
 
-def test_a_subclass_of_a_refusal_maps_like_its_base():
+def test_a_subclass_of_a_refusal_maps_like_its_base() -> None:
     class Narrower(accounts.InvalidCredentials):
         pass
 
@@ -37,7 +38,7 @@ def test_a_subclass_of_a_refusal_maps_like_its_base():
     assert error.detail["error"] == "invalid_credentials"
 
 
-def test_register_and_login_results_carry_no_password_hash(open_app_client):
+def test_register_and_login_results_carry_no_password_hash(open_app_client: OpenAppClient) -> None:
     with open_app_client() as client:
         database, settings = client.app.state.database, client.app.state.settings
         registered = accounts.register(database, settings, "Sam", PASSWORD)
