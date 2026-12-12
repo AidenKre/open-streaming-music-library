@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from app.services import upload_recovery
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import (
@@ -27,7 +28,7 @@ from tests.upload_publish_fixtures import make_publisher, prepared_commit, track
 from tests.upload_validation_fixtures import item_row
 
 
-def _journal(db, commit, *, state, final):
+def _journal(db: OwnedTestDatabase, commit: dict, *, state: str, final: Path) -> None:
     sql(
         db,
         "UPDATE upload_commit_journal SET state = ?, final_path = ?"
@@ -36,7 +37,9 @@ def _journal(db, commit, *, state, final):
     )
 
 
-def _commit_with_linked_final(db, music, *, state, link="name"):
+def _commit_with_linked_final(
+    db: OwnedTestDatabase, music: Path, *, state: str, link: str = "name"
+) -> tuple[dict, Path, Path]:
     """A journal in ``state`` whose final name inside the owner's library leads,
     through a symbolic link (the name itself, or its folder), to another file
     inside the same library: a track's master that is not this operation's."""
@@ -57,13 +60,15 @@ def _commit_with_linked_final(db, music, *, state, link="name"):
     return commit, final, master
 
 
-def _assert_untouched(final, master):
+def _assert_untouched(final: Path, master: Path) -> None:
     assert os.path.lexists(final)
     assert master.read_bytes() == b"someone else's master"
 
 
 @pytest.mark.parametrize("link", ["name", "folder"])
-def test_a_moved_journal_whose_final_is_a_link_is_never_published(db, music, link):
+def test_a_moved_journal_whose_final_is_a_link_is_never_published(
+    db: OwnedTestDatabase, music: Path, link: str
+) -> None:
     commit, final, master = _commit_with_linked_final(db, music, state="moved", link=link)
 
     assert make_publisher(db, music)(journal(db, commit)) != "imported"
@@ -75,7 +80,9 @@ def test_a_moved_journal_whose_final_is_a_link_is_never_published(db, music, lin
 
 
 @pytest.mark.parametrize("link", ["name", "folder"])
-def test_a_recovered_failure_never_removes_a_linked_final(db, music, link):
+def test_a_recovered_failure_never_removes_a_linked_final(
+    db: OwnedTestDatabase, music: Path, link: str
+) -> None:
     commit, final, master = _commit_with_linked_final(db, music, state="moved", link=link)
 
     make_publisher(db, music).fail_recovered(journal(db, commit))
@@ -85,7 +92,9 @@ def test_a_recovered_failure_never_removes_a_linked_final(db, music, link):
 
 @pytest.mark.parametrize("state", ["failed", "duplicate_conflict"])
 @pytest.mark.parametrize("link", ["name", "folder"])
-def test_the_start_up_clean_up_never_removes_a_linked_final(db, music, state, link):
+def test_the_start_up_clean_up_never_removes_a_linked_final(
+    db: OwnedTestDatabase, music: Path, state: str, link: str
+) -> None:
     commit, final, master = _commit_with_linked_final(db, music, state=state, link=link)
     row = journal(db, commit)
 
@@ -105,7 +114,9 @@ def test_the_start_up_clean_up_never_removes_a_linked_final(db, music, state, li
     assert journal(db, commit)["final_path"] == str(final)  # kept for the next pass
 
 
-def test_a_prepared_journal_never_places_its_file_through_a_linked_folder(db, music):
+def test_a_prepared_journal_never_places_its_file_through_a_linked_folder(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = prepared_commit(db, music)
     Path(commit["work"]).write_bytes(b"audio-A")
     root = library_root(db, music, commit["owner_id"])
@@ -134,8 +145,13 @@ REFUSED = (
     ],
 )
 def test_the_refusal_is_final_and_names_what_was_found_for_the_operator(
-    db, music, caplog, state, link, found
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    caplog: pytest.LogCaptureFixture,
+    state: str,
+    link: str,
+    found: str,
+) -> None:
     """Trying again builds the same folders and is refused again, so the item
     is not offered a retry; the operator line names the link found, relative
     to the music folder (the user's library folder first), never as an
@@ -167,7 +183,9 @@ def test_the_refusal_is_final_and_names_what_was_found_for_the_operator(
     assert str(music) not in line
 
 
-def _refused_publish(db, music, caplog, commit):
+def _refused_publish(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture, commit: dict
+) -> tuple[tuple[object, object], list[str]]:
     with caplog.at_level("WARNING", logger="uvicorn.error"):
         assert make_publisher(db, music)(journal(db, commit)) == "failed"
     item = item_row(db, commit)
@@ -179,13 +197,15 @@ def _refused_publish(db, music, caplog, commit):
     return (item["error_code"], item["error_retryable"]), lines
 
 
-def _moved_commit(db, music):
+def _moved_commit(db: OwnedTestDatabase, music: Path) -> tuple[dict, Path]:
     commit = prepared_commit(db, music)
     Path(commit["work"]).write_bytes(b"audio-A")
     return commit, library_root(db, music, commit["owner_id"])
 
 
-def test_a_plain_file_where_a_folder_must_be_is_a_final_refusal_naming_it(db, music, caplog):
+def test_a_plain_file_where_a_folder_must_be_is_a_final_refusal_naming_it(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     commit, root = _moved_commit(db, music)
     root.mkdir(parents=True)
     (root / "Artist").write_bytes(b"not a folder")
@@ -199,7 +219,9 @@ def test_a_plain_file_where_a_folder_must_be_is_a_final_refusal_naming_it(db, mu
     assert (root / "Artist").read_bytes() == b"not a folder"
 
 
-def test_a_link_at_the_final_name_itself_is_refused_but_stays_retryable(db, music, caplog):
+def test_a_link_at_the_final_name_itself_is_refused_but_stays_retryable(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """Each commit names its file after a new track id, so trying again uses
     another name: the refusal is the retryable one, with no operator line, and
     the link and what it points to stay."""
@@ -213,7 +235,9 @@ def test_a_link_at_the_final_name_itself_is_refused_but_stays_retryable(db, musi
     _assert_untouched(final, master)
 
 
-def test_a_library_folder_that_is_a_plain_file_is_a_final_refusal_naming_it(db, music, caplog):
+def test_a_library_folder_that_is_a_plain_file_is_a_final_refusal_naming_it(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     commit, root = _moved_commit(db, music)
     root.write_bytes(b"not a folder")
     _journal(db, commit, state="moved", final=root / "Artist" / f"{commit['track']}.flac")
@@ -231,20 +255,22 @@ def test_a_library_folder_that_is_a_plain_file_is_a_final_refusal_naming_it(db, 
 # folder. Only entries below the library folder may never be links.
 
 
-def _linked_library_folder(db, music, owner_id, target):
+def _linked_library_folder(db: OwnedTestDatabase, music: Path, owner_id: int, target: Path) -> Path:
     root = library_root(db, music, owner_id)
     target.mkdir(parents=True, exist_ok=True)
     root.symlink_to(target, target_is_directory=True)
     return root
 
 
-def _import(db, music, staged):
+def _import(db: OwnedTestDatabase, music: Path, staged: dict) -> tuple[dict, object]:
     commit = accept(db, staged)
     worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
     return commit, worker.process_one()
 
 
-def test_a_library_folder_that_is_a_link_inside_the_music_folder_still_imports(db, music):
+def test_a_library_folder_that_is_a_link_inside_the_music_folder_still_imports(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     staged = ready_item(db, music / ".uploads", content=b"audio-A")
     root = _linked_library_folder(db, music, staged["owner_id"], music / "real-folder")
 
@@ -257,7 +283,9 @@ def test_a_library_folder_that_is_a_link_inside_the_music_folder_still_imports(d
     assert (music / "real-folder" / path.relative_to(root)).exists()
 
 
-def test_a_library_folder_linked_to_another_users_folder_imports_and_leaves_their_files(db, music):
+def test_a_library_folder_linked_to_another_users_folder_imports_and_leaves_their_files(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     """``library_root`` accepts a link to any folder inside the music folder,
     another user's included (a choice of the server's admin); uploads follow
     the same rule and never touch a file they did not place."""
@@ -275,7 +303,9 @@ def test_a_library_folder_linked_to_another_users_folder_imports_and_leaves_thei
     assert (sams_root / "Artist" / "theirs.flac").read_bytes() == b"sam's master"
 
 
-def test_the_clean_up_of_a_failed_commit_in_a_linked_library_folder_stays_inside_it(db, music):
+def test_the_clean_up_of_a_failed_commit_in_a_linked_library_folder_stays_inside_it(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit, root = _moved_commit(db, music)
     target = music / "real-folder"
     _linked_library_folder(db, music, commit["owner_id"], target)
@@ -298,7 +328,9 @@ def test_the_clean_up_of_a_failed_commit_in_a_linked_library_folder_stays_inside
 
 
 @pytest.mark.parametrize("state", ["moved", "failed"])
-def test_a_folder_link_below_a_linked_library_folder_is_still_refused(db, music, caplog, state):
+def test_a_folder_link_below_a_linked_library_folder_is_still_refused(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture, state: str
+) -> None:
     commit, root = _moved_commit(db, music)
     target = music / "real-folder"
     _linked_library_folder(db, music, commit["owner_id"], target)
@@ -329,8 +361,8 @@ def test_a_folder_link_below_a_linked_library_folder_is_still_refused(db, music,
 
 @pytest.mark.requires_chmod_denial
 def test_a_folder_the_system_refuses_gives_the_permission_answer_not_a_changed_library(
-    db, music, caplog
-):
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """Unknown is not "changed": a folder the system refuses the server is a
     permission problem the admin may fix. The upload reads the one permission
     sentence (final, importable in review once fixed), the operator reads the

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
@@ -19,9 +21,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() {
-      if (mounted) ref.read(settingsControlsProvider).onSettingsOpened();
-    });
+    unawaited(
+      Future.microtask(() {
+        if (mounted) ref.read(settingsControlsProvider).onSettingsOpened();
+      }),
+    );
   }
 
   @override

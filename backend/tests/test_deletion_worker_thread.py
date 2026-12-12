@@ -12,15 +12,19 @@ one line of ``main._background_workers``.
 Waits are bounded events, never sleeps.
 """
 
+import contextlib
 import logging
 import threading
+from collections.abc import Iterable
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.models.track import Track
 from app.services import deletion_worker as deletion_worker_mod
 from app.services.deletion_worker import DeletionWorker, RunResult
 from app.services.worker_thread import PollingWorkerThread
+from tests.conftest import AppClient, ConfigureApp, OpenAppClient
 from tests.deletion_world import accept_job, item
 
 WAIT_S = 30
@@ -30,11 +34,11 @@ WAIT_S = 30
 
 
 class _Executor:
-    def __init__(self, answers):
+    def __init__(self, answers: Iterable[RunResult | BaseException]) -> None:
         self.answers = list(answers)
         self.calls = 0
 
-    def run_one(self):
+    def run_one(self) -> RunResult:
         self.calls += 1
         answer = self.answers.pop(0)
         if isinstance(answer, BaseException):
@@ -42,11 +46,11 @@ class _Executor:
         return answer
 
 
-def test_the_worker_is_a_polling_worker_on_the_shared_base():
+def test_the_worker_is_a_polling_worker_on_the_shared_base() -> None:
     assert issubclass(DeletionWorker, PollingWorkerThread)
 
 
-def test_process_one_reports_done_idle_and_error(caplog):
+def test_process_one_reports_done_idle_and_error(caplog: pytest.LogCaptureFixture) -> None:
     executor = _Executor([RunResult.DONE, RunResult.IDLE, RuntimeError("/music/owner/secret.flac")])
     worker = DeletionWorker(executor, idle_poll_s=60)
 
@@ -60,14 +64,14 @@ def test_process_one_reports_done_idle_and_error(caplog):
     assert "secret" not in caplog.text  # never the message, which can hold a path
 
 
-def test_a_started_worker_runs_until_idle_and_stops():
+def test_a_started_worker_runs_until_idle_and_stops() -> None:
     ran = threading.Event()
 
     class Executor:
-        def __init__(self):
+        def __init__(self) -> None:
             self.left = 2
 
-        def run_one(self):
+        def run_one(self) -> RunResult:
             if self.left:
                 self.left -= 1
                 return RunResult.DONE
@@ -87,13 +91,12 @@ def test_a_started_worker_runs_until_idle_and_stops():
 
 
 class _World:
-    def __init__(self, client):
+    def __init__(self, client: AppClient) -> None:
         self.db = client.app.state.database
         self.owner = client.app.state.admin_library.owner_id
 
 
-def _add(client):
-    from app.models.track import Track
+def _add(client: AppClient) -> Track:
     from app.models.track_meta_data import TrackMetaData
 
     music = client.app.state.settings.music_library_dir
@@ -109,12 +112,12 @@ def _add(client):
 
 
 @pytest.fixture
-def executed(monkeypatch):
+def executed(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
     """An event set after the app's executor finished a target."""
     event = threading.Event()
     real = deletion_worker_mod.DeletionExecutor.execute
 
-    def execute(self, target):
+    def execute(self: deletion_worker_mod.DeletionExecutor, target: dict) -> str:
         try:
             return real(self, target)
         finally:
@@ -124,7 +127,9 @@ def executed(monkeypatch):
     return event
 
 
-def _client(open_app_client, *, switch):
+def _client(
+    open_app_client: OpenAppClient, *, switch: bool
+) -> contextlib.AbstractContextManager[AppClient]:
     return open_app_client(
         env={
             "ENABLE_DELETION_WORKER": "true",
@@ -133,7 +138,9 @@ def _client(open_app_client, *, switch):
     )
 
 
-def test_a_job_accepted_through_the_api_is_executed_by_the_worker(open_app_client, executed):
+def test_a_job_accepted_through_the_api_is_executed_by_the_worker(
+    open_app_client: OpenAppClient, executed: threading.Event
+) -> None:
     with _client(open_app_client, switch=True) as client:
         import app.main as main
 
@@ -161,7 +168,9 @@ def test_a_job_accepted_through_the_api_is_executed_by_the_worker(open_app_clien
     assert not worker.is_alive()  # stopped at shutdown
 
 
-def test_an_accepted_job_runs_with_the_switch_off(open_app_client, executed):
+def test_an_accepted_job_runs_with_the_switch_off(
+    open_app_client: OpenAppClient, executed: threading.Event
+) -> None:
     with _client(open_app_client, switch=False) as client:
         track = _add(client)
         world = _World(client)
@@ -172,7 +181,7 @@ def test_an_accepted_job_runs_with_the_switch_off(open_app_client, executed):
         assert item(world, op, track.uuid_id)["status"] == "deleted"
 
 
-def test_the_worker_is_off_when_disabled(configure_app):
+def test_the_worker_is_off_when_disabled(configure_app: ConfigureApp) -> None:
     main = configure_app(env={"ENABLE_DELETION_WORKER": "false"})
     with TestClient(main.app) as client:
         assert client.app.state.deletion_worker is None

@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -17,7 +18,8 @@ from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent, san
 from app.services.recovery_audio import PROBE_OK, PROBE_REFUSED, PROBE_UNKNOWN, AudioReading
 from app.services.track_edit import WriteMode
 from app.services.track_editor import MasterSwapPending, TrackEditor, reconcile_journal
-from tests.owned_database import add_test_user
+from tests.owned_database import OwnedTestDatabase, add_test_user
+from tests.rows import must
 from tests.tool_call_capture import tool_call
 from tests.tool_stand_ins import CaptureRunner
 from tests.track_editor_fixtures import _add_track, _db, _lib
@@ -41,7 +43,7 @@ def _marker(path: Path) -> bytes:
     return data
 
 
-def _probe_answer(**tags) -> CaptureResult:
+def _probe_answer(**tags: object) -> CaptureResult:
     """The recorded ffprobe answer with its format tags set to ``tags`` (None
     leaves the tag out)."""
     answer = json.loads(json.dumps(PROBE_JSON))
@@ -58,7 +60,7 @@ class _TagTools:
     each call bound to the real runner and copies the input to the output (or
     raises ``fail``); ``probe``, a ``CaptureRunner``, answers ffprobe."""
 
-    def __init__(self, monkeypatch):
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.writes: list[dict] = []
         self.fail: BaseException | None = None
         self.probe = CaptureRunner({"ffprobe": _probe_answer()})
@@ -68,7 +70,7 @@ class _TagTools:
     def answer(self, result: CaptureResult) -> None:
         self.probe.answers["ffprobe"] = result
 
-    def _run_ffmpeg(self, *args, **kwargs):
+    def _run_ffmpeg(self, *args: object, **kwargs: object) -> None:
         call = tool_call(ffmpeg_runner.run_ffmpeg, *args, **kwargs)
         self.writes.append(call)
         if self.fail is not None:
@@ -78,12 +80,12 @@ class _TagTools:
 
 
 @pytest.fixture
-def tag_tools(monkeypatch):
+def tag_tools(monkeypatch: pytest.MonkeyPatch) -> _TagTools:
     return _TagTools(monkeypatch)
 
 
 @pytest.fixture
-def tag_writer(monkeypatch):
+def tag_writer(monkeypatch: pytest.MonkeyPatch) -> FakeTagWriter:
     """The editor's tag writer: the destination gets the source's bytes plus
     ``RETAGGED``; each call is recorded."""
     writer = FakeTagWriter(extra=RETAGGED)
@@ -97,11 +99,11 @@ def _not_audio(path: Path) -> FfmpegError:
     return FfmpegError(f"ffmpeg exited 183: {stderr}", stderr, category="exit 183")
 
 
-def _has(cmd, *args) -> bool:
+def _has(cmd: list[str], *args: object) -> bool:
     return any(cmd[i : i + len(args)] == list(args) for i in range(len(cmd)))
 
 
-def _assert_remux(write, source, dest):
+def _assert_remux(write: dict, source: Path, dest: Path) -> None:
     """One stream-copying remux from ``source`` to ``dest``, every stream and tag kept."""
     cmd = write["cmd"]
     assert cmd[cmd.index("-i") + 1] == str(source)
@@ -109,12 +111,12 @@ def _assert_remux(write, source, dest):
     assert _has(cmd, "-map", "0") and _has(cmd, "-c", "copy") and _has(cmd, "-map_metadata", "0")
 
 
-def _metadata_args(write) -> list[str]:
+def _metadata_args(write: dict) -> list[str]:
     cmd = write["cmd"]
     return [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-metadata"]
 
 
-def _tags_written(writer, source, staging) -> dict:
+def _tags_written(writer: FakeTagWriter, source: Path, staging: Path) -> dict:
     """The tags of the one tag write, which read ``source`` and wrote into ``staging``."""
     [call] = writer.calls
     assert call["source"] == source
@@ -122,7 +124,7 @@ def _tags_written(writer, source, staging) -> dict:
     return call["tags"]
 
 
-def _opens(path) -> bool:
+def _opens(path: Path) -> bool:
     try:
         with open(path, "rb") as f:
             f.read(1)
@@ -131,7 +133,7 @@ def _opens(path) -> bool:
         return False
 
 
-def _refused_reading(path) -> AudioReading:
+def _refused_reading(path: Path) -> AudioReading:
     """Recovery's reading of a test's bogus bytes: ffprobe refuses a file that
     opens; a missing one says nothing."""
     if not _opens(path):
@@ -139,7 +141,7 @@ def _refused_reading(path) -> AudioReading:
     return AudioReading(PROBE_REFUSED, None, None)
 
 
-def _editor_reading(path) -> AudioReading:
+def _editor_reading(path: Path) -> AudioReading:
     """Recovery's reading of an editor marker: AAC audio with one fixed packet identity."""
     if not _opens(path):
         return AudioReading(PROBE_UNKNOWN, None, None)
@@ -159,21 +161,21 @@ def _editor_reading(path) -> AudioReading:
 
 
 class TestSanitize:
-    def test_replaces_separators_and_controls(self):
+    def test_replaces_separators_and_controls(self) -> None:
         assert sanitize_path_component("AC/DC") == "AC_DC"
         assert sanitize_path_component("a\\b") == "a_b"
         assert sanitize_path_component("a\x00b") == "a_b"
 
-    def test_strips_trailing_space_and_dot(self):
+    def test_strips_trailing_space_and_dot(self) -> None:
         assert sanitize_path_component("Album. ") == "Album"
 
-    def test_rejects_dot_specials_and_empty(self):
+    def test_rejects_dot_specials_and_empty(self) -> None:
         # "/" is not here — it sanitizes to "_" (a valid name), covered above.
         for bad in (".", "..", "   ", ""):
             with pytest.raises(UnsafePathComponent):
                 sanitize_path_component(bad)
 
-    def test_length_capped(self):
+    def test_length_capped(self) -> None:
         assert len(sanitize_path_component("x" * 500)) <= 200
 
 
@@ -181,7 +183,7 @@ class TestSanitize:
 
 
 class TestTagWriter:
-    def test_roundtrip_writes_tags(self, tmp_path, tag_tools):
+    def test_roundtrip_writes_tags(self, tmp_path: Path, tag_tools: _TagTools) -> None:
         src = tmp_path / "in.m4a"
         _marker(src)
         dest = tmp_path / "out.m4a"
@@ -197,7 +199,7 @@ class TestTagWriter:
         assert meta.title == "New Title"
         assert meta.artist == "New Artist"
 
-    def test_clearing_a_tag(self, tmp_path, tag_tools):
+    def test_clearing_a_tag(self, tmp_path: Path, tag_tools: _TagTools) -> None:
         src = tmp_path / "in.m4a"
         _marker(src)
         dest = tmp_path / "out.m4a"
@@ -211,14 +213,14 @@ class TestTagWriter:
         meta = metadata_mod.get_track_metadata(dest)
         assert meta is None or not meta.title
 
-    def test_corrupt_source_raises(self, tmp_path, tag_tools):
+    def test_corrupt_source_raises(self, tmp_path: Path, tag_tools: _TagTools) -> None:
         bogus = tmp_path / "notaudio.m4a"
         bogus.write_bytes(b"this is not audio")
         tag_tools.fail = _not_audio(bogus)
         with pytest.raises(TagWriteError):
             write_metadata_tags(bogus, tmp_path / "out.m4a", {"title": "X"})
 
-    def test_audio_bytes_preserved(self, tmp_path, tag_tools):
+    def test_audio_bytes_preserved(self, tmp_path: Path, tag_tools: _TagTools) -> None:
         # -c copy must not re-encode; the audio stream duration stays the same.
         src = tmp_path / "in.m4a"
         marker = _marker(src)
@@ -227,11 +229,13 @@ class TestTagWriter:
         [write] = tag_tools.writes
         _assert_remux(write, src, dest)
         assert dest.read_bytes() == marker
-        assert metadata_mod.get_track_metadata(dest).duration == pytest.approx(
-            metadata_mod.get_track_metadata(src).duration, abs=0.05
+        assert must(metadata_mod.get_track_metadata(dest)).duration == pytest.approx(
+            must(metadata_mod.get_track_metadata(src)).duration, abs=0.05
         )
 
-    def test_a_written_file_that_does_not_probe_is_removed(self, tmp_path, tag_tools):
+    def test_a_written_file_that_does_not_probe_is_removed(
+        self, tmp_path: Path, tag_tools: _TagTools
+    ) -> None:
         src = tmp_path / "in.m4a"
         _marker(src)
         dest = tmp_path / "out.m4a"
@@ -244,7 +248,7 @@ class TestTagWriter:
         assert not dest.exists()
 
 
-def test_is_wav():
+def test_is_wav() -> None:
     assert is_wav(Path("/x/song.wav"))
     assert is_wav(Path("/x/SONG.WAV"))
     assert not is_wav(Path("/x/song.m4a"))
@@ -254,10 +258,12 @@ def test_is_wav():
 
 
 class TestTrackEditorMaster:
-    def _editor(self, db, library):
+    def _editor(self, db: object, library: Path) -> TrackEditor:
         return TrackEditor(library, library / ".staging")
 
-    def test_inplace_rewrites_tags_same_path(self, tmp_path, tag_writer):
+    def test_inplace_rewrites_tags_same_path(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         library = tmp_path / "music"
         audio = library / "owner" / "Art" / "song.m4a"
         marker = _marker(audio)
@@ -275,7 +281,7 @@ class TestTrackEditorMaster:
         assert db.get_track_file_path(track.uuid_id) == str(audio)
         assert audio.read_bytes() == marker + RETAGGED
 
-    def _recorded_holds(self, tag_tools):
+    def _recorded_holds(self, tag_tools: _TagTools) -> dict[str, list]:
         """The ``held`` every tag-write run_ffmpeg and every probe's run_capture
         started with, as the stand-in runners recorded them."""
         return {
@@ -283,7 +289,9 @@ class TestTrackEditorMaster:
             "probe": [call["held"] for _, call in tag_tools.probe.calls],
         }
 
-    def test_the_tag_write_and_its_reprobe_carry_the_slot(self, tmp_path, tag_tools):
+    def test_the_tag_write_and_its_reprobe_carry_the_slot(
+        self, tmp_path: Path, tag_tools: _TagTools
+    ) -> None:
         library = tmp_path / "music"
         audio = library / "owner" / "Art" / "song.m4a"
         _marker(audio)
@@ -305,8 +313,8 @@ class TestTrackEditorMaster:
         assert seen["probe"] == [slot]
 
     def test_without_a_slot_the_tag_write_and_its_reprobe_see_the_default(
-        self, tmp_path, tag_tools
-    ):
+        self, tmp_path: Path, tag_tools: _TagTools
+    ) -> None:
         library = tmp_path / "music"
         audio = library / "owner" / "Art" / "song.m4a"
         _marker(audio)
@@ -325,7 +333,9 @@ class TestTrackEditorMaster:
         assert seen["write"] == [None]
         assert seen["probe"] == [None]
 
-    def test_relocation_moves_master_and_updates_path(self, tmp_path, tag_writer):
+    def test_relocation_moves_master_and_updates_path(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         library = tmp_path / "music"
         audio = library / "owner" / "Old" / "song.m4a"
         marker = _marker(audio)
@@ -345,7 +355,9 @@ class TestTrackEditorMaster:
         assert new_path.read_bytes() == marker + RETAGGED
         assert db.list_journal_entries() == []
 
-    def test_relocation_prunes_the_emptied_source_directory(self, tmp_path, tag_writer):
+    def test_relocation_prunes_the_emptied_source_directory(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         # The track is the last one under its artist and is renamed to another
         # artist: once the old master is removed after the commit
         # (`master_replace.settle_old_master`), its now-empty folder is pruned
@@ -367,7 +379,9 @@ class TestTrackEditorMaster:
             "orphaned empty artist directory left behind after relocation"
         )
 
-    def test_relocation_keeps_directory_when_sibling_track_remains(self, tmp_path, tag_writer):
+    def test_relocation_keeps_directory_when_sibling_track_remains(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         # Two tracks share "Old"; only one relocates. Its sibling means "Old"
         # is not actually empty and must survive.
         library = tmp_path / "music"
@@ -387,7 +401,9 @@ class TestTrackEditorMaster:
         assert (library / "owner" / "Old").exists(), "sibling's directory was pruned"
         assert sibling.exists()
 
-    def test_relocation_prunes_multiple_empty_ancestor_levels(self, tmp_path, tag_writer):
+    def test_relocation_prunes_multiple_empty_ancestor_levels(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         # Artist+album relocation empties both the album dir and, since it
         # was the only album, the artist dir above it too.
         library = tmp_path / "music"
@@ -406,7 +422,9 @@ class TestTrackEditorMaster:
             "emptied artist directory was left behind above the pruned album"
         )
 
-    def test_relocation_conflict_reverts_file(self, tmp_path, tag_writer):
+    def test_relocation_conflict_reverts_file(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         library = tmp_path / "music"
         audio = library / "owner" / "Old" / "song.m4a"
         _marker(audio)
@@ -431,8 +449,8 @@ class TestTrackEditorMaster:
         assert db.list_journal_entries() == []
 
     def test_relocation_db_failure_after_move_prunes_new_directory(
-        self, tmp_path, monkeypatch, tag_writer
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tag_writer: FakeTagWriter
+    ) -> None:
         # Unlike test_relocation_conflict_reverts_file (which fails the
         # pre-flight revision check before move_file ever runs), this fails
         # AFTER move_file has already created the new artist directory and
@@ -443,7 +461,7 @@ class TestTrackEditorMaster:
         db = _db(tmp_path)
         track = _add_track(db, audio, "T", "Old")
 
-        def _boom(*args, **kwargs):
+        def _boom(*args: object, **kwargs: object) -> NoReturn:
             raise RuntimeError("simulated db failure after move")
 
         monkeypatch.setattr(db, "apply_track_metadata_edit", _boom)
@@ -465,7 +483,9 @@ class TestTrackEditorMaster:
         assert db.get_track_file_path(track.uuid_id) == str(audio)
         assert db.list_journal_entries() == []
 
-    def test_empty_field_master_write_retags_file(self, tmp_path, tag_writer):
+    def test_empty_field_master_write_retags_file(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         # Enabling master-write with no field edits reconciles the FILE to the
         # current DB metadata (not a bare remux): on-disk tags that drifted from
         # the DB — e.g. after an earlier db_only edit — are rewritten to match.
@@ -488,7 +508,9 @@ class TestTrackEditorMaster:
         assert _tags_written(tag_writer, audio, library / ".staging")["title"] == "DbTitle"
         assert audio.read_bytes() == marker + RETAGGED
 
-    def test_master_write_pushes_full_db_metadata_to_file(self, tmp_path, tag_writer):
+    def test_master_write_pushes_full_db_metadata_to_file(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         # A master write that edits ONE field still reconciles every field: the
         # file ends up matching the full merged DB state, not just the edit.
         library = tmp_path / "music"
@@ -509,7 +531,9 @@ class TestTrackEditorMaster:
         assert on_disk["genre"] == "Rock"  # the edit landed
         assert on_disk["title"] == "DbTitle"  # and the drifted title was fixed
 
-    def test_master_write_must_not_erase_file_tags_unknown_to_db(self, tmp_path, tag_writer):
+    def test_master_write_must_not_erase_file_tags_unknown_to_db(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         # A NULL DB column is not the same as "cleared by the user": ingest
         # only captures what ffprobe surfaces (e.g. track numbers like "A1" or
         # "1 of 12" parse to None, external taggers can add tags post-ingest).
@@ -534,7 +558,9 @@ class TestTrackEditorMaster:
         assert on_disk["title"] == "NewTitle"  # the edit landed
         assert "genre" not in on_disk  # untouched tag survives (-map_metadata 0 keeps it)
 
-    def test_relocation_uses_nfc_folder_for_decomposed_artist(self, tmp_path, tag_writer):
+    def test_relocation_uses_nfc_folder_for_decomposed_artist(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         # The destination path must be derived from the same bytes the DB
         # stores. A decomposed-Unicode artist edit ("e" + combining acute)
         # NFC-normalizes before path computation, so the file lands in the
@@ -557,7 +583,9 @@ class TestTrackEditorMaster:
         assert composed.exists()
         assert db.get_track_file_path(track.uuid_id) == str(composed)
 
-    def test_inplace_replace_failure_is_recoverable(self, tmp_path, monkeypatch, tag_writer):
+    def test_inplace_replace_failure_is_recoverable(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tag_writer: FakeTagWriter
+    ) -> None:
         # A caught os.replace error (soft failure, not a hard crash) after the
         # DB commit + journal write must leave temp + journal row intact so
         # reconcile_journal can redo the replace.
@@ -568,7 +596,7 @@ class TestTrackEditorMaster:
         track = _add_track(db, audio, "Old", "Art")
         editor = self._editor(db, library)
 
-        def boom(src, dst):
+        def boom(src: object, dst: object) -> NoReturn:
             raise OSError("simulated replace failure")
 
         with monkeypatch.context() as failing:
@@ -600,7 +628,9 @@ class TestTrackEditorMaster:
         assert not temp.exists()
         assert db.list_journal_entries() == []
 
-    def test_journal_row_belongs_to_the_tracks_owner(self, tmp_path, monkeypatch, tag_writer):
+    def test_journal_row_belongs_to_the_tracks_owner(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tag_writer: FakeTagWriter
+    ) -> None:
         library = tmp_path / "music"
         audio = library / "other" / "Art" / "song.m4a"
         _marker(audio)
@@ -623,7 +653,7 @@ class TestTrackEditorMaster:
         assert db.add_track(track, owner_id=other)
         editor = self._editor(db, library)
 
-        def boom(src, dst):
+        def boom(src: object, dst: object) -> NoReturn:
             raise OSError("simulated replace failure")
 
         monkeypatch.setattr(os, "replace", boom)
@@ -632,7 +662,7 @@ class TestTrackEditorMaster:
                 Library(db, other, root=library / "other"),
                 track.uuid_id,
                 {"title": "New"},
-                db.get_track_by_uuid(track.uuid_id, owner_id=other).revision,
+                must(db.get_track_by_uuid(track.uuid_id, owner_id=other)).revision,
                 WriteMode.db_and_master,
             )
 
@@ -641,7 +671,9 @@ class TestTrackEditorMaster:
 
     # ── per-user roots ──────────────────────────────────────────────────────
 
-    def test_second_users_relocation_lands_under_their_root(self, tmp_path, tag_writer):
+    def test_second_users_relocation_lands_under_their_root(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         music = tmp_path / "music"
         audio = music / "sam" / "Old" / "song.m4a"
         _marker(audio)
@@ -678,7 +710,9 @@ class TestTrackEditorMaster:
         assert not (music / "New").exists()
         assert sorted(p.name for p in music.iterdir() if p.name != ".staging") == ["sam"]
 
-    def test_pruning_stops_at_the_owners_root(self, tmp_path, tag_writer):
+    def test_pruning_stops_at_the_owners_root(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         music = tmp_path / "music"
         root = music / "owner"
         audio = root / "Old" / "Album" / "song.m4a"
@@ -700,11 +734,13 @@ class TestTrackEditorMaster:
 
     # ── path containment ────────────────────────────────────────────────────
 
-    def _assert_nothing_staged(self, music):
+    def _assert_nothing_staged(self, music: Path) -> None:
         staging = music / ".staging"
         assert not staging.exists() or [p for p in staging.rglob("*") if p.is_file()] == []
 
-    def test_relocate_escaping_root_via_symlink_is_refused(self, tmp_path, tag_writer):
+    def test_relocate_escaping_root_via_symlink_is_refused(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         music = tmp_path / "music"
         outside = tmp_path / "outside"
         outside.mkdir()
@@ -728,7 +764,7 @@ class TestTrackEditorMaster:
         assert list(outside.iterdir()) == []
         assert audio.read_bytes() == before
         assert tag_writer.calls == []
-        row = db.get_track_by_uuid(track.uuid_id)
+        row = must(db.get_track_by_uuid(track.uuid_id))
         assert row.revision == track.revision
         assert db.get_track_file_path(track.uuid_id) == str(audio)
         assert row.metadata.artist == "Old"
@@ -736,8 +772,8 @@ class TestTrackEditorMaster:
         self._assert_nothing_staged(music)
 
     def test_a_user_folder_that_is_a_symlink_out_of_the_library_is_refused(
-        self, tmp_path, tag_writer
-    ):
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         """The root itself must be inside the music dir; a
         symlinked ``music/owner`` would otherwise make every path "inside"."""
         music = tmp_path / "music"
@@ -761,10 +797,12 @@ class TestTrackEditorMaster:
 
         assert sorted(p.name for p in outside.iterdir()) == ["Old"]
         assert audio.read_bytes() == before
-        assert db.get_track_by_uuid(track.uuid_id).revision == track.revision
+        assert must(db.get_track_by_uuid(track.uuid_id)).revision == track.revision
         self._assert_nothing_staged(music)
 
-    def test_inplace_edit_of_master_resolving_outside_root_is_refused(self, tmp_path, tag_writer):
+    def test_inplace_edit_of_master_resolving_outside_root_is_refused(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         music = tmp_path / "music"
         outside = tmp_path / "outside"
         root = music / "owner"
@@ -789,13 +827,15 @@ class TestTrackEditorMaster:
 
         assert (outside / "song.m4a").read_bytes() == before
         assert sorted(p.name for p in outside.iterdir()) == ["song.m4a"]
-        row = db.get_track_by_uuid(track.uuid_id)
+        row = must(db.get_track_by_uuid(track.uuid_id))
         assert row.revision == track.revision
         assert row.metadata.title == "Old"
         assert db.list_journal_entries() == []
         self._assert_nothing_staged(music)
 
-    def test_master_in_another_users_folder_is_refused(self, tmp_path, tag_writer):
+    def test_master_in_another_users_folder_is_refused(
+        self, tmp_path: Path, tag_writer: FakeTagWriter
+    ) -> None:
         music = tmp_path / "music"
         audio = music / "sam" / "Old" / "song.m4a"
         _marker(audio)
@@ -815,13 +855,13 @@ class TestTrackEditorMaster:
         assert audio.read_bytes() == before
         assert not (music / "sam" / "New").exists()
         assert not (music / "owner").exists()
-        row = db.get_track_by_uuid(track.uuid_id)
+        row = must(db.get_track_by_uuid(track.uuid_id))
         assert row.revision == track.revision
         assert db.get_track_file_path(track.uuid_id) == str(audio)
         assert db.list_journal_entries() == []
         self._assert_nothing_staged(music)
 
-    def test_wav_degrades_to_db_only(self, tmp_path, tag_writer):
+    def test_wav_degrades_to_db_only(self, tmp_path: Path, tag_writer: FakeTagWriter) -> None:
         library = tmp_path / "music"
         wav = library / "owner" / "Art" / "song.wav"
         wav.parent.mkdir(parents=True)
@@ -841,10 +881,10 @@ class TestTrackEditorMaster:
 
 
 class TestTemporalNormalization:
-    def _editor(self, db, tmp_path):
+    def _editor(self, db: object, tmp_path: Path) -> TrackEditor:
         return TrackEditor(tmp_path / "music", tmp_path / "music" / ".staging")
 
-    def test_editing_date_derives_year(self, tmp_path):
+    def test_editing_date_derives_year(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         track = _add_track(db, tmp_path / "song.m4a", "T", "Art")
         self._editor(db, tmp_path).apply_edit(
@@ -854,7 +894,7 @@ class TestTemporalNormalization:
         assert meta.date == "2019-05-01"
         assert meta.year == 2019  # derived from the date's leading digits
 
-    def test_editing_year_sets_date(self, tmp_path):
+    def test_editing_year_sets_date(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         track = _add_track(db, tmp_path / "song.m4a", "T", "Art")
         self._editor(db, tmp_path).apply_edit(
@@ -864,7 +904,7 @@ class TestTemporalNormalization:
         assert meta.year == 2020
         assert meta.date == "2020"  # date column kept consistent
 
-    def test_normalize_helper_edge_cases(self):
+    def test_normalize_helper_edge_cases(self) -> None:
         from app.database.tracks import normalize_edit_fields
 
         # date is canonical and overrides a co-submitted year
@@ -884,7 +924,7 @@ class TestTemporalNormalization:
 
 
 class TestReconcileJournal:
-    def test_relocate_finish_when_db_advanced(self, tmp_path):
+    def test_relocate_finish_when_db_advanced(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
         old = tmp_path / "owner" / "old.m4a"
@@ -902,7 +942,7 @@ class TestReconcileJournal:
         assert new.exists()
         assert db.list_journal_entries() == []
 
-    def test_relocate_revert_when_db_not_advanced(self, tmp_path):
+    def test_relocate_revert_when_db_not_advanced(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
         old = tmp_path / "owner" / "old.m4a"
@@ -922,7 +962,7 @@ class TestReconcileJournal:
         assert not new.exists()  # uncommitted new copy removed
         assert db.list_journal_entries() == []
 
-    def test_inplace_redoes_pending_replace(self, tmp_path):
+    def test_inplace_redoes_pending_replace(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
         target = tmp_path / "owner" / "song.m4a"
@@ -940,14 +980,14 @@ class TestReconcileJournal:
         assert not temp.exists()
         assert db.list_journal_entries() == []
 
-    def test_idempotent_clean_run_is_noop(self, tmp_path):
+    def test_idempotent_clean_run_is_noop(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
         reconcile_journal(db, tmp_path, read_audio=_refused_reading)
         reconcile_journal(db, tmp_path, read_audio=_refused_reading)
         assert db.list_journal_entries() == []
 
-    def test_relocate_finish_prunes_emptied_source_directory(self, tmp_path):
+    def test_relocate_finish_prunes_emptied_source_directory(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
         old = tmp_path / "owner" / "Old" / "old.m4a"
@@ -969,7 +1009,7 @@ class TestReconcileJournal:
         assert new.exists()
         assert db.list_journal_entries() == []
 
-    def test_relocate_revert_prunes_emptied_new_directory(self, tmp_path):
+    def test_relocate_revert_prunes_emptied_new_directory(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
         old = tmp_path / "owner" / "Old" / "old.m4a"
@@ -994,7 +1034,7 @@ class TestReconcileJournal:
         )
         assert db.list_journal_entries() == []
 
-    def test_convert_with_new_path_finishes_like_relocate(self, tmp_path):
+    def test_convert_with_new_path_finishes_like_relocate(self, tmp_path: Path) -> None:
         # A conversion that changed the extension (e.g. .flac -> .m4a) and
         # committed should behave exactly like a finished relocate.
         db = _db(tmp_path)
@@ -1013,7 +1053,7 @@ class TestReconcileJournal:
         assert new.exists()
         assert db.list_journal_entries() == []
 
-    def test_convert_with_new_path_reverts_when_db_not_advanced(self, tmp_path):
+    def test_convert_with_new_path_reverts_when_db_not_advanced(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
         old = tmp_path / "owner" / "old.flac"
@@ -1032,7 +1072,7 @@ class TestReconcileJournal:
         assert not new.exists()
         assert db.list_journal_entries() == []
 
-    def test_convert_same_path_redoes_pending_replace_like_inplace(self, tmp_path):
+    def test_convert_same_path_redoes_pending_replace_like_inplace(self, tmp_path: Path) -> None:
         # A same-codec re-encode (path unchanged) behaves like inplace.
         db = _db(tmp_path)
         (tmp_path / "owner").mkdir()
@@ -1053,7 +1093,7 @@ class TestReconcileJournal:
 
     # ── recovery resolves each row's root ───────────────────────────────────
 
-    def _row_track(self, db, path, owner_id=None):
+    def _row_track(self, db: OwnedTestDatabase, path: Path, owner_id: int | None = None) -> str:
         track = Track(
             file_path=path,
             metadata=TrackMetaData(
@@ -1072,7 +1112,7 @@ class TestReconcileJournal:
             assert db.add_track(track, owner_id=owner_id)
         return track.uuid_id
 
-    def test_row_with_old_path_in_another_users_folder_is_left_alone(self, tmp_path):
+    def test_row_with_old_path_in_another_users_folder_is_left_alone(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         foreign = tmp_path / "sam" / "Old" / "old.m4a"
         foreign.parent.mkdir(parents=True)
@@ -1099,7 +1139,7 @@ class TestReconcileJournal:
         assert [e["uuid_id"] for e in db.list_journal_entries()] == [bad]
         assert not old2.exists() and new2.exists()
 
-    def test_row_with_new_path_escaping_via_symlink_is_left_alone(self, tmp_path):
+    def test_row_with_new_path_escaping_via_symlink_is_left_alone(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         root = tmp_path / "owner"
         outside = tmp_path / "outside"
@@ -1120,7 +1160,7 @@ class TestReconcileJournal:
         assert old.exists()
         assert len(db.list_journal_entries()) == 1
 
-    def test_row_with_temp_path_outside_the_music_dir_is_left_alone(self, tmp_path):
+    def test_row_with_temp_path_outside_the_music_dir_is_left_alone(self, tmp_path: Path) -> None:
         music = tmp_path / "music"
         db = _db(tmp_path)
         target = music / "owner" / "song.m4a"
@@ -1141,7 +1181,9 @@ class TestReconcileJournal:
     # A temp must be a staging file, never another master.
     @pytest.mark.parametrize("intent", ["relocate", "inplace"])
     @pytest.mark.parametrize("where", ["sam", "owner"])
-    def test_row_whose_temp_is_a_library_file_is_left_alone(self, tmp_path, intent, where):
+    def test_row_whose_temp_is_a_library_file_is_left_alone(
+        self, tmp_path: Path, intent: str, where: str
+    ) -> None:
         music = tmp_path / "music"
         db = _db(tmp_path)
         victim = music / where / "B" / "master.m4a"
@@ -1164,7 +1206,7 @@ class TestReconcileJournal:
         assert target.read_bytes() == b"mine"
         assert len(db.list_journal_entries()) == 1
 
-    def test_revert_prune_stops_at_the_owners_root(self, tmp_path):
+    def test_revert_prune_stops_at_the_owners_root(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         root = tmp_path / "owner"
         new = root / "New" / "new.m4a"
@@ -1186,7 +1228,7 @@ class TestReconcileJournal:
         assert root.is_dir(), "pruning walked past the owner's root"
         assert db.list_journal_entries() == []
 
-    def test_second_users_row_is_reconciled_against_their_root(self, tmp_path):
+    def test_second_users_row_is_reconciled_against_their_root(self, tmp_path: Path) -> None:
         db = _db(tmp_path)
         alex = add_test_user(db, "alex")
         root = tmp_path / "alex"
@@ -1213,7 +1255,9 @@ class TestReconcileJournal:
 
 @pytest.mark.usefixtures("tag_writer")
 class TestMasterWriteErrorsCarryNoPaths:
-    def test_a_relocation_onto_an_occupied_path_is_refused_without_paths(self, tmp_path):
+    def test_a_relocation_onto_an_occupied_path_is_refused_without_paths(
+        self, tmp_path: Path
+    ) -> None:
         from app.services.track_editor import MasterWriteError
 
         library = tmp_path / "music"
@@ -1240,7 +1284,7 @@ class TestMasterWriteErrorsCarryNoPaths:
         assert occupied.read_bytes() == b"someone else's file"
         assert audio.exists()
 
-    def test_a_failed_tag_write_names_no_path(self, tmp_path, tag_tools):
+    def test_a_failed_tag_write_names_no_path(self, tmp_path: Path, tag_tools: _TagTools) -> None:
         bogus = tmp_path / "notaudio.m4a"
         bogus.write_bytes(b"this is not audio")
         tag_tools.fail = _not_audio(bogus)
@@ -1257,7 +1301,7 @@ class TestMasterWriteErrorsCarryNoPaths:
 
 @pytest.mark.usefixtures("tag_writer")
 class TestRelocationOntoAnotherTracksName:
-    def _world(self, tmp_path):
+    def _world(self, tmp_path: Path) -> tuple[Path, Path, Path, OwnedTestDatabase, Track, Track]:
         library = tmp_path / "music"
         audio = library / "owner" / "Old" / "song.m4a"
         _marker(audio)
@@ -1268,7 +1312,9 @@ class TestRelocationOntoAnotherTracksName:
         other = _add_track(db, taken, "Other", "New")
         return library, audio, taken, db, track, other
 
-    def _assert_untouched(self, library, audio, taken, db, track):
+    def _assert_untouched(
+        self, library: Path, audio: Path, taken: Path, db: OwnedTestDatabase, track: Track
+    ) -> None:
         assert audio.exists()
         assert not taken.exists()
         assert db.get_track_file_path(track.uuid_id) == str(audio)
@@ -1276,7 +1322,7 @@ class TestRelocationOntoAnotherTracksName:
         staging = library / ".staging"
         assert not staging.exists() or [p for p in staging.rglob("*") if p.is_file()] == []
 
-    def test_a_row_naming_the_new_path_is_refused_as_name_in_use(self, tmp_path):
+    def test_a_row_naming_the_new_path_is_refused_as_name_in_use(self, tmp_path: Path) -> None:
         from app.services.track_editor import NameInUse
 
         library, audio, taken, db, track, _ = self._world(tmp_path)
@@ -1293,8 +1339,8 @@ class TestRelocationOntoAnotherTracksName:
         self._assert_untouched(library, audio, taken, db, track)
 
     def test_a_row_that_comes_to_name_the_path_at_the_commit_is_name_in_use(
-        self, tmp_path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from app.database.core import TrackPathTaken
         from app.services.track_editor import NameInUse
 
@@ -1302,7 +1348,7 @@ class TestRelocationOntoAnotherTracksName:
         # The question finds nothing; the database refuses at the commit.
         monkeypatch.setattr(db, "track_path_in_use", lambda *a, **k: False)
 
-        def _refuse(*args, **kwargs):
+        def _refuse(*args: object, **kwargs: object) -> NoReturn:
             raise TrackPathTaken(track.uuid_id)
 
         monkeypatch.setattr(db, "apply_track_metadata_edit", _refuse)
@@ -1319,7 +1365,9 @@ class TestRelocationOntoAnotherTracksName:
         self._assert_untouched(library, audio, taken, db, track)
         assert not (library / "owner" / "New").exists()
 
-    def test_an_unrelated_file_at_the_new_path_stays_a_master_write_error(self, tmp_path):
+    def test_an_unrelated_file_at_the_new_path_stays_a_master_write_error(
+        self, tmp_path: Path
+    ) -> None:
         from app.services.track_editor import MasterWriteError, NameInUse
 
         library = tmp_path / "music"
@@ -1345,7 +1393,7 @@ class TestRelocationOntoAnotherTracksName:
         assert db.list_journal_entries() == []
 
 
-def test_a_move_refusal_carries_its_reason():
+def test_a_move_refusal_carries_its_reason() -> None:
     from app.services.master_replace import MoveRefused
 
     assert MoveRefused.PATH_RECORDED == "path_recorded"
@@ -1358,7 +1406,9 @@ def test_a_move_refusal_carries_its_reason():
 
 @pytest.mark.usefixtures("tag_writer")
 class TestRelocationToAnInternalDirName:
-    def test_the_folder_is_suffixed_and_pruned_when_the_track_moves_on(self, tmp_path):
+    def test_the_folder_is_suffixed_and_pruned_when_the_track_moves_on(
+        self, tmp_path: Path
+    ) -> None:
         library = tmp_path / "music"
         audio = library / "owner" / "Old" / "song.m4a"
         _marker(audio)

@@ -21,6 +21,8 @@ put-back then renames the file back.
 import contextlib
 import errno
 import os
+from pathlib import Path
+from typing import Any, NoReturn
 
 import pytest
 
@@ -30,6 +32,7 @@ from app.services.track_locks import TrackLocks
 from app.services.upload_publish import SimulatedCrash
 from tests.deletion_recovery_helpers import NEW_BOOT, disk, restarted_db, run_until_crash
 from tests.deletion_world import (
+    World,
     accept_job,
     add_master,
     drain,
@@ -43,6 +46,7 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.rows import must
 
 UNCOMMITTED = ["acceptance", "after_claim", "after_journal", "after_rename", "after_moved"]
 COMMITTED = ["after_commit", "after_evict", "after_unlink"]
@@ -50,17 +54,17 @@ MISSING_MASTER = ["acceptance", "after_claim", "after_journal", "after_commit", 
 
 
 @pytest.fixture(autouse=True, params=["links", "no-links"])
-def links(request, monkeypatch):
+def links(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
     if request.param == "no-links":
 
-        def refuse(src, dst, *args, **kwargs):
+        def refuse(src: object, dst: object, *args: object, **kwargs: object) -> NoReturn:
             raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
 
         monkeypatch.setattr(organizer.os, "link", refuse)
     return request.param
 
 
-def restart(world):
+def restart(world: World) -> None:
     """The three real deletion startup steps, in registry order, of a new process."""
     run_startup_recovery(
         deletion_recovery.startup_steps(
@@ -75,7 +79,7 @@ def restart(world):
     )
 
 
-def state(world, op, uuid_id):
+def state(world: World, op: str, uuid_id: str) -> dict[str, Any]:
     return {
         "disk": disk(world),
         "journal": journal(world, uuid_id),
@@ -87,7 +91,9 @@ def state(world, op, uuid_id):
     }
 
 
-def crash(world, point, *, create_file=True):
+def crash(
+    world: World, point: str, *, create_file: bool = True
+) -> tuple[str, int | None, str, Path, dict[str, bytes | int] | None]:
     uuid_id = add_master(world, "Portishead/Dummy/01 Mysterons.flac", create_file=create_file)
     master = path_of(world, uuid_id)
     original = (
@@ -100,7 +106,7 @@ def crash(world, point, *, create_file=True):
     return uuid_id, rev, op, master, original
 
 
-def assert_finishes(world, op, uuid_id, master):
+def assert_finishes(world: World, op: str, uuid_id: str, master: Path) -> None:
     drain(make_executor(world, boot_id=NEW_BOOT))
     after = item(world, op, uuid_id)
     assert after["status"] == "deleted"
@@ -113,7 +119,7 @@ def assert_finishes(world, op, uuid_id, master):
 
 
 @pytest.mark.parametrize("point", UNCOMMITTED)
-def test_an_uncommitted_deletion_is_rolled_back_and_requeued(world, point):
+def test_an_uncommitted_deletion_is_rolled_back_and_requeued(world: World, point: str) -> None:
     uuid_id, rev, op, master, original = crash(world, point)
 
     restart(world)
@@ -123,7 +129,10 @@ def test_an_uncommitted_deletion_is_rolled_back_and_requeued(world, point):
     assert state(world, op, uuid_id) == first
     assert first["journal"] is None and first["live"] and first["revision"] == rev
     assert first["tombstone"] is None
-    assert master.read_bytes() == original["bytes"] and os.lstat(master).st_ino == original["ino"]
+    assert (
+        master.read_bytes() == must(original)["bytes"]
+        and os.lstat(master).st_ino == must(original)["ino"]
+    )
     assert files_under(world.music / ".deleting") == {}
     assert first["item"]["status"] == "pending" and first["item"]["lease"] is None
     assert first["job"] == [("accepted",)]
@@ -131,9 +140,11 @@ def test_an_uncommitted_deletion_is_rolled_back_and_requeued(world, point):
 
 
 @pytest.mark.parametrize("point", COMMITTED)
-def test_a_committed_deletion_is_never_resurrected_and_its_cleanup_finishes(world, point):
+def test_a_committed_deletion_is_never_resurrected_and_its_cleanup_finishes(
+    world: World, point: str
+) -> None:
     uuid_id, _rev, op, master, _original = crash(world, point)
-    tomb = tombstone(world, uuid_id)
+    tomb = must(tombstone(world, uuid_id))
 
     restart(world)
     first = state(world, op, uuid_id)
@@ -151,7 +162,7 @@ def test_a_committed_deletion_is_never_resurrected_and_its_cleanup_finishes(worl
 
 
 @pytest.mark.parametrize("point", MISSING_MASTER)
-def test_a_catalog_only_deletion_converges_at_every_boundary(world, point):
+def test_a_catalog_only_deletion_converges_at_every_boundary(world: World, point: str) -> None:
     uuid_id, rev, op, master, _ = crash(world, point, create_file=False)
 
     restart(world)
@@ -169,7 +180,7 @@ def test_a_catalog_only_deletion_converges_at_every_boundary(world, point):
     assert_finishes(world, op, uuid_id, master)
 
 
-def test_a_job_of_three_crashed_mid_way_converges_and_completes(world):
+def test_a_job_of_three_crashed_mid_way_converges_and_completes(world: World) -> None:
     done = add_master(world, "A/done.flac")
     mid = add_master(world, "A/mid.flac")
     todo = add_master(world, "A/todo.flac")
@@ -202,7 +213,9 @@ def test_a_job_of_three_crashed_mid_way_converges_and_completes(world):
 
 
 @pytest.mark.parametrize("cause", ["commit_failed", "rename_failed"])
-def test_a_crash_after_the_journal_clear_before_the_outcome_converges(world, monkeypatch, cause):
+def test_a_crash_after_the_journal_clear_before_the_outcome_converges(
+    world: World, monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
     """A rolled-back target clears its journal and then writes its outcome. A
     crash between the two leaves the item running with no journal and the
     track live: restart requeues it and the worker of the new boot deletes it."""
@@ -219,7 +232,7 @@ def test_a_crash_after_the_journal_clear_before_the_outcome_converges(world, mon
     with monkeypatch.context() as patch:
         if cause == "commit_failed":
 
-            def failing(conn, uuid, *, owner_id):
+            def failing(conn: sqlite3.Connection, uuid: str, *, owner_id: int) -> NoReturn:
                 raise sqlite3.OperationalError("database is locked")
 
             patch.setattr(world.db, "_delete_track_in", failing)
@@ -273,11 +286,13 @@ LOST_COMMITS = [
 ]
 
 
-def _stop_at_the_durable_point(*_args, **_kwargs):
+def _stop_at_the_durable_point(*_args: object, **_kwargs: object) -> NoReturn:
     raise SimulatedCrash(DURABLE)
 
 
-def run_with_lost_commits(world, monkeypatch, *, take_at, stop_at):
+def run_with_lost_commits(
+    world: World, monkeypatch: pytest.MonkeyPatch, *, take_at: str, stop_at: str
+) -> None:
     """Run one deletion until ``stop_at``, then lose every commit after
     ``take_at``. A run that is never stopped (it found no durable point to stop
     at) completes; the lost commits are lost all the same."""
@@ -295,7 +310,9 @@ def run_with_lost_commits(world, monkeypatch, *, take_at, stop_at):
 
 
 @pytest.mark.parametrize("take_at,stop_at", LOST_COMMITS)
-def test_a_lost_commit_never_loses_the_master(world, monkeypatch, take_at, stop_at):
+def test_a_lost_commit_never_loses_the_master(
+    world: World, monkeypatch: pytest.MonkeyPatch, take_at: str, stop_at: str
+) -> None:
     uuid_id = add_master(world, "Portishead/Dummy/01 Mysterons.flac")
     master = path_of(world, uuid_id)
     original = {"bytes": master.read_bytes(), "ino": os.lstat(master).st_ino}
@@ -318,7 +335,7 @@ def test_a_lost_commit_never_loses_the_master(world, monkeypatch, take_at, stop_
     assert_finishes(world, op, uuid_id, master)
 
 
-def test_a_cleanup_commit_lost_after_the_durable_point_finishes(world):
+def test_a_cleanup_commit_lost_after_the_durable_point_finishes(world: World) -> None:
     """After the durable point the catalog commit is on disk: losing the later
     journal clear leaves a committed journal whose holding file is gone, and
     the janitor finishes it (the deletion is never undone)."""
@@ -329,7 +346,7 @@ def test_a_cleanup_commit_lost_after_the_durable_point_finishes(world):
     make_executor(world, seam=snapshot_then_crash(snapshot, take_at="after_unlink")).run_one()
     tomb = tombstone(world, uuid_id)
     snapshot.restore()
-    assert journal(world, uuid_id)["stage"] == "committed"
+    assert must(journal(world, uuid_id))["stage"] == "committed"
 
     restart(world)
     first = state(world, op, uuid_id)
@@ -341,7 +358,9 @@ def test_a_cleanup_commit_lost_after_the_durable_point_finishes(world):
     assert first["item"]["status"] == "deleted" and first["item"]["details"] == []
 
 
-def test_a_restart_cut_at_its_durable_point_never_loses_the_master(world, monkeypatch):
+def test_a_restart_cut_at_its_durable_point_never_loses_the_master(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The janitor at startup finishes a committed deletion's cleanup only
     after its own durable point: a power cut there, which loses the catalog
     commit the killed run made, finds the file still in the holding folder."""
@@ -360,7 +379,7 @@ def test_a_restart_cut_at_its_durable_point_never_loses_the_master(world, monkey
                 snapshot, take_at="after_moved", crash_at_point="after_commit"
             ),
         ).run_one()
-    assert journal(world, uuid_id)["stage"] == "committed"
+    assert must(journal(world, uuid_id))["stage"] == "committed"
 
     with monkeypatch.context() as patch:
         patch.setattr(Database, "make_durable", _stop_at_the_durable_point, raising=False)
@@ -379,7 +398,9 @@ def test_a_restart_cut_at_its_durable_point_never_loses_the_master(world, monkey
     assert_finishes(world, op, uuid_id, master)
 
 
-def test_the_boot_of_a_lost_claim_does_not_matter(world, monkeypatch):
+def test_the_boot_of_a_lost_claim_does_not_matter(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The claim itself lost too: the item is pending again in the copy."""
     uuid_id = add_master(world, "A/x.flac")
     master = path_of(world, uuid_id)

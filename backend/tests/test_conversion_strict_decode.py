@@ -17,12 +17,14 @@ import json
 import re
 import shutil
 import signal
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 import tests.conversion_fixtures as conv
 from app.core.media_types import is_lossless
+from app.models import Track
 from app.services import audio_identity
 from app.services import conversion as conversion_module
 from app.services.audio_identity import (
@@ -30,11 +32,16 @@ from app.services.audio_identity import (
     KIND_PCM,
     AudioIdentity,
     ExactAudioHash,
+    ExactUnavailable,
     check_strict_decode,
     compute_exact,
     compute_identity,
 )
-from app.services.conversion import AUDIO_CHECK_STOPPED_ERROR, SOURCE_DAMAGED_ERROR
+from app.services.conversion import (
+    AUDIO_CHECK_STOPPED_ERROR,
+    SOURCE_DAMAGED_ERROR,
+    ConversionOrchestrator,
+)
 from app.services.ffmpeg_runner import (
     CaptureResult,
     CaptureTimeout,
@@ -47,6 +54,8 @@ from app.services.metadata import write_metadata_tags
 from app.services.transcoder import TranscodeResult, transcode
 from tests.identity_conversion_fixtures import _settled
 from tests.identity_rows import _identity
+from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 from tests.sqlite_helpers import sql_exec
 from tests.tool_call_capture import bound_to, tool_call
 from tests.tool_stand_ins import copying_tags
@@ -54,6 +63,7 @@ from tests.tool_stand_ins import copying_tags
 LOGGER = "app.services.conversion"
 DAMAGED_TEXT = "Conversion stopped: the original has damaged audio, so it was not converted."
 DIGEST = "ab" * 32
+StrictVerdict = Callable[[Path, dict], str | None]
 
 # Marker media: no tool reads them; the scripted ffmpeg below answers from their bytes.
 # Every FLAC carries ``_flac_header(SECOND)``: one second of audio at 44.1 kHz.
@@ -120,10 +130,10 @@ class _ScriptedTools:
     for; exit 69 for damage), the lenient exact hash answers its digest.
     Every call is recorded as ``(command, bound arguments)``."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls = []
 
-    def __call__(self, cmd, **kwargs):
+    def __call__(self, cmd: list[str], **kwargs: object) -> CaptureResult:
         self.calls.append((list(cmd), tool_call(run_capture, cmd, **kwargs)))
         if cmd[0] == "ffprobe":
             return PROBE
@@ -140,18 +150,20 @@ class _ScriptedTools:
             return CaptureResult(0, f"SHA256={DIGEST}\n".encode(), "")
         raise AssertionError(f"unexpected command {cmd!r}")
 
-    def hash_commands(self):
+    def hash_commands(self) -> list[list[str]]:
         return [cmd for cmd, _ in self.calls if "hash" in cmd]
 
 
 @pytest.fixture
-def tools(monkeypatch):
+def tools(monkeypatch: pytest.MonkeyPatch) -> _ScriptedTools:
     runner = _ScriptedTools()
     monkeypatch.setattr(audio_identity, "run_capture", runner)
     return runner
 
 
-def _lenient_hash(tools, path, codec):
+def _lenient_hash(
+    tools: _ScriptedTools, path: Path, codec: str
+) -> ExactAudioHash | ExactUnavailable:
     """Independent expectation: the lenient decode every other step uses (the
     exact hash) runs no strict flag and reads its digest from the answer."""
     exact = compute_exact(path, codec)
@@ -163,7 +175,7 @@ def _lenient_hash(tools, path, codec):
 
 
 @pytest.fixture(scope="module")
-def audio(tmp_path_factory):
+def audio(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     root = tmp_path_factory.mktemp("strict-decode")
     files = {
         "good": (root / "good.flac", _flac_header(SECOND) + FLAC_BODY),
@@ -180,7 +192,9 @@ def audio(tmp_path_factory):
 # --- the strict decode itself (a scripted ffmpeg answering from the bytes it reads) ----
 
 
-def test_a_healthy_flac_passes_the_default_and_the_strict_decode(audio, tools):
+def test_a_healthy_flac_passes_the_default_and_the_strict_decode(
+    audio: dict[str, Path], tools: _ScriptedTools
+) -> None:
     _lenient_hash(tools, audio["good"], "flac")
     assert check_strict_decode(audio["good"]) is None
 
@@ -188,14 +202,16 @@ def test_a_healthy_flac_passes_the_default_and_the_strict_decode(audio, tools):
 @pytest.mark.parametrize(
     "name, codec", [("piped_wav", "pcm_s16le"), ("alac", "alac")], ids=["piped_wav", "alac"]
 )
-def test_healthy_wav_and_alac_pass_the_strict_decode(audio, tools, name, codec):
+def test_healthy_wav_and_alac_pass_the_strict_decode(
+    audio: dict[str, Path], tools: _ScriptedTools, name: str, codec: str
+) -> None:
     _lenient_hash(tools, audio[name], codec)
     assert check_strict_decode(audio[name]) is None
 
 
 def test_a_damaged_flac_passes_the_default_decode_and_the_hash_but_fails_the_strict_one(
-    audio, tools
-):
+    audio: dict[str, Path], tools: _ScriptedTools
+) -> None:
     # The lenient decode (and so the exact hash) sees nothing wrong.
     _lenient_hash(tools, audio["damaged"], "flac")
     assert isinstance(compute_exact(audio["damaged"], "flac"), ExactAudioHash)
@@ -207,25 +223,27 @@ def test_a_damaged_flac_passes_the_default_decode_and_the_hash_but_fails_the_str
 
 
 class _FakeCapture:
-    def __init__(self, result=None, raises=None):
+    def __init__(
+        self, result: CaptureResult | None = None, raises: BaseException | None = None
+    ) -> None:
         self.result, self.raises, self.calls = result, raises, []
 
-    def __call__(self, cmd, **kwargs):
+    def __call__(self, cmd: list[str], **kwargs: object) -> CaptureResult | None:
         self.calls.append((cmd, tool_call(run_capture, cmd, **kwargs)))
         if self.raises is not None:
             raise self.raises
         return self.result
 
 
-def _file(tmp_path):
+def _file(tmp_path: Path) -> Path:
     path = tmp_path / "song.flac"
     path.write_bytes(b"x" * 2048)
     return path
 
 
 def test_the_strict_decode_runs_low_priority_on_the_shared_runner_with_strict_flags(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = _file(tmp_path)
     fake = _FakeCapture(CaptureResult(returncode=0, stdout=b"", stderr=""))
     monkeypatch.setattr(audio_identity, "run_capture", fake)
@@ -274,12 +292,16 @@ def test_the_strict_decode_runs_low_priority_on_the_shared_runner_with_strict_fl
         (_FakeCapture(raises=RuntimeError("boom")), "internal_error"),
     ],
 )
-def test_the_strict_decode_names_why_it_did_not_pass(tmp_path, monkeypatch, fake, reason):
+def test_the_strict_decode_names_why_it_did_not_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: _FakeCapture, reason: str
+) -> None:
     monkeypatch.setattr(audio_identity, "run_capture", fake)
     assert check_strict_decode(_file(tmp_path)) == reason
 
 
-def test_a_missing_original_is_not_called_damaged(tmp_path, monkeypatch):
+def test_a_missing_original_is_not_called_damaged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     fake = _FakeCapture(CaptureResult(returncode=0, stdout=b"", stderr=""))
     monkeypatch.setattr(audio_identity, "run_capture", fake)
     assert check_strict_decode(tmp_path / "gone.flac") == "master_missing"
@@ -291,7 +313,7 @@ def test_a_missing_original_is_not_called_damaged(tmp_path, monkeypatch):
 OUTPUT = b"converted to "  # the transcode's output marker: these bytes, then the codec
 
 
-def _probe_of(codec):
+def _probe_of(codec: str) -> dict:
     return {
         "streams": [
             {
@@ -306,7 +328,7 @@ def _probe_of(codec):
     }
 
 
-def _strict_verdict(path, call):
+def _strict_verdict(path: Path, call: dict) -> str | None:
     """The conversion's strict decode, answered from the bytes it is asked to read:
     the whole original, or its first ``audio_end`` bytes."""
     data = Path(path).read_bytes()
@@ -315,21 +337,27 @@ def _strict_verdict(path, call):
     return None if _strict_report(data) == COMPLETE else "decode_error"
 
 
-def _tool_stand_ins(monkeypatch, orch, source_codec):
+def _tool_stand_ins(
+    monkeypatch: pytest.MonkeyPatch, orch: ConversionOrchestrator, source_codec: str
+) -> None:
     """The probe reads the source as ``source_codec`` and a transcoded file as the
     codec its marker names; the transcode writes that marker, the tag writer copies
     it; every hash answers ``GOOD_HASH`` (a lossy codec: packets)."""
 
-    def probe(file_path, input_format=None, timeout=None):
+    def probe(
+        file_path: Path, input_format: str | None = None, timeout: float | None = None
+    ) -> dict:
         data = Path(file_path).read_bytes()
         return _probe_of(data[len(OUTPUT) :].decode() if data.startswith(OUTPUT) else source_codec)
 
     @bound_to(transcode)
-    def transcoded(source, dest, target_codec, *args, **kwargs):
+    def transcoded(
+        source: Path, dest: Path, target_codec: str, *args: object, **kwargs: object
+    ) -> TranscodeResult:
         Path(dest).write_bytes(OUTPUT + target_codec.encode())
         return TranscodeResult(ok=True, stderr="")
 
-    def compute(path, codec_hint, **kwargs):
+    def compute(path: Path, codec_hint: str, **kwargs: object) -> AudioIdentity:
         tool_call(compute_identity, path, codec_hint, **kwargs)
         exact = (
             GOOD_HASH
@@ -349,21 +377,26 @@ def _tool_stand_ins(monkeypatch, orch, source_codec):
 class _Order:
     """Records the order of the strict decode, the source hash and the transcode."""
 
-    def __init__(self, monkeypatch, orch, strict=None):
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        orch: ConversionOrchestrator,
+        strict: StrictVerdict | None = None,
+    ) -> None:
         self.events, self.strict_calls = [], []
-        real_transcode = conversion_module.transcode
+        real_transcode: Callable[..., TranscodeResult] = conversion_module.transcode
         real_compute = orch.compute_identity
 
-        def transcode(*args, **kwargs):
+        def transcode(*args: object, **kwargs: object) -> TranscodeResult:
             self.events.append("transcode")
             return real_transcode(*args, **kwargs)
 
-        def compute(path, codec_hint, **kwargs):
+        def compute(path: Path, codec_hint: str | None, **kwargs: object) -> AudioIdentity:
             if ".tagged." not in Path(path).name:
                 self.events.append("source hash")
             return real_compute(path, codec_hint, **kwargs)
 
-        def check(path, **kwargs):
+        def check(path: Path, **kwargs: object) -> str | None:
             self.events.append("strict decode")
             call = tool_call(check_strict_decode, path, **kwargs)
             self.strict_calls.append((Path(path), call))
@@ -374,7 +407,25 @@ class _Order:
         orch.check_strict_decode = check
 
 
-def _world(tmp_path, monkeypatch, fixture, codec, target, bitrate=None, *, strict=None):
+def _world(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fixture: Path,
+    codec: str,
+    target: str,
+    bitrate: int | None = None,
+    *,
+    strict: StrictVerdict | None = None,
+) -> tuple[
+    OwnedTestDatabase,
+    ConversionOrchestrator,
+    conv._FakeCoordinator,
+    Track,
+    Path,
+    dict | None,
+    _Order,
+    int,
+]:
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     source = conv._root(tmp_path) / f"song{fixture.suffix}"
     shutil.copyfile(fixture, source)
@@ -393,9 +444,16 @@ def _world(tmp_path, monkeypatch, fixture, codec, target, bitrate=None, *, stric
     return db, orch, coordinator, track, source, before, order, job_id
 
 
-def _assert_nothing_changed(db, track, source, original, before, tmp_path):
+def _assert_nothing_changed(
+    db: OwnedTestDatabase,
+    track: Track,
+    source: Path,
+    original: bytes,
+    before: dict | None,
+    tmp_path: Path,
+) -> None:
     conv._assert_track_untouched(db, track, source, original)
-    assert db.get_track_by_uuid(track.uuid_id).metadata == track.metadata
+    assert must(db.get_track_by_uuid(track.uuid_id)).metadata == track.metadata
     assert not source.with_suffix(".m4a").exists()
     assert db.list_journal_entries() == []
     assert conv._staging_files(tmp_path) == []
@@ -403,8 +461,8 @@ def _assert_nothing_changed(db, track, source, original, before, tmp_path):
 
 
 def test_a_damaged_original_refuses_a_lossless_conversion_before_any_work(
-    tmp_path, monkeypatch, audio
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, audio: dict[str, Path]
+) -> None:
     db, _orch, coordinator, track, source, before, order, job_id = _world(
         tmp_path, monkeypatch, audio["damaged"], "flac", "alac"
     )
@@ -412,7 +470,7 @@ def test_a_damaged_original_refuses_a_lossless_conversion_before_any_work(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", DAMAGED_TEXT)
     assert SOURCE_DAMAGED_ERROR == DAMAGED_TEXT
     assert order.events == ["strict decode"]  # no source hash, no transcode
@@ -420,15 +478,15 @@ def test_a_damaged_original_refuses_a_lossless_conversion_before_any_work(
 
 
 def test_a_healthy_original_is_decoded_strictly_once_before_the_hash_and_the_transcode(
-    tmp_path, monkeypatch, audio
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, audio: dict[str, Path]
+) -> None:
     db, orch, coordinator, track, source, _before, order, job_id = _world(
         tmp_path, monkeypatch, audio["good"], "flac", "alac"
     )
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("done", None)
     assert order.events == ["strict decode", "source hash", "transcode"]
     [(path, kwargs)] = order.strict_calls
@@ -439,7 +497,7 @@ def test_a_healthy_original_is_decoded_strictly_once_before_the_hash_and_the_tra
         True,
     )
     # The audio check itself is unchanged: verified, so the fingerprint is kept.
-    assert _identity(db, track.uuid_id)["fp_state"] == "current"
+    assert must(_identity(db, track.uuid_id))["fp_state"] == "current"
 
 
 @pytest.mark.parametrize(
@@ -450,22 +508,32 @@ def test_a_healthy_original_is_decoded_strictly_once_before_the_hash_and_the_tra
     ],
 )
 def test_a_conversion_outside_the_lossless_check_never_decodes_strictly(
-    tmp_path, monkeypatch, audio, name, codec, target, bitrate
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    audio: dict[str, Path],
+    name: str,
+    codec: str,
+    target: str,
+    bitrate: int | None,
+) -> None:
     db, _orch, coordinator, _track, _source, _before, order, job_id = _world(
         tmp_path, monkeypatch, audio[name], codec, target, bitrate
     )
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     assert order.strict_calls == []
 
 
 @pytest.mark.parametrize("reason", ["tool_missing", "timeout", "internal_error", "output_error"])
 def test_a_strict_decode_that_cannot_run_lets_the_checked_conversion_go_ahead(
-    tmp_path, monkeypatch, audio, caplog, reason
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    audio: dict[str, Path],
+    caplog: pytest.LogCaptureFixture,
+    reason: str,
+) -> None:
     caplog.set_level("INFO", logger=LOGGER)
     db, _orch, coordinator, track, _source, _before, order, job_id = _world(
         tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=lambda p, k: reason
@@ -474,8 +542,8 @@ def test_a_strict_decode_that_cannot_run_lets_the_checked_conversion_go_ahead(
     conv._run_submitted(coordinator)
 
     assert (
-        db.get_conversion_job(job_id)["status"],
-        db.get_conversion_job(job_id)["error_text"],
+        must(db.get_conversion_job(job_id))["status"],
+        must(db.get_conversion_job(job_id))["error_text"],
     ) == ("done", None)
     assert any(
         r.name == LOGGER
@@ -485,10 +553,12 @@ def test_a_strict_decode_that_cannot_run_lets_the_checked_conversion_go_ahead(
     )
     # The hash check still ran and passed (fingerprint kept as verified unchanged).
     assert order.events == ["strict decode", "source hash", "transcode"]
-    assert _identity(db, track.uuid_id)["fp_state"] == "current"
+    assert must(_identity(db, track.uuid_id))["fp_state"] == "current"
 
 
-def test_a_killed_strict_decode_stops_the_job_and_keeps_the_original(tmp_path, monkeypatch, audio):
+def test_a_killed_strict_decode_stops_the_job_and_keeps_the_original(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, audio: dict[str, Path]
+) -> None:
     db, _orch, coordinator, track, source, before, order, job_id = _world(
         tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=lambda p, k: "killed"
     )
@@ -496,18 +566,18 @@ def test_a_killed_strict_decode_stops_the_job_and_keeps_the_original(tmp_path, m
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", AUDIO_CHECK_STOPPED_ERROR)
     assert order.events == ["strict decode"]
     _assert_nothing_changed(db, track, source, original, before, tmp_path)
 
 
 def test_a_cancel_during_the_strict_decode_ends_cancelled_with_the_original_kept(
-    tmp_path, monkeypatch, audio
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, audio: dict[str, Path]
+) -> None:
     holder = {}
 
-    def cancel_then_killed(path, kwargs):
+    def cancel_then_killed(path: Path, kwargs: dict) -> str:
         assert holder["orch"].cancel(conv._lib(holder["orch"]), kwargs["job_id"])
         return "killed"
 
@@ -519,7 +589,7 @@ def test_a_cancel_during_the_strict_decode_ends_cancelled_with_the_original_kept
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "cancelled"
+    assert must(db.get_conversion_job(job_id))["status"] == "cancelled"
     assert order.events == ["strict decode"]
     _assert_nothing_changed(db, track, source, original, before, tmp_path)
 
@@ -567,7 +637,7 @@ def _ape(header: bool) -> bytes:
 
 
 @pytest.fixture(scope="module")
-def trailed(audio, tmp_path_factory):
+def trailed(audio: dict[str, Path], tmp_path_factory: pytest.TempPathFactory) -> dict:
     root = tmp_path_factory.mktemp("trailers")
     good = audio["good"].read_bytes()
     damaged = audio["damaged"].read_bytes()
@@ -603,7 +673,9 @@ def trailed(audio, tmp_path_factory):
     ],
     ids=["id3v1", "zeros", "ape", "ape-with-header", "ape-then-id3v1", "zeros-then-id3v1"],
 )
-def test_a_recognised_trailer_is_found_and_measured(tmp_path, tail, stripped):
+def test_a_recognised_trailer_is_found_and_measured(
+    tmp_path: Path, tail: bytes, stripped: int
+) -> None:
     path = tmp_path / "song.flac"
     audio_bytes = b"fLaC" + b"\x11" * 5000
     path.write_bytes(audio_bytes + tail)
@@ -622,21 +694,23 @@ def test_a_recognised_trailer_is_found_and_measured(tmp_path, tail, stripped):
     ],
     ids=["none", "other-bytes", "not-tag", "bad-ape-size", "zeros-over-1mib"],
 )
-def test_anything_else_is_no_trailer(tmp_path, tail):
+def test_anything_else_is_no_trailer(tmp_path: Path, tail: bytes) -> None:
     path = tmp_path / "song.flac"
     path.write_bytes(b"fLaC" + b"\x11" * 5000 + tail)
 
     assert audio_identity.audio_end_without_trailer(path) is None
 
 
-def test_a_file_that_is_only_padding_has_no_audio_end(tmp_path):
+def test_a_file_that_is_only_padding_has_no_audio_end(tmp_path: Path) -> None:
     path = tmp_path / "song.flac"
     path.write_bytes(b"\0" * 4096)
     assert audio_identity.audio_end_without_trailer(path) is None
     assert audio_identity.audio_end_without_trailer(tmp_path / "gone.flac") is None
 
 
-def test_the_retry_reads_the_original_up_to_the_audio_end_and_writes_nothing(tmp_path, monkeypatch):
+def test_the_retry_reads_the_original_up_to_the_audio_end_and_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = _file(tmp_path)
     fake = _FakeCapture(CaptureResult(returncode=0, stdout=b"", stderr=""))
     monkeypatch.setattr(audio_identity, "run_capture", fake)
@@ -664,7 +738,9 @@ def test_the_retry_reads_the_original_up_to_the_audio_end_and_writes_nothing(tmp
         ("damaged_id3v1", "decode_error"),
     ],
 )
-def test_the_strict_decode_of_the_audio_before_the_trailer(trailed, tools, name, verdict):
+def test_the_strict_decode_of_the_audio_before_the_trailer(
+    trailed: dict, tools: _ScriptedTools, name: str, verdict: str | None
+) -> None:
     path = trailed[name]
     assert check_strict_decode(path) == "decode_error"  # the false "damaged", or real damage
     end = audio_identity.audio_end_without_trailer(path)
@@ -677,8 +753,8 @@ def test_the_strict_decode_of_the_audio_before_the_trailer(trailed, tools, name,
 
 @pytest.mark.parametrize("name", ["id3v1", "zeros"])
 def test_a_healthy_flac_with_a_trailing_tag_or_padding_converts(
-    tmp_path, monkeypatch, trailed, name
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, trailed: dict, name: str
+) -> None:
     db, _orch, coordinator, track, source, _before, order, job_id = _world(
         tmp_path, monkeypatch, trailed[name], "flac", "alac"
     )
@@ -686,13 +762,13 @@ def test_a_healthy_flac_with_a_trailing_tag_or_padding_converts(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("done", None)
     assert order.events == ["strict decode", "strict decode", "source hash", "transcode"]
     assert order.strict_calls[1][1]["audio_end"] == trailed["good_size"]
     assert order.strict_calls[1][0] == source  # the original, read in place
     # The audio check passed: the trailer is not audio.
-    assert _identity(db, track.uuid_id)["fp_state"] == "current"
+    assert must(_identity(db, track.uuid_id))["fp_state"] == "current"
     converted = source.with_suffix(".m4a")
     assert converted.is_file() and not source.exists()
     assert ID3V1 not in converted.read_bytes()  # the trailer is not carried over
@@ -707,8 +783,8 @@ def test_a_healthy_flac_with_a_trailing_tag_or_padding_converts(
     ],
 )
 def test_damaged_audio_or_an_unknown_trailer_is_still_refused(
-    tmp_path, monkeypatch, trailed, name, strict_runs
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, trailed: dict, name: str, strict_runs: int
+) -> None:
     db, _orch, coordinator, track, source, before, order, job_id = _world(
         tmp_path, monkeypatch, trailed[name], "flac", "alac"
     )
@@ -716,13 +792,15 @@ def test_damaged_audio_or_an_unknown_trailer_is_still_refused(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", DAMAGED_TEXT)
     assert order.events == ["strict decode"] * strict_runs
     _assert_nothing_changed(db, track, source, original, before, tmp_path)
 
 
-def test_a_wav_cut_mid_sample_is_refused_as_damaged(tmp_path, monkeypatch, trailed):
+def test_a_wav_cut_mid_sample_is_refused_as_damaged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, trailed: dict
+) -> None:
     """An incomplete last sample is no trailer; the file is incomplete, so it
     stays refused. No retry runs for a WAV (its data chunk bounds the audio; a WAV
     with an ID3v1 after it already passes)."""
@@ -740,7 +818,7 @@ def test_a_wav_cut_mid_sample_is_refused_as_damaged(tmp_path, monkeypatch, trail
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", DAMAGED_TEXT)
     assert order.events == ["strict decode"]
     assert looked_for_trailers == []  # the retry is for a FLAC only
@@ -762,10 +840,14 @@ def test_a_wav_cut_mid_sample_is_refused_as_damaged(tmp_path, monkeypatch, trail
     ],
 )
 def test_a_retry_that_cannot_run_keeps_the_first_verdict(
-    tmp_path, monkeypatch, trailed, second, outcome
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    trailed: dict,
+    second: str | None,
+    outcome: tuple[str, str | None],
+) -> None:
     # The whole file fails; the retry's answer is given only at the end the trailer leaves.
-    def verdict(path, call):
+    def verdict(path: Path, call: dict) -> str | None:
         return second if call["audio_end"] == trailed["good_size"] else "decode_error"
 
     db, _orch, coordinator, _track, _source, _before, order, job_id = _world(
@@ -774,7 +856,7 @@ def test_a_retry_that_cannot_run_keeps_the_first_verdict(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == outcome
     assert [k.get("audio_end") for _, k in order.strict_calls] == [None, trailed["good_size"]]
 
@@ -784,14 +866,16 @@ def test_a_retry_that_cannot_run_keeps_the_first_verdict(
 
 
 @pytest.fixture(scope="module")
-def cut_on_a_frame():
+def cut_on_a_frame() -> bytes:
     """The good FLAC cut exactly where a frame starts, halfway through: its header
     still announces the whole second."""
     return _flac_header(SECOND) + FLAC_BODY[:CUT_AT]
 
 
 @pytest.mark.parametrize("tail", [b"\0" * 4096, ID3V1], ids=["zeros", "id3v1"])
-def test_a_flac_missing_its_last_frames_is_still_refused(tmp_path, tools, cut_on_a_frame, tail):
+def test_a_flac_missing_its_last_frames_is_still_refused(
+    tmp_path: Path, tools: _ScriptedTools, cut_on_a_frame: bytes, tail: bytes
+) -> None:
     path = tmp_path / "half.flac"
     path.write_bytes(cut_on_a_frame + tail)
 
@@ -801,7 +885,9 @@ def test_a_flac_missing_its_last_frames_is_still_refused(tmp_path, tools, cut_on
     assert check_strict_decode(path, audio_end=end) == "decode_error"
 
 
-def test_a_forged_apev2_footer_cannot_hide_damage(tmp_path, tools, audio, cut_on_a_frame):
+def test_a_forged_apev2_footer_cannot_hide_damage(
+    tmp_path: Path, tools: _ScriptedTools, audio: dict[str, Path], cut_on_a_frame: bytes
+) -> None:
     """A footer whose size covers damaged frames is no well-formed tag."""
     rest = bytearray(audio["good"].read_bytes()[len(cut_on_a_frame) :])
     for i in range(0, len(rest), 7):
@@ -859,7 +945,7 @@ def test_a_forged_apev2_footer_cannot_hide_damage(tmp_path, tools, audio, cut_on
     ],
     ids=["items-do-not-parse", "header-missing", "oversized"],
 )
-def test_a_malformed_apev2_tag_is_no_trailer(tmp_path, tail):
+def test_a_malformed_apev2_tag_is_no_trailer(tmp_path: Path, tail: bytes) -> None:
     path = tmp_path / "song.flac"
     path.write_bytes(b"fLaC" + b"\x11" * 5000 + tail)
 
@@ -887,8 +973,12 @@ def _flac_header(total_samples: int, rate: int = 44100) -> bytes:
     ids=["complete", "frames-missing", "no-report", "total-unknown"],
 )
 def test_the_retry_compares_the_decoded_length_with_the_header(
-    tmp_path, monkeypatch, out_us, total, verdict
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    out_us: int | None,
+    total: int,
+    verdict: str | None,
+) -> None:
     path = tmp_path / "song.flac"
     path.write_bytes(_flac_header(total) + b"\x11" * 4000)
     report = b"" if out_us is None else f"out_time_us={out_us}\nprogress=end\n".encode()
@@ -910,7 +1000,7 @@ def test_the_retry_compares_the_decoded_length_with_the_header(
 
 
 @pytest.fixture(scope="module")
-def zero_crc(tmp_path_factory):
+def zero_crc(tmp_path_factory: pytest.TempPathFactory) -> dict:
     root = tmp_path_factory.mktemp("zero-crc")
     audio_bytes = _flac_header(SECOND) + ZERO_CRC_BODY
     damaged = bytearray(audio_bytes)
@@ -929,7 +1019,9 @@ def zero_crc(tmp_path_factory):
     return paths
 
 
-def test_the_built_flac_is_healthy_and_its_last_crc_byte_is_zero(zero_crc, tools):
+def test_the_built_flac_is_healthy_and_its_last_crc_byte_is_zero(
+    zero_crc: dict, tools: _ScriptedTools
+) -> None:
     plain = zero_crc["plain"]
     assert plain.read_bytes()[-1] == 0
     assert check_strict_decode(plain) is None
@@ -938,23 +1030,23 @@ def test_the_built_flac_is_healthy_and_its_last_crc_byte_is_zero(zero_crc, tools
 
 @pytest.mark.parametrize("name", ["id3v1", "zeros"])
 def test_a_healthy_flac_whose_last_crc_byte_is_zero_converts_with_a_trailer(
-    tmp_path, monkeypatch, zero_crc, name
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, zero_crc: dict, name: str
+) -> None:
     db, _orch, coordinator, track, _source, _before, order, job_id = _world(
         tmp_path, monkeypatch, zero_crc[name], "flac", "alac"
     )
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("done", None)
     assert order.strict_calls[-1][1]["audio_end"] == zero_crc["size"]
-    assert _identity(db, track.uuid_id)["fp_state"] == "current"  # the audio check passed
+    assert must(_identity(db, track.uuid_id))["fp_state"] == "current"  # the audio check passed
 
 
 def test_damaged_audio_whose_last_crc_byte_is_zero_is_still_refused(
-    tmp_path, monkeypatch, zero_crc
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, zero_crc: dict
+) -> None:
     db, _orch, coordinator, track, source, before, _order, job_id = _world(
         tmp_path, monkeypatch, zero_crc["damaged_id3v1"], "flac", "alac"
     )
@@ -962,6 +1054,6 @@ def test_damaged_audio_whose_last_crc_byte_is_zero_is_still_refused(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", DAMAGED_TEXT)
     _assert_nothing_changed(db, track, source, original, before, tmp_path)

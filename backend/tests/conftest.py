@@ -55,12 +55,91 @@ import tempfile
 import threading
 import traceback
 import weakref
-from collections.abc import Iterable, Mapping
-from types import ModuleType
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import Future
+from pathlib import Path
+from types import ModuleType, TracebackType
+from typing import TYPE_CHECKING, NotRequired, Protocol, TypedDict, Unpack
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+
+if TYPE_CHECKING:
+    from _typeshed import FileDescriptorLike
+    from fastapi import FastAPI
+
+    from app.database.database import Database
+    from app.services.file_watcher import FileWatcher
+    from app.services.import_outcome import FileSignature
+    from app.services.work_pool import Slot, WorkLevel, WorkPool
+
+    class AppClient(TestClient):
+        app: FastAPI
+
+else:
+    AppClient = TestClient
+
+
+class AppOverrides(TypedDict, total=False):
+    data_dir: str
+    music_dir: str
+    import_dir: str
+    encoders: Iterable[str] | None
+    env: Mapping[str, str] | None
+    real_process_list: bool
+
+
+class ConfigureApp(Protocol):
+    def __call__(self, **overrides: Unpack[AppOverrides]) -> ModuleType: ...
+
+
+class OpenAppClient(Protocol):
+    def __call__(
+        self, **overrides: Unpack[AppOverrides]
+    ) -> contextlib.AbstractContextManager[AppClient]: ...
+
+
+class _WaitOptions(TypedDict, total=False):
+    timeout: int
+    interval: float
+    quiet_window: float | None
+    wall_clock: Callable[[], float] | None
+
+
+class VirtualWait(Protocol):
+    def __call__(
+        self,
+        path: str | Path,
+        *,
+        stop: threading.Event | None = None,
+        during: Callable[[float], object] | None = None,
+        **kwargs: Unpack[_WaitOptions],
+    ) -> "FileSignature | None": ...
+
+
+class MakeScanWatcher(Protocol):
+    def __call__(
+        self, root: Path, *, hold: threading.Event | None = None
+    ) -> tuple["FileWatcher", list[Path]]: ...
+
+
+class _OpenOptions(TypedDict, total=False):
+    timeout: float
+    check_same_thread: bool
+    isolation_level: str | None
+
+
+class _AcquireOptions(TypedDict):
+    source: str
+    should_stop: Callable[[], bool]
+    slots: NotRequired[int]
+
+
+class _AcquireKwargs(_AcquireOptions, total=False):
+    level: "WorkLevel | Callable[[], WorkLevel | None]"
+    timeout_s: float | None
+
 
 try:
     import fcntl
@@ -104,7 +183,7 @@ pytest_plugins = [
 # does today: every product connection goes through ``open_connection``, and
 # the schema check looks ``sqlite3.connect`` up at each call). Child processes
 # a test starts are not affected.
-_REAL_SQLITE_CONNECT = sqlite3.connect
+_REAL_SQLITE_CONNECT: Callable[..., sqlite3.Connection] = sqlite3.connect
 # Switched off for a test marked ``real_sqlite_durability``. A flag instead of
 # swapping the function, so a connect captured at import time (by a test
 # module, for example) honours the opt-out too.
@@ -112,7 +191,7 @@ _SYNC_OFF = {"enabled": True}
 
 
 @functools.wraps(_REAL_SQLITE_CONNECT)
-def _connect_without_sync(*args, **kwargs):
+def _connect_without_sync(*args: object, **kwargs: object) -> sqlite3.Connection:
     """``sqlite3.connect`` with every argument passed through unchanged and
     the very connection it returns, after ``PRAGMA synchronous=OFF``. A file
     that is not a database (or a connection already in a transaction) keeps
@@ -129,7 +208,7 @@ sqlite3.connect = _connect_without_sync
 
 
 @pytest.fixture(autouse=True)
-def _real_sqlite_durability_opt_out(request):
+def _real_sqlite_durability_opt_out(request: pytest.FixtureRequest) -> Iterator[None]:
     """A test marked ``real_sqlite_durability`` gets SQLite's own durability:
     the wrapper stays installed (so connects captured at import time see the
     same switch) but issues no pragma for the duration of the test."""
@@ -161,7 +240,7 @@ _REAL_HTTP_HANDLE = httpx.HTTPTransport.handle_request
 _REAL_ASYNC_HTTP_HANDLE = httpx.AsyncHTTPTransport.handle_async_request
 
 
-def _refuse_off_machine(request) -> None:
+def _refuse_off_machine(request: httpx.Request) -> None:
     host = request.url.host
     if host == "localhost":
         return
@@ -175,13 +254,15 @@ def _refuse_off_machine(request) -> None:
 
 
 @functools.wraps(_REAL_HTTP_HANDLE)
-def _guarded_handle_request(self, request):
+def _guarded_handle_request(self: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
     _refuse_off_machine(request)
     return _REAL_HTTP_HANDLE(self, request)
 
 
 @functools.wraps(_REAL_ASYNC_HTTP_HANDLE)
-async def _guarded_handle_async_request(self, request):
+async def _guarded_handle_async_request(
+    self: httpx.AsyncHTTPTransport, request: httpx.Request
+) -> httpx.Response:
     _refuse_off_machine(request)
     return await _REAL_ASYNC_HTTP_HANDLE(self, request)
 
@@ -209,7 +290,7 @@ def check_no_refused_network() -> None:
 
 
 @pytest.fixture(autouse=True)
-def _no_refused_network():
+def _no_refused_network() -> Iterator[None]:
     yield
     check_no_refused_network()
 
@@ -231,7 +312,7 @@ def _logging_state() -> dict:
 
 
 @pytest.fixture(autouse=True)
-def _logging_left_as_found(monkeypatch):
+def _logging_left_as_found(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Fails a test that leaves a guarded logger with another level, handler
     list, ``propagate`` or ``disabled`` than it found (after caplog's own
     restore), and puts the state back so no later test inherits it."""
@@ -275,7 +356,7 @@ from app.services import ffmpeg_runner as _ffmpeg_runner  # noqa: E402
 from app.services import transcoder as _transcoder  # noqa: E402
 from app.services import work_pool as _work_pool  # noqa: E402
 from app.services.track_locks import TrackLocks as _TrackLocks  # noqa: E402
-from tests.database_fixtures import make_db  # noqa: E402
+from tests.database_fixtures import OwnedTestDatabase, make_db  # noqa: E402
 from tests.matching_helper_stand_in import MatchingHelperStandIn  # noqa: E402
 
 # The product's one opener sets ``synchronous=FULL`` after the connect above
@@ -287,7 +368,9 @@ _REAL_OPEN_CONNECTION = _database_core.open_connection
 
 
 @functools.wraps(_REAL_OPEN_CONNECTION)
-def _open_connection_without_sync(*args, **kwargs):
+def _open_connection_without_sync(
+    *args: object, **kwargs: Unpack[_OpenOptions]
+) -> sqlite3.Connection:
     conn = _REAL_OPEN_CONNECTION(*args, **kwargs)
     if _SYNC_OFF["enabled"]:
         conn.execute("PRAGMA synchronous=OFF")
@@ -319,7 +402,7 @@ def _held_names(main: str) -> tuple[str, ...]:
     return tuple(os.path.basename(main) + s for s in ("", "-wal", "-shm"))
 
 
-def _forget_holder(ref) -> None:
+def _forget_holder(ref: weakref.ref[_database_core.DatabaseCore]) -> None:
     main = _HOLDERS.pop(ref, None)
     if main is None:
         return
@@ -333,7 +416,7 @@ def _forget_holder(ref) -> None:
 
 
 @functools.wraps(_REAL_HOLD_OPEN)
-def _hold_open_and_remember(self):
+def _hold_open_and_remember(self: _database_core.DatabaseCore) -> None:
     _REAL_HOLD_OPEN(self)
     main = os.path.realpath(os.fsdecode(self.context.database_path))
     ref = weakref.ref(self, _forget_holder)
@@ -345,7 +428,7 @@ def _hold_open_and_remember(self):
 _database_core.DatabaseCore.hold_open = _hold_open_and_remember
 
 
-def _note_raw_database_open(event, args):
+def _note_raw_database_open(event: str, args: tuple[object, ...]) -> None:
     if event != "open" or not _HELD_NAMES:
         return
     try:
@@ -399,13 +482,13 @@ def check_no_raw_database_open() -> None:
 
 
 @pytest.fixture(autouse=True)
-def _no_raw_open_of_a_held_database():
+def _no_raw_open_of_a_held_database() -> Iterator[None]:
     yield
     check_no_raw_database_open()
 
 
 @pytest.fixture(autouse=True)
-def _tool_rule_off():
+def _tool_rule_off() -> Iterator[None]:
     """After each test the "a tool needs a slot or lane" switch is off and the
     startup lane open, so a test that dies inside a server cannot fail the next."""
     yield
@@ -414,7 +497,7 @@ def _tool_rule_off():
 
 
 @pytest.fixture(autouse=True)
-def _own_unpack_slots(monkeypatch):
+def _own_unpack_slots(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each test has unpack slots of its own: an uploaded ZIP left waiting by
     another test would hold import-folder archives back."""
     from app.services import upload_zip
@@ -432,7 +515,7 @@ class LockOrderGuard:
     counted: waiting while holding them is allowed. Nothing is logged and no
     stack is taken until a violation."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._local = threading.local()
         self._violations: list[str] = []
         self._violations_lock = threading.Lock()
@@ -456,7 +539,7 @@ class LockOrderGuard:
         if counts[kind] > 0:
             counts[kind] -= 1
 
-    def entering_acquire(self, source) -> None:
+    def entering_acquire(self, source: object) -> None:
         counts = self._counts()
         held = [f"{kind} x{n}" for kind, n in counts.items() if n]
         if not held:
@@ -489,34 +572,39 @@ class _CountedLock:
 
     __slots__ = ("_guard", "_lock")
 
-    def __init__(self, lock, guard):
+    def __init__(self, lock: threading.Lock, guard: LockOrderGuard) -> None:
         self._lock = lock
         self._guard = guard
 
-    def acquire(self, blocking=True, timeout=-1):
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
         got = self._lock.acquire(blocking, timeout)
         if got:
             self._guard.took(_TRACK_LOCK)
         return got
 
-    def release(self):
+    def release(self) -> None:
         self._lock.release()
         self._guard.gave_back(_TRACK_LOCK)
 
-    def locked(self):
+    def locked(self) -> bool:
         return self._lock.locked()
 
     __enter__ = acquire
 
-    def __exit__(self, exc_type, exc, tb):
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> bool:
         self.release()
         return False
 
 
 # The guard's wrappers are installed once, at import; each reads the running
 # test's guard here and, with none (between tests), calls the real method only.
-_CURRENT_GUARD = [None]
-_REAL_ACQUIRE = _work_pool.WorkPool.acquire
+_CURRENT_GUARD: list[LockOrderGuard | None] = [None]
+_REAL_ACQUIRE: Callable[..., _work_pool.Slot | None] = _work_pool.WorkPool.acquire
 _REAL_SLOT_RELEASE = _work_pool.Slot.release
 _REAL_RUN_JOB = _work_pool.WorkPool._run_job
 _REAL_TAKE = _work_pool.MatcherToken.take
@@ -526,7 +614,11 @@ _REAL_LOCK_FOR = _TrackLocks.lock_for
 
 
 @functools.wraps(_REAL_ACQUIRE)
-def _guarded_acquire(self, *args, **kwargs):
+def _guarded_acquire(
+    self: "WorkPool",
+    *args: "WorkLevel | Callable[[], WorkLevel | None]",
+    **kwargs: Unpack[_AcquireKwargs],
+) -> "Slot | None":
     guard = _CURRENT_GUARD[0]
     if guard is None:
         return _REAL_ACQUIRE(self, *args, **kwargs)
@@ -540,7 +632,13 @@ def _guarded_acquire(self, *args, **kwargs):
 
 
 @functools.wraps(_REAL_RUN_JOB)
-def _guarded_run_job(self, slot, fn, args, future):
+def _guarded_run_job(
+    self: "WorkPool",
+    slot: "Slot",
+    fn: Callable[..., object],
+    args: tuple[object, ...],
+    future: Future[object],
+) -> None:
     guard = _CURRENT_GUARD[0]
     if guard is None:
         return _REAL_RUN_JOB(self, slot, fn, args, future)
@@ -553,7 +651,7 @@ def _guarded_run_job(self, slot, fn, args, future):
 
 
 @functools.wraps(_REAL_SLOT_RELEASE)
-def _guarded_slot_release(self, *args, **kwargs):
+def _guarded_slot_release(self: "Slot", *args: bool, **kwargs: bool) -> None:
     guard = _CURRENT_GUARD[0]
     if guard is None:
         return _REAL_SLOT_RELEASE(self, *args, **kwargs)
@@ -567,7 +665,9 @@ def _guarded_slot_release(self, *args, **kwargs):
 
 
 @functools.wraps(_REAL_TAKE)
-def _guarded_take(self, *args, **kwargs):
+def _guarded_take(
+    self: _work_pool.MatcherToken, *args: Callable[[], bool], **kwargs: Callable[[], bool]
+) -> bool:
     guard = _CURRENT_GUARD[0]
     if guard is None:
         return _REAL_TAKE(self, *args, **kwargs)
@@ -578,7 +678,7 @@ def _guarded_take(self, *args, **kwargs):
 
 
 @functools.wraps(_REAL_TRY_TAKE)
-def _guarded_try_take(self):
+def _guarded_try_take(self: _work_pool.MatcherToken) -> bool:
     guard = _CURRENT_GUARD[0]
     if guard is None:
         return _REAL_TRY_TAKE(self)
@@ -589,7 +689,7 @@ def _guarded_try_take(self):
 
 
 @functools.wraps(_REAL_TOKEN_RELEASE)
-def _guarded_token_release(self):
+def _guarded_token_release(self: _work_pool.MatcherToken) -> None:
     guard = _CURRENT_GUARD[0]
     if guard is None:
         return _REAL_TOKEN_RELEASE(self)
@@ -599,7 +699,7 @@ def _guarded_token_release(self):
 
 
 @functools.wraps(_REAL_LOCK_FOR)
-def _guarded_lock_for(self, key):
+def _guarded_lock_for(self: _TrackLocks, key: str) -> "threading.Lock | _CountedLock":
     guard = _CURRENT_GUARD[0]
     if guard is None:
         return _REAL_LOCK_FOR(self, key)
@@ -621,7 +721,7 @@ _TrackLocks.lock_for = _guarded_lock_for
 
 
 @pytest.fixture(autouse=True)
-def _lock_order_guard():
+def _lock_order_guard() -> Iterator[LockOrderGuard]:
     """For the whole suite: fails a test whose thread enters ``WorkPool.acquire``
     while it holds a track lock, the matcher token or another slot."""
     guard = LockOrderGuard()
@@ -633,7 +733,15 @@ def _lock_order_guard():
     guard.check()
 
 
-def acquire_on_own_thread(pool, level, *, timeout_s: float = 5.0, **kwargs):
+# Reason: callers release the slot unchecked; typing Slot | None needs must() there first
+def acquire_on_own_thread(  # noqa: ANN201
+    # Reason: one caller passes an optional pool it has not checked for None
+    pool,  # noqa: ANN001
+    level: "WorkLevel | Callable[[], WorkLevel | None]",
+    *,
+    timeout_s: float = 5.0,
+    **kwargs: Unpack[_AcquireOptions],
+):
     """``pool.acquire(level, **kwargs)`` on a thread of its own; returns what it
     answered (a slot, or None) and raises what it raised.
 
@@ -645,7 +753,8 @@ def acquire_on_own_thread(pool, level, *, timeout_s: float = 5.0, **kwargs):
     return on_own_thread(lambda: pool.acquire(level, **kwargs), timeout_s=timeout_s)
 
 
-def on_own_thread(take, *, timeout_s: float = 5.0):
+# Reason: callers use the answer as the slot or token they took, unchecked for None
+def on_own_thread(take: Callable[[], object], *, timeout_s: float = 5.0):  # noqa: ANN201
     """``take()`` on a thread of its own; returns what it answered and raises
     what it raised.
 
@@ -656,7 +765,7 @@ def on_own_thread(take, *, timeout_s: float = 5.0):
     job holds. ``timeout_s`` only bounds the wait for that thread, as a failure."""
     answer = {}
 
-    def run():
+    def run() -> None:
         try:
             answer["value"] = take()
         # Reason: handed to the caller's thread, which raises it again
@@ -677,7 +786,7 @@ TEST_ADMIN_PASSWORD = "test-admin-password"
 
 
 def log_in(
-    client, username: str = TEST_ADMIN_USERNAME, password: str = TEST_ADMIN_PASSWORD
+    client: httpx.Client, username: str = TEST_ADMIN_USERNAME, password: str = TEST_ADMIN_PASSWORD
 ) -> dict:
     """``POST /auth/login`` and return the 200 body (tokens, user, instance id)."""
     response = client.post("/auth/login", json={"username": username, "password": password})
@@ -715,23 +824,26 @@ def _default_encoders() -> frozenset:
 # so ``durable_fs.fsync_file`` takes its macOS branch as in production. Opens,
 # writes, ``flush`` and closes are untouched, and a test's own spy installed
 # over these (a recorder, a fault) sees every call and still decides.
-_REAL_FCNTL = fcntl.fcntl if fcntl is not None else None
+_REAL_FCNTL: Callable[..., int | bytes] | None = fcntl.fcntl if fcntl is not None else None
 _FULL_FLUSH = getattr(fcntl, "F_FULLFSYNC", None)
 
 
-def _skip_fsync(fd) -> None:
+def _skip_fsync(fd: "FileDescriptorLike") -> None:
     return None
 
 
-def _fcntl_without_full_flush(fd, cmd, *args):
+def _fcntl_without_full_flush(
+    fd: "FileDescriptorLike", cmd: int, *args: int | str | bytes
+) -> int | bytes:
     if cmd == _FULL_FLUSH:
         return 0
+    assert _REAL_FCNTL is not None
     return _REAL_FCNTL(fd, cmd, *args)
 
 
 # Installed once, at import, as the sqlite3 wrapper is.
 os.fsync = _skip_fsync
-if _FULL_FLUSH is not None:
+if fcntl is not None and _FULL_FLUSH is not None:
     fcntl.fcntl = _fcntl_without_full_flush
 
 
@@ -745,19 +857,19 @@ if _FULL_FLUSH is not None:
 _STAND_IN_HELPER = {"enabled": True}
 
 
-def _build_stand_in_helper(database, pool):
+def _build_stand_in_helper(database: "Database", pool: "WorkPool") -> MatchingHelperStandIn:
     return MatchingHelperStandIn(
         database_path=database.context.database_path, token=pool.matcher_token
     )
 
 
 @pytest.fixture
-def real_matching_helper(monkeypatch):
+def real_matching_helper(monkeypatch: pytest.MonkeyPatch) -> None:
     """The app under test starts the real helper process."""
     monkeypatch.setitem(_STAND_IN_HELPER, "enabled", False)
 
 
-def _default_process_list(patch) -> None:
+def _default_process_list(patch: pytest.MonkeyPatch) -> None:
     """App starts see an empty foreign-process list. Installed when the fixture
     is set up, and only over the real function, so a patch made earlier by
     another fixture or later in the test body wins."""
@@ -766,8 +878,8 @@ def _default_process_list(patch) -> None:
 
 
 def _configure_app_at(
-    root,
-    patch,
+    root: Path,
+    patch: pytest.MonkeyPatch,
     *,
     data_dir: str = "data",
     music_dir: str = "music",
@@ -859,19 +971,19 @@ def _configure_app_at(
 
 
 @contextlib.contextmanager
-def _logged_in_client(main: ModuleType, env: Mapping[str, str]):
+def _logged_in_client(main: ModuleType, env: Mapping[str, str]) -> Iterator[AppClient]:
     """A started ``TestClient`` on ``main.app`` whose default ``Authorization``
     header carries the master admin's API token (the admin of ``env``, else the
     test admin); leaving the block shuts the app down."""
     username = env.get("OSML_ADMIN_USERNAME", TEST_ADMIN_USERNAME)
     password = env.get("OSML_ADMIN_PASSWORD", TEST_ADMIN_PASSWORD)
-    with TestClient(main.app) as client:
+    with AppClient(main.app) as client:
         client.headers.update(bearer(log_in(client, username, password)["token"]))
         yield client
 
 
 @pytest.fixture
-def configure_app(tmp_path, monkeypatch):
+def configure_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ConfigureApp:
     """Return ``configure_app(**overrides) -> app.main``.
 
     Overrides:
@@ -899,14 +1011,14 @@ def configure_app(tmp_path, monkeypatch):
     """
     _default_process_list(monkeypatch)
 
-    def _configure(**overrides) -> ModuleType:
+    def _configure(**overrides: Unpack[AppOverrides]) -> ModuleType:
         return _configure_app_at(tmp_path, monkeypatch, **overrides)
 
     return _configure
 
 
 @pytest.fixture
-def open_app_client(configure_app):
+def open_app_client(configure_app: ConfigureApp) -> OpenAppClient:
     """Return ``open_app_client(**overrides)``: a context manager yielding a
     started ``TestClient`` on a freshly configured app (same overrides as
     ``configure_app``). Each call imports ``app.main`` afresh (``configure_app``
@@ -917,7 +1029,7 @@ def open_app_client(configure_app):
     passes through the real auth boundary."""
 
     @contextlib.contextmanager
-    def _open(**overrides):
+    def _open(**overrides: Unpack[AppOverrides]) -> Iterator[AppClient]:
         main = configure_app(**overrides)
         with _logged_in_client(main, overrides.get("env") or {}) as client:
             yield client
@@ -926,14 +1038,14 @@ def open_app_client(configure_app):
 
 
 @pytest.fixture
-def app_client(open_app_client):
+def app_client(open_app_client: OpenAppClient) -> Iterator[AppClient]:
     """A started ``TestClient`` on a default temporary app."""
     with open_app_client() as client:
         yield client
 
 
 @pytest.fixture(scope="module")
-def module_app_seed():
+def module_app_seed() -> Callable[[AppClient], None]:
     """Run once on the module's shared app (``module_app_client``) after it is
     started and logged in: nothing by default. A module whose tests read
     application state or files defines its own ``module_app_seed`` returning
@@ -942,7 +1054,7 @@ def module_app_seed():
 
 
 @pytest.fixture(scope="module")
-def module_app_env():
+def module_app_env() -> dict[str, str]:
     """Extra environment variables for the module's shared app
     (``module_app_client``): none by default. A module whose read-only tests
     need a switch defines its own ``module_app_env`` returning the mapping."""
@@ -956,7 +1068,7 @@ def _data_version(observer: sqlite3.Connection) -> int:
     return version
 
 
-def _stop_background_writers(client) -> None:
+def _stop_background_writers(client: AppClient) -> None:
     """Stop a started app's work monitor, after taking its one measurement in
     line (so the ``work_status`` setting is stored), and its size pass: nothing
     then writes or opens a connection behind a test. The app's shutdown asks
@@ -968,7 +1080,11 @@ def _stop_background_writers(client) -> None:
 
 
 @pytest.fixture(scope="module")
-def _module_app(tmp_path_factory, module_app_seed, module_app_env):
+def _module_app(
+    tmp_path_factory: pytest.TempPathFactory,
+    module_app_seed: Callable[[AppClient], None],
+    module_app_env: dict[str, str],
+) -> Iterator[tuple[AppClient, sqlite3.Connection]]:
     """One default app per module, on its own root: started, logged in and
     seeded once; the start-up environment and working directory are put back
     before the first test runs. Yields the client and a read-only connection
@@ -992,7 +1108,9 @@ def _module_app(tmp_path_factory, module_app_seed, module_app_env):
 
 
 @pytest.fixture
-def module_app_client(_module_app):
+def module_app_client(
+    _module_app: tuple[AppClient, sqlite3.Connection],
+) -> Iterator[AppClient]:
     """The module's shared app (``_module_app``), for tests that only read it.
     Its headers, cookies and dependency overrides are put back after each test;
     a test fails when its database saw a committed write while it ran (one
@@ -1014,7 +1132,7 @@ def module_app_client(_module_app):
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(tmp_path: Path) -> Iterator[OwnedTestDatabase]:
     """A fresh test database under ``tmp_path`` (``tests/database_fixtures.make_db``).
     A test module that defines its own ``db`` fixture gets that one instead."""
     database = make_db(tmp_path)
@@ -1025,7 +1143,7 @@ def db(tmp_path):
 
 
 @pytest.fixture
-def fast_stability_poll(monkeypatch):
+def fast_stability_poll(monkeypatch: pytest.MonkeyPatch) -> None:
     """The import tests write their files before the scan,
     so the real 0.2 s stability poll (two polls per file) only adds wall time.
     Poll every 10 ms instead; the timeout and the logic stay as in production."""
@@ -1040,7 +1158,7 @@ def fast_stability_poll(monkeypatch):
 class _VirtualClock:
     """The clock of one virtual stability wait: it moves only when the wait polls."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.now = 0.0
 
     def __call__(self) -> float:
@@ -1053,7 +1171,12 @@ class _VirtualStop:
     waiting, runs ``during`` with the new time (a test that writes or deletes while the file
     is watched) and answers the flag."""
 
-    def __init__(self, clock: _VirtualClock, stop, during):
+    def __init__(
+        self,
+        clock: _VirtualClock,
+        stop: threading.Event | None,
+        during: Callable[[float], object] | None,
+    ) -> None:
         self._clock = clock
         self._stop = stop
         self._during = during
@@ -1069,7 +1192,7 @@ class _VirtualStop:
 
 
 @pytest.fixture
-def virtual_stability():
+def virtual_stability() -> Iterator[VirtualWait]:
     """The stability wait on virtual time: the real quiet-window logic, with a clock of its
     own for each call that moves by the poll interval at each poll, so nothing waits on
     real time. Returned for direct calls, and installed as ``file_watcher.wait_until_stable``,
@@ -1081,7 +1204,13 @@ def virtual_stability():
 
     real_wait = file_watcher.wait_until_stable
 
-    def virtual_wait(path, *, stop=None, during=None, **kwargs):
+    def virtual_wait(
+        path: str | Path,
+        *,
+        stop: threading.Event | None = None,
+        during: Callable[[float], object] | None = None,
+        **kwargs: Unpack[_WaitOptions],
+    ) -> "FileSignature | None":
         interval = kwargs.get("interval")
         if interval is not None and interval <= 0:
             raise ValueError("a virtual wait moves its clock by the interval: give a positive one")
@@ -1097,7 +1226,7 @@ def virtual_stability():
 
 
 @pytest.fixture
-def recording_scan_watcher():
+def recording_scan_watcher() -> Iterator[MakeScanWatcher]:
     """A factory of the real watcher the scan tests build for ``root``, and the list of the
     paths its callback was handed. Given ``hold``, the callback first waits on it, so a test
     can act while a file is in flight. Every executor the factory made is shut down at the
@@ -1107,10 +1236,12 @@ def recording_scan_watcher():
 
     made: list = []
 
-    def make(root, *, hold: threading.Event | None = None):
-        seen: list = []
+    def make(
+        root: Path, *, hold: threading.Event | None = None
+    ) -> tuple["FileWatcher", list[Path]]:
+        seen: list[Path] = []
 
-        def on_file(path):
+        def on_file(path: Path) -> bool:
             if hold is not None:
                 assert hold.wait(5)
             seen.append(path)
@@ -1142,7 +1273,7 @@ def recording_scan_watcher():
 CHMOD_SKIP_REASON = "chmod does not deny access here (root, or mode bits not enforced)"
 
 
-def pytest_configure(config):
+def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers",
         "requires_chmod_denial: the test's fault is a permission chmod takes away; "
@@ -1198,7 +1329,9 @@ REQUIRED_TOOLS = {
 }
 
 
-def tool_skip_reason(marker_names, which=None):
+def tool_skip_reason(
+    marker_names: Collection[str], which: Callable[[str], str | None] | None = None
+) -> str | None:
     """The skip reason for a test carrying ``marker_names``, or None when
     every tool its markers require is on PATH."""
     which = which or shutil.which
@@ -1212,7 +1345,20 @@ def tool_skip_reason(marker_names, which=None):
     return f"{'/'.join(missing)} not available" if missing else None
 
 
-def pytest_collection_modifyitems(config, items):
+class _NamedMarker(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
+class _MarkedItem(Protocol):
+    """What the collection hook uses of an item (tests pass stand-ins)."""
+
+    def iter_markers(self) -> Iterable[_NamedMarker]: ...
+
+    def add_marker(self, marker: pytest.MarkDecorator) -> None: ...
+
+
+def pytest_collection_modifyitems(config: object, items: Sequence[_MarkedItem]) -> None:
     for item in items:
         names = {marker.name for marker in item.iter_markers()}
         if names & {"requires_ffmpeg", "requires_fpcalc"}:

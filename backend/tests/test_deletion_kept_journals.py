@@ -17,6 +17,7 @@
 import os
 import shutil
 import sqlite3
+from collections.abc import Callable
 
 import pytest
 
@@ -25,6 +26,7 @@ from app.services.deletion_worker import DeletionWorker
 from tests.deletion_recovery_helpers import NEW_BOOT, crashed_at, recover, restarted_db
 from tests.deletion_world import (
     BOOT,
+    World,
     accept_job,
     add_master,
     drain,
@@ -39,14 +41,15 @@ from tests.deletion_world import (
     tombstone,
 )
 from tests.manual_clock import ManualClock
+from tests.rows import must
 
 
-def _status(world, op, uuid_id):
+def _status(world: World, op: str, uuid_id: str) -> tuple[object, object, object]:
     it = item(world, op, uuid_id)
     return it["status"], it["error"], it["details"]
 
 
-def _restart(world):
+def _restart(world: World) -> None:
     recover(world)
     reclaim_deletion_items(restarted_db(world), boot_id=NEW_BOOT)
 
@@ -55,10 +58,12 @@ def _restart(world):
 
 
 @pytest.mark.parametrize("point", ["after_journal", "after_rename", "after_moved"])
-def test_a_master_gone_from_both_places_ends_as_a_catalog_only_deletion(world, point):
+def test_a_master_gone_from_both_places_ends_as_a_catalog_only_deletion(
+    world: World, point: str
+) -> None:
     uuid_id, rev, op = crashed_at(world, point)
     master = path_of(world, uuid_id)
-    quarantine = journal(world, uuid_id)["quarantine_path"]
+    quarantine = must(journal(world, uuid_id))["quarantine_path"]
     for path in (master, quarantine):
         if os.path.lexists(path):
             os.unlink(path)
@@ -77,9 +82,9 @@ def test_a_master_gone_from_both_places_ends_as_a_catalog_only_deletion(world, p
     assert journal(world, uuid_id) is None
 
 
-def test_a_terminal_item_keeps_its_outcome_and_the_track_comes_back(world):
+def test_a_terminal_item_keeps_its_outcome_and_the_track_comes_back(world: World) -> None:
     uuid_id, rev, op = crashed_at(world, "after_rename")
-    os.unlink(journal(world, uuid_id)["quarantine_path"])
+    os.unlink(must(journal(world, uuid_id))["quarantine_path"])
     sql(
         world,
         "UPDATE deletion_job_items SET status = 'failed',"
@@ -98,9 +103,9 @@ def test_a_terminal_item_keeps_its_outcome_and_the_track_comes_back(world):
     assert _status(world, op2, uuid_id) == ("deleted", None, ["master_missing"])
 
 
-def test_without_the_owners_root_proven_present_the_journal_is_kept(world):
+def test_without_the_owners_root_proven_present_the_journal_is_kept(world: World) -> None:
     uuid_id, _rev, op = crashed_at(world, "after_rename")
-    os.unlink(journal(world, uuid_id)["quarantine_path"])
+    os.unlink(must(journal(world, uuid_id))["quarantine_path"])
     kept = journal(world, uuid_id)
     root = world.root(world.owner)
     shutil.move(root, world.tmp / "unmounted")  # the library root is not there
@@ -115,12 +120,12 @@ def test_without_the_owners_root_proven_present_the_journal_is_kept(world):
 # ── at runtime, without a restart ──────────────────────────────────────────
 
 
-def test_a_master_that_vanishes_before_the_rename_is_deleted_in_the_same_boot(world):
+def test_a_master_that_vanishes_before_the_rename_is_deleted_in_the_same_boot(world: World) -> None:
     uuid_id = add_master(world, "A/Album/a.flac")
     master = path_of(world, uuid_id)
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_journal" and master.exists():
             master.unlink()  # an outside tool removes the file mid-job
 
@@ -137,15 +142,17 @@ def test_a_master_that_vanishes_before_the_rename_is_deleted_in_the_same_boot(wo
 # ── the periodic pass resolves a journal kept for a reason that went away ──
 
 
-def test_the_periodic_pass_resolves_a_kept_journal_once_the_evidence_is_clear(world, monkeypatch):
+def test_the_periodic_pass_resolves_a_kept_journal_once_the_evidence_is_clear(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id = add_master(world, "A/Album/a.flac")
     master = path_of(world, uuid_id)
     rev = revision(world, uuid_id)
     op = accept_job(world, (uuid_id, rev))
-    real = world.db._delete_track_in
+    real: Callable[..., int] = world.db._delete_track_in
     calls = {"n": 0}
 
-    def failing_once(*args, **kwargs):
+    def failing_once(*args: object, **kwargs: object) -> int:
         calls["n"] += 1
         if calls["n"] == 1:
             raise sqlite3.OperationalError("database is locked")
@@ -153,7 +160,7 @@ def test_the_periodic_pass_resolves_a_kept_journal_once_the_evidence_is_clear(wo
 
     monkeypatch.setattr(world.db, "_delete_track_in", failing_once)
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_moved" and not master.exists():
             master.write_bytes(b"a stray copy")  # the put-back must not replace it
 
@@ -185,7 +192,9 @@ def test_the_periodic_pass_resolves_a_kept_journal_once_the_evidence_is_clear(wo
 # ── the periodic pass requeues an item left by an old boot ─────────────────
 
 
-def test_a_journal_the_periodic_pass_clears_requeues_an_item_left_by_an_old_boot(world):
+def test_a_journal_the_periodic_pass_clears_requeues_an_item_left_by_an_old_boot(
+    world: World,
+) -> None:
     """The janitor pass runs after the startup reclaim: an item of an old boot
     whose journal it clears must not stay running for the rest of the boot."""
     uuid_id, _rev, op = crashed_at(world, "after_rename")  # leased by BOOT, now dead
@@ -200,7 +209,7 @@ def test_a_journal_the_periodic_pass_clears_requeues_an_item_left_by_an_old_boot
     )
 
 
-def test_a_moved_journal_without_its_quarantine_folder_is_kept(world):
+def test_a_moved_journal_without_its_quarantine_folder_is_kept(world: World) -> None:
     """'Both gone' is proven only when the owner's quarantine folder is there:
     a missing ``.deleting/<owner>`` may be an unmounted quarantine."""
     uuid_id, _rev, _op = crashed_at(world, "after_moved")

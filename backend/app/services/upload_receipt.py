@@ -12,10 +12,10 @@ import stat
 import threading
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple
 
 import anyio
 from anyio import to_thread
@@ -24,6 +24,7 @@ from app.core import job_runtime
 from app.core.bounded_body import BodyTooLarge, capped_chunks
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_dir
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import (
     MAKE_FOLDER_IN_IT,
@@ -34,7 +35,8 @@ from app.core.permission_refusal import (
 )
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.upload_states import COMPLETED_STATES, ENDED_STATES
-from app.database import DatabaseError
+from app.database import Database, DatabaseError
+from app.models.api_return_models import UploadLimitsInfo
 from app.services.path_sanitize import assert_within
 from app.services.storage_ledger import (
     UPLOAD_RECEIVE,
@@ -63,6 +65,15 @@ from app.services.upload_errors import (
     upload_write_failed,
 )
 from app.services.waiting_work import WaitingWork
+
+if TYPE_CHECKING:
+    from app.library import Library
+
+type _Lib = Library
+type _Chunks = AsyncIterator[bytes]
+type _Write = Callable[..., bool] | None
+type _Sink = Callable[[bytes], Awaitable[None]]
+type _Token = job_runtime.CancelToken
 
 logger = logging.getLogger(__name__)
 
@@ -114,21 +125,21 @@ class ReceiptFiles:
     def make_dir(self, path: Path) -> None:
         path.mkdir(parents=True, exist_ok=True, mode=0o700)
 
-    def open_part(self, path: Path):
+    def open_part(self, path: Path) -> BinaryIO:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         return os.fdopen(fd, "wb")
 
-    def write_block(self, handle, block: bytes) -> None:
+    def write_block(self, handle: BinaryIO, block: bytes) -> None:
         handle.write(block)
 
-    def sync_close(self, handle) -> None:
+    def sync_close(self, handle: BinaryIO) -> None:
         try:
             handle.flush()
             os.fsync(handle.fileno())
         finally:
             handle.close()
 
-    def close(self, handle) -> None:
+    def close(self, handle: BinaryIO) -> None:
         handle.close()
 
     def rename(self, source: Path, target: Path) -> None:
@@ -160,15 +171,15 @@ def remove_verified(files: ReceiptFiles, path: Path) -> bool:
     return False
 
 
-def remove_then_release(
+def remove_then_release[T](
     files: ReceiptFiles,
     path: Path,
-    release: Callable[[], Any],
+    release: Callable[[], T],
     *,
     within: Path | None = None,
     remove: Callable[[ReceiptFiles, Path], bool] | None = None,
     between: Callable[[], None] | None = None,
-) -> Any:
+) -> T | None:
     """Give a staged file back, in this order: check that ``path`` lies inside
     ``within`` (when given; ``ValueError`` otherwise: nothing removed, nothing
     released), remove it verifiably, and only once it is gone call
@@ -191,7 +202,7 @@ def remove_then_release(
 
 
 def release_staged_source(
-    database,
+    database: "Database | Library",
     *,
     item_uuid: str,
     path: Path | None,
@@ -216,7 +227,7 @@ def release_staged_source(
         return False
     owner = {} if owner_id is None else {"owner_id": owner_id}
 
-    def release():
+    def release() -> bool:
         return database.release_removed_upload_source(
             item_uuid, source_path=str(path), now=now, from_states=from_states, **owner
         )
@@ -296,7 +307,7 @@ def _safe_uuid(value: str) -> str:
     return value
 
 
-def owner_dir(uploads_root: Path, owner_id) -> Path:
+def owner_dir(uploads_root: Path, owner_id: int) -> Path:
     """``<uploads root>/<owner>``: the only place an owner's staged files live.
     A recorded path is trusted only inside its own owner's folder."""
     if not isinstance(owner_id, int) or isinstance(owner_id, bool) or owner_id <= 0:
@@ -304,7 +315,7 @@ def owner_dir(uploads_root: Path, owner_id) -> Path:
     return uploads_root / str(owner_id)
 
 
-def _item_dir(uploads_root: Path, owner_id, row: dict) -> Path:
+def _item_dir(uploads_root: Path, owner_id: int, row: dict) -> Path:
     """``<uploads root>/<owner>/<batch>/<item>`` from the owner id and a row's
     own ids, never from the client's filename. Item ids are per owner, so the
     owner is part of the path."""
@@ -317,7 +328,9 @@ def _item_dir(uploads_root: Path, owner_id, row: dict) -> Path:
     return folder
 
 
-def discard_child_files(files, uploads_root: Path, owner_id, child_row: dict) -> bool:
+def discard_child_files(
+    files: ReceiptFiles, uploads_root: Path, owner_id: int, child_row: dict
+) -> bool:
     """Remove one archive child's staged files (fixed names only, folder from its ids)
     and report whether both names are gone."""
     folder = _item_dir(uploads_root, owner_id, child_row)
@@ -325,16 +338,16 @@ def discard_child_files(files, uploads_root: Path, owner_id, child_row: dict) ->
     return all(gone)
 
 
-async def _current_item(library, item_uuid: str) -> dict | None:
+async def _current_item(library: _Lib, item_uuid: str) -> dict | None:
     return await to_thread.run_sync(library.get_upload_item, item_uuid)
 
 
-def _retried_while_busy(function):
+def _retried_while_busy[T](function: Callable[..., T]) -> Callable[..., T]:
     """A blocking call tried ``COMPLETE_RECEIPT_TRIES`` times in all while it
     raises a busy error, sleeping between tries; any other error, or the last
     busy one, is raised. Runs in a worker thread, never on the event loop."""
 
-    def run(*args, **kwargs):
+    def run(*args: object, **kwargs: object) -> T:
         for attempt in range(COMPLETE_RECEIPT_TRIES):
             try:
                 return function(*args, **kwargs)
@@ -342,16 +355,17 @@ def _retried_while_busy(function):
                 if not is_sqlite_busy(exc) or attempt == COMPLETE_RECEIPT_TRIES - 1:
                     raise
             time.sleep(COMPLETE_RECEIPT_RETRY_S)
-        return None
+        raise RuntimeError("COMPLETE_RECEIPT_TRIES is at least 1")
 
     return run
 
 
-async def _shielded(function, *args, **kwargs):
+async def _shielded[T](function: Callable[..., T], *args: object, **kwargs: object) -> T:
     """Run a blocking call to completion even if this task is cancelled, so
     its result (a claim, a reservation, a commit) is never lost."""
     with anyio.CancelScope(shield=True):
         return await to_thread.run_sync(lambda: function(*args, **kwargs))
+    raise RuntimeError("a shielded scope ended without its call's result")
 
 
 _END = object()
@@ -362,7 +376,7 @@ async def _watched(
     token: job_runtime.CancelToken,
     sleep: Callable[[float], Awaitable[None]],
     idle_timeout_s: float,
-):
+) -> AsyncGenerator[bytes]:
     """``stream``'s chunks, each read raced against the cancel token and an
     idle timeout (restarted for every read). The token fires from another
     thread, so it is bridged into this loop. A fired token (even one fired
@@ -421,7 +435,9 @@ async def _watched(
         yield item
 
 
-def _hash_and_write(files: ReceiptFiles, handle, hasher, block: bytes) -> None:
+def _hash_and_write(
+    files: ReceiptFiles, handle: BinaryIO, hasher: "hashlib._Hash", block: bytes
+) -> None:
     hasher.update(block)
     files.write_block(handle, block)
 
@@ -429,7 +445,7 @@ def _hash_and_write(files: ReceiptFiles, handle, hasher, block: bytes) -> None:
 class _Ended(Exception):
     """The body ended in a known way that is not a success."""
 
-    def __init__(self, outcome: Outcome):
+    def __init__(self, outcome: Outcome) -> None:
         self.outcome = outcome
 
 
@@ -437,12 +453,12 @@ class _Receipt:
     """What one transfer acquired, and the one terminal handler that gives it
     all back exactly once."""
 
-    def __init__(self, runtime: ReceiptRuntime, library, item_uuid: str, now: int):
+    def __init__(self, runtime: ReceiptRuntime, library: _Lib, item_uuid: str, now: int) -> None:
         self.runtime = runtime
         self.library = library
         self.item_uuid = item_uuid
         self.now = now
-        self.start = None
+        self.start: float | None = None
         self.slot: TransferSlot | None = None
         self.reservation_id: int | None = None
         self.claimed = False
@@ -452,7 +468,7 @@ class _Receipt:
         self.handle: Any = None
         # The file call in progress (None between calls), for the operator's line.
         self.current_step: str | None = None
-        self.token_key = None
+        self.token_key: tuple[int, str] | None = None
         self.committed = False
         self.outcome = INTERRUPTED
         self._finished = False
@@ -464,7 +480,7 @@ class _Receipt:
             return self.now
         return self.now + int(self.runtime.monotonic() - self.start)
 
-    async def file_call(self, step: str, function, *args):
+    async def file_call[T](self, step: str, function: Callable[..., T], *args: object) -> T:
         """One file call of the receipt, named for the operator's line should it fail."""
         self.current_step = step
         result = await to_thread.run_sync(function, *args)
@@ -482,7 +498,8 @@ class _Receipt:
             or self.current_step is None
         ):
             return
-        key = (self.current_step, errno.errorcode.get(exc.errno, "unknown error"))
+        name = None if exc.errno is None else errno.errorcode.get(exc.errno)
+        key = (self.current_step, name or "unknown error")
         if key in self.runtime.write_failures_logged:
             return
         self.runtime.write_failures_logged.add(key)
@@ -517,7 +534,9 @@ class _Receipt:
             exc=refusal,
         )
 
-    async def _step(self, name: str, function, *args, **kwargs) -> Exception | None:
+    async def _step(
+        self, name: str, function: Callable[..., object], *args: object, **kwargs: object
+    ) -> Exception | None:
         """One guarded sub-step of finish: a failure is logged by type only and
         returned; None when the step ran without an error."""
         try:
@@ -556,7 +575,8 @@ class _Receipt:
             if self.part is not None:
                 part_left = not await self._removed("remove_part", self.part)
             if self.source_created and not self.committed:
-                source_left = not await self._removed("remove_source", self.source)
+                source = not_none(self.source, "the source path")
+                source_left = not await self._removed("remove_source", source)
             cleaned = not (part_left or source_left)
             end = self.outcome
             if not cleaned:
@@ -595,12 +615,16 @@ class _Receipt:
             if release_refused is not None:
                 self._hand_late(end_write, release_refused, self.reservation_id, ended=True)
 
-    def _hand_late(self, end_write, exc: Exception, reservation_id, *, ended: bool = False) -> None:
+    def _hand_late(
+        self, end_write: _Write, exc: Exception, reservation_id: int | None, *, ended: bool = False
+    ) -> None:
         """The refused closing write (``ended``: only its release) is done later by the list."""
         line = (_release_refused_line if ended else _end_refused_line)(exc)
-        if line is not None and self.runtime.waiting_work is not None:
+        waiting = self.runtime.waiting_work
+        if line is not None and waiting is not None:
             _LateEnd(
                 self.runtime,
+                waiting,
                 self.library.owner_id,
                 self.item_uuid,
                 end_write,
@@ -611,7 +635,7 @@ class _Receipt:
             ).wait(line)
 
 
-def _end_refused_line(exc) -> str | None:
+def _end_refused_line(exc: Exception) -> str | None:
     """The operator line of a closing write the database refused for a full
     disk or for being busy, or for any other database error; None for an error
     that is not the database's (it is not tried later)."""
@@ -624,7 +648,7 @@ def _end_refused_line(exc) -> str | None:
     return None
 
 
-def _release_refused_line(exc) -> str | None:
+def _release_refused_line(exc: Exception) -> str | None:
     """The same for the release that follows a closing write that landed."""
     if is_disk_full(exc):
         return RELEASE_REFUSED_LINE
@@ -646,16 +670,17 @@ class _LateEnd:
     def __init__(
         self,
         runtime: ReceiptRuntime,
-        owner_id,
+        waiting: WaitingWork,
+        owner_id: int,
         item_uuid: str,
-        end_write,
-        reservation_id,
-        stamp,
+        end_write: _Write,
+        reservation_id: int | None,
+        stamp: Callable[[], int],
         *,
         part_path: str | None = None,
         ended: bool = False,
-    ):
-        self._waiting = runtime.waiting_work
+    ) -> None:
+        self._waiting = waiting
         self._ledger = runtime.ledger
         self._end_write = end_write
         self._reservation_id = reservation_id
@@ -700,7 +725,7 @@ class _LateEnd:
             if not self._ended:
                 # True: it landed; False: the claim moved on. Either way, as in
                 # finish, the reservation of this attempt goes next.
-                self._end_write(now=self._stamp())
+                not_none(self._end_write, "the closing write")(now=self._stamp())
                 self._ended = True
                 # From here only the release is owed: its refusal names the release.
                 self._line_for = _release_refused_line
@@ -716,7 +741,9 @@ class _LateEnd:
         self._end()
 
 
-async def _read_blocks(stream, token, runtime: ReceiptRuntime, expected_bytes: int, sink) -> None:
+async def _read_blocks(
+    stream: _Chunks, token: _Token, runtime: ReceiptRuntime, expected_bytes: int, sink: _Sink
+) -> None:
     """The one body reader: chunks (watched for cancel and idle, capped at the
     allocated size) re-cut into blocks of ``runtime.chunk_size`` and handed to
     ``sink``. The write path and the verify-only path differ only in the sink."""
@@ -745,7 +772,14 @@ def _error_for(receipt: "_Receipt", exc: Exception) -> UploadError | None:
 
 
 async def _verify_content(
-    runtime, library, item_uuid, stream, row, *, session_hash: str, now: int
+    runtime: ReceiptRuntime,
+    library: _Lib,
+    item_uuid: str,
+    stream: _Chunks,
+    row: dict,
+    *,
+    session_hash: str,
+    now: int,
 ) -> dict:
     """Content sent again for a completed receipt: read it through the same
     reader, hash it, and answer the item's current status when it is the
@@ -775,7 +809,7 @@ async def _verify_content(
         raise error from None
     finally:
         await receipt.finish()
-    return await _current_item(library, item_uuid)
+    return not_none(await _current_item(library, item_uuid), "the received item")
 
 
 def _refusal_for_state(state: str | None) -> UploadError:
@@ -802,7 +836,7 @@ def _check_declared_length(declared: str | None, expected: int) -> None:
         raise upload_length_mismatch()
 
 
-async def _raise_if_lost(library, item_uuid: str, *, always: bool = False) -> None:
+async def _raise_if_lost(library: _Lib, item_uuid: str, *, always: bool = False) -> None:
     """The transfer's durable guard failed (or is being re-checked): end it as
     cancelled if the item was cancelled, else as interrupted. Without
     ``always`` nothing is raised while the item is still receiving."""
@@ -816,8 +850,8 @@ async def _raise_if_lost(library, item_uuid: str, *, always: bool = False) -> No
 
 async def receive_content(
     runtime: ReceiptRuntime,
-    library,
-    limits,
+    library: _Lib,
+    limits: UploadLimitsInfo,
     item_uuid: str,
     stream: AsyncIterator[bytes],
     *,
@@ -845,7 +879,15 @@ async def receive_content(
 
 
 async def _receive_allocated(
-    runtime, library, limits, item_uuid, stream, row, *, session_hash: str, now: int
+    runtime: ReceiptRuntime,
+    library: _Lib,
+    limits: UploadLimitsInfo,
+    item_uuid: str,
+    stream: _Chunks,
+    row: dict,
+    *,
+    session_hash: str,
+    now: int,
 ) -> dict:
     """The receipt of an allocated item: slot, reservation, claim, streamed
     write, verification, atomic rename and commit, ending through the one
@@ -873,10 +915,12 @@ async def _receive_allocated(
         raise error from None
     finally:
         await receipt.finish()
-    return await _current_item(library, item_uuid)
+    return not_none(await _current_item(library, item_uuid), "the received item")
 
 
-async def _reserve(runtime, library, item_uuid: str, expected_bytes: int) -> int:
+async def _reserve(
+    runtime: ReceiptRuntime, library: _Lib, item_uuid: str, expected_bytes: int
+) -> int:
     try:
         return await _shielded(
             runtime.ledger.reserve,
@@ -895,7 +939,7 @@ async def _reserve(runtime, library, item_uuid: str, expected_bytes: int) -> int
         raise upload_storage_refused(exc) from None
 
 
-async def _claim(receipt: _Receipt, row) -> tuple[Path, job_runtime.CancelToken]:
+async def _claim(receipt: _Receipt, row: dict) -> tuple[Path, job_runtime.CancelToken]:
     """Record the part path and claim the item; returns its folder and the transfer's token."""
     runtime, library, item_uuid = receipt.runtime, receipt.library, receipt.item_uuid
     # A server-made part name inside the row's own item dir.
@@ -925,7 +969,7 @@ async def _claim(receipt: _Receipt, row) -> tuple[Path, job_runtime.CancelToken]
 
 
 async def _write_part(
-    receipt: _Receipt, item_dir: Path, stream, token, expected_bytes: int
+    receipt: _Receipt, item_dir: Path, stream: _Chunks, token: _Token, expected_bytes: int
 ) -> tuple[int, str]:
     """Stream the body into the part file, recording progress;
     returns the bytes received and their SHA-256."""
@@ -936,7 +980,7 @@ async def _write_part(
 
     hasher = hashlib.sha256()
     received = 0
-    last_persisted = receipt.start
+    last_persisted = not_none(receipt.start, "the claim's start")
 
     async def write(block: bytes) -> None:
         nonlocal received, last_persisted
@@ -1008,7 +1052,7 @@ def _file_matches(path: Path, expected_bytes: int, expected_sha256: str) -> bool
     return digest.hexdigest() == expected_sha256
 
 
-def _source_remains(path, *, regular_only: bool = False) -> bool:
+def _source_remains(path: str, *, regular_only: bool = False) -> bool:
     """Gone only when verifiably so; a source that cannot be inspected stays counted."""
     try:
         mode = os.lstat(path).st_mode
@@ -1019,7 +1063,7 @@ def _source_remains(path, *, regular_only: bool = False) -> bool:
     return stat.S_ISREG(mode) if regular_only else True
 
 
-def _reservation_kept(reservation, uploads_root: Path) -> bool:
+def _reservation_kept(reservation: dict, uploads_root: Path) -> bool:
     """A path outside the owner's own folder keeps nothing; an ended item's keeps any file."""
     try:
         source_path, state = reservation["source_path"], reservation["state"]
@@ -1033,7 +1077,7 @@ def _reservation_kept(reservation, uploads_root: Path) -> bool:
 
 
 def reconcile_upload_receipts(
-    database, uploads_root: Path, *, boot_id: str, files: ReceiptFiles | None = None
+    database: Database, uploads_root: Path, *, boot_id: str, files: ReceiptFiles | None = None
 ) -> int:
     """Startup, before any transfer: settle or release what dead transfers left.
 
@@ -1048,7 +1092,7 @@ def reconcile_upload_receipts(
     now = int(time.time())
     advanced = returned = cleared = released = 0
 
-    def remove_owned(recorded, owner) -> bool:
+    def remove_owned(recorded: str | None, owner: int) -> bool:
         """True when nothing owned remains at ``recorded``. A path outside the
         owner's folder is never touched, and is not ours to keep recorded."""
         if not recorded:
@@ -1061,7 +1105,7 @@ def reconcile_upload_receipts(
             return True
         return remove_verified(files, path)
 
-    def return_dead(owner, item) -> bool:
+    def return_dead(owner: int, item: str) -> bool:
         """Receiving -> allocated with ``upload_interrupted``; its in-flight quota
         row goes. Only once nothing of the transfer is left on disk."""
         error = upload_interrupted()

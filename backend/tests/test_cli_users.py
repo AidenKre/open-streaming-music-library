@@ -6,9 +6,11 @@ bootstrap and refuses any schema version but the current one.
 """
 
 import os
+from pathlib import Path
 
 import pytest
 
+from app.config import Settings
 from app.core.storage_limit import StorageLimitKind
 from app.database.database import Database
 from app.database.schema import SchemaVersionRefused
@@ -36,7 +38,7 @@ DEFAULT_LIMIT = 100 * 1024**3
 
 
 @pytest.fixture
-def db(cli_admin_db):
+def db(cli_admin_db: Database) -> Database:
     return cli_admin_db
 
 
@@ -48,7 +50,7 @@ def _rows(out: str) -> dict[str, dict[str, str]]:
     return {row["username"]: row for row in rows}
 
 
-def _snapshot(path):
+def _snapshot(path: Path) -> tuple[bytes, int]:
     os.utime(path, ns=(PAST_NS, PAST_NS))
     return path.read_bytes(), path.stat().st_mtime_ns
 
@@ -56,7 +58,9 @@ def _snapshot(path):
 # --- users list ---------------------------------------------------------------
 
 
-def test_list_shows_every_user_with_flags_folder_dates_and_track_count(db, settings, tmp_path):
+def test_list_shows_every_user_with_flags_folder_dates_and_track_count(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     sam = add_user(db, "Sam", created_at=1_700_000_000)
     alex = add_user(db, "Alex")
     lucky = add_track(db, settings, sam, title="Lucky", track_number=1)
@@ -96,7 +100,9 @@ def test_list_shows_every_user_with_flags_folder_dates_and_track_count(db, setti
     assert rows["Sam"]["library_bytes"] == str(lucky.file_path.stat().st_size)
 
 
-def test_list_shows_the_use_and_the_limit_of_each_user(db, settings, tmp_path):
+def test_list_shows_the_use_and_the_limit_of_each_user(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     own = add_user(db, "Own")
     unlimited = add_user(db, "Unlimited")
     back = add_user(db, "Back")
@@ -117,7 +123,7 @@ def test_list_shows_the_use_and_the_limit_of_each_user(db, settings, tmp_path):
 
     rows = _rows(run_cli(settings, tmp_path, "users", "list").out)
 
-    def use(name):
+    def use(name: str) -> dict[str, str]:
         return {
             key: rows[name][key]
             for key in (
@@ -159,7 +165,9 @@ def test_list_shows_the_use_and_the_limit_of_each_user(db, settings, tmp_path):
     }
 
 
-def test_list_shows_no_limit_for_a_user_on_a_server_with_no_default(db, tmp_path, monkeypatch):
+def test_list_shows_no_limit_for_a_user_on_a_server_with_no_default(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     settings = cli_settings(tmp_path, storage_limit_default_bytes=None)
     add_user(db, "Sam")
@@ -170,7 +178,7 @@ def test_list_shows_no_limit_for_a_user_on_a_server_with_no_default(db, tmp_path
     assert rows["Sam"]["limit_source"] == "default"
 
 
-def test_list_shows_a_user_being_deleted(db, settings, tmp_path):
+def test_list_shows_a_user_being_deleted(db: Database, settings: Settings, tmp_path: Path) -> None:
     sam = add_user(db, "Sam")
     sql(db, "UPDATE users SET deleting_at = 1700000000 WHERE id = ?", (sam,))
 
@@ -179,7 +187,9 @@ def test_list_shows_a_user_being_deleted(db, settings, tmp_path):
     assert rows["Sam"]["deleting"] == "2023-11-14T22:13:20Z"
 
 
-def test_list_never_bootstraps_or_renames_the_admin(tmp_path, monkeypatch):
+def test_list_never_bootstraps_or_renames_the_admin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Admin env vars present and different: the CLI must not act on them."""
     monkeypatch.chdir(tmp_path)
     settings = cli_settings(
@@ -195,7 +205,9 @@ def test_list_never_bootstraps_or_renames_the_admin(tmp_path, monkeypatch):
     assert sql(db, "SELECT id, username, password_hash FROM users") == before
 
 
-def test_cli_loads_settings_from_the_environment_without_admin_vars(tmp_path, monkeypatch):
+def test_cli_loads_settings_from_the_environment_without_admin_vars(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """No ``settings`` passed: ``main`` builds ``Settings()`` itself, and works
     with none of the master-admin variables set."""
     monkeypatch.chdir(tmp_path)
@@ -236,7 +248,9 @@ COMMANDS = [
 
 
 @pytest.mark.parametrize("argv", COMMANDS)
-def test_every_command_refuses_a_missing_database_and_creates_nothing(settings, tmp_path, argv):
+def test_every_command_refuses_a_missing_database_and_creates_nothing(
+    settings: Settings, tmp_path: Path, argv: tuple[str, ...]
+) -> None:
     result = run_cli(settings, tmp_path, *argv, prompt=lambda _: "x" * 12, confirm=lambda _: "Sam")
 
     assert result.code == 1
@@ -246,7 +260,9 @@ def test_every_command_refuses_a_missing_database_and_creates_nothing(settings, 
 
 @pytest.mark.parametrize("argv", COMMANDS)
 @pytest.mark.parametrize("version", REFUSED_VERSIONS)
-def test_every_command_refuses_another_schema_version_untouched(settings, tmp_path, argv, version):
+def test_every_command_refuses_another_schema_version_untouched(
+    settings: Settings, tmp_path: Path, argv: tuple[str, ...], version: int
+) -> None:
     path = database_file(settings)
     make_database_at(path, version)
     before = _snapshot(path)
@@ -266,12 +282,14 @@ def test_every_command_refuses_another_schema_version_untouched(settings, tmp_pa
     assert sorted(os.listdir(path.parent)) == listing
 
 
-def _snapshot_now(path):
+def _snapshot_now(path: Path) -> tuple[bytes, int]:
     return path.read_bytes(), path.stat().st_mtime_ns
 
 
 @pytest.mark.parametrize("argv", COMMANDS)
-def test_every_command_refuses_a_non_sqlite_file(settings, tmp_path, argv):
+def test_every_command_refuses_a_non_sqlite_file(
+    settings: Settings, tmp_path: Path, argv: tuple[str, ...]
+) -> None:
     path = database_file(settings)
     path.parent.mkdir(parents=True)
     path.write_bytes(b"not a database" * 500)
@@ -284,7 +302,9 @@ def test_every_command_refuses_a_non_sqlite_file(settings, tmp_path, argv):
     assert _snapshot_now(path) == before
 
 
-def test_an_unknown_command_is_a_usage_error(db, settings, tmp_path):
+def test_an_unknown_command_is_a_usage_error(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     result = run_cli(settings, tmp_path, "users", "promote", "Sam")
 
     assert result.code == 2
