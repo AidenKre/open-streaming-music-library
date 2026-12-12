@@ -681,9 +681,9 @@ class ApiClient {
           },
           onError: (Object error, StackTrace stackTrace) {
             bodyError ??= error;
-            inner?.cancel();
+            unawaited(inner?.cancel());
             wrapper.addError(error, stackTrace);
-            wrapper.close();
+            unawaited(wrapper.close());
           },
           onDone: wrapper.close,
           cancelOnError: true,
@@ -698,12 +698,14 @@ class ApiClient {
     void abort() {
       if (wasAborted) return;
       wasAborted = true;
-      inner?.cancel();
-      if (!wrapper.isClosed) wrapper.close();
+      unawaited(inner?.cancel());
+      if (!wrapper.isClosed) unawaited(wrapper.close());
       aborted.complete();
     }
 
-    abortTrigger?.then((_) => abort(), onError: (Object _) => abort());
+    unawaited(
+      abortTrigger?.then((_) => abort(), onError: (Object _) => abort()),
+    );
 
     final request = _StreamedPut(uri, wrapper.stream, aborted.future, length)
       ..headers.addAll({
@@ -777,7 +779,7 @@ class ApiClient {
         final room = limit - out.length;
         out.add(chunk.length <= room ? chunk : chunk.sublist(0, room));
         if (out.length >= limit && !done.isCompleted) {
-          sub.cancel();
+          unawaited(sub.cancel());
           done.complete(out.takeBytes());
         }
       },
@@ -789,11 +791,13 @@ class ApiClient {
       },
       cancelOnError: true,
     );
-    abort?.then((_) {
-      if (done.isCompleted) return;
-      sub.cancel();
-      done.completeError(const UploadTransferAborted());
-    });
+    unawaited(
+      abort?.then((_) {
+        if (done.isCompleted) return;
+        unawaited(sub.cancel());
+        done.completeError(const UploadTransferAborted());
+      }),
+    );
     return done.future;
   }
 

@@ -45,7 +45,7 @@ class LastfmService extends AsyncNotifier<LastfmAccount> {
   int _builds = 0;
 
   void _disarm() {
-    _rearm?.cancel();
+    unawaited(_rearm?.cancel());
     _rearm = null;
   }
 
@@ -62,9 +62,11 @@ class LastfmService extends AsyncNotifier<LastfmAccount> {
       _disarm();
       // After the failed read has been delivered, not instead of it.
       final builds = _builds;
-      Future.microtask(() {
-        if (ref.mounted && builds == _builds) ref.invalidateSelf();
-      });
+      unawaited(
+        Future.microtask(() {
+          if (ref.mounted && builds == _builds) ref.invalidateSelf();
+        }),
+      );
     }
   }
 

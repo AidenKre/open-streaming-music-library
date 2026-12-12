@@ -46,11 +46,13 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
   void initState() {
     super.initState();
     _controls = ref.read(uploadReviewControllerFactoryProvider)();
-    _controls.start(
-      widget.batchUuid,
-      startAt: widget.startAt,
-      moreBatches: widget.moreBatches,
-      runId: widget.runId,
+    unawaited(
+      _controls.start(
+        widget.batchUuid,
+        startAt: widget.startAt,
+        moreBatches: widget.moreBatches,
+        runId: widget.runId,
+      ),
     );
   }
 
@@ -66,60 +68,67 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
     final itemUuid = _controls.current?.itemUuid;
     final reviewVersion = _controls.current?.reviewVersion;
     var write = false;
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheet) => StatefulBuilder(
-        builder: (context, setState) => SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'The reviewed tags go into your library, and the file keeps '
-                  'its own tags. Turn on the switch to also write them into '
-                  'the imported copy. Your original file is never changed.',
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Write these tags into the imported file'),
-                  subtitle: Text(switch (supported) {
-                    false => "This file type can't take written tags.",
-                    null =>
-                      "It isn't known yet whether this file can take written "
-                          'tags. The server checks when you import.',
-                    true => 'Your original file is never changed.',
-                  }),
-                  value: supported == false ? false : write,
-                  onChanged: supported == false
-                      ? null
-                      : (v) => setState(() => write = v),
-                ),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.of(sheet).pop(),
-                      child: const Text('Back'),
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (sheet) => StatefulBuilder(
+          builder: (context, setState) => SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'The reviewed tags go into your library, and the file '
+                    'keeps its own tags. Turn on the switch to also write '
+                    'them into the imported copy. Your original file is '
+                    'never changed.',
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Write these tags into the imported file',
                     ),
-                    FilledButton(
-                      onPressed: () {
-                        if (itemUuid != null && reviewVersion != null) {
-                          _controls.confirm(
-                            itemUuid: itemUuid,
-                            reviewVersion: reviewVersion,
-                            writeTags: write,
-                          );
-                        }
-                        Navigator.of(sheet).pop();
-                      },
-                      child: const Text('Import'),
-                    ),
-                  ],
-                ),
-              ],
+                    subtitle: Text(switch (supported) {
+                      false => "This file type can't take written tags.",
+                      null =>
+                        "It isn't known yet whether this file can take written "
+                            'tags. The server checks when you import.',
+                      true => 'Your original file is never changed.',
+                    }),
+                    value: supported == false ? false : write,
+                    onChanged: supported == false
+                        ? null
+                        : (v) => setState(() => write = v),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(sheet).pop(),
+                        child: const Text('Back'),
+                      ),
+                      FilledButton(
+                        onPressed: () {
+                          if (itemUuid != null && reviewVersion != null) {
+                            unawaited(
+                              _controls.confirm(
+                                itemUuid: itemUuid,
+                                reviewVersion: reviewVersion,
+                                writeTags: write,
+                              ),
+                            );
+                          }
+                          Navigator.of(sheet).pop();
+                        },
+                        child: const Text('Import'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),

@@ -131,7 +131,10 @@ class LocalCoverArtStore implements LocalResettable {
         return await body();
       } finally {
         release.complete();
-        if (identical(_idTails[coverArtId], mine)) _idTails.remove(coverArtId);
+        if (identical(_idTails[coverArtId], mine)) {
+          // Only drops the entry: the removed future is not waited for.
+          unawaited(_idTails.remove(coverArtId));
+        }
       }
     });
   }

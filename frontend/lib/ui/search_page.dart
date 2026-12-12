@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/browse_filters.dart';
@@ -104,7 +106,7 @@ class SearchPageState extends ConsumerState<SearchPage> {
   void _onFiltersChanged() {
     if (!mounted) return;
     setState(() => _railReset++);
-    _search.rerun();
+    unawaited(_search.rerun());
   }
 
   void _onTextChanged(String raw) {
@@ -123,7 +125,7 @@ class SearchPageState extends ConsumerState<SearchPage> {
     // A results snapshot needs help after a download/delete (the controller
     // reads the listed rows again or re-searches; no-op while inactive).
     ref.listen(downloadStatusVersionProvider, (_, _) {
-      _search.onDownloadStatusChanged();
+      unawaited(_search.onDownloadStatusChanged());
     });
 
     // The shell owns the top bar (shown while Search is at its root) and

@@ -158,8 +158,8 @@ class HomeController extends ChangeNotifier implements HomeControls {
   bool _stale(int generation) => _disposed || generation != _generation;
 
   void _cancel() {
-    _mainSub?.cancel();
-    _probeSub?.cancel();
+    unawaited(_mainSub?.cancel());
+    unawaited(_probeSub?.cancel());
     _mainSub = null;
     _probeSub = null;
   }

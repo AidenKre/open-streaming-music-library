@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -251,7 +253,7 @@ class AppShellState extends ConsumerState<AppShell> {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         // maybePop: the tab's top route may refuse (its own PopScope).
-        _navigator(_tab)?.maybePop();
+        unawaited(_navigator(_tab)?.maybePop());
       },
       // Snackbars float above the bottom chrome.
       child: Theme(

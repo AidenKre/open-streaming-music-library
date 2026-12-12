@@ -46,7 +46,7 @@ class _GetInfoPageState extends ConsumerState<GetInfoPage> {
   @override
   void initState() {
     super.initState();
-    _loadPendingWriteMode();
+    unawaited(_loadPendingWriteMode());
   }
 
   /// Reflect a queued `db_and_master` edit so reopening Get Info shows the

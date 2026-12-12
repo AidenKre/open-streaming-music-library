@@ -63,6 +63,7 @@ Stream<T> watchTables<T>(
       cancelled = true;
       await updates?.cancel();
       updates = null;
+      unawaited(controller.close());
     },
   );
   return controller.stream;

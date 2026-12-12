@@ -161,16 +161,16 @@ class ListeningStatsController extends ChangeNotifier
     if (_disposed) return;
     final generation = ++_generation;
     final range = _range;
-    _freshness?.cancel();
+    unawaited(_freshness?.cancel());
     _freshness = null;
-    _watch?.cancel();
+    unawaited(_watch?.cancel());
     _watch = null;
     _token = null;
     _topLists = null;
     _notice = SnapshotStaleness.fresh;
     _state = const StatsLoading();
     notifyListeners();
-    _load(generation, range);
+    unawaited(_load(generation, range));
   }
 
   Future<void> _load(int generation, StatsRange range) async {
@@ -236,8 +236,8 @@ class ListeningStatsController extends ChangeNotifier
     if (_disposed) return;
     _generation++;
     _disposed = true;
-    _freshness?.cancel();
-    _watch?.cancel();
+    unawaited(_freshness?.cancel());
+    unawaited(_watch?.cancel());
     super.dispose();
   }
 }

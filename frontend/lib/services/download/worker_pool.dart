@@ -122,7 +122,8 @@ class WorkerPool {
           // Only this worker's own entry: an abandoned worker finishing late
           // must not drop a newer worker's.
           if (identical(_activeWorkers[uuidId], worker)) {
-            _activeWorkers.remove(uuidId);
+            // Only drops the entry: the removed future is not waited for.
+            unawaited(_activeWorkers.remove(uuidId));
           }
           try {
             _onWorkerFinished?.call(uuidId);
@@ -212,7 +213,10 @@ class WorkerPool {
     // so a late commit is refused, and a later fence must not wait on it.
     // Only those waited for: a worker started during the wait stays tracked.
     waitedFor.forEach((uuid, worker) {
-      if (identical(_activeWorkers[uuid], worker)) _activeWorkers.remove(uuid);
+      if (identical(_activeWorkers[uuid], worker)) {
+        // Only drops the entry: the removed future is not waited for.
+        unawaited(_activeWorkers.remove(uuid));
+      }
     });
 
     _activeCount = 0;

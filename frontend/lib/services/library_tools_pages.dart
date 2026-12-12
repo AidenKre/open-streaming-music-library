@@ -1,5 +1,7 @@
 // What the library-tools pages (Possible duplicates and Deletion history)
 // share. Model code: nothing from ui/.
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/api/gated_send.dart';
@@ -100,14 +102,16 @@ class ReloadWhenVerified {
   void arm() {
     if (_awaiting) return;
     _awaiting = true;
-    _whenVerified().then(
-      (_) {
-        _awaiting = false;
-        _onVerified();
-      },
-      onError: (Object _) {
-        _awaiting = false;
-      },
+    unawaited(
+      _whenVerified().then(
+        (_) {
+          _awaiting = false;
+          _onVerified();
+        },
+        onError: (Object _) {
+          _awaiting = false;
+        },
+      ),
     );
   }
 }

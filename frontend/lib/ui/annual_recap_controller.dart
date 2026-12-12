@@ -135,7 +135,7 @@ class AnnualRecapController extends ChangeNotifier
     _failed = false;
     _loading = true;
     notifyListeners();
-    _read(generation, year);
+    unawaited(_read(generation, year));
   }
 
   bool _stale(int generation) => _disposed || generation != _generation;

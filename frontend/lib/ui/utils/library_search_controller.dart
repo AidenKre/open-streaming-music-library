@@ -268,7 +268,7 @@ class LibrarySearchController extends ChangeNotifier
   void _commit(String query) {
     if (_disposed || query == _query) return;
     _query = query;
-    _search();
+    unawaited(_search());
   }
 
   Future<void> _search() async {

@@ -130,7 +130,9 @@ class AudioFocus {
       _refuse(transfer);
       return transfer.result.future;
     }
-    ack.then((_) => _complete(transfer), onError: (_) => _refuse(transfer));
+    unawaited(
+      ack.then((_) => _complete(transfer), onError: (_) => _refuse(transfer)),
+    );
     return transfer.result.future;
   }
 

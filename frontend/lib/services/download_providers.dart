@@ -136,7 +136,7 @@ final downloadStatusVersionProvider = StreamProvider<int>((ref) {
   manager.downloadStatusVersion.addListener(listener);
   ref.onDispose(() {
     manager.downloadStatusVersion.removeListener(listener);
-    controller.close();
+    unawaited(controller.close());
   });
   return controller.stream;
 });

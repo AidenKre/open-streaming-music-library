@@ -217,7 +217,7 @@ class ListeningRankingController
   }
 
   void _watchLoaded() {
-    _watch?.cancel();
+    unawaited(_watch?.cancel());
     _watch = null;
     if (_entries.isEmpty) return;
     final ids = [for (final e in _entries) e.entity];
@@ -250,7 +250,7 @@ class ListeningRankingController
 
   @override
   void cancelLoaded() {
-    _watch?.cancel();
+    unawaited(_watch?.cancel());
     _watch = null;
   }
 }

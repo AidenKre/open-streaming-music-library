@@ -24,7 +24,7 @@ class _ServerBlockWatch {
 
   /// The scope is being disposed.
   void dispose() {
-    _gateWatch?.cancel();
+    unawaited(_gateWatch?.cancel());
     _serverBlocked.dispose();
   }
 

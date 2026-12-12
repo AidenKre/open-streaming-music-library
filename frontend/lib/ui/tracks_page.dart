@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app_info.dart';
@@ -85,7 +87,9 @@ class _TracksPageState extends ConsumerState<TracksPage>
   }
 
   void _refreshLibrary() {
-    Future.microtask(() => ref.read(browseControlsProvider).refreshLibrary());
+    unawaited(
+      Future.microtask(() => ref.read(browseControlsProvider).refreshLibrary()),
+    );
   }
 
   @override

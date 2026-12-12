@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:frontend/services/uploads/upload_zip_children.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart' show UploadRow;
@@ -34,7 +36,9 @@ class _UploadChildrenPageState extends State<UploadChildrenPage> {
   /// this page is still open.
   void _reviewed() {
     if (!mounted) return;
-    controls.loadChildren(parent.batchUuid, parent.itemUuid, quiet: true);
+    unawaited(
+      controls.loadChildren(parent.batchUuid, parent.itemUuid, quiet: true),
+    );
   }
 
   @override
@@ -197,7 +201,7 @@ class _Files extends StatelessWidget {
                 );
         }
         if (more && !moreFailed && i >= count - _nearEnd) {
-          controls.loadMoreChildren(parent.itemUuid);
+          unawaited(controls.loadMoreChildren(parent.itemUuid));
         }
         if (i > count && moreFailed) return _moreFailedRow();
         if (i > count) {

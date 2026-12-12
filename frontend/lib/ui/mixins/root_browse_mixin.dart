@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/browse_filters.dart';
@@ -87,7 +89,7 @@ mixin RootBrowseMixin<W extends ConsumerStatefulWidget, T>
     // The browse window is a live query and updates itself; search results
     // are a snapshot and need help.
     ref.listen(downloadStatusVersionProvider, (_, _) {
-      if (isSearchMode) search.onDownloadStatusChanged();
+      if (isSearchMode) unawaited(search.onDownloadStatusChanged());
     });
   }
 
@@ -98,7 +100,7 @@ mixin RootBrowseMixin<W extends ConsumerStatefulWidget, T>
     if (!mounted) return;
     setState(() {});
     if (isSearchMode) {
-      search.rerun();
+      unawaited(search.rerun());
     } else {
       refresh();
     }
