@@ -1,5 +1,7 @@
 """Typed errors of the upload API. The one home for upload API errors."""
 
+from collections.abc import Mapping
+
 from app.core.api_errors import ApiError
 from app.core.byte_sizes import format_bytes
 from app.core.permission_refusal import PERMISSION_REFUSED_MESSAGE
@@ -326,7 +328,7 @@ def upload_archive_children_held(state: str) -> UploadError:
 
 
 # The preview of a staged source.
-def range_not_satisfiable(headers: dict[str, str] | None = None) -> UploadError:
+def range_not_satisfiable(headers: Mapping[str, str] | None = None) -> UploadError:
     return UploadError(
         416,
         "range_not_satisfiable",

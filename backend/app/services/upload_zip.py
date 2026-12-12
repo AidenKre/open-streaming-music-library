@@ -214,13 +214,15 @@ def _bounded_zip(fp, limits) -> zipfile.ZipFile:
     fp.seek(0)
     # Private helper, but it bounds ZipFile's in-memory
     # parse of the central directory before it happens.
-    endrec = zipfile._EndRecData(fp)
+    # Reason: zipfile's private end-record reader is not in the stubs.
+    endrec = zipfile._EndRecData(fp)  # pyright: ignore[reportAttributeAccessIssue]
     if endrec is None:
         raise ValidationFailed(errors.upload_archive_invalid())
-    if (
-        endrec[zipfile._ECD_ENTRIES_TOTAL] > cap
-        or endrec[zipfile._ECD_SIZE] > cap * limits.central_directory_bytes_per_member
-    ):
+    # Reason: the end record's private index constants are not in the stubs.
+    entries = zipfile._ECD_ENTRIES_TOTAL  # pyright: ignore[reportAttributeAccessIssue]
+    # Reason: the end record's private index constants are not in the stubs.
+    size = zipfile._ECD_SIZE  # pyright: ignore[reportAttributeAccessIssue]
+    if endrec[entries] > cap or endrec[size] > cap * limits.central_directory_bytes_per_member:
         raise ValidationFailed(errors.upload_archive_too_many_members())
     fp.seek(0)
     return zipfile.ZipFile(fp)
@@ -665,6 +667,7 @@ class ZipExpander:
     def _write_manifest(self, run, plan):
         """The archive's children, the manifest written in chunks; None when the run is stale."""
         names = [(m.name, m.declared_bytes) for m in plan.members]
+        children = None  # the range has at least one start
         for start in range(0, max(len(names), 1), database_core.ROWS_PER_TRANSACTION):
             children = self._database.ensure_upload_manifest(
                 owner_id=run.owner,

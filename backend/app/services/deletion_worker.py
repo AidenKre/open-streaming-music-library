@@ -7,11 +7,13 @@ import os
 import re
 import stat
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import ClassVar
 
 from app.core.durable_fs import fsync_dir
+from app.core.invariant import not_none
 from app.core.owner import ANY_OWNER
 from app.core.permission_refusal import OPEN_FOR_WRITING, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
@@ -115,7 +117,7 @@ class DeletionExecutor:
         # key -> (item, the error that led to its failed release)
         self._unreleased: dict[tuple, tuple[dict, Exception]] = {}
         # (job key, cleanup closure) of committed deletions waiting for a durable point.
-        self._deferred: list[tuple[tuple, object]] = []
+        self._deferred: list[tuple[tuple, Callable[[], object]]] = []
 
     @property
     def track_locks(self):
@@ -339,16 +341,17 @@ class DeletionExecutor:
         original = Path(facts["file_path"])
         owner_quarantine = quarantine_dir(self._music_library_dir, owner)
         suffix = original.suffix if _EXTENSION.match(original.suffix) else ""
-        quarantine = owner_quarantine / item["operation_uuid"] / f"{item['uuid_id']}{suffix}"
+        target = owner_quarantine / item["operation_uuid"] / f"{item['uuid_id']}{suffix}"
         identity = None
-        if missing:
-            quarantine = None  # no file to move: the journal names no quarantine
-        else:
+        quarantine = None  # missing: no file to move, the journal names no quarantine
+        if not missing:
             try:
-                assert_within(quarantine, owner_quarantine)
+                assert_within(target, owner_quarantine)
             except PathEscapesRoot:
                 return self._finish(item, "failed", error="path_rejected"), None
-            identity = (verdict.st.st_dev, verdict.st.st_ino, verdict.st.st_size)
+            st = not_none(verdict.st, "an OK master's stat")
+            identity = (st.st_dev, st.st_ino, st.st_size)
+            quarantine = target
         key = {
             "owner_id": owner,
             "operation_uuid": item["operation_uuid"],
@@ -377,7 +380,7 @@ class DeletionExecutor:
         try:
             if not missing:
                 try:
-                    move = file_ops.move_file(original, quarantine)
+                    move = file_ops.move_file(original, target)
                 # Reason: A raise while moving, such as EACCES on the paths, is a failed move.
                 except Exception as exc:  # noqa: BLE001
                     # A raise (e.g. EACCES while looking at the paths) is a failed move.
@@ -387,11 +390,11 @@ class DeletionExecutor:
                     if move.refusal is not None:
                         self._report_refused_move(owner, user, move.refusal, original)
                     return self._rename_failed(deletion, refused=move.refusal is not None), None
-                if not is_journaled_file(quarantine, identity):
+                if not is_journaled_file(target, identity):
                     # Replaced by an outside rename after our lstat: commit
                     # nothing and put back what this call just moved.
                     return self._put_back(deletion, "conflict", prove_identity=None), None
-                fsync_dir(quarantine.parent)
+                fsync_dir(target.parent)
                 fsync_dir(original.parent)
                 self._at("after_rename")
                 try:
@@ -480,7 +483,7 @@ class DeletionExecutor:
             ):
                 cleared = True
                 with contextlib.suppress(OSError):
-                    os.rmdir(deletion.quarantine.parent)
+                    os.rmdir(not_none(deletion.quarantine, "the quarantine path").parent)
         # Reason: Any recovery error leaves the journal uncleared and the item is released held.
         except Exception as exc:  # noqa: BLE001
             logger.warning("deletion rename recovery failed: %s", type(exc).__name__)
@@ -586,7 +589,8 @@ class DeletionExecutor:
                 else:
                     if (
                         not stat.S_ISREG(st.st_mode)
-                        or (st.st_dev, st.st_ino, st.st_size) != deletion.identity[:3]
+                        or (st.st_dev, st.st_ino, st.st_size)
+                        != not_none(deletion.identity, "the master's identity")[:3]
                     ):
                         return
                     os.unlink(quarantine)

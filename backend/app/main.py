@@ -24,6 +24,7 @@ from app.core.internal_dirs import (
 from app.core.internal_dirs import (
     is_or_inside as _is_or_inside,
 )
+from app.core.invariant import not_none
 from app.core.job_runtime import CancelTokens
 from app.core.operator_log import operator_logger
 from app.database import (
@@ -880,7 +881,9 @@ def _start_import_watchers(
     )
     # The dispatcher is the single place per-owner pipelines are built
     # and cached; IMPORT_DIR feeds the master admin's.
-    organizer, ingestor = dispatcher.pipeline_for(database.get_user(app.state.admin_user_id))
+    admin = not_none(database.get_user(app.state.admin_user_id), "the master admin's row")
+    organizer, ingestor = dispatcher.pipeline_for(admin)
+
     app.state.organizer = organizer
     app.state.ingestor = ingestor
 

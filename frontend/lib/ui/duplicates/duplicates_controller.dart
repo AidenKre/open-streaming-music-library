@@ -214,7 +214,7 @@ class DuplicatesController extends ChangeNotifier
     );
     // Jobs started elsewhere count too.
     _watchJobs();
-    refresh();
+    unawaited(refresh());
   }
 
   final Ref _ref;
@@ -254,7 +254,7 @@ class DuplicatesController extends ChangeNotifier
     _filter = filter;
     _pairs = const [];
     _cursor = null;
-    _startListing();
+    unawaited(_startListing());
   }
 
   @override
@@ -319,7 +319,7 @@ class DuplicatesController extends ChangeNotifier
         (_listLoad == DuplicatesLoad.failed ||
             _listLoad == DuplicatesLoad.needsConnection);
     if (!owed) {
-      refresh();
+      unawaited(refresh());
       return;
     }
     _refusal = null;
