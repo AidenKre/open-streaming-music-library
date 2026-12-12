@@ -44,7 +44,7 @@ class _RecordingRunner extends SingleFlightRunner {
         backoff: BackoffSchedule(),
       );
   final requests = <(String, bool)>[];
-  var quiesced = 0;
+  int quiesced = 0;
   @override
   void request(String reason, {bool bypassBackoff = false}) =>
       requests.add((reason, bypassBackoff));
@@ -54,7 +54,7 @@ class _RecordingRunner extends SingleFlightRunner {
 
 class _InsertTriggers extends HistorySyncTriggers {
   _InsertTriggers() : super(request: (_) {});
-  var inserts = 0;
+  int inserts = 0;
   @override
   void localInsert() => inserts++;
 }

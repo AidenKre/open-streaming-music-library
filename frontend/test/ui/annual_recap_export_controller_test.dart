@@ -32,7 +32,7 @@ class _RecordingFiles extends RecapExportFiles {
   final _released = Completer<void>();
 
   /// How many releases were started.
-  var releases = 0;
+  int releases = 0;
 
   /// Completes when the real release (the removal of the held share folder)
   /// has finished.

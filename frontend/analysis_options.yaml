@@ -15,12 +15,14 @@ analyzer:
 
 linter:
   rules:
+    - always_declare_return_types
     - avoid_annotating_with_dynamic
     - directives_ordering
     - document_ignores
     - lines_longer_than_80_chars
     - only_throw_errors
     - prefer_final_locals
+    - type_annotate_public_apis
     - unnecessary_ignore
     - unnecessary_lambdas
 

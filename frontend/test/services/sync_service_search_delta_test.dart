@@ -100,7 +100,7 @@ class _Del extends _Op {
 /// row per execution of a batched statement).
 class _FtsRecorder extends QueryInterceptor {
   final statements = <String>[];
-  var rowsWritten = 0;
+  int rowsWritten = 0;
 
   void reset() {
     statements.clear();
@@ -217,7 +217,7 @@ class _Harness {
   final _FtsRecorder? recorder;
   late final String token;
   final pages = <int, Map<String, Object?>>{};
-  var revision = 0;
+  int revision = 0;
 
   /// Requests for an `after_revision` held here wait for the completer.
   final holds = <int, Completer<void>>{};

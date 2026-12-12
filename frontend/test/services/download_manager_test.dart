@@ -2537,7 +2537,7 @@ class _RecordingWarmService extends QueueWarmService {
 
 class _NoopQueueRepo implements QueueRepository {
   @override
-  noSuchMethod(Invocation invocation) =>
+  dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError(invocation.memberName.toString());
 }
 

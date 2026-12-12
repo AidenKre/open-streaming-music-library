@@ -316,7 +316,7 @@ Future<void> _settle() async {
 class _ReadControl extends QueryInterceptor {
   var _pause = false;
   var _fail = false;
-  var reached = Completer<void>();
+  Completer<void> reached = Completer<void>();
   var _release = Completer<void>();
 
   void pauseNext() {
@@ -337,7 +337,7 @@ class _ReadControl extends QueryInterceptor {
   var _failAfterPause = false;
 
   /// SELECTs that reached this interceptor.
-  var selects = 0;
+  int selects = 0;
 
   @override
   Future<List<Map<String, Object?>>> runSelect(

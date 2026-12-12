@@ -38,7 +38,7 @@ class _FakeQueueRepo implements QueueRepository {
   }
 
   @override
-  noSuchMethod(Invocation invocation) =>
+  dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError(invocation.memberName.toString());
 }
 
