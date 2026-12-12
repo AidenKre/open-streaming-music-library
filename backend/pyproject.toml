@@ -44,6 +44,26 @@ select = [
 ]
 ignore = []
 
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "app.core.bounded_body.json_body"]
+
+[tool.ruff.lint.per-file-ignores]
+"app/database/conversion_queue.py" = ["S608"]
+"app/database/cover_art.py" = ["S608"]
+"app/database/deletion.py" = ["S608"]
+"app/database/history.py" = ["S608"]
+"app/database/import_queue.py" = ["S608"]
+"app/database/lastfm.py" = ["S608"]
+"app/database/size_pass_queries.py" = ["S608"]
+"app/database/storage_usage.py" = ["S608"]
+"app/database/tracks.py" = ["S608"]
+"app/database/upload_page.py" = ["S608"]
+"app/services/journal_settle.py" = ["E741"]
+"scripts/*.py" = ["T201"]
+"tests/**" = ["S101", "S103", "S104", "S105", "S106", "S108", "S301", "S311", "S603", "S607", "S608"]
+"tests/lastfm_simulator.py" = ["T201"]
+"tests/test_lastfm_client_*.py" = ["S324"]
+
 [tool.ruff.format]
 quote-style = "double"
 

@@ -30,6 +30,11 @@ RUN_ALL = frozenset(
         ".github/workflows/checks.yml",
         "Makefile",
         "tools/check.py",
+        "tools/check_codegen.py",
+        "tools/check_coverage.py",
+        "tools/check_git.py",
+        "tools/check_select.py",
+        "tools/check_session.py",
         "tools/ci_scope.py",
         "tools/tests/test_ci_scope.py",
     }

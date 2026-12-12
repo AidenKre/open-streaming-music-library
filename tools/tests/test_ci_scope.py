@@ -76,6 +76,12 @@ def test_a_change_to_the_checks_themselves_checks_everything(root: Path, name: s
     assert (found.frontend, found.backend_macos) == ("mac", "mac")
 
 
+def test_every_module_of_the_check_script_is_one_of_the_checks_themselves() -> None:
+    modules = {f"tools/{path.name}" for path in (REPO / "tools").glob("check_*.py")}
+    assert modules
+    assert modules <= ci_scope.RUN_ALL
+
+
 def test_a_change_outside_the_app_and_the_server_needs_no_mac(root: Path) -> None:
     found = run(root, "README.md", "tools/floor_guard.py", ".github/workflows/guard.yml")
     assert found == ci_scope.Scope("none", "none", (), found.reasons)
