@@ -25,6 +25,8 @@ class FakeGit:
         self.calls.append(list(args))
         if self.changed is None:
             return subprocess.CompletedProcess(args, 128, "", "fatal: bad revision")
+        if args[0] == "merge-base":
+            return subprocess.CompletedProcess(args, 0, "fork-point\n", "")
         return subprocess.CompletedProcess(args, 0, "".join(f"{n}\0" for n in self.changed), "")
 
 
@@ -53,7 +55,8 @@ def test_the_diff_is_the_whole_pull_request_with_deletions_and_both_sides_of_a_r
     git = FakeGit(["a.py", "b.py"])
     assert ci_scope.changed_files("origin/main", git) == ["a.py", "b.py"]
     assert git.calls == [
-        ["diff", "-z", "--name-only", "--no-renames", "--merge-base", "origin/main", "HEAD"]
+        ["merge-base", "origin/main", "HEAD"],
+        ["diff", "-z", "--name-only", "--no-renames", "fork-point", "HEAD"],
     ]
 
 
@@ -204,6 +207,7 @@ MD_READERS: dict[str, str | None] = {
     "tools/tests/test_check_tests.py": None,
     "tools/tests/test_ci_scope.py": None,
     "tools/tests/test_floor_guard_ratchets.py": None,
+    "tools/tests/test_os_compare.py": None,
     "tools/tests/test_shape_check.py": None,
 }
 MD_NAME = re.compile(r"""["']([^"'\s]*\.md)["']""", re.IGNORECASE)
