@@ -10,6 +10,7 @@ import threading
 import time
 import uuid
 from pathlib import Path, PurePath
+from types import EllipsisType
 from typing import NamedTuple
 
 from app.core.disk_full import is_disk_full
@@ -259,7 +260,9 @@ class UploadPublisher:
         except Exception as e:  # noqa: BLE001
             log.warning("imported source cleanup incomplete: %s", type(e).__name__)
 
-    def _track(self, prepared: dict, final: Path, cover_art_id=...) -> Track:
+    def _track(
+        self, prepared: dict, final: Path, cover_art_id: int | EllipsisType | None = ...
+    ) -> Track:
         now = int(self._clock())
         meta = {k: v for k, v in json.loads(prepared["final_metadata"]).items() if k != "v"}
         if cover_art_id is not ...:
@@ -305,7 +308,7 @@ class UploadPublisher:
                 if attempt == 2:
                     raise
                 track = self._track(prepared, final, self._reregister_art(prepared, final))
-        return None
+        raise RuntimeError("the second insert neither returned nor raised")
 
     def _reregister_art(self, prepared: dict, final: Path):
         """The new cover art id (journaled), or None when the file has no usable art."""
@@ -427,7 +430,7 @@ class UploadPublisher:
                     None,
                 )
             )
-            if made_folder is None:
+            if refusal is None or made_folder is None:
                 raise _MoveFailed() from e
             # The folder-making step of the placement: the line names the folder it was made in.
             raise _MoveFailed() from upload_placement.DestinationRefused(
@@ -736,7 +739,7 @@ def probe_library_links(database, *, uploads_root, music_library_dir) -> list[in
                     operator_logger.warning(
                         "The music library of user %s could not be checked for hard links (%s).",
                         user["id"],
-                        errno.errorcode.get(e.errno, e.errno),
+                        None if e.errno is None else errno.errorcode.get(e.errno, e.errno),
                     )
                 continue
             if organizer.is_own_hard_link(scratch, name):

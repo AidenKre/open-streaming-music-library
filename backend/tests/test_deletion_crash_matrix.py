@@ -43,6 +43,7 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.rows import must
 
 UNCOMMITTED = ["acceptance", "after_claim", "after_journal", "after_rename", "after_moved"]
 COMMITTED = ["after_commit", "after_evict", "after_unlink"]
@@ -123,7 +124,10 @@ def test_an_uncommitted_deletion_is_rolled_back_and_requeued(world, point):
     assert state(world, op, uuid_id) == first
     assert first["journal"] is None and first["live"] and first["revision"] == rev
     assert first["tombstone"] is None
-    assert master.read_bytes() == original["bytes"] and os.lstat(master).st_ino == original["ino"]
+    assert (
+        master.read_bytes() == must(original)["bytes"]
+        and os.lstat(master).st_ino == must(original)["ino"]
+    )
     assert files_under(world.music / ".deleting") == {}
     assert first["item"]["status"] == "pending" and first["item"]["lease"] is None
     assert first["job"] == [("accepted",)]
@@ -133,7 +137,7 @@ def test_an_uncommitted_deletion_is_rolled_back_and_requeued(world, point):
 @pytest.mark.parametrize("point", COMMITTED)
 def test_a_committed_deletion_is_never_resurrected_and_its_cleanup_finishes(world, point):
     uuid_id, _rev, op, master, _original = crash(world, point)
-    tomb = tombstone(world, uuid_id)
+    tomb = must(tombstone(world, uuid_id))
 
     restart(world)
     first = state(world, op, uuid_id)
@@ -329,7 +333,7 @@ def test_a_cleanup_commit_lost_after_the_durable_point_finishes(world):
     make_executor(world, seam=snapshot_then_crash(snapshot, take_at="after_unlink")).run_one()
     tomb = tombstone(world, uuid_id)
     snapshot.restore()
-    assert journal(world, uuid_id)["stage"] == "committed"
+    assert must(journal(world, uuid_id))["stage"] == "committed"
 
     restart(world)
     first = state(world, op, uuid_id)
@@ -360,7 +364,7 @@ def test_a_restart_cut_at_its_durable_point_never_loses_the_master(world, monkey
                 snapshot, take_at="after_moved", crash_at_point="after_commit"
             ),
         ).run_one()
-    assert journal(world, uuid_id)["stage"] == "committed"
+    assert must(journal(world, uuid_id))["stage"] == "committed"
 
     with monkeypatch.context() as patch:
         patch.setattr(Database, "make_durable", _stop_at_the_durable_point, raising=False)

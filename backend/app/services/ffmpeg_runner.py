@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.disk_full import DISK_FULL_CATEGORY, output_says_disk_full
+from app.core.invariant import not_none
 
 logger = logging.getLogger(__name__)
 
@@ -570,7 +571,7 @@ def run_capture(
         ) from e
 
     deadline = time.monotonic() + timeout_s
-    use_registry = registry is not None and job_id is not None
+    registered = registry if job_id is not None else None
     out_chunks: list[bytes] = []
     out_total = 0
     err_chunks: list[bytes] = []
@@ -581,9 +582,10 @@ def run_capture(
         # Made inside the try: at descriptor exhaustion it can raise, and the
         # started child must still be killed and reaped by the finally.
         sel = selectors.DefaultSelector()
-        if use_registry:
-            registry.register(job_id, proc)
-        for pipe in (proc.stdout, proc.stderr):
+        if registered is not None:
+            registered.register(job_id, proc)
+        for stream in (proc.stdout, proc.stderr):
+            pipe = not_none(stream, "a piped stream")
             os.set_blocking(pipe.fileno(), False)
             sel.register(pipe, selectors.EVENT_READ)
         while sel.get_map():
@@ -633,5 +635,5 @@ def run_capture(
             for pipe in (proc.stdout, proc.stderr):
                 if pipe is not None:
                     pipe.close()
-            if use_registry:
-                registry.discard(job_id)
+            if registered is not None:
+                registered.discard(job_id)

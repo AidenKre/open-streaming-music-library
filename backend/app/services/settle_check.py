@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from app.core.disk_full import is_disk_full
+from app.core.invariant import not_none
 from app.library import Library
 from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.encoded_cache import evict_track_caches
@@ -148,7 +149,7 @@ class SettleCheck(WorkerThread):
                     else:
                         self._entries[uuid_id] = kept
             if result is Refresh.FULL:
-                self._waiting_work.wait(
+                not_none(self._waiting_work, "the list of waiting work").wait(
                     (self.thread_name, uuid_id),
                     signature,
                     FULL_LINE,
@@ -214,7 +215,7 @@ class SettleCheck(WorkerThread):
         self.run_due()
         return self._wait_s()
 
-    def _first_wait_s(self):
+    def _first_wait_s(self) -> float | None:
         return self._wait_s()
 
     def _wait(self, timeout):

@@ -28,6 +28,7 @@ from app.services.upload_validation import UploadValidationWorker, probe_upload
 from tests.identity_conversion_fixtures import _settled
 from tests.identity_worker_fakes import make_worker as make_identity_worker
 from tests.identity_worker_fixtures import add_track, make_db
+from tests.rows import must
 from tests.sqlite_helpers import sql_dicts
 from tests.tool_call_capture import ToolCalls, choices
 
@@ -646,7 +647,7 @@ def test_conversion_lossless_job(tmp_path, monkeypatch):
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     src = "<tmp>/owner/song.flac"
     converted = f"<tmp>/.staging/{track.uuid_id}.{job_id}.convert.m4a"
     tagged = f"<tmp>/.staging/{track.uuid_id}.{job_id}.tagged.m4a"

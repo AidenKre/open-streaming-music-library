@@ -37,6 +37,7 @@ from tests.identity_worker_fixtures import (
 )
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
+from tests.rows import must
 
 NOW = 1_800_000_000
 V1 = "matcher-v1"
@@ -111,7 +112,7 @@ def seed_pair(
 
 
 def store(db, uuid_id, matches, *, owner_id=None, generation=None, exact_state=None, version=V1):
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     return db.store_duplicate_candidates(
         uuid_id,
         generation=row["generation"] if generation is None else generation,
@@ -125,7 +126,7 @@ def store(db, uuid_id, matches, *, owner_id=None, generation=None, exact_state=N
 
 
 def find(db, uuid_id, owner_id=None):
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     subject = ExactAudioHash(
         row["exact_kind"],
         row["exact_digest"],
@@ -177,8 +178,8 @@ def test_a_match_is_stored_in_canonical_order_and_the_track_is_marked_matched(db
         "detected_at": NOW,
         "status": "open",
     }
-    assert identity(db, x)["match_state"] == "current"
-    assert identity(db, x)["matcher_version"] == V1
+    assert must(identity(db, x))["match_state"] == "current"
+    assert must(identity(db, x))["matcher_version"] == V1
 
 
 def test_either_side_finds_the_same_single_row(db):
@@ -234,7 +235,7 @@ def test_a_partner_deleted_between_find_and_upsert_is_skipped(db):
     assert store(db, x, matches) is True
 
     assert set(candidates(db)) == {pair(x, z)}
-    assert identity(db, x)["match_state"] == "current"
+    assert must(identity(db, x))["match_state"] == "current"
 
 
 def test_a_partner_of_another_owner_is_never_paired(db):
@@ -348,7 +349,7 @@ def test_nothing_is_removed_while_the_subject_itself_is_not_current(db, state):
     assert store(db, x, []) is True
 
     assert set(candidates(db)) == {pair(x, y)}
-    assert identity(db, x)["match_state"] == "current"
+    assert must(identity(db, x))["match_state"] == "current"
 
 
 def test_a_dismissed_pair_is_never_removed(db):
@@ -398,14 +399,14 @@ def test_pairs_not_involving_the_track_are_untouched(db):
 
 def _unchanged(db, x, y):
     assert candidates(db) == {}
-    assert identity(db, x)["match_state"] == "pending"
-    assert identity(db, x)["matcher_version"] is None
+    assert must(identity(db, x))["match_state"] == "pending"
+    assert must(identity(db, x))["matcher_version"] is None
 
 
 def test_a_bumped_generation_discards_the_result(db):
     x = track(db, "x")
     y = track(db, "y")
-    generation = identity(db, x)["generation"]
+    generation = must(identity(db, x))["generation"]
     set_identity(db, x, generation=generation + 1)
 
     assert store(db, x, [exact(y)], generation=generation) is False
@@ -426,7 +427,7 @@ def test_an_already_matched_row_is_not_rewritten(db):
 
     assert store(db, x, [exact(y)], version=V2) is False
     assert candidates(db) == {}
-    assert identity(db, x)["matcher_version"] == V1
+    assert must(identity(db, x))["matcher_version"] == V1
 
 
 def test_a_journal_row_discards_the_result(db):
@@ -450,7 +451,7 @@ def test_another_owner_cannot_store_for_the_track(db):
 @pytest.mark.parametrize("owner", [None, True, "1"])
 def test_the_store_requires_a_real_owner(db, owner):
     x = track(db, "x")
-    row = identity(db, x)
+    row = must(identity(db, x))
     with pytest.raises(TypeError):
         db.store_duplicate_candidates(
             x,

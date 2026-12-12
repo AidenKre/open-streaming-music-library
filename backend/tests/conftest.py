@@ -726,12 +726,13 @@ def _skip_fsync(fd) -> None:
 def _fcntl_without_full_flush(fd, cmd, *args):
     if cmd == _FULL_FLUSH:
         return 0
+    assert _REAL_FCNTL is not None
     return _REAL_FCNTL(fd, cmd, *args)
 
 
 # Installed once, at import, as the sqlite3 wrapper is.
 os.fsync = _skip_fsync
-if _FULL_FLUSH is not None:
+if fcntl is not None and _FULL_FLUSH is not None:
     fcntl.fcntl = _fcntl_without_full_flush
 
 

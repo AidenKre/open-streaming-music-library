@@ -25,6 +25,7 @@ import tests.conversion_fixtures as conv
 from app.services.track_edit import WriteMode
 from app.services.track_editor import PendingOldMasters, TrackEditor, reconcile_journal
 from tests.identity_editor_fixtures import _world
+from tests.rows import must
 from tests.test_journal_settle import C_TEMP, INITIAL, _add, _db_path, _rows, fake_read, run, world
 from tests.track_editor_fixtures import _db, _lib
 
@@ -108,7 +109,7 @@ def test_a_moving_edit_whose_first_flush_failed_goes_ahead_and_logs_one_line(
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
         revision, written = _move_edit(library, db, track)
 
-    assert written is True and revision == db.get_track_by_uuid(track.uuid_id).revision
+    assert written is True and revision == must(db.get_track_by_uuid(track.uuid_id)).revision
     assert db.get_track_file_path(track.uuid_id) == str(dest) and dest.exists()
     assert not audio.exists()  # the second point answered True: today's end state
     assert db.list_journal_entries() == []
@@ -151,7 +152,7 @@ def test_a_path_changing_conversion_flushes_its_journal_row_before_the_move(tmp_
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     assert seen == [
         (1, str(source), True, False),  # the row is in, nothing has moved, nothing committed
         (1, str(dest), True, True),  # after the commit, before the original goes (Part 1)
@@ -173,7 +174,7 @@ def test_a_conversion_whose_first_flush_failed_goes_ahead_and_logs_one_line(
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
         conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     assert db.get_track_file_path(track.uuid_id) == str(dest) and dest.exists()
     assert not source.exists()  # the second point answered True: today's end state
     assert db.list_journal_entries() == []

@@ -17,6 +17,7 @@ from app.services import track_editor as track_editor_mod
 from app.services.file_ops import MoveResult
 from app.services.track_edit import WriteMode
 from app.services.track_editor import TrackEditor, reconcile_journal
+from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _db, _lib, _make_audio
 
 requires_ffmpeg = pytest.mark.requires_ffmpeg
@@ -93,9 +94,9 @@ def test_a_case_only_edit_is_written_in_place(ci_tmp, fields, parts, expect_arti
     assert written is True
     stored = db.get_track_file_path(track.uuid_id)
     assert stored == str(audio)  # the spelling on disk
-    tags = metadata_mod.get_track_metadata(Path(stored))
+    tags = must(metadata_mod.get_track_metadata(Path(stored)))
     assert (tags.artist, tags.album) == (expect_artist, expect_album)
-    meta = db.get_track_by_uuid(track.uuid_id).metadata
+    meta = must(db.get_track_by_uuid(track.uuid_id)).metadata
     assert (meta.artist, meta.album) == (expect_artist, expect_album)
     # The folders keep their old capitals; nothing else in them is touched.
     assert _names(library / "owner") == [old_artist]
@@ -106,7 +107,7 @@ def test_a_case_only_edit_is_written_in_place(ci_tmp, fields, parts, expect_arti
 
     # The next edit of the track works too.
     _edit(db, library, track.uuid_id, {"title": "Next"})
-    assert metadata_mod.get_track_metadata(audio).title == "Next"
+    assert must(metadata_mod.get_track_metadata(audio)).title == "Next"
     assert db.get_track_file_path(track.uuid_id) == str(audio)
     _assert_clean(db, library)
 
@@ -121,9 +122,9 @@ def test_a_file_edit_after_a_database_only_case_fix_is_written_in_place(ci_tmp):
 
     assert written is True
     assert db.get_track_file_path(track.uuid_id) == str(audio)
-    tags = metadata_mod.get_track_metadata(audio)
+    tags = must(metadata_mod.get_track_metadata(audio))
     assert (tags.title, tags.artist) == ("New Title", "Metallica")
-    assert db.get_track_by_uuid(track.uuid_id).metadata.title == "New Title"
+    assert must(db.get_track_by_uuid(track.uuid_id)).metadata.title == "New Title"
     assert _names(library / "owner") == ["metallica"]
     _assert_clean(db, library)
 
@@ -138,14 +139,14 @@ def test_a_case_change_with_a_real_album_rename_moves_the_master(ci_tmp):
     stored = db.get_track_file_path(track.uuid_id)
     assert stored == str(new_path)
     assert Path(stored).exists()
-    assert metadata_mod.get_track_metadata(Path(stored)).album == "New"
+    assert must(metadata_mod.get_track_metadata(Path(stored))).album == "New"
     # The existing artist folder is reused under its old capitals.
     assert _names(library / "owner") == ["metallica"]
     assert _names(library / "owner" / "metallica") == ["New"]
     _assert_clean(db, library)
 
     _edit(db, library, track.uuid_id, {"title": "Next"})
-    assert metadata_mod.get_track_metadata(new_path).title == "Next"
+    assert must(metadata_mod.get_track_metadata(new_path)).title == "Next"
     _assert_clean(db, library)
 
 
@@ -168,7 +169,7 @@ def test_a_forced_case_only_relocate_never_deletes_the_new_master(ci_tmp, monkey
 
     stored = Path(db.get_track_file_path(track.uuid_id))
     assert stored.exists()
-    assert metadata_mod.get_track_metadata(stored).artist == "Metallica"
+    assert must(metadata_mod.get_track_metadata(stored)).artist == "Metallica"
     _assert_clean(db, library)
 
 
@@ -181,7 +182,7 @@ def test_a_folder_spelled_in_another_unicode_form_is_written_in_place(ci_tmp):
 
     stored = Path(db.get_track_file_path(track.uuid_id))
     assert stored.samefile(audio)
-    assert metadata_mod.get_track_metadata(stored).artist == "Beyonc\u00e9"
+    assert must(metadata_mod.get_track_metadata(stored)).artist == "Beyonc\u00e9"
     assert len(_names(library / "owner")) == 1
     _assert_clean(db, library)
 
@@ -204,7 +205,7 @@ def test_a_crash_before_the_in_place_replace_is_finished_by_recovery(ci_tmp, mon
     reconcile_journal(db, library)  # restart
 
     assert db.get_track_file_path(track.uuid_id) == str(audio)
-    assert metadata_mod.get_track_metadata(audio).artist == "Metallica"
+    assert must(metadata_mod.get_track_metadata(audio)).artist == "Metallica"
     _assert_clean(db, library)
 
 
@@ -220,7 +221,7 @@ def test_on_a_case_sensitive_disk_a_case_only_edit_moves_the_master(cs_tmp):
     assert written is True
     new_path = library / "owner" / "Metallica" / "Album" / "song.m4a"
     assert db.get_track_file_path(track.uuid_id) == str(new_path)
-    assert metadata_mod.get_track_metadata(new_path).artist == "Metallica"
+    assert must(metadata_mod.get_track_metadata(new_path)).artist == "Metallica"
     assert not audio.exists()
     assert _names(library / "owner") == ["Metallica"]
     _assert_clean(db, library)

@@ -17,6 +17,7 @@ from app.services.file_watcher import FileWatcher
 from app.services.import_outcome import ImportOutcome
 from tests.conftest import on_own_thread
 from tests.manual_clock import ManualClock
+from tests.rows import must
 from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
 
 # Every pool test runs on one core and on a large server.
@@ -345,7 +346,7 @@ class TestWaitingCount:
 
         count, oldest = watcher.waiting_count()
         assert count == 2
-        assert before <= oldest <= between
+        assert before <= must(oldest) <= between
 
     def test_a_file_deferred_with_tool_unavailable_keeps_counting_from_its_first_wait(
         self, tmp_path: Path
@@ -794,7 +795,7 @@ class TestALooseFileTakesOneBulkSlot:
         def on_file(p):
             seen["running"] = pool.running
             ingestion.does_music_pass_quick_check(p)
-            organizer.ctx.compute_identity(p, "mp3")
+            must(organizer.ctx.compute_identity)(p, "mp3")
             return ImportOutcome.IMPORTED
 
         watcher = self._watcher(tmp_path, on_file, pool)
@@ -2258,9 +2259,7 @@ class TestTheRegularLook:
 
         assert [
             r.getMessage() for r in caplog.records if "look at the import" in r.getMessage()
-        ] == [
-            "the regular look at the import folder failed (OSError)",
-        ]
+        ] == ["the regular look at the import folder failed (OSError)"]
         on_file.assert_called_once_with(users_song)
 
     def test_a_stop_between_two_looks_leaves_the_next_watchers_look_out(self, tmp_path: Path):
@@ -2301,7 +2300,7 @@ class TestTheRegularLook:
         look.start()
 
         assert look.join(5)
-        thread = look._thread
+        thread = must(look._thread)
         assert [name for name, _ in looks] == ["import", "user_imports"]
         assert {t for _, t in looks} == {thread} and thread is not threading.current_thread()
         assert thread.name == "import-folder-look" and thread.daemon

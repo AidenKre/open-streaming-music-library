@@ -52,6 +52,7 @@ from tests.deletion_world import (
     path_of,
     revision,
 )
+from tests.rows import must
 
 _JUDGEMENTS = ("check_master_path", "is_journaled_file", "quarantine_state", "put_back_file")
 _RECORDED_OS = ("replace", "rename", "link", "unlink", "rmdir", "mkdir")
@@ -217,7 +218,7 @@ class DeletionRig:
                 st = os.lstat(master)
                 label = "identity" if n == 1 else f"identity{n}"
                 self._identities[(st.st_dev, st.st_ino, st.st_size)] = f"<{label}>"
-            targets.append((uuid_id, revision(self.world, uuid_id) + delta))
+            targets.append((uuid_id, must(revision(self.world, uuid_id)) + delta))
         op = accept_job(self.world, *targets, owner=owner)
         ops = sum(1 for placeholder in self._names.values() if placeholder.startswith("<op"))
         self._names[op] = "<op>" if ops == 0 else f"<op{ops + 1}>"
@@ -294,7 +295,7 @@ class DeletionRig:
         """Run worker steps; each writes its outcome ("done", "idle", "error")."""
         for _ in range(times):
             line = self.begin("step")
-            self.end(line, self.worker.process_one())
+            self.end(line, must(self.worker).process_one())
 
     def janitor_pass(self):
         """The worker's periodic pass over committed journals."""

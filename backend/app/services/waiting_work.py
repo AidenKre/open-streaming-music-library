@@ -189,7 +189,7 @@ class WaitingWork(WorkerThread):
 
     # The list's thread: one pass when signalled (or at the latest after one
     # interval), at the list's own clock.
-    def _first_wait_s(self):
+    def _first_wait_s(self) -> float | None:
         return LOOK_INTERVAL_S
 
     def run_step(self):

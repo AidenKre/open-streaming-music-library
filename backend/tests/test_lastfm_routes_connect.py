@@ -29,6 +29,7 @@ from tests.lastfm_routes import (
     shared_rig,
 )
 from tests.lastfm_secrets import assert_no_secret, assert_secret_equal, valid_env
+from tests.rows import must
 
 CONNECT = f"{BASE}/connect"
 
@@ -114,7 +115,7 @@ def test_connect_stores_the_token_encrypted_with_a_ten_minute_expiry(lastfm_apps
 
         body = rig.client.post(CONNECT, json={}).json()
 
-        row = connection_row(rig, owner)
+        row = must(connection_row(rig, owner))
         assert body["expires_at"] == rig.wall.ms + TOKEN_LIFETIME_MS
         assert row["pending_token_expires_at"] == body["expires_at"]
         assert_no_secret(row["pending_token_enc"], "the stored token column")
@@ -129,7 +130,7 @@ def test_connect_stores_the_token_encrypted_with_a_ten_minute_expiry(lastfm_apps
 def test_the_database_file_holds_no_plaintext_token(lastfm_apps):
     with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
         assert rig.client.post(CONNECT, json={}).status_code == 200
-        assert connection_row(rig, admin_id(rig))["pending_token_enc"] is not None
+        assert must(connection_row(rig, admin_id(rig)))["pending_token_enc"] is not None
         rows(rig, "PRAGMA wal_checkpoint(TRUNCATE)")
 
         from pathlib import Path
@@ -344,7 +345,7 @@ def test_r1_another_users_disconnect_meanwhile_does_not_stop_my_connect(lastfm_a
         rig.fake.queue(reply)
 
         assert rig.client.post(CONNECT, json={}).status_code == 200
-        assert connection_row(rig, owner)["pending_token_enc"] is not None
+        assert must(connection_row(rig, owner))["pending_token_enc"] is not None
 
 
 def test_r1_a_disconnect_before_a_connect_does_not_stop_it(lastfm_apps):

@@ -10,10 +10,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import is_internal_path
+from app.core.invariant import not_none
 from app.core.log_text import escape_unprintable
 from app.core.operator_log import operator_logger
 from app.database import DatabaseError
@@ -242,7 +243,7 @@ class OrganizerContext:
     should_copy_files: bool
     add_to_database: Callable[[Track], bool]
     # (image bytes, owner id): one context serves one owner's import.
-    add_cover_art: Callable[[bytes, int], CoverArtAddResult] | None = None
+    add_cover_art: Callable[[bytes, int | None], CoverArtAddResult] | None = None
     release_cover_art: Callable[[int], bool] | None = None
     # Called once after a successful import with the track and the signature
     # the file was read at (settle check).
@@ -574,7 +575,7 @@ class Organizer:
             return ImportOutcome.DUPLICATE
         if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
             return ImportOutcome.DUPLICATE
-        if self.ctx.path_claimed(path):
+        if not_none(self.ctx.path_claimed, "path_claimed")(path):
             return ImportOutcome.DUPLICATE
         # The file may have changed since the folder was read.
         try:
@@ -700,7 +701,7 @@ class Organizer:
 
     def _choose_destination(
         self, base: Path, source: Path, incoming: Any
-    ) -> Path | ImportOutcome | _Leftover:
+    ) -> Path | Literal[ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN] | _Leftover:
         """``base`` when the name is free; DUPLICATE when it or any of its
         numbered names holds the same audio as ``source`` (ALREADY_IN when that
         file holds the very same bytes and a live track names it; a read error

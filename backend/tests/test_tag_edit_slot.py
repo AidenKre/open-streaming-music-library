@@ -26,7 +26,7 @@ from app.services.track_editor import NameInUse, TrackEditor
 from app.services.work_pool import WorkLevel
 from tests.manual_clock import ManualClock
 from tests.pool_rig import spy_pool_condition
-from tests.rows import MARKER, library_track
+from tests.rows import MARKER, library_track, must
 from tests.upload_commit_fixtures import FakeTagWriter
 
 ANSWER_KEYS_FILE = Path(__file__).parent / "contracts" / "answer_keys.json"
@@ -370,7 +370,7 @@ def test_every_error_path_releases_the_slot(raised, status, monkeypatch, open_ap
         handed = []
 
         def apply_edit(self, *args, slot=None, **kwargs):
-            handed.append((slot, slot.released, pool.running))
+            handed.append((slot, must(slot).released, pool.running))
             raise raised
 
         monkeypatch.setattr(TrackEditor, "apply_edit", apply_edit)

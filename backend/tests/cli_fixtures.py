@@ -22,6 +22,7 @@ from app.config import Settings
 from app.database.database import Database, DatabaseContext
 from app.library import Library
 from app.models import Track, TrackMetaData
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 
 ADMIN = "admin"
@@ -148,7 +149,7 @@ def add_track(
     cover_art_id: int | None = None,
     album_artist: str | None = None,
 ) -> Track:
-    user = db.get_user(owner_id)
+    user = must(db.get_user(owner_id))
     source = (
         settings.music_library_dir
         / user["library_folder"]

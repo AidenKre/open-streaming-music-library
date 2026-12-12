@@ -19,6 +19,7 @@ from tests.lastfm_routes import (
     second_user,
 )
 from tests.lastfm_secrets import assert_no_secret, assert_secret_equal
+from tests.rows import must
 
 TOKEN_B = "plantedTokenOfUserB-0123456789ab"
 KEY_B = "planted-session-key-of-user-B-00"
@@ -70,7 +71,7 @@ def test_a_two_user_flow_keeps_every_secret_where_it_belongs(lastfm_app_client, 
 
         assert rig.client.delete(BASE, headers=b_headers).status_code == 204
         assert connection_row(rig, b) is None
-        assert connection_row(rig, a)["account_name"] == "alpha"
+        assert must(connection_row(rig, a))["account_name"] == "alpha"
         assert_no_secret(caplog.text, "the captured logs", secrets=SECRETS)
 
 
@@ -115,5 +116,5 @@ def test_racing_connects_of_two_users_bind_each_to_their_own_token(lastfm_app_cl
         sent = [dict(fake.form(i))["token"] for i in (2, 3)]
         assert_secret_equal(sent[0], TOKEN_B, "the token B's complete sent")
         assert_secret_equal(sent[1], planted.TOKEN, "the token A's complete sent")
-        assert connection_row(rig, a)["account_name"] == "alpha"
-        assert connection_row(rig, b)["account_name"] == "beta"
+        assert must(connection_row(rig, a))["account_name"] == "alpha"
+        assert must(connection_row(rig, b))["account_name"] == "beta"
