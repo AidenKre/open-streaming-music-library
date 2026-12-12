@@ -15,6 +15,7 @@ from app.services.identity_worker import reconcile_audio_identity
 from tests.identity_worker_fakes import TOOLS, make_worker
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 
 
 def _reconcile(db, version):
@@ -47,18 +48,18 @@ def test_a_new_matcher_version_requeues_every_row_and_is_stored(db):
 
     _reconcile(db, "v2")
 
-    assert [identity(db, u)["match_state"] for u in rows] == ["pending"] * 4
+    assert [must(identity(db, u))["match_state"] for u in rows] == ["pending"] * 4
     assert _stored(db) == "v2"
 
 
 def test_the_requeue_touches_nothing_but_the_match_state(db):
     uuid_id = add_track(db, "/m/a.flac", identity=MATCHED)
-    before = identity(db, uuid_id)
+    before = must(identity(db, uuid_id))
     sql(db, "INSERT INTO app_settings (key, value) VALUES ('matcher_version', 'v1')")
 
     _reconcile(db, "v2")
 
-    after = identity(db, uuid_id)
+    after = must(identity(db, uuid_id))
     assert after["match_state"] == "pending"
     assert {k: v for k, v in after.items() if k != "match_state"} == {
         k: v for k, v in before.items() if k != "match_state"
@@ -72,7 +73,7 @@ def test_an_unchanged_matcher_version_requeues_nothing(db):
     _reconcile(db, "v1")
     _reconcile(db, "v1")
 
-    assert identity(db, uuid_id)["match_state"] == "current"
+    assert must(identity(db, uuid_id))["match_state"] == "current"
     assert _stored(db) == "v1"
 
 
@@ -82,7 +83,7 @@ def test_the_first_start_stores_the_version(db):
     _reconcile(db, "v1")
 
     assert _stored(db) == "v1"
-    assert identity(db, uuid_id)["match_state"] == "pending"
+    assert must(identity(db, uuid_id))["match_state"] == "pending"
 
 
 def test_no_version_given_leaves_matching_alone(db):
@@ -90,7 +91,7 @@ def test_no_version_given_leaves_matching_alone(db):
 
     reconcile_audio_identity(db, tool_versions=TOOLS, fingerprinter_present=False)
 
-    assert identity(db, uuid_id)["match_state"] == "current"
+    assert must(identity(db, uuid_id))["match_state"] == "current"
     assert _stored(db) is None
 
 
@@ -106,7 +107,7 @@ def test_a_failed_requeue_never_stops_startup_and_keeps_the_old_version(db, monk
     _reconcile(db, "v2")  # does not raise
 
     assert _stored(db) == "v1"
-    assert identity(db, uuid_id)["match_state"] == "current"
+    assert must(identity(db, uuid_id))["match_state"] == "current"
     assert caplog.records
 
 
@@ -140,7 +141,7 @@ def test_a_dismissed_pair_survives_the_rematch(db, tmp_path):
         9,
         "v2",
     )
-    assert {identity(db, u)["matcher_version"] for u in uuids} == {"v2"}
+    assert {must(identity(db, u))["matcher_version"] for u in uuids} == {"v2"}
 
 
 def test_the_app_version_is_derived_from_the_matcher_settings():
@@ -176,11 +177,11 @@ def test_a_restart_with_another_stored_matcher_version_requeues_matching(configu
 
     with TestClient(configure_app().app):
         pass  # same matcher settings: nothing to re-match
-    assert identity(db, uuid_id)["match_state"] == "current"
+    assert must(identity(db, uuid_id))["match_state"] == "current"
 
     sql(db, "UPDATE app_settings SET value = 'an older matcher' WHERE key = 'matcher_version'")
     with TestClient(configure_app().app):
         pass
 
-    assert identity(db, uuid_id)["match_state"] == "pending"
+    assert must(identity(db, uuid_id))["match_state"] == "pending"
     assert _stored(db) == identity_worker.default_matcher_version()

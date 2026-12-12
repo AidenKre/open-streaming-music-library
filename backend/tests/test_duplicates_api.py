@@ -16,6 +16,7 @@ from tests.identity_worker_fakes import FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
+from tests.rows import must
 
 BANDS = {0: "exact", 1: "strong", 2: "possible"}
 
@@ -642,7 +643,7 @@ def settled(lib, name, content):
 
 
 def match_states(lib, *uuids):
-    return [identity(lib.db, u)["match_state"] for u in uuids]
+    return [must(identity(lib.db, u))["match_state"] for u in uuids]
 
 
 def candidate(lib, a, b):

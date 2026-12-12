@@ -38,6 +38,7 @@ from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from tests.database_fixtures import make_db
 from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 from tests.track_removal import tombstone_uuids
 
 
@@ -157,8 +158,7 @@ class TestDatabaseInitialize:
         conn.close()
 
         database = set_up_database(database_path=database_path)
-        # An unversioned file that already holds tables is refused, never
-        # initialized over.
+        # An unversioned file that already holds tables is refused, never initialized over.
         with pytest.raises(SchemaVersionRefused):
             database.initialize()
 
@@ -261,8 +261,7 @@ class TestDatabaseAddTrack:
             metadata=metadata,
         )
 
-        # The blocker holds BEGIN EXCLUSIVE across the call, so a zero wait is
-        # refused at once.
+        # The blocker holds BEGIN EXCLUSIVE across the call, so a zero wait is refused at once.
         try:
             track_added = database.add_track(track=track, timeout=0)
         finally:
@@ -450,7 +449,7 @@ class TestDatabaseAddTrack:
 
         artist_id = get_artist_id(database, "artist")
         assert artist_id is not None
-        albums = database.get_albums(artist_id=artist_id)
+        albums = must(database.get_albums(artist_id=artist_id))
         regular = [a for a in albums if not a.is_single_grouping]
         assert regular[0].year == 2015
 
@@ -459,7 +458,7 @@ class TestDatabaseAddTrack:
         track2.metadata.year = 2020
         assert database.add_track(track=track2)
 
-        albums = database.get_albums(artist_id=artist_id)
+        albums = must(database.get_albums(artist_id=artist_id))
         regular = [a for a in albums if not a.is_single_grouping]
         assert len(regular) == 1
         assert regular[0].year == 2020
@@ -1013,8 +1012,7 @@ class TestDatabaseGetTracks:
         feat_id = get_artist_id(database, "feat_artist")
         assert feat_id is None
 
-        # Even with search parameter on raw artist field, the artist_id filter
-        # should work correctly
+        # Even with search parameter on raw artist field, the artist_id filter should work correctly
         main_id = get_artist_id(database, "MainArtist")
         assert main_id is not None
         results = database.get_tracks(artist_id=main_id)
@@ -1987,12 +1985,14 @@ class TestGetAlbums:
         assert database.add_track(track=track1)
 
         def artists(ascending):
-            returned_albums = database.get_albums(
-                artist_id=None,
-                order_parameters=[
-                    AlbumOrderParameter("is_single_grouping", True),
-                    AlbumOrderParameter("artist", ascending, nullsLast=True),
-                ],
+            returned_albums = must(
+                database.get_albums(
+                    artist_id=None,
+                    order_parameters=[
+                        AlbumOrderParameter("is_single_grouping", True),
+                        AlbumOrderParameter("artist", ascending, nullsLast=True),
+                    ],
+                )
             )
             return [a.artist for a in returned_albums if not a.is_single_grouping]
 
@@ -2791,7 +2791,7 @@ class TestRevisionAllocation:
 
         assert database.get_cover_art_by_id(cover_id) is not None
         assert self._revision_of(database_path, track.uuid_id) == rev_before
-        assert database.get_track_by_uuid(track.uuid_id).metadata.cover_art_id == cover_id
+        assert must(database.get_track_by_uuid(track.uuid_id)).metadata.cover_art_id == cover_id
 
     def test_interleaved_writes__strictly_increasing(self, tmp_path: Path):
         database_path = tmp_path / "database.db"
@@ -2985,7 +2985,7 @@ class TestUpdateTrackMetadata:
         )
 
         art_id = get_artist_id(database, "Art")
-        names = {a.name for a in database.get_albums(artist_id=art_id)}
+        names = {a.name for a in must(database.get_albums(artist_id=art_id))}
         assert "AlbumX" not in names
         assert "AlbumY" in names
 
@@ -3011,7 +3011,7 @@ class TestUpdateTrackMetadata:
             t1.uuid_id, {"year": 2001}, t1.revision, file_size=SIZE_UNCHANGED
         )
 
-        albums = database.get_albums(artist_id=art_id)
+        albums = must(database.get_albums(artist_id=art_id))
         assert len(albums) == 1
         assert albums[0].is_single_grouping
         assert albums[0].year == 2001
@@ -3029,7 +3029,7 @@ class TestUpdateTrackMetadata:
 
         cafe = [
             a
-            for a in database.get_artists(limit=1000)
+            for a in must(database.get_artists(limit=1000))
             if unicodedata.normalize("NFC", a.name) == composed
         ]
         assert len(cafe) == 1  # both tracks collapsed onto one artist row
@@ -3251,7 +3251,7 @@ class TestConversionJobs:
 
         job_id = database.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
 
-        job = database.get_conversion_job(job_id)
+        job = must(database.get_conversion_job(job_id))
         assert job["status"] == "queued"
         assert job["uuid_id"] == track.uuid_id
         assert job["target_codec"] == "aac"
@@ -3268,7 +3268,7 @@ class TestConversionJobs:
         job_id = database.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
 
         assert database.mark_conversion_job_running(job_id) is True
-        assert database.get_conversion_job(job_id)["status"] == "running"
+        assert must(database.get_conversion_job(job_id))["status"] == "running"
         # Second attempt loses the race -- already running, not queued.
         assert database.mark_conversion_job_running(job_id) is False
 
@@ -3280,21 +3280,21 @@ class TestConversionJobs:
         # able to fail it, or the uuid is stuck "active" (409) forever.
         queued = database.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
         assert database.mark_conversion_job_failed(queued, "boom") is True
-        assert database.get_conversion_job(queued)["status"] == "failed"
+        assert must(database.get_conversion_job(queued))["status"] == "failed"
 
         running = database.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
         database.mark_conversion_job_running(running)
         assert database.mark_conversion_job_failed(running, "boom") is True
-        job = database.get_conversion_job(running)
+        job = must(database.get_conversion_job(running))
         assert job["status"] == "failed"
         assert job["error_text"] == "boom"
 
         cancelled = database.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
         database.mark_conversion_job_cancelled(cancelled)
         assert database.mark_conversion_job_failed(cancelled, "boom") is False
-        assert database.get_conversion_job(cancelled)["status"] == "cancelled"
+        assert must(database.get_conversion_job(cancelled))["status"] == "cancelled"
         assert database.mark_conversion_job_failed(running, "again") is False
-        assert database.get_conversion_job(running)["error_text"] == "boom"
+        assert must(database.get_conversion_job(running))["error_text"] == "boom"
 
     def test_mark_conversion_job_cancelled__from_queued_or_running__succeeds(self, tmp_path):
         database = self._db(tmp_path)
@@ -3302,12 +3302,12 @@ class TestConversionJobs:
 
         queued_job = database.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
         assert database.mark_conversion_job_cancelled(queued_job) is True
-        assert database.get_conversion_job(queued_job)["status"] == "cancelled"
+        assert must(database.get_conversion_job(queued_job))["status"] == "cancelled"
 
         running_job = database.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
         database.mark_conversion_job_running(running_job)
         assert database.mark_conversion_job_cancelled(running_job) is True
-        assert database.get_conversion_job(running_job)["status"] == "cancelled"
+        assert must(database.get_conversion_job(running_job))["status"] == "cancelled"
 
     def test_mark_conversion_job_cancelled__already_terminal__returns_false(self, tmp_path):
         database = self._db(tmp_path)
@@ -3337,8 +3337,8 @@ class TestConversionJobs:
         assert journal_id is None
         assert database.list_journal_entries() == []
         assert new_revision > track.revision
-        assert database.get_conversion_job(job_id)["status"] == "done"
-        updated = database.get_track_by_uuid(track.uuid_id)
+        assert must(database.get_conversion_job(job_id))["status"] == "done"
+        updated = must(database.get_track_by_uuid(track.uuid_id))
         assert updated.metadata.codec == "aac"
         assert updated.metadata.bitrate_kbps == 192.0
         assert updated.metadata.sample_rate_hz == 44100
@@ -3356,7 +3356,7 @@ class TestConversionJobs:
             job_id, track.uuid_id, "mp3", 320.0, 44100, 2, file_size=None
         )
 
-        updated = database.get_track_by_uuid(track.uuid_id)
+        updated = must(database.get_track_by_uuid(track.uuid_id))
         assert str(updated.file_path) == str(tmp_path / "a.mp3")
 
     @pytest.mark.parametrize("terminal", ["cancelled", "queued", "failed"])
@@ -3372,7 +3372,7 @@ class TestConversionJobs:
             database.mark_conversion_job_cancelled(job_id)
         elif terminal == "failed":
             database.mark_conversion_job_failed(job_id, "boom")
-        before = database.get_track_by_uuid(track.uuid_id)
+        before = must(database.get_track_by_uuid(track.uuid_id))
 
         with pytest.raises(ConversionJobNotRunning):
             database.complete_conversion_job(
@@ -3388,8 +3388,8 @@ class TestConversionJobs:
             )
 
         # Rolled back: status, track codec/path/revision and journal untouched.
-        assert database.get_conversion_job(job_id)["status"] == terminal
-        after = database.get_track_by_uuid(track.uuid_id)
+        assert must(database.get_conversion_job(job_id))["status"] == terminal
+        after = must(database.get_track_by_uuid(track.uuid_id))
         assert after.metadata.codec == before.metadata.codec
         assert str(after.file_path) == str(before.file_path)
         assert after.revision == before.revision
@@ -3420,14 +3420,14 @@ class TestConversionJobs:
         assert entries[0]["old_path"] == old_path
         assert entries[0]["new_path"] is None
         assert entries[0]["temp_path"] == temp_path
-        assert database.get_track_by_uuid(track.uuid_id).revision == revision
+        assert must(database.get_track_by_uuid(track.uuid_id)).revision == revision
 
     def test_complete_conversion_job__journal_insert_fails__whole_commit_rolls_back(self, tmp_path):
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.mp3")
         job_id = database.insert_conversion_job(track.uuid_id, "mp3", "mp3", 128)
         database.mark_conversion_job_running(job_id)
-        before = database.get_track_by_uuid(track.uuid_id)
+        before = must(database.get_track_by_uuid(track.uuid_id))
         with database._connection(commit=True) as conn:
             conn.execute("DROP TABLE edit_journal")
 
@@ -3443,8 +3443,8 @@ class TestConversionJobs:
                 file_size=None,
             )
 
-        assert database.get_conversion_job(job_id)["status"] == "running"
-        assert database.get_track_by_uuid(track.uuid_id).revision == before.revision
+        assert must(database.get_conversion_job(job_id))["status"] == "running"
+        assert must(database.get_track_by_uuid(track.uuid_id)).revision == before.revision
 
     def test_insert_conversion_job__records_base_revision(self, tmp_path):
         database = self._db(tmp_path)
@@ -3452,7 +3452,7 @@ class TestConversionJobs:
         job_id = database.insert_conversion_job(
             track.uuid_id, "aac", "m4a", 192, base_revision=track.revision
         )
-        assert database.get_conversion_job(job_id)["base_revision"] == track.revision
+        assert must(database.get_conversion_job(job_id))["base_revision"] == track.revision
 
     @pytest.mark.parametrize("active_status", ["queued", "running"])
     def test_insert_conversion_job__active_job_for_uuid__raises(self, tmp_path, active_status):

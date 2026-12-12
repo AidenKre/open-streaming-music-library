@@ -33,6 +33,7 @@ from tests.deletion_world import (
     tombstone,
 )
 from tests.pending_deletion import mark_pending_deletion
+from tests.rows import must
 from tests.track_paths import set_track_path
 from tests.track_removal import delete_track
 
@@ -79,7 +80,7 @@ def test_a_held_track_lock_answers_busy_without_waiting(world):
 
 def test_the_lock_is_released_after_a_target(world):
     uuid_id = add_master(world, "Radiohead/OK Computer/01 Lucky.flac")
-    accept_job(world, (uuid_id, revision(world, uuid_id) + 100))  # a conflict
+    accept_job(world, (uuid_id, must(revision(world, uuid_id)) + 100))  # a conflict
 
     make_executor(world).run_one()
 
@@ -95,7 +96,7 @@ def test_an_own_tombstone_is_already_deleted_with_its_revision_and_no_bump(world
     uuid_id = add_master(world, "Radiohead/OK Computer/01 Lucky.flac")
     rev = revision(world, uuid_id)
     assert delete_track(world.db, uuid_id, owner_id=world.owner)
-    tomb_rev = tombstone(world, uuid_id)[0]
+    tomb_rev = must(tombstone(world, uuid_id))[0]
     op = accept_job(world, (uuid_id, rev))
     before_counter = counter(world)
 
@@ -160,7 +161,7 @@ def test_another_users_tombstone_is_not_found_like_an_unknown_uuid(world):
 
 def test_a_changed_revision_is_a_conflict_and_removes_nothing(world):
     uuid_id = add_master(world, "Radiohead/OK Computer/01 Lucky.flac")
-    rev = revision(world, uuid_id)
+    rev = must(revision(world, uuid_id))
     op = accept_job(world, (uuid_id, rev - 1))
     before = files_under(world.music)
 
@@ -230,7 +231,7 @@ def test_another_users_busy_rows_do_not_make_my_target_busy(world):
     # sam's conversion of a uuid never decides the owner's outcome (it is
     # read owner-scoped); here the owner's target is a revision conflict.
     mine = add_master(world, "Radiohead/OK Computer/01 Lucky.flac")
-    op = accept_job(world, (mine, revision(world, mine) + 5))
+    op = accept_job(world, (mine, must(revision(world, mine)) + 5))
     sql(
         world,
         "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, status,"
@@ -245,7 +246,7 @@ def test_another_users_busy_rows_do_not_make_my_target_busy(world):
 
 def test_each_target_is_run_once_and_the_job_completes(world):
     a = add_master(world, "A/a.flac", title="A")
-    op = accept_job(world, (a, revision(world, a) + 1), (UNKNOWN, 1))
+    op = accept_job(world, (a, must(revision(world, a)) + 1), (UNKNOWN, 1))
 
     assert drain(make_executor(world)) == 2
 

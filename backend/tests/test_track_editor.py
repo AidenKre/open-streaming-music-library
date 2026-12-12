@@ -18,6 +18,7 @@ from app.services.recovery_audio import PROBE_OK, PROBE_REFUSED, PROBE_UNKNOWN, 
 from app.services.track_edit import WriteMode
 from app.services.track_editor import MasterSwapPending, TrackEditor, reconcile_journal
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.tool_call_capture import tool_call
 from tests.tool_stand_ins import CaptureRunner
 from tests.track_editor_fixtures import _add_track, _db, _lib
@@ -227,8 +228,8 @@ class TestTagWriter:
         [write] = tag_tools.writes
         _assert_remux(write, src, dest)
         assert dest.read_bytes() == marker
-        assert metadata_mod.get_track_metadata(dest).duration == pytest.approx(
-            metadata_mod.get_track_metadata(src).duration, abs=0.05
+        assert must(metadata_mod.get_track_metadata(dest)).duration == pytest.approx(
+            must(metadata_mod.get_track_metadata(src)).duration, abs=0.05
         )
 
     def test_a_written_file_that_does_not_probe_is_removed(self, tmp_path, tag_tools):
@@ -632,7 +633,7 @@ class TestTrackEditorMaster:
                 Library(db, other, root=library / "other"),
                 track.uuid_id,
                 {"title": "New"},
-                db.get_track_by_uuid(track.uuid_id, owner_id=other).revision,
+                must(db.get_track_by_uuid(track.uuid_id, owner_id=other)).revision,
                 WriteMode.db_and_master,
             )
 
@@ -728,7 +729,7 @@ class TestTrackEditorMaster:
         assert list(outside.iterdir()) == []
         assert audio.read_bytes() == before
         assert tag_writer.calls == []
-        row = db.get_track_by_uuid(track.uuid_id)
+        row = must(db.get_track_by_uuid(track.uuid_id))
         assert row.revision == track.revision
         assert db.get_track_file_path(track.uuid_id) == str(audio)
         assert row.metadata.artist == "Old"
@@ -761,7 +762,7 @@ class TestTrackEditorMaster:
 
         assert sorted(p.name for p in outside.iterdir()) == ["Old"]
         assert audio.read_bytes() == before
-        assert db.get_track_by_uuid(track.uuid_id).revision == track.revision
+        assert must(db.get_track_by_uuid(track.uuid_id)).revision == track.revision
         self._assert_nothing_staged(music)
 
     def test_inplace_edit_of_master_resolving_outside_root_is_refused(self, tmp_path, tag_writer):
@@ -789,7 +790,7 @@ class TestTrackEditorMaster:
 
         assert (outside / "song.m4a").read_bytes() == before
         assert sorted(p.name for p in outside.iterdir()) == ["song.m4a"]
-        row = db.get_track_by_uuid(track.uuid_id)
+        row = must(db.get_track_by_uuid(track.uuid_id))
         assert row.revision == track.revision
         assert row.metadata.title == "Old"
         assert db.list_journal_entries() == []
@@ -815,7 +816,7 @@ class TestTrackEditorMaster:
         assert audio.read_bytes() == before
         assert not (music / "sam" / "New").exists()
         assert not (music / "owner").exists()
-        row = db.get_track_by_uuid(track.uuid_id)
+        row = must(db.get_track_by_uuid(track.uuid_id))
         assert row.revision == track.revision
         assert db.get_track_file_path(track.uuid_id) == str(audio)
         assert db.list_journal_entries() == []

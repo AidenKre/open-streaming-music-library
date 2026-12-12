@@ -21,6 +21,7 @@ from app.services.upload_publish import SimulatedCrash
 from app.services.upload_receipt import ReceiptFiles
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.upload_commit_fixtures import journal, reservations
 from tests.upload_publish_fixtures import RecordingSeam, library_track, track_row
 from tests.upload_recovery_fixtures import art_ids
@@ -86,7 +87,7 @@ def assert_bystanders_untouched(bystanders):
 def assert_imported_and_clean(world, commit, final):
     db = world.db
     assert item_row(db, commit)["state"] == "imported"
-    assert track_row(db, commit["track"])["file_path"] == final
+    assert must(track_row(db, commit["track"]))["file_path"] == final
     assert Path(final).read_bytes() == commit["content"]
     assert not commit["source"].exists()
     assert not commit["work"].exists()
@@ -110,7 +111,7 @@ def test_a_crash_after_the_insert_is_cleaned_up_only(world, bystanders, point):
 def test_a_finished_import_loses_its_journal_row_once_clean(world):
     commit = world.commit()
     assert world.worker().process_one() == "imported"
-    final = track_row(world.db, commit["track"])["file_path"]
+    final = must(track_row(world.db, commit["track"]))["file_path"]
     assert journal_rows(world.db, commit) == [{"state": "imported"}]
 
     world.recover()
@@ -121,7 +122,7 @@ def test_a_finished_import_loses_its_journal_row_once_clean(world):
 def test_a_leftover_work_link_of_an_import_goes_but_the_master_stays(world):
     commit = world.commit()
     world.worker().process_one()
-    final = track_row(world.db, commit["track"])["file_path"]
+    final = must(track_row(world.db, commit["track"]))["file_path"]
     os.link(final, commit["work"])  # an unlink that failed at step 4
     add_work_row(world.db, commit)
 

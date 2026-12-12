@@ -22,6 +22,7 @@ import pytest
 from app.models import TrackMetaData
 from app.services import audio_identity, ffmpeg_runner, file_watcher, metadata, organizer
 from app.services.audio_identity import KIND_PACKETS, AudioIdentity, ExactAudioHash
+from tests.rows import must
 from tests.tool_call_capture import tool_call
 
 # Registered marker: tests/conftest.py skips without ffmpeg/ffprobe.
@@ -77,7 +78,7 @@ def import_marker_media(monkeypatch, virtual_stability):
 
     def packet_identity(path, codec_hint, **kwargs):
         tool_call(real_identity, path, codec_hint, **kwargs)
-        digest = hashlib.sha256(_marker_title(path).encode()).hexdigest()
+        digest = hashlib.sha256(must(_marker_title(path)).encode()).hexdigest()
         return AudioIdentity(
             exact=ExactAudioHash(KIND_PACKETS, digest, 44100, 1, None),
             tool_versions="ffmpeg test",

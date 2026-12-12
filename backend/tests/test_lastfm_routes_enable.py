@@ -22,6 +22,7 @@ from tests.lastfm_routes import (
     seed_connection,
     seed_token,
 )
+from tests.rows import must
 
 ENABLE = f"{BASE}/enable"
 
@@ -31,7 +32,7 @@ def _error(response):
 
 
 def _flags(rig, owner):
-    row = connection_row(rig, owner)
+    row = must(connection_row(rig, owner))
     return row["opted_in"], row["needs_reconnect"]
 
 
@@ -49,7 +50,7 @@ def test_enable_opts_in_the_callers_current_connection(lastfm_app_client, server
 
         assert response.status_code == 200, response.text
         assert response.json() == {"connection_id": connection_id, "state": "enabled"}
-        row = connection_row(rig, owner)
+        row = must(connection_row(rig, owner))
         assert (row["opted_in"], row["needs_reconnect"]) == (True, False)
         assert row["connection_id"] == connection_id
         assert row["updated_at"] == rig.wall.ms
@@ -88,13 +89,13 @@ def test_enabling_twice_is_harmless(lastfm_app_client):
         connection_id = seed_connection(rig, owner)
 
         first = rig.client.post(ENABLE, json={"connection_id": connection_id})
-        after_first = connection_row(rig, owner)
+        after_first = must(connection_row(rig, owner))
         second = rig.client.post(ENABLE, json={"connection_id": connection_id})
 
         assert (first.status_code, second.status_code) == (200, 200)
         assert first.json() == second.json()
-        assert connection_row(rig, owner)["opted_in"] is True
-        assert {k: v for k, v in connection_row(rig, owner).items() if k != "updated_at"} == {
+        assert must(connection_row(rig, owner))["opted_in"] is True
+        assert {k: v for k, v in must(connection_row(rig, owner)).items() if k != "updated_at"} == {
             k: v for k, v in after_first.items() if k != "updated_at"
         }
 
@@ -123,7 +124,7 @@ def test_enable_while_only_awaiting_authorization_is_409_not_connected(lastfm_ap
         )
 
         assert _error(response) == (409, "lastfm_not_connected")
-        row = connection_row(rig, owner)
+        row = must(connection_row(rig, owner))
         assert row["pending_token_enc"] == token_enc
         assert row["opted_in"] is False
 
@@ -141,7 +142,7 @@ def test_a_stale_enable_after_disconnect_and_reconnect_is_refused(lastfm_app_cli
 
         assert _error(stale) == (409, "lastfm_connection_changed")
         assert stale.json()["detail"]["retryable"] is False
-        assert connection_row(rig, owner)["opted_in"] is False
+        assert must(connection_row(rig, owner))["opted_in"] is False
         assert rig.client.post(ENABLE, json={"connection_id": new_id}).status_code == 200  # control
 
 
@@ -161,7 +162,7 @@ def test_an_unknown_and_another_users_connection_id_answer_alike(lastfm_app_clie
 
         assert _error(foreign) == (409, "lastfm_connection_changed")
         assert foreign.content == unknown.content == not_a_uuid.content
-        assert connection_row(rig, owner)["opted_in"] is False
+        assert must(connection_row(rig, owner))["opted_in"] is False
         assert connection_row(rig, bea) == beas_before
 
 
@@ -204,8 +205,8 @@ def test_another_users_enable_never_touches_my_row(lastfm_app_client):
             ).status_code
             == 200
         )
-        assert connection_row(rig, owner)["opted_in"] is False
-        assert connection_row(rig, bea)["opted_in"] is True
+        assert must(connection_row(rig, owner))["opted_in"] is False
+        assert must(connection_row(rig, bea))["opted_in"] is True
 
 
 # ── the request body ─────────────────────────────────────────────────────────
@@ -233,7 +234,7 @@ def test_a_body_without_a_connection_id_string_is_422_and_changes_nothing(lastfm
         )
 
         assert response.status_code == 422
-        assert connection_row(rig, owner)["opted_in"] is False
+        assert must(connection_row(rig, owner))["opted_in"] is False
 
 
 def test_unknown_body_fields_are_ignored(lastfm_app_client):
@@ -256,7 +257,7 @@ def test_an_oversized_body_is_413(lastfm_app_client):
         )
 
         assert _error(response) == (413, "request_too_large")
-        assert connection_row(rig, owner)["opted_in"] is False
+        assert must(connection_row(rig, owner))["opted_in"] is False
 
 
 def test_enable_needs_a_signed_in_user(lastfm_app_client):
@@ -268,7 +269,7 @@ def test_enable_needs_a_signed_in_user(lastfm_app_client):
         response = rig.client.post(ENABLE, json={"connection_id": connection_id})
 
         assert response.status_code == 401
-        assert connection_row(rig, admin_id(rig))["opted_in"] is False
+        assert must(connection_row(rig, admin_id(rig)))["opted_in"] is False
         control = rig.client.post(ENABLE, json={"connection_id": connection_id}, headers=headers)
         assert control.status_code == 200
 

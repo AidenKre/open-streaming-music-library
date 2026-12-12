@@ -36,6 +36,7 @@ from tests.fake_matching_pool import (
 )
 from tests.fingerprint_fixtures import BASE, EXPLICIT, fp_track, noisy, random_print
 from tests.manual_clock import ManualClock
+from tests.rows import must
 from tests.test_duplicate_finder_fingerprint import subject, waiting_print
 
 
@@ -373,7 +374,7 @@ def test_an_upload_check_through_the_helper_still_finds_a_waiting_upload_with_a_
         helper.close()
         setup.close()
 
-    matches = [(m["ref"], m["id"], m["kind"]) for m in report_of(db, staged)["matches"]]
+    matches = [(m["ref"], m["id"], m["kind"]) for m in must(report_of(db, staged))["matches"]]
     assert ("staged_item", waiting, "fingerprint") in matches
 
 
@@ -381,8 +382,7 @@ def test_an_upload_check_through_the_helper_still_finds_a_waiting_upload_with_a_
 
 SHORT_TIMEOUT_S = 0.5
 
-# The time-out of a request that is meant to be answered by a child built just
-# before it.
+# The time-out of a request that is meant to be answered by a child built just before it.
 ANSWERED_TIMEOUT_S = 10.0
 
 
@@ -1528,7 +1528,7 @@ def test_a_failed_layer_holds_no_fingerprint_match_after_the_second_look(
         setup.close()
 
     assert check.item_row(db, b)["state"] == "review_ready"
-    stored = check.report_of(db, a)
+    stored = must(check.report_of(db, a))
     assert stored["fingerprint"]["subject_state"] == "failed"
     assert [m for m in stored["matches"] if m["kind"] == "fingerprint"] == []
 
@@ -1564,6 +1564,6 @@ def test_reviewed_files_checked_after_a_stopped_child_finish_with_the_failed_lay
 
     for staged in (first, second):
         assert check.item_row(db, staged)["state"] == "review_ready"
-        assert check.report_of(db, staged)["fingerprint"]["subject_state"] == "failed"
+        assert must(check.report_of(db, staged))["fingerprint"]["subject_state"] == "failed"
     # The second request was refused by the pause, before any send.
     assert len(pools.calls_of(_answers_its_owner)) == 1

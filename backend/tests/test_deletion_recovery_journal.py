@@ -44,12 +44,13 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.rows import must
 from tests.track_paths import set_track_path
 
 
 def crashed_after_journal(world, rel="Portishead/Dummy/01 Mysterons.flac", **kwargs):
     uuid_id, rev, op = crashed_at(world, "after_journal", rel, **kwargs)
-    assert journal(world, uuid_id)["stage"] == "intent" and not live(world, uuid_id)
+    assert must(journal(world, uuid_id))["stage"] == "intent" and not live(world, uuid_id)
     return uuid_id, rev, op
 
 
@@ -106,7 +107,7 @@ def test_recovering_twice_changes_nothing_more(world):
 
 def test_a_planned_catalog_only_deletion_is_cleared_for_revalidation(world):
     uuid_id, rev, op = crashed_after_journal(world, create_file=False)
-    assert journal(world, uuid_id)["master_missing"] == 1
+    assert must(journal(world, uuid_id))["master_missing"] == 1
 
     recover(world)
 
@@ -169,7 +170,7 @@ def test_a_journal_without_commit_evidence_but_with_a_tombstone_is_kept(world):
         world,
         "INSERT INTO track_tombstones (uuid_id, deleted_at, revision, owner_id) "
         "VALUES (?, 1, ?, ?)",
-        (uuid_id, rev + 1, world.owner),
+        (uuid_id, must(rev) + 1, world.owner),
     )
     before, kept = disk(world), journal(world, uuid_id)
 
@@ -213,7 +214,7 @@ def test_a_committed_journal_is_left_to_the_janitor(world):
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     run_until_crash(world, "after_commit")
     before, kept, item_before = disk(world), journal(world, uuid_id), item(world, op, uuid_id)
-    assert kept["stage"] == "committed"
+    assert must(kept)["stage"] == "committed"
 
     recover(world)
 

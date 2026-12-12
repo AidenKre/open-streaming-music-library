@@ -20,6 +20,7 @@ from app.services.track_edit import WriteMode
 from app.services.track_editor import reconcile_journal
 from tests.identity_editor_fixtures import DIGEST, SpyWakeup, _editor, _identity, _settle, _world
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.tool_call_capture import bound_to
 from tests.tool_stand_ins import copying_tags
 from tests.track_editor_fixtures import _add_track, _db, _lib
@@ -201,11 +202,11 @@ def test_an_in_place_edit_marks_after_the_replace_and_before_the_journal_delete(
     real_replace, real_delete = os.replace, db.delete_journal_entry
 
     def replace(src, dst):
-        at_replace.append(_identity(db, track.uuid_id)["generation"])
+        at_replace.append(must(_identity(db, track.uuid_id))["generation"])
         return real_replace(src, dst)
 
     def delete_journal_entry(entry_id, **kwargs):
-        at_journal_delete.append(_identity(db, track.uuid_id)["generation"])
+        at_journal_delete.append(must(_identity(db, track.uuid_id))["generation"])
         return real_delete(entry_id, **kwargs)
 
     monkeypatch.setattr(track_editor_mod.os, "replace", replace)

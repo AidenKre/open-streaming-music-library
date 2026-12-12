@@ -21,6 +21,7 @@ from tests.identity_worker_fixtures import (
 )
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
+from tests.rows import must
 
 NOW = 1_800_000_000
 
@@ -393,7 +394,7 @@ def _cas(
 def test_an_unchanged_row_takes_the_result_and_keeps_its_generation(db):
     uuid_id = add_track(db, "/m/1.flac", identity={"generation": 3, "attempts": 2})
     assert _cas(db, uuid_id) is True
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert {k: row[k] for k in RESULT} == RESULT
     assert row["generation"] == 3
     assert (row["match_state"], row["fp_state"], row["priority"]) == ("pending", "unavailable", 1)

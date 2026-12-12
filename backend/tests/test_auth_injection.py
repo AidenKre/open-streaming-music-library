@@ -5,6 +5,7 @@ stored and looked up literally, never interpolated into SQL.
 import pytest
 
 from tests.conftest import TEST_ADMIN_PASSWORD
+from tests.rows import must
 from tests.sqlite_helpers import sql_rows
 
 PASSWORD = "a long enough password"
@@ -111,4 +112,4 @@ def test_the_username_lookup_binds_its_value(tmp_path, payload):
     add_user(db, "sam")
 
     assert db.get_user_by_username_key(payload) is None
-    assert db.get_user_by_username_key("sam")["username"] == "sam"
+    assert must(db.get_user_by_username_key("sam"))["username"] == "sam"

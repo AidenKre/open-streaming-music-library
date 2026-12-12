@@ -10,6 +10,7 @@ import pytest
 from app.services.load_probe import LoadProbe
 from app.services.work_pool import WorkLevel, WorkPool, base_budget, budget_from
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.rows import must
 from tests.test_encoder_coordinator import ADMIN_OWNER, _make_coordinator
 from tests.test_streaming_quality import _add_track_with_file, _install_fake_coordinator
 
@@ -65,7 +66,7 @@ def test_playback_starting_sets_the_budget_to_zero_at_once_and_ending_does_not_r
     hard_maximum,
 ):
     pool = WorkPool(hard_maximum=hard_maximum, base_budget=1, load_probe=_Probe(), adaptive=True)
-    holder = pool.acquire(WorkLevel.BULK, source="warmup", should_stop=_never)
+    holder = must(pool.acquire(WorkLevel.BULK, source="warmup", should_stop=_never))
     granted = []
     waiter = _bulk_waiter(pool, granted)
     try:
@@ -404,8 +405,8 @@ def test_a_warm_up_is_not_counted_as_playback_while_it_runs(tmp_path, hard_maxim
     pool, coordinator = _pool_and_coordinator(tmp_path, seen, hard_maximum)
     try:
         _, _, generation = coordinator._snapshot_default_state()
-        with pool.acquire(
-            WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False
+        with must(
+            pool.acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
         ) as slot:
             coordinator._warm_one(slot, "warm-uuid", "192", generation)
         assert seen == [(0, hard_maximum)]  # the budget was not held down

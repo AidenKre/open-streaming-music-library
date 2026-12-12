@@ -23,6 +23,7 @@ from app.services import metadata
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.ffmpeg_runner import CaptureResult, FfmpegProcessRegistry
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.upload_commit_fixtures import (
     FakeArt,
     FakeCoverArt,
@@ -91,7 +92,7 @@ def _commit_run(db, music, *, shutdown):
 
     def extract(path, **kwargs):
         if shutdown:  # the shutdown arrives while the art is being read
-            worker.request_stop()
+            must(worker).request_stop()
             registry.close()
         return _extract(path, **kwargs)
 
@@ -136,7 +137,7 @@ def _publish_run(db, music, tmp_path, *, shutdown):
     def after_prepared(prepared):
         sql(db, "DELETE FROM cover_arts WHERE id = ?", (journal(db, commit)["cover_art_id"],))
         if shutdown:  # the shutdown arrives before the publisher reads the art again
-            worker.request_stop()
+            must(worker).request_stop()
             registry.close()
         return publisher(prepared)
 

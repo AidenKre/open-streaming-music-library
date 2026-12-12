@@ -37,6 +37,7 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.rows import must
 
 
 def _fail_once(monkeypatch, target, name, *, when=lambda *a, **k: True):
@@ -62,7 +63,7 @@ def _status(world, op, uuid_id):
 
 def _job(world, rel="A/Album/a.flac", delta=0):
     uuid_id = add_master(world, rel)
-    op = accept_job(world, (uuid_id, revision(world, uuid_id) + delta))
+    op = accept_job(world, (uuid_id, must(revision(world, uuid_id)) + delta))
     return uuid_id, op
 
 

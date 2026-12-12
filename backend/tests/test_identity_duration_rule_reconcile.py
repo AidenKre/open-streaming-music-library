@@ -14,6 +14,7 @@ import pytest
 
 from app.services.identity_worker import reconcile_audio_identity
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
+from tests.rows import must
 
 TOOLS = "ffmpeg 9.0.2; fpcalc 1.6.2"
 ALG = "chromaprint-2"
@@ -51,7 +52,7 @@ def _reconcile(db, *, present=True):
 
 
 def _fp(db, uuid_id):
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     return (row["fp_state"], row["attempts"], row["next_attempt_at"], row["failure_reason"])
 
 
@@ -66,7 +67,7 @@ def test_a_print_that_gave_up_for_an_unknown_duration_is_retried_without_a_tool_
     _reconcile(db)
 
     assert _fp(db, uuid_id) == ("pending", 0, None, None)
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["exact_digest"], row["match_state"]) == (
         "current",
         DIGEST_A,
@@ -94,7 +95,7 @@ def test_other_failures_are_left_alone(db):
     _reconcile(db)
 
     assert _fp(db, decode) == ("failed", 4, None, "decode_error")
-    assert identity(db, exact_failed)["exact_state"] == "failed"
+    assert must(identity(db, exact_failed))["exact_state"] == "failed"
     assert _fp(db, exact_failed) == ("failed", 3, None, "duration_unknown")
 
 

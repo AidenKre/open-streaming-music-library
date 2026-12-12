@@ -17,6 +17,7 @@ import app.services.journal_recovery as journal_recovery
 from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.track_locks import TrackLocks
 from tests.identity_editor_fixtures import SpyWakeup, _identity, _settle
+from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _db
 
 STAGED = b"the master with the saved tags"
@@ -49,10 +50,10 @@ def test_an_in_place_row_with_its_staged_copy_is_replayed_in_one_idle_pass(tmp_p
     assert db.list_journal_entries() == []
     assert master.read_bytes() == STAGED
     assert not temp.exists()
-    after = _identity(db, track.uuid_id)
+    after = must(_identity(db, track.uuid_id))
     assert after["exact_state"] == "pending"
-    assert after["generation"] == before["generation"] + 1
-    assert wakeup.seen == [before["generation"] + 1]
+    assert after["generation"] == must(before)["generation"] + 1
+    assert wakeup.seen == [must(before)["generation"] + 1]
 
 
 @pytest.mark.parametrize("intent", ["relocate", "convert"])

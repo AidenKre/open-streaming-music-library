@@ -21,6 +21,7 @@ from tests.lastfm_sender_rig import (
     row,
     sent,
 )
+from tests.rows import must
 
 T1, T2, T3 = NOW_S - 300, NOW_S - 200, NOW_S - 100
 
@@ -42,7 +43,7 @@ def _lock_held(monkeypatch, rig, method, *, times, owner=None):
 
 
 def _status(rig, uuids):
-    return [(row(rig, u)["status"], row(rig, u)["result_code"]) for u in uuids]
+    return [(must(row(rig, u))["status"], must(row(rig, u))["result_code"]) for u in uuids]
 
 
 # ── an answered outcome is never lost and never resent ──────────────────────
@@ -63,7 +64,7 @@ def test_an_accepted_batch_whose_settle_write_fails_is_settled_later_and_never_r
 
     assert len(rig.fake.requests) == 1
     assert _status(rig, uuids) == [("sent", None)] * 3
-    assert {row(rig, u)["done_at"] for u in uuids} == {WALL_MS}  # the time of the answer
+    assert {must(row(rig, u))["done_at"] for u in uuids} == {WALL_MS}  # the time of the answer
 
 
 def test_while_the_write_keeps_failing_that_user_is_not_served_again(rig, ana, monkeypatch):
@@ -92,7 +93,7 @@ def test_a_rejected_batch_whose_alone_marks_fail_is_never_resent_as_a_batch(rig,
     rig.sender.run_pass()
 
     assert [s.timestamps for s in sent(rig)] == [[T1, T2, T3], [T1]]
-    assert [row(rig, u)["alone"] for u in uuids] == [1, 1, 1]
+    assert [must(row(rig, u))["alone"] for u in uuids] == [1, 1, 1]
     assert _status(rig, uuids) == [("sent", None), ("pending", None), ("pending", None)]
 
 
@@ -153,7 +154,7 @@ def test_a_row_the_client_refuses_is_failed_and_the_rest_of_the_batch_is_sent(ri
         ("failed", "invalid_row"),
         ("sent", None),
     ]
-    assert row(rig, refused)["done_at"] == WALL_MS
+    assert must(row(rig, refused))["done_at"] == WALL_MS
 
 
 def test_a_row_that_is_not_valid_text_is_failed_and_does_not_block_the_queue(rig, ana):

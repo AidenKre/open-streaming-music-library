@@ -35,6 +35,7 @@ from tests.deletion_world import (
     revision,
     tombstone,
 )
+from tests.rows import must
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
 
 
@@ -227,7 +228,7 @@ def test_a_track_with_a_journal_row_is_left_to_the_journal(world):
     """A copy under another job while the track's own journal (intent, file
     moved) still exists: recovery of the journal owns the track."""
     uuid_id, _rev, _op = crashed_at(world, "after_rename", rel="A/x.flac")
-    named = journal(world, uuid_id)["quarantine_path"]
+    named = must(journal(world, uuid_id))["quarantine_path"]
     other = world.music / ".deleting" / str(world.owner) / str(uuidlib.uuid4()) / f"{uuid_id}.flac"
     other.parent.mkdir(parents=True)
     other.write_bytes(b"a second copy")

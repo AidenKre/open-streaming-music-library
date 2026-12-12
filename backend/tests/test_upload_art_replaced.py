@@ -12,6 +12,7 @@ import pytest
 
 from app.services.upload_publish import SimulatedCrash
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.upload_commit_fixtures import NOW, FakeArt, journal, make_commit_worker
 from tests.upload_recovery_fixtures import WITH_ART, World, art_ids
 from tests.upload_validation_fixtures import FakeProbe, item_row
@@ -141,7 +142,7 @@ def test_a_shutdown_during_the_reruns_extraction_after_the_give_back_leaves_none
     worker = None
 
     def killed_extraction(path, **kwargs):
-        worker.request_stop()  # the shutdown arrives while the art is read
+        must(worker).request_stop()  # the shutdown arrives while the art is read
         return  # a killed extraction reads no picture
 
     worker = make_commit_worker(

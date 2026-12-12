@@ -14,6 +14,7 @@ import pytest
 
 from tests.identity_worker_fixtures import add_journal, add_track, identity, sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 
 NOW = 1_800_000_000
 ITEMS = tuple(i << 18 for i in range(200))
@@ -97,7 +98,7 @@ def test_a_current_print_writes_both_rows_and_re_queues_matching(db):
     uuid_id = _track(db, attempts=2, failure_reason="timeout")
     assert _cas(db, uuid_id, _fp("current")) is True
 
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["fp_state"], row["fp_algorithm"], row["match_state"]) == (
         "current",
         "chromaprint-2",
@@ -117,16 +118,16 @@ def test_a_recomputed_print_replaces_the_old_row(db):
     uuid_id = _track(db)
     _put_fingerprint(db, uuid_id)
     assert _cas(db, uuid_id, _fp("current")) is True
-    assert _fingerprint_row(db, uuid_id)["data"] == BLOB
+    assert must(_fingerprint_row(db, uuid_id))["data"] == BLOB
 
 
 def test_a_low_information_print_is_stored_but_does_not_re_queue_matching(db):
     # Matching never uses it; only reaching or leaving 'current' re-queues.
     uuid_id = _track(db)
     assert _cas(db, uuid_id, _fp("low_information")) is True
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["fp_state"], row["match_state"]) == ("low_information", "current")
-    assert _fingerprint_row(db, uuid_id)["data"] == BLOB
+    assert must(_fingerprint_row(db, uuid_id))["data"] == BLOB
 
 
 @pytest.mark.parametrize("state", ["too_short", "failed"])
@@ -134,7 +135,7 @@ def test_a_print_with_no_blob_stores_none_and_removes_an_old_one(db, state):
     uuid_id = _track(db)
     _put_fingerprint(db, uuid_id)
     assert _cas(db, uuid_id, _fp(state)) is True
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["fp_state"], row["fp_algorithm"], row["match_state"]) == (
         state,
         "chromaprint-2",
@@ -169,7 +170,7 @@ def test_a_malformed_print_changes_neither_row(db, change):
     with pytest.raises((ValueError, sqlite3.IntegrityError)):
         _cas(db, uuid_id, {**_fp("current"), **change})
     assert identity(db, uuid_id) == before
-    assert _fingerprint_row(db, uuid_id)["data"] == OLD_BLOB
+    assert must(_fingerprint_row(db, uuid_id))["data"] == OLD_BLOB
 
 
 def test_the_fingerprint_row_fails_the_whole_write(db, monkeypatch):
@@ -210,7 +211,7 @@ def test_a_refused_write_changes_neither_row(db, refusal):
 
     assert _cas(db, uuid_id, _fp("current"), **kwargs) is False
     assert identity(db, uuid_id) == before
-    assert _fingerprint_row(db, uuid_id)["data"] == OLD_BLOB
+    assert must(_fingerprint_row(db, uuid_id))["data"] == OLD_BLOB
 
 
 def test_without_a_fingerprint_argument_the_fingerprint_row_is_untouched(db):
@@ -226,8 +227,8 @@ def test_without_a_fingerprint_argument_the_fingerprint_row_is_untouched(db):
         )
         is True
     )
-    assert _fingerprint_row(db, uuid_id)["data"] == OLD_BLOB
-    assert identity(db, uuid_id)["fp_state"] == "pending"
+    assert must(_fingerprint_row(db, uuid_id))["data"] == OLD_BLOB
+    assert must(identity(db, uuid_id))["fp_state"] == "pending"
 
 
 # --- the insert primitive stores a carried print ---------------------------------------
@@ -267,7 +268,7 @@ def test_an_insert_with_a_computed_print_stores_it_as_is(db, present):
         _staged(FingerprintIdentity("current", "fpcalc", "chromaprint-2", 30.0, ITEMS)),
         present=present,
     )
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["fp_state"], row["fp_algorithm"], row["match_state"]) == (
         "current",
         "current",
@@ -291,7 +292,10 @@ def test_an_insert_with_a_too_short_print_stores_no_blob(db):
         _staged(FingerprintIdentity("too_short", "fpcalc", "chromaprint-2", None, ())),
         present=True,
     )
-    assert (identity(db, uuid_id)["fp_state"], _fingerprint_row(db, uuid_id)) == ("too_short", None)
+    assert (must(identity(db, uuid_id))["fp_state"], _fingerprint_row(db, uuid_id)) == (
+        "too_short",
+        None,
+    )
 
 
 @pytest.mark.parametrize("fingerprint", [None, FingerprintUnavailable("timeout")])
@@ -301,7 +305,10 @@ def test_an_insert_without_a_computed_print_follows_the_fingerprinter_flag(
 ):
     uuid_id = add_track(db, "/m/1.flac", identity={"_none": True})
     _insert(db, uuid_id, _staged(fingerprint), present=present)
-    assert (identity(db, uuid_id)["fp_state"], identity(db, uuid_id)["fp_algorithm"]) == (
+    assert (
+        must(identity(db, uuid_id))["fp_state"],
+        must(identity(db, uuid_id))["fp_algorithm"],
+    ) == (
         expected,
         None,
     )
@@ -320,7 +327,10 @@ def test_the_conversion_writer_ignores_a_carried_print_and_keeps_its_rule(db):
             _staged(FingerprintIdentity("low_information", "fpcalc", "chromaprint-2", 3.0, ITEMS)),
             audio_unchanged=True,
         )
-    assert (identity(db, uuid_id)["fp_state"], _fingerprint_row(db, uuid_id)["data"]) == (
+    assert (
+        must(identity(db, uuid_id))["fp_state"],
+        must(_fingerprint_row(db, uuid_id))["data"],
+    ) == (
         "current",
         OLD_BLOB,
     )

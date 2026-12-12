@@ -21,6 +21,7 @@ from tests.lastfm_sender_rig import (
     sent,
     session_key_for,
 )
+from tests.rows import must
 
 T1, T2, T3 = NOW_S - 300, NOW_S - 200, NOW_S - 100
 
@@ -36,7 +37,8 @@ def test_a_rejected_batch_is_resent_one_row_per_request(rig, ana):
     rig.sender.run_pass()
 
     assert [
-        (row(rig, u)["status"], row(rig, u)["alone"], row(rig, u)["attempts"]) for u in uuids
+        (must(row(rig, u))["status"], must(row(rig, u))["alone"], must(row(rig, u))["attempts"])
+        for u in uuids
     ] == [("pending", 1, 0)] * 3
 
     rig.fake.queue(ok_one(T1), ok_one(T2), ok_one(T3))
@@ -44,7 +46,7 @@ def test_a_rejected_batch_is_resent_one_row_per_request(rig, ana):
         rig.sender.run_pass()
 
     assert [s.timestamps for s in sent(rig)] == [[T1, T2, T3], [T1], [T2], [T3]]
-    assert {row(rig, u)["status"] for u in uuids} == {"sent"}
+    assert {must(row(rig, u))["status"] for u in uuids} == {"sent"}
 
 
 def test_a_row_rejected_on_its_own_is_failed_with_the_code_and_never_resent(rig, ana):
@@ -53,7 +55,7 @@ def test_a_row_rejected_on_its_own_is_failed_with_the_code_and_never_resent(rig,
 
     rig.sender.run_pass()
 
-    stored = row(rig, alone)
+    stored = must(row(rig, alone))
     assert (stored["status"], stored["result_code"], stored["done_at"]) == ("failed", "13", WALL_MS)
     assert rig.sender.run_pass() is False
     assert len(rig.fake.requests) == 1
@@ -65,7 +67,7 @@ def test_a_single_row_request_that_is_rejected_is_already_a_request_of_its_own(r
 
     rig.sender.run_pass()
 
-    assert (row(rig, only)["status"], row(rig, only)["result_code"]) == ("failed", "6")
+    assert (must(row(rig, only))["status"], must(row(rig, only))["result_code"]) == ("failed", "6")
     assert len(rig.fake.requests) == 1
 
 
@@ -79,7 +81,7 @@ def test_a_batch_never_contains_an_alone_row(rig, ana):
     rig.sender.run_pass()
 
     assert [s.timestamps for s in sent(rig)] == [[T2], [T1, T3]]
-    assert row(rig, alone)["status"] == "sent"
+    assert must(row(rig, alone))["status"] == "sent"
 
 
 def test_an_alone_row_answered_try_later_stays_alone_with_one_more_attempt(rig, ana):
@@ -88,7 +90,11 @@ def test_an_alone_row_answered_try_later_stays_alone_with_one_more_attempt(rig, 
 
     rig.sender.run_pass()
 
-    assert (row(rig, alone)["status"], row(rig, alone)["alone"], row(rig, alone)["attempts"]) == (
+    assert (
+        must(row(rig, alone))["status"],
+        must(row(rig, alone))["alone"],
+        must(row(rig, alone))["attempts"],
+    ) == (
         "pending",
         1,
         3,
@@ -132,7 +138,7 @@ def test_ten_rejected_scrobble_requests_in_a_row_stop_the_server(rig, ana):
 
     assert rig.state.service is LastfmService.STOPPED
     assert len(rig.fake.requests) == 10
-    assert row(rig, uuids[10])["status"] == "pending"
+    assert must(row(rig, uuids[10]))["status"] == "pending"
     assert rig.sender.run_pass() is False
     assert len(rig.fake.requests) == 10
 
@@ -223,7 +229,10 @@ def test_r1s_an_implausible_rejection_code_is_stored_as_unknown(rig, ana, code):
 
     rig.sender.run_pass()
 
-    assert (row(rig, alone)["status"], row(rig, alone)["result_code"]) == ("failed", "unknown")
+    assert (must(row(rig, alone))["status"], must(row(rig, alone))["result_code"]) == (
+        "failed",
+        "unknown",
+    )
 
 
 def test_r1s_a_plausible_rejection_code_is_kept(rig, ana):
@@ -232,4 +241,4 @@ def test_r1s_a_plausible_rejection_code_is_kept(rig, ana):
 
     rig.sender.run_pass()
 
-    assert row(rig, alone)["result_code"] == "999"
+    assert must(row(rig, alone))["result_code"] == "999"

@@ -24,6 +24,7 @@ from app.services.fingerprinter import pack_fingerprint
 from app.services.identity_worker import reconcile_audio_identity
 from tests.identity_worker_fakes import FakeFingerprinter
 from tests.identity_worker_fixtures import add_track, identity, sql
+from tests.rows import must
 
 ALGO = "chromaprint-2"
 SETTING = "fingerprint_classifier_version"
@@ -79,7 +80,7 @@ def reconcile(db, params, *, fingerprinter_present=True):
 
 
 def state(db, uuid_id):
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     return row["fp_state"], row["match_state"]
 
 
@@ -166,7 +167,7 @@ def test_a_too_short_row_has_no_blob_so_its_print_is_computed_again(db):
 
     reconcile(db, BASE)
 
-    assert identity(db, clip)["fp_state"] == "pending"
+    assert must(identity(db, clip))["fp_state"] == "pending"
 
 
 def test_an_open_pair_goes_when_its_print_becomes_low_information(db):
@@ -195,7 +196,8 @@ def test_an_unchanged_classifier_version_changes_nothing(db):
 
     assert sql(db, "SELECT * FROM track_audio_identity ORDER BY uuid_id") == before
     assert (
-        state(db, mid) == ("current", "current") and identity(db, clip)["fp_state"] == "too_short"
+        state(db, mid) == ("current", "current")
+        and must(identity(db, clip))["fp_state"] == "too_short"
     )
 
 
@@ -206,7 +208,7 @@ def test_a_print_of_another_algorithm_is_not_reclassified_here(db):
 
     reconcile(db, replace(BASE, min_diversity=0.25))
 
-    assert identity(db, old)["fp_state"] == "pending"
+    assert must(identity(db, old))["fp_state"] == "pending"
 
 
 def test_without_a_fingerprinter_stored_prints_are_still_reclassified(db):
@@ -225,10 +227,10 @@ def test_without_a_fingerprinter_a_too_short_print_waits_as_unavailable(db):
     settled_at(db, replace(BASE, min_items=150))
 
     reconcile(db, BASE, fingerprinter_present=False)
-    assert identity(db, clip)["fp_state"] == "unavailable"  # nothing could compute it now
+    assert must(identity(db, clip))["fp_state"] == "unavailable"  # nothing could compute it now
 
     reconcile(db, BASE)  # a fingerprinter appears
-    assert identity(db, clip)["fp_state"] == "pending"
+    assert must(identity(db, clip))["fp_state"] == "pending"
 
 
 def test_a_too_short_print_whose_exact_layer_is_pending_is_also_computed_again(db):
@@ -245,7 +247,7 @@ def test_a_too_short_print_whose_exact_layer_is_pending_is_also_computed_again(d
 
     reconcile(db, BASE)
 
-    row = identity(db, clip)
+    row = must(identity(db, clip))
     assert row["fp_state"] == "pending"
     # The exact layer owns the attempt columns while it is pending: they are kept.
     assert (row["attempts"], row["next_attempt_at"], row["failure_reason"]) == (1, 5, "timeout")
@@ -265,7 +267,7 @@ def test_a_too_short_print_whose_exact_layer_failed_becomes_failed_not_pending(d
 
     reconcile(db, BASE)
 
-    row = identity(db, clip)
+    row = must(identity(db, clip))
     assert row["fp_state"] == "failed"
     assert (row["attempts"], row["failure_reason"]) == (4, "timeout")  # the exact layer's, kept
 
@@ -277,7 +279,7 @@ def test_without_a_fingerprinter_a_too_short_print_behind_a_failed_exact_layer_i
 
     reconcile(db, BASE, fingerprinter_present=False)
 
-    assert identity(db, clip)["fp_state"] == "unavailable"
+    assert must(identity(db, clip))["fp_state"] == "unavailable"
 
 
 # --- bounded, resumable, and one bad print does not stop it ---------------------------------------
@@ -362,7 +364,7 @@ def test_an_undecodable_print_behind_a_failed_exact_layer_becomes_failed(db):
 
     reconcile(db, raised)
 
-    assert identity(db, bad)["fp_state"] == "failed"
+    assert must(identity(db, bad))["fp_state"] == "failed"
     assert blob(db, bad) == []
     assert stored_version(db) == classifier_version(raised)
 
@@ -373,7 +375,7 @@ def test_without_a_fingerprinter_an_undecodable_print_waits_as_unavailable(db):
 
     reconcile(db, raised, fingerprinter_present=False)
 
-    assert identity(db, bad)["fp_state"] == "unavailable"
+    assert must(identity(db, bad))["fp_state"] == "unavailable"
     assert blob(db, bad) == []
     assert stored_version(db) == classifier_version(raised)
 

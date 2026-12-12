@@ -14,6 +14,7 @@ from app.database.database import Database, DatabaseContext
 from tests.database_fixtures import plain_database
 from tests.owned_database import add_test_user
 from tests.queue_rig import Turns
+from tests.rows import must
 from tests.sqlite_helpers import sql_dicts
 
 BOOT = "this-boot"
@@ -120,7 +121,7 @@ def test_users_take_turns_and_a_user_never_served_comes_first(db):
     turns.served(sam)  # sam was served before this run: alex and kim have not been
 
     order = [
-        claimed(db, level="interactive", turns=turns.order, served=turns.served)[0]
+        must(claimed(db, level="interactive", turns=turns.order, served=turns.served))[0]
         for _ in range(6)
     ]
 
@@ -134,7 +135,7 @@ def test_a_user_without_work_is_passed_over_and_served_is_not_called_for_an_empt
     commit(db, alex)
     turns = Turns()
 
-    assert claimed(db, level="interactive", turns=turns.order, served=turns.served)[0] == alex
+    assert must(claimed(db, level="interactive", turns=turns.order, served=turns.served))[0] == alex
     assert turns.calls == [alex]
     assert claimed(db, level="interactive", turns=turns.order, served=turns.served) is None
     assert turns.calls == [alex]
@@ -322,7 +323,7 @@ def test_a_found_journal_is_selected_again_under_the_lock_and_stamped(db):
 
     got, statements = _traced_claim(db, level="interactive", turns=None)
 
-    assert (got["owner_id"], got["operation_uuid"]) == (sam, mine)
+    assert (must(got)["owner_id"], must(got)["operation_uuid"]) == (sam, mine)
     locked = statements.index("BEGIN IMMEDIATE")
     assert statements.index("BEGIN") < locked
     assert any(s.startswith("SELECT") and mine in s for s in statements[locked:])
@@ -375,7 +376,7 @@ def test_with_no_level_and_no_turns_the_claim_takes_the_oldest_journal_of_any_le
 
     assert claimed(db) == (alex, oldest)
     assert claimed(db) == (sam, middle)
-    assert claimed(db)[0] == sam
+    assert must(claimed(db))[0] == sam
     assert claimed(db) is None
 
 

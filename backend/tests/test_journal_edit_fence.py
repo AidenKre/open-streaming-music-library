@@ -31,6 +31,7 @@ from app.services.track_editor import (
 )
 from app.services.track_locks import TrackLocks
 from tests.identity_editor_fixtures import _editor, _world
+from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _lib, _make_audio
 
 pytestmark = pytest.mark.requires_ffmpeg
@@ -90,7 +91,7 @@ def test_a_retry_that_relocates_never_lets_the_old_row_overwrite_a_later_tracks_
     tmp_path, monkeypatch
 ):
     library, audio, db, track = _inplace_edit_whose_replace_failed(tmp_path, monkeypatch)
-    rev = db.get_track_by_uuid(track.uuid_id).revision
+    rev = must(db.get_track_by_uuid(track.uuid_id)).revision
 
     _editor(library).apply_edit(
         _lib(db), track.uuid_id, {"artist": "Other"}, rev, WriteMode.db_and_master
@@ -106,7 +107,7 @@ def test_a_retry_that_relocates_never_lets_the_old_row_overwrite_a_later_tracks_
     reconcile_journal(db, library)  # restart
 
     assert audio.read_bytes() == b"track B master"
-    tags = metadata_mod.get_track_metadata(moved)
+    tags = must(metadata_mod.get_track_metadata(moved))
     assert (tags.title, tags.artist) == ("New", "Other")  # both edits are in the master
     assert db.list_journal_entries() == []
     assert _staging(library) == []
@@ -117,18 +118,18 @@ def test_a_retry_that_relocates_never_lets_the_old_row_overwrite_a_later_tracks_
 
 def test_a_retry_in_place_is_never_undone_by_the_old_row_at_restart(tmp_path, monkeypatch):
     library, audio, db, track = _inplace_edit_whose_replace_failed(tmp_path, monkeypatch)
-    rev = db.get_track_by_uuid(track.uuid_id).revision
+    rev = must(db.get_track_by_uuid(track.uuid_id)).revision
 
     _editor(library).apply_edit(
         _lib(db), track.uuid_id, {"title": "Newer"}, rev, WriteMode.db_and_master
     )
     after_edit_2 = audio.read_bytes()
-    assert metadata_mod.get_track_metadata(audio).title == "Newer"
+    assert must(metadata_mod.get_track_metadata(audio)).title == "Newer"
 
     reconcile_journal(db, library)  # restart
 
     assert audio.read_bytes() == after_edit_2
-    assert db.get_track_by_uuid(track.uuid_id).metadata.title == "Newer"
+    assert must(db.get_track_by_uuid(track.uuid_id)).metadata.title == "Newer"
     assert db.list_journal_entries() == []
     assert _staging(library) == []
 
@@ -160,7 +161,7 @@ def test_a_retry_after_a_kept_committed_row_never_costs_a_master_at_another_spel
     assert [e["intent"] for e in rows] == ["relocate"]
     first = Path(rows[0]["new_path"])
     assert db.get_track_file_path(track.uuid_id) == str(first)
-    rev = db.get_track_by_uuid(track.uuid_id).revision
+    rev = must(db.get_track_by_uuid(track.uuid_id)).revision
 
     _editor(library).apply_edit(
         _lib(db), track.uuid_id, {"artist": "Other"}, rev, WriteMode.db_and_master
@@ -204,8 +205,8 @@ def test_an_edit_is_refused_while_a_kept_row_cannot_be_finished(tmp_path):
             _lib(db), track.uuid_id, {"title": "X"}, track.revision, WriteMode.db_and_master
         )
 
-    assert db.get_track_by_uuid(track.uuid_id).revision == track.revision
-    assert db.get_track_by_uuid(track.uuid_id).metadata.title == "Old"
+    assert must(db.get_track_by_uuid(track.uuid_id)).revision == track.revision
+    assert must(db.get_track_by_uuid(track.uuid_id)).metadata.title == "Old"
     assert audio.read_bytes() == original
     assert other.read_bytes() == b"track B master"
     assert [e["intent"] for e in db.list_journal_entries()] == ["relocate"]
@@ -214,7 +215,7 @@ def test_an_edit_is_refused_while_a_kept_row_cannot_be_finished(tmp_path):
 
 def test_an_edit_is_refused_while_the_kept_rows_replace_still_fails(tmp_path, monkeypatch):
     library, audio, db, track = _inplace_edit_whose_replace_failed(tmp_path, monkeypatch)
-    rev = db.get_track_by_uuid(track.uuid_id).revision
+    rev = must(db.get_track_by_uuid(track.uuid_id)).revision
     kept_temp = Path(db.list_journal_entries()[0]["temp_path"])
     original = audio.read_bytes()
 
@@ -228,7 +229,7 @@ def test_an_edit_is_refused_while_the_kept_rows_replace_still_fails(tmp_path, mo
         )
     monkeypatch.undo()
 
-    assert db.get_track_by_uuid(track.uuid_id).revision == rev
+    assert must(db.get_track_by_uuid(track.uuid_id)).revision == rev
     assert audio.read_bytes() == original
     assert [e["intent"] for e in db.list_journal_entries()] == ["inplace"]
     assert kept_temp.exists()
@@ -263,7 +264,7 @@ def test_an_edit_waits_for_startup_while_a_converted_temp_is_not_in_place(tmp_pa
     assert audio.read_bytes() == original
     assert converted.exists()
     assert [e["intent"] for e in db.list_journal_entries()] == ["convert"]
-    assert db.get_track_by_uuid(track.uuid_id).revision == track.revision
+    assert must(db.get_track_by_uuid(track.uuid_id)).revision == track.revision
 
     # restart, in main.py's order
     uuids = _interrupted_conversion_uuids(db)
@@ -273,13 +274,13 @@ def test_an_edit_waits_for_startup_while_a_converted_temp_is_not_in_place(tmp_pa
     assert not cache.has(track.uuid_id, "320")
     # Putting the converted bytes in place bumps the revision, so the edit is
     # made against the revision after the restart.
-    restarted = db.get_track_by_uuid(track.uuid_id)
+    restarted = must(db.get_track_by_uuid(track.uuid_id))
     assert restarted.revision > track.revision
 
     _editor(library).apply_edit(
         _lib(db), track.uuid_id, {"title": "Edited"}, restarted.revision, WriteMode.db_and_master
     )
-    probe = metadata_mod.ffprobe_for_metadata(audio)
+    probe = must(metadata_mod.ffprobe_for_metadata(audio))
     tags = {k.lower(): v for k, v in probe["format"]["tags"].items()}
     assert (tags["title"], tags["comment"]) == ("Edited", "converted")
     assert db.list_journal_entries() == []
@@ -305,7 +306,7 @@ def test_recovery_while_running_never_deletes_a_master_another_track_is_moving_i
     )
     monkeypatch.undo()
     assert not audio.exists()
-    a_rev = db.get_track_by_uuid(track.uuid_id).revision
+    a_rev = must(db.get_track_by_uuid(track.uuid_id)).revision
 
     b_src = library / "owner" / "Zed" / audio.name
     _make_audio(b_src, title="B", artist="Zed")
@@ -338,9 +339,9 @@ def test_recovery_while_running_never_deletes_a_master_another_track_is_moving_i
 
     assert outcome["a"] in ("refused", 0)  # the row waits for startup
     assert db.get_track_file_path(b.uuid_id) == str(audio)
-    assert metadata_mod.get_track_metadata(audio).title == "B"
+    assert must(metadata_mod.get_track_metadata(audio)).title == "B"
 
     reconcile_journal(db, library)  # restart
 
-    assert metadata_mod.get_track_metadata(audio).title == "B"
+    assert must(metadata_mod.get_track_metadata(audio)).title == "B"
     assert db.list_journal_entries() == []

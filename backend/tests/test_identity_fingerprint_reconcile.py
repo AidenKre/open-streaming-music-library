@@ -20,6 +20,7 @@ import pytest
 from app.database import ANY_OWNER
 from app.services.identity_worker import reconcile_audio_identity
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
+from tests.rows import must
 
 TOOLS = "ffmpeg 9.0.2; fpcalc 1.6.2"
 ALG = "chromaprint-2"
@@ -55,7 +56,7 @@ def _twice(db, **kwargs):
 
 
 def _cols(db, uuid_id, *names):
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     return tuple(row[n] for n in names)
 
 
@@ -156,7 +157,7 @@ def test_a_fingerprinter_disappearing_parks_every_pending_print(db):
         3,
         "decode_error",
     )
-    assert {s: identity(db, u)["fp_state"] for s, u in kept.items()} == {s: s for s in kept}
+    assert {s: must(identity(db, u))["fp_state"] for s, u in kept.items()} == {s: s for s in kept}
 
 
 def test_present_absent_present_does_not_flap_a_library(db):
@@ -176,8 +177,8 @@ def test_present_absent_present_does_not_flap_a_library(db):
     _reconcile(db, present=True)
     assert _table(db) == start
     _reconcile(db, present=False)
-    assert identity(db, rows["pending"])["fp_state"] == "unavailable"
-    assert identity(db, rows["current"])["fp_state"] == "current"
+    assert must(identity(db, rows["pending"]))["fp_state"] == "unavailable"
+    assert must(identity(db, rows["current"]))["fp_state"] == "current"
     _reconcile(db, present=True)
     assert _table(db) == start
 
@@ -208,8 +209,10 @@ def test_a_new_algorithm_re_queues_every_settled_print(db, state):
         None,
     )
     # Only a print leaving 'current' re-queues matching.
-    assert identity(db, uuid_id)["match_state"] == ("pending" if state == "current" else "current")
-    assert identity(db, uuid_id)["exact_state"] == "current"
+    assert must(identity(db, uuid_id))["match_state"] == (
+        "pending" if state == "current" else "current"
+    )
+    assert must(identity(db, uuid_id))["exact_state"] == "current"
 
 
 def test_a_settled_print_with_no_recorded_algorithm_is_re_queued(db):
@@ -219,7 +222,7 @@ def test_a_settled_print_with_no_recorded_algorithm_is_re_queued(db):
         identity={**EXACT_CURRENT, "fp_state": "low_information", "fp_algorithm": None},
     )
     _twice(db, present=True)
-    assert identity(db, uuid_id)["fp_state"] == "pending"
+    assert must(identity(db, uuid_id))["fp_state"] == "pending"
 
 
 def test_a_new_algorithm_keeps_the_exact_layers_attempts(db):
@@ -466,7 +469,7 @@ def test_a_print_failed_with_its_unreadable_file_keeps_no_blob(db):
         (uuid_id,),
     )
     _reconcile(db, present=True)
-    assert identity(db, uuid_id)["fp_state"] == "failed"
+    assert must(identity(db, uuid_id))["fp_state"] == "failed"
     assert sql(db, "SELECT 1 FROM track_audio_fingerprint WHERE uuid_id = ?", (uuid_id,)) == []
 
 
@@ -531,4 +534,4 @@ def test_a_failed_print_is_retried_only_when_the_fingerprinter_changed(
         },
     )
     _reconcile(db, present=True, tools=current)
-    assert identity(db, uuid_id)["fp_state"] == ("pending" if retried else "failed")
+    assert must(identity(db, uuid_id))["fp_state"] == ("pending" if retried else "failed")

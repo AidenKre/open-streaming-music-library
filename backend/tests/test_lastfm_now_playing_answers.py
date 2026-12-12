@@ -22,6 +22,7 @@ from tests.lastfm_sender_rig import (
     session_key_for,
     sk,
 )
+from tests.rows import must
 
 
 def ok_one(timestamp):
@@ -83,8 +84,11 @@ def test_error_9_sets_only_that_users_needs_reconnect_and_keeps_the_opt_in(rig, 
 
     rig.sender.run_pass()
 
-    assert (connection(rig, ana)["needs_reconnect"], connection(rig, ana)["opted_in"]) == (1, 1)
-    assert connection(rig, ben)["needs_reconnect"] == 0
+    assert (
+        must(connection(rig, ana))["needs_reconnect"],
+        must(connection(rig, ana))["opted_in"],
+    ) == (1, 1)
+    assert must(connection(rig, ben))["needs_reconnect"] == 0
 
 
 def test_error_9_does_not_touch_a_connection_bound_while_the_request_was_out(rig, tmp_path):
@@ -99,7 +103,7 @@ def test_error_9_does_not_touch_a_connection_bound_while_the_request_was_out(rig
 
     rig.sender.run_pass()
 
-    assert connection(rig, ana)["needs_reconnect"] == 0
+    assert must(connection(rig, ana))["needs_reconnect"] == 0
 
 
 def test_a_key_that_will_not_decrypt_sets_needs_reconnect_and_sends_nothing(rig, tmp_path):
@@ -109,7 +113,10 @@ def test_a_key_that_will_not_decrypt_sets_needs_reconnect_and_sends_nothing(rig,
     rig.sender.run_pass()
 
     assert rig.fake.requests == []
-    assert (connection(rig, ana)["needs_reconnect"], connection(rig, ana)["opted_in"]) == (1, 1)
+    assert (
+        must(connection(rig, ana))["needs_reconnect"],
+        must(connection(rig, ana))["opted_in"],
+    ) == (1, 1)
 
 
 @pytest.mark.parametrize("code", [10, 26])
@@ -123,7 +130,7 @@ def test_errors_10_and_26_stop_the_server_and_nothing_more_goes_out(rig, tmp_pat
 
     assert not rig.state.is_running
     assert methods(rig) == ["track.updateNowPlaying"]
-    assert row(rig, pending)["status"] == "pending"
+    assert must(row(rig, pending))["status"] == "pending"
 
 
 def test_a_try_later_answer_makes_the_next_scrobble_wait_the_gates_hold(rig, tmp_path):

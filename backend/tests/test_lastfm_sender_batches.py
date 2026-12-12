@@ -19,6 +19,7 @@ from tests.lastfm_sender_rig import (
     sent,
     session_key_for,
 )
+from tests.rows import must
 
 
 def ok_all(timestamps):
@@ -57,7 +58,7 @@ def test_a_settled_users_rows_go_out_in_one_signed_request_and_are_marked_sent(r
         "duration": "305",
     }
     for event_uuid in uuids:
-        stored = row(rig, event_uuid)
+        stored = must(row(rig, event_uuid))
         assert (stored["status"], stored["result_code"], stored["done_at"]) == (
             "sent",
             None,
@@ -98,7 +99,7 @@ def test_the_settle_delay_runs_from_the_oldest_row_and_newer_rows_do_not_extend_
 
     # Never held back to fill a batch, nor until the newest row has settled.
     assert sent(rig)[0].timestamps == [NOW_S - 50, NOW_S - 10]
-    assert row(rig, oldest)["status"] == row(rig, newer)["status"] == "sent"
+    assert must(row(rig, oldest))["status"] == must(row(rig, newer))["status"] == "sent"
 
 
 def test_a_single_settled_listen_is_sent_alone_without_waiting_for_more(rig):
@@ -201,7 +202,7 @@ def test_a_user_who_must_not_be_served_gets_no_request(rig, setup):
     assert rig.sender.run_pass() is False
 
     assert rig.fake.requests == []
-    assert row(rig, pending)["status"] == "pending"
+    assert must(row(rig, pending))["status"] == "pending"
 
 
 def test_another_users_ineligibility_does_not_hold_back_an_eligible_user(rig):
@@ -225,8 +226,8 @@ def test_a_listen_whose_time_has_not_come_waits(rig):
     rig.sender.run_pass()
 
     assert sent(rig)[0].timestamps == [NOW_S - 100]
-    assert row(rig, arrived)["status"] == "sent"
-    assert row(rig, future)["status"] == "pending"
+    assert must(row(rig, arrived))["status"] == "sent"
+    assert must(row(rig, future))["status"] == "pending"
 
 
 def test_a_user_with_only_future_listens_is_not_due(rig):
@@ -262,7 +263,7 @@ def test_a_cli_disable_during_the_gate_wait_sends_nothing(rig):
     rig.sender.run_pass()
 
     assert rig.fake.requests == []
-    assert row(rig, pending)["status"] == "pending"
+    assert must(row(rig, pending))["status"] == "pending"
 
 
 def test_a_reconnect_flag_set_during_the_gate_wait_sends_nothing(rig):
@@ -278,7 +279,7 @@ def test_a_reconnect_flag_set_during_the_gate_wait_sends_nothing(rig):
     rig.sender.run_pass()
 
     assert rig.fake.requests == []
-    assert row(rig, pending)["status"] == "pending"
+    assert must(row(rig, pending))["status"] == "pending"
 
 
 def test_a_stop_during_the_gate_wait_sends_nothing(rig):
@@ -289,7 +290,7 @@ def test_a_stop_during_the_gate_wait_sends_nothing(rig):
     rig.sender.run_pass()
 
     assert rig.fake.requests == []
-    assert row(rig, pending)["status"] == "pending"
+    assert must(row(rig, pending))["status"] == "pending"
 
 
 def test_rows_queued_during_the_gate_wait_are_read_after_it(rig):
@@ -310,7 +311,7 @@ def test_a_stopped_server_sends_nothing(rig):
 
     assert rig.sender.run_pass() is False
     assert rig.fake.requests == []
-    assert row(rig, pending)["status"] == "pending"
+    assert must(row(rig, pending))["status"] == "pending"
 
 
 # --- restart ----------------------------------------------------------------------------------
@@ -327,14 +328,14 @@ def test_a_crash_between_sending_and_recording_leaves_the_rows_pending_and_the_n
     rig.fake.queue(Crash())
     with pytest.raises(Crash):
         rig.sender.run_pass()
-    assert {row(rig, u)["status"] for u in uuids} == {"pending"}
+    assert {must(row(rig, u))["status"] for u in uuids} == {"pending"}
 
     restarted = rig.new_sender()
     rig.fake.queue(ok_all([NOW_S - 200, NOW_S - 100]))
     assert restarted.run_pass() is True
 
     assert [s.timestamps for s in sent(rig)] == [[NOW_S - 200, NOW_S - 100]] * 2
-    assert {row(rig, u)["status"] for u in uuids} == {"sent"}
+    assert {must(row(rig, u))["status"] for u in uuids} == {"sent"}
 
 
 def test_r1_one_users_failure_neither_ends_the_pass_nor_starves_the_others(

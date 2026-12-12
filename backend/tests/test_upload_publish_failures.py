@@ -24,6 +24,7 @@ from app.services.upload_publish import SimulatedCrash
 from app.services.upload_receipt import ReceiptFiles
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.upload_commit_fixtures import (
     FakeArt,
@@ -434,7 +435,7 @@ def test_a_moved_journal_whose_final_file_is_there_but_unreadable_publishes_with
 
     assert make_publisher(db, music)(journal(db, commit)) == "imported"
 
-    assert track_row(db, commit["track"])["file_size"] is None
+    assert must(track_row(db, commit["track"]))["file_size"] is None
     assert os.path.isfile(final)
     assert not commit["source"].exists()
 

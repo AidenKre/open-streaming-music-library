@@ -24,6 +24,7 @@ from app.services.work_pool import (
 )
 from tests.conftest import acquire_on_own_thread, on_own_thread
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.upload_validation_fixtures import (
     BOOT,
     DEAD_BOOT,
@@ -300,7 +301,7 @@ class OneCoreCompute(FakeCompute):
         try:
             if Path(path) == self._first:
                 self.held_slots = self._pool.running
-                self.on_first()
+                must(self.on_first)()
                 assert self.interactive_done.wait(WAIT_S)
             return super().__call__(path, codec_hint, **kwargs)
         finally:

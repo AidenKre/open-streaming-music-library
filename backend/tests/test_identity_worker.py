@@ -37,6 +37,7 @@ from tests.identity_worker_fixtures import (
     identity,
     sql,
 )
+from tests.rows import must
 
 
 def _file(music, name, content=b"audio-1"):
@@ -75,7 +76,7 @@ def test_a_pending_exact_layer_is_computed_and_written_current(db, music):
 
     worker.process_one()
 
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert {
         k: row[k]
         for k in (
@@ -126,7 +127,11 @@ def test_new_and_changed_tracks_are_computed_before_the_backfill(db, music):
         worker.process_one()
 
     assert compute.paths() == [str(music / "2.flac"), str(music / "1.flac")]
-    assert identity(db, new)["exact_state"] == identity(db, backfill)["exact_state"] == "current"
+    assert (
+        must(identity(db, new))["exact_state"]
+        == must(identity(db, backfill))["exact_state"]
+        == "current"
+    )
 
 
 def test_with_nothing_to_do_a_step_computes_nothing(db, music):
@@ -153,8 +158,8 @@ def test_an_unsupported_codec_is_stored_unsupported_and_leaves_the_queue(db, mus
     worker.process_one()
     worker.process_one()
 
-    assert identity(db, uuid_id)["exact_state"] == "unsupported"
-    assert identity(db, uuid_id)["attempts"] == 0
+    assert must(identity(db, uuid_id))["exact_state"] == "unsupported"
+    assert must(identity(db, uuid_id))["attempts"] == 0
     assert len(compute.calls) == 1
 
 
@@ -165,7 +170,7 @@ def test_a_lossy_hash_has_no_bit_depth(db, music):
     compute.results.append(ExactAudioHash(KIND_PACKETS, DIGEST_A, 44100, 2, None))
     make_worker(db, compute=compute).process_one()
 
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_kind"], row["exact_digest"], row["bits_per_sample"]) == (
         KIND_PACKETS,
         DIGEST_A,
@@ -191,7 +196,7 @@ def test_an_unchanged_digest_after_a_tag_write_keeps_the_fingerprint(db, music, 
     with caplog.at_level(logging.WARNING):
         make_worker(db).process_one()
 
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["fp_state"], row["fp_algorithm"]) == (
         "current",
         "current",
@@ -216,7 +221,7 @@ def test_a_changed_digest_after_a_tag_write_is_an_anomaly_and_recomputes_the_fin
     with caplog.at_level(logging.WARNING):
         make_worker(db).process_one()
 
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["exact_digest"], row["fp_state"]) == (
         "current",
         bytes_digest(path),
@@ -230,7 +235,7 @@ def test_a_changed_digest_never_claims_a_fingerprinter_exists(db, music):
     path = _file(music, "a.flac")
     uuid_id = add_track(db, path, identity={"exact_digest": DIGEST_A, "fp_state": "unavailable"})
     make_worker(db).process_one()
-    assert identity(db, uuid_id)["fp_state"] == "unavailable"
+    assert must(identity(db, uuid_id))["fp_state"] == "unavailable"
 
 
 def test_a_first_digest_leaves_a_pending_fingerprint_pending(db, music):
@@ -238,7 +243,10 @@ def test_a_first_digest_leaves_a_pending_fingerprint_pending(db, music):
         db, _file(music, "a.flac"), identity={"exact_digest": None, "fp_state": "pending"}
     )
     make_worker(db).process_one()
-    assert (identity(db, uuid_id)["exact_state"], identity(db, uuid_id)["fp_state"]) == (
+    assert (
+        must(identity(db, uuid_id))["exact_state"],
+        must(identity(db, uuid_id))["fp_state"],
+    ) == (
         "current",
         "pending",
     )
@@ -266,7 +274,7 @@ def test_every_stale_mark_is_recomputed(db, music, reason):
 
     make_worker(db).process_one()
 
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["exact_digest"], row["generation"]) == (
         "current",
         bytes_digest(path),
@@ -303,11 +311,11 @@ def test_a_relocation_mid_compute_discards_the_result_and_recomputes(db, music):
     worker = make_worker(db, compute=compute)
 
     worker.process_one()
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["exact_digest"], row["attempts"]) == ("pending", None, 0)
 
     worker.process_one()
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["exact_digest"]) == ("current", bytes_digest(new))
     assert compute.paths() == [str(old), str(new)]
 
@@ -333,9 +341,12 @@ def test_an_in_place_tag_write_mid_compute_discards_the_result_and_recomputes(db
     worker = make_worker(db, compute=compute)
 
     worker.process_one()
-    assert identity(db, uuid_id)["exact_state"] == "pending"
+    assert must(identity(db, uuid_id))["exact_state"] == "pending"
     worker.process_one()
-    assert (identity(db, uuid_id)["exact_state"], identity(db, uuid_id)["exact_digest"]) == (
+    assert (
+        must(identity(db, uuid_id))["exact_state"],
+        must(identity(db, uuid_id))["exact_digest"],
+    ) == (
         "current",
         bytes_digest(path),
     )
@@ -360,7 +371,7 @@ def test_an_in_place_conversion_mid_compute_keeps_the_conversions_identity(db, m
     worker = make_worker(db, compute=compute)
 
     worker.process_one()
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["exact_digest"], row["computed_at"]) == (
         "current",
         bytes_digest(path),
@@ -391,7 +402,10 @@ def test_a_conversion_whose_hash_failed_is_recomputed_after_the_race(db, music):
     worker.process_one()
     worker.process_one()
 
-    assert (identity(db, uuid_id)["exact_state"], identity(db, uuid_id)["exact_digest"]) == (
+    assert (
+        must(identity(db, uuid_id))["exact_state"],
+        must(identity(db, uuid_id))["exact_digest"],
+    ) == (
         "current",
         bytes_digest(path),
     )
@@ -407,7 +421,7 @@ def test_a_journal_row_left_mid_compute_discards_the_result(db, music):
     worker = make_worker(db, compute=compute)
 
     worker.process_one()
-    assert identity(db, uuid_id)["exact_state"] == "pending"
+    assert must(identity(db, uuid_id))["exact_state"] == "pending"
     worker.process_one()  # the journal row hides the track from the queue
     assert len(compute.calls) == 1
 
@@ -429,12 +443,15 @@ def test_bytes_replaced_before_any_db_change_discard_the_result(db, music):
     worker = make_worker(db, compute=compute, clock=clock)
 
     worker.process_one()
-    assert identity(db, uuid_id)["exact_state"] == "pending"
+    assert must(identity(db, uuid_id))["exact_state"] == "pending"
     # Set aside for the first backoff (no back-to-back re-decode of
     # a file that changes outside OSML); a writer's mark would lift it at once.
     clock.advance(60)
     worker.process_one()
-    assert (identity(db, uuid_id)["exact_state"], identity(db, uuid_id)["exact_digest"]) == (
+    assert (
+        must(identity(db, uuid_id))["exact_state"],
+        must(identity(db, uuid_id))["exact_digest"],
+    ) == (
         "current",
         bytes_digest(path),
     )
@@ -452,7 +469,7 @@ def test_a_track_deleted_mid_compute_is_dropped_quietly(db, music):
     worker.process_one()
 
     assert identity(db, uuid_id) is None
-    assert identity(db, other)["exact_state"] == "current"
+    assert must(identity(db, other))["exact_state"] == "current"
 
 
 class _ReconcileDatabase:

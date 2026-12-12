@@ -18,6 +18,7 @@ from app.database.database import Database
 from app.services import audio_identity
 from app.services.ffmpeg_runner import CaptureResult
 from tests.identity_worker_fakes import BlockingCapture
+from tests.rows import must
 from tests.test_identity_worker_app import ON, _add_track_without_identity, _identity
 
 ENCODERS = ("aac", "libopus")
@@ -84,7 +85,7 @@ def test_shutdown_kills_the_running_hash_and_a_restart_finishes_the_track(
     assert child.returncode is not None
     assert not worker.is_alive()
     acquire_instance_lock(tmp_path / "data").release()  # released after the join
-    row = _identity(db_path, uuid_id)
+    row = must(_identity(db_path, uuid_id))
     assert (row["exact_state"], row["attempts"], row["failure_reason"]) == ("pending", 0, None)
 
     # Third start, the hash answers: the track that was interrupted completes.
@@ -109,7 +110,7 @@ def test_shutdown_kills_the_running_hash_and_a_restart_finishes_the_track(
         assert written.wait(30)
 
     assert unexpected == []
-    row = _identity(db_path, uuid_id)
+    row = must(_identity(db_path, uuid_id))
     assert (row["exact_state"], row["exact_kind"], row["exact_digest"]) == (
         "current",
         "pcm_sha256",

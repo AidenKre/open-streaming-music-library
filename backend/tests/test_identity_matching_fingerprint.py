@@ -17,6 +17,7 @@ from tests.identity_matching_test_helpers import drain
 from tests.identity_worker_fakes import bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity, sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 
 V1 = "matcher-v1"
 
@@ -78,7 +79,7 @@ def test_two_tracks_with_the_same_print_get_one_strong_fingerprint_pair(db, musi
         "open",
     )
     assert row["matcher_version"] == V1
-    assert identity(db, x)["match_state"] == identity(db, y)["match_state"] == "current"
+    assert must(identity(db, x))["match_state"] == must(identity(db, y))["match_state"] == "current"
 
 
 def test_a_possible_match_is_stored_with_its_band_and_score(db, music):
@@ -183,7 +184,7 @@ def test_a_store_whose_print_state_changed_since_the_read_is_discarded(db, music
     x = printed(db, music, "x")
     printed(db, music, "y")
     sql(db, "UPDATE track_audio_identity SET exact_state = 'unsupported'")
-    row = identity(db, x)
+    row = must(identity(db, x))
     sql(db, "UPDATE track_audio_identity SET fp_state = 'pending' WHERE uuid_id = ?", (x,))
 
     stored = db.store_duplicate_candidates(
@@ -198,4 +199,4 @@ def test_a_store_whose_print_state_changed_since_the_read_is_discarded(db, music
     )
 
     assert stored is False
-    assert identity(db, x)["match_state"] == "pending"
+    assert must(identity(db, x))["match_state"] == "pending"

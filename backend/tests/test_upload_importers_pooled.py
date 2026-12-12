@@ -30,6 +30,7 @@ from app.services.work_pool import (
 )
 from tests.identity_worker_fixtures import sql
 from tests.pool_rig import spy_pool_condition
+from tests.rows import must
 from tests.upload_commit_fixtures import (
     NOW,
     CommitPool,
@@ -279,9 +280,7 @@ def test_a_finished_import_releases_the_slot_as_finished_then_refreshes_the_sour
     setup.sources["upload_import"] = level
     commit = commit_of(db, music)
     level.refresh()
-    worker = setup.worker(db, music)
-
-    worker.run_step()
+    setup.worker(db, music).run_step()
 
     assert journal(db, commit)["state"] == "prepared"
     assert setup.pool.snapshot().finished.get("upload_import") == 1
@@ -1037,7 +1036,7 @@ def test_a_kept_import_whose_lookup_fails_waits_before_its_next_try(db, music):
 
     first = worker.process_one()
     assert len(lookups) == 1
-    assert worker._resume_at[key].resume_at > now[0]  # not due again before an interval
+    assert must(worker._resume_at[key].resume_at) > now[0]  # not due again before an interval
     second = worker.process_one()
 
     assert len(lookups) == 1  # no second lookup with the clock unmoved

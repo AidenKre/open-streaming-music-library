@@ -40,6 +40,7 @@ from tests.cli_fixtures import (
     run_cli,
     sql,
 )
+from tests.rows import must
 from tests.user_delete_world import dump
 
 LUCKY = "Radiohead/OK Computer/01 Lucky.flac"
@@ -744,7 +745,7 @@ def test_a_reader_that_stops_early_gets_no_traceback(lib, tmp_path, interpreter_
         stderr=subprocess.PIPE,
         text=True,
     )
-    tool.stdout.close()  # the reader is gone before the tool writes
+    must(tool.stdout).close()  # the reader is gone before the tool writes
     stderr = tool.communicate(timeout=60)[1]
 
     assert tool.returncode == 1

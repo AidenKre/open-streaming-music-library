@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.test_upload_publish_app import tool_version_cache  # noqa: F401
 from tests.upload_commit_fixtures import journal
 from tests.upload_publish_fixtures import track_row
@@ -44,7 +45,7 @@ def assert_imported_once(world, commit, final: str):
     assert item_row(db, commit)["state"] == "imported"
     assert item_row(db, commit)["result_track_uuid"] == commit["track"]
     assert tracks_named(db, commit["track"], final) == [{"uuid_id": commit["track"]}]
-    assert track_row(db, commit["track"])["file_path"] == final
+    assert must(track_row(db, commit["track"]))["file_path"] == final
     with open(final, "rb") as f:
         assert f.read() == commit["content"]
     assert not commit["work"].exists()
@@ -75,7 +76,7 @@ def test_a_committing_journal_is_left_to_the_worker(world):
 
     world.restart()
 
-    final = track_row(world.db, commit["track"])["file_path"]
+    final = must(track_row(world.db, commit["track"]))["file_path"]
     assert_imported_once(world, commit, final)
 
 

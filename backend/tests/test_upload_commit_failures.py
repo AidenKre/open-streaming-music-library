@@ -25,6 +25,7 @@ from app.services.metadata import TagWriteError, write_metadata_tags
 from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.tool_call_capture import bound_to
 from tests.upload_commit_fixtures import (
     FakeArt,
@@ -321,7 +322,7 @@ def test_a_stop_mid_step_writes_nothing_further(db, music):
     probe = FakeProbe()
 
     def stop_the_worker():  # the worker is built after the probe it is given
-        worker.request_stop()
+        must(worker).request_stop()
 
     probe.mid = stop_the_worker
     worker = make_commit_worker(db, music, probe=probe)
@@ -339,7 +340,7 @@ def test_the_next_boot_finishes_what_a_stop_interrupted(db, music):
     probe = FakeProbe()
 
     def stop_the_worker():  # the worker is built after the probe it is given
-        worker.request_stop()
+        must(worker).request_stop()
 
     probe.mid = stop_the_worker
     worker = make_commit_worker(db, music, probe=probe)
@@ -446,7 +447,7 @@ def test_a_step_killed_by_a_shutdown_says_so_and_not_that_it_failed(db, music, c
 
     @bound_to(write_metadata_tags)
     def killed_tag_write(source, dest, tags, **kwargs):
-        worker.request_stop()  # shutdown: stop first, then the registry kills the process
+        must(worker).request_stop()  # shutdown: stop first, then the registry kills the process
         raise TagWriteError("tag write failed")
 
     worker = make_commit_worker(db, music, tag_writer=killed_tag_write)

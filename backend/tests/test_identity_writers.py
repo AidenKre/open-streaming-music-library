@@ -24,6 +24,7 @@ from app.services.audio_identity import (
 )
 from app.services.identity_wakeup import IdentityWakeup
 from tests.identity_rows import DIGEST, _identity
+from tests.rows import must
 from tests.sqlite_helpers import sql_dicts
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
@@ -90,7 +91,7 @@ def test_a_computed_exact_layer_is_written_current(db):
     uuid_id = _bare_track(db)
     _insert(db, uuid_id, _current())
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     assert {
         k: row[k]
         for k in (
@@ -130,8 +131,8 @@ def test_the_fingerprint_layer_is_pending_only_when_a_fingerprinter_is_present(d
     _insert(db, with_tool, _current(), fingerprinter_present=True)
     _insert(db, without, _current(), fingerprinter_present=False)
 
-    assert _identity(db, with_tool)["fp_state"] == "pending"
-    assert _identity(db, without)["fp_state"] == "unavailable"
+    assert must(_identity(db, with_tool))["fp_state"] == "pending"
+    assert must(_identity(db, without))["fp_state"] == "unavailable"
 
 
 def test_a_failed_hash_is_stored_pending_never_failed(db):
@@ -148,7 +149,7 @@ def test_a_failed_hash_is_stored_pending_never_failed(db):
         ),
     )
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     assert (row["exact_state"], row["exact_kind"], row["exact_digest"], row["failure_reason"]) == (
         "pending",
         None,
@@ -170,7 +171,7 @@ def test_an_unsupported_codec_is_stored_unsupported(db):
         ),
     )
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     assert (row["exact_state"], row["exact_digest"]) == ("unsupported", None)
 
 
@@ -178,7 +179,7 @@ def test_no_identity_writes_a_pending_row(db):
     uuid_id = _bare_track(db)
     _insert(db, uuid_id, None)
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     assert (row["exact_state"], row["exact_digest"], row["computed_at"], row["tool_versions"]) == (
         "pending",
         None,
@@ -200,7 +201,7 @@ def test_a_second_insert_bumps_the_generation_and_replaces_the_values(db):
     )
     _insert(db, uuid_id, _current())
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     assert (row["generation"], row["exact_state"], row["exact_digest"]) == (2, "current", DIGEST)
     assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
 
@@ -230,7 +231,7 @@ def test_add_track_writes_a_pending_identity_row_when_nothing_was_computed(db):
     track = _new_track()
     assert db.add_track(track)
 
-    row = _identity(db, track.uuid_id)
+    row = must(_identity(db, track.uuid_id))
     assert (row["exact_state"], row["fp_state"], row["generation"]) == ("pending", "unavailable", 1)
     assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
 
@@ -239,7 +240,7 @@ def test_add_track_writes_the_computed_exact_layer_current(db):
     track = _new_track(identity=_current())
     assert db.add_track(track)
 
-    row = _identity(db, track.uuid_id)
+    row = must(_identity(db, track.uuid_id))
     assert (row["exact_state"], row["exact_kind"], row["exact_digest"]) == (
         "current",
         "pcm_sha256",
@@ -252,7 +253,7 @@ def test_the_owners_library_passes_the_fingerprinter_flag(db):
     track = _new_track()
     assert Library(db, db.owner_id).add_track(track, fingerprinter_present=True)
 
-    assert _identity(db, track.uuid_id)["fp_state"] == "pending"
+    assert must(_identity(db, track.uuid_id))["fp_state"] == "pending"
 
 
 def test_a_failure_before_commit_leaves_neither_the_track_nor_its_identity(db, monkeypatch):
@@ -346,7 +347,7 @@ def test_a_tag_write_marks_the_exact_layer_pending_and_keeps_digest_and_fingerpr
 
     assert _mark(db, uuid_id, "tag_write") is True
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     assert {k: row[k] for k in (*STALE, *KEPT, "fp_state")} == {
         **STALE,
         **KEPT,
@@ -363,7 +364,7 @@ def test_a_conversion_or_settle_marks_every_layer_pending(db, reason, fp_before)
 
     assert _mark(db, uuid_id, reason) is True
 
-    row = _identity(db, uuid_id)
+    row = must(_identity(db, uuid_id))
     # The audio changed, so the old digest is dropped (unknown until
     # recomputed), never left to match as an exact copy.
     assert {k: row[k] for k in (*STALE, *KEPT, "fp_state")} == {
@@ -383,7 +384,7 @@ def test_a_mark_never_claims_a_fingerprinter_exists(db, reason):
 
     _mark(db, uuid_id, reason)
 
-    assert _identity(db, uuid_id)["fp_state"] == "unavailable"
+    assert must(_identity(db, uuid_id))["fp_state"] == "unavailable"
 
 
 def test_an_unknown_reason_is_refused_and_changes_nothing(db):
@@ -419,7 +420,7 @@ def test_the_owner_marks_its_own_track_through_its_library(db):
     uuid_id = _settled_row(db)
 
     assert Library(db, db.owner_id).mark_audio_identity_stale(uuid_id, "tag_write") is True
-    assert _identity(db, uuid_id)["generation"] == 8
+    assert must(_identity(db, uuid_id))["generation"] == 8
 
 
 def test_another_owner_can_never_mark_a_foreign_track(db):
@@ -461,7 +462,7 @@ def test_no_identity_writer_opens_a_connection_inside_its_transaction(db, connec
         is not None
     )
 
-    assert _identity(db, track.uuid_id)["generation"] == 4
+    assert must(_identity(db, track.uuid_id))["generation"] == 4
     assert connection_depth["max"] == 1
 
 
@@ -470,7 +471,7 @@ def test_6_5a2d_the_worker_cas_write_opens_no_second_connection(db, connection_d
     nested connection."""
     track = _new_track(identity=_current())
     assert db.add_track(track, fingerprinter_present=False)
-    generation = _identity(db, track.uuid_id)["generation"]
+    generation = must(_identity(db, track.uuid_id))["generation"]
     assert (
         db.update_identity_if_unchanged(
             track.uuid_id,

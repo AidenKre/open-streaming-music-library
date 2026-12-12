@@ -24,6 +24,7 @@ from app.services.identity_worker import (
 )
 from tests.identity_worker_fakes import T0, FakeClock, FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
+from tests.rows import must
 from tests.track_paths import set_track_path
 
 
@@ -40,7 +41,7 @@ def _failing(reason, times=10):
 
 
 def _state(db, uuid_id):
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     return (row["exact_state"], row["attempts"], row["next_attempt_at"], row["failure_reason"])
 
 
@@ -59,7 +60,7 @@ def test_a_failing_file_backs_off_then_fails_with_its_reason(db, music, reason):
 
     worker.process_one()
     assert _state(db, uuid_id) == ("pending", 1, T0 + 60, reason)
-    assert identity(db, uuid_id)["exact_digest"] == DIGEST_A  # stale-but-safe digest kept
+    assert must(identity(db, uuid_id))["exact_digest"] == DIGEST_A  # stale-but-safe digest kept
 
     # No hot loop: until the backoff ends nothing is computed.
     clock.advance(59)
@@ -114,7 +115,7 @@ def test_a_missing_master_whose_path_changed_retries_at_once(db, music):
     worker.process_one()
     assert _state(db, uuid_id) == ("pending", 0, None, None)
     worker.process_one()
-    assert identity(db, uuid_id)["exact_digest"] == bytes_digest(new)
+    assert must(identity(db, uuid_id))["exact_digest"] == bytes_digest(new)
 
 
 def test_a_missing_master_whose_generation_changed_retries_at_once(db, music):
@@ -131,7 +132,7 @@ def test_a_missing_master_whose_generation_changed_retries_at_once(db, music):
     worker.process_one()
     assert _state(db, uuid_id) == ("pending", 0, None, None)
     worker.process_one()
-    assert identity(db, uuid_id)["exact_state"] == "current"
+    assert must(identity(db, uuid_id))["exact_state"] == "current"
 
 
 def test_a_failure_that_raced_a_writer_is_not_an_attempt(db, music):
@@ -146,7 +147,7 @@ def test_a_failure_that_raced_a_writer_is_not_an_attempt(db, music):
     worker.process_one()
     assert _state(db, uuid_id) == ("pending", 0, None, None)
     worker.process_one()
-    assert identity(db, uuid_id)["exact_state"] == "current"
+    assert must(identity(db, uuid_id))["exact_state"] == "current"
 
 
 # --- kills ---------------------------------------------------------------------------------
@@ -216,7 +217,7 @@ def test_the_tool_coming_back_resumes_work(db, music):
     clock.advance(TOOL_MISSING_RETRY_S)
     worker.process_one()
 
-    assert identity(db, uuid_id)["exact_digest"] == bytes_digest(path)
+    assert must(identity(db, uuid_id))["exact_digest"] == bytes_digest(path)
 
 
 # --- busy, vanished, unexpected exceptions --------------------------------------------------
@@ -263,7 +264,7 @@ def test_an_unexpected_exception_is_logged_and_the_loop_moves_on(db, music, capl
 
     assert [r for r in caplog.records if bad in r.getMessage()]
     assert _state(db, bad) == ("pending", 1, T0 + 60, "internal_error")
-    assert identity(db, good)["exact_digest"] == bytes_digest(good_path)
+    assert must(identity(db, good))["exact_digest"] == bytes_digest(good_path)
 
 
 def test_a_row_whose_failure_cannot_be_recorded_is_set_aside_not_spun_on(db, music, monkeypatch):
@@ -284,8 +285,8 @@ def test_a_row_whose_failure_cannot_be_recorded_is_set_aside_not_spun_on(db, mus
         worker.process_one()
 
     assert compute.paths().count(str(music / "a.flac")) == 1
-    assert identity(db, good)["exact_state"] == "current"
-    assert identity(db, bad)["exact_state"] == "pending"
+    assert must(identity(db, good))["exact_state"] == "current"
+    assert must(identity(db, bad))["exact_state"] == "pending"
 
 
 def test_a_step_never_raises(db, music, monkeypatch):
@@ -313,6 +314,6 @@ def test_a_changed_digest_is_logged_even_without_a_fingerprinter(db, music, capl
     )
     with caplog.at_level(logging.WARNING):
         make_worker(db).process_one()
-    assert identity(db, uuid_id)["fp_state"] == "unavailable"
+    assert must(identity(db, uuid_id))["fp_state"] == "unavailable"
     warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
     assert len(warnings) == 1 and uuid_id in warnings[0] and str(path) not in warnings[0]

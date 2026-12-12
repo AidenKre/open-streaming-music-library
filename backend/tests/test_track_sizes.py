@@ -24,7 +24,7 @@ from tests.identity_worker_fixtures import add_journal, sql
 from tests.identity_worker_fixtures import add_track as add_identity_track
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.replace_matrix_rig import master
-from tests.rows import track_of
+from tests.rows import must, track_of
 from tests.test_journal_settle import _sql as settle_sql
 from tests.test_journal_settle import run as settle_run
 from tests.test_journal_settle import world as settle_world
@@ -104,7 +104,7 @@ def test_an_upload_publish_whose_file_cannot_be_read_records_unknown(db, music, 
     outcome = make_commit_worker(db, music, after_prepared=publisher).process_one()
 
     assert outcome == "imported"
-    assert track_row(db, commit["track"])["file_size"] is None
+    assert must(track_row(db, commit["track"]))["file_size"] is None
 
 
 # A tag edit: the size follows the file the edit leaves as the master.
@@ -446,7 +446,7 @@ def test_a_refused_swap_whose_undo_fails_keeps_the_staged_size_until_the_next_st
 
     [staged_size] = refused
     assert staged_size != original_size
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert job["error_text"] == conversion_module.SWAP_PENDING_ERROR
     assert _size_of(db, track.uuid_id) == staged_size
 

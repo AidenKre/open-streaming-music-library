@@ -24,6 +24,7 @@ from app.services.import_outcome import ImportOutcome
 from app.services.organizer import Organizer, OrganizerContext
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.upload_commit_fixtures import NOW, FakeArt, journal, make_commit_worker
 from tests.upload_recovery_fixtures import WITH_ART, World, art_ids
 from tests.upload_validation_fixtures import FakeProbe
@@ -79,8 +80,8 @@ def test_two_users_near_identical_covers_each_get_their_own_row(tmp_path, db):
 
     assert sam_art.was_created and alex_art.was_created
     assert sam_art.cover_art_id != alex_art.cover_art_id
-    assert world.manager.get_album_art(sam_art.cover_art_id).read_bytes() == first
-    assert world.manager.get_album_art(alex_art.cover_art_id).read_bytes() == second
+    assert must(world.manager.get_album_art(sam_art.cover_art_id)).read_bytes() == first
+    assert must(world.manager.get_album_art(alex_art.cover_art_id)).read_bytes() == second
 
 
 def test_one_users_near_identical_cover_is_stored_as_its_own(tmp_path, db):
@@ -92,7 +93,7 @@ def test_one_users_near_identical_cover_is_stored_as_its_own(tmp_path, db):
 
     assert again.was_created is True
     assert again.cover_art_id != first.cover_art_id
-    assert world.manager.get_album_art(again.cover_art_id).read_bytes() == _png(180)
+    assert must(world.manager.get_album_art(again.cover_art_id)).read_bytes() == _png(180)
 
 
 def test_identical_bytes_still_share_one_row_across_users(tmp_path, db):
@@ -174,7 +175,7 @@ def test_art_only_another_owners_journal_holds_is_not_reused(tmp_path, db):
     other = world.manager.add_album_art_with_status(_png(180), owner_id=world.alex_id)
 
     assert other.was_created and other.cover_art_id != first.cover_art_id
-    assert world.manager.get_album_art(other.cover_art_id).read_bytes() == _png(180)
+    assert must(world.manager.get_album_art(other.cover_art_id)).read_bytes() == _png(180)
 
 
 # ---- the commit's art release: the check that another journal names the art
@@ -224,14 +225,14 @@ def test_a_journal_naming_the_earlier_art_while_the_rerun_releases_it_keeps_it(
     assert worker.process_one() == "prepared"
 
     assert earlier in art_ids(db)
-    assert path.exists()
+    assert must(path).exists()
     assert journal(db, other)["cover_art_id"] == earlier
 
 
 def test_another_owners_journal_with_the_same_operation_uuid_refuses_the_release(tmp_path, db):
     world = _World(tmp_path, db)
     art = world.manager.add_album_art_with_status(_png(200), owner_id=world.sam_id)
-    path = world.manager.get_album_art(art.cover_art_id)
+    path = must(world.manager.get_album_art(art.cover_art_id))
     mine = _journal_holding(world, world.sam_id, art.cover_art_id, tmp_path, "sam")
     _journal_holding(world, world.alex_id, art.cover_art_id, tmp_path, "alex", op=mine["op"])
 
@@ -260,7 +261,7 @@ def test_with_no_other_journal_the_rerun_gives_back_the_earlier_art(db, music):
     worker.process_one()
 
     assert earlier not in art_ids(db)
-    assert not path.exists()
+    assert not must(path).exists()
     assert journal(db, commit)["cover_art_id"] is None
 
 
@@ -277,4 +278,4 @@ def test_releasing_art_already_gone_removes_nothing(tmp_path, db):
     )
 
     assert art_ids(world.db) == [kept.cover_art_id]
-    assert world.manager.get_album_art(kept.cover_art_id).exists()
+    assert must(world.manager.get_album_art(kept.cover_art_id)).exists()

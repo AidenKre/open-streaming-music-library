@@ -28,6 +28,7 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.rows import must
 
 
 def job_status(world, op, owner=None):
@@ -88,7 +89,7 @@ def test_a_running_item_backed_by_a_journal_waits_for_the_journal_step(world):
 
     after = item(world, op, uuid_id)
     assert after["status"] == "running" and after["lease"] == BOOT
-    assert journal(world, uuid_id)["stage"] == "intent"
+    assert must(journal(world, uuid_id))["stage"] == "intent"
 
 
 def test_terminal_and_pending_items_are_never_touched(world):
@@ -98,7 +99,7 @@ def test_terminal_and_pending_items_are_never_touched(world):
     op = accept_job(
         world,
         (done, revision(world, done)),
-        (stale, revision(world, stale) + 7),  # conflict
+        (stale, must(revision(world, stale)) + 7),  # conflict
         (waiting, revision(world, waiting)),
     )
     executor = make_executor(world)

@@ -17,6 +17,7 @@ from tests.identity_matching_test_helpers import mark_stale
 from tests.identity_worker_fakes import T0, FakeClock, make_worker
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 
 V1 = "matcher-v1"
 
@@ -72,8 +73,8 @@ def test_six_identical_copies_give_fifteen_open_exact_pairs(db, music):
         for r in stored.values()
     } == {("exact", 0, 1.0, "open", V1)}
     for uuid_id in copies:
-        assert identity(db, uuid_id)["match_state"] == "current"
-        assert identity(db, uuid_id)["matcher_version"] == V1
+        assert must(identity(db, uuid_id))["match_state"] == "current"
+        assert must(identity(db, uuid_id))["matcher_version"] == V1
 
 
 def test_the_fifteen_pairs_are_stable_under_repeated_rematching(db, music):
@@ -151,7 +152,7 @@ def test_a_pair_survives_its_partner_going_pending_after_a_tag_write(db, music):
     set_identity(db, x, match_state="pending")
 
     assert drain(worker) == ["matched"]  # only X is processed
-    assert identity(db, y)["exact_state"] == "pending"
+    assert must(identity(db, y))["exact_state"] == "pending"
     assert set(pairs(db)) == canonical([x, y])
 
 
@@ -207,7 +208,7 @@ def test_a_row_waiting_on_its_exact_layer_is_not_matched_and_does_not_spin(db, m
     result = worker_for(db).process_one()
 
     assert result.outcome == "idle"
-    assert identity(db, x)["match_state"] == "pending"
+    assert must(identity(db, x))["match_state"] == "pending"
 
 
 @pytest.mark.parametrize("state", ["failed", "unsupported"])
@@ -216,7 +217,7 @@ def test_a_track_without_an_exact_hash_is_still_marked_matched(db, music, state)
     worker = worker_for(db)
 
     assert [worker.process_one().outcome, worker.process_one().outcome] == ["matched", "idle"]
-    assert identity(db, x)["match_state"] == "current"
+    assert must(identity(db, x))["match_state"] == "current"
     assert pairs(db) == {}
 
 
@@ -234,7 +235,7 @@ def test_a_never_retried_row_comes_before_a_due_retry_of_the_same_priority(db, m
     fresh = copy(db, music, "fresh", exact_state="pending")
 
     assert worker_for(db, clock=FakeClock(T0)).process_one().uuid_id == fresh
-    assert identity(db, retry)["exact_state"] == "pending"
+    assert must(identity(db, retry))["exact_state"] == "pending"
 
 
 def test_the_queue_read_uses_the_work_index_without_a_sort(db):
@@ -257,7 +258,7 @@ def test_the_worker_stores_the_matcher_version_it_was_given(db, music):
 
     drain(worker_for(db, matcher_version="custom-v"))
 
-    assert identity(db, x)["matcher_version"] == "custom-v"
+    assert must(identity(db, x))["matcher_version"] == "custom-v"
     assert {r["matcher_version"] for r in pairs(db).values()} == {"custom-v"}
 
 
@@ -281,7 +282,7 @@ def test_a_match_raced_by_a_writer_is_discarded_and_redone(db, music, monkeypatc
     monkeypatch.setattr(db, "find_duplicates_for_track", racing_find)
 
     assert worker.process_one().outcome == "discarded"
-    assert identity(db, x)["match_state"] == "pending"
+    assert must(identity(db, x))["match_state"] == "pending"
     drain(worker)
     assert set(pairs(db)) == canonical([x, y])
 
@@ -313,7 +314,7 @@ def _converge_with_b_failed(db, music, reason, tools):
     )
     worker = worker_for(db)
     drain(worker)  # A is hashed; A and B are matched (B as unknown): no pair yet
-    assert identity(db, b)["match_state"] == "current"
+    assert must(identity(db, b))["match_state"] == "current"
     assert pairs(db) == {}
     return a, b, worker
 
@@ -360,7 +361,7 @@ def test_a_store_refused_at_an_unchanged_generation_is_set_aside(db, music, monk
 
     assert worker.process_one().outcome == "discarded"
     assert worker.process_one().outcome == "idle"  # not retried in a hot loop
-    assert identity(db, x)["match_state"] == "pending"
+    assert must(identity(db, x))["match_state"] == "pending"
 
 
 def test_an_error_in_a_match_step_leaves_the_exact_layer_alone_and_waits(db, music, monkeypatch):

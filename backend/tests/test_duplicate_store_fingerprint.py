@@ -23,6 +23,7 @@ from tests.identity_matching_test_helpers import mark_stale
 from tests.identity_worker_fakes import FakeFingerprinter, make_worker
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
 from tests.pending_deletion import mark_pending_deletion
+from tests.rows import must
 
 NOW = 1_800_000_000
 V1 = "matcher-v1"
@@ -49,7 +50,7 @@ def seed(db, a, b, *, kind="fingerprint", status="open", band_rank=1, score=0.95
 
 
 def store(db, uuid_id, matches=(), **override):
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     kwargs = {
         "generation": row["generation"],
         "exact_state": row["exact_state"],
@@ -189,7 +190,7 @@ def test_a_store_whose_print_state_changed_since_the_read_is_discarded(db):
 
     assert store(db, x, fp_state="pending") is False
 
-    assert identity(db, x)["match_state"] == "pending"
+    assert must(identity(db, x))["match_state"] == "pending"
     assert pair(x, y) in candidates(db)
 
 

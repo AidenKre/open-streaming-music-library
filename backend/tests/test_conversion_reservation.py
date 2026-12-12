@@ -29,6 +29,7 @@ from app.services.storage_ledger import (
 )
 from app.services.transcoder import TranscodeResult, transcode
 from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 from tests.sqlite_helpers import sql_rows
 from tests.test_conversion import _cancel_race_setup
 from tests.test_identity_conversion import _failed, _mismatched, _recorded_world
@@ -119,7 +120,7 @@ def _assert_never_held(spy, db):
 def test_enqueue_holds_nothing(tmp_path):
     db, _orch, _coordinator, spy, _track, _source, job_id = _fake_world(tmp_path)
 
-    assert db.get_conversion_job(job_id)["status"] == "queued"
+    assert must(db.get_conversion_job(job_id))["status"] == "queued"
     _assert_never_held(spy, db)
 
 
@@ -185,7 +186,7 @@ def test_a_job_the_ledger_refuses_at_start_fails_without_a_path_and_runs_nothing
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert job["status"] == "failed"
     assert str(tmp_path) not in job["error_text"]
     # the ledger's own message (numbers only) is kept.
@@ -210,7 +211,7 @@ def test_a_job_refused_at_start_tells_no_figure_that_moves_with_other_users(tmp_
 
     conv._run_submitted(coordinator)
 
-    text = db.get_conversion_job(job_id)["error_text"]
+    text = must(db.get_conversion_job(job_id))["error_text"]
     assert text.startswith("Not enough free disk space"), text
     assert "available" not in text and str(7 * MIB) not in text and str(10 * MIB) not in text
 
@@ -262,7 +263,7 @@ def test_an_exit_before_the_job_starts_its_work_never_holds_or_releases(
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] in ("failed", "cancelled")
+    assert must(db.get_conversion_job(job_id))["status"] in ("failed", "cancelled")
     _assert_never_held(spy, db)
 
 
@@ -348,7 +349,7 @@ def test_every_failure_after_the_start_releases_the_reservation_exactly_once(
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] in ("failed", "cancelled")
+    assert must(db.get_conversion_job(job_id))["status"] in ("failed", "cancelled")
     conv._assert_track_untouched(db, track, source, b"fake")
     _assert_held_once_and_released_once(spy, db)
 
@@ -360,7 +361,7 @@ def test_a_release_that_fails_keeps_the_jobs_own_outcome_and_leaves_the_row(tmp_
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == (
         "failed",
         "The conversion failed. The original was kept.",
@@ -390,7 +391,7 @@ def test_a_successful_conversion_releases_once(tmp_path, monkeypatch, case):
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     assert dest.exists()
     _assert_held_once_and_released_once(spy, db)
 
@@ -410,7 +411,7 @@ def test_a_commit_refused_by_a_cancel_releases_once(tmp_path, monkeypatch, case)
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "cancelled"
+    assert must(db.get_conversion_job(job_id))["status"] == "cancelled"
     _assert_held_once_and_released_once(spy, db)
 
 
@@ -429,7 +430,7 @@ def test_a_failed_move_releases_once(tmp_path, monkeypatch):
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == (
         "failed",
         "Conversion stopped: the converted file could not be put in place, "
@@ -455,7 +456,7 @@ def test_a_track_change_under_the_lock_releases_once(tmp_path, monkeypatch):
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", TRACK_CHANGED_ERROR)
     _assert_held_once_and_released_once(spy, db)
 
@@ -474,7 +475,7 @@ def test_an_in_place_identity_write_failure_keeps_the_job_done_and_releases_once
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     assert [e["intent"] for e in db.list_journal_entries()] == ["convert"]
     _assert_held_once_and_released_once(spy, db)
 
@@ -493,7 +494,7 @@ def test_an_audio_mismatch_releases_once(tmp_path, tools):
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["error_text"] == conv_mod.AUDIO_MISMATCH_ERROR
+    assert must(db.get_conversion_job(job_id))["error_text"] == conv_mod.AUDIO_MISMATCH_ERROR
     _assert_held_once_and_released_once(spy, db)
 
 
@@ -512,7 +513,7 @@ def test_an_audio_check_that_stops_or_cannot_read_back_releases_once(
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["error_text"] == error
+    assert must(db.get_conversion_job(job_id))["error_text"] == error
     _assert_held_once_and_released_once(spy, db)
 
 
@@ -522,7 +523,7 @@ def test_a_conversion_that_could_not_be_verified_releases_once(tmp_path, tools):
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["error_text"] == conv_mod.AUDIO_UNVERIFIED_ERROR
+    assert must(db.get_conversion_job(job_id))["error_text"] == conv_mod.AUDIO_UNVERIFIED_ERROR
     _assert_held_once_and_released_once(spy, db)
 
 
@@ -532,7 +533,7 @@ def test_a_check_unable_to_run_lets_the_job_finish_and_releases_once(tmp_path, t
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     _assert_held_once_and_released_once(spy, db)
 
 
@@ -572,7 +573,7 @@ def test_an_upload_reservation_first_means_the_conversion_does_not_start(tmp_pat
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "failed" and transcoded == []
+    assert must(db.get_conversion_job(job_id))["status"] == "failed" and transcoded == []
     assert [r[3] for r in _rows(db)] == ["item"]
     assert spy.reserved == [] and spy.released == []
 
@@ -653,7 +654,7 @@ def _enqueue_and_run(tmp_path, monkeypatch, **world):
     _db, orch, coordinator, _, track = _world_with_art(tmp_path, **world)
     asked = _figures(orch, monkeypatch)
     _fail_the_transcode(monkeypatch)
-    orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
+    orch.enqueue(conv._lib(orch), must(track).uuid_id, "aac", 192, must(track).revision)
     conv._run_submitted(coordinator)
     return asked
 
@@ -683,7 +684,7 @@ def test_a_cover_file_that_is_gone_reserves_the_unknown_figure(tmp_path, monkeyp
     asked = _figures(orch, monkeypatch)
     _fail_the_transcode(monkeypatch)
 
-    orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
+    orch.enqueue(conv._lib(orch), must(track).uuid_id, "aac", 192, must(track).revision)
     conv._run_submitted(coordinator)
 
     assert asked == [("check", TODAYS_FIGURE + 32 * MIB), ("reserve", TODAYS_FIGURE + 32 * MIB)]
@@ -694,7 +695,7 @@ def test_near_the_floor_an_unknown_cover_is_refused_at_enqueue(tmp_path):
     db, orch, _coordinator, _, track = _world_with_art(tmp_path, has_art=True, free=20 * MIB)
 
     with pytest.raises(conv_mod.InsufficientDiskSpace) as refused:
-        orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
+        orch.enqueue(conv._lib(orch), must(track).uuid_id, "aac", 192, must(track).revision)
 
     assert refused.value.code == "insufficient_storage"
     assert refused.value.message.startswith("Not enough free disk space on the server:")
@@ -704,7 +705,7 @@ def test_near_the_floor_an_unknown_cover_is_refused_at_enqueue(tmp_path):
 def test_the_same_track_without_a_cover_is_admitted_with_that_room(tmp_path):
     _db, orch, _coordinator, _, track = _world_with_art(tmp_path, has_art=False, free=20 * MIB)
 
-    assert orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
+    assert orch.enqueue(conv._lib(orch), must(track).uuid_id, "aac", 192, must(track).revision)
 
 
 def test_no_tool_is_started_to_learn_the_cover_size(tmp_path, monkeypatch):
@@ -716,4 +717,4 @@ def test_no_tool_is_started_to_learn_the_cover_size(tmp_path, monkeypatch):
     monkeypatch.setattr("subprocess.Popen", no_tool)
     monkeypatch.setattr(conv_mod, "ffprobe_for_metadata", no_tool)
 
-    assert orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
+    assert orch.enqueue(conv._lib(orch), must(track).uuid_id, "aac", 192, must(track).revision)

@@ -35,6 +35,7 @@ from app.services.track_editor import (
     TrackEditor,
     reconcile_journal,
 )
+from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _db, _lib
 
 PLENTY = 10 * 1024**3
@@ -312,7 +313,7 @@ def test_a_full_disk_at_the_commit_leaves_the_tags_the_revision_and_the_size_unc
     tmp_path, monkeypatch
 ):
     db, track, editor, _seen = _world(tmp_path, monkeypatch)
-    before = db.get_track_by_uuid(track.uuid_id, owner_id=db.owner_id)
+    before = must(db.get_track_by_uuid(track.uuid_id, owner_id=db.owner_id))
     size_before = _file_size(db, track)
     master_bytes = Path(track.file_path).read_bytes()
 
@@ -324,7 +325,7 @@ def test_a_full_disk_at_the_commit_leaves_the_tags_the_revision_and_the_size_unc
     with pytest.raises(TagEditDiskFull):
         _edit(db, editor, track, title="New")
 
-    after = db.get_track_by_uuid(track.uuid_id, owner_id=db.owner_id)
+    after = must(db.get_track_by_uuid(track.uuid_id, owner_id=db.owner_id))
     assert (after.metadata.title, after.revision) == (before.metadata.title, before.revision)
     assert _file_size(db, track) == size_before
     assert after.metadata.title == "Old"
@@ -360,7 +361,7 @@ def test_a_crash_between_the_commit_and_the_swap_leaves_a_row_start_up_finishes(
     ]
     staged = Path(rows[0]["temp_path"])
     assert staged.exists()
-    row = db.get_track_by_uuid(track.uuid_id, owner_id=db.owner_id)
+    row = must(db.get_track_by_uuid(track.uuid_id, owner_id=db.owner_id))
     assert (row.metadata.title, row.revision) == ("New", track.revision + 1)
 
     reconcile_journal(db, tmp_path / "music")

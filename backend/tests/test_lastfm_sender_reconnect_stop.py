@@ -17,10 +17,11 @@ from tests.lastfm_sender_rig import (
     sent,
     session_key_for,
 )
+from tests.rows import must
 
 
 def _state(rig, owner):
-    found = connection(rig, owner)
+    found = must(connection(rig, owner))
     return (found["opted_in"], found["needs_reconnect"])
 
 
@@ -35,8 +36,11 @@ def test_error_9_sets_needs_reconnect_for_that_user_only_and_keeps_the_rows(rig)
 
     assert _state(rig, ana) == (1, 1)  # opted_in kept: two separate facts
     assert _state(rig, ben) == (1, 0)
-    assert (row(rig, ana_row)["status"], row(rig, ana_row)["attempts"]) == ("pending", 0)
-    assert row(rig, ben_row)["status"] == "sent"
+    assert (must(row(rig, ana_row))["status"], must(row(rig, ana_row))["attempts"]) == (
+        "pending",
+        0,
+    )
+    assert must(row(rig, ben_row))["status"] == "sent"
 
 
 def test_a_user_who_needs_reconnecting_is_not_served_again_until_they_reconnect(rig):
@@ -54,7 +58,7 @@ def test_a_user_who_needs_reconnecting_is_not_served_again_until_they_reconnect(
     execute(rig, "UPDATE lastfm_connections SET needs_reconnect = 0 WHERE owner_id = ?", (ana,))
     rig.fake.queue(ok_scrobbles(1, 0, [scrobble_result(NOW_S - 3600)]))
     assert rig.sender.run_pass() is True
-    assert row(rig, pending)["status"] == "sent"
+    assert must(row(rig, pending))["status"] == "sent"
 
 
 def test_a_late_error_9_for_a_connection_replaced_meanwhile_leaves_the_new_one_alone(rig):
@@ -83,7 +87,7 @@ def test_a_session_key_that_will_not_decrypt_sets_needs_reconnect_and_sends_noth
 
     assert [s.sk for s in sent(rig)] == [session_key_for("ben")]
     assert _state(rig, ana) == (1, 1)
-    assert row(rig, pending)["status"] == "pending"
+    assert must(row(rig, pending))["status"] == "pending"
 
 
 @pytest.mark.parametrize("code", [10, 26])
@@ -98,8 +102,11 @@ def test_errors_10_and_26_stop_the_server_and_nothing_more_goes_out(rig, code):
 
     assert rig.state.service is LastfmService.STOPPED
     assert len(rig.fake.requests) == 1  # ben's request never went out
-    assert (row(rig, ana_row)["status"], row(rig, ana_row)["attempts"]) == ("pending", 0)
-    assert row(rig, ben_row)["status"] == "pending"
+    assert (must(row(rig, ana_row))["status"], must(row(rig, ana_row))["attempts"]) == (
+        "pending",
+        0,
+    )
+    assert must(row(rig, ben_row))["status"] == "pending"
     assert _state(rig, ana) == (1, 0)
 
     rig.wall.advance_s(3600)

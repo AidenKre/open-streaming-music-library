@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from app.services.upload_publish import SimulatedCrash
+from tests.rows import must
 from tests.upload_commit_fixtures import accept, journal, make_commit_worker, ready_item
 from tests.upload_publish_fixtures import RecordingSeam, make_publisher, track_row
 from tests.upload_validation_fixtures import item_row
@@ -35,7 +36,7 @@ def test_a_journal_handed_back_after_a_crash_is_published_once(db, music, point)
     assert make_publisher(db, music)(journal(db, commit)) == "imported"
 
     assert item_row(db, commit)["state"] == "imported"
-    assert track_row(db, commit["track"])["file_path"] == final
+    assert must(track_row(db, commit["track"]))["file_path"] == final
     assert os.path.isfile(final)
     assert not commit["work"].exists()
     assert journal(db, commit)["state"] == "imported"

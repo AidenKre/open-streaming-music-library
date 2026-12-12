@@ -24,6 +24,7 @@ import tests.conversion_fixtures as conv
 from app.services.track_edit import WriteMode
 from app.services.track_editor import reconcile_journal
 from tests.identity_editor_fixtures import _editor, _world
+from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _db, _lib
 
 _WRITER_MODULES = ("app.services.file_ops", "app.services.track_editor", "app.services.conversion")
@@ -145,7 +146,7 @@ def test_a_relocating_conversion_flushes_its_folders_before_the_commit(tmp_path,
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     before_commit = _flushed_while(calls, lambda s: s == (str(source), True, True))
     assert {dest.parent, tmp_path / ".staging"} <= before_commit
 
@@ -168,7 +169,7 @@ def test_an_in_place_conversion_flushes_its_folders_before_the_journal_row_goes(
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     replaced_row_kept = _flushed_while(calls, lambda s: s == (1, True))
     assert {source.parent, tmp_path / ".staging"} <= replaced_row_kept
 

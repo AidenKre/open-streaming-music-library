@@ -6,6 +6,7 @@ holder's exit paths try."""
 import threading
 
 from app.services.transfer_count import TransferCount
+from tests.rows import must
 
 ONE, OTHER = "a" * 64, "b" * 64
 
@@ -44,7 +45,7 @@ def test_another_sign_in_still_gets_its_own_four():
 
 def test_a_released_place_can_be_taken_again():
     count = TransferCount(per_sign_in=1)
-    place = count.try_acquire(ONE)
+    place = must(count.try_acquire(ONE))
 
     assert place.release() is True
 
@@ -54,8 +55,8 @@ def test_a_released_place_can_be_taken_again():
 
 def test_a_place_is_given_back_exactly_once():
     count = TransferCount(per_sign_in=2)
-    place = count.try_acquire(ONE)
-    other = count.try_acquire(ONE)
+    place = must(count.try_acquire(ONE))
+    other = must(count.try_acquire(ONE))
 
     assert place.release() is True
     assert place.release() is False
@@ -71,7 +72,7 @@ def test_a_place_is_given_back_exactly_once():
 def test_a_place_knows_its_session_hash():
     count = TransferCount(per_sign_in=1)
 
-    assert count.try_acquire(ONE).session_hash == ONE
+    assert must(count.try_acquire(ONE)).session_hash == ONE
 
 
 def test_concurrent_takers_never_get_more_than_four_for_one_sign_in():

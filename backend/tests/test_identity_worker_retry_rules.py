@@ -28,6 +28,7 @@ from app.services.identity_worker import (
 )
 from tests.identity_worker_fakes import T0, TOOLS, FakeClock, FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity
+from tests.rows import must
 
 
 def _file(music, name, content=b"audio"):
@@ -47,14 +48,14 @@ def test_f1_a_row_the_worker_failed_stays_failed_with_the_same_tools(db, music, 
     for _ in range(MAX_ATTEMPTS):
         worker.process_one()
         clock.advance(BACKOFF_S[-1])
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["tool_versions"]) == ("failed", TOOLS)
 
     reconcile_audio_identity(db, tool_versions=TOOLS, fingerprinter_present=False)
-    assert identity(db, uuid_id)["exact_state"] == "failed"
+    assert must(identity(db, uuid_id))["exact_state"] == "failed"
 
     reconcile_audio_identity(db, tool_versions="ffmpeg 10.0", fingerprinter_present=False)
-    assert identity(db, uuid_id)["exact_state"] == "pending"
+    assert must(identity(db, uuid_id))["exact_state"] == "pending"
 
 
 def test_f2_an_unreadable_master_backs_off_in_the_database(db, music, monkeypatch):
@@ -76,7 +77,7 @@ def test_f2_an_unreadable_master_backs_off_in_the_database(db, music, monkeypatc
     for _ in range(5):
         worker.process_one()
 
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["attempts"], row["next_attempt_at"]) == ("pending", 1, T0 + 60)
 
 
@@ -107,7 +108,7 @@ def test_f2_a_row_set_aside_in_memory_comes_back_after_one_minute(db, music, mon
     monkeypatch.setattr(db, "update_identity_if_unchanged", broken)
     first = worker.process_one()
     assert (first.outcome, first.uuid_id, first.delay_s) == ("error", uuid_id, BUSY_RETRY_S)
-    assert identity(db, uuid_id)["attempts"] == 0  # nothing reached the database
+    assert must(identity(db, uuid_id))["attempts"] == 0  # nothing reached the database
 
     clock.advance(59)
     assert worker.process_one().outcome == "idle"
@@ -147,12 +148,12 @@ def test_f5_a_master_that_keeps_changing_is_not_redecoded_back_to_back(db, music
         compute.mid = churn
         worker.process_one()
     assert len(compute.calls) == 1  # set aside after the stat changed under it
-    assert identity(db, uuid_id)["attempts"] == 0
+    assert must(identity(db, uuid_id))["attempts"] == 0
 
     clock.advance(BACKOFF_S[0])
     compute.mid = None
     worker.process_one()
-    assert identity(db, uuid_id)["exact_digest"] == bytes_digest(path)
+    assert must(identity(db, uuid_id))["exact_digest"] == bytes_digest(path)
 
 
 def test_f5_a_writer_bumping_the_generation_lifts_the_set_aside(db, music):
@@ -169,7 +170,7 @@ def test_f5_a_writer_bumping_the_generation_lifts_the_set_aside(db, music):
         Database._mark_audio_identity_stale_in(conn, uuid_id, "tag_write")
     worker.process_one()
 
-    assert identity(db, uuid_id)["exact_digest"] == bytes_digest(path)
+    assert must(identity(db, uuid_id))["exact_digest"] == bytes_digest(path)
 
 
 def test_f6_a_busy_database_while_recording_a_failure_is_the_busy_pause(db, music, monkeypatch):
@@ -191,7 +192,7 @@ def test_f6_a_busy_database_while_recording_a_failure_is_the_busy_pause(db, musi
     assert result.delay_s >= BUSY_RETRY_S
 
     worker.process_one()  # not set aside: the next step takes it again
-    assert identity(db, uuid_id)["exact_state"] == "current"
+    assert must(identity(db, uuid_id))["exact_state"] == "current"
 
 
 def test_more_rows_set_aside_than_the_bound_drops_the_oldest_first(db, music, monkeypatch):

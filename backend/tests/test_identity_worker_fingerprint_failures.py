@@ -34,6 +34,7 @@ from tests.identity_worker_fakes import (
     make_worker,
 )
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
+from tests.rows import must
 from tests.tool_call_capture import bound_to
 from tests.track_paths import set_track_path
 
@@ -67,12 +68,12 @@ def _failing(result, times=10):
 
 
 def _fp(db, uuid_id):
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     return (row["fp_state"], row["attempts"], row["next_attempt_at"], row["failure_reason"])
 
 
 def _exact(db, uuid_id):
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     return (row["exact_state"], row["exact_kind"], row["exact_digest"], row["generation"])
 
 
@@ -127,14 +128,14 @@ def test_a_failing_print_backs_off_then_fails_with_its_reason(db, music, reason,
     clock.advance(86400)
     worker.process_one()
     assert _fp(db, uuid_id) == ("failed", 4, None, reason)
-    assert identity(db, uuid_id)["fp_algorithm"] == "chromaprint-2"
+    assert must(identity(db, uuid_id))["fp_algorithm"] == "chromaprint-2"
     assert _fingerprint_row(db, uuid_id) == []
 
     clock.advance(10**7)
     assert worker.process_one().outcome == "idle"
     assert len(fp.calls) == 4
     assert _exact(db, uuid_id) == exact_before  # the exact layer is never touched
-    assert identity(db, uuid_id)["match_state"] == "current"
+    assert must(identity(db, uuid_id))["match_state"] == "current"
 
 
 def test_a_print_in_backoff_never_holds_back_matching(db, music):
@@ -145,7 +146,7 @@ def test_a_print_in_backoff_never_holds_back_matching(db, music):
     set_identity(db, uuid_id, match_state="pending")  # e.g. a matcher-version re-queue
 
     assert worker.process_one().outcome == "matched"
-    assert identity(db, uuid_id)["match_state"] == "current"
+    assert must(identity(db, uuid_id))["match_state"] == "current"
     assert _fp(db, uuid_id)[:2] == ("pending", 1)
 
 
@@ -204,15 +205,15 @@ def test_a_missing_fpcalc_pauses_fingerprints_but_not_exact_work(db, music, capl
         clock.advance(TOOL_MISSING_RETRY_S)
         fifth = worker.process_one()  # fpcalc is back
 
-    assert first.outcome == "written" and identity(db, hashed)["exact_digest"] == bytes_digest(
-        hashed_path
-    )
+    assert first.outcome == "written" and must(identity(db, hashed))[
+        "exact_digest"
+    ] == bytes_digest(hashed_path)
     assert second.outcome == "tool_missing" and second.delay_s == 0
     assert exact_while_paused.outcome == "written" and exact_while_paused.uuid_id == later
     assert third.outcome in ("idle", "matched") and calls_while_paused == 1
     assert fourth.outcome == "tool_missing" and calls_after_retry == 2
-    assert fifth.outcome == "written" and identity(db, printed)["fp_state"] == "current"
-    assert identity(db, printed)["attempts"] == 0
+    assert fifth.outcome == "written" and must(identity(db, printed))["fp_state"] == "current"
+    assert must(identity(db, printed))["attempts"] == 0
     tool_logs = [
         r
         for r in caplog.records
@@ -240,7 +241,7 @@ def test_a_missing_master_whose_path_changed_retries_at_once(db, music):
     worker.process_one()
     assert _fp(db, uuid_id) == ("pending", 0, None, None)
     worker.process_one()
-    assert identity(db, uuid_id)["fp_state"] == "current"
+    assert must(identity(db, uuid_id))["fp_state"] == "current"
     assert fp.paths() == [str(path), str(moved)]
 
 
@@ -330,5 +331,5 @@ def test_an_exception_before_the_layer_is_known_never_resets_a_settled_exact_lay
     make_worker(db, fingerprinter=FakeFingerprinter()).process_one()
 
     assert _exact(db, uuid_id) == exact_before
-    assert identity(db, uuid_id)["exact_state"] == "current"
+    assert must(identity(db, uuid_id))["exact_state"] == "current"
     assert _fp(db, uuid_id) == ("pending", 1, T0 + 60, "internal_error")

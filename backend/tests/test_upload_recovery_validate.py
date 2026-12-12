@@ -16,6 +16,7 @@ import pytest
 from app.services import audio_identity, upload_recovery
 from app.services.audio_identity import ExactUnavailable
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.upload_commit_fixtures import FakeExact, journal, reservations
 from tests.upload_publish_fixtures import track_row
 from tests.upload_validation_fixtures import item_row
@@ -467,7 +468,7 @@ def test_a_link_that_cannot_be_examined_is_left_for_the_next_start(world, monkey
 
     world.recover()  # the folder can be searched again: the commit finishes
     assert item_row(world.db, commit)["state"] == "imported"
-    assert Path(track_row(world.db, commit["track"])["file_path"]) == final
+    assert Path(must(track_row(world.db, commit["track"]))["file_path"]) == final
 
 
 # An error in the journal's own stored data (its frozen metadata, its reference

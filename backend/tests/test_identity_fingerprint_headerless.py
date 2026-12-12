@@ -19,6 +19,7 @@ from app.services.identity_worker import AudioIdentityWorker
 from tests.fingerprint_fixtures import EXPLICIT, noisy, pin_matcher_settings
 from tests.identity_worker_fakes import VARIED_ITEMS, FakeClock, make_worker, worker_args
 from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track, identity, make_db, sql
+from tests.rows import must
 from tests.tool_call_capture import tool_call
 from tests.tool_stand_ins import CaptureRunner
 
@@ -156,7 +157,7 @@ def test_a_headerless_flac_is_printed_with_its_decoded_duration_and_matched(
 
     assert _print_duration(db, uuids["headerless"]) == pytest.approx(30.0, abs=0.1)
     _assert_idle(db, step)
-    row = identity(db, uuids["headerless"])
+    row = must(identity(db, uuids["headerless"]))
     assert (row["exact_state"], row["fp_state"], row["failure_reason"]) == (
         "current",
         "current",
@@ -203,7 +204,7 @@ def test_a_headerless_file_whose_exact_layer_is_unsupported_is_still_printed_and
 
     assert _print_duration(db, uuids["headerless"]) == pytest.approx(30.0, abs=0.1)
     _assert_idle(db, step)
-    row = identity(db, uuids["headerless"])
+    row = must(identity(db, uuids["headerless"]))
     assert (row["exact_state"], row["fp_state"]) == ("unsupported", "current")
     assert all(len(runner.calls) == 1 for runner in prints.values())
     assert [kind for kind, path, _ in audio_calls if path == headerless] == ["decode"]

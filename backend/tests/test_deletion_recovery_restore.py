@@ -35,11 +35,12 @@ from tests.deletion_world import (
     revision,
     sql,
 )
+from tests.rows import must
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
 
 
 def quarantine_of(world, uuid_id):
-    return os.fspath(journal(world, uuid_id)["quarantine_path"])
+    return os.fspath(must(journal(world, uuid_id))["quarantine_path"])
 
 
 def assert_kept(world, uuid_id, op, before, *, owner=None):

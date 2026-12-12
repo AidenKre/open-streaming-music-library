@@ -27,6 +27,7 @@ from app.services.ffmpeg_runner import (
     FfmpegError,
 )
 from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 
 EXTRACT = "app.services.cover_art_manager.extract_cover_art_bytes"
 
@@ -540,7 +541,7 @@ class TestAFailedWriteForLackOfRoom:
         assert len(calls) == 1
         art_id = self._cover_art_ids(db)["A"]
         assert art_id is not None
-        assert manager.get_album_art(art_id).read_bytes() == _png()
+        assert must(manager.get_album_art(art_id)).read_bytes() == _png()
 
     def test_an_assignment_the_database_refuses_marks_nothing_and_is_read_again(
         self, tmp_path, monkeypatch, caplog
@@ -621,7 +622,7 @@ class TestAFailedWriteForLackOfRoom:
         # The third track is handled after the failure: its image is its own
         # file with its own picture, and the pass's one line counts one track.
         third = next(t for t in tracks if t.file_path == calls[2])
-        third_file = manager.get_album_art(ids[third.metadata.title])
+        third_file = must(manager.get_album_art(ids[third.metadata.title]))
         assert third_file.name == creates[2].name
         assert third_file.read_bytes() == self._image((200, 200, 10))
         assert self._lines(caplog) == [
@@ -1317,9 +1318,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
             w.waiting.close()
 
     def test_the_teardown_sees_a_pass_from_its_submission_on(self, tmp_path, monkeypatch, caplog):
-        # The pool starts a granted job's thread before its submit returns: the
-        # pass must already count as running then, or the teardown releases the
-        # instance lock while it still runs.
+        # The pool starts a granted job's thread before its submit returns: the pass must already
+        # count as running then, or the teardown releases the instance lock while it still runs.
         import threading
         from concurrent.futures import Future
 
@@ -1527,7 +1527,7 @@ def test_an_assignment_declined_by_its_guard_is_no_fault_and_leaves_no_image(
     assert manager._owed is None
     assert db.get_cover_art_file_paths() == {str(manager.get_album_art(i)) for i in kept}
     assert sorted(p.name for p in (tmp_path / "cover_art").iterdir()) == [
-        manager.get_album_art(i).name for i in kept
+        must(manager.get_album_art(i)).name for i in kept
     ]
 
 
@@ -1582,7 +1582,7 @@ def test_a_release_outside_the_backfill_still_removes_an_image_a_journal_names(t
     db, manager, _track = _setup(tmp_path)
     image = _png()
     cover_art_id = manager.add_album_art(image, owner_id=db.owner_id)
-    path = manager.get_album_art(cover_art_id)
+    path = must(manager.get_album_art(cover_art_id))
     _journal_naming(db, tmp_path, add_test_user(db, "alex"), cover_art_id)
 
     assert manager.release_if_unreferenced(cover_art_id)

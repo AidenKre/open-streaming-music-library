@@ -19,6 +19,7 @@ from app.services.audio_identity import compute_identity
 from app.services.conversion import TRACK_CHANGED_ERROR
 from tests.identity_rows import _identity
 from tests.recorded_conversion_tools import EXACT, _label_of
+from tests.rows import must
 from tests.sqlite_helpers import sql_dicts
 from tests.test_identity_conversion import MISMATCH, _mismatched, _recorded_world
 from tests.tool_call_capture import tool_call
@@ -34,12 +35,12 @@ def test_a_correct_conversion_passes_over_a_stale_stored_digest(tmp_path, tools)
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("done", None)
     assert [(name, hint) for name, hint, _ in spy.computed_source()] == [("song.flac", "flac")]
-    row = _identity(db, track.uuid_id)
+    row = must(_identity(db, track.uuid_id))
     assert (row["exact_state"], row["exact_digest"]) == ("current", expected)
-    master = Path(db.get_track_by_uuid(track.uuid_id).file_path)
+    master = Path(must(db.get_track_by_uuid(track.uuid_id)).file_path)
     assert master.suffix == ".m4a" and EXACT[_label_of(master)].digest == expected
 
 
@@ -52,20 +53,20 @@ def test_a_real_mismatch_over_a_stale_digest_still_fails_and_marks_the_row_stale
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", MISMATCH)
     conv._assert_track_untouched(db, track, source, original)
     assert db.list_journal_entries() == []
     assert len(spy.computed_source()) == 1
-    row = _identity(db, track.uuid_id)
+    row = must(_identity(db, track.uuid_id))
     # The stored digest was wrong: the worker must recompute every layer.
     assert (row["generation"], row["exact_state"], row["fp_state"], row["match_state"]) == (
-        before["generation"] + 1,
+        must(before)["generation"] + 1,
         "pending",
         "pending",
         "pending",
     )
-    assert wakeup.seen == [(before["generation"] + 1, 0)]  # woken after the mark committed
+    assert wakeup.seen == [(must(before)["generation"] + 1, 0)]  # woken after the mark committed
 
 
 def test_a_mismatch_over_a_correct_stored_digest_fails_and_leaves_the_row(tmp_path, tools):
@@ -76,7 +77,7 @@ def test_a_mismatch_over_a_correct_stored_digest_fails_and_leaves_the_row(tmp_pa
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", MISMATCH)
     assert len(spy.computed_source()) == 1  # re-hashed once, agreed with storage
     assert _identity(db, track.uuid_id) == before
@@ -107,7 +108,7 @@ def test_a_track_change_during_the_re_hash_is_a_track_change_not_absorbed(tmp_pa
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", TRACK_CHANGED_ERROR)
     conv._assert_track_untouched(db, track, source, original)
     assert db.list_journal_entries() == []
@@ -155,19 +156,19 @@ def test_a_re_hash_that_cannot_run_after_a_mismatch_fails_the_job_unverified(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", UNVERIFIED)
     conv._assert_track_untouched(db, track, source, original)
     assert db.list_journal_entries() == []
     assert not list(source.parent.glob("*.m4a"))  # no converted copy left beside the original
-    row = _identity(db, track.uuid_id)
+    row = must(_identity(db, track.uuid_id))
     assert (row["generation"], row["exact_state"], row["fp_state"], row["match_state"]) == (
-        before["generation"] + 1,
+        must(before)["generation"] + 1,
         "pending",
         "pending",
         "pending",
     )
-    assert wakeup.seen == [(before["generation"] + 1, 0)]  # woken after the mark committed
+    assert wakeup.seen == [(must(before)["generation"] + 1, 0)]  # woken after the mark committed
 
 
 def test_a_killed_re_hash_stops_the_job_and_keeps_the_original(tmp_path, tools):
@@ -181,7 +182,7 @@ def test_a_killed_re_hash_stops_the_job_and_keeps_the_original(tmp_path, tools):
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", conv_mod.AUDIO_CHECK_STOPPED_ERROR)
     conv._assert_track_untouched(db, track, source, original)
     assert db.list_journal_entries() == []
@@ -212,11 +213,11 @@ def test_stored_parameters_that_differ_from_the_output_are_checked_against_a_fre
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("done", None)
     assert [(name, hint) for name, hint, _ in spy.computed_source()] == [("song.flac", "flac")]
-    assert wakeup.seen[0] == (before["generation"] + 1, 0)  # marked stale, then woken
-    row = _identity(db, track.uuid_id)
+    assert wakeup.seen[0] == (must(before)["generation"] + 1, 0)  # marked stale, then woken
+    row = must(_identity(db, track.uuid_id))
     assert (row["exact_state"], row["exact_digest"]) == ("current", expected)
 
 
@@ -230,7 +231,7 @@ def test_a_real_mismatch_behind_stale_stored_parameters_still_fails(tmp_path, to
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", MISMATCH)
     conv._assert_track_untouched(db, track, source, original)
 
@@ -245,7 +246,7 @@ def test_stale_stored_parameters_with_a_re_hash_that_cannot_run_fail_unverified(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", UNVERIFIED)
     conv._assert_track_untouched(db, track, source, original)
 
@@ -269,10 +270,10 @@ def test_a_correct_stored_digest_with_wrong_stored_parameters_is_still_marked_st
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("done", None)
     assert len(spy.computed_source()) == 1  # hashed again
-    g = before["generation"]
+    g = must(before)["generation"]
     assert wakeup.seen == [(g + 1, 0), (g + 2, 0)]  # the stale mark, then the commit
 
 
@@ -300,7 +301,7 @@ def test_a_real_parameter_change_behind_a_stale_stored_digest_skips_the_check(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("done", None)
     assert len(spy.computed_source()) == 1
     assert any("parameter change" in r.getMessage() for r in caplog.records)
@@ -314,7 +315,7 @@ def test_the_fresh_re_hash_runs_under_the_jobs_registry_and_job_id(tmp_path, too
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     [(name, _, call)] = spy.computed_source()  # the stored digest disagreed: one fresh hash
     assert name == "song.flac"
     assert (call["registry"], call["job_id"], call["low_priority"]) == (

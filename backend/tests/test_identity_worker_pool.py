@@ -33,6 +33,7 @@ from tests.identity_worker_fakes import (
 )
 from tests.identity_worker_fixtures import add_track, identity
 from tests.pool_rig import PoolConditionSpy, spy_pool_condition
+from tests.rows import must
 
 
 @pytest.fixture
@@ -70,7 +71,7 @@ def test_a_track_in_flight_on_one_instance_is_not_taken_by_the_other(db, tmp_pat
     assert result.outcome == "written"
     assert [r.outcome for r in seen] == ["idle"]
     assert len(compute.calls) == 1
-    assert identity(db, uuid_id)["exact_state"] == "current"
+    assert must(identity(db, uuid_id))["exact_state"] == "current"
     assert shared.in_flight == set()
 
 
@@ -99,7 +100,7 @@ def test_a_step_that_raises_still_frees_its_track(db, tmp_path):
     first.process_one()
 
     assert shared.in_flight == set()
-    assert identity(db, uuid_id)["attempts"] == 1
+    assert must(identity(db, uuid_id))["attempts"] == 1
 
 
 def test_a_track_set_aside_by_one_instance_is_skipped_by_the_other(db, tmp_path):
@@ -115,7 +116,7 @@ def test_a_track_set_aside_by_one_instance_is_skipped_by_the_other(db, tmp_path)
 
     assert second.process_one().outcome == "idle"
     assert len(compute.calls) == 1
-    assert identity(db, uuid_id)["exact_state"] == "pending"
+    assert must(identity(db, uuid_id))["exact_state"] == "pending"
 
 
 class _RecordingRegistry(FfmpegProcessRegistry):
@@ -337,7 +338,7 @@ def test_a_step_that_raises_releases_its_slot(db, tmp_path):
 
     assert len(pool.granted) == 1 and pool.granted[0].released
     assert pool.running == 0
-    assert identity(db, uuid_id)["attempts"] == 1
+    assert must(identity(db, uuid_id))["attempts"] == 1
 
 
 class _VersionLookup:
@@ -375,7 +376,7 @@ def test_inside_a_step_the_version_lookup_gets_the_steps_slot(db, tmp_path):
     assert worker.process_one().outcome == "written"
 
     assert [(options.held, held) for options, held in lookup.calls] == [(pool.granted[0], True)]
-    assert identity(db, uuid_id)["tool_versions"] == "ffmpeg 1.0"
+    assert must(identity(db, uuid_id))["tool_versions"] == "ffmpeg 1.0"
 
 
 @pytest.mark.parametrize("cached", [None, "ffmpeg 9.9"])
@@ -394,7 +395,7 @@ def test_a_write_outside_a_slot_reads_the_cache_and_starts_no_process(
 
     worker.process_one()
 
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert row["attempts"] == 1
     assert row["tool_versions"] == cached
     assert lookup.calls == [] and started == []
@@ -539,8 +540,8 @@ def test_with_the_token_taken_a_match_step_gives_back_its_slot_and_hashes_instea
     result = worker.process_one()
 
     assert result.outcome == "written" and result.uuid_id == hashed[0]
-    assert identity(db, hashed[0])["exact_state"] == "current"
-    assert identity(db, match_id)["match_state"] == "pending"
+    assert must(identity(db, hashed[0]))["exact_state"] == "current"
+    assert must(identity(db, match_id))["match_state"] == "pending"
     assert pool.asked == [
         (WorkLevel.MAINTENANCE, "identity", 1),
         (WorkLevel.MAINTENANCE, "identity", WIDE_DECODE_SLOTS),
@@ -563,12 +564,12 @@ def test_with_only_matches_pending_the_worker_waits_for_the_token_holding_nothin
         assert pool.running == 0
         assert token.waited.wait(10)  # it waits in wait_free, at the token's own wait
         assert len(picks) == 2 and picks[1] == ("exact", "fingerprint")
-        assert identity(db, match_id)["match_state"] == "pending"
+        assert must(identity(db, match_id))["match_state"] == "pending"
 
         token.release()
 
         assert stored.wait(10)
-        assert identity(db, match_id)["match_state"] == "current"
+        assert must(identity(db, match_id))["match_state"] == "current"
     finally:
         worker.request_stop()
         token.wake_all()
@@ -586,13 +587,13 @@ def test_at_budget_zero_no_match_step_starts(db, tmp_path):
         assert spy.entered.wait(10)
         assert pool.snapshot().waiting.get((WorkLevel.MAINTENANCE, "identity"), 0) == 1
         assert pool.matcher_token.tried == []
-        assert identity(db, match_id)["match_state"] == "pending"
+        assert must(identity(db, match_id))["match_state"] == "pending"
         assert _stop_at_the_pool(worker, spy, pool)
     finally:
         pool.close()
         assert worker.stop()
     assert pool.matcher_token.tried == []
-    assert identity(db, match_id)["match_state"] == "pending"
+    assert must(identity(db, match_id))["match_state"] == "pending"
 
 
 def test_a_stop_while_waiting_for_the_token_ends_the_worker(db, tmp_path):
@@ -613,7 +614,7 @@ def test_a_stop_while_waiting_for_the_token_ends_the_worker(db, tmp_path):
         token.wake_all()
         assert worker.stop()
 
-    assert identity(db, match_id)["match_state"] == "pending"
+    assert must(identity(db, match_id))["match_state"] == "pending"
     assert token.holder is threading.current_thread()
     assert pool.running == 0
 
@@ -631,7 +632,7 @@ def test_on_one_core_a_checker_and_a_match_step_both_finish(db, tmp_path):
     def checker():
         # As the checker does: its slot first, then the token, both held while
         # the identity request waits for a slot.
-        slot = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=stop.is_set)
+        slot = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=stop.is_set))
         assert token.take(stop.is_set)
         token_taken.set()
         spy.entered.wait(10)
@@ -646,7 +647,7 @@ def test_on_one_core_a_checker_and_a_match_step_both_finish(db, tmp_path):
         worker.start()
         assert checker_done.wait(10)
         assert stored.wait(10)
-        assert identity(db, match_id)["match_state"] == "current"
+        assert must(identity(db, match_id))["match_state"] == "current"
     finally:
         stop.set()
         worker.request_stop()
@@ -772,7 +773,7 @@ def test_on_one_core_a_wide_hash_runs_alone_through_the_ageing_turn_under_endles
     def mid():
         # The hash holds its slot until the test has looked at the pool.
         during["running"] = pool.running
-        during["bulk"] = len(_bulk_holding(bulk)) + (0 if holder.released else 1)
+        during["bulk"] = len(_bulk_holding(bulk)) + (0 if must(holder).released else 1)
         hashing.set()
         finish.wait(10)
 
@@ -785,7 +786,7 @@ def test_on_one_core_a_wide_hash_runs_alone_through_the_ageing_turn_under_endles
         already waiting, so bulk work never leaves a gap; the name granted next."""
         bulk.extend(_bulk_waiters(pool, 1))
         held = _bulk_holding(bulk)
-        (held[0].slot if held else holder).release(finished=True)
+        (must(held[0].slot if held else holder)).release(finished=True)
         if _bulk_holding(bulk):
             order.append("B")
             return "B"
@@ -812,7 +813,7 @@ def test_on_one_core_a_wide_hash_runs_alone_through_the_ageing_turn_under_endles
         thread.join(10)
         assert not thread.is_alive()
         assert [r.outcome for r in results] == ["written"]
-        assert identity(db, uuid_id)["exact_state"] == "current"
+        assert must(identity(db, uuid_id))["exact_state"] == "current"
         # The hash's release goes on with bulk work at once.
         assert len(_bulk_holding(bulk)) == 1 and pool.running == 1
     finally:
@@ -851,8 +852,8 @@ def test_a_track_edited_while_its_step_waits_for_a_slot_is_not_hashed_and_the_ne
 
     assert results[0].uuid_id == edited and results[0].outcome != "written"
     assert compute.calls == []
-    assert identity(db, edited)["attempts"] == 1
-    assert identity(db, edited)["exact_state"] == "pending"
+    assert must(identity(db, edited))["attempts"] == 1
+    assert must(identity(db, edited))["exact_state"] == "pending"
     assert pool.granted[0].released and pool.running == 0
     assert pool.snapshot().finished.get("identity", 0) == 0
     assert shared.in_flight == set()
@@ -861,7 +862,7 @@ def test_a_track_edited_while_its_step_waits_for_a_slot_is_not_hashed_and_the_ne
 
     assert result.outcome == "written" and result.uuid_id == untouched
     assert len(compute.calls) == 1
-    assert identity(db, untouched)["exact_state"] == "current"
+    assert must(identity(db, untouched))["exact_state"] == "current"
 
 
 def _still_due_raises_once(db):
@@ -895,7 +896,7 @@ def test_a_still_due_read_that_raises_leaves_no_slot_and_no_token_taken(
         uuid_id = _match_only(db, tmp_path)
     else:
         uuid_id = add_track(db, _file(tmp_path, f"a.{codec}"), codec=codec)
-    attempts = identity(db, uuid_id)["attempts"]
+    attempts = must(identity(db, uuid_id))["attempts"]
     compute = FakeCompute()
     pool = WorkPool(hard_maximum=hard_maximum, base_budget=hard_maximum, stop_poll_s=0.01)
     worker = make_worker(db, compute=compute, shared=IdentityWorkerShared(), pool=pool)
@@ -912,7 +913,7 @@ def test_a_still_due_read_that_raises_leaves_no_slot_and_no_token_taken(
     bulk = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never, timeout_s=1.0)
     assert bulk is not None
     bulk.release()
-    assert identity(db, uuid_id)["attempts"] == attempts
+    assert must(identity(db, uuid_id))["attempts"] == attempts
     assert compute.calls == []
     assert worker.shared.in_flight == set()
 
@@ -921,9 +922,9 @@ def test_a_still_due_read_that_raises_leaves_no_slot_and_no_token_taken(
     assert result.uuid_id == uuid_id
     assert result.outcome == ("matched" if kind == "match" else "written")
     if kind == "match":
-        assert identity(db, uuid_id)["match_state"] == "current"
+        assert must(identity(db, uuid_id))["match_state"] == "current"
     else:
-        assert identity(db, uuid_id)["exact_state"] == "current"
+        assert must(identity(db, uuid_id))["exact_state"] == "current"
     assert pool.running == 0
     assert pool.matcher_token.try_take()
     pool.matcher_token.release()
@@ -995,7 +996,7 @@ def test_a_match_step_with_a_helper_compares_the_prints_in_the_helper_not_in_the
     [row] = pairs(db).values()
     assert {row["uuid_a"], row["uuid_b"]} == {x, y}
     assert (row["kind"], row["band_rank"]) == ("fingerprint", 1)
-    assert identity(db, x)["match_state"] == identity(db, y)["match_state"] == "current"
+    assert must(identity(db, x))["match_state"] == must(identity(db, y))["match_state"] == "current"
 
 
 def test_a_request_the_helper_cannot_serve_sets_the_row_aside_and_records_no_attempt(
@@ -1005,7 +1006,7 @@ def test_a_request_the_helper_cannot_serve_sets_the_row_aside_and_records_no_att
     x, y = _print_pair(db, tmp_path)
     helper = _FakeHelper(raises=MatchingUnavailable("the matching helper is not running"))
     worker = make_worker(db, matching_helper=helper)
-    before = {u: identity(db, u)["attempts"] for u in (x, y)}
+    before = {u: must(identity(db, u))["attempts"] for u in (x, y)}
 
     result = worker.process_one()
 
@@ -1015,12 +1016,12 @@ def test_a_request_the_helper_cannot_serve_sets_the_row_aside_and_records_no_att
     assert helper.requests[0]["exclude"] == frozenset({result.uuid_id})
     assert helper.requests[0]["staged"] is None
     assert result.uuid_id in worker.shared.deferred
-    assert {u: identity(db, u)["attempts"] for u in (x, y)} == before
-    assert identity(db, result.uuid_id)["match_state"] == "pending"
+    assert {u: must(identity(db, u))["attempts"] for u in (x, y)} == before
+    assert must(identity(db, result.uuid_id))["match_state"] == "pending"
     assert pairs(db) == {}
-    assert worker.pool.running == 0 and worker.shared.in_flight == set()
-    assert worker.pool.matcher_token.try_take()
-    worker.pool.matcher_token.release()
+    assert must(worker.pool).running == 0 and worker.shared.in_flight == set()
+    assert must(worker.pool).matcher_token.try_take()
+    must(worker.pool).matcher_token.release()
 
 
 # Reason: the test name alone is over the line limit
@@ -1051,7 +1052,7 @@ def test_ten_rows_set_aside_for_a_missing_helper_log_no_warning_and_no_uuid(
     music = tmp_path / "music"
     music.mkdir()
     rows = [printed(db, music, f"r{i}") for i in range(10)]
-    before = {u: identity(db, u)["attempts"] for u in rows}
+    before = {u: must(identity(db, u))["attempts"] for u in rows}
     helper = _FakeHelper(raises=MatchingUnavailable("the matching helper is not running"))
     clock = FakeClock()
     worker = make_worker(db, clock=clock, matching_helper=helper)
@@ -1069,8 +1070,8 @@ def test_ten_rows_set_aside_for_a_missing_helper_log_no_warning_and_no_uuid(
     assert [r.getMessage() for r in lines] == [
         "audio identity worker: the matching helper is not available; retrying later"
     ] * 10
-    assert {u: identity(db, u)["attempts"] for u in rows} == before
-    assert all(identity(db, u)["match_state"] == "pending" for u in rows)
+    assert {u: must(identity(db, u))["attempts"] for u in rows} == before
+    assert all(must(identity(db, u))["match_state"] == "pending" for u in rows)
     assert pairs(db) == {}
 
     clock.advance(BACKOFF_S[0])

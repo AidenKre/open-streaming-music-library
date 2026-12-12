@@ -39,6 +39,7 @@ from app.services.track_editor import (
 from app.services.track_locks import TrackLocks
 from tests.conversion_stand_ins import _write_tags, install_conversion_tools, write_master
 from tests.identity_editor_fixtures import _settle
+from tests.rows import must
 from tests.tool_call_capture import bound_to
 from tests.track_editor_fixtures import _add_track, _db, _lib
 
@@ -131,7 +132,7 @@ def test_a_failed_flush_keeps_the_old_master_and_the_row_and_the_edit_succeeds(
         revision, written = _move_edit(_editor(library, PendingOldMasters()), db, track)
 
     assert written is True
-    assert revision == db.get_track_by_uuid(track.uuid_id).revision
+    assert revision == must(db.get_track_by_uuid(track.uuid_id)).revision
     assert db.get_track_file_path(track.uuid_id) == str(dest)
     assert dest.exists()
     assert audio.read_bytes() == original
@@ -259,7 +260,7 @@ def test_the_next_conversion_is_refused_while_the_flush_still_fails(tmp_path, mo
         tmp_path, monkeypatch, [False]
     )
     conv._run_submitted(coordinator)
-    current = db.get_track_by_uuid(track.uuid_id)
+    current = must(db.get_track_by_uuid(track.uuid_id))
 
     with pytest.raises(PendingRecovery):
         orch.enqueue(conv._lib(orch), track.uuid_id, "mp3", 128, current.revision)
@@ -291,7 +292,7 @@ def test_an_in_place_conversion_whose_flush_failed_still_replaces_and_logs_once(
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
         conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     assert source.read_bytes() != original
     assert db.list_journal_entries() == []
     [line] = _operator_lines(caplog)
@@ -330,7 +331,7 @@ def test_an_in_place_conversion_whose_flush_failed_and_whose_replace_is_refused_
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
         conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "failed"
+    assert must(db.get_conversion_job(job_id))["status"] == "failed"
     assert source.read_bytes() == original
     lines = [line for line in _operator_lines(caplog) if track.uuid_id in line]
     assert [IN_PLACE_LINE in line for line in lines] == [True]

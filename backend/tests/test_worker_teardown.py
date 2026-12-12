@@ -54,6 +54,7 @@ from app.services.worker_thread import PoolClock
 from tests.lastfm_routes import clean_env
 from tests.lastfm_secrets import valid_env
 from tests.manual_clock import ManualClock
+from tests.rows import must
 from tests.worker_app_fixtures import _lock_is_held
 
 ALL_ON = valid_env(
@@ -1336,7 +1337,7 @@ def test_the_instance_lock_is_kept_while_a_cover_art_pass_on_the_pool_still_runs
             state.waiting_work.pass_due(time.monotonic() + 10 * LOOK_INTERVAL_S)
             assert entered.wait(5), "the pass never reached the extraction"
             monkeypatch.setattr(main, "IDENTITY_JOIN_TIMEOUT_S", 0)
-        live_pass = getattr(state, "cover_art_pass", None)
+        live_pass = must(getattr(state, "cover_art_pass", None))
         for worker, _ in main._background_workers(state):
             if worker is not live_pass:
                 assert worker.join(timeout=5)

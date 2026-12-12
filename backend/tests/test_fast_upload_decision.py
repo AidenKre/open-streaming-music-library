@@ -6,6 +6,7 @@ import pytest
 from app.core.fast_upload import ExactMatchTags, FastDecision
 from app.core.upload_states import HoldReason
 from app.services.upload_validation import decide_fast_upload
+from tests.rows import must
 
 TAGS = {"title": "Song", "artist": "Artist", "album": "Album", "album_artist": None}
 
@@ -405,7 +406,7 @@ def test_the_copy_decided_is_the_one_found_under_the_lock(db, root, monkeypatch)
 
     row = item_row(db, staged)
     assert (row["state"], row["result_track_uuid"]) == ("duplicate", added[0])
-    assert [m["id"] for m in report_of(db, staged)["matches"]] == added
+    assert [m["id"] for m in must(report_of(db, staged))["matches"]] == added
 
 
 def test_an_error_in_the_decision_rolls_the_check_back_and_leaves_the_item_validating(db, root):
@@ -498,7 +499,7 @@ def test_another_users_identical_track_never_skips_this_users_file(db, root):
     staged = fast_item(db, root)
 
     _imported_by_rule_4(db, root, staged)
-    assert [m["id"] for m in report_of(db, staged)["matches"]] == []
+    assert [m["id"] for m in must(report_of(db, staged))["matches"]] == []
     assert sql(db, "SELECT owner_id FROM tracks WHERE uuid_id = ?", (theirs,)) == [
         {"owner_id": other}
     ]

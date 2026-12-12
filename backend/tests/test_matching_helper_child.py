@@ -25,6 +25,7 @@ from app.services.matching_helper import (
     _HelperChild,
 )
 from tests.fake_matching_pool import GATE_WAIT_S
+from tests.rows import must
 
 
 def _double(x):
@@ -274,8 +275,8 @@ def test_a_child_killed_during_a_request_ends_its_exchange_and_the_reply_is_lost
 
     with pytest.raises(_ChildLost):
         reply.get(GATE_WAIT_S)
-    child._exchange.join(GATE_WAIT_S)
-    assert not child._exchange.is_alive()
+    must(child._exchange).join(GATE_WAIT_S)
+    assert not must(child._exchange).is_alive()
 
 
 # Reason: the test name alone is over the line limit
@@ -289,7 +290,7 @@ def test_a_child_that_never_answers_times_out_and_its_kill_ends_the_exchange_wit
 
     assert child.join(_REAP_WAIT_S) is True
     assert process.join_timeouts == [_REAP_WAIT_S]
-    assert not child._exchange.is_alive()
+    assert not must(child._exchange).is_alive()
     assert here.closed
 
 
@@ -379,8 +380,8 @@ def test_the_servers_end_is_closed_only_after_the_kill():
     process.child_end.recv()
     process.child_end.send((True, 2))
     assert reply.get(GATE_WAIT_S) == 2
-    child._exchange.join(GATE_WAIT_S)
-    assert not child._exchange.is_alive()
+    must(child._exchange).join(GATE_WAIT_S)
+    assert not must(child._exchange).is_alive()
     process.exitcode = 0
 
     assert child.join(0.0) is True

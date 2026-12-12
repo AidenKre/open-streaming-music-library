@@ -13,6 +13,7 @@ from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator, En
 from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout, ToolLane
 from app.services.transcoder import ORIGINAL_QUALITY
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.rows import must
 from tests.tool_stand_ins import CaptureRunner
 
 # The master admin's id: only its tracks are routed to default_cache.
@@ -657,12 +658,12 @@ class TestEncodedCache:
         # its path.
         cache = self._make_cache(tmp_path, 100)
         src = self._stage_source(tmp_path, "big.m4a", b"x" * 500)
-        path = cache.insert("uuid-big", "192", src)
+        path = must(cache.insert("uuid-big", "192", src))
         assert path.exists()
         assert cache.get("uuid-big", "192") is not None
         # And a subsequent oversize insert evicts the prior entry but keeps itself.
         src2 = self._stage_source(tmp_path, "big2.m4a", b"y" * 500)
-        path2 = cache.insert("uuid-big2", "192", src2)
+        path2 = must(cache.insert("uuid-big2", "192", src2))
         assert path2.exists()
         assert not cache.has("uuid-big", "192")
 

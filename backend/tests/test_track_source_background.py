@@ -12,6 +12,7 @@ from app.services import track_source
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.work_pool import WorkLevel
 from tests.pending_deletion import mark_pending_deletion
+from tests.rows import must
 from tests.track_removal import delete_track
 
 
@@ -63,7 +64,7 @@ def _recording_coordinator(client, calls) -> EncoderCoordinator:
 
 
 def _maintenance_slot(c: EncoderCoordinator):
-    slot = c.pool.acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
+    slot = must(c.pool).acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
     assert slot is not None
     return slot
 

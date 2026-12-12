@@ -28,6 +28,7 @@ from tests.lastfm_routes import (
     shared_rig,
 )
 from tests.lastfm_secrets import assert_no_secret, assert_secret_equal, valid_env
+from tests.rows import must
 
 COMPLETE = f"{BASE}/complete"
 NEW_KEY = "planted-NEW-session-key-0001"
@@ -95,7 +96,7 @@ def test_a_first_binding_stores_the_key_encrypted_and_mints_a_connection_id(last
         assert set(body) == {"connection_id", "account_name", "state"}
         assert (body["account_name"], body["state"]) == ("alpha", "connected_disabled")
         uuid.UUID(body["connection_id"])
-        row = connection_row(rig, owner)
+        row = must(connection_row(rig, owner))
         assert row["connection_id"] == body["connection_id"]
         assert (row["account_name"], row["opted_in"], row["needs_reconnect"]) == (
             "alpha",
@@ -153,7 +154,7 @@ def test_the_same_account_repairs_the_connection_and_keeps_id_and_opt_in(
             "account_name": "alpha",
             "state": state,
         }
-        row = connection_row(rig, owner)
+        row = must(connection_row(rig, owner))
         assert (row["connection_id"], row["opted_in"], row["needs_reconnect"]) == (
             connection_id,
             opted_in,
@@ -174,7 +175,7 @@ def test_a_different_account_is_409_mismatch_and_binds_nothing(lastfm_apps):
         assert _error(response) == (409, "lastfm_account_mismatch", False)
         detail = response.json()["detail"]
         assert (detail["stored_account"], detail["approved_account"]) == ("alpha", "beta")
-        row = connection_row(rig, owner)
+        row = must(connection_row(rig, owner))
         assert (row["connection_id"], row["account_name"], row["opted_in"]) == (
             connection_id,
             "alpha",
@@ -222,7 +223,7 @@ def test_error_15_during_a_reconnect_keeps_the_binding(lastfm_apps):
 
         rig.client.post(COMPLETE, json={})
 
-        row = connection_row(rig, owner)
+        row = must(connection_row(rig, owner))
         assert (
             row["connection_id"],
             row["opted_in"],
@@ -268,7 +269,7 @@ def test_error_10_or_26_stops_the_server(open_app_client, code):
 
         assert _error(rig.client.post(COMPLETE, json={})) == (503, "lastfm_stopped", False)
         assert rig.state.service.value == "stopped"
-        assert connection_row(rig, owner)["session_key_enc"] is None
+        assert must(connection_row(rig, owner))["session_key_enc"] is None
 
 
 @pytest.mark.parametrize("code", [9, 13, 6])
@@ -278,7 +279,7 @@ def test_an_answer_not_in_the_table_is_unavailable_and_binds_nothing(lastfm_apps
         seed_token(rig, owner)
 
         assert _error(rig.client.post(COMPLETE, json={})) == (503, "lastfm_unavailable", True)
-        assert connection_row(rig, owner)["session_key_enc"] is None
+        assert must(connection_row(rig, owner))["session_key_enc"] is None
         assert rig.state.service.value == "running"
 
 
@@ -352,7 +353,7 @@ def test_a_token_replaced_by_a_newer_connect_meanwhile_is_410_and_binds_nothing(
         rig.gate_clock.on_wait.append(replace)
 
         assert _error(rig.client.post(COMPLETE, json={}))[:2] == (410, "lastfm_approval_expired")
-        row = connection_row(rig, owner)
+        row = must(connection_row(rig, owner))
         assert (row["session_key_enc"], row["pending_token_enc"]) == (None, newer)
 
 
@@ -392,7 +393,7 @@ def test_an_unusable_account_name_is_503_and_binds_nothing(lastfm_apps, name):
         response = rig.client.post(COMPLETE, json={})
 
         assert _error(response) == (503, "lastfm_unavailable", True)
-        assert connection_row(rig, owner)["session_key_enc"] is None
+        assert must(connection_row(rig, owner))["session_key_enc"] is None
         assert_no_secret(response.text, "the 503 body", secrets=SECRETS)
 
 
@@ -462,7 +463,7 @@ def test_no_complete_answer_or_log_carries_a_secret(open_app_client, caplog, rep
 
         assert len(rig.fake.requests) == 1
         assert response.status_code in (200, 409, 410, 503)
-        stored = connection_row(rig, admin_id(rig))
+        stored = must(connection_row(rig, admin_id(rig)))
         ciphertexts = [v for v in (stored["session_key_enc"], stored["pending_token_enc"]) if v]
         assert_no_secret(response.text, "the complete body", secrets=[*SECRETS, *ciphertexts])
         assert_no_secret(str(response.headers), "the complete headers", secrets=SECRETS)
@@ -558,7 +559,7 @@ def test_r1_invisible_or_reordering_characters_make_a_name_unusable(lastfm_apps,
         seed_token(rig, owner)
 
         assert _error(rig.client.post(COMPLETE, json={})) == (503, "lastfm_unavailable", True)
-        assert connection_row(rig, owner)["session_key_enc"] is None
+        assert must(connection_row(rig, owner))["session_key_enc"] is None
 
 
 # ── the session key's shape, the token re-read in the gate
@@ -578,7 +579,7 @@ def test_r1_an_implausible_session_key_is_503_and_binds_nothing(lastfm_apps, key
 
         assert response.status_code == 503
         assert _error(response) == (503, "lastfm_unavailable", True)
-        assert connection_row(rig, owner)["session_key_enc"] is None
+        assert must(connection_row(rig, owner))["session_key_enc"] is None
         assert_no_secret(response.text, "the 503 body", secrets=SECRETS)
 
 
@@ -620,7 +621,7 @@ def test_r1_a_newer_connect_during_the_gate_wait_sends_nothing_and_keeps_the_new
 
         assert _error(rig.client.post(COMPLETE, json={}))[:2] == (410, "lastfm_approval_expired")
         assert rig.fake.requests == []
-        assert connection_row(rig, owner)["pending_token_enc"] == newer
+        assert must(connection_row(rig, owner))["pending_token_enc"] == newer
 
 
 # ── the shared rig itself ────────────────────────────────────────────────────

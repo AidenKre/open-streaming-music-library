@@ -25,6 +25,7 @@ from app.services.ffmpeg_runner import ToolLane
 from app.services.upload_commit import _KeptImport
 from app.services.work_pool import WorkLevel
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.upload_commit_fixtures import FakeExact, journal, library_root, make_commit_worker
 from tests.upload_publish_fixtures import make_publisher, prepared_commit, track_row
 from tests.upload_validation_fixtures import item_row
@@ -103,7 +104,7 @@ def test_a_final_whose_audio_matches_finishes_the_import(world, db, music, caplo
     lines = _recover(world, exact, caplog)
 
     assert item_row(db, commit)["state"] == "imported"
-    published = track_row(db, commit["track"])
+    published = must(track_row(db, commit["track"]))
     assert published["file_path"] == str(final)
     assert final.read_bytes() == b"audio-A"
     assert journal(db, commit)["state"] == "imported"
@@ -132,7 +133,7 @@ def test_the_next_start_cleans_the_finished_journal(world, db, music):
     world.recover()
 
     assert sql(db, "SELECT count(*) AS n FROM upload_commit_journal")[0]["n"] == 0
-    assert track_row(db, commit["track"])["file_path"] == str(final)
+    assert must(track_row(db, commit["track"]))["file_path"] == str(final)
     assert final.read_bytes() == b"audio-A"
 
 
@@ -171,7 +172,7 @@ def test_a_digest_that_cannot_be_computed_now_leaves_everything(world, db, music
     world.recover()  # the tool is back
 
     assert item_row(db, commit)["state"] == "imported"
-    assert track_row(db, commit["track"])["file_path"] == str(final)
+    assert must(track_row(db, commit["track"]))["file_path"] == str(final)
 
 
 def test_a_final_that_changes_while_it_is_checked_is_unknown(world, db, music, caplog):
@@ -326,7 +327,7 @@ def test_every_checked_digest_state_finishes_the_import(world, db, music, digest
     world.recover(compute_exact=FakeExact())
 
     assert item_row(db, commit)["state"] == "imported"
-    assert track_row(db, commit["track"])["file_path"] == str(final)
+    assert must(track_row(db, commit["track"]))["file_path"] == str(final)
 
 
 @pytest.mark.requires_chmod_denial

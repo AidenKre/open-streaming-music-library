@@ -13,6 +13,7 @@ from app.services.worker_thread import (
     PooledPollingWorker,
     PooledWorker,
 )
+from tests.rows import must
 
 WAIT_S = 5.0
 
@@ -1039,9 +1040,9 @@ def test_a_claimed_step_that_ends_in_error_waits_before_the_next_claim(hard_maxi
     worker = None
 
     def run(claim, slot):
-        if claim == "a" and not worker.given_back:
+        if claim == "a" and not must(worker).given_back:
             # Its result could not be written: given back once the slot is released.
-            worker._give_back_later = claim
+            must(worker)._give_back_later = claim
             return "error"
         return "done"
 
@@ -1252,7 +1253,7 @@ def test_owed_work_handed_back_runs_before_a_slot_is_asked_for(hard_maximum):
     items.add(WorkLevel.BULK, "a")
     worker = _CheckerShape(items, pool=_OrderedPool(pool, order), level=WorkLevel.BULK)
     _owed_work(worker, order, now)
-    worker.waiting_work.pass_due(now[0])
+    must(worker.waiting_work).pass_due(now[0])
 
     worker.run_step()
 
@@ -1338,7 +1339,7 @@ def test_a_failed_handed_back_retry_waits_again_and_the_next_one_still_runs(capl
         worker.run_step()
 
     assert ran == ["second"]
-    assert worker.waiting_work.waits == [("first",)]
+    assert must(worker.waiting_work).waits == [("first",)]
     assert f"{worker.thread_name}: a handed-back retry failed (RuntimeError); it waits again" in [
         r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
     ]
