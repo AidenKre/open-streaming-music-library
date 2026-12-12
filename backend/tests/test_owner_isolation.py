@@ -13,6 +13,7 @@ from app.database import OrderParameter, SearchParameter, TrackNotFound
 from app.database.core import OwnerMismatch
 from app.database.database import Database
 from app.database.history import HistoryEventConflict
+from app.database.track_writes import AudioColumns, ConversionResult
 from app.database.tracks import SIZE_UNCHANGED, ConversionJobNotRunning
 from app.library import Library, library_root
 from app.models.history import HistoryEvent
@@ -419,7 +420,10 @@ def test_job_transitions_on_another_owners_job_change_nothing(users: Users) -> N
     assert users.alex.mark_conversion_job_running(alex_job) is True
     with pytest.raises(ConversionJobNotRunning):
         users.sam.complete_conversion_job(
-            alex_job, users.tracks["alex"][0], "aac", 192.0, 44100, 2, file_size=None
+            alex_job,
+            users.tracks["alex"][0],
+            result=ConversionResult(AudioColumns("aac", 192.0, 44100, 2)),
+            file_size=None,
         )
     assert _status(users, alex_job) == "running"
 

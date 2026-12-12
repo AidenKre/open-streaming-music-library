@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from app.database.database import Database
+from app.database.track_writes import AudioColumns, ConversionResult
 from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track, TrackMetaData
 from app.models.history import HistoryEvent
@@ -192,14 +193,11 @@ def test_an_inplace_conversion_journal_row_takes_the_jobs_owner(db: Database) ->
     job_id = db.insert_conversion_job(track.uuid_id, "aac", "m4a", 192, owner_id=sam)
     assert db.mark_conversion_job_running(job_id, owner_id=sam)
 
+    journal = (str(track.file_path), "/staging/t.m4a")
     _, entry = db.complete_conversion_job(
         job_id,
         track.uuid_id,
-        "aac",
-        192.0,
-        44100,
-        2,
-        inplace_journal=(str(track.file_path), "/staging/t.m4a"),
+        result=ConversionResult(AudioColumns("aac", 192.0, 44100, 2), inplace_journal=journal),
         owner_id=sam,
         file_size=None,
     )

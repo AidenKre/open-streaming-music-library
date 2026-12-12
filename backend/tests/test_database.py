@@ -28,6 +28,7 @@ from app.database.database import (
     DatabaseContext,
 )
 from app.database.schema import SchemaVersionRefused
+from app.database.track_writes import AudioColumns, ConversionResult
 from app.database.tracks import (
     SIZE_UNCHANGED,
     ConversionJobActive,
@@ -42,6 +43,11 @@ from tests.database_fixtures import make_db
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
 from tests.track_removal import tombstone_uuids
+
+# The audio columns a conversion commits in the conversion job tests.
+AAC_192 = AudioColumns("aac", 192.0, 44100, 2)
+MP3_128 = AudioColumns("mp3", 128.0, 44100, 2)
+MP3_320 = AudioColumns("mp3", 320.0, 44100, 2)
 
 
 def set_up_database(database_path: Path) -> OwnedTestDatabase:
@@ -3392,15 +3398,9 @@ class TestConversionJobs:
         job_id = database.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
         database.mark_conversion_job_running(job_id)
 
+        result = ConversionResult(AAC_192, file_path=str(tmp_path / "a.m4a"))
         new_revision, journal_id = database.complete_conversion_job(
-            job_id,
-            track.uuid_id,
-            "aac",
-            192.0,
-            44100,
-            2,
-            file_path=str(tmp_path / "a.m4a"),
-            file_size=None,
+            job_id, track.uuid_id, result=result, file_size=None
         )
 
         assert journal_id is None
@@ -3424,7 +3424,7 @@ class TestConversionJobs:
         database.mark_conversion_job_running(job_id)
 
         database.complete_conversion_job(
-            job_id, track.uuid_id, "mp3", 320.0, 44100, 2, file_size=None
+            job_id, track.uuid_id, result=ConversionResult(MP3_320), file_size=None
         )
 
         updated = must(database.get_track_by_uuid(track.uuid_id))
@@ -3446,17 +3446,12 @@ class TestConversionJobs:
         before = must(database.get_track_by_uuid(track.uuid_id))
 
         with pytest.raises(ConversionJobNotRunning):
-            database.complete_conversion_job(
-                job_id,
-                track.uuid_id,
-                "aac",
-                192.0,
-                44100,
-                2,
+            result = ConversionResult(
+                AAC_192,
                 file_path=str(tmp_path / "a.m4a"),
                 inplace_journal=(str(tmp_path / "a.flac"), str(tmp_path / "t.m4a")),
-                file_size=None,
             )
+            database.complete_conversion_job(job_id, track.uuid_id, result=result, file_size=None)
 
         # Rolled back: status, track codec/path/revision and journal untouched.
         assert must(database.get_conversion_job(job_id))["status"] == terminal
@@ -3475,15 +3470,9 @@ class TestConversionJobs:
         database.mark_conversion_job_running(job_id)
         old_path, temp_path = str(tmp_path / "a.mp3"), str(tmp_path / "s" / "x.tagged.mp3")
 
+        result = ConversionResult(MP3_128, inplace_journal=(old_path, temp_path))
         revision, journal_id = database.complete_conversion_job(
-            job_id,
-            track.uuid_id,
-            "mp3",
-            128.0,
-            44100,
-            2,
-            inplace_journal=(old_path, temp_path),
-            file_size=None,
+            job_id, track.uuid_id, result=result, file_size=None
         )
 
         entries = database.list_journal_entries()
@@ -3507,16 +3496,9 @@ class TestConversionJobs:
             conn.execute("DROP TABLE edit_journal")
 
         with pytest.raises(sqlite3.OperationalError):
-            database.complete_conversion_job(
-                job_id,
-                track.uuid_id,
-                "mp3",
-                128.0,
-                44100,
-                2,
-                inplace_journal=(str(tmp_path / "a.mp3"), str(tmp_path / "t.mp3")),
-                file_size=None,
-            )
+            journal = (str(tmp_path / "a.mp3"), str(tmp_path / "t.mp3"))
+            result = ConversionResult(MP3_128, inplace_journal=journal)
+            database.complete_conversion_job(job_id, track.uuid_id, result=result, file_size=None)
 
         assert must(database.get_conversion_job(job_id))["status"] == "running"
         assert must(database.get_track_by_uuid(track.uuid_id)).revision == before.revision
@@ -3564,7 +3546,7 @@ class TestConversionJobs:
                 database.mark_conversion_job_failed(first, "boom")
             else:
                 database.complete_conversion_job(
-                    first, track.uuid_id, "aac", 192.0, 44100, 2, file_size=None
+                    first, track.uuid_id, result=ConversionResult(AAC_192), file_size=None
                 )
 
         second = database.insert_conversion_job(track.uuid_id, "mp3", "mp3", 320)
@@ -3595,9 +3577,7 @@ class TestConversionJobs:
     ) -> None:
         database = self._db(tmp_path)
         with pytest.raises(TrackNotFound), database._connection(commit=True) as conn:
-            database._apply_conversion_result(
-                conn, "no-such-uuid", "aac", 192.0, 44100, 2, file_size=None
-            )
+            database._apply_conversion_result(conn, "no-such-uuid", AAC_192, file_size=None)
 
     def test_conversion_jobs_table__is_created_at_latest_schema_version(
         self, tmp_path: Path

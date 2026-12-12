@@ -12,6 +12,7 @@ import pytest
 
 from app.database import Database
 from app.database.deletion import TrackPendingDeletion
+from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
 from app.models import Track
 from app.routers.jobs import _job_to_response
 from app.services import conversion as conv_mod
@@ -164,16 +165,9 @@ def _committed_in_place(tmp_path: Path) -> tuple[OwnedTestDatabase, Track, int, 
     track = _add_track(db, source, codec="mp3", bitrate_kbps=320.0)
     job_id = orch.enqueue(_lib(orch), track.uuid_id, "mp3", 128, track.revision)
     assert db.mark_conversion_job_running(job_id)
-    _, journal_id = db.complete_conversion_job(
-        job_id,
-        track.uuid_id,
-        "mp3",
-        128.0,
-        22050,
-        1,
-        inplace_journal=(str(source), str(tmp_path / ".staging" / "x.tagged.mp3")),
-        file_size=333,
-    )
+    journal = (str(source), str(tmp_path / ".staging" / "x.tagged.mp3"))
+    result = ConversionResult(AudioColumns("mp3", 128.0, 22050, 1), inplace_journal=journal)
+    _, journal_id = db.complete_conversion_job(job_id, track.uuid_id, result=result, file_size=333)
     return db, track, job_id, journal_id
 
 
@@ -184,14 +178,10 @@ def test_an_undone_swap_stores_its_flag(tmp_path: Path) -> None:
         db.undo_inplace_conversion(
             job_id,
             track.uuid_id,
-            journal_id,
-            "the reason",
-            codec="mp3",
-            bitrate_kbps=320.0,
-            sample_rate_hz=44100,
-            channels=2,
+            undo=ConversionUndo(
+                must(journal_id), "the reason", AudioColumns("mp3", 320.0, 44100, 2), retryable=True
+            ),
             file_size=700,
-            retryable=True,
         )
         is not None
     )
@@ -475,8 +465,9 @@ def test_a_refused_swap_can_be_retried_and_one_kept_for_the_next_start_cannot(
         library, 5, track.uuid_id, 9, track, staged, original_in_place=True, original_size=4
     )
 
-    (_, undo_args, undo_kw), (_, failed_args, failed_kw) = library.calls
-    assert (undo_args[3], undo_kw["retryable"]) == (conv_mod.SWAP_REFUSED_ERROR, True)
+    (_, _undo_args, undo_kw), (_, failed_args, failed_kw) = library.calls
+    undo = undo_kw["undo"]
+    assert (undo.error_text, undo.retryable) == (conv_mod.SWAP_REFUSED_ERROR, True)
     assert (failed_args[1], failed_kw["retryable"]) == (conv_mod.SWAP_PENDING_ERROR, False)
 
 

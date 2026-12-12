@@ -22,6 +22,7 @@ import pytest
 
 import tests.conversion_fixtures as conv
 from app.database import ANY_OWNER
+from app.database.track_writes import AudioColumns, ConversionResult
 from app.library import Library
 from app.models import TrackMetaData
 from app.models.track import Track
@@ -739,11 +740,9 @@ def _converted_columns_over_the_original(
     db.complete_conversion_job(
         job_id,
         track.uuid_id,
-        "alac",
-        900.0,
-        48000,
-        2,
-        inplace_journal=(str(master), str(temp)),
+        result=ConversionResult(
+            AudioColumns("alac", 900.0, 48000, 2), inplace_journal=(str(master), str(temp))
+        ),
         file_size=size,
     )
     assert must(db.get_conversion_job(job_id))["status"] == "done"
