@@ -340,7 +340,7 @@ class QueuePlayer extends Notifier<AudioState>
       // disposes them; a rebuilt player reuses the live ones.
       _focus.release(AudioOutput.queue, this);
       for (final sub in _subscriptions) {
-        sub.cancel();
+        unawaited(sub.cancel());
       }
     });
 
@@ -355,8 +355,10 @@ class QueuePlayer extends Notifier<AudioState>
       }),
     );
 
-    Future.microtask(
-      () => _offLaneTask('startup restore', _restoreStartupState),
+    unawaited(
+      Future.microtask(
+        () => _offLaneTask('startup restore', _restoreStartupState),
+      ),
     );
     return const AudioState();
   }
