@@ -16,6 +16,7 @@ from app.database.track_paths import TrackPathTaken, _is_taken_path, track_path_
 from app.database.track_rows import _library_identity, _track_search_text
 from app.database.track_writes import SIZE_UNCHANGED, AudioColumns, _SizeUnchanged, _with_path
 from app.models.track import Track
+from app.models.track_meta_data import TrackMetaData
 
 
 class LibraryWrites(IdentityWrites, Revisions):
@@ -91,20 +92,44 @@ class LibraryWrites(IdentityWrites, Revisions):
             raise
         track_db_id = not_none(temp.lastrowid, "the new track's id")
 
+        self._require_cover_art_in(conn, metadata.cover_art_id)
+        self._insert_trackmetadata_in(
+            conn, track_db_id, track.uuid_id, metadata, artist_id, album_id
+        )
+        self._insert_audio_identity_in(
+            conn,
+            track.uuid_id,
+            track.audio_identity,
+            fingerprinter_present=fingerprinter_present,
+            stat=stat,
+        )
+        return revision
+
+    @staticmethod
+    def _require_cover_art_in(conn: Connection, cover_art_id: int | None) -> None:
+        """Raise CoverArtGone if a track names a cover art row that is not there."""
         # The write lock is held now: the art row cannot vanish between
         # this check and the commit.
         if (
-            metadata.cover_art_id is not None
-            and conn.execute(
-                "SELECT 1 FROM cover_arts WHERE id = ?", (metadata.cover_art_id,)
-            ).fetchone()
+            cover_art_id is not None
+            and conn.execute("SELECT 1 FROM cover_arts WHERE id = ?", (cover_art_id,)).fetchone()
             is None
         ):
-            raise CoverArtGone(metadata.cover_art_id)
+            raise CoverArtGone(cover_art_id)
 
+    def _insert_trackmetadata_in(
+        self,
+        conn: Connection,
+        track_db_id: int,
+        uuid_id: str,
+        metadata: TrackMetaData,
+        artist_id: int | None,
+        album_id: int | None,
+    ) -> None:
+        """Insert a new track's metadata row, then its search row."""
         trackmetadata_entry = (
             track_db_id,
-            track.uuid_id,
+            uuid_id,
             metadata.title,
             metadata.artist,
             metadata.album,
@@ -141,15 +166,6 @@ class LibraryWrites(IdentityWrites, Revisions):
             metadata.album,
             metadata.album_artist,
         )
-
-        self._insert_audio_identity_in(
-            conn,
-            track.uuid_id,
-            track.audio_identity,
-            fingerprinter_present=fingerprinter_present,
-            stat=stat,
-        )
-        return revision
 
     @staticmethod
     def _assert_parents_owned(

@@ -50,11 +50,6 @@
    "function-lines": 120
   }
  },
- "backend/app/database/library_writes.py": {
-  "LibraryWrites._insert_track_in": {
-   "function-lines": 119
-  }
- },
  "backend/app/database/storage.py": {
   "StoragePart.reserve_storage": {
    "PLR0913": 8
