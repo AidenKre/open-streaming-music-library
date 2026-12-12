@@ -24,6 +24,7 @@ from app.services.recovery_audio import PROBE_OK, AudioReading
 from app.services.track_editor import finish_kept_journal_rows, reconcile_journal
 from app.services.track_locks import TrackLocks
 from tests.conversion_stand_ins import install_conversion_tools, install_media_tools, write_master
+from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _db
 
 INTENTS = ["relocate", "convert"]
@@ -231,7 +232,7 @@ def test_a_conversion_whose_move_was_refused_never_costs_the_file_at_its_destina
     conv._run_submitted(coordinator)
     monkeypatch.undo()
 
-    assert db.get_conversion_job(job_id)["status"] == "failed"
+    assert must(db.get_conversion_job(job_id))["status"] == "failed"
     assert [e["intent"] for e in db.list_journal_entries()] == ["convert"]  # the kept row
     foreign = dest.read_bytes()
     _recover_both_ways(db, tmp_path, caplog)
@@ -263,7 +264,7 @@ def test_a_conversion_whose_commit_failed_never_costs_a_file_that_appears_later(
     conv._run_submitted(coordinator)
     monkeypatch.undo()
 
-    assert db.get_conversion_job(job_id)["status"] == "failed"
+    assert must(db.get_conversion_job(job_id))["status"] == "failed"
     assert [e["intent"] for e in db.list_journal_entries()] == ["convert"]
     assert not dest.exists()
     foreign = _other_audio(dest)
@@ -623,8 +624,8 @@ def test_a_kept_committed_edit_row_never_deletes_a_master_at_a_unicode_variant(
     _editor(library).apply_edit(
         _lib(db), track.uuid_id, {"artist": first_artist}, track.revision, WriteMode.db_and_master
     )
-    first = Path(db.get_track_file_path(track.uuid_id))
-    rev = db.get_track_by_uuid(track.uuid_id).revision
+    first = Path(must(db.get_track_file_path(track.uuid_id)))
+    rev = must(db.get_track_by_uuid(track.uuid_id)).revision
     _locked_once(monkeypatch, db)
     _editor(library).apply_edit(
         _lib(db), track.uuid_id, {"artist": "Other"}, rev, WriteMode.db_and_master
@@ -686,7 +687,7 @@ def _converted_columns_over_the_original(tmp_path, recorded_size):
         inplace_journal=(str(master), str(temp)),
         file_size=size,
     )
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     return db, master, track
 
 

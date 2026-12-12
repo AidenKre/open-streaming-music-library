@@ -16,6 +16,7 @@ from app.database import core
 from app.services.upload_janitor import UploadJanitor
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.sqlite_helpers import sql_dicts, trace_connections
 from tests.upload_validation_fixtures import stage_item
 
@@ -546,7 +547,7 @@ def test_the_identity_helpers_see_what_a_fresh_connection_committed(db, tmp_path
 
     fixtures.set_identity(db, uuid_id, exact_state="failed")
 
-    assert fixtures.identity(db, uuid_id)["exact_state"] == "failed"
+    assert must(fixtures.identity(db, uuid_id))["exact_state"] == "failed"
     assert identity_rows._identity(db, uuid_id) == fixtures.identity(db, uuid_id)
     assert fixtures.identity(db, "no-such-track") is None
 

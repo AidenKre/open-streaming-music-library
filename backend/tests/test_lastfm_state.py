@@ -16,6 +16,7 @@ from tests import lastfm_secrets as planted
 from tests.lastfm_fake import make_config
 from tests.lastfm_routes import clean_env
 from tests.lastfm_secrets import assert_no_secret, valid_env
+from tests.rows import must
 
 OPERATOR = operator_logger.name
 
@@ -227,6 +228,6 @@ def test_a_valid_app_name_starts_running_and_is_never_logged(settings_from_env, 
     state = start_lastfm(settings_from_env(valid_env(LASTFM_APP_NAME="Planted App Name 7")))
 
     assert state.service is LastfmService.RUNNING
-    assert state.config.app_name == "Planted App Name 7"
+    assert must(state.config).app_name == "Planted App Name 7"
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
     assert "Planted App Name 7" not in caplog.text

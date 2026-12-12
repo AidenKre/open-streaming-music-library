@@ -145,11 +145,13 @@ def test_a_stopped_executor_skips_the_scan(tmp_path):
 
 
 def _dispatcher(tmp_path, users):
-    from types import SimpleNamespace
-
     from app.services.import_folders import ImportDispatcher
 
-    database = SimpleNamespace(list_user_folders=lambda: users)
+    class _Users:
+        def list_user_folders(self):
+            return users
+
+    database = _Users()
     return ImportDispatcher(
         user_import_dir=tmp_path, database=database, make_pipeline=lambda user: (None, None)
     )

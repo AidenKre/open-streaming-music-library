@@ -65,6 +65,7 @@ from tests.identity_worker_fakes import FakeCompute as FakeHash
 from tests.identity_worker_fakes import make_worker as make_identity_worker
 from tests.identity_worker_fixtures import add_track as add_identity_track
 from tests.identity_worker_fixtures import identity
+from tests.rows import must
 from tests.test_encoder_coordinator import ADMIN_OWNER, _make_coordinator
 from tests.test_identity_worker_pool import _bulk_holding, _bulk_waiters, _match_only
 from tests.test_tag_edit_slot import BUSY_BODY
@@ -188,8 +189,8 @@ class Playback:
         """End the transcode; the budget rises back to 1 only after two ticks."""
         pool = self._rig.pool
         self._end.set()
-        self._thread.join(WAIT_S)
-        assert not self._thread.is_alive(), "the playback transcode did not end"
+        must(self._thread).join(WAIT_S)
+        assert not must(self._thread).is_alive(), "the playback transcode did not end"
         assert (pool.playback, pool.budget) == (0, 0), "a rise of the budget waits for two ticks"
         self._rig.tick()
         assert pool.budget == 0, "one tick does not raise the budget"
@@ -834,12 +835,12 @@ def test_a_checker_waiting_for_the_token_on_the_only_slot_and_a_match_step_both_
     token.release()  # the earlier lookup ends
     rig.until(lambda: item_row(db, reviewed)["state"] == "review_ready", "the checker")
     assert (
-        identity(db, match_id)["match_state"] == "pending"
+        must(identity(db, match_id))["match_state"] == "pending"
     )  # budget 0: the match step still waits
 
     rig.playback.end()
     rig.until(
-        lambda: identity(db, match_id)["match_state"] == "current",
+        lambda: must(identity(db, match_id))["match_state"] == "current",
         "the match step after the playback",
     )
     rig.until(
@@ -1131,7 +1132,9 @@ def test_under_endless_bulk_work_a_hash_a_fingerprint_and_a_match_each_come_thro
                 grants=60,
             )
     rig.until(
-        lambda: identity(db, uuid_id)["match_state"] == "current", "the match written", grants=60
+        lambda: must(identity(db, uuid_id))["match_state"] == "current",
+        "the match written",
+        grants=60,
     )
     for _ in range(4):
         next_grant()
@@ -1145,7 +1148,7 @@ def test_under_endless_bulk_work_a_hash_a_fingerprint_and_a_match_each_come_thro
             WorkLevel.MAINTENANCE,
             "identity",
         )
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["fp_state"], row["match_state"]) == (
         "current",
         "current",
@@ -1320,7 +1323,7 @@ def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no
     rig.playback.end()
 
     def finished() -> bool:
-        row = identity(db, hashed)
+        row = must(identity(db, hashed))
         return (
             item_row(db, bulk)["state"] == "imported"
             and item_row(db, server_made)["state"] == "imported"

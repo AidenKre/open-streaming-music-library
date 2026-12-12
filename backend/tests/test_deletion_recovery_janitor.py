@@ -39,10 +39,11 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.rows import must
 
 
 def quarantine_of(world, uuid_id):
-    return journal(world, uuid_id)["quarantine_path"]
+    return must(journal(world, uuid_id))["quarantine_path"]
 
 
 def assert_kept(world, uuid_id, op, before):
@@ -63,7 +64,7 @@ def snapshot(world, uuid_id):
 def test_a_committed_deletion_is_cleaned_up_and_never_restored(world, point):
     art = add_art(world, "only")
     uuid_id, _rev, op = crashed_at(world, point, cover_art_id=art)
-    master = journal(world, uuid_id)["original_path"]
+    master = must(journal(world, uuid_id))["original_path"]
     q = quarantine_of(world, uuid_id)
     assert os.path.exists(q)
     tomb = tombstone(world, uuid_id)
@@ -79,7 +80,7 @@ def test_a_committed_deletion_is_cleaned_up_and_never_restored(world, point):
     after = item(world, op, uuid_id)
     assert (after["status"], after["details"]) == ("deleted", [])
     assert world.cache.evicted == [uuid_id] and world.default_cache.evicted == [uuid_id]
-    assert one(world, "SELECT count(*) FROM cover_arts WHERE id = ?", (art,))[0] == 0
+    assert must(one(world, "SELECT count(*) FROM cover_arts WHERE id = ?", (art,)))[0] == 0
 
 
 def test_a_crash_after_the_unlink_only_finishes_the_bookkeeping(world):

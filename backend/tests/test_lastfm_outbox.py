@@ -45,6 +45,7 @@ from tests.lastfm_routes import (
 from tests.lastfm_sender_rig import execute
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
+from tests.rows import must
 from tests.track_removal import delete_track
 
 
@@ -403,6 +404,6 @@ def test_r1_a_failing_client_close_at_shutdown_still_removes_the_subscriber(open
 
     with pytest.raises(RuntimeError), open_rig(open_app_client) as rig:
         assert HOOK_NAME in history_hooks._hooks  # control
-        rig.accounts.client.close = boom
+        must(rig.accounts.client).close = boom
 
     assert HOOK_NAME not in history_hooks._hooks

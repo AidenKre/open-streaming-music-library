@@ -14,6 +14,7 @@ import pytest
 from app.services import organizer, upload_placement, upload_recovery
 from app.services.work_pool import BUSY_RETRY_S
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.upload_commit_fixtures import (
     NOW,
     FakeCoverArt,
@@ -84,7 +85,7 @@ def test_startup_publishes_a_moved_file_its_record_proves(world, db, music):
     world.recover()
 
     assert journal(db, commit)["state"] == "imported"
-    assert track_row(db, commit["track"])["file_path"] == str(final)
+    assert must(track_row(db, commit["track"]))["file_path"] == str(final)
     assert final.read_bytes() == b"audio-A"
 
 
@@ -198,7 +199,7 @@ def test_the_runtime_retry_proves_a_moved_file_by_its_record(db, music, monkeypa
 
     now[0] += BUSY_RETRY_S  # kept by the worker: continued once its retry time has passed
     assert worker.process_one() == "imported"
-    assert track_row(db, commit["track"])["file_path"] == str(final)
+    assert must(track_row(db, commit["track"]))["file_path"] == str(final)
 
 
 # ── the journal clean-up: temp first, then the record, then the row ─────────

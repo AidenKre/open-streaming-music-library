@@ -26,6 +26,7 @@ from app.services.conversion import (
 )
 from app.services.path_sanitize import PathEscapesRoot
 from app.services.transcoder import TranscodeResult, transcode
+from app.services.waiting_work import WaitingWork
 from tests.conversion_fixtures import (
     _add_track,
     _lib,
@@ -33,6 +34,7 @@ from tests.conversion_fixtures import (
     _root,
     _run_submitted,
 )
+from tests.rows import must
 from tests.test_conversion_queue import job, make, run, user
 from tests.tool_call_capture import bound_to
 
@@ -75,7 +77,7 @@ def test_a_new_job_is_unknown_and_its_row_carries_the_flag(tmp_path):
     ann = user(db, "ann")
     job_id = job(db, ann)
 
-    row = db.get_conversion_job(job_id, owner_id=ann)
+    row = must(db.get_conversion_job(job_id, owner_id=ann))
 
     assert row["retryable"] is None
     keys = list(row)
@@ -89,7 +91,7 @@ def test_the_claimed_row_carries_the_flag(tmp_path):
     ann = user(db, "ann")
     job(db, ann)
 
-    got = db.claim_next_conversion(order=UserTurns().order, served=UserTurns().served, now=1)
+    got = must(db.claim_next_conversion(order=UserTurns().order, served=UserTurns().served, now=1))
 
     assert "retryable" in got and got["retryable"] is None
 
@@ -259,7 +261,7 @@ def test_a_transcode_failure_can_be_retried(tmp_path, monkeypatch):
 
     _run_submitted(coordinator)
 
-    got = db.get_conversion_job(job_id)
+    got = must(db.get_conversion_job(job_id))
     assert (got["status"], got["retryable"]) == ("failed", 1)
 
 
@@ -268,7 +270,7 @@ def test_a_job_whose_track_is_gone_cannot_be_retried(tmp_path):
     job_id = _running_job(db, track.uuid_id)
     run(db, "DELETE FROM tracks WHERE uuid_id = ?", (track.uuid_id,))
 
-    got = _run(orch, db, job_id)
+    got = must(_run(orch, db, job_id))
 
     assert (got["status"], got["error_text"], got["retryable"]) == (
         "failed",
@@ -285,7 +287,7 @@ def test_a_library_folder_that_cannot_be_entered_cannot_be_retried(tmp_path, mon
         lambda root: PermissionError(errno.EACCES, "Permission denied"),
     )
 
-    got = _run(orch, db, job_id)
+    got = must(_run(orch, db, job_id))
 
     assert (got["error_text"], got["retryable"]) == (PERMISSION_SENTENCE, 0)
 
@@ -299,7 +301,7 @@ def test_a_library_folder_outside_the_music_folder_cannot_be_retried(tmp_path, m
 
     monkeypatch.setattr("app.services.conversion.library_root", escapes)
 
-    got = _run(orch, db, job_id)
+    got = must(_run(orch, db, job_id))
 
     assert (got["error_text"], got["retryable"]) == (conv_mod.LIBRARY_FOLDER_ERROR, 0)
 
@@ -309,7 +311,7 @@ def test_a_request_the_server_cannot_meet_cannot_be_retried(tmp_path):
     job_id = _running_job(db, track.uuid_id)
     orch.available_encoders = frozenset({"mp3"})
 
-    got = _run(orch, db, job_id)
+    got = must(_run(orch, db, job_id))
 
     assert got["error_text"] == "The server cannot convert to aac, so the track was not converted."
     assert got["retryable"] == 0
@@ -322,7 +324,7 @@ def test_a_destination_outside_the_library_cannot_be_retried(tmp_path, monkeypat
         "app.services.conversion._resolve_dest", lambda *a, **k: tmp_path.parent / "elsewhere.m4a"
     )
 
-    got = _run(orch, db, job_id)
+    got = must(_run(orch, db, job_id))
 
     assert (got["error_text"], got["retryable"]) == (conv_mod.DESTINATION_OUTSIDE_ERROR, 0)
 
@@ -332,7 +334,7 @@ def test_a_missing_master_cannot_be_retried(tmp_path):
     job_id = _running_job(db, track.uuid_id)
     source.unlink()
 
-    got = _run(orch, db, job_id)
+    got = must(_run(orch, db, job_id))
 
     assert (got["error_text"], got["retryable"]) == (conv_mod.MASTER_MISSING_ERROR, 0)
 
@@ -419,7 +421,7 @@ def test_a_kept_failure_writes_its_flag(tmp_path):
     ann = user(db, "ann")
     job_id = job(db, ann, status="running")
     forgotten = []
-    waiting = type("W", (), {"forget": lambda self, key: forgotten.append(key)})()
+    waiting = type("W", (WaitingWork,), {"forget": lambda self, key: forgotten.append(key)})()
 
     _KeptFailure(db, waiting, job_id, ann, "x", False)()
 

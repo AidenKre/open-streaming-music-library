@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from app.config import Settings
+from app.database.database import Database
 from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.history import HistoryEvent
@@ -83,8 +85,8 @@ SAM_TOKENS = [
 
 @dataclass
 class World:
-    settings: object
-    db: object
+    settings: Settings
+    db: Database
     admin: int
     sam: int
     alex: int

@@ -53,7 +53,7 @@ class _GatedActions extends FakeLibraryActions {
 /// succeed.
 class _FailFirstCreate extends QueueRepository {
   _FailFirstCreate(super.db);
-  var failures = 1;
+  int failures = 1;
 
   @override
   Future<int> createSessionFromExplicitList({

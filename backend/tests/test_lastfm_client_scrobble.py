@@ -13,6 +13,7 @@ import pytest
 from app.services.lastfm_client import AnswerKind, LastfmClient, RowOutcome, RowStatus
 from tests import lastfm_secrets as planted
 from tests.lastfm_fake import FakeLastfm, make_config, ok_scrobbles, scrobble_result, xml_reply
+from tests.rows import must
 
 SENT = RowOutcome(RowStatus.SENT, None)
 NO_ANSWER = RowOutcome(RowStatus.DROPPED, "no_answer")
@@ -163,7 +164,7 @@ def test_one_outcome_per_row_for_a_full_batch():
     ignored_count = sum(1 for t in timestamps[1:] if t % 7 == 0)
     reply = ok_scrobbles(49 - ignored_count, ignored_count, results)
 
-    outcomes = _scrobble(rows, reply).rows
+    outcomes = must(_scrobble(rows, reply).rows)
 
     assert len(outcomes) == 50
     assert outcomes[0] == NO_ANSWER

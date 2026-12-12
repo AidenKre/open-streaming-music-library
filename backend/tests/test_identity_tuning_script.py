@@ -23,6 +23,7 @@ import pytest
 from app.services.ffmpeg_runner import NO_OPTIONS
 from app.services.fingerprinter import RawFingerprint
 from tests.fingerprint_fixtures import noisy, pin_matcher_settings, random_print
+from tests.rows import must
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "identity_tuning.py"
 SYNTHETIC_BANNER = "synthetic; not a threshold validation"
@@ -35,9 +36,9 @@ def _explicit_matcher_settings(monkeypatch):
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("identity_tuning", SCRIPT)
+    spec = must(importlib.util.spec_from_file_location("identity_tuning", SCRIPT))
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    must(spec.loader).exec_module(module)
     return module
 
 

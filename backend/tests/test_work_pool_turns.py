@@ -7,6 +7,7 @@ import pytest
 from app.services import work_pool
 from app.services.work_pool import WIDE_DECODE_SLOTS, WorkLevel
 from tests.conftest import acquire_on_own_thread
+from tests.rows import must
 from tests.test_work_pool import (
     _Clock,
     _end_all,
@@ -71,7 +72,7 @@ def test_identity_is_granted_second_behind_fifty_thousand_warmups(hard_max):
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_among_sources_never_granted_the_longest_waiting_goes_first(hard_max):
     pool = _pool(hard_max, budget=1)
-    holder = pool.acquire(WorkLevel.INTERACTIVE, source="conversion", should_stop=_never)
+    holder = must(pool.acquire(WorkLevel.INTERACTIVE, source="conversion", should_stop=_never))
     order, waiters = [], {}
     try:
         # Arrival order is the reverse of the order the sources are listed in.
@@ -91,8 +92,8 @@ def test_among_sources_never_granted_the_longest_waiting_goes_first(hard_max):
 def test_the_source_granted_least_recently_goes_before_an_older_request(hard_max):
     pool = _pool(hard_max, budget=1)
     for source in ("upload_check", "import_folder"):
-        pool.acquire(WorkLevel.BULK, source=source, should_stop=_never).release()
-    holder = pool.acquire(WorkLevel.INTERACTIVE, source="conversion", should_stop=_never)
+        must(pool.acquire(WorkLevel.BULK, source=source, should_stop=_never)).release()
+    holder = must(pool.acquire(WorkLevel.INTERACTIVE, source="conversion", should_stop=_never))
     order, waiters = [], {}
     try:
         # import_folder was granted after upload_check, so the later U goes first.
@@ -197,7 +198,7 @@ class _Reweigh:
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_no_grant_happens_between_a_reweighs_release_and_its_request(hard_max):
     pool = _pool(hard_max, budget=1)
-    a = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
+    a = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     order, waiters = [], {}
     reweigh = None
     try:
@@ -224,7 +225,7 @@ def test_no_grant_happens_between_a_reweighs_release_and_its_request(hard_max):
 @pytest.mark.parametrize("hard_max", [2, 12])
 def test_a_reweighed_request_heads_its_level(hard_max):
     pool = _pool(hard_max, budget=2)
-    a = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
+    a = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     b = acquire_on_own_thread(pool, WorkLevel.BULK, source="upload_check", should_stop=_never)
     order, waiters = [], {}
     reweigh = None
@@ -253,7 +254,7 @@ def test_a_reweighed_request_heads_its_level(hard_max):
 def test_hand_walked_queue_four_a_checker_learns_it_has_a_flac(hard_max):
     pool = _pool(hard_max, budget=1)
     assert pool.budget == 1
-    a = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
+    a = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     reweigh = None
     try:
         # Case one: one step, A heads bulk, and (b) grants it at once.
@@ -273,7 +274,7 @@ def test_hand_walked_queue_four_a_checker_learns_it_has_a_flac(hard_max):
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_hand_walked_queue_four_a_reweigh_waits_beside_an_interactive_job(hard_max):
     pool = _pool(hard_max, budget=1)
-    a = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
+    a = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     t = acquire_on_own_thread(pool, WorkLevel.INTERACTIVE, source="tag_edit", should_stop=_never)
     assert pool.running == 2  # T by rule (c), beside A
     order, waiters = [], {}
@@ -306,7 +307,7 @@ def test_hand_walked_queue_four_a_reweigh_waits_beside_an_interactive_job(hard_m
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_a_reweigh_stopped_while_it_waits_answers_false_with_nothing_held(hard_max):
     pool = _pool(hard_max, budget=1)
-    a = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
+    a = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     t = acquire_on_own_thread(pool, WorkLevel.INTERACTIVE, source="tag_edit", should_stop=_never)
     reweigh = _Reweigh(a, WIDE_DECODE_SLOTS)
     try:
@@ -326,12 +327,12 @@ def test_a_reweigh_stopped_while_it_waits_answers_false_with_nothing_held(hard_m
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_between_runs_with_no_slot_held_and_outside_the_lock(hard_max):
     pool = _pool(hard_max, budget=1)
-    a = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
+    a = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     seen = {}
 
     def between(should_stop):
         seen["running"] = pool.running
-        seen["released"] = a.released
+        seen["released"] = must(a).released
         seen["stop"] = should_stop()
         taken = pool._cond.acquire(timeout=2.0)
         if taken:
@@ -355,7 +356,7 @@ def test_between_runs_with_no_slot_held_and_outside_the_lock(hard_max):
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_grants_happen_while_between_waits(hard_max):
     pool = _pool(hard_max, budget=1)
-    a = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
+    a = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     order, waiters = [], {}
     reweigh = None
     try:
@@ -385,7 +386,7 @@ def test_grants_happen_while_between_waits(hard_max):
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_a_reweigh_from_an_interactive_slot_heads_the_level_it_asks_for(hard_max):
     pool = _pool(hard_max, budget=1)
-    a = pool.acquire(WorkLevel.INTERACTIVE, source="upload_check", should_stop=_never)
+    a = must(pool.acquire(WorkLevel.INTERACTIVE, source="upload_check", should_stop=_never))
     order, waiters = [], {}
     reweigh = None
     try:
@@ -420,7 +421,7 @@ def test_a_reweigh_from_an_interactive_slot_heads_the_level_it_asks_for(hard_max
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_a_between_answering_false_returns_false_with_nothing_held(hard_max):
     pool = _pool(hard_max, budget=1)
-    a = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
+    a = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     reweigh = _Reweigh(a, 1, between=lambda should_stop: False)
     try:
         _wait_until(reweigh.done.is_set)
@@ -435,7 +436,7 @@ def test_a_between_answering_false_returns_false_with_nothing_held(hard_max):
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_a_stop_during_between_returns_false_with_nothing_held(hard_max):
     pool = _pool(hard_max, budget=1)
-    a = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
+    a = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     holder = {}
 
     def between(should_stop):
@@ -518,7 +519,7 @@ def _aged_pool(bulk=20, maintenance=5, hard_max=1):
 def test_maintenance_is_aged_only_after_waiting_ageing_s_behind_bulk_work(hard_max):
     assert work_pool.AGEING_S == 1800
     pool, clock = _ageing_pool(hard_max=hard_max)
-    holder = pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=_never)
+    holder = must(pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=_never))
     groups = {
         "B": list(_enqueue(pool, WorkLevel.BULK, "upload_check", 10)),
         "M": list(_enqueue(pool, WorkLevel.MAINTENANCE, "identity", 3)),
@@ -535,7 +536,7 @@ def test_maintenance_is_aged_only_after_waiting_ageing_s_behind_bulk_work(hard_m
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_a_gap_with_no_maintenance_waiter_restarts_the_ageing_clock(hard_max):
     pool, clock = _ageing_pool(hard_max=hard_max)
-    holder = pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=_never)
+    holder = must(pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=_never))
     groups = {"B": list(_enqueue(pool, WorkLevel.BULK, "upload_check", 10))}
     order = []
     leaver = _Waiter(pool, "L", order, source="identity", level=WorkLevel.MAINTENANCE).start()
@@ -560,7 +561,7 @@ def test_a_gap_with_no_maintenance_waiter_restarts_the_ageing_clock(hard_max):
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_a_maintenance_grant_restarts_the_ageing_clock(hard_max):
     pool, clock = _ageing_pool(hard_max=hard_max)
-    holder = pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=_never)
+    holder = must(pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=_never))
     groups = {"M": list(_enqueue(pool, WorkLevel.MAINTENANCE, "identity", 3))}
     pool.evaluate()
     clock.now += work_pool.AGEING_S - 1
@@ -577,7 +578,7 @@ def test_a_maintenance_grant_restarts_the_ageing_clock(hard_max):
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_once_aged_every_fourth_background_grant_goes_to_maintenance(hard_max):
     pool, clock, holder, groups = _aged_pool(maintenance=3, hard_max=hard_max)
-    holder.release()
+    must(holder).release()
     assert _held(groups) == "M"
     assert _turns(groups, 8) == ["B", "B", "B", "M", "B", "B", "B", "M"]
     # Maintenance has no waiter left; the aged state lasts until its next turn
@@ -600,7 +601,7 @@ def test_once_aged_every_fourth_background_grant_goes_to_maintenance(hard_max):
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_an_aged_single_maintenance_worker_keeps_every_fourth_grant(hard_max):
     pool, clock = _ageing_pool(hard_max=hard_max, budget=1)
-    holder = pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=_never)
+    holder = must(pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=_never))
     groups = {
         "B": list(_enqueue(pool, WorkLevel.BULK, "upload_check", 30)),
         "M": list(_enqueue(pool, WorkLevel.MAINTENANCE, "identity", 1)),
@@ -626,7 +627,7 @@ def test_an_aged_turn_due_with_no_maintenance_waiter_goes_to_bulk_and_ends_agein
     hard_max,
 ):
     pool, clock = _ageing_pool(hard_max=hard_max, budget=1)
-    holder = pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=_never)
+    holder = must(pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=_never))
     groups = {
         "B": list(_enqueue(pool, WorkLevel.BULK, "upload_check", 20)),
         "M": list(_enqueue(pool, WorkLevel.MAINTENANCE, "identity", 1)),
@@ -650,7 +651,7 @@ def test_an_aged_turn_due_with_no_maintenance_waiter_goes_to_bulk_and_ends_agein
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_a_reweighs_second_grant_does_not_count_toward_the_turn(hard_max):
     _, _clock, holder, groups = _aged_pool(hard_max=hard_max)
-    holder.release()
+    must(holder).release()
     assert _held(groups) == "M"
     assert _turns(groups, 1) == ["B"]
     first = next(r for r in groups["B"] if r.slot is not None and not r.slot.released)
@@ -689,7 +690,7 @@ def test_a_wide_aged_maintenance_head_holds_back_the_background_until_it_fits(ha
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_an_ageing_turn_never_displaces_interactive_work(hard_max):
     pool, clock = _ageing_pool(hard_max=hard_max)
-    holder = pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=_never)
+    holder = must(pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=_never))
     groups = {
         "B": list(_enqueue(pool, WorkLevel.BULK, "upload_check", 5)),
         "M": list(_enqueue(pool, WorkLevel.MAINTENANCE, "identity", 3)),
@@ -707,7 +708,7 @@ def test_an_ageing_turn_never_displaces_interactive_work(hard_max):
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_hand_walked_queue_four_an_ageing_turn_due_while_a_reweigh_waits(hard_max):
     pool, clock = _ageing_pool(hard_max=hard_max)
-    a = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
+    a = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     groups = {
         "W": list(_enqueue(pool, WorkLevel.BULK, "import_folder", 2)),
         "I": list(_enqueue(pool, WorkLevel.MAINTENANCE, "identity", 2)),
@@ -728,7 +729,7 @@ def test_hand_walked_queue_four_an_ageing_turn_due_while_a_reweigh_waits(hard_ma
 
 def test_a_submitted_function_runs_only_after_a_grant_on_a_pool_thread():
     pool = _pool(1, budget=1)
-    holder = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)
+    holder = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     seen = {}
 
     def job(slot, first, second):
@@ -904,9 +905,9 @@ def test_wait_idle_waits_for_the_last_submitted_job_to_end():
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_only_finished_releases_count_in_the_snapshot(hard_max):
     pool = _pool(hard_max, budget=1)
-    pool.acquire(WorkLevel.BULK, source="identity", should_stop=_never).release()
-    pool.acquire(WorkLevel.BULK, source="identity", should_stop=_never).release(finished=True)
-    slot = pool.acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=_never)
+    must(pool.acquire(WorkLevel.BULK, source="identity", should_stop=_never)).release()
+    must(pool.acquire(WorkLevel.BULK, source="identity", should_stop=_never)).release(finished=True)
+    slot = must(pool.acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=_never))
     slot.release(finished=True)
     slot.release(finished=True)
     finished = pool.snapshot().finished
@@ -937,8 +938,10 @@ def test_seconds_at_zero_follow_the_clock_only_while_the_budget_is_zero(hard_max
 @pytest.mark.parametrize("hard_max", [4, 12])
 def test_the_snapshot_counts_running_and_waiting_by_level_and_source_and_is_a_copy(hard_max):
     pool = _pool(hard_max, budget=3)
-    wide = pool.acquire(
-        WorkLevel.BULK, source="upload_import", should_stop=_never, slots=WIDE_DECODE_SLOTS
+    wide = must(
+        pool.acquire(
+            WorkLevel.BULK, source="upload_import", should_stop=_never, slots=WIDE_DECODE_SLOTS
+        )
     )
     tag = acquire_on_own_thread(pool, WorkLevel.INTERACTIVE, source="tag_edit", should_stop=_never)
     _enqueue(pool, WorkLevel.BULK, "upload_check", 2)

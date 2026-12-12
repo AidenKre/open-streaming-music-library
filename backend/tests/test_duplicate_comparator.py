@@ -17,6 +17,7 @@ from app.services.duplicate_detection import (
     compare_fingerprints,
     prepare_fingerprint,
 )
+from tests.rows import must
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -102,7 +103,7 @@ def shifted(items: list[int], k: int, seed: int) -> tuple[list[int], list[int]]:
 def test_identical_fingerprints_score_one_at_offset_zero():
     a = rand_items(10, N)
 
-    result = compare_fingerprints(a, list(a), BASE)
+    result = must(compare_fingerprints(a, list(a), BASE))
 
     assert result.score == 1.0
     assert result.ber == 0.0
@@ -114,7 +115,7 @@ def test_identical_fingerprints_score_one_at_offset_zero():
 def test_a_shift_within_the_window_is_found(k):
     a, b = shifted(rand_items(11, N), k, seed=12)
 
-    result = compare_fingerprints(a, b, BASE)
+    result = must(compare_fingerprints(a, b, BASE))
 
     assert result.score == 1.0
     assert result.offset == k
@@ -135,7 +136,7 @@ def test_a_shift_just_beyond_the_window_is_not_found(k):
 def test_a_wider_window_reaches_the_same_shift():
     a, b = shifted(rand_items(13, N), 25, seed=14)
 
-    result = compare_fingerprints(a, b, replace(BASE, max_offset=25))
+    result = must(compare_fingerprints(a, b, replace(BASE, max_offset=25)))
 
     assert result.score == 1.0
     assert result.offset == 25
@@ -146,7 +147,7 @@ def test_bit_error_rate_counts_flipped_bits(n):
     a = rand_items(15, N)
     b = flip_bits(a, n, seed=16)
 
-    result = compare_fingerprints(a, b, BASE)
+    result = must(compare_fingerprints(a, b, BASE))
 
     assert result.offset == 0
     assert result.ber == pytest.approx(n / (32 * N), abs=1e-12)
@@ -157,8 +158,8 @@ def test_the_comparison_is_symmetric():
     a, b = shifted(rand_items(17, N), 9, seed=18)
     b = flip_bits(b, 500, seed=19)
 
-    ab = compare_fingerprints(a, b, BASE)
-    ba = compare_fingerprints(b, a, BASE)
+    ab = must(compare_fingerprints(a, b, BASE))
+    ba = must(compare_fingerprints(b, a, BASE))
 
     assert ab.score == ba.score
     assert ab.offset == -ba.offset == 9
@@ -168,7 +169,7 @@ def test_unrelated_fingerprints_score_about_one_half():
     a = rand_items(20, N)
     b = rand_items(21, N)
 
-    result = compare_fingerprints(a, b, BASE)
+    result = must(compare_fingerprints(a, b, BASE))
 
     assert 0.47 < result.score < 0.53
 
@@ -177,7 +178,7 @@ def test_an_alignment_with_exactly_the_minimum_overlap_counts():
     a = rand_items(22, 130)
     b = rand_items(23, 10) + a[:120]  # a[i] == b[i + 10] for i < 120
 
-    result = compare_fingerprints(a, b, BASE)
+    result = must(compare_fingerprints(a, b, BASE))
 
     assert result.score == 1.0
     assert result.offset == 10
@@ -233,7 +234,7 @@ def test_a_low_diversity_pair_is_penalized():
     diversity = (30 + 10) / 400 + 0.5  # 0.6
     expected = raw ** (8 - 7 * diversity)  # exponent 3.8
 
-    result = compare_fingerprints(a, b, BASE)
+    result = must(compare_fingerprints(a, b, BASE))
 
     assert result.offset == 0
     assert result.ber == pytest.approx(400 / (32 * 400), abs=1e-12)
@@ -251,8 +252,8 @@ def test_the_less_diverse_side_sets_the_penalty():
     diversity_a = (30 + 10) / 400 + 0.5  # 0.6; b is >= 1 (capped)
     expected = raw ** (8 - 7 * diversity_a)
 
-    ab = compare_fingerprints(a, b, BASE)
-    ba = compare_fingerprints(b, a, BASE)
+    ab = must(compare_fingerprints(a, b, BASE))
+    ba = must(compare_fingerprints(b, a, BASE))
 
     assert ab.offset == 0
     assert ab.score == pytest.approx(expected, rel=1e-9)
@@ -264,7 +265,7 @@ def test_half_unique_coarse_keys_are_not_penalized():
     a = low_diversity(400, 190, seed=33)
     b = flip_bits(a, 400, seed=34, low_only=True)
 
-    result = compare_fingerprints(a, b, BASE)
+    result = must(compare_fingerprints(a, b, BASE))
 
     assert result.score == pytest.approx(1 - 400 / (32 * 400), abs=1e-12)
 
@@ -275,7 +276,7 @@ def test_one_coarse_key_short_of_half_is_penalized():
     raw = 1 - 400 / (32 * 400)
     diversity = (189 + 10) / 400 + 0.5  # 0.9975
 
-    result = compare_fingerprints(a, b, BASE)
+    result = must(compare_fingerprints(a, b, BASE))
 
     assert result.score == pytest.approx(raw ** (8 - 7 * diversity), rel=1e-9)
     assert result.score < raw
@@ -304,7 +305,7 @@ def test_flipped_bits_around_each_band_edge(flipped, band):
     a = rand_items(40, 128)
     b = flip_bits(a, flipped, seed=41)
 
-    result = compare_fingerprints(a, b, EDGES)
+    result = must(compare_fingerprints(a, b, EDGES))
 
     assert result.offset == 0
     assert result.score == pytest.approx(1 - flipped / 4096, abs=1e-12)
@@ -335,7 +336,7 @@ def test_default_bands():
 
 def test_unrelated_fingerprints_get_no_band_at_the_defaults():
     params = MatcherParams.from_settings(Settings(_env_file=None))
-    result = compare_fingerprints(rand_items(42, N), rand_items(43, N), params)
+    result = must(compare_fingerprints(rand_items(42, N), rand_items(43, N), params))
 
     assert band_for(result.score, params) is None
 
@@ -365,7 +366,9 @@ def test_a_lead_in_beyond_the_window_is_found_at_the_offset_the_lengths_imply(k)
     # b is a with k extra items in front, and k items' worth longer.
     a, b = shifted(rand_items(50, N), k, seed=51)
 
-    result = compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(k))
+    result = must(
+        compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(k))
+    )
 
     assert result.score == 1.0
     assert result.offset == k
@@ -376,7 +379,9 @@ def test_the_longer_side_may_be_either_one(k):
     # a carries the lead-in, so a is the longer track and the offset is negative.
     a, b = shifted(rand_items(52, N), k, seed=53)
 
-    result = compare_fingerprints(a, b, BASE, duration_a_s=200.0 + seconds(-k), duration_b_s=200.0)
+    result = must(
+        compare_fingerprints(a, b, BASE, duration_a_s=200.0 + seconds(-k), duration_b_s=200.0)
+    )
 
     assert result.score == 1.0
     assert result.offset == k
@@ -387,8 +392,8 @@ def test_the_duration_aware_search_is_symmetric():
     b = flip_bits(b, 700, seed=56)
     da, db = 200.0, 200.0 + seconds(30)
 
-    ab = compare_fingerprints(a, b, BASE, duration_a_s=da, duration_b_s=db)
-    ba = compare_fingerprints(b, a, BASE, duration_a_s=db, duration_b_s=da)
+    ab = must(compare_fingerprints(a, b, BASE, duration_a_s=da, duration_b_s=db))
+    ba = must(compare_fingerprints(b, a, BASE, duration_a_s=db, duration_b_s=da))
 
     assert ab.score == ba.score
     assert ab.offset == -ba.offset == 30
@@ -402,7 +407,7 @@ def test_the_duration_aware_search_is_symmetric():
 def test_an_unknown_duration_leaves_todays_search(da, db):
     a, b = shifted(rand_items(57, N), 30, seed=58)
 
-    result = compare_fingerprints(a, b, BASE, duration_a_s=da, duration_b_s=db)
+    result = must(compare_fingerprints(a, b, BASE, duration_a_s=da, duration_b_s=db))
     today = compare_fingerprints(a, b, BASE)
 
     assert result == today
@@ -414,7 +419,7 @@ def test_equal_lengths_search_exactly_as_today():
     a, b = shifted(rand_items(59, N), 7, seed=60)
     b = flip_bits(b, 900, seed=61)
 
-    result = compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=200.0)
+    result = must(compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=200.0))
 
     assert result == compare_fingerprints(a, b, BASE)  # same score, offset, overlap and work
     assert result.offset == 7
@@ -454,8 +459,8 @@ IMPLIED = 65
 def test_the_search_looks_only_inside_the_two_ranges(k, found):
     a, b = shifted(rand_items(64, N), k, seed=65)
 
-    result = compare_fingerprints(
-        a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(IMPLIED)
+    result = must(
+        compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(IMPLIED))
     )
 
     assert (result.score == 1.0 and result.offset == k) is found
@@ -466,10 +471,10 @@ def test_the_search_looks_only_inside_the_two_ranges(k, found):
 def test_disjoint_ranges_cost_twice_todays_work_at_most():
     a, b = rand_items(66, N), rand_items(67, N)
 
-    wide = compare_fingerprints(
-        a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(IMPLIED)
+    wide = must(
+        compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(IMPLIED))
     )
-    today = compare_fingerprints(a, b, BASE)
+    today = must(compare_fingerprints(a, b, BASE))
 
     assert today.alignments == TODAY
     assert wide.alignments == 2 * TODAY
@@ -485,8 +490,8 @@ def test_at_the_widest_default_floor_of_7_s_the_work_bound_holds():
     # items, so the ranges are [-24, 24] and [33, 81]: disjoint, at most twice today.
     a, b = rand_items(73, N), rand_items(74, N)
 
-    wide = compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=207.0)
-    today = compare_fingerprints(a, b, BASE)
+    wide = must(compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=207.0))
+    today = must(compare_fingerprints(a, b, BASE))
 
     assert wide.alignments == 2 * TODAY
     assert wide.items_compared == today.items_compared + sum(N - o for o in range(33, 82))
@@ -496,7 +501,7 @@ def test_at_the_widest_default_floor_of_7_s_the_work_bound_holds():
 def test_a_7_s_lead_in_is_found_at_the_offset_the_lengths_imply():
     a, b = shifted(rand_items(75, N), 57, seed=76)
 
-    result = compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=207.0)
+    result = must(compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=207.0))
 
     assert (result.score, result.offset) == (1.0, 57)
 
@@ -506,8 +511,8 @@ def test_overlapping_ranges_are_searched_once(implied):
     # Ranges [-24, 24] and [implied - 24, implied + 24] share offsets; each is compared once.
     a, b = rand_items(68, N), rand_items(69, N)
 
-    result = compare_fingerprints(
-        a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(implied)
+    result = must(
+        compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(implied))
     )
 
     assert result.alignments == TODAY + implied
@@ -518,7 +523,9 @@ def test_offsets_without_the_minimum_overlap_are_not_compared_in_the_second_rang
     # 300 items: offsets above 300 - 120 = 180 cannot reach the minimum overlap.
     a, b = rand_items(70, 300), rand_items(71, 300)
 
-    result = compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(170))
+    result = must(
+        compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(170))
+    )
 
     assert result.alignments == TODAY + len(range(146, 181))
 
@@ -530,8 +537,14 @@ def test_a_tie_still_goes_to_the_smallest_offset():
     a = unit * 30
     b = unit * 31
 
-    result = compare_fingerprints(
-        a, b, replace(BASE, min_overlap=100), duration_a_s=100.0, duration_b_s=100.0 + seconds(30)
+    result = must(
+        compare_fingerprints(
+            a,
+            b,
+            replace(BASE, min_overlap=100),
+            duration_a_s=100.0,
+            duration_b_s=100.0 + seconds(30),
+        )
     )
 
     assert result.ber == 0.0

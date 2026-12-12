@@ -21,6 +21,7 @@ from app.core.permission_refusal import (
     permission_refused_error,
     report_permission_refusal,
 )
+from tests.rows import must
 
 DENIED = PermissionError(errno.EACCES, "Permission denied")
 
@@ -374,7 +375,7 @@ def test_a_cache_hit_and_direct_play_of_a_file_the_server_may_not_open_make_no_n
 ):
     coordinator, started = _recording_coordinator(tmp_path, monkeypatch)
     song = _song(tmp_path)
-    first = _encode(coordinator, song, hint=900)
+    first = must(_encode(coordinator, song, hint=900))
     assert first.transcoded and started == [("transcode", song)]
     from app.services import encoder_coordinator as encoder_module
 
@@ -382,9 +383,9 @@ def test_a_cache_hit_and_direct_play_of_a_file_the_server_may_not_open_make_no_n
     monkeypatch.setattr(encoder_module, "read_refusal", looks.append, raising=False)
 
     with _mode_000(song):
-        cached = _encode(coordinator, song, hint=900)
-        direct = _encode(coordinator, song, quality="original", hint=900)
-        passthrough = _encode(coordinator, song, quality="320", hint=256)
+        cached = must(_encode(coordinator, song, hint=900))
+        direct = must(_encode(coordinator, song, quality="original", hint=900))
+        passthrough = must(_encode(coordinator, song, quality="320", hint=256))
 
     assert cached.path == first.path and cached.transcoded
     assert direct.path == song and not direct.transcoded
@@ -534,10 +535,10 @@ def test_the_same_refused_swap_twice_writes_one_warning_in_all(monkeypatch, capl
 
     with caplog.at_level(logging.WARNING):
         for _ in range(2):
-            current = db.get_track_by_uuid(track.uuid_id)
+            current = must(db.get_track_by_uuid(track.uuid_id))
             job_id = orch.enqueue(_lib(orch), track.uuid_id, "mp3", 128, current.revision)
             _run_submitted(coordinator)
-            assert db.get_conversion_job(job_id)["status"] == "failed"
+            assert must(db.get_conversion_job(job_id))["status"] == "failed"
 
     assert len(refusals) == 2
     [line] = _warnings(caplog)

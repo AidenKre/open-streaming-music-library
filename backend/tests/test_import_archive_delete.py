@@ -15,6 +15,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.core.disk_blocks import block_size, disk_cost
+from app.database.database import Database
 from app.services import file_watcher, ingestion
 from app.services.file_watcher import FileWatcher
 from app.services.import_archive import ArchiveUnpacker
@@ -619,8 +620,11 @@ def test_a_cross_device_set_aside_under_the_watcher_keeps_its_line_and_its_memor
     assert _lines(caplog) == [_kept_line("EXDEV")]
 
 
-class _NoReservations:
+class _NoReservations(Database):
     """The ledger's database with nothing reserved: the admission alone decides."""
+
+    def __init__(self) -> None:
+        pass
 
     def reserve_storage(self, *, admit, **kwargs):
         admit(type("Totals", (), {"reserved": 0})())

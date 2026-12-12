@@ -30,6 +30,7 @@ from app.services.path_sanitize import PathEscapesRoot
 from app.services.recovery_audio import PROBE_OK, AudioReading
 from app.services.transcoder import TranscodeResult, transcode
 from tests.conftest import bearer
+from tests.rows import must
 from tests.sqlite_helpers import table_count
 from tests.tool_call_capture import bound_to
 
@@ -89,7 +90,7 @@ def test_ffmpeg_stderr_naming_the_source_is_not_stored(tmp_path, monkeypatch, ca
     with caplog.at_level(logging.INFO):
         conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert job["status"] == "failed"
     _assert_pathless(job["error_text"], tmp_path)
     # ffmpeg's text names files and tags; it stays in TranscodeResult.stderr.
@@ -111,7 +112,7 @@ def test_a_tag_write_failure_naming_a_path_is_not_stored(tmp_path, monkeypatch):
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert job["status"] == "failed"
     _assert_pathless(job["error_text"], tmp_path)
 
@@ -130,7 +131,7 @@ def test_a_failed_placement_does_not_store_the_destination(tmp_path, monkeypatch
     with caplog.at_level(logging.INFO):
         conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert job["status"] == "failed"
     assert refused == [True]
     assert job["error_text"] == PLACEMENT_FAILED  # the refused move's own branch
@@ -151,7 +152,7 @@ def test_a_failed_post_conversion_probe_does_not_store_the_temp_path(tmp_path, m
     with caplog.at_level(logging.INFO):
         conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert job["status"] == "failed"
     _assert_pathless(job["error_text"], tmp_path)
     _assert_log_pathless(caplog, tmp_path)
@@ -168,7 +169,7 @@ def test_an_unexpected_os_error_naming_a_path_is_not_stored(tmp_path, monkeypatc
     with caplog.at_level(logging.INFO):
         conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert job["status"] == "failed"
     _assert_pathless(job["error_text"], tmp_path)
     _assert_log_pathless(caplog, tmp_path)
@@ -188,7 +189,7 @@ def test_a_master_outside_its_owners_root_is_refused_without_paths(tmp_path):
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert job["status"] == "failed"
     _assert_pathless(job["error_text"], tmp_path)
 
@@ -204,7 +205,7 @@ def test_a_target_path_taken_while_the_job_runs_logs_no_path(tmp_path, monkeypat
     with caplog.at_level(logging.INFO):
         conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "failed"
+    assert must(db.get_conversion_job(job_id))["status"] == "failed"
     assert "conversion job failed: TargetPathTaken" not in caplog.text  # a named failure
     assert str(tmp_path) not in caplog.text
     assert "song." not in caplog.text
@@ -228,7 +229,7 @@ def test_a_file_placed_at_the_target_while_the_job_waits_says_a_file_exists(tmp_
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"], job["retryable"]) == ("failed", TARGET_FILE_TAKEN, 0)
 
 
@@ -244,7 +245,7 @@ def test_a_move_refused_because_another_track_has_the_path_says_so_without_a_ret
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"], job["retryable"]) == ("failed", TARGET_TRACK_TAKEN, 0)
 
 
@@ -259,7 +260,7 @@ def test_a_move_refused_with_a_file_at_the_target_says_a_file_exists(tmp_path, m
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"], job["retryable"]) == ("failed", TARGET_FILE_TAKEN, 0)
 
 
@@ -275,7 +276,7 @@ def test_a_move_refused_with_nothing_at_the_target_keeps_the_placement_sentence_
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"], job["retryable"]) == ("failed", PLACEMENT_FAILED, 1)
 
 
@@ -332,7 +333,7 @@ def test_a_job_whose_converted_file_cannot_be_read_as_audio_says_the_plain_sente
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", PLAIN_FAILURE)
     assert source.read_bytes() == original
 
@@ -350,7 +351,7 @@ def test_a_queued_job_whose_bitrate_is_no_longer_offered_fails_in_plain_words(tm
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == (
         "failed",
         "Converting to mp3 needs a target bitrate of 320, 256, 192 or 128 kbps, "
@@ -379,7 +380,7 @@ def _flac_job_with_original(tmp_path, monkeypatch):
         source,
         job_id,
         source.read_bytes(),
-        db.get_track_by_uuid(db.get_conversion_job(job_id)["uuid_id"]),
+        db.get_track_by_uuid(must(db.get_conversion_job(job_id))["uuid_id"]),
     )
 
 
@@ -520,12 +521,12 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_full_disk_still_su
     messages = [r.getMessage() for r in caplog.records]
     assert any(m.startswith("journal row kept for ") for m in messages), messages
     assert not any("conversion job failed" in m for m in messages), messages
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert job["status"] == "done", job
-    after = db.get_track_by_uuid(track.uuid_id)
+    after = must(db.get_track_by_uuid(must(track).uuid_id))
     assert after.file_path == converted
     assert after.metadata.codec == "aac"
-    assert after.revision > track.revision
+    assert after.revision > must(track).revision
     assert converted.is_file() and converted.stat().st_size > 0
     assert not source.exists()
     rows = _journal_rows(db)
@@ -539,7 +540,7 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_full_disk_still_su
     reconcile_journal(db, tmp_path, read_audio=_read_as_the_converted_aac)
 
     assert _journal_rows(db) == []
-    settled = db.get_track_by_uuid(track.uuid_id)
+    settled = must(db.get_track_by_uuid(must(track).uuid_id))
     assert settled.file_path == after.file_path
     assert settled.revision == after.revision
     assert settled.metadata.codec == after.metadata.codec
@@ -566,12 +567,11 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_beha
     # A busy database is not a full disk: the error still leaves the settle (it is
     # logged as a failed job), but the commit already happened, so the job stays
     # done with its new values, and the journal row is kept for the next start.
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert job["status"] == "done", job
     assert job["error_text"] is None
     converted = source.with_suffix(".m4a")
-    after = db.get_track_by_uuid(track.uuid_id)
-    assert after.file_path == converted
+    assert must(db.get_track_by_uuid(must(track).uuid_id)).file_path == converted
     assert converted.is_file()
     rows = _journal_rows(db)
     assert len(rows) == 1 and rows[0]["intent"] == "convert"
@@ -629,7 +629,7 @@ def test_a_failed_transcode_is_stored_as_the_conversion_failed_sentence(tmp_path
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", conv_mod.CONVERSION_FAILED_ERROR)
     _assert_whole_sentence(job["error_text"])
 
@@ -750,7 +750,7 @@ def test_a_failed_probe_of_the_converted_file_is_stored_as_a_sentence(tmp_path, 
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", PROBE_FAILED_TEXT)
 
 
@@ -765,7 +765,7 @@ def test_a_failed_tag_write_is_stored_as_a_sentence(tmp_path, monkeypatch):
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", TAG_WRITE_FAILED_TEXT)
 
 
@@ -783,7 +783,7 @@ def test_a_tag_write_whose_read_back_failed_is_stored_as_the_probe_sentence(tmp_
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", PROBE_FAILED_TEXT)
 
 
@@ -816,7 +816,7 @@ def test_a_flush_that_fails_for_another_reason_is_stored_as_a_sentence(tmp_path,
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", WRITE_FAILED_TEXT)
 
 
@@ -828,7 +828,7 @@ def test_a_refused_placement_is_stored_as_a_sentence(tmp_path, monkeypatch):
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", PLACEMENT_FAILED_TEXT)
 
 
@@ -1075,7 +1075,7 @@ def test_an_unfinished_file_operation_is_stored_as_a_sentence(tmp_path):
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", UNFINISHED_OPERATION_TEXT)
     assert track.uuid_id not in job["error_text"]
 
@@ -1088,7 +1088,7 @@ def test_a_missing_file_and_a_missing_track_each_store_their_own_sentence(tmp_pa
     file_gone = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
     source.unlink()
     conv._run_submitted(coordinator)
-    assert db.get_conversion_job(file_gone)["error_text"] == MASTER_MISSING_TEXT
+    assert must(db.get_conversion_job(file_gone))["error_text"] == MASTER_MISSING_TEXT
 
     other = conv._root(tmp_path) / "other.flac"
     other.write_bytes(b"fake")
@@ -1096,7 +1096,7 @@ def test_a_missing_file_and_a_missing_track_each_store_their_own_sentence(tmp_pa
     row_gone = orch.enqueue(conv._lib(orch), track2.uuid_id, "aac", 192, track2.revision)
     monkeypatch.setattr(db, "get_track_by_uuid", lambda uuid_id, **kwargs: None)
     conv._run_submitted(coordinator)
-    assert db.get_conversion_job(row_gone)["error_text"] == TRACK_GONE_TEXT
+    assert must(db.get_conversion_job(row_gone))["error_text"] == TRACK_GONE_TEXT
 
 
 def test_a_destination_and_a_library_folder_the_job_refuses_each_say_so(tmp_path, monkeypatch):
@@ -1109,7 +1109,7 @@ def test_a_destination_and_a_library_folder_the_job_refuses_each_say_so(tmp_path
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["error_text"] == DESTINATION_OUTSIDE_TEXT
+    assert must(db.get_conversion_job(job_id))["error_text"] == DESTINATION_OUTSIDE_TEXT
 
     second = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
 
@@ -1119,7 +1119,7 @@ def test_a_destination_and_a_library_folder_the_job_refuses_each_say_so(tmp_path
     monkeypatch.setattr(conv_mod, "library_root", refused)
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(second)["error_text"] == LIBRARY_FOLDER_TEXT
+    assert must(db.get_conversion_job(second))["error_text"] == LIBRARY_FOLDER_TEXT
 
 
 @pytest.mark.parametrize(
@@ -1168,7 +1168,7 @@ def test_a_request_the_job_finds_invalid_is_stored_as_a_sentence(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", expected)
     _assert_whole_sentence(job["error_text"])
 
@@ -1365,7 +1365,7 @@ def test_a_queued_job_whose_library_folder_became_mode_000_fails_with_the_permis
     with _mode_000(conv._root(tmp_path)):
         conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"], job["retryable"]) == (
         "failed",
         PERMISSION_SENTENCE,
@@ -1387,7 +1387,7 @@ def test_a_queued_job_whose_album_folder_became_mode_000_fails_with_the_permissi
     with _mode_000(source.parent):
         conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"], job["retryable"]) == (
         "failed",
         PERMISSION_SENTENCE,
@@ -1451,7 +1451,7 @@ def test_a_queued_job_whose_file_the_server_may_no_longer_open_fails_before_any_
     with _mode_000(source), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"], job["retryable"]) == (
         "failed",
         PERMISSION_SENTENCE,
@@ -1487,7 +1487,7 @@ def test_a_converted_file_whose_move_the_system_refuses_fails_with_the_permissio
 
     with caplog.at_level(logging.WARNING):
         conv._run_submitted(coordinator)
-        track = db.get_track_by_uuid(db.get_conversion_job(job_id)["uuid_id"])
+        track = must(db.get_track_by_uuid(must(db.get_conversion_job(job_id))["uuid_id"]))
         second_job = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
         conv._run_submitted(coordinator)
 
@@ -1497,7 +1497,7 @@ def test_a_converted_file_whose_move_the_system_refuses_fails_with_the_permissio
     assert refused[0][0] != refused[1][0]
     shown = refused[0][1].relative_to(tmp_path).as_posix()
     for finished in (job_id, second_job):
-        job = db.get_conversion_job(finished)
+        job = must(db.get_conversion_job(finished))
         assert (job["status"], job["error_text"], job["retryable"]) == (
             "failed",
             PERMISSION_SENTENCE,

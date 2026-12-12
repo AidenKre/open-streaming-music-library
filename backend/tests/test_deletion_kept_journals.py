@@ -39,6 +39,7 @@ from tests.deletion_world import (
     tombstone,
 )
 from tests.manual_clock import ManualClock
+from tests.rows import must
 
 
 def _status(world, op, uuid_id):
@@ -58,7 +59,7 @@ def _restart(world):
 def test_a_master_gone_from_both_places_ends_as_a_catalog_only_deletion(world, point):
     uuid_id, rev, op = crashed_at(world, point)
     master = path_of(world, uuid_id)
-    quarantine = journal(world, uuid_id)["quarantine_path"]
+    quarantine = must(journal(world, uuid_id))["quarantine_path"]
     for path in (master, quarantine):
         if os.path.lexists(path):
             os.unlink(path)
@@ -79,7 +80,7 @@ def test_a_master_gone_from_both_places_ends_as_a_catalog_only_deletion(world, p
 
 def test_a_terminal_item_keeps_its_outcome_and_the_track_comes_back(world):
     uuid_id, rev, op = crashed_at(world, "after_rename")
-    os.unlink(journal(world, uuid_id)["quarantine_path"])
+    os.unlink(must(journal(world, uuid_id))["quarantine_path"])
     sql(
         world,
         "UPDATE deletion_job_items SET status = 'failed',"
@@ -100,7 +101,7 @@ def test_a_terminal_item_keeps_its_outcome_and_the_track_comes_back(world):
 
 def test_without_the_owners_root_proven_present_the_journal_is_kept(world):
     uuid_id, _rev, op = crashed_at(world, "after_rename")
-    os.unlink(journal(world, uuid_id)["quarantine_path"])
+    os.unlink(must(journal(world, uuid_id))["quarantine_path"])
     kept = journal(world, uuid_id)
     root = world.root(world.owner)
     shutil.move(root, world.tmp / "unmounted")  # the library root is not there

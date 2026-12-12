@@ -24,6 +24,7 @@ from app.models.track_meta_data import TrackMetaData
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.track_locks import TrackLocks
 from tests.owned_database import OwnedTestDatabase, add_test_user
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 
 BOOT = "boot-test"
@@ -186,11 +187,11 @@ def revision(world: World, uuid_id: str):
 
 
 def path_of(world: World, uuid_id: str) -> Path:
-    return Path(one(world, "SELECT file_path FROM tracks WHERE uuid_id = ?", (uuid_id,))[0])
+    return Path(must(one(world, "SELECT file_path FROM tracks WHERE uuid_id = ?", (uuid_id,)))[0])
 
 
 def counter(world: World) -> int:
-    return one(world, "SELECT value FROM revision_counter WHERE id = 0")[0]
+    return must(one(world, "SELECT value FROM revision_counter WHERE id = 0"))[0]
 
 
 def accept_job(
@@ -247,7 +248,9 @@ def tombstone(world: World, uuid_id: str):
 
 
 def live(world: World, uuid_id: str) -> bool:
-    return one(world, "SELECT count(*) FROM live_tracks WHERE uuid_id = ?", (uuid_id,))[0] == 1
+    return (
+        must(one(world, "SELECT count(*) FROM live_tracks WHERE uuid_id = ?", (uuid_id,)))[0] == 1
+    )
 
 
 def files_under(path: Path) -> dict[str, bytes]:

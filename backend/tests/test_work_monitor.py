@@ -23,6 +23,7 @@ from app.services.work_monitor import (
 from app.services.work_pool import PoolSnapshot
 from tests.database_fixtures import plain_database
 from tests.manual_clock import ManualClock
+from tests.rows import must
 
 THRESHOLDS = BacklogThresholds(interactive_age_s=900, bulk_age_s=86_400, maintenance_age_s=604_800)
 HOUR = 3600
@@ -136,10 +137,10 @@ def test_the_status_holds_the_base_budget_the_playback_and_the_other_load(db, fo
     monitor.measure()
 
     for status in (monitor.last_status, stored(db)):
-        assert status["budget"] == 0
-        assert status["base_budget"] == 3
-        assert status["playback"] == 1
-        assert status["other_load"] == 2.6
+        assert must(status)["budget"] == 0
+        assert must(status)["base_budget"] == 3
+        assert must(status)["playback"] == 1
+        assert must(status)["other_load"] == 2.6
 
 
 def test_a_pool_that_does_not_measure_load_stores_the_other_load_as_unknown(db, folder_now):
@@ -314,7 +315,7 @@ def test_a_sample_older_than_two_days_is_not_the_24_hour_start(db, backlog_log):
     monitor = make_monitor(db, FakePool(), clock, boot_id="boot-2")
     monitor.run_step()
 
-    assert monitor.last_figures["change_24h"]["upload_check/bulk"] is None
+    assert must(monitor.last_figures)["change_24h"]["upload_check/bulk"] is None
     assert backlog_log("WARNING") == []
 
 
@@ -387,8 +388,8 @@ def test_the_24_hour_figures_across_a_restart_are_never_negative(db):
     second.run_step()
 
     # (30 - 10) of boot a, then boot b's first sample as it stands.
-    assert second.last_figures["finished_24h"]["upload_check/bulk"] == 25
-    assert second.last_figures["finished_24h"]["upload_import/bulk"] == 0
+    assert must(second.last_figures)["finished_24h"]["upload_check/bulk"] == 25
+    assert must(second.last_figures)["finished_24h"]["upload_import/bulk"] == 0
     assert stored(db)["budget_zero_s_24h"] == 60 + 20
 
     clock.now += HOUR
@@ -396,7 +397,7 @@ def test_the_24_hour_figures_across_a_restart_are_never_negative(db):
     restarted.seconds_at_zero = 50.0
     second.run_step()
 
-    assert second.last_figures["finished_24h"]["upload_check/bulk"] == 20 + 5 + 3
+    assert must(second.last_figures)["finished_24h"]["upload_check/bulk"] == 20 + 5 + 3
     assert stored(db)["budget_zero_s_24h"] == 60 + 20 + 30
 
 
@@ -412,7 +413,7 @@ def test_the_figures_include_the_current_counters_between_samples(db):
 
     monitor.run_step()
 
-    assert monitor.last_figures["finished_24h"]["identity/maintenance"] == 6
+    assert must(monitor.last_figures)["finished_24h"]["identity/maintenance"] == 6
     assert stored(db)["budget_zero_s_24h"] == 40
 
 
@@ -423,20 +424,22 @@ def test_change_24h_is_the_count_now_minus_the_count_a_day_earlier(db, monkeypat
     clock = ManualClock(now=1_000_000)
     monitor = make_monitor(db, FakePool(), clock)
     monitor.run_step()
-    assert monitor.last_figures["change_24h"]["upload_check/bulk"] is None  # no sample a day old
+    assert (
+        must(monitor.last_figures)["change_24h"]["upload_check/bulk"] is None
+    )  # no sample a day old
 
     for hour in range(1, 25):
         clock.now += HOUR
         backlog.check = {"interactive": (0, None), "bulk": (10 + hour, 100)}
         monitor.run_step()
     # 24 hours after the first sample (10 waiting) 34 wait.
-    assert monitor.last_figures["change_24h"]["upload_check/bulk"] == 24
+    assert must(monitor.last_figures)["change_24h"]["upload_check/bulk"] == 24
 
     clock.now += HOUR
     backlog.check = {"interactive": (0, None), "bulk": (5, 100)}
     monitor.run_step()
     # The sample 24 hours earlier is the one of hour 1 (11 waiting).
-    assert monitor.last_figures["change_24h"]["upload_check/bulk"] == 5 - 11
+    assert must(monitor.last_figures)["change_24h"]["upload_check/bulk"] == 5 - 11
 
 
 def test_a_real_database_with_nothing_waiting_gives_zero_counts(tmp_path):

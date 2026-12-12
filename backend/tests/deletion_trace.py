@@ -35,6 +35,7 @@ import logging
 import os
 from pathlib import Path
 
+from app.database.database import Database
 from app.services import deletion_recovery, deletion_worker
 from app.services.deletion_recovery import DeletionJanitor
 from app.services.deletion_worker import DeletionExecutor, DeletionWorker
@@ -52,6 +53,7 @@ from tests.deletion_world import (
     path_of,
     revision,
 )
+from tests.rows import must
 
 _JUDGEMENTS = ("check_master_path", "is_journaled_file", "quarantine_state", "put_back_file")
 _RECORDED_OS = ("replace", "rename", "link", "unlink", "rmdir", "mkdir")
@@ -144,13 +146,15 @@ class _RecordingCoverArt:
         return self._rig.end(line, self._real.release_if_unreferenced(cover_art_id))
 
 
-class _RecordingDatabase:
+class _RecordingDatabase(Database):
     """Every method call is written down; anything else is passed through."""
 
     def __init__(self, real, rig):
         self._real, self._rig = real, rig
 
-    def __getattr__(self, name):
+    def __getattribute__(self, name):
+        if name.startswith("__") or name in ("_real", "_rig"):
+            return object.__getattribute__(self, name)
         target = getattr(self._real, name)
         if not callable(target):
             return target
@@ -217,7 +221,7 @@ class DeletionRig:
                 st = os.lstat(master)
                 label = "identity" if n == 1 else f"identity{n}"
                 self._identities[(st.st_dev, st.st_ino, st.st_size)] = f"<{label}>"
-            targets.append((uuid_id, revision(self.world, uuid_id) + delta))
+            targets.append((uuid_id, must(revision(self.world, uuid_id)) + delta))
         op = accept_job(self.world, *targets, owner=owner)
         ops = sum(1 for placeholder in self._names.values() if placeholder.startswith("<op"))
         self._names[op] = "<op>" if ops == 0 else f"<op{ops + 1}>"
@@ -294,13 +298,13 @@ class DeletionRig:
         """Run worker steps; each writes its outcome ("done", "idle", "error")."""
         for _ in range(times):
             line = self.begin("step")
-            self.end(line, self.worker.process_one())
+            self.end(line, must(self.worker).process_one())
 
     def janitor_pass(self):
         """The worker's periodic pass over committed journals."""
         line = self.begin("janitor.retry_cleanups")
         janitor = DeletionJanitor(
-            self.database, executor=self.executor, music_library_dir=self.world.music
+            self.database, executor=must(self.executor), music_library_dir=self.world.music
         )
         self.end(line, janitor.retry_cleanups())
 
@@ -468,7 +472,7 @@ class DeletionRig:
     @staticmethod
     def _error_name(exc: BaseException) -> str:
         if isinstance(exc, OSError) and exc.errno in errno.errorcode:
-            return f"{type(exc).__name__}({errno.errorcode[exc.errno]})"
+            return f"{type(exc).__name__}({errno.errorcode[must(exc.errno)]})"
         return type(exc).__name__
 
     # ── the os module ─────────────────────────────────────────────────────

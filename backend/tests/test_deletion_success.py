@@ -25,6 +25,7 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.rows import must
 
 SEAMS = [
     "after_claim",
@@ -38,7 +39,7 @@ SEAMS = [
 
 
 def _fts(world, token):
-    return one(world, "SELECT count(*) FROM fts_tracks WHERE fts_tracks MATCH ?", (token,))[0]
+    return must(one(world, "SELECT count(*) FROM fts_tracks WHERE fts_tracks MATCH ?", (token,)))[0]
 
 
 def _keep_rows(world, uuid_id):
@@ -111,12 +112,14 @@ def test_a_one_track_job_deletes_the_master_and_the_catalog_rows(world):
     # Catalog: tombstone after the old revision, no track/metadata/FTS row, no orphan parents.
     tomb_rev, tomb_owner = tombstone(world, uuid_id)
     assert tomb_owner == world.owner and tomb_rev > rev
-    assert one(world, "SELECT count(*) FROM tracks WHERE uuid_id = ?", (uuid_id,))[0] == 0
-    assert one(world, "SELECT count(*) FROM trackmetadata WHERE uuid_id = ?", (uuid_id,))[0] == 0
+    assert must(one(world, "SELECT count(*) FROM tracks WHERE uuid_id = ?", (uuid_id,)))[0] == 0
+    assert (
+        must(one(world, "SELECT count(*) FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)))[0] == 0
+    )
     assert _fts(world, "Mysterons") == 0 and _fts(world, "Lucky") == 1
-    assert one(world, "SELECT count(*) FROM artists WHERE name = 'Portishead'")[0] == 0
-    assert one(world, "SELECT count(*) FROM albums WHERE name = 'Dummy'")[0] == 0
-    assert one(world, "SELECT count(*) FROM artists WHERE name = 'Radiohead'")[0] == 1
+    assert must(one(world, "SELECT count(*) FROM artists WHERE name = 'Portishead'"))[0] == 0
+    assert must(one(world, "SELECT count(*) FROM albums WHERE name = 'Dummy'"))[0] == 0
+    assert must(one(world, "SELECT count(*) FROM artists WHERE name = 'Radiohead'"))[0] == 1
     # The outcome, and the journal gone after the cleanup.
     assert item(world, op, uuid_id) == {
         "status": "deleted",
@@ -263,7 +266,7 @@ def test_a_job_of_three_with_one_conflict_gives_a_truthful_partial_result(world)
     c = add_master(world, "X/c.flac", title="Charlie")
     b_bytes = path_of(world, b).read_bytes()
     op = accept_job(
-        world, (a, revision(world, a)), (b, revision(world, b) - 1), (c, revision(world, c))
+        world, (a, revision(world, a)), (b, must(revision(world, b)) - 1), (c, revision(world, c))
     )
 
     executor = make_executor(world)

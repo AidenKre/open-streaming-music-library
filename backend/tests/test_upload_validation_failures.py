@@ -17,6 +17,7 @@ from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed, ValidationInterrupted
 from tests.identity_worker_fixtures import add_track, sql
+from tests.rows import must
 from tests.upload_validation_fixtures import (
     FINGERPRINTER,
     FakeCompute,
@@ -193,10 +194,10 @@ def test_an_identity_computation_that_raises_is_advisory(db, root):
 
     row = item_row(db, staged)
     assert (row["state"], row["error_code"]) == ("review_ready", None)
-    report = report_of(db, staged)
+    report = must(report_of(db, staged))
     assert report["exact"]["subject_state"] == "failed"
     assert report["fingerprint"]["subject_state"] == "failed"
-    assert identity_row(db, staged)["failure_reason"] == "internal_error"
+    assert must(identity_row(db, staged))["failure_reason"] == "internal_error"
 
 
 def test_a_finder_error_is_advisory_and_reported_as_a_failed_check(db, root, monkeypatch):
@@ -234,13 +235,13 @@ def test_a_print_that_would_not_read_back_is_stored_failed_never_fails_the_item(
     make_worker(db, root, compute=compute, fingerprinter=FINGERPRINTER).process_one()
 
     assert item_row(db, staged)["state"] == "review_ready"
-    stored = identity_row(db, staged)
+    stored = must(identity_row(db, staged))
     assert (stored["fp_state"], stored["fp_failure_reason"], stored["fp_data"]) == (
         "failed",
         "output_error",
         None,
     )
-    assert report_of(db, staged)["fingerprint"]["subject_state"] == "failed"
+    assert must(report_of(db, staged))["fingerprint"]["subject_state"] == "failed"
 
 
 # ── ZIP: the dispatch point ───────────────────────────────────────────────
@@ -305,7 +306,7 @@ def test_an_item_with_a_stored_identity_is_rechecked_without_probing_or_hashing(
     assert (probe.calls, compute.calls) == ([], [])
     assert identity_row(db, staged) == stored
     assert item_row(db, staged)["state"] == "review_ready"
-    assert [m["id"] for m in report_of(db, staged)["matches"]] == [track]
+    assert [m["id"] for m in must(report_of(db, staged))["matches"]] == [track]
     assert item_row(db, staged)["review_version"] == 1
 
 
