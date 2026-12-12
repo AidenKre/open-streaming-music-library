@@ -99,15 +99,15 @@ class _PageRead {
   String? firstItemUuid;
   String? nextAfter;
   // The archive's block ended on this page.
-  var ended = false;
-  var inBlockAtEnd = false;
+  bool ended = false;
+  bool inBlockAtEnd = false;
   final rows = <UploadChildRow>[];
-  var valid = 0, failed = 0, checking = 0, cancelled = 0;
+  int valid = 0, failed = 0, checking = 0, cancelled = 0;
   // Files being imported: counted as valid, but this page is still read
   // again until the server says they are imported.
-  var importing = 0;
+  int importing = 0;
   // The archive item itself was listed on this page.
-  var holdsArchive = false;
+  bool holdsArchive = false;
   int? skipped;
 }
 
@@ -119,12 +119,12 @@ class _ReadSoFar {
   // Pages already read, so a repeated cursor cannot loop forever.
   final seenCursors = <String>{};
   final children = <UploadChildRow>[];
-  var valid = 0, failed = 0, checking = 0, cancelled = 0;
-  var importing = 0;
+  int valid = 0, failed = 0, checking = 0, cancelled = 0;
+  int importing = 0;
   int? skipped;
   // The archive row or one of its files has been seen: the archive's block
   // of the server's list has begun.
-  var inBlock = false;
+  bool inBlock = false;
   // Server pages read, in order, so a refresh can read them again.
   final pageReads = <_PageRead>[];
   int get pages => pageReads.length;

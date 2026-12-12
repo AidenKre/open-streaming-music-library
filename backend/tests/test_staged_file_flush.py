@@ -15,15 +15,21 @@ regular file.
 import errno
 import fcntl
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 import tests.conversion_fixtures as conv
 from app.core import durable_fs
+from app.models.track import Track
 from app.services.track_edit import WriteMode
 from app.services.track_editor import MasterWriteError, reconcile_journal
+from tests.conversion_fixtures import _FakeCoordinator
 from tests.identity_editor_fixtures import _editor, _world
+from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _db, _lib
 
 # The modules that flush a staged copy: the two writers, and the recovery that
@@ -35,10 +41,12 @@ _WRITERS = (
 )
 
 
-def _spy(monkeypatch, probe, fail=False):
+def _spy(
+    monkeypatch: pytest.MonkeyPatch, probe: Callable[[], object], fail: bool = False
+) -> list[tuple[Path, object]]:
     calls = []
 
-    def fake(path):
+    def fake(path: Path) -> None:
         calls.append((Path(path), probe()))
         if fail:
             raise OSError(errno.EIO, "flush failed")
@@ -53,7 +61,7 @@ def _spy(monkeypatch, probe, fail=False):
     return calls
 
 
-def _staged(library):
+def _staged(library: Path) -> list[Path]:
     staging = library / ".staging"
     return sorted(staging.iterdir()) if staging.is_dir() else []
 
@@ -61,7 +69,9 @@ def _staged(library):
 # --- the helper ----------------------------------------------------------------------------------
 
 
-def test_the_helper_issues_a_full_flush_on_macos_and_fsync_elsewhere(tmp_path, monkeypatch):
+def test_the_helper_issues_a_full_flush_on_macos_and_fsync_elsewhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     f = tmp_path / "staged.m4a"
     f.write_bytes(b"data")
     seen = []
@@ -81,13 +91,15 @@ def test_the_helper_issues_a_full_flush_on_macos_and_fsync_elsewhere(tmp_path, m
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="F_FULLFSYNC exists on macOS only")
-def test_a_file_system_without_a_full_flush_falls_back_to_fsync(tmp_path, monkeypatch):
+def test_a_file_system_without_a_full_flush_falls_back_to_fsync(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     f = tmp_path / "staged.m4a"
     f.write_bytes(b"data")
     seen = []
     monkeypatch.setattr(durable_fs.os, "fsync", lambda fd: seen.append("fsync"))
 
-    def refuse(fd, op, *a):
+    def refuse(fd: int, op: int, *a: object) -> NoReturn:
         raise OSError(errno.ENOTSUP, "not supported")
 
     monkeypatch.setattr(durable_fs.fcntl, "fcntl", refuse)
@@ -95,7 +107,7 @@ def test_a_file_system_without_a_full_flush_falls_back_to_fsync(tmp_path, monkey
     assert seen == ["fsync"]
 
 
-def test_the_helper_reports_a_file_it_cannot_flush(tmp_path):
+def test_the_helper_reports_a_file_it_cannot_flush(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         durable_fs.fsync_file(tmp_path / "missing.m4a")
 
@@ -108,12 +120,15 @@ def test_the_helper_reports_a_file_it_cannot_flush(tmp_path):
     "fields", [{"artist": "New"}, {"title": "New"}], ids=["relocate", "in-place"]
 )
 def test_an_edit_flushes_its_staged_copy_before_the_journal_or_the_commit(
-    tmp_path, monkeypatch, fields
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fields: dict[str, str]
+) -> None:
     library, _audio, db, track, _before = _world(tmp_path)
     calls = _spy(
         monkeypatch,
-        lambda: (len(db.list_journal_entries()), db.get_track_by_uuid(track.uuid_id).revision),
+        lambda: (
+            len(db.list_journal_entries()),
+            must(db.get_track_by_uuid(track.uuid_id)).revision,
+        ),
     )
 
     _editor(library).apply_edit(
@@ -130,8 +145,8 @@ def test_an_edit_flushes_its_staged_copy_before_the_journal_or_the_commit(
     "fields", [{"artist": "New"}, {"title": "New"}], ids=["relocate", "in-place"]
 )
 def test_an_edit_whose_staged_copy_cannot_be_flushed_fails_and_changes_nothing(
-    tmp_path, monkeypatch, fields
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fields: dict[str, str]
+) -> None:
     library, audio, db, track, _before = _world(tmp_path)
     original = audio.read_bytes()
     _spy(monkeypatch, lambda: None, fail=True)
@@ -141,7 +156,7 @@ def test_an_edit_whose_staged_copy_cannot_be_flushed_fails_and_changes_nothing(
             _lib(db), track.uuid_id, fields, track.revision, WriteMode.db_and_master
         )
 
-    after = db.get_track_by_uuid(track.uuid_id)
+    after = must(db.get_track_by_uuid(track.uuid_id))
     assert after.revision == track.revision and after.metadata.title == "Old"
     assert str(after.file_path) == str(audio) and audio.read_bytes() == original
     assert db.list_journal_entries() == []
@@ -151,7 +166,9 @@ def test_an_edit_whose_staged_copy_cannot_be_flushed_fails_and_changes_nothing(
 # --- conversions ---------------------------------------------------------------------------------
 
 
-def _conversion(tmp_path, codec, target, bitrate):
+def _conversion(
+    tmp_path: Path, codec: str, target: str, bitrate: int
+) -> tuple[OwnedTestDatabase, _FakeCoordinator, Track, Path, int]:
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     source = conv._root(tmp_path) / f"song.{'flac' if codec == 'flac' else 'mp3'}"
     conv._make_audio(source, codec=codec)
@@ -166,17 +183,20 @@ CONVERSIONS = [("flac", "aac", 192), ("mp3", "mp3", 128)]
 @pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("codec,target,bitrate", CONVERSIONS, ids=["relocate", "in-place"])
 def test_a_conversion_flushes_its_staged_copy_before_the_journal_or_the_commit(
-    tmp_path, monkeypatch, codec, target, bitrate
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codec: str, target: str, bitrate: int
+) -> None:
     db, coordinator, track, _source, job_id = _conversion(tmp_path, codec, target, bitrate)
     calls = _spy(
         monkeypatch,
-        lambda: (len(db.list_journal_entries()), db.get_track_by_uuid(track.uuid_id).revision),
+        lambda: (
+            len(db.list_journal_entries()),
+            must(db.get_track_by_uuid(track.uuid_id)).revision,
+        ),
     )
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     [(path, state)] = calls
     assert path.parent == tmp_path / ".staging" and ".tagged." in path.name
     assert state == (0, track.revision)
@@ -185,16 +205,16 @@ def test_a_conversion_flushes_its_staged_copy_before_the_journal_or_the_commit(
 @pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("codec,target,bitrate", CONVERSIONS, ids=["relocate", "in-place"])
 def test_a_conversion_whose_staged_copy_cannot_be_flushed_fails_and_changes_nothing(
-    tmp_path, monkeypatch, codec, target, bitrate
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codec: str, target: str, bitrate: int
+) -> None:
     db, coordinator, track, source, job_id = _conversion(tmp_path, codec, target, bitrate)
     original = source.read_bytes()
     _spy(monkeypatch, lambda: None, fail=True)
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "failed"
-    after = db.get_track_by_uuid(track.uuid_id)
+    assert must(db.get_conversion_job(job_id))["status"] == "failed"
+    after = must(db.get_track_by_uuid(track.uuid_id))
     assert after.revision == track.revision and str(after.file_path) == str(source)
     assert source.read_bytes() == original
     assert db.list_journal_entries() == []
@@ -204,7 +224,7 @@ def test_a_conversion_whose_staged_copy_cannot_be_flushed_fails_and_changes_noth
 # --- recovery's redo of an in-place replace -------------------------------------------------------
 
 
-def _inplace_row(tmp_path, intent):
+def _inplace_row(tmp_path: Path, intent: str) -> tuple[OwnedTestDatabase, Path, Path]:
     db = _db(tmp_path)
     (tmp_path / "owner").mkdir()
     target = tmp_path / "owner" / "song.m4a"
@@ -218,7 +238,9 @@ def _inplace_row(tmp_path, intent):
 
 
 @pytest.mark.parametrize("intent", ["inplace", "convert"])
-def test_recovery_flushes_the_staged_copy_before_replaying_it(tmp_path, monkeypatch, intent):
+def test_recovery_flushes_the_staged_copy_before_replaying_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, intent: str
+) -> None:
     db, target, temp = _inplace_row(tmp_path, intent)
     calls = _spy(monkeypatch, target.read_bytes)
 
@@ -229,7 +251,9 @@ def test_recovery_flushes_the_staged_copy_before_replaying_it(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("intent", ["inplace", "convert"])
-def test_recovery_never_replays_a_staged_copy_it_cannot_flush(tmp_path, monkeypatch, intent):
+def test_recovery_never_replays_a_staged_copy_it_cannot_flush(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, intent: str
+) -> None:
     db, target, temp = _inplace_row(tmp_path, intent)
     _spy(monkeypatch, lambda: None, fail=True)
 
@@ -241,7 +265,9 @@ def test_recovery_never_replays_a_staged_copy_it_cannot_flush(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("intent", ["inplace", "convert"])
-def test_recovery_never_replays_a_staged_copy_that_is_not_a_regular_file(tmp_path, intent):
+def test_recovery_never_replays_a_staged_copy_that_is_not_a_regular_file(
+    tmp_path: Path, intent: str
+) -> None:
     """A symlink at the staged path would put another file in place (one
     pointing outside staging is already refused by the containment check; this one
     points at another staged file)."""

@@ -6,26 +6,30 @@ their named link. The registry yields the children-first delete order that
 hard delete follows.
 """
 
+import sqlite3
+from typing import Any
+
 import pytest
 
 from app.database import table_registry as registry
+from tests.rows import must
 from tests.schema_fixtures import schema_template  # noqa: F401  (the fixture conn is built from)
 
 
 @pytest.fixture
-def conn(schema_conn):
+def conn(schema_conn: sqlite3.Connection) -> sqlite3.Connection:
     return schema_conn
 
 
-def _tables(conn):
+def _tables(conn: sqlite3.Connection) -> set[Any]:
     return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
 
 
-def test_the_fresh_schema_verifies_cleanly(conn):
+def test_the_fresh_schema_verifies_cleanly(conn: sqlite3.Connection) -> None:
     assert registry.verify(conn) == []
 
 
-def test_every_table_in_the_schema_has_a_class(conn):
+def test_every_table_in_the_schema_has_a_class(conn: sqlite3.Connection) -> None:
     for table in _tables(conn):
         assert registry.classify(table) is not None, table
 
@@ -84,8 +88,8 @@ def test_every_table_in_the_schema_has_a_class(conn):
         ("cover_arts", registry.SERVER_WIDE),
     ],
 )
-def test_the_spec_classification(table, kind):
-    assert registry.classify(table).kind == kind
+def test_the_spec_classification(table: str, kind: str) -> None:
+    assert must(registry.classify(table)).kind == kind
 
 
 @pytest.mark.parametrize(
@@ -101,11 +105,11 @@ def test_the_spec_classification(table, kind):
         ("fts_albums", "albums"),
     ],
 )
-def test_owned_through_entries_name_their_parent(child, parent):
-    assert registry.classify(child).parent == parent
+def test_owned_through_entries_name_their_parent(child: str, parent: str) -> None:
+    assert must(registry.classify(child)).parent == parent
 
 
-def test_an_unclassified_table_fails_verification(conn):
+def test_an_unclassified_table_fails_verification(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE TABLE playlists (id INTEGER PRIMARY KEY, owner_id INTEGER)")
 
     problems = registry.verify(conn)
@@ -113,7 +117,7 @@ def test_an_unclassified_table_fails_verification(conn):
     assert any("playlists" in p for p in problems)
 
 
-def test_a_new_shadow_looking_table_is_not_silently_internal(conn):
+def test_a_new_shadow_looking_table_is_not_silently_internal(conn: sqlite3.Connection) -> None:
     # Only the shadow tables of the registered FTS tables are internal.
     conn.execute("CREATE VIRTUAL TABLE fts_playlists USING fts5(name, content='')")
 
@@ -122,7 +126,7 @@ def test_a_new_shadow_looking_table_is_not_silently_internal(conn):
     assert any("fts_playlists" in p for p in problems)
 
 
-def test_an_owned_through_foreign_key_that_is_gone_fails(conn):
+def test_an_owned_through_foreign_key_that_is_gone_fails(conn: sqlite3.Connection) -> None:
     # Rebuild albums without its artist FK: the registry's claim is now false.
     conn.executescript(
         """
@@ -140,7 +144,7 @@ def test_an_owned_through_foreign_key_that_is_gone_fails(conn):
     assert any("albums" in p and "artists" in p for p in problems)
 
 
-def test_a_named_link_column_that_is_gone_fails(conn):
+def test_a_named_link_column_that_is_gone_fails(conn: sqlite3.Connection) -> None:
     conn.executescript(
         """
         DROP TABLE history_hook_failures;
@@ -153,7 +157,7 @@ def test_a_named_link_column_that_is_gone_fails(conn):
     assert any("history_hook_failures" in p for p in problems)
 
 
-def test_an_owned_table_without_an_owner_fk_to_users_fails(conn):
+def test_an_owned_table_without_an_owner_fk_to_users_fails(conn: sqlite3.Connection) -> None:
     conn.executescript(
         """
         DROP TABLE edit_journal;
@@ -166,7 +170,7 @@ def test_an_owned_table_without_an_owner_fk_to_users_fails(conn):
     assert any("edit_journal" in p for p in problems)
 
 
-def test_a_user_id_table_without_its_fk_to_users_fails(conn):
+def test_a_user_id_table_without_its_fk_to_users_fails(conn: sqlite3.Connection) -> None:
     conn.executescript(
         """
         DROP TABLE user_delete_art_capture;
@@ -180,7 +184,7 @@ def test_a_user_id_table_without_its_fk_to_users_fails(conn):
 
 
 # Server-wide tables must stay free of per-user links.
-def test_a_server_wide_table_with_an_owner_column_fails(conn):
+def test_a_server_wide_table_with_an_owner_column_fails(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE app_settings ADD COLUMN owner_id INTEGER")
 
     problems = registry.verify(conn)
@@ -188,7 +192,9 @@ def test_a_server_wide_table_with_an_owner_column_fails(conn):
     assert any("app_settings" in p for p in problems)
 
 
-def test_a_server_wide_table_with_a_foreign_key_to_a_per_user_table_fails(conn):
+def test_a_server_wide_table_with_a_foreign_key_to_a_per_user_table_fails(
+    conn: sqlite3.Connection,
+) -> None:
     conn.executescript(
         """
         DROP TABLE revision_counter;
@@ -205,7 +211,7 @@ def test_a_server_wide_table_with_a_foreign_key_to_a_per_user_table_fails(conn):
 # ── delete order ────────────────────────────────────────────────────────────
 
 
-def _fk_edges(conn):
+def _fk_edges(conn: sqlite3.Connection) -> set[tuple[str, str]]:
     """(child, parent) for every foreign key between tables in the delete order."""
     edges = set()
     for table in _tables(conn):
@@ -214,7 +220,7 @@ def _fk_edges(conn):
     return edges
 
 
-def test_the_delete_order_is_children_first_and_ends_with_users(conn):
+def test_the_delete_order_is_children_first_and_ends_with_users(conn: sqlite3.Connection) -> None:
     order = registry.delete_order()
 
     # Children first; among tables whose children are all gone, by name.
@@ -254,7 +260,7 @@ def test_the_delete_order_is_children_first_and_ends_with_users(conn):
     ]
 
 
-def test_every_foreign_key_child_is_deleted_before_its_parent(conn):
+def test_every_foreign_key_child_is_deleted_before_its_parent(conn: sqlite3.Connection) -> None:
     order = registry.delete_order()
     position = {table: i for i, table in enumerate(order)}
 
@@ -265,12 +271,12 @@ def test_every_foreign_key_child_is_deleted_before_its_parent(conn):
             assert position[child] < position[parent], (child, parent)
 
 
-def test_the_delete_order_covers_exactly_the_per_user_tables(conn):
+def test_the_delete_order_covers_exactly_the_per_user_tables(conn: sqlite3.Connection) -> None:
     per_user = {
         table
         for table in _tables(conn)
         if registry.classify(table) is not None
-        and registry.classify(table).kind
+        and must(registry.classify(table)).kind
         in (
             registry.OWNER_TABLE,
             registry.OWNED_BY_USER_ID,
@@ -283,7 +289,7 @@ def test_the_delete_order_covers_exactly_the_per_user_tables(conn):
     assert "cover_arts" not in registry.delete_order()  # shared, server-wide
 
 
-def test_rows_deleted_in_that_order_never_violate_a_foreign_key(conn):
+def test_rows_deleted_in_that_order_never_violate_a_foreign_key(conn: sqlite3.Connection) -> None:
     # One user's row in every FK-linked table; deleting in registry order
     # with foreign_keys=ON must succeed.
     conn.execute("PRAGMA foreign_keys=ON")

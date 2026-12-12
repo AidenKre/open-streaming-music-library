@@ -385,7 +385,8 @@ class TransferExecutor {
     } finally {
       _running.remove(intent.itemUuid);
       _slotOf.remove(intent.itemUuid);
-      _transfers.remove(intent.itemUuid);
+      // Only drops the entry: the removed future is not waited for.
+      unawaited(_transfers.remove(intent.itemUuid));
       _stalled.remove(intent.itemUuid);
       _setProgress(intent.itemUuid, null);
       _requestPass('transferEnded');

@@ -1,0 +1,813 @@
+{
+ "backend/tests/archive_builders.py": {
+  "reportArgumentType": 1,
+  "reportCallIssue": 1
+ },
+ "backend/tests/cli_fixtures.py": {
+  "reportCallIssue": 1,
+  "reportReturnType": 1
+ },
+ "backend/tests/conftest.py": {
+  "reportArgumentType": 3,
+  "reportAttributeAccessIssue": 2,
+  "reportCallIssue": 1,
+  "reportFunctionMemberAccess": 2,
+  "reportGeneralTypeIssues": 9
+ },
+ "backend/tests/conversion_fixtures.py": {
+  "reportArgumentType": 2,
+  "reportReturnType": 1
+ },
+ "backend/tests/deletion_trace.py": {
+  "reportArgumentType": 1,
+  "reportGeneralTypeIssues": 2
+ },
+ "backend/tests/deletion_world.py": {
+  "reportGeneralTypeIssues": 1,
+  "reportReturnType": 1
+ },
+ "backend/tests/fake_matching_pool.py": {
+  "reportGeneralTypeIssues": 1
+ },
+ "backend/tests/identity_worker_fakes.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/identity_worker_fixtures.py": {
+  "reportReturnType": 1
+ },
+ "backend/tests/lastfm_outbox_helpers.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/lastfm_routes.py": {
+  "reportArgumentType": 2,
+  "reportAttributeAccessIssue": 2,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/lastfm_sender_rig.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/lastfm_simulator.py": {
+  "reportIncompatibleMethodOverride": 1
+ },
+ "backend/tests/name_clash_rig.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/pool_rig.py": {
+  "reportArgumentType": 3,
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/replace_matrix_rig.py": {
+  "reportArgumentType": 1,
+  "reportCallIssue": 2,
+  "reportGeneralTypeIssues": 4
+ },
+ "backend/tests/schema_fixtures.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/shared_app.py": {
+  "reportAttributeAccessIssue": 9,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/test_api.py": {
+  "reportArgumentType": 2
+ },
+ "backend/tests/test_api_errors.py": {
+  "reportArgumentType": 1,
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_archive_imported.py": {
+  "reportAttributeAccessIssue": 5,
+  "reportFunctionMemberAccess": 5
+ },
+ "backend/tests/test_archive_inspect_formats.py": {
+  "reportArgumentType": 1,
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_audio_identity.py": {
+  "reportArgumentType": 12,
+  "reportAttributeAccessIssue": 12
+ },
+ "backend/tests/test_audio_identity_decoded_duration.py": {
+  "reportArgumentType": 1,
+  "reportAttributeAccessIssue": 2,
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_audio_identity_fingerprint.py": {
+  "reportArgumentType": 11,
+  "reportAttributeAccessIssue": 2,
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_auth_errors.py": {
+  "reportArgumentType": 2
+ },
+ "backend/tests/test_auth_info.py": {
+  "reportCallIssue": 2
+ },
+ "backend/tests/test_bootstrap.py": {
+  "reportAttributeAccessIssue": 2,
+  "reportCallIssue": 1,
+  "reportFunctionMemberAccess": 2
+ },
+ "backend/tests/test_cli_delete.py": {
+  "reportFunctionMemberAccess": 2
+ },
+ "backend/tests/test_cli_delete_roots.py": {
+  "reportAttributeAccessIssue": 1,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/test_cli_user_flags.py": {
+  "reportFunctionMemberAccess": 5
+ },
+ "backend/tests/test_config.py": {
+  "reportCallIssue": 16
+ },
+ "backend/tests/test_conversion.py": {
+  "reportArgumentType": 22,
+  "reportAttributeAccessIssue": 2,
+  "reportOperatorIssue": 1,
+  "reportReturnType": 1
+ },
+ "backend/tests/test_conversion_error_paths.py": {
+  "reportArgumentType": 3
+ },
+ "backend/tests/test_conversion_queue.py": {
+  "reportAttributeAccessIssue": 2
+ },
+ "backend/tests/test_conversion_reservation.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_conversion_retryable.py": {
+  "reportArgumentType": 4,
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_conversion_strict_decode.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_cover_art.py": {
+  "reportReturnType": 1
+ },
+ "backend/tests/test_cover_art_backfill_mark.py": {
+  "reportArgumentType": 1,
+  "reportAttributeAccessIssue": 1,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/test_cover_art_manager.py": {
+  "reportArgumentType": 3,
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_cover_art_per_owner.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_cover_art_route.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_database.py": {
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_database_durable_commits.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_default_quality.py": {
+  "reportAttributeAccessIssue": 5,
+  "reportFunctionMemberAccess": 5
+ },
+ "backend/tests/test_deletion_jobs_api.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_deletion_locks.py": {
+  "reportArgumentType": 6
+ },
+ "backend/tests/test_deletion_names.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_deletion_permission_refused.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_deletion_preview_facts.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_deletion_success.py": {
+  "reportGeneralTypeIssues": 1
+ },
+ "backend/tests/test_deletion_worker_db.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_deletion_worker_thread.py": {
+  "reportArgumentType": 3,
+  "reportAttributeAccessIssue": 1,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/test_disk_room.py": {
+  "reportFunctionMemberAccess": 4
+ },
+ "backend/tests/test_duplicate_comparator.py": {
+  "reportCallIssue": 2
+ },
+ "backend/tests/test_duplicate_coverage.py": {
+  "reportArgumentType": 5
+ },
+ "backend/tests/test_duplicate_detection.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_duplicate_detection_split.py": {
+  "reportArgumentType": 3,
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_duplicate_finder.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_duplicate_finder_fingerprint.py": {
+  "reportArgumentType": 1,
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_duplicate_finder_matches_only.py": {
+  "reportPossiblyUnboundVariable": 1
+ },
+ "backend/tests/test_duplicate_finder_report.py": {
+  "reportArgumentType": 7
+ },
+ "backend/tests/test_duplicate_store.py": {
+  "reportArgumentType": 3
+ },
+ "backend/tests/test_duplicate_store_api.py": {
+  "reportArgumentType": 6
+ },
+ "backend/tests/test_duplicate_store_fingerprint.py": {
+  "reportArgumentType": 7
+ },
+ "backend/tests/test_encoded_cache_prune.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_encoder_coordinator.py": {
+  "reportArgumentType": 3,
+  "reportAttributeAccessIssue": 5,
+  "reportRedeclaration": 1
+ },
+ "backend/tests/test_error_carriers.py": {
+  "reportArgumentType": 1,
+  "reportAttributeAccessIssue": 2
+ },
+ "backend/tests/test_fast_upload_decision.py": {
+  "reportArgumentType": 10
+ },
+ "backend/tests/test_ffmpeg_runner.py": {
+  "reportAttributeAccessIssue": 1,
+  "reportIndexIssue": 2,
+  "reportOperatorIssue": 1
+ },
+ "backend/tests/test_file_watcher.py": {
+  "reportArgumentType": 20,
+  "reportAttributeAccessIssue": 37,
+  "reportCallIssue": 1,
+  "reportFunctionMemberAccess": 7
+ },
+ "backend/tests/test_file_watcher_events.py": {
+  "reportArgumentType": 1,
+  "reportCallIssue": 1,
+  "reportFunctionMemberAccess": 4
+ },
+ "backend/tests/test_fingerprint_lead_in_fpcalc.py": {
+  "reportArgumentType": 3,
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_fingerprinter.py": {
+  "reportAttributeAccessIssue": 10,
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_fingerprinter_fpcalc.py": {
+  "reportArgumentType": 6,
+  "reportCallIssue": 2
+ },
+ "backend/tests/test_fingerprinter_settings.py": {
+  "reportCallIssue": 6
+ },
+ "backend/tests/test_held_connection_other_process.py": {
+  "reportArgumentType": 3
+ },
+ "backend/tests/test_identity_app.py": {
+  "reportAttributeAccessIssue": 6,
+  "reportFunctionMemberAccess": 6
+ },
+ "backend/tests/test_identity_conversion.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_identity_fingerprint_app.py": {
+  "reportAttributeAccessIssue": 7,
+  "reportFunctionMemberAccess": 7
+ },
+ "backend/tests/test_identity_fingerprint_worker_app.py": {
+  "reportAttributeAccessIssue": 6,
+  "reportFunctionMemberAccess": 6
+ },
+ "backend/tests/test_identity_matching_fingerprint.py": {
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_identity_reclassify.py": {
+  "reportAttributeAccessIssue": 5,
+  "reportCallIssue": 1,
+  "reportFunctionMemberAccess": 5
+ },
+ "backend/tests/test_identity_reconcile.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_identity_rematch.py": {
+  "reportAttributeAccessIssue": 3,
+  "reportFunctionMemberAccess": 3
+ },
+ "backend/tests/test_identity_retry_ladder.py": {
+  "reportArgumentType": 2,
+  "reportCallIssue": 2
+ },
+ "backend/tests/test_identity_settings_overlap.py": {
+  "reportCallIssue": 3
+ },
+ "backend/tests/test_identity_state_matrix.py": {
+  "reportArgumentType": 2,
+  "reportAttributeAccessIssue": 2,
+  "reportCallIssue": 2
+ },
+ "backend/tests/test_identity_worker_app.py": {
+  "reportAttributeAccessIssue": 13,
+  "reportFunctionMemberAccess": 13,
+  "reportPossiblyUnboundVariable": 3
+ },
+ "backend/tests/test_identity_worker_failures.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_identity_worker_ffmpeg.py": {
+  "reportAttributeAccessIssue": 4,
+  "reportFunctionMemberAccess": 4
+ },
+ "backend/tests/test_identity_worker_fingerprint.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_identity_worker_pool.py": {
+  "reportArgumentType": 1,
+  "reportAttributeAccessIssue": 4,
+  "reportFunctionMemberAccess": 2
+ },
+ "backend/tests/test_import_archive_limits.py": {
+  "reportArgumentType": 1,
+  "reportAttributeAccessIssue": 6,
+  "reportFunctionMemberAccess": 6
+ },
+ "backend/tests/test_import_archive_no_limits.py": {
+  "reportAttributeAccessIssue": 1,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/test_import_archive_unpack.py": {
+  "reportArgumentType": 1,
+  "reportAttributeAccessIssue": 1,
+  "reportIncompatibleMethodOverride": 1,
+  "reportPossiblyUnboundVariable": 3
+ },
+ "backend/tests/test_import_dispatcher.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_import_folders.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_import_outcome.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_import_scans.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_import_startup.py": {
+  "reportAttributeAccessIssue": 25,
+  "reportFunctionMemberAccess": 25
+ },
+ "backend/tests/test_import_symlinks.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_ingestion.py": {
+  "reportArgumentType": 2,
+  "reportCallIssue": 1,
+  "reportFunctionMemberAccess": 4
+ },
+ "backend/tests/test_internal_dirs.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_jobs_api.py": {
+  "reportArgumentType": 2
+ },
+ "backend/tests/test_journal_flush_before_move.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_journal_recovery_ownership.py": {
+  "reportArgumentType": 5
+ },
+ "backend/tests/test_journal_settle.py": {
+  "reportArgumentType": 6,
+  "reportAttributeAccessIssue": 4
+ },
+ "backend/tests/test_lastfm_app_info.py": {
+  "reportAttributeAccessIssue": 8
+ },
+ "backend/tests/test_lastfm_client_limits.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_lastfm_config.py": {
+  "reportAttributeAccessIssue": 30,
+  "reportCallIssue": 2
+ },
+ "backend/tests/test_lastfm_errors.py": {
+  "reportArgumentType": 4
+ },
+ "backend/tests/test_lastfm_gate.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_lastfm_listen_to_request.py": {
+  "reportAttributeAccessIssue": 2
+ },
+ "backend/tests/test_lastfm_now_playing.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_lastfm_outbox.py": {
+  "reportAttributeAccessIssue": 2
+ },
+ "backend/tests/test_lastfm_purge.py": {
+  "reportArgumentType": 2,
+  "reportAttributeAccessIssue": 7
+ },
+ "backend/tests/test_lastfm_routes_complete.py": {
+  "reportAttributeAccessIssue": 40
+ },
+ "backend/tests/test_lastfm_routes_connect.py": {
+  "reportAttributeAccessIssue": 29
+ },
+ "backend/tests/test_lastfm_routes_cooldown.py": {
+  "reportAttributeAccessIssue": 24
+ },
+ "backend/tests/test_lastfm_routes_disconnect.py": {
+  "reportAttributeAccessIssue": 10
+ },
+ "backend/tests/test_lastfm_routes_enable.py": {
+  "reportAttributeAccessIssue": 28
+ },
+ "backend/tests/test_lastfm_routes_finish_cooldown.py": {
+  "reportAttributeAccessIssue": 28
+ },
+ "backend/tests/test_lastfm_routes_now_playing.py": {
+  "reportAttributeAccessIssue": 13
+ },
+ "backend/tests/test_lastfm_routes_secrets.py": {
+  "reportAttributeAccessIssue": 10
+ },
+ "backend/tests/test_lastfm_routes_status.py": {
+  "reportAttributeAccessIssue": 2
+ },
+ "backend/tests/test_lastfm_simulator.py": {
+  "reportArgumentType": 14
+ },
+ "backend/tests/test_lastfm_state.py": {
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_lastfm_unreadable_rows.py": {
+  "reportAttributeAccessIssue": 2
+ },
+ "backend/tests/test_library.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_load_probe.py": {
+  "reportArgumentType": 2,
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_main.py": {
+  "reportAttributeAccessIssue": 2,
+  "reportFunctionMemberAccess": 2
+ },
+ "backend/tests/test_master_replace_faults.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_master_replace_matrix.py": {
+  "reportAttributeAccessIssue": 2
+ },
+ "backend/tests/test_matcher_params.py": {
+  "reportCallIssue": 9
+ },
+ "backend/tests/test_matching_helper.py": {
+  "reportArgumentType": 2,
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_one_core_combined.py": {
+  "reportArgumentType": 2,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/test_operation_receipts.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_organizer.py": {
+  "reportArgumentType": 1,
+  "reportIncompatibleMethodOverride": 1
+ },
+ "backend/tests/test_owner_inserts.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_owner_isolation.py": {
+  "reportArgumentType": 6
+ },
+ "backend/tests/test_passwords.py": {
+  "reportCallIssue": 1,
+  "reportPossiblyUnboundVariable": 1
+ },
+ "backend/tests/test_per_user_quality.py": {
+  "reportAttributeAccessIssue": 5,
+  "reportFunctionMemberAccess": 5
+ },
+ "backend/tests/test_pipeline.py": {
+  "reportAttributeAccessIssue": 1,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/test_pooled_worker.py": {
+  "reportAttributeAccessIssue": 6,
+  "reportReturnType": 1
+ },
+ "backend/tests/test_principal.py": {
+  "reportArgumentType": 2
+ },
+ "backend/tests/test_process_starters.py": {
+  "reportGeneralTypeIssues": 1
+ },
+ "backend/tests/test_release_staged_source.py": {
+  "reportArgumentType": 2
+ },
+ "backend/tests/test_run_capture.py": {
+  "reportArgumentType": 2,
+  "reportPossiblyUnboundVariable": 4
+ },
+ "backend/tests/test_schema_deletion.py": {
+  "reportArgumentType": 13
+ },
+ "backend/tests/test_schema_upload_tables.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_server_messages_without_paths.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_settle_check.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_settle_check_e2e.py": {
+  "reportAttributeAccessIssue": 3,
+  "reportFunctionMemberAccess": 3
+ },
+ "backend/tests/test_shared_app.py": {
+  "reportAttributeAccessIssue": 13
+ },
+ "backend/tests/test_shutdown_imports.py": {
+  "reportAttributeAccessIssue": 1,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/test_signup_concurrency.py": {
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_signup_policy.py": {
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_size_pass.py": {
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_staging_sweep_entries.py": {
+  "reportAttributeAccessIssue": 1,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/test_startup_lanes.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_startup_operator_log.py": {
+  "reportCallIssue": 2
+ },
+ "backend/tests/test_storage_ledger.py": {
+  "reportAttributeAccessIssue": 8,
+  "reportCallIssue": 3
+ },
+ "backend/tests/test_storage_limit_allocation.py": {
+  "reportArgumentType": 1,
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_streaming_quality.py": {
+  "reportArgumentType": 2,
+  "reportAttributeAccessIssue": 2,
+  "reportCallIssue": 2
+ },
+ "backend/tests/test_table_rebuild.py": {
+  "reportArgumentType": 3,
+  "reportAttributeAccessIssue": 1,
+  "reportOperatorIssue": 10
+ },
+ "backend/tests/test_tool_call_capture.py": {
+  "reportArgumentType": 4
+ },
+ "backend/tests/test_tool_error_category.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_track_editor.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_track_editor_case_rename.py": {
+  "reportArgumentType": 10
+ },
+ "backend/tests/test_track_path_fold.py": {
+  "reportArgumentType": 13,
+  "reportAttributeAccessIssue": 1,
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_track_path_in_use.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_track_read_errors.py": {
+  "reportAttributeAccessIssue": 2,
+  "reportFunctionMemberAccess": 2
+ },
+ "backend/tests/test_track_sizes.py": {
+  "reportArgumentType": 2
+ },
+ "backend/tests/test_track_source_background.py": {
+  "reportArgumentType": 2
+ },
+ "backend/tests/test_track_source_liveness.py": {
+  "reportArgumentType": 4
+ },
+ "backend/tests/test_trackmetadata_one_track.py": {
+  "reportArgumentType": 2
+ },
+ "backend/tests/test_two_importers.py": {
+  "reportArgumentType": 1,
+  "reportAttributeAccessIssue": 1,
+  "reportPossiblyUnboundVariable": 1
+ },
+ "backend/tests/test_upload_app_info.py": {
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_upload_busy_writers.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_upload_checkers_pooled.py": {
+  "reportAttributeAccessIssue": 6,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/test_upload_commit_app.py": {
+  "reportAttributeAccessIssue": 3,
+  "reportFunctionMemberAccess": 3
+ },
+ "backend/tests/test_upload_commit_failures.py": {
+  "reportAttributeAccessIssue": 2
+ },
+ "backend/tests/test_upload_commit_request.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_upload_duplicate_check.py": {
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_upload_fairness.py": {
+  "reportArgumentType": 2,
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_upload_importers_pooled.py": {
+  "reportAttributeAccessIssue": 3,
+  "reportFunctionMemberAccess": 3
+ },
+ "backend/tests/test_upload_janitor_app.py": {
+  "reportAttributeAccessIssue": 15,
+  "reportFunctionMemberAccess": 9
+ },
+ "backend/tests/test_upload_limits.py": {
+  "reportArgumentType": 3,
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_upload_link_fallback.py": {
+  "reportAssignmentType": 1
+ },
+ "backend/tests/test_upload_link_fallback_recovery.py": {
+  "reportArgumentType": 1,
+  "reportCallIssue": 1
+ },
+ "backend/tests/test_upload_probe.py": {
+  "reportArgumentType": 3
+ },
+ "backend/tests/test_upload_publish_app.py": {
+  "reportAttributeAccessIssue": 1,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/test_upload_publish_keep_both.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_upload_publish_once.py": {
+  "reportAttributeAccessIssue": 2,
+  "reportFunctionMemberAccess": 2
+ },
+ "backend/tests/test_upload_receipt.py": {
+  "reportArgumentType": 2
+ },
+ "backend/tests/test_upload_receipt_api.py": {
+  "reportArgumentType": 24,
+  "reportAttributeAccessIssue": 3,
+  "reportCallIssue": 1,
+  "reportPossiblyUnboundVariable": 5
+ },
+ "backend/tests/test_upload_receipt_reconcile.py": {
+  "reportArgumentType": 11,
+  "reportAttributeAccessIssue": 7,
+  "reportFunctionMemberAccess": 3
+ },
+ "backend/tests/test_upload_recovery.py": {
+  "reportAttributeAccessIssue": 1,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/test_upload_recovery_name_audio.py": {
+  "reportArgumentType": 2
+ },
+ "backend/tests/test_upload_report_outside_lock.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_upload_staged_identity.py": {
+  "reportArgumentType": 2
+ },
+ "backend/tests/test_upload_two_users.py": {
+  "reportAttributeAccessIssue": 2
+ },
+ "backend/tests/test_upload_two_users_transitions.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_upload_validation_app.py": {
+  "reportAttributeAccessIssue": 9,
+  "reportFunctionMemberAccess": 8
+ },
+ "backend/tests/test_upload_validation_failures.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_upload_validation_races.py": {
+  "reportAttributeAccessIssue": 6
+ },
+ "backend/tests/test_upload_validation_worker.py": {
+  "reportArgumentType": 1,
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_upload_validation_worker_faults.py": {
+  "reportArgumentType": 6,
+  "reportAttributeAccessIssue": 4,
+  "reportCallIssue": 6
+ },
+ "backend/tests/test_upload_wake_sources.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_upload_zip_api.py": {
+  "reportIncompatibleMethodOverride": 1
+ },
+ "backend/tests/test_upload_zip_app.py": {
+  "reportAttributeAccessIssue": 4,
+  "reportFunctionMemberAccess": 4
+ },
+ "backend/tests/test_upload_zip_children.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/test_upload_zip_failures.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_upload_zip_inspect.py": {
+  "reportAttributeAccessIssue": 4
+ },
+ "backend/tests/test_upload_zip_no_orphans.py": {
+  "reportAttributeAccessIssue": 2,
+  "reportFunctionMemberAccess": 2
+ },
+ "backend/tests/test_user_delete.py": {
+  "reportArgumentType": 2,
+  "reportAttributeAccessIssue": 2
+ },
+ "backend/tests/test_work_monitor.py": {
+  "reportArgumentType": 2,
+  "reportAttributeAccessIssue": 9,
+  "reportCallIssue": 2
+ },
+ "backend/tests/test_work_pool.py": {
+  "reportArgumentType": 4,
+  "reportAttributeAccessIssue": 4
+ },
+ "backend/tests/test_work_pool_budget.py": {
+  "reportArgumentType": 3
+ },
+ "backend/tests/test_work_pool_clock.py": {
+  "reportArgumentType": 5,
+  "reportAttributeAccessIssue": 2
+ },
+ "backend/tests/test_work_pool_turns.py": {
+  "reportAttributeAccessIssue": 1
+ },
+ "backend/tests/test_worker_shutdown.py": {
+  "reportAttributeAccessIssue": 1,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/test_worker_teardown.py": {
+  "reportArgumentType": 4,
+  "reportAttributeAccessIssue": 3,
+  "reportFunctionMemberAccess": 1
+ },
+ "backend/tests/track_editor_fixtures.py": {
+  "reportArgumentType": 1
+ },
+ "backend/tests/upload_commit_fixtures.py": {
+  "reportAttributeAccessIssue": 1
+ }
+}

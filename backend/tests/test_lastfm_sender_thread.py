@@ -6,15 +6,18 @@ state, never on elapsed time."""
 
 import logging
 import threading
+from typing import NoReturn
+
+import pytest
 
 from app.services import lastfm_sender
 from tests.lastfm_fake import ok_scrobbles, scrobble_result
-from tests.lastfm_sender_rig import NOW_S, connect_user, queue_row
+from tests.lastfm_sender_rig import NOW_S, SenderRig, connect_user, queue_row
 
 JOIN_BOUND_S = 10
 
 
-def test_the_sender_is_a_thread_on_the_shared_base():
+def test_the_sender_is_a_thread_on_the_shared_base() -> None:
     from app.services.worker_thread import WorkerThread
 
     assert issubclass(lastfm_sender.ScrobbleSender, WorkerThread)
@@ -22,11 +25,11 @@ def test_the_sender_is_a_thread_on_the_shared_base():
     assert lastfm_sender.PASS_INTERVAL_S == 15
 
 
-def test_a_step_that_sent_nothing_waits_the_pass_interval(rig):
+def test_a_step_that_sent_nothing_waits_the_pass_interval(rig: SenderRig) -> None:
     assert rig.sender.run_step() == lastfm_sender.PASS_INTERVAL_S
 
 
-def test_a_step_that_sent_something_runs_the_next_pass_at_once(rig):
+def test_a_step_that_sent_something_runs_the_next_pass_at_once(rig: SenderRig) -> None:
     ana = connect_user(rig, "ana")
     queue_row(rig, ana, listened_at_s=NOW_S - 100)
     rig.fake.queue(ok_scrobbles(1, 0, [scrobble_result(NOW_S - 100)]))
@@ -34,8 +37,10 @@ def test_a_step_that_sent_something_runs_the_next_pass_at_once(rig):
     assert rig.sender.run_step() is None
 
 
-def test_a_step_survives_an_error_and_logs_only_its_class(rig, caplog, monkeypatch):
-    def broken(*args, **kwargs):
+def test_a_step_survives_an_error_and_logs_only_its_class(
+    rig: SenderRig, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("/private/path/that/must/not/be/logged")
 
     monkeypatch.setattr(rig.db, "list_due_lastfm_owners", broken)
@@ -50,7 +55,7 @@ def test_a_step_survives_an_error_and_logs_only_its_class(rig, caplog, monkeypat
     assert all(r.exc_info is None for r in caplog.records)
 
 
-def test_a_stop_ends_a_wait_inside_the_gate_and_nothing_is_sent(rig):
+def test_a_stop_ends_a_wait_inside_the_gate_and_nothing_is_sent(rig: SenderRig) -> None:
     ana = connect_user(rig, "ana")
     queue_row(rig, ana)
     blocked = threading.Event()

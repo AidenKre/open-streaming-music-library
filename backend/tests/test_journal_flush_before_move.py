@@ -18,31 +18,51 @@ itself (the per-row point still guards every deletion).
 
 import logging
 import sqlite3
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
 import tests.conversion_fixtures as conv
+from app.models.track import Track
+from app.services.conversion import ConversionOrchestrator
 from app.services.track_edit import WriteMode
 from app.services.track_editor import PendingOldMasters, TrackEditor, reconcile_journal
+from tests.conversion_fixtures import _FakeCoordinator
 from tests.identity_editor_fixtures import _world
-from tests.test_journal_settle import C_TEMP, INITIAL, _add, _db_path, _rows, fake_read, run, world
+from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
+from tests.test_journal_settle import (
+    C_TEMP,
+    INITIAL,
+    World,
+    _add,
+    _db_path,
+    _rows,
+    fake_read,
+    run,
+    world,
+)
 from tests.track_editor_fixtures import _db, _lib
 
 OPERATOR = "uvicorn.error"
-FAILURES = [False, sqlite3.OperationalError("database is locked")]
+type Failure = bool | sqlite3.OperationalError
+FAILURES: list[Failure] = [False, sqlite3.OperationalError("database is locked")]
 FAILURE_IDS = ["answers-false", "raises"]
 
 
-def _operator_lines(caplog):
+def _operator_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.name == OPERATOR]
 
 
-def _answering(answers, record):
+def _answering[R](
+    answers: list[bool | BaseException], record: Callable[[], R]
+) -> tuple[Callable[..., bool], list[R]]:
     """A ``make_durable`` stand-in: calls ``record()`` and answers from ``answers``
     (True/False or an exception to raise), the last one repeating."""
-    seen = []
+    seen: list[R] = []
 
-    def fake(*args, **kwargs):
+    def fake(*args: object, **kwargs: object) -> bool:
         seen.append(record())
         answer = answers[min(len(seen) - 1, len(answers) - 1)]
         if isinstance(answer, BaseException):
@@ -52,19 +72,19 @@ def _answering(answers, record):
     return fake, seen
 
 
-def _move_edit(library, db, track):
+def _move_edit(library: Path, db: OwnedTestDatabase, track: Track) -> tuple[int, bool]:
     return TrackEditor(
         library, library / ".staging", pending_old_masters=PendingOldMasters()
     ).apply_edit(
         _lib(db),
         track.uuid_id,
         {"artist": "New"},
-        db.get_track_by_uuid(track.uuid_id).revision,
+        must(db.get_track_by_uuid(track.uuid_id)).revision,
         WriteMode.db_and_master,
     )
 
 
-def _row_ids(db):
+def _row_ids(db: OwnedTestDatabase) -> list[int]:
     return [e["id"] for e in db.list_journal_entries()]
 
 
@@ -72,7 +92,9 @@ def _row_ids(db):
 
 
 @pytest.mark.requires_ffmpeg
-def test_a_moving_edit_flushes_its_journal_row_before_the_move(tmp_path, monkeypatch):
+def test_a_moving_edit_flushes_its_journal_row_before_the_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     library, audio, db, track, _ = _world(tmp_path)
     dest = library / "owner" / "New" / audio.name
     fake, seen = _answering(
@@ -98,8 +120,11 @@ def test_a_moving_edit_flushes_its_journal_row_before_the_move(tmp_path, monkeyp
 @pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("failure", FAILURES, ids=FAILURE_IDS)
 def test_a_moving_edit_whose_first_flush_failed_goes_ahead_and_logs_one_line(
-    tmp_path, monkeypatch, caplog, failure
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: Failure,
+) -> None:
     library, audio, db, track, _ = _world(tmp_path)
     dest = library / "owner" / "New" / audio.name
     fake, seen = _answering([failure, True], lambda: _row_ids(db))
@@ -108,7 +133,7 @@ def test_a_moving_edit_whose_first_flush_failed_goes_ahead_and_logs_one_line(
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
         revision, written = _move_edit(library, db, track)
 
-    assert written is True and revision == db.get_track_by_uuid(track.uuid_id).revision
+    assert written is True and revision == must(db.get_track_by_uuid(track.uuid_id)).revision
     assert db.get_track_file_path(track.uuid_id) == str(dest) and dest.exists()
     assert not audio.exists()  # the second point answered True: today's end state
     assert db.list_journal_entries() == []
@@ -125,7 +150,9 @@ def test_a_moving_edit_whose_first_flush_failed_goes_ahead_and_logs_one_line(
 # --- the path-changing conversion -----------------------------------------------------------------
 
 
-def _flac_track(tmp_path):
+def _flac_track(
+    tmp_path: Path,
+) -> tuple[OwnedTestDatabase, ConversionOrchestrator, _FakeCoordinator, Path, Track]:
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     source = conv._root(tmp_path) / "song.flac"
     conv._make_audio(source, codec="flac")
@@ -134,7 +161,9 @@ def _flac_track(tmp_path):
 
 
 @pytest.mark.requires_ffmpeg
-def test_a_path_changing_conversion_flushes_its_journal_row_before_the_move(tmp_path, monkeypatch):
+def test_a_path_changing_conversion_flushes_its_journal_row_before_the_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, orch, coordinator, source, track = _flac_track(tmp_path)
     dest = source.with_suffix(".m4a")
     fake, seen = _answering(
@@ -151,7 +180,7 @@ def test_a_path_changing_conversion_flushes_its_journal_row_before_the_move(tmp_
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     assert seen == [
         (1, str(source), True, False),  # the row is in, nothing has moved, nothing committed
         (1, str(dest), True, True),  # after the commit, before the original goes (Part 1)
@@ -162,8 +191,11 @@ def test_a_path_changing_conversion_flushes_its_journal_row_before_the_move(tmp_
 @pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("failure", FAILURES, ids=FAILURE_IDS)
 def test_a_conversion_whose_first_flush_failed_goes_ahead_and_logs_one_line(
-    tmp_path, monkeypatch, caplog, failure
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: Failure,
+) -> None:
     db, orch, coordinator, source, track = _flac_track(tmp_path)
     dest = source.with_suffix(".m4a")
     fake, seen = _answering([failure, True], lambda: _row_ids(db))
@@ -173,7 +205,7 @@ def test_a_conversion_whose_first_flush_failed_goes_ahead_and_logs_one_line(
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
         conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     assert db.get_track_file_path(track.uuid_id) == str(dest) and dest.exists()
     assert not source.exists()  # the second point answered True: today's end state
     assert db.list_journal_entries() == []
@@ -190,7 +222,7 @@ def test_a_conversion_whose_first_flush_failed_goes_ahead_and_logs_one_line(
 # --- startup recovery -----------------------------------------------------------------------------
 
 
-def _two_rows_that_need_no_point_of_their_own(tmp_path):
+def _two_rows_that_need_no_point_of_their_own(tmp_path: Path) -> World:
     """Convert row 15 (the track at N, its file missing, the staged copy present:
     the copy moves to N) and an in-place row with nothing to replace (mark, drop).
     Neither deletes anything, so neither takes a durable point of its own."""
@@ -203,7 +235,9 @@ def _two_rows_that_need_no_point_of_their_own(tmp_path):
     return w
 
 
-def test_startup_flushes_once_before_the_first_row_is_settled(tmp_path, monkeypatch):
+def test_startup_flushes_once_before_the_first_row_is_settled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     w = _two_rows_that_need_no_point_of_their_own(tmp_path)
     fake, seen = _answering(
         [True], lambda: (len(_rows(w)), w.paths["T"].exists(), w.paths["N"].exists())
@@ -217,7 +251,9 @@ def test_startup_flushes_once_before_the_first_row_is_settled(tmp_path, monkeypa
     assert _db_path(w) == str(w.paths["N"]) and w.paths["N"].read_bytes() == C_TEMP
 
 
-def test_startup_with_no_rows_takes_no_durable_point(tmp_path, monkeypatch):
+def test_startup_with_no_rows_takes_no_durable_point(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db = _db(tmp_path)
     calls = []
     monkeypatch.setattr(db, "make_durable", lambda *a, **k: calls.append(1) or True)
@@ -229,8 +265,11 @@ def test_startup_with_no_rows_takes_no_durable_point(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("failure", FAILURES, ids=FAILURE_IDS)
 def test_a_failed_startup_flush_lets_recovery_go_ahead_with_one_line(
-    tmp_path, monkeypatch, caplog, failure
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: Failure,
+) -> None:
     w = _two_rows_that_need_no_point_of_their_own(tmp_path)
     fake, seen = _answering([failure], lambda: None)
     monkeypatch.setattr(w.db, "make_durable", fake)

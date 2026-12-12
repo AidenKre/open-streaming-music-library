@@ -16,7 +16,7 @@ from tests.schema_fixtures import (
 
 
 @pytest.fixture
-def conn(schema_conn):
+def conn(schema_conn: sqlite3.Connection) -> sqlite3.Connection:
     return schema_conn
 
 
@@ -35,7 +35,7 @@ def _allowed_purposes() -> set[str]:
     return set(re.findall(r"'([a-z_]+)'", check.group(1)))
 
 
-def _reserve(conn, purpose):
+def _reserve(conn: sqlite3.Connection, purpose: str) -> None:
     conn.execute(
         "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, created_at)"
         " VALUES (1, ?, 's', 1, 1)",
@@ -43,7 +43,7 @@ def _reserve(conn, purpose):
     )
 
 
-def test_the_module_names_the_purposes_it_should():
+def test_the_module_names_the_purposes_it_should() -> None:
     assert {
         "conversion",
         "upload_receive",
@@ -56,12 +56,12 @@ def test_the_module_names_the_purposes_it_should():
     } <= _module_purposes()
 
 
-def test_the_purposes_in_the_schema_are_the_ones_in_the_module():
+def test_the_purposes_in_the_schema_are_the_ones_in_the_module() -> None:
     assert _allowed_purposes() == _module_purposes()
 
 
 @pytest.mark.parametrize("purpose", sorted(_module_purposes()))
-def test_each_module_purpose_is_stored(conn, purpose):
+def test_each_module_purpose_is_stored(conn: sqlite3.Connection, purpose: str) -> None:
     _reserve(conn, purpose)
 
     [(stored,)] = conn.execute("SELECT purpose FROM storage_reservations")
@@ -69,6 +69,6 @@ def test_each_module_purpose_is_stored(conn, purpose):
 
 
 @pytest.mark.parametrize("purpose", ["", "made_up", "UPLOAD_WORK"])
-def test_any_other_purpose_is_refused(conn, purpose):
+def test_any_other_purpose_is_refused(conn: sqlite3.Connection, purpose: str) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _reserve(conn, purpose)

@@ -16,7 +16,7 @@ from app.models.track_meta_data import TrackMetaData
 from tests.owned_database import OwnedTestDatabase
 
 
-def _setup(tmp_path: Path):
+def _setup(tmp_path: Path) -> tuple[sqlite3.Connection, list[tuple[int, str]]]:
     db = OwnedTestDatabase(
         context=DatabaseContext(
             database_path=tmp_path / "database.db",
@@ -40,7 +40,7 @@ def _setup(tmp_path: Path):
     return conn, [(ids[t.uuid_id], t.uuid_id) for t in tracks]
 
 
-def _bare_track(conn, owner_id: int, name: str):
+def _bare_track(conn: sqlite3.Connection, owner_id: int, name: str) -> tuple[int | None, str]:
     cursor = conn.execute(
         "INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold, owner_id) "
         "VALUES (?, ?, ?, ?, ?)",
@@ -49,14 +49,16 @@ def _bare_track(conn, owner_id: int, name: str):
     return cursor.lastrowid, f"uuid-{name}"
 
 
-def _insert_meta(conn, track_id: int, uuid_id: str):
+def _insert_meta(conn: sqlite3.Connection, track_id: int, uuid_id: str) -> None:
     conn.execute(
         "INSERT INTO trackmetadata (track_id, uuid_id, has_album_art) VALUES (?, ?, 0)",
         (track_id, uuid_id),
     )
 
 
-def test_a_row_with_one_tracks_id_and_another_tracks_uuid_is_refused_on_insert(tmp_path):
+def test_a_row_with_one_tracks_id_and_another_tracks_uuid_is_refused_on_insert(
+    tmp_path: Path,
+) -> None:
     conn, _ = _setup(tmp_path)
     try:
         owner = conn.execute("SELECT owner_id FROM tracks LIMIT 1").fetchone()[0]
@@ -68,7 +70,7 @@ def test_a_row_with_one_tracks_id_and_another_tracks_uuid_is_refused_on_insert(t
         conn.close()
 
 
-def test_a_row_naming_one_track_twice_is_accepted(tmp_path):
+def test_a_row_naming_one_track_twice_is_accepted(tmp_path: Path) -> None:
     conn, _ = _setup(tmp_path)
     try:
         owner = conn.execute("SELECT owner_id FROM tracks LIMIT 1").fetchone()[0]
@@ -84,7 +86,7 @@ def test_a_row_naming_one_track_twice_is_accepted(tmp_path):
         conn.close()
 
 
-def test_moving_a_row_to_another_tracks_uuid_is_refused_on_update(tmp_path):
+def test_moving_a_row_to_another_tracks_uuid_is_refused_on_update(tmp_path: Path) -> None:
     conn, [(a_id, _), (_, b_uuid)] = _setup(tmp_path)
     try:
         conn.execute("DELETE FROM trackmetadata WHERE track_id <> ?", (a_id,))
@@ -94,7 +96,7 @@ def test_moving_a_row_to_another_tracks_uuid_is_refused_on_update(tmp_path):
         conn.close()
 
 
-def test_deleting_a_track_that_still_has_metadata_is_refused_as_before(tmp_path):
+def test_deleting_a_track_that_still_has_metadata_is_refused_as_before(tmp_path: Path) -> None:
     conn, [(a_id, a_uuid), _] = _setup(tmp_path)
     try:
         with pytest.raises(sqlite3.IntegrityError):

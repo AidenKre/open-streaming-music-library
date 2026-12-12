@@ -56,11 +56,13 @@ void main() {
       'wait and no later value is looked at', () async {
     final p = _Publisher<int>(initial: [1]);
     final release = Completer<void>();
-    release.future.then((_) {
-      p.emit(2);
-      p.emit(3);
-      p.emit(4);
-    });
+    unawaited(
+      release.future.then((_) {
+        p.emit(2);
+        p.emit(3);
+        p.emit(4);
+      }),
+    );
     final seen = <int>[];
 
     final got = waitForEmission<int>(
@@ -122,10 +124,12 @@ void main() {
     final p = _Publisher<int>(initial: [0]);
     final origin = StackTrace.current;
     final release = Completer<void>();
-    release.future.then((_) {
-      p.emit(1);
-      p.emit(2);
-    });
+    unawaited(
+      release.future.then((_) {
+        p.emit(1);
+        p.emit(2);
+      }),
+    );
 
     final got = waitForEmission<int>(
       subscribe: p.subscribe,

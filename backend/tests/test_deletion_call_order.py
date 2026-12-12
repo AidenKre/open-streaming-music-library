@@ -18,7 +18,9 @@ import errno
 import os
 import shutil
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -72,32 +74,32 @@ _MOVED = (
 
 
 @pytest.fixture
-def rig(tmp_path, monkeypatch):
+def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[DeletionRig]:
     rig = DeletionRig(build_world(tmp_path), monkeypatch)
     yield rig
     rig.close()
 
 
-def _locked():
+def _locked() -> sqlite3.OperationalError:
     return sqlite3.OperationalError("database is locked")
 
 
-def _denied():
+def _denied() -> PermissionError:
     return PermissionError(errno.EACCES, "Permission denied")
 
 
-def _bump_revision(rig):
+def _bump_revision(rig: DeletionRig) -> None:
     sql(rig.world, "UPDATE tracks SET revision = revision + 1000 WHERE uuid_id = ?", (rig.uuid,))
 
 
-def _another_file_in_quarantine(rig):
+def _another_file_in_quarantine(rig: DeletionRig) -> None:
     """The same bytes under another inode at the quarantine path."""
     copy = rig.quarantine.with_name("copy")
     shutil.copyfile(rig.quarantine, copy)
     _REAL_REPLACE(copy, rig.quarantine)
 
 
-def _taken_back_and_replaced(rig):
+def _taken_back_and_replaced(rig: DeletionRig) -> None:
     """Another program moves the quarantined file back to the original path
     and leaves a different file at the quarantine path."""
     _REAL_REPLACE(rig.quarantine, rig.master)
@@ -107,7 +109,7 @@ def _taken_back_and_replaced(rig):
 # ── the deletion goes through ──────────────────────────────────────────────
 
 
-def test_a_deletion_that_succeeds(rig):
+def test_a_deletion_that_succeeds(rig: DeletionRig) -> None:
     rig.job(cover_art_id=add_art(rig.world, "cover"))
     rig.start().step()
     rig.expect(
@@ -152,7 +154,7 @@ details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a
     )
 
 
-def test_a_deletion_whose_master_is_already_gone(rig):
+def test_a_deletion_whose_master_is_already_gone(rig: DeletionRig) -> None:
     rig.job(create_file=False)
     rig.start().step()
     rig.expect(
@@ -182,7 +184,7 @@ original_path=owner/A/Album/a.flac) -> 2
     )
 
 
-def test_two_targets_of_one_job_are_cleaned_up_after_the_second(rig):
+def test_two_targets_of_one_job_are_cleaned_up_after_the_second(rig: DeletionRig) -> None:
     rig.job("A/Album/a.flac", "A/Album/b.flac")
     rig.start().step(3)
     rig.expect(
@@ -247,7 +249,7 @@ details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/b
     )
 
 
-def test_a_step_with_nothing_to_do(rig):
+def test_a_step_with_nothing_to_do(rig: DeletionRig) -> None:
     rig.start().step()
     rig.expect("""
         step -> idle
@@ -256,7 +258,7 @@ def test_a_step_with_nothing_to_do(rig):
     """)
 
 
-def test_a_failed_stage_update_does_not_stop_the_deletion(rig):
+def test_a_failed_stage_update_does_not_stop_the_deletion(rig: DeletionRig) -> None:
     rig.job()
     rig.db_fault("mark_deletion_moved", RuntimeError("database is locked"))
     rig.start().step()
@@ -298,7 +300,7 @@ details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a
 # ── refused before anything moves ──────────────────────────────────────────
 
 
-def test_a_track_locked_by_someone_else_is_busy(rig):
+def test_a_track_locked_by_someone_else_is_busy(rig: DeletionRig) -> None:
     rig.job()
     held = rig.world.locks.lock_for(rig.uuid)
     assert held.acquire()
@@ -319,7 +321,7 @@ status=busy, tombstone_revision=None) -> True
     """)
 
 
-def test_a_master_path_that_is_a_symbolic_link_is_rejected(rig):
+def test_a_master_path_that_is_a_symbolic_link_is_rejected(rig: DeletionRig) -> None:
     rig.job()
     elsewhere = rig.world.tmp / "elsewhere.flac"
     os.rename(rig.master, elsewhere)
@@ -339,13 +341,15 @@ status=failed, tombstone_revision=None) -> True
     )
 
 
-def test_a_quarantine_path_outside_the_owners_quarantine_is_rejected(rig, monkeypatch):
+def test_a_quarantine_path_outside_the_owners_quarantine_is_rejected(
+    rig: DeletionRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     rig.job()
 
     real = deletion_worker.assert_within
     owner_quarantine = rig.world.music / ".deleting" / str(rig.world.owner)
 
-    def escapes(path, root):
+    def escapes(path: Path, root: Path) -> None:
         if Path(root) == owner_quarantine:
             raise PathEscapesRoot(str(path))
         return real(path, root)
@@ -367,7 +371,7 @@ status=failed, tombstone_revision=None) -> True
     )
 
 
-def test_a_journal_write_that_finds_the_item_gone(rig):
+def test_a_journal_write_that_finds_the_item_gone(rig: DeletionRig) -> None:
     rig.job()
     rig.db_fault("begin_track_deletion", answer="gone")
     rig.start().step()
@@ -388,7 +392,9 @@ quarantine_path=.deleting/1/<op>/<uuid>.flac) -> gone
 
 
 @pytest.mark.parametrize("answer", ["conflict", "busy"])
-def test_a_journal_write_refused_by_the_database_ends_the_target(rig, answer):
+def test_a_journal_write_refused_by_the_database_ends_the_target(
+    rig: DeletionRig, answer: str
+) -> None:
     rig.job()
     rig.db_fault("begin_track_deletion", answer=answer)
     rig.start().step()
@@ -413,7 +419,7 @@ status=ANSWER, tombstone_revision=None) -> True
 # ── the move into quarantine fails ─────────────────────────────────────────
 
 
-def test_a_refused_move_clears_the_journal_and_fails_the_target(rig):
+def test_a_refused_move_clears_the_journal_and_fails_the_target(rig: DeletionRig) -> None:
     rig.job()
     rig.os_fault("replace", _denied(), path=rig.master)
     rig.start().step()
@@ -442,7 +448,7 @@ error_code=permission_refused, status=failed, tombstone_revision=None) -> True
     )
 
 
-def test_a_move_that_raises_is_a_refused_move(rig):
+def test_a_move_that_raises_is_a_refused_move(rig: DeletionRig) -> None:
     rig.job()
     # Not an OSError: move_file answers False for those; this one escapes it.
     rig.os_fault("replace", RuntimeError("/music/secret"), path=rig.master)
@@ -469,7 +475,7 @@ status=failed, tombstone_revision=None) -> True
     )
 
 
-def test_a_refused_move_with_an_unreadable_quarantine_keeps_the_journal(rig):
+def test_a_refused_move_with_an_unreadable_quarantine_keeps_the_journal(rig: DeletionRig) -> None:
     rig.job()
     rig.os_fault(
         "replace",
@@ -506,7 +512,7 @@ error_code=recovery_required, status=failed, tombstone_revision=None) -> True
     )
 
 
-def test_a_refused_move_whose_journal_clear_fails_is_released(rig):
+def test_a_refused_move_whose_journal_clear_fails_is_released(rig: DeletionRig) -> None:
     rig.job()
     rig.os_fault("replace", _denied(), path=rig.master)
     rig.db_fault("clear_deletion_journal", _locked())
@@ -542,7 +548,7 @@ denied".
     )
 
 
-def test_an_error_while_judging_a_refused_move_is_released(rig):
+def test_an_error_while_judging_a_refused_move_is_released(rig: DeletionRig) -> None:
     rig.job()
     rig.os_fault(
         "replace",
@@ -583,7 +589,7 @@ denied".
 # ── after the move, before the commit ──────────────────────────────────────
 
 
-def test_a_file_replaced_in_quarantine_right_after_the_move_is_put_back(rig):
+def test_a_file_replaced_in_quarantine_right_after_the_move_is_put_back(rig: DeletionRig) -> None:
     rig.job()
     rig.os_fault("replace", path=rig.master, then=lambda: _another_file_in_quarantine(rig))
     rig.start().step()
@@ -613,11 +619,11 @@ status=conflict, tombstone_revision=None) -> True
     )
 
 
-def test_an_error_right_after_the_journal_write_is_released(rig):
+def test_an_error_right_after_the_journal_write_is_released(rig: DeletionRig) -> None:
     rig.job()
     raised = []
 
-    def once():
+    def once() -> None:
         if not raised:
             raised.append(True)
             raise RuntimeError("/music/secret")
@@ -647,7 +653,7 @@ def test_an_error_right_after_the_journal_write_is_released(rig):
     )
 
 
-def test_an_error_from_the_folder_flush_after_the_move_is_released(rig):
+def test_an_error_from_the_folder_flush_after_the_move_is_released(rig: DeletionRig) -> None:
     rig.job()
     rig.os_fault("fsync", RuntimeError("/music/secret"), path=rig.quarantine.parent)
     rig.start().step()
@@ -686,7 +692,7 @@ in_use=<function>, prove_identity=<identity>) -> True
     )
 
 
-def test_a_put_back_refused_right_after_the_move_is_released(rig):
+def test_a_put_back_refused_right_after_the_move_is_released(rig: DeletionRig) -> None:
     rig.job()
     rig.os_fault("replace", path=rig.master, then=lambda: _taken_back_and_replaced(rig))
     rig.start().step()
@@ -719,7 +725,7 @@ prove_identity=None) -> False
 # ── the commit fails ───────────────────────────────────────────────────────
 
 
-def test_a_commit_refused_because_the_track_changed_puts_the_file_back(rig):
+def test_a_commit_refused_because_the_track_changed_puts_the_file_back(rig: DeletionRig) -> None:
     rig.job()
     rig.at("after_moved", lambda: _bump_revision(rig))
     rig.start().step()
@@ -749,7 +755,7 @@ status=conflict, tombstone_revision=None) -> True
     )
 
 
-def test_a_commit_that_meets_a_busy_database_puts_the_file_back(rig):
+def test_a_commit_that_meets_a_busy_database_puts_the_file_back(rig: DeletionRig) -> None:
     rig.job()
     rig.db_fault("commit_track_deletion", _locked())
     rig.start().step()
@@ -780,7 +786,9 @@ status=busy, tombstone_revision=None) -> True
     )
 
 
-def test_a_commit_that_fails_otherwise_puts_the_file_back_and_fails_the_target(rig):
+def test_a_commit_that_fails_otherwise_puts_the_file_back_and_fails_the_target(
+    rig: DeletionRig,
+) -> None:
     rig.job()
     rig.db_fault("commit_track_deletion", OSError(errno.EIO, "I/O error"))
     rig.start().step()
@@ -811,7 +819,7 @@ status=failed, tombstone_revision=None) -> True
     )
 
 
-def test_a_commit_that_landed_but_reported_an_error_is_never_rolled_back(rig):
+def test_a_commit_that_landed_but_reported_an_error_is_never_rolled_back(rig: DeletionRig) -> None:
     rig.job()
     rig.db_fault("commit_track_deletion", sqlite3.OperationalError("disk I/O error"), after=True)
     rig.start().step()
@@ -832,7 +840,7 @@ journal=committed
     )
 
 
-def test_a_failed_commit_whose_re_read_fails_is_released(rig):
+def test_a_failed_commit_whose_re_read_fails_is_released(rig: DeletionRig) -> None:
     rig.job()
     rig.db_fault("commit_track_deletion", _locked())
     # 1 = the read without the lock, 2 = the read under it, 3 = the re-read.
@@ -873,7 +881,7 @@ in_use=<function>, prove_identity=<identity>) -> True
     )
 
 
-def test_a_failed_commit_whose_track_is_no_longer_there_is_released(rig):
+def test_a_failed_commit_whose_track_is_no_longer_there_is_released(rig: DeletionRig) -> None:
     rig.job()
     rig.db_fault("commit_track_deletion", _locked())
     rig.db_fault("read_deletion_target", answer={"state": "absent"}, on_call=3)
@@ -912,7 +920,7 @@ in_use=<function>, prove_identity=<identity>) -> True
     )
 
 
-def test_a_failed_commit_of_a_missing_master_clears_the_journal(rig):
+def test_a_failed_commit_of_a_missing_master_clears_the_journal(rig: DeletionRig) -> None:
     rig.job(create_file=False)
     rig.db_fault("commit_track_deletion", _locked())
     rig.start().step()
@@ -941,7 +949,9 @@ status=busy, tombstone_revision=None) -> True
     )
 
 
-def test_a_failed_commit_of_a_missing_master_whose_journal_clear_fails_is_released(rig):
+def test_a_failed_commit_of_a_missing_master_whose_journal_clear_fails_is_released(
+    rig: DeletionRig,
+) -> None:
     rig.job(create_file=False)
     rig.db_fault("commit_track_deletion", _locked())
     rig.db_fault("clear_deletion_journal", _locked())
@@ -974,7 +984,7 @@ original_path=owner/A/Album/a.flac) raises OperationalError
     )
 
 
-def test_a_failed_commit_whose_original_path_is_taken_keeps_the_journal(rig):
+def test_a_failed_commit_whose_original_path_is_taken_keeps_the_journal(rig: DeletionRig) -> None:
     rig.job()
     rig.at("after_moved", lambda: rig.master.write_bytes(b"a new import took the path"))
     rig.db_fault("commit_track_deletion", _locked())
@@ -1007,7 +1017,7 @@ error_code=recovery_required, status=failed, tombstone_revision=None) -> True
     )
 
 
-def test_a_put_back_whose_journal_clear_fails_is_released(rig):
+def test_a_put_back_whose_journal_clear_fails_is_released(rig: DeletionRig) -> None:
     rig.job()
     rig.db_fault("commit_track_deletion", _locked())
     rig.db_fault("clear_deletion_journal", _locked())
@@ -1046,7 +1056,7 @@ prove_identity=<identity>) -> True
     )
 
 
-def test_a_put_back_that_raises_keeps_the_journal(rig):
+def test_a_put_back_that_raises_keeps_the_journal(rig: DeletionRig) -> None:
     rig.job()
     rig.db_fault("commit_track_deletion", _locked())
     rig.os_fault("link", _denied(), times=99)
@@ -1089,7 +1099,7 @@ error_code=recovery_required, status=failed, tombstone_revision=None) -> True
 # ── releases ───────────────────────────────────────────────────────────────
 
 
-def test_a_fault_that_never_clears_is_released_three_times_then_ended(rig):
+def test_a_fault_that_never_clears_is_released_three_times_then_ended(rig: DeletionRig) -> None:
     rig.job()
     rig.db_fault("read_deletion_target", _locked(), times=99)
     rig.start().step(5)
@@ -1130,7 +1140,7 @@ status=busy, tombstone_revision=None) -> True
     """)
 
 
-def test_a_release_that_fails_is_retried_first_by_the_next_step(rig):
+def test_a_release_that_fails_is_retried_first_by_the_next_step(rig: DeletionRig) -> None:
     rig.job()
     rig.db_fault("read_deletion_target", _locked())
     rig.db_fault("release_deletion_item", sqlite3.OperationalError("unable to open database file"))
@@ -1197,7 +1207,7 @@ details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a
 # which error that place carried.
 
 
-def _run_to_the_end(rig):
+def _run_to_the_end(rig: DeletionRig) -> tuple:
     rig.start()
     for _ in range(6):
         rig.step()
@@ -1207,39 +1217,47 @@ def _run_to_the_end(rig):
     return rig.outcome()
 
 
-def _eio():
+def _eio() -> OSError:
     return OSError(errno.EIO, "I/O error")
 
 
-def test_at_the_cap_a_failed_re_read_ends_the_target_by_its_own_error(rig):
+def test_at_the_cap_a_failed_re_read_ends_the_target_by_its_own_error(rig: DeletionRig) -> None:
     rig.job()
     rig.db_fault("commit_track_deletion", _eio(), times=99)
     rig.at("after_moved", lambda: rig.db_fault("read_deletion_target", _locked()))
     assert _run_to_the_end(rig) == ("busy", "busy")
 
 
-def test_at_the_cap_a_track_no_longer_there_ends_the_target_by_the_commits_error(rig):
+def test_at_the_cap_a_track_no_longer_there_ends_the_target_by_the_commits_error(
+    rig: DeletionRig,
+) -> None:
     rig.job()
     rig.db_fault("commit_track_deletion", _locked(), times=99)
     rig.at("after_moved", lambda: rig.db_fault("read_deletion_target", answer={"state": "absent"}))
     assert _run_to_the_end(rig) == ("busy", "busy")
 
 
-def test_at_the_cap_a_put_back_that_raised_ends_the_target_by_its_own_error(rig):
+def test_at_the_cap_a_put_back_that_raised_ends_the_target_by_its_own_error(
+    rig: DeletionRig,
+) -> None:
     rig.job()
     rig.db_fault("commit_track_deletion", _locked(), times=99)
     rig.at("after_moved", lambda: rig.os_fault("link", _denied()))
     assert _run_to_the_end(rig) == ("failed", "internal_error")
 
 
-def test_at_the_cap_a_missing_masters_failed_journal_clear_ends_by_the_commits_error(rig):
+def test_at_the_cap_a_missing_masters_failed_journal_clear_ends_by_the_commits_error(
+    rig: DeletionRig,
+) -> None:
     rig.job(create_file=False)
     rig.db_fault("commit_track_deletion", _locked(), times=99)
     rig.at("after_claim", lambda: rig.db_fault("clear_deletion_journal", _locked()))
     assert _run_to_the_end(rig) == ("busy", "busy")
 
 
-def test_at_the_cap_a_refused_put_back_ends_the_target_by_the_commits_error(rig):
+def test_at_the_cap_a_refused_put_back_ends_the_target_by_the_commits_error(
+    rig: DeletionRig,
+) -> None:
     rig.job()
     rig.db_fault("commit_track_deletion", _locked(), times=99)
     # The same file appears at the original path: the put-back refuses to
@@ -1248,31 +1266,39 @@ def test_at_the_cap_a_refused_put_back_ends_the_target_by_the_commits_error(rig)
     assert _run_to_the_end(rig) == ("busy", "busy")
 
 
-def test_at_the_cap_a_put_backs_failed_journal_clear_ends_by_the_commits_error(rig):
+def test_at_the_cap_a_put_backs_failed_journal_clear_ends_by_the_commits_error(
+    rig: DeletionRig,
+) -> None:
     rig.job()
     rig.db_fault("commit_track_deletion", _locked(), times=99)
     rig.at("after_moved", lambda: rig.db_fault("clear_deletion_journal", _locked()))
     assert _run_to_the_end(rig) == ("busy", "busy")
 
 
-def test_at_the_cap_an_error_after_the_journal_ends_the_target_by_that_error(rig):
+def test_at_the_cap_an_error_after_the_journal_ends_the_target_by_that_error(
+    rig: DeletionRig,
+) -> None:
     rig.job()
 
-    def busy():
+    def busy() -> NoReturn:
         raise _locked()
 
     rig.at("after_rename", busy)
     assert _run_to_the_end(rig) == ("busy", "busy")
 
 
-def test_at_the_cap_a_refused_move_that_was_released_ends_the_target_failed(rig):
+def test_at_the_cap_a_refused_move_that_was_released_ends_the_target_failed(
+    rig: DeletionRig,
+) -> None:
     rig.job()
     rig.os_fault("replace", _denied(), path=rig.master, times=99)
     rig.at("after_journal", lambda: rig.db_fault("clear_deletion_journal", _locked()))
     assert _run_to_the_end(rig) == ("failed", "internal_error")
 
 
-def test_at_the_cap_a_put_back_refused_after_our_own_move_ends_the_target_failed(rig):
+def test_at_the_cap_a_put_back_refused_after_our_own_move_ends_the_target_failed(
+    rig: DeletionRig,
+) -> None:
     rig.job()
     rig.os_fault("replace", path=rig.master, times=99, then=lambda: _taken_back_and_replaced(rig))
     # The stray file of the step before is taken away, so the next move goes through.
@@ -1283,7 +1309,7 @@ def test_at_the_cap_a_put_back_refused_after_our_own_move_ends_the_target_failed
 # ── the storage cleanup after the commit ───────────────────────────────────
 
 
-def test_a_quarantined_file_replaced_before_the_cleanup_is_never_removed(rig):
+def test_a_quarantined_file_replaced_before_the_cleanup_is_never_removed(rig: DeletionRig) -> None:
     rig.job()
     rig.at("after_commit", lambda: _another_file_in_quarantine(rig))
     rig.start().step()
@@ -1307,7 +1333,7 @@ journal=committed
     )
 
 
-def test_a_failed_cleanup_is_finished_by_the_janitor_pass(rig):
+def test_a_failed_cleanup_is_finished_by_the_janitor_pass(rig: DeletionRig) -> None:
     rig.job(cover_art_id=add_art(rig.world, "cover"))
     rig.start()
     rig.cache.fail = True
@@ -1369,7 +1395,9 @@ details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a
     )
 
 
-def test_a_failed_cleanup_of_a_missing_master_is_finished_by_the_janitor_pass(rig):
+def test_a_failed_cleanup_of_a_missing_master_is_finished_by_the_janitor_pass(
+    rig: DeletionRig,
+) -> None:
     rig.job(create_file=False)
     rig.start()
     rig.cache.fail = True
