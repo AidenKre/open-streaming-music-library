@@ -150,7 +150,11 @@ def run_git(args: Sequence[str]) -> subprocess.CompletedProcess[str]:
 def changed_files(base: str, git: Git = run_git) -> list[str] | None:
     """Every path the pull request adds, changes or deletes; a rename counts as both
     of its paths. None when git cannot tell."""
-    done = git(["diff", "-z", "--name-only", "--no-renames", "--merge-base", base, "HEAD"])
+    # Not `diff --merge-base`: it stops when base moved during the run and left two.
+    fork = git(["merge-base", base, "HEAD"])
+    if fork.returncode != 0:
+        return None
+    done = git(["diff", "-z", "--name-only", "--no-renames", fork.stdout.strip(), "HEAD"])
     if done.returncode != 0:
         return None
     return [name for name in done.stdout.split("\0") if name]
