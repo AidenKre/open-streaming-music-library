@@ -13,10 +13,12 @@ than one domain uses it:
   transaction of its own: a track's rows with its artist, album and search
   rows; a track's audio-identity row; the release of a cover-art row.
 
-The module-level names here are the ones the core's methods or several domains
-use: the track row mapper, the stored forms of a path, the track's library
-identity, and the exceptions the primitives raise. The owner checks are a leaf
-of their own (``app/core/owner.py``).
+The module-level names here are the connection opener and its context, and
+the tuning constants. The rest of what the parts share moved to leaf modules
+beside this one, imported back here so ``app.database.core`` names them still:
+``errors``, ``track_paths`` (the stored forms of a path), ``track_rows`` (the
+track row mapper, its columns and the library identity), ``identity_states`` and
+``usage_types``. The owner checks are a leaf of their own (``app/core/owner.py``).
 
 Imports go one way: this module imports the ``app/core`` leaves, ``app.models``
 and the plain modules beside it. A domain module imports this one, and never
@@ -29,7 +31,6 @@ database).
 import itertools
 import os
 import sqlite3
-import unicodedata
 import uuid
 import weakref
 from collections.abc import Iterable, Iterator, Mapping
@@ -37,7 +38,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from sqlite3 import Connection
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
@@ -45,6 +46,22 @@ from app.core.invariant import not_none
 from app.core.owner import _require_owner
 from app.core.storage_limit import StorageLimitKind, effective_limit_bytes
 from app.core.storage_purposes import COUNTED_FOR_OWNER, ON_DISK
+from app.database.errors import (
+    CoverArtGone,
+    DatabaseConstraintError,
+    DatabaseError,
+    DatabaseRefused,
+    OwnerMismatch,
+    TrackAlreadyDeleted,
+    TrackNotFound,
+)
+from app.database.identity_states import (
+    EXACT_NOT_COMPARABLE_STATES,
+    FINGERPRINT_COLUMNS,
+    FINGERPRINT_NOT_COMPARABLE_STATES,
+    IDENTITY_COLUMNS,
+    STALE_REASONS,
+)
 from app.database.operation_receipts import (
     New as OpNew,
 )
@@ -55,8 +72,52 @@ from app.database.operation_receipts import (
 from app.database.operation_receipts import (
     Replay as OpReplay,
 )
+from app.database.track_paths import (
+    TrackPathTaken,
+    _fold_path,
+    _is_taken_path,
+    track_path_values,
+)
+from app.database.track_rows import (
+    CONVERSION_JOB_COLUMNS,
+    _library_identity,
+    _row_to_track,
+    _track_search_text,
+    _track_select_columns,
+    effective_artist,
+    tag_match_key,
+)
+from app.database.usage_types import AllocationTotals, OwnerUsage, StorageTotals
 from app.models.track import Track
-from app.models.track_meta_data import TrackMetaData
+
+# Names the module's importers take from here; they moved to the leaf modules above.
+__all__ = [
+    "CONVERSION_JOB_COLUMNS",
+    "EXACT_NOT_COMPARABLE_STATES",
+    "FINGERPRINT_COLUMNS",
+    "FINGERPRINT_NOT_COMPARABLE_STATES",
+    "IDENTITY_COLUMNS",
+    "STALE_REASONS",
+    "AllocationTotals",
+    "CoverArtGone",
+    "DatabaseConstraintError",
+    "DatabaseError",
+    "DatabaseRefused",
+    "OwnerMismatch",
+    "OwnerUsage",
+    "StorageTotals",
+    "TrackAlreadyDeleted",
+    "TrackNotFound",
+    "TrackPathTaken",
+    "_fold_path",
+    "_is_taken_path",
+    "_row_to_track",
+    "_track_search_text",
+    "_track_select_columns",
+    "effective_artist",
+    "tag_match_key",
+    "track_path_values",
+]
 
 if TYPE_CHECKING:
     from app.models.identity_types import AudioIdentity
@@ -65,219 +126,11 @@ if TYPE_CHECKING:
 # publication, an archive's cancel), so that none holds the write lock long.
 ROWS_PER_TRANSACTION = 1_000
 
-# Identity-value columns of the identity tables only. Lifecycle columns
-# (generation, match_state, attempts, priority, stat_*, ...) belong to the
-# database writers.
-IDENTITY_COLUMNS: tuple[str, ...] = (
-    "exact_state",
-    "exact_kind",
-    "exact_digest",
-    "sample_rate_hz",
-    "channels",
-    "bits_per_sample",
-    "failure_reason",
-    "computed_at",
-    "tool_versions",
-)
-
-# Fingerprint-layer value columns, disjoint from IDENTITY_COLUMNS. Written by
-# identity_to_columns only for a computed FingerprintIdentity.
-FINGERPRINT_COLUMNS: tuple[str, ...] = (
-    "fp_state",
-    "fp_algorithm",
-    "fp_backend",
-    "fp_duration_s",
-    "fp_item_count",
-    "fp_data",
-)
-
-# Why a track's audio identity went stale (see _mark_audio_identity_stale_in).
-STALE_REASONS = frozenset({"tag_write", "conversion", "settle"})
-
-# Layer states that mean "this track can definitively not be compared on that
-# layer". A track that settles into one of them keeps no open duplicate pairs of
-# that kind. 'failed' is not one of them: it means unknown, and unknown is not
-# "no match", so a failed layer keeps its pairs as they are.
-EXACT_NOT_COMPARABLE_STATES = frozenset({"unsupported"})
-FINGERPRINT_NOT_COMPARABLE_STATES = frozenset({"too_short", "low_information"})
-
-
-@overload
-def _fold_path(p: str) -> str: ...
-@overload
-def _fold_path(p: None) -> None: ...
-def _fold_path(p: str | None) -> str | None:
-    if p is None:
-        return None
-    nfd = unicodedata.normalize
-    return nfd("NFD", nfd("NFD", p).casefold())
-
-
-class TrackPathTaken(Exception):
-    """Another track's row already names this file: the unique index on
-    ``tracks.file_path_fold`` refused the write, and the transaction it was in
-    wrote nothing. The writers' own checks (``track_path_in_use``, the
-    organizer's name choice) come first; this is what is left when two writers
-    pass their checks for one path."""
-
-
-def track_path_values(path: str | os.PathLike[str]) -> tuple[str, str, str]:
-    """What every write of a track's path stores, in the order (``file_path``,
-    ``file_path_fold``, ``file_folder_fold``): the path as given, its canonical
-    caseless form, and that form of the folder it lies in. The one place the
-    stored folds are computed, so no row's folds can differ from the folds of
-    its path."""
-    path = str(path)
-    return path, _fold_path(path), _fold_path(str(Path(path).parent))
-
-
-def _is_taken_path(error: sqlite3.IntegrityError) -> bool:
-    """Whether ``error`` is the unique index on the folded path refusing a row."""
-    return str(error) == "UNIQUE constraint failed: tracks.file_path_fold"
-
-
-class CoverArtGone(Exception):
-    """A track insert referenced a cover_art_id whose row was released after the
-    id was handed out; the caller must re-register the art and retry."""
-
-
-class OwnerMismatch(Exception):
-    """A track's artist or album row belongs to a different owner than the track.
-
-    Raised by the post-upsert consistency check; it means an owner predicate was
-    missed somewhere, never a normal condition.
-    """
-
-
-DatabaseError = sqlite3.Error
-DatabaseRefused = sqlite3.OperationalError
-DatabaseConstraintError = sqlite3.IntegrityError
-
-
-class TrackNotFound(Exception):
-    """Raised when a metadata edit targets a uuid that no longer exists."""
-
-
-class TrackAlreadyDeleted(Exception):
-    """``_delete_track_in`` met the owner's own tombstone for the uuid: the
-    track is already deleted, and its tombstone revision is not bumped again."""
-
-    def __init__(self, uuid_id: str, revision: int) -> None:
-        self.uuid_id = uuid_id
-        self.revision = revision
-        super().__init__(f"track {uuid_id} is already deleted (revision {revision})")
-
-
-def effective_artist(album_artist: str | None, artist: str | None) -> str | None:
-    """The artist that owns a track's library identity: album_artist wins, then
-    artist, else None. Shared by ``add_track``, the metadata-edit spine, and the
-    organizer's ``sanitized_destination_path`` so DB identity and on-disk layout are
-    computed one way everywhere and can't diverge."""
-    if album_artist and album_artist.strip():
-        return album_artist.strip()
-    if artist and artist.strip():
-        return artist.strip()
-    return None
-
-
-_ASCII_LOWER = {code: code + 32 for code in range(ord("A"), ord("Z") + 1)}
-
-
-def tag_match_key(value: str | None) -> str | None:
-    """The key two tags are compared by: NFC, surrounding white space stripped,
-    ASCII ``A-Z`` lowered only (as SQLite ``LOWER()`` does, which is how the
-    catalog finds an artist or album again). Empty is ``None``, a missing value.
-    Two values match when both are ``None`` or both are present and equal."""
-    if value is None:
-        return None
-    key = unicodedata.normalize("NFC", value).strip()
-    if not key:
-        return None
-    return key.translate(_ASCII_LOWER)
-
-
-def _library_identity(
-    artist: str | None, album: str | None, album_artist: str | None
-) -> tuple[str | None, str | None]:
-    """A track's library identity from its tags: the effective artist (see
-    ``effective_artist``) and the album name (None when blank). Derived here
-    only, for insert, edit and the search text."""
-    album_name = album if album is not None and album.strip() != "" else None
-    return effective_artist(album_artist, artist), album_name
-
-
-def _track_search_text(
-    title: str | None,
-    artist: str | None,
-    album: str | None,
-    album_artist: str | None,
-) -> tuple[str, str, str]:
-    """The (title, artist_name, album_name) a track's ``fts_tracks`` row holds.
-    The table is contentless: a row is removed only by repeating exactly this
-    text, so insert, edit and delete all derive it here from the stored tags."""
-    effective, album_name = _library_identity(artist, album, album_artist)
-    return title or "", effective or "", album_name or ""
-
 
 @dataclass(frozen=True)
 class DatabaseContext:
     database_path: Path
     init_sql_path: Path
-
-
-def _row_to_track(row: sqlite3.Row) -> Track:
-    metadata = TrackMetaData(
-        title=row["title"],
-        artist=row["artist"],
-        album=row["album"],
-        album_artist=row["album_artist"],
-        artist_id=row["artist_id"],
-        album_id=row["album_id"],
-        year=row["year"],
-        date=row["date"],
-        genre=row["genre"],
-        track_number=row["track_number"],
-        disc_number=row["disc_number"],
-        codec=row["codec"],
-        duration=row["duration"],
-        bitrate_kbps=row["bitrate_kbps"],
-        sample_rate_hz=row["sample_rate_hz"],
-        channels=row["channels"],
-        has_album_art=bool(row["has_album_art"]),
-        cover_art_id=row["cover_art_id"],
-    )
-    keys = row.keys()
-    return Track(
-        uuid_id=row["uuid_id"],
-        file_path=Path(row["file_path"]),
-        metadata=metadata,
-        created_at=row["created_at"],
-        last_updated=row["last_updated"],
-        revision=row["revision"] if "revision" in keys else 0,
-        owner_id=row["owner_id"] if "owner_id" in keys else None,
-    )
-
-
-TRACK_SELECT_COLUMNS = (
-    "tm.uuid_id, tm.title, tm.artist, tm.album, tm.album_artist, "
-    'tm.artist_id, tm.album_id, tm."year", tm."date", tm.genre, '
-    "tm.track_number, tm.disc_number, tm.codec, tm.duration, "
-    "tm.bitrate_kbps, tm.sample_rate_hz, tm.channels, "
-    "tm.has_album_art, tm.cover_art_id, t.file_path, "
-    "t.created_at, t.last_updated, t.revision, t.owner_id"
-)
-
-CONVERSION_JOB_COLUMNS = (
-    "id, uuid_id, target_codec, target_container, target_bitrate, "
-    "base_revision, status, error_text, retryable, batch_id, created_at, updated_at, owner_id"
-)
-
-
-def _track_select_columns(*extra_columns: str) -> str:
-    columns = TRACK_SELECT_COLUMNS
-    if extra_columns:
-        columns += ", " + ", ".join(extra_columns)
-    return columns
 
 
 # The size the write-ahead log is cut back to after a checkpoint. While the
@@ -331,41 +184,6 @@ def open_connection(
         conn.close()
         raise
     return conn
-
-
-@dataclass(frozen=True)
-class OwnerUsage:
-    """What one user's storage limit is read against. ``library_known`` is the sum of the
-    known track sizes and ``sizes_unknown`` the number of tracks whose size is not known
-    (never counted as zero); ``counted`` is the user's ledger rows that count toward the
-    limit; ``limit_bytes`` is None when the user has no limit; ``limit_kind`` is the
-    stored kind of the user's limit. The three figures are None when they were not read
-    (an admission for a user without a limit): not read is not zero."""
-
-    library_known: int | None
-    sizes_unknown: int | None
-    counted: int | None
-    limit_bytes: int | None
-    limit_kind: StorageLimitKind
-
-
-@dataclass(frozen=True)
-class StorageTotals:
-    """Bytes held by the storage ledger: ``reserved`` (every row whose bytes are not already
-    on disk) and ``owner`` (None when nothing about the owner was read)."""
-
-    reserved: int
-    owner: OwnerUsage | None
-
-
-@dataclass(frozen=True)
-class AllocationTotals:
-    """What an allocation is admitted against: the owner's usage and ``announced``, the
-    summed expected bytes of the owner's items that are allocated and not yet received (None
-    when not read: the owner has no limit)."""
-
-    usage: OwnerUsage
-    announced: int | None
 
 
 def _age(now: int, oldest: int | None) -> int | None:
