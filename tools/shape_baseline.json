@@ -503,27 +503,27 @@
  },
  "backend/tests/test_ingestion.py": {
   "<file>": {
-   "file-lines": 3436
+   "file-lines": 3552
   }
  },
  "backend/tests/test_master_replace_faults.py": {
   "<file>": {
-   "file-lines": 1903
+   "file-lines": 1971
   }
  },
  "backend/tests/test_matching_helper.py": {
   "<file>": {
-   "file-lines": 1569
+   "file-lines": 1731
   }
  },
  "backend/tests/test_one_core_combined.py": {
   "test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no_tool_refused": {
-   "function-lines": 148
+   "function-lines": 152
   }
  },
  "backend/tests/test_organizer.py": {
   "<file>": {
-   "file-lines": 2195
+   "file-lines": 2275
   }
  },
  "backend/tests/test_process_starters.py": {

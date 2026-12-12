@@ -23,6 +23,7 @@ from app.database import (
     TrackNotFound,
     TrackPendingDeletion,
 )
+from app.database.database import Database
 from app.models import Track, TrackMetaData
 from app.services.conversion import (
     ConversionOrchestrator,
@@ -33,9 +34,10 @@ from app.services.conversion import (
     PendingRecovery,
     TargetPathTaken,
 )
-from app.services.ffmpeg_runner import NO_OPTIONS
+from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from app.services.metadata import TagWriteError, write_metadata_tags
 from app.services.track_editor import MasterSwapPending, MasterWriteError, NameInUse, TrackEditor
+from tests.conftest import AppClient, OpenAppClient
 from tests.jobs_api_fixtures import _hold_worker, _post_job
 from tests.pending_deletion import mark_pending_deletion
 from tests.test_api import add_tracks_to_client
@@ -70,16 +72,18 @@ assert len(OVERSIZED_BODY) == 64 * 1024 + 1
 
 
 @pytest.fixture
-def client(app_client):
+def client(app_client: AppClient) -> AppClient:
     return app_client
 
 
-def _replace(monkeypatch, owner, name, outcome) -> list:
+def _replace(
+    monkeypatch: pytest.MonkeyPatch, owner: object, name: str, outcome: object
+) -> list[tuple[tuple[object, ...], dict[str, object]]]:
     """Replace ``owner.name`` by a fake that records each call and raises
     ``outcome`` when it is an exception, else returns it."""
-    calls: list = []
+    calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
 
-    def fake(*args, **kwargs):
+    def fake(*args: object, **kwargs: object) -> object:
         calls.append((args, kwargs))
         if isinstance(outcome, BaseException):
             raise outcome
@@ -89,7 +93,7 @@ def _replace(monkeypatch, owner, name, outcome) -> list:
     return calls
 
 
-def _db(client):
+def _db(client: AppClient) -> Database:
     """The app's Database instance; every Library call goes through it."""
     return client.app.state.database
 
@@ -97,7 +101,7 @@ def _db(client):
 # ── GET / ────────────────────────────────────────────────────────────────────
 
 
-def test_root_answers_healthy(module_app_client):
+def test_root_answers_healthy(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.get("/")
 
@@ -117,7 +121,7 @@ def test_root_answers_healthy(module_app_client):
         ('{"order_parameters": []}', "Invalid dictionary keys for the cursor_dict"),
     ],
 )
-def test_tracks_bad_cursor_is_400(module_app_client, cursor, detail):
+def test_tracks_bad_cursor_is_400(module_app_client: AppClient, cursor: str, detail: str) -> None:
     client = module_app_client
     r = client.get("/tracks", params={"cursor": cursor})
 
@@ -125,7 +129,7 @@ def test_tracks_bad_cursor_is_400(module_app_client, cursor, detail):
     assert r.json() == {"detail": detail}
 
 
-def test_tracks_album_without_artist_is_422(module_app_client):
+def test_tracks_album_without_artist_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.get("/tracks", params={"album_id": 1})
 
@@ -133,7 +137,7 @@ def test_tracks_album_without_artist_is_422(module_app_client):
     assert r.json() == {"detail": "album_id requires artist_id"}
 
 
-def test_tracks_limit_zero_is_422(module_app_client):
+def test_tracks_limit_zero_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.get("/tracks", params={"limit": 0})
 
@@ -154,7 +158,7 @@ def test_tracks_limit_zero_is_422(module_app_client):
 # ── GET /changes ─────────────────────────────────────────────────────────────
 
 
-def test_changes_fetch_failure_is_500(client, monkeypatch):
+def test_changes_fetch_failure_is_500(client: AppClient, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _replace(monkeypatch, _db(client), "get_changes", RuntimeError("boom"))
     quiet = TestClient(client.app, raise_server_exceptions=False)
     quiet.headers.update({"Authorization": client.headers["Authorization"]})
@@ -166,7 +170,7 @@ def test_changes_fetch_failure_is_500(client, monkeypatch):
     assert r.text == "Internal Server Error"
 
 
-def test_changes_negative_revision_is_422(module_app_client):
+def test_changes_negative_revision_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.get("/changes", params={"after_revision": -1})
 
@@ -195,7 +199,7 @@ def test_changes_negative_revision_is_422(module_app_client):
         ('{"order_parameters": []}', "Invalid dictionary keys for the cursor"),
     ],
 )
-def test_artists_bad_cursor_is_400(module_app_client, cursor, detail):
+def test_artists_bad_cursor_is_400(module_app_client: AppClient, cursor: str, detail: str) -> None:
     client = module_app_client
     r = client.get("/artists", params={"cursor": cursor})
 
@@ -214,7 +218,7 @@ def test_artists_bad_cursor_is_400(module_app_client, cursor, detail):
         ('{"order_parameters": []}', "Invalid dictionary keys for the cursor"),
     ],
 )
-def test_albums_bad_cursor_is_400(module_app_client, cursor, detail):
+def test_albums_bad_cursor_is_400(module_app_client: AppClient, cursor: str, detail: str) -> None:
     client = module_app_client
     r = client.get("/albums", params={"cursor": cursor})
 
@@ -222,7 +226,7 @@ def test_albums_bad_cursor_is_400(module_app_client, cursor, detail):
     assert r.json() == {"detail": detail}
 
 
-def test_albums_limit_over_max_is_422(module_app_client):
+def test_albums_limit_over_max_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.get("/albums", params={"limit": 1001})
 
@@ -243,7 +247,7 @@ def test_albums_limit_over_max_is_422(module_app_client):
 # ── GET /search ──────────────────────────────────────────────────────────────
 
 
-def test_search_no_valid_types_is_400(module_app_client):
+def test_search_no_valid_types_is_400(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.get("/search", params={"q": "x", "types": "songs,people"})
 
@@ -281,7 +285,9 @@ def test_search_no_valid_types_is_400(module_app_client):
     ],
     ids=["q-missing", "q-empty", "limit-51"],
 )
-def test_search_validation_is_422(module_app_client, params, error):
+def test_search_validation_is_422(
+    module_app_client: AppClient, params: dict[str, str | int], error: dict[str, object]
+) -> None:
     client = module_app_client
     r = client.get("/search", params=params)
 
@@ -292,7 +298,7 @@ def test_search_validation_is_422(module_app_client, params, error):
 # ── GET /cover_art/{id} ──────────────────────────────────────────────────────
 
 
-def _own_art(client, tmp_path, name: str, data: bytes | None) -> int:
+def _own_art(client: AppClient, tmp_path: Path, name: str, data: bytes | None) -> int:
     """A cover art row at ``data/cover_art/<name>`` referenced by one of the
     admin's tracks; the file is written only when ``data`` is given."""
     state = client.app.state
@@ -319,7 +325,7 @@ def _own_art(client, tmp_path, name: str, data: bytes | None) -> int:
     return art_id
 
 
-def test_cover_art_own_row_with_missing_file_is_404(client, tmp_path):
+def test_cover_art_own_row_with_missing_file_is_404(client: AppClient, tmp_path: Path) -> None:
     art_id = _own_art(client, tmp_path, "gone.png", None)
 
     r = client.get(f"/cover_art/{art_id}")
@@ -332,7 +338,9 @@ def test_cover_art_own_row_with_missing_file_is_404(client, tmp_path):
     ("name", "content_type"),
     [("art.png", "image/png"), ("art.dat", "image/jpeg")],
 )
-def test_cover_art_content_type_and_cache_control(client, tmp_path, name, content_type):
+def test_cover_art_content_type_and_cache_control(
+    client: AppClient, tmp_path: Path, name: str, content_type: str
+) -> None:
     art_id = _own_art(client, tmp_path, name, b"image-bytes")
 
     r = client.get(f"/cover_art/{art_id}")
@@ -343,7 +351,7 @@ def test_cover_art_content_type_and_cache_control(client, tmp_path, name, conten
     assert r.headers["cache-control"] == "private, max-age=31536000, immutable"
 
 
-def test_cover_art_busy_is_503(client, monkeypatch):
+def test_cover_art_busy_is_503(client: AppClient, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _replace(
         monkeypatch,
         _db(client),
@@ -361,7 +369,13 @@ def test_cover_art_busy_is_503(client, monkeypatch):
 # ── GET /tracks/{uuid}/stream ────────────────────────────────────────────────
 
 
-def _add_stream_track(client, tmp_path, name, codec, bitrate_kbps=None) -> Track:
+def _add_stream_track(
+    client: AppClient,
+    tmp_path: Path,
+    name: str,
+    codec: str | None,
+    bitrate_kbps: float | None = None,
+) -> Track:
     path = tmp_path / name
     path.write_bytes(b"source-bytes" * 20)
     track = Track(
@@ -372,7 +386,7 @@ def _add_stream_track(client, tmp_path, name, codec, bitrate_kbps=None) -> Track
     return client.app.state.admin_library.get_track_by_uuid(track.uuid_id)
 
 
-def test_stream_unsupported_quality_is_422(module_app_client):
+def test_stream_unsupported_quality_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.get(f"/tracks/{UNKNOWN}/stream", params={"quality": "999"})
 
@@ -380,7 +394,7 @@ def test_stream_unsupported_quality_is_422(module_app_client):
     assert r.json() == {"detail": "Unsupported quality preset: 999"}
 
 
-def test_stream_unknown_track_is_404(module_app_client):
+def test_stream_unknown_track_is_404(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.get(f"/tracks/{UNKNOWN}/stream")
 
@@ -388,10 +402,12 @@ def test_stream_unknown_track_is_404(module_app_client):
     assert r.json() == {"detail": f"Could not find track with uuid: {UNKNOWN}"}
 
 
-def test_stream_encode_failure_is_500(client, tmp_path):
+def test_stream_encode_failure_is_500(client: AppClient, tmp_path: Path) -> None:
     calls: list = []
 
-    def failing_transcode(src, dst, bitrate, options=NO_OPTIONS):
+    def failing_transcode(
+        src: Path, dst: Path, bitrate: int, options: ToolOptions = NO_OPTIONS
+    ) -> bool:
         calls.append(bitrate)
         return False
 
@@ -405,7 +421,7 @@ def test_stream_encode_failure_is_500(client, tmp_path):
     assert r.json() == {"detail": f"Unable to encode track {track.uuid_id} at quality 128"}
 
 
-def test_stream_pending_deletion_is_410(client, tmp_path):
+def test_stream_pending_deletion_is_410(client: AppClient, tmp_path: Path) -> None:
     track = _add_stream_track(client, tmp_path, "song.mp3", "mp3", 320.0)
     mark_pending_deletion(Path(_db(client).context.database_path), track.uuid_id)
 
@@ -415,7 +431,7 @@ def test_stream_pending_deletion_is_410(client, tmp_path):
     assert r.json() == PENDING_DELETION
 
 
-def test_stream_unknown_codec_no_suffix_falls_back(client, tmp_path):
+def test_stream_unknown_codec_no_suffix_falls_back(client: AppClient, tmp_path: Path) -> None:
     track = _add_stream_track(client, tmp_path, "song", None)
 
     r = client.get(f"/tracks/{track.uuid_id}/stream", params={"quality": "original"})
@@ -429,7 +445,7 @@ def test_stream_unknown_codec_no_suffix_falls_back(client, tmp_path):
     assert "x-audio-bitrate-kbps" not in r.headers
 
 
-def test_stream_unmapped_codec_uses_source_suffix(client, tmp_path):
+def test_stream_unmapped_codec_uses_source_suffix(client: AppClient, tmp_path: Path) -> None:
     track = _add_stream_track(client, tmp_path, "song.opus", "opus", 96.0)
 
     r = client.get(f"/tracks/{track.uuid_id}/stream")
@@ -442,10 +458,10 @@ def test_stream_unmapped_codec_uses_source_suffix(client, tmp_path):
     assert r.headers["x-track-revision"] == str(track.revision)
 
 
-def test_stream_transcoded_headers(client, tmp_path):
+def test_stream_transcoded_headers(client: AppClient, tmp_path: Path) -> None:
     calls: list = []
 
-    def transcode(src, dst, bitrate, options=NO_OPTIONS):
+    def transcode(src: Path, dst: Path, bitrate: int, options: ToolOptions = NO_OPTIONS) -> bool:
         calls.append(bitrate)
         Path(dst).parent.mkdir(parents=True, exist_ok=True)
         Path(dst).write_bytes(b"encoded")
@@ -469,7 +485,7 @@ def test_stream_transcoded_headers(client, tmp_path):
 # ── POST /tracks/warm ────────────────────────────────────────────────────────
 
 
-def test_warm_too_many_uuids_is_422(module_app_client):
+def test_warm_too_many_uuids_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
     body = {"current_index": 0, "quality": "128", "track_uuids": [UNKNOWN] * 501}
 
@@ -479,7 +495,7 @@ def test_warm_too_many_uuids_is_422(module_app_client):
     assert r.json() == {"detail": "Too many track_uuids: max 500"}
 
 
-def test_warm_unsupported_quality_is_422(module_app_client):
+def test_warm_unsupported_quality_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
     body = {"current_index": 0, "quality": "999", "track_uuids": [UNKNOWN]}
 
@@ -489,7 +505,7 @@ def test_warm_unsupported_quality_is_422(module_app_client):
     assert r.json() == {"detail": "Unsupported quality preset: 999"}
 
 
-def test_warm_body_validation_is_422(module_app_client):
+def test_warm_body_validation_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.post("/tracks/warm", json={"current_index": 0, "track_uuids": []})
 
@@ -502,7 +518,7 @@ def test_warm_body_validation_is_422(module_app_client):
 # ── GET/PUT /settings/quality ────────────────────────────────────────────────
 
 
-def test_get_quality_default(module_app_client):
+def test_get_quality_default(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.get("/settings/quality")
 
@@ -510,7 +526,7 @@ def test_get_quality_default(module_app_client):
     assert r.json() == {"quality": "original"}
 
 
-def test_put_quality_unsupported_is_422(module_app_client):
+def test_put_quality_unsupported_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.put("/settings/quality", json={"quality": "999"})
 
@@ -518,7 +534,9 @@ def test_put_quality_unsupported_is_422(module_app_client):
     assert r.json() == {"detail": "Unsupported quality preset: 999"}
 
 
-def test_put_quality_persist_failure_is_500(client, monkeypatch):
+def test_put_quality_persist_failure_is_500(
+    client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = _replace(monkeypatch, _db(client), "set_user_setting", RuntimeError("boom"))
 
     r = client.put("/settings/quality", json={"quality": "192"})
@@ -528,7 +546,7 @@ def test_put_quality_persist_failure_is_500(client, monkeypatch):
     assert r.json() == {"detail": "Failed to persist default quality setting"}
 
 
-def test_put_quality_ok(client, monkeypatch):
+def test_put_quality_ok(client: AppClient, monkeypatch: pytest.MonkeyPatch) -> None:
     coordinator = client.app.state.encoder_coordinator
     submitted = []
     monkeypatch.setattr(coordinator, "all_uuids_fn", lambda: ["uuid-a"])
@@ -547,7 +565,7 @@ def test_put_quality_ok(client, monkeypatch):
     assert submitted == [("uuid-a", "192")]
 
 
-def test_put_quality_with_an_empty_library_is_not_warming(client):
+def test_put_quality_with_an_empty_library_is_not_warming(client: AppClient) -> None:
     r = client.put("/settings/quality", json={"quality": "192"})
 
     assert r.status_code == 200
@@ -558,7 +576,7 @@ def test_put_quality_with_an_empty_library_is_not_warming(client):
 # ── GET /tracks/{uuid} ───────────────────────────────────────────────────────
 
 
-def test_get_track_unknown_is_404(module_app_client):
+def test_get_track_unknown_is_404(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.get(f"/tracks/{UNKNOWN}")
 
@@ -566,7 +584,7 @@ def test_get_track_unknown_is_404(module_app_client):
     assert r.json() == {"detail": "Track not found"}
 
 
-def test_get_track_ok(client):
+def test_get_track_ok(client: AppClient) -> None:
     track = add_tracks_to_client(client)[0]
 
     r = client.get(f"/tracks/{track.uuid_id}")
@@ -605,7 +623,13 @@ def test_get_track_ok(client):
         "busy",
     ],
 )
-def test_patch_error_answers(client, monkeypatch, raised, status, body):
+def test_patch_error_answers(
+    client: AppClient,
+    monkeypatch: pytest.MonkeyPatch,
+    raised: Exception,
+    status: int,
+    body: dict[str, object],
+) -> None:
     calls = _replace(monkeypatch, TrackEditor, "apply_edit", raised)
 
     r = client.patch(f"/tracks/{SOME_UUID}", json={"base_revision": 1, "title": "T"})
@@ -615,7 +639,9 @@ def test_patch_error_answers(client, monkeypatch, raised, status, body):
     assert r.json() == body
 
 
-def test_patch_with_a_pending_master_swap_answers_the_saved_revision(client, monkeypatch):
+def test_patch_with_a_pending_master_swap_answers_the_saved_revision(
+    client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = _replace(monkeypatch, TrackEditor, "apply_edit", MasterSwapPending(8))
 
     r = client.patch(f"/tracks/{SOME_UUID}", json={"base_revision": 7, "title": "T"})
@@ -625,7 +651,9 @@ def test_patch_with_a_pending_master_swap_answers_the_saved_revision(client, mon
     assert r.json() == {"uuid_id": SOME_UUID, "revision": 8, "master_written": False}
 
 
-def test_patch_name_in_use_answers_409_with_its_own_code(client, monkeypatch):
+def test_patch_name_in_use_answers_409_with_its_own_code(
+    client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = _replace(monkeypatch, TrackEditor, "apply_edit", NameInUse())
 
     r = client.patch(f"/tracks/{SOME_UUID}", json={"base_revision": 1, "title": "T"})
@@ -644,7 +672,9 @@ def test_patch_name_in_use_answers_409_with_its_own_code(client, monkeypatch):
     assert set(r.json()["detail"]) == {"error", "message", "retryable"}
 
 
-def test_patch_unrelated_file_at_the_new_path_still_answers_500(client, tmp_path, monkeypatch):
+def test_patch_unrelated_file_at_the_new_path_still_answers_500(
+    client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # The real editor: an unrelated file (no track's row names it) stands where
     # the edit would put the master, so the move is refused as "not placed".
     monkeypatch.setattr(
@@ -685,7 +715,7 @@ def test_patch_unrelated_file_at_the_new_path_still_answers_500(client, tmp_path
     assert audio.read_bytes() == master_bytes
 
 
-def test_patch_revision_conflict_bytes(client, monkeypatch):
+def test_patch_revision_conflict_bytes(client: AppClient, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _replace(monkeypatch, TrackEditor, "apply_edit", RevisionConflict(SOME_UUID, 1, 7))
 
     r = client.patch(f"/tracks/{SOME_UUID}", json={"base_revision": 1, "title": "T"})
@@ -695,7 +725,9 @@ def test_patch_revision_conflict_bytes(client, monkeypatch):
     assert r.content == REVISION_CONFLICT_7
 
 
-def test_patch_other_operational_error_propagates(client, monkeypatch):
+def test_patch_other_operational_error_propagates(
+    client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = _replace(
         monkeypatch, TrackEditor, "apply_edit", sqlite3.OperationalError("disk I/O error")
     )
@@ -706,7 +738,7 @@ def test_patch_other_operational_error_propagates(client, monkeypatch):
     assert len(calls) == 1
 
 
-def test_patch_replaced_success_body(client, monkeypatch):
+def test_patch_replaced_success_body(client: AppClient, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _replace(monkeypatch, TrackEditor, "apply_edit", (5, True))
 
     r = client.patch(f"/tracks/{SOME_UUID}", json={"base_revision": 1, "title": "T"})
@@ -716,7 +748,7 @@ def test_patch_replaced_success_body(client, monkeypatch):
     assert r.json() == {"uuid_id": SOME_UUID, "revision": 5, "master_written": True}
 
 
-def test_patch_real_db_only_edit(client):
+def test_patch_real_db_only_edit(client: AppClient) -> None:
     track = add_tracks_to_client(client)[0]
     before = client.app.state.admin_library.get_track_by_uuid(track.uuid_id)
 
@@ -818,7 +850,13 @@ def test_patch_real_db_only_edit(client):
         "busy",
     ],
 )
-def test_post_job_error_answers(client, monkeypatch, raised, status, body):
+def test_post_job_error_answers(
+    client: AppClient,
+    monkeypatch: pytest.MonkeyPatch,
+    raised: Exception,
+    status: int,
+    body: dict[str, object],
+) -> None:
     calls = _replace(monkeypatch, ConversionOrchestrator, "enqueue", raised)
 
     r = _post_job(client, SOME_UUID, "aac", 1, 192)
@@ -828,7 +866,9 @@ def test_post_job_error_answers(client, monkeypatch, raised, status, body):
     assert r.json() == body
 
 
-def test_a_conversion_short_of_disk_names_the_size_in_units(client, monkeypatch):
+def test_a_conversion_short_of_disk_names_the_size_in_units(
+    client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     ledger = client.app.state.storage_ledger
     monkeypatch.setattr(ledger, "_disk_usage", lambda _p: SimpleNamespace(free=0))
     monkeypatch.setattr(ledger, "_floor", 1)
@@ -841,7 +881,9 @@ def test_a_conversion_short_of_disk_names_the_size_in_units(client, monkeypatch)
     assert refused.value.needed == 734003200
 
 
-def test_post_job_revision_conflict_bytes(client, monkeypatch):
+def test_post_job_revision_conflict_bytes(
+    client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = _replace(
         monkeypatch, ConversionOrchestrator, "enqueue", RevisionConflict(SOME_UUID, 1, 7)
     )
@@ -853,7 +895,9 @@ def test_post_job_revision_conflict_bytes(client, monkeypatch):
     assert r.content == REVISION_CONFLICT_7
 
 
-def test_post_job_other_operational_error_propagates(client, monkeypatch):
+def test_post_job_other_operational_error_propagates(
+    client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = _replace(
         monkeypatch, ConversionOrchestrator, "enqueue", sqlite3.OperationalError("disk I/O error")
     )
@@ -864,7 +908,7 @@ def test_post_job_other_operational_error_propagates(client, monkeypatch):
     assert len(calls) == 1
 
 
-def test_post_job_queued_job_full_body(client, tmp_path):
+def test_post_job_queued_job_full_body(client: AppClient, tmp_path: Path) -> None:
     held = _hold_worker(client)
     track = _add_convertible_track(client, tmp_path, codec="flac")
 
@@ -900,7 +944,9 @@ def test_post_job_queued_job_full_body(client, tmp_path):
         ({"status": ","}, "unsupported job status: ,"),
     ],
 )
-def test_jobs_bad_filter_is_422(module_app_client, params, detail):
+def test_jobs_bad_filter_is_422(
+    module_app_client: AppClient, params: dict[str, str], detail: str
+) -> None:
     client = module_app_client
     r = client.get("/jobs", params=params)
 
@@ -908,7 +954,7 @@ def test_jobs_bad_filter_is_422(module_app_client, params, detail):
     assert r.json() == {"detail": detail}
 
 
-def test_jobs_busy_is_503(client, monkeypatch):
+def test_jobs_busy_is_503(client: AppClient, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _replace(
         monkeypatch,
         _db(client),
@@ -923,7 +969,7 @@ def test_jobs_busy_is_503(client, monkeypatch):
     assert r.json() == BUSY
 
 
-def test_jobs_negative_cursor_is_422(module_app_client):
+def test_jobs_negative_cursor_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.get("/jobs", params={"cursor": -1})
 
@@ -941,7 +987,7 @@ def test_jobs_negative_cursor_is_422(module_app_client):
     }
 
 
-def test_jobs_empty(module_app_client):
+def test_jobs_empty(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.get("/jobs")
 
@@ -949,7 +995,7 @@ def test_jobs_empty(module_app_client):
     assert r.json() == {"data": [], "nextCursor": None}
 
 
-def test_delete_unknown_job(module_app_client):
+def test_delete_unknown_job(module_app_client: AppClient) -> None:
     client = module_app_client
     r = client.delete("/jobs/999999")
 
@@ -969,7 +1015,7 @@ def test_delete_unknown_job(module_app_client):
         ("POST", "/jobs"),
     ],
 )
-def test_oversized_body_is_413(module_app_client, method, path):
+def test_oversized_body_is_413(module_app_client: AppClient, method: str, path: str) -> None:
     client = module_app_client
     r = client.request(
         method, path, content=OVERSIZED_BODY, headers={"Content-Type": "application/json"}
@@ -990,7 +1036,9 @@ def _app_folders(name: str) -> dict:
     }
 
 
-def test_two_apps_in_one_process_each_advertise_their_own_signup_switch(open_app_client):
+def test_two_apps_in_one_process_each_advertise_their_own_signup_switch(
+    open_app_client: OpenAppClient,
+) -> None:
     """The test fixture imports ``app.main`` and ``app.config`` afresh for each
     app while router modules stay loaded: a route that kept the settings of the
     first app it met would answer the second app with the first app's values."""
@@ -1002,7 +1050,9 @@ def test_two_apps_in_one_process_each_advertise_their_own_signup_switch(open_app
     assert answers == [True, False]
 
 
-def test_two_apps_in_one_process_each_answer_their_own_configured_quality(open_app_client):
+def test_two_apps_in_one_process_each_answer_their_own_configured_quality(
+    open_app_client: OpenAppClient,
+) -> None:
     """As above, for the configured default quality a user without a stored
     setting gets (the master admin's is stored at start-up)."""
     answers = []
@@ -1024,14 +1074,16 @@ def test_two_apps_in_one_process_each_answer_their_own_configured_quality(open_a
 
 
 @pytest.mark.parametrize("job_id", ["99999999999999999999", "-99999999999999999999"])
-def test_delete_job_with_an_id_beyond_sqlite_integers_is_a_no_op(module_app_client, job_id):
+def test_delete_job_with_an_id_beyond_sqlite_integers_is_a_no_op(
+    module_app_client: AppClient, job_id: str
+) -> None:
     r = module_app_client.delete(f"/jobs/{job_id}")
 
     assert r.status_code == 200
     assert r.json() == {"cancelled": False}
 
 
-def test_jobs_cursor_beyond_sqlite_integers_is_422(module_app_client):
+def test_jobs_cursor_beyond_sqlite_integers_is_422(module_app_client: AppClient) -> None:
     r = module_app_client.get("/jobs", params={"cursor": "99999999999999999999"})
 
     assert r.status_code == 422

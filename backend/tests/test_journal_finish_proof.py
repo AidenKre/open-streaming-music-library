@@ -18,13 +18,16 @@ lives there.
 
 import contextlib
 import logging
+from pathlib import Path
 
 import pytest
 
+from app.models.track import Track
 from app.services.journal_recovery import reconcile_one
 from app.services.track_editor import finish_kept_journal_rows
 from app.services.track_editor import reconcile_journal as _reconcile_journal
 from app.services.track_locks import TrackLocks
+from tests.owned_database import OwnedTestDatabase
 from tests.test_journal_settle import fake_read
 from tests.track_editor_fixtures import _add_track, _db
 
@@ -35,16 +38,18 @@ COMBOS = [(o, n, t) for o in (1, 0) for n in (1, 0) for t in (1, 0)]
 OLD, MOVED, STAGED = b"A|old master", b"A|moved master", b"A|staged copy"
 
 
-def reconcile_journal(db, music_dir):
+def reconcile_journal(db: OwnedTestDatabase, music_dir: Path) -> None:
     return _reconcile_journal(db, music_dir, read_audio=fake_read)
 
 
-def _combo_id(combo):
+def _combo_id(combo: tuple[int, int, int]) -> str:
     o, n, t = combo
     return f"old{o}-new{n}-temp{t}"
 
 
-def _world(tmp_path, *, db_at, old, new, temp):
+def _world(
+    tmp_path: Path, *, db_at: str, old: int, new: int, temp: int
+) -> tuple[OwnedTestDatabase, Path, Path, Path, Track]:
     """A track whose move from ``Old/song.flac`` to ``New/song.m4a`` was journaled;
     the database points at ``db_at`` ("old" or "new"); each file exists or not."""
     db = _db(tmp_path)
@@ -67,11 +72,13 @@ def _world(tmp_path, *, db_at, old, new, temp):
     return db, old_p, new_p, temp_p, track
 
 
-def _journal(db, intent, track, old, new, temp):
+def _journal(
+    db: OwnedTestDatabase, intent: str, track: Track, old: Path, new: Path, temp: Path
+) -> None:
     db.insert_journal_entry(intent, track.uuid_id, str(old), str(new), str(temp))
 
 
-def _operator_lines(caplog):
+def _operator_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.name == OPERATOR]
 
 
@@ -79,7 +86,9 @@ def _operator_lines(caplog):
 
 
 @pytest.mark.parametrize("intent", INTENTS)
-def test_a_lost_rename_after_the_commit_puts_the_staged_copy_in_place(tmp_path, intent, caplog):
+def test_a_lost_rename_after_the_commit_puts_the_staged_copy_in_place(
+    tmp_path: Path, intent: str, caplog: pytest.LogCaptureFixture
+) -> None:
     """The database committed the move, the rename did not reach the disk: the
     staged copy is put where the database points, then the old master goes by
     proof (the move is now complete). Never both copies lost; no path in the log."""
@@ -118,8 +127,8 @@ FINISH = {
 @pytest.mark.parametrize("intent", INTENTS)
 @pytest.mark.parametrize("recovery", ["startup", "finisher-then-startup"])
 def test_finishing_a_committed_row_deletes_only_with_proof_and_settles_the_rest(
-    tmp_path, combo, intent, recovery
-):
+    tmp_path: Path, combo: tuple[int, int, int], intent: str, recovery: str
+) -> None:
     o, n, t = combo
     db, old, new, temp, track = _world(tmp_path, db_at="new", old=o, new=n, temp=t)
     _journal(db, intent, track, old, new, temp)
@@ -145,7 +154,7 @@ def test_finishing_a_committed_row_deletes_only_with_proof_and_settles_the_rest(
 
 
 @pytest.mark.parametrize("intent", INTENTS)
-def test_a_new_path_that_is_not_a_regular_file_is_no_proof(tmp_path, intent):
+def test_a_new_path_that_is_not_a_regular_file_is_no_proof(tmp_path: Path, intent: str) -> None:
     """A folder (or anything that is not a regular file) at ``new_path`` is not the
     moved master: nothing is deleted, the old master is adopted, the folder stays."""
     db, old, new, temp, track = _world(tmp_path, db_at="new", old=1, new=0, temp=0)
@@ -162,8 +171,8 @@ def test_a_new_path_that_is_not_a_regular_file_is_no_proof(tmp_path, intent):
 
 @pytest.mark.parametrize("intent", INTENTS)
 def test_runtime_recovery_never_deletes_the_staged_copy_of_a_move_that_did_not_land(
-    tmp_path, intent
-):
+    tmp_path: Path, intent: str
+) -> None:
     """The runtime case: old master gone, new file missing, staged copy left.
     Recovery inside a running server must not delete that last copy either."""
     db, old, new, temp, track = _world(tmp_path, db_at="new", old=0, new=0, temp=1)
@@ -178,7 +187,9 @@ def test_runtime_recovery_never_deletes_the_staged_copy_of_a_move_that_did_not_l
 
 
 @pytest.mark.parametrize("intent", INTENTS)
-def test_the_idle_finisher_keeps_an_unproven_row_and_logs_it_once(tmp_path, intent, caplog):
+def test_the_idle_finisher_keeps_an_unproven_row_and_logs_it_once(
+    tmp_path: Path, intent: str, caplog: pytest.LogCaptureFixture
+) -> None:
     db, old, new, temp, track = _world(tmp_path, db_at="new", old=1, new=0, temp=0)
     _journal(db, intent, track, old, new, temp)
     caplog.set_level("WARNING", logger="app.services.track_editor")
@@ -195,7 +206,7 @@ def test_the_idle_finisher_keeps_an_unproven_row_and_logs_it_once(tmp_path, inte
 
 
 @pytest.mark.parametrize("intent", INTENTS)
-def test_a_settled_lost_rename_stays_settled_at_the_next_start(tmp_path, intent):
+def test_a_settled_lost_rename_stays_settled_at_the_next_start(tmp_path: Path, intent: str) -> None:
     """The first start settles a row whose rename was lost, putting the staged
     copy at ``new_path``; a second start changes nothing."""
     db, old, new, temp, track = _world(tmp_path, db_at="new", old=1, new=0, temp=1)
@@ -213,7 +224,9 @@ def test_a_settled_lost_rename_stays_settled_at_the_next_start(tmp_path, intent)
 
 @pytest.mark.parametrize("n,t", [(1, 1), (1, 0), (0, 1), (0, 0)])
 @pytest.mark.parametrize("intent", INTENTS)
-def test_the_undo_of_an_uncommitted_move_leaves_only_the_old_master(tmp_path, intent, n, t):
+def test_the_undo_of_an_uncommitted_move_leaves_only_the_old_master(
+    tmp_path: Path, intent: str, n: int, t: int
+) -> None:
     """With the old master in place, the undo removes the row's own copy at
     ``new_path`` (the staged copy was consumed: rule a); a file there while the
     staged copy is present goes to the content rule (here the same audio: rule b);
@@ -243,8 +256,8 @@ UNDO_ROWS = [(1, 1), (1, 0), (0, 1)]  # state-table rows 5, 6, 7
 @pytest.mark.parametrize("intent", INTENTS)
 @pytest.mark.parametrize("recovery", ["startup", "finisher-then-startup"])
 def test_undoing_a_move_whose_old_master_is_missing_adopts_a_copy(
-    tmp_path, intent, n, t, recovery, caplog
-):
+    tmp_path: Path, intent: str, n: int, t: int, recovery: str, caplog: pytest.LogCaptureFixture
+) -> None:
     db, old, new, temp, track = _world(tmp_path, db_at="old", old=0, new=n, temp=t)
     _journal(db, intent, track, old, new, temp)
     recovered = new.with_name("song (recovered 1).m4a")
@@ -269,7 +282,9 @@ def test_undoing_a_move_whose_old_master_is_missing_adopts_a_copy(
 
 
 @pytest.mark.parametrize("intent", INTENTS)
-def test_undoing_a_row_with_nothing_left_to_delete_still_drops_it(tmp_path, intent):
+def test_undoing_a_row_with_nothing_left_to_delete_still_drops_it(
+    tmp_path: Path, intent: str
+) -> None:
     """Guard, state-table row 8: no file anywhere, nothing to delete; unchanged."""
     db, old, new, temp, track = _world(tmp_path, db_at="old", old=0, new=0, temp=0)
     _journal(db, intent, track, old, new, temp)
@@ -280,7 +295,9 @@ def test_undoing_a_row_with_nothing_left_to_delete_still_drops_it(tmp_path, inte
 
 
 @pytest.mark.parametrize("intent", INTENTS)
-def test_a_row_whose_track_moved_on_to_a_missing_master_adopts_the_staged_copy(tmp_path, intent):
+def test_a_row_whose_track_moved_on_to_a_missing_master_adopts_the_staged_copy(
+    tmp_path: Path, intent: str
+) -> None:
     """State-table M6: the database points elsewhere (a later move) and no file is
     there; the staged copy is put there, the copy at ``new_path`` has the same audio."""
     db = _db(tmp_path)
@@ -307,8 +324,8 @@ def test_a_row_whose_track_moved_on_to_a_missing_master_adopts_the_staged_copy(t
 
 @pytest.mark.parametrize("intent", ["inplace", "convert"])
 def test_an_in_place_row_of_a_track_whose_master_is_missing_adopts_its_staged_copy(
-    tmp_path, intent
-):
+    tmp_path: Path, intent: str
+) -> None:
     """State-table I5 with the track's current master missing: the staged copy may
     be the track's last audio, so it is put where the track points."""
     db = _db(tmp_path)
@@ -330,7 +347,7 @@ def test_an_in_place_row_of_a_track_whose_master_is_missing_adopts_its_staged_co
 
 
 @pytest.mark.parametrize("intent", INTENTS)
-def test_a_symlink_at_new_path_is_no_proof_even_to_a_real_file(tmp_path, intent):
+def test_a_symlink_at_new_path_is_no_proof_even_to_a_real_file(tmp_path: Path, intent: str) -> None:
     """The proof reads the name itself (lstat), never a link's target.
     The old master is then compared with the linked file: other audio, so it is
     kept as a track of its own."""
@@ -351,8 +368,8 @@ def test_a_symlink_at_new_path_is_no_proof_even_to_a_real_file(tmp_path, intent)
 
 @pytest.mark.parametrize("intent", INTENTS)
 def test_undoing_when_the_database_points_at_a_folder_deletes_nothing_it_cannot_prove(
-    tmp_path, intent
-):
+    tmp_path: Path, intent: str
+) -> None:
     """A folder where the old master should be is not the track's audio.
     The staged copy is adopted under the recovered name (new_path is taken); the
     copy at new_path has the same audio; the folder stays."""

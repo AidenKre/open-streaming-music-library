@@ -7,6 +7,8 @@ users' libraries in plain SQL (users 1 and 2).
 """
 
 import sqlite3
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -15,7 +17,7 @@ from tests.schema_fixtures import INIT_SQL, connect, make_two_user_database
 
 
 @pytest.fixture
-def fresh(tmp_path):
+def fresh(tmp_path: Path) -> Path:
     """A fresh database holding two users' libraries (users 1 and 2)."""
     path = tmp_path / "database.db"
     make_two_user_database(path)
@@ -25,8 +27,8 @@ def fresh(tmp_path):
 # --- lastfm_connections -----------------------------------------------------------------------
 
 
-def _connection(conn, owner, **values):
-    row = {
+def _connection(conn: sqlite3.Connection, owner: int | None, **values: object) -> None:
+    row: dict[str, object] = {
         "owner_id": owner,
         "connection_id": None,
         "account_name": None,
@@ -52,7 +54,7 @@ def _connection(conn, owner, **values):
 BOUND = {"connection_id": "c-1", "account_name": "rj", "session_key_enc": "enc-key"}
 
 
-def test_the_connection_table_has_the_spec_columns(fresh):
+def test_the_connection_table_has_the_spec_columns(fresh: Path) -> None:
     conn = sqlite3.connect(fresh)
     try:
         columns = [r[1] for r in conn.execute("PRAGMA table_info('lastfm_connections')")]
@@ -74,7 +76,7 @@ def test_the_connection_table_has_the_spec_columns(fresh):
     )
 
 
-def test_each_user_holds_at_most_one_connection(fresh):
+def test_each_user_holds_at_most_one_connection(fresh: Path) -> None:
     conn = connect(fresh)
     try:
         _connection(conn, 1, **BOUND)
@@ -86,7 +88,7 @@ def test_each_user_holds_at_most_one_connection(fresh):
 
 
 @pytest.mark.parametrize("owner", [None, 99])
-def test_a_connection_needs_a_real_owner(fresh, owner):
+def test_a_connection_needs_a_real_owner(fresh: Path, owner: int | None) -> None:
     conn = connect(fresh)
     try:
         with pytest.raises(sqlite3.IntegrityError):
@@ -95,7 +97,7 @@ def test_a_connection_needs_a_real_owner(fresh, owner):
         conn.close()
 
 
-def test_the_owner_column_has_no_default(fresh):
+def test_the_owner_column_has_no_default(fresh: Path) -> None:
     conn = sqlite3.connect(fresh)
     try:
         info = {r[1]: r for r in conn.execute("PRAGMA table_info('lastfm_connections')")}
@@ -105,7 +107,7 @@ def test_the_owner_column_has_no_default(fresh):
     assert info["owner_id"][4] is None  # no default
 
 
-def test_a_new_row_is_neither_opted_in_nor_awaiting_repair(fresh):
+def test_a_new_row_is_neither_opted_in_nor_awaiting_repair(fresh: Path) -> None:
     conn = connect(fresh)
     try:
         conn.execute(
@@ -130,7 +132,9 @@ def test_a_new_row_is_neither_opted_in_nor_awaiting_repair(fresh):
         {"account_name": "rj", "session_key_enc": "enc-key"},
     ],
 )
-def test_a_bound_account_has_its_id_name_and_key_together(fresh, values):
+def test_a_bound_account_has_its_id_name_and_key_together(
+    fresh: Path, values: dict[str, str]
+) -> None:
     conn = connect(fresh)
     try:
         with pytest.raises(sqlite3.IntegrityError):
@@ -141,7 +145,9 @@ def test_a_bound_account_has_its_id_name_and_key_together(fresh, values):
 
 
 @pytest.mark.parametrize("values", [{"pending_token_enc": "t"}, {"pending_token_expires_at": 5}])
-def test_a_pending_token_has_its_expiry_and_vice_versa(fresh, values):
+def test_a_pending_token_has_its_expiry_and_vice_versa(
+    fresh: Path, values: dict[str, str | int]
+) -> None:
     conn = connect(fresh)
     try:
         with pytest.raises(sqlite3.IntegrityError):
@@ -151,7 +157,7 @@ def test_a_pending_token_has_its_expiry_and_vice_versa(fresh, values):
         conn.close()
 
 
-def test_opting_in_needs_a_session_key(fresh):
+def test_opting_in_needs_a_session_key(fresh: Path) -> None:
     conn = connect(fresh)
     try:
         with pytest.raises(sqlite3.IntegrityError):
@@ -161,7 +167,7 @@ def test_opting_in_needs_a_session_key(fresh):
         conn.close()
 
 
-def test_opt_in_and_needs_reconnect_are_independent_facts(fresh):
+def test_opt_in_and_needs_reconnect_are_independent_facts(fresh: Path) -> None:
     """Nothing that changes one changes the other."""
     conn = connect(fresh)
     try:
@@ -178,7 +184,7 @@ def test_opt_in_and_needs_reconnect_are_independent_facts(fresh):
 
 @pytest.mark.parametrize("column", ["opted_in", "needs_reconnect"])
 @pytest.mark.parametrize("value", [2, -1, None])
-def test_the_flags_are_zero_or_one(fresh, column, value):
+def test_the_flags_are_zero_or_one(fresh: Path, column: str, value: int | None) -> None:
     conn = connect(fresh)
     try:
         with pytest.raises(sqlite3.IntegrityError):
@@ -188,7 +194,7 @@ def test_the_flags_are_zero_or_one(fresh, column, value):
 
 
 @pytest.mark.parametrize("column", ["created_at", "updated_at"])
-def test_a_connection_records_its_times(fresh, column):
+def test_a_connection_records_its_times(fresh: Path, column: str) -> None:
     conn = connect(fresh)
     try:
         with pytest.raises(sqlite3.IntegrityError):
@@ -202,8 +208,10 @@ def test_a_connection_records_its_times(fresh, column):
 PAYLOAD = '{"artist": "Radiohead", "track": "Lucky", "timestamp": 1700000000}'
 
 
-def _outbox(conn, owner, event="e1", **values):
-    row = {
+def _outbox(
+    conn: sqlite3.Connection, owner: int | None, event: str = "e1", /, **values: object
+) -> None:
+    row: dict[str, object] = {
         "event_uuid": event,
         "owner_id": owner,
         "payload": PAYLOAD,
@@ -225,7 +233,7 @@ def _outbox(conn, owner, event="e1", **values):
     )
 
 
-def test_the_outbox_table_has_the_spec_columns(fresh):
+def test_the_outbox_table_has_the_spec_columns(fresh: Path) -> None:
     conn = sqlite3.connect(fresh)
     try:
         columns = [r[1] for r in conn.execute("PRAGMA table_info('scrobble_outbox')")]
@@ -247,7 +255,7 @@ def test_the_outbox_table_has_the_spec_columns(fresh):
     )
 
 
-def test_an_event_is_queued_at_most_once(fresh):
+def test_an_event_is_queued_at_most_once(fresh: Path) -> None:
     """``event_uuid`` is the primary key, for every owner."""
     conn = connect(fresh)
     try:
@@ -261,7 +269,7 @@ def test_an_event_is_queued_at_most_once(fresh):
 
 
 @pytest.mark.parametrize("owner", [None, 99])
-def test_an_outbox_row_needs_a_real_owner(fresh, owner):
+def test_an_outbox_row_needs_a_real_owner(fresh: Path, owner: int | None) -> None:
     conn = connect(fresh)
     try:
         with pytest.raises(sqlite3.IntegrityError):
@@ -270,7 +278,7 @@ def test_an_outbox_row_needs_a_real_owner(fresh, owner):
         conn.close()
 
 
-def test_the_outbox_owner_column_has_no_default(fresh):
+def test_the_outbox_owner_column_has_no_default(fresh: Path) -> None:
     conn = sqlite3.connect(fresh)
     try:
         info = {r[1]: r for r in conn.execute("PRAGMA table_info('scrobble_outbox')")}
@@ -279,7 +287,7 @@ def test_the_outbox_owner_column_has_no_default(fresh):
     assert info["owner_id"][3] == 1 and info["owner_id"][4] is None
 
 
-def test_a_new_row_is_pending_untried_and_batchable(fresh):
+def test_a_new_row_is_pending_untried_and_batchable(fresh: Path) -> None:
     conn = connect(fresh)
     try:
         conn.execute(
@@ -295,7 +303,7 @@ def test_a_new_row_is_pending_untried_and_batchable(fresh):
 
 
 @pytest.mark.parametrize("payload", [None, "", "not json", '{"artist": ', "[1]", '"text"', "3"])
-def test_the_payload_is_a_stored_json_object(fresh, payload):
+def test_the_payload_is_a_stored_json_object(fresh: Path, payload: str | None) -> None:
     conn = connect(fresh)
     try:
         with pytest.raises(sqlite3.IntegrityError):
@@ -304,7 +312,7 @@ def test_the_payload_is_a_stored_json_object(fresh, payload):
         conn.close()
 
 
-def test_the_frozen_payload_is_kept_exactly(fresh):
+def test_the_frozen_payload_is_kept_exactly(fresh: Path) -> None:
     """The sender sends what was stored: no column links a row to the track
     it came from, so a later rename cannot change it."""
     payload = '{"track":"Café \u2019&+%=[]","artist":"レディオヘッド \U0001f3b5","timestamp":1}'
@@ -350,7 +358,9 @@ def test_the_frozen_payload_is_kept_exactly(fresh):
         ("dropped", "gave_up", 2000, False),
     ],
 )
-def test_the_status_result_code_and_done_time_fit_together(fresh, status, result_code, done_at, ok):
+def test_the_status_result_code_and_done_time_fit_together(
+    fresh: Path, status: str, result_code: str | None, done_at: int | None, ok: bool
+) -> None:
     conn = connect(fresh)
     try:
         if ok:
@@ -373,7 +383,9 @@ def test_the_status_result_code_and_done_time_fit_together(fresh, status, result
         ("created_at", None),
     ],
 )
-def test_counters_flags_and_times_are_well_formed(fresh, column, value):
+def test_counters_flags_and_times_are_well_formed(
+    fresh: Path, column: str, value: int | None
+) -> None:
     conn = connect(fresh)
     try:
         with pytest.raises(sqlite3.IntegrityError):
@@ -386,7 +398,7 @@ def test_counters_flags_and_times_are_well_formed(fresh, column, value):
 # tests/test_lastfm_outbox_plans.py, on the SQL the product runs.
 
 
-def _index_columns(path, name):
+def _index_columns(path: Path, name: str) -> list[Any]:
     conn = sqlite3.connect(path)
     try:
         return [r[2] for r in conn.execute(f"PRAGMA index_info('{name}')")]
@@ -394,7 +406,7 @@ def _index_columns(path, name):
         conn.close()
 
 
-def test_the_owner_index_leads_with_the_owner(fresh):
+def test_the_owner_index_leads_with_the_owner(fresh: Path) -> None:
     assert _index_columns(fresh, "idx_scrobble_outbox_owner") == [
         "owner_id",
         "status",
@@ -402,7 +414,7 @@ def test_the_owner_index_leads_with_the_owner(fresh):
     ]
 
 
-def test_the_due_index_holds_only_pending_rows(fresh):
+def test_the_due_index_holds_only_pending_rows(fresh: Path) -> None:
     """The sender's due scan: per user, the earliest-queued
     pending row whose listen time has arrived. The partial index holds only
     pending rows."""
@@ -421,7 +433,7 @@ def test_the_due_index_holds_only_pending_rows(fresh):
     assert "WHERE status = 'pending'" in " ".join(partial.split())
 
 
-def _index_sql(path, name):
+def _index_sql(path: Path, name: str) -> str:
     conn = sqlite3.connect(path)
     try:
         return " ".join(
@@ -433,7 +445,7 @@ def _index_sql(path, name):
         conn.close()
 
 
-def test_the_index_of_rows_to_send_alone_holds_only_those_rows(fresh):
+def test_the_index_of_rows_to_send_alone_holds_only_those_rows(fresh: Path) -> None:
     """The read of the next row to send alone walks only such rows; an index
     of every outbox row would give the same plan text and walk them all."""
     assert _index_columns(fresh, "idx_scrobble_outbox_alone") == [
@@ -447,14 +459,14 @@ def test_the_index_of_rows_to_send_alone_holds_only_those_rows(fresh):
     )
 
 
-def test_the_index_of_done_rows_holds_only_rows_that_are_done(fresh):
+def test_the_index_of_done_rows_holds_only_rows_that_are_done(fresh: Path) -> None:
     """The prune reads only the done rows; an index of every outbox row would
     give the same plan text and hold the pending rows too."""
     assert _index_columns(fresh, "idx_scrobble_outbox_done") == ["done_at"]
     assert _index_sql(fresh, "idx_scrobble_outbox_done").endswith("WHERE status <> 'pending'")
 
 
-def test_the_due_scan_finds_the_earliest_queued_row_per_user(fresh):
+def test_the_due_scan_finds_the_earliest_queued_row_per_user(fresh: Path) -> None:
     """``list_due_lastfm_owners`` (the product's query, not one written
     here). A user is due once their earliest-queued pending row whose listen
     time has arrived was queued by ``queued_by``; a future listen and a sent
@@ -473,7 +485,7 @@ def test_the_due_scan_finds_the_earliest_queued_row_per_user(fresh):
         conn.close()
     db = Database(DatabaseContext(database_path=fresh, init_sql_path=INIT_SQL))
 
-    def due(queued_by):
+    def due(queued_by: int) -> list[int]:
         return db.list_due_lastfm_owners(listened_by_s=40, queued_by=queued_by)
 
     assert due(99) == []  # "c" (future) or "d" (sent) would make user 1 due

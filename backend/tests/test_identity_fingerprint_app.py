@@ -9,20 +9,27 @@ App tests run with ``AUDIO_FINGERPRINT_BACKEND=off`` unless they ask.
 
 import sqlite3
 import uuid as uuid_mod
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import Settings
 from app.services import fingerprinter as fingerprinter_mod
 from app.services import identity_worker as identity_worker_mod
 from app.services import pipeline as pipeline_mod
+from app.services.identity_worker import AudioIdentityWorker
+from app.services.ingestion import Ingestor
+from app.services.organizer import Organizer
+from tests.conftest import ConfigureApp
 from tests.identity_worker_fakes import FakeFingerprinter
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
 WATCH = {"ENABLE_FILE_WATCHER": "true"}
 
 
-def _add_track(db_path, owner_id, fp_state):
+def _add_track(db_path: Path, owner_id: int, fp_state: str) -> str:
     uuid_id = str(uuid_mod.uuid4())
     conn = sqlite3.connect(db_path)
     try:
@@ -46,7 +53,7 @@ def _add_track(db_path, owner_id, fp_state):
     return uuid_id
 
 
-def _fp_state(db_path, uuid_id):
+def _fp_state(db_path: Path, uuid_id: str) -> str:
     conn = sqlite3.connect(db_path)
     try:
         return conn.execute(
@@ -57,12 +64,12 @@ def _fp_state(db_path, uuid_id):
 
 
 @pytest.fixture
-def fake_detect(monkeypatch):
+def fake_detect(monkeypatch: pytest.MonkeyPatch) -> tuple[FakeFingerprinter, list[Settings]]:
     """detect_fingerprinter replaced by one that finds a fake fingerprinter."""
     found = FakeFingerprinter()
     calls = []
 
-    def detect(settings):
+    def detect(settings: Settings) -> FakeFingerprinter:
         calls.append(settings)
         return found
 
@@ -71,18 +78,18 @@ def fake_detect(monkeypatch):
 
 
 @pytest.fixture
-def spies(monkeypatch):
+def spies(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
     """Record the reconcile's and the pipelines' fingerprint arguments."""
     seen = {"reconcile": [], "pipeline": [], "order": []}
-    real_reconcile = identity_worker_mod.reconcile_audio_identity
-    real_pipeline = pipeline_mod.make_pipeline
+    real_reconcile: Callable[..., None] = identity_worker_mod.reconcile_audio_identity
+    real_pipeline: Callable[..., tuple[Organizer, Ingestor]] = pipeline_mod.make_pipeline
 
-    def reconcile(*args, **kwargs):
+    def reconcile(*args: object, **kwargs: object) -> None:
         seen["reconcile"].append(kwargs)
         seen["order"].append("reconcile")
         return real_reconcile(*args, **kwargs)
 
-    def make_pipeline(*args, **kwargs):
+    def make_pipeline(*args: object, **kwargs: object) -> tuple[Organizer, Ingestor]:
         seen["pipeline"].append(kwargs.get("fingerprinter_present"))
         seen["order"].append("pipeline")
         return real_pipeline(*args, **kwargs)
@@ -93,8 +100,8 @@ def spies(monkeypatch):
 
 
 def test_with_fingerprinting_off_there_is_no_fingerprinter_and_writers_say_unavailable(
-    configure_app, spies
-):
+    configure_app: ConfigureApp, spies: dict[str, list]
+) -> None:
     with TestClient(configure_app(env=WATCH).app) as c:
         assert c.app.state.fingerprinter is None
         db_path = c.app.state.database.context.database_path
@@ -110,8 +117,10 @@ def test_with_fingerprinting_off_there_is_no_fingerprinter_and_writers_say_unava
 
 
 def test_the_detected_fingerprinter_is_stored_once_before_reconcile_and_pipelines(
-    configure_app, fake_detect, spies
-):
+    configure_app: ConfigureApp,
+    fake_detect: tuple[FakeFingerprinter, list[Settings]],
+    spies: dict[str, list],
+) -> None:
     found, calls = fake_detect
     with TestClient(configure_app(env=WATCH).app) as c:
         assert c.app.state.fingerprinter is found
@@ -126,7 +135,9 @@ def test_the_detected_fingerprinter_is_stored_once_before_reconcile_and_pipeline
     assert spies["order"][0] == "reconcile"
 
 
-def test_a_fingerprinter_appearing_at_startup_queues_unavailable_prints(configure_app, fake_detect):
+def test_a_fingerprinter_appearing_at_startup_queues_unavailable_prints(
+    configure_app: ConfigureApp, fake_detect: tuple[FakeFingerprinter, list[Settings]]
+) -> None:
     with TestClient(configure_app().app) as c:
         db_path = c.app.state.database.context.database_path
         owner = c.app.state.admin_user_id
@@ -136,12 +147,19 @@ def test_a_fingerprinter_appearing_at_startup_queues_unavailable_prints(configur
     assert _fp_state(db_path, parked) == "pending"
 
 
-def test_the_worker_gets_the_fingerprinter(configure_app, fake_detect, monkeypatch):
+def test_the_worker_gets_the_fingerprinter(
+    configure_app: ConfigureApp,
+    fake_detect: tuple[FakeFingerprinter, list[Settings]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     found, _ = fake_detect
     built = []
-    real = identity_worker_mod.AudioIdentityWorker
 
-    def capture(*args, **kwargs):
+    def capture(
+        *args: object,
+        real: Callable[..., AudioIdentityWorker] = identity_worker_mod.AudioIdentityWorker,
+        **kwargs: object,
+    ) -> AudioIdentityWorker:
         built.append(kwargs)
         return real(*args, **kwargs)
 

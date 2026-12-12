@@ -6,13 +6,16 @@ blanked; these replies do not quote the track. Nothing about a notice is
 stored. Made-up values only."""
 
 import logging
+from collections.abc import Callable
+from pathlib import Path
+from typing import NoReturn
 
 import httpx
 import pytest
 
 from tests import lastfm_secrets as planted
 from tests.lastfm_fake import failed, ok_now_playing, xml_reply
-from tests.lastfm_sender_rig import add_track, connect_user, query, session_key_for
+from tests.lastfm_sender_rig import SenderRig, add_track, connect_user, query, session_key_for
 from tests.lastfm_sender_rig import echo_secrets as _echo
 
 TITLE = "Zqx-Title-Marker"
@@ -34,7 +37,9 @@ ANSWERS = {
 }
 
 
-def _assert_clean(tmp_path, caplog, capsys):
+def _assert_clean(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
     secrets = (*planted.ALL, session_key_for("ana"))
     planted.assert_no_secret(caplog.text, "captured logs", secrets)
     captured = capsys.readouterr()
@@ -52,8 +57,12 @@ def _assert_clean(tmp_path, caplog, capsys):
 
 @pytest.mark.parametrize("answer", ANSWERS.values(), ids=ANSWERS.keys())
 def test_no_answer_puts_a_secret_or_a_track_field_in_a_log_and_nothing_is_stored(
-    tmp_path, rig, caplog, capsys, answer
-):
+    tmp_path: Path,
+    rig: SenderRig,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    answer: Callable[[], httpx.Response | BaseException],
+) -> None:
     caplog.set_level(logging.DEBUG)
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(
@@ -69,15 +78,19 @@ def test_no_answer_puts_a_secret_or_a_track_field_in_a_log_and_nothing_is_stored
 
 
 def test_an_error_while_sending_a_notice_logs_its_class_only(
-    tmp_path, rig, caplog, capsys, monkeypatch
-):
+    tmp_path: Path,
+    rig: SenderRig,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     caplog.set_level(logging.DEBUG)
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(
         ana, add_track(rig, tmp_path, ana, title=TITLE, artist=ARTIST, album=ALBUM)
     )
 
-    def broken(**kwargs):
+    def broken(**kwargs: object) -> NoReturn:
         raise RuntimeError(f"{TITLE} {ARTIST} {planted.SESSION_KEY}")
 
     monkeypatch.setattr(rig.db, "read_lastfm_now_playing", broken)
@@ -91,7 +104,12 @@ def test_an_error_while_sending_a_notice_logs_its_class_only(
     assert len(rig.sender.notices) == 0
 
 
-def test_an_undecryptable_key_leaks_nothing(tmp_path, rig, caplog, capsys):
+def test_an_undecryptable_key_leaks_nothing(
+    tmp_path: Path,
+    rig: SenderRig,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     caplog.set_level(logging.DEBUG)
     ana = connect_user(rig, "ana", session_key_enc="gAAAAA-garbage-" + planted.SESSION_KEY)
     rig.sender.notices.put(

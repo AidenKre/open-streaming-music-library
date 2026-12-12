@@ -24,7 +24,7 @@ from tests.schema_fixtures import INIT_SQL
 OPERATOR = "uvicorn.error"
 
 
-def _operator_lines(caplog):
+def _operator_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage() for r in caplog.records if r.name == OPERATOR and r.levelno == logging.INFO
     ]
@@ -41,7 +41,9 @@ def _database(path: Path) -> Database:
 # tested with a fake step in test_schema_steps.py: today the server has no step to run.
 
 
-def test_no_upgrade_line_for_a_new_or_current_database(tmp_path, caplog):
+def test_no_upgrade_line_for_a_new_or_current_database(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     path = tmp_path / "osml.db"
     with caplog.at_level(logging.INFO, logger=OPERATOR):
         _database(path).initialize()  # created at the latest version
@@ -57,7 +59,9 @@ def test_no_upgrade_line_for_a_new_or_current_database(tmp_path, caplog):
 # --- the identity startup reconcile ---------------------------------------------------------------
 
 
-def test_the_identity_reconcile_result_is_logged_with_its_counts(tmp_path, caplog):
+def test_the_identity_reconcile_result_is_logged_with_its_counts(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     db = make_db(tmp_path)
     add_track(db, tmp_path / "Private Song.flac", identity={"_none": True})
     add_track(db, tmp_path / "Other Private Song.flac", identity={"_none": True})
@@ -74,7 +78,7 @@ def test_the_identity_reconcile_result_is_logged_with_its_counts(tmp_path, caplo
 
 
 @pytest.fixture
-def no_fpcalc(tmp_path, monkeypatch):
+def no_fpcalc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for var in ("AUDIO_FINGERPRINT_BACKEND", "FPCALC_PATH", "FPCALC_TIMEOUT_S"):
         monkeypatch.delenv(var, raising=False)
     empty = tmp_path / "empty-bin"
@@ -83,14 +87,18 @@ def no_fpcalc(tmp_path, monkeypatch):
     return empty
 
 
-def test_a_missing_fpcalc_is_logged_once_at_detection(no_fpcalc, caplog):
+def test_a_missing_fpcalc_is_logged_once_at_detection(
+    no_fpcalc: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     with caplog.at_level(logging.INFO, logger=OPERATOR):
         assert detect_fingerprinter(Settings(_env_file=None)) is None
 
     assert _operator_lines(caplog) == ["fingerprinting unavailable: fpcalc not found"]
 
 
-def test_fingerprinting_turned_off_is_not_reported_as_a_missing_tool(no_fpcalc, caplog):
+def test_fingerprinting_turned_off_is_not_reported_as_a_missing_tool(
+    no_fpcalc: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     with caplog.at_level(logging.INFO, logger=OPERATOR):
         assert (
             detect_fingerprinter(Settings(_env_file=None, audio_fingerprint_backend="off")) is None

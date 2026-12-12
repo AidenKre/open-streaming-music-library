@@ -22,12 +22,12 @@ _ENV = (
 
 
 @pytest.fixture(autouse=True)
-def _clean_env(monkeypatch):
+def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for var in _ENV:
         monkeypatch.delenv(var, raising=False)
 
 
-def test_defaults_are_the_provisional_values():
+def test_defaults_are_the_provisional_values() -> None:
     params = MatcherParams.from_settings(Settings(_env_file=None))
 
     assert params == MatcherParams(
@@ -42,7 +42,7 @@ def test_defaults_are_the_provisional_values():
     )
 
 
-def test_environment_overrides_every_parameter(monkeypatch):
+def test_environment_overrides_every_parameter(monkeypatch: pytest.MonkeyPatch) -> None:
     values = {
         "FP_MAX_OFFSET": "30",
         "FP_MIN_OVERLAP": "150",
@@ -85,7 +85,7 @@ def test_environment_overrides_every_parameter(monkeypatch):
         {"fp_duration_tolerance_frac": -0.01},
     ],
 )
-def test_invalid_values_are_refused(overrides):
+def test_invalid_values_are_refused(overrides: dict[str, float]) -> None:
     with pytest.raises(ValidationError) as caught:
         Settings(_env_file=None, **overrides)
 
@@ -93,7 +93,7 @@ def test_invalid_values_are_refused(overrides):
     assert all(e["type"] != "extra_forbidden" for e in caught.value.errors())
 
 
-def test_possible_equal_to_strong_is_allowed():
+def test_possible_equal_to_strong_is_allowed() -> None:
     params = MatcherParams.from_settings(Settings(_env_file=None, fp_strong=0.9, fp_possible=0.9))
 
     assert params.strong == params.possible == 0.9
@@ -125,7 +125,7 @@ def _defaults() -> MatcherParams:
     return MatcherParams.from_settings(Settings(_env_file=None))
 
 
-def test_matcher_version_is_stable_for_equal_parameters():
+def test_matcher_version_is_stable_for_equal_parameters() -> None:
     first = matcher_version(_defaults())
     second = matcher_version(_defaults())
 
@@ -133,19 +133,19 @@ def test_matcher_version_is_stable_for_equal_parameters():
     assert first == second
 
 
-def test_every_parameter_is_covered():
+def test_every_parameter_is_covered() -> None:
     # A new MatcherParams field must be added here (and to the hash).
     assert set(_CHANGED) == {f.name for f in fields(MatcherParams)}
 
 
 @pytest.mark.parametrize("name", sorted(_MATCHING))
-def test_matcher_version_changes_with_each_parameter(name):
+def test_matcher_version_changes_with_each_parameter(name: str) -> None:
     base = _defaults()
 
     assert matcher_version(replace(base, **{name: _CHANGED[name]})) != matcher_version(base)
 
 
-def test_every_single_parameter_change_gives_a_distinct_version():
+def test_every_single_parameter_change_gives_a_distinct_version() -> None:
     base = _defaults()
     versions = {matcher_version(base)}
     versions |= {
@@ -156,13 +156,13 @@ def test_every_single_parameter_change_gives_a_distinct_version():
 
 
 @pytest.mark.parametrize("name", _CLASS_SETTINGS)
-def test_a_class_setting_leaves_the_matcher_version_alone(name):
+def test_a_class_setting_leaves_the_matcher_version_alone(name: str) -> None:
     base = _defaults()
 
     assert matcher_version(replace(base, **{name: _CHANGED[name]})) == matcher_version(base)
 
 
-def test_a_configured_override_changes_the_version():
+def test_a_configured_override_changes_the_version() -> None:
     tuned = MatcherParams.from_settings(Settings(_env_file=None, fp_strong=0.95))
 
     assert matcher_version(tuned) != matcher_version(_defaults())
@@ -178,7 +178,9 @@ def test_a_configured_override_changes_the_version():
         "FP_ITEMS_PER_SECOND",
     ],
 )
-def test_matcher_version_changes_with_the_algorithm_and_diversity_rule(constant, monkeypatch):
+def test_matcher_version_changes_with_the_algorithm_and_diversity_rule(
+    constant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import app.services.duplicate_detection as dd
 
     before = matcher_version(_defaults())
@@ -188,7 +190,7 @@ def test_matcher_version_changes_with_the_algorithm_and_diversity_rule(constant,
     assert matcher_version(_defaults()) != before
 
 
-def test_adding_the_fingerprint_layer_changed_the_matcher_version():
+def test_adding_the_fingerprint_layer_changed_the_matcher_version() -> None:
     # While the finder was exact-only, the default parameters
     # gave "a7762fe0622b563d". Rows matched then must be re-matched once the finder
     # also has the fingerprint layer, so the version must differ.
@@ -200,11 +202,11 @@ def test_adding_the_fingerprint_layer_changed_the_matcher_version():
 BEFORE_SEARCH_FIX = "846d5c929870979d"
 
 
-def test_the_new_defaults_give_a_new_matcher_version():
+def test_the_new_defaults_give_a_new_matcher_version() -> None:
     assert matcher_version(_defaults()) != BEFORE_SEARCH_FIX
 
 
-def test_the_search_change_alone_gives_a_new_matcher_version():
+def test_the_search_change_alone_gives_a_new_matcher_version() -> None:
     # An operator who pinned FP_POSSIBLE=0.85 still gets a re-match for the wider search.
     pinned = MatcherParams.from_settings(Settings(_env_file=None, fp_possible=0.85))
 
@@ -224,13 +226,13 @@ BEFORE_WINDOW_CHANGE = "cce4c5cc8e71a4f4"
         {"fp_duration_tolerance_s": 3.0},  # the threshold change alone
     ],
 )
-def test_round_2_defaults_give_a_new_matcher_version(overrides):
+def test_round_2_defaults_give_a_new_matcher_version(overrides: dict[str, float]) -> None:
     params = MatcherParams.from_settings(Settings(_env_file=None, **overrides))
 
     assert matcher_version(params) != BEFORE_WINDOW_CHANGE
 
 
-def test_the_round_1_values_still_give_the_round_1_version():
+def test_the_round_1_values_still_give_the_round_1_version() -> None:
     # Guards the constant above: only the two defaults moved.
     round_1 = MatcherParams.from_settings(
         Settings(_env_file=None, fp_possible=0.80, fp_duration_tolerance_s=3.0)

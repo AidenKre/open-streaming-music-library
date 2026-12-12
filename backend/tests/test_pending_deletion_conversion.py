@@ -14,13 +14,17 @@ marked while the request waits for the lock still stops it.
 """
 
 import threading
+from contextlib import _GeneratorContextManager
 from pathlib import Path
 from unittest.mock import Mock
 
+import httpx
 import pytest
 
+from app.library import Library
+from app.services.audio_identity import AudioIdentity
 from app.services.track_locks import TrackLocks
-from tests.jobs_api_fixtures import _hold_worker, _post_job
+from tests.jobs_api_fixtures import HeldClient, _hold_worker, _post_job
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
 from tests.test_jobs_api import _add_track_with_file
 
@@ -31,25 +35,25 @@ PENDING_TEXT = "This track is being deleted, so it was not converted."
 
 
 @pytest.fixture
-def client(app_client):
+def client(app_client: HeldClient) -> HeldClient:
     app_client.held = _hold_worker(app_client)
     return app_client
 
 
-def _library(client):
+def _library(client: HeldClient) -> Library:
     return client.app.state.admin_library
 
 
-def _pend(client, uuid_id):
+def _pend(client: HeldClient, uuid_id: str) -> None:
     mark_pending_deletion(client.app.state.database.context.database_path, uuid_id)
 
 
-def _jobs(client):
+def _jobs(client: HeldClient) -> list[dict]:
     jobs, _cursor = _library(client).list_conversion_jobs()
     return jobs
 
 
-def _reservations(client):
+def _reservations(client: HeldClient) -> int:
     import sqlite3
 
     conn = sqlite3.connect(client.app.state.database.context.database_path)
@@ -59,11 +63,11 @@ def _reservations(client):
         conn.close()
 
 
-def _files(tmp_path):
+def _files(tmp_path: Path) -> list[str]:
     return sorted(str(p) for p in (tmp_path / "music").rglob("*") if p.is_file())
 
 
-def _assert_refused(response):
+def _assert_refused(response: httpx.Response) -> None:
     assert response.status_code == 409, response.text
     detail = response.json()["detail"]
     assert detail["error"] == "track_pending_deletion"
@@ -73,7 +77,9 @@ def _assert_refused(response):
 # --- the request ------------------------------------------------------------------------
 
 
-def test_a_conversion_request_for_a_pending_track_is_refused_and_queues_nothing(client, tmp_path):
+def test_a_conversion_request_for_a_pending_track_is_refused_and_queues_nothing(
+    client: HeldClient, tmp_path: Path
+) -> None:
     track = _add_track_with_file(client, tmp_path, codec="flac")
     _pend(client, track.uuid_id)
 
@@ -83,7 +89,9 @@ def test_a_conversion_request_for_a_pending_track_is_refused_and_queues_nothing(
     assert client.held.submitted == []
 
 
-def test_the_same_request_is_accepted_once_the_deletion_rolls_back(client, tmp_path):
+def test_the_same_request_is_accepted_once_the_deletion_rolls_back(
+    client: HeldClient, tmp_path: Path
+) -> None:
     track = _add_track_with_file(client, tmp_path, codec="flac")
     _pend(client, track.uuid_id)
     _assert_refused(_post_job(client, track.uuid_id, "aac", track.revision, 192))
@@ -98,16 +106,18 @@ def test_the_same_request_is_accepted_once_the_deletion_rolls_back(client, tmp_p
 class _SignallingLocks(TrackLocks):
     """A lock registry that reports when a caller starts waiting for a uuid's lock."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.waiting = threading.Event()
 
-    def lock(self, key):
+    def lock(self, key: str) -> _GeneratorContextManager[None, None, None]:
         self.waiting.set()
         return super().lock(key)
 
 
-def test_a_deletion_marked_while_the_request_waits_for_the_lock_still_stops_it(client, tmp_path):
+def test_a_deletion_marked_while_the_request_waits_for_the_lock_still_stops_it(
+    client: HeldClient, tmp_path: Path
+) -> None:
     track = _add_track_with_file(client, tmp_path, codec="flac")
     locks = _SignallingLocks()
     client.app.state.track_locks = locks
@@ -139,8 +149,8 @@ def test_a_deletion_marked_while_the_request_waits_for_the_lock_still_stops_it(c
 
 
 def test_a_queued_job_whose_track_became_pending_fails_before_transcoding(
-    client, tmp_path, monkeypatch
-):
+    client: HeldClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     track = _add_track_with_file(client, tmp_path, codec="flac")
     job_id = _post_job(client, track.uuid_id, "aac", track.revision, 192).json()["job_id"]
     _pend(client, track.uuid_id)
@@ -158,7 +168,9 @@ def test_a_queued_job_whose_track_became_pending_fails_before_transcoding(
 
 
 @requires_ffmpeg
-def test_a_track_marked_while_its_job_transcodes_keeps_its_master_untouched(client, tmp_path):
+def test_a_track_marked_while_its_job_transcodes_keeps_its_master_untouched(
+    client: HeldClient, tmp_path: Path
+) -> None:
     """The marker lands after the transcode, while the job runs without the
     lock; the job's re-check under the lock fails it before any file step."""
     track = _add_track_with_file(client, tmp_path, codec="flac", real_audio=True)
@@ -168,7 +180,7 @@ def test_a_track_marked_while_its_job_transcodes_keeps_its_master_untouched(clie
     orchestrator = client.app.state.conversion_orchestrator
     real_identity = orchestrator.compute_identity
 
-    def identity_then_mark(*args, **kwargs):
+    def identity_then_mark(*args: object, **kwargs: object) -> AudioIdentity:
         result = real_identity(*args, **kwargs)
         _pend(client, track.uuid_id)  # the deletion worker marks the track meanwhile
         return result
@@ -203,7 +215,9 @@ def test_a_track_marked_while_its_job_transcodes_keeps_its_master_untouched(clie
 # --- ownership: a foreign track answers like an unknown one -----------------------------
 
 
-def test_another_users_pending_track_answers_404_like_an_unknown_one(client, tmp_path):
+def test_another_users_pending_track_answers_404_like_an_unknown_one(
+    client: HeldClient, tmp_path: Path
+) -> None:
     from app.models.track import Track
     from app.models.track_meta_data import TrackMetaData
     from tests.owned_database import add_test_user

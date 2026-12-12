@@ -8,10 +8,13 @@ seconds were played and the payload has no ``duration``. An unknown
 Every case posts through the real ``POST /history`` and reads the row back;
 the expected payloads are written out by hand."""
 
+from pathlib import Path
+
 import pytest
 
 from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_outbox_helpers import TIMESTAMP, queue_direct
+from tests.lastfm_sender_rig import SenderRig
 
 # ── Last.fm's threshold ──────────────────────────────────────────────────────
 
@@ -33,8 +36,12 @@ from tests.lastfm_outbox_helpers import TIMESTAMP, queue_direct
     ],
 )
 def test_a_listen_over_the_threshold_is_queued_with_its_duration_rounded_up(
-    direct_matrix, tmp_path, track_length, seconds_played, duration
-):
+    direct_matrix: SenderRig,
+    tmp_path: Path,
+    track_length: float,
+    seconds_played: float,
+    duration: int,
+) -> None:
     payload = queue_direct(
         direct_matrix, tmp_path, track_length=track_length, seconds_played=seconds_played
     )
@@ -65,8 +72,8 @@ def test_a_listen_over_the_threshold_is_queued_with_its_duration_rounded_up(
     ],
 )
 def test_a_listen_under_the_threshold_is_not_queued(
-    direct_matrix, tmp_path, track_length, seconds_played
-):
+    direct_matrix: SenderRig, tmp_path: Path, track_length: float, seconds_played: float | None
+) -> None:
     assert (
         queue_direct(
             direct_matrix, tmp_path, track_length=track_length, seconds_played=seconds_played
@@ -77,8 +84,8 @@ def test_a_listen_under_the_threshold_is_not_queued(
 
 @pytest.mark.parametrize("seconds_played", [240.0, 240.5, 4000.0])
 def test_an_unknown_length_queues_from_240_seconds_without_a_duration(
-    direct_matrix, tmp_path, seconds_played
-):
+    direct_matrix: SenderRig, tmp_path: Path, seconds_played: float
+) -> None:
     payload = queue_direct(
         direct_matrix, tmp_path, track_length=None, seconds_played=seconds_played
     )
@@ -92,7 +99,9 @@ def test_an_unknown_length_queues_from_240_seconds_without_a_duration(
 
 
 @pytest.mark.parametrize("seconds_played", [239.99, 120.0, 0.0, None])
-def test_an_unknown_length_under_240_seconds_is_not_queued(direct_matrix, tmp_path, seconds_played):
+def test_an_unknown_length_under_240_seconds_is_not_queued(
+    direct_matrix: SenderRig, tmp_path: Path, seconds_played: float | None
+) -> None:
     assert (
         queue_direct(direct_matrix, tmp_path, track_length=None, seconds_played=seconds_played)
         is None

@@ -4,15 +4,21 @@ user and the track inside the gate, or discards it silently (replaced, foreign
 or unknown track, field rules, ineligible user, waited 10 seconds, server not
 running). Injected clocks only; the fake Last.fm never opens a socket."""
 
+import threading
 import uuid
+from contextlib import AbstractContextManager
+from pathlib import Path
 
+import httpx
 import pytest
 
+from app.services.lastfm_gate import GateSlot
 from app.services.lastfm_now_playing import NOTICE_MAX_WAIT_S, NowPlayingNotices
 from tests.lastfm_fake import FakeClock, ok_now_playing, xml_reply
 from tests.lastfm_sender_rig import (
     GAP_S,
     WALL_MS,
+    SenderRig,
     add_track,
     connect_user,
     during_the_gate_wait,
@@ -25,7 +31,7 @@ from tests.lastfm_sender_rig import (
 SIGNING = {"method", "sk", "api_key", "api_sig"}
 
 
-def track_fields(rig, index=-1) -> dict:
+def track_fields(rig: SenderRig, index: int = -1) -> dict:
     """The track fields of a captured request (everything but the signing fields)."""
     return {k: v for k, v in rig.fake.form(index) if k not in SIGNING}
 
@@ -33,7 +39,7 @@ def track_fields(rig, index=-1) -> dict:
 # --- the holder ------------------------------------------------------------------------
 
 
-def test_one_notice_per_user_the_newest_replaces_it_and_every_put_wakes_the_sender():
+def test_one_notice_per_user_the_newest_replaces_it_and_every_put_wakes_the_sender() -> None:
     wakes = []
     notices = NowPlayingNotices(clock=FakeClock(), wake=lambda: wakes.append(1))
 
@@ -49,7 +55,7 @@ def test_one_notice_per_user_the_newest_replaces_it_and_every_put_wakes_the_send
     assert len(wakes) == 3
 
 
-def test_drop_removes_only_that_users_notice():
+def test_drop_removes_only_that_users_notice() -> None:
     notices = NowPlayingNotices(clock=FakeClock())
     notices.put(1, "a")
     notices.put(2, "b")
@@ -60,7 +66,7 @@ def test_drop_removes_only_that_users_notice():
     assert [(n.owner_id, n.track_uuid) for n in notices.waiting()] == [(2, "b")]
 
 
-def test_a_notice_that_has_waited_ten_seconds_is_discarded():
+def test_a_notice_that_has_waited_ten_seconds_is_discarded() -> None:
     clock = FakeClock()
     notices = NowPlayingNotices(clock=clock)
     notices.put(1, "a")
@@ -73,7 +79,7 @@ def test_a_notice_that_has_waited_ten_seconds_is_discarded():
     assert len(notices) == 0  # gone from memory, not only hidden
 
 
-def test_only_the_current_notice_can_be_claimed_and_only_once():
+def test_only_the_current_notice_can_be_claimed_and_only_once() -> None:
     notices = NowPlayingNotices(clock=FakeClock())
     notices.put(1, "old")
     [old] = notices.waiting()
@@ -86,7 +92,7 @@ def test_only_the_current_notice_can_be_claimed_and_only_once():
     assert notices.claim(new) is False
 
 
-def test_a_dropped_notice_cannot_be_claimed():
+def test_a_dropped_notice_cannot_be_claimed() -> None:
     # The ten seconds are enforced by waiting() before the gate and by the gate's bound
     # (the sender passes the notice's remaining life as max_wait_s); claim checks identity
     # only, so a notice the gate let through within its life is sent.
@@ -99,7 +105,7 @@ def test_a_dropped_notice_cannot_be_claimed():
     assert len(notices) == 0
 
 
-def test_the_senders_notices_wake_the_sender(rig):
+def test_the_senders_notices_wake_the_sender(rig: SenderRig) -> None:
     rig.sender.notices.put(1, "a")
 
     assert rig.sender._wake.is_set()  # the shared worker base's wake-up: the next pass runs at once
@@ -108,7 +114,9 @@ def test_the_senders_notices_wake_the_sender(rig):
 # --- the sender sends it -----------------------------------------------------------------
 
 
-def test_a_waiting_notice_goes_out_as_track_update_now_playing_with_the_owners_track(rig, tmp_path):
+def test_a_waiting_notice_goes_out_as_track_update_now_playing_with_the_owners_track(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana")
     track = add_track(rig, tmp_path, ana)
     rig.sender.notices.put(ana, track)
@@ -180,9 +188,12 @@ def test_a_waiting_notice_goes_out_as_track_update_now_playing_with_the_owners_t
     ],
     ids=["unknown-artist", "punctuation", "album-artist-stands-in", "va", "various-artists"],
 )
-def test_the_fields_follow_the_scrobble_rules(rig, tmp_path, tags, expected):
+def test_the_fields_follow_the_scrobble_rules(
+    rig: SenderRig, tmp_path: Path, tags: dict[str, str | None], expected: dict[str, str]
+) -> None:
     ana = connect_user(rig, "ana")
-    rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, **tags))
+    # Reason: tags holds tag names only, never the duration keyword.
+    rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, **tags))  # pyright: ignore[reportArgumentType]
     rig.fake.queue(ok_now_playing())
 
     rig.sender.run_pass()
@@ -190,7 +201,7 @@ def test_the_fields_follow_the_scrobble_rules(rig, tmp_path, tags, expected):
     assert track_fields(rig) == expected
 
 
-def test_an_unknown_length_sends_no_duration(rig, tmp_path):
+def test_an_unknown_length_sends_no_duration(rig: SenderRig, tmp_path: Path) -> None:
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, duration=None))
     rig.fake.queue(ok_now_playing())
@@ -211,9 +222,12 @@ def test_an_unknown_length_sends_no_duration(rig, tmp_path):
     ],
     ids=["no-artist", "no-title", "only-various-artists", "too-long", "control-character"],
 )
-def test_a_track_the_field_rules_refuse_sends_nothing(rig, tmp_path, tags):
+def test_a_track_the_field_rules_refuse_sends_nothing(
+    rig: SenderRig, tmp_path: Path, tags: dict[str, str | None]
+) -> None:
     ana = connect_user(rig, "ana")
-    rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, **tags))
+    # Reason: tags holds tag names only, never the duration keyword.
+    rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, **tags))  # pyright: ignore[reportArgumentType]
 
     assert rig.sender.run_pass() is False
 
@@ -221,7 +235,7 @@ def test_a_track_the_field_rules_refuse_sends_nothing(rig, tmp_path, tags):
     assert len(rig.sender.notices) == 0
 
 
-def test_only_the_newest_notice_of_a_user_is_sent(rig, tmp_path):
+def test_only_the_newest_notice_of_a_user_is_sent(rig: SenderRig, tmp_path: Path) -> None:
     ana = connect_user(rig, "ana")
     first = add_track(rig, tmp_path, ana, title="First")
     second = add_track(rig, tmp_path, ana, title="Second")
@@ -235,7 +249,9 @@ def test_only_the_newest_notice_of_a_user_is_sent(rig, tmp_path):
     assert track_fields(rig)["track"] == "Second"
 
 
-def test_each_user_gets_their_own_request_with_their_own_key_one_gap_apart(rig, tmp_path):
+def test_each_user_gets_their_own_request_with_their_own_key_one_gap_apart(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana")
     ben = connect_user(rig, "ben")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, title="Ana's"))
@@ -243,7 +259,7 @@ def test_each_user_gets_their_own_request_with_their_own_key_one_gap_apart(rig, 
     rig.sender.notices.put(ben, add_track(rig, tmp_path, ben, title="Ben's"))
     times = []
 
-    def answer(request):
+    def answer(request: httpx.Request) -> httpx.Response:
         times.append(rig.gate_clock.now)
         return ok_now_playing()
 
@@ -258,7 +274,9 @@ def test_each_user_gets_their_own_request_with_their_own_key_one_gap_apart(rig, 
     assert times[1] - times[0] >= GAP_S
 
 
-def test_another_users_track_or_an_unknown_one_sends_nothing(rig, tmp_path):
+def test_another_users_track_or_an_unknown_one_sends_nothing(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana")
     ben = connect_user(rig, "ben")
     anas_track = add_track(rig, tmp_path, ana)
@@ -275,7 +293,9 @@ def test_another_users_track_or_an_unknown_one_sends_nothing(rig, tmp_path):
 @pytest.mark.parametrize(
     "setup", ["not_opted_in", "needs_reconnect", "no_connection", "disabled", "being_deleted"]
 )
-def test_a_user_who_must_not_be_sent_for_gets_no_request(rig, tmp_path, setup):
+def test_a_user_who_must_not_be_sent_for_gets_no_request(
+    rig: SenderRig, tmp_path: Path, setup: str
+) -> None:
     ana = connect_user(
         rig, "ana", opted_in=setup != "not_opted_in", needs_reconnect=setup == "needs_reconnect"
     )
@@ -307,7 +327,9 @@ def test_a_user_who_must_not_be_sent_for_gets_no_request(rig, tmp_path, setup):
     ],
     ids=["disconnect", "opt-out", "reconnect-flag", "cli-disable"],
 )
-def test_a_change_during_the_gate_wait_is_seen_and_nothing_is_sent(rig, tmp_path, change):
+def test_a_change_during_the_gate_wait_is_seen_and_nothing_is_sent(
+    rig: SenderRig, tmp_path: Path, change: str
+) -> None:
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
     during_the_gate_wait(rig, lambda: execute(rig, change, (ana,)))
@@ -318,7 +340,7 @@ def test_a_change_during_the_gate_wait_is_seen_and_nothing_is_sent(rig, tmp_path
     assert rig.fake.requests == []
 
 
-def test_a_notice_dropped_during_the_gate_wait_is_not_sent(rig, tmp_path):
+def test_a_notice_dropped_during_the_gate_wait_is_not_sent(rig: SenderRig, tmp_path: Path) -> None:
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
     during_the_gate_wait(rig, lambda: rig.sender.notices.drop(ana))
@@ -328,7 +350,9 @@ def test_a_notice_dropped_during_the_gate_wait_is_not_sent(rig, tmp_path):
     assert rig.fake.requests == []
 
 
-def test_a_notice_replaced_during_the_gate_wait_is_not_sent_and_the_newer_one_is(rig, tmp_path):
+def test_a_notice_replaced_during_the_gate_wait_is_not_sent_and_the_newer_one_is(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, title="Old"))
     newer = add_track(rig, tmp_path, ana, title="New")
@@ -347,7 +371,7 @@ def test_a_notice_replaced_during_the_gate_wait_is_not_sent_and_the_newer_one_is
 # --- ten seconds -----------------------------------------------------------------------------
 
 
-def test_a_notice_younger_than_ten_seconds_is_sent(rig, tmp_path):
+def test_a_notice_younger_than_ten_seconds_is_sent(rig: SenderRig, tmp_path: Path) -> None:
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
     rig.gate_clock.advance(NOTICE_MAX_WAIT_S - 0.5)
@@ -359,8 +383,8 @@ def test_a_notice_younger_than_ten_seconds_is_sent(rig, tmp_path):
 
 
 def test_a_notice_waits_at_the_gate_only_for_what_is_left_of_its_ten_seconds(
-    rig, tmp_path, monkeypatch
-):
+    rig: SenderRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The age is measured on the clock the notice was queued on."""
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
@@ -368,7 +392,9 @@ def test_a_notice_waits_at_the_gate_only_for_what_is_left_of_its_ten_seconds(
     budgets = []
     enter = rig.gate.enter
 
-    def recording_enter(*, max_wait_s=None, cancel=None):
+    def recording_enter(
+        *, max_wait_s: float | None = None, cancel: threading.Event | None = None
+    ) -> AbstractContextManager[GateSlot]:
         budgets.append(max_wait_s)
         return enter(max_wait_s=max_wait_s, cancel=cancel)
 
@@ -381,7 +407,9 @@ def test_a_notice_waits_at_the_gate_only_for_what_is_left_of_its_ten_seconds(
     assert method(rig) == "track.updateNowPlaying"
 
 
-def test_a_notice_that_has_waited_ten_seconds_is_discarded_by_the_sender(rig, tmp_path):
+def test_a_notice_that_has_waited_ten_seconds_is_discarded_by_the_sender(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
     rig.gate_clock.advance(NOTICE_MAX_WAIT_S)
@@ -392,7 +420,9 @@ def test_a_notice_that_has_waited_ten_seconds_is_discarded_by_the_sender(rig, tm
     assert len(rig.sender.notices) == 0
 
 
-def test_a_notice_the_gate_cannot_let_through_within_ten_seconds_is_discarded(rig, tmp_path):
+def test_a_notice_the_gate_cannot_let_through_within_ten_seconds_is_discarded(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana")
     ben = connect_user(rig, "ben")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
@@ -412,7 +442,9 @@ def test_a_notice_the_gate_cannot_let_through_within_ten_seconds_is_discarded(ri
     assert len(rig.fake.requests) == 1  # and it is not sent later either
 
 
-def test_a_server_that_is_not_running_sends_no_notice_and_keeps_none(rig, tmp_path):
+def test_a_server_that_is_not_running_sends_no_notice_and_keeps_none(
+    rig: SenderRig, tmp_path: Path
+) -> None:
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
     rig.state.stop("test")

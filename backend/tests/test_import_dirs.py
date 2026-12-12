@@ -2,8 +2,12 @@
 as non-overlapping with ``import_dir`` and ``music_library_dir``: every pair of
 the three trees, equal or nested either way, refuses to start."""
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
+
+from tests.conftest import ConfigureApp
 
 
 @pytest.mark.parametrize(
@@ -23,8 +27,8 @@ from fastapi.testclient import TestClient
     ],
 )
 def test_overlapping_import_trees_refuse_to_start(
-    configure_app, tmp_path, music, imports, user_imports
-):
+    configure_app: ConfigureApp, tmp_path: Path, music: str, imports: str, user_imports: str
+) -> None:
     main = configure_app(
         music_dir=music,
         import_dir=imports,
@@ -35,7 +39,7 @@ def test_overlapping_import_trees_refuse_to_start(
         pass
 
 
-def test_sibling_import_trees_start(configure_app, tmp_path):
+def test_sibling_import_trees_start(configure_app: ConfigureApp, tmp_path: Path) -> None:
     main = configure_app(env={"USER_IMPORT_DIR": str(tmp_path / "import-users")})
 
     with TestClient(main.app) as client:
@@ -58,8 +62,13 @@ def test_sibling_import_trees_start(configure_app, tmp_path):
     ],
 )
 def test_a_data_dir_inside_or_equal_to_another_tree_refuses_to_start(
-    configure_app, tmp_path, data, music, imports, user_imports
-):
+    configure_app: ConfigureApp,
+    tmp_path: Path,
+    data: str,
+    music: str,
+    imports: str,
+    user_imports: str,
+) -> None:
     main = configure_app(
         data_dir=data,
         music_dir=music,
@@ -71,7 +80,7 @@ def test_a_data_dir_inside_or_equal_to_another_tree_refuses_to_start(
         pass
 
 
-def test_other_trees_inside_the_data_dir_start(configure_app, tmp_path):
+def test_other_trees_inside_the_data_dir_start(configure_app: ConfigureApp, tmp_path: Path) -> None:
     main = configure_app(
         data_dir="srv",
         music_dir="srv/music",
@@ -83,7 +92,7 @@ def test_other_trees_inside_the_data_dir_start(configure_app, tmp_path):
         assert client.get("/").status_code == 200
 
 
-def _case_insensitive(path):
+def _case_insensitive(path: Path) -> bool:
     probe = path / "CaseProbe"
     probe.mkdir()
     try:
@@ -92,7 +101,9 @@ def _case_insensitive(path):
         probe.rmdir()
 
 
-def test_a_case_alias_of_a_nested_tree_refuses_to_start(configure_app, tmp_path):
+def test_a_case_alias_of_a_nested_tree_refuses_to_start(
+    configure_app: ConfigureApp, tmp_path: Path
+) -> None:
     """On a case-insensitive volume ``Music/in`` is inside ``music``."""
     if not _case_insensitive(tmp_path):
         pytest.skip("needs a case-insensitive temp filesystem")

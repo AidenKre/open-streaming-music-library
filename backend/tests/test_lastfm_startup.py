@@ -9,12 +9,14 @@ on a reloaded ``app.main``), the CLI through ``app.cli.main`` building its own
 
 import io
 import logging
+from pathlib import Path
 
 import pytest
 
 from app.services.lastfm_state import LastfmService
 from tests import lastfm_secrets as planted
 from tests.cli_fixtures import add_user, cli_settings, open_server_database
+from tests.conftest import OpenAppClient
 from tests.lastfm_secrets import LASTFM_ENV, assert_no_secret, valid_env
 
 BAD_SWITCH = "planted-maybe"
@@ -22,7 +24,7 @@ BAD_KEY = planted.API_KEY + "Z"
 BAD_FERNET = "planted-bad-fernet-key"
 
 
-def _forms(tmp_path):
+def _forms(tmp_path: Path) -> dict[str, tuple[dict[str, str], LastfmService, str, list[str]]]:
     """Each invalid form: (id, env, expected service, the setting named, extra planted values)."""
     secret_file = tmp_path / "secret.txt"
     secret_file.write_text(planted.API_SECRET)
@@ -108,12 +110,14 @@ FORM_IDS = [
 
 
 @pytest.fixture(autouse=True)
-def _clean_lastfm_env(monkeypatch):
+def _clean_lastfm_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in LASTFM_ENV:
         monkeypatch.delenv(name, raising=False)
 
 
-def _scan(caplog, capsys, extra):
+def _scan(
+    caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
     out = capsys.readouterr()
     for text, where in ((caplog.text, "captured logs"), (out.out, "stdout"), (out.err, "stderr")):
         assert_no_secret(text, where, secrets=[*extra, *planted.ALL])
@@ -124,8 +128,12 @@ def _scan(caplog, capsys, extra):
 
 @pytest.mark.parametrize("form", FORM_IDS)
 def test_the_server_starts_under_every_invalid_form(
-    open_app_client, tmp_path, caplog, capsys, form
-):
+    open_app_client: OpenAppClient,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    form: str,
+) -> None:
     env, service, setting, extra = _forms(tmp_path)[form]
     caplog.set_level(logging.DEBUG)
 
@@ -141,7 +149,11 @@ def test_the_server_starts_under_every_invalid_form(
     _scan(caplog, capsys, extra)
 
 
-def test_the_server_runs_lastfm_with_a_valid_configuration(open_app_client, caplog, capsys):
+def test_the_server_runs_lastfm_with_a_valid_configuration(
+    open_app_client: OpenAppClient,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     caplog.set_level(logging.DEBUG)
     with open_app_client(env=valid_env()) as client:
         assert client.app.state.lastfm.service is LastfmService.RUNNING
@@ -151,7 +163,7 @@ def test_the_server_runs_lastfm_with_a_valid_configuration(open_app_client, capl
     _scan(caplog, capsys, [])
 
 
-def test_the_server_starts_off_by_default(open_app_client):
+def test_the_server_starts_off_by_default(open_app_client: OpenAppClient) -> None:
     with open_app_client() as client:
         assert client.app.state.lastfm.service is LastfmService.OFF
 
@@ -171,8 +183,13 @@ COMMANDS = {
 @pytest.mark.parametrize("command", list(COMMANDS))
 @pytest.mark.parametrize("form", FORM_IDS)
 def test_every_cli_command_starts_under_every_invalid_form(
-    tmp_path, monkeypatch, caplog, capsys, form, command
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    form: str,
+    command: str,
+) -> None:
     from app.cli import main
 
     monkeypatch.chdir(tmp_path)

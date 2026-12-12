@@ -15,6 +15,8 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -23,7 +25,7 @@ from tests.rows import must
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "identity_benchmark.py"
 
 
-def _load():
+def _load() -> ModuleType:
     spec = must(importlib.util.spec_from_file_location("identity_benchmark", SCRIPT))
     module = importlib.util.module_from_spec(spec)
     must(spec.loader).exec_module(module)
@@ -31,7 +33,7 @@ def _load():
 
 
 @pytest.fixture
-def small_run(tmp_path):
+def small_run(tmp_path: Path) -> tuple[Any, Any, Path]:
     work = tmp_path / "bench"
     out = tmp_path / "report.json"
     code = _load().main(
@@ -53,7 +55,7 @@ def small_run(tmp_path):
     return code, json.loads(out.read_text()), work
 
 
-def test_a_small_run_reports_query_latency(small_run):
+def test_a_small_run_reports_query_latency(small_run: tuple[Any, Any, Path]) -> None:
     code, report, _ = small_run
 
     assert code == 0
@@ -67,7 +69,7 @@ def test_a_small_run_reports_query_latency(small_run):
     assert report["machine"]  # the named machine the numbers came from
 
 
-def test_every_planted_duplicate_is_found(small_run):
+def test_every_planted_duplicate_is_found(small_run: tuple[Any, Any, Path]) -> None:
     _, report, _ = small_run
 
     q = report["query"]
@@ -75,7 +77,7 @@ def test_every_planted_duplicate_is_found(small_run):
     assert q["planted_found"] == q["planted_queries"]
 
 
-def test_storage_is_measured(small_run):
+def test_storage_is_measured(small_run: tuple[Any, Any, Path]) -> None:
     _, report, _ = small_run
 
     s = report["storage"]
@@ -87,7 +89,7 @@ def test_storage_is_measured(small_run):
         assert s[key] >= 0
 
 
-def test_it_refuses_a_work_directory_that_is_not_empty(tmp_path):
+def test_it_refuses_a_work_directory_that_is_not_empty(tmp_path: Path) -> None:
     work = tmp_path / "bench"
     work.mkdir()
     (work / "something.sqlite").write_bytes(b"keep me")

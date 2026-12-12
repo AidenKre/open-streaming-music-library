@@ -4,12 +4,13 @@ cores the pool never uses."""
 import logging
 import math
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 import app
 from app.services.load_probe import LoadProbe, read_cpu_max
-from app.services.work_pool import TICK_S, WorkLevel, WorkPool, hard_maximum
+from app.services.work_pool import TICK_S, Slot, WorkLevel, WorkPool, hard_maximum
 from tests.conftest import acquire_on_own_thread
 from tests.rows import must
 
@@ -21,21 +22,23 @@ def _never() -> bool:
 class _Recorder:
     """Passes every read to a real probe and keeps what it answered."""
 
-    def __init__(self, probe):
+    def __init__(self, probe: LoadProbe) -> None:
         self._probe = probe
-        self.readings = []
+        self.readings: list[float] = []
 
     @property
-    def works(self):
+    def works(self) -> bool:
         return self._probe.works
 
-    def other_load(self, own, hard_max):
+    def other_load(self, own: float, hard_max: int) -> float:
         value = self._probe.other_load(own, hard_max)
         self.readings.append(value)
         return value
 
 
-def _idle_machine_with_own_jobs(job_slots, hard_max):
+def _idle_machine_with_own_jobs(
+    job_slots: list[int], hard_max: int
+) -> tuple[WorkPool, _Recorder, list[Slot]]:
     """A pool holding one job of each width in `job_slots` on a machine where
     nothing else runs: the fake load average follows the same average the kernel
     keeps."""
@@ -59,7 +62,7 @@ def _idle_machine_with_own_jobs(job_slots, hard_max):
     return pool, probe, slots
 
 
-def _release_all(pool, slots):
+def _release_all(pool: WorkPool, slots: list[Slot]) -> None:
     for slot in slots:
         slot.release()
     pool.close()
@@ -67,7 +70,7 @@ def _release_all(pool, slots):
 
 # k separate one-slot jobs need k slots: one at a hard maximum of 1, all at 12.
 @pytest.mark.parametrize("hard_max, k", [(1, 1), (12, 1), (12, 2), (12, 3)])
-def test_the_pools_own_one_slot_jobs_are_not_read_as_other_load(hard_max, k):
+def test_the_pools_own_one_slot_jobs_are_not_read_as_other_load(hard_max: int, k: int) -> None:
     pool, probe, slots = _idle_machine_with_own_jobs([1] * k, hard_max)
     try:
         assert probe.readings and max(probe.readings) < 0.01
@@ -77,7 +80,7 @@ def test_the_pools_own_one_slot_jobs_are_not_read_as_other_load(hard_max, k):
 
 
 # A two-slot job and a wide job (three slots) cannot be held at a hard maximum of 1.
-def test_the_pools_own_two_slot_job_is_not_read_as_other_load():
+def test_the_pools_own_two_slot_job_is_not_read_as_other_load() -> None:
     pool, probe, slots = _idle_machine_with_own_jobs([2], 12)
     try:
         assert probe.readings and max(probe.readings) < 0.01
@@ -86,7 +89,7 @@ def test_the_pools_own_two_slot_job_is_not_read_as_other_load():
         _release_all(pool, slots)
 
 
-def test_a_wide_job_counts_three_slots_of_the_pools_own_load():
+def test_a_wide_job_counts_three_slots_of_the_pools_own_load() -> None:
     pool, probe, slots = _idle_machine_with_own_jobs([3], 12)
     try:
         assert probe.readings and max(probe.readings) < 0.01
@@ -95,13 +98,13 @@ def test_a_wide_job_counts_three_slots_of_the_pools_own_load():
         _release_all(pool, slots)
 
 
-def test_load_that_is_not_the_pools_is_read_as_other_load():
+def test_load_that_is_not_the_pools_is_read_as_other_load() -> None:
     probe = LoadProbe(loadavg=lambda: (3.0, 0.0, 0.0), cpu_count=lambda: 4)
     assert probe.other_load(1.0, 4) == 2.0
     assert probe.other_load(5.0, 4) == 0.0  # never below 0
 
 
-def test_the_cores_the_pool_never_uses_are_not_read_as_other_load():
+def test_the_cores_the_pool_never_uses_are_not_read_as_other_load() -> None:
     load = {"value": 4.0}
     probe = LoadProbe(loadavg=lambda: (load["value"], 0.0, 0.0), cpu_count=lambda: 12)
     pool = WorkPool(hard_maximum=1, base_budget=1, load_probe=probe, adaptive=True)
@@ -116,16 +119,18 @@ def test_the_cores_the_pool_never_uses_are_not_read_as_other_load():
         pool.close()
 
 
-def test_an_unknown_core_count_leaves_no_spare_cores():
+def test_an_unknown_core_count_leaves_no_spare_cores() -> None:
     probe = LoadProbe(loadavg=lambda: (2.0, 0.0, 0.0), cpu_count=lambda: None)
     assert probe.other_load(0.0, 1) == 2.0
 
 
-def test_a_failing_load_average_reads_zero_and_warns_once_an_hour(caplog):
+def test_a_failing_load_average_reads_zero_and_warns_once_an_hour(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     now = {"t": 1000.0}
     calls = {"fail": True}
 
-    def loadavg():
+    def loadavg() -> tuple[float, float, float]:
         if calls["fail"]:
             raise OSError("no load average")
         return (7.0, 0.0, 0.0)
@@ -150,10 +155,12 @@ def test_a_failing_load_average_reads_zero_and_warns_once_an_hour(caplog):
     assert probe.works is True
 
 
-def test_a_failing_read_warns_again_after_the_clock_stepped_back(caplog):
+def test_a_failing_read_warns_again_after_the_clock_stepped_back(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     now = {"t": 1000.0}
 
-    def loadavg():
+    def loadavg() -> NoReturn:
         raise OSError("no load average")
 
     probe = LoadProbe(loadavg=loadavg, cpu_count=lambda: 4, clock=lambda: now["t"])
@@ -167,15 +174,15 @@ def test_a_failing_read_warns_again_after_the_clock_stepped_back(caplog):
         assert [r.getMessage() for r in caplog.records].count(text) == 2
 
 
-def test_a_missing_load_average_reads_zero():
+def test_a_missing_load_average_reads_zero() -> None:
     probe = LoadProbe(loadavg=None, cpu_count=lambda: 4)
     assert probe.other_load(0.0, 4) == 0.0
     assert probe.works is False
 
 
 def test_a_system_without_a_load_average_still_imports_and_reads_zero_with_one_warning(
-    monkeypatch, caplog
-):
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     import importlib.util
     import os
 
@@ -197,7 +204,7 @@ def test_a_system_without_a_load_average_still_imports_and_reads_zero_with_one_w
     assert probe.works is False
 
 
-def test_nothing_in_the_server_reads_the_kernels_pressure_files():
+def test_nothing_in_the_server_reads_the_kernels_pressure_files() -> None:
     needle = "/proc/" + "pressure"
     root = Path(app.__file__).parent
     offenders = [
@@ -208,18 +215,18 @@ def test_nothing_in_the_server_reads_the_kernels_pressure_files():
     assert offenders == []
 
 
-def _cpu_max_file(tmp_path, text):
+def _cpu_max_file(tmp_path: Path, text: str) -> Path:
     path = tmp_path / "cpu.max"
     path.write_text(text, encoding="utf-8")
     return path
 
 
-def test_a_container_quota_is_read_as_whole_cores_rounded_up(tmp_path):
+def test_a_container_quota_is_read_as_whole_cores_rounded_up(tmp_path: Path) -> None:
     assert read_cpu_max(_cpu_max_file(tmp_path, "200000 100000\n")) == 2
     assert read_cpu_max(_cpu_max_file(tmp_path, "150000 100000\n")) == 2
 
 
-def test_no_quota_or_an_unreadable_or_malformed_file_reads_none(tmp_path):
+def test_no_quota_or_an_unreadable_or_malformed_file_reads_none(tmp_path: Path) -> None:
     assert read_cpu_max(_cpu_max_file(tmp_path, "max 100000\n")) is None
     assert read_cpu_max(tmp_path / "missing") is None
     assert read_cpu_max(_cpu_max_file(tmp_path, "garbage")) is None
@@ -228,7 +235,7 @@ def test_no_quota_or_an_unreadable_or_malformed_file_reads_none(tmp_path):
     assert read_cpu_max(_cpu_max_file(tmp_path, "-5 100000")) is None
 
 
-def test_the_hard_maximum_is_lowered_to_the_containers_quota():
+def test_the_hard_maximum_is_lowered_to_the_containers_quota() -> None:
     assert (
         hard_maximum(
             None,

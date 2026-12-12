@@ -3,6 +3,7 @@
 that carries no secret, no chained cause and no context."""
 
 import logging
+from collections.abc import Callable, Sequence
 
 import pytest
 from cryptography.fernet import Fernet
@@ -19,7 +20,7 @@ from tests.lastfm_secrets import assert_no_secret, assert_secret_equal
 OTHER_KEY = "b3RoZXItcGxhbnRlZC1jcmVkZW50aWFsLWtleS0zMiE="  # 32 made-up bytes
 
 
-def _assert_clean(exc: BaseException, extra=()):
+def _assert_clean(exc: BaseException, extra: Sequence[str] = ()) -> None:
     __tracebackhide__ = True
     assert exc.__cause__ is None, "a cause is chained"
     assert exc.__context__ is None, "the original error stays reachable"
@@ -32,12 +33,12 @@ def _assert_clean(exc: BaseException, extra=()):
 
 
 @pytest.mark.parametrize("value", [planted.SESSION_KEY, planted.TOKEN, "", "ünïcødé ✓ 🎵"])
-def test_a_value_round_trips(value):
+def test_a_value_round_trips(value: str) -> None:
     token = encrypt(planted.CREDENTIAL_KEY, value)
     assert_secret_equal(decrypt(planted.CREDENTIAL_KEY, token), value, "decrypted value")
 
 
-def test_the_stored_form_is_ascii_text_without_the_plaintext_and_never_repeats():
+def test_the_stored_form_is_ascii_text_without_the_plaintext_and_never_repeats() -> None:
     first = encrypt(planted.CREDENTIAL_KEY, planted.SESSION_KEY)
     second = encrypt(planted.CREDENTIAL_KEY, planted.SESSION_KEY)
 
@@ -46,7 +47,7 @@ def test_the_stored_form_is_ascii_text_without_the_plaintext_and_never_repeats()
     assert_no_secret(first + second, "the stored form")
 
 
-def test_a_value_under_another_key_is_undecryptable():
+def test_a_value_under_another_key_is_undecryptable() -> None:
     token = encrypt(OTHER_KEY, planted.SESSION_KEY)
     with pytest.raises(CredentialUndecryptable) as info:
         decrypt(planted.CREDENTIAL_KEY, token)
@@ -62,13 +63,13 @@ def test_a_value_under_another_key_is_undecryptable():
         "gAAAAA" + "A" * 80,
     ],
 )
-def test_a_malformed_value_is_undecryptable(token):
+def test_a_malformed_value_is_undecryptable(token: str) -> None:
     with pytest.raises(CredentialUndecryptable) as info:
         decrypt(planted.CREDENTIAL_KEY, token)
     _assert_clean(info.value, [token] if token else [])
 
 
-def test_a_tampered_value_is_undecryptable():
+def test_a_tampered_value_is_undecryptable() -> None:
     token = encrypt(planted.CREDENTIAL_KEY, planted.SESSION_KEY)
     tampered = token[:-6] + ("AAAAAA" if not token.endswith("AAAAAA") else "BBBBBB")
     with pytest.raises(CredentialUndecryptable) as info:
@@ -76,7 +77,7 @@ def test_a_tampered_value_is_undecryptable():
     _assert_clean(info.value)
 
 
-def test_a_plaintext_that_is_not_utf8_is_undecryptable():
+def test_a_plaintext_that_is_not_utf8_is_undecryptable() -> None:
     token = Fernet(planted.CREDENTIAL_KEY.encode()).encrypt(b"\xff\xfe planted").decode()
     with pytest.raises(CredentialUndecryptable) as info:
         decrypt(planted.CREDENTIAL_KEY, token)
@@ -84,7 +85,7 @@ def test_a_plaintext_that_is_not_utf8_is_undecryptable():
 
 
 @pytest.mark.parametrize("bad_key", ["planted-bad-fernet-key", "", planted.CREDENTIAL_KEY[:-4]])
-def test_a_bad_key_raises_a_typed_error_without_the_key(bad_key):
+def test_a_bad_key_raises_a_typed_error_without_the_key(bad_key: str) -> None:
     with pytest.raises(CredentialKeyInvalid) as info:
         encrypt(bad_key, planted.SESSION_KEY)
     _assert_clean(info.value, [bad_key] if bad_key else [])
@@ -93,7 +94,7 @@ def test_a_bad_key_raises_a_typed_error_without_the_key(bad_key):
     _assert_clean(info.value, [bad_key] if bad_key else [])
 
 
-def test_failures_log_nothing(caplog):
+def test_failures_log_nothing(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     for call in (
         lambda: decrypt(planted.CREDENTIAL_KEY, "planted-not-a-token"),
@@ -121,13 +122,13 @@ def test_failures_log_nothing(caplog):
         lambda: encrypt("planted-bad-fernet-key", "x"),
     ],
 )
-def test_errors_keep_no_context(call):
+def test_errors_keep_no_context(call: Callable[[], object]) -> None:
     with pytest.raises((CredentialUndecryptable, CredentialKeyInvalid)) as info:
         call()
     assert info.value.__context__ is None, "the original error stays reachable"
 
 
-def test_a_plaintext_that_cannot_be_encoded_raises_without_it():
+def test_a_plaintext_that_cannot_be_encoded_raises_without_it() -> None:
     plaintext = "planted\ud800surrogate"
     with pytest.raises(ValueError) as info:
         encrypt(planted.CREDENTIAL_KEY, plaintext)

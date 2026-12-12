@@ -5,7 +5,10 @@ so it is not used)."""
 
 import errno
 import logging
+from collections.abc import Callable
+from os import PathLike
 from pathlib import Path
+from typing import NoReturn
 from unittest.mock import patch
 
 import pytest
@@ -27,7 +30,7 @@ SECRETS = (
 
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path: Path) -> tuple[Path, Path]:
     source_dir = tmp_path / "private-source-folder"
     source_dir.mkdir()
     source = source_dir / "Hidden Song.flac"
@@ -37,7 +40,9 @@ def world(tmp_path):
     return source, root
 
 
-def _assert_no_path_in_output(capsys, caplog, tmp_path):
+def _assert_no_path_in_output(
+    capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> list[logging.LogRecord]:
     out, err = capsys.readouterr()
     logged = " ".join(r.getMessage() for r in caplog.records)
     for text in (out, err, logged):
@@ -48,18 +53,21 @@ def _assert_no_path_in_output(capsys, caplog, tmp_path):
     return [r for r in caplog.records if r.name == LOGGER]
 
 
-def _refusing_replace(*paths):
+def _refusing_replace(*paths: object) -> Callable[[Path, str | PathLike[str]], NoReturn]:
     """An OSError as the OS raises it: its text names both files."""
 
-    def replace(self, target):
+    def replace(self: Path, target: str | PathLike[str]) -> NoReturn:
         raise PermissionError(errno.EACCES, "Permission denied", str(self), None, str(target))
 
     return replace
 
 
 def test_a_move_onto_an_existing_file_logs_the_reason_without_paths(
-    world, tmp_path, capsys, caplog
-):
+    world: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.DEBUG)
     source, root = world
     destination = root / "Secret Artist" / "Hidden Song.flac"
@@ -76,8 +84,11 @@ def test_a_move_onto_an_existing_file_logs_the_reason_without_paths(
 
 
 def test_a_destination_parent_that_is_a_file_logs_the_reason_without_paths(
-    world, tmp_path, capsys, caplog
-):
+    world: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.DEBUG)
     source, root = world
     (root / "parent-file").write_bytes(b"not a folder")
@@ -92,7 +103,12 @@ def test_a_destination_parent_that_is_a_file_logs_the_reason_without_paths(
     assert "not a directory" in records[0].getMessage()
 
 
-def test_a_failed_move_logs_the_reason_without_paths(world, tmp_path, capsys, caplog):
+def test_a_failed_move_logs_the_reason_without_paths(
+    world: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.DEBUG)
     source, root = world
     destination = root / "Secret Artist" / "Secret Album" / "Hidden Song.flac"
@@ -106,7 +122,12 @@ def test_a_failed_move_logs_the_reason_without_paths(world, tmp_path, capsys, ca
     assert source.exists()
 
 
-def test_a_failed_move_back_logs_the_reason_without_paths(world, tmp_path, capsys, caplog):
+def test_a_failed_move_back_logs_the_reason_without_paths(
+    world: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.DEBUG)
     source, root = world
     placed = root / "Secret Artist" / "Hidden Song.flac"
@@ -122,8 +143,11 @@ def test_a_failed_move_back_logs_the_reason_without_paths(world, tmp_path, capsy
 
 
 def test_an_import_onto_a_taken_destination_logs_the_refusal_without_paths(
-    world, tmp_path, capsys, caplog
-):
+    world: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.DEBUG)
     source, root = world
     taken = root / "Secret Artist" / "Secret Album" / "Hidden Song.flac"

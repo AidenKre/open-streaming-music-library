@@ -31,7 +31,7 @@ def _modules() -> list[str]:
 
 
 @pytest.mark.integration
-def test_main_and_every_router_import_first_in_a_fresh_interpreter(tmp_path):
+def test_main_and_every_router_import_first_in_a_fresh_interpreter(tmp_path: Path) -> None:
     modules = _modules()
     # Not the developer's environment: a setting exported in the shell would
     # reach the child, where a bad value fails every import.

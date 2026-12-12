@@ -12,21 +12,34 @@ and no writer holds the track's lock (none is in flight).
 """
 
 import sqlite3
+from collections.abc import Callable
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
+from app.database.database import Database
+from app.models.track import Track
 from app.services.track_edit import WriteMode
 from app.services.track_editor import finish_kept_journal_rows
 from app.services.track_locks import TrackLocks
 from tests.identity_editor_fixtures import SpyWakeup, _editor, _identity, _world
 from tests.identity_worker_fakes import make_worker
 from tests.identity_worker_fixtures import make_db
+from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 from tests.test_identity_editor import _tag_write_marked
 from tests.track_editor_fixtures import _lib
 
 
-def _edit_with_a_failing_mark(monkeypatch, library, db, track, wakeup):
-    def locked(*args, **kwargs):
+def _edit_with_a_failing_mark(
+    monkeypatch: pytest.MonkeyPatch,
+    library: Path,
+    db: OwnedTestDatabase,
+    track: Track,
+    wakeup: SpyWakeup | None,
+) -> None:
+    def locked(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(db, "mark_audio_identity_stale", locked)
@@ -38,7 +51,9 @@ def _edit_with_a_failing_mark(monkeypatch, library, db, track, wakeup):
 
 
 @pytest.mark.requires_ffmpeg
-def test_a_kept_row_is_finished_and_the_track_can_be_converted_again(tmp_path, monkeypatch):
+def test_a_kept_row_is_finished_and_the_track_can_be_converted_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     library, _audio, db, track, _before = _world(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
     _edit_with_a_failing_mark(monkeypatch, library, db, track, wakeup)
@@ -49,12 +64,14 @@ def test_a_kept_row_is_finished_and_the_track_can_be_converted_again(tmp_path, m
     assert finished == 1
     assert db.list_journal_entries() == []
     assert not _lib(db).has_journal_entry_for_uuid(track.uuid_id)
-    assert _tag_write_marked(_identity(db, track.uuid_id))
+    assert _tag_write_marked(must(_identity(db, track.uuid_id)))
     assert wakeup.seen == [4]  # woken after the mark committed
 
 
 @pytest.mark.requires_ffmpeg
-def test_a_row_whose_track_lock_is_held_is_left_for_later(tmp_path, monkeypatch):
+def test_a_row_whose_track_lock_is_held_is_left_for_later(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     library, _audio, db, track, before = _world(tmp_path)
     _edit_with_a_failing_mark(monkeypatch, library, db, track, None)
     locks = TrackLocks()
@@ -69,7 +86,9 @@ def test_a_row_whose_track_lock_is_held_is_left_for_later(tmp_path, monkeypatch)
 
 
 @pytest.mark.requires_ffmpeg
-def test_an_in_place_row_whose_temp_still_exists_is_replayed_onto_the_master(tmp_path):
+def test_an_in_place_row_whose_temp_still_exists_is_replayed_onto_the_master(
+    tmp_path: Path,
+) -> None:
     library, audio, db, track, _before = _world(tmp_path)
     staging = library / ".staging"
     staging.mkdir(parents=True, exist_ok=True)
@@ -84,13 +103,13 @@ def test_an_in_place_row_whose_temp_still_exists_is_replayed_onto_the_master(tmp
     assert db.list_journal_entries() == []
     assert not temp.exists()
     assert audio.read_bytes() == b"staged bytes not yet in place"
-    assert _tag_write_marked(_identity(db, track.uuid_id))
+    assert _tag_write_marked(must(_identity(db, track.uuid_id)))
 
 
 # --- the worker runs it when idle -----------------------------------------------------------------
 
 
-def test_the_idle_worker_runs_the_finisher(tmp_path):
+def test_the_idle_worker_runs_the_finisher(tmp_path: Path) -> None:
     db = make_db(tmp_path)
     calls = []
     worker = make_worker(db, journal_finisher=lambda: calls.append(1) or 0)
@@ -99,10 +118,10 @@ def test_the_idle_worker_runs_the_finisher(tmp_path):
     assert calls == [1]
 
 
-def test_a_failing_finisher_never_stops_the_worker(tmp_path):
+def test_a_failing_finisher_never_stops_the_worker(tmp_path: Path) -> None:
     db = make_db(tmp_path)
 
-    def boom():
+    def boom() -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     worker = make_worker(db, journal_finisher=boom)
@@ -111,7 +130,9 @@ def test_a_failing_finisher_never_stops_the_worker(tmp_path):
     assert worker.process_one().outcome == "idle"
 
 
-def test_a_row_that_keeps_failing_is_logged_once_not_on_every_pass(tmp_path, monkeypatch, caplog):
+def test_a_row_that_keeps_failing_is_logged_once_not_on_every_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     import app.services.journal_recovery as journal_recovery
     from tests.track_editor_fixtures import _add_track, _db
 
@@ -122,7 +143,7 @@ def test_a_row_that_keeps_failing_is_logged_once_not_on_every_pass(tmp_path, mon
         "inplace", track.uuid_id, old_path=str(library / "owner" / "a.m4a")
     )
 
-    def boom(*args, **kwargs):
+    def boom(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(journal_recovery, "reconcile_one", boom)
@@ -136,7 +157,9 @@ def test_a_row_that_keeps_failing_is_logged_once_not_on_every_pass(tmp_path, mon
     assert [e["intent"] for e in db.list_journal_entries()] == ["inplace"]  # still kept for later
 
 
-def test_a_new_failing_row_after_a_finished_one_is_logged_again(tmp_path, monkeypatch, caplog):
+def test_a_new_failing_row_after_a_finished_one_is_logged_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     """Journal ids are never reused (AUTOINCREMENT). A row that failed, was
     logged and was then finished must not silence a later failing row, for
     another track."""
@@ -147,10 +170,10 @@ def test_a_new_failing_row_after_a_finished_one_is_logged_again(tmp_path, monkey
     library = tmp_path / "music"
     first = _add_track(db, library / "owner" / "a.m4a", "A", "Art")
     second = _add_track(db, library / "owner" / "b.m4a", "B", "Art")
-    real = journal_recovery.reconcile_one
+    real: Callable[..., None] = journal_recovery.reconcile_one
     failing = {first.uuid_id}
 
-    def flaky(database, entry, *args, **kwargs):
+    def flaky(database: Database, entry: dict, *args: object, **kwargs: object) -> None:
         if entry["uuid_id"] in failing:
             raise sqlite3.OperationalError("database is locked")
         return real(database, entry, *args, **kwargs)
@@ -183,8 +206,8 @@ def test_a_new_failing_row_after_a_finished_one_is_logged_again(tmp_path, monkey
 
 
 def test_a_journal_id_is_not_handed_out_again_after_the_table_empties_and_the_server_restarts(
-    tmp_path,
-):
+    tmp_path: Path,
+) -> None:
     """A row's "(recovered <id>)" file name carries its id, so a later row
     must never get an earlier row's id. Without AUTOINCREMENT SQLite gives the
     highest id in the table plus one, which is 1 again once the table is empty."""

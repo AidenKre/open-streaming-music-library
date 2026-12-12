@@ -4,14 +4,21 @@ sized from the work pool's hard maximum, 16 when no pool gives one."""
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypedDict, Unpack
 
 import pytest
 
 import app.services.organizer as organizer
+from app.models.track_meta_data import TrackMetaData
+from app.services.audio_identity import AudioIdentity
+from app.services.ffmpeg_runner import ToolLane, ToolOptions
 from app.services.file_ops import MoveResult
 from app.services.import_outcome import ImportOutcome
+from app.services.work_pool import Slot, WorkPool
 from tests.conftest import acquire_on_own_thread
+from tests.name_clash_rig import Rig
 from tests.rows import must
 from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
 
@@ -20,29 +27,27 @@ POOL_SIZES = [1, 12]
 
 
 @pytest.fixture
-def rig(tmp_path, monkeypatch):
-    from tests.name_clash_rig import Rig
-
+def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
     return Rig(tmp_path, monkeypatch)
 
 
-def test_the_attempts_are_twice_the_larger_of_eight_and_the_hard_maximum():
+def test_the_attempts_are_twice_the_larger_of_eight_and_the_hard_maximum() -> None:
     assert organizer.name_attempts(1) == 16
     assert organizer.name_attempts(8) == 16
     assert organizer.name_attempts(12) == 24
 
 
-def test_a_context_without_the_setting_allows_sixteen_attempts(rig):
+def test_a_context_without_the_setting_allows_sixteen_attempts(rig: Rig) -> None:
     assert rig.organizer.ctx.name_attempts == 16
 
 
-def _lose_the_name_race(monkeypatch, folder: Path, lost: int):
+def _lose_the_name_race(monkeypatch: pytest.MonkeyPatch, folder: Path, lost: int) -> list[str]:
     """The first ``lost`` moves are refused because another import placed a
     different track at the chosen name just before; the next one really moves."""
     real_move = organizer.move_file
-    calls = []
+    calls: list[str] = []
 
-    def move(file_path, destination_path):
+    def move(file_path: Path, destination_path: Path) -> MoveResult:
         calls.append(destination_path.name)
         if len(calls) <= lost:
             destination_path.parent.mkdir(parents=True, exist_ok=True)
@@ -55,8 +60,8 @@ def _lose_the_name_race(monkeypatch, folder: Path, lost: int):
 
 
 def test_an_import_that_loses_twenty_three_races_ends_with_sixteen_attempts_by_default(
-    rig, monkeypatch
-):
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = rig.source("a", "song.flac", b"mine|t")
     calls = _lose_the_name_race(monkeypatch, rig.folder, lost=23)
 
@@ -66,8 +71,8 @@ def test_an_import_that_loses_twenty_three_races_ends_with_sixteen_attempts_by_d
 
 
 def test_an_import_that_loses_twenty_three_races_finds_a_name_with_twenty_four_attempts(
-    rig, monkeypatch
-):
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     rig.organizer = organizer.Organizer(
         dataclasses.replace(rig.organizer.ctx, name_attempts=organizer.name_attempts(12))
     )
@@ -86,37 +91,50 @@ def test_an_import_that_loses_twenty_three_races_finds_a_name_with_twenty_four_a
 class _Reweighs:
     """Records each re-weigh a slot is asked for, then lets the pool answer."""
 
-    def __init__(self, monkeypatch):
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from app.services import work_pool
 
         self.asked: list[int] = []
-        real = work_pool.Slot.reweigh
+        real: Callable[..., bool] = work_pool.Slot.reweigh
 
-        def reweigh(slot, slots, **kwargs):
+        def reweigh(slot: Slot, slots: int, **kwargs: object) -> bool:
             self.asked.append(slots)
             return real(slot, slots, **kwargs)
 
         monkeypatch.setattr(work_pool.Slot, "reweigh", reweigh)
 
 
-def _organize_under(rig, monkeypatch, source, meta, held, *, events=None):
+class _ComputeOptions(TypedDict):
+    options: ToolOptions
+
+
+def _organize_under(
+    rig: Rig,
+    monkeypatch: pytest.MonkeyPatch,
+    source: Path,
+    meta: TrackMetaData | None,
+    held: Slot | ToolLane | None,
+    *,
+    events: list[tuple[str, object]] | None = None,
+) -> ImportOutcome:
     """Organize ``source`` with ``held`` set as the import's slot (no block when
     None); ``events`` records the slot's count at the probe and at the hash."""
     from unittest.mock import patch
 
     from app.services import audio_identity, metadata
-    from app.services.ffmpeg_runner import ToolOptions
     from tests.name_clash_rig import META
 
     meta = META if meta is None else meta
     events = [] if events is None else events
     real_compute = audio_identity.compute_identity
 
-    def probe(file_path, timeout=None):
+    def probe(file_path: Path, timeout: float | None = None) -> TrackMetaData:
         events.append(("probe", getattr(held, "count", None)))
         return meta
 
-    def compute(path, codec_hint, **kwargs):
+    def compute(
+        path: Path, codec_hint: str | None, **kwargs: Unpack[_ComputeOptions]
+    ) -> AudioIdentity:
         events.append(("hash", getattr(kwargs["options"].held, "count", None)))
         return real_compute(path, codec_hint, **kwargs)
 
@@ -131,7 +149,7 @@ def _organize_under(rig, monkeypatch, source, meta, held, *, events=None):
             return rig.organizer.organize(source)
 
 
-def _bulk_slot(pool, slots=1):
+def _bulk_slot(pool: WorkPool, slots: int = 1) -> Slot | None:
     from app.services.work_pool import WorkLevel
 
     return pool.acquire(
@@ -141,14 +159,14 @@ def _bulk_slot(pool, slots=1):
 
 @pytest.mark.parametrize("hard_max", POOL_SIZES)
 def test_a_flac_loose_file_asks_for_three_slots_after_its_probe_and_before_its_hash(
-    rig, monkeypatch, hard_max
-):
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, hard_max: int
+) -> None:
     from app.services.work_pool import WorkPool
 
     reweighs = _Reweighs(monkeypatch)
     pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
     slot = must(_bulk_slot(pool))
-    events = []
+    events: list[tuple[str, object]] = []
 
     outcome = _organize_under(
         rig, monkeypatch, rig.source("a", "song.flac", b"mine|t"), None, slot, events=events
@@ -162,14 +180,16 @@ def test_a_flac_loose_file_asks_for_three_slots_after_its_probe_and_before_its_h
 
 
 @pytest.mark.parametrize("hard_max", POOL_SIZES)
-def test_an_mp3_loose_file_keeps_its_one_slot(rig, monkeypatch, hard_max):
+def test_an_mp3_loose_file_keeps_its_one_slot(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, hard_max: int
+) -> None:
     from app.models.track_meta_data import TrackMetaData
     from app.services.work_pool import WorkPool
 
     reweighs = _Reweighs(monkeypatch)
     pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
     slot = must(_bulk_slot(pool))
-    events = []
+    events: list[tuple[str, object]] = []
 
     outcome = _organize_under(
         rig,
@@ -187,7 +207,9 @@ def test_an_mp3_loose_file_keeps_its_one_slot(rig, monkeypatch, hard_max):
 
 
 @pytest.mark.parametrize("hard_max", POOL_SIZES)
-def test_a_slot_already_at_three_is_not_reweighed(rig, monkeypatch, hard_max):
+def test_a_slot_already_at_three_is_not_reweighed(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, hard_max: int
+) -> None:
     from app.services.work_pool import WIDE_DECODE_SLOTS, WorkPool
 
     reweighs = _Reweighs(monkeypatch)
@@ -201,7 +223,7 @@ def test_a_slot_already_at_three_is_not_reweighed(rig, monkeypatch, hard_max):
     slot.release(finished=True)
 
 
-def test_with_no_slot_held_nothing_is_reweighed(rig, monkeypatch):
+def test_with_no_slot_held_nothing_is_reweighed(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.services.ffmpeg_runner import ToolLane
 
     reweighs = _Reweighs(monkeypatch)
@@ -219,13 +241,15 @@ def test_with_no_slot_held_nothing_is_reweighed(rig, monkeypatch):
     assert reweighs.asked == []
 
 
-def test_on_one_core_a_flac_loose_file_runs_alone(rig, monkeypatch):
+def test_on_one_core_a_flac_loose_file_runs_alone(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.services.work_pool import WorkPool
 
     reweighs = _Reweighs(monkeypatch)
     pool = WorkPool(hard_maximum=1, base_budget=1, clock=_PoolClock())
     slot = must(_bulk_slot(pool))
-    events = []
+    events: list[tuple[str, object]] = []
 
     outcome = _organize_under(
         rig, monkeypatch, rig.source("a", "song.flac", b"mine|t"), None, slot, events=events
@@ -239,8 +263,8 @@ def test_on_one_core_a_flac_loose_file_runs_alone(rig, monkeypatch):
 
 @pytest.mark.parametrize("hard_max", [4, 12])
 def test_a_stop_during_the_reweigh_ends_the_import_as_stopped_with_nothing_moved(
-    rig, monkeypatch, hard_max
-):
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, hard_max: int
+) -> None:
     from app.services.work_pool import WorkLevel, WorkPool
 
     reweighs = _Reweighs(monkeypatch)

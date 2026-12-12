@@ -7,8 +7,10 @@ URL, so no key, token or signature travels in a URL; `User-Agent: OSML/<version>
 
 import hashlib
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
+import httpx
 import pytest
 
 from app.services.lastfm_client import LastfmClient
@@ -26,7 +28,7 @@ from tests.lastfm_fake import (
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
 
-def _calls(client: LastfmClient):
+def _calls(client: LastfmClient) -> list[tuple[Callable[[], object], httpx.Response]]:
     """Each of the four calls, with a matching ok reply."""
     return [
         (client.get_token, ok_token("tok")),
@@ -47,7 +49,7 @@ def _calls(client: LastfmClient):
 @pytest.mark.parametrize(
     "which", range(4), ids=["getToken", "getSession", "scrobble", "nowPlaying"]
 )
-def test_every_call_is_a_form_post_to_the_configured_url(which):
+def test_every_call_is_a_form_post_to_the_configured_url(which: int) -> None:
     fake = FakeLastfm()
     client = LastfmClient(make_config(), transport=fake.transport)
     call, reply = _calls(client)[which]
@@ -69,7 +71,7 @@ def test_every_call_is_a_form_post_to_the_configured_url(which):
 @pytest.mark.parametrize(
     "which", range(4), ids=["getToken", "getSession", "scrobble", "nowPlaying"]
 )
-def test_no_credential_travels_in_the_url(which):
+def test_no_credential_travels_in_the_url(which: int) -> None:
     fake = FakeLastfm()
     client = LastfmClient(make_config(), transport=fake.transport)
     call, reply = _calls(client)[which]
@@ -82,7 +84,7 @@ def test_no_credential_travels_in_the_url(which):
     assert sig not in str(fake.requests[0].url)
 
 
-def test_the_user_agent_names_osml_and_its_version():
+def test_the_user_agent_names_osml_and_its_version() -> None:
     fake = FakeLastfm(ok_token("tok"))
     client = LastfmClient(make_config(), transport=fake.transport)
 
@@ -92,7 +94,7 @@ def test_the_user_agent_names_osml_and_its_version():
     assert fake.requests[0].headers["user-agent"] == f"OSML/{version}"
 
 
-def test_the_simulator_url_from_the_config_is_used_as_is():
+def test_the_simulator_url_from_the_config_is_used_as_is() -> None:
     fake = FakeLastfm(ok_token("tok"))
     config = make_config(api_url="http://127.0.0.1:8765/2.0/", insecure_api_url=True)
     client = LastfmClient(config, transport=fake.transport)
@@ -102,7 +104,7 @@ def test_the_simulator_url_from_the_config_is_used_as_is():
     assert str(fake.requests[0].url) == "http://127.0.0.1:8765/2.0/"
 
 
-def test_get_token_sends_exactly_method_api_key_and_signature():
+def test_get_token_sends_exactly_method_api_key_and_signature() -> None:
     fake = FakeLastfm(ok_token("tok"))
     client = LastfmClient(make_config(), transport=fake.transport)
 
@@ -122,7 +124,7 @@ def test_get_token_sends_exactly_method_api_key_and_signature():
     assert values["api_sig"] == expected
 
 
-def test_the_shared_secret_is_never_sent():
+def test_the_shared_secret_is_never_sent() -> None:
     fake = FakeLastfm(ok_token("tok"))
     client = LastfmClient(make_config(), transport=fake.transport)
 
@@ -136,7 +138,7 @@ def test_the_shared_secret_is_never_sent():
     )
 
 
-def test_the_body_is_utf8():
+def test_the_body_is_utf8() -> None:
     fake = FakeLastfm(ok_now_playing())
     client = LastfmClient(make_config(), transport=fake.transport)
 

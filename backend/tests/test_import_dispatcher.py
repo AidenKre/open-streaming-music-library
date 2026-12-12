@@ -14,6 +14,8 @@ import logging
 import sqlite3
 import zipfile
 from functools import partial
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -21,35 +23,39 @@ from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.import_folders import ImportDispatcher
 from app.services.import_outcome import AttemptNote, ImportOutcome, attempt_note
 from app.services.pipeline import make_pipeline
-from tests.import_stand_ins import write_import_mp3
+from tests.database_fixtures import OwnedTestDatabase
+from tests.import_stand_ins import ImportProbes, write_import_mp3
 from tests.owned_database import add_test_user
+from tests.rows import must
+
+_Env = tuple[OwnedTestDatabase, Path, ImportDispatcher, list[tuple[int, Path]], list[int]]
 
 
 class _FakeIngestor:
-    def __init__(self, owner_id, seen):
+    def __init__(self, owner_id: int, seen: list[tuple[int, Path]]) -> None:
         self.owner_id = owner_id
         self.seen = seen
         self.imported_dirs: list = []
 
-    def ingest(self, path, *, imported_dir=None):
+    def ingest(self, path: Path, *, imported_dir: Path | None = None) -> ImportOutcome:
         self.seen.append((self.owner_id, path))
         self.imported_dirs.append(imported_dir)
         return ImportOutcome.IMPORTED
 
 
 @pytest.fixture
-def ingestors():
+def ingestors() -> list[_FakeIngestor]:
     """Every ``_FakeIngestor`` the test's dispatcher built, in order."""
     return []
 
 
 @pytest.fixture
-def env(tmp_path, db, ingestors):
+def env(tmp_path: Path, db: OwnedTestDatabase, ingestors: list[_FakeIngestor]) -> _Env:
     root = tmp_path / "import-users"
     root.mkdir()
     seen, built = [], []
 
-    def factory(user):
+    def factory(user: dict) -> tuple[None, _FakeIngestor]:
         built.append(user["id"])
         ingestor = _FakeIngestor(user["id"], seen)
         ingestors.append(ingestor)
@@ -59,14 +65,14 @@ def env(tmp_path, db, ingestors):
     return db, root, dispatcher, seen, built
 
 
-def _drop(root, relative, data=b"audio"):
+def _drop(root: Path, relative: str, data: bytes = b"audio") -> Path:
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     return path
 
 
-def test_a_file_under_a_users_folder_goes_to_that_users_pipeline(env):
+def test_a_file_under_a_users_folder_goes_to_that_users_pipeline(env: _Env) -> None:
     db, root, dispatcher, seen, _ = env
     sam = add_test_user(db, "sam")
     alex = add_test_user(db, "alex")
@@ -78,7 +84,9 @@ def test_a_file_under_a_users_folder_goes_to_that_users_pipeline(env):
     assert alex not in {owner for owner, _ in seen}
 
 
-def test_a_handled_archive_is_set_aside_in_its_own_import_folder(env, ingestors):
+def test_a_handled_archive_is_set_aside_in_its_own_import_folder(
+    env: _Env, ingestors: list[_FakeIngestor]
+) -> None:
     """The dispatcher hands the ingestor the
     ``.imported/`` of the folder the file was dropped in (its on-disk name)."""
     db, root, dispatcher, _seen, _ = env
@@ -92,7 +100,7 @@ def test_a_handled_archive_is_set_aside_in_its_own_import_folder(env, ingestors)
     ]
 
 
-def test_folders_match_by_casefold(env):
+def test_folders_match_by_casefold(env: _Env) -> None:
     db, root, dispatcher, seen, _ = env
     sam = add_test_user(db, "sam")  # library_folder "sam"
     song = _drop(root, "SAM/song.mp3")
@@ -102,7 +110,7 @@ def test_folders_match_by_casefold(env):
     assert seen == [(sam, song)]
 
 
-def test_the_pipeline_is_built_once_per_owner(env):
+def test_the_pipeline_is_built_once_per_owner(env: _Env) -> None:
     db, root, dispatcher, _, built = env
     sam = add_test_user(db, "sam")
     alex = add_test_user(db, "alex")
@@ -114,7 +122,9 @@ def test_the_pipeline_is_built_once_per_owner(env):
 
 
 @pytest.mark.parametrize("relative", ["loose.mp3", "nobody/song.mp3"])
-def test_root_and_unknown_folder_files_are_logged_and_ignored(env, caplog, relative):
+def test_root_and_unknown_folder_files_are_logged_and_ignored(
+    env: _Env, caplog: pytest.LogCaptureFixture, relative: str
+) -> None:
     db, root, dispatcher, seen, built = env
     add_test_user(db, "sam")
     path = _drop(root, relative)
@@ -127,7 +137,7 @@ def test_root_and_unknown_folder_files_are_logged_and_ignored(env, caplog, relat
     assert path.exists()  # ignored, not deleted
 
 
-def test_a_path_outside_the_user_import_dir_is_ignored(env, tmp_path):
+def test_a_path_outside_the_user_import_dir_is_ignored(env: _Env, tmp_path: Path) -> None:
     db, _, dispatcher, seen, _ = env
     add_test_user(db, "sam")
     outside = _drop(tmp_path / "elsewhere", "sam/song.mp3")
@@ -136,7 +146,7 @@ def test_a_path_outside_the_user_import_dir_is_ignored(env, tmp_path):
     assert seen == []
 
 
-def test_a_disabled_users_drops_are_still_imported(env):
+def test_a_disabled_users_drops_are_still_imported(env: _Env) -> None:
     db, root, dispatcher, seen, _ = env
     sam = add_test_user(db, "sam")
     conn = sqlite3.connect(db.context.database_path)
@@ -149,10 +159,10 @@ def test_a_disabled_users_drops_are_still_imported(env):
     assert seen == [(sam, song)]
 
 
-def test_the_master_admins_folder_is_mapped_too(env):
+def test_the_master_admins_folder_is_mapped_too(env: _Env) -> None:
     """No special case for the admin."""
     db, root, dispatcher, seen, _ = env
-    admin_folder = db.get_user(db.owner_id)["library_folder"]
+    admin_folder = must(db.get_user(db.owner_id))["library_folder"]
     song = _drop(root, f"{admin_folder}/song.mp3")
 
     dispatcher.dispatch(song)
@@ -160,7 +170,7 @@ def test_the_master_admins_folder_is_mapped_too(env):
     assert seen == [(db.owner_id, song)]
 
 
-def test_a_user_created_after_the_dispatcher_is_mapped(env):
+def test_a_user_created_after_the_dispatcher_is_mapped(env: _Env) -> None:
     db, root, dispatcher, seen, _ = env
     dispatcher.dispatch(_drop(root, "late/early.mp3"))  # unknown yet: ignored
     late = add_test_user(db, "late")
@@ -175,8 +185,8 @@ def test_a_user_created_after_the_dispatcher_is_mapped(env):
 
 
 def test_a_zip_under_sams_folder_lands_only_in_sams_library(
-    tmp_path, db, mp3_import_probes, mp3_import_exact
-):
+    tmp_path: Path, db: OwnedTestDatabase, mp3_import_probes: ImportProbes, mp3_import_exact: list
+) -> None:
     sam = add_test_user(db, "sam")
     alex = add_test_user(db, "alex")
     manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
@@ -207,7 +217,7 @@ def test_a_zip_under_sams_folder_lands_only_in_sams_library(
     assert dispatcher.dispatch(archive) is ImportOutcome.IMPORTED
 
     sams = db.get_tracks(owner_id=sam)
-    assert sorted(t.metadata.title for t in sams) == ["Airbag", "Lucky"]
+    assert sorted(must(t.metadata.title) for t in sams) == ["Airbag", "Lucky"]
     assert all(t.file_path.is_relative_to(music / "sam") for t in sams)
     assert db.get_tracks(owner_id=alex) == []
     assert db.get_tracks(owner_id=db.owner_id) == []
@@ -215,7 +225,7 @@ def test_a_zip_under_sams_folder_lands_only_in_sams_library(
     assert [p.name for p in workspace.iterdir()] == [f"u{sam}"]
 
 
-def test_a_user_being_deleted_gets_no_imports(env, caplog):
+def test_a_user_being_deleted_gets_no_imports(env: _Env, caplog: pytest.LogCaptureFixture) -> None:
     """After ``users delete`` step 1 captured the user's art, no
     new track (or art) may be added for them. A disabled user still imports."""
     db, root, dispatcher, seen, built = env
@@ -232,7 +242,7 @@ def test_a_user_being_deleted_gets_no_imports(env, caplog):
     assert "being deleted" in caplog.text
 
 
-def test_a_file_under_a_dot_folder_is_never_dispatched(env):
+def test_a_file_under_a_dot_folder_is_never_dispatched(env: _Env) -> None:
     """Archives already set aside in ``.imported/`` are not imported again."""
     db, root, dispatcher, seen, _ = env
     add_test_user(db, "sam")
@@ -246,14 +256,16 @@ def test_a_file_under_a_dot_folder_is_never_dispatched(env):
 class _LookupFails:
     """A database stand-in whose owner lookup raises ``error``."""
 
-    def __init__(self, error):
+    def __init__(self, error: Exception) -> None:
         self.error = error
 
-    def list_user_folders(self):
+    def list_user_folders(self) -> NoReturn:
         raise self.error
 
 
-def _dispatcher_with_failing_lookup(tmp_path, error):
+def _dispatcher_with_failing_lookup(
+    tmp_path: Path, error: Exception
+) -> tuple[Path, ImportDispatcher]:
     root = tmp_path / "import-users"
     root.mkdir()
     dispatcher = ImportDispatcher(
@@ -264,9 +276,9 @@ def _dispatcher_with_failing_lookup(tmp_path, error):
     return root, dispatcher
 
 
-def test_owned_folders_are_the_case_folded_folders_of_the_users(tmp_path):
+def test_owned_folders_are_the_case_folded_folders_of_the_users(tmp_path: Path) -> None:
     class _Users:
-        def list_user_folders(self):
+        def list_user_folders(self) -> list[dict]:
             return [
                 {"library_folder": "Sam", "deleting_at": None},
                 {"library_folder": "ALEX", "deleting_at": 5},
@@ -281,7 +293,7 @@ def test_owned_folders_are_the_case_folded_folders_of_the_users(tmp_path):
     assert dispatcher.owned_folders() == {"sam", "alex"}
 
 
-def test_owned_folders_are_unknown_when_the_lookup_fails(tmp_path):
+def test_owned_folders_are_unknown_when_the_lookup_fails(tmp_path: Path) -> None:
     _, dispatcher = _dispatcher_with_failing_lookup(
         tmp_path, sqlite3.OperationalError("database is locked")
     )
@@ -289,7 +301,7 @@ def test_owned_folders_are_unknown_when_the_lookup_fails(tmp_path):
     assert dispatcher.owned_folders() is None
 
 
-def test_a_failed_owner_lookup_waits_on_the_list(tmp_path):
+def test_a_failed_owner_lookup_waits_on_the_list(tmp_path: Path) -> None:
     """A locked database while looking for the folder's owner is the same
     "tried again later" outcome as the ingest's own database errors."""
     root, dispatcher = _dispatcher_with_failing_lookup(
@@ -313,7 +325,7 @@ def test_a_failed_owner_lookup_waits_on_the_list(tmp_path):
     assert note.lines == note.promises
 
 
-def test_an_owner_lookup_failing_for_another_reason_still_raises(tmp_path):
+def test_an_owner_lookup_failing_for_another_reason_still_raises(tmp_path: Path) -> None:
     root, dispatcher = _dispatcher_with_failing_lookup(tmp_path, RuntimeError("bug"))
     song = _drop(root, "sam/song.mp3")
 

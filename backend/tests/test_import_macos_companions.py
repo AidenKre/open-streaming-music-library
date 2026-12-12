@@ -9,6 +9,7 @@ where it is, untouched, and is not logged as a failed import."""
 
 import logging
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from watchdog.events import FileCreatedEvent, FileModifiedEvent, FileMovedEvent
 from app.services import ingestion
 from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
+from tests.conftest import MakeScanWatcher
 
 pytestmark = pytest.mark.usefixtures("virtual_stability")
 
@@ -30,8 +32,8 @@ def _write(path: Path, data: bytes) -> Path:
 
 
 def test_the_startup_scan_skips_companions_and_leaves_them_untouched(
-    tmp_path, caplog, recording_scan_watcher
-):
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, recording_scan_watcher: MakeScanWatcher
+) -> None:
     root = tmp_path / "import"
     real = [_write(root / "a.flac", b"audio"), _write(root / "Album" / "b.mp3", b"audio")]
     companions = [
@@ -57,7 +59,9 @@ def test_the_startup_scan_skips_companions_and_leaves_them_untouched(
 
 @pytest.mark.parametrize("event_type", ["created", "modified", "moved"])
 @pytest.mark.parametrize("name", ["._a.flac", "._b.MP3", "._c.zip"])
-def test_the_watcher_skips_companions(tmp_path, event_type, name, recording_scan_watcher):
+def test_the_watcher_skips_companions(
+    tmp_path: Path, event_type: str, name: str, recording_scan_watcher: MakeScanWatcher
+) -> None:
     root = tmp_path / "import"
     root.mkdir()
     watcher, seen = recording_scan_watcher(root)
@@ -76,7 +80,9 @@ def test_the_watcher_skips_companions(tmp_path, event_type, name, recording_scan
     assert path.read_bytes() == COMPANION
 
 
-def test_a_name_with_a_dot_underscore_inside_is_still_imported(tmp_path, recording_scan_watcher):
+def test_a_name_with_a_dot_underscore_inside_is_still_imported(
+    tmp_path: Path, recording_scan_watcher: MakeScanWatcher
+) -> None:
     """Only a name that starts with ``._`` is a companion."""
     root = tmp_path / "import"
     kept = [
@@ -128,7 +134,7 @@ def _tar(path: Path) -> Path:
     return path
 
 
-def _ingestor(tmp_path, monkeypatch, organized: list) -> Ingestor:
+def _ingestor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, organized: list) -> Ingestor:
     # The quick check is ffprobe; it accepts companions, so it says yes to all here.
     monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
     workspace = _mk(tmp_path / "workspace")
@@ -142,7 +148,9 @@ def _ingestor(tmp_path, monkeypatch, organized: list) -> Ingestor:
 
 
 @pytest.mark.parametrize("make", [_finder_zip, _tar], ids=["finder-zip", "tar"])
-def test_an_archives_companions_and_macosx_folder_are_never_imported(tmp_path, monkeypatch, make):
+def test_an_archives_companions_and_macosx_folder_are_never_imported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make: Callable[[Path], Path]
+) -> None:
     """The macOS build of libarchive folds ``__MACOSX/._x`` into ``x``'s
     metadata (a Linux build hands it over), so on macOS only the tar case
     reaches the rule."""

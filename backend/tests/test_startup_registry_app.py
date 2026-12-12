@@ -9,7 +9,10 @@ startup.
 """
 
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
+from typing import NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,13 +21,14 @@ from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
 from app.database import DatabaseContext
 from app.database.database import Database
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
+from tests.conftest import ConfigureApp
 from tests.identity_worker_fixtures import add_track
 from tests.recovery_steps import capture_steps
 from tests.schema_fixtures import INIT_SQL
 
 
-def _wrap(calls, label, real):
-    def wrapper(*args, **kwargs):
+def _wrap[T](calls: list[str], label: str, real: Callable[..., T]) -> Callable[..., T]:
+    def wrapper(*args: object, **kwargs: object) -> T:
         calls.append(label)
         return real(*args, **kwargs)
 
@@ -32,7 +36,9 @@ def _wrap(calls, label, real):
 
 
 @pytest.fixture
-def spied(configure_app, monkeypatch):
+def spied(
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> tuple[ModuleType, list[str]]:
     """A configured app whose startup records every step the registry orders."""
     main = configure_app()
     calls: list[str] = []
@@ -55,12 +61,12 @@ def spied(configure_app, monkeypatch):
 
 # Reason: the test name alone is over the line limit
 def test_the_reconciles_run_in_order_after_the_art_manager_and_caches_and_before_backfill_and_workers(  # noqa: E501
-    spied, monkeypatch
-):
+    spied: tuple[ModuleType, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
     main, calls = spied
     interrupted = "00000000-0000-4000-8000-000000000001"
 
-    def capture(database):
+    def capture(database: Database) -> set[str]:
         calls.append("capture interrupted")
         return {interrupted}
 
@@ -93,12 +99,16 @@ def test_the_reconciles_run_in_order_after_the_art_manager_and_caches_and_before
     ],
 )
 def test_a_failing_reconcile_still_stops_startup_and_releases_the_lock(
-    spied, monkeypatch, tmp_path, failing, expected
-):
+    spied: tuple[ModuleType, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    failing: str,
+    expected: list[str],
+) -> None:
     main, calls = spied
     label = expected[-1]
 
-    def boom(*args, **kwargs):
+    def boom(*args: object, **kwargs: object) -> NoReturn:
         calls.append(label)
         raise RuntimeError("reconcile failed")
 
@@ -111,7 +121,9 @@ def test_a_failing_reconcile_still_stops_startup_and_releases_the_lock(
     acquire_instance_lock(tmp_path / "data").release()
 
 
-def test_startup_refused_by_the_instance_lock_runs_no_recovery_step(spied, tmp_path):
+def test_startup_refused_by_the_instance_lock_runs_no_recovery_step(
+    spied: tuple[ModuleType, list[str]], tmp_path: Path
+) -> None:
     main, calls = spied
     data_dir = tmp_path / "data"
     data_dir.mkdir()
@@ -152,7 +164,9 @@ def _snapshot(db_path: Path, music: Path) -> dict:
     return {"rows": rows, "files": files}
 
 
-def test_every_recovery_step_runs_twice_with_the_same_result(configure_app, monkeypatch, tmp_path):
+def test_every_recovery_step_runs_twice_with_the_same_result(
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     main = configure_app()
     with TestClient(main.app):
         db_path = main.app.state.database.context.database_path
@@ -238,8 +252,8 @@ def test_every_recovery_step_runs_twice_with_the_same_result(configure_app, monk
 
 
 def test_a_failing_conversion_reconcile_still_evicts_the_interrupted_conversions_encodes(
-    configure_app, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     # Journal recovery has already deleted the convert rows by the time the
     # conversion step runs, so a later start could not find them again.
     main = configure_app()
@@ -254,7 +268,7 @@ def test_a_failing_conversion_reconcile_still_evicts_the_interrupted_conversions
     for path in stale:
         path.write_bytes(b"encode of the pre-conversion bytes")
 
-    def boom(*args, **kwargs):
+    def boom(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("reconcile failed")
 
     monkeypatch.setattr(main, "_interrupted_conversion_uuids", lambda database: {interrupted})

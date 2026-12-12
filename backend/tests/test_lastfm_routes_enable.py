@@ -8,12 +8,15 @@ touches ``needs_reconnect`` and sends nothing to Last.fm."""
 
 import logging
 
+import httpx
 import pytest
 
 from tests import lastfm_secrets as planted
 from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_routes import (
     BASE,
+    OpenAppClient,
+    Rig,
     admin_id,
     connection_row,
     open_rig,
@@ -27,11 +30,11 @@ from tests.rows import must
 ENABLE = f"{BASE}/enable"
 
 
-def _error(response):
+def _error(response: httpx.Response) -> tuple[int, str]:
     return response.status_code, response.json()["detail"]["error"]
 
 
-def _flags(rig, owner):
+def _flags(rig: Rig, owner: int) -> tuple[int, int]:
     row = must(connection_row(rig, owner))
     return row["opted_in"], row["needs_reconnect"]
 
@@ -40,7 +43,9 @@ def _flags(rig, owner):
 
 
 @pytest.mark.parametrize("server_state", ["running", "stopped"])
-def test_enable_opts_in_the_callers_current_connection(lastfm_app_client, server_state):
+def test_enable_opts_in_the_callers_current_connection(
+    lastfm_app_client: OpenAppClient, server_state: str
+) -> None:
     with open_rig(lastfm_app_client, server_state) as rig:
         owner = admin_id(rig)
         connection_id = seed_connection(rig, owner)
@@ -58,7 +63,7 @@ def test_enable_opts_in_the_callers_current_connection(lastfm_app_client, server
         assert rig.fake.requests == []
 
 
-def test_enable_works_after_a_run_time_stop(lastfm_app_client):
+def test_enable_works_after_a_run_time_stop(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         connection_id = seed_connection(rig, owner)
@@ -70,7 +75,7 @@ def test_enable_works_after_a_run_time_stop(lastfm_app_client):
         assert _flags(rig, owner) == (True, False)
 
 
-def test_enable_while_off_is_403_and_changes_nothing(lastfm_app_client):
+def test_enable_while_off_is_403_and_changes_nothing(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client, "off") as rig:
         owner = admin_id(rig)
         connection_id = seed_connection(rig, owner)
@@ -83,7 +88,7 @@ def test_enable_while_off_is_403_and_changes_nothing(lastfm_app_client):
         assert connection_row(rig, owner) == before
 
 
-def test_enabling_twice_is_harmless(lastfm_app_client):
+def test_enabling_twice_is_harmless(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         connection_id = seed_connection(rig, owner)
@@ -103,7 +108,7 @@ def test_enabling_twice_is_harmless(lastfm_app_client):
 # ── refusals ─────────────────────────────────────────────────────────────────
 
 
-def test_enable_with_no_connection_is_409_not_connected(lastfm_app_client):
+def test_enable_with_no_connection_is_409_not_connected(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client) as rig:
         response = rig.client.post(
             ENABLE, json={"connection_id": "a1000000-0000-4000-8000-000000000001"}
@@ -114,7 +119,9 @@ def test_enable_with_no_connection_is_409_not_connected(lastfm_app_client):
         assert connection_row(rig, admin_id(rig)) is None
 
 
-def test_enable_while_only_awaiting_authorization_is_409_not_connected(lastfm_app_client):
+def test_enable_while_only_awaiting_authorization_is_409_not_connected(
+    lastfm_app_client: OpenAppClient,
+) -> None:
     with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         token_enc = seed_token(rig, owner)
@@ -129,7 +136,9 @@ def test_enable_while_only_awaiting_authorization_is_409_not_connected(lastfm_ap
         assert row["opted_in"] is False
 
 
-def test_a_stale_enable_after_disconnect_and_reconnect_is_refused(lastfm_app_client):
+def test_a_stale_enable_after_disconnect_and_reconnect_is_refused(
+    lastfm_app_client: OpenAppClient,
+) -> None:
     # An opt-in request stuck on a device since the old connection cannot opt in the new one.
     with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
@@ -146,7 +155,9 @@ def test_a_stale_enable_after_disconnect_and_reconnect_is_refused(lastfm_app_cli
         assert rig.client.post(ENABLE, json={"connection_id": new_id}).status_code == 200  # control
 
 
-def test_an_unknown_and_another_users_connection_id_answer_alike(lastfm_app_client):
+def test_an_unknown_and_another_users_connection_id_answer_alike(
+    lastfm_app_client: OpenAppClient,
+) -> None:
     with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner)
@@ -167,7 +178,9 @@ def test_an_unknown_and_another_users_connection_id_answer_alike(lastfm_app_clie
 
 
 @pytest.mark.parametrize("opted_in", [False, True])
-def test_enable_while_needs_reconnect_is_409_and_neither_flag_changes(lastfm_app_client, opted_in):
+def test_enable_while_needs_reconnect_is_409_and_neither_flag_changes(
+    lastfm_app_client: OpenAppClient, opted_in: bool
+) -> None:
     with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         connection_id = seed_connection(rig, owner, opted_in=opted_in, needs_reconnect=True)
@@ -179,7 +192,9 @@ def test_enable_while_needs_reconnect_is_409_and_neither_flag_changes(lastfm_app
         assert _flags(rig, owner) == (opted_in, True)
 
 
-def test_enable_never_touches_needs_reconnect_of_an_opted_in_connection(lastfm_app_client):
+def test_enable_never_touches_needs_reconnect_of_an_opted_in_connection(
+    lastfm_app_client: OpenAppClient,
+) -> None:
     with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         connection_id = seed_connection(rig, owner, opted_in=True)
@@ -188,7 +203,7 @@ def test_enable_never_touches_needs_reconnect_of_an_opted_in_connection(lastfm_a
         assert _flags(rig, owner) == (True, False)
 
 
-def test_another_users_enable_never_touches_my_row(lastfm_app_client):
+def test_another_users_enable_never_touches_my_row(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         my_id = seed_connection(rig, owner)
@@ -224,7 +239,9 @@ def test_another_users_enable_never_touches_my_row(lastfm_app_client):
         b'{"connection_id": ["a"]}',
     ],
 )
-def test_a_body_without_a_connection_id_string_is_422_and_changes_nothing(lastfm_app_client, raw):
+def test_a_body_without_a_connection_id_string_is_422_and_changes_nothing(
+    lastfm_app_client: OpenAppClient, raw: bytes
+) -> None:
     with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner)
@@ -237,7 +254,7 @@ def test_a_body_without_a_connection_id_string_is_422_and_changes_nothing(lastfm
         assert must(connection_row(rig, owner))["opted_in"] is False
 
 
-def test_unknown_body_fields_are_ignored(lastfm_app_client):
+def test_unknown_body_fields_are_ignored(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client) as rig:
         connection_id = seed_connection(rig, admin_id(rig))
 
@@ -246,7 +263,7 @@ def test_unknown_body_fields_are_ignored(lastfm_app_client):
         assert response.status_code == 200, response.text
 
 
-def test_an_oversized_body_is_413(lastfm_app_client):
+def test_an_oversized_body_is_413(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         connection_id = seed_connection(rig, owner)
@@ -260,7 +277,7 @@ def test_an_oversized_body_is_413(lastfm_app_client):
         assert must(connection_row(rig, owner))["opted_in"] is False
 
 
-def test_enable_needs_a_signed_in_user(lastfm_app_client):
+def test_enable_needs_a_signed_in_user(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client) as rig:
         connection_id = seed_connection(rig, admin_id(rig))
         headers = dict(rig.client.headers)
@@ -277,7 +294,9 @@ def test_enable_needs_a_signed_in_user(lastfm_app_client):
 # ── secrets ──────────────────────────────────────────────────────────────────
 
 
-def test_no_enable_answer_or_log_carries_a_secret_or_ciphertext(lastfm_app_client, caplog):
+def test_no_enable_answer_or_log_carries_a_secret_or_ciphertext(
+    lastfm_app_client: OpenAppClient, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
     with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)

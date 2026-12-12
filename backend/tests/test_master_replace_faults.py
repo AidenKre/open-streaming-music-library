@@ -23,11 +23,14 @@ import operator
 import os
 import sqlite3
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
+from app.library import Library
 from app.services.conversion import PendingRecovery
 from app.services.path_sanitize import PathEscapesRoot
 from app.services.track_editor import MasterSwapPending, MasterWriteError
@@ -41,6 +44,7 @@ from tests.replace_matrix_rig import (
     RUNTIME_PATHS,
     WRITERS,
     Expect,
+    World,
     Writer,
     bystander_files,
     check_evidence,
@@ -52,8 +56,11 @@ from tests.replace_matrix_rig import (
     master,
     meet_at_runtime,
 )
+from tests.rows import must
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
 from tests.track_removal import delete_track
+
+ReplaceWorlds = Callable[[Path, Writer], World]
 
 # The sentences a client reads on a same-file conversion's job (pinned copies).
 SWAP_REFUSED = (
@@ -89,16 +96,16 @@ C_UNDONE = Expect(OLD, 2, "stale", job=("failed", SWAP_REFUSED), detour=True)
 FLUSH_CALLS = 2 if sys.platform == "darwin" else 1
 
 
-def busy():
+def busy() -> sqlite3.OperationalError:
     return sqlite3.OperationalError("database is locked")
 
 
-def refused():
+def refused() -> OSError:
     """A step that fails for a reason that is not a refusal of access."""
     return OSError(errno.EIO, "Input/output error")
 
 
-def warnings_of(world) -> int:
+def warnings_of(world: World) -> int:
     return sum(level == "WARNING" for level, _ in world.recorder.operator_lines)
 
 
@@ -571,12 +578,12 @@ def _flush_faults(case: Case) -> list:
     ]
 
 
-def run_case(world, case: Case) -> None:
+def run_case(world: World, case: Case) -> None:
     """The writer with the case's faults; every fault must have fired."""
     placed = [world.recorder.place(step, kind, **keywords) for step, kind, keywords in case.faults]
     if world.writer.kind == "convert":
         world.run_writer()
-        assert world.job()[0] == case.answer, world.job()
+        assert must(world.job())[0] == case.answer, world.job()
     elif case.answer is None:
         world.run_writer()
     else:
@@ -623,7 +630,9 @@ def run_case(world, case: Case) -> None:
         "W4-the row's deletion is refused",
     ],
 )
-def test_a_failure_after_the_commit_never_fails_the_job(tmp_path, replace_worlds, case_id):
+def test_a_failure_after_the_commit_never_fails_the_job(
+    tmp_path: Path, replace_worlds: ReplaceWorlds, case_id: str
+) -> None:
     """A job that fails for a reason the server has no sentence for says "The
     conversion failed. The original was kept." That is true only before the
     commit. Here a step fails after it: the converted file is the track's file,
@@ -636,7 +645,7 @@ def test_a_failure_after_the_commit_never_fails_the_job(tmp_path, replace_worlds
     run_case(world, case)
 
     assert world.job() == ("done", None)
-    assert world.track()["codec"] == AUDIO[world.writer.new_audio][0]
+    assert must(world.track())["codec"] == AUDIO[world.writer.new_audio][0]
     if "deletion is refused" in case_id:
         assert ("db.mark_conversion_job_failed" in world.recorder.steps) == (case.writer == "W4"), (
             world.recorder.steps
@@ -645,8 +654,11 @@ def test_a_failure_after_the_commit_never_fails_the_job(tmp_path, replace_worlds
 
 @pytest.mark.parametrize("name", ["W1", "W3"])
 def test_a_master_that_vanishes_before_its_room_is_reserved_degrades_to_db_only(
-    tmp_path, monkeypatch, replace_worlds, name
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    replace_worlds: ReplaceWorlds,
+    name: str,
+) -> None:
     """Someone removes the master after the edit saw it and before the room
     for its staged copy is reserved (the reservation reads the file's size).
     The edit degrades like an edit of a missing master: the catalog takes the
@@ -656,21 +668,21 @@ def test_a_master_that_vanishes_before_its_room_is_reserved_degrades_to_db_only(
     monkeypatch.setattr(world.editor, "_ledger", world.ledger)
     real_finish = world.editor._finish_kept_rows
 
-    def finish_then_someone_removes_the_master(*args, **kwargs):
-        real_finish(*args, **kwargs)
+    def finish_then_someone_removes_the_master(library: Library, uuid_id: str) -> None:
+        real_finish(library, uuid_id)
         with world.outside():
             world.old.unlink()
 
     monkeypatch.setattr(world.editor, "_finish_kept_rows", finish_then_someone_removes_the_master)
 
-    rev, master_written = world.run_writer()
+    rev, master_written = must(world.run_writer())
 
     assert master_written is False
-    track = world.track()
+    track = must(world.track())
     assert track["revision"] == rev
     assert world.bumps() == 1
     assert track["file_path"] == str(world.old)
-    assert {key: track[key] for key in world.writer.fields} == world.writer.fields
+    assert {key: track[key] for key in must(world.writer.fields)} == world.writer.fields
     assert "ledger.reserve" not in world.recorder.steps, world.recorder.steps
     assert world.reservations() == 0
     assert world.journal() == []
@@ -678,7 +690,9 @@ def test_a_master_that_vanishes_before_its_room_is_reserved_degrades_to_db_only(
 
 @pytest.mark.parametrize("path", ["start", *RUNTIME_PATHS])
 @pytest.mark.parametrize("case", [pytest.param(c, id=f"{c.writer}-{c.id}") for c in CASES])
-def test_a_failing_step_and_every_recovery_path(tmp_path, replace_worlds, case, path):
+def test_a_failing_step_and_every_recovery_path(
+    tmp_path: Path, replace_worlds: ReplaceWorlds, case: Case, path: str
+) -> None:
     world = replace_worlds(tmp_path, WRITERS[case.writer])
     run_case(world, case)
     if (
@@ -687,7 +701,7 @@ def test_a_failing_step_and_every_recovery_path(tmp_path, replace_worlds, case, 
         and path == "start"
     ):
         # The conversion is done and the old file waits for a flush that has not come.
-        assert world.track()["file_path"] == str(world.new)
+        assert must(world.track())["file_path"] == str(world.new)
         assert world.new.is_file()
         assert world.old.read_bytes() == world.writer.old_bytes
     if case.writer == "W1" and case.id == "both flushes answer no":
@@ -708,7 +722,7 @@ def test_a_failing_step_and_every_recovery_path(tmp_path, replace_worlds, case, 
             # The running server's own settle must remove the old file, before a restart could.
             assert not world.old.exists()
             assert world.new.is_file()
-            assert world.track()["file_path"] == str(world.new)
+            assert must(world.track())["file_path"] == str(world.new)
         if finished and case.survived is not None:
             expect = case.survived
         if edited:
@@ -721,19 +735,19 @@ def test_a_failing_step_and_every_recovery_path(tmp_path, replace_worlds, case, 
 
 
 def test_an_inplace_edit_whose_journal_row_cannot_be_written_is_rolled_back_with_it(
-    tmp_path, monkeypatch, replace_worlds
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replace_worlds: ReplaceWorlds
+) -> None:
     """The row is written inside the edit's own transaction, after the tags: when
     the row's insert fails, the tags and the revision go back with it, no row is
     left, the master keeps its bytes and no staged copy is left."""
     from app.database.tracks import TracksPart
 
     world = replace_worlds(tmp_path, WRITERS["W3"])
-    before = world.track()
+    before = must(world.track())
     master_bytes = world.old.read_bytes()
     inserts = []
 
-    def refuse(*args, **kwargs):
+    def refuse(*args: object, **kwargs: object) -> NoReturn:
         inserts.append(args)
         raise busy()
 
@@ -743,7 +757,7 @@ def test_an_inplace_edit_whose_journal_row_cannot_be_written_is_rolled_back_with
             world.run_writer()
 
     assert len(inserts) == 1  # the edit reached the row's insert inside its transaction
-    after = world.track()
+    after = must(world.track())
     assert (after["title"], after["artist"], after["revision"]) == (
         before["title"],
         before["artist"],
@@ -759,13 +773,15 @@ def test_an_inplace_edit_whose_journal_row_cannot_be_written_is_rolled_back_with
     check_settled(world, E_OLD)
 
 
-def test_a_refused_same_file_swap_is_taken_back_at_once(tmp_path, replace_worlds):
+def test_a_refused_same_file_swap_is_taken_back_at_once(
+    tmp_path: Path, replace_worlds: ReplaceWorlds
+) -> None:
     """One attempt, then the undo, step by step under the track's lock: the
     job says what happened, the catalog row reads as before the conversion (two
     bumps later), nothing is staged, the worker was woken for a marked
     identity, the caches were evicted once and the reservation given back once."""
     world = replace_worlds(tmp_path, WRITERS["W4"])
-    before = world.track()
+    before = must(world.track())
     run_case(world, CASES_BY_ID["W4-the replace is refused"])
 
     steps = world.recorder.steps
@@ -786,7 +802,7 @@ def test_a_refused_same_file_swap_is_taken_back_at_once(tmp_path, replace_worlds
         "the track's lock is held"
     )
     assert world.job() == ("failed", SWAP_REFUSED)
-    assert world.track() == {**before, "revision": world.track()["revision"]}
+    assert world.track() == {**before, "revision": must(world.track())["revision"]}
     assert world.bumps() == 2
     assert world.staged() == [] and world.journal() == []
     assert world.wakeup.saw_pending == [True]
@@ -795,8 +811,8 @@ def test_a_refused_same_file_swap_is_taken_back_at_once(tmp_path, replace_worlds
 
 
 def test_a_refused_same_file_swap_that_is_not_taken_back_says_so_until_the_next_start(
-    tmp_path, replace_worlds
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds
+) -> None:
     """The undo was refused. Between the failure and the next start the job
     reads failed with the sentence that says who finishes it; the catalog
     already has the new format, the file the old bytes, and the row with its
@@ -814,8 +830,8 @@ def test_a_refused_same_file_swap_that_is_not_taken_back_says_so_until_the_next_
 CASES_BY_ID = {f"{c.writer}-{c.id}": c for c in CASES}
 
 
-def _failed(case_id: str):
-    def prepare(world):
+def _failed(case_id: str) -> Callable[[World], None]:
+    def prepare(world: World) -> None:
         run_case(world, CASES_BY_ID[case_id])
 
     return prepare
@@ -832,7 +848,9 @@ def _failed(case_id: str):
         ("W4-the identity write is refused", C_SWAPPED),
     ],
 )
-def test_the_next_start_killed_at_any_step_over_a_kept_row(tmp_path, monkeypatch, case_id, expect):
+def test_the_next_start_killed_at_any_step_over_a_kept_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case_id: str, expect: Expect
+) -> None:
     killed = each_killed_start(
         tmp_path,
         monkeypatch,
@@ -856,8 +874,13 @@ def test_the_next_start_killed_at_any_step_over_a_kept_row(tmp_path, monkeypatch
 )
 @pytest.mark.parametrize("step", ["fs.replace N -> T", "db.delete_journal_entry", "fs.unlink T"])
 def test_a_kill_inside_the_undo_of_a_refused_commit(
-    tmp_path, replace_worlds, name, commit, expect, step
-):
+    tmp_path: Path,
+    replace_worlds: ReplaceWorlds,
+    name: str,
+    commit: str,
+    expect: Expect,
+    step: str,
+) -> None:
     """Step by step: the copy goes back to staging, the row goes, the staged
     copy goes. Killed before any of the three, the next start ends with the old
     file and nothing else."""
@@ -904,7 +927,7 @@ AFTER_A_REFUSED_SWAP = [
 ]
 
 
-def _refuse_the_swap(world, undo_refused: bool) -> None:
+def _refuse_the_swap(world: World, undo_refused: bool) -> None:
     world.recorder.place("fs.replace T -> O", "raise", error=refused())
     if undo_refused:
         world.recorder.place("db.undo_inplace_conversion", "raise", error=busy())
@@ -912,8 +935,13 @@ def _refuse_the_swap(world, undo_refused: bool) -> None:
 
 @pytest.mark.parametrize("step, nth, undo_refused, expect", AFTER_A_REFUSED_SWAP)
 def test_a_kill_after_a_refused_same_file_swap(
-    tmp_path, replace_worlds, step, nth, undo_refused, expect
-):
+    tmp_path: Path,
+    replace_worlds: ReplaceWorlds,
+    step: str,
+    nth: int,
+    undo_refused: bool,
+    expect: Expect,
+) -> None:
     """The process dies before a step of the undo (or of what follows a refused
     undo); the next start ends in one of the two true states, and a second
     start changes nothing."""
@@ -936,8 +964,14 @@ def test_a_kill_after_a_refused_same_file_swap(
 @pytest.mark.parametrize("path", RUNTIME_PATHS)
 @pytest.mark.parametrize("step, nth, undo_refused, expect", AFTER_A_REFUSED_SWAP)
 def test_an_interruption_after_a_refused_same_file_swap_that_the_server_survives(
-    tmp_path, replace_worlds, step, nth, undo_refused, expect, path
-):
+    tmp_path: Path,
+    replace_worlds: ReplaceWorlds,
+    step: str,
+    nth: int,
+    undo_refused: bool,
+    expect: Expect,
+    path: str,
+) -> None:
     """The same stops with the server living on (the writer's own handlers
     run): while the row is kept the track's next file operations wait for the
     next start; once the undo committed nothing is in their way."""
@@ -962,7 +996,9 @@ def test_an_interruption_after_a_refused_same_file_swap_that_the_server_survives
     check_final(world, expect)
 
 
-def test_the_next_start_killed_at_any_step_over_a_staged_copy_nobody_owns(tmp_path, monkeypatch):
+def test_the_next_start_killed_at_any_step_over_a_staged_copy_nobody_owns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The undo committed and the staged copy stayed (it could not be
     removed): however the next start is stopped, the one after ends undone."""
     killed = each_killed_start(
@@ -978,8 +1014,8 @@ def test_the_next_start_killed_at_any_step_over_a_staged_copy_nobody_owns(tmp_pa
 
 @pytest.mark.parametrize("name", list(WRITERS))
 def test_a_master_outside_the_owners_root_is_refused_before_the_disk_is_touched(
-    tmp_path, replace_worlds, name
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str
+) -> None:
     """The catalog row names a file inside another user's folder (that user's
     own track, with the same relative name). Nothing is staged, journaled, moved
     or replaced, and the other user's file and row are as they were."""
@@ -994,7 +1030,7 @@ def test_a_master_outside_the_owners_root_is_refused_before_the_disk_is_touched(
             world.run_writer()
     else:
         world.run_writer()
-        status, text = world.job()
+        status, text = must(world.job())
         assert status == "failed" and text and str(tmp_path) not in text
 
     steps = [
@@ -1004,14 +1040,14 @@ def test_a_master_outside_the_owners_root_is_refused_before_the_disk_is_touched(
     ]
     assert steps == [], steps
     assert world.journal() == [] and world.staged() == []
-    assert world.track()["revision"] == world.revision0
+    assert must(world.track())["revision"] == world.revision0
     check_others_untouched(world)
 
 
 # --- the remembered old file ----------------------------------------------------------------------
 
 
-def _old_file_kept(world):
+def _old_file_kept(world: World) -> None:
     run_case(
         world, CASES_BY_ID[f"{world.writer.name}-the flush before the old file goes answers no"]
     )
@@ -1021,14 +1057,14 @@ def _old_file_kept(world):
 
 @pytest.mark.parametrize("name", ["W1", "W2"])
 def test_while_the_flush_keeps_failing_the_old_file_stays_and_the_next_edit_waits(
-    tmp_path, replace_worlds, name
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str
+) -> None:
     world = replace_worlds(tmp_path, WRITERS[name])
     _old_file_kept(world)
     world.recorder.begin("runtime")
     world.recorder.place("db.make_durable", "answer", answer=False, times=9)
 
-    revision = world.track()["revision"]
+    revision = must(world.track())["revision"]
     assert isinstance(world.next_edit(), MasterWriteError)
     assert world.idle_pass() == 0
 
@@ -1036,7 +1072,7 @@ def test_while_the_flush_keeps_failing_the_old_file_stays_and_the_next_edit_wait
     assert len(world.journal()) == 1
     check_safe(world)
     if name == "W1":
-        assert world.track()["revision"] == revision
+        assert must(world.track())["revision"] == revision
         assert world.new.is_file()
         assert [row["intent"] for row in world.journal()] == ["relocate"]
     world.recorder.begin("start")
@@ -1046,8 +1082,12 @@ def test_while_the_flush_keeps_failing_the_old_file_stays_and_the_next_edit_wait
 
 @pytest.mark.parametrize("name", ["W1", "W2"])
 def test_a_failed_read_while_remembering_the_old_file_still_answers_success(
-    tmp_path, monkeypatch, replace_worlds, name, caplog
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    replace_worlds: ReplaceWorlds,
+    name: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """The commit landed, the flush before the old file goes answered no, and
     the read that remembers the old file fails (a busy database). The
     operation still answers success (the edit returns, the job is done); the
@@ -1057,7 +1097,7 @@ def test_a_failed_read_while_remembering_the_old_file_still_answers_success(
     real_list = world.db._real.list_journal_entries
     failed = []
 
-    def busy_once(*args, **kwargs):
+    def busy_once(*args: object, **kwargs: object) -> list[dict]:
         """Fails the first read made by settle_old_master (other callers read
         the journal too, before the commit)."""
         frame, callers = sys._getframe(1), set()
@@ -1078,8 +1118,8 @@ def test_a_failed_read_while_remembering_the_old_file_still_answers_success(
     if name == "W2":
         assert world.job() == ("done", None)
     else:
-        assert answer == (world.track()["revision"], True)
-        assert world.track()["file_path"] == str(world.new)
+        assert answer == (must(world.track())["revision"], True)
+        assert must(world.track())["file_path"] == str(world.new)
         assert [row["intent"] for row in world.journal()] == ["relocate"]
     lines = [
         r.getMessage()
@@ -1101,8 +1141,8 @@ def test_a_failed_read_while_remembering_the_old_file_still_answers_success(
 @pytest.mark.parametrize("path", ["start", *RUNTIME_PATHS])
 @pytest.mark.parametrize("name", ["W1", "W2"])
 def test_another_tracks_file_that_landed_at_the_old_path_is_never_removed(
-    tmp_path, replace_worlds, name, path
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str, path: str
+) -> None:
     """The old file was kept for a flush; before anything settled the row, the
     old file went away and another track's file is at that path now."""
     world = replace_worlds(tmp_path, WRITERS[name])
@@ -1120,7 +1160,7 @@ def test_another_tracks_file_that_landed_at_the_old_path_is_never_removed(
     assert world.old.read_bytes() == planted and os.lstat(world.old).st_ino == inode
     assert world.track_naming(world.old) == [other]
     assert world.journal() == [] and world.staged() == []
-    assert Path(world.track()["file_path"]) == world.new
+    assert Path(must(world.track())["file_path"]) == world.new
     edited = master(world.writer.new_audio, "Next", world.writer.new_tags[1])
     assert world.new.read_bytes() == (edited if path == "edit" else world.writer.new_bytes)
     check_others_untouched(world)
@@ -1128,8 +1168,8 @@ def test_another_tracks_file_that_landed_at_the_old_path_is_never_removed(
 
 @pytest.mark.parametrize("name", ["W1", "W2"])
 def test_a_file_put_at_the_old_path_by_someone_else_is_left_to_the_next_start(
-    tmp_path, replace_worlds, name
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str
+) -> None:
     """The remembered old file was replaced by a file no track names: the
     running server no longer knows it and removes nothing; the row waits."""
     world = replace_worlds(tmp_path, WRITERS[name])
@@ -1149,15 +1189,15 @@ def test_a_file_put_at_the_old_path_by_someone_else_is_left_to_the_next_start(
 
 @pytest.mark.parametrize("name", ["W1", "W2"])
 def test_a_file_put_at_the_old_path_while_the_database_is_flushed_is_not_removed(
-    tmp_path, replace_worlds, name
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str
+) -> None:
     """The running server flushes before it removes the remembered old file;
     the file is replaced by someone else during that flush. It looks again
     after the flush and removes nothing."""
     world = replace_worlds(tmp_path, WRITERS[name])
     _old_file_kept(world)
 
-    def someone_replaces_the_old_file():
+    def someone_replaces_the_old_file() -> None:
         with world.outside():
             world.old.unlink()
             world.old.write_bytes(master("Z", "Someone", "Else"))
@@ -1173,7 +1213,9 @@ def test_a_file_put_at_the_old_path_while_the_database_is_flushed_is_not_removed
 
 
 @pytest.mark.parametrize("name", ["W1", "W2"])
-def test_the_old_file_is_kept_when_the_new_file_is_not_at_its_place(tmp_path, replace_worlds, name):
+def test_the_old_file_is_kept_when_the_new_file_is_not_at_its_place(
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str
+) -> None:
     """The old file waits for a flush; then the new file disappears. The old
     file is the only copy now: the running server must not remove it on the
     word of the catalog alone, and the next start makes it the track's file
@@ -1194,7 +1236,7 @@ def test_the_old_file_is_kept_when_the_new_file_is_not_at_its_place(tmp_path, re
     files = bystander_files()
     files[world.writer.old_rel] = world.writer.old_bytes
     assert world.files() == files
-    track = world.track()
+    track = must(world.track())
     assert track["file_path"] == str(world.old)
     assert (track["codec"], track["bitrate_kbps"], track["sample_rate_hz"]) == AUDIO[
         world.writer.old_audio
@@ -1208,8 +1250,8 @@ def test_the_old_file_is_kept_when_the_new_file_is_not_at_its_place(tmp_path, re
 
 @pytest.mark.parametrize("path", ["start", *RUNTIME_PATHS])
 def test_a_same_file_conversion_whose_staged_copy_was_lost_ends_lost(
-    tmp_path, replace_worlds, path
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, path: str
+) -> None:
     """Refused and not taken back, then the staged file disappears. Nothing may say "done":
     the original is still there. The running server leaves the row alone; the
     next start reads the file, sees the old audio, describes it again in the
@@ -1229,9 +1271,9 @@ def test_a_same_file_conversion_whose_staged_copy_was_lost_ends_lost(
 
 
 def test_a_same_file_conversion_lost_then_a_start_killed_at_any_step_still_ends_lost(
-    tmp_path, monkeypatch
-):
-    def lost(world):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def lost(world: World) -> None:
         run_case(world, CASES_BY_ID["W4-the replace is refused and the undo too"])
         with world.outside():
             world.staged_copy().unlink()
@@ -1248,7 +1290,9 @@ def test_a_same_file_conversion_lost_then_a_start_killed_at_any_step_still_ends_
 
 
 @pytest.mark.parametrize("path", ["start", "edit", "idle"])
-def test_an_edit_whose_staged_copy_was_lost_keeps_the_file_it_has(tmp_path, replace_worlds, path):
+def test_an_edit_whose_staged_copy_was_lost_keeps_the_file_it_has(
+    tmp_path: Path, replace_worlds: ReplaceWorlds, path: str
+) -> None:
     """The replace was refused, then the staged copy disappears: the file keeps
     its old tags, the catalog has the new ones (the same audio), the row goes
     and the identity is marked for a new look at the file."""
@@ -1276,8 +1320,8 @@ def test_an_edit_whose_staged_copy_was_lost_keeps_the_file_it_has(tmp_path, repl
     ],
 )
 def test_a_moving_writer_killed_before_its_move_whose_staged_copy_was_lost(
-    tmp_path, replace_worlds, name, step
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str, step: str
+) -> None:
     world = replace_worlds(tmp_path, WRITERS[name])
     try:
         world.recorder.place(step)
@@ -1298,8 +1342,8 @@ def test_a_moving_writer_killed_before_its_move_whose_staged_copy_was_lost(
 
 @pytest.mark.parametrize("path", ["start", "idle", "edit"])
 def test_a_same_file_conversion_never_replaces_another_tracks_file_at_its_path(
-    tmp_path, replace_worlds, path
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, path: str
+) -> None:
     """The swap was refused and not taken back; then the track's master went
     away and another track's file landed at the path. The converted copy is
     never written over it: the job fails, the row and the staged copy are
@@ -1330,8 +1374,8 @@ def test_a_same_file_conversion_never_replaces_another_tracks_file_at_its_path(
 
 @pytest.mark.parametrize("name", ["W1", "W2"])
 def test_a_file_another_track_owns_at_the_new_path_survives_the_undo(
-    tmp_path, replace_worlds, name
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str
+) -> None:
     """Killed before the move; then another track's file is at the new path.
     The staged copy still exists, so the move never happened and the file there
     is not the operation's: it stays, and the row is undone around it."""
@@ -1356,8 +1400,8 @@ def test_a_file_another_track_owns_at_the_new_path_survives_the_undo(
 
 @pytest.mark.parametrize("name", ["W1", "W2"])
 def test_a_strangers_file_at_the_new_path_is_never_deleted_as_the_operations_own(
-    tmp_path, replace_worlds, name
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str
+) -> None:
     """Killed before the move; then a file no track names appears at the new
     path, with other audio. It is not the operation's output (the staged copy
     is still there): it is kept and becomes a track of the owner."""
@@ -1375,9 +1419,9 @@ def test_a_strangers_file_at_the_new_path_is_never_deleted_as_the_operations_own
         assert world.new.read_bytes() == master("Z", "Stranger", "Else")
         [adopted] = world.track_naming(world.new)
         assert adopted != world.uuid
-        assert world.track(adopted)["owner_id"] == world.owner
+        assert must(world.track(adopted))["owner_id"] == world.owner
         assert world.old.read_bytes() == world.writer.old_bytes
-        assert Path(world.track()["file_path"]) == world.old
+        assert Path(must(world.track())["file_path"]) == world.old
         assert world.journal() == [] and world.staged() == []
         check_others_untouched(world)
     finally:
@@ -1387,8 +1431,8 @@ def test_a_strangers_file_at_the_new_path_is_never_deleted_as_the_operations_own
 @pytest.mark.parametrize("name", ["W1", "W2"])
 @pytest.mark.parametrize("step", ["db.make_durable", "fs.replace T -> N"])
 def test_a_strangers_file_at_the_new_path_survives_an_interrupted_writer_too(
-    tmp_path, replace_worlds, name, step
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str, step: str
+) -> None:
     """The writer was interrupted between its journal row and its move and
     the server lived on; the row still has the staged copy, so the next
     start knows the file that meanwhile appeared at the new path is not the
@@ -1415,8 +1459,8 @@ def test_a_strangers_file_at_the_new_path_survives_an_interrupted_writer_too(
 
 @pytest.mark.parametrize("path", ["start", "edit", "conversion", "idle"])
 def test_an_edits_kept_row_never_replaces_another_tracks_file_at_its_path(
-    tmp_path, replace_worlds, path
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, path: str
+) -> None:
     """The same rule as for a conversion's row (the test above), for an edit's
     row. An edit's replace was refused; then the track's master went away and
     another track's file landed at the path. The staged copy is never written
@@ -1454,7 +1498,9 @@ def test_an_edits_kept_row_never_replaces_another_tracks_file_at_its_path(
     )
 
 
-def test_an_edits_kept_row_is_finished_once_the_other_track_left_the_path(tmp_path, replace_worlds):
+def test_an_edits_kept_row_is_finished_once_the_other_track_left_the_path(
+    tmp_path: Path, replace_worlds: ReplaceWorlds
+) -> None:
     """What clears such a row: the other track no longer names the path (here
     it is deleted with its file). The next start then puts the staged copy in
     place, and the track has its file again."""
@@ -1477,14 +1523,14 @@ def test_an_edits_kept_row_is_finished_once_the_other_track_left_the_path(tmp_pa
 # --- a symbolic link where a file is expected -----------------------------------------------------
 
 
-def _outside(world, audio="Z") -> Path:
+def _outside(world: World, audio: str = "Z") -> Path:
     target = world.tmp / "outside" / "song.m4a"
     target.parent.mkdir(exist_ok=True)
     target.write_bytes(master(audio, "Outside", "Else"))
     return target
 
 
-def _swap_for_link(world, path: Path, target: Path) -> None:
+def _swap_for_link(world: World, path: Path, target: Path) -> None:
     with world.outside():
         path.unlink()
         path.symlink_to(target)
@@ -1498,8 +1544,12 @@ def _swap_for_link(world, path: Path, target: Path) -> None:
     ],
 )
 def test_a_staged_copy_that_is_a_link_is_never_moved_into_the_library(
-    tmp_path, replace_worlds, name, step, expect
-):
+    tmp_path: Path,
+    replace_worlds: ReplaceWorlds,
+    name: str,
+    step: str,
+    expect: Expect,
+) -> None:
     world = replace_worlds(tmp_path, WRITERS[name])
     try:
         world.recorder.place(step)
@@ -1517,7 +1567,9 @@ def test_a_staged_copy_that_is_a_link_is_never_moved_into_the_library(
 
 
 @pytest.mark.parametrize("path", ["start", "edit"])
-def test_an_edits_staged_copy_that_is_a_link_is_never_put_in_place(tmp_path, replace_worlds, path):
+def test_an_edits_staged_copy_that_is_a_link_is_never_put_in_place(
+    tmp_path: Path, replace_worlds: ReplaceWorlds, path: str
+) -> None:
     """The replace was refused; then the staged copy is a link to a file
     elsewhere. Nothing is written over the master: the running server refuses
     the track's next edit, the next start removes the link's name and the row."""
@@ -1535,7 +1587,9 @@ def test_an_edits_staged_copy_that_is_a_link_is_never_put_in_place(tmp_path, rep
     assert target.read_bytes() == master("A", "Outside", "Else")
 
 
-def test_a_conversions_staged_copy_that_is_a_link_ends_the_job_lost(tmp_path, replace_worlds):
+def test_a_conversions_staged_copy_that_is_a_link_ends_the_job_lost(
+    tmp_path: Path, replace_worlds: ReplaceWorlds
+) -> None:
     world = replace_worlds(tmp_path, WRITERS["W4"])
     run_case(world, CASES_BY_ID["W4-the replace is refused and the undo too"])
     target = _outside(world, audio="M1")
@@ -1549,7 +1603,9 @@ def test_a_conversions_staged_copy_that_is_a_link_ends_the_job_lost(tmp_path, re
 
 
 @pytest.mark.parametrize("name", ["W1", "W2"])
-def test_a_link_at_the_new_path_proves_nothing_about_the_old_file(tmp_path, replace_worlds, name):
+def test_a_link_at_the_new_path_proves_nothing_about_the_old_file(
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str
+) -> None:
     """Killed after the commit, with the old file still there; then the new
     path is a link to a file outside the library with the same audio. The old
     file is the only copy inside the library: it is never deleted on the
@@ -1576,7 +1632,9 @@ def test_a_link_at_the_new_path_proves_nothing_about_the_old_file(tmp_path, repl
         world.recorder.thaw()
 
 
-def test_a_link_at_the_masters_path_is_never_written_through(tmp_path, replace_worlds):
+def test_a_link_at_the_masters_path_is_never_written_through(
+    tmp_path: Path, replace_worlds: ReplaceWorlds
+) -> None:
     """An edit's replace was refused; then the master's path is a link to a
     file elsewhere. The staged copy is not written over the link or through
     it: it is placed under the row's own "(recovered <id>)" name and becomes the
@@ -1594,7 +1652,7 @@ def test_a_link_at_the_masters_path_is_never_written_through(tmp_path, replace_w
     assert target.read_bytes() == master("Z", "Outside", "Else")
     recovered = world.old.with_name(f"song (recovered {row['id']}).m4a")
     assert recovered.read_bytes() == world.writer.new_bytes
-    assert world.track()["file_path"] == str(recovered)
+    assert must(world.track())["file_path"] == str(recovered)
     assert world.journal() == [] and world.staged() == []
     check_others_untouched(world)
 
@@ -1602,7 +1660,7 @@ def test_a_link_at_the_masters_path_is_never_written_through(tmp_path, replace_w
 # --- the database lost what was not yet flushed (a power cut) -------------------------------------
 
 
-def _killed_then_power_cut(world, step, nth=1):
+def _killed_then_power_cut(world: World, step: str, nth: int = 1) -> None:
     world.expect_power_cut()
     world.recorder.place(step, nth=nth)
     world.recorder.run_killed(world.run_writer)
@@ -1613,8 +1671,8 @@ def _killed_then_power_cut(world, step, nth=1):
 
 @pytest.mark.parametrize("name, expect", [("W1", E_OLD), ("W2", C_OLD)])
 def test_a_power_cut_after_the_move_finds_the_journal_row_and_undoes_it(
-    tmp_path, replace_worlds, name, expect
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str, expect: Expect
+) -> None:
     """The row was flushed before the file appeared at the new path, so the
     database a power cut leaves still has it and the copy is removed."""
     world = replace_worlds(tmp_path, WRITERS[name])
@@ -1629,8 +1687,8 @@ def test_a_power_cut_after_the_move_finds_the_journal_row_and_undoes_it(
 
 @pytest.mark.parametrize("name", ["W1", "W2"])
 def test_a_power_cut_after_a_move_whose_flush_failed_leaves_one_unnamed_copy_and_said_so(
-    tmp_path, replace_worlds, name
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str
+) -> None:
     """The documented exception: the flush before the move failed, the move went
     ahead with one operator line, and the power cut lost the row. The copy at
     the new path is named by nobody; the track is whole."""
@@ -1652,8 +1710,8 @@ def test_a_power_cut_after_a_move_whose_flush_failed_leaves_one_unnamed_copy_and
 
 @pytest.mark.parametrize("name, expect", [("W1", E_NEW), ("W2", C_NEW)])
 def test_a_power_cut_after_the_old_file_went_finds_the_commit(
-    tmp_path, replace_worlds, name, expect
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str, expect: Expect
+) -> None:
     """The old file is removed only after a durable point, so the database
     a power cut leaves already names the new file."""
     world = replace_worlds(tmp_path, WRITERS[name])
@@ -1667,8 +1725,8 @@ def test_a_power_cut_after_the_old_file_went_finds_the_commit(
 
 @pytest.mark.parametrize("name, expect", [("W1", E_OLD), ("W2", C_OLD)])
 def test_a_power_cut_after_a_commit_that_was_never_flushed_goes_back_to_the_old_file(
-    tmp_path, replace_worlds, name, expect
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str, expect: Expect
+) -> None:
     """The other half: the flush after the commit failed, so the old file was
     kept. The power cut loses the commit; the old file is still the track's and
     the new copy goes as the operation's own unfinished output."""
@@ -1685,7 +1743,9 @@ def test_a_power_cut_after_a_commit_that_was_never_flushed_goes_back_to_the_old_
     check_settled(world, expect)
 
 
-def test_a_power_cut_after_a_same_file_replace_finds_the_commit(tmp_path, replace_worlds):
+def test_a_power_cut_after_a_same_file_replace_finds_the_commit(
+    tmp_path: Path, replace_worlds: ReplaceWorlds
+) -> None:
     world = replace_worlds(tmp_path, WRITERS["W4"])
     try:
         _killed_then_power_cut(world, "fs.flush dir(O)")
@@ -1695,7 +1755,9 @@ def test_a_power_cut_after_a_same_file_replace_finds_the_commit(tmp_path, replac
         world.recorder.thaw()
 
 
-def test_a_power_cut_after_the_undo_of_a_refused_swap_finds_the_undo(tmp_path, replace_worlds):
+def test_a_power_cut_after_the_undo_of_a_refused_swap_finds_the_undo(
+    tmp_path: Path, replace_worlds: ReplaceWorlds
+) -> None:
     """The staged copy goes only after a durable point: the database a power
     cut leaves then already has the undo (no row is left that would need the
     copy)."""
@@ -1709,7 +1771,9 @@ def test_a_power_cut_after_the_undo_of_a_refused_swap_finds_the_undo(tmp_path, r
         world.recorder.thaw()
 
 
-def test_a_power_cut_before_the_undo_was_flushed_finishes_the_swap(tmp_path, replace_worlds):
+def test_a_power_cut_before_the_undo_was_flushed_finishes_the_swap(
+    tmp_path: Path, replace_worlds: ReplaceWorlds
+) -> None:
     """The power cut loses the undo and brings the committed conversion and its
     row back; the staged copy is still there, so the next start puts it in
     place, as after a crash before the replace."""
@@ -1724,8 +1788,8 @@ def test_a_power_cut_before_the_undo_was_flushed_finishes_the_swap(tmp_path, rep
 
 
 def test_a_power_cut_after_an_undo_whose_flush_failed_still_finds_the_staged_copy(
-    tmp_path, replace_worlds
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds
+) -> None:
     """Why the staged copy stays when the flush after the undo fails: the row
     the power cut brings back names it."""
     world = replace_worlds(tmp_path, WRITERS["W4"])
@@ -1743,8 +1807,8 @@ def test_a_power_cut_after_an_undo_whose_flush_failed_still_finds_the_staged_cop
 
 
 def test_a_power_cut_after_the_next_start_removed_the_staged_copy_of_an_unflushed_undo_ends_lost(
-    tmp_path, replace_worlds
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds
+) -> None:
     """Three faults in a row, pinned so that the ending stays known: the swap
     is refused, the flush after its undo fails (the staged copy stays), the
     next start removes that copy (no row names it; the sweep takes no durable
@@ -1768,8 +1832,8 @@ def test_a_power_cut_after_the_next_start_removed_the_staged_copy_of_an_unflushe
 
 
 def test_a_power_cut_after_a_same_file_replace_whose_flush_failed_is_the_known_gap(
-    tmp_path, replace_worlds
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds
+) -> None:
     """The documented exception, pinned so that it stays known: the flush
     before the replace failed, the replace went ahead with one operator line,
     the power cut lost the commit. The file holds the converted audio while
@@ -1781,7 +1845,7 @@ def test_a_power_cut_after_a_same_file_replace_whose_flush_failed_is_the_known_g
 
         assert warnings_of(world) == 1
         assert world.old.read_bytes() == world.writer.new_bytes
-        track = world.track()
+        track = must(world.track())
         assert (track["codec"], track["bitrate_kbps"], track["sample_rate_hz"]) == AUDIO["M3"]
         assert track["revision"] == world.revision0
         assert world.journal() == [] and world.staged() == []
@@ -1792,8 +1856,8 @@ def test_a_power_cut_after_a_same_file_replace_whose_flush_failed_is_the_known_g
 
 
 def test_a_power_cut_after_an_edit_in_place_leaves_the_same_audio_with_newer_tags(
-    tmp_path, replace_worlds
-):
+    tmp_path: Path, replace_worlds: ReplaceWorlds
+) -> None:
     """An edit in place asks for no durable point (the same audio either way):
     a power cut can lose its commit and row and keep the new file. The file has
     the new tags, the catalog the old ones; nothing else differs."""
@@ -1804,7 +1868,7 @@ def test_a_power_cut_after_an_edit_in_place_leaves_the_same_audio_with_newer_tag
         files = bystander_files()
         files[world.writer.old_rel] = world.writer.new_bytes
         assert world.files() == files
-        track = world.track()
+        track = must(world.track())
         assert (track["title"], track["revision"]) == ("Song", world.revision0)
         assert world.identity() == world.identity0
         assert world.journal() == []
@@ -1826,7 +1890,9 @@ def test_a_power_cut_after_an_edit_in_place_leaves_the_same_audio_with_newer_tag
         ("W4", "fs.replace T -> O"),
     ],
 )
-def test_when_the_track_is_gone_no_file_of_the_row_is_lost(tmp_path, replace_worlds, name, step):
+def test_when_the_track_is_gone_no_file_of_the_row_is_lost(
+    tmp_path: Path, replace_worlds: ReplaceWorlds, name: str, step: str
+) -> None:
     """A row whose track no longer exists (a deletion refuses a track with a
     row, so only an outside change makes this): every file the row names stays
     or becomes a track of the row's owner; only the server's own staged copy
@@ -1848,7 +1914,7 @@ def test_when_the_track_is_gone_no_file_of_the_row_is_lost(tmp_path, replace_wor
         for rel in before:
             if rel not in bystander_files():
                 [named] = world.track_naming(world.music / rel)
-                assert world.track(named)["owner_id"] == world.owner
+                assert must(world.track(named))["owner_id"] == world.owner
         assert world.journal() == [] and world.staged() == []
         check_others_untouched(world)
     finally:
@@ -1879,7 +1945,9 @@ def _case_insensitive(folder: Path) -> bool:
 
 
 @pytest.mark.parametrize("step", [None, "fs.replace T -> O", "db.mark_audio_identity_stale"])
-def test_a_rename_that_differs_only_in_case_is_an_edit_in_place(tmp_path, replace_worlds, step):
+def test_a_rename_that_differs_only_in_case_is_an_edit_in_place(
+    tmp_path: Path, replace_worlds: ReplaceWorlds, step: str | None
+) -> None:
     """On a disk that ignores case, "Old" to "OLD" names the same folder: the
     file is replaced where it is (never moved onto itself, never deleted as
     "the old file"), with the spelling it had."""

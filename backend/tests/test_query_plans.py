@@ -14,18 +14,35 @@ only then change the expected text.
 
 import re
 import sqlite3
+from collections.abc import Callable, Iterable, Sequence
+from contextlib import AbstractContextManager
+from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from app.database import ANY_OWNER
+from app.database.browse import TrackChange
+from app.database.database import Database
+from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.sqlite_helpers import trace_connections
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
-_real_connect = sqlite3.connect
+_real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
+
+type _Item = tuple[str, int, str]
+type _DeletionJob = tuple[str, int, list[_Item]]
 
 
-def _seed_revisions(db, owner_id, *, tracks=(), tombstones=()):
+def _seed_revisions(
+    db: OwnedTestDatabase,
+    owner_id: int,
+    *,
+    tracks: Iterable[int] = (),
+    tombstones: Iterable[int] = (),
+) -> None:
     """Insert catalog and tombstone rows with the given revisions straight into
     the tables, in one transaction (thousands of rows stay fast)."""
     conn = _real_connect(db.context.database_path)
@@ -48,15 +65,17 @@ def _seed_revisions(db, owner_id, *, tracks=(), tombstones=()):
         conn.close()
 
 
-def _vm_steps_of_get_changes(db, owner_id, after_revision):
+def _vm_steps_of_get_changes(
+    db: OwnedTestDatabase, owner_id: int, after_revision: int
+) -> tuple[int, list[TrackChange], int]:
     """Run ``get_changes`` and count the SQLite VM steps it takes (in units of
     ten instructions), across every connection it opens."""
     steps = [0]
 
-    def counting_connect(*args, **kwargs):
+    def counting_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
         conn = _real_connect(*args, **kwargs)
 
-        def tick():
+        def tick() -> int:
             steps[0] += 1
             return 0
 
@@ -70,7 +89,9 @@ def _vm_steps_of_get_changes(db, owner_id, after_revision):
     return steps[0], changes, latest
 
 
-def test_an_up_to_date_changes_page_costs_the_same_for_a_small_and_a_large_library(db):
+def test_an_up_to_date_changes_page_costs_the_same_for_a_small_and_a_large_library(
+    db: OwnedTestDatabase,
+) -> None:
     small = add_test_user(db, "small")
     large = add_test_user(db, "large")
     _seed_revisions(db, small, tracks=range(1, 11), tombstones=range(11, 13))
@@ -85,7 +106,9 @@ def test_an_up_to_date_changes_page_costs_the_same_for_a_small_and_a_large_libra
     assert large_steps <= small_steps + 50, (small_steps, large_steps)
 
 
-def test_the_latest_revision_is_the_owners_highest_across_tracks_and_tombstones(db):
+def test_the_latest_revision_is_the_owners_highest_across_tracks_and_tombstones(
+    db: OwnedTestDatabase,
+) -> None:
     newest_is_a_tombstone = add_test_user(db, "tomb")
     newest_is_a_track = add_test_user(db, "track")
     only_tombstones = add_test_user(db, "gone")
@@ -125,7 +148,7 @@ def test_the_latest_revision_is_the_owners_highest_across_tracks_and_tombstones(
 # ── an archive's children are found through the whole parent index ──
 
 
-def _traced(db):
+def _traced(db: Database) -> tuple[list[str], AbstractContextManager[object]]:
     """Patch ``sqlite3.connect`` so every statement the database runs is recorded
     (with its values bound in, ready for EXPLAIN QUERY PLAN)."""
     statements: list[str] = []
@@ -133,7 +156,11 @@ def _traced(db):
     return statements, patch("app.database.core.sqlite3.connect", side_effect=tracing_connect)
 
 
-def _seed_archives(db, owner_id, archives):
+def _seed_archives(
+    db: OwnedTestDatabase,
+    owner_id: int,
+    archives: list[tuple[str, str, Sequence[str]]],
+) -> None:
     """``archives``: (batch, parent, children) triples, all planted over one connection in
     one transaction (a few thousand archives stay fast)."""
     archives = list(archives)
@@ -167,14 +194,23 @@ def _seed_archives(db, owner_id, archives):
         conn.close()
 
 
-def _seed_archive(db, owner_id, batch, parent, *, children=()):
+def _seed_archive(
+    db: OwnedTestDatabase,
+    owner_id: int,
+    batch: str,
+    parent: str,
+    *,
+    children: Sequence[str] = (),
+) -> None:
     _seed_archives(db, owner_id, [(batch, parent, children)])
 
 
-def test_every_lookup_of_an_archives_children_seeks_within_the_parents_batch(db):
+def test_every_lookup_of_an_archives_children_seeks_within_the_parents_batch(
+    db: OwnedTestDatabase,
+) -> None:
     import uuid
 
-    def u():
+    def u() -> str:
         return str(uuid.uuid4())
 
     owner, batch = db.owner_id, u()
@@ -186,14 +222,16 @@ def test_every_lookup_of_an_archives_children_seeks_within_the_parents_batch(db)
 
     statements, tracing = _traced(db)
     with tracing:
-        made = db.ensure_upload_manifest(
-            owner_id=owner,
-            item_uuid=manifest,
-            boot_id="boot",
-            review_version=0,
-            members=[("a.flac", 1), ("b.flac", 2)],
-            skipped=0,
-            now=1,
+        made = must(
+            db.ensure_upload_manifest(
+                owner_id=owner,
+                item_uuid=manifest,
+                boot_id="boot",
+                review_version=0,
+                members=[("a.flac", 1), ("b.flac", 2)],
+                skipped=0,
+                now=1,
+            )
         )
         again = db.ensure_upload_manifest(
             owner_id=owner,
@@ -208,15 +246,17 @@ def test_every_lookup_of_an_archives_children_seeks_within_the_parents_batch(db)
         changed, _, cancelled_children = db.cancel_upload_item(
             cancelled, owner_id=owner, from_states=("validating",), now=1
         )
-        removed = db.fail_upload_validation(
-            owner_id=owner,
-            item_uuid=failed,
-            boot_id="boot",
-            review_version=0,
-            error_code="upload_archive_invalid",
-            error_message="x",
-            error_retryable=False,
-            now=1,
+        removed = must(
+            db.fail_upload_validation(
+                owner_id=owner,
+                item_uuid=failed,
+                boot_id="boot",
+                review_version=0,
+                error_code="upload_archive_invalid",
+                error_message="x",
+                error_retryable=False,
+                now=1,
+            )
         )
 
     # The answers themselves (unchanged by the index use).
@@ -245,7 +285,9 @@ def test_every_lookup_of_an_archives_children_seeks_within_the_parents_batch(db)
         conn.close()
 
 
-def test_a_batchs_count_of_items_by_state_is_answered_from_the_index_alone(db):
+def test_a_batchs_count_of_items_by_state_is_answered_from_the_index_alone(
+    db: OwnedTestDatabase,
+) -> None:
     import uuid
 
     owner = db.owner_id
@@ -255,7 +297,7 @@ def test_a_batchs_count_of_items_by_state_is_answered_from_the_index_alone(db):
 
         statements, tracing = _traced(db)
         with tracing:
-            answered = db.get_upload_batch(batch, owner_id=owner)
+            answered = must(db.get_upload_batch(batch, owner_id=owner))
 
         assert answered["state_counts"] == {"validating": size + 1}
         [count] = [s for s in statements if "GROUP BY batch_uuid, state" in s]
@@ -270,7 +312,9 @@ def test_a_batchs_count_of_items_by_state_is_answered_from_the_index_alone(db):
         )
 
 
-def test_the_count_of_items_by_state_for_several_batches_is_answered_from_the_index_alone(db):
+def test_the_count_of_items_by_state_for_several_batches_is_answered_from_the_index_alone(
+    db: OwnedTestDatabase,
+) -> None:
     import uuid
 
     owner = db.owner_id
@@ -295,7 +339,9 @@ def test_the_count_of_items_by_state_for_several_batches_is_answered_from_the_in
     assert not any("SCAN upload_items" in step and "COVERING" not in step for step in plan), plan
 
 
-def test_the_count_of_items_held_with_import_failed_reads_only_the_items_to_review(db):
+def test_the_count_of_items_held_with_import_failed_reads_only_the_items_to_review(
+    db: OwnedTestDatabase,
+) -> None:
     import uuid
 
     owner = db.owner_id
@@ -333,7 +379,9 @@ def test_the_count_of_items_held_with_import_failed_reads_only_the_items_to_revi
 # ── The batch prune seeks the ledger by purpose; the janitor's expiry read seeks its progress ──
 
 
-def test_the_prune_seeks_each_items_reservations_with_owner_purpose_and_subject_bound(db):
+def test_the_prune_seeks_each_items_reservations_with_owner_purpose_and_subject_bound(
+    db: OwnedTestDatabase,
+) -> None:
     import uuid
 
     owner, batch = db.owner_id, str(uuid.uuid4())
@@ -357,7 +405,9 @@ def test_the_prune_seeks_each_items_reservations_with_owner_purpose_and_subject_
     assert not any("SCAN r" in step for step in plan), plan
 
 
-def test_the_janitors_expiry_read_seeks_the_state_index_on_state_and_progress(db):
+def test_the_janitors_expiry_read_seeks_the_state_index_on_state_and_progress(
+    db: OwnedTestDatabase,
+) -> None:
     import uuid
 
     owner = db.owner_id
@@ -377,7 +427,7 @@ def test_the_janitors_expiry_read_seeks_the_state_index_on_state_and_progress(db
     assert not any("SCAN upload_items" in step for step in plan), plan
 
 
-def _staged_ended_read_plan(db, ended):
+def _staged_ended_read_plan(db: OwnedTestDatabase, ended: int) -> list[Any]:
     import uuid
 
     owner = db.owner_id
@@ -407,8 +457,8 @@ def _staged_ended_read_plan(db, ended):
 
 
 def test_the_janitors_stage_read_seeks_the_state_index_the_same_way_in_a_small_and_a_large_table(
-    db,
-):
+    db: OwnedTestDatabase,
+) -> None:
     small = _staged_ended_read_plan(db, 2)
     large = _staged_ended_read_plan(db, 2000)
 
@@ -422,7 +472,7 @@ def test_the_janitors_stage_read_seeks_the_state_index_the_same_way_in_a_small_a
 # ── The deletion worker's idle poll reads only the pending items ──
 
 
-def _seed_deletion_jobs(db, owner_id, jobs):
+def _seed_deletion_jobs(db: OwnedTestDatabase, owner_id: int, jobs: list[_DeletionJob]) -> None:
     """``jobs``: (operation, created_at, items) triples, all planted over one connection in
     one transaction; ``items``: (uuid_id, position, status) rows of one job."""
     jobs = list(jobs)
@@ -462,11 +512,13 @@ def _seed_deletion_jobs(db, owner_id, jobs):
         conn.close()
 
 
-def _seed_deletion_job(db, owner_id, operation, created_at, items):
+def _seed_deletion_job(
+    db: OwnedTestDatabase, owner_id: int, operation: str, created_at: int, items: list[_Item]
+) -> None:
     _seed_deletion_jobs(db, owner_id, [(operation, created_at, items)])
 
 
-def test_claiming_the_next_deletion_item_reads_only_pending_items(db):
+def test_claiming_the_next_deletion_item_reads_only_pending_items(db: OwnedTestDatabase) -> None:
     owner = db.owner_id
     _seed_deletion_job(db, owner, "op-old", 1, [(f"done-{n}", n, "deleted") for n in range(300)])
     _seed_deletion_job(
@@ -479,7 +531,7 @@ def test_claiming_the_next_deletion_item_reads_only_pending_items(db):
 
     statements, tracing = _traced(db)
     with tracing:
-        claimed = db.claim_next_deletion_item(boot_id="boot")
+        claimed = must(db.claim_next_deletion_item(boot_id="boot"))
 
     assert (claimed["operation_uuid"], claimed["uuid_id"]) == ("op-new", "first")
     [poll] = [s for s in statements if "FROM deletion_job_items i" in s]
@@ -496,7 +548,7 @@ def test_claiming_the_next_deletion_item_reads_only_pending_items(db):
 # ── "is this path taken" is one probe of the unique index ──
 
 
-def _seed_album(db, owner_id, folder, count):
+def _seed_album(db: OwnedTestDatabase, owner_id: int, folder: str, count: int) -> None:
     """``count`` tracks of one owner directly in ``folder``, straight into the table."""
     conn = _real_connect(db.context.database_path)
     try:
@@ -513,15 +565,15 @@ def _seed_album(db, owner_id, folder, count):
         conn.close()
 
 
-def _vm_steps(db, call):
+def _vm_steps[T](db: OwnedTestDatabase, call: Callable[[], T]) -> tuple[int, T]:
     """Run ``call`` and count the SQLite VM steps it takes (in units of ten
     instructions), across every connection it opens."""
     steps = [0]
 
-    def counting_connect(*args, **kwargs):
+    def counting_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
         conn = _real_connect(*args, **kwargs)
 
-        def tick():
+        def tick() -> int:
             steps[0] += 1
             return 0
 
@@ -533,7 +585,9 @@ def _vm_steps(db, call):
     return steps[0], answer
 
 
-def _path_questions(db, sam, alex):
+def _path_questions(
+    db: OwnedTestDatabase, sam: int, alex: int
+) -> list[tuple[Callable[[], bool], bool]]:
     """Every shape of the question the product asks, with its answer."""
     taken, free = "/m/sam/Art/Album/00003 Song.flac", "/m/sam/Art/Album/New Upload.flac"
     return [
@@ -555,7 +609,9 @@ def _path_questions(db, sam, alex):
     ]
 
 
-def test_asking_whether_a_path_is_taken_costs_the_same_in_a_small_and_a_large_library(db):
+def test_asking_whether_a_path_is_taken_costs_the_same_in_a_small_and_a_large_library(
+    db: OwnedTestDatabase,
+) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     _seed_album(db, sam, "/m/sam/Art/Album", 12)
     small = [_vm_steps(db, ask) for ask, _ in _path_questions(db, sam, alex)]
@@ -571,7 +627,7 @@ def test_asking_whether_a_path_is_taken_costs_the_same_in_a_small_and_a_large_li
         assert many <= few + 5, (small, large)
 
 
-def test_asking_whether_a_path_is_taken_probes_the_unique_index(db):
+def test_asking_whether_a_path_is_taken_probes_the_unique_index(db: OwnedTestDatabase) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     _seed_album(db, sam, "/m/sam/Art/Album", 12)
     questions = _path_questions(db, sam, alex)
@@ -602,7 +658,9 @@ def test_asking_whether_a_path_is_taken_probes_the_unique_index(db):
 # ── the tracks directly in a folder are one probe of the folder index ──
 
 
-def _folder_questions(db, sam, alex):
+def _folder_questions(
+    db: OwnedTestDatabase, sam: int, alex: int
+) -> list[tuple[Callable[[], int], int]]:
     album, top = "/m/sam/Art/Album", "/m/sam"
     return [
         (lambda: len(db.track_identities_in_folder(album, owner_id=ANY_OWNER)), 12),
@@ -617,7 +675,9 @@ def _folder_questions(db, sam, alex):
     ]
 
 
-def test_reading_a_folders_tracks_costs_the_same_in_a_small_and_a_large_library(db):
+def test_reading_a_folders_tracks_costs_the_same_in_a_small_and_a_large_library(
+    db: OwnedTestDatabase,
+) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     _seed_album(db, sam, "/m/sam/Art/Album", 12)
     small = [_vm_steps(db, ask) for ask, _ in _folder_questions(db, sam, alex)]
@@ -633,7 +693,7 @@ def test_reading_a_folders_tracks_costs_the_same_in_a_small_and_a_large_library(
         assert many <= few + 5, (small, large)
 
 
-def test_reading_a_folders_tracks_probes_the_folder_index(db):
+def test_reading_a_folders_tracks_probes_the_folder_index(db: OwnedTestDatabase) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     _seed_album(db, sam, "/m/sam/Art/Album", 12)
     questions = _folder_questions(db, sam, alex)
@@ -665,7 +725,7 @@ def test_reading_a_folders_tracks_probes_the_folder_index(db):
 # ── the storage totals are indexed sums, whatever the size of the tables ──
 
 
-def _storage_totals_plans(db, owner_id):
+def _storage_totals_plans(db: OwnedTestDatabase, owner_id: int) -> list[list[Any]]:
     """The EXPLAIN QUERY PLAN of every statement ``_storage_totals_in`` runs for the
     owner (the reserved sum, the library sum, the owner's counted sum, the owner's limit)."""
     statements, tracing = _traced(db)
@@ -686,7 +746,9 @@ def _storage_totals_plans(db, owner_id):
         conn.close()
 
 
-def test_the_storage_totals_read_only_through_indexes_and_the_same_way_in_a_large_database(db):
+def test_the_storage_totals_read_only_through_indexes_and_the_same_way_in_a_large_database(
+    db: OwnedTestDatabase,
+) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     fill_user(db, owner_id=sam, tracks=3, reservations=3)
     small = _storage_totals_plans(db, sam)
@@ -716,7 +778,9 @@ def test_the_storage_totals_read_only_through_indexes_and_the_same_way_in_a_larg
 # ── the unfinished deletion job list reads the partial index ──
 
 
-def _unfinished_list_work(db, owner, finished, unfinished):
+def _unfinished_list_work(
+    db: OwnedTestDatabase, owner: int, finished: int, unfinished: int
+) -> tuple[int, list[dict], list[str]]:
     """The plan and the VM steps of the first page of the filtered job list,
     after ``finished`` completed jobs and ``unfinished`` accepted ones."""
     _seed_deletion_jobs(
@@ -738,7 +802,7 @@ def _unfinished_list_work(db, owner, finished, unfinished):
     finally:
         conn.close()
 
-    def first_page():
+    def first_page() -> list[dict]:
         return db.list_deletion_jobs(owner_id=owner, after=None, limit=26, unfinished=True)
 
     steps, page = _vm_steps(db, first_page)
@@ -754,7 +818,9 @@ def _unfinished_list_work(db, owner, finished, unfinished):
     return steps, page, plan
 
 
-def test_the_unfinished_job_list_costs_the_same_for_a_few_and_for_thousands_of_jobs(db):
+def test_the_unfinished_job_list_costs_the_same_for_a_few_and_for_thousands_of_jobs(
+    db: OwnedTestDatabase,
+) -> None:
     small = add_test_user(db, "small")
     large = add_test_user(db, "large")
 
@@ -777,7 +843,7 @@ def test_the_unfinished_job_list_costs_the_same_for_a_few_and_for_thousands_of_j
 # ── the server's own reads of track metadata ──
 
 
-def _seed_tracks_with_metadata(db, owner_id, n):
+def _seed_tracks_with_metadata(db: OwnedTestDatabase, owner_id: int, n: int) -> None:
     """Plant ``n`` tracks of one owner, each with a ``trackmetadata`` row, by plain
     SQL in one transaction."""
     conn = _real_connect(db.context.database_path)
@@ -803,7 +869,7 @@ def _seed_tracks_with_metadata(db, owner_id, n):
         conn.close()
 
 
-def test_the_changes_read_of_track_metadata_is_planned_as_seeks_only(db):
+def test_the_changes_read_of_track_metadata_is_planned_as_seeks_only(db: OwnedTestDatabase) -> None:
     owner = add_test_user(db, "meta")
     _seed_tracks_with_metadata(db, owner, 50)
 
@@ -823,7 +889,9 @@ def test_the_changes_read_of_track_metadata_is_planned_as_seeks_only(db):
     assert plan and all(line.startswith("SEARCH") for line in plan), plan
 
 
-def _seed_art_states(db, owner_id, *, waiting, without_art=0, resolved=0):
+def _seed_art_states(
+    db: OwnedTestDatabase, owner_id: int, *, waiting: int, without_art: int = 0, resolved: int = 0
+) -> None:
     """Plant tracks of one owner by plain SQL: ``waiting`` have art and no
     ``cover_art_id``, ``without_art`` have no art, ``resolved`` have art with a
     ``cover_art_id`` (one planted ``cover_arts`` row)."""
@@ -859,7 +927,7 @@ def _seed_art_states(db, owner_id, *, waiting, without_art=0, resolved=0):
         conn.close()
 
 
-def test_the_art_backfills_read_starts_from_its_partial_index(db):
+def test_the_art_backfills_read_starts_from_its_partial_index(db: OwnedTestDatabase) -> None:
     owner = add_test_user(db, "art")
     _seed_art_states(db, owner, waiting=3, without_art=9)
 
@@ -879,7 +947,9 @@ def test_the_art_backfills_read_starts_from_its_partial_index(db):
     assert not any(line.startswith("SCAN") for line in plan), plan
 
 
-def test_the_art_backfills_read_costs_the_same_in_a_small_and_a_large_library(db):
+def test_the_art_backfills_read_costs_the_same_in_a_small_and_a_large_library(
+    db: OwnedTestDatabase,
+) -> None:
     owner = add_test_user(db, "art-size")
     _seed_art_states(db, owner, waiting=3, without_art=9)
     small_steps, small = _vm_steps(db, lambda: db.get_tracks_missing_cover_art(owner_id=ANY_OWNER))
@@ -897,7 +967,9 @@ def test_the_art_backfills_read_costs_the_same_in_a_small_and_a_large_library(db
 # ── the publish's write transaction costs the same in any library ──
 
 
-def _publish_in_a_world(tmp_path, name, *, tracks, items):
+def _publish_in_a_world(
+    tmp_path: Path, name: str, *, tracks: int, items: int
+) -> tuple[str, list[str], int, dict[str, list[str]]]:
     """A database whose one owner has ``tracks`` tracks (with fingerprints) and ``items``
     waiting items, and a ``moved`` commit; ``publish_upload_commit`` is run on it with every
     statement and the VM steps recorded. Returns (status, statements, steps, plans)."""
@@ -933,10 +1005,10 @@ def _publish_in_a_world(tmp_path, name, *, tracks, items):
 
     tracing_connect = trace_connections(_real_connect, statements)
 
-    def measuring_connect(*args, **kwargs):
+    def measuring_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
         conn = tracing_connect(*args, **kwargs)
 
-        def tick():
+        def tick() -> int:
             steps[0] += 1
             return 0
 
@@ -969,14 +1041,14 @@ def _publish_in_a_world(tmp_path, name, *, tracks, items):
     return status, statements, steps[0], plans
 
 
-def _shape(statement):
+def _shape(statement: str) -> str:
     """A statement with its bound values taken out, so two runs compare by what they ask."""
     return re.sub(r"'(?:[^']|'')*'|\b\d+(?:\.\d+)?\b", "?", statement)
 
 
 def test_the_publish_runs_the_same_statements_through_indexes_in_a_small_and_a_large_library(
-    tmp_path, record_property
-):
+    tmp_path: Path, record_property: Callable[[str, object], None]
+) -> None:
     small = _publish_in_a_world(tmp_path, "small", tracks=5, items=3)
     large = _publish_in_a_world(tmp_path, "large", tracks=5_000, items=200)
 
@@ -996,10 +1068,12 @@ def test_the_publish_runs_the_same_statements_through_indexes_in_a_small_and_a_l
     record_property("publish_steps_large", large[2])
 
 
-def test_the_children_still_holding_a_file_are_read_through_the_parent_index(db):
+def test_the_children_still_holding_a_file_are_read_through_the_parent_index(
+    db: OwnedTestDatabase,
+) -> None:
     import uuid
 
-    def u():
+    def u() -> str:
         return str(uuid.uuid4())
 
     owner, batch, parent = db.owner_id, u(), u()
@@ -1023,7 +1097,9 @@ def test_the_children_still_holding_a_file_are_read_through_the_parent_index(db)
     assert not any("SCAN upload_items" in step for step in plan), plan
 
 
-def test_the_art_index_serves_every_statement_the_art_code_runs_on_the_commit_journal(db):
+def test_the_art_index_serves_every_statement_the_art_code_runs_on_the_commit_journal(
+    db: OwnedTestDatabase,
+) -> None:
     import uuid
 
     owner = db.owner_id

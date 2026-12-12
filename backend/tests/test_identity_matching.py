@@ -8,11 +8,17 @@ so identical bytes are identical audio.
 """
 
 import sqlite3
+from collections.abc import Callable
 from itertools import combinations
+from pathlib import Path
+from typing import NoReturn, TypedDict, Unpack
 
 import pytest
 
 from app.database.database import Database
+from app.services.duplicate_detection import DuplicateMatch
+from app.services.identity_worker import AudioIdentityWorker
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_matching_test_helpers import mark_stale
 from tests.identity_worker_fakes import T0, FakeClock, make_worker
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
@@ -22,13 +28,20 @@ from tests.rows import must
 V1 = "matcher-v1"
 
 
-def copy(db, music, name, content=b"same-audio", owner_id=None, **identity_values):
+def copy(
+    db: OwnedTestDatabase,
+    music: Path,
+    name: str,
+    content: bytes = b"same-audio",
+    owner_id: int | None = None,
+    **identity_values: object,
+) -> str:
     path = music / f"{name}.flac"
     path.write_bytes(content)
     return add_track(db, path, owner_id=owner_id, identity=identity_values or None)
 
 
-def drain(worker, limit=400) -> list[str]:
+def drain(worker: AudioIdentityWorker, limit: int = 400) -> list[str]:
     """Run steps until the worker goes idle; fail if it never does."""
     outcomes = []
     for _ in range(limit):
@@ -39,7 +52,7 @@ def drain(worker, limit=400) -> list[str]:
     raise AssertionError(f"worker never went idle: {outcomes[-10:]}")
 
 
-def pairs(db, owner_id=None):
+def pairs(db: OwnedTestDatabase, owner_id: int | None = None) -> dict[tuple[str, str], dict]:
     query = "SELECT * FROM track_duplicate_candidates"
     params: tuple = ()
     if owner_id is not None:
@@ -48,11 +61,16 @@ def pairs(db, owner_id=None):
     return {(r["uuid_a"], r["uuid_b"]): r for r in sql(db, query, params)}
 
 
-def canonical(uuids):
+class _WorkerOptions(TypedDict, total=False):
+    clock: Callable[[], float]
+    matcher_version: str
+
+
+def canonical(uuids: list[str]) -> set[tuple[str, ...]]:
     return {tuple(sorted(p)) for p in combinations(uuids, 2)}
 
 
-def worker_for(db, **kwargs):
+def worker_for(db: OwnedTestDatabase, **kwargs: Unpack[_WorkerOptions]) -> AudioIdentityWorker:
     kwargs.setdefault("matcher_version", V1)
     return make_worker(db, **kwargs)
 
@@ -60,7 +78,9 @@ def worker_for(db, **kwargs):
 # --- a library converges -----------------------------------------------------------------------
 
 
-def test_six_identical_copies_give_fifteen_open_exact_pairs(db, music):
+def test_six_identical_copies_give_fifteen_open_exact_pairs(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     copies = [copy(db, music, f"c{i}") for i in range(6)]
     copy(db, music, "other", content=b"other-audio")
 
@@ -77,7 +97,9 @@ def test_six_identical_copies_give_fifteen_open_exact_pairs(db, music):
         assert must(identity(db, uuid_id))["matcher_version"] == V1
 
 
-def test_the_fifteen_pairs_are_stable_under_repeated_rematching(db, music):
+def test_the_fifteen_pairs_are_stable_under_repeated_rematching(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     [copy(db, music, f"c{i}") for i in range(6)]
     worker = worker_for(db)
     drain(worker)
@@ -90,7 +112,7 @@ def test_the_fifteen_pairs_are_stable_under_repeated_rematching(db, music):
         assert pairs(db) == before
 
 
-def test_more_than_five_matches_never_flap(db, music):
+def test_more_than_five_matches_never_flap(db: OwnedTestDatabase, music: Path) -> None:
     copies = [copy(db, music, f"c{i}") for i in range(8)]
     worker = worker_for(db)
     drain(worker)
@@ -102,7 +124,9 @@ def test_more_than_five_matches_never_flap(db, music):
         assert set(pairs(db)) == expected
 
 
-def test_a_pair_is_found_when_the_second_track_is_processed(db, music):
+def test_a_pair_is_found_when_the_second_track_is_processed(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     x = copy(db, music, "x")
     worker = worker_for(db)
     drain(worker)
@@ -117,7 +141,9 @@ def test_a_pair_is_found_when_the_second_track_is_processed(db, music):
 # --- isolation between users ------------------------------------------------------------------
 
 
-def test_two_users_with_identical_audio_get_no_cross_user_pair(db, music):
+def test_two_users_with_identical_audio_get_no_cross_user_pair(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     bob = add_test_user(db, "bob")
     mine = [copy(db, music, f"mine{i}") for i in range(2)]
     his = [copy(db, music, f"his{i}", owner_id=bob) for i in range(2)]
@@ -129,7 +155,7 @@ def test_two_users_with_identical_audio_get_no_cross_user_pair(db, music):
     assert len(pairs(db)) == 2
 
 
-def test_one_copy_per_user_gives_no_pair_at_all(db, music):
+def test_one_copy_per_user_gives_no_pair_at_all(db: OwnedTestDatabase, music: Path) -> None:
     bob = add_test_user(db, "bob")
     copy(db, music, "mine")
     copy(db, music, "his", owner_id=bob)
@@ -142,7 +168,9 @@ def test_one_copy_per_user_gives_no_pair_at_all(db, music):
 # --- unknown is not "no match" ---------------------------------------------------------------
 
 
-def test_a_pair_survives_its_partner_going_pending_after_a_tag_write(db, music):
+def test_a_pair_survives_its_partner_going_pending_after_a_tag_write(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     x = copy(db, music, "x")
     y = copy(db, music, "y")
     worker = worker_for(db)
@@ -156,7 +184,9 @@ def test_a_pair_survives_its_partner_going_pending_after_a_tag_write(db, music):
     assert set(pairs(db)) == canonical([x, y])
 
 
-def test_a_pair_survives_a_partner_pending_without_a_digest(db, music):
+def test_a_pair_survives_a_partner_pending_without_a_digest(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     x = copy(db, music, "x")
     y = copy(db, music, "y")
     worker = worker_for(db)
@@ -171,7 +201,9 @@ def test_a_pair_survives_a_partner_pending_without_a_digest(db, music):
     assert set(pairs(db)) == canonical([x, y])
 
 
-def test_a_partner_reencoded_to_other_audio_drops_the_pair_once_both_are_current(db, music):
+def test_a_partner_reencoded_to_other_audio_drops_the_pair_once_both_are_current(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     copy(db, music, "x")
     y = copy(db, music, "y")
     worker = worker_for(db)
@@ -184,7 +216,7 @@ def test_a_partner_reencoded_to_other_audio_drops_the_pair_once_both_are_current
     assert pairs(db) == {}
 
 
-def test_a_dismissed_pair_survives_recompute(db, music):
+def test_a_dismissed_pair_survives_recompute(db: OwnedTestDatabase, music: Path) -> None:
     x = copy(db, music, "x")
     y = copy(db, music, "y")
     worker = worker_for(db)
@@ -202,7 +234,9 @@ def test_a_dismissed_pair_survives_recompute(db, music):
 # --- the queue -------------------------------------------------------------------------------
 
 
-def test_a_row_waiting_on_its_exact_layer_is_not_matched_and_does_not_spin(db, music):
+def test_a_row_waiting_on_its_exact_layer_is_not_matched_and_does_not_spin(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     x = copy(db, music, "x", exact_state="pending", next_attempt_at=T0 + 60)
 
     result = worker_for(db).process_one()
@@ -212,7 +246,9 @@ def test_a_row_waiting_on_its_exact_layer_is_not_matched_and_does_not_spin(db, m
 
 
 @pytest.mark.parametrize("state", ["failed", "unsupported"])
-def test_a_track_without_an_exact_hash_is_still_marked_matched(db, music, state):
+def test_a_track_without_an_exact_hash_is_still_marked_matched(
+    db: OwnedTestDatabase, music: Path, state: str
+) -> None:
     x = copy(db, music, "x", exact_state=state, failure_reason="decode_error")
     worker = worker_for(db)
 
@@ -221,7 +257,9 @@ def test_a_track_without_an_exact_hash_is_still_marked_matched(db, music, state)
     assert pairs(db) == {}
 
 
-def test_each_pending_row_takes_one_exact_step_then_one_match_step(db, music):
+def test_each_pending_row_takes_one_exact_step_then_one_match_step(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     for i in range(4):
         copy(db, music, f"c{i}")
 
@@ -230,7 +268,9 @@ def test_each_pending_row_takes_one_exact_step_then_one_match_step(db, music):
     assert sorted(outcomes) == ["matched"] * 4 + ["written"] * 4
 
 
-def test_a_never_retried_row_comes_before_a_due_retry_of_the_same_priority(db, music):
+def test_a_never_retried_row_comes_before_a_due_retry_of_the_same_priority(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     retry = copy(db, music, "retry", exact_state="pending", next_attempt_at=T0 - 10, attempts=1)
     fresh = copy(db, music, "fresh", exact_state="pending")
 
@@ -238,7 +278,7 @@ def test_a_never_retried_row_comes_before_a_due_retry_of_the_same_priority(db, m
     assert must(identity(db, retry))["exact_state"] == "pending"
 
 
-def test_the_queue_read_uses_the_work_index_without_a_sort(db):
+def test_the_queue_read_uses_the_work_index_without_a_sort(db: OwnedTestDatabase) -> None:
     conn = sqlite3.connect(db.context.database_path)
     try:
         plan = " | ".join(
@@ -252,7 +292,9 @@ def test_the_queue_read_uses_the_work_index_without_a_sort(db):
     assert "TEMP B-TREE" not in plan
 
 
-def test_the_worker_stores_the_matcher_version_it_was_given(db, music):
+def test_the_worker_stores_the_matcher_version_it_was_given(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     x = copy(db, music, "x")
     copy(db, music, "y")
 
@@ -262,7 +304,9 @@ def test_the_worker_stores_the_matcher_version_it_was_given(db, music):
     assert {r["matcher_version"] for r in pairs(db).values()} == {"custom-v"}
 
 
-def test_a_match_raced_by_a_writer_is_discarded_and_redone(db, music, monkeypatch):
+def test_a_match_raced_by_a_writer_is_discarded_and_redone(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     x = copy(db, music, "x")
     y = copy(db, music, "y")
     worker = worker_for(db)
@@ -271,9 +315,9 @@ def test_a_match_raced_by_a_writer_is_discarded_and_redone(db, music, monkeypatc
     sql(db, "DELETE FROM track_duplicate_candidates")
     sql(db, "UPDATE track_audio_identity SET match_state = 'pending'")
 
-    real_find = db.find_duplicates_for_track
+    real_find: Callable[..., tuple[DuplicateMatch, ...]] = db.find_duplicates_for_track
 
-    def racing_find(*args, **kwargs):
+    def racing_find(*args: object, **kwargs: object) -> tuple[DuplicateMatch, ...]:
         found = real_find(*args, **kwargs)
         mark_stale(db, x, "tag_write")  # a writer commits between find and store
         db.find_duplicates_for_track = real_find
@@ -287,12 +331,14 @@ def test_a_match_raced_by_a_writer_is_discarded_and_redone(db, music, monkeypatc
     assert set(pairs(db)) == canonical([x, y])
 
 
-def test_a_match_step_does_not_count_the_librarys_coverage(db, music, monkeypatch):
+def test_a_match_step_does_not_count_the_librarys_coverage(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The step stores only the matches; the coverage counts read every live
     track of the owner, which made a backfill read N rows N times."""
     from app.services import duplicate_detection
 
-    def coverage(*args, **kwargs):
+    def coverage(*args: object, **kwargs: object) -> NoReturn:
         raise AssertionError("a match step counted the library's coverage")
 
     monkeypatch.setattr(duplicate_detection, "coverage", coverage)
@@ -307,7 +353,9 @@ def test_a_match_step_does_not_count_the_librarys_coverage(db, music, monkeypatc
 # --- a settled exact layer that comes back is matched again ------------------------
 
 
-def _converge_with_b_failed(db, music, reason, tools):
+def _converge_with_b_failed(
+    db: OwnedTestDatabase, music: Path, reason: str, tools: str
+) -> tuple[str, str, AudioIdentityWorker]:
     a = copy(db, music, "a")
     b = copy(
         db, music, "b", exact_state="failed", attempts=3, failure_reason=reason, tool_versions=tools
@@ -319,7 +367,9 @@ def _converge_with_b_failed(db, music, reason, tools):
     return a, b, worker
 
 
-def test_a_failed_track_reset_after_a_tool_change_is_matched_again(db, music):
+def test_a_failed_track_reset_after_a_tool_change_is_matched_again(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     from app.services.identity_worker import reconcile_audio_identity
 
     a, b, worker = _converge_with_b_failed(db, music, "decode_error", "ffmpeg 8.1")
@@ -330,7 +380,7 @@ def test_a_failed_track_reset_after_a_tool_change_is_matched_again(db, music):
     assert set(pairs(db)) == canonical([a, b])
 
 
-def test_a_missing_master_that_is_back_is_matched_again(db, music):
+def test_a_missing_master_that_is_back_is_matched_again(db: OwnedTestDatabase, music: Path) -> None:
     from app.services.identity_worker import reconcile_audio_identity
     from tests.identity_worker_fakes import TOOLS
 
@@ -345,7 +395,9 @@ def test_a_missing_master_that_is_back_is_matched_again(db, music):
 # --- a match step that cannot finish never spins or touches the exact layer -----
 
 
-def test_a_store_refused_at_an_unchanged_generation_is_set_aside(db, music, monkeypatch):
+def test_a_store_refused_at_an_unchanged_generation_is_set_aside(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     x = copy(
         db,
         music,
@@ -364,7 +416,9 @@ def test_a_store_refused_at_an_unchanged_generation_is_set_aside(db, music, monk
     assert must(identity(db, x))["match_state"] == "pending"
 
 
-def test_an_error_in_a_match_step_leaves_the_exact_layer_alone_and_waits(db, music, monkeypatch):
+def test_an_error_in_a_match_step_leaves_the_exact_layer_alone_and_waits(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     x = copy(
         db,
         music,
@@ -377,7 +431,7 @@ def test_an_error_in_a_match_step_leaves_the_exact_layer_alone_and_waits(db, mus
     )
     before = identity(db, x)
 
-    def boom(*args, **kwargs):
+    def boom(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("bad row")
 
     monkeypatch.setattr(db, "find_duplicates_for_track", boom)
@@ -390,7 +444,7 @@ def test_an_error_in_a_match_step_leaves_the_exact_layer_alone_and_waits(db, mus
     assert worker.process_one().outcome == "idle"
 
 
-def test_the_stores_partner_read_looks_up_this_tracks_pairs_only(db):
+def test_the_stores_partner_read_looks_up_this_tracks_pairs_only(db: OwnedTestDatabase) -> None:
     conn = sqlite3.connect(db.context.database_path)
     try:
         plan = [

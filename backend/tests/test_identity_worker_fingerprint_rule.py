@@ -13,9 +13,12 @@ forever as ``pending``; reviving the exact layer retries it. A print the
 worker cannot compute (``unavailable``) stays unavailable.
 """
 
+from pathlib import Path
+
 import pytest
 
 from app.services.audio_identity import ExactUnavailable
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fakes import (
     FakeClock,
     FakeCompute,
@@ -27,7 +30,7 @@ from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.rows import must
 
 
-def _file(music, name="a.flac", content=b"audio bytes"):
+def _file(music: Path, name: str = "a.flac", content: bytes = b"audio bytes") -> Path:
     path = music / name
     path.write_bytes(content)
     return path
@@ -38,7 +41,9 @@ STORED = ["current", "too_short", "low_information"]
 
 
 @pytest.mark.parametrize("fp_state", STORED)
-def test_an_equal_digest_keeps_a_stored_print(db, music, fp_state):
+def test_an_equal_digest_keeps_a_stored_print(
+    db: OwnedTestDatabase, music: Path, fp_state: str
+) -> None:
     path = _file(music)
     uuid_id = add_track(
         db,
@@ -54,7 +59,7 @@ def test_an_equal_digest_keeps_a_stored_print(db, music, fp_state):
     assert must(identity(db, uuid_id))["fp_state"] == fp_state
 
 
-def test_an_equal_digest_retries_a_failed_print(db, music):
+def test_an_equal_digest_retries_a_failed_print(db: OwnedTestDatabase, music: Path) -> None:
     path = _file(music)
     uuid_id = add_track(
         db,
@@ -71,7 +76,9 @@ def test_an_equal_digest_retries_a_failed_print(db, music):
 
 
 @pytest.mark.parametrize("fp_state", SETTLED)
-def test_a_changed_digest_re_pends_a_settled_print(db, music, fp_state):
+def test_a_changed_digest_re_pends_a_settled_print(
+    db: OwnedTestDatabase, music: Path, fp_state: str
+) -> None:
     uuid_id = add_track(
         db,
         _file(music),
@@ -82,14 +89,18 @@ def test_a_changed_digest_re_pends_a_settled_print(db, music, fp_state):
 
 
 @pytest.mark.parametrize("fp_state", SETTLED)
-def test_no_kept_digest_re_pends_a_settled_print(db, music, fp_state):
+def test_no_kept_digest_re_pends_a_settled_print(
+    db: OwnedTestDatabase, music: Path, fp_state: str
+) -> None:
     uuid_id = add_track(db, _file(music), identity={"exact_digest": None, "fp_state": fp_state})
     make_worker(db).process_one()
     assert must(identity(db, uuid_id))["fp_state"] == "pending"
 
 
 @pytest.mark.parametrize("fp_state", SETTLED)
-def test_an_unsupported_result_cannot_prove_the_audio_unchanged(db, music, fp_state):
+def test_an_unsupported_result_cannot_prove_the_audio_unchanged(
+    db: OwnedTestDatabase, music: Path, fp_state: str
+) -> None:
     uuid_id = add_track(
         db,
         _file(music, "a.opus"),
@@ -108,7 +119,9 @@ def test_an_unsupported_result_cannot_prove_the_audio_unchanged(db, music, fp_st
 
 
 @pytest.mark.parametrize("fp_state", ["pending", *SETTLED])
-def test_a_finally_failed_exact_layer_fails_the_print_too(db, music, fp_state):
+def test_a_finally_failed_exact_layer_fails_the_print_too(
+    db: OwnedTestDatabase, music: Path, fp_state: str
+) -> None:
     uuid_id = add_track(
         db,
         _file(music),
@@ -144,7 +157,9 @@ def test_a_finally_failed_exact_layer_fails_the_print_too(db, music, fp_state):
     assert fp.calls == []  # nothing was fingerprinted: the file could not be read
 
 
-def test_a_failed_exact_layer_revived_retries_its_failed_print(db, music):
+def test_a_failed_exact_layer_revived_retries_its_failed_print(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     # e.g. the reconcile reset it after a tool upgrade: the exact layer comes
     # back pending with its attempts reset, and a good hash re-queues the print.
     path = _file(music)
@@ -167,7 +182,9 @@ def test_a_failed_exact_layer_revived_retries_its_failed_print(db, music):
 
 
 @pytest.mark.parametrize("fp_state", SETTLED)
-def test_an_exact_attempt_in_backoff_leaves_the_print_alone(db, music, fp_state):
+def test_an_exact_attempt_in_backoff_leaves_the_print_alone(
+    db: OwnedTestDatabase, music: Path, fp_state: str
+) -> None:
     # Stale-but-safe until the exact layer settles, like the kept digest.
     uuid_id = add_track(
         db,
@@ -182,7 +199,9 @@ def test_an_exact_attempt_in_backoff_leaves_the_print_alone(db, music, fp_state)
 
 
 @pytest.mark.parametrize("case", ["unsupported", "final-failure", "changed"])
-def test_an_unavailable_print_stays_unavailable(db, music, case):
+def test_an_unavailable_print_stays_unavailable(
+    db: OwnedTestDatabase, music: Path, case: str
+) -> None:
     uuid_id = add_track(
         db,
         _file(music),
@@ -202,7 +221,9 @@ def test_an_unavailable_print_stays_unavailable(db, music, case):
     assert must(identity(db, uuid_id))["fp_state"] == "unavailable"
 
 
-def test_without_a_fingerprinter_a_final_exact_failure_leaves_a_failed_print_failed(db, music):
+def test_without_a_fingerprinter_a_final_exact_failure_leaves_a_failed_print_failed(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     # Re-pending it would only strand it (nothing computes it).
     uuid_id = add_track(
         db,

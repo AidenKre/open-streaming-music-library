@@ -7,22 +7,28 @@ only check what is stored.
 """
 
 import sqlite3
+from pathlib import Path
 
 import pytest
 
+from app.database.database import Database
 from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track, TrackMetaData
+from app.models.history import HistoryEvent
+from tests.conftest import AppClient
 from tests.database_fixtures import plain_database
+from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 from tests.sqlite_helpers import sql_rows
 from tests.track_removal import delete_track
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(tmp_path: Path) -> Database:
     return plain_database(tmp_path)
 
 
-def _user(db, name):
+def _user(db: Database, name: str) -> int:
     conn = sqlite3.connect(db.context.database_path)
     try:
         uid = conn.execute(
@@ -31,12 +37,12 @@ def _user(db, name):
             (name, name.lower(), name.lower()),
         ).lastrowid
         conn.commit()
-        return uid
+        return must(uid)
     finally:
         conn.close()
 
 
-def _track(title="Airbag", artist="Radiohead", album="OK Computer"):
+def _track(title: str = "Airbag", artist: str = "Radiohead", album: str = "OK Computer") -> Track:
     return Track(
         file_path=f"/music/{title}.flac",
         metadata=TrackMetaData(
@@ -52,12 +58,13 @@ def _track(title="Airbag", artist="Radiohead", album="OK Computer"):
     )
 
 
-def test_add_track_requires_an_owner(db):
+def test_add_track_requires_an_owner(db: Database) -> None:
     with pytest.raises(TypeError):
-        db.add_track(_track())
+        # Reason: the call leaves the owner out on purpose.
+        db.add_track(_track())  # pyright: ignore[reportCallIssue]
 
 
-def test_add_track_stores_the_owner_on_the_track_and_its_parents(db):
+def test_add_track_stores_the_owner_on_the_track_and_its_parents(db: Database) -> None:
     sam = _user(db, "Sam")
     track = _track()
 
@@ -67,10 +74,10 @@ def test_add_track_stores_the_owner_on_the_track_and_its_parents(db):
         (sam,)
     ]
     assert sql_rows(db, "SELECT name, owner_id FROM artists") == [("Radiohead", sam)]
-    assert db.get_track_by_uuid(track.uuid_id, owner_id=sam).owner_id == sam
+    assert must(db.get_track_by_uuid(track.uuid_id, owner_id=sam)).owner_id == sam
 
 
-def test_two_owners_get_their_own_artist_and_album(db):
+def test_two_owners_get_their_own_artist_and_album(db: Database) -> None:
     sam, alex = _user(db, "Sam"), _user(db, "Alex")
 
     assert db.add_track(_track("Airbag"), owner_id=sam)
@@ -96,12 +103,12 @@ def test_two_owners_get_their_own_artist_and_album(db):
     assert len(links) == 3
 
 
-def test_an_edit_links_parents_of_the_tracks_own_owner(db):
+def test_an_edit_links_parents_of_the_tracks_own_owner(db: Database) -> None:
     sam, alex = _user(db, "Sam"), _user(db, "Alex")
     assert db.add_track(_track("Airbag", artist="Radiohead"), owner_id=sam)
     alex_track = _track("Song", artist="Someone Else", album="Other")
     assert db.add_track(alex_track, owner_id=alex)
-    revision = db.get_track_by_uuid(alex_track.uuid_id, owner_id=alex).revision
+    revision = must(db.get_track_by_uuid(alex_track.uuid_id, owner_id=alex)).revision
 
     db.apply_track_metadata_edit(
         alex_track.uuid_id,
@@ -125,7 +132,7 @@ def test_an_edit_links_parents_of_the_tracks_own_owner(db):
     ) == sorted([(sam,), (alex,)])
 
 
-def test_a_tombstone_keeps_the_deleted_tracks_owner(db):
+def test_a_tombstone_keeps_the_deleted_tracks_owner(db: OwnedTestDatabase) -> None:
     sam = _user(db, "Sam")
     track = _track()
     assert db.add_track(track, owner_id=sam)
@@ -140,32 +147,36 @@ def test_a_tombstone_keeps_the_deleted_tracks_owner(db):
 # ── conversion jobs and the edit journal ────────────────────────────────────
 
 
-def _owned_track(db, owner):
+def _owned_track(db: Database, owner: int) -> Track:
     track = _track()
     assert db.add_track(track, owner_id=owner)
-    return db.get_track_by_uuid(track.uuid_id, owner_id=owner)
+    return must(db.get_track_by_uuid(track.uuid_id, owner_id=owner))
 
 
-def test_conversion_jobs_require_and_store_an_owner(db):
+def test_conversion_jobs_require_and_store_an_owner(db: Database) -> None:
     sam = _user(db, "Sam")
     track = _owned_track(db, sam)
     with pytest.raises(TypeError):
-        db.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
+        # Reason: the call leaves the owner out on purpose.
+        db.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)  # pyright: ignore[reportCallIssue]
 
     job_id = db.insert_conversion_job(track.uuid_id, "aac", "m4a", 192, owner_id=sam)
 
     assert sql_rows(db, "SELECT owner_id FROM conversion_jobs WHERE id = ?", (job_id,)) == [(sam,)]
-    assert db.get_conversion_job(job_id, owner_id=sam)["owner_id"] == sam
+    assert must(db.get_conversion_job(job_id, owner_id=sam))["owner_id"] == sam
     assert [j["owner_id"] for j in db.list_conversion_jobs_with_status("queued", owner_id=sam)] == [
         sam
     ]
 
 
-def test_journal_entries_require_and_store_an_owner(db):
+def test_journal_entries_require_and_store_an_owner(db: Database) -> None:
     sam = _user(db, "Sam")
     track = _owned_track(db, sam)
     with pytest.raises(TypeError):
-        db.insert_journal_entry("inplace", track.uuid_id, old_path="/a", temp_path="/t")
+        # Reason: the call leaves the owner out on purpose.
+        db.insert_journal_entry(  # pyright: ignore[reportCallIssue]
+            "inplace", track.uuid_id, old_path="/a", temp_path="/t"
+        )
 
     entry = db.insert_journal_entry(
         "inplace", track.uuid_id, old_path="/a", temp_path="/t", owner_id=sam
@@ -175,7 +186,7 @@ def test_journal_entries_require_and_store_an_owner(db):
     assert [e["owner_id"] for e in db.list_journal_entries(owner_id=sam)] == [sam]
 
 
-def test_an_inplace_conversion_journal_row_takes_the_jobs_owner(db):
+def test_an_inplace_conversion_journal_row_takes_the_jobs_owner(db: Database) -> None:
     sam = _user(db, "Sam")
     track = _owned_track(db, sam)
     job_id = db.insert_conversion_job(track.uuid_id, "aac", "m4a", 192, owner_id=sam)
@@ -199,7 +210,7 @@ def test_an_inplace_conversion_journal_row_takes_the_jobs_owner(db):
 # ── history ─────────────────────────────────────────────────────────────────
 
 
-def _history_event(event_uuid="00000000-0000-4000-8000-000000000001"):
+def _history_event(event_uuid: str = "00000000-0000-4000-8000-000000000001") -> HistoryEvent:
     from app.models.history import HistoryEvent
 
     return HistoryEvent.model_validate(
@@ -215,10 +226,11 @@ def _history_event(event_uuid="00000000-0000-4000-8000-000000000001"):
     )
 
 
-def test_history_inserts_require_and_store_an_owner(db):
+def test_history_inserts_require_and_store_an_owner(db: Database) -> None:
     sam = _user(db, "Sam")
     with pytest.raises(TypeError):
-        db.insert_history_events([_history_event()])
+        # Reason: the call leaves the owner out on purpose.
+        db.insert_history_events([_history_event()])  # pyright: ignore[reportCallIssue]
 
     db.insert_history_events([_history_event()], owner_id=sam)
 
@@ -227,7 +239,7 @@ def test_history_inserts_require_and_store_an_owner(db):
     ]
 
 
-def test_history_hooks_see_the_owner_of_each_new_event(db):
+def test_history_hooks_see_the_owner_of_each_new_event(db: Database) -> None:
     from app.services.history_hooks import register_history_hook, unregister_history_hook
 
     sam = _user(db, "Sam")
@@ -241,7 +253,7 @@ def test_history_hooks_see_the_owner_of_each_new_event(db):
     assert [event["owner_id"] for event in seen] == [sam]
 
 
-def test_posted_history_belongs_to_the_master_admin(app_client):
+def test_posted_history_belongs_to_the_master_admin(app_client: AppClient) -> None:
     event = _history_event().model_dump()
     response = app_client.post("/history", json={"events": [event]})
     assert response.status_code == 200, response.text

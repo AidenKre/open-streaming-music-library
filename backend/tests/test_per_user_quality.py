@@ -6,14 +6,16 @@ A friend's ``PUT /settings/quality`` writes only the friend's own
 (the admin's), so it neither deletes nor re-warms either cache tier.
 """
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.library import Library
 from app.models import Track, TrackMetaData
-from app.services.encoded_cache import CACHE_FILE_SUFFIX
+from app.services.encoded_cache import CACHE_FILE_SUFFIX, EncodedCache
 from app.services.encoder_coordinator import EncoderCoordinator
-from tests.conftest import bearer
+from tests.conftest import AppClient, ConfigureApp, bearer
 from tests.owned_database import add_test_user
 from tests.quality_fixtures import _store_quality
 from tests.test_default_quality import (
@@ -25,23 +27,23 @@ PASSWORD = "correct horse battery"
 
 
 @pytest.fixture
-def client(app_client):
+def client(app_client: AppClient) -> AppClient:
     return app_client
 
 
-def _register(client, username):
+def _register(client: AppClient, username: str) -> tuple[int, dict]:
     response = client.post("/auth/register", json={"username": username, "password": PASSWORD})
     assert response.status_code == 201, response.text
     body = response.json()
     return body["user"]["id"], bearer(body["token"])
 
 
-def _cache_files(cache):
+def _cache_files(cache: EncodedCache) -> list[str]:
     return sorted(p.name for p in cache.ctx.cache_dir.iterdir() if p.is_file())
 
 
 class TestPerCallerQuality:
-    def test_a_friends_put_does_not_change_the_admins_default(self, client):
+    def test_a_friends_put_does_not_change_the_admins_default(self, client: AppClient) -> None:
         coordinator = _install_fake_coordinator(client)
         assert client.put("/settings/quality", json={"quality": "192"}).status_code == 200
         _, sam = _register(client, "sam")
@@ -53,7 +55,7 @@ class TestPerCallerQuality:
         assert coordinator.default_quality == "192"
         assert _stored_quality(client) == "192"
 
-    def test_a_friends_put_persists_to_the_friends_own_settings(self, client):
+    def test_a_friends_put_persists_to_the_friends_own_settings(self, client: AppClient) -> None:
         _install_fake_coordinator(client)
         sam_id, sam = _register(client, "sam")
 
@@ -64,7 +66,9 @@ class TestPerCallerQuality:
         # The admin still reads its own value (env fallback: original).
         assert client.get("/settings/quality").json()["quality"] == "original"
 
-    def test_a_friends_put_touches_neither_cache_tier(self, client, monkeypatch):
+    def test_a_friends_put_touches_neither_cache_tier(
+        self, client: AppClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         coordinator = _install_fake_coordinator(client)
         assert client.put("/settings/quality", json={"quality": "192"}).status_code == 200
         _, sam = _register(client, "sam")
@@ -81,7 +85,9 @@ class TestPerCallerQuality:
         assert _cache_files(client.app.state.default_cache) == default_before
         assert _cache_files(client.app.state.encoded_cache) == stream_before
 
-    def test_a_friends_put_of_the_admins_quality_is_still_only_the_friends(self, client):
+    def test_a_friends_put_of_the_admins_quality_is_still_only_the_friends(
+        self, client: AppClient
+    ) -> None:
         coordinator = _install_fake_coordinator(client)
         sam_id, sam = _register(client, "sam")
 
@@ -92,7 +98,7 @@ class TestPerCallerQuality:
         assert _stored_quality(client) == "original"  # the bootstrap seed
         assert _stored_quality(client, user_id=sam_id) == "256"
 
-    def test_a_friends_invalid_put_is_rejected_and_stores_nothing(self, client):
+    def test_a_friends_invalid_put_is_rejected_and_stores_nothing(self, client: AppClient) -> None:
         sam_id, sam = _register(client, "sam")
 
         response = client.put("/settings/quality", json={"quality": "bogus"}, headers=sam)
@@ -100,7 +106,7 @@ class TestPerCallerQuality:
         assert response.status_code == 422
         assert _stored_quality(client, user_id=sam_id) is None
 
-    def test_the_admins_put_still_changes_the_default(self, client):
+    def test_the_admins_put_still_changes_the_default(self, client: AppClient) -> None:
         coordinator = _install_fake_coordinator(client)
         coordinator.all_uuids_fn = lambda: ["uuid-a"]
         submitted = []
@@ -115,7 +121,9 @@ class TestPerCallerQuality:
         assert submitted == [("uuid-a", "256")]
         assert coordinator.default_quality == "256"
 
-    def test_the_admins_later_put_of_the_friends_value_still_persists(self, client):
+    def test_the_admins_later_put_of_the_friends_value_still_persists(
+        self, client: AppClient
+    ) -> None:
         """After a friend's PUT 128, the admin's PUT 128 still answers
         ``warming: true`` and persists."""
         coordinator = _install_fake_coordinator(client)
@@ -139,7 +147,9 @@ class TestPerCallerQuality:
 # ── cache contents: default_cache holds only the admin's tracks ──────────────
 
 
-def _add_owned_track(client, tmp_path, library, name):
+def _add_owned_track(
+    client: AppClient | TestClient, tmp_path: Path, library: Library, name: str
+) -> str:
     path = tmp_path / name
     path.write_bytes(b"audio-source" * 100)
     track = Track(
@@ -150,12 +160,12 @@ def _add_owned_track(client, tmp_path, library, name):
     return track.uuid_id
 
 
-def _drain(client):
+def _drain(client: AppClient) -> None:
     assert client.app.state.work_pool.wait_idle(10)
     client.app.state.encoder_coordinator.drain()
 
 
-def _uuids_in(cache, quality):
+def _uuids_in(cache: EncodedCache, quality: str) -> set[str]:
     suffix = f"__q{quality}{CACHE_FILE_SUFFIX}"
     return {
         p.name[: -len(suffix)]
@@ -165,7 +175,7 @@ def _uuids_in(cache, quality):
 
 
 @pytest.fixture
-def two_users(client, tmp_path):
+def two_users(client: AppClient, tmp_path: Path) -> tuple[dict, str, str]:
     """The admin and sam each own one track; the admin's quality is 192."""
     _install_fake_coordinator(client)
     sam_id, sam = _register(client, "sam")
@@ -180,7 +190,9 @@ def two_users(client, tmp_path):
 
 
 class TestCacheContents:
-    def test_streams_at_the_admins_quality_prewarm_only_the_admins_track(self, client, two_users):
+    def test_streams_at_the_admins_quality_prewarm_only_the_admins_track(
+        self, client: AppClient, two_users: tuple[dict, str, str]
+    ) -> None:
         sam, admin_track, sam_track = two_users
 
         assert client.get(f"/tracks/{admin_track}/stream?quality=192").status_code == 200
@@ -189,7 +201,9 @@ class TestCacheContents:
         assert _uuids_in(client.app.state.default_cache, "192") == {admin_track}
         assert _uuids_in(client.app.state.encoded_cache, "192") == {sam_track}
 
-    def test_a_friends_warm_at_the_admins_quality_goes_to_the_stream_cache(self, client, two_users):
+    def test_a_friends_warm_at_the_admins_quality_goes_to_the_stream_cache(
+        self, client: AppClient, two_users: tuple[dict, str, str]
+    ) -> None:
         sam, _admin_track, sam_track = two_users
 
         response = client.post(
@@ -203,7 +217,9 @@ class TestCacheContents:
         assert _uuids_in(client.app.state.encoded_cache, "192") == {sam_track}
         assert sam_track not in _uuids_in(client.app.state.default_cache, "192")
 
-    def test_an_admin_quality_change_rewarms_only_the_admins_tracks(self, client, two_users):
+    def test_an_admin_quality_change_rewarms_only_the_admins_tracks(
+        self, client: AppClient, two_users: tuple[dict, str, str]
+    ) -> None:
         _sam, admin_track, _sam_track = two_users
         assert _uuids_in(client.app.state.default_cache, "192") == {admin_track}
 
@@ -214,7 +230,9 @@ class TestCacheContents:
         assert _uuids_in(client.app.state.default_cache, "256") == {admin_track}
         assert _uuids_in(client.app.state.encoded_cache, "256") == set()
 
-    def test_a_friends_quality_change_touches_neither_tier(self, client, two_users):
+    def test_a_friends_quality_change_touches_neither_tier(
+        self, client: AppClient, two_users: tuple[dict, str, str]
+    ) -> None:
         sam, _admin_track, sam_track = two_users
         client.get(f"/tracks/{sam_track}/stream?quality=192", headers=sam)
         default_before = _cache_files(client.app.state.default_cache)
@@ -227,7 +245,9 @@ class TestCacheContents:
         assert _cache_files(client.app.state.encoded_cache) == stream_before
 
 
-def test_startup_prewarms_only_the_admins_tracks(configure_app, tmp_path, monkeypatch):
+def test_startup_prewarms_only_the_admins_tracks(
+    configure_app: ConfigureApp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with TestClient(configure_app().app) as c:
         sam_id = add_test_user(c.app.state.database, "sam")
         admin_track = _add_owned_track(c, tmp_path, c.app.state.admin_library, "a.mp3")

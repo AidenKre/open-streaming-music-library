@@ -6,6 +6,7 @@ fatal: then startup stops there.
 """
 
 import logging
+from collections.abc import Callable
 
 import pytest
 
@@ -14,8 +15,10 @@ from app.services.startup_recovery import StartupStep, run_startup_recovery
 OPERATOR = "uvicorn.error"
 
 
-def _recorder(calls, name, error=None):
-    def fn():
+def _recorder(
+    calls: list[str], name: str, error: BaseException | None = None
+) -> Callable[[], None]:
+    def fn() -> None:
         calls.append(name)
         if error is not None:
             raise error
@@ -23,7 +26,7 @@ def _recorder(calls, name, error=None):
     return fn
 
 
-def test_the_steps_run_once_each_in_the_listed_order():
+def test_the_steps_run_once_each_in_the_listed_order() -> None:
     calls = []
     steps = [StartupStep(n, _recorder(calls, n)) for n in ("first", "second", "third")]
 
@@ -32,7 +35,7 @@ def test_the_steps_run_once_each_in_the_listed_order():
     assert calls == ["first", "second", "third"]
 
 
-def test_running_the_list_twice_runs_every_step_again_in_order():
+def test_running_the_list_twice_runs_every_step_again_in_order() -> None:
     calls = []
     steps = [StartupStep(n, _recorder(calls, n)) for n in ("a", "b")]
 
@@ -42,7 +45,9 @@ def test_running_the_list_twice_runs_every_step_again_in_order():
     assert calls == ["a", "b", "a", "b"]
 
 
-def test_a_failing_non_fatal_step_is_logged_and_the_later_steps_still_run(caplog):
+def test_a_failing_non_fatal_step_is_logged_and_the_later_steps_still_run(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     calls = []
     secret_detail = "/private/library/Some Artist/track.flac"
     steps = [
@@ -66,7 +71,7 @@ def test_a_failing_non_fatal_step_is_logged_and_the_later_steps_still_run(caplog
     assert secret_detail not in lines[0]
 
 
-def test_a_failing_fatal_step_stops_startup_and_no_later_step_runs():
+def test_a_failing_fatal_step_stops_startup_and_no_later_step_runs() -> None:
     calls = []
     boom = RuntimeError("database unreadable")
     steps = [
@@ -82,7 +87,7 @@ def test_a_failing_fatal_step_stops_startup_and_no_later_step_runs():
     assert calls == ["first", "fatal one"]
 
 
-def test_a_fatal_step_that_succeeds_does_not_stop_the_later_steps():
+def test_a_fatal_step_that_succeeds_does_not_stop_the_later_steps() -> None:
     calls = []
     steps = [
         StartupStep("fatal ok", _recorder(calls, "fatal ok"), fatal=True),
@@ -94,7 +99,7 @@ def test_a_fatal_step_that_succeeds_does_not_stop_the_later_steps():
     assert calls == ["fatal ok", "after"]
 
 
-def test_two_steps_with_the_same_name_are_refused_before_any_step_runs():
+def test_two_steps_with_the_same_name_are_refused_before_any_step_runs() -> None:
     calls = []
     steps = [
         StartupStep("same", _recorder(calls, "one")),

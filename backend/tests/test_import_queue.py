@@ -5,7 +5,9 @@ interactive and a server-made one is bulk (``decided_by``)."""
 import sqlite3
 import threading
 import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import TypedDict, Unpack
 
 import pytest
 
@@ -25,7 +27,7 @@ _n = iter(range(1, 10_000_000))
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(tmp_path: Path) -> Iterator[Database]:
     database = plain_database(tmp_path)
     database.hold_open()
     try:
@@ -35,7 +37,7 @@ def db(tmp_path):
 
 
 def commit(
-    db,
+    db: Database,
     owner: int,
     *,
     decided_by: str = "user",
@@ -72,18 +74,31 @@ def commit(
     return op
 
 
-def claimed(db, **kw):
+class _ClaimOptions(TypedDict, total=False):
+    level: str | None
+    turns: Callable[[list[int]], list[int]] | None
+    served: Callable[[int], None] | None
+
+
+class _TracedOptions(TypedDict):
+    level: str | None
+    turns: Callable[[list[int]], list[int]] | None
+
+
+def claimed(db: Database, **kw: Unpack[_ClaimOptions]) -> tuple[int, str] | None:
     got = db.claim_upload_commit(boot_id=BOOT, **kw)
     return None if got is None else (got["owner_id"], got["operation_uuid"])
 
 
-def journal_lease(db, op):
+def journal_lease(db: Database, op: str) -> str | None:
     return sql_dicts(
         db, "SELECT lease_boot_id FROM upload_commit_journal WHERE operation_uuid = ?", (op,)
     )[0]["lease_boot_id"]
 
 
-def test_an_interactive_claim_takes_only_a_users_commit_and_a_bulk_claim_only_a_server_made_one(db):
+def test_an_interactive_claim_takes_only_a_users_commit_and_a_bulk_claim_only_a_server_made_one(
+    db: Database,
+) -> None:
     sam = add_test_user(db, "sam")
     server = commit(db, sam, decided_by="server", created_at=1)  # the older
     mine = commit(db, sam, decided_by="user", created_at=2)
@@ -94,7 +109,7 @@ def test_an_interactive_claim_takes_only_a_users_commit_and_a_bulk_claim_only_a_
     assert claimed(db, level="bulk") is None
 
 
-def test_the_queue_level_is_interactive_then_bulk_then_none(db):
+def test_the_queue_level_is_interactive_then_bulk_then_none(db: Database) -> None:
     sam = add_test_user(db, "sam")
     assert db.import_queue_level(boot_id=BOOT) is None
 
@@ -112,7 +127,7 @@ def test_the_queue_level_is_interactive_then_bulk_then_none(db):
     assert db.import_queue_level(boot_id=BOOT) is None
 
 
-def test_users_take_turns_and_a_user_never_served_comes_first(db):
+def test_users_take_turns_and_a_user_never_served_comes_first(db: Database) -> None:
     sam, alex, kim = add_test_user(db, "sam"), add_test_user(db, "alex"), add_test_user(db, "kim")
     for owner in (sam, alex, kim):
         for n in range(3):
@@ -130,7 +145,9 @@ def test_users_take_turns_and_a_user_never_served_comes_first(db):
     assert turns.calls == [sam, *order]
 
 
-def test_a_user_without_work_is_passed_over_and_served_is_not_called_for_an_empty_claim(db):
+def test_a_user_without_work_is_passed_over_and_served_is_not_called_for_an_empty_claim(
+    db: Database,
+) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     commit(db, alex)
     turns = Turns()
@@ -142,7 +159,7 @@ def test_a_user_without_work_is_passed_over_and_served_is_not_called_for_an_empt
     assert sam not in turns.calls
 
 
-def test_served_without_turns_is_refused(db):
+def test_served_without_turns_is_refused(db: Database) -> None:
     sam = add_test_user(db, "sam")
     commit(db, sam)
 
@@ -150,7 +167,7 @@ def test_served_without_turns_is_refused(db):
         db.claim_upload_commit(boot_id=BOOT, level="interactive", served=lambda owner: None)
 
 
-def test_a_claimed_journal_is_stamped_and_not_claimed_again_by_this_boot(db):
+def test_a_claimed_journal_is_stamped_and_not_claimed_again_by_this_boot(db: Database) -> None:
     sam = add_test_user(db, "sam")
     only = commit(db, sam)
     item_uuid = sql_dicts(
@@ -169,7 +186,7 @@ def test_a_claimed_journal_is_stamped_and_not_claimed_again_by_this_boot(db):
     assert claimed(db) is None
 
 
-def test_a_journal_leased_by_this_boot_is_not_claimed_but_another_boots_is(db):
+def test_a_journal_leased_by_this_boot_is_not_claimed_but_another_boots_is(db: Database) -> None:
     sam = add_test_user(db, "sam")
     commit(db, sam, lease=BOOT)
     older_boot = commit(db, sam, lease="an-earlier-boot", created_at=5)
@@ -178,7 +195,7 @@ def test_a_journal_leased_by_this_boot_is_not_claimed_but_another_boots_is(db):
     assert journal_lease(db, older_boot) == BOOT
 
 
-def test_a_user_being_deleted_and_an_item_not_committing_are_not_claimed(db):
+def test_a_user_being_deleted_and_an_item_not_committing_are_not_claimed(db: Database) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     commit(db, sam, created_at=1)
     commit(db, alex, created_at=2, item_state="review_ready")
@@ -188,7 +205,9 @@ def test_a_user_being_deleted_and_an_item_not_committing_are_not_claimed(db):
     assert db.import_queue_level(boot_id=BOOT) is None
 
 
-def _race(db, *, second_reads_after_first_commits: bool):
+def _race(
+    db: Database, *, second_reads_after_first_commits: bool
+) -> tuple[int, str, dict[str, object]]:
     """Two claims on two threads for one journal. The second reads while the first holds
     its write transaction; it then asks for the write lock while the first still holds it
     (or, the other order, only once the first has committed)."""
@@ -199,13 +218,13 @@ def _race(db, *, second_reads_after_first_commits: bool):
     results: dict[str, object] = {}
     errors: list[BaseException] = []
 
-    def second_turns(ids):
+    def second_turns(ids: list[int]) -> list[int]:
         second_read.set()
         if second_reads_after_first_commits:
             assert first_committed.wait(10)
         return list(ids)
 
-    def second():
+    def second() -> None:
         try:
             results["second"] = claimed(db, level="interactive", turns=second_turns)
         # Reason: a thread's failure is kept for the test thread
@@ -214,7 +233,7 @@ def _race(db, *, second_reads_after_first_commits: bool):
 
     other = threading.Thread(target=second)
 
-    def first_served(owner):
+    def first_served(owner: int) -> None:
         other.start()
         assert second_read.wait(10)
 
@@ -231,35 +250,35 @@ def _race(db, *, second_reads_after_first_commits: bool):
     return sam, only, results
 
 
-def test_two_claimers_never_take_one_journal_while_the_first_holds_the_lock(db):
+def test_two_claimers_never_take_one_journal_while_the_first_holds_the_lock(db: Database) -> None:
     sam, only, results = _race(db, second_reads_after_first_commits=False)
 
     assert results == {"first": (sam, only), "second": None}
 
 
-def test_two_claimers_never_take_one_journal_after_the_first_committed(db):
+def test_two_claimers_never_take_one_journal_after_the_first_committed(db: Database) -> None:
     sam, only, results = _race(db, second_reads_after_first_commits=True)
 
     assert results == {"first": (sam, only), "second": None}
 
 
-def test_a_claimer_that_loses_a_journal_to_another_takes_the_next_one(db):
+def test_a_claimer_that_loses_a_journal_to_another_takes_the_next_one(db: Database) -> None:
     sam = add_test_user(db, "sam")
     oldest = commit(db, sam, created_at=1000)
     later = commit(db, sam, created_at=2000)
     second_read = threading.Event()
     results: dict[str, object] = {}
 
-    def second_turns(ids):
+    def second_turns(ids: list[int]) -> list[int]:
         second_read.set()  # its read is made while the first still holds the oldest uncommitted
         return list(ids)
 
-    def second():
+    def second() -> None:
         results["second"] = claimed(db, level="interactive", turns=second_turns)
 
     other = threading.Thread(target=second)
 
-    def first_served(owner):
+    def first_served(owner: int) -> None:
         other.start()
         assert second_read.wait(10)
 
@@ -270,12 +289,14 @@ def test_a_claimer_that_loses_a_journal_to_another_takes_the_next_one(db):
     assert results == {"first": (sam, oldest), "second": (sam, later)}
 
 
-def test_a_journal_taken_by_another_boot_between_the_read_and_the_lock_is_not_stamped(db):
+def test_a_journal_taken_by_another_boot_between_the_read_and_the_lock_is_not_stamped(
+    db: Database,
+) -> None:
     sam = add_test_user(db, "sam")
     only = commit(db, sam)
     leases = []
 
-    def turns(ids):
+    def turns(ids: list[int]) -> list[int]:
         leases.append(journal_lease(db, only))  # what each read of the claim starts from
         # The claim's read snapshot is open: this write is not in what it reads.
         sql_dicts(
@@ -292,7 +313,7 @@ def test_a_journal_taken_by_another_boot_between_the_read_and_the_lock_is_not_st
     assert journal_lease(db, only) == BOOT
 
 
-def _traced_claim(db, **kw):
+def _traced_claim(db: Database, **kw: Unpack[_TracedOptions]) -> tuple[dict | None, list[str]]:
     from app.database.import_queue import _claim_upload_commit_in
 
     conn = open_connection(db.context.database_path)
@@ -305,7 +326,7 @@ def _traced_claim(db, **kw):
     return got, statements
 
 
-def test_an_empty_claim_opens_no_write_transaction(db):
+def test_an_empty_claim_opens_no_write_transaction(db: Database) -> None:
     sam = add_test_user(db, "sam")
     commit(db, sam, decided_by="server")
 
@@ -317,7 +338,7 @@ def test_an_empty_claim_opens_no_write_transaction(db):
     assert not any(s.startswith(("UPDATE", "INSERT", "DELETE")) for s in statements)
 
 
-def test_a_found_journal_is_selected_again_under_the_lock_and_stamped(db):
+def test_a_found_journal_is_selected_again_under_the_lock_and_stamped(db: Database) -> None:
     sam = add_test_user(db, "sam")
     mine = commit(db, sam)
 
@@ -330,11 +351,11 @@ def test_a_found_journal_is_selected_again_under_the_lock_and_stamped(db):
     assert journal_lease(db, mine) == BOOT
 
 
-def test_the_dict_holds_the_received_digest_and_the_staged_identity_key(db):
+def test_the_dict_holds_the_received_digest_and_the_staged_identity_key(db: Database) -> None:
     sam = add_test_user(db, "sam")
     only = commit(db, sam, sha=SHA)
 
-    got = db.claim_upload_commit(boot_id=BOOT, level="interactive")
+    got = must(db.claim_upload_commit(boot_id=BOOT, level="interactive"))
 
     assert got["operation_uuid"] == only
     assert got["received_sha256"] == SHA
@@ -343,14 +364,14 @@ def test_the_dict_holds_the_received_digest_and_the_staged_identity_key(db):
     assert {"batch_uuid", "filename", "detected_metadata", "decided_by"} <= set(got)
 
 
-def test_a_received_digest_that_is_unknown_stays_none(db):
+def test_a_received_digest_that_is_unknown_stays_none(db: Database) -> None:
     sam = add_test_user(db, "sam")
     commit(db, sam, sha=None)
 
-    assert db.claim_upload_commit(boot_id=BOOT)["received_sha256"] is None
+    assert must(db.claim_upload_commit(boot_id=BOOT))["received_sha256"] is None
 
 
-def test_the_dict_holds_the_staged_identity_row_with_its_state(db):
+def test_the_dict_holds_the_staged_identity_row_with_its_state(db: Database) -> None:
     sam = add_test_user(db, "sam")
     only = commit(db, sam)
     item_uuid = sql_dicts(
@@ -363,12 +384,14 @@ def test_the_dict_holds_the_staged_identity_row_with_its_state(db):
         (sam, item_uuid),
     )
 
-    got = db.claim_upload_commit(boot_id=BOOT)
+    got = must(db.claim_upload_commit(boot_id=BOOT))
 
     assert got["identity"]["exact_state"] == "unsupported"
 
 
-def test_with_no_level_and_no_turns_the_claim_takes_the_oldest_journal_of_any_level_and_owner(db):
+def test_with_no_level_and_no_turns_the_claim_takes_the_oldest_journal_of_any_level_and_owner(
+    db: Database,
+) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     commit(db, sam, decided_by="user", created_at=30)
     oldest = commit(db, alex, decided_by="server", created_at=10)
@@ -380,7 +403,7 @@ def test_with_no_level_and_no_turns_the_claim_takes_the_oldest_journal_of_any_le
     assert claimed(db) is None
 
 
-def _world(tmp_path, name, *, big: int):
+def _world(tmp_path: Path, name: str, *, big: int) -> tuple[Database, list[int]]:
     """25 users; the first has ``big`` server-made commits, the others two each."""
     database = Database(
         DatabaseContext(database_path=tmp_path / f"{name}.sqlite", init_sql_path=INIT_SQL)
@@ -421,7 +444,9 @@ def _world(tmp_path, name, *, big: int):
     return database, owners
 
 
-def _measured_claim(db, *, level, turns=None):
+def _measured_claim(
+    db: Database, *, level: str | None, turns: Callable[[list[int]], list[int]] | None = None
+) -> tuple[dict | None, int, list[str], dict[str, list[str]], float]:
     """Claim at ``level`` on a traced connection: the virtual machine steps it took, the
     statements it ran and the query plan of every one that reads the queue."""
     from app.database.import_queue import _claim_upload_commit_in
@@ -430,7 +455,7 @@ def _measured_claim(db, *, level, turns=None):
     statements: list[str] = []
     steps = [0]
 
-    def step():
+    def step() -> int:
         steps[0] += 1
         return 0
 
@@ -452,7 +477,9 @@ def _measured_claim(db, *, level, turns=None):
     return got, steps[0], statements, plans, elapsed_ms
 
 
-def test_each_probe_is_an_index_search_and_a_large_queue_costs_no_more(tmp_path, record_property):
+def test_each_probe_is_an_index_search_and_a_large_queue_costs_no_more(
+    tmp_path: Path, record_property: Callable[[str, object], None]
+) -> None:
     small, _ = _world(tmp_path, "small", big=2)
     large, owners = _world(tmp_path, "large", big=1_000)
     small.hold_open()
@@ -466,7 +493,12 @@ def test_each_probe_is_an_index_search_and_a_large_queue_costs_no_more(tmp_path,
     assert results["large"] == results["small"]
 
 
-def _measure_both(small, large, owners, record_property):
+def _measure_both(
+    small: Database,
+    large: Database,
+    owners: list[int],
+    record_property: Callable[[str, object], None],
+) -> dict[str, tuple[int, int, int, int]]:
     results = {}
     for name, database in (("small", small), ("large", large)):
         nothing, empty_steps, empty_statements, empty_plans, empty_ms = _measured_claim(
@@ -492,7 +524,7 @@ def _measure_both(small, large, owners, record_property):
     return results
 
 
-def test_the_check_claim_and_the_import_claim_share_one_skeleton():
+def test_the_check_claim_and_the_import_claim_share_one_skeleton() -> None:
     """The read, the write lock, the re-select by the lease seen, the loop to the next
     candidate and the commit are written once, in ``job_runtime``; a fix to one claim is a
     fix to both, and a second copy in either queue module fails here."""

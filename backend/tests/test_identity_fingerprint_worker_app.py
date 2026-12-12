@@ -15,13 +15,19 @@ runs.
 
 import stat
 import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Unpack
 
+import pytest
 from fastapi.testclient import TestClient
+from starlette.datastructures import State
 
 from app.core.instance_lock import acquire_instance_lock
 from app.database.database import Database
 from app.services import fingerprinter as fingerprinter_mod
 from app.services.ffmpeg_runner import CaptureResult
+from tests.conftest import AppOverrides, ConfigureApp
 from tests.identity_worker_fakes import BlockingCapture, FakeFingerprinter
 from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track, identity, sql
 from tests.rows import must
@@ -30,7 +36,7 @@ WORKER_ON = {"ENABLE_IDENTITY_WORKER": "true"}
 ENCODERS = ("aac", "libopus")
 
 
-def _settled(db, path, owner, digest):
+def _settled(db: Database, path: Path, owner: int, digest: str) -> str:
     """A track whose exact layer is current and whose fingerprint is pending."""
     return add_track(
         db,
@@ -49,18 +55,26 @@ def _settled(db, path, owner, digest):
     )
 
 
-def _first_start(configure_app, **overrides):
+def _first_start(
+    configure_app: ConfigureApp, **overrides: Unpack[AppOverrides]
+) -> tuple[Database, int]:
     with TestClient(configure_app(**overrides).app) as c:
         return c.app.state.database, c.app.state.admin_user_id
 
 
-def _converge_two(configure_app, monkeypatch, db, uuids, env):
+def _converge_two(
+    configure_app: ConfigureApp,
+    monkeypatch: pytest.MonkeyPatch,
+    db: Database,
+    uuids: list[str],
+    env: dict[str, str],
+) -> State:
     """Start the app with the worker on and wait (bounded) until both rows
     have a current print and a current match."""
     settled = threading.Event()
-    real_store = Database.store_duplicate_candidates
+    real_store: Callable[..., bool] = Database.store_duplicate_candidates
 
-    def store(self, *args, **kwargs):
+    def store(self: Database, *args: object, **kwargs: object) -> bool:
         stored = real_store(self, *args, **kwargs)
         rows = [identity(db, u) for u in uuids]
         if all(
@@ -76,8 +90,8 @@ def _converge_two(configure_app, monkeypatch, db, uuids, env):
 
 
 def test_the_worker_fingerprints_with_the_apps_fingerprinter_and_the_library_converges(
-    configure_app, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     db, owner = _first_start(configure_app)
     music = tmp_path / "music" / "admin"
     music.mkdir(parents=True)
@@ -107,7 +121,7 @@ def test_the_worker_fingerprints_with_the_apps_fingerprinter_and_the_library_con
     }
 
 
-def _fpcalc_marker(path):
+def _fpcalc_marker(path: Path) -> Path:
     """A file shaped like an executable at the configured path, so the real
     selection picks it; it is never run (fpcalc answers at
     ``fingerprinter.run_capture``)."""
@@ -117,8 +131,8 @@ def _fpcalc_marker(path):
 
 
 def test_shutdown_kills_a_fingerprint_in_flight_and_it_is_not_an_attempt(
-    configure_app, monkeypatch, tmp_path
-):
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     db, owner = _first_start(configure_app, encoders=ENCODERS)
     master = tmp_path / "music" / "admin" / "a.flac"
     master.parent.mkdir(parents=True)
@@ -129,7 +143,7 @@ def test_shutdown_kills_a_fingerprint_in_flight_and_it_is_not_an_attempt(
     capture = BlockingCapture(monkeypatch)
     unexpected = []
 
-    def run_capture(cmd, **kwargs):
+    def run_capture(cmd: list[str], **kwargs: object) -> CaptureResult:
         if cmd == [str(stub), "-version"]:
             return CaptureResult(0, b"fpcalc version 1.6.2\n", "")
         if cmd[0] == str(stub) and "-raw" in cmd:

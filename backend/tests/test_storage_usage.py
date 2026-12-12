@@ -1,6 +1,7 @@
 """The storage-usage tests: the shared builder of generated rows first."""
 
 import sqlite3
+from typing import Any
 
 import pytest
 
@@ -13,13 +14,14 @@ from app.core.storage_purposes import (
     UPLOAD_WORK,
     UPLOAD_WORK_RESERVE,
 )
-from app.database.core import OwnerUsage
+from app.database.core import OwnerUsage, StorageTotals
+from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
 from tests.owned_database import add_test_user
-from tests.rows import set_storage_limit
+from tests.rows import must, set_storage_limit
 
 
-def _counts(db, owner_id):
+def _counts(db: OwnedTestDatabase, owner_id: int) -> dict[str, Any]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         tracks = conn.execute(
@@ -52,7 +54,9 @@ def _counts(db, owner_id):
         conn.close()
 
 
-def test_fill_user_leaves_exactly_the_asked_rows_for_that_owner_and_none_for_another(db):
+def test_fill_user_leaves_exactly_the_asked_rows_for_that_owner_and_none_for_another(
+    db: OwnedTestDatabase,
+) -> None:
     other = add_test_user(db, "other")
     fill_user(db, owner_id=other, tracks=1, items=1, reservations=1, size=7)
     before = _counts(db, other)
@@ -71,7 +75,7 @@ def test_fill_user_leaves_exactly_the_asked_rows_for_that_owner_and_none_for_ano
     assert _counts(db, other) == before
 
 
-def test_fill_user_with_prints_gives_every_track_an_identity_row(db):
+def test_fill_user_with_prints_gives_every_track_an_identity_row(db: OwnedTestDatabase) -> None:
     fill_user(db, owner_id=db.owner_id, tracks=2, prints=True)
 
     counts = _counts(db, db.owner_id)
@@ -81,7 +85,7 @@ def test_fill_user_with_prints_gives_every_track_an_identity_row(db):
     assert counts["reservations"] == 0
 
 
-def test_fill_user_called_twice_adds_rows_without_colliding(db):
+def test_fill_user_called_twice_adds_rows_without_colliding(db: OwnedTestDatabase) -> None:
     fill_user(db, owner_id=db.owner_id, tracks=2, items=2, reservations=1)
     fill_user(db, owner_id=db.owner_id, tracks=2, items=2, reservations=1)
 
@@ -103,7 +107,7 @@ _BYTES = {
 }
 
 
-def _reserve_every_purpose(db, owner_id):
+def _reserve_every_purpose(db: OwnedTestDatabase, owner_id: int) -> None:
     conn = sqlite3.connect(db.context.database_path)
     try:
         with conn:
@@ -116,22 +120,32 @@ def _reserve_every_purpose(db, owner_id):
         conn.close()
 
 
-def _totals(db, owner_id, *, with_owner=True, default_limit_bytes=None):
+def _totals(
+    db: OwnedTestDatabase,
+    owner_id: int,
+    *,
+    with_owner: bool = True,
+    default_limit_bytes: int | None = None,
+) -> StorageTotals:
     with db._connection() as conn:
         return db._storage_totals_in(
             conn, owner_id, with_owner=with_owner, default_limit_bytes=default_limit_bytes
         )
 
 
-def test_the_owners_counted_sum_holds_received_source_and_expanded_bytes_only(db):
+def test_the_owners_counted_sum_holds_received_source_and_expanded_bytes_only(
+    db: OwnedTestDatabase,
+) -> None:
     _reserve_every_purpose(db, db.owner_id)
 
     totals = _totals(db, db.owner_id, default_limit_bytes=10**9)
 
-    assert totals.owner.counted == 1 + 2 + 4
+    assert must(totals.owner).counted == 1 + 2 + 4
 
 
-def test_the_reserved_sum_leaves_out_the_purposes_whose_bytes_are_on_disk(db):
+def test_the_reserved_sum_leaves_out_the_purposes_whose_bytes_are_on_disk(
+    db: OwnedTestDatabase,
+) -> None:
     _reserve_every_purpose(db, db.owner_id)
 
     totals = _totals(db, db.owner_id)
@@ -139,18 +153,22 @@ def test_the_reserved_sum_leaves_out_the_purposes_whose_bytes_are_on_disk(db):
     assert totals.reserved == sum(_BYTES.values()) - _BYTES[UPLOAD_SOURCE] - _BYTES[UPLOAD_WORK]
 
 
-def test_the_counted_sum_is_the_owners_own_and_reserved_is_every_owners(db):
+def test_the_counted_sum_is_the_owners_own_and_reserved_is_every_owners(
+    db: OwnedTestDatabase,
+) -> None:
     other = add_test_user(db, "other")
     _reserve_every_purpose(db, db.owner_id)
     _reserve_every_purpose(db, other)
 
     totals = _totals(db, db.owner_id, default_limit_bytes=10**9)
 
-    assert totals.owner.counted == 7
+    assert must(totals.owner).counted == 7
     assert totals.reserved == 2 * (sum(_BYTES.values()) - 2 - 16)
 
 
-def test_without_the_owner_no_library_sum_is_read_and_the_owner_is_unknown(db):
+def test_without_the_owner_no_library_sum_is_read_and_the_owner_is_unknown(
+    db: OwnedTestDatabase,
+) -> None:
     fill_user(db, owner_id=db.owner_id, tracks=2, reservations=1, size=5)
 
     totals = _totals(db, db.owner_id, with_owner=False)
@@ -159,7 +177,9 @@ def test_without_the_owner_no_library_sum_is_read_and_the_owner_is_unknown(db):
     assert totals.reserved == 5
 
 
-def test_the_owners_usage_reads_known_sizes_and_counts_the_unknown_ones(db):
+def test_the_owners_usage_reads_known_sizes_and_counts_the_unknown_ones(
+    db: OwnedTestDatabase,
+) -> None:
     other = add_test_user(db, "other")
     fill_user(db, owner_id=db.owner_id, tracks=3, reservations=2, size=10)
     fill_user(db, owner_id=other, tracks=5, reservations=5, size=1000)
@@ -188,7 +208,9 @@ def test_the_owners_usage_reads_known_sizes_and_counts_the_unknown_ones(db):
     )
 
 
-def test_a_user_without_tracks_or_reservations_reads_zero_known_and_no_unknown(db):
+def test_a_user_without_tracks_or_reservations_reads_zero_known_and_no_unknown(
+    db: OwnedTestDatabase,
+) -> None:
     usage = db.owner_usage(owner_id=db.owner_id, default_limit_bytes=None)
 
     assert usage == OwnerUsage(
@@ -200,9 +222,10 @@ def test_a_user_without_tracks_or_reservations_reads_zero_known_and_no_unknown(d
     )
 
 
-def test_the_owner_usage_needs_an_owner(db):
+def test_the_owner_usage_needs_an_owner(db: OwnedTestDatabase) -> None:
     with pytest.raises(TypeError):
-        db.owner_usage(default_limit_bytes=None)
+        # Reason: the call leaves the owner out on purpose.
+        db.owner_usage(default_limit_bytes=None)  # pyright: ignore[reportCallIssue]
 
 
 # --- the user's own limit -------------------------------------------------------------------
@@ -210,7 +233,7 @@ def test_the_owner_usage_needs_an_owner(db):
 from app.core.storage_limit import StorageLimitKind  # noqa: E402
 
 
-def test_the_owners_usage_reads_the_users_own_limit(db):
+def test_the_owners_usage_reads_the_users_own_limit(db: OwnedTestDatabase) -> None:
     other = add_test_user(db, "other")
     set_storage_limit(db, db.owner_id, 1234)
     set_storage_limit(db, other, "none")
@@ -219,8 +242,8 @@ def test_the_owners_usage_reads_the_users_own_limit(db):
     assert db.owner_usage(owner_id=other, default_limit_bytes=99).limit_bytes is None
 
 
-def test_the_limit_is_read_inside_the_totals_only_with_the_owner(db):
+def test_the_limit_is_read_inside_the_totals_only_with_the_owner(db: OwnedTestDatabase) -> None:
     set_storage_limit(db, db.owner_id, 77)
 
-    assert _totals(db, db.owner_id, default_limit_bytes=5).owner.limit_bytes == 77
+    assert must(_totals(db, db.owner_id, default_limit_bytes=5).owner).limit_bytes == 77
     assert _totals(db, db.owner_id, with_owner=False).owner is None

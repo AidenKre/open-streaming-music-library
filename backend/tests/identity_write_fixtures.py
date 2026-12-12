@@ -9,10 +9,11 @@ import pytest
 
 from app.database.database import Database
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
+from tests.owned_database import OwnedTestDatabase
 
 
 @pytest.fixture
-def env(db: Database, tmp_path: Path) -> tuple[Database, CoverArtManager, Path]:
+def env(db: OwnedTestDatabase, tmp_path: Path) -> tuple[OwnedTestDatabase, CoverArtManager, Path]:
     manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
     return db, manager, tmp_path
 

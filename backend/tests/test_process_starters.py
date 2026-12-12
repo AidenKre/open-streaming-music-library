@@ -11,6 +11,8 @@ import ast
 import fnmatch
 from pathlib import Path
 
+import pytest
+
 from tests.app_source import as_tree, clear_source_cache, source_and_tree
 
 APP = Path(__file__).resolve().parent.parent / "app"
@@ -108,27 +110,27 @@ def _offenders() -> list[str]:
     return offenders
 
 
-def test_the_matching_helper_imports_multiprocessing():
+def test_the_matching_helper_imports_multiprocessing() -> None:
     assert "multiprocessing" in _kinds(source_and_tree(HELPER)[1])
 
 
-def test_no_other_module_of_the_app_starts_a_process():
+def test_no_other_module_of_the_app_starts_a_process() -> None:
     assert _offenders() == []
 
 
-def test_a_plain_import_of_multiprocessing_is_seen():
+def test_a_plain_import_of_multiprocessing_is_seen() -> None:
     assert _kinds("import multiprocessing\n") == {"multiprocessing"}
     assert _kinds("import multiprocessing as mp\n") == {"multiprocessing"}
     assert _kinds("from multiprocessing import Pool\n") == {"multiprocessing"}
     assert _kinds("from multiprocessing.pool import Pool\n") == {"multiprocessing"}
 
 
-def test_one_statement_importing_several_modules_is_seen():
+def test_one_statement_importing_several_modules_is_seen() -> None:
     assert _kinds("import os, multiprocessing\n") == {"multiprocessing"}
     assert _kinds("import json, subprocess, os\n") == {"subprocess"}
 
 
-def test_the_process_executor_is_seen_in_every_form():
+def test_the_process_executor_is_seen_in_every_form() -> None:
     assert _kinds("from concurrent.futures import ProcessPoolExecutor\n") == {"process executor"}
     assert _kinds(
         "from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor as P\n"
@@ -143,20 +145,20 @@ def test_the_process_executor_is_seen_in_every_form():
     }
 
 
-def test_a_thread_executor_and_futures_are_not_a_process_start():
+def test_a_thread_executor_and_futures_are_not_a_process_start() -> None:
     assert _kinds("from concurrent.futures import Future, ThreadPoolExecutor, wait\n") == set()
     assert (
         _kinds("import concurrent.futures\nx = concurrent.futures.ThreadPoolExecutor()\n") == set()
     )
 
 
-def test_subprocess_is_seen_in_every_form():
+def test_subprocess_is_seen_in_every_form() -> None:
     assert _kinds("import subprocess\n") == {"subprocess"}
     assert _kinds("import subprocess as sp\n") == {"subprocess"}
     assert _kinds("from subprocess import Popen, run\n") == {"subprocess"}
 
 
-def test_os_fork_spawn_and_exec_are_seen_whatever_the_alias():
+def test_os_fork_spawn_and_exec_are_seen_whatever_the_alias() -> None:
     assert _kinds("import os\nos.fork()\n") == {"os process start"}
     assert _kinds("import os\nos.spawnv(os.P_WAIT, 'x', [])\n") == {"os process start"}
     assert _kinds("import os\nos.posix_spawn('x', [], {})\n") == {"os process start"}
@@ -169,12 +171,12 @@ def test_os_fork_spawn_and_exec_are_seen_whatever_the_alias():
     assert _kinds("from os import *\n") == {"os process start"}
 
 
-def test_ordinary_os_use_is_not_a_process_start():
+def test_ordinary_os_use_is_not_a_process_start() -> None:
     assert _kinds("import os\nos.nice(10)\nos.replace('a', 'b')\nos.environ\n") == set()
     assert _kinds("from os import path, replace\n") == set()
 
 
-def test_asyncio_subprocesses_are_seen_whatever_the_alias():
+def test_asyncio_subprocesses_are_seen_whatever_the_alias() -> None:
     assert _kinds("import asyncio\nasyncio.create_subprocess_exec('x')\n") == {"asyncio subprocess"}
     assert _kinds("import asyncio\nasyncio.create_subprocess_shell('x')\n") == {
         "asyncio subprocess"
@@ -188,12 +190,12 @@ def test_asyncio_subprocesses_are_seen_whatever_the_alias():
     }
 
 
-def test_ordinary_asyncio_use_is_not_a_process_start():
+def test_ordinary_asyncio_use_is_not_a_process_start() -> None:
     assert _kinds("import asyncio\nasyncio.sleep(1)\nasyncio.get_running_loop()\n") == set()
     assert _kinds("from asyncio import sleep\n") == set()
 
 
-def test_a_line_number_is_reported():
+def test_a_line_number_is_reported() -> None:
     assert process_starts("import json\nimport os, multiprocessing\n") == [("multiprocessing", 2)]
 
 
@@ -351,7 +353,7 @@ def _app_sources() -> dict[str, ast.Module]:
     }
 
 
-def test_every_tool_options_of_the_app_names_held():
+def test_every_tool_options_of_the_app_names_held() -> None:
     offenders = [
         f"{relative}:{line}"
         for relative, source in _app_sources().items()
@@ -361,7 +363,7 @@ def test_every_tool_options_of_the_app_names_held():
     assert offenders == []
 
 
-def test_no_function_of_the_app_taking_tool_options_is_called_without_them():
+def test_no_function_of_the_app_taking_tool_options_is_called_without_them() -> None:
     sources = _app_sources()
     modules = {_module_of(relative): definitions(source) for relative, source in sources.items()}
     # The check reads something: the identity compute takes its options.
@@ -374,14 +376,14 @@ def test_no_function_of_the_app_taking_tool_options_is_called_without_them():
     assert offenders == []
 
 
-def test_a_tool_options_without_held_is_seen():
+def test_a_tool_options_without_held_is_seen() -> None:
     assert tool_options_without_held("ToolOptions()\n") == [1]
     assert tool_options_without_held("x = 1\nToolOptions(registry=r, job_id=j)\n") == [2]
     assert tool_options_without_held("ffmpeg_runner.ToolOptions(low_priority=True)\n") == [1]
     assert tool_options_without_held("f(options=ToolOptions(\n    registry=r,\n))\n") == [1]
 
 
-def test_a_tool_options_naming_held_or_merged_is_not_seen():
+def test_a_tool_options_naming_held_or_merged_is_not_seen() -> None:
     assert tool_options_without_held("ToolOptions(held=slot)\n") == []
     assert tool_options_without_held("ToolOptions(registry=r, held=ToolLane.STARTUP)\n") == []
     assert (
@@ -412,7 +414,7 @@ PLANTED_TOOLS = {
 }
 
 
-def test_a_call_without_options_is_seen():
+def test_a_call_without_options_is_seen() -> None:
     modules = {"app.tools": definitions(PLANTED_TAKERS)}
     assert calls_without_options("probe(path)\n", modules) == [("probe", 1)]
     assert calls_without_options("x = 1\nworker.run(cmd, 5)\n", modules) == [("run", 2)]
@@ -427,7 +429,7 @@ def test_a_call_without_options_is_seen():
     assert calls_without_options(PLANTED_TAKERS + "probe(path)\n", PLANTED_TOOLS) == [("probe", 10)]
 
 
-def test_a_call_passing_options_by_keyword_or_position_is_not_seen():
+def test_a_call_passing_options_by_keyword_or_position_is_not_seen() -> None:
     modules = {"app.tools": definitions(PLANTED_TAKERS)}
     assert calls_without_options("probe(path, options=opts)\n", modules) == []
     assert calls_without_options("run(cmd, 5, opts)\n", modules) == []
@@ -437,7 +439,7 @@ def test_a_call_passing_options_by_keyword_or_position_is_not_seen():
     assert calls_without_options("other(path)\n", modules) == []
 
 
-def test_a_call_that_reaches_a_function_without_options_is_not_seen():
+def test_a_call_that_reaches_a_function_without_options_is_not_seen() -> None:
     # Its own module's function, or the one it imported, takes no options.
     own = "def probe(conn, *, owner_id):\n    pass\nprobe(conn, owner_id=1)\n"
     assert calls_without_options(own, PLANTED_TOOLS) == []
@@ -457,7 +459,9 @@ def test_a_call_that_reaches_a_function_without_options_is_not_seen():
     assert calls_without_options("ctx.probe(path)\n", PLANTED_TOOLS) == []
 
 
-def test_the_live_guards_parse_each_app_file_once_for_all_their_passes(monkeypatch):
+def test_the_live_guards_parse_each_app_file_once_for_all_their_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     passes = (
         test_no_other_module_of_the_app_starts_a_process,
         test_every_tool_options_of_the_app_names_held,
@@ -477,14 +481,14 @@ def test_the_live_guards_parse_each_app_file_once_for_all_their_passes(monkeypat
     assert parsed == []
 
 
-def _planted_module(tmp_path, source: str) -> Path:
+def _planted_module(tmp_path: Path, source: str) -> Path:
     path = tmp_path / "ordinary.py"
     clear_source_cache(path)
     path.write_text(source, encoding="utf-8")
     return path
 
 
-def test_the_live_tree_and_planted_source_report_the_same_offenders_and_locations():
+def test_the_live_tree_and_planted_source_report_the_same_offenders_and_locations() -> None:
     # Every sixth module, and the two that may start a process: parsing the text again is the cost.
     sample = [*sorted(APP.rglob("*.py"))[::6], HELPER, APP / "services" / "ffmpeg_runner.py"]
     for path in sample:
@@ -494,7 +498,9 @@ def test_the_live_tree_and_planted_source_report_the_same_offenders_and_location
         assert definitions(tree) == definitions(source), path
 
 
-def test_a_process_starter_planted_in_an_ordinary_module_is_seen_from_its_tree(tmp_path):
+def test_a_process_starter_planted_in_an_ordinary_module_is_seen_from_its_tree(
+    tmp_path: Path,
+) -> None:
     source = "import json\nimport subprocess\n\n\ndef run():\n    return subprocess.run(['x'])\n"
     path = _planted_module(tmp_path, source)
 
@@ -507,7 +513,9 @@ def test_a_process_starter_planted_in_an_ordinary_module_is_seen_from_its_tree(t
     clear_source_cache(path)
 
 
-def test_an_optionless_call_planted_in_an_ordinary_module_is_seen_from_its_tree(tmp_path):
+def test_an_optionless_call_planted_in_an_ordinary_module_is_seen_from_its_tree(
+    tmp_path: Path,
+) -> None:
     source = "from app.tools import probe\nprobe(path)\nToolOptions(registry=r)\n"
     path = _planted_module(tmp_path, source)
 

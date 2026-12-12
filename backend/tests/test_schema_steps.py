@@ -18,7 +18,9 @@ import logging
 import os
 import sqlite3
 import uuid
+from collections.abc import Callable
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -44,17 +46,19 @@ def _database(path: Path) -> Database:
     return Database(DatabaseContext(database_path=path, init_sql_path=INIT_SQL))
 
 
-def _use_steps(monkeypatch, latest: int, steps: dict) -> None:
+def _use_steps(monkeypatch: pytest.MonkeyPatch, latest: int, steps: dict) -> None:
     """Pretend the server is at schema ``latest`` with these steps."""
     monkeypatch.setattr(Database, "LATEST_SCHEMA_VERSION", latest)
     monkeypatch.setattr(Database, "_schema_steps", lambda self: steps)
 
 
-def _adds_table(name: str, to_version: int, calls: list | None = None):
+def _adds_table(
+    name: str, to_version: int, calls: list | None = None
+) -> Callable[[sqlite3.Connection], None]:
     """A step as a real one would be written: it creates a table, fills it,
     changes an existing row and stamps its version."""
 
-    def step(conn):
+    def step(conn: sqlite3.Connection) -> None:
         if calls is not None:
             calls.append(name)
         conn.execute(f"CREATE TABLE {name} (id INTEGER PRIMARY KEY)")
@@ -75,7 +79,7 @@ def _schema(path: Path) -> list:
         conn.close()
 
 
-def _rows(path: Path, tables=None) -> dict:
+def _rows(path: Path, tables: list[str] | None = None) -> dict:
     """Every row of every table (shadow tables and sqlite_sequence included)."""
     conn = sqlite3.connect(path)
     try:
@@ -101,7 +105,7 @@ def _set_user_version(path: Path, version: int) -> None:
         conn.close()
 
 
-def _schema_lines(caplog) -> list:
+def _schema_lines(caplog: pytest.LogCaptureFixture) -> list:
     """The operator's schema lines logged since the test's last ``caplog.clear()``
     (each test clears at the start of the block it checks, so a line an earlier
     open logged never counts, at whatever level the logger was then)."""
@@ -111,7 +115,7 @@ def _schema_lines(caplog) -> list:
 
 
 @pytest.fixture
-def path(tmp_path):
+def path(tmp_path: Path) -> Path:
     """A database at today's schema holding two users' libraries. Its folder
     name would be private in a log line."""
     path = tmp_path / "Private Library" / "database.db"
@@ -122,7 +126,9 @@ def path(tmp_path):
 # --- a step upgrades a file ---------------------------------------------------------------------
 
 
-def test_a_step_upgrades_a_file_in_one_open_and_keeps_what_it_held(path, monkeypatch, caplog):
+def test_a_step_upgrades_a_file_in_one_open_and_keeps_what_it_held(
+    path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     instance_id = _database(path).get_server_instance_id()
     before = _rows(path)
     del before["revision_counter"]  # the step changes it, see below
@@ -149,7 +155,9 @@ def test_a_step_upgrades_a_file_in_one_open_and_keeps_what_it_held(path, monkeyp
     assert _schema_lines(caplog) == [f"database schema upgraded from {BASE} to {BASE + 1}"]
 
 
-def test_several_steps_run_in_one_open_and_are_logged_as_one_upgrade(path, monkeypatch, caplog):
+def test_several_steps_run_in_one_open_and_are_logged_as_one_upgrade(
+    path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     calls = []
     _use_steps(
         monkeypatch,
@@ -170,7 +178,9 @@ def test_several_steps_run_in_one_open_and_are_logged_as_one_upgrade(path, monke
     assert _schema_lines(caplog) == [f"database schema upgraded from {BASE} to {BASE + 2}"]
 
 
-def test_a_second_open_after_a_step_changes_nothing(path, monkeypatch, caplog):
+def test_a_second_open_after_a_step_changes_nothing(
+    path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     calls = []
     _use_steps(monkeypatch, BASE + 1, {BASE: _adds_table("step_one", BASE + 1, calls)})
     assert _database(path).initialize() is True
@@ -187,7 +197,9 @@ def test_a_second_open_after_a_step_changes_nothing(path, monkeypatch, caplog):
     assert _schema_lines(caplog) == []
 
 
-def test_the_admin_tool_check_never_runs_a_step(path, monkeypatch):
+def test_the_admin_tool_check_never_runs_a_step(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """``require_current_schema`` refuses a file one step behind and leaves
     its bytes, its modification time and its folder as they were."""
     calls = []
@@ -218,8 +230,8 @@ def test_the_admin_tool_check_never_runs_a_step(path, monkeypatch):
 
 @pytest.mark.parametrize("stale_read", [False, True], ids=["outer-check", "re-read"])
 def test_a_refusal_at_start_names_this_servers_latest_and_minimum_version(
-    path, monkeypatch, stale_read
-):
+    path: Path, monkeypatch: pytest.MonkeyPatch, stale_read: bool
+) -> None:
     """While the latest and the minimum version are the same number, mixing
     them up in a refusal changes nothing. On a server with a step they differ,
     so both refusals of ``initialize`` are checked here: the read-only check,
@@ -238,7 +250,7 @@ def test_a_refusal_at_start_names_this_servers_latest_and_minimum_version(
     assert user_version(path) == BASE + 2
 
 
-def test_an_open_gives_a_file_without_an_instance_id_one_and_keeps_it(path):
+def test_an_open_gives_a_file_without_an_instance_id_one_and_keeps_it(path: Path) -> None:
     """The run that upgrades a file also makes sure it has an instance id."""
     conn = sqlite3.connect(path)
     try:
@@ -259,12 +271,14 @@ def test_an_open_gives_a_file_without_an_instance_id_one_and_keeps_it(path):
 # --- a step that fails ----------------------------------------------------------------------------
 
 
-def test_a_step_that_fails_half_way_rolls_back_every_step_of_the_run(path, monkeypatch, caplog):
+def test_a_step_that_fails_half_way_rolls_back_every_step_of_the_run(
+    path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     """All steps of one open share one transaction: when the second step
     fails after its own first statements, the first step is undone too."""
     schema, rows = _schema(path), _rows(path)
 
-    def fails_half_way(conn):
+    def fails_half_way(conn: sqlite3.Connection) -> NoReturn:
         conn.execute("CREATE TABLE step_two (id INTEGER PRIMARY KEY)")
         conn.execute("DROP VIEW live_tracks")
         conn.execute("CREATE VIEW live_tracks AS SELECT id FROM tracks")
@@ -305,14 +319,14 @@ def test_a_step_that_fails_half_way_rolls_back_every_step_of_the_run(path, monke
 
 @pytest.mark.parametrize("stamps", [None, BASE, BASE - 1], ids=["nothing", "same", "lower"])
 def test_a_step_that_does_not_advance_the_version_fails_instead_of_looping(
-    path, monkeypatch, stamps
-):
+    path: Path, monkeypatch: pytest.MonkeyPatch, stamps: int | None
+) -> None:
     """A step that forgets to stamp its version (or stamps one that is not
     higher) must not spin while holding the write lock."""
     schema, rows = _schema(path), _rows(path)
     calls = []
 
-    def forgetful(conn):
+    def forgetful(conn: sqlite3.Connection) -> None:
         calls.append(1)
         if len(calls) > 1:
             raise AssertionError("the step ran again instead of failing")
@@ -334,7 +348,9 @@ def test_a_step_that_does_not_advance_the_version_fails_instead_of_looping(
 # --- steps that stop short of the latest version -------------------------------------------------
 
 
-def test_a_bumped_version_with_no_step_leaves_the_file_at_its_version(path, monkeypatch):
+def test_a_bumped_version_with_no_step_leaves_the_file_at_its_version(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The version was raised and the step was never added: with the real
     step table, the upgrade fails inside its transaction."""
     schema = _schema(path)
@@ -347,7 +363,9 @@ def test_a_bumped_version_with_no_step_leaves_the_file_at_its_version(path, monk
     assert _schema(path) == schema
 
 
-def test_steps_that_stop_short_roll_back_the_steps_they_ran(path, monkeypatch):
+def test_steps_that_stop_short_roll_back_the_steps_they_ran(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     schema, rows = _schema(path), _rows(path)
     calls = []
     _use_steps(monkeypatch, BASE + 2, {BASE: _adds_table("step_one", BASE + 1, calls)})
@@ -364,7 +382,9 @@ def test_steps_that_stop_short_roll_back_the_steps_they_ran(path, monkeypatch):
 # --- the version read before the write lock may be stale ----------------------------------------
 
 
-def test_a_stale_outer_read_is_a_no_op_on_a_file_that_was_upgraded_meanwhile(path, monkeypatch):
+def test_a_stale_outer_read_is_a_no_op_on_a_file_that_was_upgraded_meanwhile(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Another opener may upgrade the file between the read-only check and the
     write lock. The run trusts only the version it reads inside its own
     ``BEGIN IMMEDIATE``, so a stale "one step behind" runs no step."""
@@ -388,8 +408,8 @@ OUTSIDE_THE_WINDOW = sorted({Database.MINIMUM_SCHEMA_VERSION - 1, BASE + 1, PRE_
 
 @pytest.mark.parametrize("version", OUTSIDE_THE_WINDOW)
 def test_a_stale_outer_read_never_lets_a_file_of_another_version_through(
-    path, monkeypatch, version
-):
+    path: Path, monkeypatch: pytest.MonkeyPatch, version: int
+) -> None:
     """The re-read inside the transaction is the guard: it fails closed when
     the file turns out to be at a version this server does not open. No fake
     step here: this is the server as it is."""

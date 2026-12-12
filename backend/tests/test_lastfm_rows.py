@@ -10,6 +10,8 @@ Fernet output under a made-up key.
 """
 
 import sqlite3
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,7 +19,7 @@ from app.library import Library
 from app.models.lastfm import BindOutcome, EnableOutcome
 from app.services.lastfm_crypto import encrypt
 from tests.lastfm_secrets import CREDENTIAL_KEY, SESSION_KEY, TOKEN, assert_secret_equal
-from tests.owned_database import add_test_user
+from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import must
 from tests.schema_fixtures import open_database
 
@@ -27,25 +29,25 @@ EXPIRES = NOW + 600_000
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(tmp_path: Path) -> OwnedTestDatabase:
     return open_database(tmp_path / "database.db")
 
 
 @pytest.fixture
-def sam(db):
+def sam(db: OwnedTestDatabase) -> Library:
     return Library(db, add_test_user(db, "Sam"))
 
 
 @pytest.fixture
-def alex(db):
+def alex(db: OwnedTestDatabase) -> Library:
     return Library(db, add_test_user(db, "Alex"))
 
 
-def _enc(value):
+def _enc(value: str) -> str:
     return encrypt(CREDENTIAL_KEY, value)
 
 
-def _row(db, owner_id):
+def _row(db: OwnedTestDatabase, owner_id: int) -> dict[Any, Any] | None:
     conn = sqlite3.connect(db.context.database_path)
     conn.row_factory = sqlite3.Row
     try:
@@ -57,7 +59,14 @@ def _row(db, owner_id):
         conn.close()
 
 
-def _bound(lib, *, account="rj", token=None, connection_id="conn-1", key=None):
+def _bound(
+    lib: Library,
+    *,
+    account: str = "rj",
+    token: str | None = None,
+    connection_id: str = "conn-1",
+    key: str | None = None,
+) -> tuple[str, str]:
     """Connect + complete for ``lib``'s user; returns (token_enc, key_enc)."""
     token_enc = token or _enc(TOKEN)
     key_enc = key or _enc(SESSION_KEY)
@@ -76,11 +85,13 @@ def _bound(lib, *, account="rj", token=None, connection_id="conn-1", key=None):
 # --- reading ---------------------------------------------------------------------------------
 
 
-def test_a_user_who_never_connected_has_no_connection(sam):
+def test_a_user_who_never_connected_has_no_connection(sam: Library) -> None:
     assert sam.get_lastfm_connection() is None
 
 
-def test_the_connection_reads_back_every_field_with_the_ciphertext_as_stored(db, sam):
+def test_the_connection_reads_back_every_field_with_the_ciphertext_as_stored(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     _token_enc, key_enc = _bound(sam)
     new_token = _enc(TOKEN)
     sam.store_lastfm_pending_token(new_token, EXPIRES + 1, LATER)
@@ -107,7 +118,7 @@ def test_the_connection_reads_back_every_field_with_the_ciphertext_as_stored(db,
     assert (connection["created_at"], connection["updated_at"]) == (NOW, LATER)
 
 
-def test_one_user_never_sees_another_users_connection(sam, alex):
+def test_one_user_never_sees_another_users_connection(sam: Library, alex: Library) -> None:
     _bound(sam)
     assert alex.get_lastfm_connection() is None
 
@@ -115,7 +126,9 @@ def test_one_user_never_sees_another_users_connection(sam, alex):
 # --- connect: the pending token ------------------------------------------------------------
 
 
-def test_connect_creates_the_row_holding_only_the_token(db, sam):
+def test_connect_creates_the_row_holding_only_the_token(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     token_enc = _enc(TOKEN)
 
     sam.store_lastfm_pending_token(token_enc, EXPIRES, NOW)
@@ -128,7 +141,9 @@ def test_connect_creates_the_row_holding_only_the_token(db, sam):
     assert (row["created_at"], row["updated_at"]) == (NOW, NOW)
 
 
-def test_a_new_token_replaces_the_earlier_one_and_keeps_the_binding(db, sam):
+def test_a_new_token_replaces_the_earlier_one_and_keeps_the_binding(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     _, key_enc = _bound(sam)
     assert sam.enable_lastfm_scrobbling("conn-1", NOW) is EnableOutcome.ENABLED
     newer = _enc(TOKEN)
@@ -143,7 +158,9 @@ def test_a_new_token_replaces_the_earlier_one_and_keeps_the_binding(db, sam):
     assert (row["created_at"], row["updated_at"]) == (NOW, LATER)
 
 
-def test_a_token_is_cleared_only_while_the_row_still_holds_it(db, sam):
+def test_a_token_is_cleared_only_while_the_row_still_holds_it(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     first, second = _enc(TOKEN), _enc(TOKEN)
     sam.store_lastfm_pending_token(first, EXPIRES, NOW)
     sam.store_lastfm_pending_token(second, EXPIRES, NOW)
@@ -157,13 +174,17 @@ def test_a_token_is_cleared_only_while_the_row_still_holds_it(db, sam):
     assert row["updated_at"] == LATER
 
 
-def test_clearing_a_token_after_disconnect_changes_nothing(db, sam):
+def test_clearing_a_token_after_disconnect_changes_nothing(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     token_enc = _enc(TOKEN)
     assert sam.clear_lastfm_pending_token(token_enc, LATER) is False
     assert _row(db, sam.owner_id) is None
 
 
-def test_a_users_token_calls_never_touch_another_users_row(db, sam, alex):
+def test_a_users_token_calls_never_touch_another_users_row(
+    db: OwnedTestDatabase, sam: Library, alex: Library
+) -> None:
     sams = _enc(TOKEN)
     sam.store_lastfm_pending_token(sams, EXPIRES, NOW)
     before = _row(db, sam.owner_id)
@@ -177,7 +198,9 @@ def test_a_users_token_calls_never_touch_another_users_row(db, sam, alex):
 # --- complete: the conditional bind ---------------------------------------------------------
 
 
-def test_the_first_binding_stores_the_key_and_name_mints_the_id_and_clears_the_token(db, sam):
+def test_the_first_binding_stores_the_key_and_name_mints_the_id_and_clears_the_token(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     token_enc, key_enc = _enc(TOKEN), _enc(SESSION_KEY)
     sam.store_lastfm_pending_token(token_enc, EXPIRES, NOW)
 
@@ -199,7 +222,9 @@ def test_the_first_binding_stores_the_key_and_name_mints_the_id_and_clears_the_t
     assert row["updated_at"] == LATER
 
 
-def test_the_same_account_replaces_the_key_clears_repair_and_keeps_id_and_opt_in(db, sam):
+def test_the_same_account_replaces_the_key_clears_repair_and_keeps_id_and_opt_in(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     _bound(sam)
     sam.enable_lastfm_scrobbling("conn-1", NOW)
     conn = sqlite3.connect(db.context.database_path)
@@ -224,7 +249,9 @@ def test_the_same_account_replaces_the_key_clears_repair_and_keeps_id_and_opt_in
     assert row["pending_token_enc"] is None
 
 
-def test_a_different_account_binds_nothing_discards_the_key_and_clears_the_token(db, sam):
+def test_a_different_account_binds_nothing_discards_the_key_and_clears_the_token(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     _, old_key = _bound(sam)
     token_enc = _enc(TOKEN)
     sam.store_lastfm_pending_token(token_enc, EXPIRES, NOW)
@@ -245,7 +272,7 @@ def test_a_different_account_binds_nothing_discards_the_key_and_clears_the_token
     assert (row["pending_token_enc"], row["pending_token_expires_at"]) == (None, None)
 
 
-def test_account_names_are_compared_exactly(db, sam):
+def test_account_names_are_compared_exactly(db: OwnedTestDatabase, sam: Library) -> None:
     _bound(sam, account="rj")
     token_enc = _enc(TOKEN)
     sam.store_lastfm_pending_token(token_enc, EXPIRES, NOW)
@@ -262,7 +289,9 @@ def test_account_names_are_compared_exactly(db, sam):
 
 
 @pytest.mark.parametrize("situation", ["started_over", "disconnected", "never_connected"])
-def test_a_bind_whose_token_is_no_longer_held_binds_nothing(db, sam, situation):
+def test_a_bind_whose_token_is_no_longer_held_binds_nothing(
+    db: OwnedTestDatabase, sam: Library, situation: str
+) -> None:
     """Complete applies its result only if the row still holds the
     token it sent; otherwise it answers 410 and binds nothing."""
     sent = _enc(TOKEN)
@@ -287,7 +316,9 @@ def test_a_bind_whose_token_is_no_longer_held_binds_nothing(db, sam, situation):
     assert _row(db, sam.owner_id) == before
 
 
-def test_a_bind_with_another_users_token_binds_nothing_for_either(db, sam, alex):
+def test_a_bind_with_another_users_token_binds_nothing_for_either(
+    db: OwnedTestDatabase, sam: Library, alex: Library
+) -> None:
     sams = _enc(TOKEN)
     sam.store_lastfm_pending_token(sams, EXPIRES, NOW)
     alex.store_lastfm_pending_token(_enc(TOKEN), EXPIRES, NOW)
@@ -305,7 +336,9 @@ def test_a_bind_with_another_users_token_binds_nothing_for_either(db, sam, alex)
     assert (_row(db, sam.owner_id), _row(db, alex.owner_id)) == before
 
 
-def test_two_users_may_bind_the_same_lastfm_account(db, sam, alex):
+def test_two_users_may_bind_the_same_lastfm_account(
+    db: OwnedTestDatabase, sam: Library, alex: Library
+) -> None:
     _bound(sam, account="rj", connection_id="conn-s")
     _bound(alex, account="rj", connection_id="conn-a")
 
@@ -316,7 +349,9 @@ def test_two_users_may_bind_the_same_lastfm_account(db, sam, alex):
 # --- enable: the opt-in --------------------------------------------------------------------
 
 
-def test_enable_opts_in_the_current_connection_and_is_harmless_twice(db, sam):
+def test_enable_opts_in_the_current_connection_and_is_harmless_twice(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     _bound(sam)
 
     assert sam.enable_lastfm_scrobbling("conn-1", LATER) is EnableOutcome.ENABLED
@@ -327,7 +362,9 @@ def test_enable_opts_in_the_current_connection_and_is_harmless_twice(db, sam):
 
 
 @pytest.mark.parametrize("situation", ["never_connected", "token_only"])
-def test_enable_without_a_session_key_is_not_connected(db, sam, situation):
+def test_enable_without_a_session_key_is_not_connected(
+    db: OwnedTestDatabase, sam: Library, situation: str
+) -> None:
     if situation == "token_only":
         sam.store_lastfm_pending_token(_enc(TOKEN), EXPIRES, NOW)
     before = _row(db, sam.owner_id)
@@ -336,7 +373,9 @@ def test_enable_without_a_session_key_is_not_connected(db, sam, situation):
     assert _row(db, sam.owner_id) == before
 
 
-def test_a_stale_unknown_or_foreign_connection_id_answers_alike(db, sam, alex):
+def test_a_stale_unknown_or_foreign_connection_id_answers_alike(
+    db: OwnedTestDatabase, sam: Library, alex: Library
+) -> None:
     """A connection_id that is not the caller's current one is
     refused the same way whether it is stale, unknown or another user's."""
     _bound(sam, connection_id="conn-old")
@@ -353,7 +392,9 @@ def test_a_stale_unknown_or_foreign_connection_id_answers_alike(db, sam, alex):
     assert (_row(db, sam.owner_id), _row(db, alex.owner_id)) == before
 
 
-def test_enable_while_the_connection_needs_repair_is_refused(db, sam):
+def test_enable_while_the_connection_needs_repair_is_refused(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     _bound(sam)
     conn = sqlite3.connect(db.context.database_path)
     conn.execute("UPDATE lastfm_connections SET needs_reconnect = 1")
@@ -368,18 +409,18 @@ def test_enable_while_the_connection_needs_repair_is_refused(db, sam):
 
 
 def _queue(
-    db,
-    owner_id,
-    event,
-    status="pending",
-    code=None,
-    done_at=None,
+    db: OwnedTestDatabase,
+    owner_id: int,
+    event: str,
+    status: str = "pending",
+    code: str | None = None,
+    done_at: int | None = None,
     *,
-    artist="Radiohead",
-    track="Lucky",
-    listened_at_s=1_700_000_000,
-    created_at=NOW,
-):
+    artist: str = "Radiohead",
+    track: str = "Lucky",
+    listened_at_s: int = 1_700_000_000,
+    created_at: int = NOW,
+) -> None:
     payload = (
         f'{{"artist": {_json(artist)}, "track": {_json(track)}, "timestamp": {listened_at_s}}}'
     )
@@ -395,13 +436,13 @@ def _queue(
         conn.close()
 
 
-def _json(text):
+def _json(text: str) -> str:
     import json
 
     return json.dumps(text)
 
 
-def _outbox(db, owner_id):
+def _outbox(db: OwnedTestDatabase, owner_id: int) -> list[Any]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return sorted(
@@ -414,7 +455,9 @@ def _outbox(db, owner_id):
         conn.close()
 
 
-def test_disconnect_deletes_the_callers_row_and_all_their_outbox_rows(db, sam, alex):
+def test_disconnect_deletes_the_callers_row_and_all_their_outbox_rows(
+    db: OwnedTestDatabase, sam: Library, alex: Library
+) -> None:
     _bound(sam)
     _bound(alex)
     for event, status, code, done in (
@@ -433,14 +476,18 @@ def test_disconnect_deletes_the_callers_row_and_all_their_outbox_rows(db, sam, a
     assert _row(db, alex.owner_id) == alex_before and _outbox(db, alex.owner_id) == ["a1"]
 
 
-def test_disconnect_is_idempotent_and_works_with_nothing_connected(db, sam, alex):
+def test_disconnect_is_idempotent_and_works_with_nothing_connected(
+    db: OwnedTestDatabase, sam: Library, alex: Library
+) -> None:
     _bound(alex)
     sam.disconnect_lastfm()
     sam.disconnect_lastfm()
     assert _row(db, sam.owner_id) is None and _row(db, alex.owner_id) is not None
 
 
-def test_disconnect_removes_outbox_rows_even_without_a_connection_row(db, sam):
+def test_disconnect_removes_outbox_rows_even_without_a_connection_row(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     _queue(db, sam.owner_id, "s1")
     sam.disconnect_lastfm()
     assert _outbox(db, sam.owner_id) == []
@@ -451,7 +498,7 @@ def test_disconnect_removes_outbox_rows_even_without_a_connection_row(db, sam):
 WINDOW = NOW - 30 * 86_400_000  # the route passes now minus 30 days
 
 
-def test_a_user_with_no_rows_has_zero_counts_no_problems_and_no_success(sam):
+def test_a_user_with_no_rows_has_zero_counts_no_problems_and_no_success(sam: Library) -> None:
     summary = sam.get_lastfm_outbox_summary(WINDOW)
 
     assert summary == {
@@ -461,7 +508,9 @@ def test_a_user_with_no_rows_has_zero_counts_no_problems_and_no_success(sam):
     }
 
 
-def test_counts_cover_pending_rows_and_terminal_rows_inside_the_window(db, sam):
+def test_counts_cover_pending_rows_and_terminal_rows_inside_the_window(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     _queue(db, sam.owner_id, "p-old", created_at=WINDOW - 99)  # pending: always counted
     _queue(db, sam.owner_id, "p-new")
     _queue(db, sam.owner_id, "s1", "sent", None, NOW)
@@ -477,7 +526,9 @@ def test_counts_cover_pending_rows_and_terminal_rows_inside_the_window(db, sam):
     assert counts == {"pending": 2, "sent": 2, "ignored": 1, "failed": 1, "dropped": 2}
 
 
-def test_recent_problems_are_the_newest_ignored_failed_and_dropped_rows(db, sam):
+def test_recent_problems_are_the_newest_ignored_failed_and_dropped_rows(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     _queue(db, sam.owner_id, "sent", "sent", None, NOW + 50)
     _queue(db, sam.owner_id, "wait")
     _queue(
@@ -524,7 +575,7 @@ def test_recent_problems_are_the_newest_ignored_failed_and_dropped_rows(db, sam)
     ]
 
 
-def test_at_most_twenty_problems_newest_first(db, sam):
+def test_at_most_twenty_problems_newest_first(db: OwnedTestDatabase, sam: Library) -> None:
     for i in range(25):
         _queue(db, sam.owner_id, f"f{i:02d}", "failed", "13", NOW + i, listened_at_s=i)
 
@@ -533,7 +584,9 @@ def test_at_most_twenty_problems_newest_first(db, sam):
     assert [p["listened_at_s"] for p in problems] == list(range(24, 4, -1))
 
 
-def test_last_success_is_the_newest_sent_rows_done_time(db, sam):
+def test_last_success_is_the_newest_sent_rows_done_time(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     _queue(db, sam.owner_id, "s1", "sent", None, NOW + 1)
     _queue(db, sam.owner_id, "s2", "sent", None, NOW + 7)
     _queue(db, sam.owner_id, "f1", "failed", "13", NOW + 9)
@@ -541,7 +594,9 @@ def test_last_success_is_the_newest_sent_rows_done_time(db, sam):
     assert sam.get_lastfm_outbox_summary(WINDOW)["last_success_at"] == NOW + 7
 
 
-def test_one_users_outbox_never_appears_in_anothers_summary(db, sam, alex):
+def test_one_users_outbox_never_appears_in_anothers_summary(
+    db: OwnedTestDatabase, sam: Library, alex: Library
+) -> None:
     _queue(db, alex.owner_id, "a1")
     _queue(db, alex.owner_id, "a2", "sent", None, NOW)
     _queue(db, alex.owner_id, "a3", "failed", "13", NOW)
@@ -553,7 +608,9 @@ def test_one_users_outbox_never_appears_in_anothers_summary(db, sam, alex):
     }
 
 
-def test_review_r1_f1_a_bind_without_any_token_binds_nothing(db, sam):
+def test_review_r1_f1_a_bind_without_any_token_binds_nothing(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     """Neither side holding a token is not a match (SQL ``= NULL`` never is)."""
     _bound(sam)
     before = _row(db, sam.owner_id)
@@ -568,7 +625,9 @@ def test_review_r1_f1_a_bind_without_any_token_binds_nothing(db, sam):
     assert _row(db, sam.owner_id) == before
 
 
-def test_review_r1_f1_a_bind_on_a_tokenless_unbound_row_binds_nothing(db, sam):
+def test_review_r1_f1_a_bind_on_a_tokenless_unbound_row_binds_nothing(
+    db: OwnedTestDatabase, sam: Library
+) -> None:
     sam.store_lastfm_pending_token(_enc(TOKEN), EXPIRES, NOW)
     conn = sqlite3.connect(db.context.database_path)
     conn.execute(
@@ -590,7 +649,9 @@ def test_review_r1_f1_a_bind_on_a_tokenless_unbound_row_binds_nothing(db, sam):
     assert _row(db, sam.owner_id) == before
 
 
-def test_review_r1_f2_the_summary_is_one_consistent_read(db, sam, monkeypatch):
+def test_review_r1_f2_the_summary_is_one_consistent_read(
+    db: OwnedTestDatabase, sam: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A row the sender settles while the summary is being read appears in
     all of its parts or in none."""
     from app.database import lastfm as lastfm_module
@@ -600,7 +661,7 @@ def test_review_r1_f2_the_summary_is_one_consistent_read(db, sam, monkeypatch):
     real_loads = lastfm_module.json.loads
     settled = []
 
-    def loads_then_settle(text, *args, **kwargs):
+    def loads_then_settle(text: str, *args: object, **kwargs: object) -> object:
         if not settled:
             settled.append(True)
             conn = sqlite3.connect(db.context.database_path)
@@ -626,7 +687,7 @@ def test_review_r1_f2_the_summary_is_one_consistent_read(db, sam, monkeypatch):
 # condition is the only owner check on these statements.
 
 
-def _outbox_row(db, event):
+def _outbox_row(db: OwnedTestDatabase, event: str) -> dict[Any, Any]:
     conn = sqlite3.connect(db.context.database_path)
     conn.row_factory = sqlite3.Row
     try:
@@ -653,7 +714,7 @@ SENDER_WRITES = {
 }
 
 
-def _sender_world(db, sam, alex):
+def _sender_world(db: OwnedTestDatabase, sam: Library, alex: Library) -> str:
     _, sam_key = _bound(sam, connection_id="conn-sam")
     _bound(alex, connection_id="conn-alex")
     _queue(db, sam.owner_id, "sam-row")
@@ -662,7 +723,9 @@ def _sender_world(db, sam, alex):
 
 
 @pytest.mark.parametrize("write", sorted(SENDER_WRITES))
-def test_the_senders_writes_never_touch_another_owners_rows(db, sam, alex, write):
+def test_the_senders_writes_never_touch_another_owners_rows(
+    db: OwnedTestDatabase, sam: Library, alex: Library, write: str
+) -> None:
     sam_key = _sender_world(db, sam, alex)
     before = (
         _outbox_row(db, "sam-row"),
@@ -683,7 +746,9 @@ def test_the_senders_writes_never_touch_another_owners_rows(db, sam, alex, write
 
 
 @pytest.mark.parametrize("write", sorted(SENDER_WRITES))
-def test_the_senders_writes_change_the_named_owners_rows(db, sam, alex, write):
+def test_the_senders_writes_change_the_named_owners_rows(
+    db: OwnedTestDatabase, sam: Library, alex: Library, write: str
+) -> None:
     """The control for the test above: the same call with the right owner writes."""
     sam_key = _sender_world(db, sam, alex)
     before = (_outbox_row(db, "sam-row"), _row(db, sam.owner_id))

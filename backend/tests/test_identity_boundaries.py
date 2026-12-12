@@ -15,9 +15,12 @@
 
 import ast
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+
+from tests.conftest import AppClient, ConfigureApp
 
 SERVICES = Path(__file__).resolve().parents[1] / "app" / "services"
 IDENTITY_MODULES = [
@@ -62,11 +65,11 @@ def _process_uses(source: str) -> list[str]:
 
 
 @pytest.mark.parametrize("module", IDENTITY_MODULES)
-def test_identity_code_starts_processes_only_through_run_capture(module):
+def test_identity_code_starts_processes_only_through_run_capture(module: str) -> None:
     assert _process_uses((SERVICES / module).read_text()) == []
 
 
-def test_the_guard_sees_the_process_calls_it_forbids():
+def test_the_guard_sees_the_process_calls_it_forbids() -> None:
     assert _process_uses("import subprocess\nsubprocess.run(['x'])") == ["subprocess"]
     assert _process_uses("from app.services.ffmpeg_runner import run_ffmpeg") == ["run_ffmpeg"]
     assert _process_uses(
@@ -82,12 +85,12 @@ def test_the_guard_sees_the_process_calls_it_forbids():
     )
 
 
-def test_the_tool_running_modules_use_run_capture():
+def test_the_tool_running_modules_use_run_capture() -> None:
     for module in ("audio_identity.py", "fingerprinter.py", "upload_validation.py"):
         assert "run_capture" in (SERVICES / module).read_text(), module
 
 
-def test_no_route_serves_identity_or_duplicates(configure_app):
+def test_no_route_serves_identity_or_duplicates(configure_app: ConfigureApp) -> None:
     paths = [getattr(route, "path", "") for route in configure_app().app.routes]
     assert paths  # the app has routes, so an empty match below means something
     # The one upload route that resolves a duplicate.
@@ -102,7 +105,7 @@ def test_no_route_serves_identity_or_duplicates(configure_app):
     assert [p for p in paths if IDENTITY_WORDS.search(p) and p not in allowed] == []
 
 
-def _keys(value, prefix=""):
+def _keys(value: object, prefix: str = "") -> Iterator[str]:
     if isinstance(value, dict):
         for key, inner in value.items():
             yield f"{prefix}{key}"
@@ -112,7 +115,7 @@ def _keys(value, prefix=""):
             yield from _keys(inner, prefix)
 
 
-def test_app_info_has_no_identity_block(app_client):
+def test_app_info_has_no_identity_block(app_client: AppClient) -> None:
     response = app_client.get("/app/info")
     assert response.status_code == 200
     keys = list(_keys(response.json()))
@@ -153,7 +156,7 @@ EXPOSED_DUPLICATE_SCHEMA = {
 }
 
 
-def test_only_the_upload_item_exposes_duplicate_data(configure_app):
+def test_only_the_upload_item_exposes_duplicate_data(configure_app: ConfigureApp) -> None:
     schemas = configure_app().app.openapi()["components"]["schemas"]
     hits = set()
     for name, schema in schemas.items():

@@ -7,10 +7,12 @@ work, tested elsewhere). Background reads span owners, so they take
 """
 
 import sqlite3
+from collections.abc import Callable
 
 import pytest
 
 from app.database import ANY_OWNER
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import (
     DIGEST_A,
     add_journal,
@@ -26,14 +28,16 @@ from tests.rows import must
 NOW = 1_800_000_000
 
 
-def _next(db, now=NOW, skip=None):
+def _next(db: OwnedTestDatabase, now: int = NOW, skip: dict[str, int] | None = None) -> str | None:
     return db.next_identity_work(now, skip=skip or {}, owner_id=ANY_OWNER)
 
 
 # --- the queue ---------------------------------------------------------------------------
 
 
-def test_new_and_changed_tracks_come_before_the_backfill_then_in_row_order(db):
+def test_new_and_changed_tracks_come_before_the_backfill_then_in_row_order(
+    db: OwnedTestDatabase,
+) -> None:
     backfill_1 = add_track(db, "/m/1.flac", identity={"priority": 1})
     new_1 = add_track(db, "/m/2.flac", identity={"priority": 0})
     backfill_2 = add_track(db, "/m/3.flac", identity={"priority": 1})
@@ -41,28 +45,30 @@ def test_new_and_changed_tracks_come_before_the_backfill_then_in_row_order(db):
 
     order = []
     for _ in range(4):
-        uuid_id = _next(db)
+        uuid_id = must(_next(db))
         order.append(uuid_id)
         set_identity(db, uuid_id, exact_state="current", match_state="current")
     assert order == [new_1, new_2, backfill_1, backfill_2]
     assert _next(db) is None
 
 
-def test_a_row_in_backoff_waits_until_it_is_due(db):
+def test_a_row_in_backoff_waits_until_it_is_due(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(db, "/m/1.flac", identity={"next_attempt_at": NOW + 60})
     assert _next(db, NOW + 59) is None
     assert _next(db, NOW + 60) == uuid_id
     assert _next(db, NOW + 61) == uuid_id
 
 
-def test_a_due_row_later_in_order_is_not_hidden_by_a_waiting_one(db):
+def test_a_due_row_later_in_order_is_not_hidden_by_a_waiting_one(db: OwnedTestDatabase) -> None:
     add_track(db, "/m/1.flac", identity={"priority": 0, "next_attempt_at": NOW + 3600})
     due = add_track(db, "/m/2.flac", identity={"priority": 1})
     assert _next(db) == due
 
 
 @pytest.mark.parametrize("state", ["current", "failed", "unsupported"])
-def test_a_pending_fingerprint_alone_is_not_work_without_a_fingerprinter(db, state):
+def test_a_pending_fingerprint_alone_is_not_work_without_a_fingerprinter(
+    db: OwnedTestDatabase, state: str
+) -> None:
     # The queue read without fingerprint=True (no fingerprinter): a pending
     # print alone would make the worker spin over every row forever. The
     # fingerprinter-on twin is in test_identity_fingerprint_queue.py.
@@ -79,7 +85,9 @@ def test_a_pending_fingerprint_alone_is_not_work_without_a_fingerprinter(db, sta
 
 
 @pytest.mark.parametrize("state", ["current", "failed", "unsupported"])
-def test_a_pending_match_is_work_once_the_exact_layer_is_settled(db, state):
+def test_a_pending_match_is_work_once_the_exact_layer_is_settled(
+    db: OwnedTestDatabase, state: str
+) -> None:
     # The matching step makes match_state='pending' queue work.
     uuid_id = add_track(
         db,
@@ -93,14 +101,14 @@ def test_a_pending_match_is_work_once_the_exact_layer_is_settled(db, state):
     assert _next(db) == uuid_id
 
 
-def test_a_track_with_a_file_operation_in_flight_is_skipped(db):
+def test_a_track_with_a_file_operation_in_flight_is_skipped(db: OwnedTestDatabase) -> None:
     busy = add_track(db, "/m/1.flac", identity={"priority": 0})
     other = add_track(db, "/m/2.flac", identity={"priority": 1})
     add_journal(db, busy, intent="convert")
     assert _next(db) == other
 
 
-def test_a_deferred_row_is_skipped_until_its_generation_moves(db):
+def test_a_deferred_row_is_skipped_until_its_generation_moves(db: OwnedTestDatabase) -> None:
     first = add_track(db, "/m/1.flac", identity={"priority": 0, "generation": 5})
     second = add_track(db, "/m/2.flac", identity={"priority": 1})
     assert _next(db, skip={first: 5}) == second
@@ -108,7 +116,9 @@ def test_a_deferred_row_is_skipped_until_its_generation_moves(db):
     assert _next(db, skip={first: 5}) == first
 
 
-def test_a_track_another_worker_has_in_flight_is_skipped_whatever_its_generation(db):
+def test_a_track_another_worker_has_in_flight_is_skipped_whatever_its_generation(
+    db: OwnedTestDatabase,
+) -> None:
     first = add_track(db, "/m/1.flac", identity={"priority": 0, "generation": 5})
     second = add_track(db, "/m/2.flac", identity={"priority": 1})
     assert (
@@ -125,7 +135,9 @@ def test_a_track_another_worker_has_in_flight_is_skipped_whatever_its_generation
     assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, in_flight=frozenset()) == first
 
 
-def test_a_pending_hash_goes_before_a_pending_print_and_a_pending_match_of_the_same_priority(db):
+def test_a_pending_hash_goes_before_a_pending_print_and_a_pending_match_of_the_same_priority(
+    db: OwnedTestDatabase,
+) -> None:
     match_row = add_track(
         db,
         "/m/1.flac",
@@ -140,7 +152,7 @@ def test_a_pending_hash_goes_before_a_pending_print_and_a_pending_match_of_the_s
     assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True) == match_row
 
 
-def test_a_higher_priority_match_goes_before_a_lower_priority_hash(db):
+def test_a_higher_priority_match_goes_before_a_lower_priority_hash(db: OwnedTestDatabase) -> None:
     mine = add_track(
         db,
         "/m/1.flac",
@@ -163,7 +175,7 @@ def test_a_higher_priority_match_goes_before_a_lower_priority_hash(db):
     assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True) == backlog
 
 
-def test_with_no_pending_hash_the_order_is_by_priority_then_row(db):
+def test_with_no_pending_hash_the_order_is_by_priority_then_row(db: OwnedTestDatabase) -> None:
     later = add_track(
         db,
         "/m/1.flac",
@@ -177,7 +189,9 @@ def test_with_no_pending_hash_the_order_is_by_priority_then_row(db):
     assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True) == later
 
 
-def test_a_caller_that_cannot_match_does_not_get_a_row_whose_only_pending_layer_is_the_match(db):
+def test_a_caller_that_cannot_match_does_not_get_a_row_whose_only_pending_layer_is_the_match(
+    db: OwnedTestDatabase,
+) -> None:
     add_track(
         db,
         "/m/1.flac",
@@ -210,7 +224,7 @@ def test_a_caller_that_cannot_match_does_not_get_a_row_whose_only_pending_layer_
     )
 
 
-def test_the_default_layers_return_a_hash_a_print_and_a_match(db):
+def test_the_default_layers_return_a_hash_a_print_and_a_match(db: OwnedTestDatabase) -> None:
     hash_row = add_track(db, "/m/1.flac", identity={"priority": 0, "exact_state": "pending"})
     print_row = add_track(
         db,
@@ -234,13 +248,15 @@ def test_the_default_layers_return_a_hash_a_print_and_a_match(db):
     )
     seen = []
     for _ in range(3):
-        uuid_id = db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True)
+        uuid_id = must(db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True))
         seen.append(uuid_id)
         set_identity(db, uuid_id, exact_state="current", fp_state="current", match_state="current")
     assert seen == [hash_row, print_row, match_row]
 
 
-def test_both_queries_skip_a_journaled_track_and_one_pending_deletion(db):
+def test_both_queries_skip_a_journaled_track_and_one_pending_deletion(
+    db: OwnedTestDatabase,
+) -> None:
     journaled = add_track(db, "/m/1.flac", identity={"priority": 0})
     deleting = add_track(db, "/m/2.flac", identity={"priority": 0})
     add_journal(db, journaled, intent="convert")
@@ -263,7 +279,9 @@ def test_both_queries_skip_a_journaled_track_and_one_pending_deletion(db):
         ("_IDENTITY_QUEUE_SQL", (NOW,)),
     ],
 )
-def test_both_queue_queries_read_through_the_work_index(db, name, params):
+def test_both_queue_queries_read_through_the_work_index(
+    db: OwnedTestDatabase, name: str, params: tuple[int, int] | tuple[int]
+) -> None:
     add_track(db, "/m/1.flac", identity={"priority": 0})
     conn = sqlite3.connect(db.context.database_path)
     try:
@@ -274,14 +292,14 @@ def test_both_queue_queries_read_through_the_work_index(db, name, params):
     assert not any("TEMP B-TREE" in line for line in plan), plan
 
 
-def test_the_queue_spans_owners(db):
+def test_the_queue_spans_owners(db: OwnedTestDatabase) -> None:
     other_owner = add_test_user(db, "alex")
     theirs = add_track(db, "/m/alex.flac", owner_id=other_owner, identity={"priority": 0})
     add_track(db, "/m/mine.flac", identity={"priority": 1})
     assert _next(db) == theirs
 
 
-def test_worker_reads_take_any_owner_only(db):
+def test_worker_reads_take_any_owner_only(db: OwnedTestDatabase) -> None:
     # A background worker reads by uuid with ANY_OWNER and takes
     # the owner from the row.
     uuid_id = add_track(db, "/m/1.flac")
@@ -292,7 +310,7 @@ def test_worker_reads_take_any_owner_only(db):
 
 
 @pytest.mark.parametrize("owner", [ANY_OWNER, None, True, "1"])
-def test_the_worker_write_names_the_rows_owner(db, owner):
+def test_the_worker_write_names_the_rows_owner(db: OwnedTestDatabase, owner: object) -> None:
     # Every write names its owner (test_ownership_inventory): never ANY_OWNER.
     uuid_id = add_track(db, "/m/1.flac")
     with pytest.raises(TypeError):
@@ -301,14 +319,15 @@ def test_the_worker_write_names_the_rows_owner(db, owner):
             generation=1,
             file_path="/m/1.flac",
             values={"attempts": 1},
-            owner_id=owner,
+            # Reason: the test passes owners the signature refuses on purpose.
+            owner_id=owner,  # pyright: ignore[reportArgumentType]
         )
 
 
 # --- the subject read --------------------------------------------------------------------
 
 
-def test_the_subject_read_returns_the_row_the_owner_and_the_codec(db):
+def test_the_subject_read_returns_the_row_the_owner_and_the_codec(db: OwnedTestDatabase) -> None:
     other_owner = add_test_user(db, "alex")
     uuid_id = add_track(
         db,
@@ -323,7 +342,7 @@ def test_the_subject_read_returns_the_row_the_owner_and_the_codec(db):
             "attempts": 2,
         },
     )
-    subject = db.get_identity_subject(uuid_id, owner_id=ANY_OWNER)
+    subject = must(db.get_identity_subject(uuid_id, owner_id=ANY_OWNER))
     assert {
         k: subject[k]
         for k in (
@@ -352,7 +371,7 @@ def test_the_subject_read_returns_the_row_the_owner_and_the_codec(db):
     }
 
 
-def test_the_subject_read_of_a_deleted_track_is_none(db):
+def test_the_subject_read_of_a_deleted_track_is_none(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(db, "/m/1.flac")
     db.delete_track(uuid_id)
     assert db.get_identity_subject(uuid_id, owner_id=ANY_OWNER) is None
@@ -379,8 +398,15 @@ RESULT = {
 
 
 def _cas(
-    db, uuid_id, *, generation=3, file_path="/m/1.flac", values=None, verify=None, owner_id=None
-):
+    db: OwnedTestDatabase,
+    uuid_id: str,
+    *,
+    generation: int = 3,
+    file_path: str = "/m/1.flac",
+    values: dict[str, int] | None = None,
+    verify: Callable[[], bool] | None = None,
+    owner_id: int | None = None,
+) -> bool:
     return db.update_identity_if_unchanged(
         uuid_id,
         generation=generation,
@@ -391,7 +417,7 @@ def _cas(
     )
 
 
-def test_an_unchanged_row_takes_the_result_and_keeps_its_generation(db):
+def test_an_unchanged_row_takes_the_result_and_keeps_its_generation(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(db, "/m/1.flac", identity={"generation": 3, "attempts": 2})
     assert _cas(db, uuid_id) is True
     row = must(identity(db, uuid_id))
@@ -400,21 +426,21 @@ def test_an_unchanged_row_takes_the_result_and_keeps_its_generation(db):
     assert (row["match_state"], row["fp_state"], row["priority"]) == ("pending", "unavailable", 1)
 
 
-def test_a_moved_generation_discards_the_result(db):
+def test_a_moved_generation_discards_the_result(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(db, "/m/1.flac", identity={"generation": 4})
     before = identity(db, uuid_id)
     assert _cas(db, uuid_id, generation=3) is False
     assert identity(db, uuid_id) == before
 
 
-def test_a_moved_master_path_discards_the_result(db):
+def test_a_moved_master_path_discards_the_result(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(db, "/m/1.flac", identity={"generation": 3})
     before = identity(db, uuid_id)
     assert _cas(db, uuid_id, file_path="/m/old.flac") is False
     assert identity(db, uuid_id) == before
 
 
-def test_a_journal_row_discards_the_result(db):
+def test_a_journal_row_discards_the_result(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(db, "/m/1.flac", identity={"generation": 3})
     before = identity(db, uuid_id)
     add_journal(db, uuid_id, intent="inplace")
@@ -422,26 +448,26 @@ def test_a_journal_row_discards_the_result(db):
     assert identity(db, uuid_id) == before
 
 
-def test_a_failed_verification_discards_the_result(db):
+def test_a_failed_verification_discards_the_result(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(db, "/m/1.flac", identity={"generation": 3})
     before = identity(db, uuid_id)
     assert _cas(db, uuid_id, verify=lambda: False) is False
     assert identity(db, uuid_id) == before
 
 
-def test_a_vanished_row_is_a_discard_not_an_error(db):
+def test_a_vanished_row_is_a_discard_not_an_error(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(db, "/m/1.flac", identity={"generation": 3})
     db.delete_track(uuid_id)
     assert _cas(db, uuid_id) is False
 
 
-def test_verification_runs_inside_the_write_transaction(db):
+def test_verification_runs_inside_the_write_transaction(db: OwnedTestDatabase) -> None:
     # The second stat() must sit inside the write lock, so no writer can
     # commit between the check and the update.
     uuid_id = add_track(db, "/m/1.flac", identity={"generation": 3})
     seen = []
 
-    def verify():
+    def verify() -> bool:
         other = sqlite3.connect(db.context.database_path, timeout=0)
         try:
             other.execute("UPDATE track_audio_identity SET priority = 0")
@@ -467,7 +493,7 @@ def test_verification_runs_inside_the_write_transaction(db):
         "exact_state = 'current', priority",
     ],
 )
-def test_only_worker_columns_can_be_written(db, column):
+def test_only_worker_columns_can_be_written(db: OwnedTestDatabase, column: str) -> None:
     uuid_id = add_track(db, "/m/1.flac", identity={"generation": 3})
     before = identity(db, uuid_id)
     with pytest.raises(ValueError):
@@ -475,7 +501,7 @@ def test_only_worker_columns_can_be_written(db, column):
     assert identity(db, uuid_id) == before
 
 
-def test_the_cas_write_with_another_owner_changes_nothing(db):
+def test_the_cas_write_with_another_owner_changes_nothing(db: OwnedTestDatabase) -> None:
     other_owner = add_test_user(db, "alex")
     theirs = add_track(db, "/m/1.flac", owner_id=other_owner, identity={"generation": 3})
     before = identity(db, theirs)
@@ -483,7 +509,7 @@ def test_the_cas_write_with_another_owner_changes_nothing(db):
     assert identity(db, theirs) == before
 
 
-def test_the_cas_write_leaves_other_owners_rows_alone(db):
+def test_the_cas_write_leaves_other_owners_rows_alone(db: OwnedTestDatabase) -> None:
     other_owner = add_test_user(db, "alex")
     mine = add_track(db, "/m/1.flac", identity={"generation": 3})
     theirs = add_track(db, "/m/alex/1.flac", owner_id=other_owner, identity={"generation": 3})

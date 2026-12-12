@@ -6,6 +6,9 @@ directory."""
 
 import logging
 import os
+from pathlib import Path
+from types import ModuleType
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,16 +16,20 @@ from fastapi.testclient import TestClient
 from app.core import internal_dirs
 from app.core.internal_dirs import INTERNAL_DIRS, InternalDirRefused
 from app.core.internal_dirs import internal_dirs as dirs_of
+from app.core.owner import Owner
+from app.models.track_meta_data import TrackMetaData
+from app.services.import_outcome import ImportOutcome
+from tests.conftest import AppClient, ConfigureApp, OpenAppClient
 
 # ── the registry ───────────────────────────────────────────────────────────
 
 
-def test_the_registry_lists_staging_then_uploads_then_deleting():
+def test_the_registry_lists_staging_then_uploads_then_deleting() -> None:
     # ``.deleting`` is the deletion quarantine.
     assert INTERNAL_DIRS == (".staging", ".uploads", ".deleting", ".import-unpack")
 
 
-def test_the_dirs_live_directly_under_the_music_library(tmp_path):
+def test_the_dirs_live_directly_under_the_music_library(tmp_path: Path) -> None:
     music = tmp_path / "music"
 
     assert dirs_of(music) == (
@@ -33,7 +40,7 @@ def test_the_dirs_live_directly_under_the_music_library(tmp_path):
     )
 
 
-def test_a_refusal_is_a_runtime_error():
+def test_a_refusal_is_a_runtime_error() -> None:
     # Startup refusals share the existing "fail startup" type.
     assert issubclass(InternalDirRefused, RuntimeError)
 
@@ -41,13 +48,15 @@ def test_a_refusal_is_a_runtime_error():
 # ── startup creates them ───────────────────────────────────────────────────
 
 
-def test_startup_creates_every_internal_dir(app_client, tmp_path):
+def test_startup_creates_every_internal_dir(app_client: AppClient, tmp_path: Path) -> None:
     assert (tmp_path / "music" / ".staging").is_dir()
     assert (tmp_path / "music" / ".uploads").is_dir()
     assert (tmp_path / "music" / ".deleting").is_dir()
 
 
-def test_a_restart_keeps_existing_internal_dirs_and_their_contents(open_app_client, tmp_path):
+def test_a_restart_keeps_existing_internal_dirs_and_their_contents(
+    open_app_client: OpenAppClient, tmp_path: Path
+) -> None:
     with open_app_client():
         pass
     staged = tmp_path / "music" / ".uploads" / "batch" / "item" / "source.flac"
@@ -60,7 +69,9 @@ def test_a_restart_keeps_existing_internal_dirs_and_their_contents(open_app_clie
     assert staged.read_bytes() == b"staged"
 
 
-def test_a_symlinked_internal_dir_on_the_library_filesystem_still_starts(configure_app, tmp_path):
+def test_a_symlinked_internal_dir_on_the_library_filesystem_still_starts(
+    configure_app: ConfigureApp, tmp_path: Path
+) -> None:
     # A layout that still works: .staging redirected elsewhere on the
     # same filesystem, outside every import tree.
     elsewhere = tmp_path / "scratch" / "staging"
@@ -76,7 +87,9 @@ def test_a_symlinked_internal_dir_on_the_library_filesystem_still_starts(configu
 # ── startup refuses, before any write ──────────────────────────────────────
 
 
-def _refuses_before_any_write(main, tmp_path, caplog, match):
+def _refuses_before_any_write(
+    main: ModuleType, tmp_path: Path, caplog: pytest.LogCaptureFixture, match: str
+) -> None:
     with (
         caplog.at_level(logging.INFO, logger="uvicorn.error"),
         pytest.raises(RuntimeError, match=match),
@@ -92,15 +105,15 @@ def _refuses_before_any_write(main, tmp_path, caplog, match):
     assert not any(str(tmp_path) in line for line in lines), lines
 
 
-def _uploads(tmp_path):
+def _uploads(tmp_path: Path) -> Path:
     (tmp_path / "music").mkdir(exist_ok=True)
     return tmp_path / "music" / ".uploads"
 
 
 @pytest.mark.parametrize("tree", ["import", "import-users"])
 def test_an_internal_dir_inside_an_import_tree_refuses_to_start(
-    configure_app, tmp_path, caplog, tree
-):
+    configure_app: ConfigureApp, tmp_path: Path, caplog: pytest.LogCaptureFixture, tree: str
+) -> None:
     target = tmp_path / tree / "uploads"
     target.mkdir(parents=True)
     _uploads(tmp_path).symlink_to(target, target_is_directory=True)
@@ -109,7 +122,9 @@ def test_an_internal_dir_inside_an_import_tree_refuses_to_start(
     _refuses_before_any_write(main, tmp_path, caplog, r"\.uploads.*import")
 
 
-def test_an_internal_dir_that_is_an_import_tree_refuses_to_start(configure_app, tmp_path, caplog):
+def test_an_internal_dir_that_is_an_import_tree_refuses_to_start(
+    configure_app: ConfigureApp, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (tmp_path / "import").mkdir()
     _uploads(tmp_path).symlink_to(tmp_path / "import", target_is_directory=True)
     main = configure_app()
@@ -118,11 +133,14 @@ def test_an_internal_dir_that_is_an_import_tree_refuses_to_start(configure_app, 
 
 
 def test_an_internal_dir_on_another_filesystem_refuses_to_start(
-    configure_app, tmp_path, caplog, monkeypatch
-):
+    configure_app: ConfigureApp,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     real = internal_dirs.filesystem_id
 
-    def fake(path):
+    def fake(path: str | Path) -> int:
         device = real(path)
         return device + 1 if os.path.basename(os.path.normpath(path)) == ".uploads" else device
 
@@ -133,7 +151,9 @@ def test_an_internal_dir_on_another_filesystem_refuses_to_start(
     _refuses_before_any_write(main, tmp_path, caplog, r"\.uploads.*filesystem")
 
 
-def test_internal_dirs_overlapping_each_other_refuse_to_start(configure_app, tmp_path, caplog):
+def test_internal_dirs_overlapping_each_other_refuse_to_start(
+    configure_app: ConfigureApp, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     # .uploads redirected into .staging would put upload stages in reach of the
     # staging sweep. (.staging is created here, so check the db only.)
     staging = tmp_path / "music" / ".staging"
@@ -152,8 +172,8 @@ def test_internal_dirs_overlapping_each_other_refuse_to_start(configure_app, tmp
 
 @pytest.mark.parametrize("kind", ["file", "dangling-symlink"])
 def test_an_internal_dir_that_is_not_a_directory_refuses_to_start(
-    configure_app, tmp_path, caplog, kind
-):
+    configure_app: ConfigureApp, tmp_path: Path, caplog: pytest.LogCaptureFixture, kind: str
+) -> None:
     uploads = _uploads(tmp_path)
     if kind == "file":
         uploads.write_bytes(b"not a dir")
@@ -167,7 +187,7 @@ def test_an_internal_dir_that_is_not_a_directory_refuses_to_start(
 # ── the validator on its own ───────────────────────────────────────────────
 
 
-def test_ensure_creates_and_returns_every_dir(tmp_path):
+def test_ensure_creates_and_returns_every_dir(tmp_path: Path) -> None:
     music = tmp_path / "music"
     music.mkdir()
 
@@ -183,8 +203,12 @@ def test_ensure_creates_and_returns_every_dir(tmp_path):
     "tree, setting", [("import", "IMPORT_DIR"), ("import-users", "USER_IMPORT_DIR")]
 )
 def test_an_import_overlap_refusal_names_the_setting_to_fix(
-    configure_app, tmp_path, caplog, tree, setting
-):
+    configure_app: ConfigureApp,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    tree: str,
+    setting: str,
+) -> None:
     # The operator has to act on it, so name the setting (never the path).
     target = tmp_path / tree / "uploads"
     target.mkdir(parents=True)
@@ -197,7 +221,7 @@ def test_an_import_overlap_refusal_names_the_setting_to_fix(
 # ── prune_empty_dirs never touches an internal dir ─────────────────────────
 
 
-def test_prune_never_removes_an_empty_internal_dir_or_its_stages(tmp_path):
+def test_prune_never_removes_an_empty_internal_dir_or_its_stages(tmp_path: Path) -> None:
     from app.services.organizer import prune_empty_dirs
 
     music = tmp_path / "music"
@@ -213,7 +237,7 @@ def test_prune_never_removes_an_empty_internal_dir_or_its_stages(tmp_path):
     assert (music / ".staging").is_dir()
 
 
-def test_prune_keeps_a_staged_file_and_its_directories(tmp_path):
+def test_prune_keeps_a_staged_file_and_its_directories(tmp_path: Path) -> None:
     from app.services.organizer import prune_empty_dirs
 
     music = tmp_path / "music"
@@ -229,7 +253,7 @@ def test_prune_keeps_a_staged_file_and_its_directories(tmp_path):
     assert empty_sibling.is_dir()
 
 
-def test_prune_never_removes_an_empty_quarantine_folder(tmp_path):
+def test_prune_never_removes_an_empty_quarantine_folder(tmp_path: Path) -> None:
     # .deleting/<owner>/<op>/ is pruned by the deletion worker's own
     # rmdir only, never by the library prune walking up from a track's folder.
     from app.services.organizer import prune_empty_dirs
@@ -243,7 +267,7 @@ def test_prune_never_removes_an_empty_quarantine_folder(tmp_path):
     assert op.is_dir()
 
 
-def test_prune_still_removes_ordinary_empty_library_dirs(tmp_path):
+def test_prune_still_removes_ordinary_empty_library_dirs(tmp_path: Path) -> None:
     from app.services.organizer import prune_empty_dirs
 
     music = tmp_path / "music"
@@ -261,7 +285,9 @@ def test_prune_still_removes_ordinary_empty_library_dirs(tmp_path):
 
 
 @pytest.mark.parametrize("name", [".staging", ".uploads", ".deleting"])
-def test_an_artist_named_like_an_internal_dir_is_foldered_beside_it(tmp_path, name):
+def test_an_artist_named_like_an_internal_dir_is_foldered_beside_it(
+    tmp_path: Path, name: str
+) -> None:
     # The shared sanitizer folders a component named exactly like an internal
     # dir as "<name>_", so the track is imported and the real internal dir stays
     # untouched.
@@ -297,7 +323,7 @@ def test_an_artist_named_like_an_internal_dir_is_foldered_beside_it(tmp_path, na
     add_to_database.assert_called_once()
 
 
-def _organize(root, source, meta):
+def _organize(root: Path, source: Path, meta: TrackMetaData) -> tuple[ImportOutcome, Mock]:
     from unittest.mock import Mock, patch
 
     from app.services import organizer
@@ -315,14 +341,16 @@ def _organize(root, source, meta):
         return org.organize(source), add_to_database
 
 
-def _source(tmp_path):
+def _source(tmp_path: Path) -> Path:
     source = tmp_path / "input" / "file.mp3"
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(b"audio")
     return source
 
 
-def test_a_user_folder_named_like_an_internal_dir_is_suffixed_deeper_in_the_tree(tmp_path):
+def test_a_user_folder_named_like_an_internal_dir_is_suffixed_deeper_in_the_tree(
+    tmp_path: Path,
+) -> None:
     # A metadata-derived folder named exactly like an internal dir is foldered
     # as "<name>_", the same rule as Windows device names, so the track imports.
     from app.models.track_meta_data import TrackMetaData
@@ -341,7 +369,7 @@ def test_a_user_folder_named_like_an_internal_dir_is_suffixed_deeper_in_the_tree
     add.assert_called_once()
 
 
-def test_other_dot_folders_are_still_organized(tmp_path):
+def test_other_dot_folders_are_still_organized(tmp_path: Path) -> None:
     from app.models.track_meta_data import TrackMetaData
     from app.services.import_outcome import ImportOutcome
 
@@ -356,7 +384,7 @@ def test_other_dot_folders_are_still_organized(tmp_path):
     assert (root / "Radiohead" / ".hidden" / "file.mp3").exists()
 
 
-def test_internal_names_above_the_library_root_do_not_count(tmp_path):
+def test_internal_names_above_the_library_root_do_not_count(tmp_path: Path) -> None:
     # Only components below the root matter: a library that itself lives under
     # a folder called .uploads still imports.
     from app.models.track_meta_data import TrackMetaData
@@ -374,7 +402,9 @@ def test_internal_names_above_the_library_root_do_not_count(tmp_path):
 # ── orphaned ffmpeg in every internal dir is killed at startup ─────────────
 
 
-def test_startup_kills_orphaned_ffmpeg_in_every_internal_dir(configure_app, tmp_path, monkeypatch):
+def test_startup_kills_orphaned_ffmpeg_in_every_internal_dir(
+    configure_app: ConfigureApp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.services import ffmpeg_runner
 
     music = tmp_path / "music"
@@ -399,8 +429,8 @@ def test_startup_kills_orphaned_ffmpeg_in_every_internal_dir(configure_app, tmp_
 
 
 def test_startup_lists_processes_once_and_before_it_sweeps_staged_files(
-    configure_app, tmp_path, monkeypatch
-):
+    configure_app: ConfigureApp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Listing every process costs a ``ps`` run (or a walk of /proc): one start
     lists them once, for all internal dirs together. That one listing comes
     before the sweep of staged files, so a left-over ffmpeg is killed while the
@@ -412,7 +442,7 @@ def test_startup_lists_processes_once_and_before_it_sweeps_staged_files(
     staged_temp.write_bytes(b"x")
     listings = []
 
-    def list_processes():
+    def list_processes() -> list[tuple[int, str, str]]:
         listings.append(staged_temp.exists())
         return []
 
@@ -429,7 +459,7 @@ def test_startup_lists_processes_once_and_before_it_sweeps_staged_files(
 # ── the .staging sweep cannot reach .uploads ───────────────────────────────
 
 
-def _upload_stage_files(music):
+def _upload_stage_files(music: Path) -> list[Path]:
     names = [
         "u.1.convert.m4a",
         "u.1.tagged.m4a",
@@ -446,7 +476,7 @@ def _upload_stage_files(music):
     return files
 
 
-def test_the_staging_sweep_never_touches_uploads(tmp_path):
+def test_the_staging_sweep_never_touches_uploads(tmp_path: Path) -> None:
     from app.services.conversion import reconcile_conversion_jobs
 
     music = tmp_path / "music"
@@ -456,10 +486,10 @@ def test_the_staging_sweep_never_touches_uploads(tmp_path):
     files = _upload_stage_files(music)
 
     class _NoJobs:
-        def list_conversion_jobs_with_status(self, status, *, owner_id):
+        def list_conversion_jobs_with_status(self, status: str, *, owner_id: Owner) -> list[dict]:
             return []
 
-        def list_journal_entries(self, *, owner_id):
+        def list_journal_entries(self, *, owner_id: Owner) -> list[dict]:
             return []
 
     reconcile_conversion_jobs(_NoJobs(), music / ".staging")
@@ -468,7 +498,9 @@ def test_the_staging_sweep_never_touches_uploads(tmp_path):
     assert all(f.read_bytes() == b"staged" for f in files)
 
 
-def test_a_full_startup_leaves_upload_stages_alone(open_app_client, tmp_path):
+def test_a_full_startup_leaves_upload_stages_alone(
+    open_app_client: OpenAppClient, tmp_path: Path
+) -> None:
     files = _upload_stage_files(tmp_path / "music")
 
     with open_app_client() as client:

@@ -9,9 +9,11 @@ free space, because the filesystem's free count already excludes those bytes.
 """
 
 import inspect
+from pathlib import Path
 
 import pytest
 
+from app.library import Library
 from app.services.storage_ledger import (
     CONVERSION,
     UPLOAD_RECEIVE,
@@ -19,6 +21,7 @@ from app.services.storage_ledger import (
     InsufficientStorage,
     StorageLedger,
 )
+from tests.database_fixtures import OwnedTestDatabase
 from tests.test_query_plans import _traced
 from tests.test_storage_ledger import FakeDisk, _rows
 
@@ -26,7 +29,9 @@ BOOT = "boot-current"
 LIMIT = 1000
 
 
-def _ledger(db, library_dir, free, *, floor=100, boot_id=BOOT):
+def _ledger(
+    db: OwnedTestDatabase, library_dir: Path, free: int, *, floor: int = 100, boot_id: str = BOOT
+) -> StorageLedger:
     return StorageLedger(
         db,
         path=library_dir,
@@ -37,20 +42,24 @@ def _ledger(db, library_dir, free, *, floor=100, boot_id=BOOT):
     )
 
 
-def _settle(db, rid, purpose=UPLOAD_SOURCE):
+def _settle(db: OwnedTestDatabase, rid: int, purpose: str = UPLOAD_SOURCE) -> bool:
     """What the upload's receive step does in its own transaction: the reservation becomes a
     durable row of an on-disk purpose."""
     with db._connection(commit=True, immediate=True) as conn:
         return db._settle_reservation_in(conn, rid, purpose=purpose)
 
 
-def _receive(ledger, db, nbytes, subject="item-1"):
+def _receive(
+    ledger: StorageLedger, db: OwnedTestDatabase, nbytes: int, subject: str = "item-1"
+) -> int:
     return ledger.reserve(
         owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=nbytes, subject_ref=subject
     )
 
 
-def test_a_reservation_being_received_counts_against_free_space_and_the_limit(db, library_dir):
+def test_a_reservation_being_received_counts_against_free_space_and_the_limit(
+    db: OwnedTestDatabase, library_dir: Path
+) -> None:
     ledger = _ledger(db, library_dir, free=1000)
     _receive(ledger, db, 800)
 
@@ -64,7 +73,9 @@ def test_a_reservation_being_received_counts_against_free_space_and_the_limit(db
     assert (refused.value.code, refused.value.available) == ("storage_limit_exceeded", 200)
 
 
-def test_a_settled_row_is_a_durable_on_disk_row_of_the_same_size(db, library_dir):
+def test_a_settled_row_is_a_durable_on_disk_row_of_the_same_size(
+    db: OwnedTestDatabase, library_dir: Path
+) -> None:
     ledger = _ledger(db, library_dir, free=1000)
     rid = _receive(ledger, db, 800)
 
@@ -74,7 +85,9 @@ def test_a_settled_row_is_a_durable_on_disk_row_of_the_same_size(db, library_dir
     assert row[:6] == (rid, db.owner_id, UPLOAD_SOURCE, "item-1", 800, None)
 
 
-def test_settled_bytes_keep_counting_toward_the_limit_but_not_against_free_space(db, library_dir):
+def test_settled_bytes_keep_counting_toward_the_limit_but_not_against_free_space(
+    db: OwnedTestDatabase, library_dir: Path
+) -> None:
     ledger = _ledger(db, library_dir, free=1000)
     rid = _receive(ledger, db, 800)
     _settle(db, rid)
@@ -94,7 +107,9 @@ def test_settled_bytes_keep_counting_toward_the_limit_but_not_against_free_space
     _receive(ledger, db, 200, subject="item-2")
 
 
-def test_a_settled_row_survives_the_restart_reconcile(db, library_dir):
+def test_a_settled_row_survives_the_restart_reconcile(
+    db: OwnedTestDatabase, library_dir: Path
+) -> None:
     rid = _receive(_ledger(db, library_dir, free=1000, boot_id="boot-old"), db, 800)
     _settle(db, rid)
     _receive(_ledger(db, library_dir, free=10_000, boot_id="boot-old"), db, 50, subject="item-2")
@@ -106,7 +121,9 @@ def test_a_settled_row_survives_the_restart_reconcile(db, library_dir):
     assert [(r[2], r[3], r[5]) for r in _rows(db)] == [(UPLOAD_SOURCE, "item-1", None)]
 
 
-def test_settling_happens_once_and_an_unknown_id_settles_nothing(db, library_dir):
+def test_settling_happens_once_and_an_unknown_id_settles_nothing(
+    db: OwnedTestDatabase, library_dir: Path
+) -> None:
     ledger = _ledger(db, library_dir, free=1000)
     rid = _receive(ledger, db, 800)
 
@@ -116,7 +133,7 @@ def test_settling_happens_once_and_an_unknown_id_settles_nothing(db, library_dir
     assert len(_rows(db)) == 1
 
 
-def test_a_settled_row_is_released_like_any_other(db, library_dir):
+def test_a_settled_row_is_released_like_any_other(db: OwnedTestDatabase, library_dir: Path) -> None:
     ledger = _ledger(db, library_dir, free=1000)
     rid = _receive(ledger, db, 800)
     _settle(db, rid)
@@ -125,7 +142,7 @@ def test_a_settled_row_is_released_like_any_other(db, library_dir):
     assert _rows(db) == []
 
 
-def test_the_ledger_and_the_database_keep_no_settle_method_nothing_calls():
+def test_the_ledger_and_the_database_keep_no_settle_method_nothing_calls() -> None:
     from app.database import Database
     from app.services.uploads import upload_usage
 
@@ -136,8 +153,8 @@ def test_the_ledger_and_the_database_keep_no_settle_method_nothing_calls():
 
 
 def test_the_on_disk_flag_follows_the_constant_and_a_name_outside_the_list_is_refused(
-    db, library_dir
-):
+    db: OwnedTestDatabase, library_dir: Path
+) -> None:
     from app.core.storage_purposes import ON_DISK
 
     assert UPLOAD_SOURCE in ON_DISK
@@ -150,7 +167,7 @@ def test_the_on_disk_flag_follows_the_constant_and_a_name_outside_the_list_is_re
         _ledger(db, library_dir, 10_000).check(owner_id=db.owner_id, purpose="", nbytes=1)
 
 
-def _receiving_item(db, nbytes):
+def _receiving_item(db: OwnedTestDatabase, nbytes: int) -> tuple[Library, str]:
     """An upload item of ``nbytes`` claimed for receiving by this boot."""
     import uuid
 
@@ -179,7 +196,9 @@ def _receiving_item(db, nbytes):
     return library, item_uuid
 
 
-def test_a_receive_reservation_is_not_counted_again_for_its_written_bytes(db, library_dir):
+def test_a_receive_reservation_is_not_counted_again_for_its_written_bytes(
+    db: OwnedTestDatabase, library_dir: Path
+) -> None:
     disk = FakeDisk(1000)
     ledger = StorageLedger(
         db,
@@ -207,7 +226,7 @@ def test_a_receive_reservation_is_not_counted_again_for_its_written_bytes(db, li
     assert (refused.value.code, refused.value.available) == ("storage_limit_exceeded", 200)
 
 
-def _reserve_unchecked(db, nbytes, subject):
+def _reserve_unchecked(db: OwnedTestDatabase, nbytes: int, subject: str) -> int:
     return db.reserve_storage(
         owner_id=db.owner_id,
         purpose=UPLOAD_RECEIVE,
@@ -218,7 +237,9 @@ def _reserve_unchecked(db, nbytes, subject):
     )
 
 
-def test_two_receive_reservations_on_one_receiving_item_are_credited_once(db, library_dir):
+def test_two_receive_reservations_on_one_receiving_item_are_credited_once(
+    db: OwnedTestDatabase, library_dir: Path
+) -> None:
     # A leftover kept after a part that could not be removed, and the retry's reservation.
     library, item_uuid = _receiving_item(db, 800)
     _reserve_unchecked(db, 800, item_uuid)
@@ -232,7 +253,9 @@ def test_two_receive_reservations_on_one_receiving_item_are_credited_once(db, li
     assert totals.reserved == 1300
 
 
-def test_the_reserved_total_with_its_receive_credit_is_read_in_one_statement(db, library_dir):
+def test_the_reserved_total_with_its_receive_credit_is_read_in_one_statement(
+    db: OwnedTestDatabase, library_dir: Path
+) -> None:
     library, item_uuid = _receiving_item(db, 800)
     _reserve_unchecked(db, 800, item_uuid)
     assert library.record_upload_progress(

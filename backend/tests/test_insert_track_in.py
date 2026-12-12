@@ -10,6 +10,7 @@ with plain SQL."""
 import inspect
 import os
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -17,14 +18,20 @@ from app.database.database import Database
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
-from app.services.audio_identity import AudioIdentity, ExactAudioHash, FingerprintIdentity
+from app.services.audio_identity import (
+    AudioIdentity,
+    ExactAudioHash,
+    FingerprintIdentity,
+    StatSnapshot,
+)
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 
 DIGEST = "ab" * 32
 STAT = (4321, 1_700_000_000_123_456_789, 98765)
 
 
-def _identity():
+def _identity() -> AudioIdentity:
     return AudioIdentity(
         exact=ExactAudioHash("pcm_sha256", DIGEST, 44100, 2, 16),
         tool_versions="ffmpeg 8.1",
@@ -32,7 +39,7 @@ def _identity():
     )
 
 
-def _track(path, *, title="Airbag", identity=None):
+def _track(path: Path, *, title: str = "Airbag", identity: AudioIdentity | None = None) -> Track:
     track = Track(
         file_path=path,
         metadata=TrackMetaData(
@@ -50,14 +57,14 @@ def _track(path, *, title="Airbag", identity=None):
     return track
 
 
-def _master(tmp_path, name="a.flac", content=b"audio bytes"):
+def _master(tmp_path: Path, name: str = "a.flac", content: bytes = b"audio bytes") -> Path:
     path = tmp_path / "lib" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
     return path
 
 
-def _stat_of(db, uuid_id):
+def _stat_of(db: OwnedTestDatabase, uuid_id: str) -> tuple[int | None, ...] | None:
     rows = sql(
         db,
         "SELECT stat_size, stat_mtime_ns, stat_inode FROM track_audio_identity WHERE uuid_id = ?",
@@ -66,7 +73,9 @@ def _stat_of(db, uuid_id):
     return None if not rows else tuple(rows[0].values())
 
 
-def test_the_helper_stores_exactly_the_stat_it_is_given_not_the_files(db, tmp_path):
+def test_the_helper_stores_exactly_the_stat_it_is_given_not_the_files(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     master = _master(tmp_path)
     track = _track(master)
 
@@ -85,7 +94,9 @@ def test_the_helper_stores_exactly_the_stat_it_is_given_not_the_files(db, tmp_pa
     assert (real.st_size, real.st_mtime_ns, real.st_ino) != STAT  # the file's own stat was not used
 
 
-def test_the_helper_inserts_the_track_its_metadata_search_row_and_identity(db, tmp_path):
+def test_the_helper_inserts_the_track_its_metadata_search_row_and_identity(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     track = _track(_master(tmp_path))
 
     with db._connection(commit=True) as conn:
@@ -122,7 +133,9 @@ def test_the_helper_inserts_the_track_its_metadata_search_row_and_identity(db, t
     assert ident == {"exact_state": "current", "exact_digest": DIGEST}
 
 
-def test_adding_a_track_leaves_another_users_tombstone_alone(db, tmp_path):
+def test_adding_a_track_leaves_another_users_tombstone_alone(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     """A re-added track clears its own tombstone (the delete would otherwise be
     sent to clients again); a tombstone another user holds for the same id is
     that user's, and stays."""
@@ -152,7 +165,9 @@ def test_adding_a_track_leaves_another_users_tombstone_alone(db, tmp_path):
     ]
 
 
-def test_adding_a_track_clears_its_owners_own_tombstone(db, tmp_path):
+def test_adding_a_track_clears_its_owners_own_tombstone(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     track = _track(_master(tmp_path))
     sql(
         db,
@@ -176,7 +191,7 @@ def test_adding_a_track_clears_its_owners_own_tombstone(db, tmp_path):
     )
 
 
-def test_a_none_stat_is_stored_as_unknown_never_zero(db, tmp_path):
+def test_a_none_stat_is_stored_as_unknown_never_zero(db: OwnedTestDatabase, tmp_path: Path) -> None:
     track = _track(_master(tmp_path))
 
     with db._connection(commit=True) as conn:
@@ -192,14 +207,16 @@ def test_a_none_stat_is_stored_as_unknown_never_zero(db, tmp_path):
     assert _stat_of(db, track.uuid_id) == (None, None, None)
 
 
-def test_stat_is_a_required_keyword():
+def test_stat_is_a_required_keyword() -> None:
     params = inspect.signature(Database._insert_track_in).parameters
     for name in ("owner_id", "fingerprinter_present", "stat", "file_size"):
         assert params[name].kind is inspect.Parameter.KEYWORD_ONLY, name
         assert params[name].default is inspect.Parameter.empty, name
 
 
-def test_the_helper_leaves_the_transaction_to_its_caller(db, tmp_path):
+def test_the_helper_leaves_the_transaction_to_its_caller(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     """It never commits: the caller's rollback leaves no row behind."""
     track = _track(_master(tmp_path))
 
@@ -225,7 +242,9 @@ def test_the_helper_leaves_the_transaction_to_its_caller(db, tmp_path):
     assert sql(db, "SELECT uuid_id FROM track_audio_identity") == []
 
 
-def test_the_helper_raises_where_add_track_answers_false(db, tmp_path):
+def test_the_helper_raises_where_add_track_answers_false(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     """A malformed carried print raises out of the helper; through
     add_track the same failure is ``False`` with nothing stored."""
     bad = AudioIdentity(
@@ -251,7 +270,7 @@ def test_the_helper_raises_where_add_track_answers_false(db, tmp_path):
     assert sql(db, "SELECT uuid_id FROM tracks") == []
 
 
-def test_add_track_still_stores_the_masters_stat(db, tmp_path):
+def test_add_track_still_stores_the_masters_stat(db: OwnedTestDatabase, tmp_path: Path) -> None:
     master = _master(tmp_path)
     track = _track(master)
 
@@ -261,7 +280,9 @@ def test_add_track_still_stores_the_masters_stat(db, tmp_path):
     assert _stat_of(db, track.uuid_id) == (st.st_size, st.st_mtime_ns, st.st_ino)
 
 
-def test_add_track_takes_the_stat_before_it_holds_the_write_lock(db, tmp_path, monkeypatch):
+def test_add_track_takes_the_stat_before_it_holds_the_write_lock(
+    db: OwnedTestDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The stat is taken before the transaction. Proof: while it is taken,
     another connection can still start a write transaction."""
     master = _master(tmp_path)
@@ -269,7 +290,7 @@ def test_add_track_takes_the_stat_before_it_holds_the_write_lock(db, tmp_path, m
     real = audio_identity.stat_snapshot
     seen = []
 
-    def probing_stat(path):
+    def probing_stat(path: str | Path) -> StatSnapshot | None:
         other = sqlite3.connect(db.context.database_path, timeout=0)
         try:
             other.execute("BEGIN IMMEDIATE")

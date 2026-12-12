@@ -5,19 +5,24 @@
 space has its own code, never 0.
 """
 
+from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
+from typing import NoReturn
 
-from tests.jobs_api_fixtures import _post_job
+from tests.jobs_api_fixtures import HeldClient, _post_job
 from tests.test_jobs_api import _add_track_with_file
 
 MIB = 1024 * 1024
 
 
-def _disk(client, fn):
+def _disk(client: HeldClient, fn: Callable[[Path], object]) -> None:
     client.app.state.conversion_orchestrator.storage_ledger._disk_usage = fn
 
 
-def test_a_conversion_without_room_answers_507_with_the_typed_envelope(held_client, tmp_path):
+def test_a_conversion_without_room_answers_507_with_the_typed_envelope(
+    held_client: HeldClient, tmp_path: Path
+) -> None:
     client = held_client
     track = _add_track_with_file(client, tmp_path, codec="flac")
     _disk(client, lambda _p: SimpleNamespace(free=1))
@@ -40,11 +45,13 @@ def test_a_conversion_without_room_answers_507_with_the_typed_envelope(held_clie
     assert client.get("/jobs").json()["data"] == []
 
 
-def test_unknown_free_space_answers_507_with_available_null(held_client, tmp_path):
+def test_unknown_free_space_answers_507_with_available_null(
+    held_client: HeldClient, tmp_path: Path
+) -> None:
     client = held_client
     track = _add_track_with_file(client, tmp_path, codec="flac")
 
-    def unreadable(path):
+    def unreadable(path: Path) -> NoReturn:
         raise OSError(5, "I/O error", str(path))
 
     _disk(client, unreadable)
@@ -59,7 +66,9 @@ def test_unknown_free_space_answers_507_with_available_null(held_client, tmp_pat
     assert client.held.submitted == []
 
 
-def test_a_refusal_carries_no_figure_that_moves_with_other_users(held_client, tmp_path):
+def test_a_refusal_carries_no_figure_that_moves_with_other_users(
+    held_client: HeldClient, tmp_path: Path
+) -> None:
     """The caller learns what is needed, never the free room, which moves with
     other users' reservations."""
     from app.services.storage_ledger import CONVERSION

@@ -10,13 +10,17 @@ something else and stays for later.
 """
 
 import os
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 import app.services.journal_recovery as journal_recovery
+from app.models.track import Track
 from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.track_locks import TrackLocks
 from tests.identity_editor_fixtures import SpyWakeup, _identity, _settle
+from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _db
 
@@ -24,7 +28,7 @@ STAGED = b"the master with the saved tags"
 ORIGINAL = b"the master with the old tags"
 
 
-def _world(tmp_path):
+def _world(tmp_path: Path) -> tuple[OwnedTestDatabase, Path, Path, Path, Track, dict | None]:
     music = tmp_path / "music"
     root = music / "owner"
     root.mkdir(parents=True)
@@ -40,7 +44,7 @@ def _world(tmp_path):
     return db, music, master, temp, track, before
 
 
-def test_an_in_place_row_with_its_staged_copy_is_replayed_in_one_idle_pass(tmp_path):
+def test_an_in_place_row_with_its_staged_copy_is_replayed_in_one_idle_pass(tmp_path: Path) -> None:
     db, music, master, temp, track, before = _world(tmp_path)
     db.insert_journal_entry("inplace", track.uuid_id, str(master), None, str(temp))
     wakeup = SpyWakeup(db, track.uuid_id)
@@ -57,7 +61,9 @@ def test_an_in_place_row_with_its_staged_copy_is_replayed_in_one_idle_pass(tmp_p
 
 
 @pytest.mark.parametrize("intent", ["relocate", "convert"])
-def test_a_relocate_or_convert_row_with_its_staged_copy_is_still_kept(tmp_path, intent):
+def test_a_relocate_or_convert_row_with_its_staged_copy_is_still_kept(
+    tmp_path: Path, intent: str
+) -> None:
     db, music, master, temp, track, before = _world(tmp_path)
     new_path = str(master.with_suffix(".flac")) if intent == "relocate" else None
     db.insert_journal_entry(intent, track.uuid_id, str(master), new_path, str(temp))
@@ -70,7 +76,7 @@ def test_a_relocate_or_convert_row_with_its_staged_copy_is_still_kept(tmp_path, 
     assert _identity(db, track.uuid_id) == before
 
 
-def test_an_in_place_row_is_kept_while_the_track_lock_is_held(tmp_path):
+def test_an_in_place_row_is_kept_while_the_track_lock_is_held(tmp_path: Path) -> None:
     db, music, master, temp, track, before = _world(tmp_path)
     db.insert_journal_entry("inplace", track.uuid_id, str(master), None, str(temp))
     locks = TrackLocks()
@@ -84,12 +90,12 @@ def test_an_in_place_row_is_kept_while_the_track_lock_is_held(tmp_path):
 
 
 def test_a_refused_replay_keeps_the_row_and_is_logged_once_over_two_passes(
-    tmp_path, monkeypatch, caplog
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     db, music, master, temp, track, before = _world(tmp_path)
     db.insert_journal_entry("inplace", track.uuid_id, str(master), None, str(temp))
 
-    def refused(temp_path, target):
+    def refused(temp_path: Path, target: Path) -> NoReturn:
         raise PermissionError(os.strerror(13))
 
     monkeypatch.setattr(journal_recovery, "replay_staged_copy", refused)

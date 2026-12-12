@@ -11,16 +11,18 @@ Replies here echo the request's own credentials back, the worst case for a leak.
 
 import itertools
 import logging
+from collections.abc import Callable
 from urllib.parse import parse_qsl, quote, quote_plus
 
 import httpx
 import pytest
 
-from app.services.lastfm_client import AnswerKind, LastfmClient
+from app.services.lastfm_client import Answer, AnswerKind, LastfmClient
 from tests import lastfm_secrets as planted
 from tests.lastfm_fake import (
     ChunkStream,
     FakeLastfm,
+    Reply,
     make_config,
     ok_now_playing,
     ok_scrobbles,
@@ -33,14 +35,14 @@ from tests.lastfm_fake import (
 ROW = {"artist": "A", "track": "T", "timestamp": 1700000000}
 
 
-def _secret_forms(values):
+def _secret_forms(values: list[str]) -> set[str]:
     forms = set()
     for value in values:
         forms |= {value, quote(value, safe=""), quote_plus(value)}
     return forms
 
 
-def _echo(status: int, code: int | None):
+def _echo(status: int, code: int | None) -> Callable[[httpx.Request], httpx.Response]:
     """A reply that repeats every credential of the request it answers."""
 
     def reply(request: httpx.Request) -> httpx.Response:
@@ -60,7 +62,7 @@ def _echo(status: int, code: int | None):
     return reply
 
 
-def _run(call: str, *replies):
+def _run(call: str, *replies: Reply) -> tuple[Answer, str | None]:
     fake = FakeLastfm(*replies)
     client = LastfmClient(make_config(), transport=fake.transport)
     calls = {
@@ -79,12 +81,12 @@ def _run(call: str, *replies):
 CALLS = ["getToken", "getSession", "scrobble", "nowPlaying"]
 
 
-def _ours(caplog):
+def _ours(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     """The client's own lines (httpx adds its own INFO line per request, scanned too)."""
     return [r for r in caplog.records if r.name == "uvicorn.error"]
 
 
-def _assert_clean(caplog, sig):
+def _assert_clean(caplog: pytest.LogCaptureFixture, sig: str | None) -> None:
     secrets = list(planted.ALL) + ([sig] if sig else [])
     planted.assert_no_secret(caplog.text, "captured logs", secrets=_secret_forms(secrets))
     for record in caplog.records:
@@ -95,7 +97,9 @@ def _assert_clean(caplog, sig):
 
 
 @pytest.mark.parametrize("call", ["scrobble", "nowPlaying"])
-def test_a_rejected_track_call_is_logged_once_with_status_code_and_a_redacted_reply(caplog, call):
+def test_a_rejected_track_call_is_logged_once_with_status_code_and_a_redacted_reply(
+    caplog: pytest.LogCaptureFixture, call: str
+) -> None:
     caplog.set_level(logging.DEBUG)
 
     answer, sig = _run(call, _echo(400, 13))
@@ -113,7 +117,7 @@ def test_a_rejected_track_call_is_logged_once_with_status_code_and_a_redacted_re
 
 
 @pytest.mark.parametrize("call", ["getToken", "getSession"])
-def test_an_auth_reply_body_is_never_logged(caplog, call):
+def test_an_auth_reply_body_is_never_logged(caplog: pytest.LogCaptureFixture, call: str) -> None:
     caplog.set_level(logging.DEBUG)
 
     answer, sig = _run(call, _echo(403, 13))
@@ -126,7 +130,9 @@ def test_an_auth_reply_body_is_never_logged(caplog, call):
 
 @pytest.mark.parametrize("call", CALLS)
 @pytest.mark.parametrize("code", [8, 9, 10, 26, 29, 99])
-def test_every_failed_answer_is_logged_without_a_secret(caplog, call, code):
+def test_every_failed_answer_is_logged_without_a_secret(
+    caplog: pytest.LogCaptureFixture, call: str, code: int
+) -> None:
     caplog.set_level(logging.DEBUG)
 
     answer, sig = _run(call, _echo(200, code))
@@ -139,7 +145,9 @@ def test_every_failed_answer_is_logged_without_a_secret(caplog, call, code):
 
 @pytest.mark.parametrize("call", CALLS)
 @pytest.mark.parametrize("status", [302, 429, 502])
-def test_a_status_try_later_is_logged_without_a_secret(caplog, call, status):
+def test_a_status_try_later_is_logged_without_a_secret(
+    caplog: pytest.LogCaptureFixture, call: str, status: int
+) -> None:
     caplog.set_level(logging.DEBUG)
 
     answer, sig = _run(call, _echo(status, None))
@@ -154,7 +162,9 @@ def test_a_status_try_later_is_logged_without_a_secret(caplog, call, status):
 @pytest.mark.parametrize(
     "error", [httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError]
 )
-def test_an_exception_is_logged_by_its_class_only(caplog, call, error):
+def test_an_exception_is_logged_by_its_class_only(
+    caplog: pytest.LogCaptureFixture, call: str, error: type[httpx.TransportError]
+) -> None:
     caplog.set_level(logging.DEBUG)
     message = (
         f"failed https://ws.audioscrobbler.com/2.0/?api_key={planted.API_KEY}&sk={planted.SESSION_KEY}"
@@ -171,10 +181,10 @@ def test_an_exception_is_logged_by_its_class_only(caplog, call, error):
     _assert_clean(caplog, sig)
 
 
-def test_an_unreadable_reply_is_logged_without_a_secret(caplog):
+def test_an_unreadable_reply_is_logged_without_a_secret(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
 
-    def garbage(request):
+    def garbage(request: httpx.Request) -> httpx.Response:
         return xml_reply(b"\xff\xfe not xml " + request.content)
 
     answer, sig = _run("scrobble", garbage)
@@ -184,10 +194,10 @@ def test_an_unreadable_reply_is_logged_without_a_secret(caplog):
     _assert_clean(caplog, sig)
 
 
-def test_an_abandoned_reply_is_logged_without_a_secret(caplog):
+def test_an_abandoned_reply_is_logged_without_a_secret(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
 
-    def huge(request):
+    def huge(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, stream=ChunkStream(itertools.repeat(request.content * 64, 4096)))
 
     answer, sig = _run("nowPlaying", huge)
@@ -206,7 +216,9 @@ def test_an_abandoned_reply_is_logged_without_a_secret(caplog):
         ("nowPlaying", ok_now_playing()),
     ],
 )
-def test_an_ok_answer_logs_nothing(caplog, call, reply):
+def test_an_ok_answer_logs_nothing(
+    caplog: pytest.LogCaptureFixture, call: str, reply: httpx.Response
+) -> None:
     caplog.set_level(logging.DEBUG)
 
     answer, _ = _run(call, reply)

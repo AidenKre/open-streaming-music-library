@@ -10,6 +10,7 @@ from tests.lastfm_sender_rig import (
     DAY_S,
     NOW_S,
     WALL_MS,
+    SenderRig,
     connect_user,
     queue_row,
     row,
@@ -21,7 +22,9 @@ from tests.rows import must
 @pytest.mark.parametrize(
     "status,code", [("sent", None), ("ignored", "1"), ("failed", "13"), ("dropped", "no_answer")]
 )
-def test_a_terminal_row_is_kept_30_days_then_deleted(rig, status, code):
+def test_a_terminal_row_is_kept_30_days_then_deleted(
+    rig: SenderRig, status: str, code: str | None
+) -> None:
     ana = connect_user(rig, "ana")
     kept = queue_row(rig, ana, status=status, code=code, done_at=WALL_MS - 30 * DAY_MS)
     gone = queue_row(rig, ana, status=status, code=code, done_at=WALL_MS - 30 * DAY_MS - 1)
@@ -32,7 +35,7 @@ def test_a_terminal_row_is_kept_30_days_then_deleted(rig, status, code):
     assert row(rig, gone) is None
 
 
-def test_a_pending_row_is_never_deleted_by_the_30_day_rule(rig):
+def test_a_pending_row_is_never_deleted_by_the_30_day_rule(rig: SenderRig) -> None:
     ana = connect_user(rig, "ana", opted_in=False)
     pending = queue_row(
         rig, ana, listened_at_s=NOW_S - 13 * DAY_S, created_at=WALL_MS - 40 * DAY_MS
@@ -43,7 +46,7 @@ def test_a_pending_row_is_never_deleted_by_the_30_day_rule(rig):
     assert must(row(rig, pending))["status"] == "pending"
 
 
-def test_a_listen_more_than_14_days_old_is_dropped_too_old_and_not_sent(rig):
+def test_a_listen_more_than_14_days_old_is_dropped_too_old_and_not_sent(rig: SenderRig) -> None:
     ana = connect_user(rig, "ana")
     old = queue_row(rig, ana, listened_at_s=NOW_S - 14 * DAY_S - 1)
     edge = queue_row(rig, ana, listened_at_s=NOW_S - 14 * DAY_S)
@@ -61,7 +64,7 @@ def test_a_listen_more_than_14_days_old_is_dropped_too_old_and_not_sent(rig):
     assert must(row(rig, edge))["status"] == "sent"
 
 
-def test_the_retention_rules_cover_every_user_whether_served_or_not(rig):
+def test_the_retention_rules_cover_every_user_whether_served_or_not(rig: SenderRig) -> None:
     ana = connect_user(rig, "ana", needs_reconnect=True)
     ben = connect_user(rig, "ben", opted_in=False)
     old_ana = queue_row(rig, ana, listened_at_s=NOW_S - 20 * DAY_S)
@@ -75,7 +78,7 @@ def test_the_retention_rules_cover_every_user_whether_served_or_not(rig):
     assert rig.fake.requests == []
 
 
-def test_retention_runs_while_the_server_is_stopped(rig):
+def test_retention_runs_while_the_server_is_stopped(rig: SenderRig) -> None:
     ana = connect_user(rig, "ana")
     old = queue_row(rig, ana, listened_at_s=NOW_S - 15 * DAY_S)
     done = queue_row(rig, ana, status="sent", done_at=WALL_MS - 31 * DAY_MS)
@@ -87,7 +90,7 @@ def test_retention_runs_while_the_server_is_stopped(rig):
     assert row(rig, done) is None
 
 
-def test_a_too_old_row_is_itself_deleted_30_days_after_it_was_dropped(rig):
+def test_a_too_old_row_is_itself_deleted_30_days_after_it_was_dropped(rig: SenderRig) -> None:
     ana = connect_user(rig, "ana", opted_in=False)
     old = queue_row(rig, ana, listened_at_s=NOW_S - 15 * DAY_S)
     rig.sender.run_pass()
@@ -102,7 +105,7 @@ def test_a_too_old_row_is_itself_deleted_30_days_after_it_was_dropped(rig):
     assert row(rig, old) is None
 
 
-def test_the_30_day_edge_is_pinned_to_the_second(rig):
+def test_the_30_day_edge_is_pinned_to_the_second(rig: SenderRig) -> None:
     """Pruning runs at most once a minute, so the clock is moved past that gate
     first; then a row one second inside the 30 days stays and a row one second
     outside goes, in the same pass."""
@@ -122,11 +125,11 @@ def test_the_30_day_edge_is_pinned_to_the_second(rig):
     assert row(rig, outside) is None
 
 
-def _count_prunes(rig, monkeypatch):
-    calls = []
+def _count_prunes(rig: SenderRig, monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    calls: list[object] = []
     real = rig.db.prune_lastfm_outbox
 
-    def spy(*args, **kwargs):
+    def spy(*args: object, **kwargs: object) -> None:
         calls.append(args[0])
         return real(*args, **kwargs)
 
@@ -134,7 +137,9 @@ def _count_prunes(rig, monkeypatch):
     return calls
 
 
-def test_the_outbox_is_pruned_on_the_first_pass_and_then_at_most_once_a_minute(rig, monkeypatch):
+def test_the_outbox_is_pruned_on_the_first_pass_and_then_at_most_once_a_minute(
+    rig: SenderRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = _count_prunes(rig, monkeypatch)
 
     rig.sender.run_pass()
@@ -150,7 +155,9 @@ def test_the_outbox_is_pruned_on_the_first_pass_and_then_at_most_once_a_minute(r
     assert len(calls) == 2
 
 
-def test_a_wall_clock_set_back_does_not_stop_the_pruning(rig, monkeypatch):
+def test_a_wall_clock_set_back_does_not_stop_the_pruning(
+    rig: SenderRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = _count_prunes(rig, monkeypatch)
     rig.sender.run_pass()
 

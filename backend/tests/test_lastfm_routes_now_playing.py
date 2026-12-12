@@ -8,6 +8,7 @@ route and disconnect to the sender's notices. The route itself never contacts
 Last.fm (the fake has no reply queued)."""
 
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -15,6 +16,7 @@ from app.services import lastfm_sender
 from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_routes import (
     BASE,
+    OpenAppClient,
     admin_id,
     open_rig,
     second_user,
@@ -27,7 +29,9 @@ PATH = f"{BASE}/now-playing"
 
 
 @pytest.mark.parametrize("server_state", ["running", "stopped"])
-def test_the_route_answers_202_with_no_body(lastfm_app_client, server_state):
+def test_the_route_answers_202_with_no_body(
+    lastfm_app_client: OpenAppClient, server_state: str
+) -> None:
     with open_rig(lastfm_app_client, server_state) as rig:
         response = rig.client.post(PATH, json={"track_uuid": str(uuid.uuid4())})
 
@@ -36,7 +40,9 @@ def test_the_route_answers_202_with_no_body(lastfm_app_client, server_state):
         assert rig.fake.requests == []
 
 
-def test_while_running_the_notice_is_handed_to_the_sender_for_the_caller(lastfm_app_client):
+def test_while_running_the_notice_is_handed_to_the_sender_for_the_caller(
+    lastfm_app_client: OpenAppClient,
+) -> None:
     with open_rig(lastfm_app_client) as rig:
         track = str(uuid.uuid4())
         bea, headers = second_user(rig)
@@ -47,7 +53,7 @@ def test_while_running_the_notice_is_handed_to_the_sender_for_the_caller(lastfm_
         assert rig.noticed == [(admin_id(rig), track), (bea, track)]
 
 
-def test_the_uuid_is_kept_in_its_canonical_form(lastfm_app_client):
+def test_the_uuid_is_kept_in_its_canonical_form(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client) as rig:
         track = uuid.uuid4()
 
@@ -56,13 +62,13 @@ def test_the_uuid_is_kept_in_its_canonical_form(lastfm_app_client):
         assert rig.noticed == [(admin_id(rig), str(track))]
 
 
-def test_while_stopped_nothing_is_kept(lastfm_app_client):
+def test_while_stopped_nothing_is_kept(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client, "stopped") as rig:
         assert rig.client.post(PATH, json={"track_uuid": str(uuid.uuid4())}).status_code == 202
         assert rig.noticed == []
 
 
-def test_after_a_run_time_stop_nothing_is_kept(lastfm_app_client):
+def test_after_a_run_time_stop_nothing_is_kept(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client) as rig:
         rig.state.stop("test")
 
@@ -70,7 +76,7 @@ def test_after_a_run_time_stop_nothing_is_kept(lastfm_app_client):
         assert rig.noticed == []
 
 
-def test_while_off_the_route_is_403_lastfm_disabled(lastfm_app_client):
+def test_while_off_the_route_is_403_lastfm_disabled(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client, "off") as rig:
         response = rig.client.post(PATH, json={"track_uuid": str(uuid.uuid4())})
 
@@ -80,7 +86,9 @@ def test_while_off_the_route_is_403_lastfm_disabled(lastfm_app_client):
         assert rig.noticed == []
 
 
-def test_the_answer_never_says_whether_anything_will_be_sent(lastfm_app_client, tmp_path):
+def test_the_answer_never_says_whether_anything_will_be_sent(
+    lastfm_app_client: OpenAppClient, tmp_path: Path
+) -> None:
     with open_rig(lastfm_app_client) as rig:
         admin = admin_id(rig)
         bea, bea_headers = second_user(rig)
@@ -88,7 +96,7 @@ def test_the_answer_never_says_whether_anything_will_be_sent(lastfm_app_client, 
         bea_track = add_track(rig, tmp_path, bea)
         answers = []
 
-        def ask(track, headers=None):
+        def ask(track: str, headers: dict[str, str] | None = None) -> None:
             response = rig.client.post(PATH, json={"track_uuid": track}, headers=headers)
             answers.append((response.status_code, response.content))
 
@@ -120,7 +128,9 @@ def test_the_answer_never_says_whether_anything_will_be_sent(lastfm_app_client, 
     ],
     ids=["array", "missing", "number", "null", "not-a-uuid", "empty", "not-json"],
 )
-def test_a_body_that_is_not_a_track_uuid_is_422_and_keeps_nothing(lastfm_app_client, body):
+def test_a_body_that_is_not_a_track_uuid_is_422_and_keeps_nothing(
+    lastfm_app_client: OpenAppClient, body: bytes
+) -> None:
     with open_rig(lastfm_app_client) as rig:
         response = rig.client.post(PATH, content=body, headers={"Content-Type": "application/json"})
 
@@ -129,7 +139,7 @@ def test_a_body_that_is_not_a_track_uuid_is_422_and_keeps_nothing(lastfm_app_cli
         assert rig.noticed == []
 
 
-def test_an_oversized_body_is_413(lastfm_app_client):
+def test_an_oversized_body_is_413(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client) as rig:
         body = b'{"track_uuid": "%s", "pad": "%s"}' % (str(uuid.uuid4()).encode(), b"x" * 5000)
 
@@ -139,7 +149,7 @@ def test_an_oversized_body_is_413(lastfm_app_client):
         assert rig.noticed == []
 
 
-def test_unknown_keys_are_ignored(lastfm_app_client):
+def test_unknown_keys_are_ignored(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client) as rig:
         track = str(uuid.uuid4())
 
@@ -149,7 +159,7 @@ def test_unknown_keys_are_ignored(lastfm_app_client):
         assert rig.noticed == [(admin_id(rig), track)]
 
 
-def test_without_a_session_the_route_is_401(lastfm_app_client):
+def test_without_a_session_the_route_is_401(lastfm_app_client: OpenAppClient) -> None:
     with open_rig(lastfm_app_client) as rig:
         rig.client.headers.pop("Authorization")
 
@@ -163,15 +173,15 @@ def test_without_a_session_the_route_is_401(lastfm_app_client):
 
 
 @pytest.fixture
-def fake_sender(monkeypatch):
+def fake_sender(monkeypatch: pytest.MonkeyPatch) -> type[FakeSender]:
     FakeSender.instances = []
     monkeypatch.setattr(lastfm_sender, "ScrobbleSender", FakeSender)
     return FakeSender
 
 
 def test_startup_hands_the_route_and_disconnect_to_the_senders_notices(
-    lastfm_app_client, fake_sender
-):
+    lastfm_app_client: OpenAppClient, fake_sender: type[FakeSender]
+) -> None:
     with lastfm_app_client(env=valid_env(**SENDER_ON)) as client:
         [sender] = fake_sender.instances
         track = str(uuid.uuid4())
@@ -186,8 +196,8 @@ def test_startup_hands_the_route_and_disconnect_to_the_senders_notices(
 
 
 def test_without_a_sender_the_route_still_answers_202_and_keeps_nothing(
-    lastfm_app_client, fake_sender
-):
+    lastfm_app_client: OpenAppClient, fake_sender: type[FakeSender]
+) -> None:
     with lastfm_app_client(env=valid_env()) as client:  # the sender is switched off
         assert client.post(PATH, json={"track_uuid": str(uuid.uuid4())}).status_code == 202
         assert fake_sender.instances == []

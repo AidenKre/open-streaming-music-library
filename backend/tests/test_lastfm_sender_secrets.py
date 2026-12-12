@@ -4,13 +4,15 @@ and at most 4 KiB of the reply, through the one redaction helper. Made-up
 values only."""
 
 import logging
+from collections.abc import Callable
+from pathlib import Path
 
 import httpx
 import pytest
 
 from tests import lastfm_secrets as planted
 from tests.lastfm_fake import failed, ok_scrobbles, scrobble_result, xml_reply
-from tests.lastfm_sender_rig import NOW_S, connect_user, queue_row, session_key_for
+from tests.lastfm_sender_rig import NOW_S, SenderRig, connect_user, queue_row, session_key_for
 from tests.lastfm_sender_rig import echo_secrets as _echo
 
 ANSWERS = {
@@ -28,8 +30,12 @@ ANSWERS = {
 
 @pytest.mark.parametrize("answer", ANSWERS.values(), ids=ANSWERS.keys())
 def test_no_answer_puts_a_secret_in_a_log_or_the_database_file(
-    tmp_path, rig, caplog, capsys, answer
-):
+    tmp_path: Path,
+    rig: SenderRig,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    answer: Callable[[], httpx.Response | BaseException],
+) -> None:
     caplog.set_level(logging.DEBUG)
     ana = connect_user(rig, "ana")
     queue_row(rig, ana, listened_at_s=NOW_S - 100)
@@ -50,7 +56,9 @@ def test_no_answer_puts_a_secret_in_a_log_or_the_database_file(
                 assert secret.encode() not in data, f"secret #{index} is in the database file"
 
 
-def test_an_undecryptable_key_leaks_nothing(rig, caplog):
+def test_an_undecryptable_key_leaks_nothing(
+    rig: SenderRig, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
     ana = connect_user(rig, "ana", session_key_enc="gAAAAA-garbage-" + planted.SESSION_KEY)
     queue_row(rig, ana)
@@ -61,7 +69,9 @@ def test_an_undecryptable_key_leaks_nothing(rig, caplog):
     assert rig.fake.requests == []
 
 
-def test_a_failed_request_logs_status_code_and_at_most_4_kib_of_the_reply(rig, caplog):
+def test_a_failed_request_logs_status_code_and_at_most_4_kib_of_the_reply(
+    rig: SenderRig, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
     ana = connect_user(rig, "ana")
     queue_row(rig, ana)

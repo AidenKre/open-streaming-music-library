@@ -9,12 +9,17 @@ test_owner_isolation, test_track_editor and test_conversion; this file adds
 the staging cases for a non-admin owner.
 """
 
+from pathlib import Path
+
 from app.library import Library
 from app.services.conversion import reconcile_conversion_jobs
+from tests.database_fixtures import OwnedTestDatabase
 from tests.owned_database import add_test_user
 
 
-def test_a_second_users_journal_owned_temp_is_kept_and_their_orphans_swept(db, tmp_path):
+def test_a_second_users_journal_owned_temp_is_kept_and_their_orphans_swept(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     sam = Library(db, add_test_user(db, "sam"))
     staging = tmp_path / ".staging"
     staging.mkdir()

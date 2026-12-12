@@ -6,7 +6,9 @@ operator line for a pass that recorded something."""
 import logging
 import threading
 import uuid
+from collections.abc import Callable
 from pathlib import Path
+from typing import NoReturn, NotRequired, TypedDict, Unpack, overload
 from unittest.mock import MagicMock
 
 import pytest
@@ -15,11 +17,18 @@ from fastapi.testclient import TestClient
 from app.database import DatabaseContext
 from app.database.core import track_path_values
 from app.database.database import Database
-from app.database.size_pass_queries import SizePassQueriesPart
+from app.database.size_pass_queries import (
+    ChangedSize,
+    FoundSize,
+    KnownSize,
+    MissingSize,
+    SizePassQueriesPart,
+)
 from app.models import Track, TrackMetaData
 from app.services.settle_check import SETTLE_WINDOW_S, Refresh, SettleCheck, make_settle_refresh
 from app.services.size_pass import SIZE_CHECK_GAP_S, SIZE_PASS_BATCH, SIZE_PASS_INTERVAL_S, SizePass
 from app.services.track_locks import TrackLocks
+from tests.conftest import ConfigureApp
 from tests.identity_rows import DIGEST
 from tests.manual_clock import ManualClock
 from tests.owned_database import add_test_user
@@ -33,8 +42,25 @@ class _SizeDatabase(Database, SizePassQueriesPart):
     """The product's database with the size pass's queries mixed in."""
 
 
+class _MissingKeywords(TypedDict):
+    limit: int
+    last_owner: NotRequired[int | None]
+    resume: NotRequired[dict[int, int] | None]
+
+
+class _KnownKeywords(TypedDict):
+    limit: int
+    after_id: int
+
+
+class _SizePassOptions(TypedDict, total=False):
+    interval_s: float
+    batch: int
+    clock: Callable[[], float]
+
+
 @pytest.fixture
-def sizes_db(tmp_path):
+def sizes_db(tmp_path: Path) -> _SizeDatabase:
     database = _SizeDatabase(
         DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL)
     )
@@ -42,12 +68,12 @@ def sizes_db(tmp_path):
     return database
 
 
-def _size_pass(db, **kwargs):
+def _size_pass(db: _SizeDatabase, **kwargs: Unpack[_SizePassOptions]) -> SizePass:
     """The size pass with a real settle check that is never started."""
     return SizePass(db, settle_check=_settle_check(ManualClock())[0], **kwargs)
 
 
-def _track(db, owner, path, *, size=None):
+def _track(db: _SizeDatabase, owner: int, path: Path, *, size: int | None = None) -> str:
     uuid_id = str(uuid.uuid4())
     sql_exec(
         db,
@@ -64,11 +90,11 @@ def _file(directory: Path, name: str, size: int) -> Path:
     return path
 
 
-def _size_of(db, uuid_id):
+def _size_of(db: _SizeDatabase, uuid_id: str) -> int | None:
     return sql_rows(db, "SELECT file_size FROM tracks WHERE uuid_id = ?", (uuid_id,))[0][0]
 
 
-def _plant_journal(db, uuid_id, owner):
+def _plant_journal(db: _SizeDatabase, uuid_id: str, owner: int) -> None:
     sql_exec(
         db,
         "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES "
@@ -77,22 +103,26 @@ def _plant_journal(db, uuid_id, owner):
     )
 
 
-def _owners(db, count):
+def _owners(db: _SizeDatabase, count: int) -> list[int]:
     return [add_test_user(db, f"owner{i}") for i in range(count)]
 
 
-def test_the_check_needs_a_settle_check_and_the_database_has_no_second_size_writer(sizes_db):
+def test_the_check_needs_a_settle_check_and_the_database_has_no_second_size_writer(
+    sizes_db: _SizeDatabase,
+) -> None:
     with pytest.raises(TypeError):
         SizePass(sizes_db)
     assert not hasattr(sizes_db, "remeasure_changed_tracks")
 
 
-def test_the_constants_are_the_specified_ones():
+def test_the_constants_are_the_specified_ones() -> None:
     assert SIZE_PASS_BATCH == 500
     assert SIZE_PASS_INTERVAL_S == 60.0
 
 
-def test_a_pass_fills_the_unknown_sizes_and_leaves_the_known_ones(sizes_db, tmp_path):
+def test_a_pass_fills_the_unknown_sizes_and_leaves_the_known_ones(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     unknown = _track(sizes_db, owner, _file(tmp_path, "a.flac", 11))
     known = _track(sizes_db, owner, _file(tmp_path, "b.flac", 5), size=5)
@@ -103,11 +133,13 @@ def test_a_pass_fills_the_unknown_sizes_and_leaves_the_known_ones(sizes_db, tmp_
     assert _size_of(sizes_db, known) == 5
 
 
-def _owner_reads(statements):
+def _owner_reads(statements: list[str]) -> list[str]:
     return [s for s in statements if s.startswith("SELECT t.id")]
 
 
-def test_the_read_goes_per_owner_through_the_size_index_and_scans_no_tracks(sizes_db, tmp_path):
+def test_the_read_goes_per_owner_through_the_size_index_and_scans_no_tracks(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     first, second = _owners(sizes_db, 2)
     _track(sizes_db, first, tmp_path / "a.flac")
     _track(sizes_db, second, tmp_path / "b.flac")
@@ -133,7 +165,9 @@ def test_the_read_goes_per_owner_through_the_size_index_and_scans_no_tracks(size
         conn.close()
 
 
-def test_the_resumed_read_goes_through_the_size_index_without_a_scan_or_a_sort(sizes_db, tmp_path):
+def test_the_resumed_read_goes_through_the_size_index_without_a_scan_or_a_sort(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     first, second = _owners(sizes_db, 2)
     _track(sizes_db, first, tmp_path / "a.flac")
     _track(sizes_db, first, tmp_path / "b.flac")
@@ -159,11 +193,13 @@ def test_the_resumed_read_goes_through_the_size_index_without_a_scan_or_a_sort(s
         conn.close()
 
 
-def _served(rows):
+def _served(rows: list[MissingSize]) -> list[tuple[int, str]]:
     return [(owner, Path(path).name) for owner, _uuid, path, _revision in rows]
 
 
-def test_owners_are_read_in_id_order_up_to_the_limit_in_total(sizes_db, tmp_path):
+def test_owners_are_read_in_id_order_up_to_the_limit_in_total(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     one, two, three = _owners(sizes_db, 3)
     for owner, label in ((three, "c"), (one, "a"), (two, "b")):
         for n in range(2):
@@ -176,7 +212,9 @@ def test_owners_are_read_in_id_order_up_to_the_limit_in_total(sizes_db, tmp_path
     ]
 
 
-def test_the_read_starts_above_the_last_owner_and_wraps_to_the_lowest_ids(sizes_db, tmp_path):
+def test_the_read_starts_above_the_last_owner_and_wraps_to_the_lowest_ids(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     one, two, three = _owners(sizes_db, 3)
     for owner, label in ((one, "a"), (two, "b"), (three, "c")):
         for n in range(2):
@@ -202,7 +240,7 @@ def test_the_read_starts_above_the_last_owner_and_wraps_to_the_lowest_ids(sizes_
     ]
 
 
-def test_a_user_being_deleted_is_not_served(sizes_db, tmp_path):
+def test_a_user_being_deleted_is_not_served(sizes_db: _SizeDatabase, tmp_path: Path) -> None:
     leaving, staying = _owners(sizes_db, 2)
     _track(sizes_db, leaving, tmp_path / "a.flac")
     _track(sizes_db, staying, tmp_path / "b.flac")
@@ -211,7 +249,9 @@ def test_a_user_being_deleted_is_not_served(sizes_db, tmp_path):
     assert _served(sizes_db.tracks_missing_size(limit=10)) == [(staying, "b.flac")]
 
 
-def test_only_owners_with_an_unknown_size_get_a_probe(sizes_db, tmp_path):
+def test_only_owners_with_an_unknown_size_get_a_probe(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     _none, known, unknown = _owners(sizes_db, 3)
     _track(sizes_db, known, tmp_path / "a.flac", size=5)
     _track(sizes_db, unknown, tmp_path / "b.flac")
@@ -222,7 +262,9 @@ def test_only_owners_with_an_unknown_size_get_a_probe(sizes_db, tmp_path):
     assert len(_owner_reads(statements)) == 1
 
 
-def test_an_owner_no_longer_listed_loses_its_resume_entry(sizes_db, tmp_path):
+def test_an_owner_no_longer_listed_loses_its_resume_entry(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     done, leaving, going_on = _owners(sizes_db, 3)
     _track(sizes_db, done, tmp_path / "a.flac", size=5)
     _track(sizes_db, leaving, tmp_path / "b.flac")
@@ -235,7 +277,9 @@ def test_an_owner_no_longer_listed_loses_its_resume_entry(sizes_db, tmp_path):
     assert list(resume) == [going_on]
 
 
-def test_a_pass_starts_after_the_last_owner_the_pass_before_served(sizes_db, tmp_path):
+def test_a_pass_starts_after_the_last_owner_the_pass_before_served(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     one, two, three = _owners(sizes_db, 3)
     paths = {}
     for owner, label in ((one, "a"), (two, "b"), (three, "c")):
@@ -251,7 +295,9 @@ def test_a_pass_starts_after_the_last_owner_the_pass_before_served(sizes_db, tmp
     assert [_size_of(sizes_db, paths[key]) for key in sorted(paths)] == [7, 7, 7, 7, 7, 7]
 
 
-def test_three_passes_in_a_row_serve_the_owners_in_turn_and_wrap_to_the_first(sizes_db, tmp_path):
+def test_three_passes_in_a_row_serve_the_owners_in_turn_and_wrap_to_the_first(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     owners = _owners(sizes_db, 5)
     tracks = {}
     for index, owner in enumerate(owners):
@@ -264,7 +310,7 @@ def test_three_passes_in_a_row_serve_the_owners_in_turn_and_wrap_to_the_first(si
     served = []
     read = sizes_db.tracks_missing_size
 
-    def spy(**kwargs):
+    def spy(**kwargs: Unpack[_MissingKeywords]) -> list[MissingSize]:
         rows = read(**kwargs)
         served.append([owner for owner, _uuid, _path, _revision in rows])
         return rows
@@ -284,7 +330,9 @@ def test_three_passes_in_a_row_serve_the_owners_in_turn_and_wrap_to_the_first(si
     assert [_size_of(sizes_db, tracks[owner]) for owner in owners] == [None, None, 5, 5, 5]
 
 
-def test_a_path_that_changed_or_a_size_filled_meanwhile_is_not_written(sizes_db, tmp_path):
+def test_a_path_that_changed_or_a_size_filled_meanwhile_is_not_written(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     moved = _track(sizes_db, owner, tmp_path / "old.flac")
     filled = _track(sizes_db, owner, tmp_path / "filled.flac")
@@ -300,9 +348,9 @@ def test_a_path_that_changed_or_a_size_filled_meanwhile_is_not_written(sizes_db,
 
     written = sizes_db.fill_track_sizes(
         [
-            (moved, str(tmp_path / "old.flac"), 0, 10),
-            (filled, str(tmp_path / "filled.flac"), 0, 10),
-            (untouched, str(tmp_path / "plain.flac"), 0, 10),
+            FoundSize(moved, str(tmp_path / "old.flac"), 0, 10),
+            FoundSize(filled, str(tmp_path / "filled.flac"), 0, 10),
+            FoundSize(untouched, str(tmp_path / "plain.flac"), 0, 10),
         ]
     )
 
@@ -312,7 +360,9 @@ def test_a_path_that_changed_or_a_size_filled_meanwhile_is_not_written(sizes_db,
     assert _size_of(sizes_db, untouched) == 10
 
 
-def test_a_size_measured_before_an_in_place_write_is_not_written_after_it(sizes_db, tmp_path):
+def test_a_size_measured_before_an_in_place_write_is_not_written_after_it(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     rewritten = _track(sizes_db, owner, _file(tmp_path, "rewritten.flac", 21))
     sql_exec(
@@ -324,7 +374,7 @@ def test_a_size_measured_before_an_in_place_write_is_not_written_after_it(sizes_
     untouched = _track(sizes_db, owner, _file(tmp_path, "untouched.flac", 22))
     fill = sizes_db.fill_track_sizes
 
-    def write_in_place_first(rows):
+    def write_in_place_first(rows: list[FoundSize]) -> int:
         # An in-place writer commits between the pass's read and its write, and could not
         # read the new file: it leaves an unknown size of its own, with the path unchanged.
         sizes_db.refresh_track_audio_properties(
@@ -346,7 +396,9 @@ def test_a_size_measured_before_an_in_place_write_is_not_written_after_it(sizes_
     assert _size_of(sizes_db, untouched) == 22
 
 
-def test_an_unreadable_file_stays_unknown_and_is_tried_again(sizes_db, tmp_path):
+def test_an_unreadable_file_stays_unknown_and_is_tried_again(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     later = _track(sizes_db, owner, tmp_path / "later.flac")
     worker = _size_pass(sizes_db)
@@ -359,7 +411,9 @@ def test_an_unreadable_file_stays_unknown_and_is_tried_again(sizes_db, tmp_path)
     assert _size_of(sizes_db, later) == 33
 
 
-def test_a_track_with_a_kept_journal_row_keeps_its_size(sizes_db, tmp_path):
+def test_a_track_with_a_kept_journal_row_keeps_its_size(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     journaled = _track(sizes_db, owner, _file(tmp_path, "other-tracks-file.flac", 44))
     _plant_journal(sizes_db, journaled, owner)
@@ -373,8 +427,8 @@ def test_a_track_with_a_kept_journal_row_keeps_its_size(sizes_db, tmp_path):
 
 
 def test_a_track_whose_edit_began_after_the_read_is_written_only_once_the_edit_is_over(
-    sizes_db, tmp_path
-):
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     editing = _track(sizes_db, owner, _file(tmp_path, "editing.flac", 66))
     (row,) = sizes_db.tracks_missing_size(limit=10)
@@ -383,21 +437,21 @@ def test_a_track_whose_edit_began_after_the_read_is_written_only_once_the_edit_i
     # The edit writes its journal row between the pass's read and its write: the file at
     # the path may be swapped at any moment, so the size measured now is left unwritten.
     _plant_journal(sizes_db, editing, owner)
-    assert sizes_db.fill_track_sizes([(uuid_id, path, revision, 66)]) == 0
+    assert sizes_db.fill_track_sizes([FoundSize(uuid_id, path, revision, 66)]) == 0
     assert _size_of(sizes_db, editing) is None
 
     sql_exec(sizes_db, "DELETE FROM edit_journal WHERE uuid_id = ?", (editing,))
-    assert sizes_db.fill_track_sizes([(uuid_id, path, revision, 66)]) == 1
+    assert sizes_db.fill_track_sizes([FoundSize(uuid_id, path, revision, 66)]) == 1
     assert _size_of(sizes_db, editing) == 66
 
 
-def _size_pass_lines(caplog):
+def _size_pass_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
 
 
 def test_one_line_for_a_pass_that_recorded_sizes_and_none_for_a_pass_that_changed_nothing(
-    sizes_db, tmp_path, caplog
-):
+    sizes_db: _SizeDatabase, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     _track(sizes_db, owner, _file(tmp_path, "a.flac", 1))
     _track(sizes_db, owner, _file(tmp_path, "b.flac", 2))
@@ -415,8 +469,8 @@ def test_one_line_for_a_pass_that_recorded_sizes_and_none_for_a_pass_that_change
 
 
 def test_a_pass_with_nothing_unknown_writes_no_line_and_waits_an_interval(
-    sizes_db, tmp_path, caplog
-):
+    sizes_db: _SizeDatabase, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     _track(sizes_db, owner, _file(tmp_path, "a.flac", 3), size=3)
 
@@ -425,7 +479,9 @@ def test_a_pass_with_nothing_unknown_writes_no_line_and_waits_an_interval(
     assert _size_pass_lines(caplog) == []
 
 
-def test_a_stop_request_ends_the_pass_before_it_reads_another_file(sizes_db, tmp_path):
+def test_a_stop_request_ends_the_pass_before_it_reads_another_file(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     uuid_id = _track(sizes_db, owner, _file(tmp_path, "a.flac", 9))
     worker = _size_pass(sizes_db)
@@ -437,8 +493,8 @@ def test_a_stop_request_ends_the_pass_before_it_reads_another_file(sizes_db, tmp
 
 
 def test_the_started_app_runs_a_size_pass_that_keeps_the_instance_lock_while_it_lives(
-    configure_app,
-):
+    configure_app: ConfigureApp,
+) -> None:
     main = configure_app()
     assert ("size_pass", None) in main._BACKGROUND_WORKERS
     with TestClient(main.app):
@@ -450,7 +506,9 @@ def test_the_started_app_runs_a_size_pass_that_keeps_the_instance_lock_while_it_
     assert not _lock_is_held(main.settings.app_data_dir)
 
 
-def test_readable_rows_behind_unreadable_rows_get_sized(sizes_db, tmp_path):
+def test_readable_rows_behind_unreadable_rows_get_sized(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     for n in range(3):
         _track(sizes_db, owner, tmp_path / f"missing{n}.flac")
@@ -458,7 +516,7 @@ def test_readable_rows_behind_unreadable_rows_get_sized(sizes_db, tmp_path):
     served = []
     read = sizes_db.tracks_missing_size
 
-    def spy(**kwargs):
+    def spy(**kwargs: Unpack[_MissingKeywords]) -> list[MissingSize]:
         rows = read(**kwargs)
         served.append([Path(path).name for _owner, _uuid, path, _revision in rows])
         return rows
@@ -475,22 +533,24 @@ def test_readable_rows_behind_unreadable_rows_get_sized(sizes_db, tmp_path):
 
 
 class _Clock:
-    def __init__(self):
+    def __init__(self) -> None:
         self.now = 1000.0
 
-    def __call__(self):
+    def __call__(self) -> float:
         return self.now
 
 
-def test_a_repeating_failure_is_logged_once_an_hour(sizes_db, caplog):
-    def broken(**kwargs):
+def test_a_repeating_failure_is_logged_once_an_hour(
+    sizes_db: _SizeDatabase, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(**kwargs: object) -> NoReturn:
         raise RuntimeError("the read broke")
 
     sizes_db.tracks_missing_size = broken
     clock = _Clock()
     worker = _size_pass(sizes_db, clock=clock)
 
-    def warnings():
+    def warnings() -> list[str]:
         return [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
 
     with caplog.at_level(logging.WARNING, logger="app.services.size_pass"):
@@ -506,7 +566,7 @@ def test_a_repeating_failure_is_logged_once_an_hour(sizes_db, caplog):
 # --- the check after start: a recorded size that no longer matches its file -------------
 
 
-def _plant_identity(db, uuid_id):
+def _plant_identity(db: _SizeDatabase, uuid_id: str) -> None:
     sql_exec(
         db,
         "INSERT INTO track_audio_identity (uuid_id, generation, exact_state, "
@@ -516,7 +576,7 @@ def _plant_identity(db, uuid_id):
     )
 
 
-def _identity_of(db, uuid_id):
+def _identity_of(db: _SizeDatabase, uuid_id: str) -> tuple[object, ...]:
     return sql_rows(
         db,
         "SELECT generation, exact_state, exact_digest, fp_state, match_state"
@@ -530,24 +590,24 @@ MARKED = (4, "pending", None, "pending", "pending")
 
 
 class _Signal:
-    def __init__(self):
+    def __init__(self) -> None:
         self.notified = 0
 
-    def notify(self):
+    def notify(self) -> None:
         self.notified += 1
 
 
-def _check_lines(caplog):
+def _check_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [line for line in _size_pass_lines(caplog) if line.startswith("Size check after start:")]
 
 
-def test_the_check_gap_is_one_second():
+def test_the_check_gap_is_one_second() -> None:
     assert SIZE_CHECK_GAP_S == 1.0
 
 
 def test_a_file_whose_size_changed_is_handed_to_the_settle_check_and_nothing_is_written(
-    sizes_db, tmp_path, caplog
-):
+    sizes_db: _SizeDatabase, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     changed = _track(sizes_db, owner, _file(tmp_path, "changed.flac", 12), size=5)
     _plant_identity(sizes_db, changed)
@@ -566,7 +626,9 @@ def test_a_file_whose_size_changed_is_handed_to_the_settle_check_and_nothing_is_
     ]
 
 
-def test_a_file_of_the_recorded_size_keeps_its_size_and_its_identity(sizes_db, tmp_path, caplog):
+def test_a_file_of_the_recorded_size_keeps_its_size_and_its_identity(
+    sizes_db: _SizeDatabase, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     same = _track(sizes_db, owner, _file(tmp_path, "same.flac", 5), size=5)
     _plant_identity(sizes_db, same)
@@ -579,7 +641,9 @@ def test_a_file_of_the_recorded_size_keeps_its_size_and_its_identity(sizes_db, t
     assert _size_pass_lines(caplog) == []
 
 
-def test_a_file_that_cannot_be_read_keeps_its_recorded_size(sizes_db, tmp_path, caplog):
+def test_a_file_that_cannot_be_read_keeps_its_recorded_size(
+    sizes_db: _SizeDatabase, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     gone = _track(sizes_db, owner, tmp_path / "gone.flac", size=5)
     _plant_identity(sizes_db, gone)
@@ -595,8 +659,8 @@ def test_a_file_that_cannot_be_read_keeps_its_recorded_size(sizes_db, tmp_path, 
 
 
 def test_the_check_goes_in_batches_a_second_apart_and_writes_one_line_at_its_end(
-    sizes_db, tmp_path, caplog
-):
+    sizes_db: _SizeDatabase, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     first = _track(sizes_db, owner, _file(tmp_path, "a.flac", 8), size=1)
     gone = _track(sizes_db, owner, tmp_path / "gone.flac", size=3)
@@ -619,7 +683,7 @@ def test_the_check_goes_in_batches_a_second_apart_and_writes_one_line_at_its_end
     ]
 
 
-def test_the_check_runs_once_after_each_start(sizes_db, tmp_path):
+def test_the_check_runs_once_after_each_start(sizes_db: _SizeDatabase, tmp_path: Path) -> None:
     (owner,) = _owners(sizes_db, 1)
     path = _file(tmp_path, "a.flac", 5)
     track = _track(sizes_db, owner, path, size=5)
@@ -636,7 +700,9 @@ def test_the_check_runs_once_after_each_start(sizes_db, tmp_path):
     assert next_check.pending() == [track]
 
 
-def test_a_track_with_a_kept_journal_row_is_not_checked(sizes_db, tmp_path):
+def test_a_track_with_a_kept_journal_row_is_not_checked(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     journaled = _track(sizes_db, owner, _file(tmp_path, "other-tracks-file.flac", 44), size=5)
     _plant_journal(sizes_db, journaled, owner)
@@ -649,7 +715,9 @@ def test_a_track_with_a_kept_journal_row_is_not_checked(sizes_db, tmp_path):
     assert _identity_of(sizes_db, journaled) == CURRENT
 
 
-def test_a_stop_request_ends_the_check_before_it_reads_another_file(sizes_db, tmp_path):
+def test_a_stop_request_ends_the_check_before_it_reads_another_file(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     track = _track(sizes_db, owner, _file(tmp_path, "a.flac", 9), size=5)
     check, _refresh = _settle_check(ManualClock())
@@ -662,13 +730,23 @@ def test_a_stop_request_ends_the_check_before_it_reads_another_file(sizes_db, tm
     assert check.pending() == []  # no file was read, so none was handed on
 
 
-def _settle_check(clock, refresh=None):
+@overload
+def _settle_check(clock: ManualClock) -> tuple[SettleCheck, MagicMock]: ...
+@overload
+def _settle_check(
+    clock: ManualClock, refresh: Callable[[str, int, Path], Refresh]
+) -> tuple[SettleCheck, Callable[[str, int, Path], Refresh]]: ...
+def _settle_check(
+    clock: ManualClock, refresh: Callable[[str, int, Path], Refresh] | None = None
+) -> tuple[SettleCheck, Callable[[str, int, Path], Refresh]]:
     """A real settle check, never started: the test runs its due entries itself."""
     refresh = MagicMock(return_value=Refresh.KEEP_CHECKING) if refresh is None else refresh
     return SettleCheck(refresh=refresh, clock=clock, stop_event=threading.Event()), refresh
 
 
-def test_a_track_the_check_remeasured_is_handed_to_the_settle_refresh(sizes_db, tmp_path):
+def test_a_track_the_check_remeasured_is_handed_to_the_settle_refresh(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     path = _file(tmp_path, "grown.flac", 22)
     track = _track(sizes_db, owner, path, size=5)
@@ -683,7 +761,9 @@ def test_a_track_the_check_remeasured_is_handed_to_the_settle_refresh(sizes_db, 
     refresh.assert_called_once_with(track, owner, path)
 
 
-def test_a_track_of_its_recorded_size_or_unreadable_is_not_handed_on(sizes_db, tmp_path):
+def test_a_track_of_its_recorded_size_or_unreadable_is_not_handed_on(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     _track(sizes_db, owner, _file(tmp_path, "same.flac", 22), size=22)
     _track(sizes_db, owner, tmp_path / "gone.flac", size=5)
@@ -694,13 +774,15 @@ def test_a_track_of_its_recorded_size_or_unreadable_is_not_handed_on(sizes_db, t
     assert check.pending() == []
 
 
-def test_a_track_changed_meanwhile_is_not_handed_on(sizes_db, tmp_path):
+def test_a_track_changed_meanwhile_is_not_handed_on(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     moved = _track(sizes_db, owner, _file(tmp_path, "old.flac", 22), size=5)
     check, _refresh = _settle_check(ManualClock())
     read = sizes_db.tracks_with_known_size
 
-    def read_then_move(**kwargs):
+    def read_then_move(**kwargs: Unpack[_KnownKeywords]) -> list[KnownSize]:
         rows = read(**kwargs)
         sql_exec(
             sizes_db,
@@ -716,7 +798,9 @@ def test_a_track_changed_meanwhile_is_not_handed_on(sizes_db, tmp_path):
     assert check.pending() == []
 
 
-def _handed_on_after(sizes_db, tmp_path, change):
+def _handed_on_after(
+    sizes_db: _SizeDatabase, tmp_path: Path, change: Callable[[str, int], object]
+) -> list[str]:
     """Run the check on one changed track with a settle check; ``change(uuid_id, owner)`` alters
     the row between the read and the hand-over. Returns what the check handed on."""
     (owner,) = _owners(sizes_db, 1)
@@ -724,7 +808,7 @@ def _handed_on_after(sizes_db, tmp_path, change):
     check, _refresh = _settle_check(ManualClock())
     read = sizes_db.tracks_with_known_size
 
-    def read_then_change(**kwargs):
+    def read_then_change(**kwargs: Unpack[_KnownKeywords]) -> list[KnownSize]:
         rows = read(**kwargs)
         change(track, owner)
         return rows
@@ -734,7 +818,9 @@ def _handed_on_after(sizes_db, tmp_path, change):
     return check.pending()
 
 
-def test_a_track_whose_revision_moved_meanwhile_is_not_handed_on(sizes_db, tmp_path):
+def test_a_track_whose_revision_moved_meanwhile_is_not_handed_on(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     handed = _handed_on_after(
         sizes_db,
         tmp_path,
@@ -746,7 +832,9 @@ def test_a_track_whose_revision_moved_meanwhile_is_not_handed_on(sizes_db, tmp_p
     assert handed == []
 
 
-def test_a_track_whose_recorded_size_changed_meanwhile_is_not_handed_on(sizes_db, tmp_path):
+def test_a_track_whose_recorded_size_changed_meanwhile_is_not_handed_on(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     handed = _handed_on_after(
         sizes_db,
         tmp_path,
@@ -758,7 +846,9 @@ def test_a_track_whose_recorded_size_changed_meanwhile_is_not_handed_on(sizes_db
     assert handed == []
 
 
-def test_a_track_a_journal_names_meanwhile_is_not_handed_on(sizes_db, tmp_path):
+def test_a_track_a_journal_names_meanwhile_is_not_handed_on(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     handed = _handed_on_after(
         sizes_db, tmp_path, lambda track, owner: _plant_journal(sizes_db, track, owner)
     )
@@ -772,11 +862,13 @@ HANDED_LINE = (
 )
 
 
-def _handed_lines(caplog):
+def _handed_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [line for line in _size_pass_lines(caplog) if "is read again" in line]
 
 
-def test_one_line_counts_the_tracks_handed_to_the_refresh(sizes_db, tmp_path, caplog):
+def test_one_line_counts_the_tracks_handed_to_the_refresh(
+    sizes_db: _SizeDatabase, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     _track(sizes_db, owner, _file(tmp_path, "a.flac", 8), size=1)
     _track(sizes_db, owner, _file(tmp_path, "b.flac", 9), size=2)
@@ -799,8 +891,8 @@ def test_one_line_counts_the_tracks_handed_to_the_refresh(sizes_db, tmp_path, ca
 
 
 def test_the_real_refresh_corrects_the_columns_after_the_size_check(
-    sizes_db, tmp_path, monkeypatch
-):
+    sizes_db: _SizeDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     path = _file(tmp_path, "grown.m4a", 10)
     track = Track(
@@ -855,7 +947,9 @@ def test_the_real_refresh_corrects_the_columns_after_the_size_check(
     encoder_coordinator.warm_imported.assert_called_once_with(track.uuid_id, owner)
 
 
-def test_a_batch_the_database_refused_is_checked_again_in_the_next_step(sizes_db, tmp_path):
+def test_a_batch_the_database_refused_is_checked_again_in_the_next_step(
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     import sqlite3
 
     (owner,) = _owners(sizes_db, 1)
@@ -863,11 +957,11 @@ def test_a_batch_the_database_refused_is_checked_again_in_the_next_step(sizes_db
     real = sizes_db.changed_tracks_still_as_read
     calls = []
 
-    def refused_once(changed):
-        calls.append(len(changed))
+    def refused_once(rows: list[ChangedSize]) -> list[str]:
+        calls.append(len(rows))
         if len(calls) == 1:
             raise sqlite3.OperationalError("database is locked")
-        return real(changed)
+        return real(rows)
 
     sizes_db.changed_tracks_still_as_read = refused_once
     check, _refresh = _settle_check(ManualClock())
@@ -881,7 +975,9 @@ def test_a_batch_the_database_refused_is_checked_again_in_the_next_step(sizes_db
     assert check.pending() == [track]
 
 
-def test_a_refused_batch_with_an_unreadable_file_counts_it_once(sizes_db, tmp_path, caplog):
+def test_a_refused_batch_with_an_unreadable_file_counts_it_once(
+    sizes_db: _SizeDatabase, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     import sqlite3
 
     (owner,) = _owners(sizes_db, 1)
@@ -890,11 +986,11 @@ def test_a_refused_batch_with_an_unreadable_file_counts_it_once(sizes_db, tmp_pa
     real = sizes_db.changed_tracks_still_as_read
     calls = []
 
-    def refused_once(changed):
-        calls.append(len(changed))
+    def refused_once(rows: list[ChangedSize]) -> list[str]:
+        calls.append(len(rows))
         if len(calls) == 1:
             raise sqlite3.OperationalError("database is locked")
-        return real(changed)
+        return real(rows)
 
     sizes_db.changed_tracks_still_as_read = refused_once
     check, _refresh = _settle_check(ManualClock())
@@ -911,7 +1007,9 @@ def test_a_refused_batch_with_an_unreadable_file_counts_it_once(sizes_db, tmp_pa
     ]
 
 
-def _real_refresh(db, monkeypatch, *, identity_signal=None):
+def _real_refresh(
+    db: _SizeDatabase, monkeypatch: pytest.MonkeyPatch, *, identity_signal: _Signal | None = None
+) -> Callable[[str, int, Path], Refresh]:
     """The settle refresh as the app builds it, with the probe answering for any file."""
     monkeypatch.setattr(
         "app.services.settle_check.get_track_metadata",
@@ -930,13 +1028,13 @@ def _real_refresh(db, monkeypatch, *, identity_signal=None):
     )
 
 
-def _revision_of(db, uuid_id):
+def _revision_of(db: _SizeDatabase, uuid_id: str) -> int:
     return sql_rows(db, "SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,))[0][0]
 
 
 def test_with_a_settle_check_the_size_and_identity_wait_for_the_refresh(
-    sizes_db, tmp_path, monkeypatch
-):
+    sizes_db: _SizeDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     path = _file(tmp_path, "changed.flac", 5)
     track = Track(
@@ -980,8 +1078,8 @@ def test_with_a_settle_check_the_size_and_identity_wait_for_the_refresh(
 
 
 def test_a_refresh_dropped_for_an_unreadable_file_is_handed_on_again_at_the_next_start(
-    sizes_db, tmp_path
-):
+    sizes_db: _SizeDatabase, tmp_path: Path
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     path = _file(tmp_path, "changed.flac", 12)
     changed = _track(sizes_db, owner, path, size=5)
@@ -1004,8 +1102,8 @@ def test_a_refresh_dropped_for_an_unreadable_file_is_handed_on_again_at_the_next
 
 
 def test_with_a_settle_check_one_changed_and_one_unreadable_file_give_one_line_each(
-    sizes_db, tmp_path, caplog
-):
+    sizes_db: _SizeDatabase, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     _track(sizes_db, owner, _file(tmp_path, "a.flac", 8), size=1)
     _track(sizes_db, owner, tmp_path / "gone.flac", size=3)
@@ -1022,7 +1120,9 @@ def test_with_a_settle_check_one_changed_and_one_unreadable_file_give_one_line_e
     ]
 
 
-def test_several_unreadable_files_give_one_line_and_no_changed_line(sizes_db, tmp_path, caplog):
+def test_several_unreadable_files_give_one_line_and_no_changed_line(
+    sizes_db: _SizeDatabase, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     _track(sizes_db, owner, tmp_path / "gone.flac", size=3)
     _track(sizes_db, owner, tmp_path / "lost.flac", size=4)
@@ -1035,7 +1135,9 @@ def test_several_unreadable_files_give_one_line_and_no_changed_line(sizes_db, tm
     ]
 
 
-def test_a_check_stopped_before_its_end_writes_no_line(sizes_db, tmp_path, caplog):
+def test_a_check_stopped_before_its_end_writes_no_line(
+    sizes_db: _SizeDatabase, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (owner,) = _owners(sizes_db, 1)
     _track(sizes_db, owner, _file(tmp_path, "a.flac", 8), size=1)
     _track(sizes_db, owner, _file(tmp_path, "b.flac", 9), size=2)

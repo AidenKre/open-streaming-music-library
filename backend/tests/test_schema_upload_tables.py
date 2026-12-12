@@ -7,6 +7,8 @@ of one user can reference a row of another.
 """
 
 import sqlite3
+from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
@@ -19,9 +21,11 @@ from app.services.audio_identity import (
     identity_from_columns,
     identity_to_columns,
 )
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 
 SAM, ALEX = 1, 2
+_Cell = str | int | float | None
 # Every upload, receipt and reservation table, each with its own owner.
 NEW_TABLES = (
     "upload_batches",
@@ -35,7 +39,7 @@ NEW_TABLES = (
 
 
 @pytest.fixture
-def conn():
+def conn() -> Iterator[sqlite3.Connection]:
     connection = sqlite3.connect(":memory:")
     connection.executescript(INIT_SQL.read_text())
     connection.execute("PRAGMA foreign_keys=ON")
@@ -50,14 +54,14 @@ def conn():
         connection.close()
 
 
-def _info(conn, table):
+def _info(conn: sqlite3.Connection, table: str) -> dict[Any, tuple[Any, Any, Any]]:
     """name -> (notnull, default, pk position) from PRAGMA table_info."""
     return {
         row[1]: (row[3], row[4], row[5]) for row in conn.execute(f"PRAGMA table_info('{table}')")
     }
 
 
-def _primary_key(conn, table):
+def _primary_key(conn: sqlite3.Connection, table: str) -> list[Any]:
     info = _info(conn, table)
     return [
         name
@@ -67,18 +71,18 @@ def _primary_key(conn, table):
     ]
 
 
-def _index_columns(conn, index):
+def _index_columns(conn: sqlite3.Connection, index: str) -> list[Any]:
     return [row[2] for row in conn.execute(f"PRAGMA index_info('{index}')")]
 
 
-def _indexes(conn, table):
+def _indexes(conn: sqlite3.Connection, table: str) -> dict[Any, list[Any]]:
     return {
         row[1]: _index_columns(conn, row[1])
         for row in conn.execute(f"PRAGMA index_list('{table}')")
     }
 
 
-def _plan(conn, sql, args):
+def _plan(conn: sqlite3.Connection, sql: str, args: tuple[str | int, ...]) -> str:
     return " ".join(row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}", args))
 
 
@@ -86,7 +90,9 @@ def _plan(conn, sql, args):
 
 
 @pytest.mark.parametrize("table", NEW_TABLES)
-def test_a_new_table_has_a_required_owner_without_default(conn, table):
+def test_a_new_table_has_a_required_owner_without_default(
+    conn: sqlite3.Connection, table: str
+) -> None:
     notnull, default, _ = _info(conn, table)["owner_id"]
     assert (notnull, default) == (1, None)
     targets = {
@@ -96,14 +102,23 @@ def test_a_new_table_has_a_required_owner_without_default(conn, table):
 
 
 @pytest.mark.parametrize("table", NEW_TABLES)
-def test_a_new_table_has_an_index_that_leads_with_the_owner(conn, table):
+def test_a_new_table_has_an_index_that_leads_with_the_owner(
+    conn: sqlite3.Connection, table: str
+) -> None:
     assert any(cols[:1] == ["owner_id"] for cols in _indexes(conn, table).values())
 
 
 # --- upload_batches -------------------------------------------------------------------------
 
 
-def _batch(conn, owner, batch_uuid, *, created_at=100, label="My upload"):
+def _batch(
+    conn: sqlite3.Connection,
+    owner: int,
+    batch_uuid: str,
+    *,
+    created_at: int = 100,
+    label: str | None = "My upload",
+) -> None:
     conn.execute(
         "INSERT INTO upload_batches (owner_id, batch_uuid, label, created_at, updated_at) "
         "VALUES (?, ?, ?, ?, ?)",
@@ -111,11 +126,13 @@ def _batch(conn, owner, batch_uuid, *, created_at=100, label="My upload"):
     )
 
 
-def test_a_batch_is_keyed_by_owner_and_uuid(conn):
+def test_a_batch_is_keyed_by_owner_and_uuid(conn: sqlite3.Connection) -> None:
     assert _primary_key(conn, "upload_batches") == ["owner_id", "batch_uuid"]
 
 
-def test_the_same_batch_uuid_from_two_users_gives_two_independent_batches(conn):
+def test_the_same_batch_uuid_from_two_users_gives_two_independent_batches(
+    conn: sqlite3.Connection,
+) -> None:
     _batch(conn, SAM, "b-1", label="Sam's")
     _batch(conn, ALEX, "b-1", label="Alex's")
 
@@ -129,19 +146,19 @@ def test_the_same_batch_uuid_from_two_users_gives_two_independent_batches(conn):
     ).fetchall() == [("Alex's",)]
 
 
-def test_one_user_cannot_hold_the_same_batch_uuid_twice(conn):
+def test_one_user_cannot_hold_the_same_batch_uuid_twice(conn: sqlite3.Connection) -> None:
     _batch(conn, SAM, "b-1")
     with pytest.raises(sqlite3.IntegrityError):
         _batch(conn, SAM, "b-1")
 
 
-def test_a_batch_of_an_unknown_user_cannot_be_stored(conn):
+def test_a_batch_of_an_unknown_user_cannot_be_stored(conn: sqlite3.Connection) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _batch(conn, 99, "b-1")
 
 
 @pytest.mark.parametrize("column", ["owner_id", "batch_uuid", "created_at", "updated_at"])
-def test_batch_columns_are_required(conn, column):
+def test_batch_columns_are_required(conn: sqlite3.Connection, column: str) -> None:
     values = {"owner_id": SAM, "batch_uuid": "b-1", "label": None, "created_at": 1, "updated_at": 1}
     values[column] = None
     with pytest.raises(sqlite3.IntegrityError):
@@ -152,12 +169,12 @@ def test_batch_columns_are_required(conn, column):
         )
 
 
-def test_a_batch_label_is_optional(conn):
+def test_a_batch_label_is_optional(conn: sqlite3.Connection) -> None:
     _batch(conn, SAM, "b-1", label=None)
     assert conn.execute("SELECT label FROM upload_batches").fetchone() == (None,)
 
 
-def test_the_batch_keyset_index_is_owner_created_at_uuid(conn):
+def test_the_batch_keyset_index_is_owner_created_at_uuid(conn: sqlite3.Connection) -> None:
     assert _indexes(conn, "upload_batches")["idx_upload_batches_list"] == [
         "owner_id",
         "created_at",
@@ -171,13 +188,17 @@ BATCH_PAGE = (
 )
 
 
-def test_the_batch_keyset_page_uses_the_index_without_a_temp_b_tree(conn):
+def test_the_batch_keyset_page_uses_the_index_without_a_temp_b_tree(
+    conn: sqlite3.Connection,
+) -> None:
     plan = _plan(conn, BATCH_PAGE, (SAM, 0, "", 25))
     assert "idx_upload_batches_list" in plan
     assert "TEMP B-TREE" not in plan
 
 
-def test_the_batch_keyset_walks_one_users_batches_once_in_order_with_ties(conn):
+def test_the_batch_keyset_walks_one_users_batches_once_in_order_with_ties(
+    conn: sqlite3.Connection,
+) -> None:
     for owner in (SAM, ALEX):
         for created_at, uuid in ((5, "c"), (5, "a"), (3, "z"), (5, "b"), (9, "d")):
             _batch(conn, owner, uuid, created_at=created_at)
@@ -266,7 +287,13 @@ REQUIRED_ITEM_COLUMNS = {
 }
 
 
-def _item(conn, owner, item_uuid, batch_uuid="b-1", **overrides):
+def _item(
+    conn: sqlite3.Connection,
+    owner: int,
+    item_uuid: str,
+    batch_uuid: _Cell = "b-1",
+    **overrides: _Cell,
+) -> None:
     """A direct audio item, valid as ``allocated`` unless overridden."""
     values = {
         "owner_id": owner,
@@ -292,7 +319,7 @@ def _item(conn, owner, item_uuid, batch_uuid="b-1", **overrides):
     )
 
 
-def _state_row(state):
+def _state_row(state: str) -> dict[str, _Cell]:
     """Overrides that make an item legal in ``state``."""
     return {
         "imported": {"result_track_uuid": "t-1", "result_revision": 7},
@@ -303,13 +330,13 @@ def _state_row(state):
 
 
 @pytest.fixture
-def batches(conn):
+def batches(conn: sqlite3.Connection) -> sqlite3.Connection:
     _batch(conn, SAM, "b-1")
     _batch(conn, ALEX, "b-1")
     return conn
 
 
-def test_the_item_columns(conn):
+def test_the_item_columns(conn: sqlite3.Connection) -> None:
     info = _info(conn, "upload_items")
     assert set(info) == set(ITEM_COLUMNS)
     assert {name for name, (notnull, _, _) in info.items() if notnull} == REQUIRED_ITEM_COLUMNS
@@ -319,11 +346,13 @@ def test_the_item_columns(conn):
     assert info["state"][1] is None  # writers say which state a new item starts in
 
 
-def test_an_item_is_keyed_by_owner_and_uuid(conn):
+def test_an_item_is_keyed_by_owner_and_uuid(conn: sqlite3.Connection) -> None:
     assert _primary_key(conn, "upload_items") == ["owner_id", "item_uuid"]
 
 
-def test_the_same_item_uuid_from_two_users_gives_two_independent_items(batches):
+def test_the_same_item_uuid_from_two_users_gives_two_independent_items(
+    batches: sqlite3.Connection,
+) -> None:
     _item(batches, SAM, "i-1", filename="sam.flac")
     _item(batches, ALEX, "i-1", filename="alex.flac")
 
@@ -334,13 +363,13 @@ def test_the_same_item_uuid_from_two_users_gives_two_independent_items(batches):
         _item(batches, SAM, "i-1")
 
 
-def test_an_item_cannot_join_another_users_batch(conn):
+def test_an_item_cannot_join_another_users_batch(conn: sqlite3.Connection) -> None:
     _batch(conn, SAM, "b-sam")
     with pytest.raises(sqlite3.IntegrityError):
         _item(conn, ALEX, "i-1", batch_uuid="b-sam")
 
 
-def test_a_zip_child_cannot_hang_under_another_users_archive(batches):
+def test_a_zip_child_cannot_hang_under_another_users_archive(batches: sqlite3.Connection) -> None:
     _item(batches, SAM, "zip-1", kind="zip")
     with pytest.raises(sqlite3.IntegrityError):
         _item(
@@ -354,7 +383,7 @@ def test_a_zip_child_cannot_hang_under_another_users_archive(batches):
         )
 
 
-def test_a_zip_child_of_the_same_user_is_stored(batches):
+def test_a_zip_child_of_the_same_user_is_stored(batches: sqlite3.Connection) -> None:
     _item(batches, SAM, "zip-1", kind="zip")
     _item(
         batches,
@@ -370,7 +399,7 @@ def test_a_zip_child_of_the_same_user_is_stored(batches):
 
 
 @pytest.mark.parametrize("state", ITEM_STATES)
-def test_every_spec_state_is_storable(batches, state):
+def test_every_spec_state_is_storable(batches: sqlite3.Connection, state: str) -> None:
     _item(batches, SAM, "i-1", state=state, **_state_row(state))
 
 
@@ -406,7 +435,9 @@ def test_every_spec_state_is_storable(batches, state):
         {"state": "failed"},
     ],
 )
-def test_item_constraints_reject_an_impossible_row(batches, overrides):
+def test_item_constraints_reject_an_impossible_row(
+    batches: sqlite3.Connection, overrides: dict[str, _Cell]
+) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _item(batches, SAM, "i-1", **overrides)
 
@@ -419,7 +450,7 @@ def test_item_constraints_reject_an_impossible_row(batches, overrides):
         {"kind": "zip"},
     ],
 )
-def test_zip_child_constraints(batches, overrides):
+def test_zip_child_constraints(batches: sqlite3.Connection, overrides: dict[str, _Cell]) -> None:
     _item(batches, SAM, "zip-1", kind="zip")
     child = {
         "parent_item_uuid": "zip-1",
@@ -432,12 +463,14 @@ def test_zip_child_constraints(batches, overrides):
         _item(batches, SAM, "child-1", **child)
 
 
-def test_an_item_cannot_be_its_own_archive(batches):
+def test_an_item_cannot_be_its_own_archive(batches: sqlite3.Connection) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _item(batches, SAM, "i-1", parent_item_uuid="i-1", member_order_key="a.flac")
 
 
-def test_items_go_with_their_batch_and_children_with_their_archive(batches):
+def test_items_go_with_their_batch_and_children_with_their_archive(
+    batches: sqlite3.Connection,
+) -> None:
     _item(batches, SAM, "zip-1", kind="zip")
     _item(
         batches,
@@ -462,7 +495,7 @@ def test_items_go_with_their_batch_and_children_with_their_archive(batches):
     ]
 
 
-def test_the_item_indexes(conn):
+def test_the_item_indexes(conn: sqlite3.Connection) -> None:
     indexes = _indexes(conn, "upload_items")
     assert indexes["idx_upload_items_list"] == [
         "owner_id",
@@ -489,13 +522,15 @@ ITEM_PAGE = (
 )
 
 
-def test_the_item_keyset_page_uses_the_index_without_a_temp_b_tree(conn):
+def test_the_item_keyset_page_uses_the_index_without_a_temp_b_tree(
+    conn: sqlite3.Connection,
+) -> None:
     plan = _plan(conn, ITEM_PAGE, (SAM, "b-1", -1, "", "", 25))
     assert "idx_upload_items_list" in plan
     assert "TEMP B-TREE" not in plan
 
 
-def test_the_item_keyset_walks_one_batch_once_in_display_order(batches):
+def test_the_item_keyset_walks_one_batch_once_in_display_order(batches: sqlite3.Connection) -> None:
     _item(batches, SAM, "zip-z", kind="zip", selection_index=0)
     for uuid, key in (("c-2", "b.flac"), ("c-1", "a.flac"), ("c-3", "a.flac")):
         _item(
@@ -523,7 +558,13 @@ def test_the_item_keyset_walks_one_batch_once_in_display_order(batches):
 # --- upload_item_audio_identity -------------------------------------------------------------
 
 
-def _identity_row(conn, owner, item_uuid, identity, **writer_columns):
+def _identity_row(
+    conn: sqlite3.Connection,
+    owner: int,
+    item_uuid: str,
+    identity: AudioIdentity,
+    **writer_columns: _Cell,
+) -> None:
     """Store ``identity`` the way validation will: the audio-identity
     serializer's columns plus the writer's own fingerprint state when there
     is no print."""
@@ -536,7 +577,7 @@ def _identity_row(conn, owner, item_uuid, identity, **writer_columns):
     )
 
 
-def _read_identity(conn, owner, item_uuid):
+def _read_identity(conn: sqlite3.Connection, owner: int, item_uuid: str) -> dict[Any, Any]:
     conn.row_factory = sqlite3.Row
     try:
         row = conn.execute(
@@ -563,13 +604,15 @@ NO_PRINT = AudioIdentity(
 
 
 @pytest.fixture
-def items(batches):
+def items(batches: sqlite3.Connection) -> sqlite3.Connection:
     _item(batches, SAM, "i-1")
     _item(batches, ALEX, "i-1")
     return batches
 
 
-def test_the_staged_identity_columns_are_the_sc25_serializer_columns(conn):
+def test_the_staged_identity_columns_are_the_sc25_serializer_columns(
+    conn: sqlite3.Connection,
+) -> None:
     """The column set comes from ``audio_identity`` (no hand-copied
     list that can drift); a column added to the serializer must appear here."""
     expected = (
@@ -580,23 +623,27 @@ def test_the_staged_identity_columns_are_the_sc25_serializer_columns(conn):
     assert set(_info(conn, "upload_item_audio_identity")) == expected
 
 
-def test_a_staged_identity_is_keyed_by_owner_and_item(conn):
+def test_a_staged_identity_is_keyed_by_owner_and_item(conn: sqlite3.Connection) -> None:
     assert _primary_key(conn, "upload_item_audio_identity") == ["owner_id", "item_uuid"]
 
 
-def test_a_current_identity_round_trips_through_the_serializer(items):
+def test_a_current_identity_round_trips_through_the_serializer(items: sqlite3.Connection) -> None:
     _identity_row(items, SAM, "i-1", CURRENT)
     assert identity_from_columns(_read_identity(items, SAM, "i-1")) == CURRENT
 
 
-def test_an_identity_without_a_print_round_trips_with_the_writers_fp_state(items):
+def test_an_identity_without_a_print_round_trips_with_the_writers_fp_state(
+    items: sqlite3.Connection,
+) -> None:
     _identity_row(items, SAM, "i-1", NO_PRINT, fp_state="failed", fp_failure_reason="timeout")
     row = _read_identity(items, SAM, "i-1")
     assert identity_from_columns(row) == NO_PRINT
     assert (row["fp_state"], row["fp_failure_reason"]) == ("failed", "timeout")
 
 
-def test_two_users_staged_identities_for_the_same_item_uuid_are_independent(items):
+def test_two_users_staged_identities_for_the_same_item_uuid_are_independent(
+    items: sqlite3.Connection,
+) -> None:
     _identity_row(items, SAM, "i-1", CURRENT)
     _identity_row(items, ALEX, "i-1", NO_PRINT, fp_state="unavailable")
 
@@ -604,13 +651,13 @@ def test_two_users_staged_identities_for_the_same_item_uuid_are_independent(item
     assert identity_from_columns(_read_identity(items, ALEX, "i-1")) == NO_PRINT
 
 
-def test_a_staged_identity_needs_an_item_of_the_same_user(batches):
+def test_a_staged_identity_needs_an_item_of_the_same_user(batches: sqlite3.Connection) -> None:
     _item(batches, SAM, "i-sam")
     with pytest.raises(sqlite3.IntegrityError):
         _identity_row(batches, ALEX, "i-sam", CURRENT)
 
 
-def test_a_staged_identity_goes_with_its_item(items):
+def test_a_staged_identity_goes_with_its_item(items: sqlite3.Connection) -> None:
     _identity_row(items, SAM, "i-1", CURRENT)
     _identity_row(items, ALEX, "i-1", CURRENT)
 
@@ -632,7 +679,9 @@ def test_a_staged_identity_goes_with_its_item(items):
         {"computed_at": None},
     ],
 )
-def test_staged_identity_constraints_reject_an_impossible_row(items, overrides):
+def test_staged_identity_constraints_reject_an_impossible_row(
+    items: sqlite3.Connection, overrides: dict[str, _Cell]
+) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _identity_row(items, SAM, "i-1", CURRENT, **overrides)
 
@@ -643,8 +692,14 @@ HASH = "f" * 64
 
 
 def _receipt(
-    conn, owner, operation_uuid, *, kind="upload_commit", request_hash=HASH, result_ref=None
-):
+    conn: sqlite3.Connection,
+    owner: int,
+    operation_uuid: str,
+    *,
+    kind: _Cell = "upload_commit",
+    request_hash: _Cell = HASH,
+    result_ref: _Cell = None,
+) -> None:
     conn.execute(
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, "
         "created_at, result_ref) VALUES (?, ?, ?, ?, 100, ?)",
@@ -652,7 +707,7 @@ def _receipt(
     )
 
 
-def test_the_receipt_columns(conn):
+def test_the_receipt_columns(conn: sqlite3.Connection) -> None:
     info = _info(conn, "operation_receipts")
     assert set(info) == {
         "owner_id",
@@ -672,7 +727,9 @@ def test_the_receipt_columns(conn):
     assert _primary_key(conn, "operation_receipts") == ["owner_id", "operation_uuid"]
 
 
-def test_the_same_operation_uuid_from_two_users_gives_two_independent_receipts(conn):
+def test_the_same_operation_uuid_from_two_users_gives_two_independent_receipts(
+    conn: sqlite3.Connection,
+) -> None:
     _receipt(conn, SAM, "op-1", result_ref="sam-item")
     _receipt(conn, ALEX, "op-1", kind="upload_resolve_duplicate", result_ref="alex-item")
 
@@ -686,7 +743,7 @@ def test_the_same_operation_uuid_from_two_users_gives_two_independent_receipts(c
         _receipt(conn, SAM, "op-1")
 
 
-def test_receipt_kinds_are_an_open_set_for_later_phases(conn):
+def test_receipt_kinds_are_an_open_set_for_later_phases(conn: sqlite3.Connection) -> None:
     """New operations add kinds; a CHECK list would need a table rebuild for
     each."""
     _receipt(conn, SAM, "op-8", kind="library_delete")
@@ -702,7 +759,9 @@ def test_receipt_kinds_are_an_open_set_for_later_phases(conn):
         {"request_hash": None},
     ],
 )
-def test_receipt_constraints_reject_an_impossible_row(conn, overrides):
+def test_receipt_constraints_reject_an_impossible_row(
+    conn: sqlite3.Connection, overrides: dict[str, _Cell]
+) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _receipt(conn, SAM, "op-1", **overrides)
 
@@ -710,7 +769,14 @@ def test_receipt_constraints_reject_an_impossible_row(conn, overrides):
 # --- storage_reservations (the table only) --------------------------------------------------
 
 
-def _reservation(conn, owner, *, purpose="upload_receive", subject_ref="i-1", bytes_=10):
+def _reservation(
+    conn: sqlite3.Connection,
+    owner: int,
+    *,
+    purpose: _Cell = "upload_receive",
+    subject_ref: _Cell = "i-1",
+    bytes_: _Cell = 10,
+) -> int | None:
     return conn.execute(
         "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, created_at) "
         "VALUES (?, ?, ?, ?, 100)",
@@ -718,7 +784,7 @@ def _reservation(conn, owner, *, purpose="upload_receive", subject_ref="i-1", by
     ).lastrowid
 
 
-def test_the_reservation_columns(conn):
+def test_the_reservation_columns(conn: sqlite3.Connection) -> None:
     info = _info(conn, "storage_reservations")
     assert set(info) == {
         "id",
@@ -737,11 +803,11 @@ def test_the_reservation_columns(conn):
     }
 
 
-def test_a_released_reservation_id_is_never_reused(conn):
+def test_a_released_reservation_id_is_never_reused(conn: sqlite3.Connection) -> None:
     """AUTOINCREMENT: a release followed by a new reservation never hands the
     old id to someone else (a late release must not free another's bytes)."""
     _reservation(conn, SAM)
-    last = _reservation(conn, ALEX)
+    last = must(_reservation(conn, ALEX))
     conn.execute("DELETE FROM storage_reservations WHERE id = ?", (last,))
 
     assert _reservation(conn, SAM) == last + 1
@@ -751,12 +817,14 @@ def test_a_released_reservation_id_is_never_reused(conn):
     "overrides",
     [{"bytes_": -1}, {"bytes_": None}, {"purpose": ""}, {"purpose": None}],
 )
-def test_reservation_constraints_reject_an_impossible_row(conn, overrides):
+def test_reservation_constraints_reject_an_impossible_row(
+    conn: sqlite3.Connection, overrides: dict[str, _Cell]
+) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _reservation(conn, SAM, **overrides)
 
 
-def test_the_reservation_indexes(conn):
+def test_the_reservation_indexes(conn: sqlite3.Connection) -> None:
     """A subject (item uuid) is unique per owner only, so every lookup by
     subject leads with the owner."""
     indexes = _indexes(conn, "storage_reservations")
@@ -769,7 +837,9 @@ def test_the_reservation_indexes(conn):
 # --- upload_item_acknowledgements -----------------------------------------------------------
 
 
-def _ack(conn, owner, item_uuid, subject_kind, subject_ref):
+def _ack(
+    conn: sqlite3.Connection, owner: int, item_uuid: str, subject_kind: str | None, subject_ref: str
+) -> None:
     conn.execute(
         "INSERT INTO upload_item_acknowledgements (owner_id, item_uuid, subject_kind, "
         "subject_ref) VALUES (?, ?, ?, ?)",
@@ -777,7 +847,7 @@ def _ack(conn, owner, item_uuid, subject_kind, subject_ref):
     )
 
 
-def test_an_acknowledgement_is_keyed_by_owner_item_and_subject(conn):
+def test_an_acknowledgement_is_keyed_by_owner_item_and_subject(conn: sqlite3.Connection) -> None:
     assert _primary_key(conn, "upload_item_acknowledgements") == [
         "owner_id",
         "item_uuid",
@@ -786,7 +856,9 @@ def test_an_acknowledgement_is_keyed_by_owner_item_and_subject(conn):
     ]
 
 
-def test_two_users_acknowledgements_under_the_same_item_uuid_are_independent(items):
+def test_two_users_acknowledgements_under_the_same_item_uuid_are_independent(
+    items: sqlite3.Connection,
+) -> None:
     _ack(items, SAM, "i-1", "library_track", "t-1")
     _ack(items, SAM, "i-1", "staged_item", "i-2")
     _ack(items, ALEX, "i-1", "library_track", "t-1")
@@ -800,19 +872,21 @@ def test_two_users_acknowledgements_under_the_same_item_uuid_are_independent(ite
     ).fetchall() == [(ALEX, "t-1")]
 
 
-def test_an_acknowledgement_needs_an_item_of_the_same_user(batches):
+def test_an_acknowledgement_needs_an_item_of_the_same_user(batches: sqlite3.Connection) -> None:
     _item(batches, SAM, "i-sam")
     with pytest.raises(sqlite3.IntegrityError):
         _ack(batches, ALEX, "i-sam", "library_track", "t-1")
 
 
 @pytest.mark.parametrize("subject_kind", ["track", "", None])
-def test_an_acknowledgement_names_a_library_track_or_a_staged_item(items, subject_kind):
+def test_an_acknowledgement_names_a_library_track_or_a_staged_item(
+    items: sqlite3.Connection, subject_kind: str | None
+) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _ack(items, SAM, "i-1", subject_kind, "t-1")
 
 
-def test_the_symmetric_rule_looks_acknowledgements_up_by_subject(conn):
+def test_the_symmetric_rule_looks_acknowledgements_up_by_subject(conn: sqlite3.Connection) -> None:
     """An item published by an upload item whose persisted acknowledgements
     list *this* item is a lookup by (owner, subject)."""
     assert _indexes(conn, "upload_item_acknowledgements")["idx_upload_acks_subject"] == [
@@ -867,7 +941,13 @@ REQUIRED_JOURNAL_COLUMNS = {
 }
 
 
-def _journal(conn, owner, operation_uuid, item_uuid="i-1", **overrides):
+def _journal(
+    conn: sqlite3.Connection,
+    owner: int,
+    operation_uuid: str,
+    item_uuid: _Cell = "i-1",
+    **overrides: _Cell,
+) -> None:
     values = {
         "owner_id": owner,
         "operation_uuid": operation_uuid,
@@ -891,13 +971,15 @@ def _journal(conn, owner, operation_uuid, item_uuid="i-1", **overrides):
 
 
 @pytest.fixture
-def receipts(items):
+def receipts(items: sqlite3.Connection) -> sqlite3.Connection:
     _receipt(items, SAM, "op-1")
     _receipt(items, ALEX, "op-1")
     return items
 
 
-def test_the_journal_columns_carry_the_identity_to_insert_through_the_serializer(conn):
+def test_the_journal_columns_carry_the_identity_to_insert_through_the_serializer(
+    conn: sqlite3.Connection,
+) -> None:
     """The journal holds the audio identity to insert; it uses the same
     audio-identity columns, so it is read back with ``identity_from_columns``."""
     info = _info(conn, "upload_commit_journal")
@@ -906,7 +988,9 @@ def test_the_journal_columns_carry_the_identity_to_insert_through_the_serializer
     assert _primary_key(conn, "upload_commit_journal") == ["owner_id", "operation_uuid"]
 
 
-def test_a_journaled_identity_round_trips_through_the_serializer(receipts):
+def test_a_journaled_identity_round_trips_through_the_serializer(
+    receipts: sqlite3.Connection,
+) -> None:
     _journal(receipts, SAM, "op-1", state="prepared", **identity_to_columns(CURRENT))
     receipts.row_factory = sqlite3.Row
     row = dict(receipts.execute("SELECT * FROM upload_commit_journal").fetchone())
@@ -915,17 +999,21 @@ def test_a_journaled_identity_round_trips_through_the_serializer(receipts):
 
 
 @pytest.mark.parametrize("state", JOURNAL_STATES)
-def test_every_journal_state_is_storable(receipts, state):
+def test_every_journal_state_is_storable(receipts: sqlite3.Connection, state: str) -> None:
     _journal(receipts, SAM, "op-1", state=state)
 
 
 @pytest.mark.parametrize("outcome", ["verified", "changed", "computed", "unverified", None])
-def test_every_digest_check_outcome_is_storable(receipts, outcome):
+def test_every_digest_check_outcome_is_storable(
+    receipts: sqlite3.Connection, outcome: str | None
+) -> None:
     """The commit re-verifies the exact digest of the work file."""
     _journal(receipts, SAM, "op-1", state="prepared", digest_check=outcome)
 
 
-def test_two_users_journals_under_the_same_operation_uuid_are_independent(receipts):
+def test_two_users_journals_under_the_same_operation_uuid_are_independent(
+    receipts: sqlite3.Connection,
+) -> None:
     _journal(receipts, SAM, "op-1", reserved_track_uuid="t-sam")
     _journal(receipts, ALEX, "op-1", reserved_track_uuid="t-alex")
     assert receipts.execute(
@@ -933,7 +1021,7 @@ def test_two_users_journals_under_the_same_operation_uuid_are_independent(receip
     ).fetchall() == [(SAM, "t-sam"), (ALEX, "t-alex")]
 
 
-def test_a_journal_row_needs_its_own_receipt_and_item(receipts):
+def test_a_journal_row_needs_its_own_receipt_and_item(receipts: sqlite3.Connection) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _journal(receipts, SAM, "op-unknown")
     _item(receipts, SAM, "i-sam-only", selection_index=1)
@@ -941,7 +1029,7 @@ def test_a_journal_row_needs_its_own_receipt_and_item(receipts):
         _journal(receipts, ALEX, "op-1", item_uuid="i-sam-only")
 
 
-def test_an_item_with_a_journal_cannot_vanish_under_it(receipts):
+def test_an_item_with_a_journal_cannot_vanish_under_it(receipts: sqlite3.Connection) -> None:
     """Recovery owns the journal: deleting its item fails rather than
     cascading the recovery record away."""
     _journal(receipts, SAM, "op-1")
@@ -966,19 +1054,21 @@ def test_an_item_with_a_journal_cannot_vanish_under_it(receipts):
         {"digest_check": ""},
     ],
 )
-def test_journal_constraints_reject_an_impossible_row(receipts, overrides):
+def test_journal_constraints_reject_an_impossible_row(
+    receipts: sqlite3.Connection, overrides: dict[str, _Cell]
+) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _journal(receipts, SAM, "op-1", **overrides)
 
 
-def test_a_journal_row_is_found_by_its_item(conn):
+def test_a_journal_row_is_found_by_its_item(conn: sqlite3.Connection) -> None:
     assert _indexes(conn, "upload_commit_journal")["idx_upload_journal_item"] == [
         "owner_id",
         "item_uuid",
     ]
 
 
-def test_a_zip_child_stays_in_its_archives_batch(conn):
+def test_a_zip_child_stays_in_its_archives_batch(conn: sqlite3.Connection) -> None:
     """A child in another batch would make one batch's delete
     cascade into another."""
     _batch(conn, SAM, "b-1")

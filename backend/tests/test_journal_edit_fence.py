@@ -18,9 +18,12 @@ and nothing is written.
 import os
 import sqlite3
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
+from app.database.tracks import EditApplied
+from app.models.track import Track
 from app.services import metadata as metadata_mod
 from app.services.track_edit import WriteMode
 from app.services.track_editor import (
@@ -31,18 +34,19 @@ from app.services.track_editor import (
 )
 from app.services.track_locks import TrackLocks
 from tests.identity_editor_fixtures import _editor, _world
+from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _lib, _make_audio
 
 pytestmark = pytest.mark.requires_ffmpeg
 
 
-def _replace_fails_once(monkeypatch, target):
+def _replace_fails_once(monkeypatch: pytest.MonkeyPatch, target: Path) -> None:
     """``os.replace`` of a staged temp onto ``target`` fails once (a transient error)."""
     real = os.replace
     state = {"n": 0}
 
-    def flaky(src, dst, *a, **k):
+    def flaky(src: str | Path, dst: str | Path, *a: object, **k: int | None) -> None:
         if Path(dst) == Path(target) and ".staging" in str(src) and state["n"] == 0:
             state["n"] += 1
             raise PermissionError("transient")
@@ -51,11 +55,11 @@ def _replace_fails_once(monkeypatch, target):
     monkeypatch.setattr(os, "replace", flaky)
 
 
-def _delete_locked_once(monkeypatch, db):
+def _delete_locked_once(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None:
     real = db.delete_journal_entry
     calls = []
 
-    def flaky(*args, **kwargs):
+    def flaky(*args: object, **kwargs: object) -> None:
         calls.append(args)
         if len(calls) == 1:
             raise sqlite3.OperationalError("database is locked")
@@ -64,7 +68,9 @@ def _delete_locked_once(monkeypatch, db):
     monkeypatch.setattr(db, "delete_journal_entry", flaky)
 
 
-def _inplace_edit_whose_replace_failed(tmp_path, monkeypatch):
+def _inplace_edit_whose_replace_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Path, OwnedTestDatabase, Track]:
     """Edit 1 (title "New", in place): the DB commits, ``os.replace`` fails, the row
     and its temp are kept (the idle finisher skips a row whose temp is present)."""
     library, audio, db, track, _before = _world(tmp_path)
@@ -80,7 +86,7 @@ def _inplace_edit_whose_replace_failed(tmp_path, monkeypatch):
     return library, audio, db, track
 
 
-def _staging(library):
+def _staging(library: Path) -> list[str]:
     return sorted(p.name for p in (library / ".staging").iterdir())
 
 
@@ -88,8 +94,8 @@ def _staging(library):
 
 
 def test_a_retry_that_relocates_never_lets_the_old_row_overwrite_a_later_tracks_master(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     library, audio, db, track = _inplace_edit_whose_replace_failed(tmp_path, monkeypatch)
     rev = must(db.get_track_by_uuid(track.uuid_id)).revision
 
@@ -116,7 +122,9 @@ def test_a_retry_that_relocates_never_lets_the_old_row_overwrite_a_later_tracks_
 # --- (b) the retry edits in place ------------------------------------------------
 
 
-def test_a_retry_in_place_is_never_undone_by_the_old_row_at_restart(tmp_path, monkeypatch):
+def test_a_retry_in_place_is_never_undone_by_the_old_row_at_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     library, audio, db, track = _inplace_edit_whose_replace_failed(tmp_path, monkeypatch)
     rev = must(db.get_track_by_uuid(track.uuid_id)).revision
 
@@ -146,8 +154,8 @@ def test_a_retry_in_place_is_never_undone_by_the_old_row_at_restart(tmp_path, mo
 )
 @pytest.mark.parametrize("recovery", ["finisher", "startup"])
 def test_a_retry_after_a_kept_committed_row_never_costs_a_master_at_another_spelling(
-    tmp_path, monkeypatch, edit_artist, other_dir, recovery
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit_artist: str, other_dir: str, recovery: str
+) -> None:
     """Edit 1 relocates A and commits, but its row's delete hits a locked database.
     The user edits A again before the finisher ran. Track B then lands at a path that
     is another spelling of edit 1's destination (the same file on APFS)."""
@@ -186,7 +194,7 @@ def test_a_retry_after_a_kept_committed_row_never_costs_a_master_at_another_spel
 # --- a row recovery cannot finish refuses the edit ----------------------------------------------
 
 
-def test_an_edit_is_refused_while_a_kept_row_cannot_be_finished(tmp_path):
+def test_an_edit_is_refused_while_a_kept_row_cannot_be_finished(tmp_path: Path) -> None:
     """A kept relocate row whose ``new_path`` is now another track's master cannot
     show the file is its own, so recovery keeps it. The edit fails as an ordinary
     master-write failure, before it stages or writes anything."""
@@ -213,13 +221,15 @@ def test_an_edit_is_refused_while_a_kept_row_cannot_be_finished(tmp_path):
     assert _staging(library) == []
 
 
-def test_an_edit_is_refused_while_the_kept_rows_replace_still_fails(tmp_path, monkeypatch):
+def test_an_edit_is_refused_while_the_kept_rows_replace_still_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     library, audio, db, track = _inplace_edit_whose_replace_failed(tmp_path, monkeypatch)
     rev = must(db.get_track_by_uuid(track.uuid_id)).revision
     kept_temp = Path(db.list_journal_entries()[0]["temp_path"])
     original = audio.read_bytes()
 
-    def refused(src, dst, *a, **k):
+    def refused(src: str | Path, dst: str | Path, *a: object, **k: int | None) -> NoReturn:
         raise PermissionError("still refused")
 
     monkeypatch.setattr(os, "replace", refused)
@@ -239,7 +249,7 @@ def test_an_edit_is_refused_while_the_kept_rows_replace_still_fails(tmp_path, mo
 # --- a kept in-place conversion row, then an edit -----------------------------------------------
 
 
-def test_an_edit_waits_for_startup_while_a_converted_temp_is_not_in_place(tmp_path):
+def test_an_edit_waits_for_startup_while_a_converted_temp_is_not_in_place(tmp_path: Path) -> None:
     """A same-path conversion committed, then its ``os.replace`` failed: the row and
     the converted temp are kept, and the database already describes the converted
     master. Placing those bytes changes the audio, and only startup evicts the
@@ -292,8 +302,8 @@ def test_an_edit_waits_for_startup_while_a_converted_temp_is_not_in_place(tmp_pa
 
 @pytest.mark.parametrize("trigger", ["fence", "finisher"])
 def test_recovery_while_running_never_deletes_a_master_another_track_is_moving_in(
-    tmp_path, monkeypatch, trigger
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, trigger: str
+) -> None:
     """A's relocate committed and removed its old master, but the row's delete hit a
     locked database. Track B is relocated to A's old path; between B's move and B's
     commit, A's row is finished while the server runs (A's next edit, or the idle
@@ -315,7 +325,7 @@ def test_recovery_while_running_never_deletes_a_master_another_track_is_moving_i
     outcome = {}
     locks = TrackLocks()  # the server's: B's PATCH holds B's lock throughout
 
-    def b_commits_late(uuid_id, *args, **kwargs):
+    def b_commits_late(uuid_id: str, *args: object, **kwargs: object) -> EditApplied:
         if uuid_id == b.uuid_id and kwargs.get("new_file_path") and not outcome:
             assert audio.exists()  # B's bytes are at A's old path, uncommitted
             if trigger == "fence":
