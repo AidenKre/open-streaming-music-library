@@ -193,7 +193,7 @@ def test_the_list_holds_every_test_file_backend_macos_runs() -> None:
 
 # --- the server jobs on documentation-only pull requests ----------------------------
 
-# Every server, tool and workflow file that names a .md file, and the file it reads
+# Every server, tool, workflow and app source file that names a .md file, and the file it reads
 # from the repository; None: it names one only in a scratch tree or as a changed path.
 MD_READERS: dict[str, str | None] = {
     "backend/pyproject.toml": "backend/README.md",
@@ -213,9 +213,9 @@ MD_READERS: dict[str, str | None] = {
 MD_NAME = re.compile(r"""["']([^"'\s]*\.md)["']""", re.IGNORECASE)
 
 
-def server_and_tool_files() -> list[Path]:
+def scanned_files() -> list[Path]:
     found = [REPO / "Makefile"]
-    for top in ("backend", "tools", ".github", ".githooks"):
+    for top in ("backend", "tools", ".github", ".githooks", "frontend/lib", "frontend/test"):
         for path in (REPO / top).rglob("*"):
             parts = path.relative_to(REPO / top).parts
             if any(p.startswith(".") or p == "__pycache__" for p in parts):
@@ -227,7 +227,7 @@ def server_and_tool_files() -> list[Path]:
 
 def test_every_file_that_names_a_markdown_file_is_listed() -> None:
     naming: set[str] = set()
-    for path in server_and_tool_files():
+    for path in scanned_files():
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
@@ -256,7 +256,7 @@ def test_a_markdown_file_a_check_reads_is_not_documentation(reader: str) -> None
 )
 def test_documentation_alone_runs_no_server_job(root: Path, changed: list[str]) -> None:
     found = run(root, *changed)
-    assert found.server == "none"
+    assert (found.server, found.frontend) == ("none", "none")
     assert any("every changed file is documentation" in r for r in found.reasons)
 
 

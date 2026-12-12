@@ -51,8 +51,8 @@ RUN_ALL_DIRS = (".github/actions/",)
 
 # Documentation: a Markdown file outside the server, the tools and the workflows,
 # other than the rules file the floor guard reads. tools/tests/test_ci_scope.py lists
-# every server and tool file that names a .md file, and checks that what it reads is
-# not documentation here.
+# every server, tool and app source file that names a .md file, and checks that what it
+# reads is not documentation here.
 NOT_DOCUMENTATION_DIRS = ("backend/", "tools/", ".github/", ".githooks/")
 NOT_DOCUMENTATION = frozenset({"CONSTRAINTS.md"})
 
@@ -239,7 +239,7 @@ def decide(event: str, changed: Sequence[str] | None, root: Path) -> Scope:
         reasons.append("backend-macos without a Mac: no macOS-specific server file changed")
 
     tests: list[str] = []
-    app = [n for n in changed if n.startswith("frontend/")]
+    app = [n for n in changed if n.startswith("frontend/") and not is_documentation(n)]
     if app:
         frontend = MAC
         reasons.append(f"frontend in full, with the macOS build: {app[0]} changed")
