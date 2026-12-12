@@ -36,7 +36,9 @@ def _names(output: str) -> list[str]:
 
 def changed(root: Path, base: str) -> list[str]:
     """Files changed since the merge base with base, untracked ones included."""
-    diff = git(root, "diff", "-z", "--name-only", "--diff-filter=ACMR", "--merge-base", base)
+    # Not `diff --merge-base`: it stops when base moved during a CI run and left two.
+    fork = git(root, "merge-base", "HEAD", base).strip()
+    diff = git(root, "diff", "-z", "--name-only", "--diff-filter=ACMR", fork)
     untracked = git(root, "ls-files", "-z", "--others", "--exclude-standard")
     return _names(diff) + _names(untracked)
 
