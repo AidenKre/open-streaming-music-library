@@ -407,7 +407,7 @@ class UploadReviewController extends ChangeNotifier
   }
 
   void _closeIntents() {
-    _intentsSub?.cancel();
+    unawaited(_intentsSub?.cancel());
     _intentsSub = null;
   }
 

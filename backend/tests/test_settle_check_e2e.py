@@ -20,18 +20,20 @@ import json
 import shutil
 import sqlite3
 import threading
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from types import ModuleType
+from typing import TypedDict, Unpack
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.library import Library
 from app.models import Track, TrackMetaData
 from app.services import audio_identity, ingestion
 from app.services import metadata as metadata_mod
 from app.services.audio_identity import ExactAudioHash
-from app.services.encoder_coordinator import EncoderCoordinator
+from app.services.encoder_coordinator import EncoderCoordinator, TranscodeFn
 from app.services.ffmpeg_runner import NO_OPTIONS, CaptureResult, ToolOptions
 from app.services.file_watcher import FileWatcher
 from app.services.import_outcome import ImportOutcome, file_signature
@@ -39,9 +41,11 @@ from app.services.metadata import tool_options
 from app.services.settle_check import SETTLE_WINDOW_S, SettleCheck
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from app.services.work_pool import Slot, WorkLevel
+from tests.conftest import AppClient, ConfigureApp
 from tests.manual_clock import ManualClock
 from tests.owned_database import add_test_user
 from tests.quality_fixtures import _store_quality
+from tests.rows import must
 from tests.tool_stand_ins import CaptureRunner
 from tests.track_paths import set_track_path
 from tests.track_removal import delete_track
@@ -52,6 +56,11 @@ pytestmark = [
 
 WATCH = {"ENABLE_FILE_WATCHER": "true", "WORK_POOL_ADAPTIVE": "false"}
 QUALITY = "128"
+
+
+class _EnvOverride(TypedDict, total=False):
+    env: Mapping[str, str] | None
+
 
 # The file a copy writes in two parts: an import made while the copy is paused
 # reads the first part only.
@@ -127,7 +136,7 @@ def _cover_art_cmd(path: str, threads: list[str]) -> list[str]:
     ]
 
 
-def _known(path, unexpected: list) -> bytes:
+def _known(path: str | Path, unexpected: list) -> bytes:
     """The payload at ``path``; any other content is recorded and fails."""
     content = Path(path).read_bytes()
     if content not in _AUDIO:
@@ -153,11 +162,11 @@ class _AudioProbes(CaptureRunner):
     exact bytes) and the cover-art read (no picture); any other command shape
     is recorded and fails."""
 
-    def __init__(self, unexpected: list):
+    def __init__(self, unexpected: list) -> None:
         super().__init__({})
         self.unexpected = unexpected
 
-    def __call__(self, cmd, **kwargs):
+    def __call__(self, cmd: list[str], **kwargs: object) -> CaptureResult:
         *head, last = cmd
         if head == _QUICK_CHECK:
             _known(last, self.unexpected)
@@ -181,19 +190,21 @@ class _AudioProbes(CaptureRunner):
         return super().__call__(cmd, **kwargs)
 
 
-def _exact_stand_in(unexpected: list):
-    def compute_exact(path, codec_hint, *, options: ToolOptions = NO_OPTIONS):
+def _exact_stand_in(unexpected: list) -> Callable[..., ExactAudioHash]:
+    def compute_exact(
+        path: Path, codec_hint: str | None, *, options: ToolOptions = NO_OPTIONS
+    ) -> ExactAudioHash:
         content = _known(path, unexpected)
         return ExactAudioHash("pcm_sha256", _AUDIO[content][2], 44100, 1, 16)
 
     return compute_exact
 
 
-def _encode_stand_in(unexpected: list):
+def _encode_stand_in(unexpected: list) -> TranscodeFn:
     """The warm-up's transcode: under a live warm-up slot at the pre-warm's
     bitrate, it writes the duration of the bytes it read as its output."""
 
-    def encode(source, scratch, bitrate, *, options):
+    def encode(source: Path, scratch: Path, bitrate: int, *, options: ToolOptions) -> bool:
         held = options.held
         if bitrate != 128 or not isinstance(held, Slot) or held.released or held.source != "warmup":
             unexpected.append(f"unexpected encode at {bitrate} under {held!r}")
@@ -211,11 +222,11 @@ def _encoded_seconds(path: Path) -> float:
 _job = threading.local()  # the warms asked for while an import job holds its slot
 
 
-def _warm_in_step(self, uuid_id, quality, generation):
+def _warm_in_step(self: EncoderCoordinator, uuid_id: str, quality: str, generation: int) -> None:
     """Library warm-up on the work pool, waited for: at once, or, when an
     import job holds its slot, once the job has given it back (a waiting job
     would keep the slot the warm needs)."""
-    warm = self.pool.submit(
+    warm = must(self.pool).submit(
         WorkLevel.MAINTENANCE,
         self._warm_one,
         uuid_id,
@@ -231,7 +242,7 @@ def _warm_in_step(self, uuid_id, quality, generation):
 
 
 @contextmanager
-def _import_job(c):
+def _import_job(c: AppClient) -> Iterator[None]:
     """A direct ingest run as the folder watcher runs it: under one bulk slot
     of the work pool, its tool starts carrying that slot."""
     slot = c.app.state.work_pool.acquire(
@@ -249,7 +260,9 @@ def _import_job(c):
 
 
 @pytest.fixture
-def app(configure_app, tmp_path, monkeypatch):
+def app(
+    configure_app: ConfigureApp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[AppClient, int, ManualClock, Path]]:
     unexpected: list[str] = []
     probes = _AudioProbes(unexpected)
     monkeypatch.setattr(ingestion, "run_capture", probes)
@@ -259,14 +272,14 @@ def app(configure_app, tmp_path, monkeypatch):
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg 7.1")
     encode = _encode_stand_in(unexpected)
 
-    def configured(**overrides):
+    def configured(**overrides: Unpack[_EnvOverride]) -> ModuleType:
         main = configure_app(encoders={"aac"}, **overrides)
         monkeypatch.setattr(
             main, "EncoderCoordinator", functools.partial(EncoderCoordinator, transcode_fn=encode)
         )
         return main
 
-    with TestClient(configured().app) as c:
+    with AppClient(configured().app) as c:
         sam = add_test_user(c.app.state.database, "sam")
         _store_quality(c, QUALITY)
     # Deterministic: the test drives the check, the list of waiting work and the warm pool itself.
@@ -276,7 +289,7 @@ def app(configure_app, tmp_path, monkeypatch):
     # the folders: a real watcher would race the direct ingests.
     monkeypatch.setattr(FileWatcher, "start_file_watcher", lambda self: None)
     monkeypatch.setattr(EncoderCoordinator, "_submit_warm", _warm_in_step)
-    with TestClient(configured(env=WATCH).app) as c:
+    with AppClient(configured(env=WATCH).app) as c:
         clock = ManualClock(now=1000.0)
         c.app.state.settle_check.clock = clock
         c.app.state.waiting_work._clock = clock
@@ -284,7 +297,9 @@ def app(configure_app, tmp_path, monkeypatch):
     assert unexpected == []
 
 
-def test_the_fixture_runs_no_real_file_watcher(app):
+def test_the_fixture_runs_no_real_file_watcher(
+    app: tuple[AppClient, int, ManualClock, Path],
+) -> None:
     """A real watcher would race the direct ingest calls
     below (its stable check ingests the file first, the direct call then
     meets an existing destination). The test drives every ingest itself."""
@@ -293,7 +308,9 @@ def test_the_fixture_runs_no_real_file_watcher(app):
         assert watcher.observer is None or not watcher.observer.is_alive()
 
 
-def test_the_fixture_warms_an_import_through_the_work_pool(app):
+def test_the_fixture_warms_an_import_through_the_work_pool(
+    app: tuple[AppClient, int, ManualClock, Path],
+) -> None:
     """Start-up runs library warm-up on the work pool, one slot per track; the
     fixture keeps it in step with the import but must draw the same slot, or
     the import itself fails."""
@@ -310,12 +327,14 @@ def test_the_fixture_warms_an_import_through_the_work_pool(app):
     assert c.app.state.work_pool.snapshot().finished["warmup"] == before + 1
 
 
-def _only_track(library, title_file: str):
+def _only_track(library: Library, title_file: str) -> Track:
     (track,) = [t for t in library.get_tracks(limit=1000) if Path(t.file_path).name == title_file]
     return track
 
 
-def test_a_partial_import_is_corrected_after_the_copy_resumes(app):
+def test_a_partial_import_is_corrected_after_the_copy_resumes(
+    app: tuple[AppClient, int, ManualClock, Path],
+) -> None:
     c, sam, clock, tmp = app
     admin = c.app.state.admin_library
     friend = Library(c.app.state.database, sam)
@@ -355,7 +374,7 @@ def test_a_partial_import_is_corrected_after_the_copy_resumes(app):
     assert admin_partial.metadata.bitrate_kbps != admin_ref.metadata.bitrate_kbps
     warmed = default_cache.get(admin_partial.uuid_id, QUALITY)
     assert warmed is not None
-    assert _encoded_seconds(warmed) < admin_ref.metadata.duration - 1
+    assert _encoded_seconds(warmed) < must(admin_ref.metadata.duration) - 1
     assert not default_cache.has(friend_partial.uuid_id, QUALITY)
 
     # The copy resumes into the moved library files.
@@ -385,7 +404,7 @@ def test_a_partial_import_is_corrected_after_the_copy_resumes(app):
 
     rebuilt = default_cache.get(admin_partial.uuid_id, QUALITY)
     assert rebuilt is not None
-    assert abs(_encoded_seconds(rebuilt) - admin_ref.metadata.duration) < 0.2
+    assert abs(_encoded_seconds(rebuilt) - must(admin_ref.metadata.duration)) < 0.2
     assert not default_cache.has(friend_partial.uuid_id, QUALITY)
     assert not any(friend_partial.uuid_id in p.name for p in default_cache.ctx.cache_dir.iterdir())
 
@@ -395,7 +414,9 @@ def test_a_partial_import_is_corrected_after_the_copy_resumes(app):
     assert c.app.state.settle_check.pending() == []
 
 
-def test_a_refresh_the_full_database_refused_is_handed_back_by_the_waiting_list(app, monkeypatch):
+def test_a_refresh_the_full_database_refused_is_handed_back_by_the_waiting_list(
+    app: tuple[AppClient, int, ManualClock, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """In the app: a refresh the database refused for a full disk waits on the
     application's list of waiting work, whose look hands it back to the check;
     the check's next pass refreshes the row. No audio tool runs: the probe is a
@@ -426,7 +447,7 @@ def test_a_refresh_the_full_database_refused_is_handed_back_by_the_waiting_list(
     real = database.refresh_track_audio_properties
     calls = []
 
-    def refused_once(*args, **kwargs):
+    def refused_once(*args: object, **kwargs: object) -> int | None:
         calls.append(args)
         if len(calls) == 1:
             raise sqlite3.OperationalError("database or disk is full")
@@ -452,7 +473,9 @@ def test_a_refresh_the_full_database_refused_is_handed_back_by_the_waiting_list(
     assert c.app.state.admin_library.get_track_by_uuid(track.uuid_id).metadata.duration == 2.0
 
 
-def test_a_track_deleted_during_the_window_is_skipped(app):
+def test_a_track_deleted_during_the_window_is_skipped(
+    app: tuple[AppClient, int, ManualClock, Path],
+) -> None:
     c, _sam, clock, tmp = app
     (tmp / "import" / "loose.flac").write_bytes(_PART)
     with _import_job(c):
@@ -475,7 +498,9 @@ def test_a_track_deleted_during_the_window_is_skipped(app):
     assert c.app.state.settle_check.pending() == []
 
 
-def test_a_track_relocated_by_an_edit_during_the_window_is_skipped(app, monkeypatch):
+def test_a_track_relocated_by_an_edit_during_the_window_is_skipped(
+    app: tuple[AppClient, int, ManualClock, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     c, _sam, clock, tmp = app
     (tmp / "import" / "loose.flac").write_bytes(_PART)
     with _import_job(c):

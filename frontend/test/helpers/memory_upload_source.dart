@@ -63,12 +63,12 @@ class MemoryUploadSource implements UploadSource {
       if (failAt != null && index == failAt) {
         controller.addError(const UploadSourceUnavailable());
         close();
-        controller.close();
+        unawaited(controller.close());
         return;
       }
       if (index >= snapshot.length) {
         close();
-        controller.close();
+        unawaited(controller.close());
         return;
       }
       chunksEmitted++;
@@ -79,7 +79,7 @@ class MemoryUploadSource implements UploadSource {
     schedule = () {
       if (scheduled) return;
       scheduled = true;
-      Future<void>(pump);
+      unawaited(Future<void>(pump));
     };
 
     controller = StreamController<List<int>>(

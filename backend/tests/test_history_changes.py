@@ -10,18 +10,22 @@ global MAX.
 """
 
 import json
+import sqlite3
 import uuid
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 
 import pytest
 
+from tests.conftest import AppClient
+
 
 @pytest.fixture
-def client(app_client):
+def client(app_client: AppClient) -> AppClient:
     return app_client
 
 
-def _event(**overrides):
+def _event(**overrides: object) -> dict:
     e = {
         "event_uuid": str(uuid.uuid4()),
         "kind": "clicked",
@@ -35,32 +39,32 @@ def _event(**overrides):
     return e
 
 
-def _post(client, events):
+def _post(client: AppClient, events: list[dict]) -> list[dict]:
     res = client.post("/history", content=json.dumps({"events": events}))
     assert res.status_code == 200
     return events
 
 
-def _track_mutation(client):
+def _track_mutation(client: AppClient) -> None:
     """Consume a revision the way a catalog write does (shared counter)."""
     db = client.app.state.database
     with db._connection(commit=True, immediate=True) as conn:
         db._next_revision(conn)
 
 
-def _changes(client, **params):
+def _changes(client: AppClient, **params: int) -> dict:
     res = client.get("/history/changes", params=params)
     assert res.status_code == 200, res.text
     return res.json()
 
 
-def test_empty_history(client):
+def test_empty_history(client: AppClient) -> None:
     _track_mutation(client)
     page = _changes(client, after=0)
     assert page == {"events": [], "nextCursor": None, "latestRevision": 0}
 
 
-def test_one_event_round_trips_every_field(client):
+def test_one_event_round_trips_every_field(client: AppClient) -> None:
     (e,) = _post(client, [_event(kind="play", seconds_played=12.5, track_length=200.0)])
     page = _changes(client, after=0)
     (row,) = page["events"]
@@ -71,7 +75,7 @@ def test_one_event_round_trips_every_field(client):
     assert page["latestRevision"] == row["revision"]
 
 
-def test_paging_with_sparse_revisions_and_track_mutations(client):
+def test_paging_with_sparse_revisions_and_track_mutations(client: AppClient) -> None:
     uuids = []
     for _ in range(5):
         _track_mutation(client)
@@ -103,21 +107,21 @@ def test_paging_with_sparse_revisions_and_track_mutations(client):
     }
 
 
-def test_exactly_limit_rows_has_no_next_cursor(client):
+def test_exactly_limit_rows_has_no_next_cursor(client: AppClient) -> None:
     _post(client, [_event(), _event()])
     page = _changes(client, after=0, limit=2)
     assert len(page["events"]) == 2
     assert page["nextCursor"] is None
 
 
-def test_limit_plus_one_rows_has_a_next_cursor(client):
+def test_limit_plus_one_rows_has_a_next_cursor(client: AppClient) -> None:
     _post(client, [_event(), _event(), _event()])
     page = _changes(client, after=0, limit=2)
     assert len(page["events"]) == 2
     assert page["nextCursor"] == page["events"][-1]["revision"]
 
 
-def test_default_limit_is_200(client):
+def test_default_limit_is_200(client: AppClient) -> None:
     for _ in range(2):
         _post(client, [_event() for _ in range(150)])
     page = _changes(client, after=0)
@@ -137,15 +141,17 @@ def test_default_limit_is_200(client):
         {"after": 0, "limit": "many"},
     ],
 )
-def test_invalid_cursor_or_limit_is_422(client, params):
+def test_invalid_cursor_or_limit_is_422(client: AppClient, params: dict[str, int | str]) -> None:
     assert client.get("/history/changes", params=params).status_code == 422
 
 
-def test_limit_1000_is_allowed(client):
+def test_limit_1000_is_allowed(client: AppClient) -> None:
     assert client.get("/history/changes", params={"after": 0, "limit": 1000}).status_code == 200
 
 
-def test_page_and_latest_share_snapshot_during_a_concurrent_commit(client, monkeypatch):
+def test_page_and_latest_share_snapshot_during_a_concurrent_commit(
+    client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.models.history import HistoryEvent
 
     first, late = _event(), _event()
@@ -155,10 +161,10 @@ def test_page_and_latest_share_snapshot_during_a_concurrent_commit(client, monke
     inserted = False
 
     class Reader:
-        def __init__(self, conn):
+        def __init__(self, conn: sqlite3.Connection) -> None:
             self.conn = conn
 
-        def execute(self, sql, parameters=()):
+        def execute(self, sql: str, parameters: Sequence[object] = ()) -> sqlite3.Cursor:
             nonlocal inserted
             if "SELECT COALESCE(MAX(revision), 0) FROM history_events" in sql and not inserted:
                 inserted = True
@@ -170,7 +176,7 @@ def test_page_and_latest_share_snapshot_during_a_concurrent_commit(client, monke
             return self.conn.execute(sql, parameters)
 
     @contextmanager
-    def controlled_connection(*args, **kwargs):
+    def controlled_connection(*args: object, **kwargs: object) -> Iterator[Reader]:
         with connect(*args, **kwargs) as conn:
             yield Reader(conn)
 

@@ -1971,6 +1971,7 @@ void main() {
       await _insertTrack(db, 'abc');
       var offline = false;
       final body = scriptedBody();
+      addTearDown(() => unawaited(body.close()));
       final manager = buildManager(
         client: MockClient.streaming(
           (req, _) async =>
@@ -2011,6 +2012,7 @@ void main() {
       await _insertTrack(db, 'abc');
       var offline = false;
       final body = scriptedBody();
+      addTearDown(() => unawaited(body.close()));
       final manager = buildManager(
         client: MockClient.streaming(
           (req, _) async =>
@@ -2116,6 +2118,7 @@ void main() {
     final body = scriptedBody()
       ..add(const [1, 2, 3])
       ..addError(const FormatException('corrupt payload'));
+    addTearDown(() => unawaited(body.close()));
     final manager = buildManager(
       client: MockClient.streaming(
         (req, _) async =>
@@ -2537,7 +2540,7 @@ class _RecordingWarmService extends QueueWarmService {
 
 class _NoopQueueRepo implements QueueRepository {
   @override
-  noSuchMethod(Invocation invocation) =>
+  dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError(invocation.memberName.toString());
 }
 

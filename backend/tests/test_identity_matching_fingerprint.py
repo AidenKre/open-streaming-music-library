@@ -6,28 +6,41 @@ the subject's stored print against its owner's library and stores every
 fingerprint match with its band (1 strong, 2 possible) and score.
 """
 
+from pathlib import Path
+
 import pytest
 
 from app.config import Settings
 from app.services.audio_identity import KIND_PCM
 from app.services.duplicate_detection import MatcherParams
 from app.services.fingerprinter import pack_fingerprint
+from tests.database_fixtures import OwnedTestDatabase
 from tests.fingerprint_fixtures import ALGO, BASE, noisy, pin_matcher_settings, random_print
 from tests.identity_matching_test_helpers import drain
 from tests.identity_worker_fakes import bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity, sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 
 V1 = "matcher-v1"
 
 
 @pytest.fixture(autouse=True)
-def _explicit_matcher_settings(monkeypatch):
+def _explicit_matcher_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     # These tests prove matching at stated settings, not at the defaults.
     pin_matcher_settings(monkeypatch)
 
 
-def printed(db, music, name, items=BASE, *, state="current", duration=200.0, owner_id=None):
+def printed(
+    db: OwnedTestDatabase,
+    music: Path,
+    name: str,
+    items: tuple[int, ...] | None = BASE,
+    *,
+    state: str = "current",
+    duration: float = 200.0,
+    owner_id: int | None = None,
+) -> str:
     """A track with its own bytes and its own current exact digest, waiting
     only for matching, with a stored print in ``state`` (no blob for too_short)."""
     path = music / f"{name}.flac"
@@ -56,14 +69,16 @@ def printed(db, music, name, items=BASE, *, state="current", duration=200.0, own
     return uuid_id
 
 
-def pairs(db):
+def pairs(db: OwnedTestDatabase) -> dict[frozenset[str], dict]:
     return {
         frozenset((r["uuid_a"], r["uuid_b"])): r
         for r in sql(db, "SELECT * FROM track_duplicate_candidates")
     }
 
 
-def test_two_tracks_with_the_same_print_get_one_strong_fingerprint_pair(db, music):
+def test_two_tracks_with_the_same_print_get_one_strong_fingerprint_pair(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     x = printed(db, music, "x")
     y = printed(db, music, "y")
 
@@ -78,10 +93,12 @@ def test_two_tracks_with_the_same_print_get_one_strong_fingerprint_pair(db, musi
         "open",
     )
     assert row["matcher_version"] == V1
-    assert identity(db, x)["match_state"] == identity(db, y)["match_state"] == "current"
+    assert must(identity(db, x))["match_state"] == must(identity(db, y))["match_state"] == "current"
 
 
-def test_a_possible_match_is_stored_with_its_band_and_score(db, music):
+def test_a_possible_match_is_stored_with_its_band_and_score(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     printed(db, music, "x")
     printed(db, music, "y", noisy(BASE, 4))
 
@@ -92,7 +109,9 @@ def test_a_possible_match_is_stored_with_its_band_and_score(db, music):
     assert row["sort_score"] == pytest.approx(1 - 4 / 32)
 
 
-def test_a_copy_with_a_longer_lead_in_is_paired_by_the_worker(db, music):
+def test_a_copy_with_a_longer_lead_in_is_paired_by_the_worker(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     # 30 extra items of lead-in (30 * 1365 / 11025 s = 3.71 s longer, inside the
     # window) sit beyond today's +-24 items; the stored durations point the
     # search at them.
@@ -106,7 +125,9 @@ def test_a_copy_with_a_longer_lead_in_is_paired_by_the_worker(db, music):
     assert (row["kind"], row["band_rank"], row["sort_score"]) == ("fingerprint", 1, 1.0)
 
 
-def test_at_the_defaults_the_worker_pairs_a_copy_5_s_longer_by_its_lead_in(db, music, monkeypatch):
+def test_at_the_defaults_the_worker_pairs_a_copy_5_s_longer_by_its_lead_in(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # The default window is max(7 s, 2%). 41 items of lead-in = 41 * 1365 / 11025 s
     # = 5.08 s longer.
     pin_matcher_settings(monkeypatch, MatcherParams.from_settings(Settings(_env_file=None)))
@@ -120,7 +141,9 @@ def test_at_the_defaults_the_worker_pairs_a_copy_5_s_longer_by_its_lead_in(db, m
     assert (row["kind"], row["band_rank"], row["sort_score"]) == ("fingerprint", 1, 1.0)
 
 
-def test_unrelated_prints_and_prints_outside_the_window_give_no_pair(db, music):
+def test_unrelated_prints_and_prints_outside_the_window_give_no_pair(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     printed(db, music, "x")
     printed(db, music, "unrelated", random_print(5))
     printed(db, music, "longer", duration=260.0)
@@ -130,7 +153,9 @@ def test_unrelated_prints_and_prints_outside_the_window_give_no_pair(db, music):
     assert pairs(db) == {}
 
 
-def test_low_information_and_too_short_tracks_are_never_paired(db, music):
+def test_low_information_and_too_short_tracks_are_never_paired(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     # The same stored items as x, but classified low_information: never compared.
     printed(db, music, "x")
     printed(db, music, "drone", state="low_information")
@@ -141,7 +166,9 @@ def test_low_information_and_too_short_tracks_are_never_paired(db, music):
     assert pairs(db) == {}
 
 
-def test_a_null_metadata_duration_does_not_stop_a_fingerprint_match(db, music):
+def test_a_null_metadata_duration_does_not_stop_a_fingerprint_match(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     # add_track leaves trackmetadata.duration NULL; the print's own duration is used.
     x = printed(db, music, "x")
     y = printed(db, music, "y", duration=201.0)
@@ -152,7 +179,7 @@ def test_a_null_metadata_duration_does_not_stop_a_fingerprint_match(db, music):
     assert set(pairs(db)) == {frozenset((x, y))}
 
 
-def test_two_users_with_the_same_print_get_no_pair(db, music):
+def test_two_users_with_the_same_print_get_no_pair(db: OwnedTestDatabase, music: Path) -> None:
     other = add_test_user(db, "other")
     printed(db, music, "mine")
     printed(db, music, "theirs", owner_id=other)
@@ -162,11 +189,13 @@ def test_two_users_with_the_same_print_get_no_pair(db, music):
     assert pairs(db) == {}
 
 
-def test_the_subjects_stored_print_is_read_for_its_owner_only(db, music):
+def test_the_subjects_stored_print_is_read_for_its_owner_only(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     x = printed(db, music, "x", duration=201.5)
     other = add_test_user(db, "other")
 
-    stored = db.get_identity_fingerprint(x, owner_id=db.owner_id)
+    stored = must(db.get_identity_fingerprint(x, owner_id=db.owner_id))
 
     assert (stored.state, stored.backend, stored.algorithm, stored.duration_s, stored.items) == (
         "current",
@@ -179,11 +208,13 @@ def test_the_subjects_stored_print_is_read_for_its_owner_only(db, music):
     assert db.get_identity_fingerprint("no-such-uuid", owner_id=db.owner_id) is None
 
 
-def test_a_store_whose_print_state_changed_since_the_read_is_discarded(db, music):
+def test_a_store_whose_print_state_changed_since_the_read_is_discarded(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     x = printed(db, music, "x")
     printed(db, music, "y")
     sql(db, "UPDATE track_audio_identity SET exact_state = 'unsupported'")
-    row = identity(db, x)
+    row = must(identity(db, x))
     sql(db, "UPDATE track_audio_identity SET fp_state = 'pending' WHERE uuid_id = ?", (x,))
 
     stored = db.store_duplicate_candidates(
@@ -198,4 +229,4 @@ def test_a_store_whose_print_state_changed_since_the_read_is_discarded(db, music
     )
 
     assert stored is False
-    assert identity(db, x)["match_state"] == "pending"
+    assert must(identity(db, x))["match_state"] == "pending"

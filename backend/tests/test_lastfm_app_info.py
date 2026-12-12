@@ -13,6 +13,7 @@ import logging
 import pytest
 
 from tests import lastfm_secrets as planted
+from tests.conftest import OpenAppClient
 from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_routes import admin_id, open_rig, seed_connection
 
@@ -25,14 +26,16 @@ from tests.lastfm_routes import admin_id, open_rig, seed_connection
         ("stopped", False),  # enabled with an invalid configuration (stopped at startup)
     ],
 )
-def test_the_block_says_whether_last_fm_is_configured(open_app_client, server_state, available):
+def test_the_block_says_whether_last_fm_is_configured(
+    open_app_client: OpenAppClient, server_state: str, available: bool
+) -> None:
     with open_rig(open_app_client, server_state) as rig:
         info = rig.client.get("/app/info").json()
 
         assert info["integrations"] == {"version": 1, "lastfm": {"available": available}}
 
 
-def test_a_run_time_stop_keeps_the_block_available(open_app_client):
+def test_a_run_time_stop_keeps_the_block_available(open_app_client: OpenAppClient) -> None:
     # A stop (error 10/26, ten rejections) is shown by the status route's
     # ``service``, while the page keeps offering opt-in.
     with open_rig(open_app_client) as rig:
@@ -47,7 +50,9 @@ def test_a_run_time_stop_keeps_the_block_available(open_app_client):
         assert rig.client.get("/settings/integrations/lastfm").json()["service"] == "stopped"
 
 
-def test_the_block_is_public_and_carries_no_account_or_secret(open_app_client, caplog):
+def test_the_block_is_public_and_carries_no_account_or_secret(
+    open_app_client: OpenAppClient, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
     with open_rig(open_app_client) as rig:
         seed_connection(rig, admin_id(rig), account="visible-account-name", opted_in=True)
@@ -63,7 +68,7 @@ def test_the_block_is_public_and_carries_no_account_or_secret(open_app_client, c
         planted.assert_no_secret(caplog.text, "the captured log")
 
 
-def test_the_other_feature_blocks_are_unchanged(open_app_client):
+def test_the_other_feature_blocks_are_unchanged(open_app_client: OpenAppClient) -> None:
     with open_rig(open_app_client) as rig:
         info = rig.client.get("/app/info").json()
 

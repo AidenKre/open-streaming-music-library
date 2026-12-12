@@ -4,31 +4,34 @@ still exist and are still pending."""
 
 import json
 
+import httpx
 import pytest
 
 from tests.lastfm_fake import ok_scrobbles, scrobble_result, xml_reply
 from tests.lastfm_sender_rig import (
     NOW_S,
     WALL_MS,
+    SenderRig,
     bind,
     queue_row,
     row,
     rows,
     sent,
 )
+from tests.rows import must
 
 T1, T2, T3 = NOW_S - 300, NOW_S - 200, NOW_S - 100
 
 
-def _three(rig, owner):
+def _three(rig: SenderRig, owner: int) -> list[str]:
     return [queue_row(rig, owner, listened_at_s=t) for t in (T1, T2, T3)]
 
 
-def _outcomes(rig, uuids):
-    return [(row(rig, u)["status"], row(rig, u)["result_code"]) for u in uuids]
+def _outcomes(rig: SenderRig, uuids: list[str]) -> list[tuple[str, str | None]]:
+    return [(must(row(rig, u))["status"], must(row(rig, u))["result_code"]) for u in uuids]
 
 
-def test_ignored_rows_keep_lastfms_code_and_the_others_are_sent(rig, ana):
+def test_ignored_rows_keep_lastfms_code_and_the_others_are_sent(rig: SenderRig, ana: int) -> None:
     uuids = _three(rig, ana)
     rig.fake.queue(
         ok_scrobbles(2, 1, [scrobble_result(T1), scrobble_result(T2, 1), scrobble_result(T3)])
@@ -37,10 +40,10 @@ def test_ignored_rows_keep_lastfms_code_and_the_others_are_sent(rig, ana):
     rig.sender.run_pass()
 
     assert _outcomes(rig, uuids) == [("sent", None), ("ignored", "1"), ("sent", None)]
-    assert {row(rig, u)["done_at"] for u in uuids} == {WALL_MS}
+    assert {must(row(rig, u))["done_at"] for u in uuids} == {WALL_MS}
 
 
-def test_a_reordered_reply_is_matched_by_timestamp(rig, ana):
+def test_a_reordered_reply_is_matched_by_timestamp(rig: SenderRig, ana: int) -> None:
     uuids = _three(rig, ana)
     rig.fake.queue(
         ok_scrobbles(2, 1, [scrobble_result(T3, 5), scrobble_result(T1), scrobble_result(T2)])
@@ -51,7 +54,9 @@ def test_a_reordered_reply_is_matched_by_timestamp(rig, ana):
     assert _outcomes(rig, uuids) == [("sent", None), ("sent", None), ("ignored", "5")]
 
 
-def test_rows_with_the_same_timestamp_are_matched_in_the_order_sent(rig, ana):
+def test_rows_with_the_same_timestamp_are_matched_in_the_order_sent(
+    rig: SenderRig, ana: int
+) -> None:
     first = queue_row(rig, ana, listened_at_s=T1, track="First")
     second = queue_row(rig, ana, listened_at_s=T1, track="Second")
     rig.fake.queue(ok_scrobbles(1, 1, [scrobble_result(T1), scrobble_result(T1, 3)]))
@@ -66,7 +71,9 @@ def test_rows_with_the_same_timestamp_are_matched_in_the_order_sent(rig, ana):
     ]
 
 
-def test_a_row_the_reply_does_not_mention_is_dropped_and_never_resent(rig, ana):
+def test_a_row_the_reply_does_not_mention_is_dropped_and_never_resent(
+    rig: SenderRig, ana: int
+) -> None:
     uuids = _three(rig, ana)
     rig.fake.queue(ok_scrobbles(2, 0, [scrobble_result(T1), scrobble_result(T3)]))
 
@@ -78,7 +85,7 @@ def test_a_row_the_reply_does_not_mention_is_dropped_and_never_resent(rig, ana):
     assert len(rig.fake.requests) == 1
 
 
-def test_an_unknown_ignored_code_is_kept_as_it_came(rig, ana):
+def test_an_unknown_ignored_code_is_kept_as_it_came(rig: SenderRig, ana: int) -> None:
     [only] = [queue_row(rig, ana, listened_at_s=T1)]
     rig.fake.queue(ok_scrobbles(0, 1, [scrobble_result(T1, 99)]))
 
@@ -87,7 +94,7 @@ def test_an_unknown_ignored_code_is_kept_as_it_came(rig, ana):
     assert _outcomes(rig, [only]) == [("ignored", "99")]
 
 
-def test_an_unreadable_ignored_code_is_ignored_with_code_unknown(rig, ana):
+def test_an_unreadable_ignored_code_is_ignored_with_code_unknown(rig: SenderRig, ana: int) -> None:
     only = queue_row(rig, ana, listened_at_s=T1)
     rig.fake.queue(ok_scrobbles(0, 1, [scrobble_result(T1, "x")]))
 
@@ -96,9 +103,9 @@ def test_an_unreadable_ignored_code_is_ignored_with_code_unknown(rig, ana):
     assert _outcomes(rig, [only]) == [("ignored", "unknown")]
 
 
-def test_corrected_names_in_the_reply_are_never_stored(rig, ana):
+def test_corrected_names_in_the_reply_are_never_stored(rig: SenderRig, ana: int) -> None:
     only = queue_row(rig, ana, listened_at_s=T1, artist="Artist", track="Original")
-    before = row(rig, only)["payload"]
+    before = must(row(rig, only))["payload"]
     corrected = (
         '<lfm status="ok"><scrobbles accepted="1" ignored="0"><scrobble>'
         '<track corrected="1">Corrected</track><artist corrected="1">Other</artist>'
@@ -109,15 +116,15 @@ def test_corrected_names_in_the_reply_are_never_stored(rig, ana):
 
     rig.sender.run_pass()
 
-    assert row(rig, only)["status"] == "sent"
-    assert row(rig, only)["payload"] == before
+    assert must(row(rig, only))["status"] == "sent"
+    assert must(row(rig, only))["payload"] == before
     assert json.loads(before)["track"] == "Original"
 
 
-def test_a_late_answer_after_a_disconnect_changes_nothing(rig, ana):
+def test_a_late_answer_after_a_disconnect_changes_nothing(rig: SenderRig, ana: int) -> None:
     _three(rig, ana)
 
-    def disconnect_then_answer(request):
+    def disconnect_then_answer(request: httpx.Request) -> httpx.Response:
         rig.db.disconnect_lastfm(owner_id=ana)
         return ok_scrobbles(3, 0, [scrobble_result(t) for t in (T1, T2, T3)])
 
@@ -129,11 +136,13 @@ def test_a_late_answer_after_a_disconnect_changes_nothing(rig, ana):
     assert rows(rig, ana) == []
 
 
-def test_a_late_answer_after_a_disconnect_and_reconnect_leaves_the_new_rows_pending(rig, ana):
+def test_a_late_answer_after_a_disconnect_and_reconnect_leaves_the_new_rows_pending(
+    rig: SenderRig, ana: int
+) -> None:
     _three(rig, ana)
     fresh: list[str] = []
 
-    def reconnect_then_answer(request):
+    def reconnect_then_answer(request: httpx.Request) -> httpx.Response:
         rig.db.disconnect_lastfm(owner_id=ana)
         bind(rig, ana)
         fresh.append(queue_row(rig, ana, listened_at_s=T2))
@@ -148,10 +157,10 @@ def test_a_late_answer_after_a_disconnect_and_reconnect_leaves_the_new_rows_pend
     ]
 
 
-def test_an_answer_only_settles_rows_still_pending(rig, ana):
+def test_an_answer_only_settles_rows_still_pending(rig: SenderRig, ana: int) -> None:
     uuids = _three(rig, ana)
 
-    def settle_one_meanwhile(request):
+    def settle_one_meanwhile(request: httpx.Request) -> httpx.Response:
         from tests.lastfm_sender_rig import execute
 
         execute(
@@ -169,11 +178,13 @@ def test_an_answer_only_settles_rows_still_pending(rig, ana):
     rig.sender.run_pass()
 
     assert _outcomes(rig, uuids) == [("dropped", "too_old"), ("sent", None), ("sent", None)]
-    assert row(rig, uuids[0])["done_at"] == 1
+    assert must(row(rig, uuids[0]))["done_at"] == 1
 
 
 @pytest.mark.parametrize("code", [1000, 123456789012345678901234567890, -1])
-def test_r1s_an_implausible_ignored_code_is_stored_as_unknown(rig, ana, code):
+def test_r1s_an_implausible_ignored_code_is_stored_as_unknown(
+    rig: SenderRig, ana: int, code: int
+) -> None:
     only = queue_row(rig, ana, listened_at_s=T1)
     rig.fake.queue(ok_scrobbles(0, 1, [scrobble_result(T1, code)]))
 

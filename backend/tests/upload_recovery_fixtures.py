@@ -1,9 +1,12 @@
 """Shared setup for the recovery/janitor tests: real cover art (so
 "shared art survives" is checked by the real reference rule) and a PNG."""
 
+from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
+from typing import TypedDict, Unpack
 
+from app.database.database import Database
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from tests.identity_worker_fixtures import sql
 
@@ -16,11 +19,11 @@ def png(color: str = "red") -> bytes:
     return out.getvalue()
 
 
-def art_manager(db, art_dir: Path) -> CoverArtManager:
+def art_manager(db: Database, art_dir: Path) -> CoverArtManager:
     return CoverArtManager(CoverArtContext(cover_art_dir=art_dir, database=db))
 
 
-def art_ids(db) -> list[int]:
+def art_ids(db: Database) -> list[int]:
     return [row["id"] for row in sql(db, "SELECT id FROM cover_arts ORDER BY id")]
 
 
@@ -30,8 +33,14 @@ import itertools  # noqa: E402
 
 import pytest  # noqa: E402
 
-from app.services.upload_publish import SimulatedCrash  # noqa: E402
-from app.services.upload_recovery import reconcile_upload_commits  # noqa: E402
+# Reason: imported with the helpers below, which annotate with it
+from app.services.upload_commit import UploadCommitWorker  # noqa: E402
+
+# Reason: imported with the helpers below, which annotate with it
+from app.services.upload_publish import SimulatedCrash, UploadPublisher  # noqa: E402
+
+# Reason: imported with the helpers below, which call it
+from app.services.upload_recovery import _ComputeExact, reconcile_upload_commits  # noqa: E402
 
 # Reason: this import belongs to the helpers below
 from tests.upload_commit_fixtures import (  # noqa: E402
@@ -49,17 +58,28 @@ WITH_ART = {**detected(), "has_album_art": True}
 _boots = itertools.count(1)
 
 
+class AcceptFields(TypedDict, total=False):
+    edits: dict | None
+    write_tags: bool
+    acks: str
+    op: str | None
+    track: str | None
+    ext: str
+    created_at: int
+    lease: str | None
+
+
 class World:
     """One library + its cover art, shared across simulated restarts (the art
     manager is the DB + art dir, so it survives a 'restart')."""
 
-    def __init__(self, db, music, image=None):
+    def __init__(self, db: Database, music: Path, image: bytes | None = None) -> None:
         self.db = db
         self.music = music
         self.cover_art = art_manager(db, music.parent / "art")
         self.image = image if image is not None else png()
 
-    def publisher(self, seam=None):
+    def publisher(self, seam: Callable[[str], object] | None = None) -> UploadPublisher:
         return make_publisher(
             self.db,
             self.music,
@@ -68,7 +88,13 @@ class World:
             extract_art=FakeArt(self.image),
         )
 
-    def worker(self, *, seam=None, boot_id=None, after_prepared=None):
+    def worker(
+        self,
+        *,
+        seam: Callable[[str], object] | None = None,
+        boot_id: str | None = None,
+        after_prepared: Callable[..., object] | None = None,
+    ) -> UploadCommitWorker:
         return make_commit_worker(
             self.db,
             self.music,
@@ -80,11 +106,11 @@ class World:
             after_prepared=after_prepared or self.publisher(seam),
         )
 
-    def commit(self, staged=None, **accept_kwargs) -> dict:
+    def commit(self, staged: dict | None = None, **accept_kwargs: Unpack[AcceptFields]) -> dict:
         staged = staged or ready_item(self.db, self.music / ".uploads")
         return accept(self.db, staged, **accept_kwargs)
 
-    def crash_at(self, point: str, commit=None) -> dict:
+    def crash_at(self, point: str, commit: dict | None = None) -> dict:
         """Accept a commit (unless given) and run it until ``point`` kills it."""
         commit = commit or self.commit()
         seam = RecordingSeam(crash_at=point)
@@ -93,7 +119,7 @@ class World:
         assert seam.points[-1] == point
         return commit
 
-    def recover(self, compute_exact=None) -> None:
+    def recover(self, compute_exact: _ComputeExact | None = None) -> None:
         """The startup journal step alone."""
         reconcile_upload_commits(
             self.db,

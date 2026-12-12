@@ -131,16 +131,18 @@ Future<T> withinTurns<T>(
   T? value;
   Object? error;
   StackTrace? stack;
-  future.then(
-    (v) {
-      value = v;
-      done = true;
-    },
-    onError: (Object e, StackTrace s) {
-      error = e;
-      stack = s;
-      done = true;
-    },
+  unawaited(
+    future.then(
+      (v) {
+        value = v;
+        done = true;
+      },
+      onError: (Object e, StackTrace s) {
+        error = e;
+        stack = s;
+        done = true;
+      },
+    ),
   );
   await turnsUntil(() => done, reason: reason, maxTurns: maxTurns);
   if (error != null) Error.throwWithStackTrace(error!, stack!);

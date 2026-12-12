@@ -27,16 +27,21 @@ database).
 """
 
 import itertools
+import os
 import sqlite3
 import unicodedata
 import uuid
 import weakref
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from sqlite3 import Connection
+from typing import TYPE_CHECKING, Any, overload
 
+from pydantic import BaseModel
+
+from app.core.invariant import not_none
 from app.core.owner import _require_owner
 from app.core.storage_limit import StorageLimitKind, effective_limit_bytes
 from app.core.storage_purposes import COUNTED_FOR_OWNER, ON_DISK
@@ -52,6 +57,9 @@ from app.database.operation_receipts import (
 )
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
+
+if TYPE_CHECKING:
+    from app.models.identity_types import AudioIdentity
 
 # The rows one write transaction of a long run writes (a ZIP's manifest, its
 # publication, an archive's cancel), so that none holds the write lock long.
@@ -94,7 +102,11 @@ EXACT_NOT_COMPARABLE_STATES = frozenset({"unsupported"})
 FINGERPRINT_NOT_COMPARABLE_STATES = frozenset({"too_short", "low_information"})
 
 
-def _fold_path(p):
+@overload
+def _fold_path(p: str) -> str: ...
+@overload
+def _fold_path(p: None) -> None: ...
+def _fold_path(p: str | None) -> str | None:
     if p is None:
         return None
     nfd = unicodedata.normalize
@@ -109,7 +121,7 @@ class TrackPathTaken(Exception):
     pass their checks for one path."""
 
 
-def track_path_values(path) -> tuple[str, str, str]:
+def track_path_values(path: str | os.PathLike[str]) -> tuple[str, str, str]:
     """What every write of a track's path stores, in the order (``file_path``,
     ``file_path_fold``, ``file_folder_fold``): the path as given, its canonical
     caseless form, and that form of the folder it lies in. The one place the
@@ -150,7 +162,7 @@ class TrackAlreadyDeleted(Exception):
     """``_delete_track_in`` met the owner's own tombstone for the uuid: the
     track is already deleted, and its tombstone revision is not bumped again."""
 
-    def __init__(self, uuid_id: str, revision: int):
+    def __init__(self, uuid_id: str, revision: int) -> None:
         self.uuid_id = uuid_id
         self.revision = revision
         super().__init__(f"track {uuid_id} is already deleted (revision {revision})")
@@ -213,7 +225,7 @@ class DatabaseContext:
     init_sql_path: Path
 
 
-def _row_to_track(row) -> Track:
+def _row_to_track(row: sqlite3.Row) -> Track:
     metadata = TrackMetaData(
         title=row["title"],
         artist=row["artist"],
@@ -278,12 +290,12 @@ JOURNAL_SIZE_LIMIT_BYTES = 16 * 1024 * 1024
 
 
 def open_connection(
-    database_path,
+    database_path: str | os.PathLike[str],
     *,
     timeout: float = 5,
     check_same_thread: bool = True,
     isolation_level: str | None = "",
-) -> sqlite3.Connection:
+) -> Connection:
     """Open a read-write connection to the server's database.
 
     This is the one place the server opens such a connection, and every
@@ -305,7 +317,8 @@ def open_connection(
         database_path,
         timeout=timeout,
         check_same_thread=check_same_thread,
-        isolation_level=isolation_level,
+        # Reason: "" is sqlite3.connect's own default; the stub's literals leave it out.
+        isolation_level=isolation_level,  # pyright: ignore[reportArgumentType]
     )
     try:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -363,12 +376,14 @@ def _age(now: int, oldest: int | None) -> int | None:
 class DatabaseCore:
     """What every part of ``Database`` shares. See the module docstring."""
 
-    def __init__(self, context: DatabaseContext):
+    def __init__(self, context: DatabaseContext) -> None:
         self.context = context
         self._held = None  # the finalizer of the held connection, or None
 
     @contextmanager
-    def _connection(self, *, commit: bool = False, timeout: float = 5, immediate: bool = False):
+    def _connection(
+        self, *, commit: bool = False, timeout: float = 5, immediate: bool = False
+    ) -> Iterator[Connection]:
         conn = open_connection(self.context.database_path, timeout=timeout)
         try:
             if immediate:
@@ -426,7 +441,15 @@ class DatabaseCore:
             held()
 
     @staticmethod
-    def _with_operation_in(conn, *, owner_id, operation_uuid, kind, request_model, now):
+    def _with_operation_in(
+        conn: Connection,
+        *,
+        owner_id: int,
+        operation_uuid: str | uuid.UUID,
+        kind: str,
+        request_model: BaseModel,
+        now: int,
+    ) -> OpNew | OpReplay:
         """Record or replay an operation receipt.
 
         The caller must hold BEGIN IMMEDIATE, so the check-then-insert is atomic
@@ -459,7 +482,9 @@ class DatabaseCore:
         raise OperationConflict(f"operation {key} was already used for a different request")
 
     @staticmethod
-    def _set_operation_result_in(conn, *, owner_id, operation_uuid, result_ref):
+    def _set_operation_result_in(
+        conn: Connection, *, owner_id: int, operation_uuid: str | uuid.UUID, result_ref: str
+    ) -> None:
         """Store the result of an operation; the caller must hold BEGIN IMMEDIATE."""
         owner = _require_owner(owner_id)
         if not conn.in_transaction:
@@ -475,7 +500,13 @@ class DatabaseCore:
 
     @staticmethod
     def _record_uploaded_file_in(
-        conn, *, owner_id: int, sha256: str, byte_length: int, track_uuid: str, now: int
+        conn: Connection,
+        *,
+        owner_id: int,
+        sha256: str,
+        byte_length: int,
+        track_uuid: str,
+        now: int,
     ) -> None:
         """Remember that the file with this digest and length ended as one of the owner's
         library tracks (``uploaded_files``); never opens or commits a transaction. Two items
@@ -494,13 +525,13 @@ class DatabaseCore:
 
     @staticmethod
     def _storage_totals_in(
-        conn,
+        conn: Connection,
         owner_id: int,
         *,
         with_owner: bool,
         default_limit_bytes: int | None,
-        on_disk_purposes=ON_DISK,
-        minus=("", ()),
+        on_disk_purposes: Iterable[str] = ON_DISK,
+        minus: tuple[str, tuple[object, ...]] = ("", ()),
     ) -> StorageTotals:
         """The ledger's totals inside the caller's transaction, from indexed sums.
 
@@ -538,7 +569,11 @@ class DatabaseCore:
 
     @staticmethod
     def _owner_usage_in(
-        conn, owner_id: int, *, default_limit_bytes: int | None, sums_when_unlimited: bool = True
+        conn: Connection,
+        owner_id: int,
+        *,
+        default_limit_bytes: int | None,
+        sums_when_unlimited: bool = True,
     ) -> OwnerUsage:
         """One user's usage inside the caller's transaction: the known track sizes and the
         number of unknown ones through ``idx_tracks_owner_size``, and the counted ledger rows
@@ -584,7 +619,7 @@ class DatabaseCore:
         )
 
     @staticmethod
-    def _announced_bytes_in(conn, owner_id: int) -> int:
+    def _announced_bytes_in(conn: Connection, owner_id: int) -> int:
         """The summed ``expected_bytes`` of the owner's ``allocated`` upload items, inside
         the caller's transaction."""
         return conn.execute(
@@ -595,7 +630,13 @@ class DatabaseCore:
 
     @staticmethod
     def _insert_reservation_in(
-        conn, *, owner_id, purpose, subject_ref, nbytes, lease_boot_id
+        conn: Connection,
+        *,
+        owner_id: int,
+        purpose: str,
+        subject_ref: str | None,
+        nbytes: int,
+        lease_boot_id: str | None,
     ) -> int:
         """Insert one reservation row inside the caller's transaction; its id."""
         cursor = conn.execute(
@@ -604,10 +645,10 @@ class DatabaseCore:
             " VALUES (?, ?, ?, ?, ?, unixepoch())",
             (owner_id, purpose, subject_ref, nbytes, lease_boot_id),
         )
-        return cursor.lastrowid
+        return not_none(cursor.lastrowid, "the new reservation's id")
 
     @staticmethod
-    def _settle_reservation_in(conn, reservation_id, *, purpose) -> bool:
+    def _settle_reservation_in(conn: Connection, reservation_id: int, *, purpose: str) -> bool:
         """Make a reservation a durable (unleased) row of ``purpose`` inside the caller's
         transaction. False when nothing changed (unknown id, already settled)."""
         cursor = conn.execute(
@@ -618,7 +659,7 @@ class DatabaseCore:
         return cursor.rowcount > 0
 
     @staticmethod
-    def _delete_reservations_in(conn, *, where: str, args: tuple) -> int:
+    def _delete_reservations_in(conn: Connection, *, where: str, args: tuple) -> int:
         """Delete the reservation rows matching ``where`` inside the caller's transaction;
         the number deleted."""
         # Reason: where is a SQL condition passed by callers in code, not checked here; args are
@@ -627,7 +668,7 @@ class DatabaseCore:
         return cursor.rowcount
 
     @staticmethod
-    def _next_revision(conn) -> int:
+    def _next_revision(conn: Connection) -> int:
         """Allocate the next monotonic revision on ``conn``'s open transaction.
 
         Safe under SQLite's single-writer serialization — the increment and
@@ -638,7 +679,7 @@ class DatabaseCore:
         return conn.execute("SELECT value FROM revision_counter WHERE id = 0").fetchone()[0]
 
     @staticmethod
-    def _bump_track_revision(conn, uuid_id: str) -> int:
+    def _bump_track_revision(conn: Connection, uuid_id: str) -> int:
         """Bump the track to the next monotonic revision; returns the value
         written so callers don't need a redundant read-back."""
         revision = DatabaseCore._next_revision(conn)
@@ -649,7 +690,7 @@ class DatabaseCore:
         return revision
 
     @staticmethod
-    def _identity_column_values(identity) -> dict[str, Any]:
+    def _identity_column_values(identity: "AudioIdentity | None") -> dict[str, Any]:
         """Identity -> ``track_audio_identity`` value columns. A computed ``failed``
         hash and a missing identity are both ``exact_state='pending'`` with every
         identity value NULL (unknown, not failed). Only ``IDENTITY_COLUMNS`` are
@@ -667,7 +708,7 @@ class DatabaseCore:
         return {name: columns[name] for name in IDENTITY_COLUMNS}
 
     @staticmethod
-    def _drop_open_pairs_in(conn, uuid_id: str, kind: str) -> None:
+    def _drop_open_pairs_in(conn: Connection, uuid_id: str, kind: str) -> None:
         """Delete the track's ``open`` duplicate pairs of ``kind`` ('exact' or
         'fingerprint'), scoped to the track's owner, on the caller's connection
         (never commits). Dismissed pairs are never touched: they record the
@@ -683,15 +724,16 @@ class DatabaseCore:
     def _stat_columns(exact_state: str, stat: tuple[int, int, int] | None) -> dict[str, Any]:
         """The stat columns to store with an identity: the snapshot only when an
         identity value is written (exact state not 'pending'), else all NULL."""
+        columns = ("stat_size", "stat_mtime_ns", "stat_inode")
         if stat is None or exact_state == "pending":
-            stat = (None, None, None)
-        return dict(zip(("stat_size", "stat_mtime_ns", "stat_inode"), stat, strict=False))
+            return dict.fromkeys(columns)
+        return dict(zip(columns, stat, strict=False))
 
     @staticmethod
     def _insert_audio_identity_in(
-        conn,
+        conn: Connection,
         uuid_id: str,
-        identity,
+        identity: "AudioIdentity | None",
         *,
         fingerprinter_present: bool,
         stat: tuple[int, int, int] | None = None,
@@ -735,7 +777,7 @@ class DatabaseCore:
             )
 
     @staticmethod
-    def _mark_audio_identity_stale_in(conn, uuid_id: str, reason: str) -> bool:
+    def _mark_audio_identity_stale_in(conn: Connection, uuid_id: str, reason: str) -> bool:
         """Transaction primitive: the audio bytes changed, so bump ``generation`` and
         send the exact layer and the match back to pending. The exact digest is
         kept only for 'tag_write' (the audio did not change). For 'conversion'
@@ -767,9 +809,9 @@ class DatabaseCore:
 
     @staticmethod
     def _write_conversion_identity_in(
-        conn,
+        conn: Connection,
         uuid_id: str,
-        identity,
+        identity: "AudioIdentity | None",
         *,
         audio_unchanged: bool,
         stat: tuple[int, int, int] | None = None,
@@ -842,7 +884,7 @@ class DatabaseCore:
                 raise ValueError("malformed fingerprint")
 
     @classmethod
-    def _write_fingerprint_in(cls, conn, uuid_id: str, fp: Mapping[str, Any]) -> None:
+    def _write_fingerprint_in(cls, conn: Connection, uuid_id: str, fp: Mapping[str, Any]) -> None:
         """Validate, then write the identity row's fp_state/fp_algorithm (and
         match_state = 'pending' when the state is 'current') and the
         track_audio_fingerprint row, on ``conn`` (the caller's transaction). A
@@ -880,7 +922,7 @@ class DatabaseCore:
             cls._drop_open_pairs_in(conn, uuid_id, "fingerprint")
 
     @staticmethod
-    def _delete_cover_art_if_unreferenced_in(conn, cover_art_id: int) -> bool:
+    def _delete_cover_art_if_unreferenced_in(conn: Connection, cover_art_id: int) -> bool:
         cursor = conn.execute(
             "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
             "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?)",
@@ -890,7 +932,7 @@ class DatabaseCore:
 
     def _insert_track_in(
         self,
-        conn,
+        conn: Connection,
         track: Track,
         *,
         owner_id: int,
@@ -946,7 +988,7 @@ class DatabaseCore:
             if _is_taken_path(e):
                 raise TrackPathTaken(track.uuid_id) from e
             raise
-        track_db_id = temp.lastrowid
+        track_db_id = not_none(temp.lastrowid, "the new track's id")
 
         # The write lock is held now: the art row cannot vanish between
         # this check and the commit.
@@ -1009,7 +1051,9 @@ class DatabaseCore:
         return revision
 
     @staticmethod
-    def _assert_parents_owned(conn, owner_id: int, artist_id, album_id) -> None:
+    def _assert_parents_owned(
+        conn: Connection, owner_id: int, artist_id: int | None, album_id: int | None
+    ) -> None:
         """Raise OwnerMismatch unless the linked artist/album belong to owner_id."""
         if (
             artist_id is not None
@@ -1033,7 +1077,7 @@ class DatabaseCore:
 
     def _upsert_identity(
         self,
-        conn,
+        conn: Connection,
         owner_id: int,
         artist: str | None,
         album: str | None,
@@ -1050,7 +1094,7 @@ class DatabaseCore:
         album_id = self._upsert_album(conn, album_name, artist_id, year, effective)
         return artist_id, album_id
 
-    def _upsert_artist(self, conn, effective_artist: str, owner_id: int) -> int:
+    def _upsert_artist(self, conn: Connection, effective_artist: str, owner_id: int) -> int:
         conn.execute(
             'INSERT OR IGNORE INTO artists ("name", "owner_id") VALUES (?, ?)',
             (effective_artist, owner_id),
@@ -1071,7 +1115,12 @@ class DatabaseCore:
         return artist_id
 
     def _upsert_album(
-        self, conn, album_name: str | None, artist_id: int, year: int | None, effective_artist: str
+        self,
+        conn: Connection,
+        album_name: str | None,
+        artist_id: int,
+        year: int | None,
+        effective_artist: str,
     ) -> int:
         if album_name is not None:
             conn.execute(
@@ -1121,7 +1170,7 @@ class DatabaseCore:
         return album_id
 
     @staticmethod
-    def _recompute_named_album_year(conn, album_id: int | None) -> None:
+    def _recompute_named_album_year(conn: Connection, album_id: int | None) -> None:
         """Reset a *named* album's year to MAX over its remaining members.
         ``_upsert_album`` only ever raises an album's year, so a downward edit
         (a member lowering/clearing its year, or leaving the album) needs this.
@@ -1137,7 +1186,7 @@ class DatabaseCore:
         )
 
     @staticmethod
-    def _orphan_gc_album(conn, album_id: int | None) -> None:
+    def _orphan_gc_album(conn: Connection, album_id: int | None) -> None:
         """Delete ``album_id`` and its FTS row iff no trackmetadata references
         it. The FTS ``'delete'`` values are derived from the album's own
         artist join, so they always match what ``_upsert_album`` inserted."""
@@ -1152,7 +1201,7 @@ class DatabaseCore:
         conn.execute("DELETE FROM albums WHERE id = ?", (album_id,))
 
     @staticmethod
-    def _fts_delete_album_in(conn, album_id: int) -> None:
+    def _fts_delete_album_in(conn: Connection, album_id: int) -> None:
         row = conn.execute(
             "SELECT a.name AS album_name, ar.name AS artist_name "
             "FROM albums a JOIN artists ar ON ar.id = a.artist_id "
@@ -1168,7 +1217,7 @@ class DatabaseCore:
         )
 
     @staticmethod
-    def _orphan_gc_artist(conn, artist_id: int | None) -> None:
+    def _orphan_gc_artist(conn: Connection, artist_id: int | None) -> None:
         """Delete ``artist_id`` and its FTS row iff no trackmetadata references
         it. Call after ``_orphan_gc_album`` — an album row references an artist."""
         if artist_id is None:
@@ -1182,7 +1231,7 @@ class DatabaseCore:
         conn.execute("DELETE FROM artists WHERE id = ?", (artist_id,))
 
     @staticmethod
-    def _fts_delete_artist_in(conn, artist_id: int) -> None:
+    def _fts_delete_artist_in(conn: Connection, artist_id: int) -> None:
         row = conn.execute("SELECT name FROM artists WHERE id = ?", (artist_id,)).fetchone()
         artist_name = (row["name"] or "") if row else ""
         conn.execute(
@@ -1217,14 +1266,21 @@ class DatabaseCore:
         return busy == 0 and log >= 0 and log == checkpointed
 
     @staticmethod
-    def _fts_add_track_in(conn, track_db_id: int, title, artist, album, album_artist) -> None:
+    def _fts_add_track_in(
+        conn: Connection,
+        track_db_id: int,
+        title: str | None,
+        artist: str | None,
+        album: str | None,
+        album_artist: str | None,
+    ) -> None:
         conn.execute(
             "INSERT INTO fts_tracks(rowid, title, artist_name, album_name) VALUES (?, ?, ?, ?)",
             (track_db_id, *_track_search_text(title, artist, album, album_artist)),
         )
 
     @staticmethod
-    def _fts_delete_track_in(conn, meta_row) -> None:
+    def _fts_delete_track_in(conn: Connection, meta_row: sqlite3.Row) -> None:
         """Remove a track's ``fts_tracks`` row. ``meta_row`` holds the stored
         track_id, title, artist, album and album_artist."""
         conn.execute(
@@ -1241,7 +1297,7 @@ class DatabaseCore:
             ),
         )
 
-    def _delete_track_in(self, conn, uuid_id: str, *, owner_id: int) -> int:
+    def _delete_track_in(self, conn: Connection, uuid_id: str, *, owner_id: int) -> int:
         """Delete the owner's track inside the caller's transaction.
 
         Runs inside the caller's ``BEGIN IMMEDIATE``; never opens, commits,

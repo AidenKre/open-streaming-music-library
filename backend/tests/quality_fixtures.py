@@ -2,9 +2,14 @@
 ``tests/test_default_quality.py``: a user's stored setting, written with plain SQL."""
 
 import sqlite3
+from typing import Any, Protocol
 
 
-def _store_quality(client, value, user_id=None):
+class AppClient(Protocol):
+    app: Any
+
+
+def _store_quality(client: AppClient, value: str, user_id: int | None = None) -> None:
     user_id = client.app.state.admin_user_id if user_id is None else user_id
     conn = sqlite3.connect(client.app.state.database.context.database_path)
     try:

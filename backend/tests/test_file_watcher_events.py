@@ -15,8 +15,10 @@ import logging
 import os
 import threading
 from collections import namedtuple
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future
 from pathlib import Path
+from typing import Any, Protocol, TypedDict, Unpack
 from unittest.mock import MagicMock
 
 import pytest
@@ -28,31 +30,47 @@ from watchdog.events import (
 )
 
 from app.services import file_watcher, ingestion
-from app.services.file_watcher import FileWatcher
-from app.services.import_outcome import AttemptNote, ImportOutcome, attempt_note, file_signature
+from app.services.file_watcher import FileWatcher, LookSignature
+from app.services.import_outcome import (
+    AttemptNote,
+    FileSignature,
+    ImportOutcome,
+    attempt_note,
+    file_signature,
+)
 from app.services.waiting_work import LOOK_INTERVAL_S, RoomNeeded, WaitingWork
+from tests.conftest import VirtualWait
 from tests.manual_clock import ManualClock
+from tests.rows import must
 from tests.test_file_watcher import _FakeClock  # moves only when the code under test waits
 
 pytestmark = pytest.mark.usefixtures("virtual_stability")
+
+
+class _VirtualWaitWithReal(VirtualWait, Protocol):
+    real: Callable[..., FileSignature | None]
 
 
 class _Recorder:
     """``on_file`` that records each path and answers from ``results``;
     optionally blocks on ``gate`` so a test can act while a file is in flight."""
 
-    def __init__(self, results=(True,), gate: threading.Event | None = None):
+    def __init__(
+        self,
+        results: Iterable[ImportOutcome] = (ImportOutcome.IMPORTED,),
+        gate: threading.Event | None = None,
+    ) -> None:
         self.calls: list[Path] = []
         self.results = list(results)
         self.gate = gate
         self.started = threading.Event()
 
-    def __call__(self, path: Path) -> bool:
+    def __call__(self, path: Path) -> ImportOutcome:
         self.calls.append(path)
         self.started.set()
         if self.gate is not None:
             assert self.gate.wait(5)
-        return self.results.pop(0) if self.results else True
+        return self.results.pop(0) if self.results else ImportOutcome.IMPORTED
 
 
 class _DrivenExecutor:
@@ -60,11 +78,11 @@ class _DrivenExecutor:
     the test's own thread: nothing waits on a real future or on real time. An
     import that feeds another (a hand-back) is run in the same drain."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.pending: list[tuple[Future, object, tuple, dict]] = []
         self.closed = False
 
-    def submit(self, fn, *args, **kwargs) -> Future:
+    def submit(self, fn: Callable[..., object], *args: object, **kwargs: object) -> Future:
         if self.closed:
             raise RuntimeError("cannot schedule new futures after shutdown")
         future: Future = Future()
@@ -82,7 +100,7 @@ class _DrivenExecutor:
             except BaseException as error:  # noqa: BLE001
                 future.set_exception(error)
 
-    def shutdown(self, wait=True, *, cancel_futures=False) -> None:
+    def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
         self.closed = True
         if cancel_futures:
             for future, *_ in self.pending:
@@ -110,11 +128,18 @@ def _file(path: Path, data: bytes = b"audio") -> Path:
     return path
 
 
+class _WatcherOptions(TypedDict, total=False):
+    waiting_work: WaitingWork | None
+    rescan_clock: Callable[[], float] | None
+
+
 @pytest.fixture
-def make_watcher(tmp_path):
+def make_watcher(tmp_path: Path) -> Iterator[Callable[..., FileWatcher]]:
     watchers = []
 
-    def make(on_file, **kwargs) -> FileWatcher:
+    def make(
+        on_file: Callable[[Path], ImportOutcome | None], **kwargs: Unpack[_WatcherOptions]
+    ) -> FileWatcher:
         watcher = FileWatcher(
             tmp_path / "import",
             on_file,
@@ -136,7 +161,9 @@ def make_watcher(tmp_path):
 # renames into the folder ---------------------------------------------------------------------
 
 
-def test_a_rename_inside_the_folder_is_imported_like_a_create(make_watcher):
+def test_a_rename_inside_the_folder_is_imported_like_a_create(
+    make_watcher: Callable[..., FileWatcher],
+) -> None:
     on_file = _Recorder()
     watcher = make_watcher(on_file)
     final = _file(watcher.import_dir / "Album" / "a4.flac")
@@ -148,7 +175,9 @@ def test_a_rename_inside_the_folder_is_imported_like_a_create(make_watcher):
     assert final not in watcher.processed
 
 
-def test_a_file_moved_in_from_outside_is_imported(make_watcher, tmp_path):
+def test_a_file_moved_in_from_outside_is_imported(
+    make_watcher: Callable[..., FileWatcher], tmp_path: Path
+) -> None:
     on_file = _Recorder()
     watcher = make_watcher(on_file)
     final = _file(watcher.import_dir / "b.flac")
@@ -159,7 +188,7 @@ def test_a_file_moved_in_from_outside_is_imported(make_watcher, tmp_path):
     assert on_file.calls == [final]
 
 
-def test_a_rename_into_a_dot_folder_is_ignored(make_watcher):
+def test_a_rename_into_a_dot_folder_is_ignored(make_watcher: Callable[..., FileWatcher]) -> None:
     on_file = _Recorder()
     watcher = make_watcher(on_file)
     hidden = _file(watcher.import_dir / ".imported" / "c.zip")
@@ -170,7 +199,9 @@ def test_a_rename_into_a_dot_folder_is_ignored(make_watcher):
     assert on_file.calls == []
 
 
-def test_a_move_out_of_the_folder_is_ignored(make_watcher, tmp_path):
+def test_a_move_out_of_the_folder_is_ignored(
+    make_watcher: Callable[..., FileWatcher], tmp_path: Path
+) -> None:
     on_file = _Recorder()
     watcher = make_watcher(on_file)
     outside = _file(tmp_path / "music" / "d.flac")
@@ -181,7 +212,9 @@ def test_a_move_out_of_the_folder_is_ignored(make_watcher, tmp_path):
     assert on_file.calls == []
 
 
-def test_a_rename_to_a_path_in_flight_is_not_submitted_twice(make_watcher):
+def test_a_rename_to_a_path_in_flight_is_not_submitted_twice(
+    make_watcher: Callable[..., FileWatcher],
+) -> None:
     gate = threading.Event()
     on_file = _Recorder(gate=gate)
     watcher = make_watcher(on_file)
@@ -199,8 +232,10 @@ def test_a_rename_to_a_path_in_flight_is_not_submitted_twice(make_watcher):
 # a slow copy ---------------------------------------------------------------------
 
 
-def test_a_modify_after_a_failed_import_retries_it(make_watcher):
-    on_file = _Recorder(results=(False, True))
+def test_a_modify_after_a_failed_import_retries_it(
+    make_watcher: Callable[..., FileWatcher],
+) -> None:
+    on_file = _Recorder(results=(ImportOutcome.FAILS_CHECK, ImportOutcome.IMPORTED))
     watcher = make_watcher(on_file)
     slow = _file(watcher.import_dir / "slow.flac", b"part")
 
@@ -215,7 +250,9 @@ def test_a_modify_after_a_failed_import_retries_it(make_watcher):
     assert on_file.calls == [slow, slow]
 
 
-def test_a_modify_while_the_file_is_in_flight_is_not_submitted_again(make_watcher):
+def test_a_modify_while_the_file_is_in_flight_is_not_submitted_again(
+    make_watcher: Callable[..., FileWatcher],
+) -> None:
     gate = threading.Event()
     on_file = _Recorder(gate=gate)
     watcher = make_watcher(on_file)
@@ -230,7 +267,7 @@ def test_a_modify_while_the_file_is_in_flight_is_not_submitted_again(make_watche
     assert on_file.calls == [path]
 
 
-def test_a_modify_under_a_dot_folder_is_ignored(make_watcher):
+def test_a_modify_under_a_dot_folder_is_ignored(make_watcher: Callable[..., FileWatcher]) -> None:
     on_file = _Recorder()
     watcher = make_watcher(on_file)
     hidden = _file(watcher.import_dir / ".imported" / "g.zip")
@@ -244,10 +281,12 @@ def test_a_modify_under_a_dot_folder_is_ignored(make_watcher):
 # an import that raises -----------------------------------------------------------
 
 
-def test_an_import_that_raises_is_logged_and_its_path_forgotten(make_watcher, caplog):
+def test_an_import_that_raises_is_logged_and_its_path_forgotten(
+    make_watcher: Callable[..., FileWatcher], caplog: pytest.LogCaptureFixture
+) -> None:
     calls = []
 
-    def on_file(path):
+    def on_file(path: Path) -> bool:
         calls.append(path)
         if len(calls) == 1:
             raise PermissionError("set-aside refused")
@@ -275,7 +314,11 @@ def test_an_import_that_raises_is_logged_and_its_path_forgotten(make_watcher, ca
 # two threads submitting one path -----------------------------------------------------------
 
 
-def test_two_threads_submitting_one_path_queue_it_once(make_watcher, monkeypatch):
+def test_two_threads_submitting_one_path_queue_it_once(
+    # Reason: puts a spy lock where the watcher types its own lock
+    make_watcher,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The observer thread and a scan thread call ``_submit_new``
     at once. The membership check and the add are one atomic step."""
     in_import = threading.Event()  # holds the queued import, so ``processed`` keeps the path
@@ -287,7 +330,7 @@ def test_two_threads_submitting_one_path_queue_it_once(make_watcher, monkeypatch
     entered: list[int] = []
 
     class _SlowMembership(set):
-        def __contains__(self, item):
+        def __contains__(self, item: object) -> bool:
             found = super().__contains__(item)
             calls.append(1)
             if len(calls) == 1:
@@ -296,23 +339,23 @@ def test_two_threads_submitting_one_path_queue_it_once(make_watcher, monkeypatch
             return found
 
     class _SpyLock:
-        def __init__(self, real):
+        def __init__(self, real: threading.Lock) -> None:
             self._real = real
 
-        def __enter__(self):
+        def __enter__(self) -> None:
             entered.append(1)
             if not self._real.acquire(blocking=False):
                 contended.set()  # someone holds the lock: this submitter now waits
                 self._real.acquire()
 
-        def __exit__(self, *exc):
+        def __exit__(self, *exc: object) -> None:
             self._real.release()
 
     watcher.processed = _SlowMembership()
     watcher._submit_lock = _SpyLock(watcher._submit_lock)
     queued: dict[str, bool] = {}
 
-    def submit(name):
+    def submit(name: str) -> None:
         queued[name] = watcher._submit_new(path)
 
     t1 = threading.Thread(target=submit, args=("first",))
@@ -341,8 +384,8 @@ def test_two_threads_submitting_one_path_queue_it_once(make_watcher, monkeypatch
 @pytest.mark.parametrize("event_type", ["created", "modified", "moved"])
 @pytest.mark.parametrize("name", [".DS_Store", "cover.jpg", "notes.txt", "._a.flac.part"])
 def test_events_for_names_that_are_neither_audio_nor_archives_are_ignored(
-    make_watcher, event_type, name
-):
+    make_watcher: Callable[..., FileWatcher], event_type: str, name: str
+) -> None:
     on_file = _Recorder()
     watcher = make_watcher(on_file)
     path = _file(watcher.import_dir / "Album" / name)
@@ -358,11 +401,13 @@ def test_events_for_names_that_are_neither_audio_nor_archives_are_ignored(
     assert on_file.calls == []
 
 
-def test_a_modify_of_a_file_left_behind_unchanged_is_not_retried(make_watcher):
+def test_a_modify_of_a_file_left_behind_unchanged_is_not_retried(
+    make_watcher: Callable[..., FileWatcher],
+) -> None:
     """A refused duplicate (or a non-importable audio file) stays in the
     folder. A modify event that did not change its size or mtime (Finder,
     Spotlight, the organizer's own late event) is not a new attempt."""
-    on_file = _Recorder(results=(False, True))
+    on_file = _Recorder(results=(ImportOutcome.FAILS_CHECK, ImportOutcome.IMPORTED))
     watcher = make_watcher(on_file)
     dup = _file(watcher.import_dir / "dup.flac", b"same bytes")
 
@@ -381,8 +426,8 @@ def test_a_modify_of_a_file_left_behind_unchanged_is_not_retried(make_watcher):
     assert on_file.calls == [dup, dup]
 
 
-def test_a_scan_still_retries_a_file_left_behind(make_watcher):
-    on_file = _Recorder(results=(False, False))
+def test_a_scan_still_retries_a_file_left_behind(make_watcher: Callable[..., FileWatcher]) -> None:
+    on_file = _Recorder(results=(ImportOutcome.FAILS_CHECK, ImportOutcome.FAILS_CHECK))
     watcher = make_watcher(on_file)
     bad = _file(watcher.import_dir / "bad.flac", b"broken")
 
@@ -397,26 +442,31 @@ def test_a_scan_still_retries_a_file_left_behind(make_watcher):
 class _ClockedStop(threading.Event):
     """The watcher's stop flag whose poll wait moves the fake clock instead of waiting."""
 
-    def __init__(self, clock: _FakeClock):
+    def __init__(self, clock: _FakeClock) -> None:
         super().__init__()
         self.clock = clock
 
-    def wait(self, timeout=None):
+    def wait(self, timeout: float | None = None) -> bool:
         if not self.is_set():
-            self.clock.sleep(timeout)
+            self.clock.sleep(must(timeout))
         return self.is_set()
 
 
 def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
-    tmp_path, monkeypatch, virtual_stability
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, virtual_stability: _VirtualWaitWithReal
+) -> None:
     """A copy whose last write comes at 59 s of the 60 s wait never gets its quiet
     window inside that wait, and its write events were dropped while the path was
     in flight: the task queues the path again, and the file is imported once quiet.
     A file that is gone, a stop, or a file the wait left unchanged queues nothing."""
     original_wait = virtual_stability.real  # this proof brings its own clock and stop
 
-    def attempt(*, last_write=None, then=None, unreadable=False):
+    def attempt(
+        *,
+        last_write: int | None = None,
+        then: Callable[[Path, threading.Event], Callable[[], object]] | None = None,
+        unreadable: bool = False,
+    ) -> tuple[FileWatcher, Path, _Recorder, list[tuple[Callable[..., object], tuple]], _FakeClock]:
         clock = _FakeClock()
         stop = _ClockedStop(clock)
         on_file = _Recorder()
@@ -433,7 +483,7 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
         path = _file(watcher.import_dir / f"copy{len(attempts)}.flac")
         attempts.append(watcher)
 
-        def append():
+        def append() -> None:
             with open(path, "ab") as f:
                 f.write(b"y")
 
@@ -445,7 +495,7 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
             )
         queued = []
 
-        def submit(fn, *args):
+        def submit(fn: Callable[..., object], *args: object) -> Future:
             queued.append((fn, args))
             done = Future()
             done.set_result(None)
@@ -479,13 +529,14 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
         assert queued == []
         assert path not in watcher.processed
 
-        def vanish(path, stop):
+        def vanish(path: Path, stop: threading.Event) -> Callable[[], None]:
             return path.unlink
 
-        def stopped(path, stop):
+        def stopped(path: Path, stop: threading.Event) -> Callable[[], None]:
             return stop.set
 
         # The file is read last: the stand-in for the open stays until the test ends.
+        case: dict[str, Any]
         for case in (
             {"last_write": 59, "then": vanish},
             {"last_write": 59, "then": stopped},
@@ -513,11 +564,11 @@ _Usage = namedtuple("_Usage", "total used free")
 class _Disk:
     """Free bytes per directory (an exception is raised); records what was asked."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.free = {}
         self.asked = []
 
-    def __call__(self, path):
+    def __call__(self, path: str | os.PathLike[str]) -> _Usage:
         self.asked.append(Path(path))
         value = self.free[path]
         if isinstance(value, BaseException):
@@ -530,13 +581,15 @@ class _Outcomes:
     repeats), its line kept in the attempt's note, and for a lack of room the
     question a later look asks."""
 
-    def __init__(self, *outcomes, room=None, retry=True):
+    def __init__(
+        self, *outcomes: ImportOutcome, room: RoomNeeded | None = None, retry: bool = True
+    ) -> None:
         self.outcomes = list(outcomes)
         self.room = room
         self.retry = retry
         self.calls: list[Path] = []
 
-    def __call__(self, path: Path):
+    def __call__(self, path: Path) -> ImportOutcome:
         self.calls.append(path)
         outcome = self.outcomes.pop(0) if len(self.outcomes) > 1 else self.outcomes[0]
         note = attempt_note.get()
@@ -548,14 +601,18 @@ class _Outcomes:
 
 
 @pytest.fixture
-def waiting_rig(make_watcher, tmp_path):
+def waiting_rig(
+    # Reason: puts a driven stand-in where the watcher types its own executor
+    make_watcher,  # noqa: ANN001
+    tmp_path: Path,
+) -> Iterator["_WaitingRig"]:
     """A watcher with its own list on a fake clock and a fake disk; ``at(s)`` runs
     the list's pass ``s`` seconds after the first wait and lets what it fed end.
     Readiness is driven: a file that is there is ready at once (no quiet window,
     no polling on real time)."""
     clock, disk = ManualClock(), _Disk()
 
-    def ready_at_once(path, *args, **kwargs):
+    def ready_at_once(path: Path, *args: object, **kwargs: object) -> FileSignature | None:
         return file_signature(path)
 
     # Its own patch object: a test's ``monkeypatch.undo()`` leaves it in place.
@@ -564,18 +621,32 @@ def waiting_rig(make_watcher, tmp_path):
         yield _waiting_rig(make_watcher, tmp_path, clock, disk)
 
 
-def _waiting_rig(make_watcher, tmp_path, clock, disk):
+_Make = Callable[
+    [Callable[[Path], ImportOutcome | None]], tuple[FileWatcher, Callable[[float], None]]
+]
+_WaitingRig = tuple[_Make, _Disk, Path]
+
+
+def _waiting_rig(
+    # Reason: puts a driven stand-in where the watcher types its own executor
+    make_watcher,  # noqa: ANN001
+    tmp_path: Path,
+    clock: ManualClock,
+    disk: _Disk,
+) -> _WaitingRig:
     waiting = WaitingWork(clock=clock, reader=disk)
     start = clock.now
 
-    def make(on_file):
+    def make(
+        on_file: Callable[[Path], ImportOutcome | None],
+    ) -> tuple[FileWatcher, Callable[[float], None]]:
         # The look's clock fixed far above every file's mtime: every file has lain there longer
         # than the look's minimum age.
         watcher = make_watcher(on_file, waiting_work=waiting, rescan_clock=lambda: 4_000_000_000.0)
         watcher.executor.shutdown(wait=False)  # no thread was ever started
         watcher.executor = _DrivenExecutor()
 
-        def at(seconds):
+        def at(seconds: float) -> None:
             clock.now = start + seconds
             waiting.pass_due(clock.now)
             _settle(watcher)
@@ -587,20 +658,20 @@ def _waiting_rig(make_watcher, tmp_path, clock, disk):
     return make, disk, workspace
 
 
-def _first_attempt(watcher, name="album.zip"):
+def _first_attempt(watcher: FileWatcher, name: str = "album.zip") -> Path:
     path = _file(watcher.import_dir / name)
     watcher.dispatch(FileCreatedEvent(str(path)))
     _settle(watcher)
     return path
 
 
-def _wait_lines(caplog):
+def _wait_lines(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if r.name == "uvicorn.error" and r.getMessage() == WAIT_LINE]
 
 
 def test_a_file_left_behind_for_lack_of_room_is_fed_again_only_when_the_room_is_there(
-    waiting_rig, caplog
-):
+    waiting_rig: _WaitingRig, caplog: pytest.LogCaptureFixture
+) -> None:
     make, disk, workspace = waiting_rig
     on_file = _Outcomes(
         ImportOutcome.NO_SPACE, ImportOutcome.IMPORTED, room=RoomNeeded(workspace, 100, 10)
@@ -637,8 +708,8 @@ def test_a_file_left_behind_for_lack_of_room_is_fed_again_only_when_the_room_is_
     [ImportOutcome.DATABASE_ERROR, ImportOutcome.UNPACK_FAILED, ImportOutcome.MOVE_FAILED],
 )
 def test_a_file_left_behind_by_a_busy_database_a_failed_write_or_move_is_fed_at_the_interval(
-    waiting_rig, outcome
-):
+    waiting_rig: _WaitingRig, outcome: ImportOutcome
+) -> None:
     make, disk, _ = waiting_rig
     on_file = _Outcomes(outcome, ImportOutcome.IMPORTED)
     watcher, at = make(on_file)
@@ -651,7 +722,9 @@ def test_a_file_left_behind_by_a_busy_database_a_failed_write_or_move_is_fed_at_
     assert disk.asked == []  # a wait on time only
 
 
-def test_a_file_left_behind_because_a_tool_could_not_run_is_fed_at_the_interval(waiting_rig):
+def test_a_file_left_behind_because_a_tool_could_not_run_is_fed_at_the_interval(
+    waiting_rig: _WaitingRig,
+) -> None:
     make, disk, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.TOOL_UNAVAILABLE, ImportOutcome.IMPORTED)
     watcher, at = make(on_file)
@@ -684,8 +757,8 @@ def test_a_file_left_behind_because_a_tool_could_not_run_is_fed_at_the_interval(
     ],
 )
 def test_a_file_left_behind_for_a_reason_of_its_own_is_never_fed(
-    waiting_rig, caplog, outcome, retry
-):
+    waiting_rig: _WaitingRig, caplog: pytest.LogCaptureFixture, outcome: ImportOutcome, retry: bool
+) -> None:
     make, _, _ = waiting_rig
     on_file = _Outcomes(outcome, retry=retry)
     watcher, at = make(on_file)
@@ -697,7 +770,7 @@ def test_a_file_left_behind_for_a_reason_of_its_own_is_never_fed(
     assert len(_wait_lines(caplog)) == 1  # the attempt's own line, as before
 
 
-def test_a_file_gone_replaced_or_deleted_no_longer_waits(waiting_rig):
+def test_a_file_gone_replaced_or_deleted_no_longer_waits(waiting_rig: _WaitingRig) -> None:
     make, _, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.DATABASE_ERROR)
     watcher, at = make(on_file)
@@ -718,7 +791,9 @@ def test_a_file_gone_replaced_or_deleted_no_longer_waits(waiting_rig):
     assert on_file.calls == [gone, replaced, deleted]
 
 
-def test_one_operator_line_across_three_failed_attempts_of_one_file(waiting_rig, caplog):
+def test_one_operator_line_across_three_failed_attempts_of_one_file(
+    waiting_rig: _WaitingRig, caplog: pytest.LogCaptureFixture
+) -> None:
     make, _, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.DATABASE_ERROR)
     watcher, at = make(on_file)
@@ -736,12 +811,12 @@ def test_one_operator_line_across_three_failed_attempts_of_one_file(waiting_rig,
     [ImportOutcome.DATABASE_ERROR, ImportOutcome.UNPACK_FAILED, ImportOutcome.MOVE_FAILED],
 )
 def test_only_a_lack_of_room_asks_the_room_question_even_when_the_note_has_one(
-    waiting_rig, outcome
-):
+    waiting_rig: _WaitingRig, outcome: ImportOutcome
+) -> None:
     make, disk, workspace = waiting_rig
     disk.free[workspace] = 0  # no room at all: a wait that asked would never be fed
 
-    def on_file(path):
+    def on_file(path: Path) -> ImportOutcome:
         on_file.calls.append(path)
         note = attempt_note.get()
         note.room = (workspace, 100, 10)  # whatever the attempt noted
@@ -757,7 +832,9 @@ def test_only_a_lack_of_room_asks_the_room_question_even_when_the_note_has_one(
     assert disk.asked == []  # a wait on time only
 
 
-def test_a_hand_back_that_cannot_open_the_file_keeps_it_waiting(waiting_rig, monkeypatch):
+def test_a_hand_back_that_cannot_open_the_file_keeps_it_waiting(
+    waiting_rig: _WaitingRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     make, _, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.DATABASE_ERROR, ImportOutcome.IMPORTED)
     watcher, at = make(on_file)
@@ -773,8 +850,8 @@ def test_a_hand_back_that_cannot_open_the_file_keeps_it_waiting(waiting_rig, mon
 
 
 def test_a_hand_back_whose_file_is_gone_before_it_opens_leaves_nothing_behind(
-    waiting_rig, monkeypatch
-):
+    waiting_rig: _WaitingRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     make, _, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.DATABASE_ERROR, ImportOutcome.IMPORTED)
     watcher, at = make(on_file)
@@ -782,7 +859,7 @@ def test_a_hand_back_whose_file_is_gone_before_it_opens_leaves_nothing_behind(
     data = path.read_bytes()
     assert path in watcher._left_behind
 
-    def vanished(p):
+    def vanished(p: Path) -> bool:
         p.unlink()
         return False
 
@@ -792,14 +869,16 @@ def test_a_hand_back_whose_file_is_gone_before_it_opens_leaves_nothing_behind(
 
     assert on_file.calls == [path]
     assert path not in watcher._left_behind
-    assert path not in watcher._waiting_work._entries
+    assert path not in must(watcher._waiting_work)._entries
     path.write_bytes(data)  # a file at the name again: its event is attempted
     watcher.dispatch(FileModifiedEvent(str(path)))
     _settle(watcher)
     assert on_file.calls == [path, path]
 
 
-def test_a_hand_back_whose_look_at_the_file_fails_keeps_it_waiting(waiting_rig, monkeypatch):
+def test_a_hand_back_whose_look_at_the_file_fails_keeps_it_waiting(
+    waiting_rig: _WaitingRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     make, _, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.DATABASE_ERROR, ImportOutcome.IMPORTED)
     watcher, at = make(on_file)
@@ -807,7 +886,7 @@ def test_a_hand_back_whose_look_at_the_file_fails_keeps_it_waiting(waiting_rig, 
     real_signature = file_watcher.file_signature
     failing = [True]
 
-    def file_signature_once_none(p):
+    def file_signature_once_none(p: Path) -> FileSignature | None:
         # One look that fails (a mount that does not answer for a moment); the file is still there.
         if failing and p == path:
             failing.clear()
@@ -818,7 +897,7 @@ def test_a_hand_back_whose_look_at_the_file_fails_keeps_it_waiting(waiting_rig, 
     at(LOOK_INTERVAL_S)  # handed back, but its look failed
     assert not failing and os.path.lexists(path)
     assert on_file.calls == [path]
-    assert path in watcher._waiting_work._entries
+    assert path in must(watcher._waiting_work)._entries
 
     at(2 * LOOK_INTERVAL_S)  # it kept waiting: fed again once its look is due
     assert on_file.calls == [path, path]
@@ -831,8 +910,8 @@ UNREADABLE_LINE = (
 
 
 def test_a_file_the_server_cannot_open_gets_one_line_however_often_it_is_handed_back(
-    waiting_rig, monkeypatch, caplog
-):
+    waiting_rig: _WaitingRig, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     make, _, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.DATABASE_ERROR)
     watcher, at = make(on_file)
@@ -844,7 +923,7 @@ def test_a_file_the_server_cannot_open_gets_one_line_however_often_it_is_handed_
             at(times * LOOK_INTERVAL_S)  # handed back each time, and it cannot be opened
 
     assert on_file.calls == [path]
-    assert path in watcher._waiting_work._entries
+    assert path in must(watcher._waiting_work)._entries
     assert [
         r.getMessage()
         for r in caplog.records
@@ -852,12 +931,12 @@ def test_a_file_the_server_cannot_open_gets_one_line_however_often_it_is_handed_
     ] == [UNREADABLE_LINE]
 
 
-def test_a_late_hand_back_of_an_old_version_leaves_the_newer_wait(waiting_rig):
+def test_a_late_hand_back_of_an_old_version_leaves_the_newer_wait(waiting_rig: _WaitingRig) -> None:
     make, _, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.DATABASE_ERROR)
     watcher, _at = make(on_file)
     path = _first_attempt(watcher)
-    waiting = watcher._waiting_work
+    waiting = must(watcher._waiting_work)
     old = waiting._entries[path].version
     path.write_bytes(b"other audio bytes")  # changed, and a newer attempt registered it meanwhile
     newer = file_signature(path)
@@ -868,12 +947,14 @@ def test_a_late_hand_back_of_an_old_version_leaves_the_newer_wait(waiting_rig):
     assert waiting._entries[path].version == newer
 
 
-def test_a_hand_back_whose_file_is_gone_forgets_its_left_behind_record(waiting_rig):
+def test_a_hand_back_whose_file_is_gone_forgets_its_left_behind_record(
+    waiting_rig: _WaitingRig,
+) -> None:
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
-    waiting = watcher._waiting_work
+    waiting = must(watcher._waiting_work)
     path = _file(watcher.import_dir / "album.flac")
-    version = file_signature(path)
+    version = must(file_signature(path))
     watcher._left_behind[path] = version
     waiting.wait(path, version, (), lambda: None)
     path.unlink()
@@ -884,12 +965,14 @@ def test_a_hand_back_whose_file_is_gone_forgets_its_left_behind_record(waiting_r
     assert path not in watcher._left_behind
 
 
-def test_a_hand_back_whose_file_was_replaced_keeps_its_left_behind_record(waiting_rig):
+def test_a_hand_back_whose_file_was_replaced_keeps_its_left_behind_record(
+    waiting_rig: _WaitingRig,
+) -> None:
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
-    waiting = watcher._waiting_work
+    waiting = must(watcher._waiting_work)
     path = _file(watcher.import_dir / "album.flac")
-    version = file_signature(path)
+    version = must(file_signature(path))
     watcher._left_behind[path] = version
     waiting.wait(path, version, (), lambda: None)
     path.write_bytes(b"other audio bytes")
@@ -900,12 +983,12 @@ def test_a_hand_back_whose_file_was_replaced_keeps_its_left_behind_record(waitin
     assert watcher._left_behind[path] == version
 
 
-def test_a_delete_event_ends_a_wait_only_when_the_file_is_gone(waiting_rig):
+def test_a_delete_event_ends_a_wait_only_when_the_file_is_gone(waiting_rig: _WaitingRig) -> None:
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
-    waiting = watcher._waiting_work
+    waiting = must(watcher._waiting_work)
     path = _file(watcher.import_dir / "album.flac")
-    version = file_signature(path)
+    version = must(file_signature(path))
     watcher._left_behind[path] = version
     waiting.wait(path, version, (), lambda: None)
 
@@ -917,12 +1000,14 @@ def test_a_delete_event_ends_a_wait_only_when_the_file_is_gone(waiting_rig):
     assert path not in waiting._entries
 
 
-def test_a_delete_event_of_a_gone_file_ends_its_left_behind_record_and_its_wait(waiting_rig):
+def test_a_delete_event_of_a_gone_file_ends_its_left_behind_record_and_its_wait(
+    waiting_rig: _WaitingRig,
+) -> None:
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
-    waiting = watcher._waiting_work
+    waiting = must(watcher._waiting_work)
     path = _file(watcher.import_dir / "album.flac")
-    version = file_signature(path)
+    version = must(file_signature(path))
     watcher._left_behind[path] = version
     waiting.wait(path, version, (), lambda: None)
     path.unlink()
@@ -934,13 +1019,13 @@ def test_a_delete_event_of_a_gone_file_ends_its_left_behind_record_and_its_wait(
 
 
 def test_a_delete_event_of_a_replaced_file_keeps_its_left_behind_record_and_the_newer_wait(
-    waiting_rig,
-):
+    waiting_rig: _WaitingRig,
+) -> None:
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
-    waiting = watcher._waiting_work
+    waiting = must(watcher._waiting_work)
     path = _file(watcher.import_dir / "album.flac")
-    old = file_signature(path)
+    old = must(file_signature(path))
     watcher._left_behind[path] = old
     path.write_bytes(b"other audio bytes")
     newer = file_signature(path)
@@ -965,11 +1050,11 @@ _SET_ASIDE_PROMISE = (
 )
 
 
-def _operator_messages(caplog):
+def _operator_messages(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
 
 
-def _note(*lines, promises=()):
+def _note(*lines: str, promises: Iterable[str] = ()) -> AttemptNote:
     note = AttemptNote()
     for line in lines:
         note.lines.append(line)
@@ -978,7 +1063,9 @@ def _note(*lines, promises=()):
     return note
 
 
-def test_no_promise_is_written_where_no_wait_was_registered(waiting_rig, caplog):
+def test_no_promise_is_written_where_no_wait_was_registered(
+    waiting_rig: _WaitingRig, caplog: pytest.LogCaptureFixture
+) -> None:
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
     path = _file(
@@ -990,10 +1077,12 @@ def test_no_promise_is_written_where_no_wait_was_registered(waiting_rig, caplog)
         watcher._after_attempt(path, ImportOutcome.DATABASE_ERROR, note, None)
 
     assert _operator_messages(caplog) == [_DIAGNOSTIC]
-    assert path not in watcher._waiting_work._entries
+    assert path not in must(watcher._waiting_work)._entries
 
 
-def test_the_promise_is_written_once_where_the_wait_was_registered(waiting_rig, caplog):
+def test_the_promise_is_written_once_where_the_wait_was_registered(
+    waiting_rig: _WaitingRig, caplog: pytest.LogCaptureFixture
+) -> None:
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.DATABASE_ERROR))
     path = _file(watcher.import_dir / "song.flac")
@@ -1004,10 +1093,12 @@ def test_the_promise_is_written_once_where_the_wait_was_registered(waiting_rig, 
         watcher._after_attempt(path, ImportOutcome.DATABASE_ERROR, note, file_signature(path))
 
     assert _operator_messages(caplog) == [_DIAGNOSTIC, _PROMISE]
-    assert path in watcher._waiting_work._entries
+    assert path in must(watcher._waiting_work)._entries
 
 
-def test_the_set_aside_promise_is_not_written_when_the_archive_is_gone(waiting_rig, caplog):
+def test_the_set_aside_promise_is_not_written_when_the_archive_is_gone(
+    waiting_rig: _WaitingRig, caplog: pytest.LogCaptureFixture
+) -> None:
     make, _, _ = waiting_rig
     watcher, _at = make(_Outcomes(ImportOutcome.MOVE_FAILED))
     path = (
@@ -1019,10 +1110,12 @@ def test_the_set_aside_promise_is_not_written_when_the_archive_is_gone(waiting_r
         watcher._after_attempt(path, ImportOutcome.MOVE_FAILED, note, None)
 
     assert _operator_messages(caplog) == []
-    assert path not in watcher._waiting_work._entries
+    assert path not in must(watcher._waiting_work)._entries
 
 
-def test_a_file_waiting_for_its_tool_is_logged_once_per_version(waiting_rig, caplog, monkeypatch):
+def test_a_file_waiting_for_its_tool_is_logged_once_per_version(
+    waiting_rig: _WaitingRig, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     make, _, workspace = waiting_rig
     monkeypatch.setattr(
         ingestion,
@@ -1034,20 +1127,20 @@ def test_a_file_waiting_for_its_tool_is_logged_once_per_version(waiting_rig, cap
     )
     calls = []
 
-    def on_file(path):
+    def on_file(path: Path) -> ImportOutcome:
         calls.append(path)
         return ingestor.ingest(path, imported_dir=watcher.import_dir / ".imported")
 
     watcher, at = make(on_file)
 
-    def import_failed():
+    def import_failed() -> list[logging.LogRecord]:
         return [
             r
             for r in caplog.records
             if r.name == "app.services.ingestion" and r.getMessage().startswith("import failed")
         ]
 
-    def tool_lines():
+    def tool_lines() -> list[logging.LogRecord]:
         return [r for r in caplog.records if r.getMessage() == ingestion.TOOL_UNAVAILABLE_LINE]
 
     with caplog.at_level(logging.INFO):
@@ -1072,7 +1165,7 @@ def test_a_file_waiting_for_its_tool_is_logged_once_per_version(waiting_rig, cap
 # (The observer delivers no event here; the look is called directly.)
 
 
-def test_the_look_leaves_a_file_queued_or_in_flight(waiting_rig):
+def test_the_look_leaves_a_file_queued_or_in_flight(waiting_rig: _WaitingRig) -> None:
     make, _, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.IMPORTED)
     watcher, _at = make(on_file)
@@ -1084,11 +1177,14 @@ def test_the_look_leaves_a_file_queued_or_in_flight(waiting_rig):
     assert on_file.calls == [path]
 
 
-def test_the_look_leaves_an_archive_being_unpacked(waiting_rig):
+def test_the_look_leaves_an_archive_being_unpacked(
+    # Reason: reads the driven stand-in executor the rig puts on the watcher
+    waiting_rig,  # noqa: ANN001
+) -> None:
     make, _, _ = waiting_rig
     found_during_the_unpack = []
 
-    def unpack(path):
+    def unpack(path: Path) -> ImportOutcome:
         found_during_the_unpack.append(watcher.look_again())
         return ImportOutcome.FAILS_CHECK
 
@@ -1100,14 +1196,16 @@ def test_the_look_leaves_an_archive_being_unpacked(waiting_rig):
 
 
 def test_the_look_leaves_an_archive_being_unpacked_by_its_being_in_flight_alone(
-    waiting_rig, monkeypatch
-):
+    # Reason: reads the driven stand-in executor the rig puts on the watcher
+    waiting_rig,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     make, _, _ = waiting_rig
     found_during_the_unpack = []
     real_signature = file_watcher.look_signature
     moved = [0]
 
-    def look_signature(path):  # the change time as the test moves it
+    def look_signature(path: Path) -> LookSignature | None:  # the change time as the test moves it
         signature = real_signature(path)
         return (
             None
@@ -1117,7 +1215,7 @@ def test_the_look_leaves_an_archive_being_unpacked_by_its_being_in_flight_alone(
 
     monkeypatch.setattr(file_watcher, "look_signature", look_signature)
 
-    def unpack(path):
+    def unpack(path: Path) -> ImportOutcome:
         # Its mode is set again meanwhile (only its change time moves): the look's record
         # no longer matches it.
         recorded = watcher._taken_up[path]
@@ -1134,13 +1232,15 @@ def test_the_look_leaves_an_archive_being_unpacked_by_its_being_in_flight_alone(
 
 
 @pytest.mark.parametrize("left_in_the_folder", [True, False])
-def test_a_late_event_for_a_file_the_look_took_up(waiting_rig, left_in_the_folder):
+def test_a_late_event_for_a_file_the_look_took_up(
+    waiting_rig: _WaitingRig, left_in_the_folder: bool
+) -> None:
     """While the look's attempt is queued the event is ignored; after it, the event
     attempts the file again only when that attempt left it in the folder."""
     make, _, _ = waiting_rig
     calls = []
 
-    def on_file(path):
+    def on_file(path: Path) -> ImportOutcome:
         calls.append(path)
         if left_in_the_folder:
             return ImportOutcome.FAILS_CHECK
@@ -1160,7 +1260,7 @@ def test_a_late_event_for_a_file_the_look_took_up(waiting_rig, left_in_the_folde
     assert calls == ([path, path] if left_in_the_folder else [path])
 
 
-def test_the_look_leaves_a_file_in_the_waiting_list_to_the_list(waiting_rig):
+def test_the_look_leaves_a_file_in_the_waiting_list_to_the_list(waiting_rig: _WaitingRig) -> None:
     make, _, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.DATABASE_ERROR, ImportOutcome.IMPORTED)
     watcher, at = make(on_file)
@@ -1173,7 +1273,9 @@ def test_the_look_leaves_a_file_in_the_waiting_list_to_the_list(waiting_rig):
     assert on_file.calls == [path, path]
 
 
-def test_the_look_leaves_a_file_whose_attempt_ended_tool_unavailable(waiting_rig):
+def test_the_look_leaves_a_file_whose_attempt_ended_tool_unavailable(
+    waiting_rig: _WaitingRig,
+) -> None:
     make, _, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.TOOL_UNAVAILABLE)
     watcher, _at = make(on_file)
@@ -1186,7 +1288,9 @@ def test_the_look_leaves_a_file_whose_attempt_ended_tool_unavailable(waiting_rig
 
 
 @pytest.mark.parametrize("outcome", [ImportOutcome.DUPLICATE, ImportOutcome.FAILS_CHECK])
-def test_the_look_leaves_a_file_refused_in_this_run_until_it_changes(waiting_rig, outcome):
+def test_the_look_leaves_a_file_refused_in_this_run_until_it_changes(
+    waiting_rig: _WaitingRig, outcome: ImportOutcome
+) -> None:
     make, _, _ = waiting_rig
     on_file = _Outcomes(outcome)
     watcher, _at = make(on_file)
@@ -1202,7 +1306,9 @@ def test_the_look_leaves_a_file_refused_in_this_run_until_it_changes(waiting_rig
     assert on_file.calls == [path, path]
 
 
-def test_a_file_the_look_finds_waits_the_whole_quiet_window_as_an_event_would(waiting_rig):
+def test_a_file_the_look_finds_waits_the_whole_quiet_window_as_an_event_would(
+    waiting_rig: _WaitingRig,
+) -> None:
     make, _, _ = waiting_rig
     on_file = _Outcomes(ImportOutcome.IMPORTED)
     watcher, _at = make(on_file)
@@ -1210,7 +1316,7 @@ def test_a_file_the_look_finds_waits_the_whole_quiet_window_as_an_event_would(wa
     asked = []
     growing = [True]
 
-    def settle(path, *args, **kwargs):
+    def settle(path: Path, *args: object, **kwargs: object) -> FileSignature | None:
         asked.append(kwargs.get("wall_clock", "the age may count"))
         if growing[0]:
             return None  # still being copied

@@ -250,7 +250,7 @@ class LastfmClient:
         *,
         transport: httpx.BaseTransport | None = None,
         clock: Callable[[], float] = time.monotonic,
-    ):
+    ) -> None:
         self._config = config
         self._url = config.api_url
         self._api_key = config.api_key.get_secret_value()

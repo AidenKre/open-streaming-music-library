@@ -19,7 +19,8 @@ def validated_extension(detected: dict | None) -> str | None:
     """The master's file extension from the probed container, or None."""
     if not detected:
         return None
-    return _EXTENSIONS.get(detected.get("container"))
+    container = detected.get("container")
+    return None if container is None else _EXTENSIONS.get(container)
 
 
 def tag_write_supported(detected: dict | None) -> bool | None:
@@ -33,7 +34,7 @@ def commit_journal_fields(
     row: dict,
     *,
     owner_id: int,
-    uploads_root,
+    uploads_root: Path,
     operation_uuid: str,
     edits: dict,
     write_tags: bool,
