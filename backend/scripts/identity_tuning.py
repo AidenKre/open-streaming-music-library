@@ -18,7 +18,12 @@ import shutil
 import statistics
 import sys
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.services.fingerprinter import Fingerprinter, FpcalcFingerprinter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -75,7 +80,7 @@ def _fmt_stats(scores: list[float]) -> str:
     )
 
 
-def _build_fingerprinter(fpcalc: str | None):
+def _build_fingerprinter(fpcalc: str | None) -> FpcalcFingerprinter:
     from app.config import settings
     from app.services.fingerprinter import FpcalcFingerprinter, probe_fpcalc_version
 
@@ -87,7 +92,7 @@ def _build_fingerprinter(fpcalc: str | None):
     )
 
 
-def main(argv=None, *, fingerprinter=None) -> int:
+def main(argv: Sequence[str] | None = None, *, fingerprinter: Fingerprinter | None = None) -> int:
     from app.core.invariant import not_none
 
     ap = argparse.ArgumentParser(description=not_none(__doc__, "the docstring").splitlines()[0])
@@ -216,7 +221,7 @@ def main(argv=None, *, fingerprinter=None) -> int:
         out("\nsuggested FP_STRONG: none (no negative pair was scored)")
 
     # Highest step keeping at least 99% of the positives (unscored ones are misses).
-    def keeps_99_percent(t):
+    def keeps_99_percent(t: float) -> bool:
         tp = sum(1 for s in positives if s is not None and s >= t)
         return 100 * tp >= 99 * len(positives)
 

@@ -26,7 +26,7 @@ class SchemaVersionRefused(Exception):
         found_version: int,
         supported_version: int,
         minimum_version: int | None = None,
-    ):
+    ) -> None:
         self.found_version = found_version
         if minimum_version is None:
             minimum_version = supported_version
@@ -210,7 +210,7 @@ class SchemaPart(DatabaseCore):
         """
         return {}
 
-    def _migrate(self):
+    def _migrate(self) -> None:
         with self._connection(commit=True, immediate=True) as conn:
             # Re-read inside the write transaction: the outer read may be stale.
             current = start = conn.execute("PRAGMA user_version").fetchone()[0]

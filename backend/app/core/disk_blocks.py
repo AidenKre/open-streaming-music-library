@@ -14,7 +14,7 @@ def disk_cost(declared: int, block: int = _MIN_BLOCK) -> int:
     return -(-declared // block) * block + 2 * block
 
 
-def block_size(path) -> int:
+def block_size(path: str | os.PathLike[str]) -> int:
     """The disk's allocation unit at ``path``, at least 4 KiB."""
     try:
         return max(_MIN_BLOCK, os.statvfs(path).f_frsize)

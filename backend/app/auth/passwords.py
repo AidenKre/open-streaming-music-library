@@ -4,13 +4,16 @@ import functools
 import secrets
 import threading
 import unicodedata
+from collections.abc import Iterator
 from contextlib import contextmanager
 
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError
 
+from app.config import Settings
 
-def password_hasher(settings) -> PasswordHasher:
+
+def password_hasher(settings: Settings) -> PasswordHasher:
     return _hasher(bool(settings.osml_insecure_fast_password_hashing))
 
 
@@ -36,7 +39,7 @@ _slots = threading.BoundedSemaphore(2)
 
 
 @contextmanager
-def _hashing_slot():
+def _hashing_slot() -> Iterator[None]:
     if not _slots.acquire(blocking=False):
         raise AuthBusy("password hashing is busy")
     try:
@@ -59,12 +62,12 @@ def validate_password(password: str) -> str:
     return normalized
 
 
-def hash_password(settings, password: str) -> str:
+def hash_password(settings: Settings, password: str) -> str:
     with _hashing_slot():
         return password_hasher(settings).hash(_normalize(password))
 
 
-def verify_password(settings, stored_hash: str, password: str) -> bool:
+def verify_password(settings: Settings, stored_hash: str, password: str) -> bool:
     with _hashing_slot():
         try:
             return password_hasher(settings).verify(stored_hash, _normalize(password))
@@ -72,7 +75,7 @@ def verify_password(settings, stored_hash: str, password: str) -> bool:
             return False
 
 
-def needs_rehash(settings, stored_hash: str) -> bool:
+def needs_rehash(settings: Settings, stored_hash: str) -> bool:
     try:
         return password_hasher(settings).check_needs_rehash(stored_hash)
     except InvalidHashError:
@@ -90,11 +93,11 @@ def _dummy_hash(fast: bool) -> str:
         return _hasher(fast).hash(secrets.token_urlsafe(16))
 
 
-def prepare_dummy_hash(settings) -> None:
+def prepare_dummy_hash(settings: Settings) -> None:
     _dummy_hash(bool(settings.osml_insecure_fast_password_hashing))
 
 
-def verify_against_dummy(settings, password: str) -> bool:
+def verify_against_dummy(settings: Settings, password: str) -> bool:
     """One real verify at the current parameters, so an unknown user costs the
     same as a known one."""
     dummy = _dummy_hash(bool(settings.osml_insecure_fast_password_hashing))

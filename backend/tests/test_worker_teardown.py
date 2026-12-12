@@ -1056,7 +1056,7 @@ def test_a_name_holding_a_list_is_flattened_and_a_single_object_still_works() ->
     import app.main as main
 
     single, one, two = object(), object(), object()
-    state = SimpleNamespace(lastfm_sender=single, identity_worker=[one, two], deletion_worker=None)
+    state = State({"lastfm_sender": single, "identity_worker": [one, two], "deletion_worker": None})
     registry = object()
     state.upload_commit_registry = registry
     state.upload_commit_worker = [one]
@@ -1127,7 +1127,7 @@ def test_a_failing_start_of_the_second_instance_still_lets_the_teardown_stop_the
 ) -> None:
     import app.main as main
 
-    state = SimpleNamespace(identity_worker=None)
+    state = State({"identity_worker": None})
 
     def build(instance: object) -> RecordingWorker:
         worker = _worker_class(recorder, f"instance {instance}")()
@@ -1259,7 +1259,7 @@ def test_a_checker_inside_a_tool_call_at_shutdown_gives_its_item_back(
     thread = threading.Thread(target=check, daemon=True)
     thread.start()
     assert in_call.wait(10)
-    state = SimpleNamespace(upload_validation_worker=checkers, upload_validation_registry=registry)
+    state = State({"upload_validation_worker": checkers, "upload_validation_registry": registry})
     main._request_stop(main._background_workers(state))
     thread.join(10)
 

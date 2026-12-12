@@ -22,8 +22,13 @@ import sqlite3
 import sys
 import time
 import uuid
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.services.duplicate_detection import MatcherParams
 
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
@@ -37,13 +42,15 @@ def _pct(values: list[float], p: float) -> float:
     return s[min(len(s) - 1, int(p * len(s)))]
 
 
-def _timed(fn) -> float:
+def _timed(fn: Callable[[], object]) -> float:
     t = time.perf_counter()
     fn()
     return time.perf_counter() - t
 
 
-def _build(db_path: Path, n: int, items: int, seed: int):
+def _build(
+    db_path: Path, n: int, items: int, seed: int
+) -> tuple[int, list[str], list[float], list[tuple[int, ...]], dict[int, int]]:
     """Insert n tracks (all identity layers current); planted is {copy: source}."""
     from app.database.core import track_path_values
     from app.database.database import Database, DatabaseContext
@@ -107,7 +114,17 @@ def _build(db_path: Path, n: int, items: int, seed: int):
     return owner, uuids, durations, prints, planted
 
 
-def _queries(db_path, owner, uuids, durations, prints, planted, n_queries, seed, params):
+def _queries(
+    db_path: Path,
+    owner: int,
+    uuids: list[str],
+    durations: list[float],
+    prints: list[tuple[int, ...]],
+    planted: dict[int, int],
+    n_queries: int,
+    seed: int,
+    params: MatcherParams,
+) -> dict:
     from app.services.audio_identity import AudioIdentity, ExactUnavailable, FingerprintIdentity
     from app.services.duplicate_detection import (
         TrackRef,
@@ -204,7 +221,7 @@ def _storage(db_path: Path, work: Path) -> dict:
     }
 
 
-def main(argv=None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     from app.core.invariant import not_none
 
     ap = argparse.ArgumentParser(description=not_none(__doc__, "the docstring").splitlines()[0])

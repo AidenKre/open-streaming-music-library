@@ -32,7 +32,7 @@ JSON_BODY_LIMIT = 64 * 1024
 
 
 class BodyTooLarge(Exception):
-    def __init__(self, received: int):
+    def __init__(self, received: int) -> None:
         super().__init__("body exceeds the size limit")
         self.received = received
 

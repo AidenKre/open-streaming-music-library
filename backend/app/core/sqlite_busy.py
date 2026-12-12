@@ -5,7 +5,7 @@ the deletion worker."""
 import sqlite3
 
 
-def is_sqlite_busy(exc) -> bool:
+def is_sqlite_busy(exc: BaseException | None) -> bool:
     """True only for a SQLite ``OperationalError`` whose message says the
     database (or a table) is locked or busy; any other error is not busy."""
     return isinstance(exc, sqlite3.OperationalError) and any(

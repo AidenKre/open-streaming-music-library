@@ -3,18 +3,23 @@
 import functools
 import os
 import threading
+from collections.abc import Callable
 from pathlib import Path, PurePath, PureWindowsPath
+from typing import Any
 
-from fastapi import Request
+from fastapi import HTTPException, Request
+from starlette.datastructures import State
 
 from app.auth.principal import auth_error, current_principal
 from app.core.api_errors import api_error
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import (
     ENTER_FOLDER,
     permission_refused_error,
     report_permission_refusal,
 )
+from app.database.database import Database
 from app.services.path_sanitize import PathEscapesRoot, PathIsLinkLoop, assert_within
 
 OWNED_METHODS = frozenset(
@@ -127,7 +132,7 @@ class Library:
     Library does not offer, each with its reason.
     """
 
-    def __init__(self, db, owner_id, root=None):
+    def __init__(self, db: Database, owner_id: int, root: Path | None = None) -> None:
         if not isinstance(owner_id, int) or isinstance(owner_id, bool):
             raise TypeError(f"owner_id must be an int, got {owner_id!r}")
         self._db = db
@@ -135,7 +140,7 @@ class Library:
         self.root = root
 
     @property
-    def unbound_database(self):
+    def unbound_database(self) -> Database:
         """The Database itself, not bound to this owner: every owner's rows are
         within reach of it. Only for the file operations that must look beyond
         the owner (is a path another track's of any owner; the durable point;
@@ -144,13 +149,13 @@ class Library:
         """
         return self._db
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Callable[..., Any]:
         if name not in OWNED_METHODS:
             raise AttributeError(name)
         method = getattr(self._db, name)
 
         @functools.wraps(method)
-        def bound(*args, **kwargs):
+        def bound(*args: object, **kwargs: object) -> object:
             if "owner_id" in kwargs:
                 raise TypeError("owner_id is bound by the Library and cannot be passed")
             return method(*args, owner_id=self.owner_id, **kwargs)
@@ -158,7 +163,7 @@ class Library:
         return bound
 
 
-def is_plain_folder_name(folder) -> bool:
+def is_plain_folder_name(folder: object) -> bool:
     """Whether a stored library folder is one plain path component: a
     non-empty string, not ``.`` or ``..``, with no separator, never absolute."""
     return not (
@@ -171,9 +176,9 @@ def is_plain_folder_name(folder) -> bool:
     )
 
 
-def library_root(music_library_dir, user) -> Path:
+def library_root(music_library_dir: str | os.PathLike[str], user: dict | None) -> Path:
     """The user's library root: music_library_dir / user["library_folder"]."""
-    folder = user["library_folder"]
+    folder = not_none(user, "the user")["library_folder"]
     if not is_plain_folder_name(folder):
         raise PathEscapesRoot(f"library_folder is not a plain component: {folder!r}")
     root = Path(music_library_dir) / folder
@@ -181,7 +186,7 @@ def library_root(music_library_dir, user) -> Path:
     return root
 
 
-def unusable_folder_error():
+def unusable_folder_error() -> HTTPException:
     """The one answer for a library folder that leads outside the music folder,
     is not a plain name or loops."""
     return api_error(
@@ -193,12 +198,12 @@ def unusable_folder_error():
     )
 
 
-def permission_folder_error():
+def permission_folder_error() -> HTTPException:
     """The one answer for a library folder the server may not enter."""
     return permission_refused_error(503, "library_folder_unusable")
 
 
-def folder_entry_refusal(root) -> PermissionError | None:
+def folder_entry_refusal(root: str | os.PathLike[str]) -> PermissionError | None:
     """The refusal when the library folder ``root`` cannot be entered or read,
     for example at mode 000. Only a refusal of access says so: a folder not
     made yet, a file in its place or a passing fault of a mounted folder does
@@ -241,7 +246,9 @@ def current_library(request: Request) -> Library:
 _reported_lock = threading.Lock()
 
 
-def _report_unusable_folder(state, user_id: int, folder, *, loop: bool = False) -> None:
+def _report_unusable_folder(
+    state: State, user_id: int, folder: object, *, loop: bool = False
+) -> None:
     if loop:
         why = "it runs into a loop of symbolic links"
     else:

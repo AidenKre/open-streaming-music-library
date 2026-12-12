@@ -1,3 +1,7 @@
+import sqlite3
+
+from app.config import Settings
+
 """Signup valves.
 
 One function, ``check(conn, settings)``, called twice: before the password is
@@ -19,7 +23,7 @@ class UserLimitReached(Exception):
     """The user limit is reached."""
 
 
-def check(conn, settings) -> None:
+def check(conn: sqlite3.Connection, settings: Settings) -> None:
     if not settings.osml_signup_enabled:
         raise SignupDisabled("signup is disabled")
     count = conn.execute("SELECT count(*) FROM users").fetchone()[0]

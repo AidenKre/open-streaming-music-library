@@ -76,7 +76,7 @@ class SearchParameter:
     operator: str
     value: str | None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.operator not in ALLOWED_OPERATORS:
             raise ValueError("operator must be in ALLOWED_OPERATORS")
 
@@ -89,7 +89,7 @@ class OrderParameter:
     column: str
     isAscending: bool = True
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.column not in set(ALLOWED_TRACK_COLUMNS + ALLOWED_METADATA_COLUMNS):
             raise ValueError("column must be in ALLOWED_TRACK_COLUMNS or ALLOWED_METADATA_COLUMNS")
 
@@ -99,7 +99,7 @@ class RowFilterParameter:
     column: str
     value: str | None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.column not in set(ALLOWED_TRACK_COLUMNS + ALLOWED_METADATA_COLUMNS):
             raise ValueError("column must be in ALLOWED_TRACK_COLUMNS or ALLOWED_METADATA_COLUMNS")
 
@@ -110,7 +110,7 @@ class AlbumOrderParameter:
     isAscending: bool = True
     nullsLast: bool = False
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.column not in ALLOWED_ALBUM_COLUMNS:
             raise ValueError("column must be in ALLOWED_ALBUM_COLUMNS")
 
@@ -120,7 +120,7 @@ class AlbumRowFilterParameter:
     column: str
     value: str | None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.column not in ALLOWED_ALBUM_COLUMNS:
             raise ValueError("column must be in ALLOWED_ALBUM_COLUMNS")
 
@@ -130,7 +130,7 @@ class ArtistOrderParameter:
     column: str
     isAscending: bool = True
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.column not in ALLOWED_ARTIST_COLUMNS:
             raise ValueError("column must be in ALLOWED_ARTIST_COLUMNS")
 
@@ -140,7 +140,7 @@ class ArtistRowFilterParameter:
     column: str
     value: str | None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.column not in ALLOWED_ARTIST_COLUMNS:
             raise ValueError("column must be in ALLOWED_ARTIST_COLUMNS")
 

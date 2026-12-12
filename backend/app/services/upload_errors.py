@@ -53,7 +53,8 @@ def upload_limit_exceeded(
         retryable=False,
         limit=limit,
         limit_value=limit_value,
-        **extra,
+        # Reason: callers never pass headers in extra; pyright cannot see that.
+        **extra,  # pyright: ignore[reportArgumentType]
     )
 
 

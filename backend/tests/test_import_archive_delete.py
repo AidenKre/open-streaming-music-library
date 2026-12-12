@@ -670,7 +670,10 @@ class _NoReservations(Database):
     def __init__(self) -> None:
         pass
 
-    def reserve_storage(self, *, admit: Callable[[object], object], **kwargs: object) -> NoReturn:
+    # Reason: a stand-in that takes only the keywords it needs.
+    def reserve_storage(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, *, admit: Callable[[object], object], **kwargs: object
+    ) -> NoReturn:
         admit(type("Totals", (), {"reserved": 0})())
         raise AssertionError("admitted")
 

@@ -7,8 +7,10 @@ core and never another part.
 import re
 import sqlite3
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any, Literal, NamedTuple
+from sqlite3 import Connection
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
@@ -27,6 +29,9 @@ from app.database.core import (
 )
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track import Track
+
+if TYPE_CHECKING:
+    from app.models.identity_types import AudioIdentity
 
 # Track tag fields a user may edit via Get Info / PATCH — derived from the
 # single field-spec table (see app/models/edit_fields.py). Deliberately NOT
@@ -81,7 +86,7 @@ class RevisionConflict(Exception):
     """Raised when an edit's ``base_revision`` no longer matches the stored
     revision — the row moved on under the editor (Option A 409)."""
 
-    def __init__(self, uuid_id: str, base_revision: int | None, current_revision: int):
+    def __init__(self, uuid_id: str, base_revision: int | None, current_revision: int) -> None:
         self.uuid_id = uuid_id
         self.base_revision = base_revision
         self.current_revision = current_revision
@@ -93,7 +98,7 @@ class RevisionConflict(Exception):
 class ConversionJobActive(Exception):
     """A conversion is already queued or running for this uuid."""
 
-    def __init__(self, uuid_id: str, job_id: int):
+    def __init__(self, uuid_id: str, job_id: int) -> None:
         self.uuid_id = uuid_id
         self.job_id = job_id
         super().__init__(f"conversion job {job_id} already active for {uuid_id}")
@@ -213,7 +218,7 @@ class TracksPart(DatabaseCore):
 
     def _update_track_metadata(
         self,
-        conn,
+        conn: Connection,
         uuid_id: str,
         fields: dict,
         new_file_path: str | None = None,
@@ -246,10 +251,10 @@ class TracksPart(DatabaseCore):
         # Merge present edits over current values, then NFC-normalize the
         # identity strings before they reach the LOWER()-keyed upsert
         # (otherwise canonically-equivalent spellings won't dedup).
-        def pick(col):
+        def pick(col: str) -> object:
             return fields[col] if col in fields else cur[col]
 
-        new = {col: pick(col) for col in EDITABLE_METADATA_COLUMNS}
+        new: dict[str, Any] = {col: pick(col) for col in EDITABLE_METADATA_COLUMNS}
         for col in ("artist", "album", "album_artist"):
             if isinstance(new[col], str):
                 new[col] = unicodedata.normalize("NFC", new[col])
@@ -259,7 +264,7 @@ class TracksPart(DatabaseCore):
         # long as some identity survives. album_artist counts: effective_artist
         # prefers it over artist, so a compilation track whose album_artist
         # remains keeps full library identity.
-        def _blank(v):
+        def _blank(v: object) -> bool:
             return v is None or (isinstance(v, str) and not v.strip())
 
         if (
@@ -337,7 +342,9 @@ class TracksPart(DatabaseCore):
         return self._bump_track_revision(conn, uuid_id)
 
     @staticmethod
-    def _set_track_path_in(conn, uuid_id: str, path: str, *, file_size: int | None) -> None:
+    def _set_track_path_in(
+        conn: Connection, uuid_id: str, path: str, *, file_size: int | None
+    ) -> None:
         """The one statement that changes a track's path, its folded forms and its
         file's size (None: unknown) with it. Raises ``TrackPathTaken`` when another
         track's row names the path (any spelling of it); a new spelling of the
@@ -432,7 +439,7 @@ class TracksPart(DatabaseCore):
 
     @staticmethod
     def _insert_journal_row_in(
-        conn,
+        conn: Connection,
         intent: str,
         uuid_id: str,
         old_path: str | None,
@@ -585,7 +592,7 @@ class TracksPart(DatabaseCore):
             ).fetchall()
             return [dict(row) for row in rows]
 
-    def live_track_paths(self, *, owner_id: Owner):
+    def live_track_paths(self, *, owner_id: Owner) -> Iterator[str]:
         """The master file paths of the owner's tracks (of any owner with
         ``ANY_OWNER``), read from ``live_tracks`` so a track whose deletion is in
         progress is left out. Read in pages of ``TRACK_PATH_PAGE`` by id, each on
@@ -889,7 +896,7 @@ class TracksPart(DatabaseCore):
         inplace_journal: tuple[str, str] | None = None,
         *,
         owner_id: int,
-        identity=None,
+        identity: "AudioIdentity | None" = None,
         audio_unchanged: bool = False,
         stat: tuple[int, int, int] | None = None,
         file_size: int | None,
@@ -957,7 +964,7 @@ class TracksPart(DatabaseCore):
 
     def _apply_conversion_result(
         self,
-        conn,
+        conn: Connection,
         uuid_id: str,
         codec: str | None,
         bitrate_kbps: float | None,

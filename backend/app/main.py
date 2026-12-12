@@ -2,11 +2,15 @@ import functools
 import logging
 import threading
 import time
+from collections.abc import AsyncIterator, Callable, Mapping
+from concurrent.futures import Future
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Protocol
 from uuid import uuid4
 
 from fastapi import FastAPI
+from starlette.datastructures import State
 
 from app.auth.middleware import AuthMiddleware
 from app.auth.passwords import prepare_dummy_hash
@@ -14,7 +18,7 @@ from app.bootstrap import bootstrap_master_admin
 from app.config import ENV_FILE, settings
 from app.core.access_log import install_access_log_redaction
 from app.core.api_errors import database_busy_handler
-from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
+from app.core.instance_lock import InstanceLock, InstanceLockHeld, acquire_instance_lock
 from app.core.internal_dirs import (
     IMPORT_UNPACK_DIR,
     STAGING,
@@ -83,7 +87,7 @@ from app.services.ffmpeg_runner import (
     kill_orphaned_ffmpeg,
 )
 from app.services.file_watcher import ImportFolderLook, stop_watchers
-from app.services.fingerprinter import detect_fingerprinter
+from app.services.fingerprinter import Fingerprinter, detect_fingerprinter
 from app.services.identity_wakeup import IdentityWakeup
 from app.services.identity_worker import (
     JOIN_TIMEOUT_S as IDENTITY_JOIN_TIMEOUT_S,
@@ -102,6 +106,7 @@ from app.services.import_folders import (
 )
 from app.services.ingestion import IMPORTED_DIR_NAME
 from app.services.lastfm_accounts import build_lastfm_accounts
+from app.services.lastfm_client import LastfmClient
 from app.services.lastfm_outbox import (
     install_scrobble_outbox,
     uninstall_scrobble_outbox,
@@ -151,12 +156,25 @@ from app.services.worker_thread import PoolClock
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     startup_event()
     try:
         yield
     finally:
         shutdown_event()
+
+
+class _KillRegistry(Protocol):
+    def close(self) -> None: ...
+
+
+class _BackgroundWorker(Protocol):
+    done: Future[None]
+
+    def start(self) -> None: ...
+    def request_stop(self) -> None: ...
+    def join(self, timeout: float | None = None) -> bool: ...
+    def is_alive(self) -> bool: ...
 
 
 # The POSIX instance lock (taken in startup_event) lets
@@ -196,13 +214,13 @@ def _startup_recovery_steps(
     encoded_cache: EncodedCache,
     default_cache: EncodedCache,
     matcher_version: str | None,
-    fingerprinter,
-    storage_ledger,
+    fingerprinter: Fingerprinter | None,
+    storage_ledger: StorageLedger,
     uploads_root: Path,
     boot_id: str,
-    cover_art,
-    track_locks,
-    publisher,
+    cover_art: CoverArtManager,
+    track_locks: TrackLocks,
+    publisher: upload_publish.UploadPublisher,
     start_up_janitors: list | None = None,
 ) -> list[StartupStep]:
     # A convert journal row outliving a crash means its commit may have landed
@@ -256,6 +274,9 @@ def _startup_recovery_steps(
             music_library_dir=settings.music_library_dir.resolve(),
             cover_art=cover_art,
         )
+
+    def reconcile_reservations() -> None:
+        storage_ledger.reconcile()
 
     def upload_janitor_once() -> None:
         # No worker runs yet, so a finished journal cannot be in use: no grace.
@@ -318,7 +339,7 @@ def _startup_recovery_steps(
         # After job reclaim (the conversion step fails jobs left running), before
         # any janitor. Non-fatal: a failure only leaves orphaned reservations
         # counted, which makes admission more conservative, never less.
-        StartupStep("storage reservations", storage_ledger.reconcile),
+        StartupStep("storage reservations", reconcile_reservations),
         # Last. Non-fatal: a skipped pass only leaves stages for the next pass.
         StartupStep("upload janitor", upload_janitor_once),
         # Non-fatal: a failed pass leaves the journal for the next one.
@@ -360,7 +381,7 @@ def _assert_dirs_non_overlapping(
         )
 
 
-def startup_event():
+def startup_event() -> None:
     install_access_log_redaction()
     app.state.database = None
     app.state.server_instance_id = None
@@ -439,7 +460,7 @@ logger = logging.getLogger(__name__)
 WATCHER_STOP_TIMEOUT_S = 30.0
 
 
-def _stored_bitrate_kbps(library, uuid_id):
+def _stored_bitrate_kbps(library: Library, uuid_id: str) -> int | None:
     """The admin track's stored bitrate in kbps, or None when unknown."""
     track = library.get_track_by_uuid(uuid_id)
     if track is None or track.metadata.bitrate_kbps is None:
@@ -447,7 +468,7 @@ def _stored_bitrate_kbps(library, uuid_id):
     return int(track.metadata.bitrate_kbps)
 
 
-def _startup_locked():
+def _startup_locked() -> None:
     # From here no tool process starts without a pool slot or a lane; the
     # startup lane is open until the end of this function.
     ffmpeg_runner.require_held(True)
@@ -638,7 +659,9 @@ def _build_caches(encoded_cache_dir: Path) -> str:
     return default_quality
 
 
-def _recover(database: Database, uploads_root: Path, staging_dir: Path):
+def _recover(
+    database: Database, uploads_root: Path, staging_dir: Path
+) -> "upload_janitor.UploadJanitor | None":
     """The start-up recovery, the hard-link probe and the cover art backfill; answers the
     upload janitor of the recovery's pass (None when that pass did not run)."""
     # One publisher for the process: recovery and the importer share it.
@@ -967,7 +990,7 @@ def _start_upload_importers(database: Database) -> None:
     app.state.upload_commit_registry = FfmpegProcessRegistry()
     state, pool, boot_id = app.state, app.state.work_pool, app.state.boot_id
 
-    def import_query():
+    def import_query() -> WorkLevel | None:
         # The highest of the queue's level and the levels the importers hold.
         held = [database.import_queue_level(boot_id=boot_id)]
         held += [w.held_work_level() for w in (state.upload_commit_worker or ())]
@@ -999,7 +1022,9 @@ def _start_upload_importers(database: Database) -> None:
     )
 
 
-def _start_upload_janitor(database: Database, uploads_root: Path, start_up_janitor) -> None:
+def _start_upload_janitor(
+    database: Database, uploads_root: Path, start_up_janitor: "upload_janitor.UploadJanitor | None"
+) -> None:
     janitor_thread = upload_janitor.UploadJanitorThread(
         upload_janitor.UploadJanitor(
             database,
@@ -1102,11 +1127,13 @@ def _start_lastfm_sender(database: Database) -> None:
         sender.start()
 
 
-def _build_matching_helper(database, pool) -> MatchingHelper:
+def _build_matching_helper(database: Database, pool: WorkPool) -> MatchingHelper:
     return MatchingHelper(database_path=database.context.database_path, token=pool.matcher_token)
 
 
-def _start_workers(state, name: str, build, count: int) -> list:
+def _start_workers(
+    state: State, name: str, build: Callable[[int], _BackgroundWorker], count: int
+) -> list[_BackgroundWorker]:
     """Build ``count`` instances with ``build(instance)``, put the list on
     ``state`` under ``name`` before the first one starts (so a start that fails
     midway still leaves every built instance for the teardown to stop), then
@@ -1118,7 +1145,13 @@ def _start_workers(state, name: str, build, count: int) -> list:
     return workers
 
 
-def _build_upload_checker(state, instance: int, *, sources, turns):
+def _build_upload_checker(
+    state: State,
+    instance: int,
+    *,
+    sources: Mapping[str, SourceLevel] | None,
+    turns: UserTurns | None,
+) -> upload_validation.UploadValidationWorker:
     database = state.database
     return upload_validation.UploadValidationWorker(
         database,
@@ -1145,7 +1178,14 @@ def _build_upload_checker(state, instance: int, *, sources, turns):
     )
 
 
-def _build_upload_importer(state, instance: int, *, sources, turns, unusable_named):
+def _build_upload_importer(
+    state: State,
+    instance: int,
+    *,
+    sources: Mapping[str, SourceLevel] | None,
+    turns: UserTurns | None,
+    unusable_named: set[int],
+) -> upload_commit.UploadCommitWorker:
     database = state.database
     uploads_root = settings.music_library_dir.resolve() / UPLOADS
     return upload_commit.UploadCommitWorker(
@@ -1167,7 +1207,7 @@ def _build_upload_importer(state, instance: int, *, sources, turns, unusable_nam
 
 
 def _build_identity_worker(
-    state, instance: int, *, shared: IdentityWorkerShared
+    state: State, instance: int, *, shared: IdentityWorkerShared
 ) -> AudioIdentityWorker:
     database = state.database
     # The journal finisher runs on one instance only.
@@ -1233,7 +1273,7 @@ _BACKGROUND_WORKERS: tuple[tuple[str, str | None], ...] = (
 )
 
 
-def _background_workers(state) -> list[tuple[object, object]]:
+def _background_workers(state: State) -> list[tuple[_BackgroundWorker, _KillRegistry | None]]:
     """The workers of ``_BACKGROUND_WORKERS`` that exist, in stop order, each
     with its kill registry (None when it owns none)."""
     found = []
@@ -1249,7 +1289,7 @@ def _background_workers(state) -> list[tuple[object, object]]:
     return found
 
 
-def _request_stop(workers) -> None:
+def _request_stop(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]]) -> None:
     """Ask every worker to stop, and close a kill registry once, when every
     worker that shares it was asked to stop (stop first, so a killed process
     reads as a stop, not a failure, for every instance of a worker list)."""
@@ -1267,7 +1307,7 @@ def _request_stop(workers) -> None:
                 logger.warning("kill registry close failed: %s", type(e).__name__)
 
 
-def _join(workers) -> None:
+def _join(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]]) -> None:
     # One deadline for all workers: every one was asked to stop first, so each has
     # had the whole time. A worker still running at the deadline is left; the
     # instance lock is kept until it ends.
@@ -1280,18 +1320,18 @@ def _join(workers) -> None:
             logger.warning("background worker join failed: %s", type(e).__name__)
 
 
-def _still_running(workers) -> set:
+def _still_running(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]]) -> set:
     return {worker.done for worker, _ in workers if worker.is_alive()}
 
 
-def _release_instance_lock(instance_lock, not_done: set) -> None:
+def _release_instance_lock(instance_lock: InstanceLock, not_done: set) -> None:
     if not_done:
         _release_lock_when_done(instance_lock, not_done)  # never while one lives
     else:
         instance_lock.release()
 
 
-def _close_lastfm_client(client) -> None:
+def _close_lastfm_client(client: LastfmClient) -> None:
     """Closes the given Last.fm client; a failure never propagates."""
     try:
         client.close()
@@ -1300,7 +1340,7 @@ def _close_lastfm_client(client) -> None:
         logger.warning("Last.fm client close failed: %s", type(e).__name__)
 
 
-def _close_lastfm_client_when_sender_ends(state) -> None:
+def _close_lastfm_client_when_sender_ends(state: State) -> None:
     """Shutdown's rule, also used by a failed start-up: while the sender still
     runs, a request may be in flight, so the client closes when the sender ends;
     otherwise it closes now. A failure of the direct close propagates. The
@@ -1315,7 +1355,7 @@ def _close_lastfm_client_when_sender_ends(state) -> None:
         client.close()
 
 
-def _teardown(state, *, before_lock_release=None):
+def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = None) -> None:
     """Stops everything a start-up started, in one fixed order; used by shutdown
     and by a failed start-up. A step that raises skips no later step: its error
     is kept, a later step's error is logged by type, and the first error is
@@ -1325,7 +1365,7 @@ def _teardown(state, *, before_lock_release=None):
     leftover_imports: set = set()
     errors: list[Exception] = []
 
-    def step(fn, *args, **kwargs):
+    def step[**P, R](fn: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R | None:
         try:
             return fn(*args, **kwargs)
         # Reason: The rest still stops; the first error is raised at the end.
@@ -1405,13 +1445,13 @@ def _teardown(state, *, before_lock_release=None):
                 _release_instance_lock(instance_lock, leftover_imports | _still_running(workers))
 
 
-def shutdown_event():
+def shutdown_event() -> None:
     # The history hook is removed even when a shutdown step raised. The global
     # is read here, when shutdown runs.
     _teardown(app.state, before_lock_release=uninstall_scrobble_outbox)
 
 
-def _release_lock_when_done(instance_lock, futures: set) -> None:
+def _release_lock_when_done(instance_lock: InstanceLock, futures: set) -> None:
     """Keep the lock while imports or workers outlive the shutdown
     bound; release it once the last of them ends."""
     if len(futures) == 1:
@@ -1428,7 +1468,7 @@ def _release_lock_when_done(instance_lock, futures: set) -> None:
     remaining = len(futures)
     guard = threading.Lock()
 
-    def one_done(_future) -> None:
+    def one_done(_future: Future[None]) -> None:
         nonlocal remaining
         with guard:
             remaining -= 1
@@ -1442,5 +1482,5 @@ def _release_lock_when_done(instance_lock, futures: set) -> None:
 
 
 @app.get("/")
-def read_root():
+def read_root() -> dict[str, str]:
     return {"message": "Healthy"}

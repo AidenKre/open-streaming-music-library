@@ -5,7 +5,10 @@ Every table in sqlite_master is classified here; an unclassified table fails
 order that hard delete follows.
 """
 
+import sqlite3
 from dataclasses import dataclass
+
+from app.core.invariant import not_none
 
 OWNER_TABLE = "owner_table"
 OWNED_BY_USER_ID = "owned_by_user_id"
@@ -29,11 +32,11 @@ class Entry:
     references: frozenset = frozenset()
 
 
-def _owned(*extra):
+def _owned(*extra: str) -> Entry:
     return Entry(OWNED, references=frozenset({"users", *extra}))
 
 
-def _user_id():
+def _user_id() -> Entry:
     return Entry(OWNED_BY_USER_ID, references=frozenset({"users"}))
 
 
@@ -106,7 +109,7 @@ REGISTRY = {
 _INTERNAL = Entry(INTERNAL)
 
 
-def classify(table):
+def classify(table: str) -> Entry | None:
     entry = REGISTRY.get(table)
     if entry is not None:
         return entry
@@ -118,20 +121,20 @@ def classify(table):
     return None
 
 
-def _per_user():
+def _per_user() -> set[str]:
     return {t for t, e in REGISTRY.items() if e.kind in _PER_USER}
 
 
-def _fks(conn, table):
+def _fks(conn: sqlite3.Connection, table: str) -> list[tuple[str, str]]:
     """(child column, target table) for each foreign key of ``table``."""
     return [(row[3], row[2]) for row in conn.execute(f"PRAGMA foreign_key_list('{table}')")]
 
 
-def _columns(conn, table):
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
     return {row[1] for row in conn.execute(f"PRAGMA table_info('{table}')")}
 
 
-def verify(conn):
+def verify(conn: sqlite3.Connection) -> list[str]:
     problems = []
     existing = {
         row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -161,7 +164,7 @@ def verify(conn):
             child_col, parent_col = entry.named
             if child_col not in _columns(conn, table):
                 problems.append(f"{table} is missing link column {child_col}")
-            if parent_col not in _columns(conn, entry.parent):
+            if parent_col not in _columns(conn, not_none(entry.parent, f"the parent of {table}")):
                 problems.append(
                     f"{entry.parent} is missing link column {parent_col} (parent of {table})"
                 )
@@ -185,7 +188,7 @@ def verify(conn):
     return problems
 
 
-def delete_order():
+def delete_order() -> list[str]:
     """Per-user tables, children first (Kahn's algorithm; ties by name)."""
     tables = _per_user()
     parents = {
@@ -203,7 +206,7 @@ def delete_order():
     return order
 
 
-def owner_predicate(table):
+def owner_predicate(table: str) -> str:
     """WHERE clause (one ``?`` placeholder: the user id) selecting ``table``'s
     rows owned by that user. Identifiers come only from the registry; an
     unregistered table or a kind with no ownership rule raises."""
@@ -217,6 +220,6 @@ def owner_predicate(table):
         return (
             # Reason: Table and column names come from the registry; the user id is bound.
             f"{child_col} IN (SELECT {parent_col} FROM {entry.parent} "  # noqa: S608
-            f"WHERE {owner_predicate(entry.parent)})"
+            f"WHERE {owner_predicate(not_none(entry.parent, f'the parent of {table}'))})"
         )
     raise ValueError(f"table {table} has no owner predicate")

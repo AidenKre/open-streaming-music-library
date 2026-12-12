@@ -5,9 +5,11 @@ core and never another part.
 """
 
 import logging
-from collections.abc import Callable, Mapping
+import sqlite3
+from collections.abc import Callable, Iterable, Mapping
 from collections.abc import Set as AbstractSet
-from typing import Any, ClassVar
+from sqlite3 import Connection
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from app.core.owner import ANY_OWNER, Owner, _require_owner
 from app.database.core import (
@@ -15,6 +17,9 @@ from app.database.core import (
     FINGERPRINT_NOT_COMPARABLE_STATES,
     DatabaseCore,
 )
+
+if TYPE_CHECKING:
+    from app.models.identity_types import AudioIdentity, DuplicateMatch, FingerprintIdentity
 
 # The log name is the one these lines had in database.py.
 logger = logging.getLogger("app.database.database")
@@ -44,7 +49,7 @@ class IdentityPart(DatabaseCore):
     primitives that other domains run inside their transactions are in the core."""
 
     @staticmethod
-    def _requeue_match_in(conn, uuid_ids) -> int:
+    def _requeue_match_in(conn: Connection, uuid_ids: Iterable[str]) -> int:
         """Send these tracks' matching back to pending on the caller's
         connection (never commits). Only ``match_state`` changes, and only on
         rows not already pending: the audio bytes did not change, so nothing is
@@ -77,7 +82,7 @@ class IdentityPart(DatabaseCore):
     def write_conversion_identity(
         self,
         uuid_id: str,
-        identity,
+        identity: "AudioIdentity",
         *,
         audio_unchanged: bool = False,
         owner_id: int,
@@ -212,7 +217,7 @@ class IdentityPart(DatabaseCore):
                 else _queue_sql(self._IDENTITY_QUEUE_SQL_TEMPLATE, fingerprint, layers)
             )
 
-            def takeable(rows):
+            def takeable(rows: Iterable[sqlite3.Row]) -> sqlite3.Row | None:
                 for row in rows:
                     if row[0] in in_flight:
                         continue
@@ -372,7 +377,9 @@ class IdentityPart(DatabaseCore):
                 self._write_fingerprint_in(conn, uuid_id, fingerprint)
             return True
 
-    def find_duplicates_for_track(self, uuid_id: str, identity, *, owner_id: int):
+    def find_duplicates_for_track(
+        self, uuid_id: str, identity: "AudioIdentity", *, owner_id: int
+    ) -> tuple["DuplicateMatch", ...]:
         """The worker's read: the matches of one library track against its owner's
         live library, uncapped, excluding the track itself; the matches only,
         without the coverage counts. ``owner_id`` is the track's real owner, never
@@ -386,7 +393,9 @@ class IdentityPart(DatabaseCore):
                 conn, identity, owner_id=owner, exclude=frozenset({uuid_id})
             )
 
-    def get_identity_fingerprint(self, uuid_id: str, *, owner_id: int):
+    def get_identity_fingerprint(
+        self, uuid_id: str, *, owner_id: int
+    ) -> "FingerprintIdentity | None":
         """The stored print of one of ``owner_id``'s tracks as a ``FingerprintIdentity``.
 
         ``owner_id`` is a real owner, never ANY_OWNER. Returns None when the
@@ -448,7 +457,7 @@ class IdentityPart(DatabaseCore):
         generation: int,
         exact_state: str,
         fp_state: str,
-        matches,
+        matches: Iterable["DuplicateMatch"],
         matcher_version: str,
         now: int,
         owner_id: int,
@@ -612,7 +621,9 @@ class IdentityPart(DatabaseCore):
             return True
 
     @staticmethod
-    def _drop_restored_not_comparable_in(conn, uuid_ids, kind: str) -> None:
+    def _drop_restored_not_comparable_in(
+        conn: Connection, uuid_ids: Iterable[str], kind: str
+    ) -> None:
         """For a just-restored pair of ``kind``: each track whose layer of that
         kind is not comparable loses its open pairs of that kind (the pair
         included), on the caller's connection (never commits). A track without
@@ -695,7 +706,7 @@ class IdentityPart(DatabaseCore):
         with self._connection() as conn:
             rows = conn.execute(sql, params).fetchall()
 
-        def side(row, p: str) -> dict:
+        def side(row: sqlite3.Row, p: str) -> dict:
             return {
                 k: row[f"{p}_{k}"]
                 for k in (
@@ -832,7 +843,7 @@ class IdentityPart(DatabaseCore):
         return f"CASE WHEN {cls._EXACT_FAILED} THEN 'failed' ELSE 'pending' END"
 
     @classmethod
-    def _delete_failed_print_blobs(cls, conn, where: str, params: tuple) -> None:
+    def _delete_failed_print_blobs(cls, conn: Connection, where: str, params: tuple) -> None:
         """A 'failed' print stores no blob: drop the fingerprint rows of the identity
         rows matching ``where`` (run BEFORE the UPDATE that changes their state)."""
         conn.execute(

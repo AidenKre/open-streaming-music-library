@@ -1,11 +1,14 @@
 """Upload API: /tracks/uploads/..."""
 
 import time
+from collections.abc import AsyncIterator
+from contextlib import AbstractContextManager
 from uuid import UUID
 
 import anyio.to_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.datastructures import State
 from starlette.requests import ClientDisconnect
 
 from app.auth.principal import current_principal
@@ -39,7 +42,7 @@ def upload_clock() -> int:
     return int(time.time())
 
 
-def refresh_upload_sources(state, *names: str) -> None:
+def refresh_upload_sources(state: State, *names: str) -> None:
     """Refresh the named upload sources (all of them when none is named); a name
     that is not registered is skipped. Only the routes call this: a worker
     refreshes through the ``sources`` mapping it was handed."""
@@ -50,7 +53,7 @@ def refresh_upload_sources(state, *names: str) -> None:
             source.refresh()
 
 
-def _api_errors():
+def _api_errors() -> AbstractContextManager[None]:
     """Every upload route runs its service call inside this: UploadError
     becomes the typed HTTP error."""
     return answer_errors(UploadError)
@@ -76,7 +79,7 @@ def post_allocation(
     library: Library = Depends(current_library),
     body: AllocationRequest = Depends(_allocation_body),
     now: int = Depends(upload_clock),
-):
+) -> JSONResponse:
     limits = effective_upload_limits(request.app.state.settings)
     with _api_errors():
         created, response = upload_rules.allocate(
@@ -93,7 +96,7 @@ def post_allocation(
 def post_known_files(
     library: Library = Depends(current_library),
     body: KnownFilesRequest = Depends(json_body(KnownFilesRequest, 256 * 1024)),
-):
+) -> KnownFilesOut:
     """Which of the listed files the caller's library already has, or is waiting on."""
     return KnownFilesOut(
         known=library.known_uploaded_files(
@@ -109,7 +112,7 @@ def retry_upload_item(
     library: Library = Depends(current_library),
     body: RetryRequest = Depends(json_body(RetryRequest, 256 * 1024)),
     now: int = Depends(upload_clock),
-):
+) -> UploadItemOut:
     with _api_errors():
         item = upload_rules.retry(
             library,
@@ -130,7 +133,7 @@ def commit_upload_item(
     library: Library = Depends(current_library),
     body: CommitRequest = Depends(json_body(CommitRequest, 256 * 1024)),
     now: int = Depends(upload_clock),
-):
+) -> JSONResponse:
     with _api_errors():
         status, item = upload_rules.commit(
             library,
@@ -151,7 +154,7 @@ def resolve_upload_duplicate(
     library: Library = Depends(current_library),
     body: ResolveDuplicateRequest = Depends(json_body(ResolveDuplicateRequest, 256 * 1024)),
     now: int = Depends(upload_clock),
-):
+) -> UploadItemOut:
     with _api_errors():
         return upload_rules.resolve_duplicate(
             library,
@@ -167,7 +170,7 @@ def preview_upload_item(
     item_uuid: UUID,
     request: Request,
     library: Library = Depends(current_library),
-):
+) -> StreamingResponse:
     """The owner's own review-ready staged file, with Range support."""
     with _api_errors():
         handle, mime = upload_rules.open_preview(
@@ -191,13 +194,15 @@ def preview_upload_item(
 
 
 @router.get("/items/{item_uuid:uuid}", response_model=UploadItemOut)
-def get_upload_item(item_uuid: UUID, library: Library = Depends(current_library)):
+def get_upload_item(item_uuid: UUID, library: Library = Depends(current_library)) -> UploadItemOut:
     with _api_errors():
         return upload_rules.get_item(library, str(item_uuid))
 
 
 @router.get("/usage", response_model=UploadUsageOut)
-def get_upload_usage(request: Request, library: Library = Depends(current_library)):
+def get_upload_usage(
+    request: Request, library: Library = Depends(current_library)
+) -> UploadUsageOut:
     snapshot = request.app.state.work_pool.snapshot()
     with _api_errors():
         return upload_rules.upload_usage(
@@ -208,7 +213,9 @@ def get_upload_usage(request: Request, library: Library = Depends(current_librar
 
 
 @router.get("/{batch_uuid:uuid}", response_model=UploadBatchOut)
-def get_upload_batch(batch_uuid: UUID, library: Library = Depends(current_library)):
+def get_upload_batch(
+    batch_uuid: UUID, library: Library = Depends(current_library)
+) -> UploadBatchOut:
     with _api_errors():
         return upload_rules.get_batch(library, str(batch_uuid))
 
@@ -218,7 +225,7 @@ def list_upload_batches(
     after: str | None = Query(None),
     limit: int = Query(25, ge=1, le=100),
     library: Library = Depends(current_library),
-):
+) -> UploadBatchPage:
     with _api_errors():
         return upload_rules.list_batches(library, after, limit)
 
@@ -229,7 +236,7 @@ def list_upload_items(
     after: str | None = Query(None),
     limit: int = Query(25, ge=1, le=100),
     library: Library = Depends(current_library),
-):
+) -> UploadItemPage:
     with _api_errors():
         return upload_rules.list_items(library, str(batch_uuid), after, limit)
 
@@ -240,7 +247,7 @@ def cancel_upload_item(
     request: Request,
     library: Library = Depends(current_library),
     now: int = Depends(upload_clock),
-):
+) -> UploadItemOut:
     janitor = getattr(request.app.state, "upload_janitor_thread", None)
     with _api_errors():
         return upload_rules.cancel(
@@ -253,7 +260,7 @@ def cancel_upload_item(
         )
 
 
-async def _body(request: Request):
+async def _body(request: Request) -> AsyncIterator[bytes]:
     """The request body as chunks; a client that goes away mid-body is ClientGone."""
     try:
         async for chunk in request.stream():
@@ -268,7 +275,7 @@ async def put_upload_content(
     request: Request,
     library: Library = Depends(current_library),
     now: int = Depends(upload_clock),
-):
+) -> UploadItemOut:
     """The raw body is read here, as a stream, never through a body parameter."""
     limits = effective_upload_limits(request.app.state.settings)
     with _api_errors():

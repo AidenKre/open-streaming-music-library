@@ -10,7 +10,10 @@ import os
 import threading
 from pathlib import PurePath
 
+from fastapi import HTTPException
+
 from app.core.api_errors import api_error
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 
 PERMISSION_REFUSED_MESSAGE = (
@@ -32,13 +35,13 @@ _CHAIN_LIMIT = 10
 class NamedPaths:
     """The paths already named, at most ``limit`` of them."""
 
-    def __init__(self, limit):
+    def __init__(self, limit: int) -> None:
         self.limit = limit
         self._lock = threading.Lock()
         self._keys = set()
         self._full_told = False
 
-    def admit(self, key) -> str:
+    def admit(self, key: tuple[str, int, str]) -> str:
         with self._lock:
             if key in self._keys:
                 return "skip"
@@ -55,7 +58,7 @@ class NamedPaths:
 _named = NamedPaths(NAMED_PATHS_LIMIT)
 
 
-def permission_refusal(exc) -> PermissionError | None:
+def permission_refusal(exc: BaseException) -> PermissionError | None:
     """``exc`` itself when it is a refusal of access, else the first one along
     its ``__cause__`` links, else along its ``__context__`` links."""
     if isinstance(exc, PermissionError):
@@ -73,7 +76,7 @@ def permission_refusal(exc) -> PermissionError | None:
     return None
 
 
-def read_refusal(path) -> PermissionError | None:
+def read_refusal(path: str | os.PathLike[str]) -> PermissionError | None:
     """The refusal an open for reading meets, as the tool about to start would meet it
     (the effective user, ACLs, a network mount); None on success or any other fault."""
     try:
@@ -88,7 +91,7 @@ def read_refusal(path) -> PermissionError | None:
         os.close(fd)
 
 
-def _named_in_music_folder(path, root) -> str:
+def _named_in_music_folder(path: str | os.PathLike[str], root: str | os.PathLike[str]) -> str:
     """``path`` as it is named inside the music folder, worked out from the
     names alone, never from the disk. Not yet fit for a log line."""
     try:
@@ -101,9 +104,17 @@ def _fit_for_a_line(name: str) -> str:
     return "".join("?" if ord(c) < 32 or ord(c) == 127 else c for c in name)
 
 
-def report_permission_refusal(*, user_id, root, path, attempt, exc) -> None:
+def report_permission_refusal(
+    *,
+    user_id: int,
+    root: str | os.PathLike[str] | None,
+    path: str | os.PathLike[str],
+    attempt: str,
+    exc: OSError,
+) -> None:
     # Admitted by the name as it is: two paths that differ only by a control
     # character are two paths, though a line shows them alike.
+    root = not_none(root, "the library folder")
     name = _named_in_music_folder(path, root)
     shown = _fit_for_a_line(name)
     named = _named
@@ -131,5 +142,5 @@ def report_permission_refusal(*, user_id, root, path, attempt, exc) -> None:
         )
 
 
-def permission_refused_error(status, code):
+def permission_refused_error(status: int, code: str) -> HTTPException:
     return api_error(status, code, PERMISSION_REFUSED_MESSAGE, retryable=False)

@@ -17,7 +17,7 @@ from tests.owned_database import add_test_user
 
 def _track(title: str = "Airbag") -> Track:
     return Track(
-        file_path=f"/music/{title}.flac",
+        file_path=Path(f"/music/{title}.flac"),
         metadata=TrackMetaData(
             title=title,
             artist="Radiohead",
@@ -91,7 +91,8 @@ def test_a_library_is_a_binding_not_a_database(db: OwnedTestDatabase) -> None:
 @pytest.mark.parametrize("owner", [None, ANY_OWNER, True, "1", 1.0])
 def test_a_library_needs_a_real_owner_id(db: OwnedTestDatabase, owner: object) -> None:
     with pytest.raises(TypeError):
-        Library(db, owner)
+        # Reason: an owner of the wrong type, on purpose.
+        Library(db, owner)  # pyright: ignore[reportArgumentType]
 
 
 def test_the_app_exposes_the_master_admins_library(app_client: AppClient) -> None:

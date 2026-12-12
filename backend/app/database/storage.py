@@ -4,9 +4,12 @@ One part of ``Database`` (``app/database/database.py``). It imports the shared
 core and never another part.
 """
 
+import sqlite3
+from collections.abc import Callable
+
 from app.core.owner import _require_owner
 from app.core.storage_purposes import UPLOAD_RECEIVE
-from app.database.core import DatabaseCore
+from app.database.core import DatabaseCore, StorageTotals
 
 # What a file being received has written, subtracted from the reserved sum: per receiving
 # item, its received bytes up to its largest receive reservation.
@@ -26,14 +29,14 @@ class StoragePart(DatabaseCore):
     def reserve_storage(
         self,
         *,
-        owner_id,
-        purpose,
-        nbytes,
-        subject_ref,
-        lease_boot_id,
-        admit,
-        with_owner=False,
-        default_limit_bytes=None,
+        owner_id: int,
+        purpose: str,
+        nbytes: int,
+        subject_ref: str | None,
+        lease_boot_id: str | None,
+        admit: Callable[[StorageTotals], None],
+        with_owner: bool = False,
+        default_limit_bytes: int | None = None,
     ) -> int:
         """Admit and insert one reservation inside a single write transaction.
 
@@ -62,10 +65,10 @@ class StoragePart(DatabaseCore):
     def storage_totals(
         self,
         *,
-        owner_id,
-        with_owner=False,
-        default_limit_bytes=None,
-    ):
+        owner_id: int,
+        with_owner: bool = False,
+        default_limit_bytes: int | None = None,
+    ) -> StorageTotals:
         owner = _require_owner(owner_id)
         with self._connection() as conn:
             return self._totals_in(
@@ -76,14 +79,26 @@ class StoragePart(DatabaseCore):
             )
 
     @staticmethod
-    def _totals_in(conn, owner_id, **kwargs):
+    def _totals_in(
+        conn: sqlite3.Connection,
+        owner_id: int,
+        *,
+        with_owner: bool,
+        default_limit_bytes: int | None,
+    ) -> StorageTotals:
         """The ledger's totals, where a file being received holds against free space only
         what it has not written yet: its written bytes are already off the free count. The
         owner's limit still counts the whole file, and a row no longer receiving (a kept
         leftover) counts in full. The credit is read in the same statement as the reserved
         sum (one snapshot), and once per receiving item however many receive reservations
         name it."""
-        return DatabaseCore._storage_totals_in(conn, owner_id, minus=_WRITTEN_CREDIT, **kwargs)
+        return DatabaseCore._storage_totals_in(
+            conn,
+            owner_id,
+            minus=_WRITTEN_CREDIT,
+            with_owner=with_owner,
+            default_limit_bytes=default_limit_bytes,
+        )
 
     def release_storage_leases_except(self, boot_id: str) -> int:
         """Delete reservations leased by any boot other than ``boot_id``; unleased rows stay."""

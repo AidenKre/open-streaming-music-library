@@ -38,37 +38,37 @@ class LastfmNowPlayingRequest(BaseModel):
         return value
 
 
-@router.get("")
-def get_lastfm_status(request: Request, library: Library = Depends(current_library)):
+@router.get("", response_model=None)
+def get_lastfm_status(request: Request, library: Library = Depends(current_library)) -> dict:
     return request.app.state.lastfm_accounts.status(library)
 
 
-@router.post("/connect")
+@router.post("/connect", response_model=None)
 def connect_lastfm(
     request: Request,
     library: Library = Depends(current_library),
     _empty: LastfmEmptyRequest = Depends(json_body(LastfmEmptyRequest, LASTFM_BODY_LIMIT)),
-):
+) -> dict:
     with answer_errors(LastfmError, keep_cause=False):
         return request.app.state.lastfm_accounts.connect(library)
 
 
-@router.post("/complete")
+@router.post("/complete", response_model=None)
 def complete_lastfm(
     request: Request,
     library: Library = Depends(current_library),
     _empty: LastfmEmptyRequest = Depends(json_body(LastfmEmptyRequest, LASTFM_BODY_LIMIT)),
-):
+) -> dict:
     with answer_errors(LastfmError, keep_cause=False):
         return request.app.state.lastfm_accounts.complete(library)
 
 
-@router.post("/enable")
+@router.post("/enable", response_model=None)
 def enable_lastfm(
     request: Request,
     library: Library = Depends(current_library),
     body: LastfmEnableRequest = Depends(json_body(LastfmEnableRequest, LASTFM_BODY_LIMIT)),
-):
+) -> dict:
     with answer_errors(LastfmError, keep_cause=False):
         return request.app.state.lastfm_accounts.enable(library, body.connection_id)
 
@@ -78,13 +78,13 @@ def lastfm_now_playing(
     request: Request,
     library: Library = Depends(current_library),
     body: LastfmNowPlayingRequest = Depends(json_body(LastfmNowPlayingRequest, LASTFM_BODY_LIMIT)),
-):
+) -> Response:
     with answer_errors(LastfmError, keep_cause=False):
         request.app.state.lastfm_accounts.now_playing(library, str(uuid.UUID(body.track_uuid)))
     return Response(status_code=202)
 
 
 @router.delete("", status_code=204)
-def disconnect_lastfm(request: Request, library: Library = Depends(current_library)):
+def disconnect_lastfm(request: Request, library: Library = Depends(current_library)) -> Response:
     request.app.state.lastfm_accounts.disconnect(library)
     return Response(status_code=204)

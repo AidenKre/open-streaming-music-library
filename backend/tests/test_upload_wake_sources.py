@@ -8,11 +8,11 @@ import threading
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
-from types import SimpleNamespace
 from typing import NotRequired, TypedDict, Unpack
 
 import pytest
 from httpx import Response
+from starlette.datastructures import State
 
 from app.library import Library
 from app.models.api_return_models import UploadLimitsInfo
@@ -74,7 +74,7 @@ def sources(client: AppClient) -> Iterator[dict[str, Source]]:
 
 
 def test_the_helper_refreshes_every_registered_source_when_no_name_is_given() -> None:
-    state = SimpleNamespace(upload_sources={"upload_check": Source(), "upload_import": Source()})
+    state = State({"upload_sources": {"upload_check": Source(), "upload_import": Source()}})
 
     refresh_upload_sources(state)
 
@@ -82,7 +82,7 @@ def test_the_helper_refreshes_every_registered_source_when_no_name_is_given() ->
 
 
 def test_the_helper_refreshes_the_named_sources_and_skips_a_name_that_is_not_registered() -> None:
-    state = SimpleNamespace(upload_sources={"upload_check": Source(), "upload_import": Source()})
+    state = State({"upload_sources": {"upload_check": Source(), "upload_import": Source()}})
 
     refresh_upload_sources(state, "upload_check", "upload_missing")
 

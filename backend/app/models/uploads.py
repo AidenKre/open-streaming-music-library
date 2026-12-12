@@ -1,7 +1,7 @@
 """Upload API DTOs. The one home for upload request/response models."""
 
 import re
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -50,7 +50,7 @@ class AllocationRequest(BaseModel):
     auto_import: bool = False
 
     @model_validator(mode="after")
-    def _absent_flag_is_false_flag(self):
+    def _absent_flag_is_false_flag(self) -> Self:
         # An explicit false is the same request as leaving the flag out, so the
         # receipt hash (exclude_unset) must not see it.
         if not self.auto_import:
@@ -58,7 +58,7 @@ class AllocationRequest(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _absent_label_is_null_label(self):
+    def _absent_label_is_null_label(self) -> Self:
         # An allocation has no "clear label" meaning, so label absent and
         # label null are the same request: keep null out of the fields-set so
         # exclude_unset dumps (the receipt hash) match, and a retry may differ.
@@ -67,7 +67,7 @@ class AllocationRequest(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _unique_items(self):
+    def _unique_items(self) -> Self:
         uuids = [item.item_uuid for item in self.items]
         if len(set(uuids)) != len(uuids):
             raise ValueError("item_uuid values must be unique")

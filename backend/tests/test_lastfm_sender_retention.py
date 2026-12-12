@@ -2,6 +2,8 @@
 is more than 14 days old are dropped as ``too_old``. Server-wide, every pass,
 before anything is sent."""
 
+from collections.abc import Iterable
+
 import pytest
 
 from tests.lastfm_fake import ok_scrobbles, scrobble_result
@@ -129,9 +131,11 @@ def _count_prunes(rig: SenderRig, monkeypatch: pytest.MonkeyPatch) -> list[objec
     calls: list[object] = []
     real = rig.db.prune_lastfm_outbox
 
-    def spy(*args: object, **kwargs: object) -> None:
-        calls.append(args[0])
-        return real(*args, **kwargs)
+    def spy(
+        now: int, *, keep_done_ms: int, max_age_s: int, skip_owners: Iterable[int] = ()
+    ) -> None:
+        calls.append(now)
+        return real(now, keep_done_ms=keep_done_ms, max_age_s=max_age_s, skip_owners=skip_owners)
 
     monkeypatch.setattr(rig.db, "prune_lastfm_outbox", spy)
     return calls

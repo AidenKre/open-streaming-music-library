@@ -4,12 +4,13 @@ computed on a read connection before ``finish_upload_validation`` opens its
 write transaction, and a single check stores the report the finder gives."""
 
 import json
+import os
 import re
 import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, Unpack
 
 import pytest
 
@@ -30,7 +31,7 @@ from app.services.upload_validation import (
     duplicate_report_to_json,
     staged_identity_from_row,
 )
-from tests.conftest import ConfigureApp, OpenAppClient
+from tests.conftest import ConfigureApp, OpenAppClient, _OpenOptions
 from tests.database_fixtures import OwnedTestDatabase
 from tests.fingerprint_fixtures import EXPLICIT, fp_track, noisy, pin_matcher_settings, random_print
 from tests.generated_rows import fill_user
@@ -71,8 +72,10 @@ def traced(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     statements: list[list[str]] = []
     real_open = core.open_connection
 
-    def open_traced(*args: object, **kwargs: object) -> sqlite3.Connection:
-        conn = real_open(*args, **kwargs)
+    def open_traced(
+        path: str | os.PathLike[str], **kwargs: Unpack[_OpenOptions]
+    ) -> sqlite3.Connection:
+        conn = real_open(path, **kwargs)
         own: list[str] = []
         statements.append(own)
         conn.set_trace_callback(own.append)

@@ -10,7 +10,7 @@ feature has one place to extend.
 """
 
 
-def can(viewer, action, owner) -> bool:
+def can(viewer: object, action: str, owner: object) -> bool:
     for who in (viewer, owner):
         if not isinstance(who, int) or isinstance(who, bool):
             raise TypeError(f"user ids must be int, got {who!r}")

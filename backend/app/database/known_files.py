@@ -6,6 +6,7 @@ core and never another part. The rows it reads are the owner's
 ``upload_items`` with the same SHA-256 and length.
 """
 
+import sqlite3
 from collections.abc import Sequence
 
 from app.core.owner import _require_owner
@@ -16,7 +17,7 @@ from app.database.core import DatabaseCore
 _WAITING_STATES = ("validating", "review_ready", "committing", "duplicate_conflict")
 
 
-def _status_of(conn, owner: int, sha: str, length: int) -> dict | None:
+def _status_of(conn: sqlite3.Connection, owner: int, sha: str, length: int) -> dict | None:
     """The first status that applies to one pair, with its fields; None when it is unknown."""
     row = conn.execute(
         "SELECT f.track_uuid FROM uploaded_files f"
@@ -63,7 +64,7 @@ def _status_of(conn, owner: int, sha: str, length: int) -> dict | None:
     return _failed_before(items[0]) if items else None
 
 
-def _failed_before(newest) -> dict | None:
+def _failed_before(newest: dict) -> dict | None:
     """``failed_before`` when the newest item was refused for its content."""
     if (
         newest["state"] == "failed"

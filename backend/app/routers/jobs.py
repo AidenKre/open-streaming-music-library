@@ -52,7 +52,7 @@ def post_job(
     http_request: Request,
     library: Library = Depends(current_library),
     request: PostJobRequest = Depends(json_body(PostJobRequest, JSON_BODY_LIMIT)),
-):
+) -> JobResponse:
     """Create an async job. Only ``type="conversion"`` exists today (the
     generic ``/jobs`` resource is forward-looking so future
     bulk job types add zero endpoints). Upload work is not a ``/jobs`` type:
@@ -133,7 +133,7 @@ def get_jobs(
     cursor: int = Query(0, ge=0, le=SQLITE_INTEGER_MAX),
     limit: int = Query(50, ge=1, le=200),
     library: Library = Depends(current_library),
-):
+) -> GetJobsResponse:
     """Filtered, cursored job collection -- replaces both a global and a
     per-uuid conversion list (the per-uuid variant is just ``?uuid_id=``).
     ``cursor``/``nextCursor`` are job ids (ascending), mirroring
@@ -163,7 +163,9 @@ def get_jobs(
 
 
 @router.delete("/jobs/{job_id}", response_model=DeleteJobResponse)
-def delete_job(job_id: int, request: Request, library: Library = Depends(current_library)):
+def delete_job(
+    job_id: int, request: Request, library: Library = Depends(current_library)
+) -> DeleteJobResponse:
     """Cancel a queued or running job. Idempotent: a no-op (``cancelled:
     false``) for an already-terminal or unknown job_id, never a 404 -- the
     doc frames DELETE as remove-pending-work, not resource deletion."""

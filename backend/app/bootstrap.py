@@ -14,18 +14,20 @@ from app.auth.passwords import (
     verify_password,
 )
 from app.auth.usernames import is_valid_username, username_key
+from app.config import Settings
 from app.core.secret_file import (
     SecretFileUnreadable,
     read_secret_file,
     warn_if_group_or_world_readable,
 )
 from app.database import UsernameTaken
+from app.database.database import Database
 from app.library_folders import choose_library_folder
 
 logger = logging.getLogger(__name__)
 
 
-def _admin_password(settings) -> str:
+def _admin_password(settings: Settings) -> str:
     secret = settings.osml_admin_password
     password = secret.get_secret_value() if secret is not None else ""
     password_file = settings.osml_admin_password_file
@@ -45,7 +47,9 @@ class BootstrapError(Exception):
     """Fatal startup error: the master admin cannot be set up."""
 
 
-def bootstrap_master_admin(database, settings, *, env_file: Path | None = None) -> int:
+def bootstrap_master_admin(
+    database: Database, settings: Settings, *, env_file: Path | None = None
+) -> int:
     username = settings.osml_admin_username
     if not username:
         raise BootstrapError("OSML_ADMIN_USERNAME is not set")
@@ -81,7 +85,7 @@ def bootstrap_master_admin(database, settings, *, env_file: Path | None = None) 
     return admin_id
 
 
-def _create(database, settings, username: str, password: str) -> int:
+def _create(database: Database, settings: Settings, username: str, password: str) -> int:
     key = username_key(username)
     return database.create_master_admin(
         username=username,
@@ -97,7 +101,9 @@ def _create(database, settings, username: str, password: str) -> int:
     )
 
 
-def _reconcile(database, settings, admin: dict, username: str, password: str) -> None:
+def _reconcile(
+    database: Database, settings: Settings, admin: dict, username: str, password: str
+) -> None:
     # The library folder is fixed on the row; a rename never touches it.
     if username != admin["username"]:
         try:

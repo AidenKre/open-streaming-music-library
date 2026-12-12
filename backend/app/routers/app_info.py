@@ -29,7 +29,7 @@ router = APIRouter()
 
 
 @router.get("/app/info", response_model=AppInfoResponse)
-def get_app_info(request: Request):
+def get_app_info(request: Request) -> AppInfoResponse:
     """App-level bootstrap: per-entity editable fields + actions, plus a
     ``conversion`` block. Backed by the same allowlists that gate
     PATCH/POST /jobs, so advertised == accepted. Cached client-side; new

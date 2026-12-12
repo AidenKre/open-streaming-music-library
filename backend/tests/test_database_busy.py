@@ -6,6 +6,7 @@ mode, so each read route gets the error injected into the read it makes.
 Anything that is not a busy database stays a 500.
 """
 
+import os
 import sqlite3
 from collections.abc import Callable, Iterator
 from typing import NoReturn, Unpack
@@ -55,7 +56,9 @@ def write_lock_held(
     up on it at once instead of after five seconds."""
     real_open = database_core.open_connection
 
-    def short_wait(path: object, **kwargs: Unpack[_OpenOptions]) -> sqlite3.Connection:
+    def short_wait(
+        path: str | os.PathLike[str], **kwargs: Unpack[_OpenOptions]
+    ) -> sqlite3.Connection:
         kwargs["timeout"] = 0.0
         return real_open(path, **kwargs)
 
