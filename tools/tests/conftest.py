@@ -252,9 +252,11 @@ class Checkout:
             return f"{self.repo}\n"
         if args[:2] == ["rev-parse", "--git-path"]:
             return f".git/{args[2]}\n"
-        if args[:5] == ["diff", "-z", "--name-only", "--diff-filter=ACMR", "--merge-base"]:
-            if args[5] not in ("HEAD", "main", "origin/main"):
-                raise LookupError(args[5])
+        if args[:1] == ["merge-base"] and len(args) == 3:
+            if args[2] not in ("HEAD", "main", "origin/main"):
+                raise LookupError(args[2])
+            return f"{args[1]}-and-main\n"
+        if args == ["diff", "-z", "--name-only", "--diff-filter=ACMR", "HEAD-and-main"]:
             names = self.diff
         elif args == ["diff", "-z", "--cached", "--name-only", "--diff-filter=ACMR"]:
             names = self.staged
@@ -269,8 +271,6 @@ class Checkout:
         elif args == ["write-tree"]:
             assert Path(env["GIT_INDEX_FILE"]) == self.hashed_with[-1][0]
             return f"{self.tree()}\n"
-        elif args[:1] == ["merge-base"] and args[2:] == ["origin/main"]:
-            return f"{args[1]}-and-main\n"
         elif args[:2] == ["add", "--"]:
             self.index.update((name, (self.repo / name).read_text()) for name in args[2:])
             names = []

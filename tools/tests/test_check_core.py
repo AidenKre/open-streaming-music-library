@@ -221,7 +221,7 @@ def test_an_unknown_base_is_reported(
     checkout: Checkout, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert run("fix", "--base", "nowhere") == check.PROBLEMS
-    assert capsys.readouterr().out.startswith("check: git diff")
+    assert capsys.readouterr().out.startswith("check: git merge-base")
 
 
 # --- how a run ends -----------------------------------------------------------------
