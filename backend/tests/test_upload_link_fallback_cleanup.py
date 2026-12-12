@@ -285,7 +285,7 @@ def test_a_rename_that_happened_but_reported_an_error_is_removed_with_the_failur
     assert not _record(commit).exists()
 
 
-@pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EXDEV])
+@pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EXDEV], ids=["ENOTSUP", "EXDEV"])
 def test_a_fallback_failure_after_placement_removes_the_placed_file(
     world: World, db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, err: int
 ) -> None:

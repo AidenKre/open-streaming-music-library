@@ -512,7 +512,7 @@ def _wal_without_shm(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize("check", ["require_current_schema", "initialize"])
-@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EDQUOT])
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EDQUOT], ids=["ENOSPC", "EDQUOT"])
 def test_a_full_temporary_folder_while_copying_the_wal_says_to_set_tmpdir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int, check: str
 ) -> None:

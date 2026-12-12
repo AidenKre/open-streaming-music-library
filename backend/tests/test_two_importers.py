@@ -45,7 +45,12 @@ class _AcceptOptions(TypedDict, total=False):
     lease: str | None
 
 
-LINK_CASES = [None, errno.EXDEV, errno.ENOTSUP]  # links taken, the copy, the move
+# links taken, the copy, the move; named ids, as the errno numbers differ by system
+LINK_CASES = [
+    pytest.param(None, id="None"),
+    pytest.param(errno.EXDEV, id="EXDEV"),
+    pytest.param(errno.ENOTSUP, id="ENOTSUP"),
+]
 
 
 def refuse_links(monkeypatch: pytest.MonkeyPatch, err: int | None) -> None:

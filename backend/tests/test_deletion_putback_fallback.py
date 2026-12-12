@@ -68,7 +68,12 @@ def _assert_kept(world: World, uuid_id: str, op: str, before_journal: dict | Non
 # ── recovery: every state of a put-back by rename ───────────────────────────
 
 
-@pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EPERM, errno.EOPNOTSUPP, errno.EMLINK])
+# Named ids: the errno numbers differ by system, and so would the test ids.
+@pytest.mark.parametrize(
+    "err",
+    [errno.ENOTSUP, errno.EPERM, errno.EOPNOTSUPP, errno.EMLINK],
+    ids=["ENOTSUP", "EPERM", "EOPNOTSUPP", "EMLINK"],
+)
 def test_quarantined_and_original_free_is_put_back_by_rename(
     world: World, monkeypatch: pytest.MonkeyPatch, err: int
 ) -> None:

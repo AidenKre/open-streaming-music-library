@@ -207,6 +207,7 @@ MD_READERS: dict[str, str | None] = {
     "tools/tests/test_check_tests.py": None,
     "tools/tests/test_ci_scope.py": None,
     "tools/tests/test_floor_guard_ratchets.py": None,
+    "tools/tests/test_os_compare.py": None,
     "tools/tests/test_shape_check.py": None,
 }
 MD_NAME = re.compile(r"""["']([^"'\s]*\.md)["']""", re.IGNORECASE)
