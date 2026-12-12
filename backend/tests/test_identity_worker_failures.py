@@ -12,6 +12,8 @@
 
 import logging
 import sqlite3
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -22,36 +24,40 @@ from app.services.identity_worker import (
     MAX_ATTEMPTS,
     TOOL_MISSING_RETRY_S,
 )
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fakes import T0, FakeClock, FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
+from tests.rows import must
 from tests.track_paths import set_track_path
 
 
-def _file(music, name, content=b"audio"):
+def _file(music: Path, name: str, content: bytes = b"audio") -> Path:
     path = music / name
     path.write_bytes(content)
     return path
 
 
-def _failing(reason, times=10):
+def _failing(reason: str, times: int = 10) -> FakeCompute:
     compute = FakeCompute()
     compute.results.extend([ExactUnavailable("failed", reason)] * times)
     return compute
 
 
-def _state(db, uuid_id):
-    row = identity(db, uuid_id)
+def _state(db: OwnedTestDatabase, uuid_id: str) -> tuple[str, int, int | None, str | None]:
+    row = must(identity(db, uuid_id))
     return (row["exact_state"], row["attempts"], row["next_attempt_at"], row["failure_reason"])
 
 
-def test_the_backoff_and_attempt_limit_are_the_spec_values():
+def test_the_backoff_and_attempt_limit_are_the_spec_values() -> None:
     assert BACKOFF_S == (60, 3600, 86400) and MAX_ATTEMPTS == 4
 
 
 @pytest.mark.parametrize(
     "reason", ["decode_error", "timeout", "probe_error", "output_error", "internal_error"]
 )
-def test_a_failing_file_backs_off_then_fails_with_its_reason(db, music, reason):
+def test_a_failing_file_backs_off_then_fails_with_its_reason(
+    db: OwnedTestDatabase, music: Path, reason: str
+) -> None:
     uuid_id = add_track(db, _file(music, "a.flac"), identity={"exact_digest": DIGEST_A})
     clock = FakeClock()
     compute = _failing(reason)
@@ -59,7 +65,7 @@ def test_a_failing_file_backs_off_then_fails_with_its_reason(db, music, reason):
 
     worker.process_one()
     assert _state(db, uuid_id) == ("pending", 1, T0 + 60, reason)
-    assert identity(db, uuid_id)["exact_digest"] == DIGEST_A  # stale-but-safe digest kept
+    assert must(identity(db, uuid_id))["exact_digest"] == DIGEST_A  # stale-but-safe digest kept
 
     # No hot loop: until the backoff ends nothing is computed.
     clock.advance(59)
@@ -83,7 +89,9 @@ def test_a_failing_file_backs_off_then_fails_with_its_reason(db, music, reason):
     assert len(compute.calls) == 4
 
 
-def test_an_unchanged_missing_master_converges_to_failed_without_a_hot_loop(db, music):
+def test_an_unchanged_missing_master_converges_to_failed_without_a_hot_loop(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     uuid_id = add_track(db, music / "gone.flac")
     clock = FakeClock()
     compute = FakeCompute()
@@ -103,7 +111,9 @@ def test_an_unchanged_missing_master_converges_to_failed_without_a_hot_loop(db, 
     assert _state(db, uuid_id) == ("failed", 4, None, "master_missing")
 
 
-def test_a_missing_master_whose_path_changed_retries_at_once(db, music):
+def test_a_missing_master_whose_path_changed_retries_at_once(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     old = music / "old.flac"  # already gone
     new = _file(music, "new.flac")
     uuid_id = add_track(db, old)
@@ -114,14 +124,16 @@ def test_a_missing_master_whose_path_changed_retries_at_once(db, music):
     worker.process_one()
     assert _state(db, uuid_id) == ("pending", 0, None, None)
     worker.process_one()
-    assert identity(db, uuid_id)["exact_digest"] == bytes_digest(new)
+    assert must(identity(db, uuid_id))["exact_digest"] == bytes_digest(new)
 
 
-def test_a_missing_master_whose_generation_changed_retries_at_once(db, music):
+def test_a_missing_master_whose_generation_changed_retries_at_once(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     uuid_id = add_track(db, music / "late.flac", identity={"generation": 1})
     compute = FakeCompute()
 
-    def arrive():  # the bytes land and a writer bumps the generation
+    def arrive() -> None:  # the bytes land and a writer bumps the generation
         _file(music, "late.flac")
         sql(db, "UPDATE track_audio_identity SET generation = 2 WHERE uuid_id = ?", (uuid_id,))
 
@@ -131,10 +143,12 @@ def test_a_missing_master_whose_generation_changed_retries_at_once(db, music):
     worker.process_one()
     assert _state(db, uuid_id) == ("pending", 0, None, None)
     worker.process_one()
-    assert identity(db, uuid_id)["exact_state"] == "current"
+    assert must(identity(db, uuid_id))["exact_state"] == "current"
 
 
-def test_a_failure_that_raced_a_writer_is_not_an_attempt(db, music):
+def test_a_failure_that_raced_a_writer_is_not_an_attempt(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     path = _file(music, "a.flac")
     uuid_id = add_track(db, path, identity={"generation": 1})
     compute = _failing("decode_error", times=1)
@@ -146,13 +160,15 @@ def test_a_failure_that_raced_a_writer_is_not_an_attempt(db, music):
     worker.process_one()
     assert _state(db, uuid_id) == ("pending", 0, None, None)
     worker.process_one()
-    assert identity(db, uuid_id)["exact_state"] == "current"
+    assert must(identity(db, uuid_id))["exact_state"] == "current"
 
 
 # --- kills ---------------------------------------------------------------------------------
 
 
-def test_a_kill_while_the_worker_stops_is_not_an_attempt(db, music):
+def test_a_kill_while_the_worker_stops_is_not_an_attempt(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     uuid_id = add_track(db, _file(music, "a.flac"))
     compute = _failing("killed", times=1)
     worker = make_worker(db, compute=compute)
@@ -163,7 +179,9 @@ def test_a_kill_while_the_worker_stops_is_not_an_attempt(db, music):
     assert _state(db, uuid_id) == ("pending", 0, None, None)
 
 
-def test_a_kill_through_the_closed_registry_is_not_an_attempt(db, music):
+def test_a_kill_through_the_closed_registry_is_not_an_attempt(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     # Shutdown closes the shared identity registry (killing the hash) before
     # it reaches the worker.
     uuid_id = add_track(db, _file(music, "a.flac"))
@@ -176,7 +194,7 @@ def test_a_kill_through_the_closed_registry_is_not_an_attempt(db, music):
     assert _state(db, uuid_id) == ("pending", 0, None, None)
 
 
-def test_an_unexpected_kill_is_an_attempt(db, music):
+def test_an_unexpected_kill_is_an_attempt(db: OwnedTestDatabase, music: Path) -> None:
     # e.g. the out-of-memory killer: retrying forever would never end.
     uuid_id = add_track(db, _file(music, "a.flac"))
     worker = make_worker(db, compute=_failing("killed", times=1))
@@ -189,7 +207,9 @@ def test_an_unexpected_kill_is_an_attempt(db, music):
 # --- a tool that cannot run ----------------------------------------------------------------
 
 
-def test_a_missing_tool_burns_no_attempts_pauses_and_logs_once(db, music, caplog):
+def test_a_missing_tool_burns_no_attempts_pauses_and_logs_once(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     first = add_track(db, _file(music, "a.flac"), identity={"priority": 0})
     second = add_track(db, _file(music, "b.flac"), identity={"priority": 1})
     clock = FakeClock()
@@ -206,7 +226,7 @@ def test_a_missing_tool_burns_no_attempts_pauses_and_logs_once(db, music, caplog
     assert len(tool_logs) == 1
 
 
-def test_the_tool_coming_back_resumes_work(db, music):
+def test_the_tool_coming_back_resumes_work(db: OwnedTestDatabase, music: Path) -> None:
     path = _file(music, "a.flac")
     uuid_id = add_track(db, path)
     clock = FakeClock()
@@ -216,13 +236,15 @@ def test_the_tool_coming_back_resumes_work(db, music):
     clock.advance(TOOL_MISSING_RETRY_S)
     worker.process_one()
 
-    assert identity(db, uuid_id)["exact_digest"] == bytes_digest(path)
+    assert must(identity(db, uuid_id))["exact_digest"] == bytes_digest(path)
 
 
 # --- busy, vanished, unexpected exceptions --------------------------------------------------
 
 
-def test_a_locked_database_pauses_the_loop_without_an_attempt(db, music, monkeypatch):
+def test_a_locked_database_pauses_the_loop_without_an_attempt(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id = add_track(db, _file(music, "a.flac"))
     worker = make_worker(db)
     monkeypatch.setattr(
@@ -237,7 +259,9 @@ def test_a_locked_database_pauses_the_loop_without_an_attempt(db, music, monkeyp
     assert _state(db, uuid_id) == ("pending", 0, None, None)
 
 
-def test_a_locked_queue_read_pauses_the_loop(db, music, monkeypatch):
+def test_a_locked_queue_read_pauses_the_loop(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     add_track(db, _file(music, "a.flac"))
     worker = make_worker(db)
     monkeypatch.setattr(
@@ -249,7 +273,9 @@ def test_a_locked_queue_read_pauses_the_loop(db, music, monkeypatch):
     assert worker.process_one().delay_s >= BUSY_RETRY_S
 
 
-def test_an_unexpected_exception_is_logged_and_the_loop_moves_on(db, music, caplog):
+def test_an_unexpected_exception_is_logged_and_the_loop_moves_on(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     bad = add_track(db, _file(music, "a.flac"), identity={"priority": 0})
     good_path = _file(music, "b.flac")
     good = add_track(db, good_path, identity={"priority": 1})
@@ -263,17 +289,19 @@ def test_an_unexpected_exception_is_logged_and_the_loop_moves_on(db, music, capl
 
     assert [r for r in caplog.records if bad in r.getMessage()]
     assert _state(db, bad) == ("pending", 1, T0 + 60, "internal_error")
-    assert identity(db, good)["exact_digest"] == bytes_digest(good_path)
+    assert must(identity(db, good))["exact_digest"] == bytes_digest(good_path)
 
 
-def test_a_row_whose_failure_cannot_be_recorded_is_set_aside_not_spun_on(db, music, monkeypatch):
+def test_a_row_whose_failure_cannot_be_recorded_is_set_aside_not_spun_on(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     bad = add_track(db, _file(music, "a.flac"), identity={"priority": 0})
     good = add_track(db, _file(music, "b.flac"), identity={"priority": 1})
     compute = FakeCompute()
     worker = make_worker(db, compute=compute)
-    real_update = db.update_identity_if_unchanged
+    real_update: Callable[..., bool] = db.update_identity_if_unchanged
 
-    def update(uuid_id, **kwargs):
+    def update(uuid_id: str, **kwargs: object) -> bool:
         if uuid_id == bad:
             raise RuntimeError("cannot write this row")
         return real_update(uuid_id, **kwargs)
@@ -284,11 +312,13 @@ def test_a_row_whose_failure_cannot_be_recorded_is_set_aside_not_spun_on(db, mus
         worker.process_one()
 
     assert compute.paths().count(str(music / "a.flac")) == 1
-    assert identity(db, good)["exact_state"] == "current"
-    assert identity(db, bad)["exact_state"] == "pending"
+    assert must(identity(db, good))["exact_state"] == "current"
+    assert must(identity(db, bad))["exact_state"] == "pending"
 
 
-def test_a_step_never_raises(db, music, monkeypatch):
+def test_a_step_never_raises(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     add_track(db, _file(music, "a.flac"))
     worker = make_worker(db)
     monkeypatch.setattr(
@@ -301,7 +331,9 @@ def test_a_step_never_raises(db, music, monkeypatch):
 # --- the tag-write anomaly without a fingerprinter -----------------------------------------
 
 
-def test_a_changed_digest_is_logged_even_without_a_fingerprinter(db, music, caplog):
+def test_a_changed_digest_is_logged_even_without_a_fingerprinter(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     # A tag_write mark keeps the fingerprint state; with no fingerprinter that
     # state is 'unavailable', and the "a tag write did not change the audio"
     # check must still speak up. It never claims a fingerprinter exists.
@@ -313,6 +345,6 @@ def test_a_changed_digest_is_logged_even_without_a_fingerprinter(db, music, capl
     )
     with caplog.at_level(logging.WARNING):
         make_worker(db).process_one()
-    assert identity(db, uuid_id)["fp_state"] == "unavailable"
+    assert must(identity(db, uuid_id))["fp_state"] == "unavailable"
     warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
     assert len(warnings) == 1 and uuid_id in warnings[0] and str(path) not in warnings[0]

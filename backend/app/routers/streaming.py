@@ -27,7 +27,7 @@ def warm_tracks(
     http_request: Request,
     library: Library = Depends(current_library),
     request: WarmRequest = Depends(json_body(WarmRequest, JSON_BODY_LIMIT)),
-):
+) -> WarmResponse:
     if len(request.track_uuids) > _WARM_MAX_UUIDS:
         raise HTTPException(
             status_code=422,
@@ -67,7 +67,9 @@ def warm_tracks(
 
 
 @router.get("/settings/quality", response_model=QualitySettingResponse)
-def get_quality_setting(request: Request, library: Library = Depends(current_library)):
+def get_quality_setting(
+    request: Request, library: Library = Depends(current_library)
+) -> QualitySettingResponse:
     return QualitySettingResponse(
         quality=resolve_default_quality(
             library.get_user_setting("default_streaming_quality"),
@@ -81,7 +83,7 @@ def set_quality_setting(
     http_request: Request,
     library: Library = Depends(current_library),
     request: SetQualityRequest = Depends(json_body(SetQualityRequest, JSON_BODY_LIMIT)),
-):
+) -> SetQualityResponse:
     try:
         quality_canonical = normalize_quality(request.quality)
     except ValueError as e:

@@ -1,7 +1,9 @@
 """Internal directories under MUSIC_LIBRARY_DIR."""
 
 import os
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Never
 
 from app.core.operator_log import operator_logger
 
@@ -35,7 +37,7 @@ def is_or_inside(a: Path, b: Path) -> bool:
     return False
 
 
-def is_internal_path(path, root) -> bool:
+def is_internal_path(path: str | os.PathLike[str], root: str | os.PathLike[str]) -> bool:
     """True when ``path`` is inside ``root`` and any component of its path
     relative to ``root`` names an internal dir. Components above ``root``
     never count."""
@@ -45,21 +47,25 @@ def is_internal_path(path, root) -> bool:
     return any(part in INTERNAL_DIRS for part in path.relative_to(root).parts)
 
 
-def internal_dirs(music_library_dir) -> tuple[Path, ...]:
+def internal_dirs(music_library_dir: str | os.PathLike[str]) -> tuple[Path, ...]:
     return tuple(Path(music_library_dir) / name for name in INTERNAL_DIRS)
 
 
-def filesystem_id(path) -> int:
+def filesystem_id(path: str | os.PathLike[str]) -> int:
     return os.stat(path).st_dev
 
 
-def _refuse(message: str):
+def _refuse(message: str) -> Never:
     # Names and setting names only, never a path.
     operator_logger.error("Startup refused: %s", message)
     raise InternalDirRefused(message)
 
 
-def ensure_internal_dirs(music_library_dir, *, import_trees) -> tuple[Path, ...]:
+def ensure_internal_dirs(
+    music_library_dir: str | os.PathLike[str],
+    *,
+    import_trees: Iterable[str | os.PathLike[str] | tuple[str, str | os.PathLike[str]]],
+) -> tuple[Path, ...]:
     """Validate every existing internal dir, then create the missing ones, so a
     refusal happens before any write. Each import tree is a path or a
     (setting_name, path) pair; the setting name is what a refusal reports."""

@@ -13,23 +13,32 @@
 import re
 import shutil
 import sqlite3
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 
+from app.database import Database
 from app.services import user_delete
 from app.services.user_delete import DeletePaths, run_user_delete
 from tests.cli_fixtures import run_cli, sql
 from tests.crash import Crash
+from tests.rows import must
+from tests.user_delete_world import World
+
+if TYPE_CHECKING:
+    from _typeshed import SupportsLenAndGetItem
 
 
-def _paths(world):
+def _paths(world: World) -> DeletePaths:
     return DeletePaths.from_settings(world.settings)
 
 
-def _crash_after_mark(world, monkeypatch):
+def _crash_after_mark(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     original = list(user_delete.STEPS)
 
-    def crashing(*args, **kwargs):
+    def crashing(*args: *tuple[Database, dict, DeletePaths], **kwargs: object) -> NoReturn:
         original[0](*args, **kwargs)
         raise Crash()
 
@@ -39,7 +48,9 @@ def _crash_after_mark(world, monkeypatch):
     monkeypatch.setattr(user_delete, "STEPS", original)
 
 
-def test_art_gained_after_the_capture_is_released(user_delete_world, monkeypatch):
+def test_art_gained_after_the_capture_is_released(
+    user_delete_world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _crash_after_mark(user_delete_world, monkeypatch)
     late = user_delete_world.settings.app_data_dir / "cover_art" / ("f" * 64 + ".jpg")
     late.write_bytes(b"late art")
@@ -61,10 +72,12 @@ def test_art_gained_after_the_capture_is_released(user_delete_world, monkeypatch
     assert user_delete_world.art["a"][1].exists()  # still Alex's
 
 
-def test_an_os_error_in_step_2_is_a_clean_cli_error(user_delete_world, tmp_path, monkeypatch):
-    real_rmtree = shutil.rmtree
+def test_an_os_error_in_step_2_is_a_clean_cli_error(
+    user_delete_world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_rmtree: Callable[..., None] = shutil.rmtree
 
-    def refuse(path, *args, **kwargs):
+    def refuse(path: str | Path, *args: bool, **kwargs: bool) -> None:
         if str(path) == str(user_delete_world.files["sam_music"]):
             raise PermissionError(13, "Permission denied", str(path))
         return real_rmtree(path, *args, **kwargs)
@@ -78,20 +91,24 @@ def test_an_os_error_in_step_2_is_a_clean_cli_error(user_delete_world, tmp_path,
     assert result.code == 1
     assert "Permission denied" in result.err
     assert "Traceback" not in result.err
-    assert user_delete_world.db.get_user(user_delete_world.sam)["deleting_at"] is not None
+    assert must(user_delete_world.db.get_user(user_delete_world.sam))["deleting_at"] is not None
 
 
 _UUID_READ = re.compile(r"uuid_id\s+FROM\s+(tracks|track_tombstones)\b", re.IGNORECASE)
 
 
 @pytest.mark.parametrize("table", ["tracks", "track_tombstones"])
-def test_a_failed_uuid_read_aborts_step_2(user_delete_world, monkeypatch, table):
+def test_a_failed_uuid_read_aborts_step_2(
+    user_delete_world: World, monkeypatch: pytest.MonkeyPatch, table: str
+) -> None:
     """A transient ``database is locked`` on the UUID read must not be read
     as "the user has no tracks"."""
     real_connect = sqlite3.connect
 
     class Locked(sqlite3.Connection):
-        def execute(self, statement, *args):
+        def execute(
+            self, statement: str, *args: "SupportsLenAndGetItem[object] | Mapping[str, object]"
+        ) -> sqlite3.Cursor:
             match = _UUID_READ.search(statement)
             if match and match.group(1) == table:
                 raise sqlite3.OperationalError("database is locked")
@@ -107,7 +124,7 @@ def test_a_failed_uuid_read_aborts_step_2(user_delete_world, monkeypatch, table)
 
     monkeypatch.undo()
     assert user_delete_world.files["sam_cache"].exists()  # untouched, so a rerun can find it
-    assert user_delete_world.db.get_user(user_delete_world.sam)["deleting_at"] is not None
+    assert must(user_delete_world.db.get_user(user_delete_world.sam))["deleting_at"] is not None
     assert sql(
         user_delete_world.db,
         "SELECT count(*) FROM tracks WHERE owner_id = ?",

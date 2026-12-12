@@ -13,7 +13,7 @@ from app.models.history import HistoryEvent
 
 
 class HistoryEventConflict(Exception):
-    def __init__(self, event_uuids: list[str]):
+    def __init__(self, event_uuids: list[str]) -> None:
         self.event_uuids = event_uuids
         super().__init__("History event payload conflict")
 

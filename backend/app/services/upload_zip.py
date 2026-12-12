@@ -15,18 +15,21 @@ import time
 import unicodedata
 import zipfile
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NamedTuple
+from typing import BinaryIO, NamedTuple, Never, Protocol
 
 import app.database.core as database_core
 from app.config import Settings
 from app.core.disk_blocks import block_size, disk_cost
 from app.core.disk_full import is_disk_full
+from app.core.invariant import not_none
+from app.core.job_runtime import CancelToken
 from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS, OTHER_AUDIO_EXTENSIONS
 from app.core.sqlite_busy import is_sqlite_busy
+from app.database.database import Database
 from app.services import upload_errors as errors
 from app.services.path_sanitize import assert_within
 from app.services.storage_ledger import (
@@ -34,6 +37,7 @@ from app.services.storage_ledger import (
     UPLOAD_EXPAND,
     UPLOAD_SOURCE,
     InsufficientStorage,
+    StorageLedger,
 )
 from app.services.upload_receipt import (
     ReceiptFiles,
@@ -57,13 +61,21 @@ CONCURRENT_UNPACKS = 2
 ZIP_FIRST_S = 30.0
 
 
+class _Slots(Protocol):
+    def acquire(self, blocking: bool = True) -> bool: ...
+
+    def release(self) -> None: ...
+
+
 class UnpackSlots:
     """The archive unpack slots shared by uploaded ZIPs and import-folder
     archives. A ZIP never waits: with none free it is marked waiting and its
     check queue is refreshed at the next release. Those ZIPs then go ahead of
     import-folder archives for ``ZIP_FIRST_S``."""
 
-    def __init__(self, semaphore=None, *, clock=time.monotonic):
+    def __init__(
+        self, semaphore: _Slots | None = None, *, clock: Callable[[], float] = time.monotonic
+    ) -> None:
         self._slots = (
             semaphore if semaphore is not None else threading.BoundedSemaphore(CONCURRENT_UNPACKS)
         )
@@ -77,7 +89,7 @@ class UnpackSlots:
         # to them (None: no slot released since they waited).
         self._zips_first: dict[tuple[int, str], float | None] = {}
 
-    def _zips_first_locked(self, now) -> bool:
+    def _zips_first_locked(self, now: float) -> bool:
         """With the lock held: drops the entries whose time has passed; True
         while an uploaded ZIP that waited may still come for a slot."""
         for key in [
@@ -86,7 +98,9 @@ class UnpackSlots:
             del self._zips_first[key]
         return bool(self._zips_first)
 
-    def take(self, owner_id: int, item_uuid: str, *, on_free=None) -> bool:
+    def take(
+        self, owner_id: int, item_uuid: str, *, on_free: Callable[[], None] | None = None
+    ) -> bool:
         """For an uploaded ZIP, never waiting: True when taken. Else the item
         waits for an unpack slot (``waiting``) until one is released; the
         check and the mark are one step against a release."""
@@ -96,9 +110,8 @@ class UnpackSlots:
                 self._free.notify_all()
                 return True
             self._waiting[(owner_id, item_uuid)] = on_free
-            self._zips_first[(owner_id, item_uuid)] = (
-                None  # a fresh wait: its time starts at the next release
-            )
+            # A fresh wait: its time starts at the next release.
+            self._zips_first[(owner_id, item_uuid)] = None
             return False
 
     def take_for_folder(self, *, wait_s: float = 0.0) -> bool:
@@ -128,9 +141,8 @@ class UnpackSlots:
         with self._lock:
             self._slots.release()
             now = self._clock()
-            self._zips_first_locked(
-                now
-            )  # the ZIPs that never came back leave even with no import-folder archive
+            # The ZIPs that never came back leave even with no import-folder archive.
+            self._zips_first_locked(now)
             until = now + ZIP_FIRST_S
             for key, value in self._zips_first.items():
                 if value is None:
@@ -151,7 +163,7 @@ _TRANSIENT_READ_ERRNOS = frozenset(
 )
 
 
-def is_transient_read_error(exc) -> bool:
+def is_transient_read_error(exc: BaseException) -> bool:
     """True for an error carrying one of those errnos: an OSError, libarchive's
     ArchiveError (it carries errno too), or a BadZipFile zipfile raised over one."""
     return any(
@@ -175,7 +187,7 @@ class ArchiveLimits:
     central_directory_bytes_per_member: int = 1024
 
 
-def ratio_budget(limits, size: int) -> int:
+def ratio_budget(limits: ArchiveLimits, size: int) -> int:
     """The most an archive of ``size`` bytes may declare in all: the
     compression ratio applied to the whole archive file. One rule for an
     uploaded ZIP and every import-folder archive."""
@@ -199,14 +211,13 @@ class Member:
 
 @dataclass(frozen=True)
 class ArchivePlan:
-    members: tuple[
-        Member, ...
-    ]  # audio candidates only, in central-directory (infolist) / entry order
+    # Audio candidates only, in central-directory (infolist) / entry order.
+    members: tuple[Member, ...]
     skipped: int  # non-audio regular files (ignored, counted)
     other_audio: int = 0  # of those, audio the server does not import (is_other_audio)
 
 
-def _bounded_zip(fp, limits) -> zipfile.ZipFile:
+def _bounded_zip(fp: BinaryIO, limits: ArchiveLimits) -> zipfile.ZipFile:
     """A ``ZipFile`` over the open binary file ``fp`` (left open when the ZipFile closes).
     The central directory read before parsing is bounded per allowed entry by
     the limits' ``central_directory_bytes_per_member``."""
@@ -214,20 +225,22 @@ def _bounded_zip(fp, limits) -> zipfile.ZipFile:
     fp.seek(0)
     # Private helper, but it bounds ZipFile's in-memory
     # parse of the central directory before it happens.
-    endrec = zipfile._EndRecData(fp)
+    # Reason: zipfile's private end-record reader is not in the stubs.
+    endrec = zipfile._EndRecData(fp)  # pyright: ignore[reportAttributeAccessIssue]
     if endrec is None:
         raise ValidationFailed(errors.upload_archive_invalid())
-    if (
-        endrec[zipfile._ECD_ENTRIES_TOTAL] > cap
-        or endrec[zipfile._ECD_SIZE] > cap * limits.central_directory_bytes_per_member
-    ):
+    # Reason: the end record's private index constants are not in the stubs.
+    entries = zipfile._ECD_ENTRIES_TOTAL  # pyright: ignore[reportAttributeAccessIssue]
+    # Reason: the end record's private index constants are not in the stubs.
+    size = zipfile._ECD_SIZE  # pyright: ignore[reportAttributeAccessIssue]
+    if endrec[entries] > cap or endrec[size] > cap * limits.central_directory_bytes_per_member:
         raise ValidationFailed(errors.upload_archive_too_many_members())
     fp.seek(0)
     return zipfile.ZipFile(fp)
 
 
 @contextmanager
-def _zip_read_errors():
+def _zip_read_errors() -> Iterator[None]:
     """A ZIP that cannot be read is a refusal; an error that can pass is a retryable failure."""
     try:
         yield
@@ -245,17 +258,17 @@ def _zip_read_errors():
         raise ValidationFailed(errors.upload_archive_invalid()) from None
 
 
-def inspect_archive(path, limits) -> ArchivePlan:
+def inspect_archive(path: str | os.PathLike[str] | BinaryIO, limits: ArchiveLimits) -> ArchivePlan:
     """``path`` is a path, or a binary file already open (it is read, not closed)."""
     with (
         _zip_read_errors(),
-        nullcontext(path) if hasattr(path, "read") else open(path, "rb") as fp,
+        open(path, "rb") if isinstance(path, (str, os.PathLike)) else nullcontext(path) as fp,
         _bounded_zip(fp, limits) as zf,
     ):
         return plan_zip(zf, fp, limits)
 
 
-def plan_zip(zf, fp, limits) -> ArchivePlan:
+def plan_zip(zf: zipfile.ZipFile, fp: BinaryIO, limits: ArchiveLimits) -> ArchivePlan:
     """The plan of the archive ``zf`` is open on, read
     from ``fp``; one parse of the central directory."""
     cap = limits.max_archive_entries
@@ -295,7 +308,7 @@ def plan_zip(zf, fp, limits) -> ArchivePlan:
     return ArchivePlan(tuple(candidates), skipped, other_audio)
 
 
-def _zip_refusal(info, kind):
+def _zip_refusal(info: zipfile.ZipInfo, kind: int) -> errors.UploadError | None:
     """The ZIP-only reasons to refuse a member (an UploadError), or None."""
     if kind and kind not in (stat.S_IFREG, stat.S_IFDIR):
         return errors.upload_archive_unsafe_member()
@@ -312,9 +325,9 @@ def check_member(
     is_dir: bool,
     declared: int,
     compressed: int | None,
-    limits,
+    limits: ArchiveLimits,
     seen: set[str],
-    refused=None,
+    refused: errors.UploadError | None = None,
 ) -> str | None:
     """The per-member rules every archive format shares (one inspection for
     uploads and import folders). Raises ``ValidationFailed``
@@ -369,15 +382,15 @@ def is_other_audio(name: str) -> bool:
 
 
 def copy_member(
-    read,
-    write,
+    read: Callable[[int], bytes],
+    write: Callable[[bytes], object],
     *,
     compressed_bytes: int,
     member_cap: int,
     budget_left: int,
     ratio: int,
     chunk_size: int,
-    between=None,
+    between: Callable[[], None] | None = None,
 ) -> tuple[int, str]:
     digest = hashlib.sha256()
     total = 0
@@ -401,7 +414,7 @@ def copy_member(
         write(block)
 
 
-def _staging_error(exc):
+def _staging_error(exc: Exception) -> Exception:
     """The typed error for a failure while staging members, else ``exc`` itself."""
     if isinstance(exc, (zipfile.BadZipFile, zlib.error, EOFError)):
         return ValidationFailed(errors.upload_archive_corrupt())
@@ -413,7 +426,15 @@ def _staging_error(exc):
 
 
 def copy_declared_member(
-    read, write, member, *, reserved: int, written: int, ratio: int, chunk_size: int, between=None
+    read: Callable[[int], bytes],
+    write: Callable[[bytes], object],
+    member: Member,
+    *,
+    reserved: int,
+    written: int,
+    ratio: int,
+    chunk_size: int,
+    between: Callable[[], None] | None = None,
 ) -> tuple[int, str]:
     """``copy_member`` for both kinds of archive, with the two caps computed
     here and nowhere else: the member's declared size (more is a corrupt
@@ -460,7 +481,7 @@ class KeptMembers:
     unpacked at most; an entry dropped has its files removed, so it costs
     only the copy again."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._lock = threading.Lock()
         self._archives: dict[_KeptKey, _KeptArchive] = {}
 
@@ -469,7 +490,15 @@ class KeptMembers:
             kept = self._archives.pop(key, None)
         return {} if kept is None else kept.members
 
-    def keep(self, key: _KeptKey, staged, *, uploads_root, batch_uuid, files) -> None:
+    def keep(
+        self,
+        key: _KeptKey,
+        staged: list[_StagedMember],
+        *,
+        uploads_root: Path,
+        batch_uuid: str,
+        files: ReceiptFiles,
+    ) -> None:
         if not staged:
             return  # nothing to keep: another archive's entry stays
         with self._lock:
@@ -492,7 +521,15 @@ class KeptMembers:
                 files=files,
             )
 
-    def release(self, uploads_root, owner, item, *, files=None, taken=None) -> None:
+    def release(
+        self,
+        uploads_root: Path,
+        owner: int,
+        item: dict,
+        *,
+        files: ReceiptFiles | None = None,
+        taken: dict[str, _StagedMember] | None = None,
+    ) -> None:
         """Remove the members a busy run kept for the archive ``item`` (its row's
         ``item_uuid`` and ``batch_uuid``) and forget them, when its run is given up
         (a cancel, a stale run). ``taken``: the members a run already took. Each file
@@ -540,7 +577,7 @@ class _ExpandRun:
         return self.claimed["item_uuid"]
 
 
-def _unpublished(children, published) -> list:
+def _unpublished(children: list[dict], published: set[str]) -> list[dict]:
     """The children published neither by an earlier run nor by this one."""
     return [c for c in children if c["source_path"] is None and c["item_uuid"] not in published]
 
@@ -551,16 +588,16 @@ class ZipExpander:
 
     def __init__(
         self,
-        database,
+        database: Database,
         *,
-        uploads_root,
-        boot_id,
-        ledger,
-        archive_limits,
-        files=None,
-        clock=time.time,
-        chunk_size=1024 * 1024,
-    ):
+        uploads_root: Path,
+        boot_id: str,
+        ledger: StorageLedger,
+        archive_limits: Callable[[], ArchiveLimits],
+        files: ReceiptFiles | None = None,
+        clock: Callable[[], float] = time.time,
+        chunk_size: int = 1024 * 1024,
+    ) -> None:
         self._database = database
         self._root = uploads_root
         self._boot_id = boot_id
@@ -570,7 +607,9 @@ class ZipExpander:
         self._clock = clock
         self._chunk_size = chunk_size
 
-    def __call__(self, claimed, *, token, stopping) -> CheckOutcome:
+    def __call__(
+        self, claimed: dict, *, token: CancelToken, stopping: Callable[[], bool]
+    ) -> CheckOutcome:
         owner = claimed["owner_id"]
         if claimed["parent_item_uuid"] is not None:
             raise ValidationFailed(errors.upload_archive_nested())  # a child is never expanded
@@ -610,14 +649,16 @@ class ZipExpander:
                     self._release(held)
 
     @staticmethod
-    def _open_and_plan(path, limits, opened):
+    def _open_and_plan(
+        path: Path, limits: ArchiveLimits, opened: ExitStack
+    ) -> tuple[zipfile.ZipFile, ArchivePlan]:
         with _zip_read_errors():
             # Reason: The file is entered into the caller's exit stack, which closes it.
             fp = opened.enter_context(open(path, "rb"))  # noqa: SIM115
             zf = opened.enter_context(_bounded_zip(fp, limits))
             return zf, plan_zip(zf, fp, limits)
 
-    def _reserve(self, run, path, plan, block) -> int:
+    def _reserve(self, run: _ExpandRun, path: Path, plan: ArchivePlan, block: int) -> int:
         """Reserves what is still to unpack, into ``run`` as each is taken; returns
         the disk cost the copy may write."""
         # An earlier run may have published some chunks: only the rest is reserved.
@@ -662,9 +703,10 @@ class ZipExpander:
             raise ValidationFailed(errors.upload_storage_refused(exc)) from None
         return reserved
 
-    def _write_manifest(self, run, plan):
+    def _write_manifest(self, run: _ExpandRun, plan: ArchivePlan) -> list[dict] | None:
         """The archive's children, the manifest written in chunks; None when the run is stale."""
         names = [(m.name, m.declared_bytes) for m in plan.members]
+        children = None  # the range has at least one start
         for start in range(0, max(len(names), 1), database_core.ROWS_PER_TRANSACTION):
             children = self._database.ensure_upload_manifest(
                 owner_id=run.owner,
@@ -686,7 +728,9 @@ class ZipExpander:
                 break
         return children
 
-    def _publish(self, run, children, by_name, block) -> bool:
+    def _publish(
+        self, run: _ExpandRun, children: list[dict], by_name: dict[str, Member], block: int
+    ) -> bool:
         """Publishes the staged children in chunks, into
         ``run.published``; False when the run is stale."""
         costs = {c["item_uuid"]: by_name[c["member_order_key"]].declared_bytes for c in children}
@@ -703,7 +747,7 @@ class ZipExpander:
                 boot_id=self._boot_id,
                 review_version=run.claimed["review_version"],
                 staged=staged[start : start + database_core.ROWS_PER_TRANSACTION],
-                reservation_id=run.reservation,
+                reservation_id=not_none(run.reservation, "the expansion's reservation"),
                 source_purpose=UPLOAD_SOURCE,
                 now=int(self._clock()),
                 last=start + database_core.ROWS_PER_TRANSACTION >= len(staged),
@@ -719,7 +763,7 @@ class ZipExpander:
             run.published |= done_now
         return True
 
-    def _after_publish(self, run, children, path) -> None:
+    def _after_publish(self, run: _ExpandRun, children: list[dict], path: Path) -> None:
         # past the flip nothing may reach the failure handler (it would discard published files)
         try:
             # A child cancelled while it was being staged is not published; its file goes.
@@ -739,7 +783,9 @@ class ZipExpander:
         except Exception as e:  # noqa: BLE001
             log.warning("expanded archive not released: %s", type(e).__name__)
 
-    def _on_failure(self, exc, run, token, stopping):
+    def _on_failure(
+        self, exc: Exception, run: _ExpandRun, token: CancelToken, stopping: Callable[[], bool]
+    ) -> Never:
         """Raises what the step ends with; called while ``exc`` is being handled."""
         if stopping() and not token.cancelled:
             # A restart reuses the manifest and overwrites the files; record nothing.
@@ -785,7 +831,7 @@ class ZipExpander:
             raise  # noqa: PLE0704
         raise mapped from None
 
-    def _release(self, reservation_id) -> None:
+    def _release(self, reservation_id: int) -> None:
         try:
             self._ledger.release(reservation_id)
         # Reason: Never replaces the step's outcome or skips the other reservation.
@@ -794,12 +840,23 @@ class ZipExpander:
             # next start's reconcile releases the lease of this server run.
             log.warning("expanded archive reservation not released: %s", type(e).__name__)
 
-    def _discard_children(self, owner, children):
+    def _discard_children(self, owner: int, children: list[dict]) -> None:
         for child in children:
             discard_child_files(self._files, self._root, owner, child)
 
-    def _stage(self, zf, children, by_name, owner, limits, reserved, token, stopping, kept=None):
-        def between():
+    def _stage(
+        self,
+        zf: zipfile.ZipFile,
+        children: list[dict],
+        by_name: dict[str, Member],
+        owner: int,
+        limits: ArchiveLimits,
+        reserved: int,
+        token: CancelToken,
+        stopping: Callable[[], bool],
+        kept: dict[str, _StagedMember] | None = None,
+    ) -> list[_StagedMember]:
+        def between() -> None:
             if token.cancelled or stopping():
                 raise ValidationInterrupted()
 
@@ -847,7 +904,7 @@ class ZipExpander:
         return staged
 
 
-def reconcile_expanded_archives(database, uploads_root) -> int:
+def reconcile_expanded_archives(database: Database, uploads_root: Path) -> int:
     """ZIP startup cleanup: remove leftover archives of expanded parents and
     fixed-name files of cancelled or failed children. Idempotent; a failing
     row is logged by type and skipped. Returns how many archives were released."""

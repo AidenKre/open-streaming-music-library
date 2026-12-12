@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import read_refusal
 from app.services.encoded_cache import CACHE_FILE_SUFFIX, EncodedCache
@@ -102,7 +103,10 @@ class SourceRefused(Exception):
     @property
     def error(self) -> PermissionError:
         """The system's refusal, raised from it."""
-        return self.__cause__
+        cause = self.__cause__
+        if not isinstance(cause, PermissionError):
+            raise TypeError("a SourceRefused is raised from the system's PermissionError")
+        return cause
 
 
 def _refuse_a_linked_master(uuid_id: str, source: Path) -> None:
@@ -204,7 +208,13 @@ class _PriorityPool:
         for t in self._threads:
             t.start()
 
-    def submit(self, fn: Callable, *args: Any, priority: int = PRIORITY_LOW, **kwargs: Any) -> None:
+    def submit(
+        self,
+        fn: Callable[..., object],
+        *args: object,
+        priority: int = PRIORITY_LOW,
+        **kwargs: object,
+    ) -> None:
         with self._seq_lock:
             seq = self._seq
             self._seq += 1
@@ -381,7 +391,7 @@ class EncoderCoordinator:
         with self._key_locks_guard:
             return self.default_quality, self.default_cache, self._warm_generation
 
-    def _write_cache(self, quality: str, owner_id: int) -> EncodedCache:
+    def _write_cache(self, quality: str, owner_id: int | None) -> EncodedCache:
         """Return the cache to write new encodes into for this quality/owner."""
         default_quality, default_cache, _ = self._snapshot_default_state()
         if (
@@ -431,7 +441,7 @@ class EncoderCoordinator:
         source_bitrate_kbps: int | None = None,
         source_path: Path | None = None,
         *,
-        owner_id: int,
+        owner_id: int | None,
         generation: GenerationToken | None = None,
         cause: EncodeCause,
         held: Slot | ToolLane,
@@ -573,14 +583,14 @@ class EncoderCoordinator:
     ) -> bool:
         """Run the transcode; a stream's or a prefetch's counts as playback on
         the work pool while it runs."""
-        counted = self.pool is not None and cause in (EncodeCause.STREAM, EncodeCause.PREFETCH)
-        if counted:
-            self.pool.playback_started()
+        pool = self.pool if cause in (EncodeCause.STREAM, EncodeCause.PREFETCH) else None
+        if pool is not None:
+            pool.playback_started()
         try:
             return self.transcode_fn(source, scratch, bitrate, options=options)
         finally:
-            if counted:
-                self.pool.playback_ended()
+            if pool is not None:
+                pool.playback_ended()
 
     def enqueue_prefetch(
         self,
@@ -744,7 +754,7 @@ class EncoderCoordinator:
         """Every track's uuid; None, with a line for the operator, when the
         library cannot be read."""
         try:
-            return list(self.all_uuids_fn())
+            return list(not_none(self.all_uuids_fn, "all_uuids_fn")())
         # Reason: Any library read failure skips the warming with a line for the operator.
         except Exception as e:  # noqa: BLE001
             operator_logger.warning(

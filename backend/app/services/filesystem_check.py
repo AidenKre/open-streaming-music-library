@@ -3,13 +3,16 @@ directory."""
 
 import errno
 import os
+from collections.abc import Callable
+from pathlib import Path
 
 from app.core.operator_log import operator_logger
+from app.database.database import Database
 from app.library import library_root
 from app.library_folders import matching_import_dirs
 
 
-def device_of(path) -> int:
+def device_of(path: Path) -> int:
     """The filesystem (``st_dev``) of ``path``, following a symbolic link."""
     return os.stat(path).st_dev
 
@@ -21,7 +24,9 @@ def _reason(e: BaseException) -> str:
     return type(e).__name__
 
 
-def warn_other_filesystems(database, *, music_library_dir, import_dir, user_import_dir) -> None:
+def warn_other_filesystems(
+    database: Database, *, music_library_dir: Path, import_dir: Path, user_import_dir: Path
+) -> None:
     """Log one operator warning for each existing user library folder, user
     import folder and the shared import folder that is on another filesystem
     than ``music_library_dir`` (renames cannot cross filesystems, so this setup
@@ -35,7 +40,9 @@ def warn_other_filesystems(database, *, music_library_dir, import_dir, user_impo
         operator_logger.warning("The filesystem check could not be completed (%s).", _reason(e))
 
 
-def _warn(database, music_library_dir, import_dir, user_import_dir) -> None:
+def _warn(
+    database: Database, music_library_dir: Path, import_dir: Path, user_import_dir: Path
+) -> None:
     try:
         library_device = device_of(music_library_dir)
     # Reason: A library folder that cannot be examined for any reason is logged and skipped.
@@ -45,7 +52,7 @@ def _warn(database, music_library_dir, import_dir, user_import_dir) -> None:
         )
         return
 
-    def elsewhere(folder_of, unknown: str, *args) -> bool:
+    def elsewhere(folder_of: Callable[[], Path], unknown: str, *args: object) -> bool:
         """True when the folder ``folder_of()`` names is on another filesystem.
         False for a missing folder, and for one that cannot be examined, which
         logs ``unknown`` (``args`` then the reason)."""

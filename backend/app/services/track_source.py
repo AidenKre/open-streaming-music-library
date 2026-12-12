@@ -4,10 +4,11 @@ import logging
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Literal, overload
 
 from fastapi import HTTPException
 
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import (
     ENTER_FOLDER,
@@ -18,12 +19,15 @@ from app.core.permission_refusal import (
     report_permission_refusal,
 )
 from app.database import ANY_OWNER
-from app.library import folder_entry_refusal, permission_folder_error
+from app.database.database import Database
+from app.library import Library, folder_entry_refusal, permission_folder_error
 from app.models import Track
 from app.services.deletion_errors import track_pending_deletion_error
 from app.services.encoder_coordinator import (
     EncodeCause,
+    EncoderCoordinator,
     EncodeResult,
+    GenerationToken,
     SourceRefused,
     SourceUnavailable,
 )
@@ -58,7 +62,7 @@ class TrackSourceError(Exception):
 
     No message carries a filesystem path."""
 
-    def __init__(self, status: int, detail: str):
+    def __init__(self, status: int, detail: str) -> None:
         super().__init__(detail)
         self.status = status
         self.detail = detail
@@ -70,12 +74,12 @@ class TrackSourceError(Exception):
 class TrackGone(TrackSourceError):
     """Unknown, foreign or tombstoned: answers exactly like an unknown uuid."""
 
-    def __init__(self, uuid_id: str):
+    def __init__(self, uuid_id: str) -> None:
         super().__init__(404, f"Could not find track with uuid: {uuid_id}")
 
 
 class StreamTrackPendingDeletion(TrackSourceError):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(410, "This track is being deleted.")
 
     def http(self) -> HTTPException:
@@ -85,7 +89,7 @@ class StreamTrackPendingDeletion(TrackSourceError):
 class StreamFolderUnusable(TrackSourceError):
     """The library folder cannot be entered: the folder's own refusal."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(503, "The library folder is not usable")
 
     def http(self) -> HTTPException:
@@ -95,7 +99,7 @@ class StreamFolderUnusable(TrackSourceError):
 class StreamFileRefused(TrackSourceError):
     """A look at or an open of the track's own file refused by permission."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(503, PERMISSION_REFUSED_MESSAGE)
 
     def http(self) -> HTTPException:
@@ -109,7 +113,7 @@ class OpenedTrackSource:
     track: Track  # the pre-open row; response headers come from it
 
 
-def _after_row_read(track) -> None:
+def _after_row_read(track: Track) -> None:
     """Test seam: runs right after the pre-open row read, before the encode / open."""
 
 
@@ -117,7 +121,7 @@ def _open_source(path: Path) -> BinaryIO:
     return Path(path).open("rb")
 
 
-def _read_live_row(library, uuid_id: str) -> Track:
+def _read_live_row(library: Library, uuid_id: str) -> Track:
     track = library.get_track_by_uuid(uuid_id)
     if track is None:
         raise TrackGone(uuid_id)
@@ -126,7 +130,7 @@ def _read_live_row(library, uuid_id: str) -> Track:
     return track
 
 
-def _changed(library, uuid_id: str, track: Track, token) -> bool:
+def _changed(library: Library, uuid_id: str, track: Track, token: GenerationToken) -> bool:
     """Re-read the row: raises if gone or pending; True when the master moved.
 
     Compares the file path and the cache generation, never ``revision``, so a
@@ -135,9 +139,11 @@ def _changed(library, uuid_id: str, track: Track, token) -> bool:
     return current.file_path != track.file_path or token.moved()
 
 
-def _report_refusal(library, path, attempt: str, exc: PermissionError) -> None:
+def _report_refusal(
+    library: Library, path: Path | None, attempt: str, exc: PermissionError
+) -> None:
     """The operator's line for a refusal under the library root; none without a root."""
-    if library.root is not None:
+    if library.root is not None and path is not None:
         report_permission_refusal(
             user_id=library.owner_id,
             root=library.root,
@@ -147,7 +153,7 @@ def _report_refusal(library, path, attempt: str, exc: PermissionError) -> None:
         )
 
 
-def _error_after_refused_look(library, track: Track, exc: OSError) -> TrackSourceError:
+def _error_after_refused_look(library: Library, track: Track, exc: OSError) -> TrackSourceError:
     """The answer when the first look at the master failed. Raises
     ``StreamFolderUnusable`` when it is the library folder that cannot be entered."""
     folder = folder_entry_refusal(library.root) if library.root is not None else None
@@ -162,7 +168,7 @@ def _error_after_refused_look(library, track: Track, exc: OSError) -> TrackSourc
 
 
 def _error_after_failed_open(
-    library, track: Track, result: EncodeResult, exc: OSError
+    library: Library, track: Track, result: EncodeResult, exc: OSError
 ) -> TrackSourceError:
     """The answer when the file to serve could not be opened. Only proof of
     absence of the master itself is "gone": a missing encoded cache file is just
@@ -176,8 +182,26 @@ def _error_after_failed_open(
     return TrackSourceError(503, _FILE_NOT_OPENED)
 
 
+@overload
 def _attempt(
-    library, uuid_id: str, quality: str, coordinator, *, final: bool
+    library: Library,
+    uuid_id: str,
+    quality: str,
+    coordinator: EncoderCoordinator,
+    *,
+    final: Literal[True],
+) -> OpenedTrackSource: ...
+@overload
+def _attempt(
+    library: Library,
+    uuid_id: str,
+    quality: str,
+    coordinator: EncoderCoordinator,
+    *,
+    final: Literal[False],
+) -> OpenedTrackSource | None: ...
+def _attempt(
+    library: Library, uuid_id: str, quality: str, coordinator: EncoderCoordinator, *, final: bool
 ) -> OpenedTrackSource | None:
     """One full open. None means the master changed underneath it: retry."""
     # Captured before the row is read: an eviction after this point
@@ -255,7 +279,9 @@ def _attempt(
     return OpenedTrackSource(file=f, encode=result, track=track)
 
 
-def open_track_source(library, uuid_id: str, quality: str, *, coordinator) -> OpenedTrackSource:
+def open_track_source(
+    library: Library, uuid_id: str, quality: str, *, coordinator: EncoderCoordinator
+) -> OpenedTrackSource:
     # At most two attempts: one retry when the master changed mid-open.
     opened = _attempt(library, uuid_id, quality, coordinator, final=False)
     if opened is None:
@@ -263,15 +289,17 @@ def open_track_source(library, uuid_id: str, quality: str, *, coordinator) -> Op
     return opened
 
 
-def _live_track_any_owner(database, uuid_id: str) -> Track | None:
+def _live_track_any_owner(database: Database, uuid_id: str) -> Track | None:
     """The track row for a uuid across owners, or None when absent or pending deletion."""
     track = database.get_track_by_uuid(uuid_id, owner_id=ANY_OWNER)
-    if track is None or database.is_pending_deletion(uuid_id, owner_id=track.owner_id):
+    if track is None or database.is_pending_deletion(
+        uuid_id, owner_id=not_none(track.owner_id, "the track's owner")
+    ):
         return None
     return track
 
 
-def live_track_owner(database, uuid_id: str) -> int | None:
+def live_track_owner(database: Database, uuid_id: str) -> int | None:
     """Background encoder owner lookup, answered only for a live track.
 
     Queued prefetch / warm work skips a uuid that is no longer live at task
@@ -280,7 +308,7 @@ def live_track_owner(database, uuid_id: str) -> int | None:
     return track.owner_id if track is not None else None
 
 
-def live_source_path(database, uuid_id: str) -> Path | None:
+def live_source_path(database: Database, uuid_id: str) -> Path | None:
     """Background encoder source lookup, answered only for a live track."""
     track = _live_track_any_owner(database, uuid_id)
     return track.file_path if track is not None else None

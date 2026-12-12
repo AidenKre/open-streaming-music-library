@@ -8,7 +8,9 @@ orphans counted (more conservative), and the server still starts.
 """
 
 import sqlite3
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,11 +19,14 @@ from app.database import DatabaseContext
 from app.database.database import Database
 from app.services.conversion import reconcile_conversion_jobs
 from app.services.storage_ledger import CONVERSION, InsufficientStorage, StorageLedger
+from tests.conftest import ConfigureApp
+from tests.database_fixtures import OwnedTestDatabase
 from tests.recovery_steps import capture_steps, named
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 
 
-def _ledger(db, tmp_path, boot_id, free=1000):
+def _ledger(db: OwnedTestDatabase, tmp_path: Path, boot_id: str, free: int = 1000) -> StorageLedger:
     return StorageLedger(
         db,
         path=tmp_path,
@@ -32,7 +37,7 @@ def _ledger(db, tmp_path, boot_id, free=1000):
     )
 
 
-def _rows(db_path):
+def _rows(db_path: Path) -> list[Any]:
     conn = sqlite3.connect(db_path)
     try:
         return conn.execute(
@@ -42,7 +47,7 @@ def _rows(db_path):
         conn.close()
 
 
-def _insert_unleased(db_path, owner_id):
+def _insert_unleased(db_path: Path, owner_id: int) -> None:
     conn = sqlite3.connect(db_path)
     try:
         with conn:
@@ -55,7 +60,9 @@ def _insert_unleased(db_path, owner_id):
         conn.close()
 
 
-def test_reconcile_releases_dead_leases_and_keeps_this_boots_and_unleased_rows(db, tmp_path):
+def test_reconcile_releases_dead_leases_and_keeps_this_boots_and_unleased_rows(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     dead = _ledger(db, tmp_path, "boot-dead")
     now = _ledger(db, tmp_path, "boot-now")
     dead.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=100, subject_ref="old-1")
@@ -71,7 +78,9 @@ def test_reconcile_releases_dead_leases_and_keeps_this_boots_and_unleased_rows(d
     assert _rows(db.context.database_path) == [("live", "boot-now"), ("durable", None)]
 
 
-def test_a_dead_processes_reservation_blocks_until_the_reconcile_releases_it(db, tmp_path):
+def test_a_dead_processes_reservation_blocks_until_the_reconcile_releases_it(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     _ledger(db, tmp_path, "boot-dead").reserve(
         owner_id=db.owner_id, purpose=CONVERSION, nbytes=900, subject_ref="old"
     )
@@ -85,7 +94,9 @@ def test_a_dead_processes_reservation_blocks_until_the_reconcile_releases_it(db,
     assert _rows(db.context.database_path) == [("new", "boot-now")]
 
 
-def test_a_conversion_killed_mid_run_converges_after_restart(db, tmp_path):
+def test_a_conversion_killed_mid_run_converges_after_restart(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     """The job row and its reservation both survive a kill; the conversion
     reconcile fails the job and the storage reconcile releases its bytes."""
     source = tmp_path / "owner" / "song.flac"
@@ -100,7 +111,7 @@ def test_a_conversion_killed_mid_run_converges_after_restart(db, tmp_path):
     reconcile_conversion_jobs(db, tmp_path / ".staging")
     _ledger(db, tmp_path, "boot-now").reconcile()
 
-    assert db.get_conversion_job(job_id)["status"] == "failed"
+    assert must(db.get_conversion_job(job_id))["status"] == "failed"
     assert _rows(db.context.database_path) == []
 
 
@@ -108,8 +119,8 @@ def test_a_conversion_killed_mid_run_converges_after_restart(db, tmp_path):
 
 
 def test_the_reservation_reconcile_is_a_non_fatal_step_after_the_identity_reconcile(
-    configure_app, monkeypatch
-):
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app()
     captured = capture_steps(main, monkeypatch)
 
@@ -134,8 +145,8 @@ def test_the_reservation_reconcile_is_a_non_fatal_step_after_the_identity_reconc
 
 
 def test_startup_releases_a_dead_boots_reservation_and_a_second_run_changes_nothing(
-    configure_app, monkeypatch
-):
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app()
     with TestClient(main.app):
         db_path = main.app.state.database.context.database_path
@@ -160,10 +171,12 @@ def test_startup_releases_a_dead_boots_reservation_and_a_second_run_changes_noth
         assert _rows(db_path) == []
 
 
-def test_a_failing_reservation_reconcile_does_not_stop_startup(configure_app, monkeypatch):
+def test_a_failing_reservation_reconcile_does_not_stop_startup(
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app()
 
-    def boom(self):
+    def boom(self: StorageLedger) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(StorageLedger, "reconcile", boom)

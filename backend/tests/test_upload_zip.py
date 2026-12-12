@@ -3,26 +3,32 @@ inspection and for the unpacking together."""
 
 import sqlite3
 import zipfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
+from tests.database_fixtures import OwnedTestDatabase
 from tests.upload_zip_fixtures import Entry, children_of, make_expander, stage_zip, zip_worker
 
 
 @pytest.fixture
-def root(uploads_root):
+def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
-def test_one_run_builds_one_zipfile_for_inspection_and_unpacking(db, root, tmp_path, monkeypatch):
+def test_one_run_builds_one_zipfile_for_inspection_and_unpacking(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     staged = stage_zip(
         db, root, tmp_path, [Entry("disc1/01.flac", b"A" * 30), Entry("disc1/02.flac", b"B" * 30)]
     )
     worker = zip_worker(db, root, tmp_path, expander=make_expander(db, root, tmp_path))
     constructed = []
-    real_init = zipfile.ZipFile.__init__
+    real_init: Callable[..., None] = zipfile.ZipFile.__init__
 
-    def counting_init(self, *args, **kwargs):
+    def counting_init(self: zipfile.ZipFile, *args: object, **kwargs: object) -> None:
         constructed.append(args[0])
         real_init(self, *args, **kwargs)
 
@@ -34,13 +40,14 @@ def test_one_run_builds_one_zipfile_for_inspection_and_unpacking(db, root, tmp_p
     assert len(children_of(db, staged)) == 2
 
 
-def test_an_archive_pushed_out_of_the_busy_cache_has_its_kept_files_removed(tmp_path, monkeypatch):
+def test_an_archive_pushed_out_of_the_busy_cache_has_its_kept_files_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Three archives meet a busy database: the oldest kept entry gives way, and its
     files go with it, since a cancel would no longer find them."""
-    from types import SimpleNamespace
-
     import pytest
 
+    from app.core.job_runtime import CancelToken
     from app.services import upload_zip
     from tests.identity_worker_fixtures import make_db
     from tests.upload_validation_fixtures import BOOT, item_row
@@ -55,12 +62,12 @@ def test_an_archive_pushed_out_of_the_busy_cache_has_its_kept_files_removed(tmp_
         for _ in range(3)
     ]
 
-    def always_busy(**kw):
+    def always_busy(**kw: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(db, "finish_upload_expansion", always_busy)
     expander = make_expander(db, root, tmp_path)
-    token = SimpleNamespace(cancelled=False)
+    token = CancelToken()
     staged_by_archive = []
     for archive in archives:
         before = files_under(root)

@@ -44,7 +44,7 @@ def _declared() -> set[str]:
     return names
 
 
-def test_every_third_party_import_is_a_declared_dependency():
+def test_every_third_party_import_is_a_declared_dependency() -> None:
     distributions = packages_distributions()
     declared = _declared()
     missing = set()
@@ -58,7 +58,7 @@ def test_every_third_party_import_is_a_declared_dependency():
     assert not missing, f"imported but not declared in pyproject.toml: {sorted(missing)}"
 
 
-def test_no_private_third_party_module_is_imported():
+def test_no_private_third_party_module_is_imported() -> None:
     private = sorted(
         f"{module} ({path.relative_to(BACKEND)})"
         for path, module in _imported_modules()
