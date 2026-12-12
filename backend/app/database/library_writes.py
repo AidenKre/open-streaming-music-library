@@ -14,8 +14,9 @@ from app.database.identity_writes import IdentityWrites
 from app.database.revisions import Revisions
 from app.database.track_paths import TrackPathTaken, _is_taken_path, track_path_values
 from app.database.track_rows import _library_identity, _track_search_text
-from app.database.track_writes import SIZE_UNCHANGED, _SizeUnchanged, _with_path
+from app.database.track_writes import SIZE_UNCHANGED, AudioColumns, _SizeUnchanged, _with_path
 from app.models.track import Track
+from app.models.track_meta_data import TrackMetaData
 
 
 class LibraryWrites(IdentityWrites, Revisions):
@@ -91,20 +92,44 @@ class LibraryWrites(IdentityWrites, Revisions):
             raise
         track_db_id = not_none(temp.lastrowid, "the new track's id")
 
+        self._require_cover_art_in(conn, metadata.cover_art_id)
+        self._insert_trackmetadata_in(
+            conn, track_db_id, track.uuid_id, metadata, artist_id, album_id
+        )
+        self._insert_audio_identity_in(
+            conn,
+            track.uuid_id,
+            track.audio_identity,
+            fingerprinter_present=fingerprinter_present,
+            stat=stat,
+        )
+        return revision
+
+    @staticmethod
+    def _require_cover_art_in(conn: Connection, cover_art_id: int | None) -> None:
+        """Raise CoverArtGone if a track names a cover art row that is not there."""
         # The write lock is held now: the art row cannot vanish between
         # this check and the commit.
         if (
-            metadata.cover_art_id is not None
-            and conn.execute(
-                "SELECT 1 FROM cover_arts WHERE id = ?", (metadata.cover_art_id,)
-            ).fetchone()
+            cover_art_id is not None
+            and conn.execute("SELECT 1 FROM cover_arts WHERE id = ?", (cover_art_id,)).fetchone()
             is None
         ):
-            raise CoverArtGone(metadata.cover_art_id)
+            raise CoverArtGone(cover_art_id)
 
+    def _insert_trackmetadata_in(
+        self,
+        conn: Connection,
+        track_db_id: int,
+        uuid_id: str,
+        metadata: TrackMetaData,
+        artist_id: int | None,
+        album_id: int | None,
+    ) -> None:
+        """Insert a new track's metadata row, then its search row."""
         trackmetadata_entry = (
             track_db_id,
-            track.uuid_id,
+            uuid_id,
             metadata.title,
             metadata.artist,
             metadata.album,
@@ -141,15 +166,6 @@ class LibraryWrites(IdentityWrites, Revisions):
             metadata.album,
             metadata.album_artist,
         )
-
-        self._insert_audio_identity_in(
-            conn,
-            track.uuid_id,
-            track.audio_identity,
-            fingerprinter_present=fingerprinter_present,
-            stat=stat,
-        )
-        return revision
 
     @staticmethod
     def _assert_parents_owned(
@@ -457,22 +473,19 @@ class LibraryWrites(IdentityWrites, Revisions):
         self,
         conn: Connection,
         uuid_id: str,
-        codec: str | None,
-        bitrate_kbps: float | None,
-        sample_rate_hz: int | None,
-        channels: int | None,
-        file_path: str | None = None,
-        duration: float | None = None,
+        audio: AudioColumns,
         *,
+        file_path: str | None = None,
         file_size: "int | _SizeUnchanged | None",
     ) -> int:
         """Pure-DB sibling of ``_update_track_metadata``: writes only the
-        intrinsic audio fields a conversion (re)probed, plus ``file_path`` if
-        the extension changed. Shares ``_bump_track_revision`` but does no
-        artist/album reconciliation and no FTS update (codec/bitrate aren't
-        FTS-indexed) -- those columns are untouched by a conversion. These
-        columns are deliberately NOT part of ``EDITABLE_METADATA_COLUMNS``;
-        only ingestion or conversion may (re)write them."""
+        intrinsic audio fields a conversion (re)probed (the duration only when
+        ``audio`` has one), plus ``file_path`` if the extension changed. Shares
+        ``_bump_track_revision`` but does no artist/album reconciliation and no
+        FTS update (codec/bitrate aren't FTS-indexed) -- those columns are
+        untouched by a conversion. These columns are deliberately NOT part of
+        ``EDITABLE_METADATA_COLUMNS``; only ingestion or conversion may (re)write
+        them."""
         row = conn.execute(
             "SELECT track_id FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
         ).fetchone()
@@ -482,12 +495,12 @@ class LibraryWrites(IdentityWrites, Revisions):
         conn.execute(
             "UPDATE trackmetadata SET codec = ?, bitrate_kbps = ?, "
             "sample_rate_hz = ?, channels = ? WHERE uuid_id = ?",
-            (codec, bitrate_kbps, sample_rate_hz, channels, uuid_id),
+            (audio.codec, audio.bitrate_kbps, audio.sample_rate_hz, audio.channels, uuid_id),
         )
-        if duration is not None:
+        if audio.duration is not None:
             conn.execute(
                 "UPDATE trackmetadata SET duration = ? WHERE uuid_id = ?",
-                (duration, uuid_id),
+                (audio.duration, uuid_id),
             )
         if file_path is not None:
             self._set_track_path_in(conn, uuid_id, file_path, file_size=_with_path(file_size))

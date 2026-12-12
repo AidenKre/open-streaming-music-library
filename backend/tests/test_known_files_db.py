@@ -15,6 +15,7 @@ import pytest
 from app.core.upload_states import CONTENT_FAILURE_CODES
 from app.database.core import DatabaseCore
 from app.database.database import Database
+from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.audio_identity import identity_from_columns
@@ -31,6 +32,7 @@ from tests.upload_commit_fixtures import journal
 from tests.upload_publish_fixtures import prepared_commit
 
 _UPLOAD_ERRORS = Path(__file__).resolve().parents[1] / "app" / "services" / "upload_errors.py"
+OPUS_96 = AudioColumns("opus", 96.0, 48000, 2)
 
 
 @pytest.fixture
@@ -171,7 +173,8 @@ def _pair(content: bytes = b"audio-A") -> tuple[str, int]:
 def _convert(db: Database, owner: int, track: str) -> int:
     job_id = db.insert_conversion_job(track, "opus", "ogg", 96, owner_id=owner)
     assert db.mark_conversion_job_running(job_id, owner_id=owner)
-    db.complete_conversion_job(job_id, track, "opus", 96.0, 48000, 2, owner_id=owner, file_size=5)
+    result = ConversionResult(OPUS_96)
+    db.complete_conversion_job(job_id, track, result=result, owner_id=owner, file_size=5)
     return job_id
 
 
@@ -671,7 +674,7 @@ def test_a_converted_tracks_original_file_is_no_longer_known_but_another_tracks_
     assert kdb.mark_conversion_job_running(job_id, owner_id=owner)
 
     kdb.complete_conversion_job(
-        job_id, converted, "opus", 96.0, 48000, 2, owner_id=owner, file_size=5
+        job_id, converted, result=ConversionResult(OPUS_96), owner_id=owner, file_size=5
     )
 
     assert _lookup(kdb, owner, (SHA_A, 10), (SHA_B, 20)) == [
@@ -772,11 +775,7 @@ def test_an_undone_conversion_leaves_the_original_known(
     _, journal_id = kdb.complete_conversion_job(
         job,
         track,
-        "opus",
-        96.0,
-        48000,
-        2,
-        inplace_journal=("/m/old.flac", "/m/tmp.flac"),
+        result=ConversionResult(OPUS_96, inplace_journal=("/m/old.flac", "/m/tmp.flac")),
         owner_id=owner,
         file_size=5,
     )
@@ -785,12 +784,7 @@ def test_an_undone_conversion_leaves_the_original_known(
         kdb.undo_inplace_conversion(
             job,
             track,
-            must(journal_id),
-            "undone",
-            codec="flac",
-            bitrate_kbps=None,
-            sample_rate_hz=44100,
-            channels=2,
+            undo=ConversionUndo(must(journal_id), "undone", AudioColumns("flac", None, 44100, 2)),
             owner_id=owner,
             file_size=7,
         )

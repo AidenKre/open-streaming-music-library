@@ -20,6 +20,7 @@ import tests.conversion_fixtures as conv
 from app.core.media_types import CODEC_TO_EXT
 from app.core.owner import ANY_OWNER
 from app.database.database import Database
+from app.database.track_writes import AudioColumns, ConversionResult
 from app.database.tracks import ConversionJobNotRunning
 from app.library import Library
 from app.models.track import Track
@@ -52,6 +53,7 @@ from tests.test_identity_writers import _bare_track, _current, _new_track
 from tests.tool_call_capture import tool_call
 
 NEW_DIGEST = "cd" * 32
+AAC_256 = AudioColumns("aac", 256.0, 44100, 2)
 
 _World = tuple[
     OwnedTestDatabase,
@@ -351,13 +353,7 @@ def test_the_relocating_commit_writes_the_job_identity_in_its_transaction(
     db.complete_conversion_job(
         job_id,
         uuid_id,
-        "aac",
-        256.0,
-        44100,
-        2,
-        file_path="/m/Lucky.m4a",
-        identity=_aac(),
-        audio_unchanged=False,
+        result=ConversionResult(AAC_256, file_path="/m/Lucky.m4a", identity=_aac()),
         file_size=None,
     )
 
@@ -376,18 +372,13 @@ def test_the_relocating_commit_passes_audio_unchanged_through(db: OwnedTestDatab
     _settled(db, uuid_id)
     job_id = running_conversion_job(db, uuid_id)
 
-    db.complete_conversion_job(
-        job_id,
-        uuid_id,
-        "alac",
-        None,
-        44100,
-        2,
+    result = ConversionResult(
+        AudioColumns("alac", None, 44100, 2),
         file_path="/m/Lucky.m4a",
         identity=_current(),
         audio_unchanged=True,
-        file_size=None,
     )
+    db.complete_conversion_job(job_id, uuid_id, result=result, file_size=None)
 
     assert must(_identity(db, uuid_id))["fp_state"] == "current"
 
@@ -402,13 +393,7 @@ def test_a_refused_commit_leaves_the_identity_untouched(db: OwnedTestDatabase) -
         db.complete_conversion_job(
             job_id,
             uuid_id,
-            "aac",
-            256.0,
-            44100,
-            2,
-            file_path="/m/Lucky.m4a",
-            identity=_aac(),
-            audio_unchanged=False,
+            result=ConversionResult(AAC_256, file_path="/m/Lucky.m4a", identity=_aac()),
             file_size=None,
         )
 
@@ -428,12 +413,7 @@ def test_an_in_place_commit_marks_the_identity_stale_before_the_replace(
     db.complete_conversion_job(
         job_id,
         uuid_id,
-        "aac",
-        256.0,
-        44100,
-        2,
-        file_path=None,
-        inplace_journal=("/m/Lucky.flac", "/s/t.m4a"),
+        result=ConversionResult(AAC_256, inplace_journal=("/m/Lucky.flac", "/s/t.m4a")),
         file_size=None,
     )
 
@@ -461,13 +441,7 @@ def test_no_conversion_identity_writer_opens_a_connection_inside_its_transaction
     db.complete_conversion_job(
         job_id,
         uuid_id,
-        "aac",
-        256.0,
-        44100,
-        2,
-        file_path="/m/Lucky.m4a",
-        identity=_aac(),
-        audio_unchanged=False,
+        result=ConversionResult(AAC_256, file_path="/m/Lucky.m4a", identity=_aac()),
         file_size=None,
     )
     db.write_conversion_identity(uuid_id, _aac())

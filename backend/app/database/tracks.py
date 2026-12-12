@@ -26,6 +26,7 @@ from app.database.core import (
 )
 from app.database.track_writes import (
     SIZE_UNCHANGED,
+    AudioColumns,
     ConversionJobActive,
     ConversionJobNotRunning,
     _SizeUnchanged,
@@ -612,16 +613,9 @@ class TracksPart(DatabaseCore):
             ).fetchone()
             if owned is None:
                 return None
+            audio = AudioColumns(codec, bitrate_kbps, sample_rate_hz, channels, duration)
             revision = self._apply_conversion_result(
-                conn,
-                uuid_id,
-                codec,
-                bitrate_kbps,
-                sample_rate_hz,
-                channels,
-                file_path=file_path,
-                duration=duration,
-                file_size=file_size,
+                conn, uuid_id, audio, file_path=file_path, file_size=file_size
             )
             # The file changed after import: every identity layer is stale.
             self._mark_audio_identity_stale_in(conn, uuid_id, "settle")

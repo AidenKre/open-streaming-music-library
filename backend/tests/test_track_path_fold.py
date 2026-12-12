@@ -22,6 +22,7 @@ import pytest
 
 from app.database import ANY_OWNER
 from app.database.core import TrackPathTaken
+from app.database.track_writes import AudioColumns, ConversionResult
 from tests.database_fixtures import OwnedTestDatabase
 from tests.owned_database import add_test_user
 from tests.rows import running_conversion_job
@@ -69,11 +70,7 @@ def _conversion_moves_it(db: OwnedTestDatabase, uuid_id: str, path: str) -> None
     db.complete_conversion_job(
         running_conversion_job(db, uuid_id),
         uuid_id,
-        "aac",
-        256.0,
-        44100,
-        2,
-        file_path=path,
+        result=ConversionResult(AudioColumns("aac", 256.0, 44100, 2), file_path=path),
         file_size=None,
     )
 
