@@ -11,6 +11,7 @@ import app
 from app.services.load_probe import LoadProbe, read_cpu_max
 from app.services.work_pool import TICK_S, WorkLevel, WorkPool, hard_maximum
 from tests.conftest import acquire_on_own_thread
+from tests.rows import must
 
 
 def _never() -> bool:
@@ -179,11 +180,13 @@ def test_a_system_without_a_load_average_still_imports_and_reads_zero_with_one_w
     import os
 
     monkeypatch.delattr(os, "getloadavg", raising=False)
-    spec = importlib.util.spec_from_file_location(
-        "load_probe_without_loadavg", app.services.load_probe.__file__
+    spec = must(
+        importlib.util.spec_from_file_location(
+            "load_probe_without_loadavg", app.services.load_probe.__file__
+        )
     )
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)  # the import must not need os.getloadavg
+    must(spec.loader).exec_module(module)  # the import must not need os.getloadavg
 
     probe = module.LoadProbe(cpu_count=lambda: 4)
     text = "the load probe failed; the work pool follows playback only"

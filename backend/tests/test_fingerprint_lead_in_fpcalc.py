@@ -41,6 +41,7 @@ from app.services.duplicate_detection import (
 from app.services.fingerprinter import FpcalcFingerprinter, probe_fpcalc_version
 from tests.audio_fixtures import _ff
 from tests.identity_worker_fixtures import make_db
+from tests.rows import must
 
 pytestmark = [pytest.mark.requires_fpcalc, pytest.mark.requires_ffmpeg]
 
@@ -126,7 +127,9 @@ def test_copies_with_3_5_to_6_s_more_lead_in_are_suggested_and_7_5_s_is_not_comp
     # 7.5 s is beyond max(7 s, 2% of 207.5 s): never compared.
     assert set(found) == {"lead3500", "lead4000", "lead5000", "lead6000"}
     assert found["lead3500"] == found["lead4000"] == ("fingerprint", "strong")  # 0.951, 0.944
-    assert all(m.kind == "fingerprint" and m.score >= 0.85 for m in report.matches)  # 0.930, 0.917
+    assert all(
+        m.kind == "fingerprint" and must(m.score) >= 0.85 for m in report.matches
+    )  # 0.930, 0.917
 
 
 @pytest.mark.parametrize(
@@ -135,10 +138,16 @@ def test_copies_with_3_5_to_6_s_more_lead_in_are_suggested_and_7_5_s_is_not_comp
 def test_the_best_alignment_is_where_the_lengths_point(prints, name, items):
     plain, copy = prints["plain"], prints[name]
 
-    result = compare_fingerprints(
-        plain.items, copy.items, PARAMS, duration_a_s=plain.duration_s, duration_b_s=copy.duration_s
+    result = must(
+        compare_fingerprints(
+            plain.items,
+            copy.items,
+            PARAMS,
+            duration_a_s=plain.duration_s,
+            duration_b_s=copy.duration_s,
+        )
     )
-    without_lengths = compare_fingerprints(plain.items, copy.items, PARAMS)
+    without_lengths = must(compare_fingerprints(plain.items, copy.items, PARAMS))
 
     assert abs(result.offset - items) <= 1
     # The search around 0 alone does not see it as the same recording.

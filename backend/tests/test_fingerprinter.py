@@ -46,6 +46,7 @@ from app.services.fingerprinter import (
     probe_fpcalc_version,
     unpack_fingerprint,
 )
+from tests.rows import must
 from tests.tool_stand_ins import CaptureRunner
 
 U32_MAX = 0xFFFFFFFF
@@ -120,9 +121,11 @@ def test_result_types_are_immutable_values():
     assert raw == RawFingerprint(items=(1, 2), duration_s=30.0)
     assert failure == FingerprintFailure(reason="timeout")
     with pytest.raises(AttributeError):
-        raw.items = ()  # type: ignore[misc]
+        # Reason: the test checks that assigning to a frozen field raises.
+        raw.items = ()  # pyright: ignore[reportAttributeAccessIssue]
     with pytest.raises(AttributeError):
-        failure.reason = "x"  # type: ignore[misc]
+        # Reason: the test checks that assigning to a frozen field raises.
+        failure.reason = "x"  # pyright: ignore[reportAttributeAccessIssue]
 
 
 # --- classification ----------------------------------------------
@@ -769,7 +772,9 @@ def test_fpcalc_path_wins_over_path(clean_env, path_dir, version_runner, tmp_pat
     configured = _executable(tmp_path / "tools" / "fpcalc-1.6")
     version_runner.answers[str(configured)] = _ok(VERSION_162)
 
-    fp = detect_fingerprinter(_settings(audio_fingerprint_backend=mode, fpcalc_path=configured))
+    fp = must(
+        detect_fingerprinter(_settings(audio_fingerprint_backend=mode, fpcalc_path=configured))
+    )
 
     assert fp.executable == str(configured)
     [(cmd, _)] = version_runner.calls
@@ -782,7 +787,7 @@ def test_fpcalc_path_is_an_executable_path_never_a_shell_string(
     configured = _executable(tmp_path / "odd dir; touch pwned" / "fp calc $(x)")
     version_runner.answers[str(configured)] = _ok(VERSION_162)
 
-    fp = detect_fingerprinter(_settings(fpcalc_path=configured))
+    fp = must(detect_fingerprinter(_settings(fpcalc_path=configured)))
 
     assert fp.executable == str(configured)
     [(cmd, _)] = version_runner.calls
@@ -796,7 +801,7 @@ def test_a_relative_fpcalc_path_is_made_absolute(
     version_runner.answers[str(configured)] = _ok(VERSION_162)
     monkeypatch.chdir(tmp_path)
 
-    fp = detect_fingerprinter(_settings(fpcalc_path=Path("tools/fpcalc")))
+    fp = must(detect_fingerprinter(_settings(fpcalc_path=Path("tools/fpcalc"))))
 
     assert fp.executable == str(configured)
 
@@ -934,6 +939,6 @@ def test_fpcalc_found_through_a_relative_path_entry_is_made_absolute(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PATH", "relbin")
 
-    fp = detect_fingerprinter(_settings())
+    fp = must(detect_fingerprinter(_settings()))
 
     assert fp.executable == str(exe)

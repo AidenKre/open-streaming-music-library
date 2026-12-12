@@ -24,6 +24,7 @@ from app.auth.sessions import (
 from tests.auth_helpers import create_session, sha256_hex
 from tests.database_fixtures import plain_database
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.sqlite_helpers import sql_rows
 
 
@@ -96,13 +97,13 @@ def test_the_lookup_carries_the_folder_the_users_row_names_at_that_lookup(db):
     # read, so it must be read afresh each time, never remembered.
     user_id = add_test_user(db, "sam")
     tokens = create_session(db, user_id)
-    assert _lookup(db, tokens.token).library_folder == "sam"
-    assert _lookup_media(db, tokens.media_token).library_folder == "sam"
+    assert must(_lookup(db, tokens.token)).library_folder == "sam"
+    assert must(_lookup_media(db, tokens.media_token)).library_folder == "sam"
 
     sql_rows(db, "UPDATE users SET library_folder = 'sam-2' WHERE id = ?", (user_id,))
 
-    assert _lookup(db, tokens.token).library_folder == "sam-2"
-    assert _lookup_media(db, tokens.media_token).library_folder == "sam-2"
+    assert must(_lookup(db, tokens.token)).library_folder == "sam-2"
+    assert must(_lookup_media(db, tokens.media_token)).library_folder == "sam-2"
 
 
 @pytest.mark.parametrize("token", ["", "unknown-token", "x" * 43])
@@ -139,7 +140,7 @@ def test_one_users_flag_leaves_another_users_session_alone(db):
     sql_rows(db, "UPDATE users SET disabled_at = 5 WHERE id = ?", (sam,))
 
     assert _lookup(db, sams.token) is None
-    assert _lookup(db, alexs.token).user_id == alex
+    assert must(_lookup(db, alexs.token)).user_id == alex
 
 
 def test_the_lookup_runs_off_the_event_loop_thread(db, monkeypatch):
@@ -196,7 +197,7 @@ def test_revoking_one_session_leaves_the_users_other_sessions(db):
     revoke_session_hash(db, hash_token(first.token))
 
     assert _lookup(db, first.token) is None
-    assert _lookup(db, second.token).user_id == user_id
+    assert must(_lookup(db, second.token)).user_id == user_id
 
 
 # ── media-token lookup (``?access_token=`` on media GETs) ────────────────────
@@ -241,7 +242,7 @@ def test_revoking_the_session_rejects_its_media_token_too(db):
     revoke_session_hash(db, hash_token(first.token))
 
     assert _lookup_media(db, first.media_token) is None
-    assert _lookup_media(db, second.media_token).user_id == user_id
+    assert must(_lookup_media(db, second.media_token)).user_id == user_id
 
 
 @pytest.mark.parametrize("column", ["disabled_at", "deleting_at"])

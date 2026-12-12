@@ -24,6 +24,7 @@ from app.core import job_runtime
 from app.core.bounded_body import BodyTooLarge, capped_chunks
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_dir
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import (
     MAKE_FOLDER_IN_IT,
@@ -329,12 +330,12 @@ async def _current_item(library, item_uuid: str) -> dict | None:
     return await to_thread.run_sync(library.get_upload_item, item_uuid)
 
 
-def _retried_while_busy(function):
+def _retried_while_busy[T](function: Callable[..., T]) -> Callable[..., T]:
     """A blocking call tried ``COMPLETE_RECEIPT_TRIES`` times in all while it
     raises a busy error, sleeping between tries; any other error, or the last
     busy one, is raised. Runs in a worker thread, never on the event loop."""
 
-    def run(*args, **kwargs):
+    def run(*args, **kwargs) -> T:
         for attempt in range(COMPLETE_RECEIPT_TRIES):
             try:
                 return function(*args, **kwargs)
@@ -342,16 +343,17 @@ def _retried_while_busy(function):
                 if not is_sqlite_busy(exc) or attempt == COMPLETE_RECEIPT_TRIES - 1:
                     raise
             time.sleep(COMPLETE_RECEIPT_RETRY_S)
-        return None
+        raise RuntimeError("COMPLETE_RECEIPT_TRIES is at least 1")
 
     return run
 
 
-async def _shielded(function, *args, **kwargs):
+async def _shielded[T](function: Callable[..., T], *args, **kwargs) -> T:
     """Run a blocking call to completion even if this task is cancelled, so
     its result (a claim, a reservation, a commit) is never lost."""
     with anyio.CancelScope(shield=True):
         return await to_thread.run_sync(lambda: function(*args, **kwargs))
+    raise RuntimeError("a shielded scope ended without its call's result")
 
 
 _END = object()
@@ -442,7 +444,7 @@ class _Receipt:
         self.library = library
         self.item_uuid = item_uuid
         self.now = now
-        self.start = None
+        self.start: float | None = None
         self.slot: TransferSlot | None = None
         self.reservation_id: int | None = None
         self.claimed = False
@@ -452,7 +454,7 @@ class _Receipt:
         self.handle: Any = None
         # The file call in progress (None between calls), for the operator's line.
         self.current_step: str | None = None
-        self.token_key = None
+        self.token_key: tuple[int, str] | None = None
         self.committed = False
         self.outcome = INTERRUPTED
         self._finished = False
@@ -482,7 +484,8 @@ class _Receipt:
             or self.current_step is None
         ):
             return
-        key = (self.current_step, errno.errorcode.get(exc.errno, "unknown error"))
+        name = None if exc.errno is None else errno.errorcode.get(exc.errno)
+        key = (self.current_step, name or "unknown error")
         if key in self.runtime.write_failures_logged:
             return
         self.runtime.write_failures_logged.add(key)
@@ -556,7 +559,8 @@ class _Receipt:
             if self.part is not None:
                 part_left = not await self._removed("remove_part", self.part)
             if self.source_created and not self.committed:
-                source_left = not await self._removed("remove_source", self.source)
+                source = not_none(self.source, "the source path")
+                source_left = not await self._removed("remove_source", source)
             cleaned = not (part_left or source_left)
             end = self.outcome
             if not cleaned:
@@ -598,9 +602,11 @@ class _Receipt:
     def _hand_late(self, end_write, exc: Exception, reservation_id, *, ended: bool = False) -> None:
         """The refused closing write (``ended``: only its release) is done later by the list."""
         line = (_release_refused_line if ended else _end_refused_line)(exc)
-        if line is not None and self.runtime.waiting_work is not None:
+        waiting = self.runtime.waiting_work
+        if line is not None and waiting is not None:
             _LateEnd(
                 self.runtime,
+                waiting,
                 self.library.owner_id,
                 self.item_uuid,
                 end_write,
@@ -646,6 +652,7 @@ class _LateEnd:
     def __init__(
         self,
         runtime: ReceiptRuntime,
+        waiting: WaitingWork,
         owner_id,
         item_uuid: str,
         end_write,
@@ -655,7 +662,7 @@ class _LateEnd:
         part_path: str | None = None,
         ended: bool = False,
     ):
-        self._waiting = runtime.waiting_work
+        self._waiting = waiting
         self._ledger = runtime.ledger
         self._end_write = end_write
         self._reservation_id = reservation_id
@@ -775,7 +782,7 @@ async def _verify_content(
         raise error from None
     finally:
         await receipt.finish()
-    return await _current_item(library, item_uuid)
+    return not_none(await _current_item(library, item_uuid), "the received item")
 
 
 def _refusal_for_state(state: str | None) -> UploadError:
@@ -873,7 +880,7 @@ async def _receive_allocated(
         raise error from None
     finally:
         await receipt.finish()
-    return await _current_item(library, item_uuid)
+    return not_none(await _current_item(library, item_uuid), "the received item")
 
 
 async def _reserve(runtime, library, item_uuid: str, expected_bytes: int) -> int:
@@ -936,7 +943,7 @@ async def _write_part(
 
     hasher = hashlib.sha256()
     received = 0
-    last_persisted = receipt.start
+    last_persisted = not_none(receipt.start, "the claim's start")
 
     async def write(block: bytes) -> None:
         nonlocal received, last_persisted

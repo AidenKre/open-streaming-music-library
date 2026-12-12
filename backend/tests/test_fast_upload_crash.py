@@ -16,6 +16,7 @@ from app.services.upload_publish import SimulatedCrash
 from app.services.upload_receipt import remove_verified as upload_receipt_remove
 from app.services.upload_recovery import reconcile_upload_commits
 from tests.identity_worker_fixtures import add_track, sql
+from tests.rows import must
 from tests.upload_commit_fixtures import (
     FakeArt,
     FakeCoverArt,
@@ -81,7 +82,7 @@ class _Seam:
     def __call__(self, name):
         self.points.append(name)
         if name == self.effect_at and "effect" not in self.seen:
-            self.seen["effect"] = self.effect()
+            self.seen["effect"] = must(self.effect)()
         if name == self.crash_at:
             raise SimulatedCrash(name)
 

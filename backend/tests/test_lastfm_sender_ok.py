@@ -16,6 +16,7 @@ from tests.lastfm_sender_rig import (
     rows,
     sent,
 )
+from tests.rows import must
 
 T1, T2, T3 = NOW_S - 300, NOW_S - 200, NOW_S - 100
 
@@ -25,7 +26,7 @@ def _three(rig, owner):
 
 
 def _outcomes(rig, uuids):
-    return [(row(rig, u)["status"], row(rig, u)["result_code"]) for u in uuids]
+    return [(must(row(rig, u))["status"], must(row(rig, u))["result_code"]) for u in uuids]
 
 
 def test_ignored_rows_keep_lastfms_code_and_the_others_are_sent(rig, ana):
@@ -37,7 +38,7 @@ def test_ignored_rows_keep_lastfms_code_and_the_others_are_sent(rig, ana):
     rig.sender.run_pass()
 
     assert _outcomes(rig, uuids) == [("sent", None), ("ignored", "1"), ("sent", None)]
-    assert {row(rig, u)["done_at"] for u in uuids} == {WALL_MS}
+    assert {must(row(rig, u))["done_at"] for u in uuids} == {WALL_MS}
 
 
 def test_a_reordered_reply_is_matched_by_timestamp(rig, ana):
@@ -98,7 +99,7 @@ def test_an_unreadable_ignored_code_is_ignored_with_code_unknown(rig, ana):
 
 def test_corrected_names_in_the_reply_are_never_stored(rig, ana):
     only = queue_row(rig, ana, listened_at_s=T1, artist="Artist", track="Original")
-    before = row(rig, only)["payload"]
+    before = must(row(rig, only))["payload"]
     corrected = (
         '<lfm status="ok"><scrobbles accepted="1" ignored="0"><scrobble>'
         '<track corrected="1">Corrected</track><artist corrected="1">Other</artist>'
@@ -109,8 +110,8 @@ def test_corrected_names_in_the_reply_are_never_stored(rig, ana):
 
     rig.sender.run_pass()
 
-    assert row(rig, only)["status"] == "sent"
-    assert row(rig, only)["payload"] == before
+    assert must(row(rig, only))["status"] == "sent"
+    assert must(row(rig, only))["payload"] == before
     assert json.loads(before)["track"] == "Original"
 
 
@@ -169,7 +170,7 @@ def test_an_answer_only_settles_rows_still_pending(rig, ana):
     rig.sender.run_pass()
 
     assert _outcomes(rig, uuids) == [("dropped", "too_old"), ("sent", None), ("sent", None)]
-    assert row(rig, uuids[0])["done_at"] == 1
+    assert must(row(rig, uuids[0]))["done_at"] == 1
 
 
 @pytest.mark.parametrize("code", [1000, 123456789012345678901234567890, -1])

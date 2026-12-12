@@ -9,6 +9,7 @@ hard delete follows.
 import pytest
 
 from app.database import table_registry as registry
+from tests.rows import must
 from tests.schema_fixtures import schema_template  # noqa: F401  (the fixture conn is built from)
 
 
@@ -85,7 +86,7 @@ def test_every_table_in_the_schema_has_a_class(conn):
     ],
 )
 def test_the_spec_classification(table, kind):
-    assert registry.classify(table).kind == kind
+    assert must(registry.classify(table)).kind == kind
 
 
 @pytest.mark.parametrize(
@@ -102,7 +103,7 @@ def test_the_spec_classification(table, kind):
     ],
 )
 def test_owned_through_entries_name_their_parent(child, parent):
-    assert registry.classify(child).parent == parent
+    assert must(registry.classify(child)).parent == parent
 
 
 def test_an_unclassified_table_fails_verification(conn):
@@ -270,7 +271,7 @@ def test_the_delete_order_covers_exactly_the_per_user_tables(conn):
         table
         for table in _tables(conn)
         if registry.classify(table) is not None
-        and registry.classify(table).kind
+        and must(registry.classify(table)).kind
         in (
             registry.OWNER_TABLE,
             registry.OWNED_BY_USER_ID,

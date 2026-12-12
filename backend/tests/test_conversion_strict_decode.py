@@ -47,6 +47,7 @@ from app.services.metadata import write_metadata_tags
 from app.services.transcoder import TranscodeResult, transcode
 from tests.identity_conversion_fixtures import _settled
 from tests.identity_rows import _identity
+from tests.rows import must
 from tests.sqlite_helpers import sql_exec
 from tests.tool_call_capture import bound_to, tool_call
 from tests.tool_stand_ins import copying_tags
@@ -412,7 +413,7 @@ def test_a_damaged_original_refuses_a_lossless_conversion_before_any_work(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", DAMAGED_TEXT)
     assert SOURCE_DAMAGED_ERROR == DAMAGED_TEXT
     assert order.events == ["strict decode"]  # no source hash, no transcode
@@ -428,7 +429,7 @@ def test_a_healthy_original_is_decoded_strictly_once_before_the_hash_and_the_tra
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("done", None)
     assert order.events == ["strict decode", "source hash", "transcode"]
     [(path, kwargs)] = order.strict_calls
@@ -439,7 +440,7 @@ def test_a_healthy_original_is_decoded_strictly_once_before_the_hash_and_the_tra
         True,
     )
     # The audio check itself is unchanged: verified, so the fingerprint is kept.
-    assert _identity(db, track.uuid_id)["fp_state"] == "current"
+    assert must(_identity(db, track.uuid_id))["fp_state"] == "current"
 
 
 @pytest.mark.parametrize(
@@ -458,7 +459,7 @@ def test_a_conversion_outside_the_lossless_check_never_decodes_strictly(
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "done"
+    assert must(db.get_conversion_job(job_id))["status"] == "done"
     assert order.strict_calls == []
 
 
@@ -474,8 +475,8 @@ def test_a_strict_decode_that_cannot_run_lets_the_checked_conversion_go_ahead(
     conv._run_submitted(coordinator)
 
     assert (
-        db.get_conversion_job(job_id)["status"],
-        db.get_conversion_job(job_id)["error_text"],
+        must(db.get_conversion_job(job_id))["status"],
+        must(db.get_conversion_job(job_id))["error_text"],
     ) == ("done", None)
     assert any(
         r.name == LOGGER
@@ -485,7 +486,7 @@ def test_a_strict_decode_that_cannot_run_lets_the_checked_conversion_go_ahead(
     )
     # The hash check still ran and passed (fingerprint kept as verified unchanged).
     assert order.events == ["strict decode", "source hash", "transcode"]
-    assert _identity(db, track.uuid_id)["fp_state"] == "current"
+    assert must(_identity(db, track.uuid_id))["fp_state"] == "current"
 
 
 def test_a_killed_strict_decode_stops_the_job_and_keeps_the_original(tmp_path, monkeypatch, audio):
@@ -496,7 +497,7 @@ def test_a_killed_strict_decode_stops_the_job_and_keeps_the_original(tmp_path, m
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", AUDIO_CHECK_STOPPED_ERROR)
     assert order.events == ["strict decode"]
     _assert_nothing_changed(db, track, source, original, before, tmp_path)
@@ -519,7 +520,7 @@ def test_a_cancel_during_the_strict_decode_ends_cancelled_with_the_original_kept
 
     conv._run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "cancelled"
+    assert must(db.get_conversion_job(job_id))["status"] == "cancelled"
     assert order.events == ["strict decode"]
     _assert_nothing_changed(db, track, source, original, before, tmp_path)
 
@@ -686,13 +687,13 @@ def test_a_healthy_flac_with_a_trailing_tag_or_padding_converts(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("done", None)
     assert order.events == ["strict decode", "strict decode", "source hash", "transcode"]
     assert order.strict_calls[1][1]["audio_end"] == trailed["good_size"]
     assert order.strict_calls[1][0] == source  # the original, read in place
     # The audio check passed: the trailer is not audio.
-    assert _identity(db, track.uuid_id)["fp_state"] == "current"
+    assert must(_identity(db, track.uuid_id))["fp_state"] == "current"
     converted = source.with_suffix(".m4a")
     assert converted.is_file() and not source.exists()
     assert ID3V1 not in converted.read_bytes()  # the trailer is not carried over
@@ -716,7 +717,7 @@ def test_damaged_audio_or_an_unknown_trailer_is_still_refused(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", DAMAGED_TEXT)
     assert order.events == ["strict decode"] * strict_runs
     _assert_nothing_changed(db, track, source, original, before, tmp_path)
@@ -740,7 +741,7 @@ def test_a_wav_cut_mid_sample_is_refused_as_damaged(tmp_path, monkeypatch, trail
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", DAMAGED_TEXT)
     assert order.events == ["strict decode"]
     assert looked_for_trailers == []  # the retry is for a FLAC only
@@ -774,7 +775,7 @@ def test_a_retry_that_cannot_run_keeps_the_first_verdict(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == outcome
     assert [k.get("audio_end") for _, k in order.strict_calls] == [None, trailed["good_size"]]
 
@@ -946,10 +947,10 @@ def test_a_healthy_flac_whose_last_crc_byte_is_zero_converts_with_a_trailer(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("done", None)
     assert order.strict_calls[-1][1]["audio_end"] == zero_crc["size"]
-    assert _identity(db, track.uuid_id)["fp_state"] == "current"  # the audio check passed
+    assert must(_identity(db, track.uuid_id))["fp_state"] == "current"  # the audio check passed
 
 
 def test_damaged_audio_whose_last_crc_byte_is_zero_is_still_refused(
@@ -962,6 +963,6 @@ def test_damaged_audio_whose_last_crc_byte_is_zero_is_still_refused(
 
     conv._run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", DAMAGED_TEXT)
     _assert_nothing_changed(db, track, source, original, before, tmp_path)

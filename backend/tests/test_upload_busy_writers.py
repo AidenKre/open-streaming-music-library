@@ -26,6 +26,7 @@ from app.services.audio_identity import FingerprintIdentity
 from app.services.duplicate_detection import MatcherParams
 from tests.fingerprint_fixtures import pin_matcher_settings, random_print
 from tests.generated_rows import fill_user
+from tests.rows import must
 from tests.upload_validation_fixtures import (
     BOOT,
     FINGERPRINTER,
@@ -279,7 +280,7 @@ def test_history_progress_and_durable_writes_finish_beside_a_full_set_of_checker
     for item in staged:
         row = item_row(db, item)
         assert (row["state"], row["lease_boot_id"]) == ("review_ready", None)
-        assert report_of(db, item)["status"] == "complete"
+        assert must(report_of(db, item))["status"] == "complete"
     assert inserted == [event.event_uuid]
     assert progressed is True
     row = item_row(db, receiving)

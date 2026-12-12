@@ -13,6 +13,7 @@ from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed, probe_upload
 from tests.database_fixtures import plain_database
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.test_uploads_api import allocate, batch, uid
 from tests.tool_call_capture import tool_call
 from tests.upload_test_fixtures import second_user
@@ -147,9 +148,12 @@ def test_both_users_items_are_validated_each_as_their_own(pair_db):
 
     for staged in (mine, theirs):
         assert item_row(db, staged)["state"] == "review_ready"
-        assert identity_row(db, staged)["owner_id"] == staged["owner_id"]
-        assert report_of(db, staged)["matches"] == []  # never each other
-    assert identity_row(db, mine)["exact_digest"] != identity_row(db, theirs)["exact_digest"]
+        assert must(identity_row(db, staged))["owner_id"] == staged["owner_id"]
+        assert must(report_of(db, staged))["matches"] == []  # never each other
+    assert (
+        must(identity_row(db, mine))["exact_digest"]
+        != must(identity_row(db, theirs))["exact_digest"]
+    )
 
 
 def test_one_users_failure_never_touches_the_others_item(pair_db):
@@ -318,4 +322,4 @@ def test_the_check_reads_back_the_callers_own_identity(pair_db):
 
     make_worker(db, root).process_one()
 
-    assert [m["id"] for m in report_of(db, theirs)["matches"]] == [track]
+    assert [m["id"] for m in must(report_of(db, theirs))["matches"]] == [track]

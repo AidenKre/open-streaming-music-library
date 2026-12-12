@@ -11,11 +11,12 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from app.config import Settings
 from app.core.disk_full import is_disk_full
 from app.core.fast_upload import ExactMatchTags, FastDecision
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.upload_states import HoldReason
@@ -101,7 +102,7 @@ PROBE_MAX_STDOUT_BYTES = METADATA_PROBE_MAX_STDOUT_BYTES
 # (ffprobe format_name, codec_name) -> MIME. The server's probe is the only
 # authority: the filename and the client's content type are never consulted.
 _MP4_FORMAT = "mov,mp4,m4a,3gp,3g2,mj2"
-_SUPPORTED_MIME = {
+_SUPPORTED_MIME: dict[tuple[str | None, str | None], str] = {
     ("flac", "flac"): "audio/flac",
     ("mp3", "mp3"): "audio/mpeg",
     ("wav", "pcm_s16le"): "audio/wav",
@@ -159,7 +160,7 @@ def validation_token_key(owner_id, item_uuid):
     return ("upload-validation", owner_id, item_uuid)
 
 
-def _fail_for_reason(reason):
+def _fail_for_reason(reason) -> NoReturn:
     if reason == REASON_KILLED:
         raise ValidationInterrupted()
     if reason == REASON_TIMEOUT:
@@ -400,9 +401,8 @@ def _fingerprint_second_look(
         other = staged.identity.fingerprint
         if not isinstance(other, FingerprintIdentity) or other.state != "current":
             continue
-        hit = _compare_prints(
-            subject, prepared, other.algorithm, other.duration_s, other.items, params
-        )
+        other_s = not_none(other.duration_s, "a current print's duration")
+        hit = _compare_prints(subject, prepared, other.algorithm, other_s, other.items, params)
         if hit is not None:
             found.append(DuplicateMatch(staged.ref, "fingerprint", hit[0], hit[1]))
     return found
@@ -483,13 +483,17 @@ class UploadValidationWorker(PooledPollingWorker):
         identity_worker_enabled: bool = True,
         waiting_work=None,
     ):
-        if pool is not None and (sources is None or turns is None):
+        if pool is None:
+            level = WorkLevel.BULK
+        elif sources is None or turns is None:
             raise ValueError("a pooled upload checker needs the shared sources and turns")
+        else:
+            level = sources["upload_check"]
         super().__init__(
             pool=pool,
             source=WorkSource.UPLOAD_CHECK,
             instance=instance,
-            level=sources["upload_check"] if pool is not None else WorkLevel.BULK,
+            level=level,
             idle_poll_s=idle_poll_s,
             kill_registry=registry,
         )
@@ -609,7 +613,7 @@ class UploadValidationWorker(PooledPollingWorker):
                 matches=tuple(sorted(exact_matches, key=_rank_key)),
             )
         # One comparison loop at a time: the matcher token, taken under the slot.
-        token = self.pool.matcher_token if self.slot is not None else None
+        token = self.live_pool().matcher_token if self.slot is not None else None
         if token is not None and not token.take(self._token_wait_stops):
             raise ValidationInterrupted("stopped while waiting for the matcher token")
         unavailable = False
@@ -619,7 +623,9 @@ class UploadValidationWorker(PooledPollingWorker):
                     conn, identity.fingerprint, owner, frozenset(), extra_subjects(), self._params
                 )
             else:
-                found, unavailable = self._matches_from_helper(owner, item, identity)
+                found, unavailable = self._matches_from_helper(
+                    self._matching_helper, owner, item, identity
+                )
             fp_matches = [m for m in found if m.subject not in seen]
         finally:
             if token is not None:
@@ -634,7 +640,9 @@ class UploadValidationWorker(PooledPollingWorker):
             matches=tuple(sorted(exact_matches + fp_matches, key=_rank_key)),
         )
 
-    def _matches_from_helper(self, owner: int, item: str, identity: AudioIdentity):
+    def _matches_from_helper(
+        self, helper: MatchingHelper, owner: int, item: str, identity: AudioIdentity
+    ):
         """The fingerprint matches from the helper, and whether the request
         failed. The caller holds the matcher token. The helper reads the owner's
         waiting prints itself, so only this item's print is sent."""
@@ -642,7 +650,7 @@ class UploadValidationWorker(PooledPollingWorker):
         if not isinstance(subject, FingerprintIdentity) or subject.state != "current":
             return [], False
         try:
-            return self._matching_helper.match(
+            return helper.match(
                 owner_id=owner,
                 subject_print=subject,
                 params=self._params,
@@ -964,7 +972,7 @@ class UploadValidationWorker(PooledPollingWorker):
             magic = handle.read(4)
         if magic in _ZIP_MAGIC:
             if self._zip_handler is not None:
-                return self._expand(claimed, token, slot)
+                return self._expand(claimed, token, slot, self._zip_handler)
             return self._safe_fail(claimed, upload_errors.upload_archive_unsupported(), path)
         detected = self._process_step(self._probe_step, path, job_id=job_id, slot=slot)
         if (why := self._unfinished(token)) is not None:
@@ -996,14 +1004,15 @@ class UploadValidationWorker(PooledPollingWorker):
             return CheckOutcome.COMMITTING
         return CheckOutcome.REVIEW_READY
 
-    def _expand(self, claimed, token, slot):
+    def _expand(self, claimed, token, slot, zip_handler):
         """A claimed ZIP: take an unpack slot without waiting and without a pool slot. With
         none free the step ends ``busy`` (not work done): the item stays ``validating`` and
         the check queue passes it over until a slot is released. With one, unpack at bulk
         level under one pool slot. The unpack slot is released on every path."""
         from app.services import upload_zip  # upload_zip imports this module
 
-        taken, refused = None, False
+        taken: upload_zip.UnpackSlots | None = None
+        refused = False
         source = self._sources.get("upload_check") if self._sources is not None else None
 
         def between(should_stop):
@@ -1033,8 +1042,10 @@ class UploadValidationWorker(PooledPollingWorker):
                     self._zip_given_back = True
                 return unfinished or CheckOutcome.BUSY
             return self._unfinished(token) or CheckOutcome.INTERRUPTED
+        # Granted: ``between`` took an unpack slot.
+        taken = not_none(taken, "the unpack slot")
         try:
-            return self._zip_handler(claimed, token=token, stopping=self._stop.is_set)
+            return zip_handler(claimed, token=token, stopping=self._stop.is_set)
         finally:
             taken.release()
 
@@ -1082,7 +1093,7 @@ class UploadValidationWorker(PooledPollingWorker):
             log.warning("upload validation failure not recorded: %s", type(e).__name__)
             outcome = CheckOutcome.ERROR
         if self._unrecorded.pop(key, None) is not None:
-            self.waiting_work.forget(key)
+            self._waiting().forget(key)
         return outcome
 
     def _record_late(self, key) -> None:

@@ -15,6 +15,7 @@ from tests.lastfm_sender_rig import (
     row,
     rows,
 )
+from tests.rows import must
 
 T1, T2 = NOW_S - 200, NOW_S - 100
 
@@ -41,7 +42,8 @@ def test_a_try_later_answer_keeps_the_rows_pending_with_one_more_attempt(rig, an
     assert rig.sender.run_pass() is True
 
     assert [
-        (row(rig, u)["status"], row(rig, u)["attempts"], row(rig, u)["done_at"]) for u in uuids
+        (must(row(rig, u))["status"], must(row(rig, u))["attempts"], must(row(rig, u))["done_at"])
+        for u in uuids
     ] == [
         ("pending", 1, None),
         ("pending", 4, None),
@@ -57,7 +59,10 @@ def test_a_failure_to_connect_at_all_costs_no_attempt(rig, ana, error):
 
     rig.sender.run_pass()
 
-    assert (row(rig, pending)["status"], row(rig, pending)["attempts"]) == ("pending", 9)
+    assert (must(row(rig, pending))["status"], must(row(rig, pending))["attempts"]) == (
+        "pending",
+        9,
+    )
 
 
 def test_the_tenth_try_drops_the_row_as_too_many_tries(rig, ana):
@@ -67,8 +72,8 @@ def test_the_tenth_try_drops_the_row_as_too_many_tries(rig, ana):
 
     rig.sender.run_pass()
 
-    assert (row(rig, ninth)["status"], row(rig, ninth)["attempts"]) == ("pending", 9)
-    dropped = row(rig, tenth)
+    assert (must(row(rig, ninth))["status"], must(row(rig, ninth))["attempts"]) == ("pending", 9)
+    dropped = must(row(rig, tenth))
     assert (dropped["status"], dropped["result_code"], dropped["attempts"], dropped["done_at"]) == (
         "dropped",
         "too_many_tries",
@@ -84,7 +89,7 @@ def test_ten_try_later_answers_in_a_row_drop_a_row_and_nothing_more_is_sent_for_
         rig.sender.run_pass()
 
     assert len(rig.fake.requests) == 10
-    assert (row(rig, pending)["status"], row(rig, pending)["result_code"]) == (
+    assert (must(row(rig, pending))["status"], must(row(rig, pending))["result_code"]) == (
         "dropped",
         "too_many_tries",
     )

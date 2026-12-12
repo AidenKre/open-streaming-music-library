@@ -205,7 +205,9 @@ def _storage(db_path: Path, work: Path) -> dict:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    from app.core.invariant import not_none
+
+    ap = argparse.ArgumentParser(description=not_none(__doc__, "the docstring").splitlines()[0])
     ap.add_argument("--workdir", required=True)
     ap.add_argument("--tracks", type=int, default=50000)
     ap.add_argument("--queries", type=int, default=200)

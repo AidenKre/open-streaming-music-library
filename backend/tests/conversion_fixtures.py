@@ -7,7 +7,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from app.database.database import Database, DatabaseContext
+from app.database.database import DatabaseContext
 from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
@@ -16,6 +16,7 @@ from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.storage_ledger import StorageLedger
 from app.services.track_locks import TrackLocks
 from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 
 _INIT_SQL = Path(__file__).parent.parent / "app" / "database" / "init.sql"
 _ALL_CODECS = frozenset({"aac", "alac", "flac", "mp3"})
@@ -40,7 +41,7 @@ def _make_audio(path: Path, codec: str = "flac", **tags) -> None:
     _ffmpeg(*cmd, str(path))
 
 
-def _db(tmp_path: Path) -> Database:
+def _db(tmp_path: Path) -> OwnedTestDatabase:
     db = OwnedTestDatabase(
         context=DatabaseContext(database_path=tmp_path / "database.db", init_sql_path=_INIT_SQL)
     )
@@ -49,7 +50,7 @@ def _db(tmp_path: Path) -> Database:
 
 
 def _add_track(
-    db: Database,
+    db: OwnedTestDatabase,
     file_path: Path,
     codec: str = "flac",
     bitrate_kbps: float = 1000.0,
@@ -79,7 +80,9 @@ def _root(tmp_path: Path) -> Path:
 
 def _lib(orch: ConversionOrchestrator) -> Library:
     """The test owner's Library (request-path services take one per call)."""
-    return Library(orch.database, orch.database.owner_id, root=_root(orch.music_library_dir))
+    db = orch.database
+    assert isinstance(db, OwnedTestDatabase)
+    return Library(db, db.owner_id, root=_root(orch.music_library_dir))
 
 
 class _FakeSlot:
@@ -138,8 +141,10 @@ def _staging_files(tmp_path: Path) -> list[str]:
     return sorted(p.name for p in staging.iterdir()) if staging.is_dir() else []
 
 
-def _assert_track_untouched(db: Database, before: Track, source: Path, original: bytes) -> None:
-    after = db.get_track_by_uuid(before.uuid_id)
+def _assert_track_untouched(
+    db: OwnedTestDatabase, before: Track, source: Path, original: bytes
+) -> None:
+    after = must(db.get_track_by_uuid(before.uuid_id))
     assert after.metadata.codec == before.metadata.codec
     assert str(after.file_path) == str(before.file_path)
     assert after.revision == before.revision

@@ -51,6 +51,7 @@ from app.services.recovery_audio import (
     leftover_verdict,
     read_audio,
 )
+from tests.rows import must
 from tests.tool_call_capture import tool_call
 from tests.tool_stand_ins import CaptureRunner
 from tests.track_editor_fixtures import _add_track, _db
@@ -170,7 +171,7 @@ def test_a_decodable_file_reads_with_its_metadata_and_exact_hash(tmp_path, monke
     reading = read_audio(path)
 
     assert reading.probe == PROBE_OK
-    assert reading.metadata.codec == "flac" and reading.metadata.title == "Song"
+    assert must(reading.metadata).codec == "flac" and must(reading.metadata).title == "Song"
     assert isinstance(reading.exact, ExactAudioHash)
     assert reading.exact.kind == "pcm_sha256" and reading.exact.digest == _DIGEST
     assert probes.calls[0][1]["timeout_s"] == RECOVERY_PROBE_TIMEOUT_S
@@ -212,7 +213,9 @@ def test_two_tag_versions_of_the_same_audio_hash_equal_and_other_audio_does_not(
         ),
     )
 
-    assert read_audio(a).metadata.title == "One" and read_audio(b).metadata.title == "Two"
+    assert (
+        must(read_audio(a).metadata).title == "One" and must(read_audio(b).metadata).title == "Two"
+    )
     assert leftover_verdict(read_audio(b), read_audio(a)) == REDUNDANT
     assert leftover_verdict(read_audio(c), read_audio(a)) == MAKE_TRACK
 
@@ -344,7 +347,7 @@ def test_a_library_file_becomes_a_track_where_it_lies(tmp_path):
     new_uuid = org.register_in_place(path, meta, identity=None)
 
     assert path.read_bytes() == b"leftover"  # never moved
-    track = db.get_track_by_uuid(new_uuid)
+    track = must(db.get_track_by_uuid(new_uuid))
     assert str(track.file_path) == str(path)
     assert track.metadata.title == "Leftover" and track.metadata.codec == "flac"
 
@@ -385,21 +388,23 @@ def test_refreshing_the_columns_can_point_the_track_at_another_file(tmp_path):
     old = tmp_path / "owner" / "song.m4a"
     new = tmp_path / "owner" / "song.flac"
     track = _add_track(db, old, "T", "Art")
-    before = db.get_track_by_uuid(track.uuid_id).revision
+    before = must(db.get_track_by_uuid(track.uuid_id)).revision
 
-    revision = db.refresh_track_audio_properties(
-        track.uuid_id,
-        codec="flac",
-        bitrate_kbps=900.0,
-        sample_rate_hz=48000,
-        channels=1,
-        duration=None,
-        file_path=str(new),
-        owner_id=db.owner_id,
-        file_size=None,
+    revision = must(
+        db.refresh_track_audio_properties(
+            track.uuid_id,
+            codec="flac",
+            bitrate_kbps=900.0,
+            sample_rate_hz=48000,
+            channels=1,
+            duration=None,
+            file_path=str(new),
+            owner_id=db.owner_id,
+            file_size=None,
+        )
     )
 
-    after = db.get_track_by_uuid(track.uuid_id)
+    after = must(db.get_track_by_uuid(track.uuid_id))
     assert revision > before
     assert str(after.file_path) == str(new)
     assert (
@@ -426,7 +431,7 @@ def test_unknown_columns_are_stored_as_unknown(tmp_path):
         file_size=None,
     )
 
-    after = db.get_track_by_uuid(track.uuid_id)
+    after = must(db.get_track_by_uuid(track.uuid_id))
     assert (
         after.metadata.codec,
         after.metadata.bitrate_kbps,

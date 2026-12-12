@@ -24,6 +24,7 @@ from tests.identity_worker_fakes import (
     make_worker,
 )
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
+from tests.rows import must
 
 
 def _file(music, name="a.flac", content=b"audio bytes"):
@@ -50,7 +51,7 @@ def test_an_equal_digest_keeps_a_stored_print(db, music, fp_state):
         },
     )
     make_worker(db).process_one()
-    assert identity(db, uuid_id)["fp_state"] == fp_state
+    assert must(identity(db, uuid_id))["fp_state"] == fp_state
 
 
 def test_an_equal_digest_retries_a_failed_print(db, music):
@@ -66,7 +67,7 @@ def test_an_equal_digest_retries_a_failed_print(db, music):
         },
     )
     make_worker(db).process_one()
-    assert identity(db, uuid_id)["fp_state"] == "pending"
+    assert must(identity(db, uuid_id))["fp_state"] == "pending"
 
 
 @pytest.mark.parametrize("fp_state", SETTLED)
@@ -77,14 +78,14 @@ def test_a_changed_digest_re_pends_a_settled_print(db, music, fp_state):
         identity={"exact_kind": "pcm_sha256", "exact_digest": DIGEST_A, "fp_state": fp_state},
     )
     make_worker(db).process_one()
-    assert identity(db, uuid_id)["fp_state"] == "pending"
+    assert must(identity(db, uuid_id))["fp_state"] == "pending"
 
 
 @pytest.mark.parametrize("fp_state", SETTLED)
 def test_no_kept_digest_re_pends_a_settled_print(db, music, fp_state):
     uuid_id = add_track(db, _file(music), identity={"exact_digest": None, "fp_state": fp_state})
     make_worker(db).process_one()
-    assert identity(db, uuid_id)["fp_state"] == "pending"
+    assert must(identity(db, uuid_id))["fp_state"] == "pending"
 
 
 @pytest.mark.parametrize("fp_state", SETTLED)
@@ -98,7 +99,7 @@ def test_an_unsupported_result_cannot_prove_the_audio_unchanged(db, music, fp_st
     compute = FakeCompute()
     compute.results.append(ExactUnavailable("unsupported", None))
     make_worker(db, compute=compute).process_one()
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["fp_state"], row["match_state"]) == (
         "unsupported",
         "pending",
@@ -128,7 +129,7 @@ def test_a_finally_failed_exact_layer_fails_the_print_too(db, music, fp_state):
     compute.results.append(ExactUnavailable("failed", "decode_error"))
     fp = FakeFingerprinter()
     make_worker(db, compute=compute, fingerprinter=fp).process_one()
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["attempts"], row["failure_reason"]) == (
         "failed",
         4,
@@ -160,9 +161,9 @@ def test_a_failed_exact_layer_revived_retries_its_failed_print(db, music):
     fp = FakeFingerprinter()
     worker = make_worker(db, fingerprinter=fp)
     worker.process_one()
-    assert identity(db, uuid_id)["fp_state"] == "pending"
+    assert must(identity(db, uuid_id))["fp_state"] == "pending"
     worker.process_one()
-    assert identity(db, uuid_id)["fp_state"] == "current" and len(fp.calls) == 1
+    assert must(identity(db, uuid_id))["fp_state"] == "current" and len(fp.calls) == 1
 
 
 @pytest.mark.parametrize("fp_state", SETTLED)
@@ -176,7 +177,7 @@ def test_an_exact_attempt_in_backoff_leaves_the_print_alone(db, music, fp_state)
     compute = FakeCompute()
     compute.results.append(ExactUnavailable("failed", "timeout"))
     make_worker(db, clock=FakeClock(), compute=compute).process_one()
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["attempts"], row["fp_state"]) == ("pending", 1, fp_state)
 
 
@@ -198,7 +199,7 @@ def test_an_unavailable_print_stays_unavailable(db, music, case):
     elif case == "final-failure":
         compute.results.append(ExactUnavailable("failed", "decode_error"))
     make_worker(db, compute=compute).process_one()
-    assert identity(db, uuid_id)["fp_state"] == "unavailable"
+    assert must(identity(db, uuid_id))["fp_state"] == "unavailable"
 
 
 def test_without_a_fingerprinter_a_final_exact_failure_leaves_a_failed_print_failed(db, music):
@@ -217,7 +218,10 @@ def test_without_a_fingerprinter_a_final_exact_failure_leaves_a_failed_print_fai
     compute = FakeCompute()
     compute.results.append(ExactUnavailable("failed", "decode_error"))
     make_worker(db, compute=compute).process_one()
-    assert (identity(db, uuid_id)["exact_state"], identity(db, uuid_id)["fp_state"]) == (
+    assert (
+        must(identity(db, uuid_id))["exact_state"],
+        must(identity(db, uuid_id))["fp_state"],
+    ) == (
         "failed",
         "failed",
     )

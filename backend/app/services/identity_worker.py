@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from app import config
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
 from app.core.sqlite_busy import is_sqlite_busy
@@ -244,28 +245,31 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         if layer in ("exact", "fingerprint"):
             return self._in_slot(layer, subject, now)
         if layer == "match":
-            slot = acquire_for(self.pool, self.source, should_stop=self._stop.is_set)
+            pool = self.live_pool()
+            slot = acquire_for(pool, self.source, should_stop=self._stop.is_set)
             if slot is None:  # a stop or a closed pool
                 return StepResult("stopped", uuid_id)
             # Everything after the grant runs inside the release: a read that raises leaks nothing.
             token = finished = False
+            result = None
             try:
                 now = int(
                     self._clock()
                 )  # the backoff counts from the attempt, not from before the wait
                 if not self._still_due(subject, "match"):
                     return StepResult("discarded", uuid_id, delay_s=0)
-                token = self.pool.matcher_token.try_take()
+                token = pool.matcher_token.try_take()
                 if token:
                     self._layer = "match"
                     result = self._match(subject, now)
                     finished = True  # only a match that returned is a finished job
             finally:
                 if token:
-                    self.pool.matcher_token.release()
+                    pool.matcher_token.release()
                 slot.release(finished=finished)
             if not token:
                 return self._while_token_taken(now)
+            result = not_none(result, "the match's result")
             if result.outcome == "discarded":
                 # An unexplained refusal must not hot-loop; a generation bump retries now.
                 current = db.get_identity_subject(uuid_id, owner_id=ANY_OWNER)
@@ -281,7 +285,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         do, wait for the token holding no slot and no lock, then pick again from
         the top."""
         db, shared = self.database, self.shared
-        shared.done(self._uuid)
+        shared.done(not_none(self._uuid, "the item in flight"))
         self._uuid = self._subject = None
         fingerprint = self._fingerprint_enabled(now)
         uuid_id = self._uuid = shared.pick(
@@ -305,7 +309,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
                 return self._in_slot(layer, subject, now)
             shared.done(uuid_id)  # nothing to do on it here: not kept in flight while waiting
             self._uuid = self._subject = None
-        if not self.pool.matcher_token.wait_free(should_stop=self._stop.is_set):
+        if not self.live_pool().matcher_token.wait_free(should_stop=self._stop.is_set):
             return StepResult("stopped")
         return StepResult("token_free")
 
@@ -314,7 +318,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         exact step of a wide codec, else one. No lock is held while it waits."""
         wide = layer == "exact" and needs_wide_decode(subject["codec"])
         slot = acquire_for(
-            self.pool,
+            self.live_pool(),
             self.source,
             should_stop=self._stop.is_set,
             slots=WIDE_DECODE_SLOTS if wide else 1,
@@ -388,7 +392,9 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             return StepResult("written", uuid_id)
         return StepResult("discarded", uuid_id)
 
-    def _matches_through_helper(self, uuid_id: str, owner: int, identity, fingerprint):
+    def _matches_through_helper(
+        self, helper: MatchingHelper, uuid_id: str, owner: int, identity, fingerprint
+    ):
         """The exact matches here, the fingerprint matches from the helper, merged
         and ordered as ``find_matches`` does. The caller holds the matcher token.
         A failed request raises ``MatchingUnavailable``; nothing is compared here."""
@@ -398,7 +404,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         if fingerprint is None or fingerprint.state != "current":
             return exact_matches
         seen = {m.subject for m in exact_matches}
-        found = self._matching_helper.match(
+        found = helper.match(
             owner_id=owner,
             subject_print=fingerprint,
             params=self._params,
@@ -431,7 +437,9 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         if self._matching_helper is None:
             matches = self.database.find_duplicates_for_track(uuid_id, identity, owner_id=owner)
         else:
-            matches = self._matches_through_helper(uuid_id, owner, identity, fingerprint)
+            matches = self._matches_through_helper(
+                self._matching_helper, uuid_id, owner, identity, fingerprint
+            )
         if self.database.store_duplicate_candidates(
             uuid_id,
             generation=subject["generation"],
@@ -504,7 +512,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             return FingerprintUnavailable(REASON_KILLED)
         return audio_identity.compute_fingerprint(
             Path(path),
-            self._fingerprinter,
+            not_none(self._fingerprinter, "the fingerprinter"),
             params=self._params,
             known_duration_s=subject["duration"],
             options=self._tool_options(job_id),
@@ -553,7 +561,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         return {} if fp_state in _FP_NO_PRINT else {"fp_state": "pending"}
 
     @staticmethod
-    def _attempt_values(attempts: int, reason: str, now: int) -> dict[str, Any]:
+    def _attempt_values(attempts: int, reason: str | None, now: int) -> dict[str, Any]:
         """Count one failed attempt: back off, or fail the layer after MAX_ATTEMPTS."""
         n = attempts + 1
         if n >= MAX_ATTEMPTS:
@@ -571,7 +579,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         }
 
     def _record_attempt(
-        self, subject: dict, reason: str, now: int, layer: str = "exact"
+        self, subject: dict, reason: str | None, now: int, layer: str = "exact"
     ) -> StepResult:
         """Count an attempt through the same CAS; if a writer raced it, change nothing.
         ``layer`` picks the state it moves: exact_state, or the fingerprint's
@@ -599,7 +607,8 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
     def _failed_fingerprint(self) -> dict[str, Any]:
         """The final-failure fingerprint write: state failed with the algorithm, no blob."""
         fingerprint = dict.fromkeys(FINGERPRINT_COLUMNS)
-        fingerprint.update(fp_state="failed", fp_algorithm=self._fingerprinter.algorithm)
+        fingerprinter = not_none(self._fingerprinter, "the fingerprinter")
+        fingerprint.update(fp_state="failed", fp_algorithm=fingerprinter.algorithm)
         return fingerprint
 
     def _handle_failure(self, subject: dict, exact: ExactUnavailable, now: int) -> StepResult:

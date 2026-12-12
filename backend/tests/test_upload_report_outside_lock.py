@@ -17,6 +17,7 @@ from tests.fingerprint_fixtures import EXPLICIT, fp_track, noisy, pin_matcher_se
 from tests.generated_rows import fill_user
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.sqlite_helpers import sql_rows
 from tests.upload_validation_fixtures import (
     FINGERPRINTER,
@@ -121,7 +122,7 @@ def test_a_single_check_stores_the_report_the_finder_gives(db, root):
 
     worker.process_one()
 
-    stored = report_of(db, later)
+    stored = must(report_of(db, later))
     own = staged_identity_from_row(identity_row(db, later))
     extra = [
         StagedIdentity(
@@ -182,7 +183,7 @@ def _library_copy(db, content):
 
 
 def _matches(db, staged):
-    return [(m["ref"], m["id"], m["kind"]) for m in report_of(db, staged)["matches"]]
+    return [(m["ref"], m["id"], m["kind"]) for m in must(report_of(db, staged))["matches"]]
 
 
 def test_a_library_copy_imported_between_the_report_and_the_finish_is_listed(db, root, monkeypatch):
@@ -355,9 +356,9 @@ def test_an_item_seen_by_the_report_and_the_second_look_appears_once_with_the_st
 
     assert worker_a.process_one() == "review_ready"
 
-    assert [(m["ref"], m["id"], m["band"], m["score"]) for m in report_of(db, a)["matches"]] == [
-        ("staged_item", b["item_uuid"], "strong", 0.95)
-    ]
+    assert [
+        (m["ref"], m["id"], m["band"], m["score"]) for m in must(report_of(db, a))["matches"]
+    ] == [("staged_item", b["item_uuid"], "strong", 0.95)]
 
 
 # ── what finishing a check does inside the write lock does not grow with the library ──
@@ -415,7 +416,7 @@ def _finish_work(db, root, traced, owner):
     inside = _finish_transaction(traced)[1:-1]
     plans = [[row[3] for row in sql_rows(db, "EXPLAIN QUERY PLAN " + line)] for line in inside]
     shapes = [re.sub(r"X'[0-9A-Fa-f]*'|'[^']*'|\b\d+(\.\d+)?\b", "?", line) for line in inside]
-    return shapes, plans, [(m["ref"], m["kind"]) for m in report_of(db, staged)["matches"]]
+    return shapes, plans, [(m["ref"], m["kind"]) for m in must(report_of(db, staged))["matches"]]
 
 
 def test_finishing_a_check_runs_the_same_indexed_statements_for_a_small_and_a_large_library(
@@ -766,11 +767,11 @@ def test_an_upload_whose_print_matches_a_library_track_is_matched_in_the_helper_
     assert request["params"] == EXPLICIT
     assert request["exclude"] == frozenset()
     assert request.get("include_waiting", True) is True
-    assert [(m["ref"], m["id"], m["kind"]) for m in report_of(db, staged)["matches"]] == [
+    assert [(m["ref"], m["id"], m["kind"]) for m in must(report_of(db, staged))["matches"]] == [
         ("library_track", exact_copy, "exact"),
         ("library_track", print_copy, "fingerprint"),
     ]
-    assert report_of(db, staged)["fingerprint"]["subject_state"] == "current"
+    assert must(report_of(db, staged))["fingerprint"]["subject_state"] == "current"
 
 
 def test_the_second_look_still_compares_in_the_server_when_a_waiting_item_is_newer(
@@ -822,12 +823,12 @@ def test_a_request_the_helper_cannot_serve_stores_the_fingerprint_layer_as_faile
 
     assert len(helper.requests) == 1 and helper.token_held == [True]
     assert helper.requests[0]["staged"] == staged["item_uuid"]
-    stored = report_of(db, staged)
+    stored = must(report_of(db, staged))
     assert stored["fingerprint"]["subject_state"] == "failed"
     assert [(m["ref"], m["id"], m["kind"]) for m in stored["matches"]] == [
         ("library_track", exact_copy, "exact")
     ]
-    report = duplicate_report_from_json(item_row(db, staged)["duplicate_report"])
+    report = must(duplicate_report_from_json(item_row(db, staged)["duplicate_report"]))
     assert report.no_duplicates_found(layers=("exact", "fingerprint")) is False
     assert setup.pool.matcher_token.try_take()  # the token was given back
     setup.pool.matcher_token.release()
@@ -939,7 +940,7 @@ def test_a_check_with_the_matching_helper_reads_no_waiting_identity_rows(db, roo
 
     assert _reads_of_waiting_identity_rows(traced) == []
     assert len(helper.requests) == 1
-    report = report_of(db, staged)
+    report = must(report_of(db, staged))
     assert [(m["ref"], m["id"], m["kind"]) for m in report["matches"]] == [
         ("library_track", exact_copy, "exact")
     ]
@@ -965,7 +966,7 @@ def test_a_fast_item_reads_no_waiting_identity_rows(db, root, traced):
     worker.process_one()
 
     assert _reads_of_waiting_identity_rows(traced) == []
-    assert report_of(db, staged)["fingerprint"]["subject_state"] == "not_run"
+    assert must(report_of(db, staged))["fingerprint"]["subject_state"] == "not_run"
 
 
 def test_a_check_without_the_matching_helper_still_reads_the_waiting_identity_rows(
@@ -985,7 +986,7 @@ def test_a_check_without_the_matching_helper_still_reads_the_waiting_identity_ro
     assert worker.process_one() == "review_ready"
 
     assert len(_reads_of_waiting_identity_rows(traced)) == 1
-    assert [(m["ref"], m["id"]) for m in report_of(db, staged)["matches"]] == [
+    assert [(m["ref"], m["id"]) for m in must(report_of(db, staged))["matches"]] == [
         ("staged_item", earlier["item_uuid"])
     ]
 

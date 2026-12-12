@@ -34,6 +34,7 @@ from tests.database_fixtures import plain_database
 from tests.identity_conversion_fixtures import _settled
 from tests.identity_rows import DIGEST
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.sqlite_helpers import sql_dicts, sql_exec, trace_connections
 from tests.tool_call_capture import bound_to
 from tests.tool_stand_ins import copying_tags, copying_transcode
@@ -209,7 +210,7 @@ def test_a_racing_claim_from_a_second_thread_gets_another_job_or_none(tmp_path):
         assert not thread.is_alive()
 
     RacedDatabase.race = race
-    first = db.claim_next_conversion(order=sorted, served=lambda o: None, now=NOW)
+    first = must(db.claim_next_conversion(order=sorted, served=lambda o: None, now=NOW))
 
     assert first["id"] == a1
     assert results["second"]["id"] == a2
@@ -218,7 +219,7 @@ def test_a_racing_claim_from_a_second_thread_gets_another_job_or_none(tmp_path):
     # With one job left for two claims, one gets it and the other none.
     a3 = job(db, ann)
     RacedDatabase.race = race
-    first = db.claim_next_conversion(order=sorted, served=lambda o: None, now=NOW)
+    first = must(db.claim_next_conversion(order=sorted, served=lambda o: None, now=NOW))
     assert first["id"] == a3
     assert results["second"] is None
 
@@ -348,7 +349,7 @@ def test_a_job_killed_by_shutdown_returns_to_queued(tmp_path, monkeypatch):
 
     _run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("queued", None)
     assert source.read_bytes() == b"fake"
     assert _staging_files(tmp_path) == []
@@ -366,7 +367,7 @@ def test_a_job_cancelled_before_the_stop_stays_cancelled(tmp_path, monkeypatch):
 
     _run_submitted(coordinator)
 
-    assert db.get_conversion_job(job_id)["status"] == "cancelled"
+    assert must(db.get_conversion_job(job_id))["status"] == "cancelled"
     assert source.read_bytes() == b"fake"
 
 
@@ -376,7 +377,7 @@ def test_a_real_transcode_failure_is_still_failed(tmp_path, monkeypatch):
 
     _run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == (
         "failed",
         "The conversion failed. The original was kept.",
@@ -511,7 +512,7 @@ def test_a_job_whose_step_is_killed_by_the_stop_returns_to_queued(
 
     _run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("queued", None)
     assert source.read_bytes() == b"fake"
     assert _staging_files(tmp_path) == []
@@ -523,7 +524,7 @@ def test_a_killed_step_without_a_stop_still_fails_the_job(tmp_path, monkeypatch)
 
     _run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("failed", AUDIO_CHECK_STOPPED_ERROR)
 
 
@@ -542,6 +543,6 @@ def test_a_late_failure_of_the_job_does_not_undo_the_stops_queued(tmp_path, monk
 
     _run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert (job["status"], job["error_text"]) == ("queued", None)
     assert _staging_files(tmp_path) == []

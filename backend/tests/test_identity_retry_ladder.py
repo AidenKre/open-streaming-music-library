@@ -26,6 +26,7 @@ from tests.identity_worker_fakes import (
 )
 from tests.identity_worker_fixtures import add_track, identity
 from tests.pool_rig import spy_pool_condition
+from tests.rows import must
 from tests.tool_call_capture import bound_to
 
 WAITS = (60, 3600, 86400)
@@ -38,12 +39,12 @@ def _file(music, name="a.flac", content=b"audio bytes"):
 
 
 def _exact(db, uuid_id):
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     return (row["exact_state"], row["attempts"], row["next_attempt_at"], row["failure_reason"])
 
 
 def _fp(db, uuid_id):
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     return (row["fp_state"], row["attempts"], row["next_attempt_at"], row["failure_reason"])
 
 
@@ -137,7 +138,7 @@ def test_the_fingerprint_layer_waits_a_minute_an_hour_and_a_day_then_fails(
     clock.advance(10 * 86400)
     assert worker.process_one().outcome == "idle"
     assert len(fp.calls) == 4
-    assert identity(db, uuid_id)["exact_state"] == "current"
+    assert must(identity(db, uuid_id))["exact_state"] == "current"
 
 
 def test_the_ladder_starts_from_the_clock_not_from_a_fixed_epoch(db, music):
@@ -182,17 +183,17 @@ def test_a_long_wait_for_a_slot_leaves_the_attempts_and_the_next_attempt_unchang
         db, music, []
     )
     try:
-        before = identity(db, uuid_id)
+        before = must(identity(db, uuid_id))
         clock.advance(2 * 86400)
 
         assert compute.calls == []
-        assert identity(db, uuid_id)["attempts"] == before["attempts"]
-        assert identity(db, uuid_id)["next_attempt_at"] == before["next_attempt_at"]
+        assert must(identity(db, uuid_id))["attempts"] == before["attempts"]
+        assert must(identity(db, uuid_id))["next_attempt_at"] == before["next_attempt_at"]
         pool.set_budget(3)
         thread.join(10)
 
         assert outcome[0].outcome == "written"
-        row = identity(db, uuid_id)
+        row = must(identity(db, uuid_id))
         assert (row["attempts"], row["next_attempt_at"]) == (
             before["attempts"],
             before["next_attempt_at"],

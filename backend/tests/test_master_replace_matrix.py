@@ -98,6 +98,7 @@ from tests.replace_matrix_rig import (
     master,
     meet_at_runtime,
 )
+from tests.rows import must
 
 # --- the steps of an undisturbed run --------------------------------------------------------------
 
@@ -254,7 +255,7 @@ def test_two_writers_that_differ_only_in_their_old_audio_get_their_own_seed(tmp_
         folder.mkdir()
         with monkeypatch.context() as patch, ExitStack() as cleanup:
             world = build_world(folder, patch, writer, cleanup=cleanup)
-            worlds.append((world.old.read_bytes(), world.identity()["exact_digest"]))
+            worlds.append((world.old.read_bytes(), must(world.identity())["exact_digest"]))
     assert worlds[0][0] == master("A", *WRITERS["W1"].old_tags)
     assert worlds[1][0] == master("Z", *variant.old_tags)
     assert worlds[0][1] != worlds[1][1]

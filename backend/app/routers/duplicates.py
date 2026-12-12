@@ -30,7 +30,9 @@ def list_possible_duplicates(
     return duplicate_rules.list_pairs(library, status, after, limit)
 
 
-def _set_status(library: Library, body: PairRequest, status: str) -> PairStatusOut:
+def _set_status(
+    library: Library, body: PairRequest, status: Literal["open", "dismissed"]
+) -> PairStatusOut:
     with answer_errors(DeletionError):
         return duplicate_rules.set_status(library, body, status)
 

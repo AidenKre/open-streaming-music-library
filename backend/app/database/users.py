@@ -4,6 +4,7 @@ One part of ``Database`` (``app/database/database.py``). It imports the shared
 core and never another part.
 """
 
+from app.core.invariant import not_none
 from app.core.owner import _require_owner
 from app.core.storage_limit import StorageLimitKind
 from app.database.core import DatabaseCore
@@ -63,7 +64,7 @@ class UsersPart(DatabaseCore):
                 "VALUES (?, ?, ?, 1, 1, ?, ?)",
                 (username, username_key, password_hash, library_folder, created_at),
             )
-            return cursor.lastrowid
+            return not_none(cursor.lastrowid, "the user's id")
 
     def start_login_session(
         self,
@@ -149,7 +150,7 @@ class UsersPart(DatabaseCore):
                 "VALUES (?, ?, ?, 0, 0, ?, ?)",
                 (username, username_key, password_hash, folder, created_at),
             )
-            user_id = cursor.lastrowid
+            user_id = not_none(cursor.lastrowid, "the user's id")
             self._insert_auth_session_in(conn, token_hash, media_hash, user_id, created_at)
             return dict(conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone())
 

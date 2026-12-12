@@ -32,6 +32,7 @@ from tests.deletion_world import (
     revision,
     sql,
 )
+from tests.rows import must
 
 _real_rename = os.rename
 _real_lstat = os.lstat
@@ -45,7 +46,7 @@ def _no_links(monkeypatch, err=errno.ENOTSUP):
 
 
 def _quarantine(world, uuid_id) -> Path:
-    return Path(os.fspath(journal(world, uuid_id)["quarantine_path"]))
+    return Path(os.fspath(must(journal(world, uuid_id))["quarantine_path"]))
 
 
 def _assert_kept(world, uuid_id, op, before_journal):

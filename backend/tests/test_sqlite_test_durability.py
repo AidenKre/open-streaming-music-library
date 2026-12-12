@@ -21,6 +21,7 @@ import pytest
 
 from app.database.database import server_database
 from app.database.table_rebuild import rebuild_tables
+from tests.rows import must
 
 SYNCHRONOUS_OFF = 0
 SYNCHRONOUS_FULL = 2
@@ -57,7 +58,7 @@ def test_under_the_opt_out_a_product_connection_keeps_the_products_full_sync(tmp
 def _synchronous_of_the_rebuild_connect(tmp_path) -> int:
     # rebuild_tables' default connect opens through the product's opener;
     # the opt-out must reach it too.
-    connect = rebuild_tables.__kwdefaults__["connect"]
+    connect = must(rebuild_tables.__kwdefaults__)["connect"]
     conn = connect(str(tmp_path / "rebuild.db"), isolation_level=None)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
