@@ -5,11 +5,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
-from app.core.deletion_states import ITEM_DETAIL_CODES, ITEM_ERROR_CODES
+from app.core.deletion_states import ItemDetailCode, ItemErrorCode
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX
 
-ItemErrorCode = Literal[ITEM_ERROR_CODES]
-ItemDetailCode = Literal[ITEM_DETAIL_CODES]
 JobStatus = Literal["pending", "running", "succeeded", "partial", "failed"]
 
 

@@ -19,16 +19,11 @@ ANY_OWNER = _AnyOwner()
 Owner = int | _AnyOwner
 
 
-def _is_real_owner(owner_id: object) -> bool:
-    return isinstance(owner_id, int) and not isinstance(owner_id, bool)
-
-
 def _require_owner(owner_id: object) -> int:
     """Validate the owner of an insert/write: only a real int is accepted."""
-    if not _is_real_owner(owner_id):
-        raise TypeError(f"owner_id must be an int, got {owner_id!r}")
-    # Reason: the helper above already proved owner_id is a real int.
-    return owner_id  # pyright: ignore[reportReturnType]
+    if isinstance(owner_id, int) and not isinstance(owner_id, bool):
+        return owner_id
+    raise TypeError(f"owner_id must be an int, got {owner_id!r}")
 
 
 def _and_owner(column: str, owner_id: object) -> tuple[str, tuple]:

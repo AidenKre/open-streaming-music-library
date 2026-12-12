@@ -13,6 +13,7 @@ from app.auth.passwords import AuthBusy, WeakPassword, hash_password, validate_p
 from app.auth.usernames import username_key
 from app.core.byte_sizes import SizeTooSmall, format_bytes, parse_size
 from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
+from app.core.invariant import not_none
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.storage_limit import StorageLimitKind
 from app.database import DatabaseError
@@ -196,16 +197,17 @@ def _set_storage_limit(db: Database, user, value, settings, out, err, typed_name
     limit = "none" if usage.limit_bytes is None else format_bytes(usage.limit_bytes)
     if usage.limit_kind is StorageLimitKind.DEFAULT:
         limit += " (default)"
-    if usage.sizes_unknown > 0:
-        tracks = "1 track" if usage.sizes_unknown == 1 else f"{usage.sizes_unknown} tracks"
-        library = (
-            f"at least {format_bytes(usage.library_known)} in the library "
-            f"({tracks} of unknown size)"
-        )
+    # owner_usage always reads the three sums.
+    unknown = not_none(usage.sizes_unknown, "sizes_unknown")
+    known = not_none(usage.library_known, "library_known")
+    counted = not_none(usage.counted, "counted")
+    if unknown > 0:
+        tracks = "1 track" if unknown == 1 else f"{unknown} tracks"
+        library = f"at least {format_bytes(known)} in the library ({tracks} of unknown size)"
     else:
-        library = f"{format_bytes(usage.library_known)} in the library"
+        library = f"{format_bytes(known)} in the library"
     print(
-        f"{user['username']}: limit {limit}, {library}, {format_bytes(usage.counted)} waiting",
+        f"{user['username']}: limit {limit}, {library}, {format_bytes(counted)} waiting",
         file=out,
     )
     return 0
@@ -612,7 +614,7 @@ def _run(args, settings, out, err, prompt, confirm) -> int:
     if args.command == "reset-password":
         password = _ask(prompt, "New password: ")
         repeated = None if password is None else _ask(prompt, "Repeat new password: ")
-        if repeated is None:
+        if password is None or repeated is None:
             print(_NO_PASSWORD, file=err)
             return 1
         if password != repeated:

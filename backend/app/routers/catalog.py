@@ -249,7 +249,7 @@ def stream_track(
     quality: str | None = None,
     library: Library = Depends(current_library),
 ):
-    uuid_id = str(uuid_id)
+    track_uuid = str(uuid_id)
     CHUNK_SIZE = 1024 * 1024
     try:
         quality_canonical = normalize_quality(quality)
@@ -262,7 +262,7 @@ def stream_track(
     try:
         opened = open_track_source(
             library,
-            uuid_id,
+            track_uuid,
             quality_canonical,
             coordinator=request.app.state.encoder_coordinator,
         )

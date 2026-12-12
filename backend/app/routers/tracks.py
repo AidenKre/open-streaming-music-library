@@ -116,8 +116,8 @@ def get_track(uuid_id: UUID, library: Library = Depends(current_library)):
     one track to server truth without a watermark-driven `/changes` pull — used
     by edit-conflict "take server" resolution, where the watermark may already
     have advanced past the conflicting revision. 404 if the track is gone."""
-    uuid_id = str(uuid_id)
-    track = library.get_track_by_uuid(uuid_id)
+    track_uuid = str(uuid_id)
+    track = library.get_track_by_uuid(track_uuid)
     if track is None:
         raise HTTPException(status_code=404, detail="Track not found")
     return ClientTrack.from_track(track=track)
@@ -137,16 +137,16 @@ def patch_track(
     to DB-only with ``master_written=False``). Per-uuid serialized; the DB
     layer's typed conflicts map to HTTP status codes. A track pending deletion
     is refused with 409 ``track_pending_deletion``."""
-    uuid_id = str(uuid_id)
+    track_uuid = str(uuid_id)
     track_editor: TrackEditor = http_request.app.state.track_editor
     track_locks: TrackLocks = http_request.app.state.track_locks
 
     with _tag_edit_slot(http_request, library, request) as slot:
         try:
-            with track_locks.lock(uuid_id):
+            with track_locks.lock(track_uuid):
                 new_revision, master_written = track_editor.apply_edit(
                     library,
-                    uuid_id=uuid_id,
+                    uuid_id=track_uuid,
                     fields=request.edit_fields(),
                     base_revision=request.base_revision,
                     write_mode=request.write_mode,
@@ -175,7 +175,7 @@ def patch_track(
             raise tag_edit_storage_refused(e).to_http() from e
         # Saved; the kept journal row finishes the file write later.
         except MasterSwapPending as e:
-            return PatchTrackResponse(uuid_id=uuid_id, revision=e.revision, master_written=False)
+            return PatchTrackResponse(uuid_id=track_uuid, revision=e.revision, master_written=False)
         except LibraryFolderUnusable as err:
             raise permission_folder_error() from err
         except TagEditDiskFull as err:
@@ -185,4 +185,6 @@ def patch_track(
         except (TagWriteError, MasterWriteError) as e:
             raise HTTPException(status_code=500, detail=f"Master file write failed: {e}") from e
 
-    return PatchTrackResponse(uuid_id=uuid_id, revision=new_revision, master_written=master_written)
+    return PatchTrackResponse(
+        uuid_id=track_uuid, revision=new_revision, master_written=master_written
+    )
