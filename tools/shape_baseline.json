@@ -26,7 +26,7 @@
  },
  "backend/app/database/core.py": {
   "<file>": {
-   "file-lines": 1178
+   "file-lines": 801
   },
   "DatabaseCore._insert_track_in": {
    "function-lines": 119

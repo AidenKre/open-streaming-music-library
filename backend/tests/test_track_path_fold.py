@@ -481,7 +481,7 @@ SIZE_COLUMN = "file_size"
 # Every place a statement writes ``tracks.file_size``: (file, function).
 SIZE_WRITERS = {
     ("app/database/core.py", "_insert_track_in"),
-    ("app/database/core.py", "_write_conversion_identity_in"),
+    ("app/database/identity_writes.py", "_write_conversion_identity_in"),
     ("app/database/tracks.py", "_set_track_path_in"),
     ("app/database/tracks.py", "_update_track_metadata"),
     ("app/database/tracks.py", "_apply_conversion_result"),
