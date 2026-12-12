@@ -2,6 +2,8 @@
 // it observes ManageLibraryControls and forwards input; rules and words come
 // from the model. Leaving the page disposes the controller, which drops an
 // unsubmitted selection.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/services/deletion/delete_jobs_manager.dart';
@@ -35,21 +37,25 @@ class _ManageLibraryPageState extends ConsumerState<ManageLibraryPage> {
   }
 
   void _openHistory() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => DeleteJobsPage(controls: _controls),
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DeleteJobsPage(controls: _controls),
+        ),
       ),
     );
   }
 
   Future<void> _review() async {
     final navigator = Navigator.of(context);
-    _controls.review.requestPreview();
+    unawaited(_controls.review.requestPreview());
     final confirmed = await showDeletionReview(context, _controls.review);
     if (confirmed && mounted) {
-      navigator.push(
-        MaterialPageRoute<void>(
-          builder: (_) => DeleteJobsPage(controls: _controls),
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => DeleteJobsPage(controls: _controls),
+          ),
         ),
       );
     }

@@ -326,7 +326,9 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
                     child: Slider(
                       value: volume,
                       onChanged: (v) {
-                        ref.read(playerControlsProvider).setVolume(v);
+                        unawaited(
+                          ref.read(playerControlsProvider).setVolume(v),
+                        );
                       },
                     ),
                   ),
@@ -462,9 +464,9 @@ class _QueueViewState extends ConsumerState<_QueueView> {
       return;
     }
     final position = _scrollController.position;
-    if (position.pixels <= 320) _loadBefore();
+    if (position.pixels <= 320) unawaited(_loadBefore());
     if (position.maxScrollExtent - position.pixels <= 320) {
-      _list.loadAfter(totalCount: _totalCount);
+      unawaited(_list.loadAfter(totalCount: _totalCount));
     }
   }
 
@@ -499,11 +501,13 @@ class _QueueViewState extends ConsumerState<_QueueView> {
       case QueueReloadKind.initial:
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          _list.loadInitial(
-            sessionId: sessionId,
-            expectedQueueVersion: queueVersion,
-            currentPlayPosition: currentPlayPosition,
-            totalCount: totalCount,
+          unawaited(
+            _list.loadInitial(
+              sessionId: sessionId,
+              expectedQueueVersion: queueVersion,
+              currentPlayPosition: currentPlayPosition,
+              totalCount: totalCount,
+            ),
           );
         });
       case QueueReloadKind.visible:

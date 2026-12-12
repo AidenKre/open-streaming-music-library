@@ -623,7 +623,7 @@ class UploadPreparation {
   /// the wait for that without awaiting it.
   bool _mayAskAgain() {
     if (_unasked.isEmpty) return true;
-    _askAgainWait();
+    unawaited(_askAgainWait());
     return _askAgainDone;
   }
 
@@ -632,9 +632,11 @@ class UploadPreparation {
     final started = _askAgainWaiting;
     if (started != null) return started;
     final wait = _waitToAskAgain();
-    wait.then(
-      (_) => _askAgainDone = true,
-      onError: (Object _) => _askAgainDone = true,
+    unawaited(
+      wait.then(
+        (_) => _askAgainDone = true,
+        onError: (Object _) => _askAgainDone = true,
+      ),
     );
     return _askAgainWaiting = wait;
   }
