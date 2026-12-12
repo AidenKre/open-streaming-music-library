@@ -61,7 +61,16 @@ from tools.shape_check import measured_without_dart
 __all__ = ["MISSING", "OUT_OF_TIME"]
 
 # A check is added here in the same change that makes CI enforce it.
-ENABLED: list[str] = ["format", "floor-guard", "tests", "lint", "shape", "types", "annotations"]
+ENABLED: list[str] = [
+    "format",
+    "floor-guard",
+    "tests",
+    "lint",
+    "shape",
+    "types",
+    "annotations",
+    "coverage",
+]
 CHECKS = ("format", "floor-guard", "tests", "lint", "shape", "types", "annotations", "coverage")
 
 FULL_SUITE = "check: this change needs the full suite; CI runs it"
