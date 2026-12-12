@@ -9,9 +9,13 @@ buffer these. The app must already be started (a ``TestClient`` context), so
 """
 
 import json
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any, Literal
 
 import anyio
+from fastapi.testclient import TestClient
+from starlette.types import Message
 
 
 class Gate:
@@ -19,23 +23,23 @@ class Gate:
 
     # anyio events need a running loop, so they are made on first use (a test
     # builds its gates before it starts the loop).
-    def __init__(self):
+    def __init__(self) -> None:
         self._event = None
         self._reached = None
 
     @property
-    def event(self):
+    def event(self) -> anyio.Event:
         if self._event is None:
             self._event = anyio.Event()
         return self._event
 
     @property
-    def reached(self):
+    def reached(self) -> anyio.Event:
         if self._reached is None:
             self._reached = anyio.Event()
         return self._reached
 
-    def open(self):
+    def open(self) -> None:
         self.event.set()
 
 
@@ -50,15 +54,17 @@ class Sent:
     # How many body messages the app pulled (0 = it never read the body).
     reads: int = 0
 
-    def json(self):
+    def json(self) -> dict[str, Any]:
         return json.loads(self.body)
 
     @property
-    def error(self):
+    def error(self) -> str:
         return self.json()["detail"]["error"]
 
 
-def _headers(client, content_length, extra):
+def _headers(
+    client: TestClient, content_length: int | None, extra: Mapping[str, str] | None
+) -> list[tuple[bytes, bytes]]:
     headers = [(b"host", b"testserver")]
     auth = client.headers.get("authorization")
     if auth:
@@ -70,7 +76,15 @@ def _headers(client, content_length, extra):
     return headers
 
 
-async def request(client, method, path, steps=(), *, content_length=None, headers=None):
+async def request(
+    client: TestClient,
+    method: str,
+    path: str,
+    steps: Iterable[object] = (),
+    *,
+    content_length: int | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> Sent:
     """Drive one request. ``steps`` is a sequence of: ``bytes`` (one body
     message), a :class:`Gate` (wait until opened), or :data:`DISCONNECT`.
     The body ends after the last step unless the last step is DISCONNECT."""
@@ -78,7 +92,7 @@ async def request(client, method, path, steps=(), *, content_length=None, header
     sent = Sent()
     done = anyio.Event()
 
-    async def receive():
+    async def receive() -> Message:
         while steps:
             step = steps.pop(0)
             if isinstance(step, Gate):
@@ -96,7 +110,7 @@ async def request(client, method, path, steps=(), *, content_length=None, header
         await done.wait()
         return {"type": "http.disconnect"}
 
-    async def send(message):
+    async def send(message: Message) -> None:
         if message["type"] == "http.response.start":
             sent.status = message["status"]
             sent.headers = {k.decode().lower(): v.decode() for k, v in message.get("headers", [])}
@@ -125,17 +139,24 @@ async def request(client, method, path, steps=(), *, content_length=None, header
     return sent
 
 
-def content_path(item_uuid):
+def content_path(item_uuid: str) -> str:
     return f"/tracks/uploads/items/{item_uuid}/content"
 
 
-def put(client, item_uuid, steps, *, content_length="auto", headers=None):
+def put(
+    client: TestClient,
+    item_uuid: str,
+    steps: Sequence[object],
+    *,
+    content_length: int | Literal["auto"] | None = "auto",
+    headers: Mapping[str, str] | None = None,
+) -> Sent:
     """Synchronous PUT of ``steps`` (Content-Length = the byte total unless
     given; ``None`` sends none)."""
     if content_length == "auto":
         content_length = sum(len(s) for s in steps if isinstance(s, bytes))
 
-    async def run():
+    async def run() -> Sent:
         return await request(
             client,
             "PUT",

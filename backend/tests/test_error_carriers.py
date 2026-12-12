@@ -11,10 +11,13 @@ The expected values are typed here by hand, not read from the modules.
 """
 
 import inspect
+from collections.abc import Callable
+from types import ModuleType
 
 import pytest
 from fastapi import HTTPException
 
+from app.core.api_errors import ApiError
 from app.services import deletion_errors, lastfm_errors, upload_errors
 from app.services.deletion_errors import DeletionError
 from app.services.lastfm_errors import LastfmError
@@ -22,7 +25,7 @@ from app.services.storage_ledger import InsufficientStorage
 from app.services.upload_errors import UploadError
 
 
-def _env(code, message, retryable, **extra):
+def _env(code: str, message: str, retryable: bool, **extra: object) -> dict[str, object]:
     return {"error": code, "message": message, "retryable": retryable, **extra}
 
 
@@ -874,7 +877,13 @@ LASTFM_ROWS = [
 ]
 
 
-def _assert_full_answer(error, carrier, status, detail, headers):
+def _assert_full_answer(
+    error: ApiError,
+    carrier: type[ApiError],
+    status: int,
+    detail: dict[str, object],
+    headers: dict[str, str] | None,
+) -> None:
     assert type(error) is carrier
     assert str(error) == detail["message"]
     assert (error.status, error.code, error.message, error.retryable) == (
@@ -900,7 +909,13 @@ def _assert_full_answer(error, carrier, status, detail, headers):
     [row[1:] for row in UPLOAD_ROWS],
     ids=[row[0] for row in UPLOAD_ROWS],
 )
-def test_every_upload_factory_answers_exactly(factory, build, status, detail, headers):
+def test_every_upload_factory_answers_exactly(
+    factory: str | None,
+    build: Callable[[], ApiError],
+    status: int,
+    detail: dict[str, object],
+    headers: dict[str, str] | None,
+) -> None:
     _assert_full_answer(build(), UploadError, status, detail, headers)
 
 
@@ -909,7 +924,13 @@ def test_every_upload_factory_answers_exactly(factory, build, status, detail, he
     [row[1:] for row in DELETION_ROWS],
     ids=[row[0] for row in DELETION_ROWS],
 )
-def test_every_deletion_factory_answers_exactly(factory, build, status, detail, headers):
+def test_every_deletion_factory_answers_exactly(
+    factory: str | None,
+    build: Callable[[], ApiError],
+    status: int,
+    detail: dict[str, object],
+    headers: dict[str, str] | None,
+) -> None:
     _assert_full_answer(build(), DeletionError, status, detail, headers)
 
 
@@ -918,12 +939,18 @@ def test_every_deletion_factory_answers_exactly(factory, build, status, detail, 
     [row[1:] for row in LASTFM_ROWS],
     ids=[row[0] for row in LASTFM_ROWS],
 )
-def test_every_lastfm_factory_answers_exactly(factory, build, status, detail, headers):
+def test_every_lastfm_factory_answers_exactly(
+    factory: str | None,
+    build: Callable[[], ApiError],
+    status: int,
+    detail: dict[str, object],
+    headers: dict[str, str] | None,
+) -> None:
     _assert_full_answer(build(), LastfmError, status, detail, headers)
 
 
 @pytest.mark.parametrize("status", [409, 503])
-def test_track_pending_deletion_answers_exactly(status):
+def test_track_pending_deletion_answers_exactly(status: int) -> None:
     http = deletion_errors.track_pending_deletion_error(status)
 
     assert type(http) is HTTPException
@@ -934,7 +961,7 @@ def test_track_pending_deletion_answers_exactly(status):
     assert http.headers is None
 
 
-def _factories(module):
+def _factories(module: ModuleType) -> set[str]:
     return {
         name
         for name, value in vars(module).items()
@@ -951,7 +978,9 @@ def _factories(module):
     ],
     ids=["upload", "deletion", "lastfm"],
 )
-def test_every_factory_of_each_module_has_a_row(module, rows, others):
+def test_every_factory_of_each_module_has_a_row(
+    module: ModuleType, rows: list[tuple], others: set[str]
+) -> None:
     covered = {row[1] for row in rows if row[1] is not None}
 
     assert _factories(module) == covered | others
@@ -966,7 +995,9 @@ def test_every_factory_of_each_module_has_a_row(module, rows, others):
     ids=["upload_slots_busy", "lastfm_too_soon"],
 )
 @pytest.mark.parametrize("value", [0, -1, True, 1.5, "5"])
-def test_a_retry_after_that_is_not_a_positive_int_is_refused(build, value):
+def test_a_retry_after_that_is_not_a_positive_int_is_refused(
+    build: Callable[[object], ApiError], value: bool | int | float | str
+) -> None:
     with pytest.raises(ValueError, match="retry_after_s must be a positive int"):
         build(value)
 
@@ -977,7 +1008,7 @@ def test_a_retry_after_that_is_not_a_positive_int_is_refused(build, value):
 
 
 @pytest.mark.parametrize("keep_cause", [True, False])
-def test_answer_errors_turns_its_kind_into_the_http_answer(keep_cause):
+def test_answer_errors_turns_its_kind_into_the_http_answer(keep_cause: bool) -> None:
     from app.core.api_errors import answer_errors
 
     error = lastfm_errors.lastfm_too_soon(retry_after_s=3)
@@ -992,7 +1023,7 @@ def test_answer_errors_turns_its_kind_into_the_http_answer(keep_cause):
     assert http.__suppress_context__ is True  # set by any "raise ... from"
 
 
-def test_answer_errors_lets_other_errors_through():
+def test_answer_errors_lets_other_errors_through() -> None:
     from app.core.api_errors import answer_errors
 
     with pytest.raises(UploadError), answer_errors(LastfmError):

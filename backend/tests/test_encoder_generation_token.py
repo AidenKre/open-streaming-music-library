@@ -8,13 +8,15 @@ from pathlib import Path
 
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator
-from app.services.ffmpeg_runner import ToolLane
+from app.services.ffmpeg_runner import ToolLane, ToolOptions
 
 ADMIN = 1
 SAM = 2
 
 
-def _coordinator(tmp_path, *, default_quality="192"):
+def _coordinator(
+    tmp_path: Path, *, default_quality: str = "192"
+) -> tuple[EncoderCoordinator, EncodedCache, EncodedCache, Path, list[Path]]:
     source = tmp_path / "source.mp3"
     source.write_bytes(b"audio" * 100)
     stream = EncodedCache(
@@ -23,9 +25,9 @@ def _coordinator(tmp_path, *, default_quality="192"):
     default = EncodedCache(
         ctx=EncodedCacheContext(cache_dir=tmp_path / "default", max_size_bytes=0)
     )
-    transcodes = []
+    transcodes: list[Path] = []
 
-    def transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
+    def transcode(src: Path, dst: Path, bitrate: int, options: ToolOptions | None = None) -> bool:
         transcodes.append(src)
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(b"encoded" * 10)
@@ -43,7 +45,7 @@ def _coordinator(tmp_path, *, default_quality="192"):
     return coordinator, stream, default, source, transcodes
 
 
-def test_an_eviction_after_the_capture_drops_the_encode(tmp_path):
+def test_an_eviction_after_the_capture_drops_the_encode(tmp_path: Path) -> None:
     c, stream, _default, source, _transcodes = _coordinator(tmp_path)
     token = c.capture_generation("s", "128", owner_id=SAM)
     stream.remove_all_for_uuid("s")  # a conversion replaced the master meanwhile
@@ -63,7 +65,7 @@ def test_an_eviction_after_the_capture_drops_the_encode(tmp_path):
     c.shutdown()
 
 
-def test_without_an_eviction_the_token_encode_is_cached(tmp_path):
+def test_without_an_eviction_the_token_encode_is_cached(tmp_path: Path) -> None:
     c, stream, _default, source, _transcodes = _coordinator(tmp_path)
     token = c.capture_generation("s", "128", owner_id=SAM)
 
@@ -82,7 +84,7 @@ def test_without_an_eviction_the_token_encode_is_cached(tmp_path):
     c.shutdown()
 
 
-def test_the_token_names_the_owners_write_tier(tmp_path):
+def test_the_token_names_the_owners_write_tier(tmp_path: Path) -> None:
     c, _stream, default, source, _transcodes = _coordinator(tmp_path)
     admin_token = c.capture_generation("a", "192", owner_id=ADMIN)
     sam_token = c.capture_generation("s", "192", owner_id=SAM)
@@ -106,7 +108,7 @@ def test_the_token_names_the_owners_write_tier(tmp_path):
     c.shutdown()
 
 
-def test_a_token_reports_whether_its_generation_moved(tmp_path):
+def test_a_token_reports_whether_its_generation_moved(tmp_path: Path) -> None:
     c, stream, _default, _source, _transcodes = _coordinator(tmp_path)
     token = c.capture_generation("s", "original", owner_id=SAM)
 
@@ -116,7 +118,7 @@ def test_a_token_reports_whether_its_generation_moved(tmp_path):
     c.shutdown()
 
 
-def test_without_a_token_the_generation_is_still_captured_inside_the_lock(tmp_path):
+def test_without_a_token_the_generation_is_still_captured_inside_the_lock(tmp_path: Path) -> None:
     # Background callers (prefetch / warm) pass no token.
     c, stream, _default, _source, _transcodes = _coordinator(tmp_path)
     stream.remove_all_for_uuid("s")

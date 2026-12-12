@@ -5,18 +5,26 @@ is not an error in the operator's log; any other database fault is answered
 with a 500 and logged once at ERROR, naming the revision and the error class.
 """
 
+import contextlib
 import logging
 import sqlite3
 import sys
 
+import pytest
 from fastapi.testclient import TestClient
 
+from tests.conftest import AppClient
 
-def _client_with_failing_connection(app_client, monkeypatch, error):
+
+def _client_with_failing_connection(
+    app_client: AppClient, monkeypatch: pytest.MonkeyPatch, error: sqlite3.Error
+) -> TestClient:
     database = app_client.app.state.database
     real_connection = database._connection
 
-    def failing_connection(*args, **kwargs):
+    def failing_connection(
+        *args: object, **kwargs: object
+    ) -> contextlib.AbstractContextManager[sqlite3.Connection]:
         # Only the change-stream read fails; sign-in and the rest of the app
         # still reach the database.
         if sys._getframe(1).f_code.co_name == "get_changes":
@@ -29,11 +37,13 @@ def _client_with_failing_connection(app_client, monkeypatch, error):
     return quiet
 
 
-def _errors(caplog):
+def _errors(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
-def test_a_busy_sync_read_answers_503_and_logs_no_error(app_client, monkeypatch, caplog):
+def test_a_busy_sync_read_answers_503_and_logs_no_error(
+    app_client: AppClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     client = _client_with_failing_connection(
         app_client, monkeypatch, sqlite3.OperationalError("database is locked")
     )
@@ -46,8 +56,8 @@ def test_a_busy_sync_read_answers_503_and_logs_no_error(app_client, monkeypatch,
 
 
 def test_another_database_fault_is_logged_once_naming_revision_and_class(
-    app_client, monkeypatch, caplog
-):
+    app_client: AppClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     client = _client_with_failing_connection(
         app_client, monkeypatch, sqlite3.DatabaseError("disk I/O error")
     )

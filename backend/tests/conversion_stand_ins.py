@@ -36,8 +36,12 @@ import functools
 import hashlib
 import inspect
 import json
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NoReturn
+
+import pytest
 
 from app.core.media_types import is_lossless, is_lossy
 from app.services import (
@@ -49,14 +53,18 @@ from app.services import (
     transcoder,
 )
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
+from app.services.conversion import ConversionOrchestrator
+from app.services.duplicate_detection import MatcherParams
+from app.services.ffmpeg_runner import ToolOptions
+from app.services.fingerprinter import Fingerprinter
 from app.services.identity_reasons import (
     REASON_DECODE_ERROR,
     REASON_MASTER_MISSING,
     reason_for_capture_exception,
 )
 from app.services.metadata import TagWriteError
-from app.services.transcoder import TranscodeResult
-from tests.tool_call_capture import bound_to
+from app.services.transcoder import SourceAudioParams, TranscodeResult
+from tests.tool_call_capture import BindsTo, bound_to
 
 _MAGIC = b"OSML-TEST-MEDIA\n"
 _PROBES = Path(__file__).parent / "fixtures" / "conversion_probes.json"
@@ -115,13 +123,13 @@ def _marker_bytes(audio: str, tags: dict) -> bytes:
     return body + b"\0" * (media.size - len(body))
 
 
-def _write(path: Path, audio: str, tags: dict) -> None:
+def _write(path: Path | str, audio: str, tags: dict) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(_marker_bytes(audio, tags))
 
 
-def _read_marker(path) -> tuple[str, dict] | None:
+def _read_marker(path: Path | str) -> tuple[str, dict] | None:
     """(audio ID, tags) of a marker file; None for any other bytes. A file that
     cannot be read raises its ``OSError``."""
     data = Path(path).read_bytes()
@@ -142,7 +150,9 @@ def _media_of(audio: str) -> Media:
     return MEDIA[audio.split(":", 1)[0]]
 
 
-def write_master(path, media: str, *, title: str = "T", artist: str = "Art", **tags) -> None:
+def write_master(
+    path: Path | str, media: str, *, title: str = "T", artist: str = "Art", **tags: str | None
+) -> None:
     """A test master of ``media`` (a key of ``MEDIA``) with these tags."""
     assert media in MEDIA, f"unknown test media {media!r}"
     _write(path, f"{media}:original", {"title": title, "artist": artist, **tags})
@@ -162,7 +172,7 @@ def _recorded_probes() -> dict:
     return json.loads(_PROBES.read_text())
 
 
-def probe_master(path) -> dict | None:
+def probe_master(path: Path | str) -> dict | None:
     """ffprobe's answer for ``path``: a fresh dict each read, or None."""
     try:
         marker = _read_marker(path)
@@ -187,7 +197,9 @@ def probe_master(path) -> dict | None:
     return answer
 
 
-def _exact(path, codec_hint, *, options=None):
+def _exact(
+    path: Path | str, codec_hint: str | None, *, options: ToolOptions | None = None
+) -> ExactUnavailable | ExactAudioHash:
     """The exact hash of a marker: the kind as the real one picks it from
     ``codec_hint``, the digest and parameters from the marker's audio ID."""
     if codec_hint is not None and is_lossless(codec_hint):
@@ -217,15 +229,15 @@ def _exact(path, codec_hint, *, options=None):
 
 
 def _transcode(
-    source,
-    dest,
-    target_codec,
-    bitrate_kbps=None,
-    source_params=None,
-    strip_video=False,
+    source: Path,
+    dest: Path,
+    target_codec: str,
+    bitrate_kbps: int | None = None,
+    source_params: SourceAudioParams | None = None,
+    strip_video: bool = False,
     *,
-    options=None,
-):
+    options: ToolOptions | None = None,
+) -> TranscodeResult:
     target = _TARGETS.get((target_codec, bitrate_kbps))
     if target is None:
         raise AssertionError(
@@ -239,7 +251,13 @@ def _transcode(
     return TranscodeResult(ok=True, stderr="")
 
 
-def _write_tags(source, dest, tags, *, options=None):
+def _write_tags(
+    source: Path,
+    dest: Path,
+    tags: Mapping[str, str | None],
+    *,
+    options: ToolOptions | None = None,
+) -> None:
     marker = _read_marker(source)
     if marker is None:
         raise TagWriteError("tag write failed")
@@ -253,8 +271,14 @@ def _write_tags(source, dest, tags, *, options=None):
 
 
 def _identity(
-    path, codec_hint, *, fingerprinter=None, known_duration_s=None, params=None, options=None
-):
+    path: Path,
+    codec_hint: str | None,
+    *,
+    fingerprinter: Fingerprinter | None = None,
+    known_duration_s: float | None = None,
+    params: MatcherParams | None = None,
+    options: ToolOptions | None = None,
+) -> AudioIdentity:
     return AudioIdentity(
         exact=_exact(path, codec_hint),
         tool_versions="ffmpeg test",
@@ -263,16 +287,18 @@ def _identity(
     )
 
 
-def _strict_decode(path, *, options=None, audio_end=None):
+def _strict_decode(
+    path: Path, *, options: ToolOptions | None = None, audio_end: int | None = None
+) -> str | None:
     return None if _read_marker(path) is not None else audio_identity.REASON_DECODE_ERROR
 
 
-def _bound_plain(real):
+def _bound_plain(real: Callable[..., object]) -> BindsTo:
     """``bound_to`` for a tool function that takes no ``options``."""
 
-    def wrap(fake):
+    def wrap[R](fake: Callable[..., R]) -> Callable[..., R]:
         @functools.wraps(fake)
-        def checked(*args, **kwargs):
+        def checked(*args: object, **kwargs: object) -> R:
             inspect.signature(real).bind(*args, **kwargs)
             return fake(*args, **kwargs)
 
@@ -281,11 +307,11 @@ def _bound_plain(real):
     return wrap
 
 
-def _no_real_tool(*args, **kwargs):
+def _no_real_tool(*args: object, **kwargs: object) -> NoReturn:
     raise AssertionError("a real media tool was started in a test with the tool stand-ins")
 
 
-def install_media_tools(monkeypatch) -> None:
+def install_media_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     """The stand-ins at the modules' names for this test (undone with ``monkeypatch``)."""
     probe = _bound_plain(metadata.ffprobe_for_metadata)(
         lambda file_path, input_format=None, timeout=None: probe_master(file_path)
@@ -305,7 +331,7 @@ def install_media_tools(monkeypatch) -> None:
         monkeypatch.setattr(module, "run_ffmpeg", _no_real_tool)
 
 
-def install_conversion_tools(monkeypatch, orch) -> None:
+def install_conversion_tools(monkeypatch: pytest.MonkeyPatch, orch: ConversionOrchestrator) -> None:
     """The stand-ins for this test (undone with ``monkeypatch``)."""
     install_media_tools(monkeypatch)
     monkeypatch.setattr(

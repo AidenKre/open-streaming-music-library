@@ -16,6 +16,8 @@ Rows are seeded and read back with plain SQL.
 """
 
 import sqlite3
+from collections.abc import Iterable
+from typing import TypedDict, Unpack
 
 import pytest
 
@@ -26,6 +28,7 @@ from app.services.duplicate_detection import (
     TrackRef,
     find_duplicates,
 )
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import (
     DIGEST_A,
     DIGEST_B,
@@ -44,8 +47,23 @@ V1 = "matcher-v1"
 V2 = "matcher-v2"
 
 
-def hashed(digest=DIGEST_A, state="current", kind=KIND_PCM, rate=44100, channels=2, **extra):
-    values = {
+class _IdentityValues(TypedDict, total=False):
+    digest: str | None
+    state: str
+    kind: str
+    match_state: str
+    matcher_version: str
+
+
+def hashed(
+    digest: str | None = DIGEST_A,
+    state: str = "current",
+    kind: str = KIND_PCM,
+    rate: int = 44100,
+    channels: int = 2,
+    **extra: object,
+) -> dict[str, object]:
+    values: dict[str, object] = {
         "exact_state": state,
         "exact_kind": kind,
         "exact_digest": digest,
@@ -58,38 +76,43 @@ def hashed(digest=DIGEST_A, state="current", kind=KIND_PCM, rate=44100, channels
     return values
 
 
-def track(db, name, owner_id=None, **identity_values):
+def track(
+    db: OwnedTestDatabase,
+    name: str,
+    owner_id: int | None = None,
+    **identity_values: Unpack[_IdentityValues],
+) -> str:
     return add_track(db, f"/m/{name}.flac", owner_id=owner_id, identity=hashed(**identity_values))
 
 
-def exact(uuid_id):
+def exact(uuid_id: str) -> DuplicateMatch:
     return DuplicateMatch(subject=TrackRef(uuid_id), kind="exact", band="exact", score=None)
 
 
-def pair(a, b):
+def pair(a: str, b: str) -> tuple[str, ...]:
     return tuple(sorted((a, b)))
 
 
-def candidates(db):
+def candidates(db: OwnedTestDatabase) -> dict[tuple[str, ...], dict]:
     return {
         (r["uuid_a"], r["uuid_b"]): r for r in sql(db, "SELECT * FROM track_duplicate_candidates")
     }
 
 
 def seed_pair(
-    db,
-    a,
-    b,
+    db: OwnedTestDatabase,
+    a: str,
+    b: str,
     *,
-    status="open",
-    kind="exact",
-    owner_id=None,
-    band_rank=0,
-    score=1.0,
-    version="old",
-    detected_at=1,
-    status_changed_at=None,
-):
+    status: str = "open",
+    kind: str = "exact",
+    owner_id: int | None = None,
+    band_rank: int = 0,
+    score: float | None = 1.0,
+    version: str = "old",
+    detected_at: int = 1,
+    status_changed_at: int | None = None,
+) -> None:
     ua, ub = pair(a, b)
     sql(
         db,
@@ -111,7 +134,16 @@ def seed_pair(
     )
 
 
-def store(db, uuid_id, matches, *, owner_id=None, generation=None, exact_state=None, version=V1):
+def store(
+    db: OwnedTestDatabase,
+    uuid_id: str,
+    matches: Iterable[DuplicateMatch],
+    *,
+    owner_id: int | None = None,
+    generation: int | None = None,
+    exact_state: str | None = None,
+    version: str = V1,
+) -> bool:
     row = must(identity(db, uuid_id))
     return db.store_duplicate_candidates(
         uuid_id,
@@ -125,7 +157,9 @@ def store(db, uuid_id, matches, *, owner_id=None, generation=None, exact_state=N
     )
 
 
-def find(db, uuid_id, owner_id=None):
+def find(
+    db: OwnedTestDatabase, uuid_id: str, owner_id: int | None = None
+) -> tuple[DuplicateMatch, ...]:
     row = must(identity(db, uuid_id))
     subject = ExactAudioHash(
         row["exact_kind"],
@@ -149,7 +183,9 @@ def find(db, uuid_id, owner_id=None):
 # --- upsert ----------------------------------------------------------------------------------
 
 
-def test_a_match_is_stored_in_canonical_order_and_the_track_is_marked_matched(db):
+def test_a_match_is_stored_in_canonical_order_and_the_track_is_marked_matched(
+    db: OwnedTestDatabase,
+) -> None:
     x = track(db, "x")
     y = track(db, "y")
 
@@ -182,7 +218,7 @@ def test_a_match_is_stored_in_canonical_order_and_the_track_is_marked_matched(db
     assert must(identity(db, x))["matcher_version"] == V1
 
 
-def test_either_side_finds_the_same_single_row(db):
+def test_either_side_finds_the_same_single_row(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y")
 
@@ -192,7 +228,7 @@ def test_either_side_finds_the_same_single_row(db):
     assert list(candidates(db)) == [pair(x, y)]
 
 
-def test_an_existing_row_is_updated_but_its_status_never_changes(db):
+def test_an_existing_row_is_updated_but_its_status_never_changes(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y")
     seed_pair(
@@ -224,7 +260,7 @@ def test_an_existing_row_is_updated_but_its_status_never_changes(db):
     )
 
 
-def test_a_partner_deleted_between_find_and_upsert_is_skipped(db):
+def test_a_partner_deleted_between_find_and_upsert_is_skipped(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y")
     z = track(db, "z")
@@ -238,7 +274,7 @@ def test_a_partner_deleted_between_find_and_upsert_is_skipped(db):
     assert must(identity(db, x))["match_state"] == "current"
 
 
-def test_a_partner_of_another_owner_is_never_paired(db):
+def test_a_partner_of_another_owner_is_never_paired(db: OwnedTestDatabase) -> None:
     bob = add_test_user(db, "bob")
     x = track(db, "x")
     his = track(db, "his", owner_id=bob)
@@ -248,7 +284,7 @@ def test_a_partner_of_another_owner_is_never_paired(db):
     assert candidates(db) == {}
 
 
-def test_the_schema_itself_rejects_a_cross_owner_pair(db):
+def test_the_schema_itself_rejects_a_cross_owner_pair(db: OwnedTestDatabase) -> None:
     bob = add_test_user(db, "bob")
     x = track(db, "x")
     his = track(db, "his", owner_id=bob)
@@ -268,7 +304,7 @@ def test_the_schema_itself_rejects_a_cross_owner_pair(db):
         conn.close()
 
 
-def test_staged_matches_are_not_stored(db):
+def test_staged_matches_are_not_stored(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     staged = DuplicateMatch(subject=StagedRef("item"), kind="exact", band="exact", score=None)
 
@@ -280,7 +316,9 @@ def test_staged_matches_are_not_stored(db):
 # --- deletion: only compared-and-unmatched, both current, live partners ------------------------
 
 
-def test_an_open_pair_is_removed_when_both_are_current_and_no_longer_match(db):
+def test_an_open_pair_is_removed_when_both_are_current_and_no_longer_match(
+    db: OwnedTestDatabase,
+) -> None:
     x = track(db, "x")
     y = track(db, "y", digest=DIGEST_B)  # Y was re-encoded since the pair was found
     seed_pair(db, x, y)
@@ -290,7 +328,7 @@ def test_an_open_pair_is_removed_when_both_are_current_and_no_longer_match(db):
     assert candidates(db) == {}
 
 
-def test_a_partner_on_another_kind_is_compared_and_unmatched(db):
+def test_a_partner_on_another_kind_is_compared_and_unmatched(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y", kind=KIND_PACKETS)  # converted to MP3, no fingerprinter
     seed_pair(db, x, y)
@@ -300,7 +338,9 @@ def test_a_partner_on_another_kind_is_compared_and_unmatched(db):
     assert candidates(db) == {}
 
 
-def test_a_partner_that_still_matches_is_kept_even_if_the_caller_left_it_out(db):
+def test_a_partner_that_still_matches_is_kept_even_if_the_caller_left_it_out(
+    db: OwnedTestDatabase,
+) -> None:
     x = track(db, "x")
     y = track(db, "y")
     seed_pair(db, x, y)
@@ -320,7 +360,9 @@ def test_a_partner_that_still_matches_is_kept_even_if_the_caller_left_it_out(db)
     ],
     ids=["pending-no-digest", "pending-other-digest", "failed", "unsupported"],
 )
-def test_a_pair_survives_a_partner_that_is_not_current(db, partner):
+def test_a_pair_survives_a_partner_that_is_not_current(
+    db: OwnedTestDatabase, partner: _IdentityValues
+) -> None:
     x = track(db, "x")
     y = track(db, "y", **partner)
     seed_pair(db, x, y)
@@ -330,7 +372,7 @@ def test_a_pair_survives_a_partner_that_is_not_current(db, partner):
     assert set(candidates(db)) == {pair(x, y)}
 
 
-def test_a_pair_survives_a_partner_with_no_identity_row(db):
+def test_a_pair_survives_a_partner_with_no_identity_row(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = add_track(db, "/m/y.flac", identity={"_none": True})
     seed_pair(db, x, y)
@@ -341,7 +383,9 @@ def test_a_pair_survives_a_partner_with_no_identity_row(db):
 
 
 @pytest.mark.parametrize("state", ["failed", "unsupported"])
-def test_nothing_is_removed_while_the_subject_itself_is_not_current(db, state):
+def test_nothing_is_removed_while_the_subject_itself_is_not_current(
+    db: OwnedTestDatabase, state: str
+) -> None:
     x = track(db, "x", state=state, digest=None)
     y = track(db, "y", digest=DIGEST_B)
     seed_pair(db, x, y)
@@ -352,7 +396,7 @@ def test_nothing_is_removed_while_the_subject_itself_is_not_current(db, state):
     assert must(identity(db, x))["match_state"] == "current"
 
 
-def test_a_dismissed_pair_is_never_removed(db):
+def test_a_dismissed_pair_is_never_removed(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y", digest=DIGEST_B)
     seed_pair(db, x, y, status="dismissed")
@@ -362,7 +406,7 @@ def test_a_dismissed_pair_is_never_removed(db):
     assert candidates(db)[pair(x, y)]["status"] == "dismissed"
 
 
-def test_a_fingerprint_pair_is_not_judged_by_the_exact_layer(db):
+def test_a_fingerprint_pair_is_not_judged_by_the_exact_layer(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y", digest=DIGEST_B)
     seed_pair(db, x, y, kind="fingerprint", band_rank=1, score=0.95)
@@ -372,7 +416,7 @@ def test_a_fingerprint_pair_is_not_judged_by_the_exact_layer(db):
     assert set(candidates(db)) == {pair(x, y)}
 
 
-def test_a_pair_whose_partner_is_not_live_is_kept(db):
+def test_a_pair_whose_partner_is_not_live_is_kept(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y", digest=DIGEST_B)
     seed_pair(db, x, y)
@@ -383,7 +427,7 @@ def test_a_pair_whose_partner_is_not_live_is_kept(db):
     assert set(candidates(db)) == {pair(x, y)}
 
 
-def test_pairs_not_involving_the_track_are_untouched(db):
+def test_pairs_not_involving_the_track_are_untouched(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y", digest=DIGEST_B)
     z = track(db, "z", digest=DIGEST_A)
@@ -397,13 +441,13 @@ def test_pairs_not_involving_the_track_are_untouched(db):
 # --- the compare-and-set ---------------------------------------------------------------------
 
 
-def _unchanged(db, x, y):
+def _unchanged(db: OwnedTestDatabase, x: str, y: str) -> None:
     assert candidates(db) == {}
     assert must(identity(db, x))["match_state"] == "pending"
     assert must(identity(db, x))["matcher_version"] is None
 
 
-def test_a_bumped_generation_discards_the_result(db):
+def test_a_bumped_generation_discards_the_result(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y")
     generation = must(identity(db, x))["generation"]
@@ -413,7 +457,7 @@ def test_a_bumped_generation_discards_the_result(db):
     _unchanged(db, x, y)
 
 
-def test_a_changed_exact_state_discards_the_result(db):
+def test_a_changed_exact_state_discards_the_result(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y")
 
@@ -421,7 +465,7 @@ def test_a_changed_exact_state_discards_the_result(db):
     _unchanged(db, x, y)
 
 
-def test_an_already_matched_row_is_not_rewritten(db):
+def test_an_already_matched_row_is_not_rewritten(db: OwnedTestDatabase) -> None:
     x = track(db, "x", match_state="current", matcher_version=V1)
     y = track(db, "y")
 
@@ -430,7 +474,7 @@ def test_an_already_matched_row_is_not_rewritten(db):
     assert must(identity(db, x))["matcher_version"] == V1
 
 
-def test_a_journal_row_discards_the_result(db):
+def test_a_journal_row_discards_the_result(db: OwnedTestDatabase) -> None:
     x = track(db, "x")
     y = track(db, "y")
     add_journal(db, x)
@@ -439,7 +483,7 @@ def test_a_journal_row_discards_the_result(db):
     _unchanged(db, x, y)
 
 
-def test_another_owner_cannot_store_for_the_track(db):
+def test_another_owner_cannot_store_for_the_track(db: OwnedTestDatabase) -> None:
     bob = add_test_user(db, "bob")
     x = track(db, "x")
     y = track(db, "y")
@@ -449,7 +493,11 @@ def test_another_owner_cannot_store_for_the_track(db):
 
 
 @pytest.mark.parametrize("owner", [None, True, "1"])
-def test_the_store_requires_a_real_owner(db, owner):
+def test_the_store_requires_a_real_owner(
+    db: OwnedTestDatabase,
+    # Reason: passes a wrong type on purpose to check the refusal
+    owner,  # noqa: ANN001
+) -> None:
     x = track(db, "x")
     row = must(identity(db, x))
     with pytest.raises(TypeError):

@@ -10,12 +10,15 @@ transactions); this helper writes the same row shape with the same tokens.
 import hashlib
 import sqlite3
 import time
+from pathlib import Path
 
 from app.auth.sessions import SessionTokens, new_session_tokens
+from app.database.database import Database
+from app.models.track import Track
 from tests.rows import MARKER, track_of
 
 
-def create_session(database, user_id: int) -> SessionTokens:
+def create_session(database: Database, user_id: int) -> SessionTokens:
     tokens = new_session_tokens()
     conn = sqlite3.connect(database.context.database_path)
     try:
@@ -35,6 +38,6 @@ def sha256_hex(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def flac_track(source, title):
+def flac_track(source: Path, title: str | None) -> Track:
     """A track to add for a user: a stand-in file (not real FLAC) and fixed tags."""
     return track_of(source, title, artist="Radiohead", album="OK Computer", write=MARKER)

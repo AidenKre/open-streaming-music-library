@@ -4,6 +4,7 @@ scripted replies, the captured requests, reply builders and a fake clock.
 Nothing here opens a socket. Every value is made up.
 """
 
+import threading
 from collections.abc import Callable, Iterable, Iterator
 from urllib.parse import parse_qsl
 
@@ -17,7 +18,7 @@ from tests.manual_clock import ManualClock
 Reply = httpx.Response | BaseException | Callable[[httpx.Request], httpx.Response]
 
 
-def make_config(**overrides) -> LastfmConfig:
+def make_config(**overrides: object) -> LastfmConfig:
     values = {
         "api_key": SecretStr(planted.API_KEY),
         "api_secret": SecretStr(planted.API_SECRET),
@@ -32,7 +33,7 @@ def make_config(**overrides) -> LastfmConfig:
 class FakeLastfm:
     """Replies in order from ``replies``; records every request it receives."""
 
-    def __init__(self, *replies: Reply):
+    def __init__(self, *replies: Reply) -> None:
         self.replies: list[Reply] = list(replies)
         self.requests: list[httpx.Request] = []
         self.transport = httpx.MockTransport(self._handle)
@@ -118,7 +119,9 @@ class ChunkStream(httpx.SyncByteStream):
     """A reply body handed out chunk by chunk; ``on_chunk`` runs before each one
     (to move a fake clock) and ``pulled`` counts the chunks actually read."""
 
-    def __init__(self, chunks: Iterable[bytes], on_chunk: Callable[[int], None] | None = None):
+    def __init__(
+        self, chunks: Iterable[bytes], on_chunk: Callable[[int], None] | None = None
+    ) -> None:
         self._chunks = chunks
         self._on_chunk = on_chunk
         self.pulled = 0
@@ -143,12 +146,12 @@ class FakeClock(ManualClock):
     ``None`` it blocks on the real condition, for tests that use threads.
     """
 
-    def __init__(self, start: float = 1000.0):
+    def __init__(self, start: float = 1000.0) -> None:
         super().__init__(start)
         self.waits: list[float | None] = []
-        self.on_wait: list[Callable[[float | None], None]] = []
+        self.on_wait: list[Callable[[float | None], object]] = []
 
-    def wait(self, condition, timeout: float | None) -> None:
+    def wait(self, condition: threading.Condition, timeout: float | None) -> None:
         self.waits.append(timeout)
         for hook in list(self.on_wait):
             hook(timeout)

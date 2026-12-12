@@ -12,22 +12,37 @@ Python, never from the production query.
 """
 
 import sqlite3
+from collections.abc import Callable, Iterable
 
 import pytest
 
 from app.library import Library
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
 
+Key = tuple[int, float, str, str]
 
-def tracks(db, count, owner_id=None, prefix="t"):
+
+def tracks(
+    db: OwnedTestDatabase, count: int, owner_id: int | None = None, prefix: str = "t"
+) -> list[str]:
     return [add_track(db, f"/m/{prefix}{i}.flac", owner_id=owner_id) for i in range(count)]
 
 
 def plant(
-    db, a, b, *, kind="exact", band_rank=0, score=1.0, status="open", owner_id=None, detected_at=100
-):
+    db: OwnedTestDatabase,
+    a: str,
+    b: str,
+    *,
+    kind: str = "exact",
+    band_rank: int = 0,
+    score: float = 1.0,
+    status: str = "open",
+    owner_id: int | None = None,
+    detected_at: int = 100,
+) -> Key:
     ua, ub = sorted((a, b))
     sql(
         db,
@@ -38,17 +53,19 @@ def plant(
     return (band_rank, score, ua, ub)
 
 
-def expected_order(keys):
+def expected_order(keys: Iterable[Key]) -> list[Key]:
     """The expected order, written independently: band ascending, score
     descending, then the canonical uuids ascending."""
     return sorted(keys, key=lambda k: (k[0], -k[1], k[2], k[3]))
 
 
-def key_of(row):
+def key_of(row: dict) -> Key:
     return (row["band_rank"], row["sort_score"], row["uuid_a"], row["uuid_b"])
 
 
-def traverse(db, status="open", limit=7, owner_id=None):
+def traverse(
+    db: OwnedTestDatabase, status: str = "open", limit: int = 7, owner_id: int | None = None
+) -> list[Key]:
     seen, after = [], None
     for _ in range(1000):
         rows = db.list_duplicate_candidates(
@@ -65,11 +82,11 @@ def traverse(db, status="open", limit=7, owner_id=None):
     raise AssertionError("the traversal never ended")
 
 
-def all_pairs(uuids):
+def all_pairs(uuids: list[str]) -> list[tuple[str, str]]:
     return [(a, b) for i, a in enumerate(uuids) for b in uuids[i + 1 :]]
 
 
-def planted_tiers(db):
+def planted_tiers(db: OwnedTestDatabase) -> list[Key]:
     """More than 25 exact pairs at an equal sort_score (1.0), fingerprint pairs
     tied at 0.95 and 0.9 in band 1, and tied at 0.7 in band 2."""
     pairs = all_pairs(tracks(db, 12))  # 66 pairs
@@ -87,7 +104,9 @@ def planted_tiers(db):
 
 
 @pytest.mark.parametrize("limit", [1, 7, 25, 100])
-def test_tied_pairs_are_traversed_completely_in_the_spec_order(db, limit):
+def test_tied_pairs_are_traversed_completely_in_the_spec_order(
+    db: OwnedTestDatabase, limit: int
+) -> None:
     keys = planted_tiers(db)
 
     seen = traverse(db, limit=limit)
@@ -96,7 +115,7 @@ def test_tied_pairs_are_traversed_completely_in_the_spec_order(db, limit):
     assert len(seen) == len(set(seen)) == 66
 
 
-def test_a_page_starting_inside_a_tie_continues_with_the_next_uuids(db):
+def test_a_page_starting_inside_a_tie_continues_with_the_next_uuids(db: OwnedTestDatabase) -> None:
     keys = expected_order(planted_tiers(db))
     # Start after the 26th exact pair: the tie at band 0, score 1.0 continues.
     rows = db.list_duplicate_candidates(status="open", after=keys[25], limit=10)
@@ -104,7 +123,7 @@ def test_a_page_starting_inside_a_tie_continues_with_the_next_uuids(db):
     assert [key_of(r) for r in rows] == keys[26:36]
 
 
-def test_only_the_asked_status_is_listed(db):
+def test_only_the_asked_status_is_listed(db: OwnedTestDatabase) -> None:
     a, b, c = tracks(db, 3)
     open_key = plant(db, a, b)
     dismissed_key = plant(db, a, c, status="dismissed")
@@ -113,7 +132,9 @@ def test_only_the_asked_status_is_listed(db):
     assert traverse(db, status="dismissed") == [dismissed_key]
 
 
-def test_another_owners_pairs_are_never_listed_and_their_keys_are_no_handle(db):
+def test_another_owners_pairs_are_never_listed_and_their_keys_are_no_handle(
+    db: OwnedTestDatabase,
+) -> None:
     sam = add_test_user(db, "sam")
     theirs = tracks(db, 4, owner_id=sam, prefix="s")
     their_keys = [plant(db, a, b, owner_id=sam) for a, b in all_pairs(theirs)]
@@ -129,7 +150,7 @@ def test_another_owners_pairs_are_never_listed_and_their_keys_are_no_handle(db):
     assert listed == [k for k in expected_order(my_keys) if k > after]
 
 
-def test_a_library_lists_its_owners_pairs(db):
+def test_a_library_lists_its_owners_pairs(db: OwnedTestDatabase) -> None:
     a, b = tracks(db, 2)
     key = plant(db, a, b)
 
@@ -141,7 +162,9 @@ def test_a_library_lists_its_owners_pairs(db):
 # --- liveness -----------------------------------------------------------------------------------
 
 
-def test_a_pair_with_a_member_pending_deletion_is_hidden_until_the_deletion_rolls_back(db):
+def test_a_pair_with_a_member_pending_deletion_is_hidden_until_the_deletion_rolls_back(
+    db: OwnedTestDatabase,
+) -> None:
     a, b, c = tracks(db, 3)
     ab = plant(db, a, b)
     bc = plant(db, b, c, kind="fingerprint", band_rank=1, score=0.9)
@@ -157,7 +180,9 @@ def test_a_pair_with_a_member_pending_deletion_is_hidden_until_the_deletion_roll
 # --- the row ------------------------------------------------------------------------------------
 
 
-def test_a_row_carries_the_pair_and_both_track_summaries_with_unknowns_left_null(db):
+def test_a_row_carries_the_pair_and_both_track_summaries_with_unknowns_left_null(
+    db: OwnedTestDatabase,
+) -> None:
     full, bare = tracks(db, 2)
     sql(
         db,
@@ -225,12 +250,14 @@ def test_a_row_carries_the_pair_and_both_track_summaries_with_unknowns_left_null
 # --- the index ----------------------------------------------------------------------------------
 
 
-def test_a_deep_page_seeks_through_idx_tdc_list(db, monkeypatch):
+def test_a_deep_page_seeks_through_idx_tdc_list(
+    db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
     keys = expected_order(planted_tiers(db))
     statements = []
-    real_connect = sqlite3.connect
+    real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
 
-    def tracing_connect(*args, **kwargs):
+    def tracing_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
         conn = real_connect(*args, **kwargs)
         conn.set_trace_callback(statements.append)
         return conn
@@ -261,7 +288,7 @@ def test_a_deep_page_seeks_through_idx_tdc_list(db, monkeypatch):
 # --- counts (the summary's per-band numbers) ---------------------------------------------------
 
 
-def test_counts_are_per_band_and_status_with_real_zeros(db):
+def test_counts_are_per_band_and_status_with_real_zeros(db: OwnedTestDatabase) -> None:
     a, b, c, d = tracks(db, 4)
     plant(db, a, b)
     plant(db, a, c)
@@ -276,7 +303,7 @@ def test_counts_are_per_band_and_status_with_real_zeros(db):
     }
 
 
-def test_counts_leave_out_pending_deletion_pairs_and_other_owners(db):
+def test_counts_leave_out_pending_deletion_pairs_and_other_owners(db: OwnedTestDatabase) -> None:
     sam = add_test_user(db, "sam")
     s1, s2 = tracks(db, 2, owner_id=sam, prefix="s")
     plant(db, s1, s2, owner_id=sam)
@@ -301,7 +328,7 @@ def test_counts_leave_out_pending_deletion_pairs_and_other_owners(db):
     }
 
 
-def test_an_owner_with_no_pairs_counts_real_zeros(db):
+def test_an_owner_with_no_pairs_counts_real_zeros(db: OwnedTestDatabase) -> None:
     assert Library(db, db.owner_id).count_duplicate_candidates() == {
         band: {"open": 0, "dismissed": 0} for band in ("exact", "strong", "possible")
     }

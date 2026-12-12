@@ -16,10 +16,12 @@ Permission faults use ``chmod`` on folders inside the test's own scratch area.
 import os
 import sqlite3
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 from tests.deletion_world import (
+    World,
     accept_job,
     add_master,
     files_under,
@@ -35,12 +37,12 @@ from tests.deletion_world import (
 from tests.rows import must
 
 
-def _outcome(world, op, uuid_id):
+def _outcome(world: World, op: str, uuid_id: str) -> tuple[str, str | None]:
     it = item(world, op, uuid_id)
     return it["status"], it["error"]
 
 
-def _quarantine(world, op, uuid_id):
+def _quarantine(world: World, op: str, uuid_id: str) -> Path:
     return world.music / ".deleting" / str(world.owner) / op / f"{uuid_id}.flac"
 
 
@@ -48,7 +50,7 @@ def _quarantine(world, op, uuid_id):
 
 
 @pytest.mark.requires_chmod_denial
-def test_a_refused_rename_leaves_the_catalog_and_the_master_intact(world):
+def test_a_refused_rename_leaves_the_catalog_and_the_master_intact(world: World) -> None:
     uuid_id = add_master(world, "A/Album/a.flac")
     master = path_of(world, uuid_id)
     ino, data, rev = os.lstat(master).st_ino, master.read_bytes(), revision(world, uuid_id)
@@ -67,13 +69,13 @@ def test_a_refused_rename_leaves_the_catalog_and_the_master_intact(world):
     assert files_under(world.music / ".deleting") == {}
 
 
-def test_an_occupied_quarantine_path_is_never_overwritten(world):
+def test_an_occupied_quarantine_path_is_never_overwritten(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     master = path_of(world, uuid_id)
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     q = _quarantine(world, op, uuid_id)
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_journal":
             q.parent.mkdir(parents=True, exist_ok=True)
             q.write_bytes(b"already here")
@@ -87,12 +89,12 @@ def test_an_occupied_quarantine_path_is_never_overwritten(world):
 
 
 @pytest.mark.requires_chmod_denial
-def test_a_failed_rename_with_an_original_that_changed_keeps_the_journal(world):
+def test_a_failed_rename_with_an_original_that_changed_keeps_the_journal(world: World) -> None:
     uuid_id = add_master(world, "A/Album/a.flac")
     master = path_of(world, uuid_id)
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_journal":
             # Another file now sits at the original path (another inode), and
             # the folder refuses the rename.
@@ -116,18 +118,18 @@ def test_a_failed_rename_with_an_original_that_changed_keeps_the_journal(world):
 # ── the recheck fails after the move ───────────────────────────────────────
 
 
-def _bump(world, uuid_id):
+def _bump(world: World, uuid_id: str) -> None:
     sql(world, "UPDATE tracks SET revision = revision + 1000 WHERE uuid_id = ?", (uuid_id,))
 
 
-def test_a_revision_changed_after_the_move_restores_the_master(world):
+def test_a_revision_changed_after_the_move_restores_the_master(world: World) -> None:
     uuid_id = add_master(world, "A/Album/a.flac")
     master = path_of(world, uuid_id)
     ino = os.lstat(master).st_ino
     rev = must(revision(world, uuid_id))
     op = accept_job(world, (uuid_id, rev))
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_moved":
             _bump(world, uuid_id)
 
@@ -141,13 +143,15 @@ def test_a_revision_changed_after_the_move_restores_the_master(world):
     assert tombstone(world, uuid_id) is None
 
 
-def test_a_database_failure_at_the_commit_restores_the_master(world, monkeypatch):
+def test_a_database_failure_at_the_commit_restores_the_master(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     uuid_id = add_master(world, "A/a.flac")
     master = path_of(world, uuid_id)
     rev = revision(world, uuid_id)
     op = accept_job(world, (uuid_id, rev))
 
-    def failing(conn, uuid, *, owner_id):
+    def failing(conn: sqlite3.Connection, uuid: str, *, owner_id: int) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(world.db, "_delete_track_in", failing)
@@ -161,13 +165,13 @@ def test_a_database_failure_at_the_commit_restores_the_master(world, monkeypatch
     assert tombstone(world, uuid_id) is None
 
 
-def test_an_original_path_taken_meanwhile_is_never_overwritten(world):
+def test_an_original_path_taken_meanwhile_is_never_overwritten(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     master = path_of(world, uuid_id)
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     q = _quarantine(world, op, uuid_id)
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_moved":
             master.write_bytes(b"a new import took the path")
             _bump(world, uuid_id)
@@ -182,13 +186,13 @@ def test_an_original_path_taken_meanwhile_is_never_overwritten(world):
     assert not live(world, uuid_id) and tombstone(world, uuid_id) is None
 
 
-def test_a_quarantine_file_that_changed_is_never_restored(world):
+def test_a_quarantine_file_that_changed_is_never_restored(world: World) -> None:
     uuid_id = add_master(world, "A/a.flac")
     master = path_of(world, uuid_id)
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     q = _quarantine(world, op, uuid_id)
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_moved":
             other = q.parent / "other.tmp"
             other.write_bytes(b"master A/a.flac")
@@ -204,13 +208,13 @@ def test_a_quarantine_file_that_changed_is_never_restored(world):
 
 
 @pytest.mark.requires_chmod_denial
-def test_a_restore_that_fails_keeps_the_journal(world):
+def test_a_restore_that_fails_keeps_the_journal(world: World) -> None:
     uuid_id = add_master(world, "A/Album/a.flac")
     master = path_of(world, uuid_id)
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     q = _quarantine(world, op, uuid_id)
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_moved":
             _bump(world, uuid_id)
             os.chmod(master.parent, 0o500)  # the move back is refused
@@ -231,8 +235,8 @@ def test_a_restore_that_fails_keeps_the_journal(world):
 
 
 def test_a_failure_after_the_catalog_delete_inside_the_commit_rolls_everything_back(
-    world, monkeypatch
-):
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The tombstone, the catalog rows, the item outcome, the job and the
     journal stage are written in one transaction: a failure after
     ``_delete_track_in`` and the item write, before the journal update, leaves
@@ -244,7 +248,7 @@ def test_a_failure_after_the_catalog_delete_inside_the_commit_rolls_everything_b
     real = world.db._complete_deletion_job_if_done_in
     calls = []
 
-    def failing(conn, owner, operation_uuid):
+    def failing(conn: sqlite3.Connection, owner: int, operation_uuid: str) -> None:
         calls.append(
             conn.execute(
                 "SELECT count(*) FROM track_tombstones WHERE uuid_id = ?", (uuid_id,)

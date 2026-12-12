@@ -26,40 +26,44 @@ from app.services.fingerprinter import (
     fpcalc_version_supported,
     probe_fpcalc_version,
 )
-from tests.audio_fixtures import build_fingerprint_fixtures
+from tests.audio_fixtures import FingerprintFixture, build_fingerprint_fixtures
 
 pytestmark = [pytest.mark.requires_fpcalc, pytest.mark.requires_ffmpeg]
 
+Results = dict[str, RawFingerprint | FingerprintFailure]
+
 
 @pytest.fixture(scope="module")
-def fixtures(tmp_path_factory):
+def fixtures(tmp_path_factory: pytest.TempPathFactory) -> dict[str, FingerprintFixture]:
     # One build per xdist worker and module, in that worker's own temp dir.
     return build_fingerprint_fixtures(tmp_path_factory.mktemp("fingerprint-fixtures"))
 
 
 @pytest.fixture(scope="module")
-def fp():
+def fp() -> FpcalcFingerprinter:
     exe = shutil.which("fpcalc")
     version = probe_fpcalc_version(exe)
     return FpcalcFingerprinter(exe, version, timeout_s=60)
 
 
 @pytest.fixture(scope="module")
-def results(fixtures, fp):
+def results(fixtures: dict[str, FingerprintFixture], fp: FpcalcFingerprinter) -> Results:
     return {name: fp.fingerprint(fx.path) for name, fx in fixtures.items()}
 
 
 PARAMS = MatcherParams.from_settings(Settings(_env_file=None))
 
 
-def test_the_installed_fpcalc_is_supported():
+def test_the_installed_fpcalc_is_supported() -> None:
     version = probe_fpcalc_version(shutil.which("fpcalc"))
 
     assert version is not None
     assert fpcalc_version_supported(version)
 
 
-def test_every_fixture_gets_its_expected_class(fixtures, results):
+def test_every_fixture_gets_its_expected_class(
+    fixtures: dict[str, FingerprintFixture], results: Results
+) -> None:
     for name, fx in fixtures.items():
         result = results[name]
         if fx.expected.startswith("failure:"):
@@ -69,7 +73,10 @@ def test_every_fixture_gets_its_expected_class(fixtures, results):
             assert classify(result, PARAMS) == fx.expected, name
 
 
-def test_the_30s_melody_prints_about_7_items_per_second_with_its_measured_duration(results):
+def test_the_30s_melody_prints_about_7_items_per_second_with_its_measured_duration(
+    # Reason: the dict also holds failures; this test reads prints
+    results,  # noqa: ANN001
+) -> None:
     raw = results["melody30.flac"]
 
     assert raw.duration_s == pytest.approx(30.0, abs=0.05)
@@ -77,11 +84,16 @@ def test_the_30s_melody_prints_about_7_items_per_second_with_its_measured_durati
     assert all(0 <= item <= 0xFFFFFFFF for item in raw.items)
 
 
-def test_fingerprinting_is_deterministic(fixtures, fp, results):
+def test_fingerprinting_is_deterministic(
+    fixtures: dict[str, FingerprintFixture], fp: FpcalcFingerprinter, results: Results
+) -> None:
     assert fp.fingerprint(fixtures["melody30.flac"].path) == results["melody30.flac"]
 
 
-def test_silence_is_low_information_not_too_short(results):
+def test_silence_is_low_information_not_too_short(
+    # Reason: the dict also holds failures; this test reads prints
+    results,  # noqa: ANN001
+) -> None:
     raw = results["silence30.flac"]
 
     assert len(raw.items) >= PARAMS.min_items
@@ -89,7 +101,12 @@ def test_silence_is_low_information_not_too_short(results):
     assert classify(raw, PARAMS) == "low_information"
 
 
-def test_a_file_named_like_an_option_is_fingerprinted(fixtures, fp, tmp_path, monkeypatch):
+def test_a_file_named_like_an_option_is_fingerprinted(
+    fixtures: dict[str, FingerprintFixture],
+    fp: FpcalcFingerprinter,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     odd = tmp_path / "-length.flac"
     odd.write_bytes(fixtures["melody30.flac"].path.read_bytes())
     monkeypatch.chdir(tmp_path)
@@ -100,7 +117,7 @@ def test_a_file_named_like_an_option_is_fingerprinted(fixtures, fp, tmp_path, mo
     assert len(raw.items) >= PARAMS.min_items
 
 
-def test_auto_detects_the_installed_fpcalc(monkeypatch):
+def test_auto_detects_the_installed_fpcalc(monkeypatch: pytest.MonkeyPatch) -> None:
     for var in ("AUDIO_FINGERPRINT_BACKEND", "FPCALC_PATH", "FPCALC_TIMEOUT_S"):
         monkeypatch.delenv(var, raising=False)
 
@@ -111,7 +128,10 @@ def test_auto_detects_the_installed_fpcalc(monkeypatch):
     assert fpcalc_version_supported(detected.tool_version)
 
 
-def test_a_stream_written_flac_keeps_its_print_with_an_unknown_duration(results):
+def test_a_stream_written_flac_keeps_its_print_with_an_unknown_duration(
+    # Reason: the dict also holds failures; this test reads prints
+    results,  # noqa: ANN001
+) -> None:
     raw = results["melody30_streamed.flac"]
 
     assert raw.duration_s is None

@@ -12,12 +12,16 @@ The end-to-end test drives uvicorn's real HTTP/1.1 protocol class in-process
 import asyncio
 import logging
 import threading
+from collections.abc import Callable, Iterator
 
 import pytest
 import uvicorn
+from fastapi import FastAPI
 from uvicorn.logging import AccessFormatter
 from uvicorn.protocols.http.h11_impl import H11Protocol
 from uvicorn.server import ServerState
+
+from tests.conftest import AppClient, ConfigureApp
 
 SECRET = "S3cr3t-media-token_value-0123456789abcdefghij"
 # A well-formed track ID, so the path matches the media route (the track
@@ -26,16 +30,16 @@ MEDIA_PATH = "/tracks/00000000-0000-4000-8000-000000000000/stream"
 
 
 class _Capture(logging.Handler):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
-        self.records = []
+        self.records: list[logging.LogRecord] = []
 
-    def emit(self, record):
+    def emit(self, record: logging.LogRecord) -> None:
         self.records.append(record)
 
 
 @pytest.fixture
-def access_records():
+def access_records() -> Iterator[list[logging.LogRecord]]:
     logger = logging.getLogger("uvicorn.access")
     handler = _Capture()
     logger.addHandler(handler)
@@ -49,44 +53,50 @@ def access_records():
 
 
 class _Transport(asyncio.Transport):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.written = bytearray()
         self.closed = False
         self.closed_event = asyncio.Event()
 
-    def get_extra_info(self, name, default=None):
+    def get_extra_info(
+        self, name: str, default: tuple[str, int] | None = None
+    ) -> tuple[str, int] | None:
         return {"peername": ("127.0.0.1", 50000), "sockname": ("127.0.0.1", 8000)}.get(
             name, default
         )
 
-    def write(self, data):
+    def write(self, data: bytes | bytearray | memoryview) -> None:
         self.written.extend(data)
 
-    def is_closing(self):
+    def is_closing(self) -> bool:
         return self.closed
 
-    def close(self):
+    def close(self) -> None:
         self.closed = True
         self.closed_event.set()
 
-    def set_protocol(self, protocol):
+    def set_protocol(self, protocol: asyncio.BaseProtocol) -> None:
         pass
 
-    def pause_reading(self):
+    def pause_reading(self) -> None:
         pass
 
-    def resume_reading(self):
+    def resume_reading(self) -> None:
         pass
 
 
-def _serve_one_request(app, target: str, on_loop=None) -> bytes:
+def _serve_one_request(
+    app: FastAPI,
+    target: str,
+    on_loop: Callable[[asyncio.AbstractEventLoop], None] | None = None,
+) -> bytes:
     """Send one GET through uvicorn's h11 protocol and return the raw response.
 
     ``on_loop(loop)``, if given, runs on the event loop before the request is
     sent (tests use it to schedule deterministic loop-tick gates)."""
 
-    async def run():
+    async def run() -> bytes:
         if on_loop is not None:
             on_loop(asyncio.get_running_loop())
         config = uvicorn.Config(app=app, log_config=None, lifespan="off", proxy_headers=False)
@@ -108,15 +118,15 @@ def _serve_one_request(app, target: str, on_loop=None) -> bytes:
     return asyncio.run(run())
 
 
-def _formatted(record) -> str:
+def _formatted(record: logging.LogRecord) -> str:
     return AccessFormatter(fmt='%(client_addr)s - "%(request_line)s" %(status_code)s').format(
         record
     )
 
 
 def test_the_running_app_redacts_the_media_token_from_real_access_records(
-    app_client, access_records
-):
+    app_client: AppClient, access_records: list[logging.LogRecord]
+) -> None:
     raw = _serve_one_request(
         app_client.app,
         f"/tracks/00000000-0000-4000-8000-000000000000/stream?quality=original&access_token={SECRET}",
@@ -152,7 +162,9 @@ def test_the_running_app_redacts_the_media_token_from_real_access_records(
         f"access_token=x#{SECRET}",
     ],
 )
-def test_every_spelling_of_the_parameter_is_redacted(app_client, access_records, query):
+def test_every_spelling_of_the_parameter_is_redacted(
+    app_client: AppClient, access_records: list[logging.LogRecord], query: str
+) -> None:
     _serve_one_request(app_client.app, f"{MEDIA_PATH}?{query}")
 
     [record] = access_records
@@ -160,14 +172,18 @@ def test_every_spelling_of_the_parameter_is_redacted(app_client, access_records,
     assert SECRET not in record.getMessage()
 
 
-def test_other_query_values_are_left_alone(app_client, access_records):
+def test_other_query_values_are_left_alone(
+    app_client: AppClient, access_records: list[logging.LogRecord]
+) -> None:
     _serve_one_request(app_client.app, "/tracks?limit=5&access=yes&token=abc")
 
     [record] = access_records
     assert "/tracks?limit=5&access=yes&token=abc" in _formatted(record)
 
 
-def test_the_filter_is_attached_once_even_after_repeated_startups(configure_app):
+def test_the_filter_is_attached_once_even_after_repeated_startups(
+    configure_app: ConfigureApp,
+) -> None:
     from fastapi.testclient import TestClient
 
     for _ in range(3):
@@ -189,13 +205,13 @@ class _LoopTickGate:
     lookup that outlasts any fixed yield budget is reproduced exactly, with no
     wall clock and no CPU load."""
 
-    def __init__(self, ticks):
+    def __init__(self, ticks: int) -> None:
         self.ticks = ticks
         self.count = 0
         self.released = threading.Event()
 
-    def install(self, loop):
-        def tick():
+    def install(self, loop: asyncio.AbstractEventLoop) -> None:
+        def tick() -> None:
             self.count += 1
             if self.count >= self.ticks:
                 self.released.set()
@@ -204,8 +220,8 @@ class _LoopTickGate:
 
         loop.call_soon(tick)
 
-    def wrap(self, lookup):
-        def gated(*args, **kwargs):
+    def wrap(self, lookup: Callable[..., object]) -> Callable[..., object]:
+        def gated(*args: object, **kwargs: object) -> object:
             assert self.released.wait(10)  # a stalled loop fails the lookup, not the suite
             return lookup(*args, **kwargs)
 
@@ -213,8 +229,10 @@ class _LoopTickGate:
 
 
 def test_a_slow_media_lookup_is_still_answered_and_redacted(
-    app_client, access_records, monkeypatch
-):
+    app_client: AppClient,
+    access_records: list[logging.LogRecord],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     db = app_client.app.state.database
     gate = _LoopTickGate(ticks=1000)  # well beyond the old 200-yield budget
     monkeypatch.setattr(
@@ -231,7 +249,9 @@ def test_a_slow_media_lookup_is_still_answered_and_redacted(
     assert SECRET not in _formatted(record)
 
 
-def test_a_request_cancelled_mid_lookup_logs_no_token_anywhere(app_client, monkeypatch):
+def test_a_request_cancelled_mid_lookup_logs_no_token_anywhere(
+    app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The product side of F-pre-1: a request whose task is cancelled while
     its media-token lookup is in the worker thread (a shutdown or a lost
     client) sends no response and leaves no record, on any logger, carrying
@@ -241,7 +261,7 @@ def test_a_request_cancelled_mid_lookup_logs_no_token_anywhere(app_client, monke
     entered, release = threading.Event(), threading.Event()
     real_lookup = db.get_live_session_by_media_hash
 
-    def gated(*args, **kwargs):
+    def gated(*args: object, **kwargs: object) -> object:
         entered.set()
         release.wait()
         return real_lookup(*args, **kwargs)
@@ -253,7 +273,7 @@ def test_a_request_cancelled_mid_lookup_logs_no_token_anywhere(app_client, monke
     root.addHandler(records)
     root.setLevel(logging.DEBUG)
 
-    async def run():
+    async def run() -> bytes:
         config = uvicorn.Config(
             app=app_client.app, log_config=None, lifespan="off", proxy_headers=False
         )

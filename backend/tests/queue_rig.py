@@ -7,6 +7,7 @@ A scratch job table is a test table with the composite key (owner_id, job_uuid) 
 """
 
 import sqlite3
+from collections.abc import Iterable
 from pathlib import Path
 
 from app.core.job_runtime import register_job_table
@@ -54,7 +55,7 @@ def create_job_table(path: Path, table: str) -> None:
 
 
 def insert_job(
-    path: Path, table: str, owner: int, job: str, state: str = "pending", lease=None
+    path: Path, table: str, owner: int, job: str, state: str = "pending", lease: str | None = None
 ) -> None:
     table = _scratch(table)
     conn = connect_job_table(path)
@@ -85,15 +86,15 @@ class Turns:
     """Least recently served first, never served first in ID order (as ``UserTurns``).
     ``calls`` is the log of the owners ``served`` was told about; each test makes its own."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.last: dict[int, int] = {}
         self.calls: list[int] = []
         self._tick = 0
 
-    def order(self, ids):
+    def order(self, ids: Iterable[int]) -> list[int]:
         return sorted(ids, key=lambda i: (i in self.last, self.last.get(i, 0), i))
 
-    def served(self, owner):
+    def served(self, owner: int) -> None:
         self._tick += 1
         self.last[owner] = self._tick
         self.calls.append(owner)

@@ -13,8 +13,10 @@ released. A pending track is not live, so the backfill write refuses it.
 
 import itertools
 import sqlite3
+from pathlib import Path
 from unittest.mock import Mock, patch
 
+from app.database.database import Database
 from app.services.settle_check import Refresh, SettleCheck, make_settle_refresh
 from app.services.track_locks import TrackLocks
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
@@ -22,7 +24,7 @@ from tests.test_identity_settle import WHOLE
 from tests.test_identity_settle import _world as _settle_world
 
 
-def _revision(db, uuid_id):
+def _revision(db: Database, uuid_id: str) -> int:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return conn.execute("SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,)).fetchone()[
@@ -35,7 +37,7 @@ def _revision(db, uuid_id):
 # ── (a) settle ─────────────────────────────────────────────────────────────
 
 
-def test_the_settle_refresh_defers_a_pending_track_and_writes_nothing(tmp_path):
+def test_the_settle_refresh_defers_a_pending_track_and_writes_nothing(tmp_path: Path) -> None:
     db, path, track, _ = _settle_world(tmp_path)
     mark_pending_deletion(db.context.database_path, track.uuid_id)
     refresh = make_settle_refresh(
@@ -54,14 +56,14 @@ def test_the_settle_refresh_defers_a_pending_track_and_writes_nothing(tmp_path):
     assert _revision(db, track.uuid_id) == revision
 
 
-def test_a_deferred_entry_keeps_its_signature_and_is_retried_a_window_later(tmp_path):
+def test_a_deferred_entry_keeps_its_signature_and_is_retried_a_window_later(tmp_path: Path) -> None:
     path = tmp_path / "a.flac"
     path.write_bytes(b"grown since the import")
     now = [0.0]
     answers = [Refresh.DEFER, Refresh.KEEP_CHECKING]
     calls = []
 
-    def refresh(uuid_id, owner_id, p):
+    def refresh(uuid_id: str, owner_id: int, p: Path) -> Refresh:
         calls.append(uuid_id)
         return answers.pop(0)
 
@@ -81,7 +83,7 @@ def test_a_deferred_entry_keeps_its_signature_and_is_retried_a_window_later(tmp_
     assert calls == ["u", "u"]  # the change is still seen (old signature kept)
 
 
-def test_after_a_rollback_the_deferred_change_is_applied(tmp_path):
+def test_after_a_rollback_the_deferred_change_is_applied(tmp_path: Path) -> None:
     db, path, track, _ = _settle_world(tmp_path)
     mark_pending_deletion(db.context.database_path, track.uuid_id)
     now = [0.0]
@@ -107,16 +109,18 @@ def test_after_a_rollback_the_deferred_change_is_applied(tmp_path):
     assert _revision(db, track.uuid_id) > revision
 
 
-def _always_deferred(tmp_path, window=30):
+def _always_deferred(
+    tmp_path: Path, window: float = 30
+) -> tuple[SettleCheck, list[float], list[float], list[Refresh]]:
     """A settle entry whose file changed and whose track stays pending deletion
     (every look answers DEFER); the times of the looks are recorded."""
     path = tmp_path / "a.flac"
     path.write_bytes(b"grown since the import")
     now = [0.0]
-    looks = []
-    answers = []
+    looks: list[float] = []
+    answers: list[Refresh] = []
 
-    def refresh(uuid_id, owner_id, p):
+    def refresh(uuid_id: str, owner_id: int, p: Path) -> Refresh:
         looks.append(now[0])
         return answers.pop(0) if answers else Refresh.DEFER
 
@@ -125,7 +129,7 @@ def _always_deferred(tmp_path, window=30):
     return check, now, looks, answers
 
 
-def test_a_deletion_that_stays_pending_is_looked_at_less_and_less_often(tmp_path):
+def test_a_deletion_that_stays_pending_is_looked_at_less_and_less_often(tmp_path: Path) -> None:
     """A deletion kept for recovery can keep its track
     pending for good. Its settle entry was then asked again every window (30 s)
     for as long as the server ran. Now the gap doubles with each deferral, up
@@ -144,7 +148,7 @@ def test_a_deletion_that_stays_pending_is_looked_at_less_and_less_often(tmp_path
     assert len(looks) == 29
 
 
-def test_after_many_deferrals_a_rolled_back_deletion_still_gets_its_refresh(tmp_path):
+def test_after_many_deferrals_a_rolled_back_deletion_still_gets_its_refresh(tmp_path: Path) -> None:
     check, now, looks, answers = _always_deferred(tmp_path)
     answers += [
         Refresh.DEFER,
@@ -166,7 +170,7 @@ def test_after_many_deferrals_a_rolled_back_deletion_still_gets_its_refresh(tmp_
     assert dropped_at == 270
 
 
-def test_a_deferral_after_a_refresh_starts_from_the_usual_window_again(tmp_path):
+def test_a_deferral_after_a_refresh_starts_from_the_usual_window_again(tmp_path: Path) -> None:
     check, now, looks, answers = _always_deferred(tmp_path)
     answers += [Refresh.DEFER, Refresh.DEFER, Refresh.DEFER, Refresh.KEEP_CHECKING]
     path = tmp_path / "a.flac"
@@ -185,7 +189,7 @@ def test_a_deferral_after_a_refresh_starts_from_the_usual_window_again(tmp_path)
 # ── (c) cover-art backfill ─────────────────────────────────────────────────
 
 
-def test_the_backfill_write_refuses_a_pending_track(tmp_path):
+def test_the_backfill_write_refuses_a_pending_track(tmp_path: Path) -> None:
     db, _path, track, _ = _settle_world(tmp_path)
     conn = sqlite3.connect(db.context.database_path)
     try:

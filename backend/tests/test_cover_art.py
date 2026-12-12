@@ -15,7 +15,7 @@ from app.models.track_meta_data import TrackMetaData
 from tests.owned_database import OwnedTestDatabase
 
 
-def _setup(tmp_path: Path):
+def _setup(tmp_path: Path) -> tuple[OwnedTestDatabase, Track]:
     db = OwnedTestDatabase(
         context=DatabaseContext(
             database_path=tmp_path / "database.db",
@@ -34,7 +34,7 @@ def _setup(tmp_path: Path):
     return db, track
 
 
-def _art_row(db) -> int:
+def _art_row(db: OwnedTestDatabase) -> int:
     conn = sqlite3.connect(db.context.database_path)
     try:
         cursor = conn.execute(
@@ -47,7 +47,7 @@ def _art_row(db) -> int:
         conn.close()
 
 
-def _state(db, uuid_id: str):
+def _state(db: OwnedTestDatabase, uuid_id: str) -> tuple[object, ...] | None:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return conn.execute(
@@ -58,7 +58,7 @@ def _state(db, uuid_id: str):
         conn.close()
 
 
-def test_the_mark_changes_nothing_for_a_track_with_art(tmp_path):
+def test_the_mark_changes_nothing_for_a_track_with_art(tmp_path: Path) -> None:
     db, track = _setup(tmp_path)
     art_id = _art_row(db)
     assert db.update_track_cover_art_id(track.uuid_id, art_id, owner_id=db.owner_id)
@@ -67,7 +67,7 @@ def test_the_mark_changes_nothing_for_a_track_with_art(tmp_path):
     assert _state(db, track.uuid_id) == (art_id, 0)
 
 
-def test_the_schema_refuses_a_track_both_marked_and_with_art(tmp_path):
+def test_the_schema_refuses_a_track_both_marked_and_with_art(tmp_path: Path) -> None:
     db, track = _setup(tmp_path)
     art_id = _art_row(db)
     conn = sqlite3.connect(db.context.database_path)
@@ -82,7 +82,7 @@ def test_the_schema_refuses_a_track_both_marked_and_with_art(tmp_path):
         conn.close()
 
 
-def test_a_marked_track_that_gains_art_has_the_mark_cleared(tmp_path):
+def test_a_marked_track_that_gains_art_has_the_mark_cleared(tmp_path: Path) -> None:
     db, track = _setup(tmp_path)
     assert db.mark_cover_art_unusable(track.uuid_id, owner_id=db.owner_id) is True
     assert _state(db, track.uuid_id) == (None, 1)
@@ -110,7 +110,7 @@ _ART_LOOKUP_STATEMENTS = {
 
 
 @pytest.mark.parametrize("name", list(_ART_LOOKUP_STATEMENTS))
-def test_an_art_lookup_in_the_commit_journal_uses_the_art_index(tmp_path, name):
+def test_an_art_lookup_in_the_commit_journal_uses_the_art_index(tmp_path: Path, name: str) -> None:
     db, _track = _setup(tmp_path)
     sql, params = _ART_LOOKUP_STATEMENTS[name]
     conn = sqlite3.connect(db.context.database_path)

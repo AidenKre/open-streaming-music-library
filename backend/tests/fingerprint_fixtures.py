@@ -6,12 +6,16 @@ exactly k/32, so a score of exactly 1 - k/32.
 """
 
 import random
+from collections.abc import Iterable, Sequence
 from dataclasses import fields
+
+import pytest
 
 from app.services.audio_identity import KIND_PCM
 from app.services.duplicate_detection import MatcherParams
 from app.services.fingerprinter import pack_fingerprint
 from tests.identity_worker_fixtures import add_track, sql
+from tests.owned_database import OwnedTestDatabase
 
 ALGO = "chromaprint-2"
 ITEMS = 300
@@ -34,7 +38,9 @@ EXPLICIT = MatcherParams(
 )
 
 
-def pin_matcher_settings(monkeypatch, params: MatcherParams = EXPLICIT) -> MatcherParams:
+def pin_matcher_settings(
+    monkeypatch: pytest.MonkeyPatch, params: MatcherParams = EXPLICIT
+) -> MatcherParams:
     """Make the process settings (read by the workers and by ``find_duplicates``
     without ``params``) carry exactly ``params`` for this test."""
     from app import config
@@ -49,7 +55,7 @@ def random_print(seed: int, n: int = ITEMS) -> tuple[int, ...]:
     return tuple(rng.getrandbits(32) for _ in range(n))
 
 
-def noisy(items, bits: int) -> tuple[int, ...]:
+def noisy(items: Iterable[int], bits: int) -> tuple[int, ...]:
     """Flip the ``bits`` low bits of every item: BER exactly bits/32."""
     mask = (1 << bits) - 1
     return tuple(item ^ mask for item in items)
@@ -59,17 +65,17 @@ BASE = random_print(1)
 
 
 def fp_track(
-    db,
-    name,
-    items=BASE,
+    db: OwnedTestDatabase,
+    name: str,
+    items: Sequence[int] | None = BASE,
     *,
-    duration=200.0,
-    state="current",
-    algorithm=ALGO,
-    owner_id=None,
-    digest=None,
-    metadata_duration=None,
-):
+    duration: float = 200.0,
+    state: str = "current",
+    algorithm: str = ALGO,
+    owner_id: int | None = None,
+    digest: str | None = None,
+    metadata_duration: float | None = None,
+) -> str:
     """A library track whose identity row has ``fp_state=state`` and (unless
     ``items`` is None) a stored print. Each track gets its own exact digest
     unless one is given, so only the fingerprint layer can pair them."""

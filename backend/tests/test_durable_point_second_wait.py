@@ -15,6 +15,8 @@ Timing-free: a spy records the ``timeout`` each call asks for; nothing sleeps.
 
 import logging
 import sqlite3
+from collections.abc import Sequence
+from pathlib import Path
 
 import pytest
 
@@ -25,6 +27,7 @@ from app.services.track_edit import WriteMode
 from app.services.track_editor import PendingOldMasters, TrackEditor
 from tests.identity_editor_fixtures import _settle
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
+from tests.owned_database import OwnedTestDatabase
 from tests.replace_matrix_rig import master
 from tests.rows import must
 from tests.tool_call_capture import bound_to
@@ -39,17 +42,21 @@ FAILURE_IDS = ["answers-false", "raises"]
 NOT_GIVEN = object()
 
 
-def _operator_lines(caplog):
+def _operator_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.name == OPERATOR]
 
 
-def _durable_spy(monkeypatch, db, answers):
+def _durable_spy(
+    monkeypatch: pytest.MonkeyPatch,
+    db: OwnedTestDatabase,
+    answers: Sequence[bool | BaseException],
+) -> list[object]:
     """Stands in for ``make_durable``: records the wait each call asks for (the
     ``timeout`` argument; the method's own default when none is given) and answers
     from ``answers`` (True/False or an exception to raise), the last one repeating."""
     timeouts = []
 
-    def fake(*args, **kwargs):
+    def fake(*args: object, **kwargs: object) -> bool:
         timeout = kwargs.get("timeout", NOT_GIVEN)
         timeouts.append(WAIT if timeout is NOT_GIVEN else timeout)
         answer = answers[min(len(timeouts) - 1, len(answers) - 1)]
@@ -64,7 +71,7 @@ def _durable_spy(monkeypatch, db, answers):
 class _Edit:
     """A tag edit that moves the track's file to a new folder."""
 
-    def __init__(self, tmp_path, monkeypatch):
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             track_editor_module,
             "write_metadata_tags",
@@ -82,7 +89,7 @@ class _Edit:
         self.pending = PendingOldMasters()
         self.editor = TrackEditor(library, library / ".staging", pending_old_masters=self.pending)
 
-    def run(self):
+    def run(self) -> None:
         revision, written = self.editor.apply_edit(
             _lib(self.db),
             self.track.uuid_id,
@@ -99,7 +106,7 @@ class _Edit:
 class _Conversion:
     """A flac -> aac conversion: the file's path changes (song.flac -> song.m4a)."""
 
-    def __init__(self, tmp_path, monkeypatch):
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.db, self.orch, self.coordinator = conv._make_orchestrator(tmp_path)
         install_lossy_conversion_tools(monkeypatch, self.orch)
         self.pending = PendingOldMasters()
@@ -110,7 +117,7 @@ class _Conversion:
         self.new = self.old.with_suffix(".m4a")
         self.original = self.old.read_bytes()
 
-    def run(self):
+    def run(self) -> None:
         job_id = self.orch.enqueue(
             conv._lib(self.orch), self.track.uuid_id, "aac", 192, self.track.revision
         )
@@ -122,7 +129,7 @@ WRITERS = [_Edit, _Conversion]
 WRITER_IDS = ["moving-edit", "path-changing-conversion"]
 
 
-def _registered(w):
+def _registered(w: _Edit | _Conversion) -> bool:
     [row] = w.db.list_journal_entries()
     return w.pending.holds(row)
 
@@ -130,8 +137,12 @@ def _registered(w):
 @pytest.mark.parametrize("failure", FAILURES, ids=FAILURE_IDS)
 @pytest.mark.parametrize("writer", WRITERS, ids=WRITER_IDS)
 def test_after_a_failed_first_point_the_second_tries_once_without_waiting_and_settles_as_usual(
-    tmp_path, monkeypatch, caplog, writer, failure
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    writer: type[_Edit | _Conversion],
+    failure: bool | sqlite3.OperationalError,
+) -> None:
     """The database became free in between: the second point, without waiting,
     answers True, and the old file and the row go as usual."""
     w = writer(tmp_path, monkeypatch)
@@ -151,8 +162,13 @@ def test_after_a_failed_first_point_the_second_tries_once_without_waiting_and_se
 @pytest.mark.parametrize("first", FAILURES, ids=["first-" + i for i in FAILURE_IDS])
 @pytest.mark.parametrize("writer", WRITERS, ids=WRITER_IDS)
 def test_after_a_failed_first_point_a_second_that_fails_without_waiting_keeps_everything_as_today(
-    tmp_path, monkeypatch, caplog, writer, first, second
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    writer: type[_Edit | _Conversion],
+    first: bool | sqlite3.OperationalError,
+    second: bool | sqlite3.OperationalError,
+) -> None:
     """Still busy: the old file, the row and the registry entry are kept, one
     operator line for each point, and no path in either line."""
     w = writer(tmp_path, monkeypatch)
@@ -180,8 +196,8 @@ def test_after_a_failed_first_point_a_second_that_fails_without_waiting_keeps_ev
 @pytest.mark.parametrize("second", [True, False], ids=["second-succeeds", "second-fails"])
 @pytest.mark.parametrize("writer", WRITERS, ids=WRITER_IDS)
 def test_after_a_successful_first_point_the_second_waits_as_today(
-    tmp_path, monkeypatch, writer, second
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: type[_Edit | _Conversion], second: bool
+) -> None:
     w = writer(tmp_path, monkeypatch)
     timeouts = _durable_spy(monkeypatch, w.db, [True, second])
 

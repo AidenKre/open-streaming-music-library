@@ -13,13 +13,13 @@ import uuid as uuidlib
 from pathlib import Path
 
 
-def _connect(database_path) -> sqlite3.Connection:
+def _connect(database_path: Path | str) -> sqlite3.Connection:
     conn = sqlite3.connect(Path(database_path))
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
 
-def mark_pending_deletion(database_path, uuid_id: str) -> None:
+def mark_pending_deletion(database_path: Path | str, uuid_id: str) -> None:
     """Make ``uuid_id`` pending deletion for its owner (a stage-``intent``
     journal row naming the track's current path)."""
     conn = _connect(database_path)
@@ -61,7 +61,7 @@ def mark_pending_deletion(database_path, uuid_id: str) -> None:
         conn.close()
 
 
-def clear_pending_deletion(database_path, uuid_id: str) -> None:
+def clear_pending_deletion(database_path: Path | str, uuid_id: str) -> None:
     """A rolled-back deletion: the journal row goes, the job rows stay."""
     conn = _connect(database_path)
     try:

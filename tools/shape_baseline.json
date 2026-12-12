@@ -275,7 +275,7 @@
  },
  "backend/app/services/import_archive.py": {
   "<file>": {
-   "file-lines": 877
+   "file-lines": 876
   },
   "ArchiveUnpacker._unpack": {
    "C901": 21,
@@ -424,7 +424,7 @@
  },
  "backend/app/services/upload_zip.py": {
   "<file>": {
-   "file-lines": 952
+   "file-lines": 945
   },
   "ZipExpander.__init__": {
    "PLR0913": 8
@@ -468,37 +468,37 @@
  },
  "backend/tests/replace_matrix_rig.py": {
   "<file>": {
-   "file-lines": 1765
+   "file-lines": 1803
   }
  },
  "backend/tests/test_conversion.py": {
   "<file>": {
-   "file-lines": 3802
+   "file-lines": 4060
   }
  },
  "backend/tests/test_conversion_error_paths.py": {
   "<file>": {
-   "file-lines": 1617
+   "file-lines": 1729
   }
  },
  "backend/tests/test_cover_art_backfill_mark.py": {
   "<file>": {
-   "file-lines": 1814
+   "file-lines": 1922
   }
  },
  "backend/tests/test_cover_art_manager.py": {
   "<file>": {
-   "file-lines": 1592
+   "file-lines": 1654
   }
  },
  "backend/tests/test_database.py": {
   "<file>": {
-   "file-lines": 3582
+   "file-lines": 3667
   }
  },
  "backend/tests/test_file_watcher.py": {
   "<file>": {
-   "file-lines": 2778
+   "file-lines": 2919
   }
  },
  "backend/tests/test_ingestion.py": {

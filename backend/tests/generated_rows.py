@@ -4,11 +4,12 @@ import hashlib
 import sqlite3
 import uuid
 
+from app.database.database import Database
 from app.services.storage_ledger import UPLOAD_SOURCE
 
 
 def fill_user(
-    db,
+    db: Database,
     *,
     owner_id: int,
     tracks: int = 0,
@@ -89,7 +90,9 @@ def fill_user(
         conn.close()
 
 
-def upload_page_items(db, *, owner_id: int, batch_uuid: str, items: list[dict]) -> list[str]:
+def upload_page_items(
+    db: Database, *, owner_id: int, batch_uuid: str, items: list[dict]
+) -> list[str]:
     """Insert one batch and one upload item per entry of ``items`` in one transaction, as
     ``stage_item`` writes them but with no file behind ``source_path``: the rows the
     list route reads. Each entry gives ``state``, ``duplicate_report`` and

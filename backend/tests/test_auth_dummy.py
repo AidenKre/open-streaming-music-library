@@ -3,18 +3,24 @@ startup, so the first unknown-user login after a restart costs the same as
 any other.
 """
 
+import pytest
 from argon2 import PasswordHasher
 
 from app.auth import passwords
+from tests.conftest import OpenAppClient
 
 
-def test_the_dummy_hash_is_ready_before_the_first_unknown_login(open_app_client, monkeypatch):
+def test_the_dummy_hash_is_ready_before_the_first_unknown_login(
+    open_app_client: OpenAppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     passwords._dummy_hash.cache_clear()  # as after a restart
     with open_app_client() as client:
         hashes = []
         real_hash = PasswordHasher.hash
 
-        def counting_hash(hasher, *args, **kwargs):
+        def counting_hash(
+            hasher: PasswordHasher, *args: str | bytes, **kwargs: bytes | None
+        ) -> str:
             hashes.append(args)
             return real_hash(hasher, *args, **kwargs)
 

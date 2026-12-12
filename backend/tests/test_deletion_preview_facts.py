@@ -13,7 +13,9 @@ import sqlite3
 
 import pytest
 
+from app.library import Library
 from app.models import Track, TrackMetaData
+from tests.database_fixtures import OwnedTestDatabase
 from tests.deletion_world import dump
 from tests.pending_deletion import mark_pending_deletion
 from tests.sqlite_helpers import sql_exec
@@ -22,7 +24,9 @@ from tests.track_removal import delete_track
 UNKNOWN = "00000000-0000-4000-8000-0000000000ee"
 
 
-def _add(library, title, *, artist="Radiohead", album="OK Computer"):
+def _add(
+    library: Library, title: str, *, artist: str = "Radiohead", album: str = "OK Computer"
+) -> str:
     track = Track(
         file_path=f"/music/{library.owner_id}/{title}.flac",
         metadata=TrackMetaData(title=title, artist=artist, album=album, codec="flac", duration=1.0),
@@ -31,7 +35,7 @@ def _add(library, title, *, artist="Radiohead", album="OK Computer"):
     return track.uuid_id
 
 
-def test_an_own_live_track_reports_its_identity_revision_and_path(me):
+def test_an_own_live_track_reports_its_identity_revision_and_path(me: Library) -> None:
     uuid_id = _add(me, "Airbag")
     revision = me.get_track_by_uuid(uuid_id).revision
 
@@ -50,7 +54,7 @@ def test_an_own_live_track_reports_its_identity_revision_and_path(me):
     }
 
 
-def test_an_own_tombstone_reports_its_existing_revision(db, me):
+def test_an_own_tombstone_reports_its_existing_revision(db: OwnedTestDatabase, me: Library) -> None:
     uuid_id = _add(me, "Gone")
     assert delete_track(me, uuid_id)
     [tombstone_revision] = [
@@ -65,7 +69,9 @@ def test_an_own_tombstone_reports_its_existing_revision(db, me):
     assert facts == {uuid_id: {"state": "tombstone", "revision": tombstone_revision}}
 
 
-def test_unknown_foreign_live_and_foreign_tombstone_are_all_absent(me, sam):
+def test_unknown_foreign_live_and_foreign_tombstone_are_all_absent(
+    me: Library, sam: Library
+) -> None:
     their_live = _add(sam, "Lucky")
     their_gone = _add(sam, "Gone")
     assert delete_track(sam, their_gone)
@@ -79,7 +85,7 @@ def test_unknown_foreign_live_and_foreign_tombstone_are_all_absent(me, sam):
     assert sam.get_deletion_preview_facts([their_gone])[their_gone]["state"] == "tombstone"
 
 
-def test_many_targets_in_one_call(db, me):
+def test_many_targets_in_one_call(db: OwnedTestDatabase, me: Library) -> None:
     db.hold_open()  # a hundred inserts and the read share one open file
     try:
         uuids = [_add(me, f"t{i}") for i in range(100)]
@@ -102,7 +108,7 @@ def test_many_targets_in_one_call(db, me):
         ("cancelled", False),
     ],
 )
-def test_an_active_conversion_makes_the_track_busy(me, status, busy):
+def test_an_active_conversion_makes_the_track_busy(me: Library, status: str, busy: bool) -> None:
     uuid_id = _add(me, "Converting")
     job_id = me.insert_conversion_job(uuid_id, "aac", "m4a", 192)
     if status != "queued":
@@ -115,7 +121,7 @@ def test_an_active_conversion_makes_the_track_busy(me, status, busy):
     assert me.get_deletion_preview_facts([uuid_id])[uuid_id]["busy"] is busy
 
 
-def test_an_edit_journal_row_makes_the_track_busy(me):
+def test_an_edit_journal_row_makes_the_track_busy(me: Library) -> None:
     uuid_id = _add(me, "Editing")
     me.insert_journal_entry("relocate", uuid_id, old_path="/a", new_path="/b")
 
@@ -133,7 +139,9 @@ def test_an_edit_journal_row_makes_the_track_busy(me):
         ("failed", False),
     ],
 )
-def test_a_non_terminal_upload_commit_journal_makes_the_track_busy(me, state, busy):
+def test_a_non_terminal_upload_commit_journal_makes_the_track_busy(
+    me: Library, state: str, busy: bool
+) -> None:
     uuid_id = _add(me, "Publishing")
     sql_exec(
         me.unbound_database,
@@ -147,7 +155,7 @@ def test_a_non_terminal_upload_commit_journal_makes_the_track_busy(me, state, bu
     assert me.get_deletion_preview_facts([uuid_id])[uuid_id]["busy"] is busy
 
 
-def test_a_pending_deletion_makes_the_track_busy(me):
+def test_a_pending_deletion_makes_the_track_busy(me: Library) -> None:
     uuid_id = _add(me, "Deleting")
     mark_pending_deletion(me.unbound_database.context.database_path, uuid_id)
 
@@ -157,7 +165,7 @@ def test_a_pending_deletion_makes_the_track_busy(me):
     assert facts[uuid_id]["busy"] is True
 
 
-def test_another_users_busy_rows_do_not_make_my_track_busy(me, sam):
+def test_another_users_busy_rows_do_not_make_my_track_busy(me: Library, sam: Library) -> None:
     # Track UUIDs are global, but a foreign row naming my UUID is not mine.
     uuid_id = _add(me, "Mine")
     sql_exec(
@@ -176,7 +184,7 @@ def test_another_users_busy_rows_do_not_make_my_track_busy(me, sam):
     assert me.get_deletion_preview_facts([uuid_id])[uuid_id]["busy"] is False
 
 
-def test_reading_the_facts_writes_nothing(db, me, sam):
+def test_reading_the_facts_writes_nothing(db: OwnedTestDatabase, me: Library, sam: Library) -> None:
     mine = _add(me, "Mine")
     gone = _add(me, "Gone")
     assert delete_track(me, gone)

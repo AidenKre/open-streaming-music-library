@@ -1,8 +1,10 @@
 import sqlite3
 import threading
 import unicodedata
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, NoReturn, Self
 from unittest.mock import patch
 
 import pytest
@@ -42,7 +44,7 @@ from tests.rows import must
 from tests.track_removal import tombstone_uuids
 
 
-def set_up_database(database_path: Path):
+def set_up_database(database_path: Path) -> OwnedTestDatabase:
     context = DatabaseContext(
         database_path=database_path,
         init_sql_path=Path(__file__).parent.parent / "app" / "database" / "init.sql",
@@ -50,7 +52,7 @@ def set_up_database(database_path: Path):
     return OwnedTestDatabase(context=context)
 
 
-def seed_metadata():
+def seed_metadata() -> TrackMetaData:
     return TrackMetaData(
         codec="test",
         duration=2.0,
@@ -60,7 +62,13 @@ def seed_metadata():
     )
 
 
-def create_track(path, title, artist, album_artist=None):
+def create_track(
+    # Reason: some callers pass str paths that pydantic coerces
+    path,  # noqa: ANN001
+    title: str,
+    artist: str | None,
+    album_artist: str | None = None,
+) -> Track:
     metadata = seed_metadata()
 
     metadata.title = title
@@ -71,7 +79,7 @@ def create_track(path, title, artist, album_artist=None):
     return Track(file_path=path, metadata=metadata)
 
 
-def get_artist_id(database, name):
+def get_artist_id(database: OwnedTestDatabase, name: str) -> int | None:
     """Look up an artist_id by name (case-insensitive) from the artists table."""
     artists = database.get_artists(limit=1000)
     if artists is None:
@@ -82,7 +90,7 @@ def get_artist_id(database, name):
     return None
 
 
-def get_album_id(database, album_name, artist_id):
+def get_album_id(database: OwnedTestDatabase, album_name: str, artist_id: int | None) -> int | None:
     albums = database.get_albums(artist_id=artist_id, limit=1000)
     if albums is None:
         return None
@@ -93,7 +101,7 @@ def get_album_id(database, album_name, artist_id):
 
 
 class TestDatabaseInitialize:
-    def test_initialize__database_does_not_exist__gets_created(self, tmp_path: Path):
+    def test_initialize__database_does_not_exist__gets_created(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         result = database.initialize()
@@ -133,7 +141,7 @@ class TestDatabaseInitialize:
 
         conn.close()
 
-    def test_initialize__fresh_db__user_version_matches_latest_schema(self, tmp_path: Path):
+    def test_initialize__fresh_db__user_version_matches_latest_schema(self, tmp_path: Path) -> None:
         """A fresh DB already has the latest schema, so its ``user_version``
         must say so, or a later migration would re-run against it."""
         from app.database.database import Database
@@ -147,7 +155,7 @@ class TestDatabaseInitialize:
         conn.close()
         assert version == Database.LATEST_SCHEMA_VERSION
 
-    def test_initialize__database_does_exist__does_not_overwrite(self, tmp_path: Path):
+    def test_initialize__database_does_exist__does_not_overwrite(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
 
         conn = sqlite3.connect(database_path)
@@ -172,7 +180,7 @@ class TestDatabaseInitialize:
 
         assert fake_table_str in table_names
 
-    def test_initialize__database_error__raises(self, tmp_path: Path):
+    def test_initialize__database_error__raises(self, tmp_path: Path) -> None:
         # A failed initialization is fatal; it never returns False.
         database_path = tmp_path / "database.db"
 
@@ -187,7 +195,7 @@ class TestDatabaseInitialize:
 
 
 class TestDatabaseAddTrack:
-    def test_add_track__empty__returns_false(self, tmp_path: Path):
+    def test_add_track__empty__returns_false(self, tmp_path: Path) -> None:
         file_path = tmp_path / "fake_track"
         empty_track = Track(file_path=file_path, metadata=TrackMetaData())
         database_path = tmp_path / "database.db"
@@ -206,7 +214,7 @@ class TestDatabaseAddTrack:
         found_tracks = res.fetchall()
         assert len(found_tracks) == 0
 
-    def test_add_track__db_not_initialized__returns_false(self, tmp_path: Path):
+    def test_add_track__db_not_initialized__returns_false(self, tmp_path: Path) -> None:
         file_path = tmp_path / "track.mp3"
         metadata = TrackMetaData(
             codec="test",
@@ -238,7 +246,7 @@ class TestDatabaseAddTrack:
 
         assert len(tracks_added) == 0
 
-    def test_add_track__db_busy__returns_false(self, tmp_path: Path):
+    def test_add_track__db_busy__returns_false(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
@@ -268,7 +276,7 @@ class TestDatabaseAddTrack:
             blocking_conn.close()
         assert not track_added
 
-    def test_add_track__invalid_uuid__returns_false(self, tmp_path: Path):
+    def test_add_track__invalid_uuid__returns_false(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
         database.initialize()
@@ -302,7 +310,7 @@ class TestDatabaseAddTrack:
         assert track_1_added
         assert not track_2_added
 
-    def test_add_track__caller_passes_file_hash__nothing_stores_it(self, tmp_path: Path):
+    def test_add_track__caller_passes_file_hash__nothing_stores_it(self, tmp_path: Path) -> None:
         database = set_up_database(tmp_path / "database.db")
         assert database.initialize()
 
@@ -321,7 +329,7 @@ class TestDatabaseAddTrack:
         assert "file_hash" not in columns
         assert database.get_track_by_uuid(track.uuid_id) is not None
 
-    def test_get_track_by_uuid__track_exposes_no_file_hash(self, tmp_path: Path):
+    def test_get_track_by_uuid__track_exposes_no_file_hash(self, tmp_path: Path) -> None:
         database = set_up_database(tmp_path / "database.db")
         assert database.initialize()
         track = create_track(tmp_path / "track.mp4", "Title", "Artist")
@@ -332,12 +340,12 @@ class TestDatabaseAddTrack:
         assert stored is not None
         assert "file_hash" not in stored.model_dump()
 
-    def test_add_track__valid_tracks__add_to_database(self, tmp_path: Path):
+    def test_add_track__valid_tracks__add_to_database(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
         database.initialize()
 
-        def execute_query(query: str):
+        def execute_query(query: str) -> list[Any]:
             conn = sqlite3.connect(database_path)
             cur = conn.cursor()
             res = cur.execute(query)
@@ -392,7 +400,9 @@ class TestDatabaseAddTrack:
         assert len(query_result) == 1
         assert query_result[0][1] == 1  # is_single_grouping
 
-    def test_add_track__album_artist_set__uses_album_artist_for_artist_row(self, tmp_path):
+    def test_add_track__album_artist_set__uses_album_artist_for_artist_row(
+        self, tmp_path: Path
+    ) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -405,7 +415,7 @@ class TestDatabaseAddTrack:
         assert "MainArtist" in artist_names
         assert "feat_artist" not in artist_names
 
-    def test_add_track__same_album_same_artist__creates_one_album_row(self, tmp_path):
+    def test_add_track__same_album_same_artist__creates_one_album_row(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -422,7 +432,7 @@ class TestDatabaseAddTrack:
         assert len(regular) == 1
         assert regular[0].name == "TheAlbum"
 
-    def test_add_track__no_album__creates_single_grouping(self, tmp_path):
+    def test_add_track__no_album__creates_single_grouping(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -438,7 +448,7 @@ class TestDatabaseAddTrack:
         assert albums[0].is_single_grouping is True
         assert albums[0].name is None
 
-    def test_add_track__higher_year_track__updates_album_year(self, tmp_path):
+    def test_add_track__higher_year_track__updates_album_year(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -470,12 +480,14 @@ class TestDatabaseDeleteTrack:
     the product's ``_delete_track_in``, the statements a committed deletion
     runs."""
 
-    def test_delete_track__valid_uuid__deletes_tracks_and_trackmetadata(self, tmp_path: Path):
+    def test_delete_track__valid_uuid__deletes_tracks_and_trackmetadata(
+        self, tmp_path: Path
+    ) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
         database.initialize()
 
-        def execute_query(query: str, params: tuple = ()):
+        def execute_query(query: str, params: tuple = ()) -> list[Any]:
             conn = sqlite3.connect(database_path)
             cur = conn.cursor()
             res = cur.execute(query, params)
@@ -521,7 +533,9 @@ class TestDatabaseDeleteTrack:
         query_result = execute_query("SELECT * FROM albums;")
         assert len(query_result) == 0
 
-    def test_delete_track__last_track_for_artist__removes_orphaned_artist(self, tmp_path):
+    def test_delete_track__last_track_for_artist__removes_orphaned_artist(
+        self, tmp_path: Path
+    ) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -539,7 +553,9 @@ class TestDatabaseDeleteTrack:
         assert artists is not None
         assert len(artists) == 0
 
-    def test_delete_track__last_track_for_album__removes_orphaned_album(self, tmp_path):
+    def test_delete_track__last_track_for_album__removes_orphaned_album(
+        self, tmp_path: Path
+    ) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -568,7 +584,9 @@ class TestDatabaseDeleteTrack:
         conn.close()
 
     @pytest.mark.parametrize("album_artist", ["Compilator", "  Compilator  "])
-    def test_delete_track__album_artist_track__leaves_no_fts_ghost(self, tmp_path, album_artist):
+    def test_delete_track__album_artist_track__leaves_no_fts_ghost(
+        self, tmp_path: Path, album_artist: str
+    ) -> None:
         """The contentless FTS delete must repeat the insert's values exactly; the
         track's FTS artist is its (stripped) album artist."""
         database = set_up_database(database_path=tmp_path / "database.db")
@@ -579,7 +597,7 @@ class TestDatabaseDeleteTrack:
         track.uuid_id = "compilation_uuid"
         assert database.add_track(track=track)
 
-        def matches(token):
+        def matches(token: str) -> list[Any]:
             conn = sqlite3.connect(tmp_path / "database.db")
             try:
                 return conn.execute(
@@ -596,7 +614,7 @@ class TestDatabaseDeleteTrack:
 
 
 class TestDatabaseTombstones:
-    def test_delete_track__valid_uuid__inserts_tombstone(self, tmp_path: Path):
+    def test_delete_track__valid_uuid__inserts_tombstone(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -609,14 +627,14 @@ class TestDatabaseTombstones:
         tombstones = tombstone_uuids(database)
         assert "tomb_uuid" in tombstones
 
-    def test_delete_track__missing_uuid__no_tombstone(self, tmp_path: Path):
+    def test_delete_track__missing_uuid__no_tombstone(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
         assert database.delete_track(uuid_id="never_existed") is False
         assert tombstone_uuids(database) == []
 
-    def test_delete_track__re_delete__bumps_tombstone_timestamp(self, tmp_path: Path):
+    def test_delete_track__re_delete__bumps_tombstone_timestamp(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -643,7 +661,7 @@ class TestDatabaseTombstones:
 
 
 class TestDatabaseGetTracks:
-    def test_get_tracks__db_not_initialized__raises(self, tmp_path: Path):
+    def test_get_tracks__db_not_initialized__raises(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
@@ -654,7 +672,7 @@ class TestDatabaseGetTracks:
         with pytest.raises(sqlite3.OperationalError):
             database.get_tracks(search_parameters=search_parameters, owner_id=1)
 
-    def test_get_tracks__empty_db__returns_empty_list(self, tmp_path: Path):
+    def test_get_tracks__empty_db__returns_empty_list(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
@@ -665,7 +683,7 @@ class TestDatabaseGetTracks:
         returned_tracks = database.get_tracks(search_parameters=search_parameters)
         assert len(returned_tracks) == 0
 
-    def test_get_tracks__invalid_columns__throws_error(self, tmp_path: Path):
+    def test_get_tracks__invalid_columns__throws_error(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
@@ -681,7 +699,7 @@ class TestDatabaseGetTracks:
             order_parameters = [OrderParameter(column="invalid_column")]
             database.get_tracks(order_parameters=order_parameters)
 
-    def test_get_tracks__valid_search__returns_results(self, tmp_path: Path):
+    def test_get_tracks__valid_search__returns_results(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
@@ -748,7 +766,7 @@ class TestDatabaseGetTracks:
         assert "artist" in artists
         assert "different_artist" in artists
 
-    def test_get_tracks__order_by__returns_ordered_results(self, tmp_path: Path):
+    def test_get_tracks__order_by__returns_ordered_results(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
@@ -776,7 +794,7 @@ class TestDatabaseGetTracks:
         returned_titles = [t.metadata.title for t in returned_tracks if t.metadata.title]
         assert sorted(returned_titles, reverse=True) == returned_titles
 
-    def test_get_tracks__limit_offset__works(self, tmp_path: Path):
+    def test_get_tracks__limit_offset__works(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
@@ -799,7 +817,7 @@ class TestDatabaseGetTracks:
         for track in expected_tracks:
             assert track.uuid_id in returned_uuids
 
-    def test_get_artists__bad_limit_offset__fails(self, tmp_path):
+    def test_get_artists__bad_limit_offset__fails(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -828,7 +846,7 @@ class TestDatabaseGetTracks:
         assert returned_artists is not None
         assert len(returned_artists) == 0
 
-    def test_get_tracks__track_search_parameters__work(self, tmp_path: Path):
+    def test_get_tracks__track_search_parameters__work(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
@@ -852,7 +870,7 @@ class TestDatabaseGetTracks:
         returned_tracks = database.get_tracks(search_parameters=search_parameter)
         assert len(returned_tracks) == 0
 
-    def test_get_tracks__row_filter_parameters__work(self, tmp_path: Path):
+    def test_get_tracks__row_filter_parameters__work(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
@@ -907,7 +925,7 @@ class TestDatabaseGetTracks:
         everything = database.get_tracks(order_parameters=order_parameters)
         assert all_returned_uuids | set(returned_uuids) == {t.uuid_id for t in everything}
 
-    def test_get_tracks__artist_filter__returns_matching_tracks(self, tmp_path):
+    def test_get_tracks__artist_filter__returns_matching_tracks(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
         database.initialize()
@@ -923,7 +941,9 @@ class TestDatabaseGetTracks:
         assert len(results) == 1
         assert results[0].metadata.title == "song_a"
 
-    def test_get_tracks__artist_and_album_filter__returns_matching_tracks(self, tmp_path):
+    def test_get_tracks__artist_and_album_filter__returns_matching_tracks(
+        self, tmp_path: Path
+    ) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
         database.initialize()
@@ -946,7 +966,9 @@ class TestDatabaseGetTracks:
         assert len(results) == 1
         assert results[0].metadata.title == "song_a"
 
-    def test_get_tracks__artist_with_null_album__returns_tracks_without_album(self, tmp_path):
+    def test_get_tracks__artist_with_null_album__returns_tracks_without_album(
+        self, tmp_path: Path
+    ) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
         database.initialize()
@@ -967,7 +989,7 @@ class TestDatabaseGetTracks:
         assert len(results) == 1
         assert results[0].metadata.title == "song_b"
 
-    def test_get_tracks__album_without_artist__raises_value_error(self, tmp_path):
+    def test_get_tracks__album_without_artist__raises_value_error(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
         database.initialize()
@@ -975,7 +997,7 @@ class TestDatabaseGetTracks:
         with pytest.raises(ValueError):
             database.get_tracks(album_id=1)
 
-    def test_get_tracks__album_artist_filter__uses_album_artist(self, tmp_path):
+    def test_get_tracks__album_artist_filter__uses_album_artist(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
         database.initialize()
@@ -999,7 +1021,7 @@ class TestDatabaseGetTracks:
         titles = {r.metadata.title for r in results}
         assert titles == {"song_a", "song_b"}
 
-    def test_get_tracks__album_artist_excludes_plain_artist(self, tmp_path):
+    def test_get_tracks__album_artist_excludes_plain_artist(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
         database.initialize()
@@ -1020,14 +1042,14 @@ class TestDatabaseGetTracks:
 
 
 class TestGetTracksCount:
-    def test_get_tracks_count__empty_db__returns_0(self, tmp_path):
+    def test_get_tracks_count__empty_db__returns_0(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
         assert database.initialize()
         assert database.get_tracks_count() == 0
 
-    def test_get_tracks_count__non_empty_db__returns_count(self, tmp_path):
+    def test_get_tracks_count__non_empty_db__returns_count(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
@@ -1039,7 +1061,7 @@ class TestGetTracksCount:
 
         assert database.get_tracks_count() == 5
 
-    def test_get_tracks_count__search_parameters__filter_count(self, tmp_path):
+    def test_get_tracks_count__search_parameters__filter_count(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
@@ -1070,7 +1092,7 @@ class TestGetTracksCount:
 
 
 class TestGetArtists:
-    def test_get_artists__empty_db__returns_empty(self, tmp_path):
+    def test_get_artists__empty_db__returns_empty(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1078,7 +1100,7 @@ class TestGetArtists:
         assert returned_artists is not None
         assert len(returned_artists) == 0
 
-    def test_get_artists__no_artists__returns_empty(self, tmp_path):
+    def test_get_artists__no_artists__returns_empty(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
         for i in range(5):
@@ -1090,7 +1112,7 @@ class TestGetArtists:
         assert returned_artists is not None
         assert len(returned_artists) == 0
 
-    def test_get_artists__artists_exist__returns_artists(self, tmp_path):
+    def test_get_artists__artists_exist__returns_artists(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
         expected_artists = set()
@@ -1109,7 +1131,9 @@ class TestGetArtists:
         returned_names = sorted([a.name for a in returned_artists])
         assert returned_names == sorted(expected_artists)
 
-    def test_get_artists__album_artists_exist__returns_only_album_artists(self, tmp_path):
+    def test_get_artists__album_artists_exist__returns_only_album_artists(
+        self, tmp_path: Path
+    ) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
         expected_album_artists = set()
@@ -1132,7 +1156,7 @@ class TestGetArtists:
         returned_names = sorted([a.name for a in returned_artists])
         assert returned_names == sorted(expected_album_artists)
 
-    def test_get_artsits__album_artists_and_artists__returns_both(self, tmp_path):
+    def test_get_artsits__album_artists_and_artists__returns_both(self, tmp_path: Path) -> None:
         # Make sure that one "artist" is also an artist for a track on an album that
         # has an album artist
         database = make_db(tmp_path, name="database.db")
@@ -1164,7 +1188,7 @@ class TestGetArtists:
         returned_names = sorted([a.name for a in returned_artists])
         assert returned_names == sorted(expected_artists)
 
-    def test_get_artist__no_duplicate_artists(self, tmp_path):
+    def test_get_artist__no_duplicate_artists(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1182,7 +1206,7 @@ class TestGetArtists:
         assert len(returned_artist) == 1
         assert returned_artist[0].name == "artist"
 
-    def test_get_artist__different_casing__returns_first_artist(self, tmp_path):
+    def test_get_artist__different_casing__returns_first_artist(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1200,7 +1224,7 @@ class TestGetArtists:
         assert len(result) == 1
         assert result[0].name == artist  # first inserted wins
 
-    def test_get_artists__limit_offset__works(self, tmp_path):
+    def test_get_artists__limit_offset__works(self, tmp_path: Path) -> None:
         database = make_db(tmp_path, name="database.db")
         expected_artists = set()
 
@@ -1238,7 +1262,7 @@ class TestGetArtists:
         assert len(returned_artists) == len(set(returned_artists))
         assert expected_sorted == returned_names
 
-    def test_get_artists__bad_limit_offset__fails(self, tmp_path):
+    def test_get_artists__bad_limit_offset__fails(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1267,7 +1291,7 @@ class TestGetArtists:
         assert returned_artists is not None
         assert len(returned_artists) == 0
 
-    def test_get_artists__cursor_pagination__skips_before_cursor(self, tmp_path):
+    def test_get_artists__cursor_pagination__skips_before_cursor(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1286,7 +1310,7 @@ class TestGetArtists:
         assert len(result) == 1
         assert result[0].name == "Charlie"
 
-    def test_get_artists__cursor_pagination__across_pages(self, tmp_path):
+    def test_get_artists__cursor_pagination__across_pages(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1319,14 +1343,14 @@ class TestGetArtists:
 
 
 class TestGetArtistsCount:
-    def test_get_artists_count__empty_db__returns_0(self, tmp_path):
+    def test_get_artists_count__empty_db__returns_0(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
         assert database.initialize()
         assert database.get_artists_count() == 0
 
-    def test_get_artists_count__non_empty_db__returns_count(self, tmp_path):
+    def test_get_artists_count__non_empty_db__returns_count(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
 
@@ -1364,7 +1388,7 @@ class TestGetArtistsCount:
 
         assert database.get_artists_count() == len(unique_artists)
 
-    def test_get_artists_count__duplicate_artists__returns_1(self, tmp_path):
+    def test_get_artists_count__duplicate_artists__returns_1(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1378,7 +1402,7 @@ class TestGetArtistsCount:
         assert database.add_track(track=track_2)
         assert database.get_artists_count() == 1
 
-    def test_get_artists_count__different_casing__returns_1(self, tmp_path):
+    def test_get_artists_count__different_casing__returns_1(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1393,7 +1417,7 @@ class TestGetArtistsCount:
 
         assert database.get_artists_count() == 1
 
-    def test_get_artists_count__with_cursor__counts_remaining(self, tmp_path):
+    def test_get_artists_count__with_cursor__counts_remaining(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1413,7 +1437,7 @@ class TestGetArtistsCount:
 
 
 class TestGetAlbums:
-    def test_get_albums__empty_db__returns_empty(self, tmp_path):
+    def test_get_albums__empty_db__returns_empty(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -1423,7 +1447,7 @@ class TestGetAlbums:
         assert returned_albums is not None
         assert len(returned_albums) == 0
 
-    def test_get_albums__no_albums__returns_singles(self, tmp_path):
+    def test_get_albums__no_albums__returns_singles(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -1445,7 +1469,7 @@ class TestGetAlbums:
         assert returned_albums[0].is_single_grouping is True
         assert returned_albums[0].name is None
 
-    def test_get_albums__artist_has_albums__returns_albums(self, tmp_path):
+    def test_get_albums__artist_has_albums__returns_albums(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -1469,7 +1493,7 @@ class TestGetAlbums:
         returned_album_names = [a.name for a in regular]
         assert sorted(albums) == sorted(a for a in returned_album_names if a is not None)
 
-    def test_get_albums__album_artist_has_albums__returns_albums(self, tmp_path):
+    def test_get_albums__album_artist_has_albums__returns_albums(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -1494,7 +1518,7 @@ class TestGetAlbums:
         returned_album_names = [a.name for a in regular]
         assert sorted(albums) == sorted(a for a in returned_album_names if a is not None)
 
-    def test_get_albums__no_indpendant_artist_albums__returns_empty(self, tmp_path):
+    def test_get_albums__no_indpendant_artist_albums__returns_empty(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -1517,7 +1541,7 @@ class TestGetAlbums:
             # the artists table, so artist_id should be None
             assert artist_id is None
 
-    def test_get_albums__different_casing__returns_albums(self, tmp_path):
+    def test_get_albums__different_casing__returns_albums(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1543,7 +1567,7 @@ class TestGetAlbums:
         returned_album_names = [a.name for a in regular]
         assert sorted(albums) == sorted(a for a in returned_album_names if a is not None)
 
-    def test_get_albums__bad_limit_offset__fails(self, tmp_path):
+    def test_get_albums__bad_limit_offset__fails(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1576,7 +1600,7 @@ class TestGetAlbums:
         assert returned_albums is not None
         assert len(returned_albums) == 0
 
-    def test_get_albums__limit_offset__works(self, tmp_path):
+    def test_get_albums__limit_offset__works(self, tmp_path: Path) -> None:
         database = make_db(tmp_path, name="database.db")
 
         artist = "artist"
@@ -1620,7 +1644,7 @@ class TestGetAlbums:
         regular_names = [n for n in total_returned_album_names if n is not None]
         assert sorted(expected_albums) == sorted(regular_names)
 
-    def test_get_albums__no_artist__returns_all_albums(self, tmp_path):
+    def test_get_albums__no_artist__returns_all_albums(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -1652,7 +1676,7 @@ class TestGetAlbums:
         returned_album_names = [a.name for a in regular]
         assert sorted(all_albums) == sorted(a for a in returned_album_names if a is not None)
 
-    def test_get_albums__no_artist__pagination_works(self, tmp_path):
+    def test_get_albums__no_artist__pagination_works(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -1679,7 +1703,7 @@ class TestGetAlbums:
         regular_names = [n for n in total_returned_names if n is not None]
         assert sorted(all_albums) == sorted(regular_names)
 
-    def test_get_albums__order_by_alphabetical__returns_sorted(self, tmp_path):
+    def test_get_albums__order_by_alphabetical__returns_sorted(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1704,7 +1728,7 @@ class TestGetAlbums:
         expected_order = sorted(albums_to_insert, key=str.lower)
         assert returned_album_names == expected_order
 
-    def test_get_albums__order_by_year__returns_year_sorted(self, tmp_path):
+    def test_get_albums__order_by_year__returns_year_sorted(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1733,7 +1757,7 @@ class TestGetAlbums:
         returned_album_names = [a.name for a in regular]
         assert returned_album_names == ["Early Album", "Mid Album", "Late Album"]
 
-    def test_get_albums__no_artist__returns_correct_artists(self, tmp_path):
+    def test_get_albums__no_artist__returns_correct_artists(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -1756,7 +1780,7 @@ class TestGetAlbums:
         assert album_map["Album X"] == "Artist A"
         assert album_map["Album Y"] == "Album Artist B"
 
-    def test_get_albums__same_album_different_artists__returns_both(self, tmp_path):
+    def test_get_albums__same_album_different_artists__returns_both(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -1777,7 +1801,7 @@ class TestGetAlbums:
         assert artists == {"Artist A", "Artist B"}
         assert all(a.name == "Greatest Hits" for a in regular)
 
-    def test_get_albums__with_artist__returns_artist_field(self, tmp_path):
+    def test_get_albums__with_artist__returns_artist_field(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -1799,7 +1823,7 @@ class TestGetAlbums:
 
     # --- Singles and grouping behavior ---
 
-    def test_get_albums__singles_included_with_artist(self, tmp_path):
+    def test_get_albums__singles_included_with_artist(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -1820,7 +1844,7 @@ class TestGetAlbums:
         assert singles[0].name is None
         assert singles[0].is_single_grouping is True
 
-    def test_get_albums__singles_included_without_artist(self, tmp_path):
+    def test_get_albums__singles_included_without_artist(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -1838,7 +1862,7 @@ class TestGetAlbums:
         # -> 3 single groupings
         assert len(singles) == 3
 
-    def test_get_albums__singles_sort_last(self, tmp_path):
+    def test_get_albums__singles_sort_last(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -1869,7 +1893,7 @@ class TestGetAlbums:
         assert returned_albums[0].name == "Real Album"
         assert returned_albums[1].is_single_grouping is True
 
-    def test_get_albums__singles_grouped_by_artist_year(self, tmp_path):
+    def test_get_albums__singles_grouped_by_artist_year(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -1892,7 +1916,9 @@ class TestGetAlbums:
         years = {s.year for s in singles}
         assert years == {2020, 2021}
 
-    def test_get_albums__same_album_same_artist_different_years__merged_entry(self, tmp_path):
+    def test_get_albums__same_album_same_artist_different_years__merged_entry(
+        self, tmp_path: Path
+    ) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -1916,7 +1942,7 @@ class TestGetAlbums:
         assert len(regular) == 1
         assert regular[0].year == 2020
 
-    def test_get_albums__same_album_same_artist_same_year__one_entry(self, tmp_path):
+    def test_get_albums__same_album_same_artist_same_year__one_entry(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -1937,7 +1963,7 @@ class TestGetAlbums:
         assert regular[0].name == "Greatest Hits"
         assert regular[0].year == 2020
 
-    def test_get_albums__null_year_sorts_last(self, tmp_path):
+    def test_get_albums__null_year_sorts_last(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -1970,7 +1996,7 @@ class TestGetAlbums:
         assert regular[1].name == "Album No Year"
         assert regular[1].year is None
 
-    def test_get_albums__ordered_by_artist_ignoring_case(self, tmp_path):
+    def test_get_albums__ordered_by_artist_ignoring_case(self, tmp_path: Path) -> None:
         # An album always has an artist (albums join their artist), so this
         # checks the artist order the nulls-last option keeps.
         database = set_up_database(database_path=tmp_path / "database.db")
@@ -1984,7 +2010,7 @@ class TestGetAlbums:
         track1.metadata.album = "Album B"
         assert database.add_track(track=track1)
 
-        def artists(ascending):
+        def artists(ascending: bool) -> list[str | None]:
             returned_albums = must(
                 database.get_albums(
                     artist_id=None,
@@ -1999,7 +2025,7 @@ class TestGetAlbums:
         assert artists(True) == ["artist a", "Artist B"]
         assert artists(False) == ["Artist B", "artist a"]
 
-    def test_get_albums__cursor_pagination(self, tmp_path):
+    def test_get_albums__cursor_pagination(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -2062,7 +2088,7 @@ class TestGetAlbums:
         regular = [a for a in all_results if not a.is_single_grouping]
         assert [a.name for a in regular] == ["Album A", "Album B", "Album C"]
 
-    def test_get_albums__cursor_pagination_across_singles(self, tmp_path):
+    def test_get_albums__cursor_pagination_across_singles(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -2127,7 +2153,7 @@ class TestGetAlbums:
 
 
 class TestGetAlbumsCount:
-    def test_get_albums_count__missing_artist__returns_0(self, tmp_path):
+    def test_get_albums_count__missing_artist__returns_0(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2135,7 +2161,7 @@ class TestGetAlbumsCount:
         album_count = database.get_albums_count(artist_id=99999)
         assert album_count == 0
 
-    def test_get_albums_count__no_albums__returns_1_single(self, tmp_path):
+    def test_get_albums_count__no_albums__returns_1_single(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2154,7 +2180,7 @@ class TestGetAlbumsCount:
         # -> 1 single grouping
         assert album_count == 1
 
-    def test_get_albums_count__albums__returns_count(self, tmp_path):
+    def test_get_albums_count__albums__returns_count(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2175,7 +2201,7 @@ class TestGetAlbumsCount:
         album_count = database.get_albums_count(artist_id=artist_id)
         assert album_count == len(expected_albums)
 
-    def test_get_albums_count__different_casing__excludes_none(self, tmp_path):
+    def test_get_albums_count__different_casing__excludes_none(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2199,7 +2225,7 @@ class TestGetAlbumsCount:
         assert album_count
         assert len(albums) == album_count
 
-    def test_get_albums_count__artist_albums__returns_count(self, tmp_path):
+    def test_get_albums_count__artist_albums__returns_count(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2247,7 +2273,7 @@ class TestGetAlbumsCount:
         album_count = database.get_albums_count(artist_id=artist_id)
         assert album_count == len(expected_albums)
 
-    def test_get_albums_count__no_artist__returns_total_count(self, tmp_path):
+    def test_get_albums_count__no_artist__returns_total_count(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -2276,7 +2302,7 @@ class TestGetAlbumsCount:
         album_count = database.get_albums_count(artist_id=None)
         assert album_count == len(all_albums)
 
-    def test_get_albums_count__with_cursor__counts_remaining(self, tmp_path):
+    def test_get_albums_count__with_cursor__counts_remaining(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -2312,7 +2338,7 @@ class TestGetAlbumsCount:
         )
         assert count == 2  # Album B (2019) and Album C (2020)
 
-    def test_get_albums_count__includes_singles(self, tmp_path):
+    def test_get_albums_count__includes_singles(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         database.initialize()
 
@@ -2335,7 +2361,7 @@ class TestGetAlbumsCount:
 
 
 class TestGetSearchResults:
-    def test_search_by_track_title__returns_matching_tracks(self, tmp_path):
+    def test_search_by_track_title__returns_matching_tracks(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2349,7 +2375,7 @@ class TestGetSearchResults:
         assert len(results.artists) == 0
         assert len(results.albums) == 0
 
-    def test_search_by_artist_name__returns_matching_artists(self, tmp_path):
+    def test_search_by_artist_name__returns_matching_artists(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2362,7 +2388,7 @@ class TestGetSearchResults:
         assert len(results.tracks) == 0
         assert len(results.albums) == 0
 
-    def test_search_by_album_name__returns_matching_albums(self, tmp_path):
+    def test_search_by_album_name__returns_matching_albums(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2376,7 +2402,7 @@ class TestGetSearchResults:
         assert len(results.tracks) == 0
         assert len(results.artists) == 0
 
-    def test_search_title_and_artist__matches_track(self, tmp_path):
+    def test_search_title_and_artist__matches_track(self, tmp_path: Path) -> None:
         """Searching 'title artist' should match the track via multi-field FTS."""
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
@@ -2395,7 +2421,7 @@ class TestGetSearchResults:
         titles = {t.metadata.title for t in results.tracks}
         assert "Creep" in titles
 
-    def test_search_album_and_artist__matches_album(self, tmp_path):
+    def test_search_album_and_artist__matches_album(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2410,7 +2436,7 @@ class TestGetSearchResults:
         album_names = {a.name for a in results.albums}
         assert "TheWall" in album_names
 
-    def test_get_search_results__prefix_query__matches_prefix(self, tmp_path):
+    def test_get_search_results__prefix_query__matches_prefix(self, tmp_path: Path) -> None:
         """Prefix matching: 'art' should match 'artist'."""
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
@@ -2422,7 +2448,9 @@ class TestGetSearchResults:
         assert len(results.artists) >= 1
         assert any(a.name == "ArtistName" for a in results.artists)
 
-    def test_get_search_results__type_tracks_only__returns_only_tracks(self, tmp_path):
+    def test_get_search_results__type_tracks_only__returns_only_tracks(
+        self, tmp_path: Path
+    ) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2435,7 +2463,9 @@ class TestGetSearchResults:
         assert len(results.artists) == 0
         assert len(results.albums) == 0
 
-    def test_get_search_results__type_artists_only__returns_only_artists(self, tmp_path):
+    def test_get_search_results__type_artists_only__returns_only_artists(
+        self, tmp_path: Path
+    ) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2448,7 +2478,9 @@ class TestGetSearchResults:
         assert len(results.artists) >= 1
         assert len(results.albums) == 0
 
-    def test_get_search_results__type_albums_only__returns_only_albums(self, tmp_path):
+    def test_get_search_results__type_albums_only__returns_only_albums(
+        self, tmp_path: Path
+    ) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2461,7 +2493,9 @@ class TestGetSearchResults:
         assert len(results.artists) == 0
         assert len(results.albums) >= 1
 
-    def test_get_search_results__type_combination__returns_matching_types(self, tmp_path):
+    def test_get_search_results__type_combination__returns_matching_types(
+        self, tmp_path: Path
+    ) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2477,7 +2511,7 @@ class TestGetSearchResults:
         assert len(results.artists) >= 1
         assert len(results.albums) == 0
 
-    def test_get_search_results__all_types__returns_all(self, tmp_path):
+    def test_get_search_results__all_types__returns_all(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2495,7 +2529,7 @@ class TestGetSearchResults:
         assert len(results.artists) >= 1
         assert len(results.albums) >= 1
 
-    def test_search_empty_query__returns_empty(self, tmp_path):
+    def test_search_empty_query__returns_empty(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2507,7 +2541,7 @@ class TestGetSearchResults:
         assert len(results.artists) == 0
         assert len(results.albums) == 0
 
-    def test_search_no_matches__returns_empty(self, tmp_path):
+    def test_search_no_matches__returns_empty(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2519,7 +2553,7 @@ class TestGetSearchResults:
         assert len(results.artists) == 0
         assert len(results.albums) == 0
 
-    def test_search_after_delete__no_longer_returns_track(self, tmp_path):
+    def test_search_after_delete__no_longer_returns_track(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2535,7 +2569,7 @@ class TestGetSearchResults:
         results = database.get_search_results("UniqueTitle")
         assert len(results.tracks) == 0
 
-    def test_search_after_delete_all_tracks__no_longer_returns_artist(self, tmp_path):
+    def test_search_after_delete_all_tracks__no_longer_returns_artist(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2551,7 +2585,7 @@ class TestGetSearchResults:
         results = database.get_search_results("OrphanArtist", return_types=SearchEntityType.ARTISTS)
         assert len(results.artists) == 0
 
-    def test_search_special_characters__does_not_crash(self, tmp_path):
+    def test_search_special_characters__does_not_crash(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2591,7 +2625,9 @@ class TestGetSearchResults:
             found = database.get_search_results(query).tracks
             assert [t.metadata.title for t in found] == ["test:value a*b"], query
 
-    def test_get_search_results__after_album_orphan_cleanup__album_not_in_results(self, tmp_path):
+    def test_get_search_results__after_album_orphan_cleanup__album_not_in_results(
+        self, tmp_path: Path
+    ) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -2612,10 +2648,10 @@ class TestGetSearchResults:
 class _LockedQueryConnection:
     """A connection whose every query fails the way a locked database does."""
 
-    def cursor(self):
+    def cursor(self) -> Self:
         return self
 
-    def execute(self, *args, **kwargs):
+    def execute(self, *args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
 
@@ -2644,14 +2680,19 @@ class TestCatalogReadsRaiseDatabaseErrors:
             "get_search_results",
         ],
     )
-    def test_read__query_fails__raises_the_database_error(self, tmp_path, monkeypatch, call):
+    def test_read__query_fails__raises_the_database_error(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        call: Callable[[OwnedTestDatabase], object],
+    ) -> None:
         from contextlib import contextmanager
 
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
         @contextmanager
-        def locked_connection(**kwargs):
+        def locked_connection(**kwargs: object) -> Iterator[_LockedQueryConnection]:
             yield _LockedQueryConnection()
 
         monkeypatch.setattr(database, "_connection", locked_connection)
@@ -2661,19 +2702,19 @@ class TestCatalogReadsRaiseDatabaseErrors:
 
 
 class TestPrepareFtsQuery:
-    def test_prepare_fts_query__empty_string__returns_empty(self):
+    def test_prepare_fts_query__empty_string__returns_empty(self) -> None:
         assert prepare_fts_query("") == ""
 
-    def test_prepare_fts_query__whitespace_only__returns_empty(self):
+    def test_prepare_fts_query__whitespace_only__returns_empty(self) -> None:
         assert prepare_fts_query("   ") == ""
 
-    def test_prepare_fts_query__single_word__returns_quoted_prefix(self):
+    def test_prepare_fts_query__single_word__returns_quoted_prefix(self) -> None:
         assert prepare_fts_query("hello") == '"hello"*'
 
-    def test_prepare_fts_query__multiple_words__returns_space_joined(self):
+    def test_prepare_fts_query__multiple_words__returns_space_joined(self) -> None:
         assert prepare_fts_query("hello world") == '"hello"* "world"*'
 
-    def test_prepare_fts_query__double_quotes__escapes_correctly(self):
+    def test_prepare_fts_query__double_quotes__escapes_correctly(self) -> None:
         assert prepare_fts_query('say "hi"') == '"say"* """hi"""*'
 
 
@@ -2698,7 +2739,7 @@ class TestRevisionAllocation:
         conn.close()
         return row[0]
 
-    def test_add_track__allocates_increasing_revisions(self, tmp_path: Path):
+    def test_add_track__allocates_increasing_revisions(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2719,7 +2760,7 @@ class TestRevisionAllocation:
         )
         assert hydrated[0].revision == rev_a
 
-    def test_update_cover_art__bumps_revision(self, tmp_path: Path):
+    def test_update_cover_art__bumps_revision(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2736,7 +2777,7 @@ class TestRevisionAllocation:
         rev_after = self._revision_of(database_path, track.uuid_id)
         assert rev_after > rev_before
 
-    def test_delete_track__tombstone_revision_exceeds_track(self, tmp_path: Path):
+    def test_delete_track__tombstone_revision_exceeds_track(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2749,7 +2790,7 @@ class TestRevisionAllocation:
         tomb_rev = self._tombstone_revision(database_path, track.uuid_id)
         assert tomb_rev > track_rev
 
-    def test_readd_after_delete__clears_tombstone_and_outranks_it(self, tmp_path: Path):
+    def test_readd_after_delete__clears_tombstone_and_outranks_it(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2773,7 +2814,9 @@ class TestRevisionAllocation:
         assert remaining == 0
         assert self._revision_of(database_path, track.uuid_id) > tomb_rev
 
-    def test_delete_cover_art__referenced_art_is_kept_and_the_track_untouched(self, tmp_path: Path):
+    def test_delete_cover_art__referenced_art_is_kept_and_the_track_untouched(
+        self, tmp_path: Path
+    ) -> None:
         # Release is global: art any track references is never removed.
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
@@ -2793,7 +2836,7 @@ class TestRevisionAllocation:
         assert self._revision_of(database_path, track.uuid_id) == rev_before
         assert must(database.get_track_by_uuid(track.uuid_id)).metadata.cover_art_id == cover_id
 
-    def test_interleaved_writes__strictly_increasing(self, tmp_path: Path):
+    def test_interleaved_writes__strictly_increasing(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2813,7 +2856,7 @@ class TestRevisionAllocation:
 
 
 class TestDatabaseCoverArtCrud:
-    def test_insert_and_get_by_id(self, tmp_path: Path):
+    def test_insert_and_get_by_id(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2830,7 +2873,7 @@ class TestDatabaseCoverArtCrud:
         assert result.phash == "0123456789abcdef"
         assert result.phash_prefix == "0123"
 
-    def test_get_by_id__nonexistent__returns_none(self, tmp_path: Path):
+    def test_get_by_id__nonexistent__returns_none(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2839,7 +2882,7 @@ class TestDatabaseCoverArtCrud:
 
         assert result is None
 
-    def test_get_by_sha256__found(self, tmp_path: Path):
+    def test_get_by_sha256__found(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2856,7 +2899,7 @@ class TestDatabaseCoverArtCrud:
         assert result is not None
         assert result.sha256 == "unique_hash"
 
-    def test_get_by_sha256__not_found__returns_none(self, tmp_path: Path):
+    def test_get_by_sha256__not_found__returns_none(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2865,7 +2908,7 @@ class TestDatabaseCoverArtCrud:
 
         assert result is None
 
-    def test_delete__existing__returns_true(self, tmp_path: Path):
+    def test_delete__existing__returns_true(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2879,7 +2922,7 @@ class TestDatabaseCoverArtCrud:
         assert result is True
         assert database.get_cover_art_by_id(cover_art_id) is None
 
-    def test_delete__nonexistent__returns_false(self, tmp_path: Path):
+    def test_delete__nonexistent__returns_false(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2889,7 +2932,12 @@ class TestDatabaseCoverArtCrud:
         assert result is False
 
     @pytest.mark.parametrize("owner", [1, None])
-    def test_delete__only_accepts_any_owner(self, tmp_path: Path, owner):
+    def test_delete__only_accepts_any_owner(
+        self,
+        tmp_path: Path,
+        # Reason: passes a wrong owner type on purpose to check the refusal
+        owner,  # noqa: ANN001
+    ) -> None:
         # The reference check spans every owner; a per-owner check would strip
         # art another user's track still shows.
         database_path = tmp_path / "database.db"
@@ -2903,7 +2951,7 @@ class TestDatabaseCoverArtCrud:
             database.delete_cover_art(cover_art_id, owner_id=owner)
         assert database.get_cover_art_by_id(cover_art_id) is not None
 
-    def test_insert_duplicate_sha256__raises_error(self, tmp_path: Path):
+    def test_insert_duplicate_sha256__raises_error(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
         database.initialize()
@@ -2919,12 +2967,21 @@ class TestDatabaseCoverArtCrud:
 
 
 class TestUpdateTrackMetadata:
-    def _db(self, tmp_path):
+    def _db(self, tmp_path: Path) -> OwnedTestDatabase:
         database = set_up_database(tmp_path / "database.db")
         assert database.initialize()
         return database
 
-    def _add(self, database, path, title, artist, album=None, album_artist=None, year=None):
+    def _add(
+        self,
+        database: OwnedTestDatabase,
+        path: Path,
+        title: str,
+        artist: str,
+        album: str | None = None,
+        album_artist: str | None = None,
+        year: int | None = None,
+    ) -> Track:
         metadata = seed_metadata()
         metadata.title = title
         metadata.artist = artist
@@ -2938,7 +2995,7 @@ class TestUpdateTrackMetadata:
         assert database.add_track(track)
         return track
 
-    def _meta_row(self, database, uuid_id):
+    def _meta_row(self, database: OwnedTestDatabase, uuid_id: str) -> sqlite3.Row | None:
         with database._connection() as conn:
             return conn.execute(
                 "SELECT artist_id, album_id, artist, album, title "
@@ -2946,7 +3003,7 @@ class TestUpdateTrackMetadata:
                 (uuid_id,),
             ).fetchone()
 
-    def test_edit_artist__old_artist_kept_when_other_tracks_use_it(self, tmp_path):
+    def test_edit_artist__old_artist_kept_when_other_tracks_use_it(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         t1 = self._add(database, tmp_path / "a.mp3", "s1", "ArtistA")
         self._add(database, tmp_path / "b.mp3", "s2", "ArtistA")
@@ -2960,7 +3017,9 @@ class TestUpdateTrackMetadata:
         assert b_id is not None
         assert {t.uuid_id for t in database.get_tracks(artist_id=b_id)} == {t1.uuid_id}
 
-    def test_edit_artist__into_existing_artist__reuses_row_and_orphans_old(self, tmp_path):
+    def test_edit_artist__into_existing_artist__reuses_row_and_orphans_old(
+        self, tmp_path: Path
+    ) -> None:
         database = self._db(tmp_path)
         t1 = self._add(database, tmp_path / "a.mp3", "s1", "ArtA")
         t2 = self._add(database, tmp_path / "b.mp3", "s2", "ArtB")
@@ -2976,7 +3035,7 @@ class TestUpdateTrackMetadata:
             t2.uuid_id,
         }
 
-    def test_edit_album__orphans_old_named_album(self, tmp_path):
+    def test_edit_album__orphans_old_named_album(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         t1 = self._add(database, tmp_path / "a.mp3", "s1", "Art", album="AlbumX")
 
@@ -2989,7 +3048,7 @@ class TestUpdateTrackMetadata:
         assert "AlbumX" not in names
         assert "AlbumY" in names
 
-    def test_clear_artist__nulls_both_ids_and_orphans_parents(self, tmp_path):
+    def test_clear_artist__nulls_both_ids_and_orphans_parents(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         t1 = self._add(database, tmp_path / "a.mp3", "s1", "SoloArt", album="AlbX")
 
@@ -2997,12 +3056,12 @@ class TestUpdateTrackMetadata:
             t1.uuid_id, {"artist": ""}, t1.revision, file_size=SIZE_UNCHANGED
         )
 
-        row = self._meta_row(database, t1.uuid_id)
+        row = must(self._meta_row(database, t1.uuid_id))
         assert row["artist_id"] is None
         assert row["album_id"] is None
         assert get_artist_id(database, "SoloArt") is None
 
-    def test_single_grouping_year_move__is_an_identity_move(self, tmp_path):
+    def test_single_grouping_year_move__is_an_identity_move(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         t1 = self._add(database, tmp_path / "a.mp3", "s1", "Art", year=2000)
         art_id = get_artist_id(database, "Art")
@@ -3016,7 +3075,7 @@ class TestUpdateTrackMetadata:
         assert albums[0].is_single_grouping
         assert albums[0].year == 2001
 
-    def test_edit__nfc_normalizes_artist_for_dedup(self, tmp_path):
+    def test_edit__nfc_normalizes_artist_for_dedup(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         composed = "Café"  # é as one codepoint
         decomposed = "Café"  # e + combining acute (canonically equal)
@@ -3034,7 +3093,7 @@ class TestUpdateTrackMetadata:
         ]
         assert len(cafe) == 1  # both tracks collapsed onto one artist row
 
-    def test_apply_edit__year_only__derives_date_in_spine(self, tmp_path):
+    def test_apply_edit__year_only__derives_date_in_spine(self, tmp_path: Path) -> None:
         # The temporal invariant (date canonical, year derived) lives in the
         # spine itself, not the PATCH orchestrator — a direct spine caller
         # (conversion, bulk edit) must get consistent columns too.
@@ -3049,7 +3108,7 @@ class TestUpdateTrackMetadata:
         assert meta.year == 2020
         assert meta.date == "2020"
 
-    def test_edit__bumps_revision(self, tmp_path):
+    def test_edit__bumps_revision(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         t1 = self._add(database, tmp_path / "a.mp3", "s1", "Art")
 
@@ -3062,7 +3121,7 @@ class TestUpdateTrackMetadata:
 
         assert new_rev > t1.revision
 
-    def test_apply_edit__stale_base_revision__raises_conflict(self, tmp_path):
+    def test_apply_edit__stale_base_revision__raises_conflict(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         t1 = self._add(database, tmp_path / "a.mp3", "s1", "Art")
 
@@ -3074,14 +3133,16 @@ class TestUpdateTrackMetadata:
                 file_size=SIZE_UNCHANGED,
             )
 
-    def test_apply_edit__missing_uuid__raises_not_found(self, tmp_path):
+    def test_apply_edit__missing_uuid__raises_not_found(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         with pytest.raises(TrackNotFound):
             database.apply_track_metadata_edit(
                 "does-not-exist", {"title": "x"}, 1, file_size=SIZE_UNCHANGED
             )
 
-    def test_apply_edit__album_artist_carries_identity__not_an_empty_edit(self, tmp_path):
+    def test_apply_edit__album_artist_carries_identity__not_an_empty_edit(
+        self, tmp_path: Path
+    ) -> None:
         # effective_artist() prefers album_artist over artist, so a compilation
         # track whose album_artist survives the edit keeps its full library
         # identity (artist row, single-grouping album, FTS). The empty-edit
@@ -3105,12 +3166,12 @@ class TestUpdateTrackMetadata:
         ).revision
 
         assert new_rev > t1.revision
-        row = self._meta_row(database, t1.uuid_id)
+        row = must(self._meta_row(database, t1.uuid_id))
         # Still identified by album_artist → the artist FK must survive.
         assert row["artist_id"] is not None
         assert get_artist_id(database, "Various Artists") == row["artist_id"]
 
-    def test_apply_edit__blanks_whole_track__raises_empty(self, tmp_path):
+    def test_apply_edit__blanks_whole_track__raises_empty(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         t1 = self._add(database, tmp_path / "a.mp3", "s1", "Art", album="Alb")
 
@@ -3124,12 +3185,12 @@ class TestUpdateTrackMetadata:
 
 
 class TestApplyTrackMetadataEditConcurrency:
-    def _db(self, tmp_path):
+    def _db(self, tmp_path: Path) -> OwnedTestDatabase:
         database = set_up_database(tmp_path / "database.db")
         assert database.initialize()
         return database
 
-    def _add(self, database, path, title, artist):
+    def _add(self, database: OwnedTestDatabase, path: Path, title: str, artist: str) -> Track:
         metadata = seed_metadata()
         metadata.title = title
         metadata.artist = artist
@@ -3138,8 +3199,8 @@ class TestApplyTrackMetadataEditConcurrency:
         return track
 
     def test_apply_track_metadata_edit__concurrent_calls__second_gets_conflict(
-        self, tmp_path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.mp3", "T", "Artist")
         base_rev = track.revision
@@ -3156,7 +3217,7 @@ class TestApplyTrackMetadataEditConcurrency:
 
         original_bump = Database._bump_track_revision
 
-        def paused_bump(conn, uuid_id):
+        def paused_bump(conn: sqlite3.Connection, uuid_id: str) -> int:
             a_paused.set()
             assert release_a.wait(timeout=5), "test held A paused too long"
             return original_bump(conn, uuid_id)
@@ -3168,7 +3229,7 @@ class TestApplyTrackMetadataEditConcurrency:
 
         results = {}
 
-        def call_a():
+        def call_a() -> None:
             try:
                 results["A"] = database.apply_track_metadata_edit(
                     track.uuid_id,
@@ -3179,7 +3240,7 @@ class TestApplyTrackMetadataEditConcurrency:
             except RevisionConflict as e:
                 results["A"] = e
 
-        def call_b():
+        def call_b() -> None:
             b_started.set()
             try:
                 results["B"] = database.apply_track_metadata_edit(
@@ -3202,9 +3263,9 @@ class TestApplyTrackMetadataEditConcurrency:
             # once (no wait) and never reaches the write. Without the up-front
             # lock it would read the old revision, pass the check and get there.
             reached_write = []
-            original_write = Database._update_track_metadata
+            original_write: Callable[..., int] = Database._update_track_metadata
 
-            def recording_write(self, *args, **kwargs):
+            def recording_write(self: Database, *args: object, **kwargs: object) -> int:
                 reached_write.append(threading.current_thread())
                 return original_write(self, *args, **kwargs)
 
@@ -3235,17 +3296,17 @@ class TestApplyTrackMetadataEditConcurrency:
 
 
 class TestConversionJobs:
-    def _db(self, tmp_path):
+    def _db(self, tmp_path: Path) -> OwnedTestDatabase:
         database = set_up_database(tmp_path / "database.db")
         assert database.initialize()
         return database
 
-    def _add(self, database, path):
+    def _add(self, database: OwnedTestDatabase, path: Path) -> Track:
         track = create_track(path, "s1", "Artist")
         assert database.add_track(track)
         return track
 
-    def test_insert_conversion_job__starts_queued(self, tmp_path):
+    def test_insert_conversion_job__starts_queued(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.flac")
 
@@ -3258,11 +3319,11 @@ class TestConversionJobs:
         assert job["target_container"] == "m4a"
         assert job["target_bitrate"] == 192
 
-    def test_get_conversion_job__missing_id__returns_none(self, tmp_path):
+    def test_get_conversion_job__missing_id__returns_none(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         assert database.get_conversion_job(999) is None
 
-    def test_mark_conversion_job_running__from_queued__succeeds_once(self, tmp_path):
+    def test_mark_conversion_job_running__from_queued__succeeds_once(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.flac")
         job_id = database.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
@@ -3272,7 +3333,9 @@ class TestConversionJobs:
         # Second attempt loses the race -- already running, not queued.
         assert database.mark_conversion_job_running(job_id) is False
 
-    def test_mark_conversion_job_failed__queued_or_running__never_terminal(self, tmp_path):
+    def test_mark_conversion_job_failed__queued_or_running__never_terminal(
+        self, tmp_path: Path
+    ) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.flac")
 
@@ -3296,7 +3359,9 @@ class TestConversionJobs:
         assert database.mark_conversion_job_failed(running, "again") is False
         assert must(database.get_conversion_job(running))["error_text"] == "boom"
 
-    def test_mark_conversion_job_cancelled__from_queued_or_running__succeeds(self, tmp_path):
+    def test_mark_conversion_job_cancelled__from_queued_or_running__succeeds(
+        self, tmp_path: Path
+    ) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.flac")
 
@@ -3309,7 +3374,9 @@ class TestConversionJobs:
         assert database.mark_conversion_job_cancelled(running_job) is True
         assert must(database.get_conversion_job(running_job))["status"] == "cancelled"
 
-    def test_mark_conversion_job_cancelled__already_terminal__returns_false(self, tmp_path):
+    def test_mark_conversion_job_cancelled__already_terminal__returns_false(
+        self, tmp_path: Path
+    ) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.flac")
         job_id = database.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
@@ -3317,7 +3384,9 @@ class TestConversionJobs:
 
         assert database.mark_conversion_job_cancelled(job_id) is False
 
-    def test_complete_conversion_job__writes_intrinsic_fields_and_bumps_revision(self, tmp_path):
+    def test_complete_conversion_job__writes_intrinsic_fields_and_bumps_revision(
+        self, tmp_path: Path
+    ) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.flac")
         job_id = database.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
@@ -3346,7 +3415,9 @@ class TestConversionJobs:
         assert str(updated.file_path) == str(tmp_path / "a.m4a")
         assert updated.revision == new_revision
 
-    def test_complete_conversion_job__no_file_path__leaves_path_unchanged(self, tmp_path):
+    def test_complete_conversion_job__no_file_path__leaves_path_unchanged(
+        self, tmp_path: Path
+    ) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.mp3")
         job_id = database.insert_conversion_job(track.uuid_id, "mp3", "mp3", 320)
@@ -3361,8 +3432,8 @@ class TestConversionJobs:
 
     @pytest.mark.parametrize("terminal", ["cancelled", "queued", "failed"])
     def test_complete_conversion_job__job_not_running__raises_and_rolls_back(
-        self, tmp_path, terminal
-    ):
+        self, tmp_path: Path, terminal: str
+    ) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.flac")
         job_id = database.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
@@ -3395,7 +3466,9 @@ class TestConversionJobs:
         assert after.revision == before.revision
         assert database.list_journal_entries() == []
 
-    def test_complete_conversion_job__inplace_journal__written_in_same_commit(self, tmp_path):
+    def test_complete_conversion_job__inplace_journal__written_in_same_commit(
+        self, tmp_path: Path
+    ) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.mp3")
         job_id = database.insert_conversion_job(track.uuid_id, "mp3", "mp3", 128)
@@ -3422,7 +3495,9 @@ class TestConversionJobs:
         assert entries[0]["temp_path"] == temp_path
         assert must(database.get_track_by_uuid(track.uuid_id)).revision == revision
 
-    def test_complete_conversion_job__journal_insert_fails__whole_commit_rolls_back(self, tmp_path):
+    def test_complete_conversion_job__journal_insert_fails__whole_commit_rolls_back(
+        self, tmp_path: Path
+    ) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.mp3")
         job_id = database.insert_conversion_job(track.uuid_id, "mp3", "mp3", 128)
@@ -3446,7 +3521,7 @@ class TestConversionJobs:
         assert must(database.get_conversion_job(job_id))["status"] == "running"
         assert must(database.get_track_by_uuid(track.uuid_id)).revision == before.revision
 
-    def test_insert_conversion_job__records_base_revision(self, tmp_path):
+    def test_insert_conversion_job__records_base_revision(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.flac")
         job_id = database.insert_conversion_job(
@@ -3455,7 +3530,9 @@ class TestConversionJobs:
         assert must(database.get_conversion_job(job_id))["base_revision"] == track.revision
 
     @pytest.mark.parametrize("active_status", ["queued", "running"])
-    def test_insert_conversion_job__active_job_for_uuid__raises(self, tmp_path, active_status):
+    def test_insert_conversion_job__active_job_for_uuid__raises(
+        self, tmp_path: Path, active_status: str
+    ) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.flac")
         other = self._add(database, tmp_path / "b.flac")
@@ -3473,7 +3550,9 @@ class TestConversionJobs:
         assert len(database.list_conversion_jobs(uuid_id=track.uuid_id)[0]) == 1
 
     @pytest.mark.parametrize("terminal", ["done", "failed", "cancelled"])
-    def test_insert_conversion_job__previous_job_terminal__allowed(self, tmp_path, terminal):
+    def test_insert_conversion_job__previous_job_terminal__allowed(
+        self, tmp_path: Path, terminal: str
+    ) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.flac")
         first = database.insert_conversion_job(track.uuid_id, "aac", "m4a", 192)
@@ -3492,8 +3571,8 @@ class TestConversionJobs:
         assert second != first
 
     def test_list_conversion_jobs_with_status__returns_only_that_status_oldest_first(
-        self, tmp_path
-    ):
+        self, tmp_path: Path
+    ) -> None:
         database = self._db(tmp_path)
         tracks = [self._add(database, tmp_path / f"{n}.flac") for n in "abcd"]
         queued_1 = database.insert_conversion_job(tracks[0].uuid_id, "aac", "m4a", 192)
@@ -3511,14 +3590,18 @@ class TestConversionJobs:
         assert database.list_conversion_jobs_with_status("done") == []
         assert "base_revision" in database.list_conversion_jobs_with_status("queued")[0]
 
-    def test_apply_conversion_result__unknown_uuid__raises_track_not_found(self, tmp_path):
+    def test_apply_conversion_result__unknown_uuid__raises_track_not_found(
+        self, tmp_path: Path
+    ) -> None:
         database = self._db(tmp_path)
         with pytest.raises(TrackNotFound), database._connection(commit=True) as conn:
             database._apply_conversion_result(
                 conn, "no-such-uuid", "aac", 192.0, 44100, 2, file_size=None
             )
 
-    def test_conversion_jobs_table__is_created_at_latest_schema_version(self, tmp_path):
+    def test_conversion_jobs_table__is_created_at_latest_schema_version(
+        self, tmp_path: Path
+    ) -> None:
         database = self._db(tmp_path)
         with database._connection() as conn:
             # Table must actually exist and be queryable, not just declared.
@@ -3526,7 +3609,7 @@ class TestConversionJobs:
             columns = [r[1] for r in conn.execute("PRAGMA table_info(conversion_jobs)")]
             assert columns[-2:] == ["base_revision", "owner_id"]
 
-    def test_list_conversion_jobs__filters_by_uuid_and_status(self, tmp_path):
+    def test_list_conversion_jobs__filters_by_uuid_and_status(self, tmp_path: Path) -> None:
         database = self._db(tmp_path)
         track_a = self._add(database, tmp_path / "a.flac")
         track_b = self._add(database, tmp_path / "b.flac")
@@ -3560,7 +3643,9 @@ class TestConversionJobs:
         assert {j["id"] for j in all_jobs} == {job_a1, job_a2, job_b1, job_c1}
         assert cursor is None
 
-    def test_list_conversion_jobs__pagination__cursor_advances_until_exhausted(self, tmp_path):
+    def test_list_conversion_jobs__pagination__cursor_advances_until_exhausted(
+        self, tmp_path: Path
+    ) -> None:
         database = self._db(tmp_path)
         track = self._add(database, tmp_path / "a.flac")
         job_ids = []

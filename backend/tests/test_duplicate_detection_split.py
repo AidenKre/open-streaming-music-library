@@ -5,12 +5,18 @@ Rows are written with plain SQL; the expected matches come from how the rows
 were built. The staged lookup runs through ``idx_upload_identity_exact``.
 """
 
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+
 import pytest
 
 from app.core.upload_states import STAGED_MATCH_STATES
 from app.services import duplicate_detection
-from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash
+from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash, ExactUnavailable
 from app.services.duplicate_detection import (
+    DuplicateMatch,
+    DuplicateReport,
     StagedRef,
     TrackRef,
     coverage,
@@ -19,6 +25,7 @@ from app.services.duplicate_detection import (
     find_duplicates,
     find_matches,
 )
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track, sql
 from tests.owned_database import add_test_user
 from tests.upload_validation_fixtures import stage_item
@@ -26,15 +33,22 @@ from tests.upload_validation_fixtures import stage_item
 T = 1_800_000_000
 
 
-def pcm(digest=DIGEST_A, rate=44100, channels=2):
+def pcm(digest: str = DIGEST_A, rate: int = 44100, channels: int = 2) -> ExactAudioHash:
     return ExactAudioHash(KIND_PCM, digest, rate, channels, 16)
 
 
-def ident(exact) -> AudioIdentity:
+def ident(exact: ExactAudioHash | ExactUnavailable) -> AudioIdentity:
     return AudioIdentity(exact=exact, tool_versions="ffmpeg 9", computed_at=T)
 
 
-def track(db, name, owner_id=None, digest=DIGEST_A, rate=44100, channels=2):
+def track(
+    db: OwnedTestDatabase,
+    name: str,
+    owner_id: int | None = None,
+    digest: str = DIGEST_A,
+    rate: int = 44100,
+    channels: int = 2,
+) -> str:
     return add_track(
         db,
         f"/music/{name}.flac",
@@ -51,8 +65,15 @@ def track(db, name, owner_id=None, digest=DIGEST_A, rate=44100, channels=2):
 
 
 def staged(
-    db, tmp_path, *, owner_id=None, state="review_ready", digest=DIGEST_A, rate=44100, channels=2
-):
+    db: OwnedTestDatabase,
+    tmp_path: Path,
+    *,
+    owner_id: int | None = None,
+    state: str = "review_ready",
+    digest: str = DIGEST_A,
+    rate: int = 44100,
+    channels: int = 2,
+) -> str:
     item = stage_item(db, tmp_path, owner_id=owner_id, state=state)
     sql(
         db,
@@ -67,7 +88,9 @@ def staged(
 # --- the library's exact matches -----------------------------------------------------------
 
 
-def test_the_library_exact_matches_are_the_ones_the_report_lists(db, conn):
+def test_the_library_exact_matches_are_the_ones_the_report_lists(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     a, b = track(db, "a"), track(db, "b")
     track(db, "other-audio", digest=DIGEST_B)
     track(db, "other-rate", rate=48000)
@@ -81,13 +104,17 @@ def test_the_library_exact_matches_are_the_ones_the_report_lists(db, conn):
     assert set(found) == {a, b}
 
 
-def test_the_library_exact_matches_skip_the_excluded_tracks(db, conn):
+def test_the_library_exact_matches_skip_the_excluded_tracks(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     a, b = track(db, "a"), track(db, "b")
 
     assert exact_library_matches(conn, pcm(), db.owner_id, frozenset({a})) == (b,)
 
 
-def test_the_library_exact_matches_are_the_owners_only(db, conn):
+def test_the_library_exact_matches_are_the_owners_only(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     bob = add_test_user(db, "bob")
     mine = track(db, "mine")
     track(db, "his", owner_id=bob)
@@ -98,7 +125,9 @@ def test_the_library_exact_matches_are_the_owners_only(db, conn):
 # --- the staged items' exact matches -------------------------------------------------------
 
 
-def test_the_staged_exact_matches_list_only_waiting_states(db, conn, tmp_path):
+def test_the_staged_exact_matches_list_only_waiting_states(
+    db: OwnedTestDatabase, conn: sqlite3.Connection, tmp_path: Path
+) -> None:
     waiting = {state: staged(db, tmp_path, state=state) for state in STAGED_MATCH_STATES}
     staged(db, tmp_path, state="cancelled")
     staged(db, tmp_path, state="expired")
@@ -111,13 +140,17 @@ def test_the_staged_exact_matches_list_only_waiting_states(db, conn, tmp_path):
     assert list(found) == sorted(found)
 
 
-def test_the_staged_exact_matches_skip_the_item_itself(db, conn, tmp_path):
+def test_the_staged_exact_matches_skip_the_item_itself(
+    db: OwnedTestDatabase, conn: sqlite3.Connection, tmp_path: Path
+) -> None:
     me, other = staged(db, tmp_path), staged(db, tmp_path)
 
     assert exact_staged_matches(conn, pcm(), db.owner_id, me) == (other,)
 
 
-def test_the_staged_exact_matches_never_list_another_users_item(db, conn, tmp_path):
+def test_the_staged_exact_matches_never_list_another_users_item(
+    db: OwnedTestDatabase, conn: sqlite3.Connection, tmp_path: Path
+) -> None:
     bob = add_test_user(db, "bob")
     mine = staged(db, tmp_path)
     staged(db, tmp_path, owner_id=bob)
@@ -125,7 +158,7 @@ def test_the_staged_exact_matches_never_list_another_users_item(db, conn, tmp_pa
     assert exact_staged_matches(conn, pcm(), db.owner_id, None) == (mine,)
 
 
-def test_the_staged_exact_lookup_reads_through_the_exact_index(conn):
+def test_the_staged_exact_lookup_reads_through_the_exact_index(conn: sqlite3.Connection) -> None:
     plan = [
         r[3]
         for r in conn.execute(
@@ -144,7 +177,9 @@ def test_the_staged_exact_lookup_reads_through_the_exact_index(conn):
 # --- the coverage and the finders built on the parts ------------------------------------------
 
 
-def test_the_coverage_is_the_reports_coverage(db, conn):
+def test_the_coverage_is_the_reports_coverage(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     track(db, "a")
     add_track(db, "/music/pending.flac")
 
@@ -157,7 +192,9 @@ def test_the_coverage_is_the_reports_coverage(db, conn):
     assert report.exact.library_pending == 1
 
 
-def test_find_matches_returns_the_reports_matches(db, conn):
+def test_find_matches_returns_the_reports_matches(
+    db: OwnedTestDatabase, conn: sqlite3.Connection
+) -> None:
     track(db, "a")
     track(db, "b")
 
@@ -171,7 +208,7 @@ def test_find_matches_returns_the_reports_matches(db, conn):
 
 
 @pytest.fixture
-def helper_side(db):
+def helper_side(db: OwnedTestDatabase) -> Iterator[str]:
     from app.services.duplicate_detection import _close_helper_connection
 
     yield str(db.context.database_path)
@@ -187,8 +224,12 @@ def helper_side(db):
     ids=["print without its backend", "print blob of the wrong length"],
 )
 def test_one_unreadable_waiting_row_among_three_is_logged_and_skipped(
-    db, tmp_path, helper_side, damage, caplog
-):
+    db: OwnedTestDatabase,
+    tmp_path: Path,
+    helper_side: str,
+    damage: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     import logging
 
     from app.services.duplicate_detection import fingerprint_matches
@@ -209,7 +250,9 @@ def test_one_unreadable_waiting_row_among_three_is_logged_and_skipped(
     assert warnings == ["staged identity unreadable, skipped: ValueError"]
 
 
-def test_a_request_without_waiting_prints_reads_no_upload_identity_row(db, tmp_path, helper_side):
+def test_a_request_without_waiting_prints_reads_no_upload_identity_row(
+    db: OwnedTestDatabase, tmp_path: Path, helper_side: str
+) -> None:
     from app.services.duplicate_detection import _helper_connection_to, fingerprint_matches
     from tests.fingerprint_fixtures import BASE, EXPLICIT, fp_track
     from tests.test_duplicate_finder_fingerprint import subject, waiting_print
@@ -237,7 +280,7 @@ def test_a_request_without_waiting_prints_reads_no_upload_identity_row(db, tmp_p
     assert found == [m for m in with_waiting if isinstance(m.subject, TrackRef)]
 
 
-def _report(*matches):
+def _report(*matches: DuplicateMatch) -> DuplicateReport:
     from app.services.duplicate_detection import DuplicateReport, LayerCoverage
 
     return DuplicateReport(
@@ -247,7 +290,7 @@ def _report(*matches):
     )
 
 
-def test_the_merge_keeps_the_new_exact_matches_and_the_strongest_print_match_per_subject():
+def test_the_merge_keeps_the_new_exact_matches_and_the_strongest_print_match_per_subject() -> None:
     from app.services.duplicate_detection import DuplicateMatch, merge_duplicate_report
 
     exact_now = DuplicateMatch(TrackRef("t-exact"), "exact", "exact", None)
@@ -264,7 +307,7 @@ def test_the_merge_keeps_the_new_exact_matches_and_the_strongest_print_match_per
     assert (merged.exact, merged.fingerprint) == (outside.exact, outside.fingerprint)
 
 
-def test_the_merge_of_equal_matches_keeps_the_first():
+def test_the_merge_of_equal_matches_keeps_the_first() -> None:
     from app.services.duplicate_detection import DuplicateMatch, merge_duplicate_report
 
     first = DuplicateMatch(StagedRef("s-1"), "fingerprint", "strong", 0.8)

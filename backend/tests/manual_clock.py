@@ -8,7 +8,7 @@ takes an injected clock.
 
 
 class ManualClock:
-    def __init__(self, now: float = 1000.0):
+    def __init__(self, now: float = 1000.0) -> None:
         self.now = now
 
     def __call__(self) -> float:

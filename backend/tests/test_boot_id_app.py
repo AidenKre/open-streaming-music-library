@@ -6,10 +6,13 @@ line."""
 import logging
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
 
+from tests.conftest import ConfigureApp
 
-def test_each_start_gets_a_fresh_random_boot_id(configure_app):
+
+def test_each_start_gets_a_fresh_random_boot_id(configure_app: ConfigureApp) -> None:
     main = configure_app()
     with TestClient(main.app):
         first = main.app.state.boot_id
@@ -22,12 +25,14 @@ def test_each_start_gets_a_fresh_random_boot_id(configure_app):
     assert first != second
 
 
-def test_the_boot_id_exists_before_the_recovery_steps_run(configure_app, monkeypatch):
+def test_the_boot_id_exists_before_the_recovery_steps_run(
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     main = configure_app()
     seen = []
     real = main.reconcile_journal
 
-    def journal(*args, **kwargs):
+    def journal(*args: object, **kwargs: object) -> object:
         seen.append(getattr(main.app.state, "boot_id", None))
         return real(*args, **kwargs)
 
@@ -39,7 +44,11 @@ def test_the_boot_id_exists_before_the_recovery_steps_run(configure_app, monkeyp
     assert seen == [boot_id]
 
 
-def test_the_boot_id_is_never_logged_or_printed(configure_app, caplog, capsys):
+def test_the_boot_id_is_never_logged_or_printed(
+    configure_app: ConfigureApp,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     main = configure_app()
     with caplog.at_level(logging.DEBUG), TestClient(main.app) as client:
         boot_id = main.app.state.boot_id

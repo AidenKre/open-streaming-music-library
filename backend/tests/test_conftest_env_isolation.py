@@ -10,15 +10,21 @@ the app's settings.
 """
 
 import contextlib
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
+
+from tests.conftest import ConfigureApp, OpenAppClient
 
 UPLOAD_JANITOR_INTERVAL_DEFAULT_S = 3600
 
 
 def test_a_dotenv_in_the_working_directory_never_reaches_a_test_app(
-    configure_app, tmp_path_factory, monkeypatch
-):
+    configure_app: ConfigureApp,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     checkout = tmp_path_factory.mktemp("developer-checkout")
     (checkout / ".env").write_text("UPLOAD_JANITOR_INTERVAL_S=7\n", encoding="utf-8")
     monkeypatch.chdir(checkout)
@@ -29,8 +35,10 @@ def test_a_dotenv_in_the_working_directory_never_reaches_a_test_app(
 
 
 def test_lastfm_settings_in_a_dotenv_never_reach_a_test_app(
-    open_app_client, tmp_path_factory, monkeypatch
-):
+    open_app_client: OpenAppClient,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The external-account case: a checkout's `.env` with a complete enabled
     Last.fm configuration must leave a test app with Last.fm off, and no
     request may leave through a real transport."""
@@ -50,7 +58,7 @@ def test_lastfm_settings_in_a_dotenv_never_reach_a_test_app(
     monkeypatch.chdir(checkout)
     sent = []
 
-    def _no_real_network(self, request):
+    def _no_real_network(self: httpx.HTTPTransport, request: httpx.Request) -> NoReturn:
         sent.append(request)
         raise AssertionError(f"a test app sent a real request to {request.url}")
 
@@ -67,8 +75,8 @@ def test_lastfm_settings_in_a_dotenv_never_reach_a_test_app(
 
 
 def test_lastfm_variables_in_the_process_environment_never_reach_a_test_app(
-    open_app_client, tmp_path, monkeypatch
-):
+    open_app_client: OpenAppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The other route: a shell with a complete Last.fm configuration exported.
     An app started without Last.fm in ``env=`` has Last.fm off, starts no
     sender thread, and no request leaves through a real transport."""
@@ -85,7 +93,7 @@ def test_lastfm_variables_in_the_process_environment_never_reach_a_test_app(
         monkeypatch.setenv(name, value)
     sent = []
 
-    def _no_real_network(self, request):
+    def _no_real_network(self: httpx.HTTPTransport, request: httpx.Request) -> NoReturn:
         sent.append(request)
         raise AssertionError(f"a test app sent a real request to {request.url}")
 
@@ -104,14 +112,14 @@ def test_lastfm_variables_in_the_process_environment_never_reach_a_test_app(
 # --- no test can reach a real host through httpx ---------------------------------------
 
 
-def _no_socket_may_open(monkeypatch):
+def _no_socket_may_open(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     """Records and refuses every socket open and name lookup, so a request that
     gets past the guard is seen here and still never leaves the machine."""
     import socket
 
-    opened = []
+    opened: list[object] = []
 
-    def refuse(*args, **kwargs):
+    def refuse(*args: object, **kwargs: object) -> NoReturn:
         opened.append(args[0] if args else None)
         raise OSError("test: no socket may be opened")
 
@@ -120,7 +128,9 @@ def _no_socket_may_open(monkeypatch):
     return opened
 
 
-def test_r1_a_lastfm_client_on_the_default_transport_is_refused_before_any_socket(monkeypatch):
+def test_r1_a_lastfm_client_on_the_default_transport_is_refused_before_any_socket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from app.services.lastfm_client import LastfmClient
     from tests import conftest
     from tests.lastfm_fake import make_config
@@ -140,7 +150,9 @@ def test_r1_a_lastfm_client_on_the_default_transport_is_refused_before_any_socke
     assert conftest.take_refused_hosts() == ["ws.audioscrobbler.com"]
 
 
-def test_r1_a_valid_env_app_that_forgot_its_fake_cannot_reach_lastfm(open_app_client, monkeypatch):
+def test_r1_a_valid_env_app_that_forgot_its_fake_cannot_reach_lastfm(
+    open_app_client: OpenAppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A route test that forgets ``install()``."""
     from app.services.lastfm_gate import LastfmGate
     from tests import conftest
@@ -170,7 +182,9 @@ def test_r1_a_valid_env_app_that_forgot_its_fake_cannot_reach_lastfm(open_app_cl
     assert conftest.take_refused_hosts() == ["ws.audioscrobbler.com"]
 
 
-def test_r1_a_refused_attempt_fails_the_test_even_when_the_code_swallowed_it(monkeypatch):
+def test_r1_a_refused_attempt_fails_the_test_even_when_the_code_swallowed_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The sender catches every exception per user; the guard's record makes the
     test fail at teardown anyway, and checking consumes the record."""
     import httpx
@@ -188,7 +202,7 @@ def test_r1_a_refused_attempt_fails_the_test_even_when_the_code_swallowed_it(mon
     conftest.check_no_refused_network()  # consumed: a second check passes
 
 
-def test_r1_loopback_requests_are_left_to_the_test(monkeypatch):
+def test_r1_loopback_requests_are_left_to_the_test(monkeypatch: pytest.MonkeyPatch) -> None:
     """The loopback simulator stays usable; the guard only refuses
     hosts off this machine, so a loopback attempt reaches the socket layer."""
     import httpx
@@ -210,7 +224,9 @@ def test_r1_loopback_requests_are_left_to_the_test(monkeypatch):
 
 
 @pytest.mark.integration
-def test_r1_the_suites_first_settings_never_read_a_dotenv_in_the_launch_directory(tmp_path):
+def test_r1_the_suites_first_settings_never_read_a_dotenv_in_the_launch_directory(
+    tmp_path: Path,
+) -> None:
     """Runs the conftest's import-time code in a child process launched from a
     directory holding a ``.env``, as pytest does from a developer's ``backend/``."""
     import os

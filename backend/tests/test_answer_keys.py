@@ -88,7 +88,7 @@ def differences(file_keys: dict[str, list[str]]) -> list[str]:
     return found
 
 
-def test_answer_keys_file_matches_the_tables():
+def test_answer_keys_file_matches_the_tables() -> None:
     if os.environ.get("OSML_WRITE_ANSWER_KEYS") == "1":
         ANSWER_KEYS_FILE.parent.mkdir(parents=True, exist_ok=True)
         ANSWER_KEYS_FILE.write_text(render_answer_keys(expected_answer_keys()), encoding="utf-8")
@@ -97,7 +97,7 @@ def test_answer_keys_file_matches_the_tables():
     assert text == render_answer_keys(expected_answer_keys())
 
 
-def test_a_stale_file_fails(tmp_path):
+def test_a_stale_file_fails(tmp_path: Path) -> None:
     scratch = tmp_path / "answer_keys.json"
     stale = expected_answer_keys()
     stale["database_busy_renamed"] = stale.pop("database_busy")
@@ -109,17 +109,17 @@ def test_a_stale_file_fails(tmp_path):
     ]
 
 
-def test_a_changed_key_list_fails():
+def test_a_changed_key_list_fails() -> None:
     stale = expected_answer_keys()
     stale["database_busy"] = ["error", "message", "retry_after", "retryable"]
     assert len(differences(stale)) == 1
 
 
-def test_the_busy_answer_has_the_listed_keys():
+def test_the_busy_answer_has_the_listed_keys() -> None:
     assert sorted(database_busy_error().detail) == ANSWER_KEY_BODIES["database_busy"]
 
 
-def test_the_storage_limit_body_has_the_keys_of_the_error_the_refusal_builds():
+def test_the_storage_limit_body_has_the_keys_of_the_error_the_refusal_builds() -> None:
     refusal = InsufficientStorage(
         "storage_limit_exceeded",
         "over",
@@ -136,9 +136,9 @@ def test_the_storage_limit_body_has_the_keys_of_the_error_the_refusal_builds():
     )
 
 
-def test_the_name_in_use_body_has_the_keys_of_the_error_the_edit_builds():
+def test_the_name_in_use_body_has_the_keys_of_the_error_the_edit_builds() -> None:
     assert sorted(name_in_use().to_http().detail) == ANSWER_KEY_BODIES["name_in_use"]
 
 
-def test_the_server_busy_body_has_the_keys_of_the_error_the_edit_builds():
+def test_the_server_busy_body_has_the_keys_of_the_error_the_edit_builds() -> None:
     assert sorted(server_busy().to_http().detail) == ANSWER_KEY_BODIES["server_busy"]

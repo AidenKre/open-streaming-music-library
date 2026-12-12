@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 from threading import Barrier
+from typing import IO, TYPE_CHECKING, NoReturn, Self
 from unittest.mock import patch
 
 import pytest
@@ -13,10 +14,17 @@ from PIL import Image, ImageFile
 
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.import_outcome import ImportOutcome
+from tests.cover_art_manager_fixtures import OwnedManager
 from tests.cover_art_manager_fixtures import create_database as _create_database
 from tests.cover_art_manager_fixtures import create_manager as _create_manager
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+
+if TYPE_CHECKING:
+    from app.library import Library
+    from app.models.cover_art import CoverArt
+    from app.models.track import Track
+    from app.services.organizer import Organizer, OrganizerContext
 
 
 def _use_art(database: OwnedTestDatabase, cover_art_id: int) -> None:
@@ -69,7 +77,7 @@ def _make_jpeg_bytes(width: int = 100, height: int = 100, color: tuple = (0, 255
 
 
 class TestCoverArtManagerInit:
-    def test_creates_cover_art_directory(self, tmp_path: Path):
+    def test_creates_cover_art_directory(self, tmp_path: Path) -> None:
         cover_art_dir = tmp_path / "cover_art"
         assert not cover_art_dir.exists()
 
@@ -79,7 +87,7 @@ class TestCoverArtManagerInit:
 
         assert cover_art_dir.is_dir()
 
-    def test_does_not_fail_if_directory_already_exists(self, tmp_path: Path):
+    def test_does_not_fail_if_directory_already_exists(self, tmp_path: Path) -> None:
         cover_art_dir = tmp_path / "cover_art"
         cover_art_dir.mkdir()
 
@@ -91,7 +99,7 @@ class TestCoverArtManagerInit:
 
 
 class TestAddAlbumArt:
-    def test_valid_png_returns_an_id(self, tmp_path: Path):
+    def test_valid_png_returns_an_id(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
 
@@ -100,7 +108,7 @@ class TestAddAlbumArt:
         assert isinstance(cover_art_id, int)
         assert cover_art_id > 0
 
-    def test_valid_jpeg_returns_an_id(self, tmp_path: Path):
+    def test_valid_jpeg_returns_an_id(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         jpeg_bytes = _make_jpeg_bytes()
 
@@ -109,7 +117,7 @@ class TestAddAlbumArt:
         assert isinstance(cover_art_id, int)
         assert cover_art_id > 0
 
-    def test_saves_image_file_to_disk(self, tmp_path: Path):
+    def test_saves_image_file_to_disk(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
 
@@ -119,7 +127,7 @@ class TestAddAlbumArt:
         assert len(files) == 1
         assert files[0].read_bytes() == png_bytes
 
-    def test_saved_file_is_named_with_sha256(self, tmp_path: Path):
+    def test_saved_file_is_named_with_sha256(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
 
@@ -129,26 +137,26 @@ class TestAddAlbumArt:
         files = list(manager.ctx.cover_art_dir.iterdir())
         assert files[0].stem == sha256
 
-    def test_invalid_bytes_raises_value_error(self, tmp_path: Path):
+    def test_invalid_bytes_raises_value_error(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
 
         with pytest.raises(ValueError):
             manager.add_album_art(b"not an image at all", owner_id=manager.ctx.database.owner_id)
 
-    def test_empty_bytes_raises_value_error(self, tmp_path: Path):
+    def test_empty_bytes_raises_value_error(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
 
         with pytest.raises(ValueError):
             manager.add_album_art(b"", owner_id=manager.ctx.database.owner_id)
 
     def test_an_eps_picture_is_refused_without_starting_ghostscript(
-        self, tmp_path: Path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         import PIL.EpsImagePlugin
 
         calls: list[tuple] = []
 
-        def recorder(*args, **kwargs):
+        def recorder(*args: object, **kwargs: object) -> NoReturn:
             calls.append(args)
             raise OSError("Ghostscript must not run on an uploaded picture")
 
@@ -167,8 +175,8 @@ class TestAddAlbumArt:
         assert calls == []
 
     def test_a_picture_over_the_pixel_limit_is_refused_and_not_stored(
-        self, tmp_path: Path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         import app.services.cover_art_manager as cover_art_manager
 
         monkeypatch.setattr(cover_art_manager, "COVER_ART_MAX_PIXELS", 10_000, raising=False)
@@ -179,7 +187,9 @@ class TestAddAlbumArt:
         real_load = ImageFile.ImageFile.load
         loads = []
 
-        def recording_load(self, *args, **kwargs):
+        def recording_load(
+            self: ImageFile.ImageFile, *args: object, **kwargs: object
+        ) -> Image.core.PixelAccess | None:
             loads.append(self)
             return real_load(self, *args, **kwargs)
 
@@ -194,7 +204,7 @@ class TestAddAlbumArt:
         assert not cover_dir.exists() or list(cover_dir.iterdir()) == []
         assert isinstance(manager.add_album_art(small, owner_id=owner_id), int)
 
-    def test_a_multi_picture_jpeg_is_kept_as_jpeg(self, tmp_path: Path):
+    def test_a_multi_picture_jpeg_is_kept_as_jpeg(self, tmp_path: Path) -> None:
         buf = BytesIO()
         Image.new("RGB", (4, 4)).save(
             buf, "MPO", save_all=True, append_images=[Image.new("RGB", (4, 4), (0, 0, 255))]
@@ -210,7 +220,7 @@ class TestAddAlbumArt:
 
     def test_a_picture_in_a_format_the_app_cannot_show_is_refused_and_not_stored(
         self, tmp_path: Path
-    ):
+    ) -> None:
         buf = BytesIO()
         Image.new("RGB", (4, 4), (200, 10, 10)).save(buf, "TGA")
         tga = buf.getvalue()
@@ -224,7 +234,7 @@ class TestAddAlbumArt:
         cover_dir = manager.ctx.cover_art_dir
         assert not cover_dir.exists() or list(cover_dir.iterdir()) == []
 
-    def test_same_image_twice_returns_same_id(self, tmp_path: Path):
+    def test_same_image_twice_returns_same_id(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
 
@@ -233,7 +243,7 @@ class TestAddAlbumArt:
 
         assert id_first == id_second
 
-    def test_same_image_twice_does_not_create_duplicate_file(self, tmp_path: Path):
+    def test_same_image_twice_does_not_create_duplicate_file(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
 
@@ -243,7 +253,7 @@ class TestAddAlbumArt:
         files = list(manager.ctx.cover_art_dir.iterdir())
         assert len(files) == 1
 
-    def test_add_album_art_with_status_reports_created_then_reused(self, tmp_path: Path):
+    def test_add_album_art_with_status_reports_created_then_reused(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
 
@@ -258,7 +268,7 @@ class TestAddAlbumArt:
         assert reused.was_created is False
         assert created.cover_art_id == reused.cover_art_id
 
-    def test_different_images_get_different_ids(self, tmp_path: Path):
+    def test_different_images_get_different_ids(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         red = _make_png_bytes(color=(255, 0, 0))
         blue = _make_png_bytes(color=(0, 0, 255))
@@ -268,7 +278,7 @@ class TestAddAlbumArt:
 
         assert id_red != id_blue
 
-    def test_different_images_each_saved_to_disk(self, tmp_path: Path):
+    def test_different_images_each_saved_to_disk(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         red = _make_png_bytes(color=(255, 0, 0))
         blue = _make_png_bytes(color=(0, 0, 255))
@@ -279,7 +289,7 @@ class TestAddAlbumArt:
         files = list(manager.ctx.cover_art_dir.iterdir())
         assert len(files) == 2
 
-    def test_a_resized_copy_of_a_cover_is_stored_as_its_own(self, tmp_path: Path):
+    def test_a_resized_copy_of_a_cover_is_stored_as_its_own(self, tmp_path: Path) -> None:
         """A slightly resized version of the same image is a different file: only
         identical bytes are reused."""
         manager = _create_manager(tmp_path)
@@ -309,7 +319,7 @@ class TestAddAlbumArt:
         assert must(manager.get_album_art(id1)).read_bytes() == bytes1
         assert must(manager.get_album_art(id2)).read_bytes() == bytes2
 
-    def test_visually_different_images_get_different_ids(self, tmp_path: Path):
+    def test_visually_different_images_get_different_ids(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
 
         black = Image.new("RGB", (200, 200), (0, 0, 0))
@@ -331,7 +341,7 @@ class TestAddAlbumArt:
 
         assert id1 != id2
 
-    def test_a_png_and_a_jpeg_of_one_picture_are_stored_apart(self, tmp_path: Path):
+    def test_a_png_and_a_jpeg_of_one_picture_are_stored_apart(self, tmp_path: Path) -> None:
         """A PNG and JPEG of the same image are different bytes: each is stored as its own."""
         manager = _create_manager(tmp_path)
 
@@ -351,13 +361,13 @@ class TestAddAlbumArt:
 
         assert id_png != id_jpeg
 
-    def test_concurrent_same_image_returns_single_id_and_keeps_file(self, tmp_path: Path):
+    def test_concurrent_same_image_returns_single_id_and_keeps_file(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
         worker_count = 8
         barrier = Barrier(worker_count)
 
-        def add_art(_):
+        def add_art(_: int) -> int:
             barrier.wait()
             return manager.add_album_art(png_bytes, owner_id=manager.ctx.database.owner_id)
 
@@ -375,7 +385,7 @@ class TestAddAlbumArt:
         assert row is not None
         assert row.file_path.exists()
 
-    def test_cleans_up_file_when_db_insert_fails(self, tmp_path: Path):
+    def test_cleans_up_file_when_db_insert_fails(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
 
@@ -393,21 +403,21 @@ class TestAddAlbumArt:
         assert len(cover_art_files) == 0
 
     def test_a_failed_read_in_the_clean_up_keeps_the_file_and_the_first_error_leaves(
-        self, tmp_path: Path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
         insert_error = sqlite3.OperationalError("disk I/O error")
         real_read = manager.ctx.database.get_cover_art_by_sha256
         reads = []
 
-        def read(sha256):
+        def read(sha256: str) -> CoverArt | None:
             reads.append(sha256)
             if len(reads) == 1:
                 return real_read(sha256)
             raise sqlite3.OperationalError("database is locked")
 
-        def insert(**kwargs):
+        def insert(**kwargs: object) -> NoReturn:
             raise insert_error
 
         monkeypatch.setattr(manager.ctx.database, "get_cover_art_by_sha256", read)
@@ -423,14 +433,14 @@ class TestAddAlbumArt:
         ]
 
     def test_a_failed_sync_of_the_folder_after_the_rename_leaves_no_image_and_no_row(
-        self, tmp_path: Path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         import errno
 
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
 
-        def failing_fsync_dir(path):
+        def failing_fsync_dir(path: Path) -> NoReturn:
             raise OSError(errno.EIO, "x")
 
         monkeypatch.setattr("app.services.cover_art_manager.fsync_dir", failing_fsync_dir)
@@ -451,7 +461,7 @@ class TestRestoringAMissingImageFile:
     partial image."""
 
     @staticmethod
-    def _row_without_file(tmp_path: Path, image_bytes: bytes):
+    def _row_without_file(tmp_path: Path, image_bytes: bytes) -> tuple[OwnedManager, Path]:
         manager = _create_manager(tmp_path)
         art_id = manager.add_album_art(image_bytes, owner_id=manager.ctx.database.owner_id)
         path = must(manager.get_album_art(art_id))
@@ -459,37 +469,45 @@ class TestRestoringAMissingImageFile:
         return manager, path
 
     @staticmethod
-    def _failing_open(monkeypatch, *, on):
+    def _failing_open(monkeypatch: pytest.MonkeyPatch, *, on: str) -> None:
         import errno
 
         real_open = Path.open
 
         class _Failing:
-            def __init__(self, f):
+            def __init__(self, f: IO[bytes]) -> None:
                 self._f = f
 
-            def write(self, data):
+            def write(self, data: bytes) -> None:
                 self._f.write(data[: len(data) // 2])
                 if on == "write":
                     raise OSError(errno.ENOSPC, "No space left on device")
 
-            def __enter__(self):
+            def __enter__(self) -> Self:
                 return self
 
-            def __exit__(self, *exc):
+            def __exit__(self, *exc: object) -> bool:
                 self._f.close()
                 if on == "close" and exc[0] is None:
                     raise OSError(errno.ENOSPC, "No space left on device")
                 return False
 
-        def fake_open(self, mode="r", *args, **kwargs):
+        def fake_open(
+            self: Path,
+            mode: str = "r",
+            # Reason: no one type fits every positional argument of open
+            *args,  # noqa: ANN002
+            **kwargs: object,
+        ) -> IO[bytes] | IO[str] | _Failing:
             f = real_open(self, mode, *args, **kwargs)
             return _Failing(f) if mode == "xb" else f
 
         monkeypatch.setattr(Path, "open", fake_open)
 
     @pytest.mark.parametrize("on", ["write", "close"])
-    def test_a_failed_restore_leaves_no_partial_file(self, tmp_path: Path, monkeypatch, on):
+    def test_a_failed_restore_leaves_no_partial_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, on: str
+    ) -> None:
         png_bytes = _make_png_bytes()
         manager, path = self._row_without_file(tmp_path, png_bytes)
         self._failing_open(monkeypatch, on=on)
@@ -503,12 +521,14 @@ class TestRestoringAMissingImageFile:
         manager.add_album_art(png_bytes, owner_id=manager.ctx.database.owner_id)
         assert must(path).read_bytes() == png_bytes
 
-    def test_a_file_another_writer_made_is_never_removed(self, tmp_path: Path, monkeypatch):
+    def test_a_file_another_writer_made_is_never_removed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         png_bytes = _make_png_bytes()
         manager, path = self._row_without_file(tmp_path, png_bytes)
         real_exists = Path.exists
 
-        def exists_then_other_writer(self):
+        def exists_then_other_writer(self: Path) -> bool:
             answer = real_exists(self)
             if self == path and not answer:
                 must(path).write_bytes(b"another writer's complete file")
@@ -522,7 +542,7 @@ class TestRestoringAMissingImageFile:
 
 
 class TestGetAlbumArt:
-    def test_returns_path_for_existing_art(self, tmp_path: Path):
+    def test_returns_path_for_existing_art(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
 
@@ -533,14 +553,14 @@ class TestGetAlbumArt:
         assert result.exists()
         assert result.read_bytes() == png_bytes
 
-    def test_returns_none_for_nonexistent_id(self, tmp_path: Path):
+    def test_returns_none_for_nonexistent_id(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
 
         result = manager.get_album_art(999)
 
         assert result is None
 
-    def test_returns_correct_path_after_multiple_inserts(self, tmp_path: Path):
+    def test_returns_correct_path_after_multiple_inserts(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         red = _make_png_bytes(color=(255, 0, 0))
         blue = _make_png_bytes(color=(0, 0, 255))
@@ -562,7 +582,7 @@ class TestReleaseIfUnreferenced:
     """Release removes the row and file only when no trackmetadata of any owner
     references them, and runs under CoverArtManager._lock."""
 
-    def test_unreferenced_art_is_removed_with_its_file(self, tmp_path: Path):
+    def test_unreferenced_art_is_removed_with_its_file(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         cover_art_id = manager.add_album_art(
             _make_png_bytes(), owner_id=manager.ctx.database.owner_id
@@ -575,12 +595,12 @@ class TestReleaseIfUnreferenced:
         assert not path.exists()
         assert manager.get_album_art(cover_art_id) is None
 
-    def test_an_unknown_id_is_a_no_op(self, tmp_path: Path):
+    def test_an_unknown_id_is_a_no_op(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
 
         assert manager.release_if_unreferenced(999) is False
 
-    def test_the_same_image_can_be_added_again_after_release(self, tmp_path: Path):
+    def test_the_same_image_can_be_added_again_after_release(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
         first_id = manager.add_album_art(png_bytes, owner_id=manager.ctx.database.owner_id)
@@ -590,7 +610,7 @@ class TestReleaseIfUnreferenced:
 
         assert must(manager.get_album_art(second_id)).read_bytes() == png_bytes
 
-    def test_releasing_one_does_not_affect_another(self, tmp_path: Path):
+    def test_releasing_one_does_not_affect_another(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         id_red = manager.add_album_art(
             _make_png_bytes(color=(255, 0, 0)), owner_id=manager.ctx.database.owner_id
@@ -604,7 +624,7 @@ class TestReleaseIfUnreferenced:
         assert manager.get_album_art(id_red) is None
         assert must(manager.get_album_art(id_blue)).exists()
 
-    def test_art_another_users_track_references_is_never_stripped(self, tmp_path: Path):
+    def test_art_another_users_track_references_is_never_stripped(self, tmp_path: Path) -> None:
         from app.models.track import Track
         from app.models.track_meta_data import TrackMetaData
         from tests.owned_database import add_test_user
@@ -638,7 +658,9 @@ class TestReleaseIfUnreferenced:
         assert after.metadata.cover_art_id == cover_art_id
         assert after.revision == revision
 
-    def test_a_failed_file_removal_keeps_the_row_so_a_later_call_finishes(self, tmp_path: Path):
+    def test_a_failed_file_removal_keeps_the_row_so_a_later_call_finishes(
+        self, tmp_path: Path
+    ) -> None:
         # The row must not go first: a retry would find nothing to do and the
         # image would stay on disk for good.
         manager = _create_manager(tmp_path)
@@ -648,7 +670,7 @@ class TestReleaseIfUnreferenced:
         path = must(manager.get_album_art(cover_art_id))
         real_unlink = Path.unlink
 
-        def refusing_unlink(self, *args, **kwargs):
+        def refusing_unlink(self: Path, *args: bool, **kwargs: bool) -> None:
             if self == path:
                 raise PermissionError(13, "Permission denied")
             return real_unlink(self, *args, **kwargs)
@@ -664,7 +686,9 @@ class TestReleaseIfUnreferenced:
         assert manager.get_album_art(cover_art_id) is None
 
     @pytest.mark.requires_chmod_denial
-    def test_a_read_only_cover_folder_keeps_the_row_until_it_is_writable(self, tmp_path: Path):
+    def test_a_read_only_cover_folder_keeps_the_row_until_it_is_writable(
+        self, tmp_path: Path
+    ) -> None:
         manager = _create_manager(tmp_path)
         cover_art_id = manager.add_album_art(
             _make_png_bytes(), owner_id=manager.ctx.database.owner_id
@@ -684,7 +708,9 @@ class TestReleaseIfUnreferenced:
         assert not path.exists()
         assert manager.get_album_art(cover_art_id) is None
 
-    def test_a_referenced_row_is_never_touched_and_its_file_never_removed(self, tmp_path: Path):
+    def test_a_referenced_row_is_never_touched_and_its_file_never_removed(
+        self, tmp_path: Path
+    ) -> None:
         from app.models.track import Track
         from app.models.track_meta_data import TrackMetaData
 
@@ -709,7 +735,7 @@ class TestReleaseIfUnreferenced:
         unlinked = []
         real_unlink = Path.unlink
 
-        def spy_unlink(self, *args, **kwargs):
+        def spy_unlink(self: Path, *args: bool, **kwargs: bool) -> None:
             unlinked.append(self)
             return real_unlink(self, *args, **kwargs)
 
@@ -720,7 +746,7 @@ class TestReleaseIfUnreferenced:
         assert path.exists()
         assert manager.get_album_art(cover_art_id) == path
 
-    def test_a_missing_file_still_releases_the_row(self, tmp_path: Path):
+    def test_a_missing_file_still_releases_the_row(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         cover_art_id = manager.add_album_art(
             _make_png_bytes(), owner_id=manager.ctx.database.owner_id
@@ -730,7 +756,9 @@ class TestReleaseIfUnreferenced:
         assert manager.release_if_unreferenced(cover_art_id) is True
         assert manager.get_album_art(cover_art_id) is None
 
-    def test_the_reference_check_and_removal_run_under_the_manager_lock(self, tmp_path: Path):
+    def test_the_reference_check_and_removal_run_under_the_manager_lock(
+        self, tmp_path: Path
+    ) -> None:
         db = _create_database(tmp_path)
         manager = _create_manager(tmp_path, database=db)
         cover_art_id = manager.add_album_art(
@@ -741,11 +769,11 @@ class TestReleaseIfUnreferenced:
         class _SpyLock:
             held = False
 
-            def __enter__(self):
+            def __enter__(self) -> Self:
                 _SpyLock.held = True
                 return self
 
-            def __exit__(self, *exc):
+            def __exit__(self, *exc: object) -> bool:
                 _SpyLock.held = False
                 return False
 
@@ -754,11 +782,11 @@ class TestReleaseIfUnreferenced:
         real_delete = db.delete_cover_art
         real_unlink = Path.unlink
 
-        def spy_delete(*args, **kwargs):
+        def spy_delete(*args: int, **kwargs: object) -> bool:
             seen.append(("delete", _SpyLock.held))
             return real_delete(*args, **kwargs)
 
-        def spy_unlink(self, *args, **kwargs):
+        def spy_unlink(self: Path, *args: bool, **kwargs: bool) -> None:
             if self == path:
                 seen.append(("unlink", _SpyLock.held))
             return real_unlink(self, *args, **kwargs)
@@ -775,7 +803,7 @@ class TestReleaseIfUnreferenced:
 class TestCoverArtDatabaseIntegration:
     """Tests that cover_art_id flows through the track pipeline correctly."""
 
-    def test_track_with_cover_art_id_is_stored_and_retrieved(self, tmp_path: Path):
+    def test_track_with_cover_art_id_is_stored_and_retrieved(self, tmp_path: Path) -> None:
         from app.models.track import Track
         from app.models.track_meta_data import TrackMetaData
 
@@ -802,7 +830,7 @@ class TestCoverArtDatabaseIntegration:
         assert len(tracks) == 1
         assert tracks[0].metadata.cover_art_id == cover_art_id
 
-    def test_track_without_cover_art_has_none_cover_art_id(self, tmp_path: Path):
+    def test_track_without_cover_art_has_none_cover_art_id(self, tmp_path: Path) -> None:
         from app.models.track import Track
         from app.models.track_meta_data import TrackMetaData
 
@@ -824,7 +852,7 @@ class TestCoverArtDatabaseIntegration:
         assert len(tracks) == 1
         assert tracks[0].metadata.cover_art_id is None
 
-    def test_multiple_tracks_can_share_same_cover_art(self, tmp_path: Path):
+    def test_multiple_tracks_can_share_same_cover_art(self, tmp_path: Path) -> None:
         from app.models.track import Track
         from app.models.track_meta_data import TrackMetaData
 
@@ -855,7 +883,7 @@ class TestCoverArtDatabaseIntegration:
 
 
 class TestGetTracksMissingCoverArt:
-    def test_returns_tracks_with_has_album_art_and_no_cover_art_id(self, tmp_path: Path):
+    def test_returns_tracks_with_has_album_art_and_no_cover_art_id(self, tmp_path: Path) -> None:
         from app.models.track import Track
         from app.models.track_meta_data import TrackMetaData
 
@@ -881,7 +909,7 @@ class TestGetTracksMissingCoverArt:
         assert missing[0].metadata.cover_art_id is None
         assert missing[0].revision > 0
 
-    def test_does_not_return_tracks_without_album_art(self, tmp_path: Path):
+    def test_does_not_return_tracks_without_album_art(self, tmp_path: Path) -> None:
         from app.models.track import Track
         from app.models.track_meta_data import TrackMetaData
 
@@ -904,7 +932,7 @@ class TestGetTracksMissingCoverArt:
 
         assert len(missing) == 0
 
-    def test_does_not_return_tracks_with_cover_art_id_already_set(self, tmp_path: Path):
+    def test_does_not_return_tracks_with_cover_art_id_already_set(self, tmp_path: Path) -> None:
         from app.models.track import Track
         from app.models.track_meta_data import TrackMetaData
 
@@ -934,7 +962,7 @@ class TestGetTracksMissingCoverArt:
 
 
 class TestUpdateTrackCoverArtId:
-    def test_updates_cover_art_id_on_existing_track(self, tmp_path: Path):
+    def test_updates_cover_art_id_on_existing_track(self, tmp_path: Path) -> None:
         from app.models.track import Track
         from app.models.track_meta_data import TrackMetaData
 
@@ -963,14 +991,14 @@ class TestUpdateTrackCoverArtId:
         tracks = db.get_tracks()
         assert tracks[0].metadata.cover_art_id == cover_art_id
 
-    def test_returns_false_for_nonexistent_uuid(self, tmp_path: Path):
+    def test_returns_false_for_nonexistent_uuid(self, tmp_path: Path) -> None:
         db = _create_database(tmp_path)
 
         result = db.update_track_cover_art_id("nonexistent-uuid", 1)
 
         assert result is False
 
-    def test_update_bumps_tracks_last_updated(self, tmp_path: Path):
+    def test_update_bumps_tracks_last_updated(self, tmp_path: Path) -> None:
         """Cover-art backfill bumps the track's revision so incremental sync
         sees the assignment; it also keeps ``tracks.last_updated`` current for
         display freshness, which this test guards."""
@@ -1019,7 +1047,11 @@ class TestDedupeReuseRace:
     ingest's failure) removes the row, so the insert must notice the vanished art
     and the organizer must re-register it."""
 
-    def _ingest_setup(self, tmp_path: Path):
+    def _ingest_setup(
+        self, tmp_path: Path
+    ) -> tuple[
+        OwnedTestDatabase, OwnedManager, Path, Library, type[Organizer], type[OrganizerContext]
+    ]:
         from app.library import Library
         from app.services.organizer import Organizer, OrganizerContext
 
@@ -1029,7 +1061,7 @@ class TestDedupeReuseRace:
         library = Library(db, db.owner_id, root=root)
         return db, manager, root, library, Organizer, OrganizerContext
 
-    def test_add_track_refuses_a_cover_art_id_that_no_longer_exists(self, tmp_path: Path):
+    def test_add_track_refuses_a_cover_art_id_that_no_longer_exists(self, tmp_path: Path) -> None:
         from app.database.core import CoverArtGone
         from app.models.track import Track
         from app.models.track_meta_data import TrackMetaData
@@ -1058,7 +1090,9 @@ class TestDedupeReuseRace:
         assert db.get_track_by_uuid(track.uuid_id) is None
         assert db.get_artists() == []
 
-    def test_a_release_between_dedupe_and_insert_is_healed_by_re_registering(self, tmp_path: Path):
+    def test_a_release_between_dedupe_and_insert_is_healed_by_re_registering(
+        self, tmp_path: Path
+    ) -> None:
         from app.models.track_meta_data import TrackMetaData
 
         db, manager, root, library, Organizer, OrganizerContext = self._ingest_setup(tmp_path)
@@ -1066,7 +1100,7 @@ class TestDedupeReuseRace:
         # Another ingest just created this art and has not inserted its track.
         stale_id = manager.add_album_art(art, owner_id=manager.ctx.database.owner_id)
 
-        def add_after_the_other_ingest_failed(track):
+        def add_after_the_other_ingest_failed(track: Track) -> bool:
             # The other ingest fails now and releases "its" art, after our
             # dedupe returned the same id but before our insert commits.
             manager.release_if_unreferenced(stale_id)
@@ -1074,7 +1108,7 @@ class TestDedupeReuseRace:
 
         calls = []
 
-        def add_to_database(track):
+        def add_to_database(track: Track) -> bool:
             calls.append(track.metadata.cover_art_id)
             if len(calls) == 1:
                 return add_after_the_other_ingest_failed(track)
@@ -1126,10 +1160,10 @@ class TestAnOversizedImageIsRefusedLikeAnyInvalidImage:
     image is over it."""
 
     @pytest.fixture(autouse=True)
-    def _low_pixel_limit(self, monkeypatch):
+    def _low_pixel_limit(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)  # over 2x -> DecompressionBombError
 
-    def test_an_oversized_image_raises_value_error_and_stores_nothing(self, tmp_path: Path):
+    def test_an_oversized_image_raises_value_error_and_stores_nothing(self, tmp_path: Path) -> None:
         db = _create_database(tmp_path)
         manager = _create_manager(tmp_path, database=db)
         image = _make_png_bytes(100, 100)
@@ -1140,7 +1174,7 @@ class TestAnOversizedImageIsRefusedLikeAnyInvalidImage:
         assert db.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest()) is None
         assert list((tmp_path / "cover_art").iterdir()) == []
 
-    def test_an_import_with_an_oversized_cover_lands_without_art(self, tmp_path: Path):
+    def test_an_import_with_an_oversized_cover_lands_without_art(self, tmp_path: Path) -> None:
         from app.library import Library
         from app.models.track_meta_data import TrackMetaData
         from app.services.import_outcome import ImportOutcome
@@ -1184,7 +1218,9 @@ class TestAnOversizedImageIsRefusedLikeAnyInvalidImage:
         assert track.metadata.cover_art_id is None
         assert (root / "Artist" / "song.mp3").is_file()
 
-    def test_the_backfill_skips_an_oversized_cover_and_goes_on(self, tmp_path: Path, monkeypatch):
+    def test_the_backfill_skips_an_oversized_cover_and_goes_on(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from app.models.track import Track
         from app.models.track_meta_data import TrackMetaData
 
@@ -1217,7 +1253,9 @@ class TestTheBackfillReleasesArtItCreated:
     track went away meanwhile) is released again instead of staying as an orphan
     row and file; art that already existed (shared) is never touched."""
 
-    def _setup(self, tmp_path: Path, monkeypatch):
+    def _setup(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> tuple[OwnedTestDatabase, OwnedManager, bytes]:
         from app.models.track import Track
         from app.models.track_meta_data import TrackMetaData
 
@@ -1240,7 +1278,9 @@ class TestTheBackfillReleasesArtItCreated:
         )
         return db, manager, image
 
-    def test_created_art_is_released_when_the_track_update_is_refused(self, tmp_path, monkeypatch):
+    def test_created_art_is_released_when_the_track_update_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         db, manager, image = self._setup(tmp_path, monkeypatch)
 
         manager.backfill_cover_art()
@@ -1248,7 +1288,9 @@ class TestTheBackfillReleasesArtItCreated:
         assert db.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest()) is None
         assert list((tmp_path / "cover_art").iterdir()) == []
 
-    def test_existing_art_is_kept_when_the_track_update_is_refused(self, tmp_path, monkeypatch):
+    def test_existing_art_is_kept_when_the_track_update_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         _db, manager, image = self._setup(tmp_path, monkeypatch)
         existing = manager.add_album_art(image, owner_id=manager.ctx.database.owner_id)
 
@@ -1259,7 +1301,7 @@ class TestTheBackfillReleasesArtItCreated:
 
 
 class TestAStoredRowIsReusedOnlyWithItsFile:
-    def test_a_row_whose_file_is_gone_is_written_again(self, tmp_path: Path):
+    def test_a_row_whose_file_is_gone_is_written_again(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         owner = manager.ctx.database.owner_id
         image = _make_png_bytes()
@@ -1273,7 +1315,7 @@ class TestAStoredRowIsReusedOnlyWithItsFile:
         assert stored.is_file()
         assert stored.read_bytes() == image
 
-    def test_a_near_match_whose_file_is_gone_is_not_reused(self, tmp_path: Path):
+    def test_a_near_match_whose_file_is_gone_is_not_reused(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         owner = manager.ctx.database.owner_id
         original = _make_png_bytes(100, 100)
@@ -1295,31 +1337,37 @@ class TestAWriteThatFailsLeavesNoPartialImage:
     take it for one another writer finished."""
 
     @staticmethod
-    def _failing_create(monkeypatch, *, on: str):
+    def _failing_create(monkeypatch: pytest.MonkeyPatch, *, on: str) -> list[Path]:
         import errno
 
         real_open = Path.open
         created = []
 
         class _Failing:
-            def __init__(self, f):
+            def __init__(self, f: IO[bytes]) -> None:
                 self._f = f
 
-            def write(self, data):
+            def write(self, data: bytes) -> None:
                 self._f.write(data[: len(data) // 2])
                 if on == "write":
                     raise OSError(errno.ENOSPC, "No space left on device")
 
-            def __enter__(self):
+            def __enter__(self) -> Self:
                 return self
 
-            def __exit__(self, *exc):
+            def __exit__(self, *exc: object) -> bool:
                 self._f.close()
                 if on == "close" and exc[0] is None:
                     raise OSError(errno.ENOSPC, "No space left on device")
                 return False
 
-        def fake_open(self, mode="r", *args, **kwargs):
+        def fake_open(
+            self: Path,
+            mode: str = "r",
+            # Reason: no one type fits every positional argument of open
+            *args,  # noqa: ANN002
+            **kwargs: object,
+        ) -> IO[bytes] | IO[str] | _Failing:
             f = real_open(self, mode, *args, **kwargs)
             if mode != "xb":
                 return f
@@ -1330,7 +1378,9 @@ class TestAWriteThatFailsLeavesNoPartialImage:
         return created
 
     @pytest.mark.parametrize("on", ["write", "close"])
-    def test_no_file_is_left_and_no_row_references_it(self, tmp_path: Path, monkeypatch, on):
+    def test_no_file_is_left_and_no_row_references_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, on: str
+    ) -> None:
         manager = _create_manager(tmp_path)
         image = _make_png_bytes()
         created = self._failing_create(monkeypatch, on=on)
@@ -1351,7 +1401,7 @@ class TestAWriteThatFailsLeavesNoPartialImage:
 
 class TestALookAlikeIsNotReused:
     @staticmethod
-    def _store(manager, tmp_path: Path, name: str, phash_int: int) -> int:
+    def _store(manager: OwnedManager, tmp_path: Path, name: str, phash_int: int) -> int:
         phash = f"{phash_int:016x}"
         path = tmp_path / "cover_art" / f"{name}.png"
         path.write_bytes(b"x")
@@ -1362,13 +1412,13 @@ class TestALookAlikeIsNotReused:
         return art_id
 
     @staticmethod
-    def _image_and_phash_int(manager) -> tuple[bytes, int]:
+    def _image_and_phash_int(manager: OwnedManager) -> tuple[bytes, int]:
         import imagehash
 
         image = _make_png_bytes(64, 64, (255, 0, 0))
         return image, int(str(imagehash.phash(Image.open(BytesIO(image)))), 16)
 
-    def test_a_stored_cover_with_a_near_perceptual_hash_is_not_reused(self, tmp_path: Path):
+    def test_a_stored_cover_with_a_near_perceptual_hash_is_not_reused(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         image, base = self._image_and_phash_int(manager)
         far = self._store(manager, tmp_path, "aaaa", base ^ 0xFF)
@@ -1395,7 +1445,7 @@ class TestTheImageIsWrittenWhole:
     def _temporary_name(path: Path) -> Path:
         return path.with_name(f".{path.name}.partial")
 
-    def test_a_partial_file_with_no_row_is_written_again_whole(self, tmp_path: Path):
+    def test_a_partial_file_with_no_row_is_written_again_whole(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         image = _make_png_bytes()
         path = self._own_name(manager, image)
@@ -1406,7 +1456,7 @@ class TestTheImageIsWrittenWhole:
         assert manager.get_album_art(art_id) == path
         assert path.read_bytes() == image
 
-    def test_an_empty_file_of_a_stored_row_is_written_again_whole(self, tmp_path: Path):
+    def test_an_empty_file_of_a_stored_row_is_written_again_whole(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         image = _make_png_bytes()
         art_id = manager.add_album_art(image, owner_id=manager.ctx.database.owner_id)
@@ -1417,14 +1467,16 @@ class TestTheImageIsWrittenWhole:
 
         assert path.read_bytes() == image
 
-    def test_a_failed_rename_leaves_no_image_and_no_row(self, tmp_path: Path, monkeypatch):
+    def test_a_failed_rename_leaves_no_image_and_no_row(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         import errno
         import os
 
         manager = _create_manager(tmp_path)
         image = _make_png_bytes()
 
-        def refused(source, target):
+        def refused(source: Path, target: Path) -> NoReturn:
             raise OSError(errno.EIO, "Input/output error")
 
         monkeypatch.setattr(os, "replace", refused)
@@ -1438,7 +1490,9 @@ class TestTheImageIsWrittenWhole:
         )
         assert list(manager.ctx.cover_art_dir.iterdir()) == []
 
-    def test_a_temporary_file_a_killed_run_left_is_removed_at_the_start(self, tmp_path: Path):
+    def test_a_temporary_file_a_killed_run_left_is_removed_at_the_start(
+        self, tmp_path: Path
+    ) -> None:
         manager = _create_manager(tmp_path)
         image = _make_png_bytes()
         left = self._temporary_name(self._own_name(manager, image))
@@ -1448,7 +1502,9 @@ class TestTheImageIsWrittenWhole:
 
         assert list(manager.ctx.cover_art_dir.iterdir()) == []
 
-    def test_a_temporary_file_met_at_the_write_is_never_taken_for_the_image(self, tmp_path: Path):
+    def test_a_temporary_file_met_at_the_write_is_never_taken_for_the_image(
+        self, tmp_path: Path
+    ) -> None:
         manager = _create_manager(tmp_path)
         image = _make_png_bytes()
         path = self._own_name(manager, image)
@@ -1460,7 +1516,7 @@ class TestTheImageIsWrittenWhole:
         assert path.read_bytes() == image
         assert list(manager.ctx.cover_art_dir.iterdir()) == [path]
 
-    def test_the_start_sweep_removes_only_the_writers_own_temporaries(self, tmp_path: Path):
+    def test_the_start_sweep_removes_only_the_writers_own_temporaries(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
         folder = manager.ctx.cover_art_dir
         own = folder / f".{'a' * 64}.png.partial"
@@ -1480,7 +1536,9 @@ class TestTheImageIsWrittenWhole:
         assert lookalike.is_dir()
 
     @staticmethod
-    def _record_the_syncs(monkeypatch, *, file_sync_fails: bool = False) -> list:
+    def _record_the_syncs(
+        monkeypatch: pytest.MonkeyPatch, *, file_sync_fails: bool = False
+    ) -> list:
         import errno
         import os
 
@@ -1488,17 +1546,17 @@ class TestTheImageIsWrittenWhole:
 
         events: list = []
 
-        def fsync_file(path):
+        def fsync_file(path: Path) -> None:
             events.append(("fsync_file", path.name, path.read_bytes()))
             if file_sync_fails:
                 raise OSError(errno.EIO, "Input/output error")
 
-        def fsync_dir(path):
+        def fsync_dir(path: Path) -> None:
             events.append(("fsync_dir", path))
 
         real_replace = os.replace
 
-        def replace(source, target):
+        def replace(source: Path, target: Path) -> None:
             events.append(("rename", Path(source).name, Path(target).name))
             real_replace(source, target)
 
@@ -1508,8 +1566,8 @@ class TestTheImageIsWrittenWhole:
         return events
 
     def test_the_temporary_is_written_then_synced_then_renamed_then_the_folder_is_synced(
-        self, tmp_path: Path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         manager = _create_manager(tmp_path)
         image = _make_png_bytes()
         path = self._own_name(manager, image)
@@ -1524,8 +1582,8 @@ class TestTheImageIsWrittenWhole:
         ]
 
     def test_a_failed_file_sync_leaves_no_image_no_temporary_and_no_row(
-        self, tmp_path: Path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         manager = _create_manager(tmp_path)
         image = _make_png_bytes()
         events = self._record_the_syncs(monkeypatch, file_sync_fails=True)
@@ -1546,10 +1604,10 @@ class TestAFailedReadIsNotAnAbsentRow:
     would retry it and the image is left for good."""
 
     @staticmethod
-    def _locked(*args, **kwargs):
+    def _locked(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
-    def _unreferenced(self, tmp_path: Path):
+    def _unreferenced(self, tmp_path: Path) -> tuple[OwnedManager, int, Path]:
         manager = _create_manager(tmp_path)
         cover_art_id = manager.add_album_art(
             _make_png_bytes(), owner_id=manager.ctx.database.owner_id
@@ -1559,8 +1617,8 @@ class TestAFailedReadIsNotAnAbsentRow:
         return manager, cover_art_id, path
 
     def test_release_if_unreferenced_raises_and_keeps_the_row_and_the_file(
-        self, tmp_path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         manager, cover_art_id, path = self._unreferenced(tmp_path)
         monkeypatch.setattr(manager.ctx.database, "_connection", self._locked)
 
@@ -1571,7 +1629,9 @@ class TestAFailedReadIsNotAnAbsentRow:
         assert path.exists()
         assert manager.get_album_art(cover_art_id) == path
 
-    def test_release_for_commit_raises_and_keeps_the_row_and_the_file(self, tmp_path, monkeypatch):
+    def test_release_for_commit_raises_and_keeps_the_row_and_the_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         manager, cover_art_id, path = self._unreferenced(tmp_path)
         monkeypatch.setattr(manager.ctx.database, "_connection", self._locked)
 
@@ -1584,7 +1644,9 @@ class TestAFailedReadIsNotAnAbsentRow:
         assert path.exists()
         assert manager.get_album_art(cover_art_id) == path
 
-    def test_get_album_art_raises_instead_of_answering_none(self, tmp_path, monkeypatch):
+    def test_get_album_art_raises_instead_of_answering_none(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         manager, cover_art_id, _ = self._unreferenced(tmp_path)
         monkeypatch.setattr(manager.ctx.database, "_connection", self._locked)
 

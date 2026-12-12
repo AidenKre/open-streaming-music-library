@@ -3,7 +3,13 @@
 access and before the body is read. Authentication still comes first (401). With
 the switch on, the request passes the switch and reaches the route."""
 
+from collections.abc import Callable, Iterator
+
+import httpx
 import pytest
+
+from app.database.database import Database
+from tests.conftest import AppClient, OpenAppClient
 
 DELETE_ROUTES = ["/tracks/deletions/preview", "/tracks/deletions"]
 # The auth middleware's own session lookup is the only database access the
@@ -28,22 +34,22 @@ ONE_TARGET = {
 class SpyDatabase:
     """Records every attribute of the real Database the request touches."""
 
-    def __init__(self, real):
+    def __init__(self, real: Database) -> None:
         self._real = real
         self.touched = []
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> object:
         self.touched.append(name)
         return getattr(self._real, name)
 
 
 @pytest.fixture
-def spy_database():
+def spy_database() -> Iterator[Callable[[AppClient], SpyDatabase]]:
     """``spy_database(client)`` swaps the app's Database for a spy (after the
     client logged in) and returns the spy."""
     swapped = []
 
-    def _install(client):
+    def _install(client: AppClient) -> SpyDatabase:
         spy = SpyDatabase(client.app.state.database)
         swapped.append((client.app.state, spy._real))
         client.app.state.database = spy
@@ -54,7 +60,7 @@ def spy_database():
         state.database = real
 
 
-def _assert_disabled(response):
+def _assert_disabled(response: httpx.Response) -> None:
     assert response.status_code == 403, response.text
     detail = response.json()["detail"]
     assert set(detail) == {"error", "message", "retryable"}
@@ -64,7 +70,9 @@ def _assert_disabled(response):
 
 
 @pytest.mark.parametrize("path", DELETE_ROUTES)
-def test_switch_off_answers_403_before_any_database_access(app_client, spy_database, path):
+def test_switch_off_answers_403_before_any_database_access(
+    app_client: AppClient, spy_database: Callable[[AppClient], SpyDatabase], path: str
+) -> None:
     spy = spy_database(app_client)
 
     response = app_client.post(path, json=ONE_TARGET[path])
@@ -74,14 +82,14 @@ def test_switch_off_answers_403_before_any_database_access(app_client, spy_datab
 
 
 @pytest.mark.parametrize("path", DELETE_ROUTES)
-def test_switch_off_answers_403_before_the_body_is_read(app_client, path):
+def test_switch_off_answers_403_before_the_body_is_read(app_client: AppClient, path: str) -> None:
     # Malformed and oversized bodies would otherwise give 422/413.
     assert app_client.post(path, content=b"{not json").status_code == 403
     _assert_disabled(app_client.post(path, content=b"x" * (2 * 1024 * 1024)))
 
 
 @pytest.mark.parametrize("path", DELETE_ROUTES)
-def test_authentication_still_comes_first(app_client, path):
+def test_authentication_still_comes_first(app_client: AppClient, path: str) -> None:
     app_client.headers.pop("Authorization")
 
     response = app_client.post(path, json={"targets": []})
@@ -91,7 +99,9 @@ def test_authentication_still_comes_first(app_client, path):
 
 
 @pytest.mark.parametrize("path", DELETE_ROUTES)
-def test_switch_on_passes_the_switch_and_reaches_the_route(open_app_client, spy_database, path):
+def test_switch_on_passes_the_switch_and_reaches_the_route(
+    open_app_client: OpenAppClient, spy_database: Callable[[AppClient], SpyDatabase], path: str
+) -> None:
     with open_app_client(env={"LIBRARY_DELETE_ENABLED": "true"}) as client:
         spy = spy_database(client)
         response = client.post(path, json=ONE_TARGET[path])

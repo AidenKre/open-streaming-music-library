@@ -8,19 +8,36 @@ that each route reads through the caller's ``Library``.
 import json
 import sqlite3
 import uuid
+from pathlib import Path
+from typing import TypedDict
 
+import httpx
 import pytest
 
 from app.library import Library
+from app.models import Track
 from app.models.history import HistoryEvent
 from app.services.encoder_coordinator import PrefetchOutcome
+from tests.conftest import AppClient
 from tests.owned_database import add_test_user
 from tests.rows import MARKER, library_track
 from tests.sqlite_helpers import sql_rows
 
+TwoUsers = tuple[AppClient, Track, Track]
+
+
+class _EventBody(TypedDict):
+    event_uuid: str
+    kind: str
+    entity_type: str
+    entity_ref: str
+    occurred_at: int
+    seconds_played: float
+    track_length: float
+
 
 @pytest.fixture
-def two_users(app_client, tmp_path):
+def two_users(app_client: AppClient, tmp_path: Path) -> TwoUsers:
     """The admin and sam both own "Radiohead / OK Computer"."""
     db = app_client.app.state.database
     sam = Library(db, add_test_user(db, "sam"))
@@ -43,7 +60,7 @@ def two_users(app_client, tmp_path):
     return app_client, mine, theirs
 
 
-def _sam_parent_ids(client, uuid_id):
+def _sam_parent_ids(client: AppClient, uuid_id: str) -> tuple[int, int]:
     conn = sqlite3.connect(client.app.state.database.context.database_path)
     try:
         return conn.execute(
@@ -56,13 +73,13 @@ def _sam_parent_ids(client, uuid_id):
 # ── single-resource routes: 404 ──────────────────────────────────────────────
 
 
-def test_get_track_of_another_user_is_404(two_users):
+def test_get_track_of_another_user_is_404(two_users: TwoUsers) -> None:
     client, _, theirs = two_users
 
     assert client.get(f"/tracks/{theirs.uuid_id}").status_code == 404
 
 
-def test_stream_of_another_user_is_404(two_users):
+def test_stream_of_another_user_is_404(two_users: TwoUsers) -> None:
     client, _, theirs = two_users
 
     r = client.get(f"/tracks/{theirs.uuid_id}/stream", params={"quality": "original"})
@@ -70,7 +87,7 @@ def test_stream_of_another_user_is_404(two_users):
     assert r.status_code == 404
 
 
-def test_post_job_for_another_users_track_is_404_and_queues_nothing(two_users):
+def test_post_job_for_another_users_track_is_404_and_queues_nothing(two_users: TwoUsers) -> None:
     client, _, theirs = two_users
 
     r = client.post(
@@ -87,7 +104,9 @@ def test_post_job_for_another_users_track_is_404_and_queues_nothing(two_users):
     assert sql_rows(client, "SELECT id FROM conversion_jobs") == []
 
 
-def test_master_patch_of_another_users_track_is_404_and_changes_nothing(two_users):
+def test_master_patch_of_another_users_track_is_404_and_changes_nothing(
+    two_users: TwoUsers,
+) -> None:
     client, _, theirs = two_users
 
     r = client.patch(
@@ -108,7 +127,7 @@ def test_master_patch_of_another_users_track_is_404_and_changes_nothing(two_user
 # ── browse and filters: only the caller's rows, empty 200 for foreign IDs ───
 
 
-def test_browse_lists_only_the_callers_tracks(two_users):
+def test_browse_lists_only_the_callers_tracks(two_users: TwoUsers) -> None:
     client, mine, _ = two_users
 
     r = client.get("/tracks")
@@ -117,7 +136,7 @@ def test_browse_lists_only_the_callers_tracks(two_users):
     assert [t["uuid_id"] for t in r.json()["data"]] == [mine.uuid_id]
 
 
-def test_browse_filtered_by_another_users_artist_or_album_is_empty(two_users):
+def test_browse_filtered_by_another_users_artist_or_album_is_empty(two_users: TwoUsers) -> None:
     client, _, theirs = two_users
     artist_id, album_id = _sam_parent_ids(client, theirs.uuid_id)
 
@@ -128,7 +147,7 @@ def test_browse_filtered_by_another_users_artist_or_album_is_empty(two_users):
     assert (by_album.status_code, by_album.json()["data"]) == (200, [])
 
 
-def test_a_cursor_carrying_another_users_search_parameters_is_empty(two_users):
+def test_a_cursor_carrying_another_users_search_parameters_is_empty(two_users: TwoUsers) -> None:
     client, _, theirs = two_users
     cursor = json.dumps(
         {
@@ -145,7 +164,9 @@ def test_a_cursor_carrying_another_users_search_parameters_is_empty(two_users):
     assert (r.status_code, r.json()["data"]) == (200, [])
 
 
-def test_db_only_patch_of_another_users_track_is_404_and_changes_nothing(two_users):
+def test_db_only_patch_of_another_users_track_is_404_and_changes_nothing(
+    two_users: TwoUsers,
+) -> None:
     client, _, theirs = two_users
 
     r = client.patch(
@@ -162,13 +183,15 @@ def test_db_only_patch_of_another_users_track_is_404_and_changes_nothing(two_use
     ) == [("Lucky",)]
 
 
-def test_default_quality_warming_iterates_only_the_admins_tracks(two_users):
+def test_default_quality_warming_iterates_only_the_admins_tracks(two_users: TwoUsers) -> None:
     client, mine, _ = two_users
 
     assert list(client.app.state.encoder_coordinator.all_uuids_fn()) == [mine.uuid_id]
 
 
-def test_changes_list_only_the_callers_tracks_with_the_callers_latest_revision(two_users):
+def test_changes_list_only_the_callers_tracks_with_the_callers_latest_revision(
+    two_users: TwoUsers,
+) -> None:
     client, mine, _ = two_users
     my_revision = client.app.state.admin_library.get_track_by_uuid(mine.uuid_id).revision
 
@@ -178,7 +201,7 @@ def test_changes_list_only_the_callers_tracks_with_the_callers_latest_revision(t
     assert body["latestRevision"] == my_revision
 
 
-def test_artists_and_albums_list_only_the_callers(two_users):
+def test_artists_and_albums_list_only_the_callers(two_users: TwoUsers) -> None:
     client, mine, _ = two_users
     my_artist, my_album = _sam_parent_ids(client, mine.uuid_id)
 
@@ -189,7 +212,7 @@ def test_artists_and_albums_list_only_the_callers(two_users):
     assert [a["id"] for a in albums] == [my_album]
 
 
-def test_albums_filtered_by_another_users_artist_are_empty(two_users):
+def test_albums_filtered_by_another_users_artist_are_empty(two_users: TwoUsers) -> None:
     client, _, theirs = two_users
     their_artist, _ = _sam_parent_ids(client, theirs.uuid_id)
 
@@ -198,7 +221,7 @@ def test_albums_filtered_by_another_users_artist_are_empty(two_users):
     assert (r.status_code, r.json()["data"]) == (200, [])
 
 
-def test_search_returns_only_the_callers_rows(two_users):
+def test_search_returns_only_the_callers_rows(two_users: TwoUsers) -> None:
     client, mine, _ = two_users
 
     body = client.get("/search", params={"q": "radiohead"}).json()
@@ -210,7 +233,7 @@ def test_search_returns_only_the_callers_rows(two_users):
 # ── history ──────────────────────────────────────────────────────────────────
 
 
-def _history_event():
+def _history_event() -> _EventBody:
     return {
         "event_uuid": str(uuid.uuid4()),
         "kind": "listen",
@@ -222,13 +245,15 @@ def _history_event():
     }
 
 
-def _sam_library(client):
+def _sam_library(client: AppClient) -> Library:
     db = client.app.state.database
     [(sam,)] = sql_rows(client, "SELECT id FROM users WHERE username_key = 'sam'")
     return Library(db, sam)
 
 
-def test_posting_another_users_event_id_is_the_existing_409_even_when_identical(two_users):
+def test_posting_another_users_event_id_is_the_existing_409_even_when_identical(
+    two_users: TwoUsers,
+) -> None:
     client, _, _ = two_users
     theirs = _history_event()
     _sam_library(client).insert_history_events([HistoryEvent(**theirs)])
@@ -241,7 +266,7 @@ def test_posting_another_users_event_id_is_the_existing_409_even_when_identical(
     assert detail["conflicting_event_uuids"] == [theirs["event_uuid"]]
 
 
-def test_history_changes_list_only_the_callers_events(two_users):
+def test_history_changes_list_only_the_callers_events(two_users: TwoUsers) -> None:
     client, _, _ = two_users
     mine = _history_event()
     assert client.post("/history", json={"events": [mine]}).status_code == 200
@@ -256,11 +281,11 @@ def test_history_changes_list_only_the_callers_events(two_users):
 # ── jobs ─────────────────────────────────────────────────────────────────────
 
 
-def _sam_job(client, theirs):
+def _sam_job(client: AppClient, theirs: Track) -> int:
     return _sam_library(client).insert_conversion_job(theirs.uuid_id, "aac", "m4a", 192)
 
 
-def test_job_lists_show_only_the_callers_jobs(two_users):
+def test_job_lists_show_only_the_callers_jobs(two_users: TwoUsers) -> None:
     client, mine, theirs = two_users
     my_job = client.app.state.admin_library.insert_conversion_job(mine.uuid_id, "aac", "m4a", 192)
     _sam_job(client, theirs)
@@ -272,7 +297,9 @@ def test_job_lists_show_only_the_callers_jobs(two_users):
     assert (by_foreign_uuid.status_code, by_foreign_uuid.json()["data"]) == (200, [])
 
 
-def test_cancelling_another_users_job_answers_cancelled_false_and_leaves_it(two_users):
+def test_cancelling_another_users_job_answers_cancelled_false_and_leaves_it(
+    two_users: TwoUsers,
+) -> None:
     client, _, theirs = two_users
     their_job = _sam_job(client, theirs)
 
@@ -290,19 +317,21 @@ def test_cancelling_another_users_job_answers_cancelled_false_and_leaves_it(two_
 class _RecordingCoordinator:
     """Stands in for the encoder: records what warm enqueues."""
 
-    def __init__(self, outcome):
+    def __init__(self, outcome: PrefetchOutcome) -> None:
         self.outcome = outcome
         self.enqueued = []
 
-    def enqueue_prefetch(self, uuid_id, quality, source_bitrate_kbps=None):
+    def enqueue_prefetch(
+        self, uuid_id: str, quality: str, source_bitrate_kbps: int | None = None
+    ) -> PrefetchOutcome:
         self.enqueued.append(uuid_id)
         return self.outcome
 
-    def shutdown(self):
+    def shutdown(self) -> None:
         pass
 
 
-def _warm(client, uuids, **body):
+def _warm(client: AppClient, uuids: list[str], **body: int) -> httpx.Response:
     return client.post(
         "/tracks/warm",
         json={
@@ -315,7 +344,9 @@ def _warm(client, uuids, **body):
 
 
 @pytest.mark.parametrize("outcome", [PrefetchOutcome.QUEUED, PrefetchOutcome.ALREADY_CACHED])
-def test_warm_drops_foreign_and_unknown_uuids_uncounted(two_users, outcome):
+def test_warm_drops_foreign_and_unknown_uuids_uncounted(
+    two_users: TwoUsers, outcome: PrefetchOutcome
+) -> None:
     client, mine, theirs = two_users
     coordinator = _RecordingCoordinator(outcome)
     client.app.state.encoder_coordinator = coordinator
@@ -328,7 +359,7 @@ def test_warm_drops_foreign_and_unknown_uuids_uncounted(two_users, outcome):
     assert body["prefetch_queued"] + body["prefetch_skipped"] == 1
 
 
-def test_warm_filters_the_requested_window_not_the_whole_list(two_users):
+def test_warm_filters_the_requested_window_not_the_whole_list(two_users: TwoUsers) -> None:
     client, mine, theirs = two_users
     coordinator = _RecordingCoordinator(PrefetchOutcome.QUEUED)
     client.app.state.encoder_coordinator = coordinator

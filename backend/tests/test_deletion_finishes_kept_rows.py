@@ -9,9 +9,13 @@ with the server's one registry of remembered old files, instead of answering
 "busy" until the row is finished elsewhere.
 """
 
+from pathlib import Path
+
 from app.library import Library
 from app.services.journal_recovery import PendingOldMasters
+from tests.conftest import OpenAppClient
 from tests.deletion_world import (
+    World,
     accept_job,
     add_master,
     files_under,
@@ -27,7 +31,7 @@ from tests.deletion_world import (
 from tests.pending_deletion import mark_pending_deletion
 
 
-def _a_finished_move_whose_row_was_kept(world, *, old_file: bool):
+def _a_finished_move_whose_row_was_kept(world: World, *, old_file: bool) -> tuple[str, Path, dict]:
     """Track X after a committed move: its file at the new path, the catalog
     naming it, and the journal row of the move still there. Returns
     (uuid, old path, the row)."""
@@ -49,11 +53,13 @@ def _a_finished_move_whose_row_was_kept(world, *, old_file: bool):
     return uuid_id, old, row
 
 
-def _edit_rows(world):
+def _edit_rows(world: World) -> list[tuple]:
     return sql(world, "SELECT id FROM edit_journal")
 
 
-def test_a_kept_row_whose_old_file_is_remembered_is_finished_and_the_track_deleted(world):
+def test_a_kept_row_whose_old_file_is_remembered_is_finished_and_the_track_deleted(
+    world: World,
+) -> None:
     """The old file is still there, remembered by the running server. The
     deletion removes it as the track's next edit would (after a durable point),
     drops the row, and then deletes the track."""
@@ -73,7 +79,7 @@ def test_a_kept_row_whose_old_file_is_remembered_is_finished_and_the_track_delet
     assert files_under(world.music) == {}  # the old file, the new master and the holding copy
 
 
-def test_a_kept_row_whose_old_file_is_already_gone_is_finished_too(world):
+def test_a_kept_row_whose_old_file_is_already_gone_is_finished_too(world: World) -> None:
     uuid_id, _old, _row = _a_finished_move_whose_row_was_kept(world, old_file=False)
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
 
@@ -83,7 +89,9 @@ def test_a_kept_row_whose_old_file_is_already_gone_is_finished_too(world):
     assert _edit_rows(world) == [] and files_under(world.music) == {}
 
 
-def test_a_row_that_cannot_be_finished_still_answers_busy_and_nothing_is_touched(world):
+def test_a_row_that_cannot_be_finished_still_answers_busy_and_nothing_is_touched(
+    world: World,
+) -> None:
     """An old file the running server does not remember (the row is from an
     earlier run) is never removed while the server runs: the row waits for the
     next start, and the deletion still answers busy."""
@@ -102,7 +110,7 @@ def test_a_row_that_cannot_be_finished_still_answers_busy_and_nothing_is_touched
     assert files_under(world.music) == before and old.read_bytes() == b"the old master"
 
 
-def test_a_track_that_another_deletion_holds_pending_is_not_written_to(world):
+def test_a_track_that_another_deletion_holds_pending_is_not_written_to(world: World) -> None:
     """A track whose earlier deletion is still pending (its journal row is
     kept) is left alone by every writer; the kept edit row is not finished for
     it either, although it could be. The target answers busy."""
@@ -122,8 +130,8 @@ def test_a_track_that_another_deletion_holds_pending_is_not_written_to(world):
 
 
 def test_the_apps_deletion_worker_has_the_servers_one_registry_of_remembered_old_files(
-    open_app_client,
-):
+    open_app_client: OpenAppClient,
+) -> None:
     """The wiring: the deletion can only remove an old file the editor or the
     conversion remembered if it is handed their registry (and their wake-up of
     the identity worker), not one of its own."""

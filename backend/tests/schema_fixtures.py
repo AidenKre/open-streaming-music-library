@@ -47,7 +47,7 @@ def connect(path: Path) -> sqlite3.Connection:
 
 
 @pytest.fixture
-def db_conn(db) -> Iterator[sqlite3.Connection]:
+def db_conn(db: Database) -> Iterator[sqlite3.Connection]:
     with closing(connect(db.context.database_path)) as conn:
         yield conn
 
@@ -57,7 +57,7 @@ USER_COLUMNS = ("username", "username_key", "password_hash", "library_folder", "
 
 
 @pytest.fixture(scope="session")
-def schema_template():
+def schema_template() -> Iterator[sqlite3.Connection]:
     """One in-memory database holding the fresh schema, built once per test
     process. Nothing writes to it: each test gets its own copy of it."""
     template = sqlite3.connect(":memory:")
@@ -96,7 +96,7 @@ def schema_connection(
 
 
 @pytest.fixture
-def schema_conn(schema_template):
+def schema_conn(schema_template: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     """The schema as ``sqlite3.connect(":memory:")`` plus ``INIT_SQL`` gave it,
     for a test of one table or one constraint."""
     with schema_connection(schema_template) as connection:

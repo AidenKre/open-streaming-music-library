@@ -30,6 +30,7 @@ import socket
 import sys
 import threading
 import time
+from collections.abc import Callable, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl
 from xml.sax.saxutils import escape
@@ -63,7 +64,9 @@ def _ok(inner: str) -> tuple[int, bytes]:
 
 
 class Simulator:
-    def __init__(self, api_key: str, api_secret: str, *, clock=time.time):
+    def __init__(
+        self, api_key: str, api_secret: str, *, clock: Callable[[], float] = time.time
+    ) -> None:
         self._key, self._secret, self._clock = api_key, api_secret, clock
         self._lock = threading.Lock()
         self.requests: list[dict[str, str]] = []
@@ -259,7 +262,9 @@ def host_header_allowed(header: str | None) -> bool:
         return False
 
 
-def make_server(simulator, host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
+def make_server(
+    simulator: Simulator, host: str = "127.0.0.1", port: int = 0
+) -> ThreadingHTTPServer:
     loopback_host(host)
 
     class Handler(BaseHTTPRequestHandler):
@@ -290,7 +295,7 @@ def make_server(simulator, host: str = "127.0.0.1", port: int = 0) -> ThreadingH
         def do_GET(self) -> None:
             self._serve("GET")
 
-        def log_message(self, *args) -> None:
+        def log_message(self, *args: object) -> None:
             pass
 
     class Server(ThreadingHTTPServer):
@@ -300,7 +305,7 @@ def make_server(simulator, host: str = "127.0.0.1", port: int = 0) -> ThreadingH
     return Server((host, port), Handler)
 
 
-def main(argv=None) -> None:
+def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Last.fm simulator for the OSML live gate")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)

@@ -7,6 +7,8 @@ import errno
 import logging
 import os
 import pathlib
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -18,7 +20,7 @@ LOGGER = "app.services.organizer"
 
 
 @pytest.fixture
-def paths(tmp_path):
+def paths(tmp_path: Path) -> tuple[Path, Path]:
     source = tmp_path / "staging" / "Hidden Song.flac"
     source.parent.mkdir()
     source.write_bytes(b"audio bytes")
@@ -27,15 +29,22 @@ def paths(tmp_path):
     return source, destination
 
 
-def _refused(*names):
+def _refused(*names: str | None) -> PermissionError:
     return PermissionError(errno.EACCES, "Permission denied", *names)
 
 
-def _move_lines(caplog):
+def _move_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.name == LOGGER]
 
 
-def _assert_refusal(result, error, source, destination, caplog, tmp_path):
+def _assert_refusal(
+    result: MoveResult,
+    error: OSError,
+    source: Path,
+    destination: Path,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
     assert not result.moved
     assert result.refusal is error
     assert source.read_bytes() == b"audio bytes"
@@ -45,13 +54,16 @@ def _assert_refusal(result, error, source, destination, caplog, tmp_path):
 
 
 def test_a_parent_that_cannot_be_looked_at_is_a_refusal_carrying_the_error(
-    paths, tmp_path, monkeypatch, caplog
-):
+    paths: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     source, destination = paths
     error = _refused(str(destination.parent))
     real_exists = pathlib.Path.exists
 
-    def exists(self, *a, **k):
+    def exists(self: Path, *a: bool, **k: bool) -> bool:
         if self == destination.parent:
             raise error
         return real_exists(self, *a, **k)
@@ -66,12 +78,15 @@ def test_a_parent_that_cannot_be_looked_at_is_a_refusal_carrying_the_error(
 
 
 def test_a_folder_the_system_refuses_to_make_is_a_refusal_carrying_the_error(
-    paths, tmp_path, monkeypatch, caplog
-):
+    paths: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     source, destination = paths
     error = _refused(str(destination.parent))
 
-    def mkdir(self, *a, **k):
+    def mkdir(self: Path, *a: object, **k: object) -> NoReturn:
         raise error
 
     monkeypatch.setattr(pathlib.Path, "mkdir", mkdir)
@@ -84,12 +99,15 @@ def test_a_folder_the_system_refuses_to_make_is_a_refusal_carrying_the_error(
 
 
 def test_a_rename_the_system_refuses_is_a_refusal_carrying_the_error(
-    paths, tmp_path, monkeypatch, caplog
-):
+    paths: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     source, destination = paths
     error = _refused(str(source), None, str(destination))
 
-    def replace(self, target):
+    def replace(self: Path, target: Path) -> NoReturn:
         raise error
 
     monkeypatch.setattr(pathlib.Path, "replace", replace)
@@ -102,11 +120,14 @@ def test_a_rename_the_system_refuses_is_a_refusal_carrying_the_error(
 
 
 def test_a_rename_that_fails_for_another_reason_is_still_false(
-    paths, tmp_path, monkeypatch, caplog
-):
+    paths: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     source, destination = paths
 
-    def replace(self, target):
+    def replace(self: Path, target: Path) -> NoReturn:
         raise OSError(errno.EXDEV, "Invalid cross-device link", str(self), None, str(target))
 
     monkeypatch.setattr(pathlib.Path, "replace", replace)
@@ -120,7 +141,7 @@ def test_a_rename_that_fails_for_another_reason_is_still_false(
     assert _move_lines(caplog) == ["could not move a file: Invalid cross-device link"]
 
 
-def test_a_successful_move_is_still_true(paths):
+def test_a_successful_move_is_still_true(paths: tuple[Path, Path]) -> None:
     source, destination = paths
 
     assert file_ops.move_file(file_path=source, destination_path=destination) == MoveResult(
@@ -131,7 +152,7 @@ def test_a_successful_move_is_still_true(paths):
     assert not source.exists()
 
 
-def test_a_refusal_shown_in_a_log_names_no_path(tmp_path):
+def test_a_refusal_shown_in_a_log_names_no_path(tmp_path: Path) -> None:
     refusal = MoveResult(
         moved=False, refusal=_refused(str(tmp_path / "music" / "Hidden Song.flac"))
     )
@@ -141,13 +162,13 @@ def test_a_refusal_shown_in_a_log_names_no_path(tmp_path):
 
 
 def test_a_source_the_system_refuses_to_look_at_is_a_refusal_carrying_the_error(
-    paths, monkeypatch, caplog
-):
+    paths: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     source, destination = paths
     error = _refused(str(source))
     real_lstat = os.lstat
 
-    def lstat(path, *a, **k):
+    def lstat(path: str | os.PathLike[str], *a: int | None, **k: int | None) -> os.stat_result:
         if pathlib.Path(path) == source:
             raise error
         return real_lstat(path, *a, **k)
@@ -165,11 +186,13 @@ def test_a_source_the_system_refuses_to_look_at_is_a_refusal_carrying_the_error(
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
 
 
-def test_a_source_that_cannot_be_looked_at_for_another_reason_is_still_false(paths, monkeypatch):
+def test_a_source_that_cannot_be_looked_at_for_another_reason_is_still_false(
+    paths: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     source, destination = paths
     real_lstat = os.lstat
 
-    def lstat(path, *a, **k):
+    def lstat(path: str | os.PathLike[str], *a: int | None, **k: int | None) -> os.stat_result:
         if pathlib.Path(path) == source:
             raise OSError(errno.EIO, "Input/output error", str(source))
         return real_lstat(path, *a, **k)
@@ -183,11 +206,13 @@ def test_a_source_that_cannot_be_looked_at_for_another_reason_is_still_false(pat
     assert source.read_bytes() == b"audio bytes"
 
 
-def _library(tmp_path):
+def _library(tmp_path: Path) -> Path:
     return tmp_path / "music" / "admin"
 
 
-def test_a_refusal_naming_the_staged_copy_is_told_with_the_library_destination(tmp_path):
+def test_a_refusal_naming_the_staged_copy_is_told_with_the_library_destination(
+    tmp_path: Path,
+) -> None:
     dest = _library(tmp_path) / "Album" / "song.m4a"
     staged = tmp_path / "music" / ".staging" / "a.1.tagged.m4a"
 
@@ -196,7 +221,7 @@ def test_a_refusal_naming_the_staged_copy_is_told_with_the_library_destination(t
     assert _refused_path(error, _library(tmp_path), dest) == dest
 
 
-def test_a_refusal_naming_the_destination_second_is_told_with_it(tmp_path):
+def test_a_refusal_naming_the_destination_second_is_told_with_it(tmp_path: Path) -> None:
     dest = _library(tmp_path) / "Album" / "song.m4a"
     staged = tmp_path / "music" / ".staging" / "a.1.tagged.m4a"
 
@@ -205,14 +230,14 @@ def test_a_refusal_naming_the_destination_second_is_told_with_it(tmp_path):
     assert _refused_path(error, _library(tmp_path), tmp_path / "elsewhere") == dest
 
 
-def test_a_refusal_naming_a_library_path_first_is_told_with_it(tmp_path):
+def test_a_refusal_naming_a_library_path_first_is_told_with_it(tmp_path: Path) -> None:
     dest = _library(tmp_path) / "Album" / "song.m4a"
     named = _library(tmp_path) / "Album"
 
     assert _refused_path(_refused(str(named)), _library(tmp_path), dest) == named
 
 
-def test_a_refusal_naming_only_paths_outside_the_library_falls_back(tmp_path):
+def test_a_refusal_naming_only_paths_outside_the_library_falls_back(tmp_path: Path) -> None:
     dest = _library(tmp_path) / "Album" / "song.m4a"
     staged = tmp_path / "music" / ".staging" / "a.1.tagged.m4a"
 

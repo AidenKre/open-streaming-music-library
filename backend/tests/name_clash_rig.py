@@ -8,6 +8,8 @@ import hashlib
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from app.database import DatabaseContext
 from app.models import Track, TrackMetaData
 from app.services import audio_identity
@@ -19,6 +21,7 @@ from app.services.audio_identity import (
     compute_identity,
 )
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
+from app.services.import_outcome import ImportOutcome
 from app.services.pipeline import make_pipeline
 from tests.owned_database import OwnedTestDatabase
 from tests.schema_fixtures import INIT_SQL
@@ -43,7 +46,7 @@ def identity_of(label: str) -> AudioIdentity:
 
 
 class Rig:
-    def __init__(self, tmp_path: Path, monkeypatch):
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.tmp = tmp_path
         self.db = OwnedTestDatabase(
             DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL)
@@ -65,7 +68,7 @@ class Rig:
         # exception the compute raises.
         self.failures: dict[Path, object] = {}
 
-        def fake_compute(path, codec_hint, **kwargs):
+        def fake_compute(path: Path, codec_hint: str | None, **kwargs: object) -> AudioIdentity:
             tool_call(compute_identity, path, codec_hint, **kwargs)
             self.decoded.append(Path(path))
             if Path(path) in self.failures:  # a None reason is a failure too
@@ -86,7 +89,7 @@ class Rig:
         path.write_bytes(content)
         return path
 
-    def organize(self, path: Path, meta: TrackMetaData = META):
+    def organize(self, path: Path, meta: TrackMetaData = META) -> ImportOutcome:
         with (
             patch("app.services.organizer.get_track_metadata", return_value=meta),
             patch("app.services.organizer.extract_cover_art_bytes", return_value=None),

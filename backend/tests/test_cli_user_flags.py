@@ -5,12 +5,16 @@ These commands run while the server runs: short WAL transactions, no flock.
 """
 
 import logging
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
 from app.auth.passwords import verify_password
 from app.auth.sessions import hash_token
+from app.config import Settings
 from app.core.instance_lock import acquire_instance_lock
+from app.database.database import Database
 from tests.auth_helpers import create_session
 from tests.cli_fixtures import (
     ADMIN,
@@ -24,11 +28,11 @@ NEW_PASSWORD = "a-good-new-password"
 
 
 @pytest.fixture
-def db(cli_admin_db):
+def db(cli_admin_db: Database) -> Database:
     return cli_admin_db
 
 
-def _user(db, name):
+def _user(db: Database, name: str) -> tuple:
     rows = sql(
         db,
         "SELECT id, password_hash, disabled_at, deleting_at FROM users WHERE username = ?",
@@ -37,17 +41,17 @@ def _user(db, name):
     return rows[0]
 
 
-def _live_sessions(db, uid):
+def _live_sessions(db: Database, uid: int) -> int:
     return sql(
         db, "SELECT count(*) FROM auth_sessions WHERE user_id = ? AND revoked_at IS NULL", (uid,)
     )[0][0]
 
 
-def _prompts(*answers):
+def _prompts(*answers: str) -> Callable[[str], str]:
     asked = []
     queue = list(answers)
 
-    def prompt(text):
+    def prompt(text: str) -> str:
         asked.append(text)
         return queue.pop(0)
 
@@ -58,7 +62,9 @@ def _prompts(*answers):
 # --- disable / enable --------------------------------------------------------------
 
 
-def test_disable_sets_disabled_at_and_revokes_the_users_sessions(db, settings, tmp_path):
+def test_disable_sets_disabled_at_and_revokes_the_users_sessions(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     sam = add_user(db, "Sam")
     alex = add_user(db, "Alex")
     create_session(db, sam)
@@ -74,7 +80,7 @@ def test_disable_sets_disabled_at_and_revokes_the_users_sessions(db, settings, t
     assert _user(db, "Alex")[2] is None
 
 
-def test_enable_clears_disabled_at(db, settings, tmp_path):
+def test_enable_clears_disabled_at(db: Database, settings: Settings, tmp_path: Path) -> None:
     sam = add_user(db, "Sam")
     assert run_cli(settings, tmp_path, "users", "disable", "Sam").code == 0
 
@@ -85,7 +91,9 @@ def test_enable_clears_disabled_at(db, settings, tmp_path):
     assert _live_sessions(db, sam) == 0  # revoked sessions stay revoked
 
 
-def test_a_user_is_found_case_insensitively(db, settings, tmp_path):
+def test_a_user_is_found_case_insensitively(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     add_user(db, "Sam")
 
     assert run_cli(settings, tmp_path, "users", "disable", "sAM").code == 0
@@ -93,7 +101,9 @@ def test_a_user_is_found_case_insensitively(db, settings, tmp_path):
 
 
 @pytest.mark.parametrize("command", ["disable", "enable", "reset-password", "delete"])
-def test_an_unknown_user_is_refused(db, settings, tmp_path, command):
+def test_an_unknown_user_is_refused(
+    db: Database, settings: Settings, tmp_path: Path, command: str
+) -> None:
     prompt = _prompts(NEW_PASSWORD, NEW_PASSWORD)
 
     result = run_cli(
@@ -106,7 +116,9 @@ def test_an_unknown_user_is_refused(db, settings, tmp_path, command):
 
 
 @pytest.mark.parametrize("command", ["disable", "enable", "reset-password", "delete"])
-def test_the_master_admin_is_refused(db, settings, tmp_path, command):
+def test_the_master_admin_is_refused(
+    db: Database, settings: Settings, tmp_path: Path, command: str
+) -> None:
     admin = _user(db, ADMIN)
     create_session(db, admin[0])
     prompt = _prompts(NEW_PASSWORD, NEW_PASSWORD)
@@ -130,7 +142,9 @@ def test_the_master_admin_is_refused(db, settings, tmp_path, command):
 
 
 @pytest.mark.parametrize("command", ["disable", "enable", "reset-password", "set-storage-limit"])
-def test_a_user_being_deleted_is_refused(db, settings, tmp_path, command):
+def test_a_user_being_deleted_is_refused(
+    db: Database, settings: Settings, tmp_path: Path, command: str
+) -> None:
     sam = add_user(db, "Sam")
     sql(db, "UPDATE users SET deleting_at = 1 WHERE id = ?", (sam,))
     before = _user(db, "Sam")
@@ -147,7 +161,9 @@ def test_a_user_being_deleted_is_refused(db, settings, tmp_path, command):
 @pytest.mark.parametrize(
     "command", ["disable", "enable", "reset-password", "list", "set-storage-limit"]
 )
-def test_non_delete_commands_run_while_the_server_holds_the_flock(db, settings, tmp_path, command):
+def test_non_delete_commands_run_while_the_server_holds_the_flock(
+    db: Database, settings: Settings, tmp_path: Path, command: str
+) -> None:
     add_user(db, "Sam")
     lock = acquire_instance_lock(settings.app_data_dir)
     try:
@@ -164,8 +180,8 @@ def test_non_delete_commands_run_while_the_server_holds_the_flock(db, settings, 
 
 
 def test_reset_password_prompts_twice_sets_the_hash_and_revokes_sessions(
-    db, settings, tmp_path, caplog
-):
+    db: Database, settings: Settings, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     sam = add_user(db, "Sam")
     tokens = create_session(db, sam)
     prompt = _prompts(NEW_PASSWORD, NEW_PASSWORD)
@@ -186,7 +202,9 @@ def test_reset_password_prompts_twice_sets_the_hash_and_revokes_sessions(
         assert NEW_PASSWORD not in text
 
 
-def test_reset_password_normalizes_like_registration(db, settings, tmp_path):
+def test_reset_password_normalizes_like_registration(
+    db: Database, settings: Settings, tmp_path: Path
+) -> None:
     add_user(db, "Sam")
     decomposed = "café-password"  # NFD; NFC is "café-password"
 
@@ -213,8 +231,8 @@ def test_reset_password_normalizes_like_registration(db, settings, tmp_path):
     ids=["mismatch", "too-short", "too-long"],
 )
 def test_reset_password_refuses_bad_input_and_changes_nothing(
-    db, settings, tmp_path, first, second, message
-):
+    db: Database, settings: Settings, tmp_path: Path, first: str, second: str, message: str
+) -> None:
     sam = add_user(db, "Sam")
     create_session(db, sam)
     before = _user(db, "Sam")

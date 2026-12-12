@@ -13,6 +13,7 @@ that change such state on an app of their own."""
 
 import contextlib
 import sqlite3
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,6 +22,7 @@ import pytest
 
 from app.services import audio_identity
 from tests.conftest import (
+    AppClient,
     _configure_app_at,
     _default_process_list,
     _logged_in_client,
@@ -39,13 +41,17 @@ STILL_LOCKED = (
 
 @dataclass
 class SharedApp:
-    client: object
+    client: AppClient
     root: Path
     snapshot: sqlite3.Connection
 
 
 def start_shared_app(
-    stack: contextlib.ExitStack, root: Path, *, env=None, encoders=None
+    stack: contextlib.ExitStack,
+    root: Path,
+    *,
+    env: Mapping[str, str] | None = None,
+    encoders: Iterable[str] | None = None,
 ) -> SharedApp:
     """Start and log in one app on ``root``; the start-up environment and working
     directory are put back once it has started. The app runs without its work
@@ -69,7 +75,7 @@ def start_shared_app(
 
 
 @contextlib.contextmanager
-def restored_after(shared: SharedApp):
+def restored_after(shared: SharedApp) -> Iterator[AppClient]:
     """Yield the shared client for one test; then put back its headers, cookies,
     dependency overrides and the whole database as it stood once started."""
     client = shared.client

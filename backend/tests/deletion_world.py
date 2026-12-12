@@ -11,11 +11,14 @@ import hashlib
 import json
 import sqlite3
 import uuid as uuidlib
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING, TypedDict
 
 import pytest
 
+from app.database.core import DatabaseCore
 from app.database.database import DatabaseContext
 from app.library import Library
 from app.models.deletions import DeletionJobRequest
@@ -26,6 +29,10 @@ from app.services.track_locks import TrackLocks
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
+from tests.sqlite_helpers import SqlParams
+
+if TYPE_CHECKING:
+    from app.services.deletion_worker import DeletionExecutor
 
 BOOT = "boot-test"
 NOW = 1_700_000_000
@@ -34,7 +41,7 @@ NOW = 1_700_000_000
 class SpyCache:
     """Records ``remove_all_for_uuid`` calls (the eviction API the worker uses)."""
 
-    def __init__(self, fail=False):
+    def __init__(self, fail: bool = False) -> None:
         self.evicted: list[str] = []
         self.fail = fail
 
@@ -84,24 +91,24 @@ def build_world(tmp_path: Path) -> World:
 
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path: Path) -> Iterator[World]:
     """The two-user world of ``build_world`` for one test."""
     yield build_world(tmp_path)
 
 
 @pytest.fixture
-def me(db):
+def me(db: OwnedTestDatabase) -> Library:
     """The owner of the ``db`` fixture, as a ``Library``."""
     return Library(db, db.owner_id)
 
 
 @pytest.fixture
-def sam(db):
+def sam(db: OwnedTestDatabase) -> Library:
     """A second user of the ``db`` fixture, as a ``Library``."""
     return Library(db, add_test_user(db, "sam"))
 
 
-def dump(db) -> dict[str, list[tuple]]:
+def dump(db: DatabaseCore) -> dict[str, list[tuple]]:
     """Every row of every ordinary table, in table-name order (FTS tables
     included), read through a fresh connection that is closed again."""
     conn = sqlite3.connect(db.context.database_path)
@@ -118,7 +125,7 @@ def dump(db) -> dict[str, list[tuple]]:
         conn.close()
 
 
-def sql(world: World, statement: str, params=()) -> list[tuple]:
+def sql(world: World, statement: str, params: SqlParams = ()) -> list[tuple]:
     conn = sqlite3.connect(world.db.context.database_path)
     try:
         rows = conn.execute(statement, params).fetchall()
@@ -128,7 +135,7 @@ def sql(world: World, statement: str, params=()) -> list[tuple]:
         conn.close()
 
 
-def one(world: World, statement: str, params=()):
+def one(world: World, statement: str, params: SqlParams = ()) -> tuple | None:
     rows = sql(world, statement, params)
     return rows[0] if rows else None
 
@@ -147,6 +154,15 @@ def add_art(world: World, name: str) -> int:
         return art_id
     finally:
         conn.close()
+
+
+class MasterKeywords(TypedDict, total=False):
+    title: str
+    artist: str
+    album: str
+    cover_art_id: int | None
+    data: bytes | None
+    create_file: bool
 
 
 def add_master(
@@ -181,7 +197,7 @@ def add_master(
     return track.uuid_id
 
 
-def revision(world: World, uuid_id: str):
+def revision(world: World, uuid_id: str) -> int | None:
     row = one(world, "SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,))
     return None if row is None else row[0]
 
@@ -195,7 +211,11 @@ def counter(world: World) -> int:
 
 
 def accept_job(
-    world: World, *targets, owner: int | None = None, op: str | None = None, now: int = NOW
+    world: World,
+    *targets: tuple[str, int | None],
+    owner: int | None = None,
+    op: str | None = None,
+    now: int = NOW,
 ) -> str:
     """Accept a job of (uuid, base_revision) targets, in this order."""
     owner = world.owner if owner is None else owner
@@ -241,7 +261,7 @@ def journal(world: World, uuid_id: str) -> dict | None:
         conn.close()
 
 
-def tombstone(world: World, uuid_id: str):
+def tombstone(world: World, uuid_id: str) -> tuple | None:
     return one(
         world, "SELECT revision, owner_id FROM track_tombstones WHERE uuid_id = ?", (uuid_id,)
     )
@@ -264,7 +284,7 @@ def files_under(path: Path) -> dict[str, bytes]:
     }
 
 
-def make_executor(world: World, **overrides):
+def make_executor(world: World, **overrides: object) -> "DeletionExecutor":
     from app.services.deletion_worker import DeletionExecutor
 
     kwargs = {
@@ -282,7 +302,7 @@ def make_executor(world: World, **overrides):
     return DeletionExecutor(world.db, **kwargs)
 
 
-def drain(executor) -> int:
+def drain(executor: "DeletionExecutor") -> int:
     """Run the executor until no pending item is left; the number of runs."""
     runs = 0
     while executor.run_one():

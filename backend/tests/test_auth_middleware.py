@@ -14,15 +14,20 @@ The real app's wiring (outermost, every route) is tested in
 import asyncio
 import contextlib
 import hashlib
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 from typing import Annotated
 
+import httpx
 import pytest
 from fastapi import Depends, FastAPI, Request
 from fastapi.testclient import TestClient
+from starlette.types import Message
 
 from app.auth.middleware import PUBLIC_PATHS, AuthMiddleware
 from app.auth.principal import Principal, current_principal
 from app.auth.sessions import hash_token, revoke_session_hash
+from app.database.database import Database
 from tests.auth_helpers import create_session
 from tests.database_fixtures import plain_database
 from tests.owned_database import add_test_user
@@ -30,19 +35,19 @@ from tests.sqlite_helpers import sql_exec
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(tmp_path: Path) -> Database:
     return plain_database(tmp_path)
 
 
 class _Toy:
     """A FastAPI app behind the middleware that records what reached it."""
 
-    def __init__(self, db):
+    def __init__(self, db: Database) -> None:
         self.reached = []
         self.lifespan_events = []
 
         @contextlib.asynccontextmanager
-        async def lifespan(_app):
+        async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             self.lifespan_events.append("startup")
             yield
             self.lifespan_events.append("shutdown")
@@ -50,7 +55,7 @@ class _Toy:
         app = FastAPI(lifespan=lifespan)
         app.state.database = db
 
-        def public(request: Request):
+        def public(request: Request) -> dict[str, bool]:
             self.reached.append(request.url.path)
             return {"public": True}
 
@@ -62,7 +67,9 @@ class _Toy:
             app.add_api_route(path, public, methods=["GET", "POST"])
 
         @app.api_route("/private", methods=["GET", "POST"])
-        def private(request: Request, principal: Annotated[Principal, Depends(current_principal)]):
+        def private(
+            request: Request, principal: Annotated[Principal, Depends(current_principal)]
+        ) -> dict[str, object]:
             self.reached.append(request.url.path)
             return {
                 "user_id": principal.user_id,
@@ -76,17 +83,17 @@ class _Toy:
 
 
 @pytest.fixture
-def toy(db):
+def toy(db: Database) -> _Toy:
     return _Toy(db)
 
 
 @pytest.fixture
-def client(toy):
+def client(toy: _Toy) -> Iterator[TestClient]:
     with TestClient(toy.app) as c:
         yield c
 
 
-def _assert_401(response, code):
+def _assert_401(response: httpx.Response, code: str) -> None:
     assert response.status_code == 401
     assert response.json() == {
         "detail": {
@@ -102,20 +109,22 @@ def _assert_401(response, code):
 # ── public paths ────────────────────────────────────────────────────────────
 
 
-def test_the_public_allow_list_is_exactly_the_four_spec_paths():
+def test_the_public_allow_list_is_exactly_the_four_spec_paths() -> None:
     assert frozenset({"/", "/app/info", "/auth/login", "/auth/register"}) == PUBLIC_PATHS
 
 
 @pytest.mark.parametrize("path", ["/", "/app/info", "/auth/login", "/auth/register"])
 @pytest.mark.parametrize("method", ["GET", "POST"])
-def test_public_paths_pass_without_a_token(client, toy, path, method):
+def test_public_paths_pass_without_a_token(
+    client: TestClient, toy: _Toy, path: str, method: str
+) -> None:
     response = client.request(method, path)
 
     assert response.status_code == 200
     assert toy.reached == [path]
 
 
-def test_a_public_path_passes_even_with_a_bad_token(client, toy):
+def test_a_public_path_passes_even_with_a_bad_token(client: TestClient, toy: _Toy) -> None:
     response = client.get("/app/info", headers={"Authorization": "Bearer nope"})
 
     assert response.status_code == 200
@@ -124,7 +133,9 @@ def test_a_public_path_passes_even_with_a_bad_token(client, toy):
 @pytest.mark.parametrize(
     "path", ["/app/info/", "/APP/info", "/auth/login/x", "/app", "/auth", "/appinfo"]
 )
-def test_look_alikes_of_public_paths_are_not_public(client, toy, path):
+def test_look_alikes_of_public_paths_are_not_public(
+    client: TestClient, toy: _Toy, path: str
+) -> None:
     _assert_401(client.get(path), "auth_required")
     assert toy.reached == []
 
@@ -132,7 +143,9 @@ def test_look_alikes_of_public_paths_are_not_public(client, toy, path):
 # ── credentials ─────────────────────────────────────────────────────────────
 
 
-def test_no_credentials_is_auth_required_and_never_reaches_the_app(client, toy):
+def test_no_credentials_is_auth_required_and_never_reaches_the_app(
+    client: TestClient, toy: _Toy
+) -> None:
     _assert_401(client.get("/private"), "auth_required")
     _assert_401(client.post("/private", content=b"{}"), "auth_required")
     assert toy.reached == []
@@ -149,12 +162,16 @@ def test_no_credentials_is_auth_required_and_never_reaches_the_app(client, toy):
         "unknown-token",
     ],
 )
-def test_a_bad_authorization_header_is_invalid_token(client, toy, header):
+def test_a_bad_authorization_header_is_invalid_token(
+    client: TestClient, toy: _Toy, header: str
+) -> None:
     _assert_401(client.get("/private", headers={"Authorization": header}), "invalid_token")
     assert toy.reached == []
 
 
-def test_a_valid_api_token_reaches_the_handler_with_its_principal(client, toy, db):
+def test_a_valid_api_token_reaches_the_handler_with_its_principal(
+    client: TestClient, toy: _Toy, db: Database
+) -> None:
     user_id = add_test_user(db, "sam")
     sql_exec(db, "UPDATE users SET is_admin = 1 WHERE id = ?", (user_id,))
     tokens = create_session(db, user_id)
@@ -171,7 +188,9 @@ def test_a_valid_api_token_reaches_the_handler_with_its_principal(client, toy, d
     assert toy.reached == ["/private"]
 
 
-def test_the_media_token_is_not_accepted_as_a_bearer_token(client, toy, db):
+def test_the_media_token_is_not_accepted_as_a_bearer_token(
+    client: TestClient, toy: _Toy, db: Database
+) -> None:
     tokens = create_session(db, add_test_user(db, "sam"))
 
     response = client.get("/private", headers={"Authorization": f"Bearer {tokens.media_token}"})
@@ -179,7 +198,7 @@ def test_the_media_token_is_not_accepted_as_a_bearer_token(client, toy, db):
     _assert_401(response, "invalid_token")
 
 
-def test_a_revoked_token_is_invalid_on_the_next_request(client, db):
+def test_a_revoked_token_is_invalid_on_the_next_request(client: TestClient, db: Database) -> None:
     tokens = create_session(db, add_test_user(db, "sam"))
     headers = {"Authorization": f"Bearer {tokens.token}"}
     assert client.get("/private", headers=headers).status_code == 200
@@ -189,7 +208,7 @@ def test_a_revoked_token_is_invalid_on_the_next_request(client, db):
     _assert_401(client.get("/private", headers=headers), "invalid_token")
 
 
-def test_each_request_gets_its_own_principal(client, db):
+def test_each_request_gets_its_own_principal(client: TestClient, db: Database) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     sams, alexs = create_session(db, sam), create_session(db, alex)
 
@@ -202,16 +221,18 @@ def test_each_request_gets_its_own_principal(client, db):
 # ── the body is never read before the decision ──────────────────────────────
 
 
-def _call(app, scope_overrides, body=b"x" * (1 << 20)):
+def _call(
+    app: FastAPI, scope_overrides: dict[str, object], body: bytes = b"x" * (1 << 20)
+) -> tuple[list[int], list[Message]]:
     """Drive the ASGI app directly and record every ``receive`` call."""
-    receives = []
-    sent = []
+    receives: list[int] = []
+    sent: list[Message] = []
 
-    async def receive():
+    async def receive() -> Message:
         receives.append(1)
         return {"type": "http.request", "body": body, "more_body": False}
 
-    async def send(message):
+    async def send(message: Message) -> None:
         sent.append(message)
 
     scope = {
@@ -234,7 +255,7 @@ def _call(app, scope_overrides, body=b"x" * (1 << 20)):
     return receives, sent
 
 
-def test_an_oversized_body_without_a_token_is_refused_before_it_is_read(toy):
+def test_an_oversized_body_without_a_token_is_refused_before_it_is_read(toy: _Toy) -> None:
     receives, sent = _call(toy.app, {})
 
     assert receives == []
@@ -243,7 +264,7 @@ def test_an_oversized_body_without_a_token_is_refused_before_it_is_read(toy):
     assert toy.reached == []
 
 
-def test_an_oversized_body_with_a_bad_token_is_refused_before_it_is_read(toy):
+def test_an_oversized_body_with_a_bad_token_is_refused_before_it_is_read(toy: _Toy) -> None:
     receives, sent = _call(
         toy.app,
         {"headers": [(b"authorization", b"Bearer nope"), (b"content-length", b"1048576")]},
@@ -256,7 +277,7 @@ def test_an_oversized_body_with_a_bad_token_is_refused_before_it_is_read(toy):
 # ── lifespan ────────────────────────────────────────────────────────────────
 
 
-def test_lifespan_passes_through_untouched(toy):
+def test_lifespan_passes_through_untouched(toy: _Toy) -> None:
     with TestClient(toy.app):
         assert toy.lifespan_events == ["startup"]
     assert toy.lifespan_events == ["startup", "shutdown"]
@@ -265,14 +286,14 @@ def test_lifespan_passes_through_untouched(toy):
 # ── WebSocket scopes take the same path ─────────────────────────────────────
 
 
-def _ws_app(db, reached):
+def _ws_app(db: Database, reached: list[str]) -> FastAPI:
     from fastapi import WebSocket
 
     app = FastAPI()
     app.state.database = db
 
     @app.websocket("/ws")
-    async def ws(websocket: WebSocket):
+    async def ws(websocket: WebSocket) -> None:
         reached.append("/ws")
         await websocket.accept()
         principal = websocket.scope["state"]["principal"]
@@ -280,7 +301,7 @@ def _ws_app(db, reached):
         await websocket.close()
 
     @app.websocket("/app/info")
-    async def ws_public(websocket: WebSocket):
+    async def ws_public(websocket: WebSocket) -> None:
         reached.append("/app/info")
         await websocket.accept()
         await websocket.send_json({"public": True})
@@ -291,7 +312,9 @@ def _ws_app(db, reached):
 
 
 @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer nope"}])
-def test_a_websocket_without_a_valid_token_is_closed_before_accept(db, headers):
+def test_a_websocket_without_a_valid_token_is_closed_before_accept(
+    db: Database, headers: dict[str, str]
+) -> None:
     from starlette.websockets import WebSocketDisconnect
 
     reached = []
@@ -306,7 +329,7 @@ def test_a_websocket_without_a_valid_token_is_closed_before_accept(db, headers):
     assert reached == []
 
 
-def test_a_websocket_with_a_valid_token_gets_its_principal(db):
+def test_a_websocket_with_a_valid_token_gets_its_principal(db: Database) -> None:
     user_id = add_test_user(db, "sam")
     tokens = create_session(db, user_id)
     reached = []
@@ -319,13 +342,13 @@ def test_a_websocket_with_a_valid_token_gets_its_principal(db):
     assert reached == ["/ws"]
 
 
-def test_a_websocket_on_a_public_path_passes(db):
+def test_a_websocket_on_a_public_path_passes(db: Database) -> None:
     reached = []
     with TestClient(_ws_app(db, reached)) as client, client.websocket_connect("/app/info") as ws:
         assert ws.receive_json() == {"public": True}
 
 
-def test_a_websocket_never_accepts_the_media_token(db):
+def test_a_websocket_never_accepts_the_media_token(db: Database) -> None:
     from starlette.websockets import WebSocketDisconnect
 
     tokens = create_session(db, add_test_user(db, "sam"))
@@ -340,7 +363,7 @@ def test_a_websocket_never_accepts_the_media_token(db):
 
 
 @pytest.mark.parametrize("path", ["/api/app/info", "/api/", "/api/auth/login"])
-def test_public_paths_are_matched_under_a_root_path(toy, path):
+def test_public_paths_are_matched_under_a_root_path(toy: _Toy, path: str) -> None:
     # uvicorn --root-path /api puts the prefix in scope["path"]; the router
     # strips it, so the allow-list must compare the route path too.
     _receives, sent = _call(
@@ -353,7 +376,7 @@ def test_public_paths_are_matched_under_a_root_path(toy, path):
 
 
 @pytest.mark.parametrize("path", ["/api/private", "/api/app/info/", "/app/info/x"])
-def test_a_root_path_does_not_widen_the_allow_list(toy, path):
+def test_a_root_path_does_not_widen_the_allow_list(toy: _Toy, path: str) -> None:
     receives, sent = _call(
         toy.app,
         {"method": "GET", "root_path": "/api", "path": path, "raw_path": path.encode()},
@@ -364,7 +387,7 @@ def test_a_root_path_does_not_widen_the_allow_list(toy, path):
     assert receives == []
 
 
-def test_the_media_token_follows_the_route_the_router_would_serve(db):
+def test_the_media_token_follows_the_route_the_router_would_serve(db: Database) -> None:
     # Two routes match the same path; the router serves the first. The media
     # token must count only when that first match is a media route.
     tokens = create_session(db, add_test_user(db, "sam"))
@@ -372,11 +395,11 @@ def test_the_media_token_follows_the_route_the_router_would_serve(db):
     app.state.database = db
 
     @app.get("/tracks/{uuid_id}/stream", name="shadow")
-    def shadow(uuid_id: str):
+    def shadow(uuid_id: str) -> dict[str, str]:
         return {"served": "shadow"}
 
     @app.get("/tracks/{uuid_id}/stream", name="stream_track")
-    def stream_track(uuid_id: str):
+    def stream_track(uuid_id: str) -> dict[str, str]:
         return {"served": "stream"}
 
     app.add_middleware(AuthMiddleware)

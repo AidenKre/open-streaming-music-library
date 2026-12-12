@@ -10,11 +10,13 @@ import base64
 import json
 import sqlite3
 import uuid
+from collections.abc import Iterator
 
 import pytest
 
 from app.library import Library
 from app.models.deletions import DeletionJobRequest
+from tests.conftest import AppClient, OpenAppClient
 from tests.owned_database import add_test_user
 from tests.sqlite_helpers import sql_exec
 
@@ -22,16 +24,16 @@ PATH = "/tracks/deletions"
 
 
 @pytest.fixture
-def client(open_app_client):
+def client(open_app_client: OpenAppClient) -> Iterator[AppClient]:
     with open_app_client() as client:  # switch off: the list must still work
         yield client
 
 
-def _me(client):
+def _me(client: AppClient) -> Library:
     return Library(client.app.state.database, client.app.state.admin_user_id)
 
 
-def _create(library, *, now, op=None, targets=1):
+def _create(library: Library, *, now: int, op: str | None = None, targets: int = 1) -> str:
     op = op or str(uuid.uuid4())
     request = DeletionJobRequest.model_validate(
         {
@@ -44,7 +46,9 @@ def _create(library, *, now, op=None, targets=1):
     return op
 
 
-def _all_pages(client, limit=None, **query):
+def _all_pages(
+    client: AppClient, limit: int | None = None, **query: str | int
+) -> tuple[list[tuple[int, str]], int]:
     ops, after, pages = [], None, 0
     while True:
         params = dict(query)
@@ -63,12 +67,12 @@ def _all_pages(client, limit=None, **query):
         assert pages < 50
 
 
-def test_an_empty_list(module_app_client):
+def test_an_empty_list(module_app_client: AppClient) -> None:
     client = module_app_client
     assert client.get(PATH).json() == {"jobs": [], "next_after": None}
 
 
-def test_a_receipt_summarises_its_job(client):
+def test_a_receipt_summarises_its_job(client: AppClient) -> None:
     op = _create(_me(client), now=500, targets=3)
     conn = sqlite3.connect(client.app.state.database.context.database_path)
     conn.execute(
@@ -92,7 +96,7 @@ def test_a_receipt_summarises_its_job(client):
     }
 
 
-def test_the_newest_receipt_is_listed_first(client):
+def test_the_newest_receipt_is_listed_first(client: AppClient) -> None:
     me = _me(client)
     for now in (100, 300, 200):
         _create(me, now=now)
@@ -102,7 +106,9 @@ def test_the_newest_receipt_is_listed_first(client):
     assert [j["created_at"] for j in jobs] == [300, 200, 100]
 
 
-def test_more_than_25_jobs_with_tied_created_at_page_with_no_duplicate_or_skip(client):
+def test_more_than_25_jobs_with_tied_created_at_page_with_no_duplicate_or_skip(
+    client: AppClient,
+) -> None:
     me = _me(client)
     made = [(1000, _create(me, now=1000)) for _ in range(60)]
     made += [(999, _create(me, now=999)) for _ in range(3)]
@@ -117,7 +123,7 @@ def test_more_than_25_jobs_with_tied_created_at_page_with_no_duplicate_or_skip(c
     assert pages == 3  # 25 + 25 + 16
 
 
-def test_limit_pages_and_100_is_the_maximum(client):
+def test_limit_pages_and_100_is_the_maximum(client: AppClient) -> None:
     me = _me(client)
     made = sorted(((7, _create(me, now=7)) for _ in range(105)), reverse=True)
 
@@ -129,12 +135,12 @@ def test_limit_pages_and_100_is_the_maximum(client):
 
 
 @pytest.mark.parametrize("limit", [0, 101, -1, "x"])
-def test_a_limit_out_of_range_is_422(module_app_client, limit):
+def test_a_limit_out_of_range_is_422(module_app_client: AppClient, limit: int | str) -> None:
     client = module_app_client
     assert client.get(PATH, params={"limit": limit}).status_code == 422
 
 
-def _cursor(key) -> str:
+def _cursor(key: object) -> str:
     return base64.urlsafe_b64encode(json.dumps(key).encode()).rstrip(b"=").decode()
 
 
@@ -151,7 +157,7 @@ def _cursor(key) -> str:
     ],
     ids=["garbage", "short", "bad-uuid", "string-time", "long", "object", "oversized"],
 )
-def test_an_invalid_cursor_is_422_invalid_cursor(module_app_client, after):
+def test_an_invalid_cursor_is_422_invalid_cursor(module_app_client: AppClient, after: str) -> None:
     client = module_app_client
     response = client.get(PATH, params={"after": after})
 
@@ -159,7 +165,7 @@ def test_an_invalid_cursor_is_422_invalid_cursor(module_app_client, after):
     assert response.json()["detail"]["error"] == "invalid_cursor"
 
 
-def test_the_cursor_holds_only_the_key(client):
+def test_the_cursor_holds_only_the_key(client: AppClient) -> None:
     me = _me(client)
     for _ in range(3):
         _create(me, now=5)
@@ -171,7 +177,7 @@ def test_the_cursor_holds_only_the_key(client):
     assert key[0] == 5 and str(uuid.UUID(key[1])) == key[1]
 
 
-def test_another_users_jobs_are_never_listed(client):
+def test_another_users_jobs_are_never_listed(client: AppClient) -> None:
     db = client.app.state.database
     sam = Library(db, add_test_user(db, "sam"))
     _create(sam, now=1)
@@ -186,7 +192,7 @@ def test_another_users_jobs_are_never_listed(client):
 # ── ?unfinished=true ────────────────────────────────────────────────────────
 
 
-def _finish(client, op):
+def _finish(client: AppClient, op: str) -> None:
     sql_exec(
         client,
         "UPDATE deletion_job_items SET status = 'deleted', tombstone_revision = 1"
@@ -198,7 +204,7 @@ def _finish(client, op):
     )
 
 
-def _mixed_jobs(client):
+def _mixed_jobs(client: AppClient) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
     """Sixty jobs, every third one finished; returns (all, unfinished) keys."""
     me = _me(client)
     everything, unfinished = [], []
@@ -212,7 +218,9 @@ def _mixed_jobs(client):
     return sorted(everything, reverse=True), sorted(unfinished, reverse=True)
 
 
-def test_unfinished_lists_every_unfinished_job_and_no_finished_one_over_several_pages(client):
+def test_unfinished_lists_every_unfinished_job_and_no_finished_one_over_several_pages(
+    client: AppClient,
+) -> None:
     _everything, unfinished = _mixed_jobs(client)
 
     ops, pages = _all_pages(client, limit=7, unfinished="true")
@@ -222,7 +230,7 @@ def test_unfinished_lists_every_unfinished_job_and_no_finished_one_over_several_
 
 
 @pytest.mark.parametrize("query", [{}, {"unfinished": "false"}], ids=["absent", "false"])
-def test_without_the_filter_every_job_is_listed(client, query):
+def test_without_the_filter_every_job_is_listed(client: AppClient, query: dict[str, str]) -> None:
     everything, _ = _mixed_jobs(client)
 
     ops, _ = _all_pages(client, limit=25, **query)
@@ -230,7 +238,7 @@ def test_without_the_filter_every_job_is_listed(client, query):
     assert ops == everything
 
 
-def test_the_filter_never_lists_another_users_unfinished_job(client):
+def test_the_filter_never_lists_another_users_unfinished_job(client: AppClient) -> None:
     db = client.app.state.database
     sam = Library(db, add_test_user(db, "sam"))
     mine = _create(_me(client), now=10)
@@ -241,6 +249,6 @@ def test_the_filter_never_lists_another_users_unfinished_job(client):
     assert [j["operation_uuid"] for j in jobs] == [mine]
 
 
-def test_a_value_that_is_not_a_boolean_is_422(module_app_client):
+def test_a_value_that_is_not_a_boolean_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
     assert client.get(PATH, params={"unfinished": "maybe"}).status_code == 422

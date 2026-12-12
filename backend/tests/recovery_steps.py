@@ -7,6 +7,13 @@ check a step's place next to its neighbours with ``capture_steps`` and
 through ``in_startup_order``, so it cannot keep an order start-up has dropped.
 """
 
+from collections.abc import Collection, Sequence
+from types import ModuleType
+
+import pytest
+
+from app.services.startup_recovery import StartupStep
+
 EXPECTED_ORDER = [
     ("edit journal", True),
     ("conversion jobs", True),
@@ -25,13 +32,13 @@ EXPECTED_ORDER = [
 ]
 
 
-def capture_steps(main, monkeypatch) -> list[list]:
+def capture_steps(main: ModuleType, monkeypatch: pytest.MonkeyPatch) -> list[list]:
     """Records the step list of every ``run_startup_recovery`` call of ``main``;
     the steps still run."""
     captured = []
     real = main.run_startup_recovery
 
-    def capture(steps):
+    def capture(steps: Sequence[StartupStep]) -> None:
         captured.append(list(steps))
         return real(steps)
 
@@ -39,12 +46,12 @@ def capture_steps(main, monkeypatch) -> list[list]:
     return captured
 
 
-def named(steps) -> list[tuple[str, bool]]:
+def named(steps: Sequence[StartupStep]) -> list[tuple[str, bool]]:
     """(name, fatal) of each step, in order."""
     return [(s.name, s.fatal) for s in steps]
 
 
-def in_startup_order(names) -> list[str]:
+def in_startup_order(names: Collection[str]) -> list[str]:
     """``names`` sorted into the order start-up runs them. A name that is not a
     start-up step raises ``ValueError``."""
     order = [name for name, _ in EXPECTED_ORDER]

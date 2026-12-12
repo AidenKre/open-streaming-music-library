@@ -1,6 +1,8 @@
 """Configured directories are absolute after loading, so stored file paths
 and journal paths are absolute and recovery's string compares stay valid."""
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -15,14 +17,16 @@ _DIRS = {
 
 
 @pytest.fixture
-def in_tmp(tmp_path, monkeypatch):
+def in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
     for var in _DIRS:
         monkeypatch.delenv(var, raising=False)
     return tmp_path
 
 
-def test_relative_directories_resolve_against_the_working_directory(in_tmp, monkeypatch):
+def test_relative_directories_resolve_against_the_working_directory(
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     for var in _DIRS:
         monkeypatch.setenv(var, f"./nested/../{var.lower()}")
 
@@ -34,7 +38,7 @@ def test_relative_directories_resolve_against_the_working_directory(in_tmp, monk
         assert value == in_tmp / var.lower()
 
 
-def test_default_directories_are_absolute(in_tmp):
+def test_default_directories_are_absolute(in_tmp: Path) -> None:
     settings = Settings(_env_file=None)
 
     assert settings.import_dir == in_tmp / "import"
@@ -43,13 +47,15 @@ def test_default_directories_are_absolute(in_tmp):
     assert settings.user_import_dir == in_tmp / "import-users"
 
 
-def test_the_listen_address_is_not_a_setting():
+def test_the_listen_address_is_not_a_setting() -> None:
     # uvicorn's --host and --port choose where the server listens.
     assert not {"host", "port", "debug"} & set(Settings.model_fields)
 
 
 @pytest.mark.parametrize("var", ["WORK_POOL_MAX_SLOTS", "WORK_POOL_SLOTS"])
-def test_work_pool_settings_refuse_zero(in_tmp, monkeypatch, var):
+def test_work_pool_settings_refuse_zero(
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch, var: str
+) -> None:
     monkeypatch.setenv(var, "0")
 
     with pytest.raises(ValidationError) as caught:
@@ -59,7 +65,7 @@ def test_work_pool_settings_refuse_zero(in_tmp, monkeypatch, var):
     assert caught.value.errors()[0]["type"] == "greater_than_equal"
 
 
-def test_work_pool_settings_default_to_none(in_tmp, monkeypatch):
+def test_work_pool_settings_default_to_none(in_tmp: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("WORK_POOL_MAX_SLOTS", raising=False)
     monkeypatch.delenv("WORK_POOL_SLOTS", raising=False)
 
@@ -69,7 +75,9 @@ def test_work_pool_settings_default_to_none(in_tmp, monkeypatch):
     assert settings.work_pool_slots is None
 
 
-def test_work_pool_settings_are_read_from_the_environment(in_tmp, monkeypatch):
+def test_work_pool_settings_are_read_from_the_environment(
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("WORK_POOL_MAX_SLOTS", "4")
     monkeypatch.setenv("WORK_POOL_SLOTS", "2")
 
@@ -79,13 +87,15 @@ def test_work_pool_settings_are_read_from_the_environment(in_tmp, monkeypatch):
     assert settings.work_pool_slots == 2
 
 
-def test_the_prefetch_threads_are_unset_by_default(in_tmp, monkeypatch):
+def test_the_prefetch_threads_are_unset_by_default(
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delenv("ENCODED_CACHE_PREFETCH_WORKERS", raising=False)
 
     assert Settings(_env_file=None).encoded_cache_prefetch_workers is None
 
 
-def test_the_prefetch_threads_refuse_zero(in_tmp, monkeypatch):
+def test_the_prefetch_threads_refuse_zero(in_tmp: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ENCODED_CACHE_PREFETCH_WORKERS", "0")
 
     with pytest.raises(ValidationError) as caught:
@@ -97,13 +107,17 @@ def test_the_prefetch_threads_refuse_zero(in_tmp, monkeypatch):
     assert caught.value.errors()[0]["type"] == "greater_than_equal"
 
 
-def test_the_prefetch_threads_are_read_from_the_environment(in_tmp, monkeypatch):
+def test_the_prefetch_threads_are_read_from_the_environment(
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("ENCODED_CACHE_PREFETCH_WORKERS", "3")
 
     assert Settings(_env_file=None).encoded_cache_prefetch_workers == 3
 
 
-def test_the_default_storage_limit_is_100_gib(in_tmp, monkeypatch):
+def test_the_default_storage_limit_is_100_gib(
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delenv("STORAGE_LIMIT_DEFAULT_BYTES", raising=False)
 
     assert Settings(_env_file=None).storage_limit_default_bytes == 107374182400
@@ -113,14 +127,18 @@ def test_the_default_storage_limit_is_100_gib(in_tmp, monkeypatch):
     ("text", "expected"),
     [("none", None), ("500G", 500 * 1024**3), (" 1.5T ", int(1.5 * 1024**4)), ("4096", 4096)],
 )
-def test_the_storage_limit_default_is_read_by_the_size_parser(in_tmp, monkeypatch, text, expected):
+def test_the_storage_limit_default_is_read_by_the_size_parser(
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch, text: str, expected: int | None
+) -> None:
     monkeypatch.setenv("STORAGE_LIMIT_DEFAULT_BYTES", text)
 
     assert Settings(_env_file=None).storage_limit_default_bytes == expected
 
 
 @pytest.mark.parametrize("text", ["0", "abc", "10GB", "-1"])
-def test_a_storage_limit_default_that_is_not_a_size_stops_settings(in_tmp, monkeypatch, text):
+def test_a_storage_limit_default_that_is_not_a_size_stops_settings(
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
     monkeypatch.setenv("STORAGE_LIMIT_DEFAULT_BYTES", text)
 
     with pytest.raises(ValidationError) as caught:
@@ -130,7 +148,9 @@ def test_a_storage_limit_default_that_is_not_a_size_stops_settings(in_tmp, monke
 
 
 @pytest.mark.parametrize("name", ["UPLOAD_STAGED_QUOTA_BYTES", "UPLOAD_USER_STAGED_QUOTA_BYTES"])
-def test_an_env_file_naming_a_removed_setting_stops_settings(in_tmp, monkeypatch, name):
+def test_an_env_file_naming_a_removed_setting_stops_settings(
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
     scratch_env = in_tmp / "scratch.env"
     scratch_env.write_text(f"{name}=1000\n")
     monkeypatch.delenv(name, raising=False)
@@ -143,7 +163,9 @@ def test_an_env_file_naming_a_removed_setting_stops_settings(in_tmp, monkeypatch
 
 
 @pytest.mark.parametrize("name", ["UPLOAD_STAGED_QUOTA_BYTES", "UPLOAD_USER_STAGED_QUOTA_BYTES"])
-def test_an_environment_variable_naming_a_removed_setting_is_ignored(in_tmp, monkeypatch, name):
+def test_an_environment_variable_naming_a_removed_setting_is_ignored(
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
     monkeypatch.setenv(name, "1000")
 
     settings = Settings(_env_file=None)
@@ -154,8 +176,8 @@ def test_an_environment_variable_naming_a_removed_setting_is_ignored(in_tmp, mon
 
 @pytest.mark.parametrize("name", ["UPLOAD_MAX_RECEIVES", "UPLOAD_MAX_RECEIVES_PER_USER"])
 def test_the_server_wide_and_per_user_receive_counts_are_no_longer_settings(
-    in_tmp, monkeypatch, name
-):
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
     monkeypatch.setenv(name, "3")
 
     settings = Settings(_env_file=None)
@@ -166,7 +188,9 @@ def test_the_server_wide_and_per_user_receive_counts_are_no_longer_settings(
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "inf"])
-def test_the_encoded_cache_size_must_be_a_finite_number_above_zero(in_tmp, monkeypatch, value):
+def test_the_encoded_cache_size_must_be_a_finite_number_above_zero(
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
     monkeypatch.setenv("ENCODED_CACHE_SIZE_GB", value)
 
     with pytest.raises(ValidationError) as caught:
@@ -175,7 +199,9 @@ def test_the_encoded_cache_size_must_be_a_finite_number_above_zero(in_tmp, monke
     assert [error["loc"] for error in caught.value.errors()] == [("encoded_cache_size_gb",)]
 
 
-def test_a_half_gigabyte_encoded_cache_is_accepted(in_tmp, monkeypatch):
+def test_a_half_gigabyte_encoded_cache_is_accepted(
+    in_tmp: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("ENCODED_CACHE_SIZE_GB", "0.5")
 
     assert Settings(_env_file=None).encoded_cache_size_gb == 0.5

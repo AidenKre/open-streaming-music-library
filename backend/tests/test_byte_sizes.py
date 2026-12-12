@@ -27,7 +27,7 @@ TIB = KIB**4
         ("NONE", None),
     ],
 )
-def test_sizes_are_read_as_the_contract_says(text, expected):
+def test_sizes_are_read_as_the_contract_says(text: str, expected: int | None) -> None:
     assert parse_size(text) == expected
 
 
@@ -52,12 +52,12 @@ def test_sizes_are_read_as_the_contract_says(text, expected):
         "1e3",
     ],
 )
-def test_other_text_is_refused(text):
+def test_other_text_is_refused(text: str) -> None:
     with pytest.raises(ValueError):
         parse_size(text)
 
 
-def test_the_largest_size_sqlite_can_store_is_the_bound():
+def test_the_largest_size_sqlite_can_store_is_the_bound() -> None:
     assert parse_size("9223372036854775807") == 2**63 - 1
     for text in ("9223372036854775808", "9000000T", "8388608T"):
         with pytest.raises(ValueError):
@@ -81,5 +81,5 @@ def test_the_largest_size_sqlite_can_store_is_the_bound():
         (int(1.25 * TIB), "1280.00 GB"),
     ],
 )
-def test_bytes_are_written_as_the_app_writes_them(value, text):
+def test_bytes_are_written_as_the_app_writes_them(value: int, text: str) -> None:
     assert format_bytes(value) == text

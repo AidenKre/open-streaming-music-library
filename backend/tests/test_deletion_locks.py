@@ -12,26 +12,30 @@ Independent threads with gates and bounded joins (never a sleep):
 """
 
 import threading
+from collections.abc import Callable
+from contextlib import _GeneratorContextManager
 
 import pytest
 
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.deletion_worker import DeletionExecutor
+from app.services.track_locks import TrackLocks
+from tests.conftest import AppClient
 from tests.deletion_world import SpyCache, accept_job, item
 from tests.jobs_api_fixtures import _post_job
 
 WAIT_S = 30
 
 
-def _signal_waits(locks):
+def _signal_waits(locks: TrackLocks) -> threading.Event:
     """An event set when a writer starts waiting on ``lock()`` of the app's one
     lock registry (the context-manager entry the PATCH route and the conversion
     orchestrator use; the orchestrator keeps the instance it was built with)."""
     waiting = threading.Event()
     original = locks.lock
 
-    def lock(key):
+    def lock(key: str) -> _GeneratorContextManager[None, None, None]:
         waiting.set()
         return original(key)
 
@@ -42,12 +46,12 @@ def _signal_waits(locks):
 class _World:
     """Just what ``accept_job`` and ``item`` read from a deletion_world World."""
 
-    def __init__(self, client):
+    def __init__(self, client: AppClient) -> None:
         self.db = client.app.state.database
         self.owner = client.app.state.admin_library.owner_id
 
 
-def _add(client):
+def _add(client: AppClient) -> Track:
     music = client.app.state.settings.music_library_dir
     folder = music / "admin" / "Art"
     folder.mkdir(parents=True, exist_ok=True)
@@ -61,7 +65,12 @@ def _add(client):
     return db.get_track_by_uuid(track.uuid_id, owner_id=owner)
 
 
-def _executor(client, locks, seam=None, lock_timeout_s=0):
+def _executor(
+    client: AppClient,
+    locks: TrackLocks,
+    seam: Callable[[str], None] | None = None,
+    lock_timeout_s: float = 0,
+) -> DeletionExecutor:
     state = client.app.state
     return DeletionExecutor(
         state.database,
@@ -77,11 +86,13 @@ def _executor(client, locks, seam=None, lock_timeout_s=0):
 
 
 @pytest.fixture
-def client(app_client):
+def client(app_client: AppClient) -> AppClient:
     return app_client
 
 
-def test_an_edit_waiting_behind_a_deletion_answers_404_without_a_deadlock(client):
+def test_an_edit_waiting_behind_a_deletion_answers_404_without_a_deadlock(
+    client: AppClient,
+) -> None:
     track = _add(client)
     world = _World(client)
     op = accept_job(world, (track.uuid_id, track.revision))
@@ -89,7 +100,7 @@ def test_an_edit_waiting_behind_a_deletion_answers_404_without_a_deadlock(client
     waiting = _signal_waits(locks)
     at_pause, go = threading.Event(), threading.Event()
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_moved":
             at_pause.set()
             assert go.wait(WAIT_S)
@@ -118,7 +129,7 @@ def test_an_edit_waiting_behind_a_deletion_answers_404_without_a_deadlock(client
     assert result["r"].status_code == 404, result["r"].text
 
 
-def test_a_conversion_request_waiting_behind_a_deletion_queues_nothing(client):
+def test_a_conversion_request_waiting_behind_a_deletion_queues_nothing(client: AppClient) -> None:
     track = _add(client)
     world = _World(client)
     op = accept_job(world, (track.uuid_id, track.revision))
@@ -126,7 +137,7 @@ def test_a_conversion_request_waiting_behind_a_deletion_queues_nothing(client):
     waiting = _signal_waits(locks)
     at_pause, go = threading.Event(), threading.Event()
 
-    def seam(name):
+    def seam(name: str) -> None:
         if name == "after_moved":
             at_pause.set()
             assert go.wait(WAIT_S)
@@ -155,7 +166,7 @@ def test_a_conversion_request_waiting_behind_a_deletion_queues_nothing(client):
     )
 
 
-def test_a_deletion_meeting_a_writer_that_holds_the_lock_is_busy_at_once(client):
+def test_a_deletion_meeting_a_writer_that_holds_the_lock_is_busy_at_once(client: AppClient) -> None:
     track = _add(client)
     world = _World(client)
     op = accept_job(world, (track.uuid_id, track.revision))

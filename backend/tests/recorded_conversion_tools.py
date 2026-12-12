@@ -9,11 +9,14 @@ the identity computer from the exact-hash table below. Only the job's own logic 
 
 import functools
 import json
+from os import PathLike
 from pathlib import Path
+from typing import Any, NoReturn
 
 import pytest
 
 from app.core.media_types import CODEC_TO_EXT
+from app.models.track import Track
 from app.services import audio_identity, transcoder
 from app.services import conversion as conversion_module
 from app.services import metadata as metadata_module
@@ -26,9 +29,13 @@ from app.services.audio_identity import (
     check_strict_decode,
     compute_identity,
 )
+from app.services.conversion import ConversionOrchestrator
+from app.services.duplicate_detection import MatcherParams
+from app.services.ffmpeg_runner import ToolOptions
+from app.services.fingerprinter import Fingerprinter
 from app.services.metadata import build_track_metadata, write_metadata_tags
 from app.services.recovery_audio import PROBE_OK, AudioReading
-from app.services.transcoder import TranscodeResult, transcode
+from app.services.transcoder import SourceAudioParams, TranscodeResult, transcode
 from tests.audio_fixtures import Fixture
 from tests.tool_call_capture import bound_to
 from tests.tool_stand_ins import copying_tags
@@ -60,11 +67,11 @@ _SOURCES = {
 G24, G16, G24_SILENCE, GUNRELATED = "24" * 32, "16" * 32, "5a" * 32, "e1" * 32
 
 
-def _pcm(digest, bits):
+def _pcm(digest: str, bits: int) -> ExactAudioHash:
     return ExactAudioHash(KIND_PCM, digest, 44100, 2, bits)
 
 
-def _packets(digest, channels=2):
+def _packets(digest: str, channels: int = 2) -> ExactAudioHash:
     return ExactAudioHash(KIND_PACKETS, digest, 44100, channels, None)
 
 
@@ -111,19 +118,19 @@ EXACT = {
 }
 
 
-def _plant(path, label):
+def _plant(path: str | PathLike[str], label: str) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(_LABEL + label.encode() + b"\n")
 
 
-def _label_of(path):
+def _label_of(path: str | PathLike[str]) -> str:
     data = Path(path).read_bytes()
     assert data.startswith(_LABEL), f"{Path(path).name} is no labelled test file"
     return data[len(_LABEL) :].split(b"\n", 1)[0].decode()
 
 
-def _hint_of(label):
+def _hint_of(label: str) -> str:
     """The codec hint the job passes for a label: the source's, or the target's."""
     if ">" in label:
         return label.split(">", 1)[1].split("@", 1)[0]
@@ -131,17 +138,23 @@ def _hint_of(label):
 
 
 @functools.cache
-def _recorded():
+def _recorded() -> dict[str, Any]:
     return json.loads(_ANSWERS.read_text())
 
 
-def _target_key(target, bitrate):
+def _target_key(target: str, bitrate: int | None) -> str:
     return target if bitrate is None else f"{target}@{bitrate}"
 
 
 def _fake_compute(
-    path, codec_hint, *, fingerprinter=None, known_duration_s=None, params=None, options=None
-):
+    path: Path,
+    codec_hint: str | None,
+    *,
+    fingerprinter: Fingerprinter | None = None,
+    known_duration_s: float | None = None,
+    params: MatcherParams | None = None,
+    options: ToolOptions | None = None,
+) -> AudioIdentity:
     """The identity computer: the exact hash of the bytes it is given, by their label."""
     label = _label_of(path)
     assert codec_hint == _hint_of(label), (label, codec_hint)
@@ -151,7 +164,7 @@ def _fake_compute(
 class _RecordedTools:
     """The stand-ins of one test, at the names ``conversion`` imports."""
 
-    def __init__(self, monkeypatch, tmp_path):
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         self._dir = tmp_path / "recorded"
         self._answers: dict[Path, tuple[str, dict]] = {}
         self.source_params, self.reads = [], []
@@ -166,14 +179,22 @@ class _RecordedTools:
         for module in (metadata_module, transcoder):
             monkeypatch.setattr(module, "run_ffmpeg", _no_real_tool)
 
-    def fixture(self, name):
+    def fixture(self, name: str) -> Fixture:
         """A planted source of ``name``, as the audio fixtures describe it."""
         hint, group, kind = _SOURCES[name]
         path = self._dir / name
         _plant(path, name)
         return Fixture(path, hint, group, kind)
 
-    def attach(self, orch, track, job_id, name, target, bitrate=None):
+    def attach(
+        self,
+        orch: ConversionOrchestrator,
+        track: Track,
+        job_id: int,
+        name: str,
+        target: str,
+        bitrate: int | None = None,
+    ) -> None:
         """The job's paths and their answers: the master, the transcoded and the tagged temp."""
         key = _target_key(target, bitrate)
         case = _recorded()[name]
@@ -187,7 +208,9 @@ class _RecordedTools:
             lambda path, *, options=None, audio_end=None: None
         )
 
-    def _probe(self, file_path, input_format=None, timeout=None):
+    def _probe(
+        self, file_path: Path, input_format: str | None = None, timeout: float | None = None
+    ) -> dict:
         path = Path(file_path)
         assert path in self._answers, f"no recorded answer for {path.name}"
         label, answer = self._answers[path]
@@ -196,20 +219,20 @@ class _RecordedTools:
 
     def _transcode(
         self,
-        source,
-        dest,
-        target_codec,
-        bitrate_kbps=None,
-        source_params=None,
-        strip_video=False,
+        source: Path,
+        dest: Path,
+        target_codec: str,
+        bitrate_kbps: int | None = None,
+        source_params: SourceAudioParams | None = None,
+        strip_video: bool = False,
         *,
-        options=None,
-    ):
+        options: ToolOptions | None = None,
+    ) -> TranscodeResult:
         self.source_params.append(source_params)
         _plant(dest, f"{_label_of(source)}>{_target_key(target_codec, bitrate_kbps)}")
         return TranscodeResult(ok=True, stderr="")
 
-    def read_audio(self, path):
+    def read_audio(self, path: str | PathLike[str]) -> AudioReading:
         """Startup recovery's reading of a file: its recorded metadata and exact hash."""
         label = _label_of(path)
         self.reads.append((Path(path).name, label))
@@ -219,10 +242,10 @@ class _RecordedTools:
         return AudioReading(PROBE_OK, build_track_metadata(answer), EXACT[label])
 
 
-def _no_real_tool(*args, **kwargs):
+def _no_real_tool(*args: object, **kwargs: object) -> NoReturn:
     raise AssertionError("a real media tool was started")
 
 
 @pytest.fixture
-def tools(monkeypatch, tmp_path):
+def tools(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _RecordedTools:
     return _RecordedTools(monkeypatch, tmp_path)

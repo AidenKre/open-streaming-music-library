@@ -8,15 +8,17 @@
 """
 
 import sqlite3
+from pathlib import Path
 
 from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash
 from app.services.duplicate_detection import find_duplicates
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fakes import make_worker
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.owned_database import add_test_user
 
 
-def test_every_finder_statement_uses_an_index_and_never_scans(db):
+def test_every_finder_statement_uses_an_index_and_never_scans(db: OwnedTestDatabase) -> None:
     bob = add_test_user(db, "bob")
     for i in range(20):
         add_track(
@@ -52,7 +54,9 @@ def test_every_finder_statement_uses_an_index_and_never_scans(db):
     assert any("owner_id=?" in step for step in coverage), coverage
 
 
-def test_deleting_a_track_cascades_its_pairs_and_keeps_the_others(db, tmp_path):
+def test_deleting_a_track_cascades_its_pairs_and_keeps_the_others(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
     music = tmp_path / "music"
     music.mkdir()
     copies = []

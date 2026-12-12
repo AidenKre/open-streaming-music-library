@@ -18,6 +18,9 @@ import errno
 import logging
 import pathlib
 import sqlite3
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import TypedDict, Unpack
 from unittest.mock import patch
 
 import pytest
@@ -25,6 +28,8 @@ from fastapi.testclient import TestClient
 
 from app.database.database import Database
 from app.library import Library
+from app.models import Track
+from tests.conftest import ConfigureApp
 from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
     WATCH,
     _drain_imports,
@@ -37,19 +42,27 @@ from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixt
 pytestmark = pytest.mark.usefixtures("import_marker_media")
 
 
-def _workspace_files(tmp_path):
+class _ConnectionOptions(TypedDict, total=False):
+    commit: bool
+    timeout: float
+    immediate: bool
+
+
+def _workspace_files(tmp_path: Path) -> list[str]:
     root = tmp_path / "music" / ".import-unpack"
     return sorted(str(p.relative_to(root)) for p in root.rglob("*")) if root.exists() else []
 
 
-def _boot_and_drain(configure_app):
+def _boot_and_drain(configure_app: ConfigureApp) -> tuple[Database, int]:
     with TestClient(configure_app(env=WATCH, encoders=()).app) as c:
         _drain_imports(c)
         db = c.app.state.database
         return db, c.app.state.admin_user_id
 
 
-def test_imported_archives_are_deleted_and_the_workspace_is_left_empty(configure_app, tmp_path):
+def test_imported_archives_are_deleted_and_the_workspace_is_left_empty(
+    configure_app: ConfigureApp, tmp_path: Path
+) -> None:
     with TestClient(configure_app(encoders=()).app) as c:
         sam_id = add_test_user(c.app.state.database, "sam")
     admin_zip = zip_of_marker(tmp_path / "import" / "admin-album.zip", "Airbag")
@@ -66,7 +79,9 @@ def test_imported_archives_are_deleted_and_the_workspace_is_left_empty(configure
     assert [f for f in _workspace_files(tmp_path) if "/" in f] == []
 
 
-def test_a_restart_neither_re_extracts_nor_duplicates_a_vacated_track(configure_app, tmp_path):
+def test_a_restart_neither_re_extracts_nor_duplicates_a_vacated_track(
+    configure_app: ConfigureApp, tmp_path: Path
+) -> None:
     """Import a zip, vacate the track's original
     path (what a conversion or a relocating edit does), restart."""
     with TestClient(configure_app(encoders=()).app) as c:
@@ -84,7 +99,12 @@ def test_a_restart_neither_re_extracts_nor_duplicates_a_vacated_track(configure_
         assert [f for f in _workspace_files(tmp_path) if "/" in f] == []
 
 
-def _sam_zip_kept_then_imported(configure_app, tmp_path, caplog, inject):
+def _sam_zip_kept_then_imported(
+    configure_app: ConfigureApp,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    inject: Callable[[], contextlib.AbstractContextManager[object]],
+) -> None:
     """Boot once with ``inject`` active: the zip must stay in sam's folder
     with nothing imported and nothing left in the workspace, logged once.
     Boot again without it: the next scan imports it and sets it aside."""
@@ -114,16 +134,20 @@ def _sam_zip_kept_then_imported(configure_app, tmp_path, caplog, inject):
 
 
 def test_an_archive_whose_track_hits_a_locked_database_stays_for_the_next_scan(
-    configure_app, tmp_path, caplog
-):
+    configure_app: ConfigureApp, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """``add_track`` gives up on ``database is locked``."""
     real_add_track = Database.add_track
 
-    def add_track_on_a_locked_database(self, track, timeout=5, *, owner_id, **kwargs):
+    def add_track_on_a_locked_database(
+        self: Database, track: Track, timeout: float = 5, *, owner_id: int, **kwargs: bool
+    ) -> bool:
         real_connection = self._connection
 
         @contextlib.contextmanager
-        def locked(*args, **kwargs):
+        def locked(
+            *args: object, **kwargs: Unpack[_ConnectionOptions]
+        ) -> Iterator[sqlite3.Connection]:
             if kwargs.get("commit"):
                 raise sqlite3.OperationalError("database is locked")
             with real_connection(*args, **kwargs) as conn:
@@ -141,14 +165,14 @@ def test_an_archive_whose_track_hits_a_locked_database_stays_for_the_next_scan(
 
 
 def test_an_archive_whose_tracks_cannot_be_renamed_across_mounts_stays_for_the_next_scan(
-    configure_app, tmp_path, caplog
-):
+    configure_app: ConfigureApp, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """A rename out of the extraction workspace that the
     filesystem refuses with EXDEV keeps the archive."""
     workspace = (tmp_path / "music" / ".import-unpack").resolve()
     real_replace = pathlib.Path.replace
 
-    def cross_device(self, target):
+    def cross_device(self: Path, target: Path) -> Path:
         if pathlib.Path(self).resolve().is_relative_to(workspace):
             raise OSError(errno.EXDEV, "Invalid cross-device link")
         return real_replace(self, target)

@@ -15,6 +15,8 @@ import signal
 import subprocess
 import sys
 import types
+from types import SimpleNamespace
+from typing import NoReturn
 
 import pytest
 
@@ -53,14 +55,14 @@ def pid_alive(pid: int) -> bool:
 
 
 class _ScriptedPipe:
-    def __init__(self, fd):
+    def __init__(self, fd: int) -> None:
         self.fd = fd
         self.closed = False
 
-    def fileno(self):
+    def fileno(self) -> int:
         return self.fd
 
-    def close(self):
+    def close(self) -> None:
         self.closed = True
 
 
@@ -70,17 +72,17 @@ class _ScriptedChild:
 
     pid = 4247
 
-    def __init__(self, killed):
+    def __init__(self, killed: list[tuple[int, int]]) -> None:
         self._killed = killed
         self.stdout = _ScriptedPipe(901)
         self.stderr = _ScriptedPipe(902)
         self.returncode = None
         self.waits = []
 
-    def poll(self):
+    def poll(self) -> int | None:
         return -signal.SIGKILL if self._killed else None
 
-    def wait(self, timeout=None):
+    def wait(self, timeout: float | None = None) -> int:
         self.waits.append(timeout)
         if not self._killed:
             raise AssertionError("the tool was waited on before it was killed")
@@ -92,43 +94,43 @@ class _OverdueSelector:
     """Moves the clock past any deadline once both pipes are registered; a
     select after that fails at once, before anything later could hide it."""
 
-    def __init__(self, clock):
+    def __init__(self, clock: ManualClock) -> None:
         self._clock = clock
         self.registered = []
         self.selects = []
         self.closed = False
 
-    def register(self, fileobj, events):
+    def register(self, fileobj: _ScriptedPipe, events: int) -> None:
         self.registered.append(fileobj)
         if len(self.registered) == 2:
             self._clock.advance(3600.0)
 
-    def unregister(self, fileobj):
+    def unregister(self, fileobj: _ScriptedPipe) -> None:
         self.registered.remove(fileobj)
 
-    def get_map(self):
+    def get_map(self) -> dict[int, _ScriptedPipe]:
         return {pipe.fileno(): pipe for pipe in self.registered}
 
-    def select(self, timeout=None):
+    def select(self, timeout: float | None = None) -> NoReturn:
         self.selects.append(timeout)
         raise AssertionError("the selector was asked to wait after the deadline")
 
-    def close(self):
+    def close(self) -> None:
         self.closed = True
 
 
 class _RecordingRegistry(FfmpegProcessRegistry):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.discarded = []
 
-    def discard(self, job_id):
+    def discard(self, job_id: object) -> None:
         self.discarded.append(job_id)
         super().discard(job_id)
 
 
 @pytest.fixture
-def expired_capture(monkeypatch):
+def expired_capture(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """``run_capture`` with a scripted tool, its two pipes, a selector and the
     runner's monotonic clock: the run starts before its deadline, which passes
     once both pipes are registered. Records the started commands, the group
@@ -146,21 +148,21 @@ def expired_capture(monkeypatch):
         registry=_RecordingRegistry(),
     )
 
-    def popen(argv, **kwargs):
+    def popen(argv: list[str], **kwargs: object) -> _ScriptedChild:
         rig.started.append((list(argv), kwargs))
         child = _ScriptedChild(killed)
         rig.children.append(child)
         return child
 
-    def selector():
+    def selector() -> _OverdueSelector:
         made = _OverdueSelector(clock)
         rig.selectors.append(made)
         return made
 
-    def killpg(pid, sig):
+    def killpg(pid: int, sig: int) -> None:
         killed.append((pid, sig))
 
-    def set_blocking(fd, blocking):
+    def set_blocking(fd: int, blocking: bool) -> None:
         rig.nonblocking.append((fd, blocking))
 
     monkeypatch.setattr(ffmpeg_runner.subprocess, "Popen", popen)
