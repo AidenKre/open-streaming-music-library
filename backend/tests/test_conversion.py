@@ -20,6 +20,7 @@ import pytest
 from app.core.media_types import CODEC_TO_EXT
 from app.database.core import TrackNotFound
 from app.database.database import Database
+from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
 from app.database.tracks import SIZE_UNCHANGED, ConversionJobActive, RevisionConflict
 from app.library import Library
 from app.models.track import Track
@@ -550,7 +551,8 @@ class TestReconcileConversionJobs:
         queued = db.insert_conversion_job(track_a.uuid_id, "aac", "m4a", 192)
         done = db.insert_conversion_job(track_b.uuid_id, "aac", "m4a", 192)
         db.mark_conversion_job_running(done)
-        db.complete_conversion_job(done, track_b.uuid_id, "aac", 192.0, 44100, 2, file_size=None)
+        result = ConversionResult(AudioColumns("aac", 192.0, 44100, 2))
+        db.complete_conversion_job(done, track_b.uuid_id, result=result, file_size=None)
 
         reconcile_conversion_jobs(db, tmp_path / ".staging")
 
@@ -3772,15 +3774,10 @@ class TestSwapJobTransitions:
         before = _catalog_row(db, track.uuid_id)
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "mp3", 128, track.revision)
         assert db.mark_conversion_job_running(job_id)
+        journal = (str(source), str(tmp_path / ".staging" / "x.tagged.mp3"))
+        result = ConversionResult(AudioColumns("mp3", 128.0, 22050, 1), inplace_journal=journal)
         revision, journal_id = db.complete_conversion_job(
-            job_id,
-            track.uuid_id,
-            "mp3",
-            128.0,
-            22050,
-            1,
-            inplace_journal=(str(source), str(tmp_path / ".staging" / "x.tagged.mp3")),
-            file_size=None,
+            job_id, track.uuid_id, result=result, file_size=None
         )
         assert _catalog_row(db, track.uuid_id) != before
         return db, track, job_id, must(journal_id), revision, before
@@ -3793,18 +3790,14 @@ class TestSwapJobTransitions:
         journal_id: int,
         **owner: Unpack[_OwnerKeywords],
     ) -> int | None:
-        before = {
-            "codec": "mp3",
-            "bitrate_kbps": 320.0,
-            "sample_rate_hz": 44100,
-            "channels": 2,
-            "file_size": 1,
-        }  # the original's size: b"x"
+        before = AudioColumns("mp3", 320.0, 44100, 2)
+        undo = ConversionUndo(journal_id, "the reason", before)
+        size = 1  # the original's size: b"x"
         if owner:  # another owner's call, past the test adapter's default
             return Database.undo_inplace_conversion(
-                db, job_id, uuid_id, journal_id, "the reason", **before, **owner
+                db, job_id, uuid_id, undo=undo, file_size=size, **owner
             )
-        return db.undo_inplace_conversion(job_id, uuid_id, journal_id, "the reason", **before)
+        return db.undo_inplace_conversion(job_id, uuid_id, undo=undo, file_size=size)
 
     @staticmethod
     def _state(

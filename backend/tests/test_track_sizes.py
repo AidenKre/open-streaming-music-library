@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
 from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track
 from app.models.track_meta_data import TrackMetaData
@@ -334,7 +335,7 @@ def test_a_conversion_that_moves_the_file_records_the_size_of_the_moved_file(
     size = os.stat(row["file_path"]).st_size
     assert size != old_size
     [commit] = seen
-    assert commit["file_size"] == commit["stat"][0] == size
+    assert commit["file_size"] == commit["result"].stat[0] == size
     assert row["file_size"] == size
 
 
@@ -500,15 +501,10 @@ def _committed_in_place(
     track = conv._add_track(db, source, codec="mp3", bitrate_kbps=320.0)
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "mp3", 128, track.revision)
     assert db.mark_conversion_job_running(job_id)
+    journal = (str(source), str(tmp_path / ".staging" / "x.tagged.mp3"))
+    result = ConversionResult(AudioColumns("mp3", 128.0, 22050, 1), inplace_journal=journal)
     _, journal_id = db.complete_conversion_job(
-        job_id,
-        track.uuid_id,
-        "mp3",
-        128.0,
-        22050,
-        1,
-        inplace_journal=(str(source), str(tmp_path / ".staging" / "x.tagged.mp3")),
-        file_size=staged_size,
+        job_id, track.uuid_id, result=result, file_size=staged_size
     )
     assert _size_of(db, track.uuid_id) == staged_size
     return db, track, job_id, journal_id
@@ -524,12 +520,9 @@ def test_the_undo_writes_the_size_it_is_given_or_unknown(
         db.undo_inplace_conversion(
             job_id,
             track.uuid_id,
-            journal_id,
-            "the reason",
-            codec="mp3",
-            bitrate_kbps=320.0,
-            sample_rate_hz=44100,
-            channels=2,
+            undo=ConversionUndo(
+                must(journal_id), "the reason", AudioColumns("mp3", 320.0, 44100, 2)
+            ),
             file_size=original_size,
         )
         is not None

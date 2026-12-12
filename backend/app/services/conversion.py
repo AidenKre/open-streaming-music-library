@@ -39,10 +39,8 @@ from app.database import ANY_OWNER
 from app.database.core import TrackNotFound
 from app.database.database import Database
 from app.database.deletion import TrackPendingDeletion
-from app.database.tracks import (
-    EDITABLE_METADATA_COLUMNS,
-    RevisionConflict,
-)
+from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
+from app.database.tracks import EDITABLE_METADATA_COLUMNS, RevisionConflict
 from app.library import Library, folder_entry_refusal, library_root
 from app.models.track import Track
 from app.services import audio_identity
@@ -581,10 +579,7 @@ class _Converted:
     identity, whether the audio check proved the audio unchanged, and the
     source side that check ended with."""
 
-    codec: str
-    bitrate_kbps: float | None
-    sample_rate_hz: int | None
-    channels: int | None
+    audio: AudioColumns
     identity: AudioIdentity
     audio_unchanged: bool
     source_side: _SourceSide | None
@@ -1199,9 +1194,8 @@ class ConversionOrchestrator:
             fsync_file(run.tagged_temp)
         except OSError as e:
             raise ConversionFailed(WRITE_FAILED_ERROR) from e
-        return _Converted(
-            codec, bitrate_kbps, sample_rate_hz, channels, identity, audio_unchanged, source_side
-        )
+        audio = AudioColumns(codec, bitrate_kbps, sample_rate_hz, channels)
+        return _Converted(audio, identity, audio_unchanged, source_side)
 
     def _recheck(
         self, library: Library, run: _Run, track: Track, source_side: _SourceSide | None
@@ -1254,18 +1248,15 @@ class ConversionOrchestrator:
 
         def commit() -> tuple[int, int | None]:
             stat = audio_identity.stat_snapshot(dest)
-            return library.complete_conversion_job(
-                run.job_id,
-                run.uuid_id,
-                converted.codec,
-                converted.bitrate_kbps,
-                converted.sample_rate_hz,
-                converted.channels,
+            result = ConversionResult(
+                converted.audio,
                 file_path=str(dest),
                 identity=converted.identity,
                 audio_unchanged=converted.audio_unchanged,
                 stat=stat,
-                file_size=audio_identity.snapshot_size(stat),
+            )
+            return library.complete_conversion_job(
+                run.job_id, run.uuid_id, result=result, file_size=audio_identity.snapshot_size(stat)
             )
 
         try:
@@ -1307,12 +1298,7 @@ class ConversionOrchestrator:
         _, entry = library.complete_conversion_job(
             run.job_id,
             run.uuid_id,
-            converted.codec,
-            converted.bitrate_kbps,
-            converted.sample_rate_hz,
-            converted.channels,
-            file_path=None,
-            inplace_journal=(str(source), str(staged)),
+            result=ConversionResult(converted.audio, inplace_journal=(str(source), str(staged))),
             file_size=audio_identity.snapshot_size(audio_identity.stat_snapshot(staged)),
         )
         run.committed = True
@@ -1469,17 +1455,14 @@ class ConversionOrchestrator:
         if original_in_place and is_regular_file(staged):
             meta = before.metadata
             try:
-                undone = library.undo_inplace_conversion(
-                    job_id,
-                    uuid_id,
+                undo = ConversionUndo(
                     entry,
                     SWAP_REFUSED_ERROR if refused is None else PERMISSION_REFUSED_MESSAGE,
-                    codec=meta.codec,
-                    bitrate_kbps=meta.bitrate_kbps,
-                    sample_rate_hz=meta.sample_rate_hz,
-                    channels=meta.channels,
-                    file_size=original_size,
+                    AudioColumns(meta.codec, meta.bitrate_kbps, meta.sample_rate_hz, meta.channels),
                     retryable=refused is None,
+                )
+                undone = library.undo_inplace_conversion(
+                    job_id, uuid_id, undo=undo, file_size=original_size
                 )
             # Reason: Any failure to take the commit back is logged; the operator line below reports
             # it.

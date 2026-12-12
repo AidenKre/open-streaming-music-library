@@ -97,6 +97,7 @@ MAC_SERVER = frozenset(
         "backend/app/core/media_types.py",
         "backend/app/core/owner.py",
         "backend/app/core/permission_refusal.py",
+        "backend/app/database/conversion_jobs.py",
         "backend/app/database/conversion_queue.py",
         "backend/app/database/core.py",
         "backend/app/database/deletion.py",

@@ -61,26 +61,14 @@
   }
  },
  "backend/app/database/tracks.py": {
-  "<file>": {
-   "file-lines": 1076
-  },
-  "TracksPart._apply_conversion_result": {
-   "PLR0913": 9
-  },
   "TracksPart._update_track_metadata": {
    "function-lines": 124
   },
   "TracksPart.apply_track_metadata_edit": {
    "PLR0913": 9
   },
-  "TracksPart.complete_conversion_job": {
-   "PLR0913": 13
-  },
   "TracksPart.refresh_track_audio_properties": {
    "PLR0913": 9
-  },
-  "TracksPart.undo_inplace_conversion": {
-   "PLR0913": 11
   }
  },
  "backend/app/database/uploads.py": {
@@ -171,7 +159,7 @@
  },
  "backend/app/services/conversion.py": {
   "<file>": {
-   "file-lines": 1817
+   "file-lines": 1800
   },
   "ConversionOrchestrator._source_exact": {
    "PLR0913": 8
@@ -181,7 +169,7 @@
   },
   "ConversionOrchestrator._undo_refused_swap": {
    "PLR0913": 9,
-   "function-lines": 86
+   "function-lines": 83
   },
   "ConversionOrchestrator._verify_lossless": {
    "C901": 22,
@@ -465,7 +453,7 @@
  },
  "backend/tests/test_conversion.py": {
   "<file>": {
-   "file-lines": 4066
+   "file-lines": 4059
   }
  },
  "backend/tests/test_conversion_error_paths.py": {
@@ -485,7 +473,7 @@
  },
  "backend/tests/test_database.py": {
   "<file>": {
-   "file-lines": 3667
+   "file-lines": 3647
   }
  },
  "backend/tests/test_file_watcher.py": {

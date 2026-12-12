@@ -82,6 +82,7 @@ EXPECTED_PARTS = [
     "IdentityPart",
     "CoverArtPart",
     "TracksPart",
+    "ConversionJobsPart",
     "ConversionQueuePart",
     "SizePassQueriesPart",
     "DeletionPart",

@@ -19,6 +19,7 @@ import pytest
 from app.core.storage_limit import StorageLimitKind
 from app.database import ANY_OWNER
 from app.database.database import Database
+from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
 from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.history import HistoryEvent
@@ -602,18 +603,18 @@ _ANY_OWNER_AS_ANY: Any = ANY_OWNER
         lambda db: Database.mark_conversion_job_failed(db, 1, "x", owner_id=_ANY_OWNER_AS_ANY),
         lambda db: Database.mark_conversion_job_cancelled(db, 1, owner_id=_ANY_OWNER_AS_ANY),
         lambda db: Database.complete_conversion_job(
-            db, 1, "u", "aac", 1.0, 1, 1, owner_id=_ANY_OWNER_AS_ANY, file_size=None
+            db,
+            1,
+            "u",
+            result=ConversionResult(AudioColumns("aac", 1.0, 1, 1)),
+            owner_id=_ANY_OWNER_AS_ANY,
+            file_size=None,
         ),
         lambda db: Database.undo_inplace_conversion(
             db,
             1,
             "u",
-            1,
-            "x",
-            codec="aac",
-            bitrate_kbps=1.0,
-            sample_rate_hz=1,
-            channels=1,
+            undo=ConversionUndo(1, "x", AudioColumns("aac", 1.0, 1, 1)),
             owner_id=_ANY_OWNER_AS_ANY,
             file_size=None,
         ),

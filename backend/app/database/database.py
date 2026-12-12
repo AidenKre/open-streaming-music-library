@@ -3,6 +3,9 @@ from pathlib import Path
 from app.database.browse import (
     BrowsePart,
 )
+from app.database.conversion_jobs import (
+    ConversionJobsPart,
+)
 from app.database.conversion_queue import (
     ConversionQueuePart,
 )
@@ -75,6 +78,7 @@ class Database(
     IdentityPart,
     CoverArtPart,
     TracksPart,
+    ConversionJobsPart,
     ConversionQueuePart,
     SizePassQueriesPart,
     DeletionPart,
