@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -286,8 +288,8 @@ void main() {
         case LibraryMenuAction(:final onSelected):
           onSelected!();
         case LibraryMenuDownload(:final onDownload, :final onDownloadAtQuality):
-          onDownload();
-          onDownloadAtQuality('128');
+          unawaited(onDownload());
+          unawaited(onDownloadAtQuality('128'));
       }
     }
     expect(actions.calls, [

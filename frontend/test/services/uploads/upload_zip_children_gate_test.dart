@@ -139,8 +139,8 @@ class _GateTimers {
 /// success, else the error; [done] says whether it has ended.
 class _Read {
   _Read(Future<void> read) {
-    outcome = read.then<Object?>((_) => null, onError: (Object e) => e)
-      ..whenComplete(() => done = true);
+    outcome = read.then<Object?>((_) => null, onError: (Object e) => e);
+    unawaited(outcome.whenComplete(() => done = true));
   }
   late final Future<Object?> outcome;
   bool done = false;

@@ -83,9 +83,9 @@ void main() {
 
   tearDown(() {
     controller?.dispose();
-    currentIndexController.close();
-    discontinuityController.close();
-    errorController.close();
+    unawaited(currentIndexController.close());
+    unawaited(discontinuityController.close());
+    unawaited(errorController.close());
   });
 
   test(

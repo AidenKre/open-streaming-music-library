@@ -11131,7 +11131,9 @@ void main() {
         await pumpEventQueue(); // in flight: the engine is applying it
         await notifier.quiesce(); // the reset closes the player ...
         final closed = c.read(queuePlayerProvider);
-        (await SharedPreferences.getInstance()).clear(); // ... and wipes prefs
+        unawaited(
+          (await SharedPreferences.getInstance()).clear(),
+        ); // ... and wipes prefs
         gate.complete();
         await setting;
         expect(
@@ -11217,7 +11219,7 @@ void main() {
       await pumpEventQueue(); // in flight: the engine is applying it
       c.dispose();
       container = null;
-      (await SharedPreferences.getInstance()).clear();
+      unawaited((await SharedPreferences.getInstance()).clear());
       gate.complete();
       await expectLater(setting, completes);
       expect(

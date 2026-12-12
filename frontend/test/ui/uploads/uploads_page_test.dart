@@ -70,6 +70,7 @@ class _ScriptedListReads extends UploadsListReads {
       onCancel: () => cancelled.add(offset),
     );
     pages.add((offset: offset, c: c));
+    addTearDown(() => unawaited(c.close()));
     return c.stream;
   }
 }
@@ -1642,12 +1643,11 @@ void main() {
     reads.counts.single.add(3);
     await tester.pump();
     expect(reads.requested, [0]);
-    final page = reads.pages.single.c;
-    page.add(rows);
+    reads.pages.single.c.add(rows);
     await tester.pump();
     expect(find.text('f0.flac'), findsOneWidget);
 
-    page.addError(StateError('database is busy'));
+    reads.pages.single.c.addError(StateError('database is busy'));
     await tester.pump();
     const failed = "Couldn't read the list of uploads on this device.";
     expect(find.text(failed), findsOneWidget);
@@ -1661,7 +1661,7 @@ void main() {
     // The same read's next value brings the rows back on its own.
     // Seen before the tree is taken down, checked after it, so that a failure
     // still ends the test.
-    page.add(rows);
+    reads.pages.single.c.add(rows);
     await tester.pump();
     final sentenceShown = find.text(failed).evaluate().length;
     final rowShown = find.text('f0.flac').evaluate().length;

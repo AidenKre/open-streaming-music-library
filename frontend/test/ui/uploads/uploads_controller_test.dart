@@ -2026,6 +2026,7 @@ void main() {
 
     setUp(() {
       reads = _FakeListReads();
+      addTearDown(reads.close);
       container.dispose();
       container = ProviderContainer(
         overrides: [
@@ -2060,25 +2061,27 @@ void main() {
     test('a failed read of the row count is exposed, not thrown', () async {
       final errors = <Object>[];
       final done = Completer<void>();
-      runZonedGuarded(
-        () async {
-          final c = create();
-          expect(c.rowsFailed, isFalse);
-          expect(c.rowCount, isNull);
-          var notified = 0;
-          c.addListener(() => notified++);
-          final before = notified;
-          reads.count.addError(StateError('database is busy'));
-          await settle();
-          expect(c.rowsFailed, isTrue);
-          expect(notified, greaterThan(before));
-          c.dispose();
-          done.complete();
-        },
-        (e, _) {
-          errors.add(e);
-          if (!done.isCompleted) done.complete();
-        },
+      unawaited(
+        runZonedGuarded(
+          () async {
+            final c = create();
+            expect(c.rowsFailed, isFalse);
+            expect(c.rowCount, isNull);
+            var notified = 0;
+            c.addListener(() => notified++);
+            final before = notified;
+            reads.count.addError(StateError('database is busy'));
+            await settle();
+            expect(c.rowsFailed, isTrue);
+            expect(notified, greaterThan(before));
+            c.dispose();
+            done.complete();
+          },
+          (e, _) {
+            errors.add(e);
+            if (!done.isCompleted) done.complete();
+          },
+        ),
       );
       await done.future;
       expect(errors, isEmpty);
@@ -2087,21 +2090,23 @@ void main() {
     test('a failed read of a page is exposed, not thrown', () async {
       final errors = <Object>[];
       final done = Completer<void>();
-      runZonedGuarded(
-        () async {
-          final c = create();
-          c.rowShown(0);
-          expect(c.rowsFailed, isFalse);
-          reads.pageControllers[0]!.addError(StateError('database is busy'));
-          await settle();
-          expect(c.rowsFailed, isTrue);
-          c.dispose();
-          done.complete();
-        },
-        (e, _) {
-          errors.add(e);
-          if (!done.isCompleted) done.complete();
-        },
+      unawaited(
+        runZonedGuarded(
+          () async {
+            final c = create();
+            c.rowShown(0);
+            expect(c.rowsFailed, isFalse);
+            reads.pageControllers[0]!.addError(StateError('database is busy'));
+            await settle();
+            expect(c.rowsFailed, isTrue);
+            c.dispose();
+            done.complete();
+          },
+          (e, _) {
+            errors.add(e);
+            if (!done.isCompleted) done.complete();
+          },
+        ),
       );
       await done.future;
       expect(errors, isEmpty);
@@ -2112,28 +2117,30 @@ void main() {
       () async {
         final errors = <Object>[];
         final done = Completer<void>();
-        runZonedGuarded(
-          () async {
-            final c = create();
-            expect(c.rowCount, isNull);
-            var notified = 0;
-            c.addListener(() => notified++);
-            reads.count.addError(StateError('database is busy'));
-            await settle();
-            expect(c.rowsFailed, isTrue);
-            final before = notified;
-            reads.count.add(3);
-            await settle();
-            expect(c.rowsFailed, isFalse);
-            expect(c.rowCount, 3);
-            expect(notified, greaterThan(before));
-            c.dispose();
-            done.complete();
-          },
-          (e, _) {
-            errors.add(e);
-            if (!done.isCompleted) done.complete();
-          },
+        unawaited(
+          runZonedGuarded(
+            () async {
+              final c = create();
+              expect(c.rowCount, isNull);
+              var notified = 0;
+              c.addListener(() => notified++);
+              reads.count.addError(StateError('database is busy'));
+              await settle();
+              expect(c.rowsFailed, isTrue);
+              final before = notified;
+              reads.count.add(3);
+              await settle();
+              expect(c.rowsFailed, isFalse);
+              expect(c.rowCount, 3);
+              expect(notified, greaterThan(before));
+              c.dispose();
+              done.complete();
+            },
+            (e, _) {
+              errors.add(e);
+              if (!done.isCompleted) done.complete();
+            },
+          ),
         );
         await done.future;
         expect(errors, isEmpty);
@@ -2145,35 +2152,37 @@ void main() {
         'value', () async {
       final errors = <Object>[];
       final done = Completer<void>();
-      runZonedGuarded(
-        () async {
-          final c = create();
-          c.rowShown(0);
-          reads.pageControllers[0]!.addError(StateError('database is busy'));
-          await settle();
-          expect(c.rowsFailed, isTrue);
-          reads.pageControllers[0]!.add(const []);
-          await settle();
-          expect(c.rowsFailed, isFalse);
-          reads.pageControllers[0]!.addError(StateError('database is busy'));
-          await settle();
-          expect(c.rowsFailed, isTrue);
-          c.rowHidden(0);
-          expect(c.rowsFailed, isTrue);
-          expect(reads.pageControllers[0]!.hasListener, isTrue);
-          var notified = 0;
-          c.addListener(() => notified++);
-          reads.pageControllers[0]!.add(const []);
-          await settle();
-          expect(c.rowsFailed, isFalse);
-          expect(notified, greaterThan(0));
-          c.dispose();
-          done.complete();
-        },
-        (e, _) {
-          errors.add(e);
-          if (!done.isCompleted) done.complete();
-        },
+      unawaited(
+        runZonedGuarded(
+          () async {
+            final c = create();
+            c.rowShown(0);
+            reads.pageControllers[0]!.addError(StateError('database is busy'));
+            await settle();
+            expect(c.rowsFailed, isTrue);
+            reads.pageControllers[0]!.add(const []);
+            await settle();
+            expect(c.rowsFailed, isFalse);
+            reads.pageControllers[0]!.addError(StateError('database is busy'));
+            await settle();
+            expect(c.rowsFailed, isTrue);
+            c.rowHidden(0);
+            expect(c.rowsFailed, isTrue);
+            expect(reads.pageControllers[0]!.hasListener, isTrue);
+            var notified = 0;
+            c.addListener(() => notified++);
+            reads.pageControllers[0]!.add(const []);
+            await settle();
+            expect(c.rowsFailed, isFalse);
+            expect(notified, greaterThan(0));
+            c.dispose();
+            done.complete();
+          },
+          (e, _) {
+            errors.add(e);
+            if (!done.isCompleted) done.complete();
+          },
+        ),
       );
       await done.future;
       expect(errors, isEmpty);
@@ -2184,22 +2193,26 @@ void main() {
       () async {
         final errors = <Object>[];
         final done = Completer<void>();
-        runZonedGuarded(
-          () async {
-            final c = create();
-            c.rowShown(0);
-            reads.pageControllers[0]!.addError(StateError('database is busy'));
-            await settle();
-            c.rowHidden(0);
-            expect(reads.pageControllers[0]!.hasListener, isTrue);
-            c.dispose();
-            expect(reads.pageControllers[0]!.hasListener, isFalse);
-            done.complete();
-          },
-          (e, _) {
-            errors.add(e);
-            if (!done.isCompleted) done.complete();
-          },
+        unawaited(
+          runZonedGuarded(
+            () async {
+              final c = create();
+              c.rowShown(0);
+              reads.pageControllers[0]!.addError(
+                StateError('database is busy'),
+              );
+              await settle();
+              c.rowHidden(0);
+              expect(reads.pageControllers[0]!.hasListener, isTrue);
+              c.dispose();
+              expect(reads.pageControllers[0]!.hasListener, isFalse);
+              done.complete();
+            },
+            (e, _) {
+              errors.add(e);
+              if (!done.isCompleted) done.complete();
+            },
+          ),
         );
         await done.future;
         expect(errors, isEmpty);
@@ -2211,28 +2224,32 @@ void main() {
       () async {
         final errors = <Object>[];
         final done = Completer<void>();
-        runZonedGuarded(
-          () async {
-            final c = create();
-            expect(c.rowCount, isNull);
-            c.rowShown(0);
-            reads.count.addError(StateError('database is busy'));
-            reads.pageControllers[0]!.addError(StateError('database is busy'));
-            await settle();
-            expect(c.rowsFailed, isTrue);
-            reads.pageControllers[0]!.add(const []);
-            await settle();
-            expect(c.rowsFailed, isTrue);
-            reads.count.add(3);
-            await settle();
-            expect(c.rowsFailed, isFalse);
-            c.dispose();
-            done.complete();
-          },
-          (e, _) {
-            errors.add(e);
-            if (!done.isCompleted) done.complete();
-          },
+        unawaited(
+          runZonedGuarded(
+            () async {
+              final c = create();
+              expect(c.rowCount, isNull);
+              c.rowShown(0);
+              reads.count.addError(StateError('database is busy'));
+              reads.pageControllers[0]!.addError(
+                StateError('database is busy'),
+              );
+              await settle();
+              expect(c.rowsFailed, isTrue);
+              reads.pageControllers[0]!.add(const []);
+              await settle();
+              expect(c.rowsFailed, isTrue);
+              reads.count.add(3);
+              await settle();
+              expect(c.rowsFailed, isFalse);
+              c.dispose();
+              done.complete();
+            },
+            (e, _) {
+              errors.add(e);
+              if (!done.isCompleted) done.complete();
+            },
+          ),
         );
         await done.future;
         expect(errors, isEmpty);
@@ -2446,6 +2463,8 @@ void main() {
 /// The list's reads, with every listener counted.
 class _FakeListReads implements UploadsListReads {
   late final count = StreamController<int>(onListen: () => countListens++);
+
+  void close() => unawaited(count.close());
   int countListens = 0;
   final pageListens = <int, int>{};
   final openPages = <int>[];
@@ -2468,6 +2487,7 @@ class _FakeListReads implements UploadsListReads {
       onCancel: () => openPages.remove(offset),
     );
     pageControllers[offset] = controller;
+    addTearDown(() => unawaited(controller.close()));
     return controller.stream;
   }
 }

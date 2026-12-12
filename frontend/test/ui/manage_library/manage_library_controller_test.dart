@@ -43,12 +43,18 @@ const _on = AdvertisedFeature(
 
 /// Only the manager's job map, set by the test.
 class _JobsOnly implements DeleteJobsManager {
+  _JobsOnly() {
+    addTearDown(close);
+  }
+
   final map = ValueNotifier<Map<String, DeleteJob>>(const {});
 
   @override
   ValueListenable<Map<String, DeleteJob>> get jobs => map;
 
   final failures = StreamController<FollowFailed>.broadcast(sync: true);
+
+  void close() => unawaited(failures.close());
 
   @override
   Stream<FollowFailed> get followFailed => failures.stream;

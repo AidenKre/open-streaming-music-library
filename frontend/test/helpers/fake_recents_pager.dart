@@ -3,7 +3,8 @@
 // see_all_recents_generation_test.dart).
 import 'dart:async';
 
-import 'package:flutter_test/flutter_test.dart' show pumpEventQueue;
+import 'package:flutter_test/flutter_test.dart'
+    show addTearDown, pumpEventQueue;
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
@@ -167,6 +168,8 @@ class FreshnessCall {
   late final controller = StreamController<SnapshotStaleness>(
     onCancel: () => cancelled = true,
   );
+
+  void close() => unawaited(controller.close());
 }
 
 class FakeFreshness implements SnapshotFreshness {
@@ -179,6 +182,7 @@ class FakeFreshness implements SnapshotFreshness {
   }) {
     final c = FreshnessCall(token);
     calls.add(c);
+    addTearDown(c.close);
     return c.controller.stream;
   }
 

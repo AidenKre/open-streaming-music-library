@@ -308,7 +308,7 @@ void main() {
       'INSERT INTO pending_edits (uuid_id, values_json, write_mode, status, '
       "updated_at) VALUES ('a', '{}', 'db_only', 'pending', 1)",
     );
-    (await prefs()).setString('settings.x', 'A');
+    unawaited((await prefs()).setString('settings.x', 'A'));
     return row.localBindingId;
   }
 

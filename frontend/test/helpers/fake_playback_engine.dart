@@ -631,14 +631,14 @@ class FakePlaybackEngine implements PlaybackEngine {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _playerStateController.close();
-    _positionController.close();
-    _observationsController.close();
-    _sourceFailuresController.close();
-    _commandFailuresController.close();
-    _loadEventsController.close();
-    _currentItemIdController.close();
-    _unavailableAdvanceController.close();
+    unawaited(_playerStateController.close());
+    unawaited(_positionController.close());
+    unawaited(_observationsController.close());
+    unawaited(_sourceFailuresController.close());
+    unawaited(_commandFailuresController.close());
+    unawaited(_loadEventsController.close());
+    unawaited(_currentItemIdController.close());
+    unawaited(_unavailableAdvanceController.close());
   }
 
   static List<QueuePlaybackEntry> _sorted(List<QueuePlaybackEntry> entries) {

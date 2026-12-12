@@ -778,17 +778,17 @@ void main() {
     final first = allocationRequestOf(auto, intents).toFrozenJson();
     final again = allocationRequestOf(auto, intents).toFrozenJson();
     expect(again, first);
-    expect(jsonDecode(first)['auto_import'], isTrue);
+    expect((jsonDecode(first) as Map<String, Object?>)['auto_import'], isTrue);
     expect(
-      jsonDecode(
-        allocationRequestOf(plain, intents).toFrozenJson(),
-      ).containsKey('auto_import'),
+      (jsonDecode(allocationRequestOf(plain, intents).toFrozenJson())
+              as Map<String, Object?>)
+          .containsKey('auto_import'),
       isFalse,
     );
     expect(
-      jsonDecode(
-        allocationRequestOf(null, intents).toFrozenJson(),
-      ).containsKey('auto_import'),
+      (jsonDecode(allocationRequestOf(null, intents).toFrozenJson())
+              as Map<String, Object?>)
+          .containsKey('auto_import'),
       isFalse,
     );
   });
